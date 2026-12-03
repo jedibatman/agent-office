@@ -2,6 +2,7 @@
 
 use std::process::ExitCode;
 
+use agent_office::cli::{self, AgentCommand};
 use agent_office::{paths, service};
 use ao_core::Error;
 use clap::{Parser, Subcommand};
@@ -19,6 +20,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    #[command(flatten)]
+    Agent(AgentCommand),
     /// Manage the service.
     #[command(subcommand)]
     Service(ServiceCommand),
@@ -33,6 +36,7 @@ enum ServiceCommand {
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match cli.command {
+        Command::Agent(command) => cli::run(command),
         Command::Service(ServiceCommand::Run) => {
             init_logs();
             match paths::home().and_then(|home| service::run(&home)) {

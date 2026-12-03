@@ -484,6 +484,19 @@ Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `
 
 **Exit codes:** 0 ok, 1 service error (a 5xx reply), 2 usage, 3 refused (a 4xx reply; `{code}` on stderr), 4 service unreachable. A 5xx maps to 1 only when no other code covers the case (an unreachable service is still 4).
 
+**Settled during implementation (Task 6):**
+- **Layout.** The commands are top-level (`agent-office publish …`) next to `service run`; clap lives in `cli/mod.rs` (`AgentCommand`) and is flattened into `main.rs`. `answers` sits in `cli/answer.rs`. Each command runs on a current-thread tokio runtime. The client is hyper 1 (`client::conn::http1`) on a tokio `UnixStream`, one connection per request; the token file is read afresh for every request.
+- **Session.** `--session` is accepted by the commands that need one: `publish`, `take`, `wait` and `answers`. `state` and `answer` need none. An empty value counts as unset.
+- **stderr.** A usage error is plain text (`error: no session id`), as clap's own are. Everything else is one JSON line: the service's `{code, detail}` for exits 1 and 3, `{"code": "unreachable", detail}` for exit 4, and `{"code": "output", detail}` when stdout can't be written (exit 1). A reply without a `code` becomes `{"code": "unexpected_reply", "status"}`.
+- **What counts as unreachable (exit 4).** A missing or unreadable token file, a socket that refuses or drops the connection, a socket path over the limit, and a request that doesn't finish in 10 s. For `/events` only the reply head is under the 10 s limit; the stream itself has none.
+- **Input.** `--data`, `--state` and `--patch` take a file or `-` for stdin. One that can't be read or isn't JSON is a usage error (exit 2); `--data -` with `--state -` is refused the same way. Values are checked by the service, not the CLI, so a bad page id or payload is a refusal (exit 3).
+- **Choices.** `--type` and `--kind` list their valid values on a bad one (clap, exit 2). `take --max` must be at least 1.
+- **Output.** `publish`, `state`, `answer` and `answers` print exactly the fields in the command list. `take` prints nothing when nothing is held, and never prints a claim token.
+- **`take` write failure.** The whole batch is written and flushed in one go on a blocking thread, with renews every 10 s while it runs. If that fails, every claimed answer is released and `take` exits 1, so an answer is never lost; a reader that got part of the output may see those answers again. If the release fails too, the leases run out.
+- **`take` lost lease at ack.** The answers were already printed, so `take` still exits 0 and writes `{"code": "lease_lost", "lost": [...]}` on stderr. The lost ones are Held (or someone else's) again and may be delivered twice, never lost; a non-zero exit could make a hook drop the lines that were acked.
+- **`wait` triggers.** It subscribes, then reads the held count; it reads it again only on an `answer_changed` event with this session and status `held`, on `resync`, or on a frame it can't parse. It never polls on a timer.
+- **`wait` start and reconnect.** If `/events` can't be opened at start, `wait` exits 4 at once, like the other commands. After a drop it retries with a backoff from 100 ms up to 1 s, re-reading the token each time; a 401 is retried too, since the token may have been read just before the new service replaced it. These retries are connection attempts during an outage, not reads of the store. The 30 s window can be shortened for tests with `AGENT_OFFICE_RECONNECT_MS` (a timing override, read in every build). `--timeout` counts from the start and applies throughout, reconnects included, so whichever ends first decides.
+
 ### D7. Launchd and Status (Task 7)
 
 **Interfaces:**

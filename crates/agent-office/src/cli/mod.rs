@@ -1,0 +1,175 @@
+//! The agent commands: `publish`, `state`, `answer`, `take`, `wait` and
+//! `answers`.
+//!
+//! Every command writes JSON lines with snake_case fields on stdout and
+//! exits 0 on success, 1 on a service error (5xx), 2 on a usage error,
+//! 3 when the service refuses (its `{code, detail}` on stderr) and 4 when
+//! the service can't be reached.
+
+pub mod answer;
+pub mod client;
+pub mod publish;
+pub mod state;
+pub mod take;
+pub mod wait;
+
+use std::io::{Read, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use clap::{Args, Subcommand};
+use serde_json::{Value, json};
+
+use crate::paths;
+use client::Client;
+
+/// The commands agents and hooks run.
+#[derive(Subcommand)]
+pub enum AgentCommand {
+    /// Publish a page, or a new version of one.
+    Publish(publish::PublishArgs),
+    /// Apply a JSON merge patch to a page's live state.
+    State(state::StateArgs),
+    /// Submit an answer, message or comment to a page (never person-made).
+    Answer(answer::AnswerArgs),
+    /// Take the session's held answers: print them, then mark them taken.
+    Take(take::TakeArgs),
+    /// Wait until the session has held answers, without taking them.
+    Wait(wait::WaitArgs),
+    /// Show how many answers the session has held, and on which pages.
+    Answers(answer::AnswersArgs),
+}
+
+/// Why a command failed, and so its exit code.
+#[derive(Debug)]
+pub enum CliError {
+    /// Exit 2: bad arguments or missing context.
+    Usage(String),
+    /// Exit 3: the service refused the request (a 4xx reply).
+    Refused(Value),
+    /// Exit 1: the service failed (a 5xx reply).
+    Service(Value),
+    /// Exit 4: the service can't be reached.
+    Unreachable(String),
+    /// Exit 1: the output couldn't be written.
+    Output(String),
+}
+
+impl CliError {
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            CliError::Service(_) | CliError::Output(_) => 1,
+            CliError::Usage(_) => 2,
+            CliError::Refused(_) => 3,
+            CliError::Unreachable(_) => 4,
+        }
+    }
+
+    /// What goes on stderr: plain text for a usage error, else JSON.
+    fn report(&self) -> String {
+        match self {
+            CliError::Usage(message) => format!("error: {message}"),
+            CliError::Refused(value) | CliError::Service(value) => value.to_string(),
+            CliError::Unreachable(detail) => {
+                json!({"code": "unreachable", "detail": detail}).to_string()
+            }
+            CliError::Output(detail) => json!({"code": "output", "detail": detail}).to_string(),
+        }
+    }
+}
+
+/// The session option shared by the commands that need one.
+#[derive(Args)]
+pub struct SessionArg {
+    /// The session id; defaults to `CLAUDE_CODE_SESSION_ID`.
+    #[arg(long)]
+    session: Option<String>,
+}
+
+impl SessionArg {
+    /// `--session`, else `CLAUDE_CODE_SESSION_ID`, else a usage error.
+    pub fn resolve(&self) -> Result<String, CliError> {
+        self.session
+            .clone()
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                std::env::var("CLAUDE_CODE_SESSION_ID")
+                    .ok()
+                    .filter(|s| !s.is_empty())
+            })
+            .ok_or_else(|| CliError::Usage("no session id".into()))
+    }
+}
+
+/// Runs one agent command and returns its exit code.
+pub fn run(command: AgentCommand) -> ExitCode {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(e) => return fail(&CliError::Output(e.to_string())),
+    };
+    match runtime.block_on(dispatch(command)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => fail(&e),
+    }
+}
+
+fn fail(e: &CliError) -> ExitCode {
+    eprintln!("{}", e.report());
+    ExitCode::from(e.exit_code())
+}
+
+async fn dispatch(command: AgentCommand) -> Result<(), CliError> {
+    let home = paths::home().map_err(|e| CliError::Usage(e.to_string()))?;
+    let client = Client::new(&home)?;
+    match command {
+        AgentCommand::Publish(args) => publish::run(args, &client).await,
+        AgentCommand::State(args) => state::run(args, &client).await,
+        AgentCommand::Answer(args) => answer::run(args, &client).await,
+        AgentCommand::Take(args) => take::run(args, &client).await,
+        AgentCommand::Wait(args) => wait::run(args, &client).await,
+        AgentCommand::Answers(args) => answer::run_answers(args, &client).await,
+    }
+}
+
+/// Reads JSON from a file, or from stdin for `-`.
+pub fn read_json(source: &str, option: &str) -> Result<Value, CliError> {
+    let text = if source == "-" {
+        let mut text = String::new();
+        std::io::stdin()
+            .read_to_string(&mut text)
+            .map_err(|e| CliError::Usage(format!("{option}: can't read stdin: {e}")))?;
+        text
+    } else {
+        std::fs::read_to_string(source)
+            .map_err(|e| CliError::Usage(format!("{option}: can't read {source}: {e}")))?
+    };
+    serde_json::from_str(&text).map_err(|e| CliError::Usage(format!("{option}: not JSON: {e}")))
+}
+
+/// The folder the agent works in: the current directory.
+pub fn folder() -> Result<PathBuf, CliError> {
+    std::env::current_dir()
+        .map_err(|e| CliError::Usage(format!("can't read the current directory: {e}")))
+}
+
+/// `CLAUDE_CONFIG_DIR`, else `~/.claude`.
+pub fn config_dir() -> Result<PathBuf, CliError> {
+    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
+        return Ok(PathBuf::from(dir));
+    }
+    std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .map(|h| PathBuf::from(h).join(".claude"))
+        .ok_or_else(|| CliError::Usage("neither CLAUDE_CONFIG_DIR nor HOME is set".into()))
+}
+
+/// Writes one JSON line to stdout and flushes it.
+pub fn emit(value: &Value) -> Result<(), CliError> {
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{value}")
+        .and_then(|()| out.flush())
+        .map_err(|e| CliError::Output(e.to_string()))
+}
