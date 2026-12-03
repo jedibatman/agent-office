@@ -109,7 +109,7 @@ Every type SHALL accept the optional common fields `summary` (light Markdown), `
 - **THEN** the publish succeeds, validation treats those fields as their defaults, and the stored data reads back exactly as published
 
 ### Requirement: Size and Structure Limits
-Page data and page state SHALL each be at most 512 KiB, with JSON depth at most 32 and at most 20,000 JSON nodes. Depth and node count SHALL be checked before typed parsing. Data or state over a limit SHALL be refused with `TooLarge{what}`, where `what` is `bytes`, `depth` or `nodes`, and nothing SHALL be partly written.
+Page data and page state SHALL each be at most 512 KiB, with JSON depth at most 32 and at most 20,000 JSON nodes. Depth and node count SHALL be checked before typed parsing, and depth SHALL also be checked on raw JSON text before it is parsed at all. Data or state over a limit SHALL be refused with `TooLarge{what}`, where `what` is `bytes`, `depth` or `nodes`, and nothing SHALL be partly written.
 
 #### Scenario: Data over 512 KiB (`rejects_data_over_512_kib_without_partial_write`)
 - **WHEN** an agent publishes data larger than 512 KiB
@@ -118,6 +118,10 @@ Page data and page state SHALL each be at most 512 KiB, with JSON depth at most 
 #### Scenario: Depth over 32 (`rejects_depth_over_32`)
 - **WHEN** an agent publishes data nested deeper than 32 levels
 - **THEN** the publish fails with `TooLarge{what:"depth"}` and nothing is written
+
+#### Scenario: Depth in raw text (`text_depth_scan_skips_strings`)
+- **WHEN** raw JSON text is nested past the limit, or holds brackets only inside strings
+- **THEN** the first is refused with `TooLarge{what:"depth"}` before parsing, and the second passes
 
 #### Scenario: State over 512 KiB (`rejects_state_over_512_kib`)
 - **WHEN** an agent seeds or patches state so it would be larger than 512 KiB

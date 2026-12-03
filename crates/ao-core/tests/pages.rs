@@ -1289,3 +1289,23 @@ fn state_seed_with_explicit_nulls_uses_defaults() {
         json!({"items": {"k": work_row("w")}})
     );
 }
+
+#[test]
+fn text_depth_scan_skips_strings() {
+    let ok = |text: &str, max| shapes::check_text_depth(text.as_bytes(), max).is_ok();
+    assert!(ok(r#"[1]"#, 1));
+    assert!(!ok(r#"[[1]]"#, 1));
+    assert!(!ok(r#"{"a": {"b": 1}}"#, 1));
+    // Brackets in strings, after escaped quotes and backslashes, don't count.
+    assert!(ok(r#"["[[[{{{"]"#, 1));
+    assert!(ok(r#"["a\"[[[["]"#, 1));
+    assert!(ok(r#"["a\\", "b"]"#, 1));
+    assert!(!ok(r#"["a\\", ["b"]]"#, 1));
+    // Exactly the limit passes; one more is refused.
+    let deep = |n: usize| format!("{}1{}", "[".repeat(n), "]".repeat(n));
+    assert!(ok(&deep(shapes::MAX_DEPTH), shapes::MAX_DEPTH));
+    assert!(matches!(
+        shapes::check_text_depth(deep(200).as_bytes(), shapes::MAX_DEPTH),
+        Err(Error::TooLarge { what: "depth" })
+    ));
+}

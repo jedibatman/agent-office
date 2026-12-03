@@ -35,6 +35,10 @@ Every command SHALL write JSON lines with snake_case fields on stdout and exit 0
 - **WHEN** the service refuses a command's request
 - **THEN** the command exits 3 and writes `{code}` on stderr
 
+#### Scenario: Deep input (`deep_input_is_too_large`)
+- **WHEN** `--data`, `--state`, `--patch` or `--anchor` input is nested 200 levels deep
+- **THEN** the command exits 3 with `{"code": "too_large", "detail": "too_large: depth"}` and sends nothing
+
 #### Scenario: Usage error lists choices (`invalid_type_exits_2_with_choices`)
 - **WHEN** `publish` gets an unknown `--type`
 - **THEN** it exits 2 and lists the valid types

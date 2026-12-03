@@ -677,6 +677,76 @@ fn relative_home_exits_2() {
     assert!(err.contains("rel/home"), "{err}");
 }
 
+fn nested(levels: usize) -> Value {
+    let mut v = json!(1);
+    for _ in 0..levels {
+        v = Value::Array(vec![v]);
+    }
+    v
+}
+
+#[test]
+fn deep_input_is_too_large() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let deep = json!({"x": nested(200)}).to_string();
+    let deep_file = write_json(svc.tmp(), "deep.json", &json!({"x": nested(200)}));
+    let runs: [&[&str]; 4] = [
+        &[
+            "publish", "--id", "p2", "--type", "checks", "--title", "T", "--data", "-",
+        ],
+        &[
+            "publish", "--id", "p2", "--type", "checks", "--title", "T", "--data", &deep_file,
+            "--state", "-",
+        ],
+        &[
+            "answer",
+            "p1",
+            "--version",
+            "1",
+            "--kind",
+            "message",
+            "--data",
+            "-",
+        ],
+        &["state", "p1", "--patch", "-"],
+    ];
+    for args in runs {
+        let output = cli(&svc)
+            .args(args)
+            .write_stdin(deep.clone())
+            .assert()
+            .code(3)
+            .get_output()
+            .clone();
+        let err: Value = serde_json::from_slice(&output.stderr)
+            .unwrap_or_else(|_| panic!("{args:?}: {}", String::from_utf8_lossy(&output.stderr)));
+        assert_eq!(
+            err,
+            json!({"code": "too_large", "detail": "too_large: depth"}),
+            "{args:?}"
+        );
+    }
+    let anchor_file = write_json(svc.tmp(), "anchor.json", &json!({"x": nested(200)}));
+    cli(&svc)
+        .args([
+            "answer",
+            "p1",
+            "--version",
+            "1",
+            "--kind",
+            "comment",
+            "--data",
+            "-",
+            "--anchor",
+            &anchor_file,
+        ])
+        .write_stdin(json!({"text": "t"}).to_string())
+        .assert()
+        .code(3);
+    assert_eq!(svc.get("/pages").body["pages"].as_array().unwrap().len(), 1);
+}
+
 #[test]
 fn unreachable_service_exits_4() {
     let mut svc = Service::start();

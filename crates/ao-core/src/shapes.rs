@@ -104,6 +104,41 @@ pub fn check_structure(value: &Value) -> Result<(), Error> {
     walk(value, 0, &mut 0)
 }
 
+/// Checks the nesting of arrays and objects in raw JSON text, before any
+/// parser runs, so deep input gets `TooLarge{what:"depth"}` rather than
+/// serde's own recursion error (at 128 levels). Brackets inside strings,
+/// escaped quotes included, don't count. Malformed text is left to the
+/// parser.
+pub fn check_text_depth(text: &[u8], max: usize) -> Result<(), Error> {
+    let mut depth = 0usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    for &b in text {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > max {
+                    return Err(Error::TooLarge { what: "depth" });
+                }
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Checks depth, node count and size, and returns the compact JSON text to
 /// store.
 pub fn encode(value: &Value) -> Result<String, Error> {

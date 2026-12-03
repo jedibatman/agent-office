@@ -73,11 +73,19 @@ The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /
 - **THEN** it receives a `PageChanged` envelope
 
 ### Requirement: Error Shape
-Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowercase code and `detail` never contains page data.
+Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowercase code and `detail` never contains page data. A data path in `detail` SHALL be cut to 200 characters. A body nested past the depth limit SHALL get `TooLarge{what:"depth"}` before it is parsed.
 
 #### Scenario: Stable error codes (`error_codes_are_stable`)
 - **WHEN** each error variant (`NotFound`, `Exists`, `TooLarge`, `InvalidData`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `VersionGone`, `LeaseLost`, `BadTransition`, `RunOpen`, `SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) is mapped
 - **THEN** each maps to a fixed lowercase code string
+
+#### Scenario: Deep body (`deep_json_is_too_large_over_socket`)
+- **WHEN** a request body is nested 200 levels deep, past the parser's own limit
+- **THEN** it gets 413 `too_large` with detail `too_large: depth`, while data at exactly 32 levels still passes the depth check
+
+#### Scenario: Long path in detail (`long_path_in_detail_is_capped`)
+- **WHEN** a refusal names a data path longer than 200 characters
+- **THEN** `detail` shows only its first 200 characters
 
 #### Scenario: Unknown page (`unknown_page_is_404_not_found`)
 - **WHEN** a client reads a page id that does not exist

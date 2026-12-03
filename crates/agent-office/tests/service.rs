@@ -502,6 +502,57 @@ fn bad_session_or_folder_is_refused_over_socket() {
     assert_eq!(reply.status, 200, "{}", reply.body);
 }
 
+fn nested(levels: usize) -> Value {
+    let mut v = json!(1);
+    for _ in 0..levels {
+        v = Value::Array(vec![v]);
+    }
+    v
+}
+
+#[test]
+fn deep_json_is_too_large_over_socket() {
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    let too_deep = |reply: Reply| {
+        assert_eq!(reply.status, 413, "{}", reply.body);
+        assert_eq!(reply.body["code"], "too_large");
+        assert_eq!(reply.body["detail"], "too_large: depth");
+    };
+    // 200 levels: far past the limit of 32, and past serde's own 128.
+    too_deep(svc.publish_page("deep", "checks", json!({"x": nested(200)}), SESSION));
+    too_deep(svc.post(
+        "/answers",
+        &json!({"page": "p", "version": 1, "kind": "message", "client_id": "c",
+                "data": {"text": nested(200)}}),
+    ));
+    too_deep(svc.patch("/pages/p/state", &json!({"x": nested(200)})));
+    // Data at exactly 32 levels passes the depth check and fails only on
+    // shape; at 33 it is too deep.
+    let reply = svc.publish_page("edge", "checks", json!({"x": nested(31)}), SESSION);
+    assert_eq!(reply.status, 422, "{}", reply.body);
+    too_deep(svc.publish_page("edge", "checks", json!({"x": nested(32)}), SESSION));
+}
+
+#[test]
+fn long_path_in_detail_is_capped() {
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    let key = "k".repeat(1000);
+    let reply = svc.patch(
+        "/pages/p/state",
+        &json!({"steps": {key: {"name": "A", "state": "maybe"}}}),
+    );
+    assert_eq!(reply.status, 422, "{}", reply.body);
+    let detail = reply.body["detail"].as_str().unwrap();
+    assert!(detail.starts_with("invalid_data: steps[\""), "{detail}");
+    assert!(
+        detail.chars().count() <= 220,
+        "{} chars",
+        detail.chars().count()
+    );
+}
+
 /// Run as a child process by `concurrent_claimers_get_each_answer_once`:
 /// claims and acks until a claim comes back empty, printing each acked id.
 #[test]

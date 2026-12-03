@@ -170,6 +170,10 @@ pub fn read_json(source: &str, option: &str) -> Result<Value, CliError> {
         std::fs::read_to_string(source)
             .map_err(|e| CliError::Usage(format!("{option}: can't read {source}: {e}")))?
     };
+    // Too deep is refused as the service would refuse it, before serde's
+    // own recursion limit can turn it into a parse error.
+    ao_core::shapes::check_text_depth(text.as_bytes(), ao_core::shapes::MAX_DEPTH)
+        .map_err(|e| CliError::Refused(json!({"code": e.code(), "detail": e.to_string()})))?;
     serde_json::from_str(&text).map_err(|e| CliError::Usage(format!("{option}: not JSON: {e}")))
 }
 

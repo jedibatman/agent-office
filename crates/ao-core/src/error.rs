@@ -65,6 +65,10 @@ impl Error {
     }
 }
 
+/// The longest data path shown in `InvalidData`'s text; a longer one (a
+/// long `steps` or `items` key, say) is cut short with an ellipsis.
+pub const MAX_SHOWN_PATH_CHARS: usize = 200;
+
 /// Shows the code plus the variant's own fields only. Inner I/O and database
 /// errors are left to `source()`, so the text never echoes page content.
 impl fmt::Display for Error {
@@ -72,6 +76,10 @@ impl fmt::Display for Error {
         let code = self.code();
         match self {
             Error::TooLarge { what } => write!(f, "{code}: {what}"),
+            Error::InvalidData { path } if path.chars().count() > MAX_SHOWN_PATH_CHARS => {
+                let shown: String = path.chars().take(MAX_SHOWN_PATH_CHARS).collect();
+                write!(f, "{code}: {shown}…")
+            }
             Error::InvalidData { path } => write!(f, "{code}: {path}"),
             Error::StaleVersion { current } => write!(f, "{code}: current {current}"),
             Error::RevisionMismatch { current } => write!(f, "{code}: current {current}"),

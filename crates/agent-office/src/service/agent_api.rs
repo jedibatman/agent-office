@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use ao_core::answers::BatchResult;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, PageId, PageType, SessionId};
-use ao_core::{Error, EventBus, PublishInput, SubmitInput};
+use ao_core::{Error, EventBus, PublishInput, SubmitInput, shapes};
 use axum::body::Bytes;
 use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
@@ -31,6 +31,11 @@ use super::store_thread::{StoreHandle, now_ms};
 /// The largest request body read. Page data and state are each limited to
 /// 512 KiB by the store; this leaves room for both plus whitespace.
 pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+
+/// The deepest request body read. Page data, state and answers sit one
+/// object inside the body, so this is one more than the store's limit,
+/// which still applies to them exactly.
+pub const MAX_BODY_DEPTH: usize = shapes::MAX_DEPTH + 1;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -179,6 +184,7 @@ fn parse_body<T: DeserializeOwned>(
         };
         ApiError::new(route, error)
     })?;
+    shapes::check_text_depth(&bytes, MAX_BODY_DEPTH).map_err(|e| ApiError::new(route, e))?;
     let de = &mut serde_json::Deserializer::from_slice(&bytes);
     serde_path_to_error::deserialize(de).map_err(|e| {
         let path = e.path().to_string();
