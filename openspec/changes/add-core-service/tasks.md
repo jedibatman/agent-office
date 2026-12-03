@@ -60,13 +60,13 @@ Review tier: T3 (the client carries the socket token; `take` drives claim, renew
 
 Review tier: T3 (installer code: launchd install and uninstall; also lock-based status).
 
-- [ ] 7.1 Write the failing tests in `crates/agent-office/tests/launchd.rs` (they never call `launchctl` and never write under the real `~/Library` or `~/.local/bin`): `plist_has_label_runatload_keepalive_throttle_and_logs` (calls the pure `launchd::render_plist(home, logs)`), `status_without_lock_holder_is_not_running` (even with a stale `service.json` whose pid has been reused), `status_with_lock_and_ping_ok_is_running`, `status_with_lock_and_slow_ping_is_running_slow`; run `cargo test -p agent-office --test launchd` and expect FAIL
-- [ ] 7.2 Implement `crates/agent-office/src/launchd.rs` and `crates/agent-office/src/cli/service.rs` per `design.md` D7 (`render_plist`, `install` with copy-to-temp-then-rename, `uninstall` that removes the plist, the `~/.local/bin` symlink only if it points to our binary, and `<home>/bin` but never the database, `run`, `status`), using `std::process::Command` for `launchctl`; verify `cargo test -p agent-office --test launchd` passes
+- [x] 7.1 Write the failing tests in `crates/agent-office/tests/launchd.rs` (they never call `launchctl` and never write under the real `~/Library` or `~/.local/bin`): `plist_has_label_runatload_keepalive_throttle_and_logs` (calls the pure `launchd::render_plist(home, logs)`), `status_without_lock_holder_is_not_running` (even with a stale `service.json` whose pid has been reused), `status_with_lock_and_ping_ok_is_running`, `status_with_lock_and_slow_ping_is_running_slow`; run `cargo test -p agent-office --test launchd` and expect FAIL
+- [x] 7.2 Implement `crates/agent-office/src/launchd.rs` and `crates/agent-office/src/cli/service.rs` per `design.md` D7 (`render_plist`, `install` with copy-to-temp-then-rename, `uninstall` that removes the plist, the `~/.local/bin` symlink only if it points to our binary, and `<home>/bin` but never the database, `run`, `status`), using `std::process::Command` for `launchctl`; verify `cargo test -p agent-office --test launchd` passes
 - [ ] 7.3 Code-review check (no automated test): install writes the binary to a temp file in `<home>/bin/` and renames it into place, and uninstall leaves a `~/.local/bin/agent-office` symlink that points elsewhere; record the reviewer's confirmation
 - [ ] 7.4 Manual verification: `cargo build --release`, then `target/release/agent-office service install`; verify `service status` says "running"; run `service install` a second time (manual check: install twice) and verify it succeeds with one running service
 - [ ] 7.5 Manual verification: publish an options page from the adapted fixture in `crates/ao-core/tests/fixtures/options.json`; run `agent-office wait --timeout 60` in a second shell; run `agent-office answer …`; verify the `wait` exits with `{"held":1}` and `take` prints the answer once
 - [ ] 7.6 Manual verification: uninstall; verify `service status` says "not running", the plist, the `~/.local/bin/agent-office` symlink and `<home>/bin` are gone, and the database is still in the home
-- [ ] 7.7 Commit "Add launchd install and status"
+- [x] 7.7 Commit "Add launchd install and status"
 
 ## 8. M1 Acceptance
 

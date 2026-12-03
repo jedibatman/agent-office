@@ -1,5 +1,5 @@
 //! The agent commands: `publish`, `state`, `answer`, `take`, `wait` and
-//! `answers`.
+//! `answers`; the `service` commands live in [`service`].
 //!
 //! Every command writes JSON lines with snake_case fields on stdout and
 //! exits 0 on success, 1 on a service error (5xx), 2 on a usage error,
@@ -9,6 +9,7 @@
 pub mod answer;
 pub mod client;
 pub mod publish;
+pub mod service;
 pub mod state;
 pub mod take;
 pub mod wait;

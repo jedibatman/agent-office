@@ -1,0 +1,185 @@
+//! `agent-office service run | install | uninstall | status`.
+//!
+//! `run` runs the service in the foreground. The others print one JSON line
+//! on stdout and exit 0. Any failure prints `{code, detail}` on stderr and
+//! exits 1.
+
+use std::path::Path;
+use std::process::ExitCode;
+use std::time::Duration;
+
+use ao_core::Error;
+use clap::Subcommand;
+use serde::Serialize;
+use serde_json::json;
+
+use super::client::Client;
+use super::{CliError, warn};
+use crate::launchd::{self, SystemLaunchctl, Targets};
+use crate::paths::{self, ServiceInfo};
+use crate::service::lock;
+
+/// How long `status` gives `/ping` to answer.
+pub const PING_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Subcommand)]
+pub enum ServiceCommand {
+    /// Run the service in the foreground.
+    Run,
+    /// Install the service as a LaunchAgent and start it (safe to repeat).
+    Install,
+    /// Stop the LaunchAgent and remove it; your pages and answers are kept.
+    Uninstall,
+    /// Show whether the service is running.
+    Status,
+}
+
+/// Whether the service is alive, and if so whether it answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum State {
+    #[serde(rename = "running")]
+    Running,
+    #[serde(rename = "running (slow)")]
+    RunningSlow,
+    #[serde(rename = "not running")]
+    NotRunning,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Status {
+    pub state: State,
+    /// From `service.json`, for display only; `None` when not running.
+    pub pid: Option<u32>,
+}
+
+/// Runs one `service` subcommand and returns its exit code.
+pub fn run(command: ServiceCommand) -> ExitCode {
+    let result = match command {
+        ServiceCommand::Run => return run_foreground(),
+        ServiceCommand::Install => install(),
+        ServiceCommand::Uninstall => uninstall(),
+        ServiceCommand::Status => status_command(),
+    };
+    match result {
+        Ok(line) => match super::emit(&line) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::from(1),
+        },
+        Err(e) => {
+            warn(&error_line(&e));
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// `service run`: the service in the foreground, logging to stderr.
+fn run_foreground() -> ExitCode {
+    init_logs();
+    match paths::home().and_then(|home| crate::service::run(&home)) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!(code = e.code(), "service stopped");
+            warn(&error_line(&e));
+            ExitCode::from(1)
+        }
+    }
+}
+
+/// Logs go to stderr, which launchd sends to the logs folder.
+fn init_logs() {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_target(false)
+        .with_max_level(tracing::Level::INFO)
+        .init();
+}
+
+fn install() -> Result<serde_json::Value, Error> {
+    let targets = Targets::from_env()?;
+    let source = std::env::current_exe()?;
+    let path_var = std::env::var_os("PATH");
+    let report = launchd::install(
+        &targets,
+        &source,
+        path_var.as_deref(),
+        &mut SystemLaunchctl::for_current_user(),
+    )?;
+    for warning in &report.warnings {
+        warn(&json!({ "warning": warning }).to_string());
+    }
+    Ok(serde_json::to_value(&report).map_err(std::io::Error::other)?)
+}
+
+fn uninstall() -> Result<serde_json::Value, Error> {
+    let targets = Targets::from_env()?;
+    let report = launchd::uninstall(&targets, &mut SystemLaunchctl::for_current_user())?;
+    Ok(serde_json::to_value(&report).map_err(std::io::Error::other)?)
+}
+
+fn status_command() -> Result<serde_json::Value, Error> {
+    let home = paths::home()?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let status = runtime.block_on(status(&home, ping_timeout()))?;
+    Ok(serde_json::to_value(&status).map_err(std::io::Error::other)?)
+}
+
+/// `AGENT_OFFICE_PING_TIMEOUT_MS` (a test-only timing override, read in
+/// every build), else 10 s.
+fn ping_timeout() -> Duration {
+    std::env::var("AGENT_OFFICE_PING_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map_or(PING_TIMEOUT, Duration::from_millis)
+}
+
+/// The service's status on `home`.
+///
+/// Liveness comes from the lock alone: if a try-lock on `service.lock`
+/// fails, the service holds it and is alive, and status never says "not
+/// running". Then `/ping` gets `ping_timeout`: any reply means "running";
+/// no reply in time, or no connection at all (a service still starting, or
+/// stalled), means "running (slow)". The pid in `service.json` is only
+/// shown, never trusted, since it may belong to another process by now.
+pub async fn status(home: &Path, ping_timeout: Duration) -> Result<Status, Error> {
+    if !lock::is_held(&paths::lock_path(home))? {
+        return Ok(Status {
+            state: State::NotRunning,
+            pid: None,
+        });
+    }
+    let pid = std::fs::read(paths::service_json_path(home))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<ServiceInfo>(&bytes).ok())
+        .map(|info| info.pid);
+    let answered = match Client::new(home) {
+        Ok(client) => match client.ping(ping_timeout).await {
+            Ok(_) | Err(CliError::Refused(_) | CliError::Service(_)) => true,
+            Err(_) => false,
+        },
+        Err(_) => false,
+    };
+    let state = if answered {
+        State::Running
+    } else {
+        State::RunningSlow
+    };
+    Ok(Status { state, pid })
+}
+
+/// `{code, detail}` for a failed command. These errors never involve page
+/// content, so the detail includes the underlying cause.
+fn error_line(e: &Error) -> String {
+    let detail = match (e, std::error::Error::source(e)) {
+        (Error::SocketPathTooLong { len, max }, _) => {
+            format!("the socket path is {len} bytes; the limit is {max}")
+        }
+        (Error::AlreadyRunning, _) => "another service holds the lock on this home".to_owned(),
+        (_, Some(cause)) => format!("{e}: {cause}"),
+        (_, None) => e.to_string(),
+    };
+    json!({"code": e.code(), "detail": detail}).to_string()
+}

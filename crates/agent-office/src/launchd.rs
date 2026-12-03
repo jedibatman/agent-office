@@ -1,0 +1,399 @@
+//! The launchd install: a per-user LaunchAgent that keeps
+//! `agent-office service run` going, and the copy of the binary it runs.
+//!
+//! Every path install and uninstall touch comes from a [`Targets`], and
+//! every `launchctl` call goes through the [`Launchctl`] trait, so tests run
+//! both against a temporary folder and a fake.
+
+use std::ffi::OsStr;
+use std::fs;
+use std::io;
+use std::os::unix::fs::{PermissionsExt, symlink};
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use ao_core::Error;
+use serde::Serialize;
+
+use crate::paths;
+
+/// The launchd label.
+pub const LABEL: &str = "local.agent-office";
+/// Seconds launchd waits before starting the service again after it exits.
+pub const THROTTLE_SECS: u32 = 10;
+
+const BIN_NAME: &str = "agent-office";
+/// One log file for stdout and stderr; the service logs to stderr only.
+const LOG_NAME: &str = "service.log";
+
+/// Where install and uninstall read and write.
+#[derive(Debug, Clone)]
+pub struct Targets {
+    /// The service home. Install adds `bin/` to it; nothing else in it is
+    /// ever touched.
+    pub home: PathBuf,
+    /// The logs folder, `~/Library/Logs/agent-office`.
+    pub logs: PathBuf,
+    /// `~/Library/LaunchAgents`.
+    pub launch_agents: PathBuf,
+    /// `~/.local/bin`.
+    pub local_bin: PathBuf,
+}
+
+impl Targets {
+    /// The real targets: the home from [`paths::home`] and the rest under
+    /// the user's `HOME`.
+    pub fn from_env() -> Result<Self, Error> {
+        let user = paths::user_home()?;
+        Ok(Self {
+            home: paths::home()?,
+            logs: user.join("Library/Logs/agent-office"),
+            launch_agents: user.join("Library/LaunchAgents"),
+            local_bin: user.join(".local/bin"),
+        })
+    }
+
+    /// `<home>/bin`.
+    pub fn bin_dir(&self) -> PathBuf {
+        self.home.join("bin")
+    }
+
+    /// `<home>/bin/agent-office`, the binary launchd runs.
+    pub fn binary(&self) -> PathBuf {
+        self.bin_dir().join(BIN_NAME)
+    }
+
+    /// `~/Library/LaunchAgents/local.agent-office.plist`.
+    pub fn plist(&self) -> PathBuf {
+        self.launch_agents.join(format!("{LABEL}.plist"))
+    }
+
+    /// `~/.local/bin/agent-office`, the symlink that puts the bare name on
+    /// `PATH`.
+    pub fn link(&self) -> PathBuf {
+        self.local_bin.join(BIN_NAME)
+    }
+}
+
+/// The `launchctl` calls install and uninstall make.
+pub trait Launchctl {
+    /// Stops and unloads the service. Fails when it isn't loaded.
+    fn bootout(&mut self) -> io::Result<()>;
+    /// Loads the plist and, through RunAtLoad, starts the service.
+    fn bootstrap(&mut self, plist: &Path) -> io::Result<()>;
+}
+
+/// The real `launchctl`, in the user's GUI domain. Arguments go on the
+/// command line one by one, never through a shell.
+pub struct SystemLaunchctl {
+    domain: String,
+}
+
+impl SystemLaunchctl {
+    pub fn new(uid: u32) -> Self {
+        Self {
+            domain: format!("gui/{uid}"),
+        }
+    }
+
+    /// The domain for the current user.
+    pub fn for_current_user() -> Self {
+        // SAFETY: getuid has no preconditions and cannot fail.
+        Self::new(unsafe { libc::getuid() })
+    }
+}
+
+impl Launchctl for SystemLaunchctl {
+    /// `launchctl bootout gui/<uid>/local.agent-office`
+    fn bootout(&mut self) -> io::Result<()> {
+        let mut cmd = Command::new("launchctl");
+        cmd.arg("bootout").arg(format!("{}/{LABEL}", self.domain));
+        run_launchctl(cmd, "bootout")
+    }
+
+    /// `launchctl bootstrap gui/<uid> <plist>`
+    fn bootstrap(&mut self, plist: &Path) -> io::Result<()> {
+        let mut cmd = Command::new("launchctl");
+        cmd.arg("bootstrap").arg(&self.domain).arg(plist);
+        run_launchctl(cmd, "bootstrap")
+    }
+}
+
+fn run_launchctl(mut cmd: Command, verb: &str) -> io::Result<()> {
+    let out = cmd.stdin(Stdio::null()).output()?;
+    if out.status.success() {
+        return Ok(());
+    }
+    Err(io::Error::other(format!(
+        "launchctl {verb} failed ({}): {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr).trim()
+    )))
+}
+
+/// The LaunchAgent plist for a service on `home`, logging to `logs`.
+///
+/// It runs `<home>/bin/agent-office service run` at load and keeps it
+/// alive, at most once every 10 s. `AGENT_OFFICE_HOME` is set to `home`, so
+/// a service installed for a home other than the default runs on that home.
+pub fn render_plist(home: &Path, logs: &Path) -> String {
+    let binary = home.join("bin").join(BIN_NAME);
+    let log = logs.join(LOG_NAME);
+    let s = |p: &Path| xml_escape(&p.to_string_lossy());
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>{label}</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>{binary}</string>
+		<string>service</string>
+		<string>run</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>AGENT_OFFICE_HOME</key>
+		<string>{home}</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>ThrottleInterval</key>
+	<integer>{throttle}</integer>
+	<key>StandardOutPath</key>
+	<string>{log}</string>
+	<key>StandardErrorPath</key>
+	<string>{log}</string>
+</dict>
+</plist>
+"#,
+        label = LABEL,
+        binary = s(&binary),
+        home = s(home),
+        throttle = THROTTLE_SECS,
+        log = s(&log),
+    )
+}
+
+fn xml_escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// What install found at `~/.local/bin/agent-office`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkOutcome {
+    /// Nothing was there; the symlink was made.
+    Created,
+    /// Our symlink was already there.
+    AlreadyOurs,
+    /// Something else was there, and it was left alone.
+    LeftAlone,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InstallReport {
+    pub binary: PathBuf,
+    pub plist: PathBuf,
+    pub link: LinkOutcome,
+    /// Printed on stderr, not part of the JSON line.
+    #[serde(skip)]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct UninstallReport {
+    /// What was removed, in order.
+    pub removed: Vec<PathBuf>,
+    /// What was found at our paths but isn't ours, so was kept.
+    pub left_alone: Vec<PathBuf>,
+}
+
+/// Installs the service from the binary at `source`. Safe to run again.
+///
+/// 1. Copies `source` to a temp file in `<home>/bin/` and renames it into
+///    place as `<home>/bin/agent-office`, so a running binary is never
+///    overwritten in place.
+/// 2. Symlinks `~/.local/bin/agent-office` to it, unless something else is
+///    already there, which is left alone with a warning. Warns too when
+///    `~/.local/bin` isn't on `path_var`.
+/// 3. Writes the plist (temp file and rename), then boots out any loaded
+///    service (errors ignored) and bootstraps the plist.
+pub fn install(
+    t: &Targets,
+    source: &Path,
+    path_var: Option<&OsStr>,
+    launchctl: &mut dyn Launchctl,
+) -> Result<InstallReport, Error> {
+    fs::create_dir_all(&t.home)?;
+    fs::set_permissions(&t.home, fs::Permissions::from_mode(0o700))?;
+    fs::create_dir_all(t.bin_dir())?;
+    let binary = t.binary();
+    let bytes = fs::read(source)?;
+    paths::write_atomic(&binary, &bytes, 0o755)?;
+
+    let mut warnings = Vec::new();
+    fs::create_dir_all(&t.local_bin)?;
+    let link = link_binary(&t.link(), &binary)?;
+    if link == LinkOutcome::LeftAlone {
+        warnings.push(format!(
+            "{} is not a link to {}; it was left alone, so `agent-office` on PATH may run something else",
+            t.link().display(),
+            binary.display()
+        ));
+    }
+    if !on_path(&t.local_bin, path_var) {
+        warnings.push(format!(
+            "{} is not on PATH; hooks run the bare name `agent-office`",
+            t.local_bin.display()
+        ));
+    }
+
+    fs::create_dir_all(&t.logs)?;
+    fs::create_dir_all(&t.launch_agents)?;
+    let plist = t.plist();
+    paths::write_atomic(&plist, render_plist(&t.home, &t.logs).as_bytes(), 0o644)?;
+    // Not loaded is fine: this may be the first install.
+    let _ = launchctl.bootout();
+    launchctl.bootstrap(&plist)?;
+    Ok(InstallReport {
+        binary,
+        plist,
+        link,
+        warnings,
+    })
+}
+
+/// Uninstalls the service: boots it out (errors ignored, since it may not
+/// be loaded), then removes the plist, the `~/.local/bin/agent-office`
+/// symlink only if it points to `<home>/bin/agent-office`, and `<home>/bin`.
+/// Nothing else in the home, the database included, is ever removed.
+pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<UninstallReport, Error> {
+    let _ = launchctl.bootout();
+    let mut report = UninstallReport::default();
+
+    let plist = t.plist();
+    match fs::remove_file(&plist) {
+        Ok(()) => report.removed.push(plist),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+
+    let link = t.link();
+    match fs::symlink_metadata(&link) {
+        Ok(meta) if meta.file_type().is_symlink() && points_to(&link, &t.binary()) => {
+            fs::remove_file(&link)?;
+            report.removed.push(link);
+        }
+        Ok(_) => report.left_alone.push(link),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+
+    // `remove_dir_all` doesn't follow a symlink here: if `<home>/bin` were
+    // one, only the link would go.
+    let bin = t.bin_dir();
+    match fs::remove_dir_all(&bin) {
+        Ok(()) => report.removed.push(bin),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    Ok(report)
+}
+
+/// Makes `link` a symlink to `binary` when nothing is there. Anything that
+/// is there and isn't already our symlink is left alone.
+fn link_binary(link: &Path, binary: &Path) -> io::Result<LinkOutcome> {
+    match fs::symlink_metadata(link) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            symlink(binary, link)?;
+            Ok(LinkOutcome::Created)
+        }
+        Err(e) => Err(e),
+        Ok(meta) if meta.file_type().is_symlink() && points_to(link, binary) => {
+            Ok(LinkOutcome::AlreadyOurs)
+        }
+        Ok(_) => Ok(LinkOutcome::LeftAlone),
+    }
+}
+
+/// Whether the symlink at `link` points to `binary`: its target, resolved
+/// against the link's folder when relative, is the same path once `.` and
+/// `..` are folded, or resolves to the same file.
+fn points_to(link: &Path, binary: &Path) -> bool {
+    let Ok(target) = fs::read_link(link) else {
+        return false;
+    };
+    let target = match link.parent() {
+        Some(dir) if target.is_relative() => dir.join(target),
+        _ => target,
+    };
+    if fold(&target) == fold(binary) {
+        return true;
+    }
+    matches!(
+        (fs::canonicalize(&target), fs::canonicalize(binary)),
+        (Ok(a), Ok(b)) if a == b
+    )
+}
+
+/// Folds `.` and `..` out of a path without touching the file system.
+fn fold(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push(part);
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Whether `dir` is one of the folders in a `PATH` value.
+fn on_path(dir: &Path, path_var: Option<&OsStr>) -> bool {
+    path_var.is_some_and(|p| std::env::split_paths(p).any(|d| d == dir))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fold_removes_dot_and_dot_dot() {
+        assert_eq!(fold(Path::new("/a/b/./../c")), Path::new("/a/c"));
+        assert_eq!(fold(Path::new("/a/b/c/../../d")), Path::new("/a/d"));
+    }
+
+    #[test]
+    fn on_path_matches_whole_entries() {
+        let dir = Path::new("/u/.local/bin");
+        assert!(on_path(dir, Some(OsStr::new("/bin:/u/.local/bin/"))));
+        assert!(!on_path(dir, Some(OsStr::new("/bin:/u/.local/bin2"))));
+        assert!(!on_path(dir, None));
+    }
+
+    #[test]
+    fn system_launchctl_uses_the_gui_domain() {
+        assert_eq!(SystemLaunchctl::new(501).domain, "gui/501");
+    }
+}

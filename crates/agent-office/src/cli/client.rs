@@ -58,12 +58,21 @@ impl Client {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, CliError> {
-        match self.call_once(method.clone(), path, body).await {
+        match self
+            .call_once(method.clone(), path, body, REQUEST_TIMEOUT)
+            .await
+        {
             Err(CliError::Refused(v)) if v["code"] == "unauthorized" => {
-                self.call_once(method, path, body).await
+                self.call_once(method, path, body, REQUEST_TIMEOUT).await
             }
             result => result,
         }
+    }
+
+    /// One `GET /ping` that must finish within `limit`, without the 401
+    /// retry: any reply at all shows the service is answering.
+    pub async fn ping(&self, limit: Duration) -> Result<Value, CliError> {
+        self.call_once(Method::GET, "/ping", None, limit).await
     }
 
     async fn call_once(
@@ -71,6 +80,7 @@ impl Client {
         method: Method,
         path: &str,
         body: Option<&Value>,
+        limit: Duration,
     ) -> Result<Value, CliError> {
         let exchange = async {
             let response = self.send(method, path, body).await?;
@@ -83,9 +93,9 @@ impl Client {
                 .to_bytes();
             classify(status, &bytes)
         };
-        tokio::time::timeout(REQUEST_TIMEOUT, exchange)
+        tokio::time::timeout(limit, exchange)
             .await
-            .map_err(|_| CliError::Unreachable("no reply within 10 s".into()))?
+            .map_err(|_| CliError::Unreachable(format!("no reply within {limit:?}")))?
     }
 
     /// Opens `GET /events` and returns once the reply head has arrived, so

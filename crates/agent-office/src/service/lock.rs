@@ -29,3 +29,16 @@ pub fn acquire(path: &Path) -> Result<ServiceLock, Error> {
         Err(Error::AlreadyRunning)
     }
 }
+
+/// Whether a service holds the lock: a non-blocking shared try-lock on
+/// `service.lock` fails while the service holds it exclusively. A missing
+/// lock file means no service has started on this home. The probe never
+/// creates the file and lets go at once.
+pub fn is_held(path: &Path) -> std::io::Result<bool> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    Ok(!FileExt::try_lock_shared(&file)?)
+}

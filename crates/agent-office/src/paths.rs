@@ -5,7 +5,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use ao_core::Error;
@@ -22,10 +22,15 @@ pub fn home() -> Result<PathBuf, Error> {
     if let Some(home) = std::env::var_os("AGENT_OFFICE_HOME").filter(|h| !h.is_empty()) {
         return Ok(PathBuf::from(home));
     }
-    let user = std::env::var_os("HOME")
+    Ok(user_home()?.join("Library/Application Support/agent-office"))
+}
+
+/// The user's own home folder, from `HOME`.
+pub fn user_home() -> Result<PathBuf, Error> {
+    std::env::var_os("HOME")
         .filter(|h| !h.is_empty())
-        .ok_or_else(|| Error::Io(std::io::Error::other("HOME is not set")))?;
-    Ok(PathBuf::from(user).join("Library/Application Support/agent-office"))
+        .map(PathBuf::from)
+        .ok_or_else(|| Error::Io(std::io::Error::other("HOME is not set")))
 }
 
 /// The socket path, refused with `SocketPathTooLong` when it is longer than
@@ -70,6 +75,12 @@ pub struct ServiceInfo {
 /// folder first, then renamed into place, so a reader never sees a partial
 /// file.
 pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_atomic(path, bytes, 0o600)
+}
+
+/// Writes `bytes` to `path` with `mode`, through a temp file in the same
+/// folder that is renamed into place.
+pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
     let name = path
         .file_name()
         .ok_or_else(|| std::io::Error::other("path has no file name"))?;
@@ -83,8 +94,10 @@ pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
-            .mode(0o600)
+            .mode(mode)
             .open(&tmp)?;
+        // The mode given to open is narrowed by the umask; set it exactly.
+        file.set_permissions(fs::Permissions::from_mode(mode))?;
         file.write_all(bytes)?;
         file.sync_all()?;
         fs::rename(&tmp, path)
