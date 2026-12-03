@@ -447,6 +447,58 @@ fn lease_sweep_returns_expired_claims_to_held() {
 }
 
 #[test]
+fn sweep_and_prune_log_their_counts() {
+    let mut svc = Service::start_with(&[("AGENT_OFFICE_SWEEP_MS", "50")]);
+    svc.publish("p", SESSION);
+    let a = svc.message("p", "c1");
+    let claimed = svc.post("/answers/claim", &json!({"session": SESSION, "max": 1}));
+    assert_eq!(claimed.status, 200, "{}", claimed.body);
+    db(&svc.home)
+        .execute_batch("UPDATE answers SET lease_until_ms = 1")
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !svc.log().contains("expired=1") {
+        assert!(
+            Instant::now() < deadline,
+            "no expiry count logged: {}",
+            svc.log()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Take the answer, then make it older than the 7 days kept; the prune
+    // that runs at start-up removes it.
+    let claimed = svc.post("/answers/claim", &json!({"session": SESSION, "max": 1}));
+    let token = claimed.body["answers"][0]["token"].clone();
+    let acked = svc.post(
+        "/answers/ack",
+        &json!({"items": [{"id": a, "token": token}]}),
+    );
+    assert_eq!(acked.body["done"], json!([a]));
+    svc.stop();
+    db(&svc.home)
+        .execute_batch("UPDATE answers SET taken_ms = 1")
+        .unwrap();
+    svc.launch();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !svc.log().contains("pruned=1") {
+        assert!(
+            Instant::now() < deadline,
+            "no prune count logged: {}",
+            svc.log()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    // Counts only: no answer or page ids.
+    for line in svc
+        .log()
+        .lines()
+        .filter(|l| l.contains("expired=") || l.contains("pruned="))
+    {
+        assert!(!line.contains(&a) && !line.contains(" p "), "{line}");
+    }
+}
+
+#[test]
 fn held_route_returns_count_and_pages() {
     let svc = Service::start();
     svc.publish("first", SESSION);

@@ -124,10 +124,18 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
 
     let (store, bus) = store_thread::start(paths::db_path(home), config.hooks).await?;
     spawn_timer(store.clone(), config.sweep, "lease_sweep", |s| {
-        s.expire_leases(now_ms()).map(drop)
+        let expired = s.expire_leases(now_ms())?;
+        if expired > 0 {
+            tracing::info!(expired, "leases expired");
+        }
+        Ok(())
     });
     spawn_timer(store.clone(), PRUNE_INTERVAL, "prune", |s| {
-        s.prune(now_ms()).map(drop)
+        let pruned = s.prune(now_ms())?;
+        if pruned > 0 {
+            tracing::info!(pruned, "finished answers pruned");
+        }
+        Ok(())
     });
 
     let auth = Arc::new(auth::Auth {

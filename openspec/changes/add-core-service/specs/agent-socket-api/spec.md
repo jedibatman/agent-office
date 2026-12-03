@@ -109,6 +109,10 @@ Logs SHALL contain ids and error codes only, never titles, data, or parser error
 - **WHEN** a publish fails validation
 - **THEN** the log names the page id and error code and contains none of the title or data
 
+#### Scenario: Sweep and prune counts (`sweep_and_prune_log_their_counts`)
+- **WHEN** the lease sweep returns answers to Held, or the prune removes finished answers
+- **THEN** the log gets `expired=n` or `pruned=n` at INFO, with no answer or page ids
+
 ### Requirement: Loopback Health Route
 TCP SHALL listen on `127.0.0.1` only and, in M1, serve only `GET /healthz`. `/healthz` and `/ping` SHALL be answered without the store thread.
 
