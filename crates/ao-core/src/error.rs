@@ -8,7 +8,7 @@ use crate::model::AnswerStatus;
 pub enum Error {
     NotFound,
     Exists,
-    /// `what` names the limit: `"bytes"`, `"depth"` or `"nodes"`.
+    /// `what` names the limit: `"bytes"`, `"chars"`, `"depth"` or `"nodes"`.
     TooLarge {
         what: &'static str,
     },

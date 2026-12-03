@@ -128,7 +128,7 @@ pub struct HeldSummary { pub count: usize, pub pages: Vec<PageId> }
 pub struct Snapshot { pub boot: ulid::Ulid, pub seq: u64, pub pages: Vec<PageSummary> }   // filled by Store::snapshot (Task 4)
 ```
 
-`TooLarge{what}` names the limit: `what` is `"bytes"`, `"depth"` or `"nodes"`. `InvalidData{path}` is for shape errors only.
+`TooLarge{what}` names the limit: `what` is `"bytes"`, `"chars"`, `"depth"` or `"nodes"`. `"chars"` is for the character limits on answer text (D3). `InvalidData{path}` is for shape errors only.
 
 **Wire format.** JSON on the socket and in CLI output uses snake_case field names.
 
@@ -239,7 +239,7 @@ Task 2 creates `store.rs` holding the connection only; there is no event bus yet
 | Held | → Claimed with a new token | LeaseLost | LeaseLost | LeaseLost | → SetAside | stays Held |
 | Claimed (token matches) | not claimable | lease extended | → Taken | → Held | → SetAside | → Held, token cleared |
 | Claimed (token differs) | not claimable | LeaseLost | LeaseLost | LeaseLost | → SetAside | → Held |
-| Taken | not claimable | LeaseLost | no change (idempotent) | LeaseLost | BadTransition | stays Taken |
+| Taken | not claimable | LeaseLost | no change (idempotent) with the token that took it; any other token LeaseLost | LeaseLost | BadTransition | stays Taken |
 | SetAside | not claimable | LeaseLost | LeaseLost | LeaseLost | no change (idempotent) | stays SetAside |
 
 **SetAside is final.**
@@ -248,7 +248,7 @@ Task 2 creates `store.rs` holding the connection only; there is no event bus yet
 
 **Submit rules, checked in this order:**
 1. A `(page, client_id)` that already exists with identical kind, version, data and anchor returns the existing id. If any of those differ, it returns `ClientIdReused`.
-2. Size limits: 32 KiB of data, and 4,000 characters of text for a message or comment.
+2. Size limits: 32 KiB of data, and 4,000 characters of text for a message or comment, and 500 characters of anchor quote. Over 32 KiB gets `TooLarge{what:"bytes"}`; text or quote over its character limit gets `TooLarge{what:"chars"}`.
 3. Version: an `Answer` must match the current version, or it gets `StaleVersion{current}`. A `Message` or `Comment` is accepted against any version that still exists, and keeps that version. If that version has been pruned, it gets `VersionGone`.
 4. Payload: the data must match the type's answer payload shape, or it gets `InvalidData{path}`.
 5. `made_ms` is set by the service.
@@ -269,7 +269,7 @@ impl Store {
   pub fn claim(&self, session: &SessionId, max: usize, now_ms: i64) -> Result<Vec<Claimed>, Error>; // ordered by seq; filtered while an unattended run is open (below)
   // Batch calls apply each item on its own; one failure never rolls back the others.
   pub fn renew(&self, items: &[(AnswerId, ClaimToken)], now_ms: i64) -> Result<Vec<(AnswerId, Result<(), Error>)>, Error>;
-  pub fn ack(&self, items: &[(AnswerId, ClaimToken)]) -> Result<Vec<(AnswerId, Result<(), Error>)>, Error>;
+  pub fn ack(&self, items: &[(AnswerId, ClaimToken)]) -> Result<Vec<(AnswerId, Result<(), Error>)>, Error>; // stamps taken_ms from the store clock
   pub fn release(&self, items: &[(AnswerId, ClaimToken)]) -> Result<Vec<(AnswerId, Result<(), Error>)>, Error>;
   pub fn set_aside(&self, ids: &[AnswerId], reason: &str, now_ms: i64) -> Result<Vec<(AnswerId, Result<(), Error>)>, Error>;
   pub fn expire_leases(&self, now_ms: i64) -> Result<usize, Error>;
@@ -281,7 +281,24 @@ impl Store {
 }
 ```
 
-`Store::close_open_runs(now_ms)` is also produced here (see the unattended filter below).
+`Store::close_open_runs(now_ms) -> Result<usize, Error>` is also produced here (see the unattended filter below), along with:
+
+```rust
+pub const LEASE_MS: i64 = 30_000;                       // claim lease
+pub const KEEP_FINISHED_MS: i64 = 7 * 24 * 60 * 60 * 1_000; // Taken/SetAside retention
+pub const MAX_CLIENT_ID_BYTES: usize = 128;
+pub type BatchResult = Vec<(AnswerId, Result<(), Error>)>; // what renew, ack, release and set_aside return
+```
+
+**Settled during implementation (Task 3, reviewed 12/3/2026):**
+- Re-ack: a Taken answer acked again succeeds, with no change, only with the token that took it; the token is kept on Taken for this and never shown. Any other token gets `LeaseLost`, so a claimer whose lease ran out never sees success after someone else took the answer.
+- Versions: a message or comment naming a version newer than the current one gets `StaleVersion{current}`; a pruned version, or version 0, gets `VersionGone`.
+- `client_id` must be 1 to 128 bytes, or `InvalidData{path:"client_id"}`.
+- Lease expiry: a lease has ended when `lease_until_ms <= now`. Only the sweep (`expire_leases`) moves Claimed to Held, so a renew or ack before the sweep runs still succeeds with the matching token.
+- Other text alone answers a required question; a picked option must be listed under its question.
+- A comment anchor needs `start <= end`. The offsets are not checked against the report's text until M2.
+- `held_summary` lists pages in the order their first Held answer arrived (`seq`).
+- `ack` stamps `taken_ms` from the store clock.
 
 **How `claim` works (claim SQL approach):**
 - It runs in an IMMEDIATE transaction: `UPDATE answers SET status='claimed', claim_token=lower(hex(randomblob(16))), lease_until_ms=? WHERE seq IN (SELECT seq FROM answers WHERE status='held' AND page_id IN (pages owned by session) ORDER BY seq LIMIT ?) RETURNING …`.

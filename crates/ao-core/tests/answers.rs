@@ -804,7 +804,7 @@ fn message_over_4000_chars_rejected() {
     let long = "x".repeat(4001);
     assert_too_large(
         h.submit("p", 1, AnswerKind::Message, json!({"text": long}), None),
-        "bytes",
+        "chars",
     );
     assert_too_large(
         h.submit(
@@ -814,10 +814,20 @@ fn message_over_4000_chars_rejected() {
             json!({"text": long}),
             Some(anchor()),
         ),
-        "bytes",
+        "chars",
     );
     assert_eq!(h.answer_count(), 0);
     // The limit counts characters, not bytes.
+    assert_too_large(
+        h.submit(
+            "p",
+            1,
+            AnswerKind::Message,
+            json!({"text": "é".repeat(4001)}),
+            None,
+        ),
+        "chars",
+    );
     h.submit(
         "p",
         1,
@@ -849,7 +859,7 @@ fn comment_quote_over_500_chars_rejected() {
             json!({"text": "x"}),
             Some(json!({"start": 0, "end": 501, "quote": quote})),
         ),
-        "bytes",
+        "chars",
     );
     assert_eq!(h.answer_count(), 0);
     h.submit(

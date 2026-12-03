@@ -657,11 +657,11 @@ pub fn encode_answer(
             .is_some_and(|t| t.chars().count() > max)
     };
     if kind != AnswerKind::Answer && too_long(data.get("text"), MAX_TEXT_CHARS) {
-        return Err(Error::TooLarge { what: "bytes" });
+        return Err(Error::TooLarge { what: "chars" });
     }
     if kind == AnswerKind::Comment && too_long(anchor.and_then(|a| a.get("quote")), MAX_QUOTE_CHARS)
     {
-        return Err(Error::TooLarge { what: "bytes" });
+        return Err(Error::TooLarge { what: "chars" });
     }
     Ok((data_text, anchor_text))
 }
