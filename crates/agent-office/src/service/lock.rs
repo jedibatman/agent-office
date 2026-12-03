@@ -2,6 +2,7 @@
 
 use std::fs::{File, OpenOptions};
 use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::io::AsRawFd;
 use std::path::Path;
 
 use ao_core::Error;
@@ -30,15 +31,30 @@ pub fn acquire(path: &Path) -> Result<ServiceLock, Error> {
     }
 }
 
-/// Whether a service holds the lock: a non-blocking shared try-lock on
-/// `service.lock` fails while the service holds it exclusively. A missing
-/// lock file means no service has started on this home. The probe never
-/// creates the file and lets go at once.
+/// Whether a service holds the lock: asks with `fcntl(F_GETLK)` whether a
+/// write lock over the whole of `service.lock` would conflict with one
+/// already held. On macOS, F_GETLK also reports `flock` locks such as the
+/// service's (on Linux the two kinds are separate, so this check would not
+/// see it). Nothing is locked, so a service starting at the same moment is
+/// never refused. A missing lock file means no service has started on this
+/// home; the check never creates the file.
 pub fn is_held(path: &Path) -> std::io::Result<bool> {
     let file = match File::open(path) {
         Ok(file) => file,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(e) => return Err(e),
     };
-    Ok(!FileExt::try_lock_shared(&file)?)
+    // SAFETY: `flock` is plain data, for which all zeroes is a valid value.
+    let mut probe: libc::flock = unsafe { std::mem::zeroed() };
+    probe.l_type = libc::F_WRLCK as libc::c_short;
+    probe.l_whence = libc::SEEK_SET as libc::c_short;
+    probe.l_start = 0;
+    probe.l_len = 0; // to the end of the file, however long
+    // SAFETY: the descriptor is open for the call, and `probe` is a valid
+    // `flock` that F_GETLK reads and overwrites.
+    let rc = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETLK, &mut probe) };
+    if rc == -1 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(probe.l_type != libc::F_UNLCK as libc::c_short)
 }

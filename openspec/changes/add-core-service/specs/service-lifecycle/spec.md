@@ -78,18 +78,18 @@ Timing overrides `AGENT_OFFICE_LEASE_MS`, `AGENT_OFFICE_SWEEP_MS` and `AGENT_OFF
 - **WHEN** `service install` runs a second time
 - **THEN** it succeeds and leaves one running service
 
-#### Scenario: Binary replaced by rename (code-review check)
+#### Scenario: Binary replaced by rename (code-review check; `install_replaces_the_binary_by_rename_never_in_place`)
 - **WHEN** install runs while an earlier installed binary is running
 - **THEN** the new binary is written to a temp file in `<home>/bin/` and renamed into place, never overwritten in place
 
 ### Requirement: Launchd Uninstall
-`agent-office service uninstall` SHALL boot out the service and remove the plist, the `~/.local/bin/agent-office` symlink only if it points to `<home>/bin/agent-office`, and `<home>/bin`. It SHALL never delete the database.
+`agent-office service uninstall` SHALL boot out the service and remove the plist, the `~/.local/bin/agent-office` symlink only if it points to `<home>/bin/agent-office`, and from `<home>/bin` only `agent-office` and install's temp files, then `<home>/bin` itself if that leaves it empty. It SHALL never delete the database or anything else that isn't its own.
 
 #### Scenario: Uninstall keeps your data (manual check, task 7.6)
 - **WHEN** `service uninstall` runs after an install with published pages
 - **THEN** the plist, our symlink and `<home>/bin` are gone, and the database is still in the home
 
-#### Scenario: Someone else's symlink (code-review check)
+#### Scenario: Someone else's symlink (code-review check; `uninstall_leaves_a_link_that_points_elsewhere`)
 - **WHEN** `~/.local/bin/agent-office` points somewhere other than `<home>/bin/agent-office`
 - **THEN** uninstall leaves it in place
 
@@ -108,7 +108,7 @@ Automated tests SHALL NOT call `launchctl` and SHALL NOT write under the real `~
 - **THEN** the service runs until stopped, holding the lock
 
 ### Requirement: Lock-Based Status
-`service status` SHALL print `{"state", "pid"}`. The service is alive if a non-blocking try-lock on `service.lock` fails. If alive, `/ping` gets 10 s: an answer means "running", a timeout "running (slow)". Status SHALL never say "not running" while the lock is held. The pid is for display only.
+`service status` SHALL print `{"state", "pid"}`. The service is alive if `fcntl(F_GETLK)` for a write lock over the whole of `service.lock` reports a conflicting lock (on macOS this sees the service's `flock`); the check takes no lock itself. If alive, `/ping` gets 10 s: an answer means "running", a timeout "running (slow)". Status SHALL never say "not running" while the lock is held. The pid is for display only.
 
 #### Scenario: No lock holder (`status_without_lock_holder_is_not_running`)
 - **WHEN** no process holds the lock, even with a stale `service.json` whose pid has been reused

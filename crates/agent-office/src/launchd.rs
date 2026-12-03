@@ -11,6 +11,7 @@ use std::io;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use ao_core::Error;
 use serde::Serialize;
@@ -21,6 +22,21 @@ use crate::paths;
 pub const LABEL: &str = "local.agent-office";
 /// Seconds launchd waits before starting the service again after it exits.
 pub const THROTTLE_SECS: u32 = 10;
+
+/// How long install waits for a booted-out service to be gone.
+pub const UNLOAD_WAIT: Duration = Duration::from_secs(5);
+/// How often install checks whether it is gone.
+pub const UNLOAD_POLL: Duration = Duration::from_millis(100);
+/// The waits before each `bootstrap` retry.
+pub const BOOTSTRAP_BACKOFF: [Duration; 4] = [
+    Duration::from_millis(250),
+    Duration::from_millis(500),
+    Duration::from_secs(1),
+    Duration::from_secs(2),
+];
+/// `bootstrap` exit statuses worth retrying: the domain is still busy with
+/// the job that was just booted out.
+pub const RETRYABLE_BOOTSTRAP_EXITS: [i32; 3] = [5, 36, 37];
 
 const BIN_NAME: &str = "agent-office";
 /// One log file for stdout and stderr; the service logs to stderr only.
@@ -75,12 +91,42 @@ impl Targets {
     }
 }
 
-/// The `launchctl` calls install and uninstall make.
+/// A failed `launchctl` call.
+#[derive(Debug)]
+pub struct LaunchctlError {
+    /// The exit status, or `None` when `launchctl` couldn't be run or was
+    /// killed by a signal.
+    pub exit: Option<i32>,
+    pub detail: String,
+}
+
+impl std::fmt::Display for LaunchctlError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.detail)
+    }
+}
+
+impl std::error::Error for LaunchctlError {}
+
+impl From<LaunchctlError> for Error {
+    fn from(e: LaunchctlError) -> Self {
+        Error::Io(io::Error::other(e))
+    }
+}
+
+/// The `launchctl` calls install and uninstall make, and the waits between
+/// them.
 pub trait Launchctl {
     /// Stops and unloads the service. Fails when it isn't loaded.
-    fn bootout(&mut self) -> io::Result<()>;
+    fn bootout(&mut self) -> Result<(), LaunchctlError>;
     /// Loads the plist and, through RunAtLoad, starts the service.
-    fn bootstrap(&mut self, plist: &Path) -> io::Result<()>;
+    fn bootstrap(&mut self, plist: &Path) -> Result<(), LaunchctlError>;
+    /// Whether the job is still loaded.
+    fn is_loaded(&mut self) -> bool;
+    /// Waits between calls; tests replace it so they don't wait.
+    fn sleep(&mut self, wait: Duration) {
+        std::thread::sleep(wait);
+    }
 }
 
 /// The real `launchctl`, in the user's GUI domain. Arguments go on the
@@ -101,34 +147,91 @@ impl SystemLaunchctl {
         // SAFETY: getuid has no preconditions and cannot fail.
         Self::new(unsafe { libc::getuid() })
     }
+
+    fn service_target(&self) -> String {
+        format!("{}/{LABEL}", self.domain)
+    }
 }
 
 impl Launchctl for SystemLaunchctl {
     /// `launchctl bootout gui/<uid>/local.agent-office`
-    fn bootout(&mut self) -> io::Result<()> {
+    fn bootout(&mut self) -> Result<(), LaunchctlError> {
         let mut cmd = Command::new("launchctl");
-        cmd.arg("bootout").arg(format!("{}/{LABEL}", self.domain));
+        cmd.arg("bootout").arg(self.service_target());
         run_launchctl(cmd, "bootout")
     }
 
     /// `launchctl bootstrap gui/<uid> <plist>`
-    fn bootstrap(&mut self, plist: &Path) -> io::Result<()> {
+    fn bootstrap(&mut self, plist: &Path) -> Result<(), LaunchctlError> {
         let mut cmd = Command::new("launchctl");
         cmd.arg("bootstrap").arg(&self.domain).arg(plist);
         run_launchctl(cmd, "bootstrap")
     }
+
+    /// `launchctl print gui/<uid>/local.agent-office`, which exits non-zero
+    /// once the job is gone. If `launchctl` can't be run, the job counts as
+    /// gone, and `bootstrap` reports the real problem.
+    fn is_loaded(&mut self) -> bool {
+        Command::new("launchctl")
+            .arg("print")
+            .arg(self.service_target())
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|status| status.success())
+    }
 }
 
-fn run_launchctl(mut cmd: Command, verb: &str) -> io::Result<()> {
-    let out = cmd.stdin(Stdio::null()).output()?;
+fn run_launchctl(mut cmd: Command, verb: &str) -> Result<(), LaunchctlError> {
+    let out = cmd
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| LaunchctlError {
+            exit: None,
+            detail: format!("launchctl {verb} could not be run: {e}"),
+        })?;
     if out.status.success() {
         return Ok(());
     }
-    Err(io::Error::other(format!(
-        "launchctl {verb} failed ({}): {}",
-        out.status,
-        String::from_utf8_lossy(&out.stderr).trim()
-    )))
+    Err(LaunchctlError {
+        exit: out.status.code(),
+        detail: format!(
+            "launchctl {verb} failed ({}): {}",
+            out.status,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ),
+    })
+}
+
+/// Waits, up to [`UNLOAD_WAIT`], until a booted-out job is gone.
+fn wait_until_unloaded(launchctl: &mut dyn Launchctl) {
+    let mut waited = Duration::ZERO;
+    while waited < UNLOAD_WAIT && launchctl.is_loaded() {
+        launchctl.sleep(UNLOAD_POLL);
+        waited += UNLOAD_POLL;
+    }
+}
+
+/// `bootstrap`, retried after each wait in [`BOOTSTRAP_BACKOFF`] while it
+/// fails with one of [`RETRYABLE_BOOTSTRAP_EXITS`]. Any other failure is
+/// returned at once.
+fn bootstrap_with_retry(launchctl: &mut dyn Launchctl, plist: &Path) -> Result<(), LaunchctlError> {
+    let mut waits = BOOTSTRAP_BACKOFF.iter();
+    loop {
+        match launchctl.bootstrap(plist) {
+            Err(e)
+                if e.exit
+                    .is_some_and(|c| RETRYABLE_BOOTSTRAP_EXITS.contains(&c)) =>
+            {
+                match waits.next() {
+                    Some(wait) => launchctl.sleep(*wait),
+                    None => return Err(e),
+                }
+            }
+            result => return result,
+        }
+    }
 }
 
 /// The LaunchAgent plist for a service on `home`, logging to `logs`.
@@ -233,7 +336,9 @@ pub struct UninstallReport {
 ///    already there, which is left alone with a warning. Warns too when
 ///    `~/.local/bin` isn't on `path_var`.
 /// 3. Writes the plist (temp file and rename), then boots out any loaded
-///    service (errors ignored) and bootstraps the plist.
+///    service (errors ignored), waits up to 5 s for it to be gone, and
+///    bootstraps the plist, retrying while launchd is still busy with the
+///    old job.
 pub fn install(
     t: &Targets,
     source: &Path,
@@ -252,9 +357,10 @@ pub fn install(
     let link = link_binary(&t.link(), &binary)?;
     if link == LinkOutcome::LeftAlone {
         warnings.push(format!(
-            "{} is not a link to {}; it was left alone, so `agent-office` on PATH may run something else",
+            "{} is not a link to {} (it is {}); it was left alone, so `agent-office` on PATH may run something else",
             t.link().display(),
-            binary.display()
+            binary.display(),
+            describe(&t.link())
         ));
     }
     if !on_path(&t.local_bin, path_var) {
@@ -270,7 +376,8 @@ pub fn install(
     paths::write_atomic(&plist, render_plist(&t.home, &t.logs).as_bytes(), 0o644)?;
     // Not loaded is fine: this may be the first install.
     let _ = launchctl.bootout();
-    launchctl.bootstrap(&plist)?;
+    wait_until_unloaded(launchctl);
+    bootstrap_with_retry(launchctl, &plist)?;
     Ok(InstallReport {
         binary,
         plist,
@@ -281,8 +388,10 @@ pub fn install(
 
 /// Uninstalls the service: boots it out (errors ignored, since it may not
 /// be loaded), then removes the plist, the `~/.local/bin/agent-office`
-/// symlink only if it points to `<home>/bin/agent-office`, and `<home>/bin`.
-/// Nothing else in the home, the database included, is ever removed.
+/// symlink only if it points to `<home>/bin/agent-office`, and in
+/// `<home>/bin` only our binary and install's temp files, then the folder
+/// itself if that leaves it empty. Nothing else, in `<home>/bin` or the
+/// rest of the home (the database included), is ever removed.
 pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<UninstallReport, Error> {
     let _ = launchctl.bootout();
     let mut report = UninstallReport::default();
@@ -305,15 +414,79 @@ pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Uninstall
         Err(e) => return Err(e.into()),
     }
 
-    // `remove_dir_all` doesn't follow a symlink here: if `<home>/bin` were
-    // one, only the link would go.
+    remove_bin(t, &mut report)?;
+    Ok(report)
+}
+
+/// Removes our files from `<home>/bin`, then the folder if it is empty.
+/// A `<home>/bin` that isn't a real folder (a symlink or a file), or that
+/// still holds something else, is left alone.
+fn remove_bin(t: &Targets, report: &mut UninstallReport) -> Result<(), Error> {
     let bin = t.bin_dir();
-    match fs::remove_dir_all(&bin) {
-        Ok(()) => report.removed.push(bin),
+    match fs::symlink_metadata(&bin) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => {
+            report.left_alone.push(bin);
+            return Ok(());
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    }
+
+    let binary = t.binary();
+    match fs::symlink_metadata(&binary) {
+        Ok(meta) if !meta.is_dir() => {
+            fs::remove_file(&binary)?;
+            report.removed.push(binary);
+        }
+        Ok(_) => report.left_alone.push(binary),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
-    Ok(report)
+
+    let mut temps: Vec<PathBuf> = Vec::new();
+    for entry in fs::read_dir(&bin)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if is_install_temp(&name) && entry.file_type()?.is_file() {
+            temps.push(entry.path());
+        }
+    }
+    temps.sort();
+    for temp in temps {
+        fs::remove_file(&temp)?;
+        report.removed.push(temp);
+    }
+
+    match fs::remove_dir(&bin) {
+        Ok(()) => report.removed.push(bin),
+        Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => report.left_alone.push(bin),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+
+/// The temp files `paths::write_atomic` leaves when an install of the
+/// binary is cut short: `.agent-office.<pid>.tmp`.
+fn is_install_temp(name: &str) -> bool {
+    name.strip_prefix(".agent-office.")
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+        .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// What is at `path`, for a warning: a symlink's target, or its kind.
+fn describe(path: &Path) -> String {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => match fs::read_link(path) {
+            Ok(target) => format!("a link to {}", target.display()),
+            Err(_) => "a link".to_owned(),
+        },
+        Ok(meta) if meta.is_dir() => "a folder".to_owned(),
+        Ok(_) => "a file".to_owned(),
+        Err(_) => "unreadable".to_owned(),
+    }
 }
 
 /// Makes `link` a symlink to `binary` when nothing is there. Anything that
@@ -390,6 +563,15 @@ mod tests {
         assert!(on_path(dir, Some(OsStr::new("/bin:/u/.local/bin/"))));
         assert!(!on_path(dir, Some(OsStr::new("/bin:/u/.local/bin2"))));
         assert!(!on_path(dir, None));
+    }
+
+    #[test]
+    fn install_temp_names_match_only_our_pattern() {
+        assert!(is_install_temp(".agent-office.123.tmp"));
+        assert!(!is_install_temp(".agent-office..tmp"));
+        assert!(!is_install_temp(".agent-office.12a.tmp"));
+        assert!(!is_install_temp("agent-office.123.tmp"));
+        assert!(!is_install_temp(".agent-office.123.tmp.keep"));
     }
 
     #[test]
