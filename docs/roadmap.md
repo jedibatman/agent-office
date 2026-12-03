@@ -8,10 +8,10 @@ Six milestones, M0–M5. M0 (wake spike) is proposed and M1 (core service) is do
 
 | Milestone | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
-| M0 Wake spike | [`add-wake-spike`](../openspec/changes/add-wake-spike/) | Proposed; not started | None |
+| M0 Wake spike | [`add-wake-spike`](../openspec/changes/add-wake-spike/) | Decided: (b) background `wait` ([0001](decisions/0001-wake-idle-session.md)); stays active until archived with M3 | None |
 | M1 Core service | [`add-core-service`](../openspec/changes/archive/2026-12-03-add-core-service/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | None |
 | M2 Browser UI | `add-browser-ui` | Not yet proposed (task plan due at start) | M1 |
-| M3 Claude Code plugin | `add-claude-code-plugin` | Not yet proposed (task plan due after M0) | M0, M1 |
+| M3 Claude Code plugin | `add-claude-code-plugin` | Not yet proposed (task plan due now that M0 is decided) | M0, M1 |
 | M4 Unattended reopen, Stop and notifications | `add-unattended-reopen` | Not yet proposed (task plan due at start) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the unattended setting is in the UI); M3 (the run's own hooks) |
 | M5 Switch over | `switch-over` | Not yet proposed | M1–M4 |
 
@@ -63,7 +63,11 @@ M1 already includes the schema, the state machine and the API that M2–M4 need,
   - **UserPromptSubmit:** adds them.
   - Answers are acked only after the hook's output is written. That is `take`'s own order.
   - Turn tracking comes only from hooks. A turn with no hook for 30 minutes counts as over.
-- **S3.3** Wake for an idle open session, using whatever M0 chose or its recorded fallback. M0 records its decision in `docs/decisions/0001-wake-idle-session.md` and updates this section.
+- **S3.3** Wake an idle open session with a background `wait`, as [decision 0001](decisions/0001-wake-idle-session.md) chose (owner, 12/3/2026):
+  - The skill tells the agent to keep `agent-office wait` running in the background. When it exits, the agent runs `take`, acts on the answers, and starts the wait again before ending its turn.
+  - M3 adds a record of which sessions have a `wait` connected. If a session has none when its turn ends, the Stop hook blocks once and tells the agent to start one.
+  - With no wait running, answers wait for your next message or the next turn, and the hooks deliver them.
+  - `/clear` gives a session a new id, and the Code tab doesn't mark it as a clear. The task plan says what happens to answers held under the old id.
 - **S3.4** The skill covers the M1 Task 2 shapes and these rules:
   - act only on a matching version, and once per answer id;
   - ignore answers that aren't person-made when anything consequential is involved;
