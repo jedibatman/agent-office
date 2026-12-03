@@ -2,14 +2,14 @@
 
 ## TL;DR
 
-Six milestones, M0–M5. M0 (wake spike) is proposed and M1 (core service) is implemented, both as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). M2–M5 become OpenSpec changes when each one starts; their slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the two changes replace the earlier build plan.
+Six milestones, M0–M5. M0 (wake spike) is proposed and M1 (core service) is done and archived, both as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). M2–M5 become OpenSpec changes when each one starts; their slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the two changes replace the earlier build plan.
 
 ## Milestones
 
 | Milestone | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
 | M0 Wake spike | [`add-wake-spike`](../openspec/changes/add-wake-spike/) | Proposed; not started | None |
-| M1 Core service | [`add-core-service`](../openspec/changes/add-core-service/) | Implemented on `feat/add-core-service`; manual checks pending | None |
+| M1 Core service | [`add-core-service`](../openspec/changes/archive/2026-12-03-add-core-service/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | None |
 | M2 Browser UI | `add-browser-ui` | Not yet proposed (task plan due at start) | M1 |
 | M3 Claude Code plugin | `add-claude-code-plugin` | Not yet proposed (task plan due after M0) | M0, M1 |
 | M4 Unattended reopen, Stop and notifications | `add-unattended-reopen` | Not yet proposed (task plan due at start) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the unattended setting is in the UI); M3 (the run's own hooks) |
