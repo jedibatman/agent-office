@@ -10,7 +10,7 @@ Six milestones, M0–M5. M0 (wake spike) is proposed and M1 (core service) is do
 |---|---|---|---|
 | M0 Wake spike | [`add-wake-spike`](../openspec/changes/add-wake-spike/) | Proposed; not started | None |
 | M1 Core service | [`add-core-service`](../openspec/changes/archive/2026-12-03-add-core-service/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | None |
-| M2 Browser UI | `add-browser-ui` | Not yet proposed (task plan due at start) | M1 |
+| M2 Browser UI | `add-browser-ui` | Plan approved 12/3/2026; implementing | M1 |
 | M3 Claude Code plugin | `add-claude-code-plugin` | Not yet proposed (task plan due after M0) | M0, M1 |
 | M4 Unattended reopen, Stop and notifications | `add-unattended-reopen` | Not yet proposed (task plan due at start) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the unattended setting is in the UI); M3 (the run's own hooks) |
 | M5 Switch over | `switch-over` | Not yet proposed | M1–M4 |
@@ -26,13 +26,13 @@ M1 already includes the schema, the state machine and the API that M2–M4 need,
   2. The UI posts the code with the header `X-Agent-Office: 1`.
   3. The service sets a cookie `ao_session`: HttpOnly, SameSite=Strict, `Path=/api`, with a random value stored only as a hash.
   4. Host and Origin are checked on every request.
-- **S2.2 Strict CSP and app shell.** The CSP allows scripts, styles and images from the site only. No unsafe-inline or unsafe-eval. object-src and base-uri are none, and frame-ancestors is none. The shell is Preact and Vite, embedded in the binary.
+- **S2.2 Strict CSP and app shell.** The CSP allows scripts, styles and images from the site only. No unsafe-inline or unsafe-eval. object-src and base-uri are none, and frame-ancestors is none. The shell is Vue 3 and Vite, built with pnpm and embedded in the binary (owner decision, 12/3/2026; this replaced Preact). Trusted Types allows only the `dompurify` and `vue` policies.
 - **S2.3 Browser API on TCP.** List pages, get a page and its answers, submit, and SSE `/api/events`. All of it needs the cookie.
   - Submissions here are person-made, carry the on-screen version, and carry a client id that the UI makes (ULID).
   - The UI keeps unsent submissions in memory and retries them with the same client id.
 - **S2.4 Real-time.**
   - The UI subscribes, then reads the snapshot (the M1 Task 4 catch-up rule).
-  - When a new version arrives, staged choices carry over to any item whose id still exists, and changes are highlighted.
+  - When a new version arrives, staged choices carry over to any item whose id still exists and whose content is unchanged; a pick on a changed item is cleared (owner decision, 12/3/2026). New and changed items are highlighted.
   - Submit stays disabled until the version shown is current.
   - A short banner covers the rare race where a new version lands between your click and the save.
   - If an answer is refused as stale, the page reloads and keeps the staged choices.

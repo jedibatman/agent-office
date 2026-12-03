@@ -117,6 +117,11 @@ Answered on the `add-browser-ui-decisions` page on 12/3/2026: version d2 for sev
 | Whether staged choices and draft edits survive a reload | Local storage per page until sent | As recommended (12/3/2026) |
 | What a comment's anchor promises | The quote is the anchor; offsets are UTF-16 hints, not checked by the service | As recommended (12/3/2026) |
 | How `agent-office open` starts the browser | `osascript -` with the URL on stdin | As recommended (12/3/2026) |
+| A staged pick on an item whose content changed (plan page) | Clear it and highlight the item | Clear it (12/3/2026). This differs from the roadmap, which kept the pick |
+| Vue's `vue` Trusted Types policy (plan page) | Allow `dompurify` and `vue` in the CSP | As recommended (12/3/2026) |
+| Browsers in the end-to-end tests (plan page) | Chromium only | As recommended (12/3/2026) |
+
+The last three rows were answered on the `add-browser-ui-plan` page (version p1), which also approved the plan on 12/3/2026.
 
 ### D2. Pairing Store (Task Group 1)
 
@@ -305,7 +310,7 @@ export function useOutbox(pageId: string): OutItem[]
 
 **Rules:**
 - **Items and identity.** Items are questions (options, plan, draft), asks (decisions), drafts (draft) and plan sections, keyed `q:<id>`, `a:<id>`, `d:<id>` and `s:<index>`. Each item's fingerprint is FNV-1a (32-bit, hex) of its JSON with keys sorted. Against the fingerprints in `Staged`, an item is `new` if its key is absent and `changed` if its fingerprint differs; after a carry-over the fingerprints become the new version's. This needs no copy of the old version's data, so it works the same after a reload.
-- **Carry-over.** A pick carries over when its item id and the chosen option id (or decision choice) exist in the new version (whether a pick on a `changed` item is kept is the plan page's question). A draft whose agent `text` changed always loses its verdict, edited or not, whatever the plan page decides for other items. A draft's edited text carries over only if the new agent `text` equals the edit's `base`; otherwise the edit goes into `earlierEdits`, shown as "Your edit to the previous version" with a Restore button.
+- **Carry-over.** A pick carries over when its item id and the chosen option id (or decision choice) exist in the new version and the item is not `changed`; a pick on a `changed` item is cleared (plan page, 12/3/2026). A draft whose agent `text` changed always loses its verdict, edited or not. A draft's edited text carries over only if the new agent `text` equals the edit's `base`; otherwise the edit goes into `earlierEdits`, shown as "Your edit to the previous version" with a Restore button.
 - **Payloads** are exactly M1's (`answers`, `other`, `note`, `decisions`, `verdict`, `drafts{verdict, edited, text?, note?}`), with `note` left out where `allowNote` is false. A question answered Other goes only in `other` (its text), never in `answers`, because M1 refuses an option id that isn't listed. Checks before sending mirror M1 and the kit: every required question answered, Other text non-empty, every ask decided unless `allowPartial` (then at least one), a verdict and, for Request Changes, a note; for drafts, every draft decided, a note on Change, and no Approve over `limit`.
 - **Submit gating.** Submit is disabled while `page.version < newestVersion`, while the page is closed, and while any `answer`-kind outbox item for this page is `sending` or `waiting`, so a second press during an outage can't store a second answer with a new client id.
 - **Race banner.** If `newestVersion` grows while a submit is in flight and the submit then succeeds: banner "Your answer was saved for version N; version M has just arrived."
@@ -384,7 +389,7 @@ No schema change. `agent-office service install` after a release build picks up 
 
 ## Open Questions
 
-The carry-over question on the plan page.
+None. The plan page's three questions were answered on 12/3/2026 (D1).
 
 ## Review Record
 

@@ -83,14 +83,14 @@ On options, decisions, plan and draft pages, choices SHALL be staged locally and
 - **THEN** nothing is sent and the UI names that question
 
 ### Requirement: Carry-Over on a New Version
-When a new version of the open page arrives, the UI SHALL show it at once, carry each staged choice to the item with the same id if that item and the chosen option or choice still exist, and mark every item that is new or whose content changed. (Whether a pick on a changed item is kept or cleared is a question on the plan page.)
+When a new version of the open page arrives, the UI SHALL show it at once, carry each staged choice to the item with the same id if that item and the chosen option or choice still exist and the item's content is unchanged, and mark every item that is new or whose content changed. A pick on an item whose content changed SHALL be cleared, so you pick again against the text on screen (plan page, 12/3/2026).
 
 #### Scenario: Picks survive a new version (`staged_choices_carry_over_and_changes_are_highlighted`)
-- **WHEN** you stage picks on two questions and the agent publishes a version that changes one question's options and adds a third
-- **THEN** the picks whose ids still exist stay chosen, and the changed and the new question are marked
+- **WHEN** you stage picks on two questions and the agent publishes a version that rewords one of them and adds a third
+- **THEN** the pick on the unchanged question stays chosen, the pick on the reworded question is cleared, and the reworded and the new question are marked
 
 ### Requirement: Changed Draft Text Is Never Approved Unseen
-When a new version changes a draft's agent text, that draft's verdict SHALL be cleared, whether or not you had edited it, and whatever the plan page decides for other items. An edited text SHALL carry over only if the agent text is unchanged; otherwise your edit is offered as "Your edit to the previous version", with a Restore button.
+When a new version changes a draft's agent text, that draft's verdict SHALL be cleared, whether or not you had edited it. An edited text SHALL carry over only if the agent text is unchanged; otherwise your edit is offered as "Your edit to the previous version", with a Restore button.
 
 #### Scenario: Agent changed the draft (`changed_draft_edit_goes_to_earlier_edits`)
 - **WHEN** you edit and approve a draft, and the agent publishes a version that changes that draft's text
