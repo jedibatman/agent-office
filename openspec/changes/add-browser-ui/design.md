@@ -227,6 +227,7 @@ pub fn render_report(format: &str, body: &str) -> String;  // markdown: pulldown
 - Launch: spawn `/usr/bin/osascript -` with stdin piped, write `open location "<url>"\n`, close stdin, wait; a non-zero exit is exit 1 with `{"code": "launch_failed"}`. The URL is never an argument (D1).
 - `--print` exists in debug builds only (the clap flag is compiled under `cfg(debug_assertions)`), so a release binary never prints a live code where an agent's transcript would keep it. The Rust `--print` tests are debug-only; the Playwright harness doesn't use `--print`, since it pairs through the socket (D6).
 - Test seam: in debug builds only, `AGENT_OFFICE_TEST_OPENER` names a program to run in place of `/usr/bin/osascript` (same `-` argument and stdin), as M1 does with its test hooks.
+- **Settled in implementation (12/3/2026).** `service.json` is read before `POST /pair-codes`, so a missing file mints no code. A URL that fails the character check is also exit 1 `launch_failed` (with a `detail`, as every CLI error has). The launcher's stdout and stderr are discarded, since an `osascript` error could quote the script and so the code. A launcher that can't be started is `launch_failed` too.
 
 ### D6. Web Scaffold and Live Data (Task Group 5)
 
