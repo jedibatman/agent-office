@@ -83,6 +83,10 @@ Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowerca
 - **WHEN** a request body is nested 200 levels deep, past the parser's own limit
 - **THEN** it gets 413 `too_large` with detail `too_large: depth`, while data at exactly 32 levels still passes the depth check
 
+#### Scenario: Undecodable page id (`undecodable_page_id_is_json_invalid_data`)
+- **WHEN** `GET /pages/%FF` or `PATCH /pages/%FF/state` is requested
+- **THEN** it gets 422 with `{"code": "invalid_data", "detail": "invalid_data: id"}`
+
 #### Scenario: Long path in detail (`long_path_in_detail_is_capped`)
 - **WHEN** a refusal names a data path longer than 200 characters
 - **THEN** `detail` shows only its first 200 characters

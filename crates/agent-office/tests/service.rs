@@ -862,6 +862,24 @@ fn error_codes_map_to_http_status() {
     check(svc.get("/pages/Not_An_Id"), 422, "invalid_data");
 }
 
+#[test]
+fn undecodable_page_id_is_json_invalid_data() {
+    let svc = Service::start();
+    let token = svc.token();
+    for (method, path, body) in [
+        ("GET", "/pages/%FF", None),
+        ("PATCH", "/pages/%FF/state", Some(json!({}))),
+    ] {
+        let reply = svc.request(method, path, Some(&token), body.as_ref());
+        assert_eq!(reply.status, 422, "{method} {path}: {}", reply.body);
+        assert_eq!(
+            reply.body,
+            json!({"code": "invalid_data", "detail": "invalid_data: id"}),
+            "{method} {path}"
+        );
+    }
+}
+
 #[cfg(debug_assertions)]
 #[test]
 fn internal_error_is_500() {

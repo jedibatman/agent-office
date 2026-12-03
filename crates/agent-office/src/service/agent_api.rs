@@ -12,7 +12,7 @@ use ao_core::answers::BatchResult;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, PageId, PageType, SessionId};
 use ao_core::{Error, EventBus, PublishInput, SubmitInput, shapes};
 use axum::body::Bytes;
-use axum::extract::rejection::BytesRejection;
+use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::StatusCode;
 use axum::response::sse::{Event as SseEvent, Sse};
@@ -201,6 +201,22 @@ fn page_id(route: &'static str, id: &str) -> Result<PageId, ApiError> {
     PageId::parse(id).map_err(|e| ApiError::new(route, e))
 }
 
+/// The page id from the route. A segment axum can't decode (such as
+/// `%FF`, which isn't UTF-8) gets the JSON `InvalidData{path:"id"}`, like
+/// any other bad id, rather than axum's plain-text 400.
+fn path_page_id(
+    route: &'static str,
+    path: Result<Path<String>, PathRejection>,
+) -> Result<PageId, ApiError> {
+    match path {
+        Ok(Path(id)) => page_id(route, &id),
+        Err(_) => Err(ApiError::new(
+            route,
+            Error::InvalidData { path: "id".into() },
+        )),
+    }
+}
+
 /// The value of one query parameter.
 fn query_param(raw: Option<&str>, name: &str) -> Result<Option<String>, Error> {
     let pairs: Vec<(String, String)> =
@@ -267,10 +283,10 @@ async fn list_pages(State(app): State<AppState>) -> ApiResult<ao_core::model::Sn
 
 async fn get_page(
     State(app): State<AppState>,
-    Path(id): Path<String>,
+    path: Result<Path<String>, PathRejection>,
 ) -> ApiResult<ao_core::model::PageView> {
     const ROUTE: &str = "page";
-    let id = page_id(ROUTE, &id)?;
+    let id = path_page_id(ROUTE, path)?;
     let key = id.clone();
     app.store
         .call(move |s| s.page(&key))
@@ -286,12 +302,12 @@ struct Revision {
 
 async fn patch_state(
     State(app): State<AppState>,
-    Path(id): Path<String>,
+    path: Result<Path<String>, PathRejection>,
     RawQuery(query): RawQuery,
     body: Result<Bytes, BytesRejection>,
 ) -> ApiResult<Revision> {
     const ROUTE: &str = "patch_state";
-    let id = page_id(ROUTE, &id)?;
+    let id = path_page_id(ROUTE, path)?;
     let fail = |e| ApiError::new(ROUTE, e).on(&id);
     let if_revision = query_param(query.as_deref(), "if_revision")
         .and_then(|v| {

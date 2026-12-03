@@ -435,7 +435,7 @@ Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `
 - **Wire shapes.**
   - `POST /pages` takes `{id, page_type, title, data, state?, create_only?, unattended_requested?, session, folder, config_dir}` and returns `{id, version, took_over_from}`. `page_type` matches the field name in the views.
   - `GET /pages` returns the snapshot `{boot, seq, pages}`, read in one store call, so the listing doubles as the catch-up read.
-  - `GET /pages/{id}` returns the page view, including `boot` and `seq`. An id that isn't `[a-z0-9-]{1,64}` gets `InvalidData{path:"id"}`.
+  - `GET /pages/{id}` returns the page view, including `boot` and `seq`. An id that isn't `[a-z0-9-]{1,64}` gets `InvalidData{path:"id"}`, and so does a segment that can't be decoded at all, such as `%FF`, on this route and on `PATCH /pages/{id}/state` (T3 review, 12/3/2026; it was axum's plain-text 400).
   - `PATCH /pages/{id}/state` takes the merge patch as its body and returns `{revision}`. An `if_revision` that isn't a number gets `InvalidData{path:"if_revision"}`.
   - `POST /answers` takes `{page, version, kind, client_id, data, anchor?, made_by_person?}` and returns `{id}`. `made_by_person` is accepted and ignored.
   - `POST /answers/claim` returns `{answers: [...]}`, each with its `token`.
