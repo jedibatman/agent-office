@@ -133,6 +133,20 @@ fn publish_prints_version() {
     let page = svc.get("/pages/p1").body;
     assert_eq!(page["session"], SESSION);
     assert_eq!(page["title"], "Pick");
+    // The folder is the current directory; the config dir comes from
+    // CLAUDE_CONFIG_DIR.
+    let (folder, config_dir): (String, String) = common::db(&svc.home)
+        .query_row(
+            "SELECT folder, config_dir FROM sessions WHERE id = ?1",
+            [SESSION],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        Path::new(&folder).canonicalize().unwrap(),
+        svc.tmp().canonicalize().unwrap()
+    );
+    assert_eq!(Path::new(&config_dir), svc.tmp().join("config"));
 }
 
 #[test]
@@ -211,7 +225,15 @@ fn invalid_type_exits_2_with_choices() {
 #[test]
 fn missing_session_exits_2() {
     let svc = Service::start();
-    for args in [&["take"][..], &["wait", "--timeout", "1"], &["answers"]] {
+    let publish = [
+        "publish", "--id", "p1", "--type", "checks", "--title", "T", "--data", "-",
+    ];
+    for args in [
+        &publish[..],
+        &["take"],
+        &["wait", "--timeout", "1"],
+        &["answers"],
+    ] {
         let output = cli(&svc)
             .env_remove("CLAUDE_CODE_SESSION_ID")
             .args(args)
@@ -555,4 +577,157 @@ fn service_error_exits_1() {
     assert!(output.stdout.is_empty());
     let err: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert_eq!(err["code"], "io");
+}
+
+#[test]
+fn answer_comment_with_anchor() {
+    let svc = Service::start();
+    let reply = svc.publish_page(
+        "r1",
+        "report",
+        json!({"format": "markdown", "body": "Hello world"}),
+        SESSION,
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let anchor = json!({"start": 0, "end": 5, "quote": "Hello"});
+    let anchor_file = write_json(svc.tmp(), "anchor.json", &anchor);
+    let line = one_line(
+        &cli(&svc)
+            .args(["answer", "r1", "--version", "1", "--kind", "comment"])
+            .args(["--anchor", &anchor_file, "--data", "-"])
+            .write_stdin(json!({"text": "nice"}).to_string())
+            .assert()
+            .success()
+            .get_output()
+            .stdout,
+    );
+    let id = line["id"].as_str().unwrap();
+    let (kind, stored): (String, String) = common::db(&svc.home)
+        .query_row(
+            "SELECT kind, anchor_json FROM answers WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(kind, "comment");
+    assert_eq!(serde_json::from_str::<Value>(&stored).unwrap(), anchor);
+
+    let taken = one_line(&cli(&svc).arg("take").assert().success().get_output().stdout);
+    assert_eq!(taken["id"], id);
+    assert_eq!(taken["kind"], "comment");
+    assert_eq!(taken["anchor"], anchor);
+
+    // Only one of --data and --anchor can read stdin.
+    let output = cli(&svc)
+        .args(["answer", "r1", "--version", "1", "--kind", "comment"])
+        .args(["--anchor", "-", "--data", "-"])
+        .write_stdin("{}")
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("stdin"));
+}
+
+#[test]
+fn take_exits_0_when_ack_fails() {
+    let mut svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+
+    // Fill the pipe first, so `take` blocks writing until the test reads.
+    let (mut reader, writer) = std::io::pipe().unwrap();
+    let mut filler = writer.try_clone().unwrap();
+    let fill = thread::spawn(move || {
+        use std::io::Write;
+        let _ = filler.write_all(&vec![b'\n'; 1 << 20]);
+    });
+    thread::sleep(Duration::from_millis(300));
+    let mut cmd = StdCommand::new(BIN);
+    cmd.current_dir(svc.tmp())
+        .envs(envs(&svc))
+        .arg("take")
+        .stdin(Stdio::null())
+        .stdout(writer)
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+    drop(cmd);
+
+    // Once the answer is claimed, `take` is blocked on the write; stop the
+    // service so its ack can't reach it.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while status_of(&svc, &id) != "claimed" {
+        assert!(Instant::now() < deadline, "take never claimed");
+        thread::sleep(Duration::from_millis(20));
+    }
+    svc.stop();
+    let drain = thread::spawn(move || {
+        let mut all = Vec::new();
+        reader.read_to_end(&mut all).unwrap();
+        all
+    });
+    let status = wait_exit(&mut child, Duration::from_secs(30));
+    fill.join().unwrap();
+    let printed = String::from_utf8(drain.join().unwrap()).unwrap();
+    let mut err = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    assert_eq!(status.code(), Some(0), "{err}");
+    assert!(printed.contains(&id), "the answer was not printed");
+    let err: Value = serde_json::from_str(err.trim()).unwrap();
+    assert_eq!(err["code"], "ack_failed");
+    // Never lost: the answer is still claimed, and Held again once its
+    // lease ends.
+    assert_eq!(status_of(&svc, &id), "claimed");
+}
+
+#[test]
+fn closed_stderr_does_not_panic() {
+    let mut svc = Service::start();
+    svc.stop();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut child = StdCommand::new(BIN)
+        .current_dir(svc.tmp())
+        .envs(envs(&svc))
+        .arg("answers")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(writer)
+        .spawn()
+        .unwrap();
+    let status = wait_exit(&mut child, Duration::from_secs(20));
+    assert_eq!(status.code(), Some(4));
+}
+
+#[test]
+fn wait_sees_answer_held_while_disconnected() {
+    let mut svc = Service::start();
+    svc.publish("p1", SESSION);
+    let child = spawn(&svc, &["wait", "--timeout", "60"], &[]);
+    thread::sleep(Duration::from_millis(300));
+    svc.stop();
+    // The answer arrives while no service is running, so no event for it
+    // ever reaches `wait`; only the held read after reconnecting sees it.
+    let store = ao_core::Store::open(&agent_office::paths::db_path(&svc.home)).unwrap();
+    store
+        .submit_answer(ao_core::SubmitInput {
+            page: ao_core::model::PageId::parse("p1").unwrap(),
+            version: 1,
+            kind: ao_core::model::AnswerKind::Message,
+            client_id: "offline".into(),
+            data: json!({"text": "hi"}),
+            anchor: None,
+            made_by_person: true,
+        })
+        .unwrap();
+    drop(store);
+    svc.launch();
+    let (code, out, err) = finish(child, Duration::from_secs(30));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
 }

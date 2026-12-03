@@ -17,7 +17,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use super::client::Client;
-use super::{CliError, SessionArg};
+use super::{CliError, SessionArg, warn};
 
 /// How often claims are renewed while the output is still being written.
 pub const RENEW_EVERY: Duration = Duration::from_secs(10);
@@ -90,13 +90,34 @@ pub async fn run(args: TakeArgs, client: &Client) -> Result<(), CliError> {
         return Err(e);
     }
 
-    let acked = client.post("/answers/ack", &items).await?;
-    // A lease lost before the ack: the answer was printed but is Held (or
-    // someone else's) again, so it may be delivered twice, never lost.
-    if let Some(lost) = acked["lost"].as_array().filter(|l| !l.is_empty()) {
-        eprintln!("{}", json!({"code": "lease_lost", "lost": lost}));
+    // The answers are printed, so from here on `take` exits 0 whatever
+    // happens: a non-zero exit could make a hook drop lines it should keep.
+    // An answer whose ack fails is Held again once its lease ends (or is
+    // already someone else's), so it may be delivered twice, never lost.
+    match client.post("/answers/ack", &items).await {
+        Ok(acked) => match acked["lost"].as_array() {
+            Some(lost) if !lost.is_empty() => {
+                warn(&json!({"code": "lease_lost", "lost": lost}).to_string());
+            }
+            Some(_) => {}
+            None => warn(
+                &json!({"code": "ack_failed", "detail": "the ack reply has no `lost` list"})
+                    .to_string(),
+            ),
+        },
+        Err(e) => warn(&json!({"code": "ack_failed", "detail": ack_detail(&e)}).to_string()),
     }
     Ok(())
+}
+
+/// What went wrong with an ack, for `ack_failed`'s detail.
+fn ack_detail(e: &CliError) -> String {
+    match e {
+        CliError::Refused(v) | CliError::Service(v) => v.to_string(),
+        CliError::Unreachable(detail) | CliError::Usage(detail) | CliError::Output(detail) => {
+            detail.clone()
+        }
+    }
 }
 
 /// Writes and flushes `out` on a blocking thread, renewing the claims every

@@ -117,8 +117,14 @@ pub fn run(command: AgentCommand) -> ExitCode {
 }
 
 fn fail(e: &CliError) -> ExitCode {
-    eprintln!("{}", e.report());
+    warn(&e.report());
     ExitCode::from(e.exit_code())
+}
+
+/// Writes one line to stderr. A closed stderr is ignored, never a panic,
+/// so the exit code still says what happened.
+pub fn warn(line: &str) {
+    let _ = writeln!(std::io::stderr().lock(), "{line}");
 }
 
 async fn dispatch(command: AgentCommand) -> Result<(), CliError> {

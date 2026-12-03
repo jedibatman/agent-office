@@ -21,6 +21,10 @@ pub struct AnswerArgs {
     /// The payload as JSON: a file, or '-' for stdin.
     #[arg(long, value_name = "FILE|-")]
     data: String,
+    /// A comment's anchor `{start, end, quote}` as JSON: a file, or '-' for
+    /// stdin.
+    #[arg(long, value_name = "FILE|-")]
+    anchor: Option<String>,
     /// Makes the submit repeatable; defaults to a new ULID.
     #[arg(long)]
     client_id: Option<String>,
@@ -32,18 +36,31 @@ fn kind_parser() -> impl TypedValueParser<Value = AnswerKind> {
 }
 
 pub async fn run(args: AnswerArgs, client: &Client) -> Result<(), CliError> {
+    if args.data == "-" && args.anchor.as_deref() == Some("-") {
+        return Err(CliError::Usage(
+            "only one of --data and --anchor can read stdin".into(),
+        ));
+    }
     let data = read_json(&args.data, "--data")?;
+    let anchor = args
+        .anchor
+        .as_deref()
+        .map(|a| read_json(a, "--anchor"))
+        .transpose()?;
     let client_id = args
         .client_id
         .unwrap_or_else(|| ulid::Ulid::generate().to_string());
     // The socket route never records a person-made answer.
-    let body = json!({
+    let mut body = json!({
         "page": args.page,
         "version": args.version,
         "kind": args.kind,
         "client_id": client_id,
         "data": data,
     });
+    if let Some(anchor) = anchor {
+        body["anchor"] = anchor;
+    }
     let reply = client.post("/answers", &body).await?;
     emit(&json!({"id": reply["id"]}))
 }

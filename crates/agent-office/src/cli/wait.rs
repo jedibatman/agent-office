@@ -55,12 +55,21 @@ fn reconnect_window() -> Duration {
 }
 
 /// Returns `{"held": n}` once the session has held answers.
+///
+/// `lost_since` marks when the connection was last lost. It is cleared only
+/// by a successful held read, so a service that keeps accepting `/events`
+/// but never answers the read still ends the wait (exit 4) once the window
+/// has passed.
 async fn watch(client: &Client, session: &str, window: Duration) -> Result<Value, CliError> {
     let mut events = client.events().await?;
+    let mut lost_since: Option<Instant> = None;
     loop {
-        match held_or_lost(client, session, &mut events).await? {
+        match held_or_lost(client, session, &mut events, &mut lost_since).await? {
             Some(count) => return Ok(json!({"held": count})),
-            None => events = reconnect(client, window).await?,
+            None => {
+                let deadline = *lost_since.get_or_insert_with(Instant::now) + window;
+                events = reconnect(client, deadline, window).await?;
+            }
         }
     }
 }
@@ -72,12 +81,13 @@ async fn held_or_lost(
     client: &Client,
     session: &str,
     events: &mut Events,
+    lost_since: &mut Option<Instant>,
 ) -> Result<Option<u64>, CliError> {
     loop {
         match held(client, session).await {
             Ok(summary) => match summary["count"].as_u64() {
                 Some(count) if count > 0 => return Ok(Some(count)),
-                Some(_) => {}
+                Some(_) => *lost_since = None,
                 None => {
                     return Err(CliError::Service(json!({"code": "unexpected_reply"})));
                 }
@@ -113,13 +123,25 @@ fn may_add_held(data: &str, session: &str) -> bool {
     }
 }
 
-/// Reopens `/events` after the stream dropped, for up to `window`. Each
+/// Reopens `/events` after the connection was lost, until `deadline`. Each
 /// attempt reads the token file afresh; a 401 is retried, since the token
 /// may have been read just before the new service replaced it.
-async fn reconnect(client: &Client, window: Duration) -> Result<Events, CliError> {
-    let deadline = Instant::now() + window;
+async fn reconnect(
+    client: &Client,
+    deadline: Instant,
+    window: Duration,
+) -> Result<Events, CliError> {
     let mut pause = Duration::from_millis(100);
     loop {
+        // Checked before each attempt, so an outage that started earlier
+        // ends the wait even if `/events` itself opens again.
+        let now = Instant::now();
+        if now >= deadline {
+            return Err(CliError::Unreachable(format!(
+                "the service did not come back within {} s",
+                window.as_secs_f64()
+            )));
+        }
         match client.events().await {
             Ok(events) => return Ok(events),
             Err(CliError::Unreachable(_)) => {}
@@ -128,10 +150,7 @@ async fn reconnect(client: &Client, window: Duration) -> Result<Events, CliError
         }
         let now = Instant::now();
         if now >= deadline {
-            return Err(CliError::Unreachable(format!(
-                "the service did not come back within {} s",
-                window.as_secs_f64()
-            )));
+            continue;
         }
         tokio::time::sleep(pause.min(deadline - now)).await;
         pause = (pause * 2).min(MAX_PAUSE);

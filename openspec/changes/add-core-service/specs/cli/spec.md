@@ -51,14 +51,18 @@ Every command SHALL write JSON lines with snake_case fields on stdout and exit 0
 - **THEN** it prints the new revision
 
 ### Requirement: Answer Command
-`agent-office answer <page> --version N [--kind answer|message|comment] --data <file|-> [--client-id X]` SHALL submit and print `{"id"}`. `--client-id` SHALL default to a generated ULID. Answers made this way SHALL never be person-made.
+`agent-office answer <page> --version N [--kind answer|message|comment] --data <file|-> [--anchor <file|->] [--client-id X]` SHALL submit and print `{"id"}`. `--anchor` SHALL be passed through as the comment's anchor `{start, end, quote}`; `--data -` with `--anchor -` SHALL be a usage error (exit 2). `--client-id` SHALL default to a generated ULID. Answers made this way SHALL never be person-made.
 
 #### Scenario: CLI answers are not person-made (`answer_prints_id_and_is_not_person_made`)
 - **WHEN** an agent submits with `agent-office answer`
 - **THEN** it prints the answer id and the stored answer is not person-made
 
+#### Scenario: Comment with an anchor (`answer_comment_with_anchor`)
+- **WHEN** an agent submits `--kind comment` with `--anchor` to a report page
+- **THEN** the stored answer is a comment whose anchor matches, and `take` prints it with that anchor
+
 ### Requirement: Take Command
-`agent-office take [--max N]` (default 8) SHALL claim, write one JSON line per answer (`{"id", "page", "version", "kind", "data", "anchor", "made_ms", "by_person"}`), flush, then ack with the tokens. If writing fails it SHALL release them. It SHALL renew every 10 s while still writing.
+`agent-office take [--max N]` (default 8) SHALL claim, write one JSON line per answer (`{"id", "page", "version", "kind", "data", "anchor", "made_ms", "by_person"}`), flush, then ack with the tokens. If writing fails it SHALL release them. It SHALL renew every 10 s while still writing. Once the write has succeeded it SHALL exit 0 even if the ack fails, reporting the failure on stderr.
 
 #### Scenario: Prints and acks (`answer_then_take_prints_and_acks`)
 - **WHEN** an answer is held and `take` runs
@@ -67,6 +71,10 @@ Every command SHALL write JSON lines with snake_case fields on stdout and exit 0
 #### Scenario: Default batch size (`take_defaults_to_max_8`)
 - **WHEN** ten answers are held and `take` runs without `--max`
 - **THEN** it prints and acks eight, and two stay Held
+
+#### Scenario: Ack fails after printing (`take_exits_0_when_ack_fails`)
+- **WHEN** `take` has printed its answers and the ack can't complete
+- **THEN** it exits 0 and writes `{"code": "ack_failed"}` on stderr
 
 #### Scenario: Stdout closed (`take_when_stdout_closed_releases`)
 - **WHEN** `take` cannot write because stdout is closed

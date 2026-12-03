@@ -47,7 +47,26 @@ impl Client {
 
     /// One JSON request. A 2xx reply is returned; a 4xx is `Refused` and a
     /// 5xx is `Service`, each carrying the service's `{code, detail}`.
+    ///
+    /// A 401 is retried once with the token read again: the service may
+    /// have restarted, with a new token, between the read and the request.
+    /// A 401 comes from the auth check, before any route runs, so the
+    /// retry never repeats a change.
     pub async fn call(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<Value, CliError> {
+        match self.call_once(method.clone(), path, body).await {
+            Err(CliError::Refused(v)) if v["code"] == "unauthorized" => {
+                self.call_once(method, path, body).await
+            }
+            result => result,
+        }
+    }
+
+    async fn call_once(
         &self,
         method: Method,
         path: &str,
