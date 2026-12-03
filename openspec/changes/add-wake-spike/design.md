@@ -71,4 +71,4 @@ None beyond what the spike records. Its findings feed M3 and, for S0.6, M4.
 
 ## Review Record
 
-M0 was reviewed as part of the whole build plan (rounds 1–4; round 1 added the M0 session-id stability checks). The full table, including round 5 (conversion to OpenSpec, pending review), is in `openspec/changes/archive/2026-12-03-add-core-service/design.md` under Review Record.
+M0 was reviewed as part of the whole build plan (rounds 1–4; round 1 added the M0 session-id stability checks). The full table, including rounds 5–8 (the OpenSpec conversion and the branch reviews), is in `openspec/changes/archive/2026-12-03-add-core-service/design.md` under Review Record.
