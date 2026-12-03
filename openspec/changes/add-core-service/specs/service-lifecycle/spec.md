@@ -127,7 +127,11 @@ Automated tests SHALL NOT call `launchctl` and SHALL NOT write under the real `~
 - **THEN** status is "running (slow)"
 
 ### Requirement: Idle Footprint
-One minute after start, with no activity, the service's resident memory SHALL be under 30 MB, and it SHALL do no polling.
+One minute after start, with no activity, the service's resident memory SHALL be under 30 MB, and it SHALL do no polling beyond the 5 s lease sweep and the hourly prune. A sweep with no lease to expire SHALL take no write lock.
+
+#### Scenario: Idle sweep takes no write lock (`sweep_with_nothing_to_expire_takes_no_write_lock`)
+- **WHEN** the lease sweep runs while no Claimed answer's lease has ended
+- **THEN** it returns without opening a write transaction
 
 #### Scenario: Idle memory (acceptance check, task 8.3)
 - **WHEN** `ps -o rss` is read one minute after the service starts

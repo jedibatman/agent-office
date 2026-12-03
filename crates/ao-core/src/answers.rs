@@ -334,8 +334,18 @@ impl Store {
 
     /// Returns every Claimed answer whose lease ended at or before `now_ms`
     /// to Held, with its token cleared, under the page's current owner.
-    /// Returns how many.
+    /// Returns how many. When nothing is due, it returns after one read and
+    /// never takes the write lock, so the idle sweep costs no transaction.
     pub fn expire_leases(&self, now_ms: i64) -> Result<usize, Error> {
+        let due: bool = self.conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM answers
+                             WHERE status = 'claimed' AND lease_until_ms <= ?1)",
+            [now_ms],
+            |r| r.get(0),
+        )?;
+        if !due {
+            return Ok(0);
+        }
         let tx = self.write_tx()?;
         let mut expired: Vec<(i64, String, String, String)> = {
             let mut stmt = tx.prepare(

@@ -1521,6 +1521,25 @@ fn expired_lease_returns_to_held() {
 }
 
 #[test]
+fn sweep_with_nothing_to_expire_takes_no_write_lock() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let claimed = h.message("p", 1, true);
+    h.claim_ids(SESSION_A, 1, NOW);
+    h.message("p", 1, true);
+    // Another connection holds the write lock: a sweep that wanted it would
+    // wait out the 5 s busy timeout and fail.
+    let other = h.raw();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let started = std::time::Instant::now();
+    assert_eq!(h.store.expire_leases(NOW + LEASE_MS - 1).unwrap(), 0);
+    assert!(started.elapsed() < std::time::Duration::from_secs(1));
+    other.execute_batch("COMMIT").unwrap();
+    assert_eq!(h.status(claimed), AnswerStatus::Claimed);
+    assert_eq!(h.store.expire_leases(NOW + LEASE_MS).unwrap(), 1);
+}
+
+#[test]
 fn batch_ack_with_one_lost_lease_acks_the_rest() {
     let h = Home::new();
     h.publish("p", PageType::Options, options_data());

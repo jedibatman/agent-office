@@ -307,6 +307,7 @@ pub type BatchResult = Vec<(AnswerId, Result<(), Error>)>; // what renew, ack, r
 - `held_summary` lists pages in the order their first Held answer arrived (`seq`).
 - Retention exception (decided 12/3/2026, to preserve the Waiting on You rule): `prune` keeps a Taken, person-made `Answer` to its page's current version past 7 days, since deleting it would put an answered page back on Waiting on You. Once a newer version is published it no longer counts, and the next prune removes it. Set-aside answers are pruned as before, since they never count.
 - `ack` stamps `taken_ms` from the store clock.
+- Idle sweep (T3 review, 12/3/2026): `expire_leases` first reads whether any Claimed answer's lease has ended, and returns 0 without opening a write transaction when none has, so the 5 s sweep of an idle service takes no write lock.
 
 **How `claim` works (claim SQL approach):**
 - It runs in an IMMEDIATE transaction: `UPDATE answers SET status='claimed', claim_token=lower(hex(randomblob(16))), lease_until_ms=? WHERE seq IN (SELECT seq FROM answers WHERE status='held' AND page_id IN (pages owned by session) ORDER BY seq LIMIT ?) RETURNING …`.
