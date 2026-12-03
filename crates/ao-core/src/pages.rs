@@ -1,0 +1,332 @@
+//! Publishing pages, reading them, and patching their live state.
+
+use std::path::{Path, PathBuf};
+
+use rusqlite::{OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::error::Error;
+use crate::model::{PageId, PageSummary, PageType, PageView, SessionId};
+use crate::shapes::{self, MAX_TITLE_CHARS};
+use crate::store::{Store, now_ms, stored_json};
+
+/// How many versions of a page are kept; older ones are pruned on publish.
+pub const VERSIONS_KEPT: u32 = 10;
+
+/// State keys a new version of a question-type page clears, reopening it.
+const ROUND_KEYS: [&str; 3] = ["status", "result", "closed"];
+
+#[derive(Debug, Clone)]
+pub struct PublishInput {
+    pub id: PageId,
+    pub page_type: PageType,
+    pub title: String,
+    pub data: Value,
+    /// Seeds the state when the page is created; ignored afterwards.
+    pub state: Option<Value>,
+    /// Refuse with `Exists` if the page already exists.
+    pub create_only: bool,
+    /// Record this version as the one the agent asks to run unattended.
+    pub unattended_requested: bool,
+    pub session: SessionId,
+    pub folder: PathBuf,
+    pub config_dir: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Published {
+    pub id: PageId,
+    pub version: u32,
+    /// The previous owner, when this publish took the page over.
+    pub took_over_from: Option<SessionId>,
+}
+
+impl Store {
+    /// Publishes a new page (version 1) or the next version of an existing
+    /// one, all in one transaction. Everything is checked before anything is
+    /// written.
+    pub fn publish(&self, input: PublishInput) -> Result<Published, Error> {
+        let id = PageId::parse(input.id.as_str())?;
+        if input.title.chars().count() > MAX_TITLE_CHARS {
+            return Err(Error::InvalidData {
+                path: "title".into(),
+            });
+        }
+        let folder = path_text(&input.folder, "folder")?;
+        let config_dir = path_text(&input.config_dir, "config_dir")?;
+        let data_json = shapes::encode(&input.data)?;
+        shapes::parse_data(input.page_type, &input.data)?;
+        let seed_json = match &input.state {
+            Some(state) => {
+                let text = shapes::encode(state)?;
+                shapes::parse_state(input.page_type, state)?;
+                Some(text)
+            }
+            None => None,
+        };
+
+        let now = now_ms();
+        let tx = self.write_tx()?;
+        let existing: Option<(String, String, u32)> = tx
+            .query_row(
+                "SELECT type, session_id, current_version FROM pages WHERE id = ?1",
+                [id.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?;
+
+        let (version, took_over_from) = match existing {
+            None => {
+                tx.execute(
+                    "INSERT INTO pages (id, type, title, session_id, current_version, created_ms,
+                                        unattended_requested_version)
+                     VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6)",
+                    params![
+                        id.as_str(),
+                        input.page_type.as_str(),
+                        input.title,
+                        input.session.0,
+                        now,
+                        input.unattended_requested.then_some(1u32),
+                    ],
+                )?;
+                tx.execute(
+                    "INSERT INTO page_state (page_id, state_json, revision) VALUES (?1, ?2, 1)",
+                    params![id.as_str(), seed_json.as_deref().unwrap_or("{}")],
+                )?;
+                (1, None)
+            }
+            Some((page_type, owner, current)) => {
+                if input.create_only {
+                    return Err(Error::Exists);
+                }
+                if page_type != input.page_type.as_str() {
+                    return Err(Error::InvalidData {
+                        path: "type".into(),
+                    });
+                }
+                let version = current + 1;
+                // Changing the owner repoints every answer of the page,
+                // including held and claimed ones: answers belong to a
+                // session only through their page.
+                tx.execute(
+                    "UPDATE pages
+                        SET title = ?2, session_id = ?3, current_version = ?4,
+                            unattended_requested_version =
+                                CASE WHEN ?5 THEN ?4 ELSE unattended_requested_version END
+                      WHERE id = ?1",
+                    params![
+                        id.as_str(),
+                        input.title,
+                        input.session.0,
+                        version,
+                        input.unattended_requested,
+                    ],
+                )?;
+                if opens_rounds(input.page_type) {
+                    reopen(&tx, &id)?;
+                }
+                let took_over = (owner != input.session.0).then_some(SessionId(owner));
+                (version, took_over)
+            }
+        };
+
+        tx.execute(
+            "INSERT INTO page_versions (page_id, version, data_json, created_ms)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![id.as_str(), version, data_json, now],
+        )?;
+        tx.execute(
+            "DELETE FROM page_versions WHERE page_id = ?1 AND version <= ?2",
+            params![id.as_str(), i64::from(version) - i64::from(VERSIONS_KEPT)],
+        )?;
+        tx.execute(
+            "INSERT INTO sessions (id, folder, config_dir, first_seen_ms, last_seen_ms)
+             VALUES (?1, ?2, ?3, ?4, ?4)
+             ON CONFLICT (id) DO UPDATE
+                SET folder = excluded.folder, config_dir = excluded.config_dir,
+                    last_seen_ms = excluded.last_seen_ms",
+            params![input.session.0, folder, config_dir, now],
+        )?;
+        tx.commit()?;
+
+        Ok(Published {
+            id,
+            version,
+            took_over_from,
+        })
+    }
+
+    /// The page's current version data and live state.
+    pub fn page(&self, id: &PageId) -> Result<PageView, Error> {
+        let row = self
+            .conn
+            .query_row(
+                "SELECT p.type, p.title, p.session_id, p.current_version, v.data_json,
+                        s.state_json, s.revision, p.created_ms,
+                        p.unattended_requested_version, p.confirmed_version
+                   FROM pages p
+                   JOIN page_versions v ON v.page_id = p.id AND v.version = p.current_version
+                   JOIN page_state s ON s.page_id = p.id
+                  WHERE p.id = ?1",
+                [id.as_str()],
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, u32>(3)?,
+                        r.get::<_, String>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, i64>(6)?,
+                        r.get::<_, i64>(7)?,
+                        r.get::<_, Option<u32>>(8)?,
+                        r.get::<_, Option<u32>>(9)?,
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or(Error::NotFound)?;
+        let (
+            page_type,
+            title,
+            session,
+            version,
+            data,
+            state,
+            revision,
+            created_ms,
+            unattended,
+            confirmed,
+        ) = row;
+        Ok(PageView {
+            id: id.clone(),
+            page_type: page_type.parse()?,
+            title,
+            session: SessionId(session),
+            version,
+            data: stored_json(&data)?,
+            state: stored_json(&state)?,
+            revision: revision as u64,
+            created_ms,
+            unattended_requested_version: unattended,
+            confirmed_version: confirmed,
+        })
+    }
+
+    /// Every page, oldest first.
+    pub fn pages(&self) -> Result<Vec<PageSummary>, Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT p.id, p.type, p.title, p.session_id, p.current_version, s.revision,
+                    json_type(s.state_json, '$.closed') = 'true', p.created_ms
+               FROM pages p JOIN page_state s ON s.page_id = p.id
+              ORDER BY p.created_ms, p.id",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, u32>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, Option<bool>>(6)?,
+                r.get::<_, i64>(7)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, page_type, title, session, version, revision, closed, created_ms) = row?;
+            Ok(PageSummary {
+                id: PageId(id),
+                page_type: page_type.parse()?,
+                title,
+                session: SessionId(session),
+                version,
+                revision: revision as u64,
+                closed: closed.unwrap_or(false),
+                created_ms,
+            })
+        })
+        .collect()
+    }
+
+    /// Applies a JSON merge patch to the page's state and returns the new
+    /// revision. With `if_revision`, the patch applies only at that revision.
+    /// A patch whose result breaks the type's state shape writes nothing.
+    pub fn patch_state(
+        &self,
+        id: &PageId,
+        patch: Value,
+        if_revision: Option<u64>,
+    ) -> Result<u64, Error> {
+        shapes::encode(&patch)?;
+        let tx = self.write_tx()?;
+        let (page_type, state_json, revision): (String, String, i64) = tx
+            .query_row(
+                "SELECT p.type, s.state_json, s.revision
+                   FROM pages p JOIN page_state s ON s.page_id = p.id
+                  WHERE p.id = ?1",
+                [id.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?
+            .ok_or(Error::NotFound)?;
+        // The schema keeps revisions at 1 or more.
+        let revision = revision as u64;
+        if let Some(expected) = if_revision
+            && expected != revision
+        {
+            return Err(Error::RevisionMismatch { current: revision });
+        }
+        let page_type: PageType = page_type.parse()?;
+        let mut state = stored_json(&state_json)?;
+        shapes::merge_patch(&mut state, &patch);
+        let text = shapes::encode(&state)?;
+        shapes::parse_state(page_type, &state)?;
+        let next = revision + 1;
+        tx.execute(
+            "UPDATE page_state SET state_json = ?2, revision = ?3 WHERE page_id = ?1",
+            params![id.as_str(), text, next as i64],
+        )?;
+        tx.commit()?;
+        Ok(next)
+    }
+}
+
+/// Whether a new version starts a new round: true for the types that ask
+/// something (options, decisions, plan, draft) and for reports.
+fn opens_rounds(page_type: PageType) -> bool {
+    !matches!(page_type, PageType::Checks | PageType::Work)
+}
+
+/// Clears the last round's `status`, `result` and `closed`, bumping the
+/// revision only if one of them was set.
+fn reopen(tx: &rusqlite::Transaction<'_>, id: &PageId) -> Result<(), Error> {
+    let (state_json, revision): (String, i64) = tx.query_row(
+        "SELECT state_json, revision FROM page_state WHERE page_id = ?1",
+        [id.as_str()],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let mut state = stored_json(&state_json)?;
+    let Some(fields) = state.as_object_mut() else {
+        return Ok(());
+    };
+    let cleared = ROUND_KEYS
+        .iter()
+        .filter(|key| fields.remove(**key).is_some())
+        .count();
+    if cleared > 0 {
+        tx.execute(
+            "UPDATE page_state SET state_json = ?2, revision = ?3 WHERE page_id = ?1",
+            params![id.as_str(), state.to_string(), revision + 1],
+        )?;
+    }
+    Ok(())
+}
+
+fn path_text<'a>(path: &'a Path, field: &str) -> Result<&'a str, Error> {
+    path.to_str().ok_or_else(|| Error::InvalidData {
+        path: field.to_owned(),
+    })
+}

@@ -1,0 +1,41 @@
+{
+  "type": "checks",
+  "title": "Readback: Clock Plain HTTP on Lab-02",
+  "data": {
+    "item": {
+      "name": "Lab-02 clock plain HTTP",
+      "url": "https://example.com/"
+    }
+  },
+  "state": {
+    "status": "Running the live checks against trunk at `aad2b654`.",
+    "updated": "2026-12-02T16:10:00Z",
+    "order": [
+      "flux",
+      "svc",
+      "curl",
+      "tv"
+    ],
+    "steps": {
+      "flux": {
+        "name": "Flux Reconciled",
+        "state": "pass",
+        "detail": "Kustomization ready at the merge commit."
+      },
+      "svc": {
+        "name": "Listener Present",
+        "state": "pass"
+      },
+      "curl": {
+        "name": "Plain HTTP Returns 200",
+        "state": "running",
+        "detail": "Waiting on the jump host."
+      },
+      "tv": {
+        "name": "TV Display Check",
+        "state": "skipped",
+        "detail": "Waived by the owner."
+      }
+    }
+  }
+}

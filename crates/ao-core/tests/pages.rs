@@ -1,0 +1,1022 @@
+use std::path::{Path, PathBuf};
+
+use ao_core::model::{PageId, PageType, SessionId};
+use ao_core::shapes::{self, PageData};
+use ao_core::{Error, PublishInput, Store};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+const SESSION_A: &str = "session-a";
+const SESSION_B: &str = "session-b";
+
+struct Home {
+    dir: TempDir,
+    store: Store,
+}
+
+impl Home {
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(&dir.path().join("agent-office.sqlite")).unwrap();
+        Self { dir, store }
+    }
+
+    /// A second connection, for checking rows the store API doesn't show.
+    fn raw(&self) -> Connection {
+        ao_core::open(&self.dir.path().join("agent-office.sqlite")).unwrap()
+    }
+
+    fn count(&self, table: &str) -> i64 {
+        self.raw()
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap()
+    }
+
+    fn assert_empty(&self) {
+        for table in ["pages", "page_versions", "page_state", "sessions"] {
+            assert_eq!(self.count(table), 0, "{table} should be empty");
+        }
+    }
+}
+
+fn id(s: &str) -> PageId {
+    PageId::parse(s).unwrap()
+}
+
+fn input(page: &str, page_type: PageType, data: Value, state: Option<Value>) -> PublishInput {
+    PublishInput {
+        id: id(page),
+        page_type,
+        title: "A Page".into(),
+        data,
+        state,
+        create_only: false,
+        unattended_requested: false,
+        session: SessionId(SESSION_A.into()),
+        folder: PathBuf::from("project"),
+        config_dir: PathBuf::from("config"),
+    }
+}
+
+fn fixture(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(format!("{name}.json"));
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn fixture_input(name: &str) -> PublishInput {
+    let f = fixture(name);
+    let page_type: PageType = f["type"].as_str().unwrap().parse().unwrap();
+    let mut i = input(name, page_type, f["data"].clone(), f.get("state").cloned());
+    i.title = f["title"].as_str().unwrap().to_owned();
+    i
+}
+
+fn options_data() -> Value {
+    json!({
+        "questions": [{
+            "id": "q1",
+            "title": "Pick One",
+            "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]
+        }]
+    })
+}
+
+fn work_row(name: &str) -> Value {
+    json!({"name": name, "stage": "Planning", "updated": "2026-12-02T15:40:00Z"})
+}
+
+fn assert_invalid(result: Result<impl std::fmt::Debug, Error>, want: &str) {
+    match result {
+        Err(Error::InvalidData { path }) => assert_eq!(path, want),
+        other => panic!("expected InvalidData{{path:{want:?}}}, got {other:?}"),
+    }
+}
+
+fn assert_too_large(result: Result<impl std::fmt::Debug, Error>, want: &str) {
+    match result {
+        Err(Error::TooLarge { what }) => assert_eq!(what, want),
+        other => panic!("expected TooLarge{{what:{want:?}}}, got {other:?}"),
+    }
+}
+
+/// `levels` nested arrays around a number: `[[[1]]]` is three levels.
+fn nested(levels: usize) -> Value {
+    let mut v = json!(1);
+    for _ in 0..levels {
+        v = Value::Array(vec![v]);
+    }
+    v
+}
+
+#[test]
+fn publish_new_page_is_version_1_with_seeded_state() {
+    let home = Home::new();
+    let state = json!({"status": "Waiting on you"});
+    let published = home
+        .store
+        .publish(input(
+            "p1",
+            PageType::Options,
+            options_data(),
+            Some(state.clone()),
+        ))
+        .unwrap();
+    assert_eq!(published.id, id("p1"));
+    assert_eq!(published.version, 1);
+    assert_eq!(published.took_over_from, None);
+
+    let page = home.store.page(&id("p1")).unwrap();
+    assert_eq!(page.page_type, PageType::Options);
+    assert_eq!(page.title, "A Page");
+    assert_eq!(page.session, SessionId(SESSION_A.into()));
+    assert_eq!(page.version, 1);
+    assert_eq!(page.data, options_data());
+    assert_eq!(page.state, state);
+    assert_eq!(page.revision, 1);
+    assert_eq!(page.unattended_requested_version, None);
+    assert_eq!(page.confirmed_version, None);
+    assert!(page.created_ms > 0);
+
+    // The session row is written on publish.
+    let (folder, config): (String, String) = home
+        .raw()
+        .query_row(
+            "SELECT folder, config_dir FROM sessions WHERE id = ?1",
+            [SESSION_A],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((folder.as_str(), config.as_str()), ("project", "config"));
+
+    // Without seeded state, the state starts empty, still at revision 1.
+    home.store
+        .publish(input("p2", PageType::Checks, json!({}), None))
+        .unwrap();
+    let page = home.store.page(&id("p2")).unwrap();
+    assert_eq!(page.state, json!({}));
+    assert_eq!(page.revision, 1);
+}
+
+#[test]
+fn publishes_every_adapted_it_pages_example() {
+    let names = [
+        "options",
+        "decisions",
+        "plan",
+        "draft",
+        "checks",
+        "work",
+        "report",
+    ];
+    // One fixture per page type.
+    let types: Vec<PageType> = names
+        .iter()
+        .map(|n| fixture(n)["type"].as_str().unwrap().parse().unwrap())
+        .collect();
+    for t in PageType::ALL {
+        assert_eq!(types.iter().filter(|x| *x == t).count(), 1, "{t}");
+    }
+
+    let home = Home::new();
+    for name in names {
+        let i = fixture_input(name);
+        let (data, state) = (i.data.clone(), i.state.clone());
+        let published = home
+            .store
+            .publish(i)
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(published.version, 1);
+        let page = home.store.page(&id(name)).unwrap();
+        assert_eq!(page.data, data, "{name}");
+        assert_eq!(page.state, state.unwrap_or_else(|| json!({})), "{name}");
+    }
+}
+
+#[test]
+fn republish_work_page_keeps_state() {
+    let home = Home::new();
+    let state = json!({"items": {"11791": work_row("Visitor sign-in")}});
+    home.store
+        .publish(input(
+            "work-status",
+            PageType::Work,
+            json!({}),
+            Some(state.clone()),
+        ))
+        .unwrap();
+    let published = home
+        .store
+        .publish(input(
+            "work-status",
+            PageType::Work,
+            json!({"summary": "Everything in flight."}),
+            Some(json!({"items": {}})),
+        ))
+        .unwrap();
+    assert_eq!(published.version, 2);
+    let page = home.store.page(&id("work-status")).unwrap();
+    assert_eq!(page.state, state);
+    assert_eq!(page.revision, 1);
+
+    // Checks pages keep their state too.
+    let checks =
+        json!({"order": ["a"], "steps": {"a": {"name": "A", "state": "pass"}}, "status": "Done"});
+    home.store
+        .publish(input(
+            "c",
+            PageType::Checks,
+            json!({}),
+            Some(checks.clone()),
+        ))
+        .unwrap();
+    home.store
+        .publish(input("c", PageType::Checks, json!({}), None))
+        .unwrap();
+    let page = home.store.page(&id("c")).unwrap();
+    assert_eq!(page.state, checks);
+    assert_eq!(page.revision, 1);
+}
+
+#[test]
+fn republish_reopens_closed_question_page() {
+    let home = Home::new();
+    home.store
+        .publish(input("p", PageType::Options, options_data(), None))
+        .unwrap();
+    let result = json!({"heading": "Done", "text": "Applied.", "rows": [
+        {"name": "Secret Source", "url": "https://example.com/1", "outcome": "Applied"}
+    ]});
+    let revision = home
+        .store
+        .patch_state(
+            &id("p"),
+            json!({"status": "Applied", "result": result, "closed": true, "updated": "2026-12-02T16:10:00Z"}),
+            None,
+        )
+        .unwrap();
+    assert_eq!(revision, 2);
+    let summary = home.store.pages().unwrap().remove(0);
+    assert!(summary.closed);
+
+    let published = home
+        .store
+        .publish(input("p", PageType::Options, options_data(), None))
+        .unwrap();
+    assert_eq!(published.version, 2);
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.state, json!({"updated": "2026-12-02T16:10:00Z"}));
+    assert_eq!(page.revision, 3);
+    assert!(!home.store.pages().unwrap()[0].closed);
+
+    // A report page reopens the same way.
+    home.store
+        .publish(input(
+            "r",
+            PageType::Report,
+            json!({"format": "markdown", "body": "# Hi"}),
+            Some(json!({"status": "Read", "closed": true})),
+        ))
+        .unwrap();
+    home.store
+        .publish(input(
+            "r",
+            PageType::Report,
+            json!({"format": "html", "body": "<p>Hi</p>"}),
+            None,
+        ))
+        .unwrap();
+    let page = home.store.page(&id("r")).unwrap();
+    assert_eq!(page.state, json!({}));
+    assert_eq!(page.revision, 2);
+}
+
+#[test]
+fn create_only_on_existing_page_is_exists() {
+    let home = Home::new();
+    let mut first = input("p", PageType::Options, options_data(), None);
+    first.create_only = true;
+    home.store.publish(first).unwrap();
+
+    let mut data = options_data();
+    data["summary"] = json!("Changed");
+    let mut second = input("p", PageType::Options, data, None);
+    second.create_only = true;
+    second.title = "Another Title".into();
+    second.session = SessionId(SESSION_B.into());
+    assert!(matches!(home.store.publish(second), Err(Error::Exists)));
+
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.version, 1);
+    assert_eq!(page.title, "A Page");
+    assert_eq!(page.data, options_data());
+    assert_eq!(page.session, SessionId(SESSION_A.into()));
+    assert_eq!(home.count("page_versions"), 1);
+}
+
+#[test]
+fn publish_from_other_session_takes_over_and_repoints() {
+    let home = Home::new();
+    home.store
+        .publish(input("p", PageType::Options, options_data(), None))
+        .unwrap();
+    home.store
+        .publish(input("other", PageType::Options, options_data(), None))
+        .unwrap();
+
+    // Answers are written directly here; the answer API arrives in group 3.
+    let raw = home.raw();
+    for (n, page, status, token) in [
+        (1, "p", "held", None),
+        (2, "p", "claimed", Some("00ff")),
+        (3, "p", "taken", None),
+        (4, "other", "held", None),
+    ] {
+        raw.execute(
+            "INSERT INTO answers (id, page_id, version, kind, client_id, data_json, made_ms,
+                                  made_by_person, status, claim_token, lease_until_ms)
+             VALUES (?1, ?2, 1, 'answer', ?1, '{}', 1, 1, ?3, ?4, ?5)",
+            rusqlite::params![
+                format!("a{n}"),
+                page,
+                status,
+                token,
+                token.map(|_| i64::MAX)
+            ],
+        )
+        .unwrap();
+    }
+
+    let mut takeover = input("p", PageType::Options, options_data(), None);
+    takeover.session = SessionId(SESSION_B.into());
+    let published = home.store.publish(takeover).unwrap();
+    assert_eq!(published.took_over_from, Some(SessionId(SESSION_A.into())));
+    assert_eq!(
+        home.store.page(&id("p")).unwrap().session,
+        SessionId(SESSION_B.into())
+    );
+
+    let owners: Vec<(String, String, String, Option<String>)> = raw
+        .prepare(
+            "SELECT a.id, a.status, p.session_id, a.claim_token
+               FROM answers a JOIN pages p ON p.id = a.page_id ORDER BY a.id",
+        )
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let s = |x: &str| x.to_owned();
+    assert_eq!(
+        owners,
+        vec![
+            (s("a1"), s("held"), s(SESSION_B), None),
+            (s("a2"), s("claimed"), s(SESSION_B), Some(s("00ff"))),
+            (s("a3"), s("taken"), s(SESSION_B), None),
+            (s("a4"), s("held"), s(SESSION_A), None),
+        ]
+    );
+
+    // Publishing again from the owner is not a take-over.
+    let mut again = input("p", PageType::Options, options_data(), None);
+    again.session = SessionId(SESSION_B.into());
+    assert_eq!(home.store.publish(again).unwrap().took_over_from, None);
+}
+
+#[test]
+fn keeps_last_10_versions() {
+    let home = Home::new();
+    for n in 1..=12 {
+        let published = home
+            .store
+            .publish(input(
+                "p",
+                PageType::Checks,
+                json!({"summary": format!("round {n}")}),
+                None,
+            ))
+            .unwrap();
+        assert_eq!(published.version, n);
+    }
+    let versions: Vec<u32> = home
+        .raw()
+        .prepare("SELECT version FROM page_versions WHERE page_id = 'p' ORDER BY version")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(versions, (3..=12).collect::<Vec<_>>());
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.version, 12);
+    assert_eq!(page.data, json!({"summary": "round 12"}));
+}
+
+#[test]
+fn rejects_data_over_512_kib_without_partial_write() {
+    let home = Home::new();
+    let data = json!({"summary": "x".repeat(512 * 1024)});
+    assert_too_large(
+        home.store.publish(input("p", PageType::Checks, data, None)),
+        "bytes",
+    );
+    home.assert_empty();
+
+    // Just under the limit is accepted.
+    let overhead = json!({"summary": ""}).to_string().len();
+    let data = json!({"summary": "x".repeat(512 * 1024 - overhead)});
+    home.store
+        .publish(input("p", PageType::Checks, data, None))
+        .unwrap();
+}
+
+#[test]
+fn rejects_depth_over_32() {
+    let home = Home::new();
+    // The data object is level 1, so 31 arrays inside it make 32 levels.
+    let mut deep = json!({"questions": [], "summary": "s"});
+    deep["extra"] = nested(31);
+    assert_too_large(
+        home.store.publish(input(
+            "p",
+            PageType::Options,
+            json!({"x": nested(32)}),
+            None,
+        )),
+        "depth",
+    );
+    home.assert_empty();
+    // 32 levels passes the limit check and fails only on shape.
+    assert_invalid(
+        home.store
+            .publish(input("p", PageType::Options, deep, None)),
+        "extra",
+    );
+    // The same limit applies to seeded state.
+    assert_too_large(
+        home.store.publish(input(
+            "p",
+            PageType::Work,
+            json!({}),
+            Some(json!({"items": nested(32)})),
+        )),
+        "depth",
+    );
+    home.assert_empty();
+}
+
+#[test]
+fn rejects_more_than_20000_nodes() {
+    let home = Home::new();
+    // The object, the array and 20,000 strings make 20,002 nodes.
+    let order: Vec<Value> = (0..20_000).map(|_| json!("s")).collect();
+    assert_too_large(
+        home.store.publish(input(
+            "p",
+            PageType::Checks,
+            json!({}),
+            Some(json!({"order": order})),
+        )),
+        "nodes",
+    );
+    let pros: Vec<Value> = (0..20_000).map(|_| json!("x")).collect();
+    let data = json!({"questions": [{"id": "q", "title": "Q", "options": [{"id": "a", "name": "A", "pros": pros}]}]});
+    assert_too_large(
+        home.store
+            .publish(input("p", PageType::Options, data, None)),
+        "nodes",
+    );
+    home.assert_empty();
+
+    // Exactly 20,000 nodes is allowed: the object, the array and 19,998 strings.
+    let order: Vec<Value> = (0..19_998).map(|_| json!("s")).collect();
+    home.store
+        .publish(input(
+            "p",
+            PageType::Checks,
+            json!({}),
+            Some(json!({"order": order})),
+        ))
+        .unwrap();
+}
+
+#[test]
+fn rejects_state_over_512_kib() {
+    let home = Home::new();
+    let big = json!({"status": "x".repeat(512 * 1024)});
+    assert_too_large(
+        home.store
+            .publish(input("p", PageType::Options, options_data(), Some(big))),
+        "bytes",
+    );
+    home.assert_empty();
+
+    home.store
+        .publish(input(
+            "p",
+            PageType::Options,
+            options_data(),
+            Some(json!({"status": "x".repeat(300 * 1024)})),
+        ))
+        .unwrap();
+    // Each part is under the limit, but the merged state is not.
+    assert_too_large(
+        home.store
+            .patch_state(&id("p"), json!({"updated": "y".repeat(300 * 1024)}), None),
+        "bytes",
+    );
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.revision, 1);
+    assert!(page.state.get("updated").is_none());
+}
+
+#[test]
+fn rejects_options_with_duplicate_ids() {
+    let home = Home::new();
+    let data = json!({"questions": [{
+        "id": "q1", "title": "Q",
+        "options": [{"id": "a", "name": "A"}, {"id": "a", "name": "Also A"}]
+    }]});
+    assert_invalid(
+        home.store
+            .publish(input("p", PageType::Options, data, None)),
+        "questions[0].options[1].id",
+    );
+    let data = json!({"questions": [
+        {"id": "q1", "title": "Q", "options": []},
+        {"id": "q1", "title": "Q again", "options": []}
+    ]});
+    assert_invalid(
+        home.store
+            .publish(input("p", PageType::Options, data, None)),
+        "questions[1].id",
+    );
+    let data = json!({"questions": [{"id": "", "title": "Q", "options": []}]});
+    assert_invalid(
+        home.store
+            .publish(input("p", PageType::Options, data, None)),
+        "questions[0].id",
+    );
+    home.assert_empty();
+}
+
+#[test]
+fn rejects_missing_required_field_names_path() {
+    let home = Home::new();
+    let data = json!({"questions": [{"id": "q1", "title": "Q"}]});
+    assert_invalid(
+        home.store
+            .publish(input("p", PageType::Options, data, None)),
+        "questions[0].options",
+    );
+    // Unknown fields name their path too, including dropped it-pages fields.
+    let mut data = options_data();
+    data["version"] = json!("v1");
+    assert_invalid(
+        home.store
+            .publish(input("p", PageType::Options, data, None)),
+        "version",
+    );
+    let mut data = options_data();
+    data["questions"][0]["options"][1]["colour"] = json!("red");
+    assert_invalid(
+        home.store
+            .publish(input("p", PageType::Options, data, None)),
+        "questions[0].options[1].colour",
+    );
+    // A wrong type names the field.
+    let data = json!({"questions": [{"id": "q1", "title": 7, "options": []}]});
+    assert_invalid(
+        home.store
+            .publish(input("p", PageType::Options, data, None)),
+        "questions[0].title",
+    );
+    // Data must be an object, and so must every nested shape: an array
+    // never stands in for one.
+    assert_invalid(
+        home.store
+            .publish(input("p", PageType::Checks, json!([]), None)),
+        "data",
+    );
+    assert_invalid(
+        home.store.publish(input(
+            "p",
+            PageType::Checks,
+            json!(["s", null, null, null]),
+            None,
+        )),
+        "data",
+    );
+    assert_invalid(
+        home.store.publish(input(
+            "p",
+            PageType::Checks,
+            json!({"item": ["n", "https://example.com"]}),
+            None,
+        )),
+        "item",
+    );
+    // An enum value must be one of its strings, not an object.
+    assert_invalid(
+        home.store.publish(input(
+            "p",
+            PageType::Checks,
+            json!({}),
+            Some(json!({"steps": {"a": {"name": "A", "state": {"pass": null}}}})),
+        )),
+        "steps.a.state",
+    );
+    home.assert_empty();
+}
+
+#[test]
+fn report_requires_format() {
+    let home = Home::new();
+    assert_invalid(
+        home.store
+            .publish(input("r", PageType::Report, json!({"body": "# Hi"}), None)),
+        "format",
+    );
+    assert_invalid(
+        home.store.publish(input(
+            "r",
+            PageType::Report,
+            json!({"format": "pdf", "body": "# Hi"}),
+            None,
+        )),
+        "format",
+    );
+    home.assert_empty();
+    home.store
+        .publish(input(
+            "r",
+            PageType::Report,
+            json!({"format": "markdown", "body": "# Hi"}),
+            None,
+        ))
+        .unwrap();
+}
+
+#[test]
+fn rejects_title_over_200_chars() {
+    let home = Home::new();
+    let mut i = input("p", PageType::Options, options_data(), None);
+    i.title = "é".repeat(201);
+    assert_invalid(home.store.publish(i), "title");
+    home.assert_empty();
+
+    // 200 characters is fine, even when it is more than 200 bytes.
+    let mut i = input("p", PageType::Options, options_data(), None);
+    i.title = "é".repeat(200);
+    home.store.publish(i).unwrap();
+}
+
+#[test]
+fn rejects_url_with_disallowed_scheme() {
+    let home = Home::new();
+    let data = json!({"asks": [
+        {"id": "a", "name": "Fine", "change": "c", "url": "https://example.com"},
+        {"id": "b", "name": "Bad", "change": "c", "url": "javascript:alert(1)"}
+    ]});
+    assert_invalid(
+        home.store
+            .publish(input("d", PageType::Decisions, data, None)),
+        "asks[1].url",
+    );
+    for bad in [
+        "JavaScript:x",
+        " javascript:x",
+        "data:text/html,x",
+        "/relative",
+        "ftp://x",
+    ] {
+        let data = json!({"item": {"name": "n", "url": bad}});
+        assert_invalid(
+            home.store.publish(input("c", PageType::Checks, data, None)),
+            "item.url",
+        );
+    }
+    // State is checked too, including pageUrl and nested pr links.
+    let mut row = work_row("w");
+    row["pageUrl"] = json!("file:///etc/passwd");
+    assert_invalid(
+        home.store.publish(input(
+            "w",
+            PageType::Work,
+            json!({}),
+            Some(json!({"items": {"k": row}})),
+        )),
+        "items.k.pageUrl",
+    );
+    let mut row = work_row("w");
+    row["pr"] = json!({"name": "PR", "url": "vbscript:x"});
+    assert_invalid(
+        home.store.publish(input(
+            "w",
+            PageType::Work,
+            json!({}),
+            Some(json!({"items": {"k": row}})),
+        )),
+        "items.k.pr.url",
+    );
+    home.assert_empty();
+
+    for good in [
+        "http://x",
+        "HTTPS://example.com/a",
+        "mailto:someone@example.com",
+    ] {
+        let data = json!({"item": {"name": "n", "url": good}});
+        home.store
+            .publish(input("c", PageType::Checks, data, None))
+            .unwrap();
+    }
+    home.store
+        .publish(input("w", PageType::Work, json!({}), None))
+        .unwrap();
+    let mut row = work_row("w");
+    row["url"] = json!("javascript:x");
+    assert_invalid(
+        home.store
+            .patch_state(&id("w"), json!({"items": {"k": row}}), None),
+        "items.k.url",
+    );
+}
+
+#[test]
+fn rejects_check_step_with_unknown_state() {
+    let home = Home::new();
+    let state = json!({"steps": {"flux": {"name": "Flux", "state": "maybe"}}});
+    assert_invalid(
+        home.store
+            .publish(input("c", PageType::Checks, json!({}), Some(state))),
+        "steps.flux.state",
+    );
+    home.assert_empty();
+
+    home.store
+        .publish(input("c", PageType::Checks, json!({}), None))
+        .unwrap();
+    assert_invalid(
+        home.store.patch_state(
+            &id("c"),
+            json!({"steps": {"svc": {"name": "Svc", "state": "done"}}}),
+            None,
+        ),
+        "steps.svc.state",
+    );
+    for state in ["pending", "running", "pass", "fail", "skipped"] {
+        home.store
+            .patch_state(
+                &id("c"),
+                json!({"steps": {"svc": {"name": "Svc", "state": state}}}),
+                None,
+            )
+            .unwrap();
+    }
+}
+
+#[test]
+fn defaults_are_applied_in_validation_not_stored() {
+    let home = Home::new();
+    let options = json!({"questions": [{
+        "id": "q", "title": "Q", "options": [{"id": "a", "name": "A"}]
+    }]});
+    let decisions = json!({"asks": [{"id": "a", "name": "A", "change": "c"}]});
+    let work = json!({"summary": "s"});
+
+    match shapes::parse_data(PageType::Options, &options).unwrap() {
+        PageData::Options(d) => {
+            assert!(d.allow_note);
+            assert!(d.questions[0].other);
+        }
+        other => panic!("{other:?}"),
+    }
+    match shapes::parse_data(PageType::Decisions, &decisions).unwrap() {
+        PageData::Decisions(d) => assert_eq!(d.asks[0].choices, ["Approve", "Reject", "Defer"]),
+        other => panic!("{other:?}"),
+    }
+    match shapes::parse_data(PageType::Work, &work).unwrap() {
+        PageData::Work(d) => assert_eq!((d.done_days, d.stale_hours), (14, 48)),
+        other => panic!("{other:?}"),
+    }
+    // Set values win over defaults.
+    let set = json!({"allowNote": false, "questions": [{
+        "id": "q", "title": "Q", "other": false, "options": []
+    }]});
+    match shapes::parse_data(PageType::Options, &set).unwrap() {
+        PageData::Options(d) => assert!(!d.allow_note && !d.questions[0].other),
+        other => panic!("{other:?}"),
+    }
+
+    for (page, t, data) in [
+        ("o", PageType::Options, options),
+        ("d", PageType::Decisions, decisions),
+        ("w", PageType::Work, work),
+    ] {
+        home.store
+            .publish(input(page, t, data.clone(), None))
+            .unwrap();
+        assert_eq!(home.store.page(&id(page)).unwrap().data, data);
+    }
+}
+
+#[test]
+fn pages_lists_every_page() {
+    let home = Home::new();
+    assert!(home.store.pages().unwrap().is_empty());
+    home.store
+        .publish(input("a-options", PageType::Options, options_data(), None))
+        .unwrap();
+    home.store
+        .publish(input("a-options", PageType::Options, options_data(), None))
+        .unwrap();
+    home.store
+        .publish(input("b-checks", PageType::Checks, json!({}), None))
+        .unwrap();
+    let mut work = input("c-work", PageType::Work, json!({}), None);
+    work.session = SessionId(SESSION_B.into());
+    work.title = "Work Status".into();
+    home.store.publish(work).unwrap();
+
+    let mut pages = home.store.pages().unwrap();
+    pages.sort_by(|a, b| a.id.cmp(&b.id));
+    let got: Vec<(&str, PageType, u32, &str, &str, u64, bool)> = pages
+        .iter()
+        .map(|p| {
+            (
+                p.id.as_str(),
+                p.page_type,
+                p.version,
+                p.title.as_str(),
+                p.session.0.as_str(),
+                p.revision,
+                p.closed,
+            )
+        })
+        .collect();
+    assert_eq!(
+        got,
+        vec![
+            (
+                "a-options",
+                PageType::Options,
+                2,
+                "A Page",
+                SESSION_A,
+                1,
+                false
+            ),
+            (
+                "b-checks",
+                PageType::Checks,
+                1,
+                "A Page",
+                SESSION_A,
+                1,
+                false
+            ),
+            (
+                "c-work",
+                PageType::Work,
+                1,
+                "Work Status",
+                SESSION_B,
+                1,
+                false
+            ),
+        ]
+    );
+    assert!(pages.iter().all(|p| p.created_ms > 0));
+}
+
+#[test]
+fn patch_state_merges_and_bumps_revision() {
+    let home = Home::new();
+    home.store
+        .publish(input(
+            "c",
+            PageType::Checks,
+            json!({}),
+            Some(json!({
+                "status": "Running",
+                "order": ["a", "b"],
+                "steps": {"a": {"name": "A", "state": "running", "detail": "d"}}
+            })),
+        ))
+        .unwrap();
+    let revision = home
+        .store
+        .patch_state(
+            &id("c"),
+            json!({
+                "order": ["b"],
+                "steps": {"a": {"state": "pass", "detail": null}, "b": {"name": "B", "state": "pending"}}
+            }),
+            Some(1),
+        )
+        .unwrap();
+    assert_eq!(revision, 2);
+    let page = home.store.page(&id("c")).unwrap();
+    assert_eq!(page.revision, 2);
+    assert_eq!(
+        page.state,
+        json!({
+            "status": "Running",
+            "order": ["b"],
+            "steps": {"a": {"name": "A", "state": "pass"}, "b": {"name": "B", "state": "pending"}}
+        })
+    );
+    assert_eq!(page.version, 1);
+    assert!(matches!(
+        home.store.patch_state(&id("missing"), json!({}), None),
+        Err(Error::NotFound)
+    ));
+}
+
+#[test]
+fn patch_state_with_stale_if_revision_fails() {
+    let home = Home::new();
+    home.store
+        .publish(input("p", PageType::Options, options_data(), None))
+        .unwrap();
+    home.store
+        .patch_state(&id("p"), json!({"status": "One"}), Some(1))
+        .unwrap();
+    match home
+        .store
+        .patch_state(&id("p"), json!({"status": "Two"}), Some(1))
+    {
+        Err(Error::RevisionMismatch { current }) => assert_eq!(current, 2),
+        other => panic!("expected RevisionMismatch, got {other:?}"),
+    }
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.state, json!({"status": "One"}));
+    assert_eq!(page.revision, 2);
+}
+
+#[test]
+fn null_in_patch_deletes_work_row_only() {
+    let home = Home::new();
+    let state = json!({"items": {
+        "11791": work_row("Visitor sign-in"),
+        "11457": work_row("Trace sampling"),
+        "11394": work_row("Retire CloudConsole")
+    }});
+    home.store
+        .publish(input("work-status", PageType::Work, json!({}), Some(state)))
+        .unwrap();
+    home.store
+        .patch_state(&id("work-status"), json!({"items": {"11457": null}}), None)
+        .unwrap();
+    let page = home.store.page(&id("work-status")).unwrap();
+    assert_eq!(
+        page.state,
+        json!({"items": {
+            "11791": work_row("Visitor sign-in"),
+            "11394": work_row("Retire CloudConsole")
+        }})
+    );
+    assert_eq!(page.revision, 2);
+}
+
+#[test]
+fn patch_state_rejecting_bad_shape_writes_nothing() {
+    let home = Home::new();
+    let state = json!({"items": {"k": work_row("w")}});
+    home.store
+        .publish(input("w", PageType::Work, json!({}), Some(state.clone())))
+        .unwrap();
+    // Removing a required field breaks the row.
+    assert_invalid(
+        home.store
+            .patch_state(&id("w"), json!({"items": {"k": {"stage": null}}}), None),
+        "items.k.stage",
+    );
+    // An unknown top-level field.
+    assert_invalid(
+        home.store
+            .patch_state(&id("w"), json!({"order": ["k"]}), None),
+        "order",
+    );
+    // A patch that replaces the whole state with a non-object.
+    assert_invalid(home.store.patch_state(&id("w"), json!([1]), None), "state");
+    // A question page's `closed` must be a boolean.
+    home.store
+        .publish(input("p", PageType::Options, options_data(), None))
+        .unwrap();
+    assert_invalid(
+        home.store
+            .patch_state(&id("p"), json!({"closed": "yes"}), None),
+        "closed",
+    );
+
+    let page = home.store.page(&id("w")).unwrap();
+    assert_eq!(page.state, state);
+    assert_eq!(page.revision, 1);
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.state, json!({}));
+    assert_eq!(page.revision, 1);
+}

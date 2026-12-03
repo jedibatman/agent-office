@@ -1,0 +1,16 @@
+{
+  "type": "report",
+  "title": "Review: Lab-02 Trace Sampling",
+  "data": {
+    "item": {
+      "name": "Lab-02 trace sampling",
+      "url": "https://example.com/"
+    },
+    "summary": "Findings from the review. Comment on any line you want changed.",
+    "format": "markdown",
+    "body": "## Findings\n\n1. **Sampling rate.** The collector drops to 10% head sampling on lab-02 only.\n2. **Dashboards.** Two panels assume full sampling and will under-count.\n\n## Next\n\n- Adjust the two panels before merge"
+  },
+  "state": {
+    "status": "Waiting for comments."
+  }
+}
