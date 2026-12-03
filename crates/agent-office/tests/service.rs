@@ -173,8 +173,16 @@ fn port_zero_writes_actual_port() {
     assert_eq!(info["pid"].as_u64().unwrap() as u32, svc.pid());
     let reply = tcp_request(port, "GET", "/healthz");
     assert_eq!(reply.status, 200);
-    // TCP serves only /healthz in M1.
-    for (method, path) in [("GET", "/pages"), ("GET", "/ping"), ("POST", "/healthz")] {
+    // TCP serves no socket route: a GET gets the app shell, anything else
+    // the JSON 404.
+    let host = format!("127.0.0.1:{port}");
+    for path in ["/pages", "/ping"] {
+        let reply = tcp_raw(port, "GET", path, Some(&host), &[], None);
+        assert_eq!(reply.status, 200, "GET {path}");
+        let content_type = reply.header("content-type").unwrap_or_default();
+        assert!(content_type.starts_with("text/html"), "{content_type}");
+    }
+    for (method, path) in [("POST", "/healthz"), ("POST", "/pages")] {
         let reply = tcp_request(port, method, path);
         assert_eq!(reply.status, 404, "{method} {path}");
         assert_eq!(reply.body["code"], "not_found");

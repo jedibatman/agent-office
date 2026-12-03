@@ -278,26 +278,92 @@ pub fn try_request(
     })
 }
 
-/// One request over loopback TCP.
+/// One request over loopback TCP, with the `Host` the service accepts.
 pub fn tcp_request(port: u16, method: &str, path: &str) -> Reply {
-    let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
-    stream.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
-    let (status, raw) = http(stream, method, path, &[], None).unwrap();
+    let host = format!("127.0.0.1:{port}");
+    let raw = tcp_raw(port, method, path, Some(&host), &[], None);
     Reply {
-        status,
-        body: serde_json::from_slice(&raw).unwrap_or(Value::Null),
+        status: raw.status,
+        body: raw.json(),
     }
 }
 
-/// Writes one HTTP/1.1 request and reads the whole reply.
+/// A reply with its headers.
+pub struct Raw {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+impl Raw {
+    /// Every value of the header `name` (any case), in order.
+    pub fn all(&self, name: &str) -> Vec<&str> {
+        self.headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+            .collect()
+    }
+
+    /// The one value of the header `name`, if present.
+    pub fn header(&self, name: &str) -> Option<&str> {
+        let values = self.all(name);
+        assert!(values.len() <= 1, "{name} sent {} times", values.len());
+        values.first().copied()
+    }
+
+    pub fn json(&self) -> Value {
+        serde_json::from_slice(&self.body).unwrap_or(Value::Null)
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+/// One request over loopback TCP with the given `Host` (none if `None`)
+/// and headers.
+pub fn tcp_raw(
+    port: u16,
+    method: &str,
+    path: &str,
+    host: Option<&str>,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+) -> Raw {
+    let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
+    http_raw(stream, method, path, host, headers, body).unwrap()
+}
+
+/// Writes one HTTP/1.1 request with `Host: localhost` and reads the whole
+/// reply.
 pub fn http<S: Read + Write>(
-    mut stream: S,
+    stream: S,
     method: &str,
     path: &str,
     headers: &[(&str, &str)],
     body: Option<&[u8]>,
 ) -> std::io::Result<(u16, Vec<u8>)> {
-    let mut head = format!("{method} {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n");
+    let raw = http_raw(stream, method, path, Some("localhost"), headers, body)?;
+    Ok((raw.status, raw.body))
+}
+
+/// Writes one HTTP/1.1 request and reads the whole reply, headers
+/// included.
+pub fn http_raw<S: Read + Write>(
+    mut stream: S,
+    method: &str,
+    path: &str,
+    host: Option<&str>,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+) -> std::io::Result<Raw> {
+    let mut head = format!("{method} {path} HTTP/1.1\r\n");
+    if let Some(host) = host {
+        head.push_str(&format!("Host: {host}\r\n"));
+    }
+    head.push_str("Connection: close\r\n");
     for (k, v) in headers {
         head.push_str(&format!("{k}: {v}\r\n"));
     }
@@ -330,10 +396,15 @@ pub fn http<S: Read + Write>(
         .expect("reply has no header end");
     let head = String::from_utf8_lossy(&raw[..split]).to_string();
     let status: u16 = head.split(' ').nth(1).unwrap().parse().unwrap();
+    let headers: Vec<(String, String)> = head
+        .lines()
+        .skip(1)
+        .filter_map(|l| l.split_once(':'))
+        .map(|(k, v)| (k.trim().to_owned(), v.trim().to_owned()))
+        .collect();
     let rest = &raw[split + 4..];
-    let chunked = head.lines().any(|l| {
-        let l = l.to_ascii_lowercase();
-        l.starts_with("transfer-encoding:") && l.contains("chunked")
+    let chunked = headers.iter().any(|(k, v)| {
+        k.eq_ignore_ascii_case("transfer-encoding") && v.to_ascii_lowercase().contains("chunked")
     });
     let body = if chunked {
         let mut reader = BufReader::new(rest);
@@ -345,7 +416,11 @@ pub fn http<S: Read + Write>(
     } else {
         rest.to_vec()
     };
-    Ok((status, body))
+    Ok(Raw {
+        status,
+        headers,
+        body,
+    })
 }
 
 /// Reads one chunk of a chunked body; `None` at the last chunk.
