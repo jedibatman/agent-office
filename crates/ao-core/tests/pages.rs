@@ -385,6 +385,124 @@ fn publish_from_other_session_takes_over_and_repoints() {
     assert_eq!(home.store.publish(again).unwrap().took_over_from, None);
 }
 
+/// A Held message on page `p`, submitted through the store.
+fn held_message(home: &Home) -> ao_core::model::AnswerId {
+    home.store
+        .submit_answer(ao_core::SubmitInput {
+            page: id("p"),
+            version: home.store.page(&id("p")).unwrap().version,
+            kind: ao_core::model::AnswerKind::Message,
+            client_id: ulid::Ulid::generate().to_string(),
+            data: json!({"text": "hi"}),
+            anchor: None,
+            made_by_person: true,
+        })
+        .unwrap()
+}
+
+fn open_run(home: &Home, session: &str) {
+    home.raw()
+        .execute(
+            "INSERT INTO runs (id, session_id, started_ms) VALUES (?1, ?2, 1)",
+            rusqlite::params![ulid::Ulid::generate().to_string(), session],
+        )
+        .unwrap();
+}
+
+#[test]
+fn takeover_refused_while_owner_run_is_open() {
+    let home = Home::new();
+    home.store
+        .publish(input("p", PageType::Options, options_data(), None))
+        .unwrap();
+    held_message(&home);
+    open_run(&home, SESSION_A);
+
+    let mut data = options_data();
+    data["summary"] = json!("Changed");
+    let mut takeover = input("p", PageType::Options, data, None);
+    takeover.session = SessionId(SESSION_B.into());
+    takeover.title = "Taken".into();
+    let r = home.store.publish(takeover);
+    assert!(matches!(r, Err(Error::RunOpen)), "{r:?}");
+
+    // Nothing changed: same owner, version, title, data and held answers.
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.session, SessionId(SESSION_A.into()));
+    assert_eq!(page.version, 1);
+    assert_eq!(page.title, "A Page");
+    assert_eq!(page.data, options_data());
+    assert_eq!(home.count("page_versions"), 1);
+    let a = SessionId(SESSION_A.into());
+    let b = SessionId(SESSION_B.into());
+    assert_eq!(home.store.held_count(&a).unwrap(), 1);
+    assert_eq!(home.store.held_count(&b).unwrap(), 0);
+    let sessions: i64 = home
+        .raw()
+        .query_row(
+            "SELECT count(*) FROM sessions WHERE id = ?1",
+            [SESSION_B],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(sessions, 0, "a refused publish records no session");
+
+    // The owner may still republish during its own run.
+    let published = home
+        .store
+        .publish(input("p", PageType::Options, options_data(), None))
+        .unwrap();
+    assert_eq!(published.version, 2);
+    assert_eq!(published.took_over_from, None);
+
+    // Another session's open run doesn't block a take-over of this page.
+    home.store
+        .publish(input("q", PageType::Options, options_data(), None))
+        .unwrap();
+    let mut other = input("q", PageType::Options, options_data(), None);
+    other.session = SessionId("session-c".into());
+    open_run(&home, SESSION_B);
+    home.raw()
+        .execute(
+            "UPDATE runs SET ended_ms = 2 WHERE session_id = ?1",
+            [SESSION_A],
+        )
+        .unwrap();
+    assert_eq!(
+        home.store.publish(other).unwrap().took_over_from,
+        Some(SessionId(SESSION_A.into()))
+    );
+}
+
+#[test]
+fn takeover_allowed_after_run_closes() {
+    let home = Home::new();
+    home.store
+        .publish(input("p", PageType::Options, options_data(), None))
+        .unwrap();
+    held_message(&home);
+    open_run(&home, SESSION_A);
+    let mut takeover = input("p", PageType::Options, options_data(), None);
+    takeover.session = SessionId(SESSION_B.into());
+    assert!(matches!(
+        home.store.publish(takeover.clone()),
+        Err(Error::RunOpen)
+    ));
+
+    assert_eq!(home.store.close_open_runs(5).unwrap(), 1);
+    let published = home.store.publish(takeover).unwrap();
+    assert_eq!(published.version, 2);
+    assert_eq!(published.took_over_from, Some(SessionId(SESSION_A.into())));
+    assert_eq!(
+        home.store.held_count(&SessionId(SESSION_B.into())).unwrap(),
+        1
+    );
+    assert_eq!(
+        home.store.held_count(&SessionId(SESSION_A.into())).unwrap(),
+        0
+    );
+}
+
 #[test]
 fn keeps_last_10_versions() {
     let home = Home::new();

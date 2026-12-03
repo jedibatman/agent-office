@@ -1919,6 +1919,73 @@ fn waiting_on_you_ignores_messages_closed_pages_and_nonquestion_types() {
 }
 
 #[test]
+fn set_aside_answer_keeps_page_waiting() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let answer = h
+        .submit("p", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    let waiting = |h: &Home| {
+        h.store
+            .waiting_on_you()
+            .unwrap()
+            .iter()
+            .any(|p| p.id == pid("p"))
+    };
+    assert!(!waiting(&h), "a held person-made answer counts");
+
+    // Set aside (held or claimed), it no longer counts.
+    h.store.set_aside(&[answer], "stopped", NOW).unwrap();
+    assert!(waiting(&h));
+    let claimed = h
+        .submit("p", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    assert!(!waiting(&h));
+    h.claim_ids(SESSION_A, 10, NOW);
+    assert!(!waiting(&h), "a claimed answer counts");
+    h.store.set_aside(&[claimed], "stopped", NOW).unwrap();
+    assert!(waiting(&h));
+
+    // A taken one does.
+    h.submit("p", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    let claims = h.claim_tokens(SESSION_A, NOW);
+    h.store.ack(&claims).unwrap();
+    assert!(!waiting(&h));
+}
+
+#[test]
+fn note_refused_when_page_disallows_it() {
+    let h = Home::new();
+    let mut data = options_data();
+    data["allowNote"] = json!(false);
+    h.publish("p", PageType::Options, data);
+    assert_invalid(
+        h.submit(
+            "p",
+            1,
+            AnswerKind::Answer,
+            json!({"answers": {"q1": "a"}, "note": "n"}),
+            None,
+        ),
+        "note",
+    );
+    assert_eq!(h.answer_count(), 0);
+    h.submit("p", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    // Notes are allowed by default.
+    h.publish("q", PageType::Options, options_data());
+    h.submit(
+        "q",
+        1,
+        AnswerKind::Answer,
+        json!({"answers": {"q1": "a"}, "note": "n"}),
+        None,
+    )
+    .unwrap();
+}
+
+#[test]
 fn prune_removes_only_old_taken_and_set_aside() {
     let h = Home::new();
     h.publish("p", PageType::Options, options_data());

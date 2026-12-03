@@ -111,7 +111,7 @@ pub enum PageType { Options, Decisions, Plan, Draft, Checks, Work, Report }
 pub enum AnswerKind { Answer, Message, Comment }
 pub enum AnswerStatus { Held, Claimed, Taken, SetAside }
 pub enum Error { NotFound, Exists, TooLarge{what}, InvalidData{path}, StaleVersion{current}, RevisionMismatch{current},
-                 ClientIdReused, VersionGone, LeaseLost, BadTransition{from, op}, SocketPathTooLong{len, max}, AlreadyRunning, Io(..), Db(..) }
+                 ClientIdReused, VersionGone, LeaseLost, BadTransition{from, op}, RunOpen, SocketPathTooLong{len, max}, AlreadyRunning, Io(..), Db(..) }
 pub fn open(path: &Path) -> Result<rusqlite::Connection, Error>;
 
 // Read-side views (model.rs). Claim tokens never appear in a view.
@@ -128,7 +128,7 @@ pub struct HeldSummary { pub count: usize, pub pages: Vec<PageId> }
 pub struct Snapshot { pub boot: ulid::Ulid, pub seq: u64, pub pages: Vec<PageSummary> }   // filled by Store::snapshot (Task 4)
 ```
 
-`TooLarge{what}` names the limit: `what` is `"bytes"`, `"chars"`, `"depth"` or `"nodes"`. `"chars"` is for the character limits on answer text (D3). `InvalidData{path}` is for shape errors only.
+`TooLarge{what}` names the limit: `what` is `"bytes"`, `"chars"`, `"depth"` or `"nodes"`. `"chars"` is for the character limits on answer text (D3). `RunOpen` (code `run_open`) refuses a take-over while the owning session has an open run (D2; owner decision 12/3/2026). `InvalidData{path}` is for shape errors only.
 
 **Wire format.** JSON on the socket and in CLI output uses snake_case field names.
 
@@ -208,6 +208,7 @@ Task 2 creates `store.rs` holding the connection only; there is no event bus yet
 - A title over 200 characters is refused with `InvalidData{path:"title"}`.
 - `unattended_requested` sets `unattended_requested_version` to the published version. A publish that doesn't ask again keeps the earlier value.
 - Publishing from a different session takes the page over, and `took_over_from` is set. Answers belong to a session through their page. Take-over repoints held answers at once: they belong to the new session from the same transaction. Answers the old session has already claimed stay its claims, and its ack with the claim token stays valid, until they are acked or their lease expires; an expired one returns to Held under the new session. This keeps every answer used once (decided 12/3/2026). (Task 4 adds an `AnswerChanged` event per held answer repointed at take-over.)
+- **Owner decision 12/3/2026:** a publish from a different session is refused with `RunOpen` while the page's owning session has an open run (`runs.ended_ms` is null). It is checked in the publish transaction before the take-over update, so nothing changes. The owner may still republish during its own run.
 - State patches are JSON merge patches. `null` deletes a key and arrays are replaced whole. The result must still match that type's state shape.
 - A patch with an `if_revision` that is not current fails with `RevisionMismatch{current}`.
 
@@ -230,6 +231,7 @@ Task 2 creates `store.rs` holding the connection only; there is no event bus yet
 - question, ask and draft ids in the payload exist in the answered version;
 - a decision's `choice` is one of the ask's `choices` (default Approve, Reject, Defer);
 - `other` text is allowed only for a question whose `other` isn't false;
+- a `note` on an options page is allowed only when the page's `allowNote` isn't false, else `InvalidData{path:"note"}` (owner decision 12/3/2026);
 - non-optional questions (and, on decisions pages, every ask) must be answered unless the page sets `allowPartial`.
 
 **Transitions.** Any cell not listed returns `BadTransition`.
@@ -315,7 +317,7 @@ pub type BatchResult = Vec<(AnswerId, Result<(), Error>)>; // what renew, ack, r
   - **Ordering:** the runner writes its open `runs` row before it claims.
   - **Recovery:** at startup the service closes any open runs with the outcome `service-restarted`. This is done by `Store::close_open_runs(now_ms)`, and the M4 runner also kills any leftover process.
 
-**Waiting on You** lists pages of type options, decisions, plan or draft where `state.closed` is not true and the current version has no person-made `Answer`-kind answer. Messages, comments and agent-made answers don't count.
+**Waiting on You** lists pages of type options, decisions, plan or draft where `state.closed` is not true and the current version has no person-made `Answer`-kind answer that is Held, Claimed or Taken. Messages, comments and agent-made answers don't count, and neither do set-aside answers (owner decision 12/3/2026), so a page whose only person-made answers were set aside stays on the list.
 
 ### D4. Event Model and Catch-Up (Task 4)
 
@@ -384,7 +386,7 @@ Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `
     | Error | HTTP Status |
     |---|---|
     | `NotFound` | 404 |
-    | `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone` | 409 |
+    | `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone`, `RunOpen` | 409 |
     | `TooLarge` | 413 |
     | `InvalidData` | 422 |
     | All others (`SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) | 500 |

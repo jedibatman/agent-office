@@ -72,7 +72,7 @@ The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /
 Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowercase code and `detail` never contains page data.
 
 #### Scenario: Stable error codes (`error_codes_are_stable`)
-- **WHEN** each error variant (`NotFound`, `Exists`, `TooLarge`, `InvalidData`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `VersionGone`, `LeaseLost`, `BadTransition`, `SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) is mapped
+- **WHEN** each error variant (`NotFound`, `Exists`, `TooLarge`, `InvalidData`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `VersionGone`, `LeaseLost`, `BadTransition`, `RunOpen`, `SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) is mapped
 - **THEN** each maps to a fixed lowercase code string
 
 #### Scenario: Unknown page (`unknown_page_is_404_not_found`)
@@ -80,7 +80,7 @@ Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowerca
 - **THEN** it gets 404 with `{code, detail}` carrying the `NotFound` code
 
 ### Requirement: Error to HTTP Status
-Errors SHALL map to HTTP status: `NotFound` 404; `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition` and `VersionGone` 409; `TooLarge` 413; `InvalidData` 422; all others 500. Authentication failures SHALL be 401.
+Errors SHALL map to HTTP status: `NotFound` 404; `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone` and `RunOpen` 409; `TooLarge` 413; `InvalidData` 422; all others 500. Authentication failures SHALL be 401.
 
 #### Scenario: Status per error (`error_codes_map_to_http_status`)
 - **WHEN** a request fails with each error variant in turn

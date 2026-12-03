@@ -60,6 +60,17 @@ Publishing an existing page from a different session SHALL take the page over: t
 - **WHEN** session B publishes a page that session A owns, with answers held and claimed for A
 - **THEN** the page belongs to B, the reply names A as `took_over_from`, A's held answers for that page now belong to B, and A's claimed answers stay claimed under A's claim token
 
+### Requirement: No Take-Over During the Owner's Run
+While a page's owning session has an open run (no end time), a publish from a different session SHALL be refused with `RunOpen` and change nothing. The owner itself MAY still republish during its run (owner decision 12/3/2026).
+
+#### Scenario: Take-over refused during the owner's run (`takeover_refused_while_owner_run_is_open`)
+- **WHEN** session B publishes a page owned by session A while A has an open run
+- **THEN** it fails with `RunOpen`, the page keeps its owner, version, title and data, and A's held answers stay A's; a republish by A during the run still succeeds
+
+#### Scenario: Take-over after the run ends (`takeover_allowed_after_run_closes`)
+- **WHEN** A's open run is closed and B then publishes the page
+- **THEN** B takes the page over and A's held answers now belong to B
+
 ### Requirement: Per-Type Version Data Shapes
 Published data SHALL match its type's shape, adapted from the it-pages skill: unknown fields rejected, ids non-empty and unique within their list, required fields present. A mismatch SHALL fail with `InvalidData` naming the path. The service drops it-pages' `pattern`, `title`, `version`, `action` and `content` fields.
 

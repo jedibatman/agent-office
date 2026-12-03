@@ -106,6 +106,19 @@ impl Store {
                         path: "type".into(),
                     });
                 }
+                // Owner decision 12/3/2026: no take-over while the owning
+                // session has an open run. The owner may still republish.
+                if owner != input.session.0 {
+                    let run_open: bool = tx.query_row(
+                        "SELECT EXISTS (SELECT 1 FROM runs
+                                         WHERE session_id = ?1 AND ended_ms IS NULL)",
+                        [&owner],
+                        |r| r.get(0),
+                    )?;
+                    if run_open {
+                        return Err(Error::RunOpen);
+                    }
+                }
                 let version = current + 1;
                 // Answers belong to a session through their page, so changing
                 // the owner repoints held answers at once. Claimed answers keep

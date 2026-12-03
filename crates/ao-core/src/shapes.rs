@@ -669,7 +669,8 @@ pub fn encode_answer(
 /// Submit rule 4: the kind is allowed on the page type, and the payload
 /// (and a comment's anchor) has the kind's shape. An `Answer` is also
 /// checked against `version_data`, the version it answers: its ids exist
-/// there, a decision's choice is offered, Other text is allowed, and every
+/// there, a decision's choice is offered, Other text and an options note are
+/// allowed, and every
 /// required question (and ask, unless `allowPartial`) is answered.
 pub fn check_answer(
     page_type: PageType,
@@ -714,6 +715,9 @@ pub fn check_answer(
             PageData::Options(page) => {
                 let a: OptionsAnswer = typed(data, "data", ANSWER_MAPS)?;
                 check_picks(&page.questions, &a.answers, &a.other)?;
+                if a.note.is_some() && !page.allow_note {
+                    return Err(invalid("note".into()));
+                }
             }
             PageData::Decisions(page) => {
                 let a: DecisionsAnswer = typed(data, "data", ANSWER_MAPS)?;

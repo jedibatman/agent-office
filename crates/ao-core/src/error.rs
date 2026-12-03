@@ -29,6 +29,9 @@ pub enum Error {
         from: AnswerStatus,
         op: &'static str,
     },
+    /// A take-over refused because the page's owning session has an open
+    /// unattended run.
+    RunOpen,
     SocketPathTooLong {
         len: usize,
         max: usize,
@@ -53,6 +56,7 @@ impl Error {
             Error::VersionGone => "version_gone",
             Error::LeaseLost => "lease_lost",
             Error::BadTransition { .. } => "bad_transition",
+            Error::RunOpen => "run_open",
             Error::SocketPathTooLong { .. } => "socket_path_too_long",
             Error::AlreadyRunning => "already_running",
             Error::Io(_) => "io",

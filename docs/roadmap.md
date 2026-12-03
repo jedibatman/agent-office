@@ -75,6 +75,8 @@ M1 already includes the schema, the state machine and the API that M2–M4 need,
 
 The schema for this milestone already exists (M1 Task 1).
 
+**Owner decision 12/3/2026:** the per-version confirmation is replaced by one setting the owner turns on once, and a page is eligible whenever its agent requests it; a run still takes only person-made answers made after the last Stop. M4 therefore changes the M1 claim filter (dropping its confirmation conditions) and reworks the page switch and dialog work in S4.1 below.
+
 - **S4.1 Per-version confirmation.**
   - The agent requests it with `--request-unattended`.
   - You turn it on in the UI. The service then shows a native dialog through `osascript -e 'on run argv' … -- <title> <version>`, so the title is never part of the script text. The dialog uses `giving up after 60`.

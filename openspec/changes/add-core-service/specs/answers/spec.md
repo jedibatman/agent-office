@@ -40,7 +40,7 @@ A `Message` SHALL carry `{text}` of at most 4,000 characters. A `Comment` SHALL 
 - **THEN** it is refused and nothing is stored
 
 ### Requirement: Answer Checks Against the Answered Version
-An `Answer` SHALL be checked against the version it answers, failing with `InvalidData{path}`: question, ask and draft ids exist in it; a decision's `choice` is one of the ask's `choices` (default Approve, Reject, Defer); `other` text only where the question's `other` isn't false; non-optional questions answered unless the page sets `allowPartial`.
+An `Answer` SHALL be checked against the version it answers, failing with `InvalidData{path}`: question, ask and draft ids exist in it; a decision's `choice` is one of the ask's `choices` (default Approve, Reject, Defer); `other` text only where the question's `other` isn't false; a `note` on an options page only where the page's `allowNote` isn't false, else `InvalidData{path:"note"}` (owner decision 12/3/2026); non-optional questions answered unless the page sets `allowPartial`.
 
 #### Scenario: Unknown id (`answer_ids_must_exist_in_current_version`)
 - **WHEN** an options answer names a question id or option id that is not in the current version
@@ -53,6 +53,10 @@ An `Answer` SHALL be checked against the version it answers, failing with `Inval
 #### Scenario: Other text not allowed (`other_refused_when_question_disallows_it`)
 - **WHEN** an answer gives `other` text for a question whose `other` is false
 - **THEN** it fails with `InvalidData` naming the path
+
+#### Scenario: Note not allowed (`note_refused_when_page_disallows_it`)
+- **WHEN** an options answer carries a `note` and the page sets `allowNote` to false
+- **THEN** it fails with `InvalidData{path:"note"}` and nothing is stored, while the same answer without a note is accepted
 
 #### Scenario: Required question left out (`unanswered_required_question_refused_unless_allow_partial`)
 - **WHEN** an answer leaves out a question that isn't optional, or an ask, on a page without `allowPartial`
@@ -175,11 +179,15 @@ While the session has an open run (no end time), a claim SHALL return only answe
 - **THEN** the next claim for that session is no longer filtered
 
 ### Requirement: Waiting on You
-Waiting on You SHALL list pages of type options, decisions, plan or draft whose state is not closed and whose current version has no person-made `Answer`-kind answer. Messages, comments and agent-made answers SHALL NOT count.
+Waiting on You SHALL list pages of type options, decisions, plan or draft whose state is not closed and whose current version has no person-made `Answer`-kind answer that is Held, Claimed or Taken. Messages, comments, agent-made answers and set-aside answers SHALL NOT count (set-aside: owner decision 12/3/2026).
 
 #### Scenario: What counts (`waiting_on_you_ignores_messages_closed_pages_and_nonquestion_types`)
 - **WHEN** pages exist that are closed, are checks, work or report, have only messages, or have only agent-made answers
 - **THEN** closed pages and non-question types are not listed, and pages with only messages or agent-made answers are still listed
+
+#### Scenario: Set-aside answers don't count (`set_aside_answer_keeps_page_waiting`)
+- **WHEN** a page's only person-made `Answer` has been set aside
+- **THEN** the page is still listed, while a Held, Claimed or Taken person-made answer takes it off
 
 ### Requirement: Held Count
 The service SHALL report, per session, how many answers are Held (Claimed answers do not count).

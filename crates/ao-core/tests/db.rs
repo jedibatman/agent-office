@@ -341,6 +341,7 @@ fn sample_of_every_variant() -> Vec<Error> {
             from: AnswerStatus::Taken,
             op: "set_aside",
         },
+        Error::RunOpen,
         Error::SocketPathTooLong { len: 120, max: 103 },
         Error::AlreadyRunning,
         Error::Io(std::io::Error::other("x")),
@@ -358,13 +359,14 @@ fn sample_of_every_variant() -> Vec<Error> {
             | Error::VersionGone
             | Error::LeaseLost
             | Error::BadTransition { .. }
+            | Error::RunOpen
             | Error::SocketPathTooLong { .. }
             | Error::AlreadyRunning
             | Error::Io(_)
             | Error::Db(_) => {}
         }
     }
-    assert_eq!(all.len(), 14, "one sample per Error variant");
+    assert_eq!(all.len(), 15, "one sample per Error variant");
     all
 }
 
@@ -384,6 +386,7 @@ fn error_codes_are_stable() {
             "version_gone",
             "lease_lost",
             "bad_transition",
+            "run_open",
             "socket_path_too_long",
             "already_running",
             "io",
