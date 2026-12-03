@@ -6,7 +6,7 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
 
 **Architecture.** The same service binary now also serves a single-page app and a cookie-protected JSON API on its loopback TCP port. The agent side is unchanged: agents still publish and take over the owner-only socket. The browser reaches the service only over TCP, through three layers in order: a Host, Origin and header guard; a cookie check (except for pairing); then the route. Every reply carries a strict CSP. The UI draws pages from data with ordinary components, so no agent-written script ever runs; reports are the one place agent HTML is drawn, and only after DOMPurify.
 
-**Tech stack.**
+**Tech stack** (framework, transport and report libraries pending D1):
 - **Service (Rust, added):** `include_dir` (embed `web/dist`), `sha2` (secret hashes), `base64` (base64url), `pulldown-cmark` (Markdown reports).
 - **UI (TypeScript, new):** Node 24 and npm; Preact with `@preact/preset-vite`, Vite, TypeScript (strict), DOMPurify, `marked` (its lexer only), `ulid`; Vitest with jsdom for unit tests; Playwright with Chromium for end-to-end tests. Chromium only, because Chrome is the owner's default browser (checked 12/3/2026).
 
@@ -100,10 +100,13 @@ web/e2e/*.spec.ts                             Playwright
 
 ### D1. Owner Decisions (Decisions Page, 12/3/2026)
 
-Pending: the `add-browser-ui-decisions` page (version d1). The plan below is written with the recommended answer for each; any other answer is applied here before review.
+Pending: the `add-browser-ui-decisions` page (version d2). The approved design fixes only a TypeScript UI served by the service, live updates over WebSocket or server-sent events, and no Bun or Convex; it leaves the framework to the builder. The roadmap's more specific stack (Preact and Vite, SSE, DOMPurify, pulldown-cmark) was the build plan's pick and was never put to the owner, so version d2 asks about it explicitly. The plan below is written with the recommended answer for each question; any other answer is applied here before review.
 
 | Question | Recommended | Answer |
 |---|---|---|
+| UI framework | Preact + Vite | Pending |
+| Live updates transport | Server-sent events (M1's stream) | Pending |
+| How reports become safe HTML | pulldown-cmark in the service, DOMPurify in the browser | Pending |
 | How the UI gets into the binary | Separate UI build step; Cargo embeds `web/dist/`; release fails without it, debug serves a notice | Pending |
 | How long a paired browser stays paired | 30 days since last use; several browsers allowed | Pending |
 | Whether staged choices and draft edits survive a reload | Local storage per page until sent | Pending |
@@ -365,7 +368,7 @@ No schema change. `agent-office service install` after a release build picks up 
 
 ## Open Questions
 
-The five on the decisions page (D1), and the carry-over question on the plan page.
+The eight on the decisions page (D1), and the carry-over question on the plan page.
 
 ## Review Record
 
