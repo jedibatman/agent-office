@@ -33,7 +33,7 @@ The service SHALL make a pairing code only on request over the owner-only socket
 - **THEN** it gets 401 `unauthorized` and no `Set-Cookie`
 
 ### Requirement: Browser Session Lifetime
-A browser session SHALL be valid while it was last used within the last 30 days (decisions page, pending). Each request with a valid cookie SHALL update `last_seen_ms` at most once every 60 s. Several browser sessions MAY be valid at once. The hourly prune SHALL delete browser sessions idle for 30 days and pairing codes that are used or expired.
+A browser session SHALL be valid while it was last used within the last 30 days. Each request with a valid cookie SHALL update `last_seen_ms` at most once every 60 s, and the reply to a request that updates it SHALL set the cookie again with a fresh `Max-Age=2592000`. Several browser sessions MAY be valid at once. The hourly prune SHALL delete browser sessions idle for 30 days and pairing codes that are used or expired.
 
 #### Scenario: Idle session expires (`session_idle_30_days_is_401`)
 - **WHEN** a request carries the cookie of a session last used more than 30 days ago
@@ -42,6 +42,10 @@ A browser session SHALL be valid while it was last used within the last 30 days 
 #### Scenario: Use extends the session (`session_use_updates_last_seen_at_most_once_a_minute`)
 - **WHEN** a session makes several requests within 60 s
 - **THEN** `last_seen_ms` is written once, and a request after 60 s writes it again
+
+#### Scenario: Cookie refreshed with use (`active_session_cookie_is_refreshed`)
+- **WHEN** a request arrives more than 60 s after the session was last used
+- **THEN** the reply sets `ao_session` again with `Max-Age=2592000`, and a request within 60 s of that sets no cookie
 
 #### Scenario: Prune removes dead sessions and codes (`prune_removes_idle_sessions_and_spent_codes`)
 - **WHEN** the prune runs with an idle session, a used code, an expired code and a live code
@@ -70,11 +74,11 @@ Every TCP request SHALL carry `Host` exactly `127.0.0.1:<port>`, else get 421 `{
 - **THEN** it gets 403 `forbidden`
 
 ### Requirement: Strict CSP
-Every TCP response SHALL carry the exact `Content-Security-Policy` in `design.md` Global Constraints: scripts, styles, images, fonts and connections from the site only; no unsafe-inline or unsafe-eval; `object-src`, `base-uri`, `form-action` and `frame-ancestors` none; Trusted Types required, with only the `dompurify` policy.
+Every TCP response SHALL carry exactly this `Content-Security-Policy`: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types dompurify`.
 
 #### Scenario: CSP on the shell (`csp_header_is_exact_on_the_shell`)
 - **WHEN** the browser loads `/`
-- **THEN** the reply's `Content-Security-Policy` is exactly the string in `design.md`
+- **THEN** the reply's `Content-Security-Policy` is exactly the string above
 
 ### Requirement: Security and Cache Headers
 Every TCP response SHALL also carry `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and `Cross-Origin-Opener-Policy: same-origin`. HTML and `/api` replies SHALL be `Cache-Control: no-store`; hashed assets SHALL be `public, max-age=31536000, immutable`.
@@ -88,7 +92,7 @@ Every TCP response SHALL also carry `X-Content-Type-Options: nosniff`, `Referrer
 - **THEN** each carries the same CSP
 
 ### Requirement: Embedded App Shell
-The service SHALL serve the built UI from files embedded in the binary: `index.html` for `/` and for any GET path outside `/api/`, `/assets/` and `/healthz`, and the hashed files under `/assets/`. An unknown asset SHALL get 404. A debug build made without a built UI SHALL serve a one-page "UI not built" notice in its place; a release build SHALL fail to compile without it (decisions page, pending).
+The service SHALL serve the built UI from files embedded in the binary: `index.html` for `/` and for any GET path outside `/api/`, `/assets/` and `/healthz`, and the hashed files under `/assets/`. An unknown asset SHALL get 404. A debug build made without a built UI SHALL serve a one-page "UI not built" notice in its place; a release build SHALL fail to compile without it.
 
 #### Scenario: Deep link serves the shell (`deep_link_serves_index_html`)
 - **WHEN** `GET /pages/plan-1` is requested

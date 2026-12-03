@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Messages and Comments
-A `Message` SHALL carry `{text}` of at most 4,000 characters. A `Comment` SHALL carry `{text}` of at most 4,000 characters and an anchor `{start, end, quote}`. `quote` is the exact text you selected, at most 500 characters, and is the anchor the agent relies on. `start` and `end` are offsets in UTF-16 code units into the report's text as the UI draws it; they are hints, and the service checks only that `start <= end` (decided on the M2 decisions page, pending).
+A `Message` SHALL carry `{text}` of at most 4,000 characters. A `Comment` SHALL carry `{text}` of at most 4,000 characters and an anchor `{start, end, quote}`. `quote` is the exact text you selected, at most 500 characters, and is the anchor the agent relies on. `start` and `end` are offsets in UTF-16 code units into the report's text as the UI draws it; they are hints, and the service checks only that `start <= end` (M2 decisions page, 12/3/2026).
 
 #### Scenario: Message over 4,000 characters (`message_over_4000_chars_rejected`)
 - **WHEN** a message longer than 4,000 characters is submitted

@@ -6,7 +6,9 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
 
 **Architecture.** The same service binary now also serves a single-page app and a cookie-protected JSON API on its loopback TCP port. The agent side is unchanged: agents still publish and take over the owner-only socket. The browser reaches the service only over TCP, through three layers in order: a Host, Origin and header guard; a cookie check (except for pairing); then the route. Every reply carries a strict CSP. The UI draws pages from data with ordinary components, so no agent-written script ever runs; reports are the one place agent HTML is drawn, and only after DOMPurify.
 
-**Tech stack** (framework, transport and report libraries pending D1):
+**Versions.** `package.json` lists exact versions (no ranges), the latest stable at implementation time, and the lockfile is committed; group 5 records the chosen majors in this file under Settled. Rust crates follow M1's pinning.
+
+**Tech stack** (framework and package manager pending the d3 follow-up; the rest decided 12/3/2026, D1):
 - **Service (Rust, added):** `include_dir` (embed `web/dist`), `sha2` (secret hashes), `base64` (base64url), `pulldown-cmark` (Markdown reports).
 - **UI (TypeScript, new):** Node 24 and npm; Preact with `@preact/preset-vite`, Vite, TypeScript (strict), DOMPurify, `marked` (its lexer only), `ulid`; Vitest with jsdom for unit tests; Playwright with Chromium for end-to-end tests. Chromium only, because Chrome is the owner's default browser (checked 12/3/2026).
 
@@ -41,7 +43,7 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
   | Session token | 32 random bytes from the OS, unpadded base64url |
   | Stored form of both | SHA-256, 64 lowercase hex characters |
   | Cookie | `ao_session=<token>; HttpOnly; SameSite=Strict; Path=/api; Max-Age=2592000` (no `Secure`: plain http on loopback) |
-  | Session life | 30 days since last use (pending D1 on the decisions page) |
+  | Session life | 30 days since last use (D1, 12/3/2026) |
   | `last_seen_ms` write | at most once per 60 s per session |
 
 - **CSP (exact, on every TCP reply):**
@@ -52,7 +54,7 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
 
   Also on every TCP reply: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`. `Cache-Control: no-store` on HTML and `/api`; `public, max-age=31536000, immutable` on `/assets/*`.
 - **No inline anything.** No inline `<script>` or `<style>`, no `style="…"` attributes in markup, no `eval` or `new Function`. Styles set from code use the CSSOM (`el.style.x = …`), which the CSP allows. No `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or `dangerouslySetInnerHTML` anywhere in `web/src`; only DOMPurify parses HTML. If a dependency needs another Trusted Types sink, stop and ask the owner; never add a default policy.
-- **Limits (from M1, enforced again in the UI before sending):** answer data 32 KiB; message and comment text 4,000 characters; anchor quote 500 characters (counted as Unicode scalar values, `Array.from(s).length`, matching Rust `chars()`). `/api` request bodies: 64 KiB.
+- **Limits (from M1, enforced again in the UI before sending):** answer data 32 KiB; message and comment text 4,000 characters; anchor quote 500 characters. All three are counted as Unicode scalar values (`Array.from(s).length`), matching Rust `chars()`. `/api` request bodies: 64 KiB.
 - **Timing overrides.** M1's overrides stay; this change adds `AGENT_OFFICE_PRUNE_MS` (prune interval, tests only, read in every build).
 - **Timings.** Event stream reconnect: 250 ms doubling to 5 s. Outbox retry: 1 s doubling to 30 s, and at once on reconnect. Page load: under 200 ms at the 95th percentile over 20 loads (roadmap).
 - **Rendering.** Agent strings are text, never markup. Links and images: http, https and mailto only. Markdown fields (below) are drawn by the UI from `marked` lexer tokens.
@@ -100,18 +102,18 @@ web/e2e/*.spec.ts                             Playwright
 
 ### D1. Owner Decisions (Decisions Page, 12/3/2026)
 
-Pending: the `add-browser-ui-decisions` page (version d2). The approved design fixes only a TypeScript UI served by the service, live updates over WebSocket or server-sent events, and no Bun or Convex; it leaves the framework to the builder. The roadmap's more specific stack (Preact and Vite, SSE, DOMPurify, pulldown-cmark) was the build plan's pick and was never put to the owner, so version d2 asks about it explicitly. The plan below is written with the recommended answer for each question; any other answer is applied here before review.
+Answered on the `add-browser-ui-decisions` page (version d2) on 12/3/2026, except the two rows still pending, which went back to the owner as follow-up questions (version d3). The approved design fixes only a TypeScript UI served by the service, live updates over WebSocket or server-sent events, and no Bun or Convex; it leaves the framework to the builder. The roadmap's more specific stack (Preact and Vite, SSE, DOMPurify, pulldown-cmark) was the build plan's pick and was never put to the owner, so version d2 asks about it explicitly. The plan below is written with the recommended answer for each question; any other answer is applied here before review.
 
 | Question | Recommended | Answer |
 |---|---|---|
-| UI framework | Preact + Vite | Pending |
-| Live updates transport | Server-sent events (M1's stream) | Pending |
-| How reports become safe HTML | pulldown-cmark in the service, DOMPurify in the browser | Pending |
-| How the UI gets into the binary | Separate UI build step; Cargo embeds `web/dist/`; release fails without it, debug serves a notice | Pending |
-| How long a paired browser stays paired | 30 days since last use; several browsers allowed | Pending |
-| Whether staged choices and draft edits survive a reload | Local storage per page until sent | Pending |
-| What a comment's anchor promises | The quote is the anchor; offsets are UTF-16 hints, not checked by the service | Pending |
-| How `agent-office open` starts the browser | `osascript -` with the URL on stdin | Pending |
+| UI framework | Preact + Vite | Owner chose Other: "I prefer if we use Vue" (12/3/2026). Follow-up in d3 to confirm with its CSP details. Pending |
+| Live updates transport | Server-sent events (M1's stream) | Server-sent events (12/3/2026) |
+| How reports become safe HTML | pulldown-cmark in the service, DOMPurify in the browser | As recommended (12/3/2026) |
+| How the UI gets into the binary | Separate UI build step; Cargo embeds `web/dist/`; release fails without it, debug serves a notice | Separate build step (12/3/2026); the owner questioned npm, so the package manager is a d3 follow-up. Pending |
+| How long a paired browser stays paired | 30 days since last use; several browsers allowed | As recommended (12/3/2026) |
+| Whether staged choices and draft edits survive a reload | Local storage per page until sent | As recommended (12/3/2026) |
+| What a comment's anchor promises | The quote is the anchor; offsets are UTF-16 hints, not checked by the service | As recommended (12/3/2026) |
+| How `agent-office open` starts the browser | `osascript -` with the URL on stdin | As recommended (12/3/2026) |
 
 ### D2. Pairing Store (Task Group 1)
 
@@ -126,17 +128,18 @@ pub const BROWSER_IDLE_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
 pub const TOUCH_EVERY_MS: i64 = 60_000;
 pub struct SecretHash(String);                    // 64 lowercase hex; constructed only by hash_secret
 pub fn hash_secret(secret: &str) -> SecretHash;   // SHA-256 of the UTF-8 bytes
+pub enum SessionCheck { Invalid, Valid, Refreshed }   // Refreshed: last_seen_ms was just written
 impl Store {
   pub fn add_pair_code(&self, code: &SecretHash, now_ms: i64) -> Result<i64, Error>;   // returns expires_ms
   pub fn redeem_pair_code(&self, code: &SecretHash, session: &SecretHash, now_ms: i64) -> Result<(), Error>;
-  pub fn check_browser_session(&self, session: &SecretHash, now_ms: i64) -> Result<bool, Error>;
+  pub fn check_browser_session(&self, session: &SecretHash, now_ms: i64) -> Result<SessionCheck, Error>;
   pub fn prune_browser(&self, now_ms: i64) -> Result<usize, Error>;
 }
 ```
 
 **Rules:**
 - `redeem_pair_code` runs in one IMMEDIATE transaction: the code row must exist, have `used_ms` null and `expires_ms > now_ms`; it sets `used_ms`, inserts the session with `created_ms = last_seen_ms = now_ms`, and commits. Anything else returns `NotFound` and writes nothing.
-- `check_browser_session` returns false for an unknown hash or one with `last_seen_ms + BROWSER_IDLE_MS <= now_ms`. For a valid one it writes `last_seen_ms = now_ms` only when `now_ms - last_seen_ms >= TOUCH_EVERY_MS`, and returns true.
+- `check_browser_session` returns `Invalid` for an unknown hash or one with `last_seen_ms + BROWSER_IDLE_MS <= now_ms`. For a valid one it writes `last_seen_ms = now_ms` only when `now_ms - last_seen_ms >= TOUCH_EVERY_MS` and returns `Refreshed`; otherwise `Valid`.
 - `prune_browser` deletes sessions idle for `BROWSER_IDLE_MS` and codes that are used or expired, and returns the count.
 - None of these send events: browser sessions are in no view.
 - Secrets are never in a `Debug` or `Display` output: `SecretHash` implements neither with its value.
@@ -168,11 +171,11 @@ pub fn tcp_router(state: AppState, port: u16) -> Router;  // replaces tcp_router
 **Rules:**
 - Layer order on TCP, outermost first: `headers` (so every reply, refusals included, carries the CSP), `guard`, then `/healthz` (no cookie), `/api/pair` (no cookie), `/api/*` behind `require_browser`, then the shell.
 - `guard`: `Host` must equal `127.0.0.1:<port>` or the reply is 421 `{code: "bad_host", detail: "bad_host"}`. If `Origin` is present it must equal `http://127.0.0.1:<port>`; on `/api` a non-GET request must carry it; on `/api` every request must carry `X-Agent-Office: 1`. Otherwise 403 `{code: "forbidden", detail: "forbidden"}`.
-- `require_browser` reads the `ao_session` cookie, hashes it, and calls `check_browser_session` on the store thread; false or missing gets 401 `{code: "unauthorized", detail: "unauthorized"}`.
+- `require_browser` reads the `ao_session` cookie, hashes it, and calls `check_browser_session` on the store thread; `Invalid` or a missing cookie gets 401 `{code: "unauthorized", detail: "unauthorized"}`. On `Refreshed` the reply sets the same cookie again with a fresh `Max-Age=2592000`, so the browser keeps it for 30 days from last use, matching the server-side rule.
 - `pair`: `{code}` with unknown fields refused (422). A `code` that isn't 43 base64url characters gets 401 without a store call. Otherwise `new_secret()` for the token, `redeem_pair_code`, and on success `204` with the `Set-Cookie` from Global Constraints. `NotFound` becomes 401.
 - Socket `POST /pair-codes` (body `{}` or empty): `new_secret()`, `add_pair_code(hash_secret(code))`, reply `{code, expires_ms}`. It is behind M1's same-user and token checks like every socket route.
-- **Embedding.** `build.rs` emits `cargo:rustc-check-cfg=cfg(ao_ui)` and `cargo:rerun-if-changed=../../web/dist`. If `web/dist/index.html` exists it emits `cargo:rustc-cfg=ao_ui`. If it is missing and `PROFILE` is `release`, it panics with: `web/dist is missing: run npm --prefix web ci && npm --prefix web run build`. Under `cfg(ao_ui)` the shell embeds `web/dist` with `include_dir!`; otherwise it serves a fixed one-line notice page as `index.html` (pending D1).
-- **Shell routes.** GET or HEAD only (others 404). `/assets/<file>` serves the embedded file with a `Content-Type` from its extension (`.js` `text/javascript`, `.css` `text/css`, `.svg` `image/svg+xml`, `.png`, `.woff2`, else 404). Any other path outside `/api/` and `/healthz` serves `index.html` as `text/html; charset=utf-8`.
+- **Embedding.** `build.rs` emits `cargo:rustc-check-cfg=cfg(ao_ui)` and `cargo:rerun-if-changed=../../web/dist`. If `web/dist/index.html` exists it emits `cargo:rustc-cfg=ao_ui`. If it is missing and `PROFILE` is `release`, it panics with: `web/dist is missing: run npm --prefix web ci && npm --prefix web run build`. Under `cfg(ao_ui)` the shell embeds `web/dist` with `include_dir!`; otherwise it serves a fixed one-line notice page as `index.html` (D1).
+- **Shell routes.** GET or HEAD only; any other method gets the JSON 404 `not_found` (logged at debug only), as M1's TCP fallback does. `/assets/<file>` serves the embedded file with a `Content-Type` from its extension (`.js` `text/javascript`, `.css` `text/css`, `.svg` `image/svg+xml`, `.png`, `.woff2`, else 404). Any other path outside `/api/` and `/healthz` serves `index.html` as `text/html; charset=utf-8`.
 - The hourly prune timer also runs `prune_browser` and logs `pruned_browser=n` at INFO when n > 0. A new timing override `AGENT_OFFICE_PRUNE_MS` (read in every build, intended for tests, like M1's `AGENT_OFFICE_SWEEP_MS`) shortens the prune interval.
 
 ### D4. Browser API Routes (Task Group 3)
@@ -193,7 +196,7 @@ pub fn render_report(format: &str, body: &str) -> String;  // markdown: pulldown
 
 **Rules:**
 - `AnswerView` already omits claim tokens; the reply adds nothing else from the row (no `client_id`).
-- Rendering happens at read time; nothing rendered is stored.
+- `page()` and `answers_for_page()` are read in one store call, so the answers match the page's `(boot, seq)` (M1's position rule). Report Markdown is rendered after that call returns, on the request's task, never on the store thread. Nothing rendered is stored.
 - Waiting on You ids come from `waiting_on_you()` in the same store call as `snapshot()`, so they match the position.
 - The events handler reuses M1's SSE code (moved to a shared function if needed); behaviour is identical.
 - Logs: the route, the page id once parsed, and the code, as on the socket.
@@ -208,7 +211,8 @@ pub fn render_report(format: &str, body: &str) -> String;  // markdown: pulldown
 - The page id is checked against `[a-z0-9-]{1,64}` before any request (exit 2).
 - The URL is `http://127.0.0.1:<port>/#pair=<code>` or `http://127.0.0.1:<port>/pages/<id>#pair=<code>`, with `<port>` from `service.json` (missing file: exit 4).
 - Before launching, the URL must match `^[A-Za-z0-9:/.#=_-]+$`, so nothing in it can end the AppleScript string; otherwise exit 1.
-- Launch: spawn `/usr/bin/osascript -` with stdin piped, write `open location "<url>"\n`, close stdin, wait; a non-zero exit is exit 1 with `{"code": "launch_failed"}`. The URL is never an argument (pending D1).
+- Launch: spawn `/usr/bin/osascript -` with stdin piped, write `open location "<url>"\n`, close stdin, wait; a non-zero exit is exit 1 with `{"code": "launch_failed"}`. The URL is never an argument (D1).
+- `--print` exists in debug builds only (the clap flag is compiled under `cfg(debug_assertions)`), so a release binary never prints a live code where an agent's transcript would keep it. Tests and the Playwright harness use the debug binary, or `AO_BIN` with a debug build.
 - Test seam: in debug builds only, `AGENT_OFFICE_TEST_OPENER` names a program to run in place of `/usr/bin/osascript` (same `-` argument and stdin), as M1 does with its test hooks.
 
 ### D6. Web Scaffold and Live Data (Task Group 5)
@@ -222,25 +226,29 @@ pub fn render_report(format: &str, body: &str) -> String;  // markdown: pulldown
 export class ApiError extends Error { status: number; code: string }
 export function api<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>  // always sends X-Agent-Office: 1, credentials 'same-origin'
 // events.ts
-export function openEvents(onEnvelope: (e: Envelope) => void, onState: (s: 'open' | 'down') => void): () => void
+export function openEvents(onEnvelope: (e: Envelope) => void, onState: (s: 'open' | 'down' | 'unpaired') => void): () => void
+export function shareEvents(onEnvelope: (e: Envelope) => void, onState: (s: 'open' | 'down' | 'unpaired') => void): () => void  // Web Lock leader + BroadcastChannel
 // live.ts
 export interface Listing { boot: string; seq: number; pages: PageSummary[]; waiting: string[] }
 export function useListing(): { listing?: Listing; connected: boolean; unpaired: boolean }
 export function usePage(id: string): { page?: PageWithAnswers; newestVersion: number; reload(): Promise<void>; error?: ApiError }
 // e2e/harness.ts
 export async function startService(): Promise<Service>   // temp home, AGENT_OFFICE_PORT=0, waits for service.json
-export async function pair(page: Page, svc: Service, path?: string): Promise<void>   // agent-office open --print, then goto
+export async function pair(page: Page, svc: Service, path?: string): Promise<void>   // POST /pair-codes over the socket with the token file, then goto
 export function cli(svc: Service, ...args: string[]): Promise<{ code: number; stdout: string }>
+export async function restart(svc: Service): Promise<void>   // stops the service and starts it again on the same home and the port it first bound
 ```
 
 **Rules:**
-- `openEvents` reads `GET /api/events` with `fetch` and a stream reader (so the custom header is sent), parses `id:`/`data:` frames, and reports `down` on a drop; it reconnects with the backoff in Global Constraints. On every `open` the caller reads again.
-- Catch-up (M1 Task 4 rule): events are buffered from `open`; after the read, apply only those with `seq` above the read's, for the same `boot`. A different `boot` or a `resync` triggers a read. A `page_changed` or `answer_changed` re-reads the listing (coalesced to one read in flight) and, if it is the open page, the page.
+- `openEvents` reads `GET /api/events` with `fetch` and a stream reader (so the custom header is sent), parses `id:`/`data:` frames, and reports `down` on a drop; it reconnects with the backoff in Global Constraints. On a 401 or 403 it stops and sets `unpaired`. On every `open` the caller reads again.
+- **One stream per browser.** Each tab asks for the Web Lock `ao-events` (`navigator.locks.request`, held for the tab's life). The tab that holds it runs `openEvents` and posts each envelope and each `open`/`down` to the `BroadcastChannel` `ao-events`; the others listen there. A tab that gains the lock opens the stream; every tab treats a leader change as `open` and reads again. Chrome allows six HTTP/1.1 connections per host and axum serves HTTP/1.1, so one stream per tab would stall a seventh tab. Both APIs need no CSP change.
+- Catch-up (M1 Task 4 rule): events are buffered from `open`; after a read, apply only those with `seq` above that read's, for the same `boot`. The listing and the open page are separate reads, each filtering by its own `seq`. A different `boot` or a `resync` triggers a read. A `page_changed` or `answer_changed` re-reads the listing (coalesced to one read in flight) and, if it is the open page, the page.
 - `usePage` tracks `newestVersion`: the highest version seen from the page read or any `page_changed` for it.
 - Any 401 sets `unpaired`, which shows `NotPaired`.
 - Routes: `/` page list (Waiting on You first, then all pages, newest `created_ms` first); `/waiting`; `/pages/:id`. The header shows "Waiting on You (n)" on every screen.
 - `vite.config.ts` proxies `/api` to a running service for `npm run dev` only; the dev server's own CSP is not the product's.
-- The Playwright harness builds nothing: the acceptance steps run `npm run build` and `cargo build` first, and `playwright.config.ts` uses the debug binary at `target/debug/agent-office`.
+- The Playwright harness builds nothing: the acceptance steps build the UI and the binary first. It runs `AO_BIN` if set, else `target/debug/agent-office`; the load-time test also runs against the release binary (`AO_BIN=target/release/agent-office`), pairing through the harness's own socket call (`POST /pair-codes` with the token file), since a release binary has no `--print`.
+- `restart` reuses the first bound port (`AGENT_OFFICE_PORT=<port>`), so the page's origin and cookie stay valid.
 
 ### D7. Page Types and Safe Rendering (Task Group 6)
 
@@ -253,6 +261,8 @@ export function cli(svc: Service, ...args: string[]): Promise<{ code: number; st
 export function safeHref(url: unknown): string | null     // http:, https:, mailto: (any case, no leading space) or null
 // text/markdown.tsx
 export function Markdown(props: { text: string }): VNode  // marked.lexer tokens -> elements
+// answer/types.ts (types only, created here; group 7 implements the functions that use them)
+export interface Staged { /* as in D8 */ }  export type Marks = Record<string, 'new' | 'changed'>
 // pages/*.tsx: each takes { page: PageWithAnswers; staged: Staged; marks: Marks; onStage(s: Staged): void; closed: boolean }
 ```
 
@@ -272,15 +282,15 @@ export function Markdown(props: { text: string }): VNode  // marked.lexer tokens
 
 ```ts
 // answer/staged.ts
+// declared in answer/types.ts (group 6)
 export interface Staged { version: number; prints: Record<string, string>;   // item key -> fingerprint of the item as shown
   values: Record<string, string>; other: Record<string, string>; notes: Record<string, string>;
   verdicts: Record<string, string>; drafts: Record<string, { text: string; base: string }> }   // base: the agent text the edit started from
 export function fresh(data: PageData, version: number): Staged
 export function loadStaged(pageId: string): Staged | undefined
-export function saveStaged(pageId: string, s: Staged): void      // localStorage key ao:staged:<page id> (pending D1)
+export function saveStaged(pageId: string, s: Staged): void      // localStorage key ao:staged:<page id> (D1)
 export function clearStaged(pageId: string): void
 // answer/carry.ts
-export type Marks = Record<string, 'new' | 'changed'>          // keyed by item id
 export function carryOver(s: Staged, to: PageData, toVersion: number): { staged: Staged; marks: Marks; earlierEdits: Record<string, string> }
 // answer/payloads.ts
 export function buildAnswer(type: PageType, data: PageData, s: Staged): { ok: true; payload: unknown } | { ok: false; problem: string }
@@ -292,13 +302,13 @@ export function useOutbox(pageId: string): OutItem[]
 
 **Rules:**
 - **Items and identity.** Items are questions (options, plan, draft), asks (decisions), drafts (draft) and plan sections, keyed `q:<id>`, `a:<id>`, `d:<id>` and `s:<index>`. Each item's fingerprint is FNV-1a (32-bit, hex) of its JSON with keys sorted. Against the fingerprints in `Staged`, an item is `new` if its key is absent and `changed` if its fingerprint differs; after a carry-over the fingerprints become the new version's. This needs no copy of the old version's data, so it works the same after a reload.
-- **Carry-over.** A pick carries over when its item id and the chosen option id (or decision choice) exist in the new version (whether a pick on a `changed` item is kept is the plan page's question). A draft's edited text carries over only if the new agent `text` equals the edit's `base`; otherwise its verdict is cleared and the edit goes into `earlierEdits`, shown as "Your edit to the previous version" with a Restore button.
-- **Payloads** are exactly M1's (`answers`, `other`, `note`, `decisions`, `verdict`, `drafts{verdict, edited, text?, note?}`), with `note` left out where `allowNote` is false and `other` only for questions answered Other. Checks before sending mirror M1 and the kit: every required question answered, Other text non-empty, every ask decided unless `allowPartial` (then at least one), a verdict and, for Request Changes, a note; for drafts, every draft decided, a note on Change, and no Approve over `limit`.
-- **Submit gating.** Submit is disabled while `page.version < newestVersion`, while the page is closed, and while a submit for this page is in flight.
+- **Carry-over.** A pick carries over when its item id and the chosen option id (or decision choice) exist in the new version (whether a pick on a `changed` item is kept is the plan page's question). A draft whose agent `text` changed always loses its verdict, edited or not, whatever the plan page decides for other items. A draft's edited text carries over only if the new agent `text` equals the edit's `base`; otherwise the edit goes into `earlierEdits`, shown as "Your edit to the previous version" with a Restore button.
+- **Payloads** are exactly M1's (`answers`, `other`, `note`, `decisions`, `verdict`, `drafts{verdict, edited, text?, note?}`), with `note` left out where `allowNote` is false. A question answered Other goes only in `other` (its text), never in `answers`, because M1 refuses an option id that isn't listed. Checks before sending mirror M1 and the kit: every required question answered, Other text non-empty, every ask decided unless `allowPartial` (then at least one), a verdict and, for Request Changes, a note; for drafts, every draft decided, a note on Change, and no Approve over `limit`.
+- **Submit gating.** Submit is disabled while `page.version < newestVersion`, while the page is closed, and while any `answer`-kind outbox item for this page is `sending` or `waiting`, so a second press during an outage can't store a second answer with a new client id.
 - **Race banner.** If `newestVersion` grows while a submit is in flight and the submit then succeeds: banner "Your answer was saved for version N; version M has just arrived."
 - **Stale refusal.** On 409 `stale_version`: read the page, carry staged choices over, and show the banner "The page changed before your answer was saved. Review the marked changes and submit again." Nothing was stored.
 - **Outbox.** Network errors and 5xx keep the item, shown "Not sent yet", retried with the same body and client id per Global Constraints; success or any 4xx ends it. In memory only (roadmap), one outbox per tab.
-- **Kept staged work.** `saveStaged` on every change; restored on load through `carryOver` when the saved version is older than the one read; cleared on a successful submit, on `closed`, or on a 404 for the page (pending D1).
+- **Kept staged work.** `saveStaged` on every change; restored on load through `carryOver` when the saved version is older than the one read; cleared on a successful submit, on `closed`, or on a 404 for the page (D1).
 
 ### D9. Messages, Answer Status and Waiting on You (Task Group 8)
 
@@ -328,7 +338,7 @@ export function ReportView(props: { page: PageWithAnswers }): VNode
 ```
 
 **Rules:**
-- **DOMPurify config:** `RETURN_DOM_FRAGMENT: true`, `ALLOWED_TAGS`: `p br hr h1 h2 h3 h4 h5 h6 ul ol li blockquote pre code em strong b i u s del ins sub sup a table thead tbody tfoot tr th td caption dl dt dd details summary kbd mark small span div img`; `ALLOWED_ATTR`: `href title alt colspan rowspan start`; `ALLOW_DATA_ATTR: false`; `ALLOW_ARIA_ATTR: false`. A `uponSanitizeElement` hook replaces each `img` with a text node of its alt text. An `afterSanitizeAttributes` hook keeps an `a`'s `href` only if `safeHref` accepts it and it is absolute (it starts with `http://`, `https://` or `mailto:`), and then sets `target="_blank"` and `rel="noopener noreferrer"`; otherwise it removes the `href`. DOMPurify uses its own `dompurify` Trusted Types policy.
+- **DOMPurify config:** `RETURN_DOM_FRAGMENT: true`, `ALLOWED_TAGS`: `p br hr h1 h2 h3 h4 h5 h6 ul ol li blockquote pre code em strong b i u s del ins sub sup a table thead tbody tfoot tr th td caption dl dt dd details summary kbd mark small span div img`; `ALLOWED_ATTR`: `href title alt colspan rowspan start` (no `src`, so an `img` that survives has nothing to load); `ALLOW_DATA_ATTR: false`; `ALLOW_ARIA_ATTR: false`. After `sanitize` returns, each `img` in the returned inert fragment is replaced by a text node of its alt text (no change to the tree while DOMPurify walks it). An `afterSanitizeAttributes` hook keeps an `a`'s `href` only if `safeHref` accepts it, it is absolute (it starts with `http://`, `https://` or `mailto:`), and it is external: for http and https, `new URL(href).origin` is not `location.origin` and the host is not `127.0.0.1`, `localhost`, `[::1]` or a name ending in `.localhost` (the design keeps only external links, so a report can't point at the pairing route or the API). It then sets `target="_blank"` and `rel="noopener noreferrer"`; otherwise it removes the `href`. DOMPurify uses its own `dompurify` Trusted Types policy.
 - The fragment goes into a shadow root (`mode: "open"`) on a plain host element, after a `<link rel="stylesheet">` to the report stylesheet built by Vite (`report.css?url`). The site's stylesheet does not reach inside.
 - **Anchors.** Offsets count UTF-16 code units over the shadow root's text nodes in document order (`TreeWalker`, text nodes only). `anchorOf` reads `getSelection().getComposedRanges({ shadowRoots: [root] })`; a selection outside the report offers nothing. The quote is the range's text; over 500 characters the UI says so and sends nothing.
 - **Highlights.** Comments for the version shown are drawn with `CSS.highlights` (one `Highlight` named `ao-comment`) from `rangeOf`; comments on older versions are listed as "on version N" without a highlight.
@@ -352,7 +362,7 @@ export function ReportView(props: { page: PageWithAnswers }): VNode
 - [Any site can send requests to loopback] → Host, Origin and custom-header checks before any route; SameSite=Strict cookie on `/api`; refusals logged at debug only (Review Focus 2).
 - [The cookie is shared by every port on 127.0.0.1] → `Path=/api` and SameSite=Strict narrow it; a local process running as you is outside the threat model (design, Security).
 - [A per-request store call to check the cookie slows the UI under load] → one indexed read, and at most one write a minute per session.
-- [Staged text in local storage] → readable only by your own account, cleared once sent (pending D1).
+- [Staged text in local storage] → readable only by your own account, cleared once sent (D1).
 - [Two Markdown renderers] → pulldown-cmark for report bodies (then sanitised), the `marked` lexer for page fields (never HTML). They may differ slightly in edge cases; each is tested on its own path.
 
 ## Deferred
@@ -368,9 +378,10 @@ No schema change. `agent-office service install` after a release build picks up 
 
 ## Open Questions
 
-The eight on the decisions page (D1), and the carry-over question on the plan page.
+The framework and package-manager follow-ups (D1, d3), and the carry-over question on the plan page.
 
 ## Review Record
 
 | Round | Reviewer Lane | Result | Changes Made |
 |---|---|---|---|
+| 1 | Fresh subagent: roadmap fidelity, spec/test coverage, M1 interfaces, security, feasibility | 6 material, 17 minor | M1's TCP tests updated for the Host guard and the shell; `session_idle_30_days_is_401` written; the cookie is re-sent when `last_seen_ms` is written (30 days from last use); one event stream per browser through a Web Lock leader and BroadcastChannel; report links to the site or loopback dropped; Submit disabled while an answer waits in the outbox. Minors: harness `restart`, group 6/7 type split, sink scan skips tests, tiers for groups 5 (T3) and 8 (T2), exact CSP, allow-list and Markdown fields inlined in the specs, `--print` debug-only, stream stops on 401, page and answers in one store call with rendering off the store thread, M1-check wording, race-banner test, images replaced after sanitising, Other answers only in `other`, a changed draft always loses its verdict, exact versions, one counting rule. |

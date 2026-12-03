@@ -18,7 +18,11 @@ On load the UI SHALL read a `#pair=<code>` fragment, remove the fragment from th
 - **THEN** it sees the "Not paired" screen naming `agent-office open`, and no title or data of that page
 
 ### Requirement: Live Catch-Up
-The UI SHALL open `GET /api/events` first, then read `GET /api/pages` (and the open page), and apply only events whose `seq` is higher than the read's. On a `Resync`, a changed `boot`, or a reconnect, it SHALL read again. It SHALL read the event stream with `fetch` so every request carries `X-Agent-Office: 1`, reconnect after a drop with a backoff from 250 ms doubling to 5 s, and never poll on a timer.
+The UI SHALL open `GET /api/events` first, then read `GET /api/pages` (and the open page), and apply only events whose `seq` is higher than that read's own. On a `Resync`, a changed `boot`, or a reconnect, it SHALL read again. It SHALL read the event stream with `fetch` so every request carries `X-Agent-Office: 1`, reconnect after a drop with a backoff from 250 ms doubling to 5 s, stop on a 401 or 403 and show "Not paired", and never poll on a timer.
+
+#### Scenario: Many tabs stay live (`eight_tabs_all_update_live`)
+- **WHEN** eight tabs of the UI are open and an agent publishes a page
+- **THEN** every tab shows it without a reload, and each tab's own requests still complete
 
 #### Scenario: New page appears without reload (`new_page_appears_live`)
 - **WHEN** the page list is open and an agent publishes a new page
@@ -27,6 +31,13 @@ The UI SHALL open `GET /api/events` first, then read `GET /api/pages` (and the o
 #### Scenario: Restart catches up (`service_restart_catches_up`)
 - **WHEN** the service restarts while a page is open, and the agent publishes version 2 after it is back
 - **THEN** the UI reconnects, sees the new `boot`, and shows version 2
+
+### Requirement: One Event Stream per Browser
+Only one tab SHALL hold `GET /api/events` at a time: the tab holding the Web Lock `ao-events` opens the stream and re-sends each envelope, and its open and down states, to the other tabs over the `BroadcastChannel` `ao-events`. When that tab closes, another takes the lock, opens the stream, and every tab reads again. This keeps the browser under its limit of six HTTP/1.1 connections per host.
+
+#### Scenario: Leader hands over (`closing_leader_tab_hands_stream_over`)
+- **WHEN** the tab holding the stream is closed while two others stay open, and an agent then publishes
+- **THEN** one remaining tab opens the stream and both show the new page
 
 ### Requirement: Page Types Drawn From Their Shapes
 The UI SHALL draw options, decisions, plan, draft, checks and work pages from M1's data and state shapes, laid out as the owner's it-pages kit lays them out, applying the defaults M1 stores unapplied: `other` true, `allowNote` true, `choices` Approve, Reject and Defer, `doneDays` 14 and `staleHours` 48. Every page SHALL show its title, `item` link, `summary`, `expires` as "Answer by m/d/yyyy", `status` and `result`.
@@ -47,7 +58,7 @@ The UI SHALL insert agent strings as text nodes only. No code in the UI SHALL us
 - **THEN** none of the listed sinks, `eval(` or `new Function` appears
 
 ### Requirement: Markdown Fields Drawn as Elements
-The Markdown fields listed in `design.md` SHALL be parsed with `marked`'s lexer and built into elements by the UI. A raw HTML token SHALL be shown as literal text, and a Markdown image SHALL be shown as a link.
+The Markdown fields (`summary`, `questions[].why`, `options[].summary`, `sections[].body`, `asks[].change`, `asks[].reason`, `asks[].risk`, `drafts[].why`, `drafts[].text` when drawn as Markdown, `steps.*.detail`, `items.*.next` and `result.text`) SHALL be parsed with `marked`'s lexer and built into elements by the UI. A raw HTML token SHALL be shown as literal text, and a Markdown image SHALL be shown as a link.
 
 #### Scenario: Raw HTML in Markdown (`raw_html_token_renders_as_text`)
 - **WHEN** a summary holds `<b>bold</b>` and `![x](https://example.com/x.png)`
@@ -61,7 +72,7 @@ A link in page data or Markdown SHALL be drawn only if its scheme is http, https
 - **THEN** "click" shows as plain text with no link
 
 ### Requirement: Staging and One Submit
-On options, decisions, plan and draft pages, choices SHALL be staged locally and sent together by one Submit as an `Answer` with the M1 payload for that type, the version on screen and a new ULID client id. The UI SHALL check before sending what M1 checks (required questions, Other text, a note on Request Changes and on a Change verdict, draft limits) and say what is missing.
+On options, decisions, plan and draft pages, choices SHALL be staged locally and sent together by one Submit as an `Answer` with the M1 payload for that type, the version on screen and a new ULID client id. Before sending, the UI SHALL check what M1 checks (required questions answered, Other text present) and the kit's own rules, which M1 does not check (a note on Request Changes and on a Change verdict, no Approve over a draft's limit), and say what is missing.
 
 #### Scenario: Answer each type (`answers_each_question_type_end_to_end`)
 - **WHEN** you answer an options, a decisions, a plan and a draft page in the browser
@@ -79,14 +90,14 @@ When a new version of the open page arrives, the UI SHALL show it at once, carry
 - **THEN** the picks whose ids still exist stay chosen, and the changed and the new question are marked
 
 ### Requirement: Changed Draft Text Is Never Approved Unseen
-An edited draft text SHALL carry over to a new version only if that draft's agent text is unchanged. Otherwise the draft's verdict SHALL be cleared and your earlier edit offered as "Your edit to the previous version", with a Restore button.
+When a new version changes a draft's agent text, that draft's verdict SHALL be cleared, whether or not you had edited it, and whatever the plan page decides for other items. An edited text SHALL carry over only if the agent text is unchanged; otherwise your edit is offered as "Your edit to the previous version", with a Restore button.
 
 #### Scenario: Agent changed the draft (`changed_draft_edit_goes_to_earlier_edits`)
 - **WHEN** you edit and approve a draft, and the agent publishes a version that changes that draft's text
 - **THEN** the draft shows the new agent text with no verdict, and your edit is offered to restore
 
 ### Requirement: Submit Waits for the Current Version
-Submit SHALL be disabled while the version shown is older than the newest version the UI knows of, from the page read or any later event, and SHALL be enabled again once the newer version is drawn. While the event stream is down, Submit SHALL stay enabled and the service's stale check is the guard.
+Submit SHALL be disabled while the version shown is older than the newest version the UI knows of, from the page read or any later event, and SHALL be enabled again once the newer version is drawn. It SHALL also be disabled while an answer for the page is being sent or waiting to be retried. While the event stream is down, Submit SHALL stay enabled and the service's stale check is the guard.
 
 #### Scenario: Disabled until current (`submit_disabled_until_version_shown_is_current`)
 - **WHEN** a `page_changed` event for a newer version arrives and the page read for it is held back
@@ -94,6 +105,10 @@ Submit SHALL be disabled while the version shown is older than the newest versio
 
 ### Requirement: Race Banner and Stale Reload
 If a newer version arrives while a submit is in flight, the UI SHALL show a short banner saying which version the answer was for. If the service refuses an `Answer` as `stale_version`, the UI SHALL read the page again, keep every staged choice (carried over as above), and show a banner asking you to review the changes and submit again.
+
+#### Scenario: Race banner (`race_banner_names_saved_version`)
+- **WHEN** you press Submit, the agent publishes version 2 while the request is held, and the service saved the answer for version 1 before the publish
+- **THEN** the banner says the answer was saved for version 1 and version 2 has arrived
 
 #### Scenario: Stale refusal keeps choices (`stale_refusal_reloads_and_keeps_staged_choices`)
 - **WHEN** you press Submit and the agent publishes version 2 before the answer is saved
@@ -104,10 +119,10 @@ A submit, message or comment that fails with a network error or a 5xx SHALL stay
 
 #### Scenario: Retry after an outage (`outbox_retries_with_same_client_id`)
 - **WHEN** you submit while the service is stopped, and the service is started again
-- **THEN** the answer is stored once, with the client id it was first sent with
+- **THEN** Submit stays disabled while the answer waits, and the answer is stored once, with the client id it was first sent with
 
 ### Requirement: Staged Choices Kept Until Sent
-Staged picks, notes and edited draft text SHALL be kept in the browser's local storage under `ao:staged:<page id>` with the version they were made on, restored on load with the carry-over rule, and removed once the answer is accepted or the page is closed or gone (decisions page, pending).
+Staged picks, notes and edited draft text SHALL be kept in the browser's local storage under `ao:staged:<page id>` with the version they were made on, restored on load with the carry-over rule, and removed once the answer is accepted or the page is closed or gone.
 
 #### Scenario: Reload keeps staged work (`reload_keeps_staged_choices_and_draft_edits`)
 - **WHEN** you stage picks and edit a draft's text, then reload the tab
@@ -116,7 +131,7 @@ Staged picks, notes and edited draft text SHALL be kept in the browser's local s
 ### Requirement: Closed Pages
 A page whose state has `closed: true` SHALL show its `result` and disable its choices and Submit; the message box stays usable.
 
-#### Scenario: Closed page is read-only (`closed_page_disables_submit`)
+#### Scenario: Closed page is read-only (`closed_page_shows_result_and_disables_choices`, `closed_page_disables_submit`)
 - **WHEN** the agent patches `closed: true` and a `result` onto an open page
 - **THEN** the result appears live and Submit and the choices are disabled
 
@@ -142,18 +157,25 @@ The UI SHALL show a Waiting on You view at `/waiting`, listing the pages in `wai
 - **THEN** the view and the count drop to one without a reload
 
 ### Requirement: Reports Are Sanitised Into a Shadow Root
-The UI SHALL sanitise `report_html` with DOMPurify, configured as in `design.md`, returning a DOM fragment (never re-serialised HTML), and insert it into a shadow root with its own report stylesheet. Scripts, event handlers, forms, frames, SVG, MathML, `style`, `link`, `meta`, `base`, style attributes and id, name and class attributes SHALL be removed.
+The UI SHALL sanitise `report_html` with DOMPurify, using the allow-list below, returning a DOM fragment (never re-serialised HTML), and insert it into a shadow root with its own report stylesheet. Scripts, event handlers, forms, frames, SVG, MathML, `style`, `link`, `meta`, `base`, style attributes and id, name and class attributes SHALL be removed.
 
 #### Scenario: Hostile report runs nothing (`report_with_script_onerror_and_javascript_link_runs_nothing`)
 - **WHEN** a report holds `<script>`, `<img src=x onerror=…>`, `<a href="javascript:…">`, `<svg onload=…>`, `<form>`, `<iframe>`, `<style>` and a relative link
 - **THEN** no script runs, no dialog opens, no CSP violation is reported, and none of those elements or the relative link is in the shadow root
 
+### Requirement: Report Sanitiser Allow-List
+DOMPurify SHALL allow only the tags `p br hr h1–h6 ul ol li blockquote pre code em strong b i u s del ins sub sup a table thead tbody tfoot tr th td caption dl dt dd details summary kbd mark small span div img` and the attributes `href title alt colspan rowspan start`, with data and ARIA attributes off.
+
+#### Scenario: Attributes dropped (`drops_style_id_name_class_attributes`)
+- **WHEN** a report's elements carry `style`, `id`, `name`, `class`, `data-x` and `src` attributes
+- **THEN** none of them is in the sanitised fragment
+
 ### Requirement: Report Links and Images
-In a report, only absolute http, https and mailto links SHALL be kept, opening in a new tab with `noopener noreferrer`; other links lose their `href`. Images SHALL be replaced by their alt text, so no remote image loads.
+In a report, only absolute, external http, https and mailto links SHALL be kept, opening in a new tab with `noopener noreferrer`; other links lose their `href`. A link to the site's own origin or to a loopback host is not external. Images SHALL be replaced by their alt text, so no remote image loads.
 
 #### Scenario: Links and images (`keeps_only_absolute_http_https_mailto_links_with_noopener`, `replaces_images_with_alt_text`)
-- **WHEN** a report holds an https link, a relative link, a `javascript:` link and an `<img alt="chart">`
-- **THEN** only the https link keeps its `href`, with `target="_blank"` and `rel="noopener noreferrer"`, and the image is the text "chart"
+- **WHEN** a report holds an external https link, a relative link, a `javascript:` link, a link to `http://127.0.0.1:<port>/api/pair` and an `<img alt="chart">`
+- **THEN** only the external https link keeps its `href`, with `target="_blank"` and `rel="noopener noreferrer"`, and the image is the text "chart"
 
 ### Requirement: Comments on Reports
 Selecting text in a report SHALL offer a Comment button. The UI SHALL read the selection with `Selection.getComposedRanges`, and send a `Comment` with `{text}` and the anchor `{start, end, quote}`: the selected text, at most 500 characters as M1 counts them, and its offsets in UTF-16 code units into the report's text as drawn. Comments on the version shown SHALL be marked in the report with the CSS Custom Highlight API, without changing its DOM.
