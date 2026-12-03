@@ -7,15 +7,15 @@ Change: `openspec/changes/add-wake-spike/` (M0)
 ## TL;DR
 
 - **Two options pass the bar in the Code tab:** (a) a Claude Code mod and (b) a background `wait` command. Each delivered 20 answers in a row to an idle, open Code-tab session in under 5 s. (b) was faster and steadier (1.3–1.7 s); (a) took 1.7–2.2 s, with one cold-start round at 6.1 s in its first set.
-- **(c) channels can't work in the Code tab.** The app runs the channel server, but the session ignores its pushes without a flag that only a terminal command line can pass. In the terminal (c) works.
+- **(c) channels didn't wake the session in the Code tab.** The app runs the channel server, but the session ignored its pushes; waking needs a flag that only a terminal command line can pass. In the terminal (c) works.
 - **Hooks behave the same in the Code tab and the terminal.** All four fire, their injected text reaches the model, and `CLAUDE_CODE_SESSION_ID` is set for hooks and Bash.
-- **The session id changes on `/clear`**, in both places. It stays the same across `--resume` and compaction.
-- **Resuming a session the app has open forks it.** Both clients write to one transcript and neither sees the other's turns.
+- **The session id changes on `/clear`**, in both places. It stays the same across `--resume` in both places, and across compaction in the terminal (not tested in the Code tab).
+- **Resuming a session the app has open forks it.** Both clients write to one transcript; the app doesn't see the resumed turn, and its next turn starts a second branch.
 - **Decision:** (b), the background `wait` command, chosen by the owner on 12/3/2026.
 
 ## Hooks and Session Ids (S0.2)
 
-| Check | Code Tab | Terminal (`claude -p`) |
+| Check | Code Tab | Terminal |
 |---|---|---|
 | SessionStart, PostToolUse, Stop, UserPromptSubmit fire | Yes, all four | Yes, all four |
 | Injected `additionalContext` reaches the model | Yes, every marker | Yes, every marker |
@@ -27,7 +27,7 @@ Change: `openspec/changes/add-wake-spike/` (M0)
 | Id across `/clear` | **New id**; SessionStart `source` is `startup` | **New id**; `source` is `clear` |
 | Id across compaction | Not tested (no way to trigger it from outside the session) | Same id; `source` is `compact` |
 
-`CLAUDE_CODE_SESSION_ID` is not in Claude Code's documentation; the hook's stdin `session_id` is. They matched in every run.
+In the terminal, the hook-firing rows used `claude -p`; the `/clear` and compaction rows used an interactive session. `CLAUDE_CODE_SESSION_ID` is not in Claude Code's documentation; the hook's stdin `session_id` is. They matched in every run.
 
 ## Wake Options (S0.3–S0.5)
 
@@ -36,11 +36,11 @@ The 20-in-a-row bar applies to the Code tab; terminal rows ran 5 rounds each to 
 | Option | Place | Works | 20 in a Row Under 5 s | Latency | Notes |
 |---|---|---|---|---|---|
 | (a) Mod | Code tab | Yes | Yes (second set: 20/20) | 1.7–2.2 s; first set 19/20, round 1 at 6.1 s | Polls a doorbell file every 100 ms, then submits a one-line prompt. Loaded as a development mod with hot reload, with no restart. After `/clear` the mod no longer fired and answers stayed held. |
-| (a) Mod | Terminal | Yes | Not run (5 rounds: 5/5) | 2.5–3.2 s | Loaded with `--plugin-dir`. Still fired after `/clear` (2/2), so the Code-tab failure after `/clear` comes from the development-mod folder being tied to the old session id, not from mods as such. |
+| (a) Mod | Terminal | Yes | Not run (5 rounds: 5/5) | 2.5–3.2 s | Loaded with `--plugin-dir`. Still fired after `/clear` (2/2), so the Code-tab failure after `/clear` likely comes from the development-mod folder being tied to the old session id, not from mods as such. |
 | (b) Background `wait` | Code tab | Yes | Yes (20/20) | 1.3–1.7 s | The agent runs `wait` in the background; when it exits, Claude Code wakes the agent. The wake reaches UserPromptSubmit 55–100 ms after the answer is held. When the session closed first, `wait` died with it and the answer stayed held. |
-| (b) Background `wait` | Terminal | Yes | Not run (5 rounds: 5/5) | 2.5–3.6 s | Same behaviour as in the Code tab. |
+| (b) Background `wait` | Terminal | Yes | Not run (5 rounds: 5/5) | 2.5–3.6 s | Woke every time; the close-first case was tested in the Code tab only. |
 | (c) Channels | Code tab | No | n/a | n/a | The app starts the channel server and it pushes, but the session ignores the push (2 of 2 answers stayed held). Waking needs `--dangerously-load-development-channels`, which a Code-tab session can't be given. |
-| (c) Channels | Terminal | Yes | Not run (5 rounds: 4/5) | 2.1–2.9 s; first push 10.5 s | Needs `--dangerously-load-development-channels server:<name>` and a one-time warning answered at start. Interactive sessions only. |
+| (c) Channels | Terminal | Yes | Not run (5 rounds: 4/5) | 2.1–2.9 s; first push 10.5 s | Needs `--dangerously-load-development-channels server:<name>` and a warning answered when the session starts. Claude Code's documentation says channels work in interactive sessions only. |
 
 ## Resuming an App Session (S0.6)
 
@@ -55,7 +55,7 @@ How to tell a session is live: each running session writes `~/.claude/sessions/<
 
 **(b) Background `wait`.** The owner picked it on 12/3/2026 from (a) and (b), the two options that met the bar in the Code tab.
 
-- It was the fastest and steadiest in both places.
+- It was the fastest and steadiest in the Code tab. In the terminal all three were close (about 2.1–3.6 s), with (b) slightly behind (a).
 - It needs only hooks, the CLI and Claude Code's own background tasks: no mod and no flag.
 - Waking when a background task ends is documented only for `-p`. It works in the Code tab and the terminal today, and the hooks still deliver answers if it ever stops working.
 
