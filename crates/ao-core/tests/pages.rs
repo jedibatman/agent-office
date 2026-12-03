@@ -327,6 +327,8 @@ fn publish_from_other_session_takes_over_and_repoints() {
         .unwrap();
 
     // Answers are written directly here; the answer API arrives in group 3.
+    // Ids are ULID text, as the store writes them.
+    let aid = |n: u32| format!("{n:0>26}");
     let raw = home.raw();
     for (n, page, status, token) in [
         (1, "p", "held", None),
@@ -338,13 +340,7 @@ fn publish_from_other_session_takes_over_and_repoints() {
             "INSERT INTO answers (id, page_id, version, kind, client_id, data_json, made_ms,
                                   made_by_person, status, claim_token, lease_until_ms)
              VALUES (?1, ?2, 1, 'answer', ?1, '{}', 1, 1, ?3, ?4, ?5)",
-            rusqlite::params![
-                format!("a{n}"),
-                page,
-                status,
-                token,
-                token.map(|_| i64::MAX)
-            ],
+            rusqlite::params![aid(n), page, status, token, token.map(|_| i64::MAX)],
         )
         .unwrap();
     }
@@ -372,10 +368,10 @@ fn publish_from_other_session_takes_over_and_repoints() {
     assert_eq!(
         owners,
         vec![
-            (s("a1"), s("held"), s(SESSION_B), None),
-            (s("a2"), s("claimed"), s(SESSION_B), Some(s("00ff"))),
-            (s("a3"), s("taken"), s(SESSION_B), None),
-            (s("a4"), s("held"), s(SESSION_A), None),
+            (aid(1), s("held"), s(SESSION_B), None),
+            (aid(2), s("claimed"), s(SESSION_B), Some(s("00ff"))),
+            (aid(3), s("taken"), s(SESSION_B), None),
+            (aid(4), s("held"), s(SESSION_A), None),
         ]
     );
 

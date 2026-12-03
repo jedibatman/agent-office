@@ -3,6 +3,7 @@
 pub mod answers;
 pub mod db;
 pub mod error;
+pub mod events;
 pub mod model;
 pub mod pages;
 pub mod shapes;
@@ -11,5 +12,6 @@ pub mod store;
 pub use answers::{Claimed, SubmitInput};
 pub use db::open;
 pub use error::Error;
+pub use events::{Envelope, Event, EventBus};
 pub use pages::{PublishInput, Published};
 pub use store::Store;

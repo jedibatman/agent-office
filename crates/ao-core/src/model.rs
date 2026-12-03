@@ -153,7 +153,8 @@ pub struct PageSummary {
     pub created_ms: i64,
 }
 
-/// A page's current version data and live state.
+/// A page's current version data and live state, plus the event position
+/// it was read at.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PageView {
     pub id: PageId,
@@ -167,6 +168,8 @@ pub struct PageView {
     pub created_ms: i64,
     pub unattended_requested_version: Option<u32>,
     pub confirmed_version: Option<u32>,
+    pub boot: ulid::Ulid,
+    pub seq: u64,
 }
 
 /// One answer as the store reports it, without its claim token.

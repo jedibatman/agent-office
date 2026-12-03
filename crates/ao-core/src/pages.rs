@@ -7,9 +7,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::Error;
-use crate::model::{PageId, PageSummary, PageType, PageView, SessionId};
+use crate::events::Event;
+use crate::model::{AnswerStatus, PageId, PageSummary, PageType, PageView, SessionId};
 use crate::shapes::{self, MAX_TITLE_CHARS};
-use crate::store::{Store, now_ms, stored_json};
+use crate::store::{Store, WriteTx, now_ms, stored_json};
 
 /// How many versions of a page are kept; older ones are pruned on publish.
 pub const VERSIONS_KEPT: u32 = 10;
@@ -164,6 +165,20 @@ impl Store {
                     last_seen_ms = excluded.last_seen_ms",
             params![input.session.0, folder, config_dir, now],
         )?;
+        let revision: i64 = tx.query_row(
+            "SELECT revision FROM page_state WHERE page_id = ?1",
+            [id.as_str()],
+            |r| r.get(0),
+        )?;
+        tx.emit(Event::PageChanged {
+            page: id.clone(),
+            version,
+            revision: revision as u64,
+            session: input.session.clone(),
+        });
+        if took_over_from.is_some() {
+            emit_repointed(&tx, &id, &input.session)?;
+        }
         tx.commit()?;
 
         Ok(Published {
@@ -173,7 +188,8 @@ impl Store {
         })
     }
 
-    /// The page's current version data and live state.
+    /// The page's current version data and live state, with the event
+    /// position at the moment it was read.
     pub fn page(&self, id: &PageId) -> Result<PageView, Error> {
         let row = self
             .conn
@@ -203,6 +219,7 @@ impl Store {
             )
             .optional()?
             .ok_or(Error::NotFound)?;
+        let (boot, seq) = self.position();
         let (
             page_type,
             title,
@@ -227,6 +244,8 @@ impl Store {
             created_ms,
             unattended_requested_version: unattended,
             confirmed_version: confirmed,
+            boot,
+            seq,
         })
     }
 
@@ -285,13 +304,19 @@ impl Store {
     ) -> Result<u64, Error> {
         shapes::encode(&patch)?;
         let tx = self.write_tx()?;
-        let (page_type, state_json, revision): (String, String, i64) = tx
+        let (page_type, state_json, revision, version, session): (
+            String,
+            String,
+            i64,
+            u32,
+            String,
+        ) = tx
             .query_row(
-                "SELECT p.type, s.state_json, s.revision
+                "SELECT p.type, s.state_json, s.revision, p.current_version, p.session_id
                    FROM pages p JOIN page_state s ON s.page_id = p.id
                   WHERE p.id = ?1",
                 [id.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )
             .optional()?
             .ok_or(Error::NotFound)?;
@@ -312,9 +337,33 @@ impl Store {
             "UPDATE page_state SET state_json = ?2, revision = ?3 WHERE page_id = ?1",
             params![id.as_str(), text, next as i64],
         )?;
+        tx.emit(Event::PageChanged {
+            page: id.clone(),
+            version,
+            revision: next,
+            session: SessionId(session),
+        });
         tx.commit()?;
         Ok(next)
     }
+}
+
+/// Queues `AnswerChanged` for each answer that was Held when the page was
+/// taken over, in delivery order, carrying the new owner. Claimed answers
+/// send theirs later, when they are acked or their lease expires.
+fn emit_repointed(tx: &WriteTx<'_>, page: &PageId, owner: &SessionId) -> Result<(), Error> {
+    let mut stmt =
+        tx.prepare("SELECT id FROM answers WHERE page_id = ?1 AND status = 'held' ORDER BY seq")?;
+    let ids = stmt.query_map([page.as_str()], |r| r.get::<_, String>(0))?;
+    for id in ids {
+        tx.emit(Event::AnswerChanged {
+            answer: crate::answers::answer_id(&id?)?,
+            page: page.clone(),
+            session: owner.clone(),
+            status: AnswerStatus::Held,
+        });
+    }
+    Ok(())
 }
 
 /// Whether a new version starts a new round: true for the types that ask

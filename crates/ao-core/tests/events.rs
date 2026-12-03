@@ -1,0 +1,553 @@
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, mpsc};
+use std::thread;
+
+use ao_core::answers::{LEASE_MS, SubmitInput};
+use ao_core::events::{EVENT_BUFFER, Envelope, Event};
+use ao_core::model::{AnswerId, AnswerKind, AnswerStatus, ClaimToken, PageId, PageType, SessionId};
+use ao_core::{Error, PublishInput, Store};
+use rusqlite::{Connection, params};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::sync::broadcast::Receiver;
+use tokio::sync::broadcast::error::TryRecvError;
+
+const SESSION_A: &str = "session-a";
+const SESSION_B: &str = "session-b";
+/// The clock the lease tests run on.
+const NOW: i64 = 1_000_000_000;
+
+struct Home {
+    dir: TempDir,
+    store: Store,
+}
+
+impl Home {
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(&db_path(&dir)).unwrap();
+        Self { dir, store }
+    }
+
+    /// A second connection: it sees only committed rows.
+    fn raw(&self) -> Connection {
+        ao_core::open(&db_path(&self.dir)).unwrap()
+    }
+
+    fn publish(&self, page: &str, session: &str) -> Result<u32, Error> {
+        self.store
+            .publish(input(page, PageType::Options, session))
+            .map(|p| p.version)
+    }
+
+    fn submit(&self, page: &str, version: u32) -> AnswerId {
+        self.store
+            .submit_answer(SubmitInput {
+                page: pid(page),
+                version,
+                kind: AnswerKind::Message,
+                client_id: ulid::Ulid::generate().to_string(),
+                data: json!({"text": "hello"}),
+                anchor: None,
+                made_by_person: true,
+            })
+            .unwrap()
+    }
+}
+
+fn db_path(dir: &TempDir) -> PathBuf {
+    dir.path().join("agent-office.sqlite")
+}
+
+fn pid(s: &str) -> PageId {
+    PageId(s.into())
+}
+
+fn sid(s: &str) -> SessionId {
+    SessionId(s.into())
+}
+
+fn options_data() -> Value {
+    json!({"questions": [{"id": "q", "title": "Q", "options": [{"id": "a", "name": "A"}]}]})
+}
+
+fn input(page: &str, page_type: PageType, session: &str) -> PublishInput {
+    PublishInput {
+        id: pid(page),
+        page_type,
+        title: "A Page".into(),
+        data: options_data(),
+        state: None,
+        create_only: false,
+        unattended_requested: false,
+        session: sid(session),
+        folder: PathBuf::from("project"),
+        config_dir: PathBuf::from("config"),
+    }
+}
+
+/// Every envelope waiting on the receiver; panics on lag.
+fn drain(rx: &mut Receiver<Envelope>) -> Vec<Envelope> {
+    let mut out = Vec::new();
+    loop {
+        match rx.try_recv() {
+            Ok(env) => out.push(env),
+            Err(TryRecvError::Empty) => return out,
+            Err(e) => panic!("unexpected receive error: {e:?}"),
+        }
+    }
+}
+
+fn events(rx: &mut Receiver<Envelope>) -> Vec<Event> {
+    drain(rx).into_iter().map(|e| e.event).collect()
+}
+
+fn answer_changed(answer: AnswerId, page: &str, session: &str, status: AnswerStatus) -> Event {
+    Event::AnswerChanged {
+        answer,
+        page: pid(page),
+        session: sid(session),
+        status,
+    }
+}
+
+fn page_changed(page: &str, version: u32, revision: u64, session: &str) -> Event {
+    Event::PageChanged {
+        page: pid(page),
+        version,
+        revision,
+        session: sid(session),
+    }
+}
+
+#[test]
+fn publish_emits_page_changed_after_commit() {
+    let home = Home::new();
+    let mut rx = home.store.subscribe();
+    let raw = home.raw();
+    // The subscriber checks, on another connection, that the page is
+    // already committed when its event arrives.
+    let watcher = thread::spawn(move || {
+        let env = rx.blocking_recv().unwrap();
+        let version: Option<u32> = raw
+            .query_row(
+                "SELECT current_version FROM pages WHERE id = 'p'",
+                [],
+                |r| r.get(0),
+            )
+            .ok();
+        (env, version)
+    });
+    home.publish("p", SESSION_A).unwrap();
+    let (env, committed_version) = watcher.join().unwrap();
+    assert_eq!(env.event, page_changed("p", 1, 1, SESSION_A));
+    assert_eq!(env.seq, 1);
+    assert_eq!(committed_version, Some(1));
+}
+
+#[test]
+fn failed_publish_emits_nothing() {
+    let home = Home::new();
+    home.publish("p", SESSION_A).unwrap();
+    let mut rx = home.store.subscribe();
+    let before = home.store.position();
+
+    let mut create_only = input("p", PageType::Options, SESSION_A);
+    create_only.create_only = true;
+    assert!(matches!(
+        home.store.publish(create_only),
+        Err(Error::Exists)
+    ));
+
+    let wrong_type = input("p", PageType::Checks, SESSION_A);
+    assert!(matches!(
+        home.store.publish(PublishInput {
+            data: json!({}),
+            ..wrong_type
+        }),
+        Err(Error::InvalidData { .. })
+    ));
+
+    // A take-over refused inside the transaction (open run) rolls back.
+    home.raw()
+        .execute(
+            "INSERT INTO runs (id, session_id, started_ms, answer_ids_json)
+             VALUES ('r1', ?1, 1, '[]')",
+            params![SESSION_A],
+        )
+        .unwrap();
+    assert!(matches!(home.publish("p", SESSION_B), Err(Error::RunOpen)));
+
+    assert!(drain(&mut rx).is_empty());
+    assert_eq!(home.store.position(), before);
+}
+
+#[test]
+fn submit_claim_ack_emit_answer_changed_with_session() {
+    let home = Home::new();
+    let v = home.publish("p", SESSION_A).unwrap();
+    let mut rx = home.store.subscribe();
+
+    let id = home.submit("p", v);
+    assert_eq!(
+        events(&mut rx),
+        [answer_changed(id, "p", SESSION_A, AnswerStatus::Held)]
+    );
+
+    let claimed = home.store.claim(&sid(SESSION_A), 8, NOW).unwrap();
+    assert_eq!(
+        events(&mut rx),
+        [answer_changed(id, "p", SESSION_A, AnswerStatus::Claimed)]
+    );
+
+    let items = [(id, claimed[0].token.clone())];
+    home.store.ack(&items).unwrap();
+    assert_eq!(
+        events(&mut rx),
+        [answer_changed(id, "p", SESSION_A, AnswerStatus::Taken)]
+    );
+
+    // A repeat ack changes nothing, so it sends nothing.
+    home.store.ack(&items).unwrap();
+    assert!(drain(&mut rx).is_empty());
+}
+
+#[test]
+fn release_and_set_aside_emit_while_renew_and_no_ops_do_not() {
+    let home = Home::new();
+    let v = home.publish("p", SESSION_A).unwrap();
+    let client_id = "retry-me".to_string();
+    let submit = || {
+        home.store
+            .submit_answer(SubmitInput {
+                page: pid("p"),
+                version: v,
+                kind: AnswerKind::Message,
+                client_id: client_id.clone(),
+                data: json!({"text": "hi"}),
+                anchor: None,
+                made_by_person: true,
+            })
+            .unwrap()
+    };
+    let id = submit();
+    let mut rx = home.store.subscribe();
+
+    // An identical resubmit returns the same id and changes nothing.
+    assert_eq!(submit(), id);
+    assert!(drain(&mut rx).is_empty());
+
+    let token = home.store.claim(&sid(SESSION_A), 1, NOW).unwrap()[0]
+        .token
+        .clone();
+    drain(&mut rx);
+    // Renew only extends the lease; the status stays Claimed.
+    home.store.renew(&[(id, token.clone())], NOW + 1).unwrap();
+    // A refused item changes nothing.
+    let foreign = ClaimToken("00000000000000000000000000000000".into());
+    home.store.release(&[(id, foreign)]).unwrap();
+    assert!(drain(&mut rx).is_empty());
+
+    home.store.release(&[(id, token)]).unwrap();
+    assert_eq!(
+        events(&mut rx),
+        [answer_changed(id, "p", SESSION_A, AnswerStatus::Held)]
+    );
+
+    home.store.set_aside(&[id], "stale", NOW).unwrap();
+    assert_eq!(
+        events(&mut rx),
+        [answer_changed(id, "p", SESSION_A, AnswerStatus::SetAside)]
+    );
+    home.store.set_aside(&[id], "stale", NOW).unwrap();
+    assert!(drain(&mut rx).is_empty());
+}
+
+#[test]
+fn lease_expiry_emits_answer_changed() {
+    let home = Home::new();
+    let v = home.publish("p", SESSION_A).unwrap();
+    let first = home.submit("p", v);
+    let second = home.submit("p", v);
+    home.store.claim(&sid(SESSION_A), 8, NOW).unwrap();
+    let mut rx = home.store.subscribe();
+
+    assert_eq!(home.store.expire_leases(NOW + LEASE_MS - 1).unwrap(), 0);
+    assert!(drain(&mut rx).is_empty());
+
+    assert_eq!(home.store.expire_leases(NOW + LEASE_MS).unwrap(), 2);
+    assert_eq!(
+        events(&mut rx),
+        [
+            answer_changed(first, "p", SESSION_A, AnswerStatus::Held),
+            answer_changed(second, "p", SESSION_A, AnswerStatus::Held),
+        ]
+    );
+}
+
+#[test]
+fn takeover_emits_answer_changed_with_new_session() {
+    let home = Home::new();
+    let v = home.publish("p", SESSION_A).unwrap();
+    let to_ack = home.submit("p", v);
+    let to_expire = home.submit("p", v);
+    let held = [home.submit("p", v), home.submit("p", v)];
+    let claimed = home.store.claim(&sid(SESSION_A), 2, NOW).unwrap();
+    assert_eq!(
+        claimed.iter().map(|c| c.id).collect::<Vec<_>>(),
+        [to_ack, to_expire]
+    );
+    let mut rx = home.store.subscribe();
+
+    // Only the answers held at take-over are repointed now.
+    assert_eq!(home.publish("p", SESSION_B).unwrap(), 2);
+    assert_eq!(
+        events(&mut rx),
+        [
+            page_changed("p", 2, 1, SESSION_B),
+            answer_changed(held[0], "p", SESSION_B, AnswerStatus::Held),
+            answer_changed(held[1], "p", SESSION_B, AnswerStatus::Held),
+        ]
+    );
+
+    // The old session's claims send their events later, under the page's
+    // new owner.
+    home.store
+        .ack(&[(to_ack, claimed[0].token.clone())])
+        .unwrap();
+    assert_eq!(
+        events(&mut rx),
+        [answer_changed(to_ack, "p", SESSION_B, AnswerStatus::Taken)]
+    );
+    home.store.expire_leases(NOW + LEASE_MS).unwrap();
+    assert_eq!(
+        events(&mut rx),
+        [answer_changed(
+            to_expire,
+            "p",
+            SESSION_B,
+            AnswerStatus::Held
+        )]
+    );
+
+    // A republish by the owner repoints nothing.
+    home.publish("p", SESSION_B).unwrap();
+    assert_eq!(events(&mut rx), [page_changed("p", 3, 1, SESSION_B)]);
+}
+
+#[test]
+fn patch_state_emits_page_changed_with_new_revision() {
+    let home = Home::new();
+    home.publish("p", SESSION_A).unwrap();
+    let mut rx = home.store.subscribe();
+    let revision = home
+        .store
+        .patch_state(&pid("p"), json!({"status": "working"}), None)
+        .unwrap();
+    assert_eq!(revision, 2);
+    assert_eq!(events(&mut rx), [page_changed("p", 1, 2, SESSION_A)]);
+
+    // A refused patch sends nothing.
+    assert!(
+        home.store
+            .patch_state(&pid("p"), json!({"status": "x"}), Some(1))
+            .is_err()
+    );
+    assert!(drain(&mut rx).is_empty());
+
+    // A republish that reopens the round carries the bumped revision.
+    home.store
+        .patch_state(&pid("p"), json!({"closed": true}), None)
+        .unwrap();
+    drain(&mut rx);
+    home.publish("p", SESSION_A).unwrap();
+    assert_eq!(events(&mut rx), [page_changed("p", 2, 4, SESSION_A)]);
+}
+
+#[test]
+fn seq_strictly_increases() {
+    let home = Home::new();
+    let mut rx = home.store.subscribe();
+    let (boot, start) = home.store.position();
+    assert_eq!(start, 0);
+
+    for i in 0..20 {
+        let page = format!("p{}", i % 4);
+        let v = home.publish(&page, SESSION_A).unwrap();
+        home.submit(&page, v);
+        home.store
+            .patch_state(&pid(&page), json!({"status": format!("s{i}")}), None)
+            .unwrap();
+    }
+    home.store.claim(&sid(SESSION_A), 100, NOW).unwrap();
+
+    let got = drain(&mut rx);
+    assert_eq!(got.len(), 20 * 3 + 20);
+    for (i, env) in got.iter().enumerate() {
+        assert_eq!(env.boot, boot);
+        assert_eq!(env.seq, i as u64 + 1);
+    }
+    assert_eq!(home.store.position(), (boot, got.len() as u64));
+}
+
+#[test]
+fn snapshot_position_plus_events_has_no_gap() {
+    let home = Home::new();
+    let dir = home.dir;
+    let store = Arc::new(Mutex::new(home.store));
+    let (started_tx, started_rx) = mpsc::channel();
+
+    let writer = {
+        let store = Arc::clone(&store);
+        thread::spawn(move || {
+            for i in 0..400 {
+                let page = format!("p{}", i % 7);
+                let store = store.lock().unwrap();
+                if i >= 7 && i % 3 == 2 {
+                    store
+                        .patch_state(&pid(&page), json!({"status": format!("s{i}")}), None)
+                        .unwrap();
+                } else {
+                    let session = if i % 5 == 0 { SESSION_B } else { SESSION_A };
+                    store
+                        .publish(input(&page, PageType::Options, session))
+                        .unwrap();
+                }
+                drop(store);
+                if i == 50 {
+                    started_tx.send(()).unwrap();
+                }
+                thread::yield_now();
+            }
+        })
+    };
+
+    // Subscribe first, then read the snapshot, while the writer keeps going.
+    started_rx.recv().unwrap();
+    let mut rx = store.lock().unwrap().subscribe();
+    let snapshot = store.lock().unwrap().snapshot().unwrap();
+    writer.join().unwrap();
+
+    let mut view: BTreeMap<PageId, (u32, u64, SessionId)> = snapshot
+        .pages
+        .iter()
+        .map(|p| (p.id.clone(), (p.version, p.revision, p.session.clone())))
+        .collect();
+    let mut next = snapshot.seq + 1;
+    for env in drain(&mut rx) {
+        assert_eq!(env.boot, snapshot.boot);
+        if env.seq <= snapshot.seq {
+            continue;
+        }
+        assert_eq!(env.seq, next, "gap in the event stream");
+        next += 1;
+        if let Event::PageChanged {
+            page,
+            version,
+            revision,
+            session,
+        } = env.event
+        {
+            view.insert(page, (version, revision, session));
+        }
+    }
+
+    let store = store.lock().unwrap();
+    assert_eq!(store.position(), (snapshot.boot, next - 1));
+    let truth: BTreeMap<PageId, (u32, u64, SessionId)> = store
+        .pages()
+        .unwrap()
+        .into_iter()
+        .map(|p| (p.id, (p.version, p.revision, p.session)))
+        .collect();
+    assert_eq!(view, truth);
+    drop(dir);
+}
+
+#[test]
+fn page_carries_boot_and_seq() {
+    let home = Home::new();
+    home.publish("p", SESSION_A).unwrap();
+    let (boot, seq) = home.store.position();
+    let page = home.store.page(&pid("p")).unwrap();
+    assert_eq!((page.boot, page.seq), (boot, 1));
+    assert_eq!(seq, 1);
+
+    home.store
+        .patch_state(&pid("p"), json!({"status": "x"}), None)
+        .unwrap();
+    let page = home.store.page(&pid("p")).unwrap();
+    assert_eq!((page.boot, page.seq), (boot, 2));
+    assert_eq!(page.revision, 2);
+
+    let snapshot = home.store.snapshot().unwrap();
+    assert_eq!((snapshot.boot, snapshot.seq), (boot, 2));
+    assert_eq!(snapshot.pages, home.store.pages().unwrap());
+}
+
+#[test]
+fn reopened_store_has_new_boot_and_seq_from_1() {
+    let dir = TempDir::new().unwrap();
+    let first_boot = {
+        let store = Store::open(&db_path(&dir)).unwrap();
+        store
+            .publish(input("p", PageType::Options, SESSION_A))
+            .unwrap();
+        store
+            .publish(input("q", PageType::Options, SESSION_A))
+            .unwrap();
+        assert_eq!(store.position().1, 2);
+        store.position().0
+    };
+
+    let store = Store::open(&db_path(&dir)).unwrap();
+    let (boot, seq) = store.position();
+    assert_ne!(boot, first_boot);
+    assert_eq!(seq, 0);
+    let mut rx = store.subscribe();
+    store
+        .publish(input("p", PageType::Options, SESSION_A))
+        .unwrap();
+    let got = drain(&mut rx);
+    assert_eq!(got.len(), 1);
+    assert_eq!((got[0].boot, got[0].seq), (boot, 1));
+}
+
+#[test]
+fn lagging_receiver_sees_lag_and_resync_carries_position() {
+    let home = Home::new();
+    home.publish("p", SESSION_A).unwrap();
+    let mut rx = home.store.subscribe();
+    for i in 0..=EVENT_BUFFER {
+        home.store
+            .patch_state(&pid("p"), json!({"status": format!("s{i}")}), None)
+            .unwrap();
+    }
+    assert!(matches!(rx.try_recv(), Err(TryRecvError::Lagged(_))));
+
+    let resync = home.store.bus().resync();
+    assert_eq!(resync.event, Event::Resync);
+    assert_eq!((resync.boot, resync.seq), home.store.position());
+}
+
+#[test]
+fn envelope_wire_format_is_snake_case() {
+    let home = Home::new();
+    let mut rx = home.store.subscribe();
+    home.publish("p", SESSION_A).unwrap();
+    let env = drain(&mut rx).remove(0);
+    let wire = serde_json::to_value(&env).unwrap();
+    assert_eq!(
+        wire["event"],
+        json!({"type": "page_changed", "page": "p", "version": 1, "revision": 1,
+               "session": SESSION_A})
+    );
+    assert_eq!(wire["seq"], 1);
+    let back: Envelope = serde_json::from_value(wire).unwrap();
+    assert_eq!(back, env);
+    assert_eq!(
+        serde_json::to_value(Event::Resync).unwrap(),
+        json!({"type": "resync"})
+    );
+}

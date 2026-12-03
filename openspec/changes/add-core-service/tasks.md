@@ -33,9 +33,9 @@ Review tier: T3 (the unattended claim filter is an authorization gate; also the 
 
 Review tier: T2 (the event model and catch-up).
 
-- [ ] 4.1 Write the failing tests in `crates/ao-core/tests/events.rs`: `publish_emits_page_changed_after_commit`, `failed_publish_emits_nothing`, `submit_claim_ack_emit_answer_changed_with_session`, `lease_expiry_emits_answer_changed`, `snapshot_position_plus_events_has_no_gap`, `seq_strictly_increases`, `takeover_emits_answer_changed_with_new_session`, `page_carries_boot_and_seq`, `reopened_store_has_new_boot_and_seq_from_1`; run `cargo test -p ao-core --test events` and expect FAIL
-- [ ] 4.2 Create `crates/ao-core/src/events.rs` (`Event`, `Envelope`, `EventBus`) and modify `crates/ao-core/src/store.rs` (from Task 2) to add the bus: queue events inside a transaction and send them only after commit, with a broadcast channel of capacity 1024, `subscribe()`, `position()` and `snapshot()`; add `(boot, seq)` to `page()`; add the take-over `AnswerChanged` event per repointed answer; verify `cargo test -p ao-core --test events` passes
-- [ ] 4.3 Commit "Add change events with catch-up"
+- [x] 4.1 Write the failing tests in `crates/ao-core/tests/events.rs`: `publish_emits_page_changed_after_commit`, `failed_publish_emits_nothing`, `submit_claim_ack_emit_answer_changed_with_session`, `lease_expiry_emits_answer_changed`, `snapshot_position_plus_events_has_no_gap`, `seq_strictly_increases`, `takeover_emits_answer_changed_with_new_session`, `page_carries_boot_and_seq`, `reopened_store_has_new_boot_and_seq_from_1`; run `cargo test -p ao-core --test events` and expect FAIL
+- [x] 4.2 Create `crates/ao-core/src/events.rs` (`Event`, `Envelope`, `EventBus`) and modify `crates/ao-core/src/store.rs` (from Task 2) to add the bus: queue events inside a transaction and send them only after commit, with a broadcast channel of capacity 1024, `subscribe()`, `position()` and `snapshot()`; add `(boot, seq)` to `page()`; add the take-over `AnswerChanged` event per repointed answer; verify `cargo test -p ao-core --test events` passes
+- [x] 4.3 Commit "Add change events with catch-up"
 
 ## 5. Service, Socket and Agent API
 

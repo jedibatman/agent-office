@@ -354,6 +354,20 @@ Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `
 
 **Implementation approach:** a broadcast channel of capacity 1024.
 
+**Settled during implementation (Task 4):**
+- **Which calls send what.** One event per visible change, sent in the order queued, with consecutive `seq`s:
+  - `publish`: `PageChanged` (the revision after any reopen), then on a take-over one `AnswerChanged` (Held, new session) per answer held at that moment, in `seq` order.
+  - `patch_state`: `PageChanged` with the new revision.
+  - `submit_answer`: `AnswerChanged` Held. An identical resubmit sends nothing.
+  - `claim`: `AnswerChanged` Claimed per answer, in `seq` order.
+  - `ack`, `release`, `set_aside`, `expire_leases`: `AnswerChanged` Taken, Held, SetAside and Held respectively, per answer that changed (expiry in `seq` order). A repeat ack, an already set-aside answer and a refused batch item send nothing.
+  - No event: `renew` (only the lease moves; the status stays Claimed), `prune` (it removes answers already Taken or SetAside, whose last event was already sent), `close_open_runs` (runs are in no view, and it runs before anything is served), and the session row update.
+- **Session.** `AnswerChanged.session` is the page's owner when the change commits, so an old session's claim that is acked or expires after a take-over carries the new session.
+- **Position.** `seq` is used up whether or not anyone is subscribed. `position()` is the last `seq` sent, `0` before any. Numbering and sending happen under one lock, so the position and the channel never disagree.
+- **Resync.** `EventBus::resync()` makes the `Resync` envelope the service hands a lagged subscriber: it carries the current position and uses up no `seq`.
+- **Wire format.** `Event` is tagged by a snake_case `type`: `{"type": "page_changed", "page", "version", "revision", "session"}`, `{"type": "answer_changed", "answer", "page", "session", "status"}`, `{"type": "resync"}`. An `Envelope` is `{boot, seq, event}`.
+- **Interface additions.** `pub const EVENT_BUFFER: usize = 1024`; `EventBus` is `Clone` and shareable across threads, with `subscribe()`, `position()` and `resync()`; `Store::bus() -> &EventBus` lets the service subscribe and read the position without a trip to the store thread.
+
 ### D5. Service, Socket Authentication and Agent API (Task 5)
 
 **Interfaces:**

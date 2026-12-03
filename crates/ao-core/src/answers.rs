@@ -15,12 +15,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::Error;
+use crate::events::Event;
 use crate::model::{
     AnswerId, AnswerKind, AnswerStatus, AnswerView, ClaimToken, HeldSummary, PageId, PageSummary,
     SessionId,
 };
 use crate::shapes;
-use crate::store::{Store, now_ms, stored_json};
+use crate::store::{Store, WriteTx, now_ms, stored_json};
 
 /// How long a claim lasts unless it is renewed.
 pub const LEASE_MS: i64 = 30_000;
@@ -144,11 +145,11 @@ impl Store {
 
         // 3. Version. An Answer must answer the current version. A message
         // or comment may name any version that still exists.
-        let (page_type, current): (String, u32) = tx
+        let (page_type, current, owner): (String, u32, String) = tx
             .query_row(
-                "SELECT type, current_version FROM pages WHERE id = ?1",
+                "SELECT type, current_version, session_id FROM pages WHERE id = ?1",
                 [input.page.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?
             .ok_or(Error::NotFound)?;
@@ -192,6 +193,12 @@ impl Store {
                 input.made_by_person,
             ],
         )?;
+        tx.emit(Event::AnswerChanged {
+            answer: id,
+            page: input.page,
+            session: SessionId(owner),
+            status: AnswerStatus::Held,
+        });
         tx.commit()?;
         Ok(id)
     }
@@ -249,9 +256,17 @@ impl Store {
             })
             .collect::<Result<_, Error>>()?
         };
-        tx.commit()?;
         // RETURNING gives no order; delivery order is `seq`.
         rows.sort_by_key(|(seq, _)| *seq);
+        for (_, c) in &rows {
+            tx.emit(Event::AnswerChanged {
+                answer: c.id,
+                page: c.page.clone(),
+                session: session.clone(),
+                status: AnswerStatus::Claimed,
+            });
+        }
+        tx.commit()?;
         Ok(rows.into_iter().map(|(_, c)| c).collect())
     }
 
@@ -288,9 +303,12 @@ impl Store {
         let tx = self.write_tx()?;
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
-            let outcome = match status_and_token(&tx, id)? {
-                None => Err(Error::NotFound),
-                Some((AnswerStatus::Held | AnswerStatus::Claimed, _)) => {
+            let Some(row) = answer_row(&tx, id)? else {
+                out.push((*id, Err(Error::NotFound)));
+                continue;
+            };
+            let outcome = match row.status {
+                AnswerStatus::Held | AnswerStatus::Claimed => {
                     tx.execute(
                         "UPDATE answers
                             SET status = 'set_aside', claim_token = NULL, lease_until_ms = NULL,
@@ -298,10 +316,11 @@ impl Store {
                           WHERE id = ?1",
                         params![id.to_string(), now_ms, reason],
                     )?;
+                    row.emit(&tx, *id, AnswerStatus::SetAside);
                     Ok(())
                 }
-                Some((AnswerStatus::SetAside, _)) => Ok(()),
-                Some((AnswerStatus::Taken, _)) => Err(Error::BadTransition {
+                AnswerStatus::SetAside => Ok(()),
+                AnswerStatus::Taken => Err(Error::BadTransition {
                     from: AnswerStatus::Taken,
                     op: "set_aside",
                 }),
@@ -313,16 +332,33 @@ impl Store {
     }
 
     /// Returns every Claimed answer whose lease ended at or before `now_ms`
-    /// to Held, with its token cleared. Returns how many.
+    /// to Held, with its token cleared, under the page's current owner.
+    /// Returns how many.
     pub fn expire_leases(&self, now_ms: i64) -> Result<usize, Error> {
         let tx = self.write_tx()?;
-        let n = tx.execute(
-            "UPDATE answers SET status = 'held', claim_token = NULL, lease_until_ms = NULL
-              WHERE status = 'claimed' AND lease_until_ms <= ?1",
-            [now_ms],
-        )?;
+        let mut expired: Vec<(i64, String, String, String)> = {
+            let mut stmt = tx.prepare(
+                "UPDATE answers SET status = 'held', claim_token = NULL, lease_until_ms = NULL
+                  WHERE status = 'claimed' AND lease_until_ms <= ?1
+              RETURNING seq, id, page_id,
+                        (SELECT session_id FROM pages WHERE pages.id = answers.page_id)",
+            )?;
+            stmt.query_map([now_ms], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })?
+            .collect::<Result<_, _>>()?
+        };
+        expired.sort_by_key(|(seq, ..)| *seq);
+        for (_, id, page, session) in &expired {
+            tx.emit(Event::AnswerChanged {
+                answer: answer_id(id)?,
+                page: PageId(page.clone()),
+                session: SessionId(session.clone()),
+                status: AnswerStatus::Held,
+            });
+        }
         tx.commit()?;
-        Ok(n)
+        Ok(expired.len())
     }
 
     /// How many answers on the session's pages are Held. Claimed answers
@@ -475,19 +511,19 @@ impl Store {
 /// One cell of the transition table for renew, ack or release. The outer
 /// error is a database failure; the inner one is this item's refusal.
 fn fenced_one(
-    tx: &Transaction<'_>,
-    id: &AnswerId,
+    tx: &WriteTx<'_>,
+    answer: &AnswerId,
     token: &ClaimToken,
     op: Fenced,
 ) -> Result<Result<(), Error>, Error> {
-    let Some((status, current)) = status_and_token(tx, id)? else {
+    let Some(row) = answer_row(tx, answer)? else {
         return Ok(Err(Error::NotFound));
     };
-    if current.as_deref() != Some(token.0.as_str()) {
+    if row.token.as_deref() != Some(token.0.as_str()) {
         return Ok(Err(Error::LeaseLost));
     }
-    let id = id.to_string();
-    match (status, op) {
+    let id = answer.to_string();
+    match (row.status, op) {
         (AnswerStatus::Claimed, Fenced::Renew { now_ms }) => {
             tx.execute(
                 "UPDATE answers SET lease_until_ms = ?2 WHERE id = ?1",
@@ -502,6 +538,7 @@ fn fenced_one(
                   WHERE id = ?1",
                 params![id, now_ms],
             )?;
+            row.emit(tx, *answer, AnswerStatus::Taken);
         }
         (AnswerStatus::Taken, Fenced::Ack { .. }) => {}
         (AnswerStatus::Claimed, Fenced::Release) => {
@@ -510,28 +547,56 @@ fn fenced_one(
                   WHERE id = ?1",
                 [&id],
             )?;
+            row.emit(tx, *answer, AnswerStatus::Held);
         }
         _ => return Ok(Err(Error::LeaseLost)),
     }
     Ok(Ok(()))
 }
 
-fn status_and_token(
-    tx: &Transaction<'_>,
-    id: &AnswerId,
-) -> Result<Option<(AnswerStatus, Option<String>)>, Error> {
-    let row: Option<(String, Option<String>)> = tx
-        .query_row(
-            "SELECT status, claim_token FROM answers WHERE id = ?1",
-            [id.to_string()],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?;
-    row.map(|(status, token)| Ok((stored(&status)?, token)))
-        .transpose()
+/// What a fenced or set-aside operation needs to know about one answer.
+struct AnswerRow {
+    status: AnswerStatus,
+    token: Option<String>,
+    page: PageId,
+    /// The page's current owner.
+    session: SessionId,
 }
 
-fn answer_id(text: &str) -> Result<AnswerId, Error> {
+impl AnswerRow {
+    /// Queues this answer's `AnswerChanged` with its new status.
+    fn emit(&self, tx: &WriteTx<'_>, answer: AnswerId, status: AnswerStatus) {
+        tx.emit(Event::AnswerChanged {
+            answer,
+            page: self.page.clone(),
+            session: self.session.clone(),
+            status,
+        });
+    }
+}
+
+fn answer_row(tx: &Transaction<'_>, id: &AnswerId) -> Result<Option<AnswerRow>, Error> {
+    let row: Option<(String, Option<String>, String, String)> = tx
+        .query_row(
+            "SELECT a.status, a.claim_token, a.page_id, p.session_id
+               FROM answers a JOIN pages p ON p.id = a.page_id
+              WHERE a.id = ?1",
+            [id.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+        )
+        .optional()?;
+    row.map(|(status, token, page, session)| {
+        Ok(AnswerRow {
+            status: stored(&status)?,
+            token,
+            page: PageId(page),
+            session: SessionId(session),
+        })
+    })
+    .transpose()
+}
+
+pub(crate) fn answer_id(text: &str) -> Result<AnswerId, Error> {
     ulid::Ulid::from_string(text)
         .map(AnswerId)
         .map_err(|_| unreadable("stored answer id is unreadable"))
