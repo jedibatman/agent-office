@@ -115,11 +115,17 @@ impl Store {
         if now_ms.saturating_sub(last_seen) < TOUCH_EVERY_MS {
             return Ok(SessionCheck::Valid);
         }
+        // Write only over the row just read; if it changed or went in
+        // between, treat the session as gone.
         let tx = self.write_tx()?;
-        tx.execute(
-            "UPDATE browser_sessions SET last_seen_ms = ?2 WHERE token_hash = ?1",
-            params![session.0, now_ms],
+        let touched = tx.execute(
+            "UPDATE browser_sessions SET last_seen_ms = ?2
+              WHERE token_hash = ?1 AND last_seen_ms = ?3",
+            params![session.0, now_ms, last_seen],
         )?;
+        if touched == 0 {
+            return Ok(SessionCheck::Invalid);
+        }
         tx.commit()?;
         Ok(SessionCheck::Refreshed)
     }

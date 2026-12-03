@@ -241,6 +241,39 @@ fn session_idle_30_days_is_invalid() {
 }
 
 #[test]
+fn redeem_rolls_back_when_session_insert_fails() {
+    let h = Home::new();
+    h.pair("c1", "dup", NOW);
+    h.store.add_pair_code(&hash_secret("c2"), NOW).unwrap();
+    let result = h
+        .store
+        .redeem_pair_code(&hash_secret("c2"), &hash_secret("dup"), NOW + 1);
+    assert!(matches!(result, Err(Error::Db(_))), "got {result:?}");
+    let c2 = h
+        .codes()
+        .into_iter()
+        .find(|(hash, _, _)| *hash == sha256_hex("c2"))
+        .unwrap();
+    assert_eq!(c2.2, None);
+    assert_eq!(h.sessions().len(), 1);
+}
+
+#[test]
+fn valid_check_takes_no_write_lock() {
+    let h = Home::new();
+    h.pair("code", "tok", NOW);
+    let other = h.raw();
+    // Another connection holds the write lock. If the check wanted it, the
+    // store's own busy timeout would end the wait with an error, not a hang.
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let result = h
+        .store
+        .check_browser_session(&hash_secret("tok"), NOW + TOUCH_EVERY_MS - 1);
+    other.execute_batch("ROLLBACK").unwrap();
+    assert!(matches!(result, Ok(SessionCheck::Valid)), "got {result:?}");
+}
+
+#[test]
 fn session_use_updates_last_seen_at_most_once_a_minute() {
     let h = Home::new();
     h.pair("code", "tok", NOW);
