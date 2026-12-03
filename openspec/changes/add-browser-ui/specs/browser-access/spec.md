@@ -74,7 +74,7 @@ Every TCP request SHALL carry `Host` exactly `127.0.0.1:<port>`, else get 421 `{
 - **THEN** it gets 403 `forbidden`
 
 ### Requirement: Strict CSP
-Every TCP response SHALL carry exactly this `Content-Security-Policy`: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types dompurify`.
+Every TCP response SHALL carry exactly this `Content-Security-Policy`: `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types dompurify vue`.
 
 #### Scenario: CSP on the shell (`csp_header_is_exact_on_the_shell`)
 - **WHEN** the browser loads `/`

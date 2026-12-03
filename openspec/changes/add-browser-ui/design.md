@@ -49,12 +49,13 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
 - **CSP (exact, on every TCP reply):**
 
   ```
-  default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types dompurify
+  default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types dompurify vue
   ```
 
   Also on every TCP reply: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`. `Cache-Control: no-store` on HTML and `/api`; `public, max-age=31536000, immutable` on `/assets/*`.
 - **No inline anything.** No inline `<script>` or `<style>`, no `style="…"` attributes in markup, no `eval` or `new Function`. Styles set from code use the CSSOM (`el.style.x = …`), which the CSP allows. No `v-html`, `innerHTML`, `outerHTML`, `insertAdjacentHTML` or `document.write` anywhere in `web/src`; only DOMPurify parses HTML. Every `:href` and `:src` binding goes through `safeHref` (Vue sets attributes as given and does not filter URLs).
-- **Vue and Trusted Types.** Vue's compiler can turn large static parts of our own templates into HTML strings that its runtime inserts with `innerHTML`. Build with `@vitejs/plugin-vue` `template.compilerOptions.hoistStatic: false` so it doesn't. If the built app still reports a Trusted Types violation from Vue, add only Vue's own policy name to `trusted-types` (owner-approved on d3, 12/3/2026), update the CSP string here and in the `browser-access` spec, and record it under Settled. Never add a `default` policy. Any other dependency that needs a sink: stop and ask the owner.
+- **Vue and Trusted Types.** Vue's runtime creates its own Trusted Types policy named `vue` when it loads (a pass-through it uses for `v-html` and for static template HTML). Chrome reports a violation for any policy the CSP doesn't name, so the CSP names exactly two: `dompurify` and `vue` (the owner-approved fallback on d3, 12/3/2026, taken up front because plan review round 2 showed the condition always holds). The `vue` policy never touches agent data: `v-html` is banned, and `@vitejs/plugin-vue` builds with `template.compilerOptions.hoistStatic: false`, so our own templates are never inserted as HTML strings either. Never add a `default` policy. Any other dependency that needs a sink: stop and ask the owner.
+- **Runtime-only Vue.** Bundling resolves `vue` to its runtime-only build, which has no template compiler and no `new Function`. No component uses a string `template:` option, and nothing aliases `vue` to `vue/dist/vue.esm-bundler.js`.
 - **Limits (from M1, enforced again in the UI before sending):** answer data 32 KiB; message and comment text 4,000 characters; anchor quote 500 characters. All three are counted as Unicode scalar values (`Array.from(s).length`), matching Rust `chars()`. `/api` request bodies: 64 KiB.
 - **Timing overrides.** M1's overrides stay; this change adds `AGENT_OFFICE_PRUNE_MS` (prune interval, tests only, read in every build).
 - **Timings.** Event stream reconnect: 250 ms doubling to 5 s. Outbox retry: 1 s doubling to 30 s, and at once on reconnect. Page load: under 200 ms at the 95th percentile over 20 loads (roadmap).
@@ -214,7 +215,7 @@ pub fn render_report(format: &str, body: &str) -> String;  // markdown: pulldown
 - The URL is `http://127.0.0.1:<port>/#pair=<code>` or `http://127.0.0.1:<port>/pages/<id>#pair=<code>`, with `<port>` from `service.json` (missing file: exit 4).
 - Before launching, the URL must match `^[A-Za-z0-9:/.#=_-]+$`, so nothing in it can end the AppleScript string; otherwise exit 1.
 - Launch: spawn `/usr/bin/osascript -` with stdin piped, write `open location "<url>"\n`, close stdin, wait; a non-zero exit is exit 1 with `{"code": "launch_failed"}`. The URL is never an argument (D1).
-- `--print` exists in debug builds only (the clap flag is compiled under `cfg(debug_assertions)`), so a release binary never prints a live code where an agent's transcript would keep it. Tests and the Playwright harness use the debug binary, or `AO_BIN` with a debug build.
+- `--print` exists in debug builds only (the clap flag is compiled under `cfg(debug_assertions)`), so a release binary never prints a live code where an agent's transcript would keep it. The Rust `--print` tests are debug-only; the Playwright harness doesn't use `--print`, since it pairs through the socket (D6).
 - Test seam: in debug builds only, `AGENT_OFFICE_TEST_OPENER` names a program to run in place of `/usr/bin/osascript` (same `-` argument and stdin), as M1 does with its test hooks.
 
 ### D6. Web Scaffold and Live Data (Task Group 5)
@@ -356,17 +357,18 @@ export function rangeOf(root: ShadowRoot, start: number, end: number): Range | n
 - Chrome on this Mac supports `Selection.getComposedRanges`, the CSS Custom Highlight API, Trusted Types and fetch streaming (all in Chromium since 2025); Playwright's bundled Chromium is current enough.
 - The default port 4790 stays free; agents and M3's skill will link pages as `http://127.0.0.1:4790/pages/<id>`.
 - pnpm (installed with Homebrew) and network access for `pnpm install` are available on the owner's Mac for the UI build.
-- With `hoistStatic: false`, Vue's runtime inserts no HTML strings; the first end-to-end test confirms it (no Trusted Types violation).
+- Vue's runtime creates its `vue` policy at load (round 2, 12/3/2026); with `hoistStatic: false` and no `v-html` it never passes our templates or agent data through it. The CSP tests confirm no violation at load.
+- `packageManager` in `web/package.json` makes the Homebrew pnpm switch to the pinned version, which may download it on the first install.
 
 ## Risks / Trade-offs
 
-- [A sanitiser bypass runs with the site's authority] → strict CSP with Trusted Types limited to DOMPurify is the second layer; the hostile-report test runs in a real browser (Review Focus 1).
+- [A sanitiser bypass runs with the site's authority] → strict CSP with Trusted Types limited to the `dompurify` and `vue` policies is the second layer; the hostile-report test runs in a real browser (Review Focus 1).
 - [Any site can send requests to loopback] → Host, Origin and custom-header checks before any route; SameSite=Strict cookie on `/api`; refusals logged at debug only (Review Focus 2).
 - [The cookie is shared by every port on 127.0.0.1] → `Path=/api` and SameSite=Strict narrow it; a local process running as you is outside the threat model (design, Security).
 - [A per-request store call to check the cookie slows the UI under load] → one indexed read, and at most one write a minute per session.
 - [Staged text in local storage] → readable only by your own account, cleared once sent (D1).
 - [Vue binds URLs without filtering] → every `:href`/`:src` goes through `safeHref`; the hostile-data test covers links in every field.
-- [Vue may insert static template HTML] → `hoistStatic: false`; the CSP test fails loudly if not, and the owner-approved fallback names only Vue's policy.
+- [Vue's pass-through `vue` policy is allowed by the CSP] → nothing of ours or the agent's reaches it: `v-html` banned and scanned for, `hoistStatic: false`, runtime-only build; DOMPurify stays the only HTML parser.
 - [Two Markdown renderers] → pulldown-cmark for report bodies (then sanitised), the `marked` lexer for page fields (never HTML). They may differ slightly in edge cases; each is tested on its own path.
 
 ## Deferred
@@ -389,3 +391,4 @@ The carry-over question on the plan page.
 | Round | Reviewer Lane | Result | Changes Made |
 |---|---|---|---|
 | 1 | Fresh subagent: roadmap fidelity, spec/test coverage, M1 interfaces, security, feasibility | 6 material, 17 minor | M1's TCP tests updated for the Host guard and the shell; `session_idle_30_days_is_401` written; the cookie is re-sent when `last_seen_ms` is written (30 days from last use); one event stream per browser through a Web Lock leader and BroadcastChannel; report links to the site or loopback dropped; Submit disabled while an answer waits in the outbox. Minors: harness `restart`, group 6/7 type split, sink scan skips tests, tiers for groups 5 (T3) and 8 (T2), exact CSP, allow-list and Markdown fields inlined in the specs, `--print` debug-only, stream stops on 401, page and answers in one store call with rendering off the store thread, M1-check wording, race-banner test, images replaced after sanitising, Other answers only in `other`, a changed draft always loses its verdict, exact versions, one counting rule. |
+| 2 | Same reviewer: round-1 fixes plus the owner's Vue/pnpm revision | 1 material, 6 minor | All round-1 fixes confirmed. Vue's runtime creates a `vue` Trusted Types policy at load, so the CSP names `dompurify vue` up front (the owner-approved d3 fallback), keeping `hoistStatic: false` and the `v-html` ban. Minors: debug-only CLI tests marked `#[cfg(debug_assertions)]`; harness pairing wording; `vitest run` and `vue-tsc --noEmit` scripts; runtime-only Vue rule and `template:` in the sink scan; where an allowed install script goes (`web/pnpm-workspace.yaml`); `packageManager` download note. |
