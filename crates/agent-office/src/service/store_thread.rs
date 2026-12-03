@@ -1,0 +1,168 @@
+//! The store thread: the one thread that owns the database connection.
+//!
+//! Requests reach it over an mpsc channel and get their reply on a oneshot.
+//! Jobs run one at a time in the order sent.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use ao_core::{Error, EventBus, Store};
+use tokio::sync::oneshot;
+
+type Job = Box<dyn FnOnce(&Store) + Send>;
+
+/// A cheap, cloneable way to run calls on the store thread.
+#[derive(Clone)]
+pub struct StoreHandle {
+    jobs: mpsc::Sender<Job>,
+    #[cfg(debug_assertions)]
+    hooks: std::sync::Arc<hooks::Hooks>,
+}
+
+/// Starts the store thread and waits until it is ready to serve. Its first
+/// action after opening the database is closing open runs, so nothing is
+/// served, and no sweep runs, before that.
+///
+/// Returns the handle and the event bus, which callers use off the store
+/// thread (subscribing, the position, `Resync`).
+pub async fn start(db: PathBuf, hooks_enabled: bool) -> Result<(StoreHandle, EventBus), Error> {
+    let (jobs, rx) = mpsc::channel::<Job>();
+    let (ready_tx, ready_rx) = oneshot::channel::<Result<EventBus, Error>>();
+    std::thread::Builder::new()
+        .name("store".into())
+        .spawn(move || {
+            let store = match Store::open(&db).and_then(|s| {
+                let closed = s.close_open_runs(now_ms())?;
+                if closed > 0 {
+                    tracing::info!(closed, "closed runs left open by an earlier start");
+                }
+                Ok(s)
+            }) {
+                Ok(store) => store,
+                Err(e) => {
+                    let _ = ready_tx.send(Err(e));
+                    return;
+                }
+            };
+            let _ = ready_tx.send(Ok(store.bus().clone()));
+            for job in rx {
+                // A panicking call drops its reply sender (the caller sees
+                // an internal error) and the thread keeps serving. Its
+                // transaction, if any, rolled back as it unwound.
+                if catch_unwind(AssertUnwindSafe(|| job(&store))).is_err() {
+                    tracing::error!(code = "panic", "a store call panicked");
+                }
+            }
+        })?;
+    let bus = ready_rx.await.map_err(|_| gone())??;
+    #[cfg(not(debug_assertions))]
+    let _ = hooks_enabled;
+    Ok((
+        StoreHandle {
+            jobs,
+            #[cfg(debug_assertions)]
+            hooks: std::sync::Arc::new(hooks::Hooks::new(hooks_enabled)),
+        },
+        bus,
+    ))
+}
+
+impl StoreHandle {
+    /// Runs `f` on the store thread for a request and returns its result.
+    /// In debug builds a test hook can make this fail instead.
+    pub async fn call<T, F>(&self, f: F) -> Result<T, Error>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Store) -> Result<T, Error> + Send + 'static,
+    {
+        #[cfg(debug_assertions)]
+        let hooks = self.hooks.clone();
+        self.run(move |store| {
+            #[cfg(debug_assertions)]
+            if hooks.take_fail_next() {
+                return Err(Error::Io(std::io::Error::other("failed by a test hook")));
+            }
+            f(store)
+        })
+        .await
+    }
+
+    /// Runs `f` on the store thread for the service itself (the lease sweep
+    /// and the prune). Test hooks never touch these.
+    pub async fn run<T, F>(&self, f: F) -> Result<T, Error>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Store) -> Result<T, Error> + Send + 'static,
+    {
+        let (tx, rx) = oneshot::channel();
+        let job: Job = Box::new(move |store| {
+            let _ = tx.send(f(store));
+        });
+        self.jobs.send(job).map_err(|_| gone())?;
+        rx.await.map_err(|_| gone())?
+    }
+}
+
+/// The store thread stopped, or a call on it panicked.
+fn gone() -> Error {
+    Error::Io(std::io::Error::other("the store thread is not answering"))
+}
+
+/// The current time in milliseconds since the Unix epoch, UTC.
+pub fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+/// Test-only hooks, switched on by `AGENT_OFFICE_TEST_HOOKS=1`. Compiled
+/// only into debug builds, so a release binary has none to switch on.
+#[cfg(debug_assertions)]
+pub mod hooks {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Duration;
+
+    use super::{Job, StoreHandle};
+
+    /// The longest a test may hold the store thread.
+    const MAX_HOLD: Duration = Duration::from_secs(30);
+
+    pub struct Hooks {
+        pub enabled: bool,
+        fail_next: AtomicBool,
+    }
+
+    impl Hooks {
+        pub fn new(enabled: bool) -> Self {
+            Self {
+                enabled,
+                fail_next: AtomicBool::new(false),
+            }
+        }
+
+        pub(super) fn take_fail_next(&self) -> bool {
+            self.fail_next.swap(false, Ordering::SeqCst)
+        }
+    }
+
+    impl StoreHandle {
+        pub fn hooks_enabled(&self) -> bool {
+            self.hooks.enabled
+        }
+
+        /// Keeps the store thread busy for `duration`. Returns once the
+        /// hold is queued: every store call sent after this waits for it.
+        pub fn hold(&self, duration: Duration) {
+            let duration = duration.min(MAX_HOLD);
+            let job: Job = Box::new(move |_| std::thread::sleep(duration));
+            let _ = self.jobs.send(job);
+        }
+
+        /// Makes the next request's store call fail with an internal error.
+        pub fn fail_next(&self) {
+            self.hooks.fail_next.store(true, Ordering::SeqCst);
+        }
+    }
+}

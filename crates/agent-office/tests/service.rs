@@ -1,0 +1,810 @@
+//! The service, its socket authentication and the agent API, driven over
+//! the socket of a spawned `agent-office service run`.
+
+mod common;
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::os::unix::net::UnixListener;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use agent_office::paths;
+use agent_office::service::status_for;
+use ao_core::Error;
+use ao_core::model::AnswerStatus;
+use common::*;
+use serde_json::{Value, json};
+
+fn options_data() -> Value {
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../ao-core/tests/fixtures/options.json")).unwrap();
+    fixture["data"].clone()
+}
+
+fn ids(list: &Value) -> Vec<String> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap().to_owned())
+        .collect()
+}
+
+// ---- Authentication ----
+
+#[test]
+fn request_without_token_is_401() {
+    let svc = Service::start();
+    for (method, path) in [
+        ("GET", "/pages"),
+        ("GET", "/ping"),
+        ("GET", "/events"),
+        ("GET", "/no-such-route"),
+    ] {
+        let reply = svc.request(method, path, None, None);
+        assert_eq!(reply.status, 401, "{method} {path}");
+        assert_eq!(reply.body["code"], "unauthorized");
+    }
+    let reply = svc.request(
+        "POST",
+        "/pages",
+        None,
+        Some(
+            &json!({"id": "p", "page_type": "checks", "title": "t", "data": {},
+                     "session": SESSION, "folder": "f", "config_dir": "c"}),
+        ),
+    );
+    assert_eq!(reply.status, 401);
+    assert_eq!(svc.get("/pages").body["pages"], json!([]));
+}
+
+#[test]
+fn wrong_token_is_401() {
+    let svc = Service::start();
+    let good = svc.token();
+    let mut flipped: Vec<u8> = good.clone().into_bytes();
+    flipped[0] = if flipped[0] == b'a' { b'b' } else { b'a' };
+    let flipped = String::from_utf8(flipped).unwrap();
+    for token in [flipped.as_str(), "", "short", &good[..good.len() - 1]] {
+        let reply = svc.request("GET", "/ping", Some(token), None);
+        assert_eq!(reply.status, 401, "token {token:?}");
+        assert_eq!(reply.body["code"], "unauthorized");
+    }
+    assert_eq!(svc.request("GET", "/ping", Some(&good), None).status, 200);
+}
+
+#[test]
+fn token_changes_on_restart() {
+    let mut svc = Service::start();
+    let first = svc.token();
+    assert_eq!(first.len(), 64);
+    assert!(first.bytes().all(|b| b.is_ascii_hexdigit()));
+    svc.restart();
+    let second = svc.token();
+    assert_ne!(first, second);
+    assert_eq!(svc.request("GET", "/ping", Some(&first), None).status, 401);
+    assert_eq!(svc.request("GET", "/ping", Some(&second), None).status, 200);
+}
+
+#[test]
+fn socket_and_home_permissions_are_owner_only() {
+    let svc = Service::start();
+    assert_eq!(mode(&svc.home), 0o700);
+    assert_eq!(mode(&svc.socket()), 0o600);
+    assert_eq!(mode(&svc.token_path()), 0o600);
+    assert_eq!(mode(&paths::service_json_path(&svc.home)), 0o600);
+    assert!(svc.socket().starts_with(&svc.home));
+    // No temp file is left behind by the atomic writes.
+    let leftovers: Vec<_> = fs::read_dir(&svc.home)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.contains("tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+// ---- Start-up ----
+
+#[test]
+fn long_home_path_fails_with_named_limit() {
+    let tmp = short_tmp();
+    let mut home = tmp.path().to_path_buf();
+    while home.as_os_str().len() < 110 {
+        home.push("deep-folder");
+    }
+    let expected = home.join("agent-office.sock").as_os_str().len();
+    match paths::socket_path(&home) {
+        Err(Error::SocketPathTooLong { len, max }) => assert_eq!((len, max), (expected, 103)),
+        other => panic!("expected SocketPathTooLong, got {other:?}"),
+    }
+    let log = tmp.path().join("long.log");
+    let mut child = spawn_service(&home, &log, &[]);
+    let status = wait_exit(&mut child, Duration::from_secs(10));
+    assert!(!status.success());
+    let text = read_file(&log);
+    assert!(text.contains("socket_path_too_long"), "{text}");
+    assert!(text.contains("103"), "{text}");
+    assert!(text.contains(&expected.to_string()), "{text}");
+}
+
+#[test]
+fn second_service_refuses_to_start() {
+    let svc = Service::start();
+    let token = svc.token();
+    let mut second = svc.spawn("second.log");
+    let status = wait_exit(&mut second, Duration::from_secs(10));
+    assert!(!status.success());
+    let text = read_file(&svc.tmp().join("second.log"));
+    assert!(text.contains("already_running"), "{text}");
+    // The first keeps running, and the second never touched its token.
+    assert_eq!(svc.token(), token);
+    assert_eq!(svc.get("/ping").status, 200);
+}
+
+#[test]
+fn port_zero_writes_actual_port() {
+    let svc = Service::start();
+    let info = svc.info();
+    let port = info["port"].as_u64().unwrap() as u16;
+    assert_ne!(port, 0);
+    assert_eq!(info["pid"].as_u64().unwrap() as u32, svc.pid());
+    let reply = tcp_request(port, "GET", "/healthz");
+    assert_eq!(reply.status, 200);
+    // TCP serves only /healthz in M1.
+    assert_eq!(tcp_request(port, "GET", "/pages").status, 404);
+    assert_eq!(tcp_request(port, "GET", "/ping").status, 404);
+}
+
+#[test]
+fn stale_socket_is_replaced_on_start() {
+    let mut svc = Service::new(&[]);
+    fs::create_dir_all(&svc.home).unwrap();
+    let stale = svc.socket();
+    drop(UnixListener::bind(&stale).unwrap());
+    assert!(stale.exists());
+    svc.launch();
+    assert_eq!(svc.get("/ping").status, 200);
+}
+
+#[test]
+fn startup_closes_open_runs() {
+    let mut svc = Service::new(&[]);
+    fs::create_dir_all(&svc.home).unwrap();
+    {
+        let db = db(&svc.home);
+        db.execute_batch(
+            "INSERT INTO runs (id, session_id, started_ms) VALUES ('run-1', 'session-a', 1);
+             INSERT INTO runs (id, session_id, started_ms, ended_ms, outcome)
+                  VALUES ('run-0', 'session-a', 1, 2, 'done');",
+        )
+        .unwrap();
+    }
+    svc.launch();
+    // launch() returns after the first request (/ping) was served.
+    let db = db(&svc.home);
+    let (ended, outcome): (Option<i64>, Option<String>) = db
+        .query_row(
+            "SELECT ended_ms, outcome FROM runs WHERE id = 'run-1'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert!(ended.is_some());
+    assert_eq!(outcome.as_deref(), Some("service-restarted"));
+    let kept: String = db
+        .query_row("SELECT outcome FROM runs WHERE id = 'run-0'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(kept, "done");
+}
+
+// ---- Pages ----
+
+#[test]
+fn publish_then_get_over_socket() {
+    let svc = Service::start();
+    let reply = svc.publish_page("lab-03", "options", options_data(), SESSION);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(
+        reply.body,
+        json!({"id": "lab-03", "version": 1, "took_over_from": null})
+    );
+    let page = svc.get("/pages/lab-03");
+    assert_eq!(page.status, 200);
+    assert_eq!(page.body["id"], "lab-03");
+    assert_eq!(page.body["page_type"], "options");
+    assert_eq!(page.body["version"], 1);
+    assert_eq!(page.body["session"], SESSION);
+    assert_eq!(page.body["data"], options_data());
+    assert_eq!(page.body["revision"], 1);
+    assert!(page.body["boot"].is_string());
+    assert_eq!(page.body["seq"], 1);
+
+    // A state patch, with and without a revision guard.
+    let reply = svc.patch(
+        "/pages/lab-03/state?if_revision=1",
+        &json!({"status": "Reading"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, json!({"revision": 2}));
+    let reply = svc.patch("/pages/lab-03/state", &json!({"status": null}));
+    assert_eq!(reply.body, json!({"revision": 3}));
+    assert_eq!(svc.get("/pages/lab-03").body["state"].get("status"), None);
+}
+
+#[test]
+fn get_pages_lists_summaries_over_socket() {
+    let svc = Service::start();
+    svc.publish("first", SESSION);
+    svc.publish("second", "session-b");
+    let reply = svc.get("/pages");
+    assert_eq!(reply.status, 200);
+    let pages = reply.body["pages"].as_array().unwrap();
+    let mut listed: Vec<&str> = pages.iter().map(|p| p["id"].as_str().unwrap()).collect();
+    listed.sort();
+    assert_eq!(listed, ["first", "second"]);
+    for p in pages {
+        assert_eq!(p["page_type"], "checks");
+        assert_eq!(p["version"], 1);
+        assert!(p.get("data").is_none());
+    }
+    // The listing carries the position it was read at.
+    assert!(reply.body["boot"].is_string());
+    assert_eq!(reply.body["seq"], 2);
+}
+
+#[test]
+fn unknown_page_is_404_not_found() {
+    let svc = Service::start();
+    let reply = svc.get("/pages/no-such-page");
+    assert_eq!(reply.status, 404);
+    assert_eq!(reply.body["code"], "not_found");
+    assert!(reply.body["detail"].is_string());
+    let reply = svc.patch("/pages/no-such-page/state", &json!({}));
+    assert_eq!(reply.status, 404);
+    assert_eq!(reply.body["code"], "not_found");
+    // An unknown route is refused in the same shape.
+    let reply = svc.get("/no-such-route");
+    assert_eq!(reply.status, 404);
+    assert_eq!(reply.body["code"], "not_found");
+}
+
+// ---- Answers ----
+
+#[test]
+fn socket_submit_is_never_person_made() {
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    let reply = svc.post(
+        "/answers",
+        &json!({"page": "p", "version": 1, "kind": "message", "client_id": "c1",
+                "data": {"text": "from a person, it says"}, "made_by_person": true}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let claimed = svc.post("/answers/claim", &json!({"session": SESSION, "max": 8}));
+    assert_eq!(claimed.status, 200);
+    let answers = claimed.body["answers"].as_array().unwrap();
+    assert_eq!(answers.len(), 1);
+    assert_eq!(answers[0]["id"], reply.body["id"]);
+    assert_eq!(answers[0]["made_by_person"], false);
+    let stored: bool = db(&svc.home)
+        .query_row("SELECT made_by_person FROM answers", [], |r| r.get(0))
+        .unwrap();
+    assert!(!stored);
+}
+
+#[test]
+fn claim_renew_ack_over_socket() {
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    let a = svc.message("p", "c1");
+    let b = svc.message("p", "c2");
+
+    let claimed = svc.post("/answers/claim", &json!({"session": SESSION, "max": 8}));
+    assert_eq!(claimed.status, 200);
+    let answers = claimed.body["answers"].as_array().unwrap().clone();
+    assert_eq!(answers.len(), 2);
+    assert_eq!(
+        (answers[0]["id"].as_str(), answers[1]["id"].as_str()),
+        (Some(a.as_str()), Some(b.as_str()))
+    );
+    for c in &answers {
+        assert_eq!(c["page"], "p");
+        assert_eq!(c["kind"], "message");
+        assert_eq!(c["data"], json!({"text": "hello"}));
+        assert_eq!(c["token"].as_str().unwrap().len(), 32);
+    }
+    let items: Vec<Value> = answers
+        .iter()
+        .map(|c| json!({"id": c["id"], "token": c["token"]}))
+        .collect();
+
+    let renewed = svc.post("/answers/renew", &json!({"items": items}));
+    assert_eq!(renewed.status, 200);
+    assert_eq!(renewed.body, json!({"done": [a, b], "lost": []}));
+
+    // One good item and one with a wrong token: the good one is acked.
+    let wrong = json!({"id": b, "token": "0".repeat(32)});
+    let acked = svc.post("/answers/ack", &json!({"items": [items[0], wrong]}));
+    assert_eq!(acked.status, 200);
+    assert_eq!(
+        acked.body,
+        json!({"done": [a], "lost": [{"id": b, "code": "lease_lost"}]})
+    );
+    let acked = svc.post("/answers/ack", &json!({"items": [items[1]]}));
+    assert_eq!(acked.body, json!({"done": [b], "lost": []}));
+
+    // Taken answers can't be renewed or released.
+    let renewed = svc.post("/answers/renew", &json!({"items": [items[0]]}));
+    assert_eq!(
+        renewed.body,
+        json!({"done": [], "lost": [{"id": a, "code": "lease_lost"}]})
+    );
+    let released = svc.post("/answers/release", &json!({"items": [items[1]]}));
+    assert_eq!(
+        released.body,
+        json!({"done": [], "lost": [{"id": b, "code": "lease_lost"}]})
+    );
+
+    let statuses: Vec<String> = {
+        let db = db(&svc.home);
+        let mut stmt = db
+            .prepare("SELECT status FROM answers ORDER BY seq")
+            .unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(statuses, ["taken", "taken"]);
+    assert_eq!(
+        svc.get(&format!("/answers/held?session={SESSION}")).body,
+        json!({"count": 0, "pages": []})
+    );
+}
+
+#[test]
+fn release_returns_answer_to_held() {
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    let a = svc.message("p", "c1");
+    let claimed = svc.post("/answers/claim", &json!({"session": SESSION, "max": 1}));
+    let c = &claimed.body["answers"][0];
+    let released = svc.post(
+        "/answers/release",
+        &json!({"items": [{"id": c["id"], "token": c["token"]}]}),
+    );
+    assert_eq!(released.body, json!({"done": [a], "lost": []}));
+    assert_eq!(
+        svc.get(&format!("/answers/held?session={SESSION}")).body,
+        json!({"count": 1, "pages": ["p"]})
+    );
+}
+
+#[test]
+fn lease_sweep_returns_expired_claims_to_held() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_SWEEP_MS", "50")]);
+    svc.publish("p", SESSION);
+    let a = svc.message("p", "c1");
+    let claimed = svc.post("/answers/claim", &json!({"session": SESSION, "max": 1}));
+    let token = claimed.body["answers"][0]["token"].clone();
+    // End the lease now rather than waiting out the 30 s.
+    db(&svc.home)
+        .execute_batch("UPDATE answers SET lease_until_ms = 1")
+        .unwrap();
+    let held = format!("/answers/held?session={SESSION}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while svc.get(&held).body["count"] != 1 {
+        assert!(Instant::now() < deadline, "the sweep never ran");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let acked = svc.post(
+        "/answers/ack",
+        &json!({"items": [{"id": a, "token": token}]}),
+    );
+    assert_eq!(acked.body["lost"], json!([{"id": a, "code": "lease_lost"}]));
+}
+
+#[test]
+fn held_route_returns_count_and_pages() {
+    let svc = Service::start();
+    svc.publish("first", SESSION);
+    svc.publish("second", SESSION);
+    svc.publish("other", "session-b");
+    svc.message("first", "c1");
+    svc.message("second", "c2");
+    svc.message("first", "c3");
+    svc.message("other", "c4");
+    let reply = svc.get(&format!("/answers/held?session={SESSION}"));
+    assert_eq!(reply.status, 200);
+    assert_eq!(
+        reply.body,
+        json!({"count": 3, "pages": ["first", "second"]})
+    );
+    let reply = svc.get("/answers/held?session=session-b");
+    assert_eq!(reply.body, json!({"count": 1, "pages": ["other"]}));
+    let reply = svc.get("/answers/held");
+    assert_eq!(reply.status, 422);
+    assert_eq!(reply.body["code"], "invalid_data");
+}
+
+/// Run as a child process by `concurrent_claimers_get_each_answer_once`:
+/// claims and acks until a claim comes back empty, printing each acked id.
+#[test]
+#[ignore = "helper process for concurrent_claimers_get_each_answer_once"]
+fn claimer_process() {
+    let Ok(socket) = std::env::var("AO_CLAIMER_SOCKET") else {
+        return;
+    };
+    let token = std::env::var("AO_CLAIMER_TOKEN").unwrap();
+    let socket = std::path::PathBuf::from(socket);
+    let call = |path: &str, body: Value| {
+        let reply = try_request(&socket, "POST", path, Some(&token), Some(&body)).unwrap();
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        reply.body
+    };
+    loop {
+        let claimed = call("/answers/claim", json!({"session": SESSION, "max": 2}));
+        let answers = claimed["answers"].as_array().unwrap();
+        if answers.is_empty() {
+            break;
+        }
+        let items: Vec<Value> = answers
+            .iter()
+            .map(|c| json!({"id": c["id"], "token": c["token"]}))
+            .collect();
+        let acked = call("/answers/ack", json!({"items": items}));
+        assert_eq!(acked["lost"], json!([]));
+        for id in ids(&acked["done"]) {
+            println!("acked {id}");
+        }
+    }
+}
+
+#[test]
+fn concurrent_claimers_get_each_answer_once() {
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    let submitted: BTreeSet<String> = (0..50)
+        .map(|i| svc.message("p", &format!("c{i}")))
+        .collect();
+    assert_eq!(submitted.len(), 50);
+
+    let me = std::env::current_exe().unwrap();
+    let children: Vec<_> = (0..8)
+        .map(|_| {
+            Command::new(&me)
+                .args([
+                    "claimer_process",
+                    "--exact",
+                    "--ignored",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env("AO_CLAIMER_SOCKET", svc.socket())
+                .env("AO_CLAIMER_TOKEN", svc.token())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    let mut acked = Vec::new();
+    for child in children {
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        let text = String::from_utf8(out.stdout).unwrap();
+        // libtest's own "test claimer_process ... " can start the first
+        // line, so look for the marker anywhere in a line.
+        acked.extend(
+            text.lines()
+                .filter_map(|l| l.split_once("acked ").map(|(_, id)| id.trim().to_owned())),
+        );
+    }
+    let unique: BTreeSet<String> = acked.iter().cloned().collect();
+    assert_eq!(unique, submitted, "every answer is acked");
+    assert_eq!(acked.len(), 50, "no answer is acked twice");
+}
+
+// ---- Events ----
+
+#[test]
+fn events_stream_delivers_page_changed() {
+    let svc = Service::start();
+    let mut events = svc.events();
+    svc.publish("p", SESSION);
+    let frame = events.next();
+    assert_eq!(frame.data["seq"], 1);
+    assert_eq!(frame.id.as_deref(), Some("1"));
+    assert!(frame.data["boot"].is_string());
+    assert_eq!(
+        frame.data["event"],
+        json!({"type": "page_changed", "page": "p", "version": 1, "revision": 1, "session": SESSION})
+    );
+    svc.message("p", "c1");
+    let frame = events.next();
+    assert_eq!(frame.id.as_deref(), Some("2"));
+    assert_eq!(frame.data["event"]["type"], "answer_changed");
+    assert_eq!(frame.data["event"]["status"], "held");
+}
+
+#[test]
+fn lagged_subscriber_gets_resync() {
+    const PATCHES: u64 = 2_500;
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    // Subscribed, but not reading: once the socket's buffers fill, this
+    // subscriber falls more than the 1024-event buffer behind.
+    let mut events = svc.events();
+    for i in 0..PATCHES {
+        let reply = svc.patch("/pages/p/state", &json!({"status": format!("step {i}")}));
+        assert_eq!(reply.status, 200);
+    }
+    let last = PATCHES + 1;
+    let mut seen_resync = false;
+    let mut before_resync = None;
+    let mut previous = 1;
+    loop {
+        let frame = events.next();
+        if frame.data["event"]["type"] == "resync" {
+            // A Resync is never a resume point: it carries no SSE id.
+            assert_eq!(frame.id, None);
+            seen_resync = true;
+            before_resync = Some(previous);
+            continue;
+        }
+        let seq = frame.data["seq"].as_u64().unwrap();
+        assert_eq!(frame.id, Some(seq.to_string()));
+        assert!(seq > previous);
+        if let Some(before) = before_resync.take() {
+            assert!(seq > before + 1, "the resync stood for no gap");
+        }
+        previous = seq;
+        if seq == last {
+            break;
+        }
+    }
+    assert!(seen_resync, "no resync after {PATCHES} unread events");
+}
+
+// ---- Errors and logs ----
+
+#[test]
+fn error_codes_map_to_http_status() {
+    use ao_core::Error as E;
+    let all: Vec<(E, u16)> = vec![
+        (E::NotFound, 404),
+        (E::Exists, 409),
+        (E::StaleVersion { current: 2 }, 409),
+        (E::RevisionMismatch { current: 2 }, 409),
+        (E::ClientIdReused, 409),
+        (E::LeaseLost, 409),
+        (
+            E::BadTransition {
+                from: AnswerStatus::Taken,
+                op: "set_aside",
+            },
+            409,
+        ),
+        (E::VersionGone, 409),
+        (E::RunOpen, 409),
+        (E::TooLarge { what: "bytes" }, 413),
+        (
+            E::InvalidData {
+                path: "data".into(),
+            },
+            422,
+        ),
+        (E::SocketPathTooLong { len: 120, max: 103 }, 500),
+        (E::AlreadyRunning, 500),
+        (E::Io(std::io::Error::other("x")), 500),
+        (E::Db(rusqlite::Error::InvalidQuery), 500),
+    ];
+    for (e, status) in &all {
+        assert_eq!(status_for(e).as_u16(), *status, "{}", e.code());
+    }
+
+    // The same mapping, end to end for every error a route can return.
+    let svc = Service::start();
+    let check = |reply: Reply, status: u16, code: &str| {
+        assert_eq!(
+            (reply.status, reply.body["code"].as_str()),
+            (status, Some(code)),
+            "{}",
+            reply.body
+        );
+        assert!(reply.body["detail"].is_string());
+    };
+    svc.publish("p", SESSION);
+    check(svc.get("/pages/nope"), 404, "not_found");
+    let mut create_only = json!({"id": "p", "page_type": "checks", "title": "t", "data": {},
+                                 "session": SESSION, "folder": "f", "config_dir": "c",
+                                 "create_only": true});
+    check(svc.post("/pages", &create_only), 409, "exists");
+    check(
+        svc.patch("/pages/p/state?if_revision=9", &json!({})),
+        409,
+        "revision_mismatch",
+    );
+    check(
+        svc.patch("/pages/p/state?if_revision=x", &json!({})),
+        422,
+        "invalid_data",
+    );
+    svc.message("p", "same");
+    check(
+        svc.post(
+            "/answers",
+            &json!({"page": "p", "version": 1, "kind": "message",
+                                     "client_id": "same", "data": {"text": "different"}}),
+        ),
+        409,
+        "client_id_reused",
+    );
+    // Versions 2 to 12; version 1 is pruned (10 are kept).
+    for _ in 0..11 {
+        svc.publish("p", SESSION);
+    }
+    check(
+        svc.post(
+            "/answers",
+            &json!({"page": "p", "version": 12, "kind": "answer",
+                                     "client_id": "x1", "data": {}}),
+        ),
+        422,
+        "invalid_data",
+    );
+    check(
+        svc.post(
+            "/answers",
+            &json!({"page": "p", "version": 1, "kind": "message",
+                                     "client_id": "x2", "data": {"text": "late"}}),
+        ),
+        409,
+        "version_gone",
+    );
+    svc.publish_page("q", "options", options_data(), SESSION);
+    svc.publish_page("q", "options", options_data(), SESSION);
+    check(
+        svc.post(
+            "/answers",
+            &json!({"page": "q", "version": 1, "kind": "answer",
+                                     "client_id": "x3", "data": {"answers": {}}}),
+        ),
+        409,
+        "stale_version",
+    );
+    db(&svc.home)
+        .execute_batch("INSERT INTO runs (id, session_id, started_ms) VALUES ('r', 'session-a', 1)")
+        .unwrap();
+    check(
+        svc.publish_page("p", "checks", json!({}), "session-b"),
+        409,
+        "run_open",
+    );
+    let big = "x".repeat(600 * 1024);
+    check(
+        svc.publish_page("big", "checks", json!({"summary": big}), SESSION),
+        413,
+        "too_large",
+    );
+    let huge = "x".repeat(5 * 1024 * 1024);
+    check(
+        svc.publish_page("huge", "checks", json!({"summary": huge}), SESSION),
+        413,
+        "too_large",
+    );
+    check(
+        svc.publish_page("bad", "checks", json!({"nope": 1}), SESSION),
+        422,
+        "invalid_data",
+    );
+    create_only["page_type"] = json!("nonsense");
+    check(svc.post("/pages", &create_only), 422, "invalid_data");
+    check(
+        svc.request(
+            "POST",
+            "/pages",
+            Some(&svc.token()),
+            Some(&json!("not an object")),
+        ),
+        422,
+        "invalid_data",
+    );
+    check(svc.get("/pages/Not_An_Id"), 422, "invalid_data");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn internal_error_is_500() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    assert_eq!(
+        svc.post("/test-hooks/fail-next-store-call", &json!({}))
+            .status,
+        200
+    );
+    let reply = svc.get("/pages");
+    assert_eq!(reply.status, 500);
+    assert_eq!(reply.body["code"], "io");
+    // Only the next call fails.
+    assert_eq!(svc.get("/pages").status, 200);
+}
+
+#[test]
+fn failing_publish_logs_no_content() {
+    const TITLE: &str = "Secret Title Nobody Logs";
+    const DATA: &str = "secret-data-nobody-logs";
+    let svc = Service::start();
+    let reply = svc.post(
+        "/pages",
+        &json!({"id": "leaky-page", "page_type": "options", "title": TITLE,
+                "data": {"summary": DATA, "questions": [{"id": DATA, "title": DATA}]},
+                "session": SESSION, "folder": "f", "config_dir": "c"}),
+    );
+    assert_eq!(reply.status, 422);
+    assert_eq!(reply.body["code"], "invalid_data");
+    let reply = svc.post(
+        "/pages",
+        &json!({"id": "leaky-page", "page_type": "options", "title": TITLE,
+                "data": {"summary": DATA, DATA: true},
+                "session": SESSION, "folder": "f", "config_dir": "c"}),
+    );
+    assert_eq!(reply.status, 422);
+    // A body the service can't parse at all.
+    let reply = svc.request(
+        "POST",
+        "/pages",
+        Some(&svc.token()),
+        Some(&json!({"id": "leaky-page", "page_type": DATA, "title": TITLE})),
+    );
+    assert_eq!(reply.status, 422);
+    assert!(!reply.body.to_string().contains(DATA));
+
+    let log = svc.log();
+    assert!(log.contains("leaky-page"), "{log}");
+    assert!(log.contains("invalid_data"), "{log}");
+    assert!(!log.contains(TITLE), "{log}");
+    assert!(!log.contains("Secret"), "{log}");
+    assert!(!log.contains(DATA), "{log}");
+}
+
+// ---- Health and test hooks ----
+
+#[cfg(debug_assertions)]
+#[test]
+fn healthz_answers_while_store_is_busy() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let port = svc.info()["port"].as_u64().unwrap() as u16;
+    let reply = svc.post("/test-hooks/hold-store", &json!({"ms": 3000}));
+    assert_eq!(reply.status, 200);
+    let socket = svc.socket();
+    let token = svc.token();
+    let blocked = std::thread::spawn(move || {
+        let started = Instant::now();
+        let reply = try_request(&socket, "GET", "/pages", Some(&token), None).unwrap();
+        (reply.status, started.elapsed())
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    let started = Instant::now();
+    assert_eq!(tcp_request(port, "GET", "/healthz").status, 200);
+    assert_eq!(svc.get("/ping").status, 200);
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(!blocked.is_finished(), "the store was not busy");
+    let (status, waited) = blocked.join().unwrap();
+    assert_eq!(status, 200);
+    assert!(waited >= Duration::from_millis(2000), "{waited:?}");
+}
+
+#[cfg(not(debug_assertions))]
+#[test]
+fn test_hooks_are_off_in_release_builds() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let reply = svc.post("/test-hooks/hold-store", &json!({"ms": 5000}));
+    assert_eq!(reply.status, 404);
+    let reply = svc.post("/test-hooks/fail-next-store-call", &json!({}));
+    assert_eq!(reply.status, 404);
+    let started = Instant::now();
+    assert_eq!(svc.get("/pages").status, 200);
+    assert!(started.elapsed() < Duration::from_secs(1));
+}

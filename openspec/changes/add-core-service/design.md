@@ -422,6 +422,33 @@ Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `
 - Nothing secret ever appears on a command line; the CLI reads the token from the file.
 - **Deviation from the design doc, signed off by the owner on 12/3/2026: owner-only 0600 file, not the Keychain.** The design doc's Security section says secrets are stored in the macOS Keychain. M1 keeps the socket token in an owner-only 0600 file instead, because it is rewritten on every start and is not a long-lived secret, and Keychain prompts after unsigned updates would break hooks that run constantly.
 
+**Settled during implementation (Task 5):**
+- **Files in the home.** `agent-office.sock`, `agent-office.sqlite`, `service.lock`, `socket-token` (32 random bytes from the OS as 64 lowercase hex characters) and `service.json` (`{port, pid}`). The token and `service.json` are written to `.<name>.<pid>.tmp` in the home and renamed into place. The service sets its umask to 0077 and sets the home to 0700, even when the home already exists.
+- **Start-up.** The socket path length is checked before anything is created. The lock comes before the token write, so a second service never touches the first one's token or socket. Only a socket is removed as stale; anything else at that path fails the start with `io`. `AGENT_OFFICE_PORT` that isn't a number, or is in 4700–4741, fails the start with `io`. A failed `service run` exits 1 and prints `{code, detail}` on stderr; for `SocketPathTooLong` the detail names the length and the limit 103.
+- **Entry point.** Task 5 adds a minimal clap entry with only `service run`, because the service tests spawn it; Tasks 6 and 7 extend it.
+- **Wire shapes.**
+  - `POST /pages` takes `{id, page_type, title, data, state?, create_only?, unattended_requested?, session, folder, config_dir}` and returns `{id, version, took_over_from}`. `page_type` matches the field name in the views.
+  - `GET /pages` returns the snapshot `{boot, seq, pages}`, read in one store call, so the listing doubles as the catch-up read.
+  - `GET /pages/{id}` returns the page view, including `boot` and `seq`. An id that isn't `[a-z0-9-]{1,64}` gets `InvalidData{path:"id"}`.
+  - `PATCH /pages/{id}/state` takes the merge patch as its body and returns `{revision}`. An `if_revision` that isn't a number gets `InvalidData{path:"if_revision"}`.
+  - `POST /answers` takes `{page, version, kind, client_id, data, anchor?, made_by_person?}` and returns `{id}`. `made_by_person` is accepted and ignored.
+  - `POST /answers/claim` returns `{answers: [...]}`, each with its `token`.
+  - Renew, ack and release take `{items: [{id, token}]}`. An unknown id is listed under `lost` with the code `not_found`.
+  - `GET /answers/held` without a `session` gets `InvalidData{path:"session"}`.
+  - `/ping` and `/healthz` return `{"ok": true}`.
+- **Request bodies.** Unknown fields are refused. A body that doesn't parse gets `InvalidData{path}`, naming the field path only (or `body`), never the parser's text. Bodies over 4 MiB get `TooLarge{what:"bytes"}`.
+- **Replies.** `detail` is the error's display text: the code plus the variant's own fields, such as the data path. An unknown socket route gets 404 `not_found`, after the auth check. Auth failures are 401 `{code: "unauthorized", detail}`. TCP serves only `/healthz`; anything else is 404.
+- **Events.** Every envelope except `Resync` carries its `seq` as the SSE id. No keep-alive comments are sent, so an idle stream costs nothing. After a `Resync`, the stream carries on from the oldest envelope still buffered.
+- **Logs.** Logs go to stderr (launchd sends them to the logs folder) at INFO. A refused or failed request logs its route, the page id once parsed, and the code, never the `detail`, because a path can name a `steps` or `items` key.
+- **Store thread.** A store call that panics is caught. The caller gets a 500 `io` and the thread keeps serving.
+- **Timers.** The lease sweep (every 5 s, or `AGENT_OFFICE_SWEEP_MS`) and the prune (hourly) run first at start-up, after `close_open_runs`, and then on their intervals. Test hooks never affect them. Timing overrides are read in every build: they change timings, not behaviour.
+- **`AGENT_OFFICE_LEASE_MS` is not read yet.** The lease is ao-core's `LEASE_MS` constant and no Task 5 test needs a shorter one. It needs a store change, so it's left for the first test that does. `AGENT_OFFICE_PING_TIMEOUT_MS` belongs to `status` (Task 7).
+- **Test hooks** (debug builds with `AGENT_OFFICE_TEST_HOOKS=1` only, behind the same auth):
+  - `POST /test-hooks/hold-store {ms}` queues a job that keeps the store thread busy, capped at 30 s.
+  - `POST /test-hooks/fail-next-store-call` fails the next request's store call with `io`, giving a 500.
+- **Same-user check.** `getpeereid` runs once per connection at accept (`auth::Peer`) and is checked on every request by the `auth::require_owner` middleware, along with the token. If `getpeereid` fails, the request gets 401.
+- **Concurrency test.** The claimers are separate processes: the test re-runs its own binary on the ignored helper test `claimer_process`.
+
 ### D6. CLI (Task 6)
 
 **Interfaces:**

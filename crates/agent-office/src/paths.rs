@@ -1,0 +1,96 @@
+//! Where the service keeps its files, and owner-only atomic writes.
+//!
+//! Everything lives in one home folder (mode 0700): the database, the lock,
+//! the socket, the per-start socket token and `service.json`.
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::{Path, PathBuf};
+
+use ao_core::Error;
+use serde::{Deserialize, Serialize};
+
+/// The longest socket path macOS accepts, not counting the terminator.
+pub const SOCKET_PATH_MAX: usize = 103;
+
+const SOCKET_NAME: &str = "agent-office.sock";
+
+/// The home folder: `AGENT_OFFICE_HOME`, else
+/// `~/Library/Application Support/agent-office`.
+pub fn home() -> Result<PathBuf, Error> {
+    if let Some(home) = std::env::var_os("AGENT_OFFICE_HOME").filter(|h| !h.is_empty()) {
+        return Ok(PathBuf::from(home));
+    }
+    let user = std::env::var_os("HOME")
+        .filter(|h| !h.is_empty())
+        .ok_or_else(|| Error::Io(std::io::Error::other("HOME is not set")))?;
+    Ok(PathBuf::from(user).join("Library/Application Support/agent-office"))
+}
+
+/// The socket path, refused with `SocketPathTooLong` when it is longer than
+/// macOS allows.
+pub fn socket_path(home: &Path) -> Result<PathBuf, Error> {
+    let path = home.join(SOCKET_NAME);
+    let len = path.as_os_str().len();
+    if len > SOCKET_PATH_MAX {
+        return Err(Error::SocketPathTooLong {
+            len,
+            max: SOCKET_PATH_MAX,
+        });
+    }
+    Ok(path)
+}
+
+pub fn db_path(home: &Path) -> PathBuf {
+    home.join("agent-office.sqlite")
+}
+
+pub fn lock_path(home: &Path) -> PathBuf {
+    home.join("service.lock")
+}
+
+pub fn token_path(home: &Path) -> PathBuf {
+    home.join("socket-token")
+}
+
+pub fn service_json_path(home: &Path) -> PathBuf {
+    home.join("service.json")
+}
+
+/// What `service.json` holds: the port actually bound and the pid (for
+/// display only; liveness comes from the lock).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ServiceInfo {
+    pub port: u16,
+    pub pid: u32,
+}
+
+/// Writes `bytes` to `path` with mode 0600: to a temp file in the same
+/// folder first, then renamed into place, so a reader never sees a partial
+/// file.
+pub fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| std::io::Error::other("path has no file name"))?;
+    let tmp = path.with_file_name(format!(
+        ".{}.{}.tmp",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    let _ = fs::remove_file(&tmp);
+    let written = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        fs::rename(&tmp, path)
+    })();
+    if written.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    written
+}
