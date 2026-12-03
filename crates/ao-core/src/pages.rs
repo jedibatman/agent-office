@@ -107,9 +107,11 @@ impl Store {
                     });
                 }
                 let version = current + 1;
-                // Changing the owner repoints every answer of the page,
-                // including held and claimed ones: answers belong to a
-                // session only through their page.
+                // Answers belong to a session through their page, so changing
+                // the owner repoints held answers at once. Claimed answers keep
+                // their claim token, so the old session's ack still works; if
+                // the lease expires instead, they return to Held under the
+                // new owner.
                 tx.execute(
                     "UPDATE pages
                         SET title = ?2, session_id = ?3, current_version = ?4,

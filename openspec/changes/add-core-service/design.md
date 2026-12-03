@@ -158,6 +158,7 @@ pub struct PublishInput { pub id: PageId, pub page_type: PageType, pub title: St
                           pub create_only: bool, pub unattended_requested: bool, pub session: SessionId, pub folder: PathBuf, pub config_dir: PathBuf }
 pub struct Published { pub id: PageId, pub version: u32, pub took_over_from: Option<SessionId> }
 impl Store {
+  pub fn open(path: &Path) -> Result<Store, Error>;               // db::open plus the store
   pub fn publish(&self, input: PublishInput) -> Result<Published, Error>;
   pub fn page(&self, id: &PageId) -> Result<PageView, Error>;            // boot, seq at read time added in Task 4
   pub fn pages(&self) -> Result<Vec<PageSummary>, Error>;
@@ -185,22 +186,28 @@ Task 2 creates `store.rs` holding the connection only; there is no event bus yet
 | work | doneDays? (default 14), staleHours? (default 48) | items{key: {name, url?, repo?, stage, pr? {name, url}, waitingOn?, next?, pageUrl?, updated}} |
 | report | format ∈ markdown or html, body | status, closed |
 
-`result` is `{heading, text, rows[{name, url?, outcome, note?}]}`. Ids must be non-empty and unique within their list. Unknown fields are rejected.
+`result` is `{heading, text, rows[{name, url?, outcome, note?}]}`. Ids must be non-empty and unique within their list. Map keys (`steps`, `items`) must be non-empty. A plan section's question ids must name questions on the same page. Unknown fields are rejected, and an array never stands in for an object.
+
+**Error paths.** `InvalidData{path}` names the field, never its value: `questions[0].options`, `asks[1].url`. Keys of `steps` and `items` are bracketed and quoted, `items["a.b"].url`, so a key is never read as a field. An error at the top names `data` or `state`.
 
 **Defaults.** Data is stored as published. Defaults (`other` true, `allowNote` true, `choices` Approve, Reject, Defer, `doneDays` 14, `staleHours` 48) are applied in validation and in the UI, not written into the stored data.
 
-**Link schemes.** Any `url` or `pageUrl` field, in version data or in state, whose scheme isn't http, https or mailto is refused with `InvalidData{path}`. Rendering rules, including Markdown links in `summary`, belong to M2.
+**Link schemes.** Any `url` or `pageUrl` field, in version data or in state, whose scheme isn't http, https or mailto is refused with `InvalidData{path}`. The link must start with the scheme (any case) and a colon, so relative links and leading spaces are refused. Rendering rules, including Markdown links in `summary`, belong to M2.
 
 **Limits.** Data or state over 512 KiB, deeper than 32, or with more than 20,000 nodes is refused with `TooLarge{what: "bytes" | "depth" | "nodes"}`.
 
 **Fixtures.** Adapted copies of the owner's it-pages examples, stored in `crates/ao-core/tests/fixtures/`, one file per page type (including a report example, e.g. `options.json`, `report.json`), each laid out as `{type, title, data, state}` where `state` is optional.
 
 **Rules:**
-- `state` seeds the state only when the page is created. The state revision starts at 1.
-- For the question types (options, decisions, plan, draft and report), a new version clears `status`, `result` and `closed` in the same transaction, so the new round is open and shows up in Waiting on You. A republish that clears state bumps the revision.
+- `state` seeds the state only when the page is created. The state revision starts at 1. On a republish, `state` is still validated, then ignored.
+- An explicit `null` in a defaulted state field (`closed`, `order`, `steps`, `items`) reads as its default, the same as leaving it out.
+- For the question types (options, decisions, plan, draft and report), a new version clears `status`, `result` and `closed` in the same transaction, so the new round is open and shows up in Waiting on You. A republish that clears state bumps the revision; if none of the three was set, the revision stays.
 - For checks and work, publishing never touches state.
 - With `create_only`, publishing a page that already exists returns `Exists`. This replaces it-pages' conflict answer.
-- Publishing from a different session takes the page over. `took_over_from` is set, and every held or claimed answer of the page is repointed to the new session. (Task 4 adds an `AnswerChanged` event per repointed answer.)
+- Republishing an existing page under a different type is refused with `InvalidData{path:"type"}`; nothing changes.
+- A title over 200 characters is refused with `InvalidData{path:"title"}`.
+- `unattended_requested` sets `unattended_requested_version` to the published version. A publish that doesn't ask again keeps the earlier value.
+- Publishing from a different session takes the page over, and `took_over_from` is set. Answers belong to a session through their page. Take-over repoints held answers at once: they belong to the new session from the same transaction. Answers the old session has already claimed stay its claims, and its ack with the claim token stays valid, until they are acked or their lease expires; an expired one returns to Held under the new session. This keeps every answer used once (decided 12/3/2026). (Task 4 adds an `AnswerChanged` event per held answer repointed at take-over.)
 - State patches are JSON merge patches. `null` deletes a key and arrays are replaced whole. The result must still match that type's state shape.
 - A patch with an `if_revision` that is not current fails with `RevisionMismatch{current}`.
 
@@ -236,6 +243,8 @@ Task 2 creates `store.rs` holding the connection only; there is no event bus yet
 | SetAside | not claimable | LeaseLost | LeaseLost | LeaseLost | no change (idempotent) | stays SetAside |
 
 **SetAside is final.**
+
+**Take-over (from D2).** Take-over repoints held answers at once: they belong to the new session from the same transaction. Answers the old session has already claimed stay its claims, and its ack with the claim token stays valid, until they are acked or their lease expires; an expired one returns to Held under the new session. This keeps every answer used once (decided 12/3/2026). A claim by the new session never returns an answer still claimed by the old one.
 
 **Submit rules, checked in this order:**
 1. A `(page, client_id)` that already exists with identical kind, version, data and anchor returns the existing id. If any of those differ, it returns `ClientIdReused`.
@@ -312,7 +321,7 @@ impl Store {
 // PageView gains `pub boot: ulid::Ulid, pub seq: u64`, read at the same moment as the page.
 ```
 
-Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `page()`, adds `snapshot()`, and adds the take-over `AnswerChanged` event (one per repointed held or claimed answer, carrying the new session).
+Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `page()`, adds `snapshot()`, and adds the take-over `AnswerChanged` event (one per held answer repointed at take-over, carrying the new session; a claimed answer sends its event when it is later acked or its lease expires).
 
 **Rules:**
 - Events are queued inside a transaction and sent only after it commits. A rollback sends none.

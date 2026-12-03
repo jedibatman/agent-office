@@ -35,6 +35,13 @@ When an agent publishes with create-only, publishing a page id that already exis
 - **WHEN** an agent publishes with create-only to a page id that already exists
 - **THEN** the publish fails with `Exists` and the page is unchanged
 
+### Requirement: A Page Keeps Its Type
+Republishing an existing page under a different type SHALL fail with `InvalidData{path:"type"}` and change nothing.
+
+#### Scenario: Republish under another type (`republish_with_different_type_is_refused`)
+- **WHEN** an agent republishes an options page as a checks page
+- **THEN** the publish fails with `InvalidData{path:"type"}` and the page is still an options page at version 1
+
 ### Requirement: Seeded State and Republish Rules
 Initial state SHALL seed a page's state only when the page is created. For options, decisions, plan, draft and report pages, a new version SHALL clear `status`, `result` and `closed` in the same transaction. For checks and work pages, publishing SHALL never touch state.
 
@@ -47,11 +54,11 @@ Initial state SHALL seed a page's state only when the page is created. For optio
 - **THEN** `closed`, `result` and `status` are cleared, so the new round is open, and the state revision goes up
 
 ### Requirement: Take-Over by Another Session
-Publishing an existing page from a different session SHALL take the page over: the page's owning session changes, the reply names the previous session (`took_over_from`), and the page's held and claimed answers are repointed to the new session.
+Publishing an existing page from a different session SHALL take the page over: the page's owning session changes, the reply names the previous session (`took_over_from`), and the page's held answers are repointed to the new session at once. Answers the previous session has already claimed SHALL stay its claims, with its ack still valid, until they are acked or their lease expires; an expired one returns to Held under the new session.
 
 #### Scenario: Another session publishes (`publish_from_other_session_takes_over_and_repoints`)
-- **WHEN** session B publishes a page that session A owns
-- **THEN** the page belongs to B, the reply names A as `took_over_from`, and A's held and claimed answers for that page now belong to B
+- **WHEN** session B publishes a page that session A owns, with answers held and claimed for A
+- **THEN** the page belongs to B, the reply names A as `took_over_from`, A's held answers for that page now belong to B, and A's claimed answers stay claimed under A's claim token
 
 ### Requirement: Per-Type Version Data Shapes
 Published data SHALL match its type's shape, adapted from the it-pages skill: unknown fields rejected, ids non-empty and unique within their list, required fields present. A mismatch SHALL fail with `InvalidData` naming the path. The service drops it-pages' `pattern`, `title`, `version`, `action` and `content` fields.

@@ -313,13 +313,13 @@ pub enum PageData {
 pub fn parse_data(page_type: PageType, value: &Value) -> Result<PageData, Error> {
     check_structure(value)?;
     let data = match page_type {
-        PageType::Options => PageData::Options(typed(value, "data")?),
-        PageType::Decisions => PageData::Decisions(typed(value, "data")?),
-        PageType::Plan => PageData::Plan(typed(value, "data")?),
-        PageType::Draft => PageData::Draft(typed(value, "data")?),
-        PageType::Checks => PageData::Checks(typed(value, "data")?),
-        PageType::Work => PageData::Work(typed(value, "data")?),
-        PageType::Report => PageData::Report(typed(value, "data")?),
+        PageType::Options => PageData::Options(typed(value, "data", &[])?),
+        PageType::Decisions => PageData::Decisions(typed(value, "data", &[])?),
+        PageType::Plan => PageData::Plan(typed(value, "data", &[])?),
+        PageType::Draft => PageData::Draft(typed(value, "data", &[])?),
+        PageType::Checks => PageData::Checks(typed(value, "data", &[])?),
+        PageType::Work => PageData::Work(typed(value, "data", &[])?),
+        PageType::Report => PageData::Report(typed(value, "data", &[])?),
     };
     data.check()?;
     Ok(data)
@@ -402,7 +402,7 @@ pub struct ResultRow {
 pub struct QuestionState {
     pub status: Option<String>,
     pub result: Option<ResultBlock>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub closed: bool,
     pub updated: Option<String>,
 }
@@ -429,9 +429,9 @@ pub struct Step {
 pub struct ChecksState {
     pub status: Option<String>,
     pub updated: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub order: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub steps: BTreeMap<String, Step>,
 }
 
@@ -453,7 +453,7 @@ pub struct WorkItem {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct WorkState {
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub items: BTreeMap<String, WorkItem>,
 }
 
@@ -461,7 +461,7 @@ pub struct WorkState {
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct ReportState {
     pub status: Option<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub closed: bool,
 }
 
@@ -492,11 +492,11 @@ pub fn parse_state(page_type: PageType, value: &Value) -> Result<PageState, Erro
     check_structure(value)?;
     let state = match page_type {
         PageType::Options | PageType::Decisions | PageType::Plan | PageType::Draft => {
-            PageState::Question(typed(value, "state")?)
+            PageState::Question(typed(value, "state", STATE_MAPS)?)
         }
-        PageType::Checks => PageState::Checks(typed(value, "state")?),
-        PageType::Work => PageState::Work(typed(value, "state")?),
-        PageType::Report => PageState::Report(typed(value, "state")?),
+        PageType::Checks => PageState::Checks(typed(value, "state", STATE_MAPS)?),
+        PageType::Work => PageState::Work(typed(value, "state", STATE_MAPS)?),
+        PageType::Report => PageState::Report(typed(value, "state", STATE_MAPS)?),
     };
     match &state {
         PageState::Question(s) => {
@@ -509,16 +509,16 @@ pub fn parse_state(page_type: PageType, value: &Value) -> Result<PageState, Erro
         PageState::Checks(s) => {
             for (key, step) in &s.steps {
                 non_empty_key("steps", key)?;
-                check_opt_url(|| format!("steps.{key}.url"), &step.url)?;
+                check_opt_url(|| key_path("steps", key) + ".url", &step.url)?;
             }
         }
         PageState::Work(s) => {
             for (key, row) in &s.items {
                 non_empty_key("items", key)?;
-                check_opt_url(|| format!("items.{key}.url"), &row.url)?;
-                check_opt_url(|| format!("items.{key}.pageUrl"), &row.page_url)?;
+                check_opt_url(|| key_path("items", key) + ".url", &row.url)?;
+                check_opt_url(|| key_path("items", key) + ".pageUrl", &row.page_url)?;
                 if let Some(pr) = &row.pr {
-                    check_url(format!("items.{key}.pr.url"), &pr.url)?;
+                    check_url(key_path("items", key) + ".pr.url", &pr.url)?;
                 }
             }
         }
@@ -529,6 +529,16 @@ pub fn parse_state(page_type: PageType, value: &Value) -> Result<PageState, Erro
 
 // ---------------------------------------------------------------------------
 // Helpers
+
+/// Reads an explicit `null` as the field's default, the same as leaving the
+/// field out. Used for the defaulted state fields.
+fn null_as_default<'de, D, T>(d: D) -> Result<T, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de> + Default,
+{
+    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
 
 fn yes() -> bool {
     true
@@ -546,20 +556,40 @@ fn default_stale_hours() -> u32 {
     48
 }
 
+/// State fields whose values are maps keyed by agent-chosen ids. Error paths
+/// show those keys in brackets, `items["a.b"].url`, so a key can't be
+/// mistaken for a field.
+const STATE_MAPS: &[&str] = &["steps", "items"];
+
+/// A map key as a path segment: `["key"]`, quoted as a JSON string.
+fn key_path(map: &str, key: &str) -> String {
+    format!("{map}[{}]", Value::from(key))
+}
+
 fn invalid(path: String) -> Error {
     Error::InvalidData { path }
 }
 
 /// Deserializes into a typed shape, turning any serde error into
 /// `InvalidData` with the path of the offending field. `root` names the
-/// whole document when the error is at the top.
-fn typed<'de, T: Deserialize<'de>>(value: &'de Value, root: &str) -> Result<T, Error> {
+/// whole document when the error is at the top. `maps` lists the top-level
+/// fields whose keys are ids rather than field names.
+fn typed<'de, T: Deserialize<'de>>(
+    value: &'de Value,
+    root: &str,
+    maps: &[&str],
+) -> Result<T, Error> {
     serde_path_to_error::deserialize(value).map_err(|e| {
         let mut path = String::new();
-        for segment in e.path().iter() {
+        for (i, segment) in e.path().iter().enumerate() {
             match segment {
                 serde_path_to_error::Segment::Seq { index } => {
                     path.push_str(&format!("[{index}]"));
+                }
+                serde_path_to_error::Segment::Map { key }
+                    if i == 1 && maps.contains(&path.as_str()) =>
+                {
+                    path = key_path(&path, key);
                 }
                 serde_path_to_error::Segment::Map { key } => push_key(&mut path, key),
                 serde_path_to_error::Segment::Enum { variant } => push_key(&mut path, variant),
@@ -619,7 +649,7 @@ fn unique_ids<'a>(list: &str, ids: impl Iterator<Item = &'a str>) -> Result<(), 
 
 fn non_empty_key(map: &str, key: &str) -> Result<(), Error> {
     if key.is_empty() {
-        return Err(invalid(map.to_owned()));
+        return Err(invalid(key_path(map, key)));
     }
     Ok(())
 }

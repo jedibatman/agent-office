@@ -153,11 +153,15 @@ Set-aside SHALL mark Held or Claimed answers as SetAside with a reason and time.
 - **THEN** it is SetAside with that reason and time, and later claims never return it
 
 ### Requirement: Take-Over Repoints Answers
-When a page is taken over by another session, its Held and Claimed answers SHALL belong to the new session.
+When a page is taken over by another session, its Held answers SHALL belong to the new session at once. Answers the old session has already claimed SHALL stay its claims, and its ack with the claim token SHALL stay valid, until they are acked or their lease expires; an expired one SHALL return to Held under the new session. Every answer is still used once.
 
 #### Scenario: Held answers follow the page (`takeover_repoints_held_answers`)
 - **WHEN** session B takes over a page with answers held for session A
 - **THEN** B's claim returns them and A's does not
+
+#### Scenario: Claimed answers stay with the old claim (`takeover_repoints_held_answers`)
+- **WHEN** session B takes over a page with an answer session A has claimed
+- **THEN** B's claim does not return it, A's ack with its token takes it, and if A's lease expires instead, it returns to Held and B's claim returns it
 
 ### Requirement: Unattended Run Claim Filter
 While the session has an open run (no end time), a claim SHALL return only answers where the page's confirmed version is its current version, the answer is person-made, and it was made after the confirmation and after the last Stop. Others SHALL stay Held. At startup, open runs SHALL be closed with outcome `service-restarted`.

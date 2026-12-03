@@ -30,7 +30,7 @@ Every answer status change SHALL send `AnswerChanged` carrying the session that 
 
 #### Scenario: Take-over (`takeover_emits_answer_changed_with_new_session`)
 - **WHEN** a page is taken over by another session
-- **THEN** `AnswerChanged` is sent for every held or claimed answer of that page, carrying the new session
+- **THEN** `AnswerChanged` is sent for every held answer of that page, carrying the new session; a claimed answer sends its event later, when it is acked or its lease expires
 
 ### Requirement: Event Position by Boot and Sequence
 Every event SHALL be wrapped in an envelope with a `boot` id, which is new on every service start, and a `seq` that counts up from 1 within each boot and strictly increases.

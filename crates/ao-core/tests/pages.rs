@@ -626,7 +626,7 @@ fn rejects_missing_required_field_names_path() {
             json!({}),
             Some(json!({"steps": {"a": {"name": "A", "state": {"pass": null}}}})),
         )),
-        "steps.a.state",
+        r#"steps["a"].state"#,
     );
     home.assert_empty();
 }
@@ -708,7 +708,7 @@ fn rejects_url_with_disallowed_scheme() {
             json!({}),
             Some(json!({"items": {"k": row}})),
         )),
-        "items.k.pageUrl",
+        r#"items["k"].pageUrl"#,
     );
     let mut row = work_row("w");
     row["pr"] = json!({"name": "PR", "url": "vbscript:x"});
@@ -719,7 +719,7 @@ fn rejects_url_with_disallowed_scheme() {
             json!({}),
             Some(json!({"items": {"k": row}})),
         )),
-        "items.k.pr.url",
+        r#"items["k"].pr.url"#,
     );
     home.assert_empty();
 
@@ -740,8 +740,8 @@ fn rejects_url_with_disallowed_scheme() {
     row["url"] = json!("javascript:x");
     assert_invalid(
         home.store
-            .patch_state(&id("w"), json!({"items": {"k": row}}), None),
-        "items.k.url",
+            .patch_state(&id("w"), json!({"items": {"a.b": row}}), None),
+        r#"items["a.b"].url"#,
     );
 }
 
@@ -752,7 +752,7 @@ fn rejects_check_step_with_unknown_state() {
     assert_invalid(
         home.store
             .publish(input("c", PageType::Checks, json!({}), Some(state))),
-        "steps.flux.state",
+        r#"steps["flux"].state"#,
     );
     home.assert_empty();
 
@@ -762,10 +762,10 @@ fn rejects_check_step_with_unknown_state() {
     assert_invalid(
         home.store.patch_state(
             &id("c"),
-            json!({"steps": {"svc": {"name": "Svc", "state": "done"}}}),
+            json!({"steps": {"s.v.c": {"name": "Svc", "state": "done"}}}),
             None,
         ),
-        "steps.svc.state",
+        r#"steps["s.v.c"].state"#,
     );
     for state in ["pending", "running", "pass", "fail", "skipped"] {
         home.store
@@ -993,7 +993,7 @@ fn patch_state_rejecting_bad_shape_writes_nothing() {
     assert_invalid(
         home.store
             .patch_state(&id("w"), json!({"items": {"k": {"stage": null}}}), None),
-        "items.k.stage",
+        r#"items["k"].stage"#,
     );
     // An unknown top-level field.
     assert_invalid(
@@ -1019,4 +1019,101 @@ fn patch_state_rejecting_bad_shape_writes_nothing() {
     let page = home.store.page(&id("p")).unwrap();
     assert_eq!(page.state, json!({}));
     assert_eq!(page.revision, 1);
+}
+
+#[test]
+fn republish_with_different_type_is_refused() {
+    let home = Home::new();
+    home.store
+        .publish(input("p", PageType::Options, options_data(), None))
+        .unwrap();
+    assert_invalid(
+        home.store
+            .publish(input("p", PageType::Checks, json!({}), None)),
+        "type",
+    );
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.page_type, PageType::Options);
+    assert_eq!(page.version, 1);
+    assert_eq!(home.count("page_versions"), 1);
+}
+
+#[test]
+fn unattended_request_is_kept_across_republish() {
+    let home = Home::new();
+    let mut first = input("p", PageType::Options, options_data(), None);
+    first.unattended_requested = true;
+    home.store.publish(first).unwrap();
+    assert_eq!(
+        home.store
+            .page(&id("p"))
+            .unwrap()
+            .unattended_requested_version,
+        Some(1)
+    );
+
+    home.store
+        .publish(input("p", PageType::Options, options_data(), None))
+        .unwrap();
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.version, 2);
+    assert_eq!(page.unattended_requested_version, Some(1));
+
+    // Asking again moves it to the new version.
+    let mut third = input("p", PageType::Options, options_data(), None);
+    third.unattended_requested = true;
+    home.store.publish(third).unwrap();
+    assert_eq!(
+        home.store
+            .page(&id("p"))
+            .unwrap()
+            .unattended_requested_version,
+        Some(3)
+    );
+}
+
+#[test]
+fn state_seed_with_explicit_nulls_uses_defaults() {
+    let home = Home::new();
+    let report = json!({"format": "markdown", "body": "# Hi"});
+    let cases = [
+        (
+            "o",
+            PageType::Options,
+            options_data(),
+            json!({"closed": null, "status": null, "result": null}),
+        ),
+        (
+            "c",
+            PageType::Checks,
+            json!({}),
+            json!({"order": null, "steps": null}),
+        ),
+        ("w", PageType::Work, json!({}), json!({"items": null})),
+        ("r", PageType::Report, report, json!({"closed": null})),
+    ];
+    for (page, t, data, state) in cases {
+        match shapes::parse_state(t, &state).unwrap() {
+            shapes::PageState::Question(s) => assert!(!s.closed && s.result.is_none()),
+            shapes::PageState::Checks(s) => assert!(s.order.is_empty() && s.steps.is_empty()),
+            shapes::PageState::Work(s) => assert!(s.items.is_empty()),
+            shapes::PageState::Report(s) => assert!(!s.closed),
+        }
+        home.store
+            .publish(input(page, t, data.clone(), Some(state.clone())))
+            .unwrap_or_else(|e| panic!("{page}: {e}"));
+        // A republish validates its state the same way, then ignores it.
+        home.store
+            .publish(input(page, t, data, Some(state.clone())))
+            .unwrap_or_else(|e| panic!("{page}: {e}"));
+    }
+    assert!(home.store.pages().unwrap().iter().all(|p| !p.closed));
+    // Patching a null in deletes the key, as before.
+    home.store
+        .patch_state(&id("w"), json!({"items": {"k": work_row("w")}}), None)
+        .unwrap();
+    assert_eq!(
+        home.store.page(&id("w")).unwrap().state,
+        json!({"items": {"k": work_row("w")}})
+    );
 }
