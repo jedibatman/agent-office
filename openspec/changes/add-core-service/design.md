@@ -554,6 +554,13 @@ Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `
 - [Uninstall deletes your data] → it removes only the plist, our own symlink and `<home>/bin`; never the database (D7).
 - [A later migration rebuilds a table while foreign keys are on] → a future migration that rebuilds a table must turn foreign keys off before its transaction and run `foreign_key_check` before commit.
 
+**Deferred from the T3 review (12/3/2026), no code yet:**
+- [`status` and `uninstall` read the caller's `AGENT_OFFICE_HOME`, not the one in the installed plist] → documented: run them with the same home that `install` used.
+- [No log line on SIGTERM] → a stop by launchd leaves no closing line in `service.log`; deferred.
+- [A crash loop under KeepAlive, and `service.log` without rotation] → ThrottleInterval 10 bounds the restart rate, but the log can still grow; rotation is deferred.
+- [`install` reports success while a hand-started `service run` holds the lock] → the launchd job then exits `already_running` until that process stops; deferred.
+- [Io and Db errors are logged by code only, without their source] → logging the source would loosen the codes-only log rule, so it waits for the owner's OK.
+
 ## Migration Plan
 
 New install; no existing data. `agent-office service install` is idempotent and `uninstall` reverses it. No It pages are imported (design doc, Non-Goals).
