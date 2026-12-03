@@ -126,7 +126,7 @@ fn status_command() -> Result<serde_json::Value, Error> {
     Ok(serde_json::to_value(&status).map_err(std::io::Error::other)?)
 }
 
-/// `AGENT_OFFICE_PING_TIMEOUT_MS` (a test-only timing override, read in
+/// `AGENT_OFFICE_PING_TIMEOUT_MS` (a timing override intended for tests, read in
 /// every build), else 10 s.
 fn ping_timeout() -> Duration {
     std::env::var("AGENT_OFFICE_PING_TIMEOUT_MS")

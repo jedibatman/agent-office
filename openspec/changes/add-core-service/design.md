@@ -55,7 +55,7 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
   | Lease sweep interval | 5 s |
   | Taken and set-aside answers kept | 7 days |
 
-  Timings can be overridden for tests only: `AGENT_OFFICE_LEASE_MS`, `AGENT_OFFICE_SWEEP_MS` and `AGENT_OFFICE_PING_TIMEOUT_MS`.
+  Timings can be overridden by `AGENT_OFFICE_SWEEP_MS`, `AGENT_OFFICE_PING_TIMEOUT_MS` and `AGENT_OFFICE_RECONNECT_MS`, read in every build and intended for tests. `AGENT_OFFICE_LEASE_MS` is reserved and not yet read (D5). (Corrected in the T3 review, 12/3/2026.)
 - **Times.** Stored as integer milliseconds, UTC. `made_at` is always set by the service.
 - **Logs.** Ids and error codes only. Never titles, data, or serde error text, which can echo values.
 - **Rendering.** Agent strings always render as text, never as markup. Links and images allow only http, https and mailto. In M1 the service enforces the scheme rule on data (D2, Link Schemes); rendering, including Markdown links in `summary`, is M2's.

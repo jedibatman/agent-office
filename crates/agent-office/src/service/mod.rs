@@ -53,7 +53,7 @@ impl Config {
                 "ports 4700-4741 are reserved",
             )));
         }
-        // Test-only: a shorter lease sweep interval.
+        // A shorter lease sweep interval, intended for tests (read in every build).
         let sweep = std::env::var("AGENT_OFFICE_SWEEP_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
