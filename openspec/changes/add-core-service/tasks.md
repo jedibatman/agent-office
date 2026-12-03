@@ -72,7 +72,7 @@ Review tier: T3 (installer code: launchd install and uninstall; also lock-based 
 
 Review tier: T3 for the integration review of the whole change (it includes schema, socket auth and installer code), ending with "Human approval required".
 
-- [x] 8.1 Run `cargo test --workspace`, `cargo test --release -p agent-office --test service`, `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; all pass (164 workspace tests, 23 release service tests, clippy and fmt clean)
+- [x] 8.1 Run `cargo test --workspace`, `cargo test --release -p agent-office --test service`, `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; all pass (at 0459630: 184 workspace tests, 30 release service tests plus 1 ignored helper, clippy and fmt clean)
 - [ ] 8.2 Confirm the Task 7 manual check (7.4–7.6) has been done and record the result
 - [x] 8.3 Measure idle memory with `ps -o rss` one minute after start; verify it is under 30 MB (3.9 MB RSS at 60 s, release build, temp home)
 - [ ] 8.4 With every CPU core saturated by a load generator, verify `/healthz` answers within 1 s
