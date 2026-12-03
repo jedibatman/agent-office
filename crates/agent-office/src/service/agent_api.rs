@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 use tokio_stream::wrappers::BroadcastStream;
 
 use super::auth::{self, Auth};
+use super::browser_api;
 use super::browser_auth::{self, Guard};
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
@@ -83,7 +84,7 @@ impl ApiError {
         }
     }
 
-    fn on(mut self, page: &PageId) -> Self {
+    pub(crate) fn on(mut self, page: &PageId) -> Self {
         self.page = Some(page.clone());
         self
     }
@@ -105,7 +106,7 @@ impl IntoResponse for ApiError {
     }
 }
 
-type ApiResult<T> = Result<Json<T>, ApiError>;
+pub(crate) type ApiResult<T> = Result<Json<T>, ApiError>;
 
 /// The socket router. Every route, and both fallbacks, require the owner.
 /// An unknown route or a wrong method gets the JSON 404 `not_found`.
@@ -147,8 +148,9 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
 /// `/healthz` and `POST /api/pair` (no cookie), the rest of `/api` behind
 /// the cookie check, and the app shell for everything else.
 pub fn tcp_router(state: AppState, port: u16) -> Router {
-    let api = Router::new()
+    let api = browser_api::router()
         .fallback(tcp_no_route)
+        .method_not_allowed_fallback(tcp_no_route)
         .layer(middleware::from_fn_with_state(
             state.clone(),
             browser_auth::require_browser,
@@ -222,7 +224,7 @@ fn page_id(route: &'static str, id: &str) -> Result<PageId, ApiError> {
 /// The page id from the route. A segment axum can't decode (such as
 /// `%FF`, which isn't UTF-8) gets the JSON `InvalidData{path:"id"}`, like
 /// any other bad id, rather than axum's plain-text 400.
-fn path_page_id(
+pub(crate) fn path_page_id(
     route: &'static str,
     path: Result<Path<String>, PathRejection>,
 ) -> Result<PageId, ApiError> {
@@ -364,8 +366,8 @@ struct SubmitRequest {
 }
 
 #[derive(Serialize)]
-struct Submitted {
-    id: AnswerId,
+pub(crate) struct Submitted {
+    pub(crate) id: AnswerId,
 }
 
 async fn submit(
@@ -574,7 +576,13 @@ async fn pair_codes(
 async fn events(
     State(app): State<AppState>,
 ) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
-    let bus = app.bus.clone();
+    event_stream(app.bus)
+}
+
+/// The event stream body shared by the socket's `/events` and the
+/// browser's `/api/events`. It subscribes at once, so every envelope
+/// committed after the call is in it.
+pub(crate) fn event_stream(bus: EventBus) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
     let receiver = bus.subscribe();
     let stream = BroadcastStream::new(receiver).map(move |item| {
         let event = match item {

@@ -29,10 +29,10 @@ Review tier: T3 (authentication: cookie, pairing route, Host/Origin guard; the C
 
 Review tier: T3 (authorization: browser submits are the only person-made answers, which M4 trusts to wake sessions; new HTTP routes).
 
-- [ ] 3.1 Add to `crates/agent-office/tests/browser_api.rs` the failing tests `unknown_api_route_is_404_after_auth`, `api_body_over_64_kib_is_413`, `api_pages_lists_summaries_and_waiting_in_one_read`, `api_page_includes_answers_without_tokens`, `api_page_renders_markdown_report`, `api_page_passes_html_report_unchanged`, `api_submit_is_person_made`, `api_submit_rejects_made_by_person_field`, `api_submit_to_old_version_is_409_stale_version`, `api_resubmit_same_client_id_returns_same_id`, `api_events_stream_delivers_page_changed`, `api_events_without_cookie_is_401`, `api_refused_submit_logs_no_content`, and in `crates/agent-office/tests/service.rs` `socket_submit_is_still_never_person_made_with_browser_routes`; run `cargo test -p agent-office --test browser_api` and expect FAIL
-- [ ] 3.2 Implement `crates/agent-office/src/service/browser_api.rs` per `design.md` D4 (add `pulldown-cmark` with default features off and `html` on); share the SSE body with the socket's `/events` in `crates/agent-office/src/service/agent_api.rs`; verify `cargo test -p agent-office --test browser_api --test service` passes
-- [ ] 3.3 Run `cargo test --workspace`, `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; expect PASS
-- [ ] 3.4 Commit "Add the browser API: pages, answers and events"
+- [x] 3.1 Add to `crates/agent-office/tests/browser_api.rs` the failing tests `unknown_api_route_is_404_after_auth`, `api_body_over_64_kib_is_413`, `api_pages_lists_summaries_and_waiting_in_one_read`, `api_page_includes_answers_without_tokens`, `api_page_renders_markdown_report`, `api_page_passes_html_report_unchanged`, `api_submit_is_person_made`, `api_submit_rejects_made_by_person_field`, `api_submit_to_old_version_is_409_stale_version`, `api_resubmit_same_client_id_returns_same_id`, `api_events_stream_delivers_page_changed`, `api_events_without_cookie_is_401`, `api_refused_submit_logs_no_content`, and in `crates/agent-office/tests/service.rs` `socket_submit_is_still_never_person_made_with_browser_routes`; run `cargo test -p agent-office --test browser_api` and expect FAIL
+- [x] 3.2 Implement `crates/agent-office/src/service/browser_api.rs` per `design.md` D4 (add `pulldown-cmark` with default features off and `html` on); share the SSE body with the socket's `/events` in `crates/agent-office/src/service/agent_api.rs`; verify `cargo test -p agent-office --test browser_api --test service` passes
+- [x] 3.3 Run `cargo test --workspace`, `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; expect PASS
+- [x] 3.4 Commit "Add the browser API: pages, answers and events"
 
 ## 4. Open Command
 

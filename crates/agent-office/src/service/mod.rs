@@ -4,6 +4,7 @@
 
 pub mod agent_api;
 pub mod auth;
+pub mod browser_api;
 pub mod browser_auth;
 pub mod lock;
 pub mod shell;
