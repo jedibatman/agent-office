@@ -663,6 +663,21 @@ fn wait_exits_4_when_service_stays_down() {
 }
 
 #[test]
+fn relative_home_exits_2() {
+    let svc = Service::start();
+    let output = cli(&svc)
+        .env("AGENT_OFFICE_HOME", "rel/home")
+        .arg("answers")
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(err.contains("AGENT_OFFICE_HOME"), "{err}");
+    assert!(err.contains("rel/home"), "{err}");
+}
+
+#[test]
 fn unreachable_service_exits_4() {
     let mut svc = Service::start();
     svc.stop();

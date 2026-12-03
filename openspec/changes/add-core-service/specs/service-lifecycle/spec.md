@@ -7,11 +7,15 @@ How the agent-office service starts, where it keeps its files, how only one inst
 ## ADDED Requirements
 
 ### Requirement: Paths and Overrides
-The home SHALL be `~/Library/Application Support/agent-office/` (mode 0700), overridden by `AGENT_OFFICE_HOME`; logs `~/Library/Logs/agent-office/`; the installed binary `<home>/bin/agent-office`; the launchd label `local.agent-office`.
+The home SHALL be `~/Library/Application Support/agent-office/` (mode 0700), overridden by `AGENT_OFFICE_HOME`, which SHALL be absolute (a relative value is refused with an error naming it); logs `~/Library/Logs/agent-office/`; the installed binary `<home>/bin/agent-office`; the launchd label `local.agent-office`.
 
 #### Scenario: Home override (`socket_and_home_permissions_are_owner_only`)
 - **WHEN** `AGENT_OFFICE_HOME` is set
 - **THEN** the service keeps its database, lock, socket, token and `service.json` under that folder, created with mode 0700
+
+#### Scenario: Relative home (`relative_home_is_refused`, `relative_home_exits_2`)
+- **WHEN** `AGENT_OFFICE_HOME` is a relative path
+- **THEN** `service run` exits 1 and the agent commands exit 2, each naming `AGENT_OFFICE_HOME`, and nothing is created
 
 ### Requirement: Loopback Port
 The service SHALL listen on `127.0.0.1` only, on port 4790 by default, overridden by `AGENT_OFFICE_PORT`, where `0` means any free port. It SHALL never use ports 4700–4741. It SHALL write the port it actually bound, and its pid, to `<home>/service.json` (mode 0600).

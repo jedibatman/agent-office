@@ -129,6 +129,28 @@ fn long_home_path_fails_with_named_limit() {
 }
 
 #[test]
+fn relative_home_is_refused() {
+    let tmp = short_tmp();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_agent-office"))
+        .args(["service", "run"])
+        .current_dir(tmp.path())
+        .env("AGENT_OFFICE_HOME", "rel/home")
+        .env("AGENT_OFFICE_PORT", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let status = wait_exit(&mut child, Duration::from_secs(10));
+    assert_eq!(status.code(), Some(1));
+    let mut err = String::new();
+    std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut err).unwrap();
+    assert!(err.contains("AGENT_OFFICE_HOME"), "{err}");
+    assert!(err.contains("rel/home"), "{err}");
+    assert!(!tmp.path().join("rel").exists());
+}
+
+#[test]
 fn second_service_refuses_to_start() {
     let svc = Service::start();
     let token = svc.token();

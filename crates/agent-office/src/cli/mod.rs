@@ -141,7 +141,12 @@ pub fn warn(line: &str) {
 }
 
 async fn dispatch(command: AgentCommand) -> Result<(), CliError> {
-    let home = paths::home().map_err(|e| CliError::Usage(e.to_string()))?;
+    let home = paths::home().map_err(|e| {
+        CliError::Usage(match e {
+            ao_core::Error::Io(cause) => cause.to_string(),
+            e => e.to_string(),
+        })
+    })?;
     let client = Client::new(&home)?;
     match command {
         AgentCommand::Publish(args) => publish::run(args, &client).await,

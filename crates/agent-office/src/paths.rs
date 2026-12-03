@@ -17,10 +17,22 @@ pub const SOCKET_PATH_MAX: usize = 103;
 const SOCKET_NAME: &str = "agent-office.sock";
 
 /// The home folder: `AGENT_OFFICE_HOME`, else
-/// `~/Library/Application Support/agent-office`.
+/// `~/Library/Application Support/agent-office`. A relative
+/// `AGENT_OFFICE_HOME` is refused, since the service, the CLI and launchd
+/// may each run from a different directory.
 pub fn home() -> Result<PathBuf, Error> {
     if let Some(home) = std::env::var_os("AGENT_OFFICE_HOME").filter(|h| !h.is_empty()) {
-        return Ok(PathBuf::from(home));
+        let home = PathBuf::from(home);
+        if home.is_relative() {
+            return Err(Error::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!(
+                    "AGENT_OFFICE_HOME must be an absolute path, not {}",
+                    home.display()
+                ),
+            )));
+        }
+        return Ok(home);
     }
     Ok(user_home()?.join("Library/Application Support/agent-office"))
 }
