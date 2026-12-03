@@ -601,6 +601,54 @@ fn wait_survives_service_restart() {
 }
 
 #[test]
+fn wait_retries_401_once_then_exits_4() {
+    let svc = Service::start();
+    // A token file the service never wrote: every request gets 401.
+    std::fs::write(svc.token_path(), "0".repeat(64)).unwrap();
+    let output = cli(&svc)
+        .args(["wait", "--timeout", "10"])
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .code(4)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "unreachable");
+    // Opening `/events` was tried twice: once, then once more after the 401.
+    assert_eq!(svc.log().matches("socket request refused").count(), 2);
+}
+
+#[test]
+fn wait_timeout_during_reconnect_omits_held() {
+    let mut svc = Service::start();
+    let child = spawn(&svc, &["wait", "--timeout", "2"], &[]);
+    thread::sleep(Duration::from_millis(500));
+    svc.stop();
+    let (code, out, err) = finish(child, Duration::from_secs(20));
+    assert_eq!(code, 0, "{err}");
+    // The service is down, so no count is current: `held` is left out.
+    assert_eq!(one_line(out.as_bytes()), json!({"timed_out": true}));
+}
+
+/// The hold-store hook exists only in debug builds.
+#[cfg(debug_assertions)]
+#[test]
+fn wait_timeout_before_any_held_read_omits_held() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let reply = svc.post("/test-hooks/hold-store", &json!({"ms": 4000}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let output = cli(&svc)
+        .args(["wait", "--timeout", "1"])
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert_eq!(one_line(&output.stdout), json!({"timed_out": true}));
+}
+
+#[test]
 fn wait_exits_4_when_service_stays_down() {
     let mut svc = Service::start();
     // The reconnect window is shortened for the test; it is 30 s otherwise.

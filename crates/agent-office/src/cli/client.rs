@@ -99,8 +99,16 @@ impl Client {
     }
 
     /// Opens `GET /events` and returns once the reply head has arrived, so
-    /// the subscription is live. Only the head is under the 10 s limit.
+    /// the subscription is live. Only the head is under the 10 s limit. A
+    /// 401 is retried once with the token read again, as in [`Self::call`].
     pub async fn events(&self) -> Result<Events, CliError> {
+        match self.events_once().await {
+            Err(CliError::Refused(v)) if v["code"] == "unauthorized" => self.events_once().await,
+            result => result,
+        }
+    }
+
+    async fn events_once(&self) -> Result<Events, CliError> {
         let response =
             tokio::time::timeout(REQUEST_TIMEOUT, self.send(Method::GET, "/events", None))
                 .await

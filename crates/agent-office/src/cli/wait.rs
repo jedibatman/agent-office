@@ -8,6 +8,7 @@
 //! stream drops, it reconnects (re-reading the socket token, which changes
 //! on every start) for up to 30 s, reads the count again and carries on.
 
+use std::cell::Cell;
 use std::time::Duration;
 
 use clap::Args;
@@ -34,11 +35,17 @@ pub struct WaitArgs {
 
 pub async fn run(args: WaitArgs, client: &Client) -> Result<(), CliError> {
     let session = args.session.resolve()?;
-    let watch = watch(client, &session, reconnect_window());
+    // The held count last read on a live connection; `None` before the
+    // first read and while reconnecting, when no count is current.
+    let current = Cell::new(None);
+    let watch = watch(client, &session, reconnect_window(), &current);
     let line = match args.timeout {
         Some(secs) => match tokio::time::timeout(Duration::from_secs(secs), watch).await {
             Ok(result) => result?,
-            Err(_) => json!({"held": 0, "timed_out": true}),
+            Err(_) => match current.get() {
+                Some(held) => json!({"held": held, "timed_out": true}),
+                None => json!({"timed_out": true}),
+            },
         },
         None => watch.await?,
     };
@@ -60,13 +67,26 @@ fn reconnect_window() -> Duration {
 /// by a successful held read, so a service that keeps accepting `/events`
 /// but never answers the read still ends the wait (exit 4) once the window
 /// has passed.
-async fn watch(client: &Client, session: &str, window: Duration) -> Result<Value, CliError> {
-    let mut events = client.events().await?;
+async fn watch(
+    client: &Client,
+    session: &str,
+    window: Duration,
+    current: &Cell<Option<u64>>,
+) -> Result<Value, CliError> {
+    // A 401 that persists after the client's retry means the token file
+    // doesn't match the running service: unreachable, as at any start.
+    let mut events = client.events().await.map_err(|e| match e {
+        CliError::Refused(v) if v["code"] == "unauthorized" => {
+            CliError::Unreachable("the service refused the socket token (401) twice".into())
+        }
+        e => e,
+    })?;
     let mut lost_since: Option<Instant> = None;
     loop {
-        match held_or_lost(client, session, &mut events, &mut lost_since).await? {
+        match held_or_lost(client, session, &mut events, &mut lost_since, current).await? {
             Some(count) => return Ok(json!({"held": count})),
             None => {
+                current.set(None);
                 let deadline = *lost_since.get_or_insert_with(Instant::now) + window;
                 events = reconnect(client, deadline, window).await?;
             }
@@ -82,12 +102,16 @@ async fn held_or_lost(
     session: &str,
     events: &mut Events,
     lost_since: &mut Option<Instant>,
+    current: &Cell<Option<u64>>,
 ) -> Result<Option<u64>, CliError> {
     loop {
         match held(client, session).await {
             Ok(summary) => match summary["count"].as_u64() {
                 Some(count) if count > 0 => return Ok(Some(count)),
-                Some(_) => *lost_since = None,
+                Some(count) => {
+                    *lost_since = None;
+                    current.set(Some(count));
+                }
                 None => {
                     return Err(CliError::Service(json!({"code": "unexpected_reply"})));
                 }

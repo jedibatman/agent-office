@@ -92,7 +92,7 @@ Every command SHALL write JSON lines with snake_case fields on stdout and exit 0
 - **THEN** it releases the claimed answers, which are Held again
 
 ### Requirement: Wait Command
-`agent-office wait [--timeout SECS]` SHALL claim nothing. It SHALL subscribe, check the held count, and exit 0 printing `{"held": n}` once n > 0, or `{"held": 0, "timed_out": true}` on timeout; with no `--timeout` it SHALL wait forever. It SHALL never mark anything taken.
+`agent-office wait [--timeout SECS]` SHALL claim nothing. It SHALL subscribe, check the held count, and exit 0 printing `{"held": n}` once n > 0; with no `--timeout` it SHALL wait forever. On timeout it SHALL exit 0 printing `{"held": 0, "timed_out": true}` if the last held read on a live connection returned 0, or `{"timed_out": true}` if no held read has succeeded yet or it is reconnecting. It SHALL never mark anything taken.
 
 #### Scenario: Already held (`wait_returns_immediately_when_already_held`)
 - **WHEN** answers are already held when `wait` starts
@@ -106,16 +106,28 @@ Every command SHALL write JSON lines with snake_case fields on stdout and exit 0
 - **WHEN** no answer is held before the timeout
 - **THEN** it exits 0 printing `{"held": 0, "timed_out": true}`
 
+#### Scenario: Timeout while reconnecting (`wait_timeout_during_reconnect_omits_held`)
+- **WHEN** the service is killed while `wait` waits, and the timeout fires while it is reconnecting
+- **THEN** it exits 0 printing `{"timed_out": true}`, without `held`
+
+#### Scenario: Timeout before any held read (`wait_timeout_before_any_held_read_omits_held`)
+- **WHEN** the timeout fires while the first held read is still waiting on a busy store
+- **THEN** it exits 0 printing `{"timed_out": true}`, without `held`
+
 #### Scenario: Does not claim (`wait_does_not_claim`)
 - **WHEN** `wait` returns because answers are held
 - **THEN** those answers are still Held
 
 ### Requirement: Wait Survives a Service Restart
-If the service restarts while `wait` runs, `wait` SHALL re-read `socket-token`, reconnect for up to 30 s, check the held count again and go on waiting. If it cannot reconnect it SHALL exit 4.
+If the service restarts while `wait` runs, `wait` SHALL re-read `socket-token`, reconnect for up to 30 s, check the held count again and go on waiting. If it cannot reconnect it SHALL exit 4. Opening `/events` SHALL retry a 401 once with the token read again; a 401 that persists at start SHALL exit 4.
 
 #### Scenario: Restart mid-wait (`wait_survives_service_restart`)
 - **WHEN** the service restarts while `wait` is waiting and an answer is then held
 - **THEN** `wait` reconnects with the new token and exits 0 printing the held count
+
+#### Scenario: Token refused at start (`wait_retries_401_once_then_exits_4`)
+- **WHEN** opening `/events` gets 401, and again after the token is read once more
+- **THEN** `wait` exits 4 with `{"code": "unreachable"}`
 
 #### Scenario: Service stays down (`wait_exits_4_when_service_stays_down`)
 - **WHEN** the service does not come back within 30 s
