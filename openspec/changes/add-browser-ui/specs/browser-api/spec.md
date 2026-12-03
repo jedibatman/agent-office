@@ -25,7 +25,7 @@ Loopback TCP SHALL serve these JSON routes with snake_case fields, each behind t
 - **THEN** `pages` lists all three and `waiting` holds only the unanswered question page, with one `(boot, seq)` for both
 
 ### Requirement: Page With Its Answers
-`GET /api/pages/{id}` SHALL return M1's page view (with `boot` and `seq`) plus `answers`: every answer of the page as M1's answer view, never with a claim token or client id. For a report whose `format` is `markdown`, the reply SHALL also carry `report_html`, the body rendered by pulldown-cmark with tables, strikethrough and task lists on; for `format: html` it SHALL carry the body unchanged as `report_html`. The service SHALL NOT sanitise; the UI does.
+`GET /api/pages/{id}` SHALL return M1's page view (with `boot` and `seq`) plus `answers`: every answer of the page as M1's answer view, never with a claim token or client id. For a report whose `format` is `markdown`, the reply SHALL also carry `report_html`, the body rendered by pulldown-cmark with tables and strikethrough on and task lists off; for `format: html` it SHALL carry the body unchanged as `report_html`. The service SHALL NOT sanitise; the UI does.
 
 #### Scenario: Answers listed without secrets (`api_page_includes_answers_without_tokens`)
 - **WHEN** a page has a held, a claimed and a taken answer

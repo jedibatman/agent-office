@@ -200,7 +200,7 @@ pub fn tcp_router(state: AppState, port: u16) -> Router;  // replaces tcp_router
 ```rust
 // service/browser_api.rs
 pub fn router() -> Router<AppState>;
-pub fn render_report(format: &str, body: &str) -> String;  // markdown: pulldown-cmark (tables, strikethrough, tasklists); html: unchanged
+pub fn render_report(format: &str, body: &str) -> String;  // markdown: pulldown-cmark (tables, strikethrough; task lists off); html: unchanged
 ```
 
 **Rules:**
@@ -209,6 +209,10 @@ pub fn render_report(format: &str, body: &str) -> String;  // markdown: pulldown
 - Waiting on You ids come from `waiting_on_you()` in the same store call as `snapshot()`, so they match the position.
 - The events handler reuses M1's SSE code (moved to a shared function if needed); behaviour is identical.
 - Logs: the route, the page id once parsed, and the code, as on the socket.
+- **Settled in implementation (12/3/2026).**
+  - Task lists are off in `render_report` (lead decision, 12/3/2026): D10's DOMPurify allow-list has no `input`, so `- [x] done` renders as a list item with the literal text `[x] done`.
+  - Client-id dedupe also matches who made the answer (person or agent): a browser and a socket submit can't share a client id on one page; a mismatch is `ClientIdReused` (MODIFIED `answers` requirement, test `same_client_id_from_other_channel_is_client_id_reused`).
+  - A refusal's `detail` may name an unknown body field (M1's parser reports the path, as on the socket); logs never carry submitted text.
 
 ### D5. Open Command (Task Group 4)
 

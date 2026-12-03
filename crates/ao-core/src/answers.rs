@@ -118,18 +118,30 @@ impl Store {
 
         // 1. Dedupe, before anything else, so a retry after a republish
         // still gets its id rather than StaleVersion.
-        let existing: Option<(String, String, u32, String, Option<String>)> = tx
+        // Who made it counts too, so a socket submit can never be handed a
+        // person-made answer's id, or the reverse.
+        let existing: Option<(String, String, u32, String, Option<String>, bool)> = tx
             .query_row(
-                "SELECT id, kind, version, data_json, anchor_json
+                "SELECT id, kind, version, data_json, anchor_json, made_by_person
                    FROM answers WHERE page_id = ?1 AND client_id = ?2",
                 params![input.page.as_str(), input.client_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
             )
             .optional()?;
-        if let Some((id, kind, version, data_json, anchor_json)) = existing {
+        if let Some((id, kind, version, data_json, anchor_json, person)) = existing {
             let stored_anchor = anchor_json.as_deref().map(stored_json).transpose()?;
             let same = kind == input.kind.as_str()
                 && version == input.version
+                && person == input.made_by_person
                 && stored_json(&data_json)? == input.data
                 && stored_anchor == anchor;
             return if same {

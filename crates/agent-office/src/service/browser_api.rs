@@ -41,15 +41,15 @@ pub fn router() -> Router<AppState> {
 }
 
 /// A report body as HTML. `markdown` is rendered by pulldown-cmark with
-/// tables, strikethrough and task lists on; `html` (the only other format
+/// tables and strikethrough on and task lists off (the UI's sanitiser
+/// allows no `input`, so `[x]` stays text); `html` (the only other format
 /// the store accepts) is returned unchanged. Nothing is sanitised here:
 /// the UI sanitises every report before drawing it.
 pub fn render_report(format: &str, body: &str) -> String {
     if format != "markdown" {
         return body.to_owned();
     }
-    let options =
-        Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
     let mut html = String::with_capacity(body.len() + body.len() / 2);
     pulldown_cmark::html::push_html(&mut html, Parser::new_ext(body, options));
     html
@@ -171,14 +171,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn markdown_has_tables_strikethrough_and_task_lists() {
+    fn markdown_has_tables_and_strikethrough_but_no_task_lists() {
         let html = render_report(
             "markdown",
             "| a | b |\n|---|---|\n| 1 | 2 |\n\n~~x~~\n\n- [x] done\n",
         );
         assert!(html.contains("<table>"), "{html}");
         assert!(html.contains("<del>x</del>"), "{html}");
-        assert!(html.contains("type=\"checkbox\""), "{html}");
+        // Task lists are off: the UI's sanitiser allows no `input`.
+        assert!(html.contains("<li>[x] done</li>"), "{html}");
+        assert!(!html.contains("<input"), "{html}");
     }
 
     #[test]

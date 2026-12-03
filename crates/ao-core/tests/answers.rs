@@ -786,6 +786,35 @@ fn resubmit_different_payload_is_client_id_reused() {
     .unwrap();
 }
 
+/// A browser (person-made) and an agent (socket) submit can't share a
+/// client id on one page, even with the same payload.
+#[test]
+fn same_client_id_from_other_channel_is_client_id_reused() {
+    let h = Home::new();
+    h.publish("p", PageType::Checks, json!({}));
+    let send = |client: &str, person: bool| {
+        h.submit_with(
+            "p",
+            1,
+            AnswerKind::Message,
+            client,
+            json!({"text": "hello"}),
+            None,
+            person,
+        )
+    };
+    let by_person = send("c1", true).unwrap();
+    let by_agent = send("c2", false).unwrap();
+    for (client, person) in [("c1", false), ("c2", true)] {
+        let r = send(client, person);
+        assert!(matches!(r, Err(Error::ClientIdReused)), "{client}: {r:?}");
+    }
+    // The same channel still gets its id back.
+    assert_eq!(send("c1", true).unwrap(), by_person);
+    assert_eq!(send("c2", false).unwrap(), by_agent);
+    assert_eq!(h.answer_count(), 2);
+}
+
 #[test]
 fn rejects_empty_client_id() {
     let h = Home::new();

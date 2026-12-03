@@ -16,3 +16,14 @@ A `Message` SHALL carry `{text}` of at most 4,000 characters. A `Comment` SHALL 
 #### Scenario: Offsets are not checked against the report (`comment_offsets_beyond_report_are_accepted`)
 - **WHEN** a comment's anchor has `start <= end` but offsets past the end of the report's text
 - **THEN** it is accepted, while one with `start > end` is refused
+
+### Requirement: Client-Id Dedupe
+A submit whose `(page, client_id)` already exists with identical kind, version, data and anchor, and who made it (person or agent), SHALL return the existing answer id. If any of those differ, it SHALL fail with `ClientIdReused`.
+
+#### Scenario: Different payload under a used client id (`resubmit_different_payload_is_client_id_reused`)
+- **WHEN** a submit reuses a client id for that page with different data
+- **THEN** it fails with `ClientIdReused`
+
+#### Scenario: Same client id from the other channel (`same_client_id_from_other_channel_is_client_id_reused`)
+- **WHEN** a submit reuses a client id for that page with the same payload, but one is person-made (browser) and the other agent-made (socket)
+- **THEN** it fails with `ClientIdReused`, and an identical resubmit from the same channel still returns the existing id

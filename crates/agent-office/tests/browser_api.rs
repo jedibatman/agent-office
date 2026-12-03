@@ -886,7 +886,9 @@ fn api_page_renders_markdown_report() {
     assert!(html.contains("<table>"), "{html}");
     assert!(html.contains("<td>lab-02</td>"), "{html}");
     assert!(html.contains("<del>old</del>"), "{html}");
-    assert!(html.contains("type=\"checkbox\""), "{html}");
+    // Task lists are off, so the box stays literal text.
+    assert!(html.contains("<li>[x] done</li>"), "{html}");
+    assert!(!html.contains("<input"), "{html}");
     // The data is returned as stored; only report_html is rendered.
     assert_eq!(body["data"], data);
     assert_eq!(body["answers"], json!([]));
@@ -1016,6 +1018,41 @@ fn api_events_stream_delivers_page_changed() {
     let frame = events.next();
     assert_eq!(frame.id.as_deref(), Some("2"));
     assert_eq!(frame.data["event"]["type"], "answer_changed");
+}
+
+#[test]
+fn api_events_lagged_subscriber_gets_resync() {
+    // Loopback TCP buffers hold far more than the socket's, so this takes
+    // many more unread events than M1's socket test (5,000 was enough
+    // here; this leaves room).
+    const PATCHES: u64 = 20_000;
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    // Subscribed, but not reading, until it is far behind.
+    let mut events = Events::open_tcp(port, &token);
+    for i in 0..PATCHES {
+        let reply = svc.patch("/pages/p/state", &json!({"status": format!("step {i}")}));
+        assert_eq!(reply.status, 200);
+    }
+    let last = PATCHES + 1;
+    let mut seen_resync = false;
+    loop {
+        let frame = events.next();
+        if frame.data["event"]["type"] == "resync" {
+            // Never a resume point: no SSE id.
+            assert_eq!(frame.id, None);
+            seen_resync = true;
+            continue;
+        }
+        let seq = frame.data["seq"].as_u64().unwrap();
+        assert_eq!(frame.id, Some(seq.to_string()));
+        if seq == last {
+            break;
+        }
+    }
+    assert!(seen_resync, "no resync after {PATCHES} unread events");
 }
 
 #[test]

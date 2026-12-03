@@ -374,13 +374,15 @@ pub fn http_raw<S: Read + Write>(
         ));
     }
     head.push_str("\r\n");
+    // One write, so a small body reaches the service with its head: a
+    // route that refuses before reading the body then leaves nothing
+    // unread, and closing doesn't reset the connection under the reply.
+    let mut request = head.into_bytes();
+    request.extend_from_slice(body.unwrap_or_default());
     // The service may refuse an oversized body before reading all of it
     // and close its side; its reply is still there to read. macOS reports
     // that closed side as any of these.
-    let sent = stream.write_all(head.as_bytes()).and_then(|()| match body {
-        Some(b) => stream.write_all(b),
-        None => Ok(()),
-    });
+    let sent = stream.write_all(&request);
     if let Err(e) = sent
         && !matches!(
             e.kind(),
