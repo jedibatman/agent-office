@@ -55,7 +55,7 @@ How to tell a session is live: each running session writes `~/.claude/sessions/<
 
 **(b) Background `wait`.** The owner picked it on 12/3/2026 from (a) and (b), the two options that met the bar in the Code tab.
 
-- It was the fastest and steadiest in the Code tab. In the terminal all three were close (about 2.1–3.6 s), with (b) slightly behind (a).
+- It was the fastest and steadiest in the Code tab. In the terminal all three were close (about 2.1–3.6 s, after (c)'s first push), with (b) slightly behind (a).
 - It needs only hooks, the CLI and Claude Code's own background tasks: no mod and no flag.
 - Waking when a background task ends is documented only for `-p`. It works in the Code tab and the terminal today, and the hooks still deliver answers if it ever stops working.
 
