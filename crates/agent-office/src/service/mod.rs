@@ -1,9 +1,12 @@
 //! The service: one process per home that owns the store and serves the
-//! agent API on an owner-only Unix socket and `/healthz` on loopback TCP.
+//! agent API on an owner-only Unix socket, and `/healthz`, the browser API
+//! and the app shell on loopback TCP.
 
 pub mod agent_api;
 pub mod auth;
+pub mod browser_auth;
 pub mod lock;
+pub mod shell;
 pub mod store_thread;
 
 use std::fs;
@@ -26,13 +29,15 @@ pub const DEFAULT_PORT: u16 = 4790;
 pub const RESERVED_PORTS: std::ops::RangeInclusive<u16> = 4700..=4741;
 /// How often expired leases are returned to Held.
 pub const SWEEP_INTERVAL: Duration = Duration::from_secs(5);
-/// How often finished answers past their retention are pruned.
+/// How often finished answers past their retention, idle browser sessions
+/// and spent pairing codes are pruned.
 pub const PRUNE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 /// Settings read from the environment at start.
 struct Config {
     port: u16,
     sweep: Duration,
+    prune: Duration,
     hooks: bool,
 }
 
@@ -53,18 +58,26 @@ impl Config {
                 "ports 4700-4741 are reserved",
             )));
         }
-        // A shorter lease sweep interval, intended for tests (read in every build).
-        let sweep = std::env::var("AGENT_OFFICE_SWEEP_MS")
-            .ok()
-            .and_then(|v| v.parse::<u64>().ok())
-            .filter(|ms| *ms > 0)
-            .map_or(SWEEP_INTERVAL, Duration::from_millis);
+        // Shorter lease sweep and prune intervals, intended for tests (read
+        // in every build).
+        let sweep = interval_override("AGENT_OFFICE_SWEEP_MS", SWEEP_INTERVAL);
+        let prune = interval_override("AGENT_OFFICE_PRUNE_MS", PRUNE_INTERVAL);
         Ok(Self {
             port,
             sweep,
+            prune,
             hooks: hooks_requested(),
         })
     }
+}
+
+/// A positive number of milliseconds from `var`, or `default`.
+fn interval_override(var: &str, default: Duration) -> Duration {
+    std::env::var(var)
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+        .map_or(default, Duration::from_millis)
 }
 
 /// Test hooks are switched on by `AGENT_OFFICE_TEST_HOOKS=1`, and only in
@@ -137,12 +150,20 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
         }
         Ok(())
     });
-    spawn_timer(store.clone(), PRUNE_INTERVAL, "prune", |s| {
-        let pruned = s.prune(now_ms())?;
-        if pruned > 0 {
-            tracing::info!(pruned, "finished answers pruned");
-        }
-        Ok(())
+    spawn_timer(store.clone(), config.prune, "prune", |s| {
+        let now = now_ms();
+        // Each prune runs even if the other fails.
+        let answers = s.prune(now).map(|pruned| {
+            if pruned > 0 {
+                tracing::info!(pruned, "finished answers pruned");
+            }
+        });
+        let browser = s.prune_browser(now).map(|pruned_browser| {
+            if pruned_browser > 0 {
+                tracing::info!(pruned_browser, "browser sessions and pairing codes pruned");
+            }
+        });
+        answers.and(browser)
     });
 
     let auth = Arc::new(auth::Auth {
@@ -150,9 +171,9 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
         token,
     });
     let state = agent_api::AppState { store, bus };
+    let tcp_app = agent_api::tcp_router(state.clone(), port);
     let socket_app =
         agent_api::socket_router(state, auth).into_make_service_with_connect_info::<auth::Peer>();
-    let tcp_app = agent_api::tcp_router();
     tracing::info!(port, pid = info.pid, "service started");
     tokio::try_join!(async { axum::serve(unix, socket_app).await }, async {
         axum::serve(tcp, tcp_app).await
