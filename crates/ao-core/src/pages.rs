@@ -219,12 +219,20 @@ impl Store {
 
     /// Every page, oldest first.
     pub fn pages(&self) -> Result<Vec<PageSummary>, Error> {
-        let mut stmt = self.conn.prepare(
+        self.page_summaries("1")
+    }
+
+    /// Page summaries, oldest first, for the pages matching `filter`: a
+    /// fixed SQL condition over `pages p` and `page_state s`, never built
+    /// from input.
+    pub(crate) fn page_summaries(&self, filter: &str) -> Result<Vec<PageSummary>, Error> {
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT p.id, p.type, p.title, p.session_id, p.current_version, s.revision,
                     json_type(s.state_json, '$.closed') = 'true', p.created_ms
                FROM pages p JOIN page_state s ON s.page_id = p.id
-              ORDER BY p.created_ms, p.id",
-        )?;
+              WHERE {filter}
+              ORDER BY p.created_ms, p.id"
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok((
                 r.get::<_, String>(0)?,

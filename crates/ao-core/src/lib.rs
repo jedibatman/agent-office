@@ -1,5 +1,6 @@
 //! Agent Office core: the data model, errors and the SQLite store.
 
+pub mod answers;
 pub mod db;
 pub mod error;
 pub mod model;
@@ -7,6 +8,7 @@ pub mod pages;
 pub mod shapes;
 pub mod store;
 
+pub use answers::{Claimed, SubmitInput};
 pub use db::open;
 pub use error::Error;
 pub use pages::{PublishInput, Published};

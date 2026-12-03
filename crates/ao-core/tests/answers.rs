@@ -1,0 +1,1961 @@
+use std::path::{Path, PathBuf};
+
+use ao_core::answers::{BatchResult, KEEP_FINISHED_MS, LEASE_MS, SubmitInput};
+use ao_core::model::{AnswerId, AnswerKind, AnswerStatus, ClaimToken, PageId, PageType, SessionId};
+use ao_core::{Error, PublishInput, Store};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+const SESSION_A: &str = "session-a";
+const SESSION_B: &str = "session-b";
+/// The clock the lease tests run on; unrelated to the wall-clock `made_ms`.
+const NOW: i64 = 1_000_000_000;
+/// A well-formed token no claim ever gets.
+const FOREIGN_TOKEN: &str = "00000000000000000000000000000000";
+
+struct Home {
+    dir: TempDir,
+    store: Store,
+}
+
+impl Home {
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(&dir.path().join("agent-office.sqlite")).unwrap();
+        Self { dir, store }
+    }
+
+    /// A second connection, for rows the store API doesn't show or set.
+    fn raw(&self) -> Connection {
+        ao_core::open(&self.dir.path().join("agent-office.sqlite")).unwrap()
+    }
+
+    fn answer_count(&self) -> i64 {
+        self.raw()
+            .query_row("SELECT count(*) FROM answers", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    fn publish(&self, page: &str, page_type: PageType, data: Value) -> u32 {
+        self.publish_full(page, page_type, data, None, SESSION_A)
+    }
+
+    fn publish_full(
+        &self,
+        page: &str,
+        page_type: PageType,
+        data: Value,
+        state: Option<Value>,
+        session: &str,
+    ) -> u32 {
+        self.store
+            .publish(PublishInput {
+                id: pid(page),
+                page_type,
+                title: "A Page".into(),
+                data,
+                state,
+                create_only: false,
+                unattended_requested: false,
+                session: SessionId(session.into()),
+                folder: PathBuf::from("project"),
+                config_dir: PathBuf::from("config"),
+            })
+            .unwrap()
+            .version
+    }
+
+    // One argument per `SubmitInput` field.
+    #[allow(clippy::too_many_arguments)]
+    fn submit_with(
+        &self,
+        page: &str,
+        version: u32,
+        kind: AnswerKind,
+        client_id: &str,
+        data: Value,
+        anchor: Option<Value>,
+        person: bool,
+    ) -> Result<AnswerId, Error> {
+        self.store.submit_answer(SubmitInput {
+            page: pid(page),
+            version,
+            kind,
+            client_id: client_id.into(),
+            data,
+            anchor,
+            made_by_person: person,
+        })
+    }
+
+    fn submit(
+        &self,
+        page: &str,
+        version: u32,
+        kind: AnswerKind,
+        data: Value,
+        anchor: Option<Value>,
+    ) -> Result<AnswerId, Error> {
+        let client_id = ulid::Ulid::generate().to_string();
+        self.submit_with(page, version, kind, &client_id, data, anchor, true)
+    }
+
+    fn message(&self, page: &str, version: u32, person: bool) -> AnswerId {
+        let client_id = ulid::Ulid::generate().to_string();
+        self.submit_with(
+            page,
+            version,
+            AnswerKind::Message,
+            &client_id,
+            json!({"text": "hello"}),
+            None,
+            person,
+        )
+        .unwrap()
+    }
+
+    fn status(&self, id: AnswerId) -> AnswerStatus {
+        self.raw()
+            .query_row(
+                "SELECT status FROM answers WHERE id = ?1",
+                [id.to_string()],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap()
+            .parse()
+            .unwrap()
+    }
+
+    fn token(&self, id: AnswerId) -> Option<String> {
+        self.raw()
+            .query_row(
+                "SELECT claim_token FROM answers WHERE id = ?1",
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    fn lease(&self, id: AnswerId) -> Option<i64> {
+        self.raw()
+            .query_row(
+                "SELECT lease_until_ms FROM answers WHERE id = ?1",
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    fn set_made_ms(&self, id: AnswerId, ms: i64) {
+        self.raw()
+            .execute(
+                "UPDATE answers SET made_ms = ?2 WHERE id = ?1",
+                params![id.to_string(), ms],
+            )
+            .unwrap();
+    }
+
+    fn claim_ids(&self, session: &str, max: usize, now: i64) -> Vec<AnswerId> {
+        self.store
+            .claim(&SessionId(session.into()), max, now)
+            .unwrap()
+            .into_iter()
+            .map(|c| c.id)
+            .collect()
+    }
+
+    /// Claims every claimable answer of the session and returns each id
+    /// with its token, in delivery order.
+    fn claim_tokens(&self, session: &str, now: i64) -> Vec<(AnswerId, ClaimToken)> {
+        self.store
+            .claim(&SessionId(session.into()), 100, now)
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.id, c.token))
+            .collect()
+    }
+
+    fn open_run(&self, session: &str) {
+        self.raw()
+            .execute(
+                "INSERT INTO runs (id, session_id, started_ms) VALUES (?1, ?2, 1)",
+                params![ulid::Ulid::generate().to_string(), session],
+            )
+            .unwrap();
+    }
+
+    /// Records the person's confirmation of `version` at `ms`, as M4 will.
+    fn confirm(&self, page: &str, version: Option<u32>, ms: Option<i64>) {
+        self.raw()
+            .execute(
+                "UPDATE pages SET confirmed_version = ?2, confirmed_ms = ?3 WHERE id = ?1",
+                params![page, version, ms],
+            )
+            .unwrap();
+    }
+
+    fn stop(&self, page: &str, ms: i64) {
+        self.raw()
+            .execute(
+                "UPDATE pages SET last_stop_ms = ?2 WHERE id = ?1",
+                params![page, ms],
+            )
+            .unwrap();
+    }
+}
+
+fn pid(s: &str) -> PageId {
+    PageId::parse(s).unwrap()
+}
+
+fn session(s: &str) -> SessionId {
+    SessionId(s.into())
+}
+
+fn fixture(name: &str) -> Value {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(format!("{name}.json"));
+    let f: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    f["data"].clone()
+}
+
+fn options_data() -> Value {
+    json!({
+        "questions": [{
+            "id": "q1",
+            "title": "Pick One",
+            "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]
+        }]
+    })
+}
+
+fn options_answer() -> Value {
+    json!({"answers": {"q1": "a"}})
+}
+
+/// Picks each question's first option, for a page's version data.
+fn first_picks(data: &Value) -> Value {
+    let mut picks = serde_json::Map::new();
+    for q in data["questions"].as_array().unwrap() {
+        picks.insert(
+            q["id"].as_str().unwrap().into(),
+            q["options"][0]["id"].clone(),
+        );
+    }
+    Value::Object(picks)
+}
+
+fn anchor() -> Value {
+    json!({"start": 0, "end": 5, "quote": "Hello"})
+}
+
+fn assert_invalid(result: Result<impl std::fmt::Debug, Error>, want: &str) {
+    match result {
+        Err(Error::InvalidData { path }) => assert_eq!(path, want),
+        other => panic!("expected InvalidData{{path:{want:?}}}, got {other:?}"),
+    }
+}
+
+fn assert_too_large(result: Result<impl std::fmt::Debug, Error>, want: &str) {
+    match result {
+        Err(Error::TooLarge { what }) => assert_eq!(what, want),
+        other => panic!("expected TooLarge{{what:{want:?}}}, got {other:?}"),
+    }
+}
+
+fn code<T>(result: &Result<T, Error>) -> &'static str {
+    match result {
+        Ok(_) => "ok",
+        Err(e) => e.code(),
+    }
+}
+
+fn is_lower_hex_128(token: &str) -> bool {
+    token.len() == 32
+        && token
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+// ---------------------------------------------------------------------------
+// The transition table
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum From {
+    Held,
+    ClaimedMatch,
+    ClaimedDiffer,
+    Taken,
+    /// Taken, then acked again with a token that never claimed it.
+    TakenOtherToken,
+    SetAside,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Op {
+    Claim,
+    Renew,
+    Ack,
+    Release,
+    SetAside,
+    Expire,
+}
+
+/// What happens to the claim token.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Tok {
+    /// Unchanged (and still absent if it was absent).
+    Same,
+    /// Cleared.
+    Cleared,
+    /// A new token, unlike the old one.
+    Fresh,
+}
+
+/// The op's result code: "ok", an error code, or "skipped" for a claim that
+/// doesn't return the answer.
+type Row = (From, Op, &'static str, AnswerStatus, Tok);
+
+#[test]
+fn transition_table() {
+    use AnswerStatus as S;
+    let table: &[Row] = &[
+        (From::Held, Op::Claim, "ok", S::Claimed, Tok::Fresh),
+        (From::Held, Op::Renew, "lease_lost", S::Held, Tok::Same),
+        (From::Held, Op::Ack, "lease_lost", S::Held, Tok::Same),
+        (From::Held, Op::Release, "lease_lost", S::Held, Tok::Same),
+        (From::Held, Op::SetAside, "ok", S::SetAside, Tok::Same),
+        (From::Held, Op::Expire, "ok", S::Held, Tok::Same),
+        (
+            From::ClaimedMatch,
+            Op::Claim,
+            "skipped",
+            S::Claimed,
+            Tok::Same,
+        ),
+        (From::ClaimedMatch, Op::Renew, "ok", S::Claimed, Tok::Same),
+        (From::ClaimedMatch, Op::Ack, "ok", S::Taken, Tok::Same),
+        (From::ClaimedMatch, Op::Release, "ok", S::Held, Tok::Cleared),
+        (
+            From::ClaimedMatch,
+            Op::SetAside,
+            "ok",
+            S::SetAside,
+            Tok::Cleared,
+        ),
+        (From::ClaimedMatch, Op::Expire, "ok", S::Held, Tok::Cleared),
+        (
+            From::ClaimedDiffer,
+            Op::Claim,
+            "skipped",
+            S::Claimed,
+            Tok::Same,
+        ),
+        (
+            From::ClaimedDiffer,
+            Op::Renew,
+            "lease_lost",
+            S::Claimed,
+            Tok::Same,
+        ),
+        (
+            From::ClaimedDiffer,
+            Op::Ack,
+            "lease_lost",
+            S::Claimed,
+            Tok::Same,
+        ),
+        (
+            From::ClaimedDiffer,
+            Op::Release,
+            "lease_lost",
+            S::Claimed,
+            Tok::Same,
+        ),
+        (
+            From::ClaimedDiffer,
+            Op::SetAside,
+            "ok",
+            S::SetAside,
+            Tok::Cleared,
+        ),
+        (From::ClaimedDiffer, Op::Expire, "ok", S::Held, Tok::Cleared),
+        (From::Taken, Op::Claim, "skipped", S::Taken, Tok::Same),
+        (From::Taken, Op::Renew, "lease_lost", S::Taken, Tok::Same),
+        (From::Taken, Op::Ack, "ok", S::Taken, Tok::Same),
+        (From::Taken, Op::Release, "lease_lost", S::Taken, Tok::Same),
+        (
+            From::Taken,
+            Op::SetAside,
+            "bad_transition",
+            S::Taken,
+            Tok::Same,
+        ),
+        (From::Taken, Op::Expire, "ok", S::Taken, Tok::Same),
+        (
+            From::TakenOtherToken,
+            Op::Ack,
+            "lease_lost",
+            S::Taken,
+            Tok::Same,
+        ),
+        (From::SetAside, Op::Claim, "skipped", S::SetAside, Tok::Same),
+        (
+            From::SetAside,
+            Op::Renew,
+            "lease_lost",
+            S::SetAside,
+            Tok::Same,
+        ),
+        (
+            From::SetAside,
+            Op::Ack,
+            "lease_lost",
+            S::SetAside,
+            Tok::Same,
+        ),
+        (
+            From::SetAside,
+            Op::Release,
+            "lease_lost",
+            S::SetAside,
+            Tok::Same,
+        ),
+        (From::SetAside, Op::SetAside, "ok", S::SetAside, Tok::Same),
+        (From::SetAside, Op::Expire, "ok", S::SetAside, Tok::Same),
+    ];
+
+    for &(from, op, want_code, want_status, want_tok) in table {
+        let cell = format!("{from:?} x {op:?}");
+        let h = Home::new();
+        h.publish("p", PageType::Options, options_data());
+        let id = h.message("p", 1, true);
+
+        // Bring the answer to `from`; `op_token` is the token the op uses.
+        let foreign = ClaimToken(FOREIGN_TOKEN.into());
+        let op_token = match from {
+            From::Held => foreign.clone(),
+            From::ClaimedMatch | From::ClaimedDiffer | From::Taken | From::TakenOtherToken => {
+                let claimed = h.store.claim(&session(SESSION_A), 1, NOW).unwrap();
+                let token = claimed[0].token.clone();
+                if matches!(from, From::Taken | From::TakenOtherToken) {
+                    let r = h.store.ack(&[(id, token.clone())]).unwrap();
+                    assert!(r[0].1.is_ok(), "{cell}: setup ack");
+                }
+                if matches!(from, From::ClaimedMatch | From::Taken) {
+                    token
+                } else {
+                    foreign.clone()
+                }
+            }
+            From::SetAside => {
+                h.store.set_aside(&[id], "setup", NOW).unwrap()[0]
+                    .1
+                    .as_ref()
+                    .unwrap();
+                foreign.clone()
+            }
+        };
+        let before_token = h.token(id);
+        let before_view = h.store.answers_for_page(&pid("p")).unwrap()[0].clone();
+        assert_eq!(
+            h.lease(id).is_some(),
+            before_token.is_some() && h.status(id) == S::Claimed
+        );
+
+        let at = NOW + 1_000;
+        let got: &'static str = match op {
+            Op::Claim => {
+                let ids = h.claim_ids(SESSION_A, 10, at);
+                if ids.contains(&id) { "ok" } else { "skipped" }
+            }
+            Op::Renew => one(h.store.renew(&[(id, op_token)], at), id),
+            Op::Ack => one(h.store.ack(&[(id, op_token)]), id),
+            Op::Release => one(h.store.release(&[(id, op_token)]), id),
+            Op::SetAside => one(h.store.set_aside(&[id], "op", at), id),
+            Op::Expire => {
+                h.store.expire_leases(NOW + LEASE_MS).unwrap();
+                "ok"
+            }
+        };
+        assert_eq!(got, want_code, "{cell}: result");
+        assert_eq!(h.status(id), want_status, "{cell}: status");
+
+        let after_token = h.token(id);
+        match want_tok {
+            Tok::Same => assert_eq!(after_token, before_token, "{cell}: token"),
+            Tok::Cleared => assert_eq!(after_token, None, "{cell}: token"),
+            Tok::Fresh => {
+                let t = after_token.expect("a fresh token");
+                assert!(is_lower_hex_128(&t), "{cell}: token format");
+                assert_ne!(Some(t), before_token, "{cell}: token");
+            }
+        }
+        // Only a claimed answer has a lease.
+        assert_eq!(
+            h.lease(id).is_some(),
+            want_status == S::Claimed,
+            "{cell}: lease"
+        );
+
+        let after_view = h.store.answers_for_page(&pid("p")).unwrap()[0].clone();
+        match (from, op) {
+            (From::ClaimedMatch, Op::Renew) => assert_eq!(h.lease(id), Some(at + LEASE_MS)),
+            (From::ClaimedMatch, Op::Ack) => assert!(after_view.taken_ms.is_some()),
+            (From::Held | From::ClaimedMatch | From::ClaimedDiffer, Op::SetAside) => {
+                assert_eq!(after_view.set_aside_ms, Some(at), "{cell}");
+                assert_eq!(after_view.set_aside_reason.as_deref(), Some("op"), "{cell}");
+            }
+            // Every other cell leaves the view's times and reason alone.
+            _ if want_status == before_view.status => {
+                assert_eq!(after_view, before_view, "{cell}: view");
+            }
+            _ => {}
+        }
+    }
+}
+
+fn one(result: Result<BatchResult, Error>, id: AnswerId) -> &'static str {
+    let items = result.unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].0, id);
+    code(&items[0].1)
+}
+
+#[test]
+fn set_aside_answers_are_never_claimed_again() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let id = h.message("p", 1, true);
+    h.store.set_aside(&[id], "not needed", NOW).unwrap();
+    assert!(h.claim_ids(SESSION_A, 10, NOW).is_empty());
+    h.store.expire_leases(NOW + 10 * LEASE_MS).unwrap();
+    assert!(h.claim_ids(SESSION_A, 10, NOW + 10 * LEASE_MS).is_empty());
+    let unknown = AnswerId(ulid::Ulid::generate());
+    let r = h.store.set_aside(&[unknown, id], "again", NOW).unwrap();
+    assert_eq!(code(&r[0].1), "not_found");
+    assert_eq!(code(&r[1].1), "ok");
+    let view = &h.store.answers_for_page(&pid("p")).unwrap()[0];
+    assert_eq!(view.set_aside_reason.as_deref(), Some("not needed"));
+    assert_eq!(view.set_aside_ms, Some(NOW));
+}
+
+// ---------------------------------------------------------------------------
+// Submit
+
+#[test]
+fn submit_answer_to_old_version_is_stale() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    h.publish("p", PageType::Options, options_data());
+    let r = h.submit("p", 1, AnswerKind::Answer, options_answer(), None);
+    assert!(
+        matches!(r, Err(Error::StaleVersion { current: 2 })),
+        "{r:?}"
+    );
+    // A version the page hasn't reached yet is stale too.
+    let r = h.submit("p", 3, AnswerKind::Answer, options_answer(), None);
+    assert!(
+        matches!(r, Err(Error::StaleVersion { current: 2 })),
+        "{r:?}"
+    );
+    assert_eq!(h.answer_count(), 0);
+    h.submit("p", 2, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+}
+
+#[test]
+fn message_to_old_version_is_accepted() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    h.publish("p", PageType::Options, options_data());
+    let id = h.message("p", 1, true);
+    let views = h.store.answers_for_page(&pid("p")).unwrap();
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].id, id);
+    assert_eq!(views[0].version, 1);
+    assert_eq!(views[0].kind, AnswerKind::Message);
+    assert_eq!(views[0].status, AnswerStatus::Held);
+
+    // A comment on an older report version is kept the same way.
+    h.publish("r", PageType::Report, fixture("report"));
+    h.publish("r", PageType::Report, fixture("report"));
+    h.submit(
+        "r",
+        1,
+        AnswerKind::Comment,
+        json!({"text": "fix"}),
+        Some(anchor()),
+    )
+    .unwrap();
+    assert_eq!(h.store.answers_for_page(&pid("r")).unwrap()[0].version, 1);
+}
+
+#[test]
+fn message_to_pruned_version_is_version_gone() {
+    let h = Home::new();
+    for _ in 0..11 {
+        h.publish("p", PageType::Options, options_data());
+        h.publish("r", PageType::Report, fixture("report"));
+    }
+    // Versions 2 to 11 are kept; 1 was pruned.
+    let r = h.submit("p", 1, AnswerKind::Message, json!({"text": "hi"}), None);
+    assert!(matches!(r, Err(Error::VersionGone)), "{r:?}");
+    let r = h.submit(
+        "r",
+        1,
+        AnswerKind::Comment,
+        json!({"text": "hi"}),
+        Some(anchor()),
+    );
+    assert!(matches!(r, Err(Error::VersionGone)), "{r:?}");
+    assert_eq!(h.answer_count(), 0);
+    h.submit("p", 2, AnswerKind::Message, json!({"text": "hi"}), None)
+        .unwrap();
+    // A message to a version the page hasn't reached is refused as stale.
+    let r = h.submit("p", 12, AnswerKind::Message, json!({"text": "hi"}), None);
+    assert!(
+        matches!(r, Err(Error::StaleVersion { current: 11 })),
+        "{r:?}"
+    );
+}
+
+#[test]
+fn submit_to_unknown_page_is_not_found() {
+    let h = Home::new();
+    let r = h.submit("nope", 1, AnswerKind::Message, json!({"text": "hi"}), None);
+    assert!(matches!(r, Err(Error::NotFound)), "{r:?}");
+}
+
+#[test]
+fn resubmit_identical_returns_same_id_even_after_republish() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let first = h
+        .submit_with(
+            "p",
+            1,
+            AnswerKind::Answer,
+            "c1",
+            options_answer(),
+            None,
+            true,
+        )
+        .unwrap();
+    h.publish("p", PageType::Options, options_data());
+    let again = h
+        .submit_with(
+            "p",
+            1,
+            AnswerKind::Answer,
+            "c1",
+            options_answer(),
+            None,
+            true,
+        )
+        .unwrap();
+    assert_eq!(again, first);
+    assert_eq!(h.answer_count(), 1);
+
+    // The same for a comment with its anchor; key order doesn't matter.
+    h.publish("r", PageType::Report, fixture("report"));
+    let c = h
+        .submit_with(
+            "r",
+            1,
+            AnswerKind::Comment,
+            "c1",
+            json!({"text": "x"}),
+            Some(anchor()),
+            true,
+        )
+        .unwrap();
+    let reordered: Value =
+        serde_json::from_str(r#"{"quote": "Hello", "end": 5, "start": 0}"#).unwrap();
+    let c2 = h
+        .submit_with(
+            "r",
+            1,
+            AnswerKind::Comment,
+            "c1",
+            json!({"text": "x"}),
+            Some(reordered),
+            true,
+        )
+        .unwrap();
+    assert_eq!(c, c2);
+}
+
+#[test]
+fn resubmit_different_payload_is_client_id_reused() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    h.publish("r", PageType::Report, fixture("report"));
+    h.submit_with(
+        "p",
+        1,
+        AnswerKind::Answer,
+        "c1",
+        options_answer(),
+        None,
+        true,
+    )
+    .unwrap();
+    h.submit_with(
+        "r",
+        1,
+        AnswerKind::Comment,
+        "c1",
+        json!({"text": "x"}),
+        Some(anchor()),
+        true,
+    )
+    .unwrap();
+
+    let reused = |r: Result<AnswerId, Error>| {
+        assert!(matches!(r, Err(Error::ClientIdReused)), "{r:?}");
+    };
+    // Different data.
+    reused(h.submit_with(
+        "p",
+        1,
+        AnswerKind::Answer,
+        "c1",
+        json!({"answers": {"q1": "b"}}),
+        None,
+        true,
+    ));
+    // Different kind.
+    reused(h.submit_with(
+        "p",
+        1,
+        AnswerKind::Message,
+        "c1",
+        json!({"text": "x"}),
+        None,
+        true,
+    ));
+    // Different version, after a republish.
+    h.publish("p", PageType::Options, options_data());
+    reused(h.submit_with(
+        "p",
+        2,
+        AnswerKind::Answer,
+        "c1",
+        options_answer(),
+        None,
+        true,
+    ));
+    // Different anchor.
+    reused(h.submit_with(
+        "r",
+        1,
+        AnswerKind::Comment,
+        "c1",
+        json!({"text": "x"}),
+        Some(json!({"start": 0, "end": 4, "quote": "Hell"})),
+        true,
+    ));
+    assert_eq!(h.answer_count(), 2);
+
+    // A client id is scoped to its page.
+    h.publish("q", PageType::Options, options_data());
+    h.submit_with(
+        "q",
+        1,
+        AnswerKind::Answer,
+        "c1",
+        options_answer(),
+        None,
+        true,
+    )
+    .unwrap();
+}
+
+#[test]
+fn rejects_empty_client_id() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    assert_invalid(
+        h.submit_with("p", 1, AnswerKind::Answer, "", options_answer(), None, true),
+        "client_id",
+    );
+    assert_invalid(
+        h.submit_with(
+            "p",
+            1,
+            AnswerKind::Answer,
+            &"x".repeat(129),
+            options_answer(),
+            None,
+            true,
+        ),
+        "client_id",
+    );
+}
+
+#[test]
+fn message_over_4000_chars_rejected() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    h.publish("r", PageType::Report, fixture("report"));
+    let long = "x".repeat(4001);
+    assert_too_large(
+        h.submit("p", 1, AnswerKind::Message, json!({"text": long}), None),
+        "bytes",
+    );
+    assert_too_large(
+        h.submit(
+            "r",
+            1,
+            AnswerKind::Comment,
+            json!({"text": long}),
+            Some(anchor()),
+        ),
+        "bytes",
+    );
+    assert_eq!(h.answer_count(), 0);
+    // The limit counts characters, not bytes.
+    h.submit(
+        "p",
+        1,
+        AnswerKind::Message,
+        json!({"text": "é".repeat(4000)}),
+        None,
+    )
+    .unwrap();
+    h.submit(
+        "r",
+        1,
+        AnswerKind::Comment,
+        json!({"text": "x".repeat(4000)}),
+        Some(anchor()),
+    )
+    .unwrap();
+}
+
+#[test]
+fn comment_quote_over_500_chars_rejected() {
+    let h = Home::new();
+    h.publish("r", PageType::Report, fixture("report"));
+    let quote = "q".repeat(501);
+    assert_too_large(
+        h.submit(
+            "r",
+            1,
+            AnswerKind::Comment,
+            json!({"text": "x"}),
+            Some(json!({"start": 0, "end": 501, "quote": quote})),
+        ),
+        "bytes",
+    );
+    assert_eq!(h.answer_count(), 0);
+    h.submit(
+        "r",
+        1,
+        AnswerKind::Comment,
+        json!({"text": "x"}),
+        Some(json!({"start": 0, "end": 500, "quote": "q".repeat(500)})),
+    )
+    .unwrap();
+}
+
+#[test]
+fn comment_anchor_shape_is_checked() {
+    let h = Home::new();
+    h.publish("r", PageType::Report, fixture("report"));
+    let comment = |a: Option<Value>| h.submit("r", 1, AnswerKind::Comment, json!({"text": "x"}), a);
+    assert_invalid(comment(None), "anchor");
+    assert_invalid(comment(Some(json!([0, 5, "Hello"]))), "anchor");
+    assert_invalid(comment(Some(json!({"start": 0, "end": 5}))), "anchor.quote");
+    assert_invalid(
+        comment(Some(json!({"start": -1, "end": 5, "quote": ""}))),
+        "anchor.start",
+    );
+    assert_invalid(
+        comment(Some(json!({"start": 0, "end": 5, "quote": "", "x": 1}))),
+        "anchor.x",
+    );
+    assert_invalid(
+        comment(Some(json!({"start": 6, "end": 5, "quote": ""}))),
+        "anchor.end",
+    );
+    // Only a comment carries an anchor.
+    h.publish("p", PageType::Options, options_data());
+    assert_invalid(
+        h.submit(
+            "p",
+            1,
+            AnswerKind::Message,
+            json!({"text": "x"}),
+            Some(anchor()),
+        ),
+        "anchor",
+    );
+    assert_invalid(
+        h.submit("p", 1, AnswerKind::Answer, options_answer(), Some(anchor())),
+        "anchor",
+    );
+    assert_invalid(
+        h.submit(
+            "p",
+            1,
+            AnswerKind::Message,
+            json!({"text": "x", "more": 1}),
+            None,
+        ),
+        "more",
+    );
+    assert_invalid(
+        h.submit("p", 1, AnswerKind::Message, json!({}), None),
+        "text",
+    );
+    assert_eq!(h.answer_count(), 0);
+}
+
+#[test]
+fn answer_over_32_kib_rejected() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let big = json!({"answers": {"q1": "a"}, "note": "n".repeat(32 * 1024)});
+    assert_too_large(
+        h.submit("p", 1, AnswerKind::Answer, big.clone(), None),
+        "bytes",
+    );
+    assert_eq!(h.answer_count(), 0);
+
+    // Size is checked before the version: a big answer to an old version is
+    // TooLarge, not StaleVersion.
+    h.publish("p", PageType::Options, options_data());
+    assert_too_large(h.submit("p", 1, AnswerKind::Answer, big, None), "bytes");
+
+    // Depth and node limits apply to answer data too.
+    let mut deep = json!(1);
+    for _ in 0..40 {
+        deep = Value::Array(vec![deep]);
+    }
+    assert_too_large(
+        h.submit(
+            "p",
+            2,
+            AnswerKind::Answer,
+            json!({"answers": {}, "note": deep}),
+            None,
+        ),
+        "depth",
+    );
+
+    // Just under the limit is fine.
+    let fits = json!({"answers": {"q1": "a"}, "note": "n".repeat(32 * 1024 - 40)});
+    assert!(fits.to_string().len() <= 32 * 1024);
+    h.submit("p", 2, AnswerKind::Answer, fits, None).unwrap();
+}
+
+#[test]
+fn answer_ids_must_exist_in_current_version() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, fixture("options"));
+    let answer = |data: Value| h.submit("p", 1, AnswerKind::Answer, data, None);
+    // Unknown question id.
+    assert_invalid(
+        answer(json!({"answers": {"secrets": "library", "order": "after", "zzz": "x"}})),
+        "answers[\"zzz\"]",
+    );
+    // Unknown option id.
+    assert_invalid(
+        answer(json!({"answers": {"secrets": "nope", "order": "after"}})),
+        "answers[\"secrets\"]",
+    );
+    // `other` names an unknown question.
+    assert_invalid(
+        answer(json!({"answers": {"secrets": "library", "order": "after"}, "other": {"zzz": "t"}})),
+        "other[\"zzz\"]",
+    );
+    answer(json!({"answers": {"secrets": "library", "order": "after"}})).unwrap();
+
+    // A question removed in version 2 is unknown there.
+    h.publish(
+        "p",
+        PageType::Options,
+        json!({"questions": [{"id": "order", "title": "Order", "options": [{"id": "after", "name": "After"}]}]}),
+    );
+    assert_invalid(
+        h.submit(
+            "p",
+            2,
+            AnswerKind::Answer,
+            json!({"answers": {"secrets": "library", "order": "after"}}),
+            None,
+        ),
+        "answers[\"secrets\"]",
+    );
+
+    h.publish("d", PageType::Decisions, fixture("decisions"));
+    assert_invalid(
+        h.submit(
+            "d",
+            1,
+            AnswerKind::Answer,
+            json!({"decisions": {"nope": {"choice": "Approve"}}}),
+            None,
+        ),
+        "decisions[\"nope\"]",
+    );
+
+    h.publish("dr", PageType::Draft, fixture("draft"));
+    let picks = first_picks(&fixture("draft"));
+    assert_invalid(
+        h.submit(
+            "dr",
+            1,
+            AnswerKind::Answer,
+            json!({"answers": picks, "drafts": {"nope": {"verdict": "skip", "edited": false}}}),
+            None,
+        ),
+        "drafts[\"nope\"]",
+    );
+    h.submit(
+        "dr",
+        1,
+        AnswerKind::Answer,
+        json!({"answers": picks, "drafts": {"pr": {"verdict": "change", "edited": true, "text": "t", "note": "n"}}}),
+        None,
+    )
+    .unwrap();
+
+    h.publish("pl", PageType::Plan, fixture("plan"));
+    let mut answers = first_picks(&fixture("plan"));
+    answers["nope"] = json!("x");
+    assert_invalid(
+        h.submit(
+            "pl",
+            1,
+            AnswerKind::Answer,
+            json!({"answers": answers, "verdict": "approve"}),
+            None,
+        ),
+        "answers[\"nope\"]",
+    );
+    assert_eq!(h.answer_count(), 2);
+}
+
+#[test]
+fn rejects_payload_that_does_not_match_type() {
+    let h = Home::new();
+    h.publish("d", PageType::Decisions, fixture("decisions"));
+    let answer = |data: Value| h.submit("d", 1, AnswerKind::Answer, data, None);
+    assert_invalid(answer(json!({})), "decisions");
+    assert_invalid(answer(json!({"answers": {"q1": "a"}})), "answers");
+    assert_invalid(answer(json!([])), "data");
+    assert_invalid(answer(json!({"decisions": []})), "decisions");
+    assert_invalid(
+        answer(json!({"decisions": {"delete-pvc": "Approve"}})),
+        "decisions[\"delete-pvc\"]",
+    );
+    assert_invalid(
+        answer(json!({"decisions": {"delete-pvc": {"choice": 1}}})),
+        "decisions[\"delete-pvc\"].choice",
+    );
+
+    h.publish("p", PageType::Options, options_data());
+    assert_invalid(
+        h.submit(
+            "p",
+            1,
+            AnswerKind::Answer,
+            json!({"answers": {"q1": 1}}),
+            None,
+        ),
+        "answers[\"q1\"]",
+    );
+    assert_invalid(
+        h.submit(
+            "p",
+            1,
+            AnswerKind::Answer,
+            json!({"answers": {"q1": "a"}, "verdict": "approve"}),
+            None,
+        ),
+        "verdict",
+    );
+    assert_invalid(
+        h.submit("p", 1, AnswerKind::Message, json!({"text": 5}), None),
+        "text",
+    );
+    assert_eq!(h.answer_count(), 0);
+}
+
+#[test]
+fn rejects_verdict_outside_allowed_values() {
+    let h = Home::new();
+    let plan = fixture("plan");
+    h.publish("pl", PageType::Plan, plan.clone());
+    let answers = first_picks(&plan);
+    let plan_answer = |verdict: Value| {
+        h.submit(
+            "pl",
+            1,
+            AnswerKind::Answer,
+            json!({"answers": answers, "verdict": verdict}),
+            None,
+        )
+    };
+    assert_invalid(plan_answer(json!("maybe")), "verdict");
+    assert_invalid(plan_answer(json!("skip")), "verdict");
+    assert_invalid(plan_answer(json!({"approve": null})), "verdict");
+    plan_answer(json!("changes")).unwrap();
+
+    let draft = fixture("draft");
+    h.publish("dr", PageType::Draft, draft.clone());
+    let picks = first_picks(&draft);
+    let draft_answer = |verdict: &str| {
+        h.submit(
+            "dr",
+            1,
+            AnswerKind::Answer,
+            json!({"answers": picks, "drafts": {"pr": {"verdict": verdict, "edited": false}}}),
+            None,
+        )
+    };
+    assert_invalid(draft_answer("approved"), "drafts[\"pr\"].verdict");
+    assert_invalid(draft_answer("changes"), "drafts[\"pr\"].verdict");
+    draft_answer("skip").unwrap();
+    assert_eq!(h.answer_count(), 2);
+}
+
+#[test]
+fn decision_choice_must_be_listed() {
+    let h = Home::new();
+    h.publish("d", PageType::Decisions, fixture("decisions"));
+    let all = |choice: &str| {
+        json!({"decisions": {
+            "delete-pvc": {"choice": choice},
+            "evidence": {"choice": "Approve"},
+            "split": {"choice": "Defer", "note": "later"},
+        }})
+    };
+    assert_invalid(
+        h.submit("d", 1, AnswerKind::Answer, all("Maybe"), None),
+        "decisions[\"delete-pvc\"].choice",
+    );
+    assert_invalid(
+        h.submit("d", 1, AnswerKind::Answer, all("approve"), None),
+        "decisions[\"delete-pvc\"].choice",
+    );
+    h.submit("d", 1, AnswerKind::Answer, all("Reject"), None)
+        .unwrap();
+
+    // Custom choices replace the defaults.
+    h.publish(
+        "c",
+        PageType::Decisions,
+        json!({"asks": [{"id": "x", "name": "X", "change": "c", "choices": ["Ship", "Hold"]}]}),
+    );
+    assert_invalid(
+        h.submit(
+            "c",
+            1,
+            AnswerKind::Answer,
+            json!({"decisions": {"x": {"choice": "Approve"}}}),
+            None,
+        ),
+        "decisions[\"x\"].choice",
+    );
+    h.submit(
+        "c",
+        1,
+        AnswerKind::Answer,
+        json!({"decisions": {"x": {"choice": "Hold"}}}),
+        None,
+    )
+    .unwrap();
+}
+
+#[test]
+fn other_refused_when_question_disallows_it() {
+    let h = Home::new();
+    h.publish(
+        "p",
+        PageType::Options,
+        json!({"questions": [
+            {"id": "closed", "title": "C", "other": false, "options": [{"id": "a", "name": "A"}]},
+            {"id": "open", "title": "O", "options": [{"id": "a", "name": "A"}]},
+        ]}),
+    );
+    assert_invalid(
+        h.submit(
+            "p",
+            1,
+            AnswerKind::Answer,
+            json!({"answers": {"closed": "a", "open": "a"}, "other": {"closed": "mine"}}),
+            None,
+        ),
+        "other[\"closed\"]",
+    );
+    // `other` defaults to allowed, and Other text alone answers a question.
+    h.submit(
+        "p",
+        1,
+        AnswerKind::Answer,
+        json!({"answers": {"closed": "a"}, "other": {"open": "mine"}, "note": "n"}),
+        None,
+    )
+    .unwrap();
+    // Plan questions follow the same rule.
+    h.publish(
+        "pl",
+        PageType::Plan,
+        json!({"sections": [], "questions": [{"id": "q", "title": "Q", "other": false, "options": [{"id": "a", "name": "A"}]}]}),
+    );
+    assert_invalid(
+        h.submit(
+            "pl",
+            1,
+            AnswerKind::Answer,
+            json!({"answers": {"q": "a"}, "other": {"q": "x"}, "verdict": "approve"}),
+            None,
+        ),
+        "other[\"q\"]",
+    );
+}
+
+#[test]
+fn unanswered_required_question_refused_unless_allow_partial() {
+    let h = Home::new();
+    h.publish(
+        "p",
+        PageType::Options,
+        json!({"questions": [
+            {"id": "must", "title": "M", "options": [{"id": "a", "name": "A"}]},
+            {"id": "may", "title": "O", "optional": true, "options": [{"id": "a", "name": "A"}]},
+        ]}),
+    );
+    assert_invalid(
+        h.submit(
+            "p",
+            1,
+            AnswerKind::Answer,
+            json!({"answers": {"may": "a"}}),
+            None,
+        ),
+        "answers[\"must\"]",
+    );
+    h.submit(
+        "p",
+        1,
+        AnswerKind::Answer,
+        json!({"answers": {"must": "a"}}),
+        None,
+    )
+    .unwrap();
+
+    // Every ask must be decided...
+    h.publish("d", PageType::Decisions, fixture("decisions"));
+    let some = json!({"decisions": {"delete-pvc": {"choice": "Approve"}}});
+    assert_invalid(
+        h.submit("d", 1, AnswerKind::Answer, some.clone(), None),
+        "decisions[\"evidence\"]",
+    );
+    // ...unless the page sets allowPartial.
+    let mut partial = fixture("decisions");
+    partial["allowPartial"] = json!(true);
+    h.publish("dp", PageType::Decisions, partial);
+    h.submit("dp", 1, AnswerKind::Answer, some, None).unwrap();
+    h.submit("dp", 1, AnswerKind::Answer, json!({"decisions": {}}), None)
+        .unwrap();
+
+    // Plan and draft questions are required too.
+    h.publish(
+        "pl",
+        PageType::Plan,
+        json!({"sections": [], "questions": [{"id": "q", "title": "Q", "options": [{"id": "a", "name": "A"}]}]}),
+    );
+    assert_invalid(
+        h.submit(
+            "pl",
+            1,
+            AnswerKind::Answer,
+            json!({"answers": {}, "verdict": "approve"}),
+            None,
+        ),
+        "answers[\"q\"]",
+    );
+    h.publish("dr", PageType::Draft, fixture("draft"));
+    let qid = fixture("draft")["questions"][0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_invalid(
+        h.submit("dr", 1, AnswerKind::Answer, json!({"drafts": {}}), None),
+        &format!("answers[{qid:?}]"),
+    );
+}
+
+#[test]
+fn comment_kind_only_on_report_pages() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    h.publish("r", PageType::Report, fixture("report"));
+    for (page, page_type) in [
+        ("d", PageType::Decisions),
+        ("c", PageType::Checks),
+        ("w", PageType::Work),
+    ] {
+        let data = match page_type {
+            PageType::Decisions => fixture("decisions"),
+            _ => json!({}),
+        };
+        h.publish(page, page_type, data);
+    }
+    for page in ["p", "d", "c", "w"] {
+        assert_invalid(
+            h.submit(
+                page,
+                1,
+                AnswerKind::Comment,
+                json!({"text": "x"}),
+                Some(anchor()),
+            ),
+            "kind",
+        );
+    }
+    assert_eq!(h.answer_count(), 0);
+    h.submit(
+        "r",
+        1,
+        AnswerKind::Comment,
+        json!({"text": "x"}),
+        Some(anchor()),
+    )
+    .unwrap();
+}
+
+#[test]
+fn answer_kind_to_checks_page_is_refused() {
+    let h = Home::new();
+    h.publish("c", PageType::Checks, fixture("checks"));
+    h.publish("w", PageType::Work, fixture("work"));
+    h.publish("r", PageType::Report, fixture("report"));
+    for page in ["c", "w", "r"] {
+        assert_invalid(
+            h.submit(page, 1, AnswerKind::Answer, options_answer(), None),
+            "kind",
+        );
+    }
+    assert_eq!(h.answer_count(), 0);
+    // A message is accepted on any page type.
+    for page in ["c", "w", "r"] {
+        h.message(page, 1, true);
+    }
+}
+
+#[test]
+fn made_ms_is_set_by_the_service() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let before = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    h.message("p", 1, false);
+    let view = &h.store.answers_for_page(&pid("p")).unwrap()[0];
+    assert!(
+        view.made_ms >= before,
+        "made_ms comes from the service clock"
+    );
+    assert!(!view.made_by_person);
+}
+
+// ---------------------------------------------------------------------------
+// Claims
+
+#[test]
+fn claim_orders_by_seq() {
+    let h = Home::new();
+    h.publish("p1", PageType::Options, options_data());
+    h.publish("p2", PageType::Options, options_data());
+    h.publish_full("pb", PageType::Options, options_data(), None, SESSION_B);
+    let mut mine = Vec::new();
+    for page in ["p2", "p1", "p2", "pb", "p1", "p2"] {
+        let id = h.message(page, 1, true);
+        if page != "pb" {
+            mine.push(id);
+        }
+    }
+
+    let first = h.store.claim(&session(SESSION_A), 2, NOW).unwrap();
+    assert_eq!(first.iter().map(|c| c.id).collect::<Vec<_>>(), mine[..2]);
+    let rest = h.store.claim(&session(SESSION_A), 10, NOW).unwrap();
+    assert_eq!(rest.iter().map(|c| c.id).collect::<Vec<_>>(), mine[2..]);
+    assert!(h.claim_ids(SESSION_A, 10, NOW).is_empty());
+    assert!(h.claim_ids(SESSION_A, 0, NOW).is_empty());
+
+    // Each row has its own well-formed token and a 30 s lease.
+    let mut tokens: Vec<String> = first
+        .iter()
+        .chain(&rest)
+        .map(|c| c.token.0.clone())
+        .collect();
+    assert!(tokens.iter().all(|t| is_lower_hex_128(t)), "{tokens:?}");
+    tokens.sort();
+    tokens.dedup();
+    assert_eq!(tokens.len(), mine.len());
+    for c in first.iter().chain(&rest) {
+        assert_eq!(h.lease(c.id), Some(NOW + LEASE_MS));
+        assert_eq!(c.page.as_str().chars().next(), Some('p'));
+        assert_eq!(c.kind, AnswerKind::Message);
+        assert_eq!(c.data, json!({"text": "hello"}));
+        assert!(c.made_by_person);
+    }
+
+    // Session B sees only its own page.
+    let b = h.store.claim(&session(SESSION_B), 10, NOW).unwrap();
+    assert_eq!(b.len(), 1);
+    assert_eq!(b[0].page, pid("pb"));
+}
+
+#[test]
+fn late_ack_after_reclaim_is_refused() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let id = h.message("p", 1, true);
+    let old = h.claim_tokens(SESSION_A, NOW);
+    assert_eq!(h.store.expire_leases(NOW + LEASE_MS).unwrap(), 1);
+    let new = h.claim_tokens(SESSION_A, NOW + LEASE_MS + 1);
+    assert_eq!(new[0].0, id);
+    assert_ne!(new[0].1, old[0].1);
+
+    let r = h.store.ack(&old).unwrap();
+    assert_eq!(code(&r[0].1), "lease_lost");
+    let r = h.store.renew(&old, NOW + LEASE_MS + 2).unwrap();
+    assert_eq!(code(&r[0].1), "lease_lost");
+    assert_eq!(h.status(id), AnswerStatus::Claimed);
+    assert_eq!(h.token(id).as_deref(), Some(new[0].1.0.as_str()));
+
+    let r = h.store.ack(&new).unwrap();
+    assert_eq!(code(&r[0].1), "ok");
+    assert_eq!(h.status(id), AnswerStatus::Taken);
+    // Once taken, the old claimer's late ack is still refused.
+    let r = h.store.ack(&old).unwrap();
+    assert_eq!(code(&r[0].1), "lease_lost");
+}
+
+#[test]
+fn stale_release_does_not_free_new_claim() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let id = h.message("p", 1, true);
+    let old = h.claim_tokens(SESSION_A, NOW);
+    h.store.expire_leases(NOW + LEASE_MS).unwrap();
+    let new = h.claim_tokens(SESSION_A, NOW + LEASE_MS);
+
+    let r = h.store.release(&old).unwrap();
+    assert_eq!(code(&r[0].1), "lease_lost");
+    assert_eq!(h.status(id), AnswerStatus::Claimed);
+    assert!(h.claim_ids(SESSION_A, 10, NOW + LEASE_MS).is_empty());
+    assert_eq!(code(&h.store.ack(&new).unwrap()[0].1), "ok");
+}
+
+#[test]
+fn renew_extends_lease() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let id = h.message("p", 1, true);
+    let claim = h.claim_tokens(SESSION_A, NOW);
+    let r = h.store.renew(&claim, NOW + 20_000).unwrap();
+    assert_eq!(code(&r[0].1), "ok");
+    assert_eq!(h.lease(id), Some(NOW + 20_000 + LEASE_MS));
+
+    // The original lease end passes without effect.
+    assert_eq!(h.store.expire_leases(NOW + LEASE_MS).unwrap(), 0);
+    assert_eq!(h.status(id), AnswerStatus::Claimed);
+    // The renewed one does not.
+    assert_eq!(h.store.expire_leases(NOW + 20_000 + LEASE_MS).unwrap(), 1);
+    assert_eq!(h.status(id), AnswerStatus::Held);
+}
+
+#[test]
+fn expired_lease_returns_to_held() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let id = h.message("p", 1, true);
+    let taken = h.message("p", 1, true);
+    let set_aside = h.message("p", 1, true);
+    let claims = h.claim_tokens(SESSION_A, NOW);
+    h.store.ack(&claims[1..2]).unwrap();
+    h.store.set_aside(&[set_aside], "r", NOW).unwrap();
+
+    assert_eq!(h.store.expire_leases(NOW + LEASE_MS - 1).unwrap(), 0);
+    assert_eq!(h.status(id), AnswerStatus::Claimed);
+    assert_eq!(h.store.expire_leases(NOW + LEASE_MS).unwrap(), 1);
+    assert_eq!(h.status(id), AnswerStatus::Held);
+    assert_eq!(h.token(id), None);
+    assert_eq!(h.lease(id), None);
+    assert_eq!(h.status(taken), AnswerStatus::Taken);
+    assert_eq!(h.status(set_aside), AnswerStatus::SetAside);
+    assert_eq!(h.claim_ids(SESSION_A, 10, NOW + LEASE_MS), vec![id]);
+}
+
+#[test]
+fn batch_ack_with_one_lost_lease_acks_the_rest() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let a1 = h.message("p", 1, true);
+    let a2 = h.message("p", 1, true);
+    let a3 = h.message("p", 1, true);
+    let first = h.claim_tokens(SESSION_A, NOW); // all three
+    assert_eq!(first.len(), 3);
+    // a2's claim is lost: released by someone with its token, then reclaimed.
+    h.store.release(&first[1..2]).unwrap();
+    let reclaimed = h.claim_tokens(SESSION_A, NOW + 1);
+    assert_eq!(reclaimed[0].0, a2);
+
+    let unknown = AnswerId(ulid::Ulid::generate());
+    let mut batch = first.clone();
+    batch.push((unknown, ClaimToken(FOREIGN_TOKEN.into())));
+    let r = h.store.ack(&batch).unwrap();
+    let got: Vec<(AnswerId, &str)> = r.iter().map(|(id, res)| (*id, code(res))).collect();
+    assert_eq!(
+        got,
+        vec![
+            (a1, "ok"),
+            (a2, "lease_lost"),
+            (a3, "ok"),
+            (unknown, "not_found")
+        ]
+    );
+    assert_eq!(h.status(a1), AnswerStatus::Taken);
+    assert_eq!(h.status(a2), AnswerStatus::Claimed);
+    assert_eq!(h.status(a3), AnswerStatus::Taken);
+
+    // Renew and release report per item the same way.
+    let r = h
+        .store
+        .renew(&[first[1].clone(), reclaimed[0].clone()], NOW + 2)
+        .unwrap();
+    assert_eq!(code(&r[0].1), "lease_lost");
+    assert_eq!(code(&r[1].1), "ok");
+    let r = h
+        .store
+        .release(&[first[0].clone(), reclaimed[0].clone()])
+        .unwrap();
+    assert_eq!(code(&r[0].1), "lease_lost");
+    assert_eq!(code(&r[1].1), "ok");
+    assert_eq!(h.status(a2), AnswerStatus::Held);
+}
+
+#[test]
+fn takeover_repoints_held_answers() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let claimed = h.message("p", 1, true);
+    let claimed_late = h.message("p", 1, true);
+    let held = h.message("p", 1, true);
+    // A claims the first two, then B takes the page over.
+    let a_claims = h.store.claim(&session(SESSION_A), 2, NOW).unwrap();
+    assert_eq!(
+        a_claims.iter().map(|c| c.id).collect::<Vec<_>>(),
+        vec![claimed, claimed_late]
+    );
+    h.publish_full("p", PageType::Options, options_data(), None, SESSION_B);
+
+    // Held answers follow the page at once; claimed ones stay A's claims.
+    assert_eq!(h.store.held_count(&session(SESSION_A)).unwrap(), 0);
+    assert_eq!(h.store.held_count(&session(SESSION_B)).unwrap(), 1);
+    assert!(h.claim_ids(SESSION_A, 10, NOW + 1).is_empty());
+    assert_eq!(h.claim_ids(SESSION_B, 10, NOW + 1), vec![held]);
+
+    // A's ack with its token still takes the first claimed answer.
+    let r = h
+        .store
+        .ack(&[(claimed, a_claims[0].token.clone())])
+        .unwrap();
+    assert_eq!(code(&r[0].1), "ok");
+    assert_eq!(h.status(claimed), AnswerStatus::Taken);
+
+    // The other one's lease runs out: it returns to Held under B.
+    h.store.expire_leases(NOW + LEASE_MS).unwrap();
+    assert_eq!(h.status(claimed_late), AnswerStatus::Held);
+    assert!(h.claim_ids(SESSION_A, 10, NOW + LEASE_MS).is_empty());
+    let b = h
+        .store
+        .claim(&session(SESSION_B), 10, NOW + LEASE_MS)
+        .unwrap();
+    assert_eq!(
+        b.iter().map(|c| c.id).collect::<Vec<_>>(),
+        vec![claimed_late]
+    );
+    // A's old token no longer works; B's does.
+    let r = h
+        .store
+        .ack(&[(claimed_late, a_claims[1].token.clone())])
+        .unwrap();
+    assert_eq!(code(&r[0].1), "lease_lost");
+    let r = h.store.ack(&[(claimed_late, b[0].token.clone())]).unwrap();
+    assert_eq!(code(&r[0].1), "ok");
+}
+
+// ---------------------------------------------------------------------------
+// The unattended claim filter (an authorization gate)
+
+/// One page with a person's confirmation at `CONFIRMED` and a Stop at
+/// `STOPPED`, and answers made at chosen times.
+const CONFIRMED: i64 = 2_000;
+const STOPPED: i64 = 3_000;
+
+#[test]
+fn open_run_filters_claim_to_confirmed_person_made_answers() {
+    let h = Home::new();
+    // `ok` is confirmed at its current version and stopped at STOPPED.
+    h.publish("ok", PageType::Options, options_data());
+    h.publish("ok", PageType::Options, options_data());
+    h.confirm("ok", Some(2), Some(CONFIRMED));
+    h.stop("ok", STOPPED);
+    // `nostop` is confirmed and never stopped.
+    h.publish("nostop", PageType::Options, options_data());
+    h.confirm("nostop", Some(1), Some(CONFIRMED));
+    // `old` was confirmed at version 1, then republished.
+    h.publish("old", PageType::Options, options_data());
+    h.confirm("old", Some(1), Some(CONFIRMED));
+    h.publish("old", PageType::Options, options_data());
+    // `unconfirmed` never was; `noms` has a version but no time.
+    h.publish("unconfirmed", PageType::Options, options_data());
+    h.publish("noms", PageType::Options, options_data());
+    h.confirm("noms", Some(1), None);
+    // `future` is confirmed at a version beyond its current one.
+    h.publish("future", PageType::Options, options_data());
+    h.confirm("future", Some(2), Some(CONFIRMED));
+
+    let at = |page: &str, version: u32, ms: i64, person: bool| {
+        let id = h.message(page, version, person);
+        h.set_made_ms(id, ms);
+        id
+    };
+    let pass_ok = at("ok", 2, STOPPED + 1, true);
+    let pass_ok_old_version = at("ok", 1, STOPPED + 5, true);
+    let pass_nostop = at("nostop", 1, CONFIRMED + 1, true);
+    let blocked = [
+        at("ok", 2, STOPPED + 2, false),       // agent-made
+        at("ok", 2, CONFIRMED - 1, true),      // before confirmation
+        at("ok", 2, CONFIRMED, true),          // at confirmation, not after
+        at("ok", 2, CONFIRMED + 1, true),      // after confirmation, before Stop
+        at("ok", 2, STOPPED, true),            // at Stop, not after
+        at("nostop", 1, CONFIRMED, true),      // at confirmation
+        at("nostop", 1, CONFIRMED + 9, false), // agent-made
+        at("old", 2, STOPPED + 1, true),       // confirmed version isn't current
+        at("unconfirmed", 1, STOPPED + 1, true),
+        at("noms", 1, STOPPED + 1, true),
+        at("future", 1, STOPPED + 1, true),
+    ];
+    // A person's Answer-kind answer passes the same way.
+    let pass_answer = h
+        .submit("ok", 2, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    h.set_made_ms(pass_answer, STOPPED + 10);
+    // Another session's answers are never this session's to take.
+    h.publish_full("theirs", PageType::Options, options_data(), None, SESSION_B);
+    h.confirm("theirs", Some(1), Some(CONFIRMED));
+    let theirs = at("theirs", 1, STOPPED + 1, true);
+
+    h.open_run(SESSION_A);
+    // A small max still reaches past the blocked answers.
+    let first = h.claim_ids(SESSION_A, 1, NOW);
+    assert_eq!(first, vec![pass_ok]);
+    let rest = h.claim_ids(SESSION_A, 100, NOW);
+    assert_eq!(rest, vec![pass_ok_old_version, pass_nostop, pass_answer]);
+    assert!(h.claim_ids(SESSION_A, 100, NOW).is_empty());
+
+    // Everything else stays Held, untouched.
+    for id in blocked {
+        assert_eq!(h.status(id), AnswerStatus::Held, "{id}");
+        assert_eq!(h.token(id), None);
+    }
+    assert_eq!(
+        h.store.held_count(&session(SESSION_A)).unwrap(),
+        blocked.len()
+    );
+
+    // B has no open run, so its claim is not filtered; A's run doesn't reach it.
+    assert_eq!(h.claim_ids(SESSION_B, 100, NOW), vec![theirs]);
+
+    // A run that has ended no longer filters.
+    h.raw()
+        .execute("UPDATE runs SET ended_ms = 1, outcome = 'done'", [])
+        .unwrap();
+    let mut all = h.claim_ids(SESSION_A, 100, NOW);
+    all.sort();
+    let mut want = blocked.to_vec();
+    want.sort();
+    assert_eq!(all, want);
+}
+
+#[test]
+fn open_run_of_other_session_does_not_filter() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let id = h.message("p", 1, false);
+    h.open_run(SESSION_B);
+    assert_eq!(h.claim_ids(SESSION_A, 10, NOW), vec![id]);
+}
+
+#[test]
+fn close_open_runs_lifts_the_filter() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let agent = h.message("p", 1, false);
+    let person = h.message("p", 1, true);
+    h.open_run(SESSION_A);
+    h.open_run(SESSION_B);
+    assert!(h.claim_ids(SESSION_A, 10, NOW).is_empty());
+
+    assert_eq!(h.store.close_open_runs(NOW).unwrap(), 2);
+    let runs: Vec<(Option<i64>, Option<String>)> = h
+        .raw()
+        .prepare("SELECT ended_ms, outcome FROM runs")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(runs, vec![(Some(NOW), Some("service-restarted".into())); 2]);
+    assert_eq!(h.claim_ids(SESSION_A, 10, NOW), vec![agent, person]);
+
+    // Closed runs are left alone the next time.
+    assert_eq!(h.store.close_open_runs(NOW + 5).unwrap(), 0);
+    let ended: Option<i64> = h
+        .raw()
+        .query_row("SELECT max(ended_ms) FROM runs", [], |r| r.get(0))
+        .optional()
+        .unwrap()
+        .flatten();
+    assert_eq!(ended, Some(NOW));
+}
+
+// ---------------------------------------------------------------------------
+// Read side
+
+#[test]
+fn held_count_ignores_claimed() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    for _ in 0..3 {
+        h.message("p", 1, true);
+    }
+    assert_eq!(h.store.held_count(&session(SESSION_A)).unwrap(), 3);
+    h.claim_ids(SESSION_A, 1, NOW);
+    assert_eq!(h.store.held_count(&session(SESSION_A)).unwrap(), 2);
+    assert_eq!(h.store.held_count(&session(SESSION_B)).unwrap(), 0);
+}
+
+#[test]
+fn held_summary_lists_pages_with_held_answers() {
+    let h = Home::new();
+    for page in ["p1", "p2", "p3"] {
+        h.publish(page, PageType::Options, options_data());
+    }
+    h.publish_full("pb", PageType::Options, options_data(), None, SESSION_B);
+    let done = h.message("p3", 1, true);
+    h.message("pb", 1, true);
+    let claims = h.claim_tokens(SESSION_A, NOW);
+    assert_eq!(claims[0].0, done);
+    h.store.ack(&claims).unwrap();
+    h.message("p2", 1, true);
+    h.message("p1", 1, true);
+    h.message("p2", 1, true);
+
+    let summary = h.store.held_summary(&session(SESSION_A)).unwrap();
+    assert_eq!(summary.count, 3);
+    assert_eq!(summary.pages, vec![pid("p2"), pid("p1")]);
+    assert_eq!(
+        summary.count,
+        h.store.held_count(&session(SESSION_A)).unwrap()
+    );
+    let empty = h.store.held_summary(&session("nobody")).unwrap();
+    assert_eq!(empty.count, 0);
+    assert!(empty.pages.is_empty());
+}
+
+#[test]
+fn answers_for_page_lists_every_status() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let claimed = h.message("p", 1, false);
+    let taken = h
+        .submit("p", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    let aside = h.message("p", 1, true);
+    let claims = h.claim_tokens(SESSION_A, NOW);
+    h.store.ack(&claims[1..2]).unwrap();
+    h.store.set_aside(&[aside], "not needed", NOW + 7).unwrap();
+    let held = h.message("p", 1, true);
+
+    let views = h.store.answers_for_page(&pid("p")).unwrap();
+    let got: Vec<(AnswerId, AnswerStatus)> = views.iter().map(|v| (v.id, v.status)).collect();
+    assert_eq!(
+        got,
+        vec![
+            (claimed, AnswerStatus::Claimed),
+            (taken, AnswerStatus::Taken),
+            (aside, AnswerStatus::SetAside),
+            (held, AnswerStatus::Held),
+        ]
+    );
+    assert!(!views[0].made_by_person);
+    assert_eq!(views[1].kind, AnswerKind::Answer);
+    assert_eq!(views[1].data, options_answer());
+    assert!(views[1].taken_ms.is_some());
+    assert_eq!(views[2].set_aside_ms, Some(NOW + 7));
+    assert_eq!(views[2].set_aside_reason.as_deref(), Some("not needed"));
+    assert_eq!(views[3].anchor, None);
+
+    // No claim token ever leaves the store in a view.
+    let text = serde_json::to_string(&views).unwrap();
+    for (_, token) in &claims {
+        assert!(!text.contains(&token.0));
+    }
+    assert!(!text.contains("token"));
+    assert!(!text.contains("lease"));
+
+    assert!(matches!(
+        h.store.answers_for_page(&pid("nope")),
+        Err(Error::NotFound)
+    ));
+}
+
+#[test]
+fn waiting_on_you_ignores_messages_closed_pages_and_nonquestion_types() {
+    let h = Home::new();
+    // Listed: open question pages with nothing, or only messages or
+    // agent-made answers, or a person's answer to an older version only.
+    h.publish("open", PageType::Options, options_data());
+    h.publish("dec", PageType::Decisions, fixture("decisions"));
+    h.publish("plan", PageType::Plan, fixture("plan"));
+    h.publish("draft", PageType::Draft, fixture("draft"));
+    h.publish("msg", PageType::Options, options_data());
+    h.message("msg", 1, true);
+    h.publish("agent", PageType::Options, options_data());
+    h.submit_with(
+        "agent",
+        1,
+        AnswerKind::Answer,
+        "c",
+        options_answer(),
+        None,
+        false,
+    )
+    .unwrap();
+    h.publish("old", PageType::Options, options_data());
+    h.submit("old", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    h.publish("old", PageType::Options, options_data());
+    // Not listed: closed, answered by a person, or not a question type.
+    h.publish_full(
+        "closed",
+        PageType::Options,
+        options_data(),
+        Some(json!({"closed": true})),
+        SESSION_A,
+    );
+    h.publish("answered", PageType::Options, options_data());
+    h.submit("answered", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    h.publish("checks", PageType::Checks, fixture("checks"));
+    h.publish("work", PageType::Work, fixture("work"));
+    h.publish("report", PageType::Report, fixture("report"));
+    h.message("report", 1, true);
+    // A person's answer counts whatever became of it.
+    h.publish_full("taken", PageType::Options, options_data(), None, SESSION_B);
+    h.submit("taken", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    let claims = h.claim_tokens(SESSION_B, NOW);
+    h.store.ack(&claims).unwrap();
+
+    let mut listed: Vec<String> = h
+        .store
+        .waiting_on_you()
+        .unwrap()
+        .into_iter()
+        .map(|p| p.id.0)
+        .collect();
+    listed.sort();
+    assert_eq!(
+        listed,
+        ["agent", "dec", "draft", "msg", "old", "open", "plan"]
+    );
+
+    // Closing a page by patch takes it off; a new version brings it back.
+    h.store
+        .patch_state(&pid("open"), json!({"closed": true}), None)
+        .unwrap();
+    assert!(
+        !h.store
+            .waiting_on_you()
+            .unwrap()
+            .iter()
+            .any(|p| p.id == pid("open"))
+    );
+    h.publish("open", PageType::Options, options_data());
+    let open = h
+        .store
+        .waiting_on_you()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id == pid("open"))
+        .unwrap();
+    assert_eq!(open.version, 2);
+    assert!(!open.closed);
+}
+
+#[test]
+fn prune_removes_only_old_taken_and_set_aside() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let ids: Vec<AnswerId> = (0..6).map(|_| h.message("p", 1, true)).collect();
+    let [old_taken, new_taken, old_aside, new_aside, held, claimed] = ids[..] else {
+        unreachable!()
+    };
+    let claims = h.claim_tokens(SESSION_A, NOW);
+    h.store.ack(&claims[0..2]).unwrap();
+    h.store.release(&claims[4..5]).unwrap();
+    let base = NOW + 10 * KEEP_FINISHED_MS;
+    let raw = h.raw();
+    for (id, ms) in [
+        (old_taken, base - KEEP_FINISHED_MS - 1),
+        (new_taken, base - KEEP_FINISHED_MS),
+    ] {
+        raw.execute(
+            "UPDATE answers SET taken_ms = ?2 WHERE id = ?1",
+            params![id.to_string(), ms],
+        )
+        .unwrap();
+    }
+    h.store
+        .set_aside(&[old_aside], "old", base - KEEP_FINISHED_MS - 1)
+        .unwrap();
+    h.store
+        .set_aside(&[new_aside], "new", base - KEEP_FINISHED_MS)
+        .unwrap();
+    // Held and claimed answers are never pruned, however old.
+    h.set_made_ms(held, 0);
+    h.set_made_ms(claimed, 0);
+
+    assert_eq!(h.store.prune(base).unwrap(), 2);
+    let left: Vec<AnswerId> = h
+        .store
+        .answers_for_page(&pid("p"))
+        .unwrap()
+        .into_iter()
+        .map(|v| v.id)
+        .collect();
+    assert_eq!(left, vec![new_taken, new_aside, held, claimed]);
+    assert_eq!(h.status(claimed), AnswerStatus::Claimed);
+    assert_eq!(h.store.prune(base).unwrap(), 0);
+
+    // Pruning old page versions never deletes answers.
+    for _ in 0..11 {
+        h.publish("p", PageType::Options, options_data());
+    }
+    assert_eq!(h.store.answers_for_page(&pid("p")).unwrap().len(), 4);
+}

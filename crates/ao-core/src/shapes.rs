@@ -1,5 +1,6 @@
-//! Per-type page shapes, adapted from the owner's it-pages patterns, and the
-//! checks every page write goes through.
+//! Per-type page shapes and answer payloads, adapted from the owner's
+//! it-pages patterns, and the checks every page write and answer submit goes
+//! through.
 //!
 //! Version data and live state have separate shapes. Every check refuses
 //! with `TooLarge{what}` for a limit or `InvalidData{path}` for a shape
@@ -18,7 +19,7 @@ use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde_json::{Map, Value};
 
 use crate::error::Error;
-use crate::model::PageType;
+use crate::model::{AnswerKind, PageType};
 
 /// Largest page data or page state, as compact JSON text.
 pub const MAX_BYTES: usize = 512 * 1024;
@@ -106,9 +107,13 @@ pub fn check_structure(value: &Value) -> Result<(), Error> {
 /// Checks depth, node count and size, and returns the compact JSON text to
 /// store.
 pub fn encode(value: &Value) -> Result<String, Error> {
+    encode_within(value, MAX_BYTES)
+}
+
+fn encode_within(value: &Value, max_bytes: usize) -> Result<String, Error> {
     check_structure(value)?;
     let text = value.to_string();
-    if text.len() > MAX_BYTES {
+    if text.len() > max_bytes {
         return Err(Error::TooLarge { what: "bytes" });
     }
     Ok(text)
@@ -525,6 +530,265 @@ pub fn parse_state(page_type: PageType, value: &Value) -> Result<PageState, Erro
         PageState::Report(_) => {}
     }
     Ok(state)
+}
+
+// ---------------------------------------------------------------------------
+// Answers
+
+/// Largest answer data, and largest comment anchor, as compact JSON text.
+pub const MAX_ANSWER_BYTES: usize = 32 * 1024;
+/// Longest message or comment text, in characters.
+pub const MAX_TEXT_CHARS: usize = 4_000;
+/// Longest quote in a comment's anchor, in characters.
+pub const MAX_QUOTE_CHARS: usize = 500;
+
+/// Answer-payload fields whose keys are question, ask or draft ids. Error
+/// paths bracket those keys: `answers["q1"]`, `decisions["a"].choice`.
+const ANSWER_MAPS: &[&str] = &["answers", "other", "decisions", "drafts"];
+
+/// Question id to option id, or question id to Other text.
+pub type Picks = BTreeMap<String, String>;
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct OptionsAnswer {
+    pub answers: Picks,
+    #[serde(default)]
+    pub other: Picks,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct Decision {
+    pub choice: String,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct DecisionsAnswer {
+    pub decisions: BTreeMap<String, Decision>,
+}
+
+string_choice!(PlanVerdict {
+    Approve => "approve",
+    Changes => "changes",
+});
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct PlanAnswer {
+    pub answers: Picks,
+    #[serde(default)]
+    pub other: Picks,
+    pub verdict: PlanVerdict,
+    pub note: Option<String>,
+}
+
+string_choice!(DraftVerdict {
+    Approve => "approve",
+    Change => "change",
+    Skip => "skip",
+});
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct DraftReview {
+    pub verdict: DraftVerdict,
+    pub edited: bool,
+    pub text: Option<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct DraftAnswer {
+    #[serde(default)]
+    pub answers: Picks,
+    #[serde(default)]
+    pub other: Picks,
+    pub drafts: BTreeMap<String, DraftReview>,
+}
+
+/// The payload of a message or a comment.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct TextAnswer {
+    pub text: String,
+}
+
+/// Where a comment sits: character offsets into the report's text content,
+/// plus the quoted text.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct Anchor {
+    pub start: u64,
+    pub end: u64,
+    pub quote: String,
+}
+
+objects_only!(
+    OptionsAnswer,
+    Decision,
+    DecisionsAnswer,
+    PlanAnswer,
+    DraftReview,
+    DraftAnswer,
+    TextAnswer,
+    Anchor,
+);
+
+/// Submit rule 2, the size limits: answer data and anchor within 32 KiB
+/// (and the JSON depth and node limits), message and comment text within
+/// 4,000 characters, and an anchor's quote within 500. Returns the compact
+/// JSON text of the data and the anchor.
+pub fn encode_answer(
+    kind: AnswerKind,
+    data: &Value,
+    anchor: Option<&Value>,
+) -> Result<(String, Option<String>), Error> {
+    let data_text = encode_within(data, MAX_ANSWER_BYTES)?;
+    let anchor_text = anchor
+        .map(|a| encode_within(a, MAX_ANSWER_BYTES))
+        .transpose()?;
+    let too_long = |v: Option<&Value>, max: usize| {
+        v.and_then(Value::as_str)
+            .is_some_and(|t| t.chars().count() > max)
+    };
+    if kind != AnswerKind::Answer && too_long(data.get("text"), MAX_TEXT_CHARS) {
+        return Err(Error::TooLarge { what: "bytes" });
+    }
+    if kind == AnswerKind::Comment && too_long(anchor.and_then(|a| a.get("quote")), MAX_QUOTE_CHARS)
+    {
+        return Err(Error::TooLarge { what: "bytes" });
+    }
+    Ok((data_text, anchor_text))
+}
+
+/// Submit rule 4: the kind is allowed on the page type, and the payload
+/// (and a comment's anchor) has the kind's shape. An `Answer` is also
+/// checked against `version_data`, the version it answers: its ids exist
+/// there, a decision's choice is offered, Other text is allowed, and every
+/// required question (and ask, unless `allowPartial`) is answered.
+pub fn check_answer(
+    page_type: PageType,
+    version_data: &Value,
+    kind: AnswerKind,
+    data: &Value,
+    anchor: Option<&Value>,
+) -> Result<(), Error> {
+    let allowed = match kind {
+        AnswerKind::Answer => matches!(
+            page_type,
+            PageType::Options | PageType::Decisions | PageType::Plan | PageType::Draft
+        ),
+        AnswerKind::Message => true,
+        AnswerKind::Comment => page_type == PageType::Report,
+    };
+    if !allowed {
+        return Err(invalid("kind".into()));
+    }
+    if anchor.is_some() != (kind == AnswerKind::Comment) {
+        return Err(invalid("anchor".into()));
+    }
+
+    match kind {
+        AnswerKind::Message => {
+            typed::<TextAnswer>(data, "data", &[])?;
+        }
+        AnswerKind::Comment => {
+            typed::<TextAnswer>(data, "data", &[])?;
+            let anchor = anchor.ok_or_else(|| invalid("anchor".into()))?;
+            let anchor: Anchor = typed(anchor, "anchor", &[]).map_err(|e| match e {
+                Error::InvalidData { path } if path != "anchor" => {
+                    invalid(format!("anchor.{path}"))
+                }
+                other => other,
+            })?;
+            if anchor.start > anchor.end {
+                return Err(invalid("anchor.end".into()));
+            }
+        }
+        AnswerKind::Answer => match parse_data(page_type, version_data)? {
+            PageData::Options(page) => {
+                let a: OptionsAnswer = typed(data, "data", ANSWER_MAPS)?;
+                check_picks(&page.questions, &a.answers, &a.other)?;
+            }
+            PageData::Decisions(page) => {
+                let a: DecisionsAnswer = typed(data, "data", ANSWER_MAPS)?;
+                check_decisions(&page, &a)?;
+            }
+            PageData::Plan(page) => {
+                let a: PlanAnswer = typed(data, "data", ANSWER_MAPS)?;
+                check_picks(&page.questions, &a.answers, &a.other)?;
+            }
+            PageData::Draft(page) => {
+                let a: DraftAnswer = typed(data, "data", ANSWER_MAPS)?;
+                if let Some(id) = a
+                    .drafts
+                    .keys()
+                    .find(|id| !page.drafts.iter().any(|d| &d.id == *id))
+                {
+                    return Err(invalid(key_path("drafts", id)));
+                }
+                check_picks(&page.questions, &a.answers, &a.other)?;
+            }
+            // Refused by the kind check above.
+            PageData::Checks(_) | PageData::Work(_) | PageData::Report(_) => {
+                return Err(invalid("kind".into()));
+            }
+        },
+    }
+    Ok(())
+}
+
+/// Picked options must be listed under their question, Other text needs a
+/// question that allows it, and every question that isn't optional needs a
+/// pick or Other text.
+fn check_picks(questions: &[Question], answers: &Picks, other: &Picks) -> Result<(), Error> {
+    let find = |id: &str| questions.iter().find(|q| q.id == id);
+    for (qid, oid) in answers {
+        match find(qid) {
+            Some(q) if q.options.iter().any(|o| &o.id == oid) => {}
+            _ => return Err(invalid(key_path("answers", qid))),
+        }
+    }
+    for qid in other.keys() {
+        match find(qid) {
+            Some(q) if q.other => {}
+            _ => return Err(invalid(key_path("other", qid))),
+        }
+    }
+    if let Some(q) = questions
+        .iter()
+        .find(|q| !q.optional && !answers.contains_key(&q.id) && !other.contains_key(&q.id))
+    {
+        return Err(invalid(key_path("answers", &q.id)));
+    }
+    Ok(())
+}
+
+/// Each decision names an ask and one of its choices; every ask is decided
+/// unless the page sets `allowPartial`.
+fn check_decisions(page: &DecisionsData, answer: &DecisionsAnswer) -> Result<(), Error> {
+    for (id, decision) in &answer.decisions {
+        let Some(ask) = page.asks.iter().find(|a| &a.id == id) else {
+            return Err(invalid(key_path("decisions", id)));
+        };
+        if !ask.choices.contains(&decision.choice) {
+            return Err(invalid(key_path("decisions", id) + ".choice"));
+        }
+    }
+    if !page.allow_partial
+        && let Some(ask) = page
+            .asks
+            .iter()
+            .find(|a| !answer.decisions.contains_key(&a.id))
+    {
+        return Err(invalid(key_path("decisions", &ask.id)));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------

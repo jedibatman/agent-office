@@ -1,0 +1,551 @@
+//! Answers: submitting them, and the fenced claims that deliver each one
+//! exactly once.
+//!
+//! An answer belongs to a session through its page. It moves Held → Claimed
+//! → Taken, or to SetAside, as the transition table in `design.md` (D3)
+//! lays out. Every claim gets its own random token and a lease; renew, ack
+//! and release work only with the current token, so a claimer whose lease
+//! ran out can never take or free an answer someone else now holds.
+
+use std::str::FromStr;
+
+use rusqlite::types::Type;
+use rusqlite::{OptionalExtension, Transaction, params};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::error::Error;
+use crate::model::{
+    AnswerId, AnswerKind, AnswerStatus, AnswerView, ClaimToken, HeldSummary, PageId, PageSummary,
+    SessionId,
+};
+use crate::shapes;
+use crate::store::{Store, now_ms, stored_json};
+
+/// How long a claim lasts unless it is renewed.
+pub const LEASE_MS: i64 = 30_000;
+/// How long Taken and SetAside answers are kept before pruning.
+pub const KEEP_FINISHED_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
+/// Longest client id, in bytes.
+pub const MAX_CLIENT_ID_BYTES: usize = 128;
+
+/// What the run outcome says when the service closes runs at startup.
+const RESTARTED: &str = "service-restarted";
+
+#[derive(Debug, Clone)]
+pub struct SubmitInput {
+    pub page: PageId,
+    pub version: u32,
+    pub kind: AnswerKind,
+    /// The caller's id for this submit, so a retry returns the same answer.
+    pub client_id: String,
+    pub data: Value,
+    /// A comment's `{start, end, quote}`; absent for other kinds.
+    pub anchor: Option<Value>,
+    pub made_by_person: bool,
+}
+
+/// One answer handed to a claimer, with the token that fences its claim.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Claimed {
+    pub id: AnswerId,
+    pub token: ClaimToken,
+    pub page: PageId,
+    pub version: u32,
+    pub kind: AnswerKind,
+    pub data: Value,
+    pub anchor: Option<Value>,
+    pub made_ms: i64,
+    pub made_by_person: bool,
+}
+
+/// Per-item outcomes of a batch call, in the order the items were given.
+/// One item's failure never undoes another's success.
+pub type BatchResult = Vec<(AnswerId, Result<(), Error>)>;
+
+/// The token-fenced operations.
+#[derive(Debug, Clone, Copy)]
+enum Fenced {
+    Renew { now_ms: i64 },
+    Ack { now_ms: i64 },
+    Release,
+}
+
+/// Claims up to `?2` Held answers of session `?1` in `seq` order, giving
+/// each its own token (SQLite evaluates `randomblob` once per row) and a
+/// lease until `?3`.
+///
+/// While the session has an open run, only answers that pass the unattended
+/// filter are claimed: the page's confirmed version is its current one, the
+/// answer is person-made, and it was made after the confirmation and after
+/// the last Stop. A missing confirmation time fails the filter. The filter
+/// sits inside the subquery, so filtered answers never use up the limit.
+const CLAIM_SQL: &str = "
+UPDATE answers
+   SET status = 'claimed', claim_token = lower(hex(randomblob(16))), lease_until_ms = ?3
+ WHERE seq IN (
+       SELECT a.seq
+         FROM answers a JOIN pages p ON p.id = a.page_id
+        WHERE a.status = 'held'
+          AND p.session_id = ?1
+          AND (NOT EXISTS (SELECT 1 FROM runs r
+                            WHERE r.session_id = ?1 AND r.ended_ms IS NULL)
+               OR (p.confirmed_version IS NOT NULL
+                   AND p.confirmed_version = p.current_version
+                   AND p.confirmed_ms IS NOT NULL
+                   AND a.made_by_person = 1
+                   AND a.made_ms > p.confirmed_ms
+                   AND (p.last_stop_ms IS NULL OR a.made_ms > p.last_stop_ms)))
+        ORDER BY a.seq
+        LIMIT ?2)
+RETURNING seq, id, claim_token, page_id, version, kind, data_json, anchor_json, made_ms,
+          made_by_person";
+
+impl Store {
+    /// Stores an answer, checking in order: (1) client-id dedupe, (2) size
+    /// limits, (3) version, (4) payload shape; then (5) sets `made_ms` from
+    /// the service clock. Returns the new id, or the existing one for an
+    /// identical resubmit.
+    pub fn submit_answer(&self, input: SubmitInput) -> Result<AnswerId, Error> {
+        let anchor = input.anchor.filter(|a| !a.is_null());
+        if input.client_id.is_empty() || input.client_id.len() > MAX_CLIENT_ID_BYTES {
+            return Err(Error::InvalidData {
+                path: "client_id".into(),
+            });
+        }
+        let tx = self.write_tx()?;
+
+        // 1. Dedupe, before anything else, so a retry after a republish
+        // still gets its id rather than StaleVersion.
+        let existing: Option<(String, String, u32, String, Option<String>)> = tx
+            .query_row(
+                "SELECT id, kind, version, data_json, anchor_json
+                   FROM answers WHERE page_id = ?1 AND client_id = ?2",
+                params![input.page.as_str(), input.client_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()?;
+        if let Some((id, kind, version, data_json, anchor_json)) = existing {
+            let stored_anchor = anchor_json.as_deref().map(stored_json).transpose()?;
+            let same = kind == input.kind.as_str()
+                && version == input.version
+                && stored_json(&data_json)? == input.data
+                && stored_anchor == anchor;
+            return if same {
+                answer_id(&id)
+            } else {
+                Err(Error::ClientIdReused)
+            };
+        }
+
+        // 2. Size limits.
+        let (data_json, anchor_json) =
+            shapes::encode_answer(input.kind, &input.data, anchor.as_ref())?;
+
+        // 3. Version. An Answer must answer the current version. A message
+        // or comment may name any version that still exists.
+        let (page_type, current): (String, u32) = tx
+            .query_row(
+                "SELECT type, current_version FROM pages WHERE id = ?1",
+                [input.page.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()?
+            .ok_or(Error::NotFound)?;
+        if input.version > current || (input.kind == AnswerKind::Answer && input.version != current)
+        {
+            return Err(Error::StaleVersion { current });
+        }
+        let version_data: String = tx
+            .query_row(
+                "SELECT data_json FROM page_versions WHERE page_id = ?1 AND version = ?2",
+                params![input.page.as_str(), input.version],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::VersionGone)?;
+
+        // 4. Payload shape, against the answered version.
+        shapes::check_answer(
+            stored(&page_type)?,
+            &stored_json(&version_data)?,
+            input.kind,
+            &input.data,
+            anchor.as_ref(),
+        )?;
+
+        // 5. The service sets the time.
+        let id = AnswerId(ulid::Ulid::generate());
+        tx.execute(
+            "INSERT INTO answers (id, page_id, version, kind, client_id, data_json, anchor_json,
+                                  made_ms, made_by_person, status)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'held')",
+            params![
+                id.to_string(),
+                input.page.as_str(),
+                input.version,
+                input.kind.as_str(),
+                input.client_id,
+                data_json,
+                anchor_json,
+                now_ms(),
+                input.made_by_person,
+            ],
+        )?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// Claims up to `max` Held answers on the session's pages, oldest first
+    /// (by `seq`), each with its own token and a lease until
+    /// `now_ms + LEASE_MS`. Filtered while the session has an open run; see
+    /// [`CLAIM_SQL`].
+    pub fn claim(
+        &self,
+        session: &SessionId,
+        max: usize,
+        now_ms: i64,
+    ) -> Result<Vec<Claimed>, Error> {
+        if max == 0 {
+            return Ok(Vec::new());
+        }
+        let limit = i64::try_from(max).unwrap_or(i64::MAX);
+        let tx = self.write_tx()?;
+        let mut rows: Vec<(i64, Claimed)> = {
+            let mut stmt = tx.prepare(CLAIM_SQL)?;
+            let rows = stmt.query_map(
+                params![session.0, limit, now_ms.saturating_add(LEASE_MS)],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, u32>(4)?,
+                        r.get::<_, String>(5)?,
+                        r.get::<_, String>(6)?,
+                        r.get::<_, Option<String>>(7)?,
+                        r.get::<_, i64>(8)?,
+                        r.get::<_, bool>(9)?,
+                    ))
+                },
+            )?;
+            rows.map(|row| {
+                let (seq, id, token, page, version, kind, data, anchor, made_ms, person) = row?;
+                Ok((
+                    seq,
+                    Claimed {
+                        id: answer_id(&id)?,
+                        token: ClaimToken(token),
+                        page: PageId(page),
+                        version,
+                        kind: stored(&kind)?,
+                        data: stored_json(&data)?,
+                        anchor: anchor.as_deref().map(stored_json).transpose()?,
+                        made_ms,
+                        made_by_person: person,
+                    },
+                ))
+            })
+            .collect::<Result<_, Error>>()?
+        };
+        tx.commit()?;
+        // RETURNING gives no order; delivery order is `seq`.
+        rows.sort_by_key(|(seq, _)| *seq);
+        Ok(rows.into_iter().map(|(_, c)| c).collect())
+    }
+
+    /// Extends each claim's lease to `now_ms + LEASE_MS`. Only the current
+    /// claimer's token works; anything else is `LeaseLost`.
+    pub fn renew(
+        &self,
+        items: &[(AnswerId, ClaimToken)],
+        now_ms: i64,
+    ) -> Result<BatchResult, Error> {
+        self.fenced(items, Fenced::Renew { now_ms })
+    }
+
+    /// Marks each claimed answer Taken. Acking again with the token that
+    /// took it changes nothing and succeeds; any other token is `LeaseLost`.
+    pub fn ack(&self, items: &[(AnswerId, ClaimToken)]) -> Result<BatchResult, Error> {
+        self.fenced(items, Fenced::Ack { now_ms: now_ms() })
+    }
+
+    /// Returns each claimed answer to Held, clearing its token.
+    pub fn release(&self, items: &[(AnswerId, ClaimToken)]) -> Result<BatchResult, Error> {
+        self.fenced(items, Fenced::Release)
+    }
+
+    /// Marks Held or Claimed answers SetAside with `reason` and `now_ms`.
+    /// They stay in the store and are never delivered again. A SetAside
+    /// answer is left as it is; a Taken one is `BadTransition`.
+    pub fn set_aside(
+        &self,
+        ids: &[AnswerId],
+        reason: &str,
+        now_ms: i64,
+    ) -> Result<BatchResult, Error> {
+        let tx = self.write_tx()?;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            let outcome = match status_and_token(&tx, id)? {
+                None => Err(Error::NotFound),
+                Some((AnswerStatus::Held | AnswerStatus::Claimed, _)) => {
+                    tx.execute(
+                        "UPDATE answers
+                            SET status = 'set_aside', claim_token = NULL, lease_until_ms = NULL,
+                                set_aside_ms = ?2, set_aside_reason = ?3
+                          WHERE id = ?1",
+                        params![id.to_string(), now_ms, reason],
+                    )?;
+                    Ok(())
+                }
+                Some((AnswerStatus::SetAside, _)) => Ok(()),
+                Some((AnswerStatus::Taken, _)) => Err(Error::BadTransition {
+                    from: AnswerStatus::Taken,
+                    op: "set_aside",
+                }),
+            };
+            out.push((*id, outcome));
+        }
+        tx.commit()?;
+        Ok(out)
+    }
+
+    /// Returns every Claimed answer whose lease ended at or before `now_ms`
+    /// to Held, with its token cleared. Returns how many.
+    pub fn expire_leases(&self, now_ms: i64) -> Result<usize, Error> {
+        let tx = self.write_tx()?;
+        let n = tx.execute(
+            "UPDATE answers SET status = 'held', claim_token = NULL, lease_until_ms = NULL
+              WHERE status = 'claimed' AND lease_until_ms <= ?1",
+            [now_ms],
+        )?;
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// How many answers on the session's pages are Held. Claimed answers
+    /// don't count.
+    pub fn held_count(&self, session: &SessionId) -> Result<usize, Error> {
+        let n: i64 = self.conn.query_row(
+            "SELECT count(*) FROM answers a JOIN pages p ON p.id = a.page_id
+              WHERE a.status = 'held' AND p.session_id = ?1",
+            [&session.0],
+            |r| r.get(0),
+        )?;
+        Ok(n as usize)
+    }
+
+    /// The held count plus the pages with Held answers, in the order their
+    /// first Held answer arrived.
+    pub fn held_summary(&self, session: &SessionId) -> Result<HeldSummary, Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT a.page_id, count(*) FROM answers a JOIN pages p ON p.id = a.page_id
+              WHERE a.status = 'held' AND p.session_id = ?1
+              GROUP BY a.page_id
+              ORDER BY min(a.seq)",
+        )?;
+        let rows = stmt.query_map([&session.0], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?;
+        let mut summary = HeldSummary {
+            count: 0,
+            pages: Vec::new(),
+        };
+        for row in rows {
+            let (page, n) = row?;
+            summary.count += n as usize;
+            summary.pages.push(PageId(page));
+        }
+        Ok(summary)
+    }
+
+    /// Every answer of the page in delivery order, in any status, without
+    /// claim tokens.
+    pub fn answers_for_page(&self, page: &PageId) -> Result<Vec<AnswerView>, Error> {
+        let exists = self
+            .conn
+            .query_row("SELECT 1 FROM pages WHERE id = ?1", [page.as_str()], |_| {
+                Ok(())
+            })
+            .optional()?;
+        if exists.is_none() {
+            return Err(Error::NotFound);
+        }
+        let mut stmt = self.conn.prepare(
+            "SELECT id, version, kind, data_json, anchor_json, made_ms, made_by_person, status,
+                    taken_ms, set_aside_ms, set_aside_reason
+               FROM answers WHERE page_id = ?1 ORDER BY seq",
+        )?;
+        let rows = stmt.query_map([page.as_str()], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, u32>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, Option<String>>(4)?,
+                r.get::<_, i64>(5)?,
+                r.get::<_, bool>(6)?,
+                r.get::<_, String>(7)?,
+                r.get::<_, Option<i64>>(8)?,
+                r.get::<_, Option<i64>>(9)?,
+                r.get::<_, Option<String>>(10)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (id, version, kind, data, anchor, made_ms, person, status, taken, aside, reason) =
+                row?;
+            Ok(AnswerView {
+                id: answer_id(&id)?,
+                page: page.clone(),
+                version,
+                kind: stored(&kind)?,
+                data: stored_json(&data)?,
+                anchor: anchor.as_deref().map(stored_json).transpose()?,
+                made_ms,
+                made_by_person: person,
+                status: stored(&status)?,
+                taken_ms: taken,
+                set_aside_ms: aside,
+                set_aside_reason: reason,
+            })
+        })
+        .collect()
+    }
+
+    /// Question pages (options, decisions, plan, draft) that aren't closed
+    /// and whose current version has no person-made `Answer`-kind answer,
+    /// in any status. Messages, comments and agent-made answers don't count.
+    pub fn waiting_on_you(&self) -> Result<Vec<PageSummary>, Error> {
+        self.page_summaries(
+            "p.type IN ('options', 'decisions', 'plan', 'draft')
+             AND json_type(s.state_json, '$.closed') IS NOT 'true'
+             AND NOT EXISTS (SELECT 1 FROM answers a
+                              WHERE a.page_id = p.id AND a.version = p.current_version
+                                AND a.kind = 'answer' AND a.made_by_person = 1)",
+        )
+    }
+
+    /// Deletes Taken and SetAside answers that finished more than 7 days
+    /// before `now_ms`. Held and Claimed answers are never pruned. Returns
+    /// how many were deleted.
+    pub fn prune(&self, now_ms: i64) -> Result<usize, Error> {
+        let cutoff = now_ms.saturating_sub(KEEP_FINISHED_MS);
+        let tx = self.write_tx()?;
+        let n = tx.execute(
+            "DELETE FROM answers
+              WHERE (status = 'taken' AND taken_ms < ?1)
+                 OR (status = 'set_aside' AND set_aside_ms < ?1)",
+            [cutoff],
+        )?;
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Closes every open run with the outcome `service-restarted`, lifting
+    /// the unattended claim filter. The service calls this at startup,
+    /// before it serves anything. Returns how many runs were closed.
+    pub fn close_open_runs(&self, now_ms: i64) -> Result<usize, Error> {
+        let tx = self.write_tx()?;
+        let n = tx.execute(
+            "UPDATE runs SET ended_ms = ?1, outcome = ?2 WHERE ended_ms IS NULL",
+            params![now_ms, RESTARTED],
+        )?;
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Applies one fenced operation to each item, in one transaction.
+    /// Per-item refusals are reported, never rolled back together; only a
+    /// database error fails the whole call.
+    fn fenced(&self, items: &[(AnswerId, ClaimToken)], op: Fenced) -> Result<BatchResult, Error> {
+        let tx = self.write_tx()?;
+        let mut out = Vec::with_capacity(items.len());
+        for (id, token) in items {
+            out.push((*id, fenced_one(&tx, id, token, op)?));
+        }
+        tx.commit()?;
+        Ok(out)
+    }
+}
+
+/// One cell of the transition table for renew, ack or release. The outer
+/// error is a database failure; the inner one is this item's refusal.
+fn fenced_one(
+    tx: &Transaction<'_>,
+    id: &AnswerId,
+    token: &ClaimToken,
+    op: Fenced,
+) -> Result<Result<(), Error>, Error> {
+    let Some((status, current)) = status_and_token(tx, id)? else {
+        return Ok(Err(Error::NotFound));
+    };
+    if current.as_deref() != Some(token.0.as_str()) {
+        return Ok(Err(Error::LeaseLost));
+    }
+    let id = id.to_string();
+    match (status, op) {
+        (AnswerStatus::Claimed, Fenced::Renew { now_ms }) => {
+            tx.execute(
+                "UPDATE answers SET lease_until_ms = ?2 WHERE id = ?1",
+                params![id, now_ms.saturating_add(LEASE_MS)],
+            )?;
+        }
+        // The token stays on a Taken answer, so only the claimer that took
+        // it can ack it again.
+        (AnswerStatus::Claimed, Fenced::Ack { now_ms }) => {
+            tx.execute(
+                "UPDATE answers SET status = 'taken', taken_ms = ?2, lease_until_ms = NULL
+                  WHERE id = ?1",
+                params![id, now_ms],
+            )?;
+        }
+        (AnswerStatus::Taken, Fenced::Ack { .. }) => {}
+        (AnswerStatus::Claimed, Fenced::Release) => {
+            tx.execute(
+                "UPDATE answers SET status = 'held', claim_token = NULL, lease_until_ms = NULL
+                  WHERE id = ?1",
+                [&id],
+            )?;
+        }
+        _ => return Ok(Err(Error::LeaseLost)),
+    }
+    Ok(Ok(()))
+}
+
+fn status_and_token(
+    tx: &Transaction<'_>,
+    id: &AnswerId,
+) -> Result<Option<(AnswerStatus, Option<String>)>, Error> {
+    let row: Option<(String, Option<String>)> = tx
+        .query_row(
+            "SELECT status, claim_token FROM answers WHERE id = ?1",
+            [id.to_string()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    row.map(|(status, token)| Ok((stored(&status)?, token)))
+        .transpose()
+}
+
+fn answer_id(text: &str) -> Result<AnswerId, Error> {
+    ulid::Ulid::from_string(text)
+        .map(AnswerId)
+        .map_err(|_| unreadable("stored answer id is unreadable"))
+}
+
+/// Parses an enum the store wrote earlier. A failure means the database was
+/// changed outside the store, so it is a database error, not bad input.
+fn stored<T: FromStr>(text: &str) -> Result<T, Error> {
+    text.parse()
+        .map_err(|_| unreadable("stored value is unreadable"))
+}
+
+fn unreadable(what: &'static str) -> Error {
+    Error::Db(rusqlite::Error::FromSqlConversionFailure(
+        0,
+        Type::Text,
+        what.into(),
+    ))
+}
