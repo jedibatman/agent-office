@@ -449,15 +449,15 @@ pub struct Frame {
     pub data: Value,
 }
 
-/// A reader for `GET /events`.
+/// A reader for `GET /events` on the socket or `GET /api/events` over TCP.
 pub struct Events {
-    reader: BufReader<UnixStream>,
+    reader: BufReader<Box<dyn Read + Send>>,
     pending: String,
 }
 
 impl Events {
-    /// Connects and reads the reply head, so the subscription is live when
-    /// this returns.
+    /// Connects to the socket and reads the reply head, so the
+    /// subscription is live when this returns.
     pub fn open(socket: &Path, token: &str) -> Self {
         let mut stream = UnixStream::connect(socket).unwrap();
         stream.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
@@ -466,6 +466,24 @@ impl Events {
             "GET /events HTTP/1.1\r\nHost: localhost\r\n{TOKEN_HEADER}: {token}\r\n\r\n"
         )
         .unwrap();
+        Self::read_head(Box::new(stream))
+    }
+
+    /// Connects over loopback TCP as the browser does (the right `Host`,
+    /// `X-Agent-Office: 1` and the session cookie) and reads the reply
+    /// head.
+    pub fn open_tcp(port: u16, session: &str) -> Self {
+        let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
+        write!(
+            stream,
+            "GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nX-Agent-Office: 1\r\nCookie: ao_session={session}\r\n\r\n"
+        )
+        .unwrap();
+        Self::read_head(Box::new(stream))
+    }
+
+    fn read_head(stream: Box<dyn Read + Send>) -> Self {
         let mut reader = BufReader::new(stream);
         let mut status = String::new();
         reader.read_line(&mut status).unwrap();

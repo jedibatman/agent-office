@@ -354,6 +354,84 @@ fn socket_submit_is_never_person_made() {
     assert!(!stored);
 }
 
+/// The browser routes add the only way to make a person-made answer, and
+/// only over TCP: the socket has no such route and still ignores the flag.
+#[test]
+fn socket_submit_is_still_never_person_made_with_browser_routes() {
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    let message = json!({"version": 1, "kind": "message", "client_id": "c1",
+                         "data": {"text": "hi"}, "made_by_person": true});
+    for path in ["/api/pages/p/answers", "/pages/p/answers"] {
+        let reply = svc.post(path, &message);
+        assert_eq!(reply.status, 404, "{path}");
+        assert_eq!(reply.body["code"], "not_found", "{path}");
+    }
+    let mut socket = message.clone();
+    socket["page"] = json!("p");
+    let reply = svc.post("/answers", &socket);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let stored: Vec<bool> = db(&svc.home)
+        .prepare("SELECT made_by_person FROM answers")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(stored, [false]);
+
+    // Over TCP, a paired browser's submit is person-made, and the flag in
+    // its body is refused rather than read.
+    let port = svc.info()["port"].as_u64().unwrap() as u16;
+    let host = format!("127.0.0.1:{port}");
+    let origin = format!("http://{host}");
+    let code = svc.post("/pair-codes", &json!({})).body["code"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let headers = [("Origin", origin.as_str()), ("X-Agent-Office", "1")];
+    let body = serde_json::to_vec(&json!({"code": code})).unwrap();
+    let paired = tcp_raw(
+        port,
+        "POST",
+        "/api/pair",
+        Some(&host),
+        &headers,
+        Some(&body),
+    );
+    assert_eq!(paired.status, 204);
+    let cookie = paired
+        .header("set-cookie")
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned();
+    let headers = [
+        ("Origin", origin.as_str()),
+        ("X-Agent-Office", "1"),
+        ("Cookie", cookie.as_str()),
+    ];
+    let path = "/api/pages/p/answers";
+    let flagged = serde_json::to_vec(&message).unwrap();
+    let refused = tcp_raw(port, "POST", path, Some(&host), &headers, Some(&flagged));
+    assert_eq!(refused.status, 422);
+    let mut browser = message.clone();
+    browser.as_object_mut().unwrap().remove("made_by_person");
+    browser["client_id"] = json!("c2");
+    let browser = serde_json::to_vec(&browser).unwrap();
+    let sent = tcp_raw(port, "POST", path, Some(&host), &headers, Some(&browser));
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    let stored: Vec<bool> = db(&svc.home)
+        .prepare("SELECT made_by_person FROM answers ORDER BY seq")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(stored, [false, true]);
+}
+
 #[test]
 fn claim_renew_ack_over_socket() {
     let svc = Service::start();

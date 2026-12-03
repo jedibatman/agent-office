@@ -1,7 +1,7 @@
 //! The browser side of the service on loopback TCP: pairing, the session
-//! cookie, the Host, Origin and header guard, the response headers and the
-//! app shell. Each test spawns `agent-office service run` on a temporary
-//! home with port 0.
+//! cookie, the Host, Origin and header guard, the response headers, the
+//! app shell, and the browser API (pages, answers and events). Each test
+//! spawns `agent-office service run` on a temporary home with port 0.
 
 mod common;
 
@@ -152,12 +152,10 @@ fn assert_security_headers(reply: &Raw, what: &str) {
     );
 }
 
-/// A request past the cookie check. No `/api` route exists yet, so it
-/// gets the JSON 404; group 3 adds `GET /api/pages` and changes these to
-/// 200.
+/// A `GET /api/pages` that got past the cookie check.
 fn assert_past_cookie(reply: &Raw, what: &str) {
-    assert_eq!(reply.status, 404, "{what}");
-    assert_eq!(reply.json()["code"], "not_found", "{what}");
+    assert_eq!(reply.status, 200, "{what}: {}", reply.text());
+    assert!(reply.json()["pages"].is_array(), "{what}");
 }
 
 fn wait_for_log(svc: &Service, needle: &str) {
@@ -512,11 +510,11 @@ fn errors_and_api_carry_csp() {
     let replies = [
         ("404", send(port, "GET", "/assets/nope.js", &opts), 404),
         ("401", send(port, "GET", "/api/pages", &opts), 401),
-        // Past the cookie check: 404 until group 3 adds the route (then 200).
+        // Past the cookie check.
         (
             "api",
             send(port, "GET", "/api/pages", &opts.clone().cookie(&token)),
-            404,
+            200,
         ),
         ("421", send(port, "GET", "/", &bad_host), 421),
         ("403", send(port, "GET", "/api/pages", &no_header), 403),
@@ -641,4 +639,431 @@ fn prune_timer_runs_browser_prune() {
     // Counts only.
     let log = svc.log();
     assert!(!log.contains(&code) && !log.contains(&sha256_hex(&code)));
+}
+
+// ---- The browser API ----
+
+/// The `data` of one of M1's page fixtures.
+fn fixture(name: &str) -> Value {
+    let path = format!(
+        "{}/../ao-core/tests/fixtures/{name}.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(path).unwrap();
+    serde_json::from_str::<Value>(&text).unwrap()["data"].clone()
+}
+
+/// An answer for the options fixture.
+fn options_answer() -> Value {
+    json!({"answers": {"secrets": "library", "order": "after"}})
+}
+
+/// Publishes `data` as a page of `page_type` for `SESSION`.
+fn publish(svc: &Service, id: &str, page_type: &str, data: Value) {
+    let reply = svc.publish_page(id, page_type, data, SESSION);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+}
+
+/// `POST /api/pages/<page>/answers` with the session cookie.
+fn submit(port: u16, token: &str, page: &str, body: &Value) -> Raw {
+    send(
+        port,
+        "POST",
+        &format!("/api/pages/{page}/answers"),
+        &Opts::new(port).cookie(token).json(body),
+    )
+}
+
+/// An answer-kind submit to `version` with `client_id`.
+fn answer(version: u32, client_id: &str, data: Value) -> Value {
+    json!({"version": version, "kind": "answer", "client_id": client_id, "data": data})
+}
+
+fn get(port: u16, token: &str, path: &str) -> Raw {
+    send(port, "GET", path, &Opts::new(port).cookie(token))
+}
+
+/// Runs `agent-office take` for `SESSION`; returns its lines.
+fn take(svc: &Service) -> Vec<Value> {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_agent-office"))
+        .arg("take")
+        .current_dir(svc.tmp())
+        .env("AGENT_OFFICE_HOME", &svc.home)
+        .env("CLAUDE_CODE_SESSION_ID", SESSION)
+        .env("CLAUDE_CONFIG_DIR", svc.tmp().join("config"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect()
+}
+
+#[test]
+fn unknown_api_route_is_404_after_auth() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let with = Opts::new(port).cookie(&token);
+    let without = Opts::new(port);
+    let routes = [
+        ("GET", "/api/nope"),
+        ("GET", "/api"),
+        ("POST", "/api/pages"),
+        ("GET", "/api/pages/p/answers"),
+        ("POST", "/api/events"),
+    ];
+    for (method, path) in routes {
+        let body = |o: &Opts| {
+            if method == "POST" {
+                o.clone().json(&json!({}))
+            } else {
+                o.clone()
+            }
+        };
+        let known = send(port, method, path, &body(&with));
+        assert_eq!(known.status, 404, "{method} {path}: {}", known.text());
+        assert_eq!(known.json()["code"], "not_found", "{method} {path}");
+        let unknown = send(port, method, path, &body(&without));
+        assert_eq!(unknown.status, 401, "{method} {path}");
+        assert_eq!(unknown.json()["code"], "unauthorized", "{method} {path}");
+    }
+    // Page ids follow the socket's rules.
+    let gone = get(port, &token, "/api/pages/no-such-page");
+    assert_eq!(gone.status, 404);
+    assert_eq!(gone.json()["code"], "not_found");
+    for bad in ["/api/pages/Bad_Id", "/api/pages/%FF"] {
+        let reply = get(port, &token, bad);
+        assert_eq!(reply.status, 422, "{bad}");
+        assert_eq!(reply.json()["code"], "invalid_data", "{bad}");
+    }
+    let bad_submit = submit(
+        port,
+        &token,
+        "Bad_Id",
+        &json!({"version": 1, "kind": "message", "client_id": "c", "data": {"text": "x"}}),
+    );
+    assert_eq!(bad_submit.status, 422);
+    assert_eq!(count(&svc, "answers"), 0);
+}
+
+#[test]
+fn api_body_over_64_kib_is_413() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let text = "x".repeat(65 * 1024);
+    let reply = submit(
+        port,
+        &token,
+        "p",
+        &json!({"version": 1, "kind": "message", "client_id": "c1", "data": {"text": text}}),
+    );
+    assert_eq!(reply.status, 413, "{}", reply.text());
+    assert_eq!(reply.json()["code"], "too_large");
+    assert_eq!(count(&svc, "answers"), 0);
+}
+
+#[test]
+fn api_pages_lists_summaries_and_waiting_in_one_read() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "answered", "options", fixture("options"));
+    publish(&svc, "open-question", "options", fixture("options"));
+    publish(&svc, "work", "work", fixture("work"));
+    let token = pair(&svc);
+    let sent = submit(port, &token, "answered", &answer(1, "c1", options_answer()));
+    assert_eq!(sent.status, 200, "{}", sent.text());
+
+    let reply = get(port, &token, "/api/pages");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    let mut ids: Vec<&str> = body["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["id"].as_str().unwrap())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, ["answered", "open-question", "work"]);
+    for p in body["pages"].as_array().unwrap() {
+        assert!(p.get("data").is_none(), "summaries carry no data");
+    }
+    assert_eq!(body["waiting"], json!(["open-question"]));
+    // One position for both, the same the socket reports.
+    let socket = svc.get("/pages").body;
+    assert_eq!(body["boot"], socket["boot"]);
+    assert_eq!(body["seq"], socket["seq"]);
+    assert_eq!(body["seq"], 4);
+    let mut keys: Vec<&str> = body
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(keys, ["boot", "pages", "seq", "waiting"]);
+}
+
+#[test]
+fn api_page_includes_answers_without_tokens() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let mut ids = Vec::new();
+    for client in ["c1", "c2", "c3"] {
+        let reply = submit(
+            port,
+            &token,
+            "p",
+            &json!({"version": 1, "kind": "message", "client_id": client, "data": {"text": client}}),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        ids.push(reply.json()["id"].as_str().unwrap().to_owned());
+    }
+    // The first is taken, the second claimed, the third held.
+    let first = svc.post("/answers/claim", &json!({"session": SESSION, "max": 1}));
+    let first = &first.body["answers"][0];
+    let acked = svc.post(
+        "/answers/ack",
+        &json!({"items": [{"id": first["id"], "token": first["token"]}]}),
+    );
+    assert_eq!(acked.body["done"], json!([first["id"]]));
+    let second = svc.post("/answers/claim", &json!({"session": SESSION, "max": 1}));
+    let second = second.body["answers"][0].clone();
+    let claim_token = second["token"].as_str().unwrap().to_owned();
+
+    let reply = get(port, &token, "/api/pages/p");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    assert_eq!(body["id"], "p");
+    assert_eq!(body["version"], 1);
+    assert!(body["boot"].is_string());
+    assert!(body["seq"].is_u64());
+    assert!(body.get("report_html").is_none());
+    let answers = body["answers"].as_array().unwrap();
+    let statuses: Vec<&str> = answers
+        .iter()
+        .map(|a| a["status"].as_str().unwrap())
+        .collect();
+    assert_eq!(statuses, ["taken", "claimed", "held"]);
+    let listed: Vec<&str> = answers.iter().map(|a| a["id"].as_str().unwrap()).collect();
+    assert_eq!(listed, ids);
+    for a in answers {
+        for key in ["token", "claim_token", "client_id"] {
+            assert!(a.get(key).is_none(), "{key} in {a}");
+        }
+        assert_eq!(a["made_by_person"], true);
+    }
+    let text = reply.text();
+    assert!(!text.contains(&claim_token), "the claim token leaked");
+    for client in ["\"c1\"", "\"c2\"", "\"c3\""] {
+        // Each answer's text is its client id, so it appears once, as data.
+        assert_eq!(text.matches(client).count(), 1, "{client}");
+    }
+}
+
+#[test]
+fn api_page_renders_markdown_report() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let mut data = fixture("report");
+    data["body"] = json!(
+        "## Findings\n\n| Lab | Rate |\n|---|---|\n| lab-02 | 10% |\n\n~~old~~ new\n\n- [x] done\n- [ ] todo\n"
+    );
+    publish(&svc, "r", "report", data.clone());
+    let token = pair(&svc);
+    let reply = get(port, &token, "/api/pages/r");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    let html = body["report_html"].as_str().unwrap();
+    assert!(html.contains("<h2>Findings</h2>"), "{html}");
+    assert!(html.contains("<table>"), "{html}");
+    assert!(html.contains("<td>lab-02</td>"), "{html}");
+    assert!(html.contains("<del>old</del>"), "{html}");
+    assert!(html.contains("type=\"checkbox\""), "{html}");
+    // The data is returned as stored; only report_html is rendered.
+    assert_eq!(body["data"], data);
+    assert_eq!(body["answers"], json!([]));
+    // Nothing rendered is stored.
+    let stored: String = db(&svc.home)
+        .query_row("SELECT data_json FROM page_versions", [], |r| r.get(0))
+        .unwrap();
+    assert!(!stored.contains("<table>"));
+}
+
+#[test]
+fn api_page_passes_html_report_unchanged() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let raw = "<p>Hi <script>alert(1)</script><img src=x onerror=alert(2)></p>\n\n# not markdown";
+    let mut data = fixture("report");
+    data["format"] = json!("html");
+    data["body"] = json!(raw);
+    publish(&svc, "r", "report", data);
+    let token = pair(&svc);
+    let reply = get(port, &token, "/api/pages/r");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    // The service doesn't sanitise; the UI does.
+    assert_eq!(reply.json()["report_html"], raw);
+}
+
+#[test]
+fn api_submit_is_person_made() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "q", "options", fixture("options"));
+    let token = pair(&svc);
+    let reply = submit(port, &token, "q", &answer(1, "c1", options_answer()));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    let id = body["id"].as_str().unwrap().to_owned();
+    assert_eq!(body, json!({"id": id}));
+    let (status, person): (String, bool) = db(&svc.home)
+        .query_row(
+            "SELECT status, made_by_person FROM answers WHERE id = ?1",
+            [&id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(status, "held");
+    assert!(person);
+    let taken = take(&svc);
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0]["id"], id);
+    assert_eq!(taken[0]["kind"], "answer");
+    assert_eq!(taken[0]["version"], 1);
+    assert_eq!(taken[0]["data"], options_answer());
+    assert_eq!(taken[0]["by_person"], true);
+}
+
+#[test]
+fn api_submit_rejects_made_by_person_field() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "q", "options", fixture("options"));
+    let token = pair(&svc);
+    let mut with_person = answer(1, "c1", options_answer());
+    with_person["made_by_person"] = json!(false);
+    let mut with_page = answer(1, "c2", options_answer());
+    with_page["page"] = json!("q");
+    for body in [&with_person, &with_page] {
+        let reply = submit(port, &token, "q", body);
+        assert_eq!(reply.status, 422, "{body}: {}", reply.text());
+        assert_eq!(reply.json()["code"], "invalid_data");
+    }
+    assert_eq!(count(&svc, "answers"), 0);
+}
+
+#[test]
+fn api_submit_to_old_version_is_409_stale_version() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "q", "options", fixture("options"));
+    publish(&svc, "q", "options", fixture("options"));
+    let token = pair(&svc);
+    let reply = submit(port, &token, "q", &answer(1, "c1", options_answer()));
+    assert_eq!(reply.status, 409, "{}", reply.text());
+    assert_eq!(reply.json()["code"], "stale_version");
+    assert_eq!(count(&svc, "answers"), 0);
+    // The current version is accepted.
+    let reply = submit(port, &token, "q", &answer(2, "c2", options_answer()));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+}
+
+#[test]
+fn api_resubmit_same_client_id_returns_same_id() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "q", "options", fixture("options"));
+    let token = pair(&svc);
+    let body = answer(1, "retry-1", options_answer());
+    let first = submit(port, &token, "q", &body);
+    let second = submit(port, &token, "q", &body);
+    assert_eq!(first.status, 200, "{}", first.text());
+    assert_eq!(second.status, 200, "{}", second.text());
+    assert_eq!(first.json()["id"], second.json()["id"]);
+    assert_eq!(count(&svc, "answers"), 1);
+}
+
+#[test]
+fn api_events_stream_delivers_page_changed() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let token = pair(&svc);
+    let mut events = Events::open_tcp(port, &token);
+    publish(&svc, "p", "checks", json!({}));
+    let frame = events.next();
+    assert_eq!(frame.id.as_deref(), Some("1"));
+    assert_eq!(frame.data["seq"], 1);
+    assert!(frame.data["boot"].is_string());
+    assert_eq!(
+        frame.data["event"],
+        json!({"type": "page_changed", "page": "p", "version": 1, "revision": 1, "session": SESSION})
+    );
+    let sent = submit(
+        port,
+        &token,
+        "p",
+        &json!({"version": 1, "kind": "message", "client_id": "c1", "data": {"text": "hi"}}),
+    );
+    assert_eq!(sent.status, 200);
+    let frame = events.next();
+    assert_eq!(frame.id.as_deref(), Some("2"));
+    assert_eq!(frame.data["event"]["type"], "answer_changed");
+}
+
+#[test]
+fn api_events_without_cookie_is_401() {
+    let svc = Service::start();
+    let port = port(&svc);
+    for opts in [Opts::new(port), Opts::new(port).cookie(&"E".repeat(43))] {
+        let reply = send(port, "GET", "/api/events", &opts);
+        assert_eq!(reply.status, 401);
+        assert_eq!(reply.json()["code"], "unauthorized");
+        assert_ne!(reply.header("content-type"), Some("text/event-stream"));
+    }
+}
+
+#[test]
+fn api_refused_submit_logs_no_content() {
+    const TEXT: &str = "secret-answer-text-nobody-logs";
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "leaky-page", "checks", json!({}));
+    let token = pair(&svc);
+    // Too long: over 4,000 characters.
+    let long = TEXT.repeat(200);
+    let refused = submit(
+        port,
+        &token,
+        "leaky-page",
+        &json!({"version": 1, "kind": "message", "client_id": "c1", "data": {"text": long}}),
+    );
+    assert!(refused.status >= 400, "{}", refused.text());
+    let code = refused.json()["code"].as_str().unwrap().to_owned();
+    // A field the route doesn't take.
+    let unknown = submit(
+        port,
+        &token,
+        "leaky-page",
+        &json!({"version": 1, "kind": "message", "client_id": "c2",
+                "data": {"text": TEXT}, TEXT: TEXT}),
+    );
+    assert_eq!(unknown.status, 422);
+    assert!(!unknown.text().contains(TEXT), "{}", unknown.text());
+    assert_eq!(count(&svc, "answers"), 0);
+
+    let log = svc.log();
+    assert!(log.contains("api_submit"), "{log}");
+    assert!(log.contains("leaky-page"), "{log}");
+    assert!(log.contains(&code), "{log}");
+    assert!(log.contains("invalid_data"), "{log}");
+    assert!(!log.contains(TEXT), "{log}");
+    assert!(!log.contains(&token), "{log}");
 }
