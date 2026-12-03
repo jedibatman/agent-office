@@ -35,6 +35,10 @@ Every command SHALL write JSON lines with snake_case fields on stdout and exit 0
 - **WHEN** the service refuses a command's request
 - **THEN** the command exits 3 and writes `{code}` on stderr
 
+#### Scenario: Timeout may have applied (`timeout_says_the_request_may_have_been_applied`)
+- **WHEN** a request gets no reply within 10 s because the store is busy
+- **THEN** the command exits 4 with a detail saying there was no reply within 10 s and the request may still have been applied, and the queued request still commits
+
 #### Scenario: Deep input (`deep_input_is_too_large`)
 - **WHEN** `--data`, `--state`, `--patch` or `--anchor` input is nested 200 levels deep
 - **THEN** the command exits 3 with `{"code": "too_large", "detail": "too_large: depth"}` and sends nothing

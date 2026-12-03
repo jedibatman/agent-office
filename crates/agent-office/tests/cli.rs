@@ -747,6 +747,32 @@ fn deep_input_is_too_large() {
     assert_eq!(svc.get("/pages").body["pages"].as_array().unwrap().len(), 1);
 }
 
+/// The hold-store hook exists only in debug builds.
+#[cfg(debug_assertions)]
+#[test]
+fn timeout_says_the_request_may_have_been_applied() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let reply = svc.post("/test-hooks/hold-store", &json!({"ms": 12_000}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let output = cli(&svc)
+        .args([
+            "publish", "--id", "p1", "--type", "checks", "--title", "T", "--data", "-",
+        ])
+        .write_stdin("{}")
+        .timeout(Duration::from_secs(30))
+        .assert()
+        .code(4)
+        .get_output()
+        .clone();
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "unreachable");
+    let detail = err["detail"].as_str().unwrap();
+    assert!(detail.contains("10 s"), "{detail}");
+    assert!(detail.contains("may still have been applied"), "{detail}");
+    // And it was: the queued publish commits once the store is free.
+    assert_eq!(svc.get("/pages/p1").body["version"], 1);
+}
+
 #[test]
 fn unreachable_service_exits_4() {
     let mut svc = Service::start();

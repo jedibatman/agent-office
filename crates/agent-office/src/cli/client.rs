@@ -93,9 +93,16 @@ impl Client {
                 .to_bytes();
             classify(status, &bytes)
         };
-        tokio::time::timeout(limit, exchange)
-            .await
-            .map_err(|_| CliError::Unreachable(format!("no reply within {limit:?}")))?
+        // The service may have queued the request before the limit ran
+        // out, and a queued request still runs: say so, so a caller retries
+        // with care (the same `--client-id` for `answer`, a read before a
+        // republish).
+        tokio::time::timeout(limit, exchange).await.map_err(|_| {
+            CliError::Unreachable(format!(
+                "no reply within {} s; the request may still have been applied",
+                limit.as_secs_f64()
+            ))
+        })?
     }
 
     /// Opens `GET /events` and returns once the reply head has arrived, so
