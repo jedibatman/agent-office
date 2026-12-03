@@ -127,6 +127,18 @@ impl Home {
             .unwrap()
     }
 
+    fn answer_row_missing(&self, id: AnswerId) -> bool {
+        self.raw()
+            .query_row(
+                "SELECT 1 FROM answers WHERE id = ?1",
+                [id.to_string()],
+                |_| Ok(()),
+            )
+            .optional()
+            .unwrap()
+            .is_none()
+    }
+
     fn token(&self, id: AnswerId) -> Option<String> {
         self.raw()
             .query_row(
@@ -2035,4 +2047,63 @@ fn prune_removes_only_old_taken_and_set_aside() {
         h.publish("p", PageType::Options, options_data());
     }
     assert_eq!(h.store.answers_for_page(&pid("p")).unwrap().len(), 4);
+}
+
+#[test]
+fn prune_keeps_answer_that_keeps_page_off_waiting_on_you() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let kept = h
+        .submit("p", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    let by_agent = h
+        .submit_with(
+            "p",
+            1,
+            AnswerKind::Answer,
+            "agent",
+            options_answer(),
+            None,
+            false,
+        )
+        .unwrap();
+    let message = h.message("p", 1, true);
+    let aside = h
+        .submit("p", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    let claims = h.claim_tokens(SESSION_A, NOW);
+    h.store.ack(&claims[0..3]).unwrap();
+    let base = NOW + 10 * KEEP_FINISHED_MS;
+    let old = base - KEEP_FINISHED_MS - 1;
+    h.store.set_aside(&[aside], "old", old).unwrap();
+    h.raw()
+        .execute(
+            "UPDATE answers SET taken_ms = ?1 WHERE status = 'taken'",
+            [old],
+        )
+        .unwrap();
+    let waiting = |h: &Home| -> Vec<PageId> {
+        h.store
+            .waiting_on_you()
+            .unwrap()
+            .into_iter()
+            .map(|p| p.id)
+            .collect()
+    };
+    assert!(waiting(&h).is_empty());
+
+    // Only the person-made answer to the current version stays.
+    assert_eq!(h.store.prune(base).unwrap(), 3);
+    for gone in [by_agent, message, aside] {
+        assert!(h.answer_row_missing(gone));
+    }
+    assert_eq!(h.status(kept), AnswerStatus::Taken);
+    assert!(waiting(&h).is_empty());
+    assert_eq!(h.store.prune(base).unwrap(), 0);
+
+    // Once a newer version is published, it no longer counts, so it goes.
+    h.publish("p", PageType::Options, options_data());
+    assert_eq!(h.store.prune(base).unwrap(), 1);
+    assert!(h.answer_row_missing(kept));
+    assert_eq!(waiting(&h), vec![pid("p")]);
 }

@@ -211,8 +211,12 @@ The store SHALL list every answer of a page with its kind, version, data, anchor
 - **THEN** all four are listed with their statuses and no claim token
 
 ### Requirement: Retention
-Taken and SetAside answers SHALL be kept for 7 days, then pruned; pruning SHALL run hourly and never remove Held or Claimed answers. Pruning old page versions SHALL never delete answers.
+Taken and SetAside answers SHALL be kept for 7 days, then pruned; pruning SHALL run hourly and never remove Held or Claimed answers. Pruning old page versions SHALL never delete answers. A Taken, person-made `Answer` to its page's current version SHALL be kept past 7 days, because it keeps the page off Waiting on You; it SHALL be pruned once a newer version is published (decided 12/3/2026, to preserve the Waiting on You rule).
 
 #### Scenario: Only old finished answers go (`prune_removes_only_old_taken_and_set_aside`)
 - **WHEN** prune runs with Taken and SetAside answers older and newer than 7 days, plus Held and Claimed answers
 - **THEN** only the Taken and SetAside answers older than 7 days are removed
+
+#### Scenario: The answer Waiting on You needs is kept (`prune_keeps_answer_that_keeps_page_off_waiting_on_you`)
+- **WHEN** prune runs and the only person-made `Answer` to a page's current version is Taken and older than 7 days
+- **THEN** it is kept and the page stays off Waiting on You; after a newer version is published, the next prune removes it

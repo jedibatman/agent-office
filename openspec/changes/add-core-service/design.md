@@ -279,7 +279,7 @@ impl Store {
   pub fn held_summary(&self, session: &SessionId) -> Result<HeldSummary, Error>; // Held only: count plus page ids
   pub fn answers_for_page(&self, page: &PageId) -> Result<Vec<AnswerView>, Error>;
   pub fn waiting_on_you(&self) -> Result<Vec<PageSummary>, Error>;
-  pub fn prune(&self, now_ms: i64) -> Result<usize, Error>;               // Taken/SetAside older than 7 days
+  pub fn prune(&self, now_ms: i64) -> Result<usize, Error>;               // Taken/SetAside older than 7 days, except below
 }
 ```
 
@@ -300,6 +300,7 @@ pub type BatchResult = Vec<(AnswerId, Result<(), Error>)>; // what renew, ack, r
 - Other text alone answers a required question; a picked option must be listed under its question.
 - A comment anchor needs `start <= end`. The offsets are not checked against the report's text until M2.
 - `held_summary` lists pages in the order their first Held answer arrived (`seq`).
+- Retention exception (decided 12/3/2026, to preserve the Waiting on You rule): `prune` keeps a Taken, person-made `Answer` to its page's current version past 7 days, since deleting it would put an answered page back on Waiting on You. Once a newer version is published it no longer counts, and the next prune removes it. Set-aside answers are pruned as before, since they never count.
 - `ack` stamps `taken_ms` from the store clock.
 
 **How `claim` works (claim SQL approach):**
@@ -361,10 +362,11 @@ Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `
   - `submit_answer`: `AnswerChanged` Held. An identical resubmit sends nothing.
   - `claim`: `AnswerChanged` Claimed per answer, in `seq` order.
   - `ack`, `release`, `set_aside`, `expire_leases`: `AnswerChanged` Taken, Held, SetAside and Held respectively, per answer that changed (expiry in `seq` order). A repeat ack, an already set-aside answer and a refused batch item send nothing.
-  - No event: `renew` (only the lease moves; the status stays Claimed), `prune` (it removes answers already Taken or SetAside, whose last event was already sent), `close_open_runs` (runs are in no view, and it runs before anything is served), and the session row update.
+  - No event: `renew` (only the lease moves; the status stays Claimed), `prune` (it removes answers already Taken or SetAside, whose last event was already sent; it keeps the Taken person-made `Answer` that keeps a page off Waiting on You, per D3, so no page's Waiting on You standing changes), `close_open_runs` (runs are in no view, and it runs before anything is served), and the session row update.
 - **Session.** `AnswerChanged.session` is the page's owner when the change commits, so an old session's claim that is acked or expires after a take-over carries the new session.
 - **Position.** `seq` is used up whether or not anyone is subscribed. `position()` is the last `seq` sent, `0` before any. Numbering and sending happen under one lock, so the position and the channel never disagree.
-- **Resync.** `EventBus::resync()` makes the `Resync` envelope the service hands a lagged subscriber: it carries the current position and uses up no `seq`.
+- **Resync.** `EventBus::resync()` makes the `Resync` envelope the service hands a lagged subscriber: it carries the current position and uses up no `seq`. That `seq` is information only: never a resume point, and never used as an SSE event id.
+- **Malformed stored ids.** Take-over and `expire_leases` parse the answer ids they announce; an id that isn't a ULID aborts the whole call as `Db` and nothing commits. The store only ever writes ULIDs, so this means the database was changed outside the store.
 - **Wire format.** `Event` is tagged by a snake_case `type`: `{"type": "page_changed", "page", "version", "revision", "session"}`, `{"type": "answer_changed", "answer", "page", "session", "status"}`, `{"type": "resync"}`. An `Envelope` is `{boot, seq, event}`.
 - **Interface additions.** `pub const EVENT_BUFFER: usize = 1024`; `EventBus` is `Clone` and shareable across threads, with `subscribe()`, `position()` and `resync()`; `Store::bus() -> &EventBus` lets the service subscribe and read the position without a trip to the store thread.
 
@@ -391,7 +393,8 @@ Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `
     - `POST /answers/claim {session, max}`
     - `POST /answers/renew {items}`, `POST /answers/ack {items}` and `POST /answers/release {items}`, each replying `{done: [ids], lost: [{id, code}]}`.
     - `GET /answers/held?session=`: returns `{count, pages: [id]}` from `Store::held_summary` (Held answers only).
-    - `GET /events`: SSE of `Envelope`, sending `Resync` on lag.
+    - `GET /events`: SSE of `Envelope`, sending `Resync` on lag. A `Resync` envelope's `seq` is information only, never a resume point or an SSE event id (D4).
+    - **Position reads.** Anything that pairs data with a `(boot, seq)` reads it on the store thread (as `page()` and `snapshot()` do), or reads `bus().position()` before it reads the data, never after: a position read after the data could claim events the data doesn't include.
     - `GET /ping`
   - **TCP:** only `GET /healthz` in M1. Health and ping are answered without the store thread.
   - **Errors** are JSON: `{code, detail}`, where `detail` never contains page data. All JSON field names are snake_case.

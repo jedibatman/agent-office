@@ -466,14 +466,19 @@ impl Store {
     }
 
     /// Deletes Taken and SetAside answers that finished more than 7 days
-    /// before `now_ms`. Held and Claimed answers are never pruned. Returns
-    /// how many were deleted.
+    /// before `now_ms`. Held and Claimed answers are never pruned. A Taken,
+    /// person-made `Answer` to its page's current version is kept, since it
+    /// keeps the page off Waiting on You (decided 12/3/2026); it goes once a
+    /// newer version is published. Returns how many were deleted.
     pub fn prune(&self, now_ms: i64) -> Result<usize, Error> {
         let cutoff = now_ms.saturating_sub(KEEP_FINISHED_MS);
         let tx = self.write_tx()?;
         let n = tx.execute(
             "DELETE FROM answers
-              WHERE (status = 'taken' AND taken_ms < ?1)
+              WHERE (status = 'taken' AND taken_ms < ?1
+                     AND NOT (kind = 'answer' AND made_by_person = 1
+                              AND version = (SELECT current_version FROM pages
+                                              WHERE pages.id = answers.page_id)))
                  OR (status = 'set_aside' AND set_aside_ms < ?1)",
             [cutoff],
         )?;

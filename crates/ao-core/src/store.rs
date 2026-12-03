@@ -117,3 +117,88 @@ pub(crate) fn stored_json(text: &str) -> Result<Value, Error> {
         ))
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use tokio::sync::broadcast::error::TryRecvError;
+
+    use super::*;
+    use crate::model::{PageId, SessionId};
+
+    fn event() -> Event {
+        Event::PageChanged {
+            page: PageId("p".into()),
+            version: 1,
+            revision: 1,
+            session: SessionId("s".into()),
+        }
+    }
+
+    fn open() -> (tempfile::TempDir, Store) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let store = Store::open(&dir.path().join("agent-office.sqlite")).unwrap();
+        (dir, store)
+    }
+
+    #[test]
+    fn dropped_transaction_sends_nothing() {
+        let (_dir, store) = open();
+        let mut rx = store.subscribe();
+        {
+            let tx = store.write_tx().unwrap();
+            tx.emit(event());
+        }
+        assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
+        assert_eq!(store.position().1, 0);
+    }
+
+    #[test]
+    fn failed_commit_sends_nothing() {
+        let (_dir, store) = open();
+        let mut rx = store.subscribe();
+        let tx = store.write_tx().unwrap();
+        // The foreign key is checked only at COMMIT, so the commit itself fails.
+        tx.execute_batch("PRAGMA defer_foreign_keys = ON").unwrap();
+        tx.execute(
+            "INSERT INTO answers (id, page_id, version, kind, client_id, data_json, made_ms,
+                                  made_by_person, status)
+             VALUES ('x', 'no-such-page', 1, 'message', 'c', '{}', 1, 1, 'held')",
+            [],
+        )
+        .unwrap();
+        tx.emit(event());
+        assert!(matches!(tx.commit(), Err(Error::Db(_))));
+        assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
+        assert_eq!(store.position().1, 0);
+        let rows: i64 = store
+            .conn
+            .query_row("SELECT count(*) FROM answers", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 0);
+    }
+
+    #[test]
+    fn committed_transaction_sends_after_commit() {
+        let (dir, store) = open();
+        let mut rx = store.subscribe();
+        let tx = store.write_tx().unwrap();
+        tx.execute(
+            "INSERT INTO sessions (id, folder, config_dir, first_seen_ms, last_seen_ms)
+             VALUES ('s', 'f', 'c', 1, 1)",
+            [],
+        )
+        .unwrap();
+        tx.emit(event());
+        assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
+        tx.commit().unwrap();
+        let env = rx.try_recv().unwrap();
+        assert_eq!((env.seq, env.event), (1, event()));
+        let other = db::open(&dir.path().join("agent-office.sqlite")).unwrap();
+        let seen: i64 = other
+            .query_row("SELECT count(*) FROM sessions WHERE id = 's'", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(seen, 1);
+    }
+}
