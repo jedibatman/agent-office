@@ -24,6 +24,10 @@ The service SHALL listen on `127.0.0.1` only, on port 4790 by default, overridde
 - **WHEN** the service starts with `AGENT_OFFICE_PORT=0`
 - **THEN** `service.json` holds the port it actually bound, and `/healthz` answers on it
 
+#### Scenario: Port in use (`port_clash_names_the_address`)
+- **WHEN** the service starts on a port another process already holds
+- **THEN** it exits 1 with an `io` error whose detail names `127.0.0.1:<port>`
+
 ### Requirement: Single Instance per Home
 Only one service SHALL run per home. It SHALL hold an exclusive lock on `<home>/service.lock` for its whole life; a second start SHALL exit with `AlreadyRunning`.
 

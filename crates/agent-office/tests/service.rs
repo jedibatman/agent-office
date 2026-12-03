@@ -184,6 +184,18 @@ fn port_zero_writes_actual_port() {
 }
 
 #[test]
+fn port_clash_names_the_address() {
+    let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = taken.local_addr().unwrap().port().to_string();
+    let svc = Service::new(&[("AGENT_OFFICE_PORT", &port)]);
+    let mut child = svc.spawn("clash.log");
+    let status = wait_exit(&mut child, Duration::from_secs(10));
+    assert_eq!(status.code(), Some(1));
+    let text = read_file(&svc.tmp().join("clash.log"));
+    assert!(text.contains(&format!("127.0.0.1:{port}")), "{text}");
+}
+
+#[test]
 fn stale_socket_is_replaced_on_start() {
     let mut svc = Service::new(&[]);
     fs::create_dir_all(&svc.home).unwrap();

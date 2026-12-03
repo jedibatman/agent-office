@@ -113,7 +113,14 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
     let unix = UnixListener::bind(socket)?;
     fs::set_permissions(socket, fs::Permissions::from_mode(0o600))?;
 
-    let tcp = TcpListener::bind(("127.0.0.1", config.port)).await?;
+    let tcp = TcpListener::bind(("127.0.0.1", config.port))
+        .await
+        .map_err(|e| {
+            std::io::Error::new(
+                e.kind(),
+                format!("can't bind 127.0.0.1:{}: {e}", config.port),
+            )
+        })?;
     let port = tcp.local_addr()?.port();
     let info = ServiceInfo {
         port,
