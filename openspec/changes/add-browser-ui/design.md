@@ -6,11 +6,11 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
 
 **Architecture.** The same service binary now also serves a single-page app and a cookie-protected JSON API on its loopback TCP port. The agent side is unchanged: agents still publish and take over the owner-only socket. The browser reaches the service only over TCP, through three layers in order: a Host, Origin and header guard; a cookie check (except for pairing); then the route. Every reply carries a strict CSP. The UI draws pages from data with ordinary components, so no agent-written script ever runs; reports are the one place agent HTML is drawn, and only after DOMPurify.
 
-**Versions.** `package.json` lists exact versions (no ranges), the latest stable at implementation time, and the lockfile is committed; group 5 records the chosen majors in this file under Settled. Rust crates follow M1's pinning.
+**Versions.** `web/package.json` lists exact versions (no ranges), the latest stable at implementation time, and `web/pnpm-lock.yaml` is committed; group 5 records the chosen majors in this file under Settled. Rust crates follow M1's pinning.
 
-**Tech stack** (framework and package manager pending the d3 follow-up; the rest decided 12/3/2026, D1):
+**Tech stack** (decided 12/3/2026, D1):
 - **Service (Rust, added):** `include_dir` (embed `web/dist`), `sha2` (secret hashes), `base64` (base64url), `pulldown-cmark` (Markdown reports).
-- **UI (TypeScript, new):** Node 24 and npm; Preact with `@preact/preset-vite`, Vite, TypeScript (strict), DOMPurify, `marked` (its lexer only), `ulid`; Vitest with jsdom for unit tests; Playwright with Chromium for end-to-end tests. Chromium only, because Chrome is the owner's default browser (checked 12/3/2026).
+- **UI (TypeScript, new):** Node 24 and pnpm (`packageManager` pinned in `web/package.json`); Vue 3 with single-file components (`<script setup lang="ts">`), `vue-router`, Vite with `@vitejs/plugin-vue`, TypeScript (strict) checked by `vue-tsc`, DOMPurify, `marked` (its lexer only), `ulid`; Vitest with jsdom and `@vue/test-utils` for unit tests; Playwright with Chromium for end-to-end tests. Chromium only, because Chrome is the owner's default browser (checked 12/3/2026).
 
 ## Goals / Non-Goals
 
@@ -53,7 +53,8 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
   ```
 
   Also on every TCP reply: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`. `Cache-Control: no-store` on HTML and `/api`; `public, max-age=31536000, immutable` on `/assets/*`.
-- **No inline anything.** No inline `<script>` or `<style>`, no `style="…"` attributes in markup, no `eval` or `new Function`. Styles set from code use the CSSOM (`el.style.x = …`), which the CSP allows. No `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or `dangerouslySetInnerHTML` anywhere in `web/src`; only DOMPurify parses HTML. If a dependency needs another Trusted Types sink, stop and ask the owner; never add a default policy.
+- **No inline anything.** No inline `<script>` or `<style>`, no `style="…"` attributes in markup, no `eval` or `new Function`. Styles set from code use the CSSOM (`el.style.x = …`), which the CSP allows. No `v-html`, `innerHTML`, `outerHTML`, `insertAdjacentHTML` or `document.write` anywhere in `web/src`; only DOMPurify parses HTML. Every `:href` and `:src` binding goes through `safeHref` (Vue sets attributes as given and does not filter URLs).
+- **Vue and Trusted Types.** Vue's compiler can turn large static parts of our own templates into HTML strings that its runtime inserts with `innerHTML`. Build with `@vitejs/plugin-vue` `template.compilerOptions.hoistStatic: false` so it doesn't. If the built app still reports a Trusted Types violation from Vue, add only Vue's own policy name to `trusted-types` (owner-approved on d3, 12/3/2026), update the CSP string here and in the `browser-access` spec, and record it under Settled. Never add a `default` policy. Any other dependency that needs a sink: stop and ask the owner.
 - **Limits (from M1, enforced again in the UI before sending):** answer data 32 KiB; message and comment text 4,000 characters; anchor quote 500 characters. All three are counted as Unicode scalar values (`Array.from(s).length`), matching Rust `chars()`. `/api` request bodies: 64 KiB.
 - **Timing overrides.** M1's overrides stay; this change adds `AGENT_OFFICE_PRUNE_MS` (prune interval, tests only, read in every build).
 - **Timings.** Event stream reconnect: 250 ms doubling to 5 s. Outbox retry: 1 s doubling to 30 s, and at once on reconnect. Page load: under 200 ms at the 95th percentile over 20 loads (roadmap).
@@ -64,7 +65,7 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
 
 ## Review Focus
 
-1. **A hostile page or report tries to run script.** Agent strings in every field, Markdown with raw HTML and `javascript:` links, and a report full of `<script>`, handlers, SVG, forms and frames run nothing, create no element from agent HTML outside the sanitiser, and cause no CSP violation. Groups 6 and 9.
+1. **A hostile page or report tries to run script.** Agent strings in every field (including every `:href` binding), Markdown with raw HTML and `javascript:` links, and a report full of `<script>`, handlers, SVG, forms and frames run nothing, create no element from agent HTML outside the sanitiser, and cause no CSP violation. Groups 6 and 9.
 2. **Another website talks to the service.** DNS rebinding (wrong Host), cross-site POSTs (wrong or missing Origin, no custom header), and cookie-less calls all fail before any route runs; only the socket can mint a pairing code. Groups 2 and 3.
 3. **An answer acts on something you didn't see.** Submit carries the version on screen; Submit waits for the newest known version; a stale answer is refused and your staged choices survive; carry-over never approves changed draft text unseen. Group 7.
 4. **Nothing is sent twice or lost.** Retries reuse the client id; a reload keeps staged work; only person-made answers come from the browser, and the socket can never make one. Groups 3 and 7.
@@ -82,16 +83,16 @@ crates/agent-office/src/service/browser_api.rs   /api pages, page, answers, even
 crates/agent-office/src/service/{mod.rs,agent_api.rs}   TCP router wiring, POST /pair-codes, hourly browser prune
 crates/agent-office/src/cli/open.rs           agent-office open
 crates/agent-office/tests/browser_api.rs
-web/package.json, package-lock.json, tsconfig.json, vite.config.ts, index.html, playwright.config.ts
-web/src/main.tsx, app.tsx                     entry, routes (/, /waiting, /pages/:id), header with Waiting count
+web/package.json, pnpm-lock.yaml, tsconfig.json, vite.config.ts, index.html, playwright.config.ts
+web/src/main.ts, App.vue, router.ts           entry, routes (/, /waiting, /pages/:id), header with Waiting count
 web/src/types.ts                              M1 wire shapes
 web/src/api.ts, events.ts, live.ts            fetch wrapper, fetch-based SSE reader, catch-up store
-web/src/views/{PageList,Waiting,PageView,NotPaired}.tsx
-web/src/text/{markdown.tsx,links.ts}          Markdown tokens to elements; scheme rule
-web/src/pages/{common,Options,Decisions,Plan,Draft,Checks,Work}.tsx
-web/src/answer/{staged.ts,carry.ts,payloads.ts,outbox.ts}   staging, carry-over and marks, payloads and checks, retries
-web/src/answer/{AnswerList,MessageBox}.tsx
-web/src/report/{sanitize.ts,ReportView.tsx,anchor.ts,report.css}
+web/src/views/{PageList,Waiting,PageView,NotPaired}.vue
+web/src/text/{Markdown.ts,links.ts}           Markdown tokens to elements (render function); scheme rule
+web/src/pages/{PageHeader,QuestionCard,ResultBox,Options,Decisions,Plan,Draft,Checks,Work}.vue
+web/src/answer/{types.ts,staged.ts,carry.ts,payloads.ts,outbox.ts}   staging, carry-over and marks, payloads and checks, retries
+web/src/answer/{AnswerList,MessageBox}.vue
+web/src/report/{sanitize.ts,ReportView.vue,anchor.ts,report.css}
 web/src/app.css
 web/src/**/*.test.ts                          Vitest
 web/e2e/harness.ts                            spawns the service (temp home, port 0), CLI helpers, pairing
@@ -102,14 +103,15 @@ web/e2e/*.spec.ts                             Playwright
 
 ### D1. Owner Decisions (Decisions Page, 12/3/2026)
 
-Answered on the `add-browser-ui-decisions` page (version d2) on 12/3/2026, except the two rows still pending, which went back to the owner as follow-up questions (version d3). The approved design fixes only a TypeScript UI served by the service, live updates over WebSocket or server-sent events, and no Bun or Convex; it leaves the framework to the builder. The roadmap's more specific stack (Preact and Vite, SSE, DOMPurify, pulldown-cmark) was the build plan's pick and was never put to the owner, so version d2 asks about it explicitly. The plan below is written with the recommended answer for each question; any other answer is applied here before review.
+Answered on the `add-browser-ui-decisions` page on 12/3/2026: version d2 for seven rows, and version d3 for the two the owner redirected with Other (the framework and the package manager), asked again with their details. The approved design fixes only a TypeScript UI served by the service, live updates over WebSocket or server-sent events, and no Bun or Convex; it leaves the framework to the builder. The roadmap's more specific stack (Preact and Vite, SSE, DOMPurify, pulldown-cmark) was the build plan's pick and was never put to the owner, so version d2 asks about it explicitly. The plan below is written with the recommended answer for each question; any other answer is applied here before review.
 
 | Question | Recommended | Answer |
 |---|---|---|
-| UI framework | Preact + Vite | Owner chose Other: "I prefer if we use Vue" (12/3/2026). Follow-up in d3 to confirm with its CSP details. Pending |
+| UI framework | Preact + Vite | Vue 3 + Vite: the owner chose Other ("I prefer if we use Vue") on d2 and confirmed Vue with its CSP details on d3 (12/3/2026). This reverses the roadmap's Preact |
 | Live updates transport | Server-sent events (M1's stream) | Server-sent events (12/3/2026) |
 | How reports become safe HTML | pulldown-cmark in the service, DOMPurify in the browser | As recommended (12/3/2026) |
-| How the UI gets into the binary | Separate UI build step; Cargo embeds `web/dist/`; release fails without it, debug serves a notice | Separate build step (12/3/2026); the owner questioned npm, so the package manager is a d3 follow-up. Pending |
+| Package manager | pnpm (asked on d3 after the owner questioned npm) | pnpm (12/3/2026) |
+| How the UI gets into the binary | Separate UI build step; Cargo embeds `web/dist/`; release fails without it, debug serves a notice | Separate build step (12/3/2026) |
 | How long a paired browser stays paired | 30 days since last use; several browsers allowed | As recommended (12/3/2026) |
 | Whether staged choices and draft edits survive a reload | Local storage per page until sent | As recommended (12/3/2026) |
 | What a comment's anchor promises | The quote is the anchor; offsets are UTF-16 hints, not checked by the service | As recommended (12/3/2026) |
@@ -174,7 +176,7 @@ pub fn tcp_router(state: AppState, port: u16) -> Router;  // replaces tcp_router
 - `require_browser` reads the `ao_session` cookie, hashes it, and calls `check_browser_session` on the store thread; `Invalid` or a missing cookie gets 401 `{code: "unauthorized", detail: "unauthorized"}`. On `Refreshed` the reply sets the same cookie again with a fresh `Max-Age=2592000`, so the browser keeps it for 30 days from last use, matching the server-side rule.
 - `pair`: `{code}` with unknown fields refused (422). A `code` that isn't 43 base64url characters gets 401 without a store call. Otherwise `new_secret()` for the token, `redeem_pair_code`, and on success `204` with the `Set-Cookie` from Global Constraints. `NotFound` becomes 401.
 - Socket `POST /pair-codes` (body `{}` or empty): `new_secret()`, `add_pair_code(hash_secret(code))`, reply `{code, expires_ms}`. It is behind M1's same-user and token checks like every socket route.
-- **Embedding.** `build.rs` emits `cargo:rustc-check-cfg=cfg(ao_ui)` and `cargo:rerun-if-changed=../../web/dist`. If `web/dist/index.html` exists it emits `cargo:rustc-cfg=ao_ui`. If it is missing and `PROFILE` is `release`, it panics with: `web/dist is missing: run npm --prefix web ci && npm --prefix web run build`. Under `cfg(ao_ui)` the shell embeds `web/dist` with `include_dir!`; otherwise it serves a fixed one-line notice page as `index.html` (D1).
+- **Embedding.** `build.rs` emits `cargo:rustc-check-cfg=cfg(ao_ui)` and `cargo:rerun-if-changed=../../web/dist`. If `web/dist/index.html` exists it emits `cargo:rustc-cfg=ao_ui`. If it is missing and `PROFILE` is `release`, it panics with: `web/dist is missing: run pnpm --dir web install --frozen-lockfile && pnpm --dir web build`. Under `cfg(ao_ui)` the shell embeds `web/dist` with `include_dir!`; otherwise it serves a fixed one-line notice page as `index.html` (D1).
 - **Shell routes.** GET or HEAD only; any other method gets the JSON 404 `not_found` (logged at debug only), as M1's TCP fallback does. `/assets/<file>` serves the embedded file with a `Content-Type` from its extension (`.js` `text/javascript`, `.css` `text/css`, `.svg` `image/svg+xml`, `.png`, `.woff2`, else 404). Any other path outside `/api/` and `/healthz` serves `index.html` as `text/html; charset=utf-8`.
 - The hourly prune timer also runs `prune_browser` and logs `pruned_browser=n` at INFO when n > 0. A new timing override `AGENT_OFFICE_PRUNE_MS` (read in every build, intended for tests, like M1's `AGENT_OFFICE_SWEEP_MS`) shortens the prune interval.
 
@@ -230,8 +232,8 @@ export function openEvents(onEnvelope: (e: Envelope) => void, onState: (s: 'open
 export function shareEvents(onEnvelope: (e: Envelope) => void, onState: (s: 'open' | 'down' | 'unpaired') => void): () => void  // Web Lock leader + BroadcastChannel
 // live.ts
 export interface Listing { boot: string; seq: number; pages: PageSummary[]; waiting: string[] }
-export function useListing(): { listing?: Listing; connected: boolean; unpaired: boolean }
-export function usePage(id: string): { page?: PageWithAnswers; newestVersion: number; reload(): Promise<void>; error?: ApiError }
+export function useListing(): { listing: Ref<Listing | undefined>; connected: Ref<boolean>; unpaired: Ref<boolean> }   // Vue composables
+export function usePage(id: Ref<string>): { page: Ref<PageWithAnswers | undefined>; newestVersion: Ref<number>; reload(): Promise<void>; error: Ref<ApiError | undefined> }
 // e2e/harness.ts
 export async function startService(): Promise<Service>   // temp home, AGENT_OFFICE_PORT=0, waits for service.json
 export async function pair(page: Page, svc: Service, path?: string): Promise<void>   // POST /pair-codes over the socket with the token file, then goto
@@ -246,7 +248,7 @@ export async function restart(svc: Service): Promise<void>   // stops the servic
 - `usePage` tracks `newestVersion`: the highest version seen from the page read or any `page_changed` for it.
 - Any 401 sets `unpaired`, which shows `NotPaired`.
 - Routes: `/` page list (Waiting on You first, then all pages, newest `created_ms` first); `/waiting`; `/pages/:id`. The header shows "Waiting on You (n)" on every screen.
-- `vite.config.ts` proxies `/api` to a running service for `npm run dev` only; the dev server's own CSP is not the product's.
+- `vite.config.ts` proxies `/api` to a running service for `pnpm --dir web dev` only; the dev server's own CSP is not the product's.
 - The Playwright harness builds nothing: the acceptance steps build the UI and the binary first. It runs `AO_BIN` if set, else `target/debug/agent-office`; the load-time test also runs against the release binary (`AO_BIN=target/release/agent-office`), pairing through the harness's own socket call (`POST /pair-codes` with the token file), since a release binary has no `--print`.
 - `restart` reuses the first bound port (`AGENT_OFFICE_PORT=<port>`), so the page's origin and cookie stay valid.
 
@@ -259,11 +261,11 @@ export async function restart(svc: Service): Promise<void>   // stops the servic
 ```ts
 // text/links.ts
 export function safeHref(url: unknown): string | null     // http:, https:, mailto: (any case, no leading space) or null
-// text/markdown.tsx
-export function Markdown(props: { text: string }): VNode  // marked.lexer tokens -> elements
+// text/Markdown.ts
+export const Markdown: Component<{ text: string }>   // defineComponent with a render function: marked.lexer tokens -> h() vnodes; text only ever as children strings
 // answer/types.ts (types only, created here; group 7 implements the functions that use them)
 export interface Staged { /* as in D8 */ }  export type Marks = Record<string, 'new' | 'changed'>
-// pages/*.tsx: each takes { page: PageWithAnswers; staged: Staged; marks: Marks; onStage(s: Staged): void; closed: boolean }
+// pages/*.vue: props { page: PageWithAnswers; staged: Staged; marks: Marks; closed: boolean }, emits { stage: [s: Staged] }
 ```
 
 **Rules:**
@@ -314,7 +316,7 @@ export function useOutbox(pageId: string): OutItem[]
 
 **Interfaces:**
 - Consumes: D6–D8.
-- Produces: `AnswerList({answers})`, `MessageBox({page})`, `Waiting` view.
+- Produces: `AnswerList.vue` (props `{answers}`), `MessageBox.vue` (props `{page}`), `Waiting.vue`.
 
 **Rules:**
 - Status words: Held, Delivering (Claimed), Taken, Set Aside (with its reason). Each row shows kind (Answer, Message, Comment), version, time made (m/d/yyyy h:mm), and "by you" or "by agent".
@@ -333,8 +335,7 @@ export function sanitizeReport(html: string): DocumentFragment
 // report/anchor.ts
 export function anchorOf(root: ShadowRoot, range: StaticRange): { start: number; end: number; quote: string }
 export function rangeOf(root: ShadowRoot, start: number, end: number): Range | null
-// report/ReportView.tsx
-export function ReportView(props: { page: PageWithAnswers }): VNode
+// report/ReportView.vue: props { page: PageWithAnswers }; creates the shadow root in onMounted and refills it when report_html changes
 ```
 
 **Rules:**
@@ -354,7 +355,8 @@ export function ReportView(props: { page: PageWithAnswers }): VNode
 
 - Chrome on this Mac supports `Selection.getComposedRanges`, the CSS Custom Highlight API, Trusted Types and fetch streaming (all in Chromium since 2025); Playwright's bundled Chromium is current enough.
 - The default port 4790 stays free; agents and M3's skill will link pages as `http://127.0.0.1:4790/pages/<id>`.
-- `npm ci` with network access is available on the owner's Mac for the UI build.
+- pnpm (installed with Homebrew) and network access for `pnpm install` are available on the owner's Mac for the UI build.
+- With `hoistStatic: false`, Vue's runtime inserts no HTML strings; the first end-to-end test confirms it (no Trusted Types violation).
 
 ## Risks / Trade-offs
 
@@ -363,6 +365,8 @@ export function ReportView(props: { page: PageWithAnswers }): VNode
 - [The cookie is shared by every port on 127.0.0.1] → `Path=/api` and SameSite=Strict narrow it; a local process running as you is outside the threat model (design, Security).
 - [A per-request store call to check the cookie slows the UI under load] → one indexed read, and at most one write a minute per session.
 - [Staged text in local storage] → readable only by your own account, cleared once sent (D1).
+- [Vue binds URLs without filtering] → every `:href`/`:src` goes through `safeHref`; the hostile-data test covers links in every field.
+- [Vue may insert static template HTML] → `hoistStatic: false`; the CSP test fails loudly if not, and the owner-approved fallback names only Vue's policy.
 - [Two Markdown renderers] → pulldown-cmark for report bodies (then sanitised), the `marked` lexer for page fields (never HTML). They may differ slightly in edge cases; each is tested on its own path.
 
 ## Deferred
@@ -378,7 +382,7 @@ No schema change. `agent-office service install` after a release build picks up 
 
 ## Open Questions
 
-The framework and package-manager follow-ups (D1, d3), and the carry-over question on the plan page.
+The carry-over question on the plan page.
 
 ## Review Record
 

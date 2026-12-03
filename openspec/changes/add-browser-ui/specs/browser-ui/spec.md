@@ -47,7 +47,7 @@ The UI SHALL draw options, decisions, plan, draft, checks and work pages from M1
 - **THEN** its questions, asks, sections, drafts, steps or rows are on screen, with the defaults applied
 
 ### Requirement: Agent Text Is Never Markup
-The UI SHALL insert agent strings as text nodes only. No code in the UI SHALL use `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or `dangerouslySetInnerHTML`; only DOMPurify parses HTML.
+The UI SHALL insert agent strings as text nodes only. No code in the UI SHALL use `v-html`, `innerHTML`, `outerHTML`, `insertAdjacentHTML` or `document.write`; only DOMPurify parses HTML.
 
 #### Scenario: Script in data stays text (`agent_html_in_fields_renders_as_text`)
 - **WHEN** a page's title, summary and an option name hold `<img src=x onerror=alert(1)>` and `<script>alert(1)</script>`
