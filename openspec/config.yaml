@@ -1,0 +1,15 @@
+schema: spec-driven
+
+# Constraints an agent cannot infer from the code. Keep this short.
+context: |
+  Clean room: follow CLAUDE.md. Never open, search or quote the source, binary or repository of It (itcan.do).
+  Sources: docs/specs/2026-12-03-agent-office-design.md (approved design) and the plain-language
+  references in docs/reference/. Data shapes start from the owner's it-pages skill examples.
+  Service and CLI: Rust. Browser UI: TypeScript. Claude Code integration: a plugin (hooks plus a skill).
+  macOS only. Personal use on one Mac; not a multi-user or networked product.
+  No absolute local paths in commits, docs or code comments. Commits and tags are never signed.
+
+rules:
+  tasks:
+    - Every checkbox task names the file it touches and the test it adds or must pass, using exact test names.
+    - Every task group ends with its own tests passing; do not defer tests to a later group.

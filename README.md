@@ -6,4 +6,4 @@ Status: design approved, build not started.
 
 - Design: [docs/specs/2026-12-03-agent-office-design.md](docs/specs/2026-12-03-agent-office-design.md)
 - Reference (how It works, in plain language): [docs/reference/](docs/reference/)
-- Plans: [docs/plans/](docs/plans/)
+- Plans: OpenSpec changes in [openspec/changes/](openspec/changes/), mapped to milestones in [docs/roadmap.md](docs/roadmap.md)

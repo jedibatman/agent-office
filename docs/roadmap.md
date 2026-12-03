@@ -1,0 +1,113 @@
+# Agent Office Roadmap
+
+## TL;DR
+
+Six milestones, M0–M5. M0 (wake spike) and M1 (core service) are proposed as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). M2–M5 become OpenSpec changes when each one starts; their slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the two changes replace the earlier build plan.
+
+## Milestones
+
+| Milestone | OpenSpec Change | Status | Depends On |
+|---|---|---|---|
+| M0 Wake spike | [`add-wake-spike`](../openspec/changes/add-wake-spike/) | Proposed; not started | None |
+| M1 Core service | [`add-core-service`](../openspec/changes/add-core-service/) | Proposed; not started | None |
+| M2 Browser UI | `add-browser-ui` | Not yet proposed (task plan due at start) | M1 |
+| M3 Claude Code plugin | `add-claude-code-plugin` | Not yet proposed (task plan due after M0) | M0, M1 |
+| M4 Unattended reopen, Stop and notifications | `add-unattended-reopen` | Not yet proposed (task plan due at start) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the confirmation switch is in the UI); M3 (the run's own hooks) |
+| M5 Switch over | `switch-over` | Not yet proposed | M1–M4 |
+
+Why each dependency: M2 builds on M1's shapes, catch-up rule and Waiting on You query. M3's task plan waits for M0's decision. M4's schema and claim filter are built in M1, its runner relies on M0's S0.6 finding about resuming app-owned sessions, its confirmation is turned on in the M2 UI, and it guards against the run's own M3 hooks. M5 comes last.
+
+M1 already includes the schema, the state machine and the API that M2–M4 need, so later milestones add features without changing M1's core.
+
+## M2: Browser UI (Slice Level; Task Plan at Start)
+
+- **S2.1 Pairing.**
+  1. `agent-office open` asks the service for a one-use code: 32 random bytes in base64url, valid for 10 minutes. It then opens `http://127.0.0.1:<port>/#pair=<code>`.
+  2. The UI posts the code with the header `X-Agent-Office: 1`.
+  3. The service sets a cookie `ao_session`: HttpOnly, SameSite=Strict, `Path=/api`, with a random value stored only as a hash.
+  4. Host and Origin are checked on every request.
+- **S2.2 Strict CSP and app shell.** The CSP allows scripts, styles and images from the site only. No unsafe-inline or unsafe-eval. object-src and base-uri are none, and frame-ancestors is none. The shell is Preact and Vite, embedded in the binary.
+- **S2.3 Browser API on TCP.** List pages, get a page and its answers, submit, and SSE `/api/events`. All of it needs the cookie.
+  - Submissions here are person-made, carry the on-screen version, and carry a client id that the UI makes (ULID).
+  - The UI keeps unsent submissions in memory and retries them with the same client id.
+- **S2.4 Real-time.**
+  - The UI subscribes, then reads the snapshot (the M1 Task 4 catch-up rule).
+  - When a new version arrives, staged choices carry over to any item whose id still exists, and changes are highlighted.
+  - Submit stays disabled until the version shown is current.
+  - A short banner covers the rare race where a new version lands between your click and the save.
+  - If an answer is refused as stale, the page reloads and keeps the staged choices.
+- **S2.5 Page types.** Options, decisions, plan, draft, checks and work are components built on the M1 Task 2 shapes. Each answer shows its status: held, taken or set aside.
+  - Agent strings always render as text, never as markup. Links and images allow only http, https and mailto (M1 already refuses `url` and `pageUrl` fields with any other scheme).
+  - `summary` is light Markdown drawn by the UI and never as HTML; links inside it follow the same scheme rule.
+  - Defaults from the it-pages shapes (`other`, `allowNote`, `choices`, `doneDays`, `staleHours`) are applied in the UI; M1 stores data as published.
+- **S2.6 Reports and comments.**
+  - Links in reports and in `summary` Markdown keep only the http, https and mailto schemes.
+  - The service renders Markdown with pulldown-cmark.
+  - The client sanitises all report HTML with DOMPurify, following the spec's tag, attribute and link rules, into an inert document. It inserts the nodes into a shadow root and applies a report-only stylesheet.
+  - Comments are `Comment`-kind answers whose anchor is a text range, captured with the composed-ranges API.
+- **S2.7 Typed messages and Waiting on You.** A message box on every page sends `Message`-kind answers. A Waiting on You view uses `waiting_on_you`.
+- **Acceptance:**
+  - A Playwright end-to-end test answers each type and proves live updates and carry-over across a version change.
+  - It also proves that Submit stays disabled until the version shown is current, and that a stale refusal reloads the page with the staged choices kept.
+  - It also proves that a report containing `<script>`, `onerror` or a `javascript:` link runs nothing.
+  - The CSP header is asserted.
+  - On an idle Mac, page loads take under 200 ms at the 95th percentile, measured in the Playwright test.
+
+## M3: Claude Code Plugin (Slice Level; Task Plan After M0)
+
+- **S3.1** A `plugin/` folder containing hooks and a skill. Hooks call the CLI.
+- **S3.2 Hooks.**
+  - **SessionStart:** registers the session (M3 adds the sessions route and CLI command for this; M1 has none).
+  - **PostToolUse:** runs `take` and returns the answers as `additionalContext`, marked "separate answers; act on each id once".
+  - **Stop:** if answers are held and `stop_hook_active` is false, blocks with them.
+  - **UserPromptSubmit:** adds them.
+  - Answers are acked only after the hook's output is written. That is `take`'s own order.
+  - Turn tracking comes only from hooks. A turn with no hook for 30 minutes counts as over.
+- **S3.3** Wake for an idle open session, using whatever M0 chose or its recorded fallback. M0 records its decision in `docs/decisions/0001-wake-idle-session.md` and updates this section.
+- **S3.4** The skill covers the M1 Task 2 shapes and these rules:
+  - act only on a matching version, and once per answer id;
+  - ignore answers that aren't person-made when anything consequential is involved;
+  - no secrets or local paths on pages;
+  - patch only your own Work row.
+- **Acceptance:** in a real Code-tab session, an answer arrives while the session is busy, while it's idle and on your next message, and each is acted on once.
+
+## M4: Unattended Reopen, Stop and Notifications (Slice Level; Task Plan at Start)
+
+The schema for this milestone already exists (M1 Task 1).
+
+- **S4.1 Per-version confirmation.**
+  - The agent requests it with `--request-unattended`.
+  - You turn it on in the UI. The service then shows a native dialog through `osascript -e 'on run argv' … -- <title> <version>`, so the title is never part of the script text. The dialog uses `giving up after 60`.
+  - Only an exact "Confirm" result sets `confirmed_version` and `confirmed_ms`.
+  - A new version or a take-over clears it.
+- **S4.2 Reopen runner.** A run starts only if every rule holds:
+  - the page's `confirmed_version` equals its current version;
+  - the answers are person-made, made after `confirmed_ms`, and made after `last_stop_ms`;
+  - the session's process isn't alive, and its transcript hasn't changed in 20 s;
+  - fewer than 2 runs are active;
+  - the session has had at most 1 run start in the last 5 minutes.
+
+  The run is `claude --resume <id> --print --permission-mode dontAsk --allowedTools 'Bash(agent-office:*)'` in the recorded folder.
+
+  - **Input:** up to 8 answers go in one message on stdin, along with the note from the spec.
+  - **One run per session at a time.** The runner renews its claims every 10 s for the life of the run, so the run's own hooks can't take the same answers again.
+  - **Time limit:** each run has a 15-minute cap and is recorded in `runs`.
+  - **Exit 0:** the answers are acked. If an ack then fails with `LeaseLost`, that is recorded as the run's outcome and not retried.
+  - **Any other exit:** the answers are released, and the next run carries the note that the earlier turn was cut off. After 3 failed runs, the answers are set aside.
+- **S4.3 Stop.** It kills the run, sets `last_stop_ms` on every page the session owns, and sets aside both the run's claimed answers and any held answers made before that moment. A Stop doesn't count toward the 3-failure cap.
+- **S4.4 Notifications.** One is sent when a page enters Waiting on You, and clicking it opens that page. The mechanism is settled in a one-hour test at the start of M4: an ad-hoc-signed helper `.app` versus `osascript`.
+- **Acceptance:** each of these is tested:
+  - a confirmed page reopens a closed session;
+  - an unconfirmed page never does;
+  - an answer that isn't person-made, was made before confirmation, or was made before Stop never triggers a run;
+  - a new version clears confirmation;
+  - a title containing `" & do shell script "` can't affect the dialog;
+  - Stop ends the run.
+  - `reopen_run_does_not_redeliver_its_own_answers`.
+  - `unattended_run_hooks_cannot_take_unconfirmed_page_answers`.
+
+## M5: Switch Over
+
+- Rewrite the it-pages skill for agent-office.
+- Use both tools side by side for a week, with each page living in exactly one tool.
+- Then the owner decides whether to retire It.

@@ -1,0 +1,110 @@
+# Spec Delta: CLI
+
+## Purpose
+
+The `agent-office` commands that agents and hooks run to publish pages, patch state, submit, take and wait for answers, with JSON-lines output and fixed exit codes.
+
+## ADDED Requirements
+
+### Requirement: Context Discovery
+The CLI SHALL take the session from `--session`, else `CLAUDE_CODE_SESSION_ID`, and exit 2 with "no session id" if neither is set. The folder SHALL be the current directory; the config dir `CLAUDE_CONFIG_DIR`, else `~/.claude`. Requests SHALL use the socket with the token file and a 10 s timeout; the `/events` stream SHALL be exempt from that timeout.
+
+#### Scenario: No session (`missing_session_exits_2`)
+- **WHEN** a command that needs a session runs with neither `--session` nor `CLAUDE_CODE_SESSION_ID`
+- **THEN** it exits 2 with "no session id"
+
+### Requirement: Exit Codes and Output
+Every command SHALL write JSON lines with snake_case fields on stdout and exit 0 on success, 1 on a service error (5xx) not covered by another code, 2 on a usage error, 3 when the service refuses (with `{code}` on stderr), and 4 when the service is unreachable.
+
+#### Scenario: Service error (`service_error_exits_1`)
+- **WHEN** the service replies with a 5xx error
+- **THEN** the command exits 1
+
+#### Scenario: Refused request (`publish_create_only_conflict_exits_3_with_exists`)
+- **WHEN** the service refuses a command's request
+- **THEN** the command exits 3 and writes `{code}` on stderr
+
+#### Scenario: Usage error lists choices (`invalid_type_exits_2_with_choices`)
+- **WHEN** `publish` gets an unknown `--type`
+- **THEN** it exits 2 and lists the valid types
+
+### Requirement: Publish Command
+`agent-office publish --id <id> --type <type> --title <t> --data <file|-> [--state <file>] [--create-only] [--request-unattended]` SHALL publish the page and print `{"id", "version", "took_over_from"}`. `--request-unattended` SHALL record that the agent requested unattended reopen for the published version.
+
+#### Scenario: Prints the version (`publish_prints_version`)
+- **WHEN** an agent publishes a new page
+- **THEN** it prints the id, version 1 and `took_over_from`
+
+#### Scenario: Unattended request is recorded (`publish_request_unattended_records_requested_version`)
+- **WHEN** an agent publishes with `--request-unattended`
+- **THEN** the page records the published version as the unattended-requested version, and nothing is confirmed
+
+#### Scenario: Create-only conflict (`publish_create_only_conflict_exits_3_with_exists`)
+- **WHEN** an agent publishes with `--create-only` to an existing page id
+- **THEN** it exits 3 with the `Exists` code
+
+### Requirement: State Command
+`agent-office state <id> --patch <file|-> [--if-revision N]` SHALL apply the merge patch and print `{"revision"}`.
+
+#### Scenario: Patch prints the new revision (`state_prints_revision`)
+- **WHEN** an agent patches a page's state
+- **THEN** it prints the new revision
+
+### Requirement: Answer Command
+`agent-office answer <page> --version N [--kind answer|message|comment] --data <file|-> [--client-id X]` SHALL submit and print `{"id"}`. `--client-id` SHALL default to a generated ULID. Answers made this way SHALL never be person-made.
+
+#### Scenario: CLI answers are not person-made (`answer_prints_id_and_is_not_person_made`)
+- **WHEN** an agent submits with `agent-office answer`
+- **THEN** it prints the answer id and the stored answer is not person-made
+
+### Requirement: Take Command
+`agent-office take [--max N]` (default 8) SHALL claim, write one JSON line per answer (`{"id", "page", "version", "kind", "data", "anchor", "made_ms", "by_person"}`), flush, then ack with the tokens. If writing fails it SHALL release them. It SHALL renew every 10 s while still writing.
+
+#### Scenario: Prints and acks (`answer_then_take_prints_and_acks`)
+- **WHEN** an answer is held and `take` runs
+- **THEN** it prints the answer once and the answer is Taken
+
+#### Scenario: Default batch size (`take_defaults_to_max_8`)
+- **WHEN** ten answers are held and `take` runs without `--max`
+- **THEN** it prints and acks eight, and two stay Held
+
+#### Scenario: Stdout closed (`take_when_stdout_closed_releases`)
+- **WHEN** `take` cannot write because stdout is closed
+- **THEN** it releases the claimed answers, which are Held again
+
+### Requirement: Wait Command
+`agent-office wait [--timeout SECS]` SHALL claim nothing. It SHALL subscribe, check the held count, and exit 0 printing `{"held": n}` once n > 0, or `{"held": 0, "timed_out": true}` on timeout; with no `--timeout` it SHALL wait forever. It SHALL never mark anything taken.
+
+#### Scenario: Already held (`wait_returns_immediately_when_already_held`)
+- **WHEN** answers are already held when `wait` starts
+- **THEN** it exits 0 at once printing the held count
+
+#### Scenario: New answer (`wait_returns_on_new_answer`)
+- **WHEN** an answer becomes held while `wait` runs
+- **THEN** it exits 0 printing `{"held": 1}`
+
+#### Scenario: Timeout (`wait_times_out_quietly`)
+- **WHEN** no answer is held before the timeout
+- **THEN** it exits 0 printing `{"held": 0, "timed_out": true}`
+
+#### Scenario: Does not claim (`wait_does_not_claim`)
+- **WHEN** `wait` returns because answers are held
+- **THEN** those answers are still Held
+
+### Requirement: Wait Survives a Service Restart
+If the service restarts while `wait` runs, `wait` SHALL re-read `socket-token`, reconnect for up to 30 s, check the held count again and go on waiting. If it cannot reconnect it SHALL exit 4.
+
+#### Scenario: Restart mid-wait (`wait_survives_service_restart`)
+- **WHEN** the service restarts while `wait` is waiting and an answer is then held
+- **THEN** `wait` reconnects with the new token and exits 0 printing the held count
+
+#### Scenario: Service stays down (`wait_exits_4_when_service_stays_down`)
+- **WHEN** the service does not come back within 30 s
+- **THEN** `wait` exits 4
+
+### Requirement: Answers Command
+`agent-office answers` SHALL print `{"count", "pages"}` for the session: the held count and the ids of the pages with held answers.
+
+#### Scenario: Held answers listed (`answers_lists_held_pages`)
+- **WHEN** a session has held answers on two pages
+- **THEN** `answers` prints the held count and both page ids

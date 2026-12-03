@@ -1,0 +1,468 @@
+# Design: Add Core Service (M1)
+
+## Context
+
+See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-agent-office-design.md`, background in `docs/reference/`, and data shapes from the owner's it-pages skill `examples/*.json`. This design carries M1 of the reviewed build plan (converted to OpenSpec on 12/3/2026) without changing any decision.
+
+**Architecture.** A single Rust binary is both the CLI and a per-user launchd service. The service keeps everything in one in-process SQLite database and is the only writer. After each change it sends an event, and those events drive real-time browser updates and agent waits. Agents and hooks reach it over an owner-only Unix socket, and the browser reaches it on loopback TCP.
+
+**Tech stack.**
+- **Service:** Rust (stable, edition 2024) with tokio, axum 0.8, rusqlite (bundled), serde/serde_json, clap 4, ulid, time, tracing, fs4 (file locks) and subtle (constant-time compare).
+- **Browser UI (M2, not this change):** TypeScript with Preact and Vite, plus DOMPurify for sanitising reports.
+
+## Goals / Non-Goals
+
+**Goals:**
+- M1 in full: schema, state machine, events, socket API, CLI and launchd, so M2–M4 add features without changing M1's core.
+- Every state transition covered by tests.
+
+**Non-Goals:**
+- The browser UI, pairing and the browser API (M2). The schema for `browser_sessions` and `pair_codes` is created now; nothing uses it yet.
+- The Claude Code plugin and wake mechanism (M3, after M0).
+- The unattended runner, Stop and notifications (M4). The `runs` table, the confirmation columns and the claim filter are built now.
+
+## Global Constraints
+
+- **Clean room.** Follow `CLAUDE.md`. Never open It's source code, binary or repository.
+- **Network.**
+  - Loopback only: `127.0.0.1`.
+  - Port 4790 by default, overridden by `AGENT_OFFICE_PORT`. `0` means any free port.
+  - The service writes the port it actually bound to `<home>/service.json` (mode 0600).
+  - Never use ports 4700–4741.
+- **Paths.**
+  - Home: `~/Library/Application Support/agent-office/` (mode 0700), overridden by `AGENT_OFFICE_HOME`. Every test uses a temporary home and port 0.
+  - Logs: `~/Library/Logs/agent-office/`.
+  - Installed binary: `<home>/bin/agent-office`.
+  - launchd label: `local.agent-office`.
+- **Single writer.**
+  - Only one service runs per home. It holds an exclusive lock on `<home>/service.lock` for its whole life.
+  - It owns the only SQLite connection: WAL mode, `busy_timeout` of 5000 ms. All store calls run on one dedicated thread.
+  - `/ping` and `/healthz` never touch the store.
+- **No polling.** Browsers, `wait` and hooks are woken by events.
+- **Limits.**
+
+  | Item | Limit |
+  |---|---|
+  | Page data | 512 KiB |
+  | Page state | 512 KiB |
+  | JSON depth | 32 |
+  | JSON nodes | 20,000 |
+  | Title | 200 characters |
+  | Answer data | 32 KiB |
+  | Typed message | 4,000 characters |
+  | Versions kept per page | 10 |
+  | Claim lease | 30 s |
+  | Lease sweep interval | 5 s |
+  | Taken and set-aside answers kept | 7 days |
+
+  Timings can be overridden for tests only: `AGENT_OFFICE_LEASE_MS`, `AGENT_OFFICE_SWEEP_MS` and `AGENT_OFFICE_PING_TIMEOUT_MS`.
+- **Times.** Stored as integer milliseconds, UTC. `made_at` is always set by the service.
+- **Logs.** Ids and error codes only. Never titles, data, or serde error text, which can echo values.
+- **Rendering.** Agent strings always render as text, never as markup. Links and images allow only http, https and mailto. In M1 the service enforces the scheme rule on data (D2, Link Schemes); rendering, including Markdown links in `summary`, is M2's.
+- **Socket authentication.**
+  - The socket file is mode 0600, inside the 0700 home.
+  - The service checks that the peer has the same user id (`getpeereid`).
+  - It also checks a per-start token in `<home>/socket-token` (0600, written to a temp file and renamed), compared in constant time.
+  - The token is rewritten on every start. It is not a long-lived secret, so it is not stored in the Keychain. The owner should confirm this choice.
+  - Nothing secret ever appears on a command line.
+- **Git.** Commits are never signed. No absolute local paths in commits, docs or comments.
+
+## Review Focus
+
+1. **The service crashes or the Mac stalls while an answer is claimed.** The lease expires and the answer is held again. A late ack from the old claimer is refused, so the answer is never taken twice or lost. Tasks 3 and 5.
+2. **Several hooks of one session take answers at the same moment.** Each answer is delivered exactly once. Task 5, a process-level concurrency test.
+3. **An agent publishes huge, deeply nested, invalid or wrongly shaped data.** It gets `TooLarge{what}` for a size, depth or node limit, or `InvalidData` with a path for a shape error. Nothing is partly written. Task 2.
+4. **The Mac is heavily loaded.** `status` says "running (slow)", never "not running", while the service holds its lock. `/healthz` answers while the store is busy. Tasks 5 and 7.
+5. **A deep `AGENT_OFFICE_HOME` makes the socket path longer than macOS allows (103 bytes plus the terminator).** The service fails with an error that names the limit. Task 5.
+
+## File Structure
+
+```
+Cargo.toml, rust-toolchain.toml        workspace: crates/ao-core, crates/agent-office
+crates/ao-core/src/model.rs            ids, PageType, AnswerKind, AnswerStatus, views
+crates/ao-core/src/db.rs               open(), pragmas, migration runner (PRAGMA user_version)
+crates/ao-core/src/migrations/0001_init.sql
+crates/ao-core/src/shapes.rs           per-type serde structs and validation (it-pages shapes)
+crates/ao-core/src/pages.rs            publish, page, pages, patch_state (snapshot added in Task 4)
+crates/ao-core/src/answers.rs          submit, claim, renew, ack, release, set_aside, expire_leases, held_summary, prune
+crates/ao-core/src/events.rs           Event, Envelope, EventBus
+crates/ao-core/src/store.rs            Store (connection; Task 2), plus the bus and post-commit event dispatch (Task 4)
+crates/ao-core/src/error.rs            Error enum with stable codes
+crates/agent-office/src/main.rs        clap entry
+crates/agent-office/src/paths.rs       home, socket path check, service.json
+crates/agent-office/src/service/{mod.rs,lock.rs,auth.rs,agent_api.rs,store_thread.rs}
+crates/agent-office/src/cli/{mod.rs,client.rs,publish.rs,state.rs,answer.rs,take.rs,wait.rs,service.rs}
+crates/agent-office/src/launchd.rs
+crates/agent-office/tests/*.rs
+```
+
+## Decisions
+
+### D1. Model, Errors and Schema (Task 1)
+
+**Interfaces (produces):**
+
+```rust
+pub struct PageId(pub String);       // [a-z0-9-]{1,64}
+pub struct AnswerId(pub ulid::Ulid);
+pub struct SessionId(pub String);
+pub struct ClaimToken(pub String);   // 128-bit random, lowercase hex
+pub enum PageType { Options, Decisions, Plan, Draft, Checks, Work, Report }
+pub enum AnswerKind { Answer, Message, Comment }
+pub enum AnswerStatus { Held, Claimed, Taken, SetAside }
+pub enum Error { NotFound, Exists, TooLarge{what}, InvalidData{path}, StaleVersion{current}, RevisionMismatch{current},
+                 ClientIdReused, VersionGone, LeaseLost, BadTransition{from, op}, SocketPathTooLong{len, max}, AlreadyRunning, Io(..), Db(..) }
+pub fn open(path: &Path) -> Result<rusqlite::Connection, Error>;
+
+// Read-side views (model.rs). Claim tokens never appear in a view.
+pub struct PageSummary { pub id: PageId, pub page_type: PageType, pub title: String, pub session: SessionId,
+                         pub version: u32, pub revision: u64, pub closed: bool, pub created_ms: i64 }
+pub struct PageView { pub id: PageId, pub page_type: PageType, pub title: String, pub session: SessionId,
+                      pub version: u32, pub data: Value, pub state: Value, pub revision: u64, pub created_ms: i64,
+                      pub unattended_requested_version: Option<u32>, pub confirmed_version: Option<u32>
+                      /* boot: ulid::Ulid, seq: u64 are added in Task 4 (D4) */ }
+pub struct AnswerView { pub id: AnswerId, pub page: PageId, pub version: u32, pub kind: AnswerKind, pub data: Value,
+                        pub anchor: Option<Value>, pub made_ms: i64, pub made_by_person: bool, pub status: AnswerStatus,
+                        pub taken_ms: Option<i64>, pub set_aside_ms: Option<i64>, pub set_aside_reason: Option<String> }
+pub struct HeldSummary { pub count: usize, pub pages: Vec<PageId> }
+pub struct Snapshot { pub boot: ulid::Ulid, pub seq: u64, pub pages: Vec<PageSummary> }   // filled by Store::snapshot (Task 4)
+```
+
+`TooLarge{what}` names the limit: `what` is `"bytes"`, `"depth"` or `"nodes"`. `InvalidData{path}` is for shape errors only.
+
+**Wire format.** JSON on the socket and in CLI output uses snake_case field names.
+
+Every `Error` maps to a fixed lowercase code string. Migrations are embedded with `include_str!` and applied in order; the migration runner uses `PRAGMA user_version`.
+
+**Schema (decided now, so M2 and M4 need no migration; M3 adds a sessions route and may add turn tracking):**
+
+- **`pages`:** id, type, title, session_id, current_version, created_ms, unattended_requested_version (nullable), confirmed_version (nullable), confirmed_ms (nullable), last_stop_ms (nullable).
+- **`page_versions`:** page_id, version, data_json, created_ms.
+- **`page_state`:** page_id, state_json, revision.
+- **`answers`:** id, seq (INTEGER PRIMARY KEY AUTOINCREMENT, the delivery order), page_id, version, kind, client_id, data_json, anchor_json (nullable, comments only), made_ms, made_by_person, status, claim_token (nullable), lease_until_ms (nullable), taken_ms (nullable), set_aside_ms (nullable), set_aside_reason (nullable). UNIQUE(id), UNIQUE(page_id, client_id).
+- **`sessions`:** id, folder, config_dir, first_seen_ms, last_seen_ms.
+- **`runs`:** id, session_id, started_ms, ended_ms (nullable), exit_code (nullable), outcome (nullable), answer_ids_json.
+- **`browser_sessions`:** token_hash, created_ms, last_seen_ms. Used by M2.
+- **`pair_codes`:** code_hash, expires_ms, used_ms (nullable). Used by M2.
+
+Answers reference a page and a version number, with no foreign key to `page_versions`. Pruning old versions therefore never deletes answers.
+
+### D2. Pages, Shapes and State (Task 2)
+
+**Interfaces:**
+- Consumes: Task 1.
+- Produces:
+
+```rust
+pub struct PublishInput { pub id: PageId, pub page_type: PageType, pub title: String, pub data: Value, pub state: Option<Value>,
+                          pub create_only: bool, pub unattended_requested: bool, pub session: SessionId, pub folder: PathBuf, pub config_dir: PathBuf }
+pub struct Published { pub id: PageId, pub version: u32, pub took_over_from: Option<SessionId> }
+impl Store {
+  pub fn publish(&self, input: PublishInput) -> Result<Published, Error>;
+  pub fn page(&self, id: &PageId) -> Result<PageView, Error>;            // boot, seq at read time added in Task 4
+  pub fn pages(&self) -> Result<Vec<PageSummary>, Error>;
+  pub fn patch_state(&self, id: &PageId, patch: Value, if_revision: Option<u64>) -> Result<u64, Error>;
+}
+```
+
+Task 2 creates `store.rs` holding the connection only; there is no event bus yet (Task 4 adds it).
+
+**Version data and live state are split by type.** Version data is what the agent publishes. State changes without a new version.
+
+**Mapping from it-pages.**
+- The service owns `pattern` (the page type), `title` (the page title) and `version` (a number), so those three are dropped from the data.
+- `action` and the `content` fingerprint are dropped. Answers carry a kind, and versions are numeric.
+- Every other it-pages field is kept, as listed below.
+- Common data fields, all optional: `summary` (light Markdown, drawn by the UI and never as HTML), `item {name, url}`, `expires` (YYYY-MM-DD) and `submitLabel`.
+
+| Type | Version data (published) | State (patched live) |
+|---|---|---|
+| options | questions[] {id, title, why?, optional?, other? (default true), options[] {id, name, summary?, pros?[], cons?[], cost?, recommended?}}, allowNote? (default true) | status, result, closed, updated |
+| decisions | asks[] {id, name, url?, kind?, change, reason?, risk?, choices?[] (default Approve, Reject, Defer)}, allowPartial?, notePlaceholder?, emptyText? | status, result, closed, updated |
+| plan | sections[] {heading, body, questions?[] (question ids)}, questions[] (as in options) | status, result, closed, updated |
+| draft | drafts[] {id, target, name, url?, text, limit?, editable?, markdown?, why?}, questions?[] (as in options) | status, result, closed, updated |
+| checks | (common fields only) | status, updated, order[], steps{id: {name, state ∈ pending, running, pass, fail or skipped, detail?, url?}} |
+| work | doneDays? (default 14), staleHours? (default 48) | items{key: {name, url?, repo?, stage, pr? {name, url}, waitingOn?, next?, pageUrl?, updated}} |
+| report | format ∈ markdown or html, body | status, closed |
+
+`result` is `{heading, text, rows[{name, url?, outcome, note?}]}`. Ids must be non-empty and unique within their list. Unknown fields are rejected.
+
+**Defaults.** Data is stored as published. Defaults (`other` true, `allowNote` true, `choices` Approve, Reject, Defer, `doneDays` 14, `staleHours` 48) are applied in validation and in the UI, not written into the stored data.
+
+**Link schemes.** Any `url` or `pageUrl` field, in version data or in state, whose scheme isn't http, https or mailto is refused with `InvalidData{path}`. Rendering rules, including Markdown links in `summary`, belong to M2.
+
+**Limits.** Data or state over 512 KiB, deeper than 32, or with more than 20,000 nodes is refused with `TooLarge{what: "bytes" | "depth" | "nodes"}`.
+
+**Fixtures.** Adapted copies of the owner's it-pages examples, stored in `crates/ao-core/tests/fixtures/`, one file per page type (including a report example, e.g. `options.json`, `report.json`), each laid out as `{type, title, data, state}` where `state` is optional.
+
+**Rules:**
+- `state` seeds the state only when the page is created. The state revision starts at 1.
+- For the question types (options, decisions, plan, draft and report), a new version clears `status`, `result` and `closed` in the same transaction, so the new round is open and shows up in Waiting on You. A republish that clears state bumps the revision.
+- For checks and work, publishing never touches state.
+- With `create_only`, publishing a page that already exists returns `Exists`. This replaces it-pages' conflict answer.
+- Publishing from a different session takes the page over. `took_over_from` is set, and every held or claimed answer of the page is repointed to the new session. (Task 4 adds an `AnswerChanged` event per repointed answer.)
+- State patches are JSON merge patches. `null` deletes a key and arrays are replaced whole. The result must still match that type's state shape.
+- A patch with an `if_revision` that is not current fails with `RevisionMismatch{current}`.
+
+**Implementation approach:** each method runs in one transaction. Validate depth and node count before parsing into the typed shape. The session row is inserted or updated on publish.
+
+### D3. Answers and Their State Machine (Task 3)
+
+**Answer payloads** are validated per type:
+
+| Type | Payload |
+|---|---|
+| options | `{answers{questionId: optionId}, other?{questionId: text}, note?}` |
+| decisions | `{decisions{askId: {choice, note?}}}` |
+| plan | `{answers, other?, verdict ∈ approve or changes, note?}` |
+| draft | `{answers?, other?, drafts{draftId: {verdict ∈ approve, change or skip, edited, text?, note?}}}` |
+
+`Message` carries `{text}`, up to 4,000 characters. `Comment` carries `{text}`, also up to 4,000 characters, and needs an anchor `{start, end, quote}`: character offsets into the report's text content, plus the quoted text, at most 500 characters. An `Answer`-kind submit to a checks, work or report page is refused with `InvalidData{path:"kind"}`. A `Comment`-kind submit to anything but a report page is refused with `InvalidData{path:"kind"}`. A `Message` is accepted on any page type.
+
+**Answer checks against the current version** (all `InvalidData{path}`):
+- question, ask and draft ids in the payload exist in the answered version;
+- a decision's `choice` is one of the ask's `choices` (default Approve, Reject, Defer);
+- `other` text is allowed only for a question whose `other` isn't false;
+- non-optional questions (and, on decisions pages, every ask) must be answered unless the page sets `allowPartial`.
+
+**Transitions.** Any cell not listed returns `BadTransition`.
+
+| From \ Operation | claim | renew(token) | ack(token) | release(token) | set_aside | lease expires |
+|---|---|---|---|---|---|---|
+| Held | → Claimed with a new token | LeaseLost | LeaseLost | LeaseLost | → SetAside | stays Held |
+| Claimed (token matches) | not claimable | lease extended | → Taken | → Held | → SetAside | → Held, token cleared |
+| Claimed (token differs) | not claimable | LeaseLost | LeaseLost | LeaseLost | → SetAside | → Held |
+| Taken | not claimable | LeaseLost | no change (idempotent) | LeaseLost | BadTransition | stays Taken |
+| SetAside | not claimable | LeaseLost | LeaseLost | LeaseLost | no change (idempotent) | stays SetAside |
+
+**SetAside is final.**
+
+**Submit rules, checked in this order:**
+1. A `(page, client_id)` that already exists with identical kind, version, data and anchor returns the existing id. If any of those differ, it returns `ClientIdReused`.
+2. Size limits: 32 KiB of data, and 4,000 characters of text for a message or comment.
+3. Version: an `Answer` must match the current version, or it gets `StaleVersion{current}`. A `Message` or `Comment` is accepted against any version that still exists, and keeps that version. If that version has been pruned, it gets `VersionGone`.
+4. Payload: the data must match the type's answer payload shape, or it gets `InvalidData{path}`.
+5. `made_ms` is set by the service.
+
+Dedupe runs before the stale check (Review Record, round 1), so a resubmit after a republish still returns the same id.
+
+**Interfaces:**
+- Consumes: Task 2.
+- Produces:
+
+```rust
+pub struct SubmitInput { pub page: PageId, pub version: u32, pub kind: AnswerKind, pub client_id: String, pub data: Value,
+                         pub anchor: Option<Value>, pub made_by_person: bool }
+pub struct Claimed { pub id: AnswerId, pub token: ClaimToken, pub page: PageId, pub version: u32, pub kind: AnswerKind,
+                     pub data: Value, pub anchor: Option<Value>, pub made_ms: i64, pub made_by_person: bool }
+impl Store {
+  pub fn submit_answer(&self, input: SubmitInput) -> Result<AnswerId, Error>;
+  pub fn claim(&self, session: &SessionId, max: usize, now_ms: i64) -> Result<Vec<Claimed>, Error>; // ordered by seq; filtered while an unattended run is open (below)
+  // Batch calls apply each item on its own; one failure never rolls back the others.
+  pub fn renew(&self, items: &[(AnswerId, ClaimToken)], now_ms: i64) -> Result<Vec<(AnswerId, Result<(), Error>)>, Error>;
+  pub fn ack(&self, items: &[(AnswerId, ClaimToken)]) -> Result<Vec<(AnswerId, Result<(), Error>)>, Error>;
+  pub fn release(&self, items: &[(AnswerId, ClaimToken)]) -> Result<Vec<(AnswerId, Result<(), Error>)>, Error>;
+  pub fn set_aside(&self, ids: &[AnswerId], reason: &str, now_ms: i64) -> Result<Vec<(AnswerId, Result<(), Error>)>, Error>;
+  pub fn expire_leases(&self, now_ms: i64) -> Result<usize, Error>;
+  pub fn held_count(&self, session: &SessionId) -> Result<usize, Error>;   // Held only
+  pub fn held_summary(&self, session: &SessionId) -> Result<HeldSummary, Error>; // Held only: count plus page ids
+  pub fn answers_for_page(&self, page: &PageId) -> Result<Vec<AnswerView>, Error>;
+  pub fn waiting_on_you(&self) -> Result<Vec<PageSummary>, Error>;
+  pub fn prune(&self, now_ms: i64) -> Result<usize, Error>;               // Taken/SetAside older than 7 days
+}
+```
+
+`Store::close_open_runs(now_ms)` is also produced here (see the unattended filter below).
+
+**How `claim` works (claim SQL approach):**
+- It runs in an IMMEDIATE transaction: `UPDATE answers SET status='claimed', claim_token=lower(hex(randomblob(16))), lease_until_ms=? WHERE seq IN (SELECT seq FROM answers WHERE status='held' AND page_id IN (pages owned by session) ORDER BY seq LIMIT ?) RETURNING …`.
+- Results are sorted by `seq` afterwards.
+- `SET` evaluates `randomblob` once per row, so each row gets its own token.
+- **Unattended filter (M4 relies on it; built now):** while `runs` has an open row (no `ended_ms`) for the session, `claim` returns only answers that pass all of these. Everything else stays Held for the next attended turn.
+  - the page's `confirmed_version` equals its current version;
+  - the answer is person-made;
+  - it was made after `confirmed_ms`;
+  - it was made after `last_stop_ms`.
+
+  The runner, the run's own hooks and any `take` the agent runs all go through this same filter.
+
+  - **Ordering:** the runner writes its open `runs` row before it claims.
+  - **Recovery:** at startup the service closes any open runs with the outcome `service-restarted`. This is done by `Store::close_open_runs(now_ms)`, and the M4 runner also kills any leftover process.
+
+**Waiting on You** lists pages of type options, decisions, plan or draft where `state.closed` is not true and the current version has no person-made `Answer`-kind answer. Messages, comments and agent-made answers don't count.
+
+### D4. Event Model and Catch-Up (Task 4)
+
+**Interfaces:**
+- Consumes: Tasks 2 and 3 (the `Store`).
+- Produces:
+
+```rust
+pub enum Event {
+  PageChanged { page: PageId, version: u32, revision: u64, session: SessionId },
+  AnswerChanged { answer: AnswerId, page: PageId, session: SessionId, status: AnswerStatus },
+  Resync,                                  // sent to a subscriber that lagged
+}
+pub struct Envelope { pub boot: ulid::Ulid, pub seq: u64, pub event: Event }
+impl Store {
+  pub fn subscribe(&self) -> tokio::sync::broadcast::Receiver<Envelope>;
+  pub fn position(&self) -> (ulid::Ulid, u64);
+  pub fn snapshot(&self) -> Result<Snapshot, Error>;   // (boot, seq) read in the same store call as the pages
+}
+// PageView gains `pub boot: ulid::Ulid, pub seq: u64`, read at the same moment as the page.
+```
+
+Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `page()`, adds `snapshot()`, and adds the take-over `AnswerChanged` event (one per repointed held or claimed answer, carrying the new session).
+
+**Rules:**
+- Events are queued inside a transaction and sent only after it commits. A rollback sends none.
+- Lease expiry, take-over and set-aside each send `AnswerChanged`.
+- A new `boot` id is made on every service start.
+- `seq` counts up from 1 within each `boot`.
+- **Catch-up:**
+  - A client subscribes first, then reads a snapshot, which carries `(boot, seq)`. It then applies only events with a higher `seq`.
+  - If `boot` changes, or the client receives `Resync`, it reads a fresh snapshot.
+  - The SSE layer (Task 5) turns a `Lagged` error into a `Resync`.
+
+**Implementation approach:** a broadcast channel of capacity 1024.
+
+### D5. Service, Socket Authentication and Agent API (Task 5)
+
+**Interfaces:**
+- Consumes: the `Store` from Tasks 2–4.
+- Produces:
+  - **Start-up:** `service::run(home)`, in this order:
+    1. Take the lock on `<home>/service.lock`, or exit with `AlreadyRunning`.
+    2. Remove any stale socket.
+    3. Write the token atomically.
+    4. Bind the socket, mode 0600.
+    5. Bind TCP and write `service.json` with the actual port and pid.
+    6. Start the store thread, the lease sweeper and the 1-hourly prune.
+       - 6a. The store thread's first action after `open()` is `Store::close_open_runs(now_ms)`, before it serves any request and before the lease sweeper starts.
+  - **Every socket request** must pass the same-user check and carry the `X-Agent-Office-Token` header, or it gets 401.
+  - **Socket routes (JSON):**
+    - `POST /pages` (publish)
+    - `GET /pages`
+    - `GET /pages/{id}`
+    - `PATCH /pages/{id}/state?if_revision=`
+    - `POST /answers`: submit. The service always forces `made_by_person=false` here.
+    - `POST /answers/claim {session, max}`
+    - `POST /answers/renew {items}`, `POST /answers/ack {items}` and `POST /answers/release {items}`, each replying `{done: [ids], lost: [{id, code}]}`.
+    - `GET /answers/held?session=`: returns `{count, pages: [id]}` from `Store::held_summary` (Held answers only).
+    - `GET /events`: SSE of `Envelope`, sending `Resync` on lag.
+    - `GET /ping`
+  - **TCP:** only `GET /healthz` in M1. Health and ping are answered without the store thread.
+  - **Errors** are JSON: `{code, detail}`, where `detail` never contains page data. All JSON field names are snake_case.
+  - **Error to HTTP status:**
+
+    | Error | HTTP Status |
+    |---|---|
+    | `NotFound` | 404 |
+    | `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone` | 409 |
+    | `TooLarge` | 413 |
+    | `InvalidData` | 422 |
+    | All others (`SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) | 500 |
+
+    Authentication failures are 401 (above).
+  - `paths::socket_path(home)` returns `SocketPathTooLong{len, max: 103}`.
+
+**Implementation approach:**
+- axum 0.8 serves a `tokio::net::UnixListener` and a `TcpListener`.
+- The store runs on one `std::thread`, and requests reach it over an mpsc channel with oneshot replies.
+- Test-only hooks (hold the store thread; fail the next store call with an internal error) are switched on by the hidden environment variable `AGENT_OFFICE_TEST_HOOKS=1`, and only in debug builds. `cfg(test)` doesn't reach the binary that integration tests spawn. The hook code is compiled only under `cfg(debug_assertions)`, so a release binary has no hook to switch on.
+
+**Socket authentication (decision with an open sign-off).**
+- Two checks on every socket request: the peer's user id must match (`getpeereid`), and the `X-Agent-Office-Token` header must match `<home>/socket-token`, compared in constant time (subtle).
+- The token is per start: rewritten on every start, written to a temp file and renamed, mode 0600, inside the 0700 home. The socket file is mode 0600.
+- Nothing secret ever appears on a command line; the CLI reads the token from the file.
+- **Deviation from the design doc, awaiting owner sign-off: owner-only 0600 file vs Keychain.** The design doc's Security section says secrets are stored in the macOS Keychain. M1 keeps the socket token in an owner-only 0600 file instead, because it is rewritten on every start and is not a long-lived secret. Reviewer rounds 2–4 left this open for the owner. Until the owner signs off, implement the 0600 file and keep this note. Archiving this change waits on the sign-off.
+
+### D6. CLI (Task 6)
+
+**Interfaces:**
+- Consumes: the socket API from Task 5.
+- Produces the commands below.
+
+**How the CLI finds context:**
+- **Session:** `--session`, else `CLAUDE_CODE_SESSION_ID`. If neither is set, exit 2 with "no session id".
+- **Folder:** the current directory.
+- **Config dir:** `CLAUDE_CONFIG_DIR`, else `~/.claude`.
+- **Requests:** go over hyper on a `UnixStream`, with a 10 s timeout and the same token file. The `/events` stream is exempt from the 10 s timeout.
+- **Output:** JSON field names are snake_case.
+
+**Commands.** All output is JSON lines on stdout.
+- `agent-office publish --id <id> --type <type> --title <t> --data <file|-> [--state <file>] [--create-only] [--request-unattended]` prints `{"id", "version", "took_over_from"}`. `--request-unattended` sets `unattended_requested_version` to the published version.
+- `agent-office state <id> --patch <file|-> [--if-revision N]` prints `{"revision"}`.
+- `agent-office answer <page> --version N [--kind answer|message|comment] --data <file|-> [--client-id X]` prints `{"id"}`. `--client-id` defaults to a generated ULID. Answers made this way are never person-made. Used by tests and M1 acceptance.
+- `agent-office take [--max N]` (`--max` defaults to 8):
+  1. Claims.
+  2. Writes one JSON line per answer: `{"id", "page", "version", "kind", "data", "anchor", "made_ms", "by_person"}`.
+  3. Flushes, then acks with the tokens.
+  4. If writing fails, it releases them.
+  5. It renews every 10 s while still writing.
+- `agent-office wait [--timeout SECS]` claims nothing. With no `--timeout` it waits forever:
+  1. Subscribes.
+  2. Checks the held count.
+  3. Exits 0 printing `{"held": n}` as soon as n > 0, or exits 0 printing `{"held": 0, "timed_out": true}`.
+
+  If the service restarts while it waits, it re-reads `socket-token`, because the token changes on every start. It reconnects for up to 30 s, checks the held count again, and goes on waiting. If it can't reconnect, it exits 4.
+
+  This satisfies the spec's rule for option (b): it never marks anything taken, and never competes with the hooks.
+- `agent-office answers` prints `{"count", "pages"}` for the session: the held count and the ids of pages with held answers (from `GET /answers/held`).
+
+**Exit codes:** 0 ok, 1 service error (a 5xx reply), 2 usage, 3 refused (a 4xx reply; `{code}` on stderr), 4 service unreachable. A 5xx maps to 1 only when no other code covers the case (an unreachable service is still 4).
+
+### D7. Launchd and Status (Task 7)
+
+**Interfaces:**
+- Consumes: `service::run(home)` (Task 5) and the CLI (Task 6).
+- Produces:
+  - **`agent-office service install`** does the following, and running it twice is safe:
+    1. Copies the running binary to a temp file in `<home>/bin/` and renames it into place as `<home>/bin/agent-office` (overwriting a running signed binary in place can get it killed), and symlinks `~/.local/bin/agent-office` to it. If `~/.local/bin` isn't on `PATH`, it prints a warning. Hooks and `Bash(agent-office:*)` rely on the bare name.
+    2. Writes `~/Library/LaunchAgents/local.agent-office.plist`, rendered by the pure function `launchd::render_plist(home, logs) -> String`, with ProgramArguments `[<home>/bin/agent-office, service, run]`, RunAtLoad, KeepAlive, ThrottleInterval 10, and StandardOutPath/StandardErrorPath in the logs folder.
+    3. Runs `launchctl bootout` (errors ignored), then `launchctl bootstrap gui/<uid>`.
+  - **`uninstall`** reverses install: `launchctl bootout`, then removes the plist, the `~/.local/bin/agent-office` symlink only if it points to `<home>/bin/agent-office`, and `<home>/bin`. It never deletes the database or anything else in the home.
+  - **`run`** runs the service in the foreground.
+  - **`status`** prints `{"state": "running" | "running (slow)" | "not running", "pid"}`:
+    - The service is alive if a non-blocking try-lock on `service.lock` fails, because the service holds it.
+    - If it is alive, `/ping` gets 10 s to answer. A timeout means "running (slow)".
+    - The pid from `service.json` is shown only for display.
+
+**Implementation approach:** `std::process::Command` for `launchctl`.
+
+**Test safety:** tests exercise `render_plist` and the status logic only. They never call `launchctl` and never write under the real `~/Library` or `~/.local/bin`; install and uninstall are checked by the manual verification.
+
+## Risks / Trade-offs
+
+- [Service crash or Mac stall while an answer is claimed] → leases expire back to Held; fencing tokens refuse late acks (Review Focus 1).
+- [Several hooks of one session claim at once] → IMMEDIATE-transaction claim with per-row tokens; process-level concurrency test (Review Focus 2).
+- [Huge, deep or malformed agent data] → depth and node checks before typed parsing; one transaction per call (Review Focus 3).
+- [Heavy load makes the service look dead] → lock-based liveness, `/healthz` and `/ping` off the store thread (Review Focus 4).
+- [Deep `AGENT_OFFICE_HOME` breaks the socket path] → `SocketPathTooLong{len, max: 103}` (Review Focus 5).
+- [Socket token in a file, not the Keychain] → owner-only 0600 file, rewritten each start; awaiting owner sign-off (D5).
+- [Schema decided before M2–M4 exist] → the schema includes their tables and columns now, so M2 and M4 need no migration; M3 adds a sessions route and may add turn tracking.
+- [Install overwrites a running binary] → copy to a temp file in the target folder, then rename (D7).
+- [Uninstall deletes your data] → it removes only the plist, our own symlink and `<home>/bin`; never the database (D7).
+
+## Migration Plan
+
+New install; no existing data. `agent-office service install` is idempotent and `uninstall` reverses it. No It pages are imported (design doc, Non-Goals).
+
+## Open Questions
+
+- Owner sign-off on the socket token file (owner-only 0600 file vs Keychain). See D5. Implementation proceeds with the file unless the owner chooses otherwise.
+
+## Execution Note
+
+Execute with the personal-dev-workflow skill. Steps use checkbox syntax for tracking; `tasks.md` keeps them.
+
+## Review Record
+
+| Round | Reviewer Lane | Result | Changes Made |
+|---|---|---|---|
+| 1 | Independent subagent: spec coverage, M1 correctness, Rust feasibility, tests, security | 12 material, 12 minor | Fenced claims with tokens, renew and LeaseLost; a socket submit route that is never person-made; an explicit transition table; answer kinds (answer, message, comment) and anchors; the version-data/state split per type, plus create-only and state seeding; a single-instance lock and lock-based status; catch-up with (boot, seq) and Resync; `wait` that never claims; per-type shape validation with depth and node limits; port 0 for tests; M4 wake rules, schema and allowedTools syntax; argv-only osascript. Minor fixes: concurrency tested across processes, claim SQL, dedupe before the stale check, a same-user socket check, health off the store thread, test timing overrides, retention, logs with codes only, M0 session-id stability, and M2 and M3 details. |
+| 2 | Same reviewer, re-review | 4 material, 10 minor | Per-item batch results for renew, ack, release and set-aside; the full it-pages field mapping, answer payload shapes and fixtures; a new version reopens closed question pages; the M4 runner renews its claims and allows one run per session; per-row claim tokens; only person-made answers clear Waiting on You; schema additions (set_aside_ms, browser sessions, pair codes, run outcome); `VersionGone`; test hooks behind an environment variable; the concurrency test loops; `wait` reconnects; the `~/.local/bin` symlink; Stop covers all of the session's pages; a cap on retries. Still open: owner sign-off on the token file. |
+| 3 | Same reviewer, third pass | 1 material, 7 minor | `claim` is filtered by the wake rules while an unattended run is open, so the run's hooks and the agent can't take unconfirmed answers (tested in M1 and M4); hex claim tokens; `updated` kept in question-type state; message and comment limits and the anchor shape; Answer-kind submits refused on checks, work and report; Stop sets aside the run's claimed answers and doesn't count toward the failure cap; `wait` re-reads the token after a restart. Still open: owner sign-off on the token file. |
+| 4 | Same reviewer, fourth pass | No material findings; 3 minor | The runner writes its run row before it claims; open runs are closed at startup, with a test; the comment length limit is worded consistently. The token file is left for owner sign-off. Closeout: no further material feedback. |
+| 5 | Fresh subagent, OpenSpec conversion review | 7 material, plus minors | 7 material (wake spec conditional, read-side interfaces, answers route, startup close_open_runs, installer safety, link-scheme check, Task 3 tier) plus minors; all applied. |
+| 6 | Same reviewer, confirmation pass | No material findings; 3 minor | A fail-next-store-call test hook for the 5xx exit test; hooks compiled only under `cfg(debug_assertions)`, with a release-build test in acceptance; roadmap M3 notes the sessions route. Closeout: no further material feedback. |
