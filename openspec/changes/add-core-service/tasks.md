@@ -6,11 +6,11 @@ Work each group test-first: write the failing tests, run them and expect FAIL, i
 
 Review tier: T3 (the initial schema and its migrations; layers-and-lenses default pattern).
 
-- [ ] 1.1 Create the workspace (`Cargo.toml`, `rust-toolchain.toml`) and the `ao-core` crate with `model.rs`, `db.rs`, `error.rs` and `migrations/0001_init.sql`; verify `cargo build --workspace` succeeds
-- [ ] 1.2 Write the failing tests in `crates/ao-core/tests/db.rs`: `open_creates_schema_v1`, `open_uses_wal_and_busy_timeout`, `open_is_idempotent`, `error_codes_are_stable` (every `Error` maps to a fixed lowercase code string); run `cargo test -p ao-core --test db` and expect FAIL
-- [ ] 1.3 Implement the model types, the `Error` enum with stable codes, `open()` with WAL and `busy_timeout` 5000 ms, and the migration runner (`PRAGMA user_version`, migrations embedded with `include_str!` and applied in order) creating the full schema in `design.md` D1; verify `cargo test -p ao-core --test db` passes
-- [ ] 1.4 Run `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; expect PASS
-- [ ] 1.5 Commit "Add workspace, core model and database"
+- [x] 1.1 Create the workspace (`Cargo.toml`, `rust-toolchain.toml`) and the `ao-core` crate with `model.rs`, `db.rs`, `error.rs` and `migrations/0001_init.sql`; verify `cargo build --workspace` succeeds
+- [x] 1.2 Write the failing tests in `crates/ao-core/tests/db.rs`: `open_creates_schema_v1`, `open_uses_wal_and_busy_timeout`, `open_is_idempotent`, `error_codes_are_stable` (every `Error` maps to a fixed lowercase code string); run `cargo test -p ao-core --test db` and expect FAIL
+- [x] 1.3 Implement the model types, the `Error` enum with stable codes, `open()` with WAL and `busy_timeout` 5000 ms, and the migration runner (`PRAGMA user_version`, migrations embedded with `include_str!` and applied in order) creating the full schema in `design.md` D1; verify `cargo test -p ao-core --test db` passes
+- [x] 1.4 Run `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; expect PASS
+- [x] 1.5 Commit "Add workspace, core model and database"
 
 ## 2. Pages, Shapes and State
 

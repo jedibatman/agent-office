@@ -1,0 +1,202 @@
+//! Core identifiers, enums and read-side views.
+//!
+//! Wire names are snake_case. Claim tokens never appear in a view.
+
+use std::fmt;
+use std::str::FromStr;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::error::Error;
+
+/// A page id: 1 to 64 characters from `[a-z0-9-]`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct PageId(pub String);
+
+impl PageId {
+    pub const MAX_LEN: usize = 64;
+
+    /// Checks the id format, refusing with `InvalidData{path:"id"}`.
+    pub fn parse(s: &str) -> Result<Self, Error> {
+        let ok = !s.is_empty()
+            && s.len() <= Self::MAX_LEN
+            && s.bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+        if ok {
+            Ok(Self(s.to_owned()))
+        } else {
+            Err(Error::InvalidData { path: "id".into() })
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for PageId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// An answer id; its ULID text form is what the database stores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct AnswerId(pub ulid::Ulid);
+
+impl fmt::Display for AnswerId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// A Claude Code session id.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SessionId(pub String);
+
+impl fmt::Display for SessionId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A claim's fencing token: 128 random bits as lowercase hex.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ClaimToken(pub String);
+
+/// Defines a string-backed enum with `as_str`, `ALL`, `Display` and `FromStr`.
+/// `FromStr` refuses unknown text with `InvalidData{path}`.
+macro_rules! string_enum {
+    ($(#[$meta:meta])* $name:ident, $path:literal { $($variant:ident => $text:literal),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+        pub enum $name {
+            $(#[serde(rename = $text)] $variant),+
+        }
+
+        impl $name {
+            pub const ALL: &'static [$name] = &[$($name::$variant),+];
+
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $($name::$variant => $text),+
+                }
+            }
+        }
+
+        impl fmt::Display for $name {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str(self.as_str())
+            }
+        }
+
+        impl FromStr for $name {
+            type Err = Error;
+
+            fn from_str(s: &str) -> Result<Self, Error> {
+                match s {
+                    $($text => Ok($name::$variant),)+
+                    _ => Err(Error::InvalidData { path: $path.into() }),
+                }
+            }
+        }
+    };
+}
+
+string_enum!(
+    /// The seven page types.
+    PageType, "type" {
+        Options => "options",
+        Decisions => "decisions",
+        Plan => "plan",
+        Draft => "draft",
+        Checks => "checks",
+        Work => "work",
+        Report => "report",
+    }
+);
+
+string_enum!(
+    /// What an answer is: an answer to the page, a typed message, or a comment on a report.
+    AnswerKind, "kind" {
+        Answer => "answer",
+        Message => "message",
+        Comment => "comment",
+    }
+);
+
+string_enum!(
+    /// Where an answer is in its delivery life cycle.
+    AnswerStatus, "status" {
+        Held => "held",
+        Claimed => "claimed",
+        Taken => "taken",
+        SetAside => "set_aside",
+    }
+);
+
+/// One page in a listing.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageSummary {
+    pub id: PageId,
+    pub page_type: PageType,
+    pub title: String,
+    pub session: SessionId,
+    pub version: u32,
+    pub revision: u64,
+    pub closed: bool,
+    pub created_ms: i64,
+}
+
+/// A page's current version data and live state.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageView {
+    pub id: PageId,
+    pub page_type: PageType,
+    pub title: String,
+    pub session: SessionId,
+    pub version: u32,
+    pub data: Value,
+    pub state: Value,
+    pub revision: u64,
+    pub created_ms: i64,
+    pub unattended_requested_version: Option<u32>,
+    pub confirmed_version: Option<u32>,
+}
+
+/// One answer as the store reports it, without its claim token.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnswerView {
+    pub id: AnswerId,
+    pub page: PageId,
+    pub version: u32,
+    pub kind: AnswerKind,
+    pub data: Value,
+    pub anchor: Option<Value>,
+    pub made_ms: i64,
+    pub made_by_person: bool,
+    pub status: AnswerStatus,
+    pub taken_ms: Option<i64>,
+    pub set_aside_ms: Option<i64>,
+    pub set_aside_reason: Option<String>,
+}
+
+/// Held answers of one session: how many, and on which pages.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldSummary {
+    pub count: usize,
+    pub pages: Vec<PageId>,
+}
+
+/// Every page plus the event position it was read at.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Snapshot {
+    pub boot: ulid::Ulid,
+    pub seq: u64,
+    pub pages: Vec<PageSummary>,
+}
