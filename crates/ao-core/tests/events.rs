@@ -82,8 +82,8 @@ fn input(page: &str, page_type: PageType, session: &str) -> PublishInput {
         create_only: false,
         unattended_requested: false,
         session: sid(session),
-        folder: PathBuf::from("project"),
-        config_dir: PathBuf::from("config"),
+        folder: PathBuf::from("/work/project"),
+        config_dir: PathBuf::from("/work/config"),
     }
 }
 

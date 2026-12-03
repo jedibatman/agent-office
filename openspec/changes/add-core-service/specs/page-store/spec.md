@@ -17,6 +17,17 @@ A page SHALL have an id matching `[a-z0-9-]{1,64}`, a type (options, decisions, 
 - **WHEN** an agent runs `agent-office publish` with a type that is not one of the seven
 - **THEN** the command exits 2 and lists the valid choices
 
+### Requirement: Session Ids and Folders
+A session id SHALL be 1 to 128 characters of `[A-Za-z0-9_-]`, not starting with `-`; publish, claim and the held count SHALL refuse any other with `InvalidData{path:"session"}`. A publish SHALL carry an absolute `folder` and `config_dir`, or be refused with `InvalidData{path}` naming the field.
+
+#### Scenario: Bad session id (`rejects_bad_session_id`)
+- **WHEN** an agent publishes with a session id that is empty, longer than 128 characters, starts with `-`, or holds anything but `A-Z`, `a-z`, `0-9`, `_` and `-`
+- **THEN** the publish is refused with `InvalidData{path:"session"}` and nothing is written; ids such as `session-a` and UUIDs are accepted
+
+#### Scenario: Relative folder (`rejects_relative_or_empty_folder`)
+- **WHEN** an agent publishes with a relative or empty `folder` or `config_dir`
+- **THEN** the publish is refused with `InvalidData{path:"folder"}` or `InvalidData{path:"config_dir"}` and nothing is written
+
 ### Requirement: Publishing Creates Numbered Versions
 Publishing a new page id SHALL create version 1. Publishing again under the same id SHALL create the next version. The store SHALL keep the last 10 versions of each page and prune older ones.
 

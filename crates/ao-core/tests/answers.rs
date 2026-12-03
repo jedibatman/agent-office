@@ -59,8 +59,8 @@ impl Home {
                 create_only: false,
                 unattended_requested: false,
                 session: SessionId(session.into()),
-                folder: PathBuf::from("project"),
-                config_dir: PathBuf::from("config"),
+                folder: PathBuf::from("/work/project"),
+                config_dir: PathBuf::from("/work/config"),
             })
             .unwrap()
             .version
@@ -1769,6 +1769,24 @@ fn held_count_ignores_claimed() {
     h.claim_ids(SESSION_A, 1, NOW);
     assert_eq!(h.store.held_count(&session(SESSION_A)).unwrap(), 2);
     assert_eq!(h.store.held_count(&session(SESSION_B)).unwrap(), 0);
+}
+
+#[test]
+fn claim_and_held_refuse_a_bad_session_id() {
+    let h = Home::new();
+    for bad in ["", "-x", "a\nb"] {
+        let bad = SessionId(bad.into());
+        for result in [
+            h.store.claim(&bad, 1, NOW).map(drop),
+            h.store.held_count(&bad).map(drop),
+            h.store.held_summary(&bad).map(drop),
+        ] {
+            match result {
+                Err(Error::InvalidData { path }) => assert_eq!(path, "session"),
+                other => panic!("expected InvalidData{{session}}, got {other:?}"),
+            }
+        }
+    }
 }
 
 #[test]

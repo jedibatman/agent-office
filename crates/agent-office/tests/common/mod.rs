@@ -181,8 +181,8 @@ impl Service {
                 "title": "A Page",
                 "data": data,
                 "session": session,
-                "folder": "project",
-                "config_dir": "config",
+                "folder": "/work/project",
+                "config_dir": "/work/config",
             }),
         )
     }

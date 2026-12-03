@@ -52,7 +52,7 @@ fn request_without_token_is_401() {
         None,
         Some(
             &json!({"id": "p", "page_type": "checks", "title": "t", "data": {},
-                     "session": SESSION, "folder": "f", "config_dir": "c"}),
+                     "session": SESSION, "folder": "/f", "config_dir": "/c"}),
         ),
     );
     assert_eq!(reply.status, 401);
@@ -447,6 +447,39 @@ fn held_route_returns_count_and_pages() {
     assert_eq!(reply.body["code"], "invalid_data");
 }
 
+#[test]
+fn bad_session_or_folder_is_refused_over_socket() {
+    let svc = Service::start();
+    let page = |session: &str, folder: &str, config_dir: &str| {
+        json!({"id": "p", "page_type": "checks", "title": "t", "data": {},
+               "session": session, "folder": folder, "config_dir": config_dir})
+    };
+    let refused = |reply: Reply, path: &str| {
+        assert_eq!(reply.status, 422, "{}", reply.body);
+        assert_eq!(reply.body["code"], "invalid_data");
+        assert_eq!(reply.body["detail"], format!("invalid_data: {path}"));
+    };
+    for bad in ["", "--exec=evil", "a\nb", "a b"] {
+        refused(svc.post("/pages", &page(bad, "/f", "/c")), "session");
+        refused(
+            svc.post("/answers/claim", &json!({"session": bad, "max": 1})),
+            "session",
+        );
+    }
+    refused(svc.get("/answers/held?session=-x"), "session");
+    refused(
+        svc.post("/pages", &page(SESSION, "rel/dir", "/c")),
+        "folder",
+    );
+    refused(svc.post("/pages", &page(SESSION, "/f", "")), "config_dir");
+    assert_eq!(svc.get("/pages").body["pages"], json!([]));
+    // A UUID session id is fine.
+    let uuid = "3f2a9c1e-7b4d-4e8a-9f60-1c2d3e4f5a6b";
+    assert_eq!(svc.post("/pages", &page(uuid, "/f", "/c")).status, 200);
+    let reply = svc.post("/answers/claim", &json!({"session": uuid, "max": 1}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+}
+
 /// Run as a child process by `concurrent_claimers_get_each_answer_once`:
 /// claims and acks until a claim comes back empty, printing each acked id.
 #[test]
@@ -660,7 +693,7 @@ fn error_codes_map_to_http_status() {
     svc.publish("p", SESSION);
     check(svc.get("/pages/nope"), 404, "not_found");
     let mut create_only = json!({"id": "p", "page_type": "checks", "title": "t", "data": {},
-                                 "session": SESSION, "folder": "f", "config_dir": "c",
+                                 "session": SESSION, "folder": "/f", "config_dir": "/c",
                                  "create_only": true});
     check(svc.post("/pages", &create_only), 409, "exists");
     check(
@@ -781,7 +814,7 @@ fn failing_publish_logs_no_content() {
         "/pages",
         &json!({"id": "leaky-page", "page_type": "options", "title": TITLE,
                 "data": {"summary": DATA, "questions": [{"id": DATA, "title": DATA}]},
-                "session": SESSION, "folder": "f", "config_dir": "c"}),
+                "session": SESSION, "folder": "/f", "config_dir": "/c"}),
     );
     assert_eq!(reply.status, 422);
     assert_eq!(reply.body["code"], "invalid_data");
@@ -789,7 +822,7 @@ fn failing_publish_logs_no_content() {
         "/pages",
         &json!({"id": "leaky-page", "page_type": "options", "title": TITLE,
                 "data": {"summary": DATA, DATA: true},
-                "session": SESSION, "folder": "f", "config_dir": "c"}),
+                "session": SESSION, "folder": "/f", "config_dir": "/c"}),
     );
     assert_eq!(reply.status, 422);
     // A body the service can't parse at all.

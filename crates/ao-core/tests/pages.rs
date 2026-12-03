@@ -54,8 +54,8 @@ fn input(page: &str, page_type: PageType, data: Value, state: Option<Value>) -> 
         create_only: false,
         unattended_requested: false,
         session: SessionId(SESSION_A.into()),
-        folder: PathBuf::from("project"),
-        config_dir: PathBuf::from("config"),
+        folder: PathBuf::from("/work/project"),
+        config_dir: PathBuf::from("/work/config"),
     }
 }
 
@@ -149,7 +149,10 @@ fn publish_new_page_is_version_1_with_seeded_state() {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
-    assert_eq!((folder.as_str(), config.as_str()), ("project", "config"));
+    assert_eq!(
+        (folder.as_str(), config.as_str()),
+        ("/work/project", "/work/config")
+    );
 
     // Without seeded state, the state starts empty, still at revision 1.
     home.store
@@ -785,6 +788,61 @@ fn rejects_title_over_200_chars() {
     let mut i = input("p", PageType::Options, options_data(), None);
     i.title = "é".repeat(200);
     home.store.publish(i).unwrap();
+}
+
+#[test]
+fn rejects_bad_session_id() {
+    let home = Home::new();
+    let long = "s".repeat(129);
+    for bad in [
+        "",
+        "-x",
+        "--exec=evil",
+        "a\nb",
+        "a b",
+        "../x",
+        "a/b",
+        "é",
+        long.as_str(),
+    ] {
+        let mut i = input("p", PageType::Checks, json!({}), None);
+        i.session = SessionId(bad.into());
+        assert_invalid(home.store.publish(i), "session");
+        home.assert_empty();
+        assert!(SessionId::parse(bad).is_err(), "{bad:?}");
+    }
+    // Ids in use today still pass: plain names, UUIDs, 128 characters.
+    let max = "s".repeat(128);
+    for (n, good) in [
+        "session-a",
+        "3f2a9c1e-7b4d-4e8a-9f60-1c2d3e4f5a6b",
+        "Session_B-2",
+        max.as_str(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut i = input(&format!("p{n}"), PageType::Checks, json!({}), None);
+        i.session = SessionId::parse(good).unwrap();
+        home.store.publish(i).unwrap();
+    }
+}
+
+#[test]
+fn rejects_relative_or_empty_folder() {
+    let home = Home::new();
+    for (folder, config_dir, want) in [
+        ("rel/dir", "/work/config", "folder"),
+        ("", "/work/config", "folder"),
+        ("/work/project", "", "config_dir"),
+        ("/work/project", "config", "config_dir"),
+    ] {
+        let mut i = input("p", PageType::Checks, json!({}), None);
+        i.folder = PathBuf::from(folder);
+        i.config_dir = PathBuf::from(config_dir);
+        assert_invalid(home.store.publish(i), want);
+        home.assert_empty();
+    }
 }
 
 #[test]

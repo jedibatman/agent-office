@@ -13,6 +13,17 @@ The CLI SHALL take the session from `--session`, else `CLAUDE_CODE_SESSION_ID`, 
 - **WHEN** a command that needs a session runs with neither `--session` nor `CLAUDE_CODE_SESSION_ID`
 - **THEN** it exits 2 with "no session id"
 
+### Requirement: Session Id and Config Dir Checks
+A session id that isn't 1 to 128 characters of `[A-Za-z0-9_-]`, or starts with `-`, SHALL exit 2 with "invalid session id" before any request. A relative `CLAUDE_CONFIG_DIR` SHALL be made absolute from the current directory before it is sent.
+
+#### Scenario: Bad session id (`bad_session_id_exits_2`)
+- **WHEN** a command runs with `--session=--exec=evil`, a session id holding a line break or space, or such an id in `CLAUDE_CODE_SESSION_ID`
+- **THEN** it exits 2 with "invalid session id" and sends nothing
+
+#### Scenario: Relative config dir (`relative_config_dir_is_made_absolute`)
+- **WHEN** `publish` runs with a relative `CLAUDE_CONFIG_DIR`
+- **THEN** the session's recorded config dir is that path under the current directory
+
 ### Requirement: Exit Codes and Output
 Every command SHALL write JSON lines with snake_case fields on stdout and exit 0 on success, 1 on a service error (5xx) not covered by another code, 2 on a usage error, 3 when the service refuses (with `{code}` on stderr), and 4 when the service is unreachable.
 

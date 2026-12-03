@@ -54,6 +54,7 @@ impl Store {
                 path: "title".into(),
             });
         }
+        SessionId::parse(input.session.as_str())?;
         let folder = path_text(&input.folder, "folder")?;
         let config_dir = path_text(&input.config_dir, "config_dir")?;
         let data_json = shapes::encode(&input.data)?;
@@ -397,8 +398,13 @@ fn reopen(tx: &rusqlite::Transaction<'_>, id: &PageId) -> Result<(), Error> {
     Ok(())
 }
 
+/// The path as text: absolute and UTF-8, else `InvalidData{path: field}`.
+/// M4 resumes sessions in the recorded folder, so a relative or empty path
+/// is refused.
 fn path_text<'a>(path: &'a Path, field: &str) -> Result<&'a str, Error> {
-    path.to_str().ok_or_else(|| Error::InvalidData {
-        path: field.to_owned(),
-    })
+    path.to_str()
+        .filter(|_| path.is_absolute())
+        .ok_or_else(|| Error::InvalidData {
+            path: field.to_owned(),
+        })
 }

@@ -213,6 +213,7 @@ impl Store {
         max: usize,
         now_ms: i64,
     ) -> Result<Vec<Claimed>, Error> {
+        SessionId::parse(session.as_str())?;
         if max == 0 {
             return Ok(Vec::new());
         }
@@ -364,6 +365,7 @@ impl Store {
     /// How many answers on the session's pages are Held. Claimed answers
     /// don't count.
     pub fn held_count(&self, session: &SessionId) -> Result<usize, Error> {
+        SessionId::parse(session.as_str())?;
         let n: i64 = self.conn.query_row(
             "SELECT count(*) FROM answers a JOIN pages p ON p.id = a.page_id
               WHERE a.status = 'held' AND p.session_id = ?1",
@@ -376,6 +378,7 @@ impl Store {
     /// The held count plus the pages with Held answers, in the order their
     /// first Held answer arrived.
     pub fn held_summary(&self, session: &SessionId) -> Result<HeldSummary, Error> {
+        SessionId::parse(session.as_str())?;
         let mut stmt = self.conn.prepare(
             "SELECT a.page_id, count(*) FROM answers a JOIN pages p ON p.id = a.page_id
               WHERE a.status = 'held' AND p.session_id = ?1

@@ -105,7 +105,7 @@ crates/agent-office/tests/*.rs
 ```rust
 pub struct PageId(pub String);       // [a-z0-9-]{1,64}
 pub struct AnswerId(pub ulid::Ulid);
-pub struct SessionId(pub String);
+pub struct SessionId(pub String);    // [A-Za-z0-9_-]{1,128}, not starting with '-' (T3 review)
 pub struct ClaimToken(pub String);   // 128-bit random, lowercase hex
 pub enum PageType { Options, Decisions, Plan, Draft, Checks, Work, Report }
 pub enum AnswerKind { Answer, Message, Comment }
@@ -213,6 +213,10 @@ Task 2 creates `store.rs` holding the connection only; there is no event bus yet
 - A patch with an `if_revision` that is not current fails with `RevisionMismatch{current}`.
 
 **Implementation approach:** each method runs in one transaction. Validate depth and node count before parsing into the typed shape. The session row is inserted or updated on publish.
+
+**Settled during implementation (T3 review, 12/3/2026):**
+- **Session ids.** `SessionId::parse` accepts only 1 to 128 characters of `[A-Za-z0-9_-]`, not starting with `-`; anything else is `InvalidData{path:"session"}`. `publish`, `claim`, `held_count` and `held_summary` all check it, so the three socket routes that take a session agree. M4 passes the id to `claude --resume`, so nothing that could read as an option or break a line gets in. Claude Code's ids (UUIDs) pass.
+- **Folders.** `folder` and `config_dir` must be absolute (and UTF-8), else `InvalidData{path:"folder" | "config_dir"}`; an empty path counts as relative. M4 resumes the session in the recorded folder.
 
 ### D3. Answers and Their State Machine (Task 3)
 
@@ -487,6 +491,7 @@ Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `
 **Settled during implementation (Task 6):**
 - **Layout.** The commands are top-level (`agent-office publish …`) next to `service run`; clap lives in `cli/mod.rs` (`AgentCommand`) and is flattened into `main.rs`. `answers` sits in `cli/answer.rs`. Each command runs on a current-thread tokio runtime. The client is hyper 1 (`client::conn::http1`) on a tokio `UnixStream`, one connection per request; the token file is read afresh for every request.
 - **Session.** `--session` is accepted by the commands that need one: `publish`, `take`, `wait` and `answers`. `state` and `answer` need none. An empty value counts as unset.
+- **Session id and config dir (T3 review, 12/3/2026).** The resolved session id is checked with the service's rule (`SessionId::parse`, D2) before any request; a bad one exits 2 with "invalid session id", without echoing it. A relative `CLAUDE_CONFIG_DIR` is joined to the current directory before it is sent, since the service refuses relative paths.
 - **stderr.** Written without panicking: a closed stderr is ignored, so the exit code still holds. A usage error is plain text (`error: no session id`), as clap's own are. Everything else is one JSON line: the service's `{code, detail}` for exits 1 and 3, `{"code": "unreachable", detail}` for exit 4, and `{"code": "output", detail}` when stdout can't be written (exit 1). A reply without a `code` becomes `{"code": "unexpected_reply", "status"}`.
 - **What counts as unreachable (exit 4).** A missing or unreadable token file, a socket that refuses or drops the connection, a socket path over the limit, and a request that doesn't finish in 10 s. For `/events` only the reply head is under the 10 s limit; the stream itself has none.
 - **Input.** `--data`, `--state`, `--patch` and `--anchor` take a file or `-` for stdin. One that can't be read or isn't JSON is a usage error (exit 2); `--data -` with `--state -` or `--anchor -` is refused the same way. Values are checked by the service, not the CLI, so a bad page id or payload is a refusal (exit 3).

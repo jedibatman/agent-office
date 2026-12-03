@@ -18,6 +18,7 @@ use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
+use ao_core::model::SessionId;
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
@@ -88,9 +89,12 @@ pub struct SessionArg {
 }
 
 impl SessionArg {
-    /// `--session`, else `CLAUDE_CODE_SESSION_ID`, else a usage error.
+    /// `--session`, else `CLAUDE_CODE_SESSION_ID`, else a usage error. An
+    /// id the service would refuse (see `SessionId::parse`) is a usage
+    /// error too; it is not echoed, since it may hold a line break.
     pub fn resolve(&self) -> Result<String, CliError> {
-        self.session
+        let session = self
+            .session
             .clone()
             .filter(|s| !s.is_empty())
             .or_else(|| {
@@ -98,7 +102,15 @@ impl SessionArg {
                     .ok()
                     .filter(|s| !s.is_empty())
             })
-            .ok_or_else(|| CliError::Usage("no session id".into()))
+            .ok_or_else(|| CliError::Usage("no session id".into()))?;
+        SessionId::parse(&session).map_err(|_| {
+            CliError::Usage(
+                "invalid session id: use 1 to 128 of A-Z, a-z, 0-9, '_' and '-', \
+                 not starting with '-'"
+                    .into(),
+            )
+        })?;
+        Ok(session)
     }
 }
 
@@ -162,10 +174,16 @@ pub fn folder() -> Result<PathBuf, CliError> {
         .map_err(|e| CliError::Usage(format!("can't read the current directory: {e}")))
 }
 
-/// `CLAUDE_CONFIG_DIR`, else `~/.claude`.
+/// `CLAUDE_CONFIG_DIR`, else `~/.claude`. A relative `CLAUDE_CONFIG_DIR`
+/// is taken from the current directory, since the service records only
+/// absolute paths.
 pub fn config_dir() -> Result<PathBuf, CliError> {
     if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
-        return Ok(PathBuf::from(dir));
+        let dir = PathBuf::from(dir);
+        if dir.is_relative() {
+            return Ok(folder()?.join(dir));
+        }
+        return Ok(dir);
     }
     std::env::var_os("HOME")
         .filter(|h| !h.is_empty())

@@ -255,6 +255,76 @@ fn missing_session_exits_2() {
 }
 
 #[test]
+fn bad_session_id_exits_2() {
+    let svc = Service::start();
+    for args in [
+        &["answers", "--session=--exec=evil"][..],
+        &["answers", "--session", "a\nb"],
+        &["take", "--session", "a b"],
+        &["wait", "--timeout", "1", "--session=-x"],
+    ] {
+        let output = cli(&svc).args(args).assert().code(2).get_output().clone();
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("invalid session id"),
+            "{args:?}"
+        );
+        assert!(output.stdout.is_empty());
+    }
+    // The environment variable is held to the same rule.
+    cli(&svc)
+        .env("CLAUDE_CODE_SESSION_ID", "../x")
+        .args([
+            "publish", "--id", "p1", "--type", "checks", "--title", "T", "--data", "-",
+        ])
+        .write_stdin("{}")
+        .assert()
+        .code(2);
+    assert_eq!(svc.get("/pages").body["pages"], json!([]));
+    // A UUID passes.
+    cli(&svc)
+        .args([
+            "answers",
+            "--session",
+            "3f2a9c1e-7b4d-4e8a-9f60-1c2d3e4f5a6b",
+        ])
+        .assert()
+        .success();
+}
+
+#[test]
+fn relative_config_dir_is_made_absolute() {
+    let svc = Service::start();
+    cli(&svc)
+        .env("CLAUDE_CONFIG_DIR", "rel/config")
+        .args([
+            "publish", "--id", "p1", "--type", "checks", "--title", "T", "--data", "-",
+        ])
+        .write_stdin("{}")
+        .assert()
+        .success();
+    let config_dir: String = common::db(&svc.home)
+        .query_row(
+            "SELECT config_dir FROM sessions WHERE id = ?1",
+            [SESSION],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let config_dir = Path::new(&config_dir);
+    assert!(config_dir.is_absolute(), "{config_dir:?}");
+    assert!(config_dir.ends_with("rel/config"), "{config_dir:?}");
+    assert_eq!(
+        config_dir
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .canonicalize()
+            .unwrap(),
+        svc.tmp().canonicalize().unwrap()
+    );
+}
+
+#[test]
 fn state_prints_revision() {
     let svc = Service::start();
     svc.publish("p1", SESSION);

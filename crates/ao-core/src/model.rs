@@ -53,10 +53,37 @@ impl fmt::Display for AnswerId {
     }
 }
 
-/// A Claude Code session id.
+/// A Claude Code session id: 1 to 128 characters from `[A-Za-z0-9_-]`,
+/// not starting with `-`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct SessionId(pub String);
+
+impl SessionId {
+    pub const MAX_LEN: usize = 128;
+
+    /// Checks the id format, refusing with `InvalidData{path:"session"}`.
+    /// The id is later passed to `claude --resume`, so anything that could
+    /// read as an option, or break a line, is refused.
+    pub fn parse(s: &str) -> Result<Self, Error> {
+        let ok = !s.is_empty()
+            && s.len() <= Self::MAX_LEN
+            && !s.starts_with('-')
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+        if ok {
+            Ok(Self(s.to_owned()))
+        } else {
+            Err(Error::InvalidData {
+                path: "session".into(),
+            })
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 impl fmt::Display for SessionId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
