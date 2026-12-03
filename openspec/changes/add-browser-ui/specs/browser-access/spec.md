@@ -1,0 +1,106 @@
+# Spec Delta: Browser Access
+
+## Purpose
+
+Who may use the browser side and how: one-use pairing codes, browser sessions and their cookie, the checks on every loopback TCP request, the response headers including the strict CSP, and serving the app shell embedded in the binary.
+
+## ADDED Requirements
+
+### Requirement: Pairing Codes
+The service SHALL make a pairing code only on request over the owner-only socket. A code SHALL be 32 random bytes from the OS in unpadded base64url (43 characters), valid for 10 minutes and usable once. The store SHALL keep only its SHA-256 hash.
+
+#### Scenario: Code made over the socket (`pair_code_is_43_chars_and_stored_hashed`)
+- **WHEN** a socket client calls `POST /pair-codes`
+- **THEN** it gets a 43-character base64url code, and `pair_codes` holds its SHA-256 hash, never the code
+
+#### Scenario: Expired code (`expired_pair_code_is_refused`)
+- **WHEN** a code is redeemed more than 10 minutes after it was made
+- **THEN** it is refused and no browser session is created
+
+#### Scenario: Code used twice (`pair_code_redeems_once`)
+- **WHEN** a code that has already been redeemed is redeemed again
+- **THEN** the second redeem is refused and no second browser session is created
+
+### Requirement: Redeeming a Code Sets the Session Cookie
+`POST /api/pair {code}` SHALL, for a valid unused code, mark it used, create a browser session whose token is 32 random bytes in unpadded base64url, store only the token's SHA-256 hash, and set the cookie `ao_session=<token>; HttpOnly; SameSite=Strict; Path=/api; Max-Age=2592000`. A code that is unknown, used or expired SHALL get 401 `unauthorized` and set no cookie. Marking the code used and creating the session SHALL happen in one transaction.
+
+#### Scenario: Pairing sets the cookie (`pair_sets_httponly_strict_cookie_on_api_path`)
+- **WHEN** the UI posts a valid code
+- **THEN** the reply sets `ao_session` with HttpOnly, SameSite=Strict, `Path=/api` and `Max-Age=2592000`, and `browser_sessions` holds the token's hash, never the token
+
+#### Scenario: Bad code (`pair_with_unknown_code_is_401`)
+- **WHEN** the UI posts a code that was never made
+- **THEN** it gets 401 `unauthorized` and no `Set-Cookie`
+
+### Requirement: Browser Session Lifetime
+A browser session SHALL be valid while it was last used within the last 30 days (decisions page, pending). Each request with a valid cookie SHALL update `last_seen_ms` at most once every 60 s. Several browser sessions MAY be valid at once. The hourly prune SHALL delete browser sessions idle for 30 days and pairing codes that are used or expired.
+
+#### Scenario: Idle session expires (`session_idle_30_days_is_401`)
+- **WHEN** a request carries the cookie of a session last used more than 30 days ago
+- **THEN** it gets 401 `unauthorized`
+
+#### Scenario: Use extends the session (`session_use_updates_last_seen_at_most_once_a_minute`)
+- **WHEN** a session makes several requests within 60 s
+- **THEN** `last_seen_ms` is written once, and a request after 60 s writes it again
+
+#### Scenario: Prune removes dead sessions and codes (`prune_removes_idle_sessions_and_spent_codes`)
+- **WHEN** the prune runs with an idle session, a used code, an expired code and a live code
+- **THEN** only the live code remains
+
+### Requirement: Every Browser API Route Needs the Cookie
+Every `/api` route except `POST /api/pair` SHALL require a valid `ao_session` cookie, or get 401 `{code: "unauthorized", detail}`.
+
+#### Scenario: No cookie (`api_without_cookie_is_401`)
+- **WHEN** `GET /api/pages` is requested without a cookie, or with a cookie whose hash is unknown
+- **THEN** it gets 401 `unauthorized`
+
+### Requirement: Host, Origin and Header Checks
+Every TCP request SHALL carry `Host` exactly `127.0.0.1:<port>`, else get 421 `{code: "bad_host"}`. A request carrying an `Origin` header SHALL match `http://127.0.0.1:<port>` exactly, and every `/api` request other than GET SHALL carry one, else get 403 `{code: "forbidden"}`. Every `/api` request SHALL carry `X-Agent-Office: 1`, else get 403 `{code: "forbidden"}`. These checks SHALL run before the cookie check and before any route, and refusals SHALL be logged at debug level only.
+
+#### Scenario: Rebinding host (`wrong_host_is_421`)
+- **WHEN** a request arrives with `Host: evil.example:4790` or `Host: localhost:<port>`
+- **THEN** it gets 421 `bad_host` and no route runs
+
+#### Scenario: Foreign origin (`foreign_origin_is_403`)
+- **WHEN** a `POST /api/pages/{id}/answers` carries `Origin: http://evil.example`, or no `Origin`
+- **THEN** it gets 403 `forbidden` and nothing is stored
+
+#### Scenario: Missing header (`api_without_custom_header_is_403`)
+- **WHEN** an `/api` request with a valid cookie lacks `X-Agent-Office: 1`
+- **THEN** it gets 403 `forbidden`
+
+### Requirement: Strict CSP
+Every TCP response SHALL carry the exact `Content-Security-Policy` in `design.md` Global Constraints: scripts, styles, images, fonts and connections from the site only; no unsafe-inline or unsafe-eval; `object-src`, `base-uri`, `form-action` and `frame-ancestors` none; Trusted Types required, with only the `dompurify` policy.
+
+#### Scenario: CSP on the shell (`csp_header_is_exact_on_the_shell`)
+- **WHEN** the browser loads `/`
+- **THEN** the reply's `Content-Security-Policy` is exactly the string in `design.md`
+
+### Requirement: Security and Cache Headers
+Every TCP response SHALL also carry `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY` and `Cross-Origin-Opener-Policy: same-origin`. HTML and `/api` replies SHALL be `Cache-Control: no-store`; hashed assets SHALL be `public, max-age=31536000, immutable`.
+
+#### Scenario: Headers on the shell (`shell_carries_csp_and_security_headers`)
+- **WHEN** `GET /` is requested
+- **THEN** the reply carries the exact CSP and the four other headers, and `Cache-Control: no-store`
+
+#### Scenario: Headers on errors and the API (`errors_and_api_carry_csp`)
+- **WHEN** a 404, a 401 and a `GET /api/pages` reply are read
+- **THEN** each carries the same CSP
+
+### Requirement: Embedded App Shell
+The service SHALL serve the built UI from files embedded in the binary: `index.html` for `/` and for any GET path outside `/api/`, `/assets/` and `/healthz`, and the hashed files under `/assets/`. An unknown asset SHALL get 404. A debug build made without a built UI SHALL serve a one-page "UI not built" notice in its place; a release build SHALL fail to compile without it (decisions page, pending).
+
+#### Scenario: Deep link serves the shell (`deep_link_serves_index_html`)
+- **WHEN** `GET /pages/plan-1` is requested
+- **THEN** the reply is the shell's `index.html`
+
+#### Scenario: Unknown asset (`unknown_asset_is_404`)
+- **WHEN** `GET /assets/nope.js` is requested
+- **THEN** it gets 404
+
+### Requirement: Browser Secrets Never Logged or Shown
+Pairing codes, session tokens and their hashes SHALL never appear in logs, error details, the process list or socket replies other than the one `POST /pair-codes` reply.
+
+#### Scenario: Pairing logs nothing secret (`pairing_logs_no_codes_or_tokens`)
+- **WHEN** a code is made, redeemed, refused and a session is used
+- **THEN** the service log contains none of the code, the token or either hash

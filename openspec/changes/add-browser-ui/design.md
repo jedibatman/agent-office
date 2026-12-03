@@ -1,0 +1,373 @@
+# Design: Add Browser UI (M2)
+
+## Context
+
+See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-agent-office-design.md` (Security; Answering; Real-Time Updates), the M2 section of `docs/roadmap.md` (slices S2.1–S2.7 and the acceptance list), `docs/reference/it-browser-and-security.md` §10 (what an MVP still needs), the owner's it-pages skill (`kit.html` layout and `examples/*.json`), and M1's main specs in `openspec/specs/` with the archived `add-core-service` design.
+
+**Architecture.** The same service binary now also serves a single-page app and a cookie-protected JSON API on its loopback TCP port. The agent side is unchanged: agents still publish and take over the owner-only socket. The browser reaches the service only over TCP, through three layers in order: a Host, Origin and header guard; a cookie check (except for pairing); then the route. Every reply carries a strict CSP. The UI draws pages from data with ordinary components, so no agent-written script ever runs; reports are the one place agent HTML is drawn, and only after DOMPurify.
+
+**Tech stack.**
+- **Service (Rust, added):** `include_dir` (embed `web/dist`), `sha2` (secret hashes), `base64` (base64url), `pulldown-cmark` (Markdown reports).
+- **UI (TypeScript, new):** Node 24 and npm; Preact with `@preact/preset-vite`, Vite, TypeScript (strict), DOMPurify, `marked` (its lexer only), `ulid`; Vitest with jsdom for unit tests; Playwright with Chromium for end-to-end tests. Chromium only, because Chrome is the owner's default browser (checked 12/3/2026).
+
+## Goals / Non-Goals
+
+**Goals:**
+- The roadmap's M2 slices S2.1–S2.7 and its acceptance list, in full.
+- Nothing an agent writes can run as script in the UI (design Anti-Goals).
+- An answer is always tied to the version you saw; a stale one is refused and your choices survive.
+
+**Non-Goals:**
+- The unattended switch, Stop button and notifications (M4). The UI leaves room for them; it draws none.
+- Agent-written pages, other devices, other browsers (design Non-Goals; Playwright runs Chromium only).
+- Deleting, hiding or archiving pages from the UI (no M1 route exists; see Deferred).
+- A sign-out button (see Deferred).
+- Any change to the database schema: M1 created `browser_sessions` and `pair_codes`.
+
+## Global Constraints
+
+- **Clean room.** Follow `CLAUDE.md`. Never open It's source code, binary or repository. The it-pages kit is the owner's own work and may be read.
+- **Network.**
+  - Loopback only, the existing port: 4790 by default, `AGENT_OFFICE_PORT` override, `0` for tests (M1).
+  - The only accepted `Host` is `127.0.0.1:<port>`, with `<port>` the bound port. `localhost` is refused, so the cookie lives on one host.
+  - The only accepted `Origin` is `http://127.0.0.1:<port>`.
+  - Custom header on every `/api` request: `X-Agent-Office: 1`.
+- **Pairing and sessions.**
+
+  | Item | Value |
+  |---|---|
+  | Pairing code | 32 random bytes from the OS, unpadded base64url (43 characters) |
+  | Code life | 10 minutes, one use |
+  | Session token | 32 random bytes from the OS, unpadded base64url |
+  | Stored form of both | SHA-256, 64 lowercase hex characters |
+  | Cookie | `ao_session=<token>; HttpOnly; SameSite=Strict; Path=/api; Max-Age=2592000` (no `Secure`: plain http on loopback) |
+  | Session life | 30 days since last use (pending D1 on the decisions page) |
+  | `last_seen_ms` write | at most once per 60 s per session |
+
+- **CSP (exact, on every TCP reply):**
+
+  ```
+  default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types dompurify
+  ```
+
+  Also on every TCP reply: `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`. `Cache-Control: no-store` on HTML and `/api`; `public, max-age=31536000, immutable` on `/assets/*`.
+- **No inline anything.** No inline `<script>` or `<style>`, no `style="…"` attributes in markup, no `eval` or `new Function`. Styles set from code use the CSSOM (`el.style.x = …`), which the CSP allows. No `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `document.write` or `dangerouslySetInnerHTML` anywhere in `web/src`; only DOMPurify parses HTML. If a dependency needs another Trusted Types sink, stop and ask the owner; never add a default policy.
+- **Limits (from M1, enforced again in the UI before sending):** answer data 32 KiB; message and comment text 4,000 characters; anchor quote 500 characters (counted as Unicode scalar values, `Array.from(s).length`, matching Rust `chars()`). `/api` request bodies: 64 KiB.
+- **Timing overrides.** M1's overrides stay; this change adds `AGENT_OFFICE_PRUNE_MS` (prune interval, tests only, read in every build).
+- **Timings.** Event stream reconnect: 250 ms doubling to 5 s. Outbox retry: 1 s doubling to 30 s, and at once on reconnect. Page load: under 200 ms at the 95th percentile over 20 loads (roadmap).
+- **Rendering.** Agent strings are text, never markup. Links and images: http, https and mailto only. Markdown fields (below) are drawn by the UI from `marked` lexer tokens.
+- **Logs.** Ids and error codes only (M1). Never cookies, codes, tokens, hashes, titles, data or answer text. Host, Origin and header refusals, and TCP 404s, log at debug only: any web page can send requests to loopback.
+- **Secrets.** No pairing code or token in any process's arguments, in a log, or on disk unhashed. Tests use a temporary home and port 0.
+- **Git.** Commits are never signed. No absolute local paths in commits, docs or comments.
+
+## Review Focus
+
+1. **A hostile page or report tries to run script.** Agent strings in every field, Markdown with raw HTML and `javascript:` links, and a report full of `<script>`, handlers, SVG, forms and frames run nothing, create no element from agent HTML outside the sanitiser, and cause no CSP violation. Groups 6 and 9.
+2. **Another website talks to the service.** DNS rebinding (wrong Host), cross-site POSTs (wrong or missing Origin, no custom header), and cookie-less calls all fail before any route runs; only the socket can mint a pairing code. Groups 2 and 3.
+3. **An answer acts on something you didn't see.** Submit carries the version on screen; Submit waits for the newest known version; a stale answer is refused and your staged choices survive; carry-over never approves changed draft text unseen. Group 7.
+4. **Nothing is sent twice or lost.** Retries reuse the client id; a reload keeps staged work; only person-made answers come from the browser, and the socket can never make one. Groups 3 and 7.
+5. **Secrets stay secret.** Codes and tokens are stored hashed, never logged, and the pairing URL never sits in a process's arguments. Groups 1, 2 and 4.
+
+## File Structure
+
+```
+crates/ao-core/src/browser.rs                 pairing codes and browser sessions (store calls, hashing)
+crates/ao-core/tests/browser.rs
+crates/agent-office/build.rs                  detects web/dist; sets cfg(ao_ui); fails a release build without it
+crates/agent-office/src/service/browser_auth.rs  Host/Origin/header guard, cookie check, POST /api/pair, new_secret()
+crates/agent-office/src/service/shell.rs      embedded assets, index fallback, response headers (CSP)
+crates/agent-office/src/service/browser_api.rs   /api pages, page, answers, events; report rendering
+crates/agent-office/src/service/{mod.rs,agent_api.rs}   TCP router wiring, POST /pair-codes, hourly browser prune
+crates/agent-office/src/cli/open.rs           agent-office open
+crates/agent-office/tests/browser_api.rs
+web/package.json, package-lock.json, tsconfig.json, vite.config.ts, index.html, playwright.config.ts
+web/src/main.tsx, app.tsx                     entry, routes (/, /waiting, /pages/:id), header with Waiting count
+web/src/types.ts                              M1 wire shapes
+web/src/api.ts, events.ts, live.ts            fetch wrapper, fetch-based SSE reader, catch-up store
+web/src/views/{PageList,Waiting,PageView,NotPaired}.tsx
+web/src/text/{markdown.tsx,links.ts}          Markdown tokens to elements; scheme rule
+web/src/pages/{common,Options,Decisions,Plan,Draft,Checks,Work}.tsx
+web/src/answer/{staged.ts,carry.ts,payloads.ts,outbox.ts}   staging, carry-over and marks, payloads and checks, retries
+web/src/answer/{AnswerList,MessageBox}.tsx
+web/src/report/{sanitize.ts,ReportView.tsx,anchor.ts,report.css}
+web/src/app.css
+web/src/**/*.test.ts                          Vitest
+web/e2e/harness.ts                            spawns the service (temp home, port 0), CLI helpers, pairing
+web/e2e/*.spec.ts                             Playwright
+```
+
+## Decisions
+
+### D1. Owner Decisions (Decisions Page, 12/3/2026)
+
+Pending: the `add-browser-ui-decisions` page (version d1). The plan below is written with the recommended answer for each; any other answer is applied here before review.
+
+| Question | Recommended | Answer |
+|---|---|---|
+| How the UI gets into the binary | Separate UI build step; Cargo embeds `web/dist/`; release fails without it, debug serves a notice | Pending |
+| How long a paired browser stays paired | 30 days since last use; several browsers allowed | Pending |
+| Whether staged choices and draft edits survive a reload | Local storage per page until sent | Pending |
+| What a comment's anchor promises | The quote is the anchor; offsets are UTF-16 hints, not checked by the service | Pending |
+| How `agent-office open` starts the browser | `osascript -` with the URL on stdin | Pending |
+
+### D2. Pairing Store (Task Group 1)
+
+**Interfaces:**
+- Consumes: M1's `Store`, the `browser_sessions` and `pair_codes` tables.
+- Produces:
+
+```rust
+// crates/ao-core/src/browser.rs
+pub const PAIR_CODE_TTL_MS: i64 = 10 * 60 * 1_000;
+pub const BROWSER_IDLE_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
+pub const TOUCH_EVERY_MS: i64 = 60_000;
+pub struct SecretHash(String);                    // 64 lowercase hex; constructed only by hash_secret
+pub fn hash_secret(secret: &str) -> SecretHash;   // SHA-256 of the UTF-8 bytes
+impl Store {
+  pub fn add_pair_code(&self, code: &SecretHash, now_ms: i64) -> Result<i64, Error>;   // returns expires_ms
+  pub fn redeem_pair_code(&self, code: &SecretHash, session: &SecretHash, now_ms: i64) -> Result<(), Error>;
+  pub fn check_browser_session(&self, session: &SecretHash, now_ms: i64) -> Result<bool, Error>;
+  pub fn prune_browser(&self, now_ms: i64) -> Result<usize, Error>;
+}
+```
+
+**Rules:**
+- `redeem_pair_code` runs in one IMMEDIATE transaction: the code row must exist, have `used_ms` null and `expires_ms > now_ms`; it sets `used_ms`, inserts the session with `created_ms = last_seen_ms = now_ms`, and commits. Anything else returns `NotFound` and writes nothing.
+- `check_browser_session` returns false for an unknown hash or one with `last_seen_ms + BROWSER_IDLE_MS <= now_ms`. For a valid one it writes `last_seen_ms = now_ms` only when `now_ms - last_seen_ms >= TOUCH_EVERY_MS`, and returns true.
+- `prune_browser` deletes sessions idle for `BROWSER_IDLE_MS` and codes that are used or expired, and returns the count.
+- None of these send events: browser sessions are in no view.
+- Secrets are never in a `Debug` or `Display` output: `SecretHash` implements neither with its value.
+
+### D3. Browser Access Layer (Task Group 2)
+
+**Interfaces:**
+- Consumes: D2; M1's `StoreHandle`, `AppState`, `status_for`, `ApiError`.
+- Produces:
+
+```rust
+// service/browser_auth.rs
+pub const COOKIE: &str = "ao_session";
+pub const HEADER: &str = "x-agent-office";
+pub fn new_secret() -> std::io::Result<String>;          // 32 OS-random bytes, unpadded base64url
+pub async fn guard(State<Guard>, Request, Next) -> Response;   // Host, Origin, header; before everything on TCP
+pub async fn require_browser(State<AppState>, Request, Next) -> Response; // cookie check for /api except /api/pair
+pub async fn pair(State<AppState>, Json<PairBody>) -> Result<Response, ApiError>;   // POST /api/pair {code}
+pub struct Guard { pub port: u16 }
+// service/shell.rs
+pub const CSP: &str = "…exact string from Global Constraints…";
+pub fn router() -> Router;                                // /, /assets/*, index fallback
+pub async fn headers(Request, Next) -> Response;          // CSP and the other headers on every TCP reply
+// service/agent_api.rs
+pub fn tcp_router(state: AppState, port: u16) -> Router;  // replaces tcp_router(); /healthz + /api + shell
+// socket: POST /pair-codes -> {code, expires_ms}
+```
+
+**Rules:**
+- Layer order on TCP, outermost first: `headers` (so every reply, refusals included, carries the CSP), `guard`, then `/healthz` (no cookie), `/api/pair` (no cookie), `/api/*` behind `require_browser`, then the shell.
+- `guard`: `Host` must equal `127.0.0.1:<port>` or the reply is 421 `{code: "bad_host", detail: "bad_host"}`. If `Origin` is present it must equal `http://127.0.0.1:<port>`; on `/api` a non-GET request must carry it; on `/api` every request must carry `X-Agent-Office: 1`. Otherwise 403 `{code: "forbidden", detail: "forbidden"}`.
+- `require_browser` reads the `ao_session` cookie, hashes it, and calls `check_browser_session` on the store thread; false or missing gets 401 `{code: "unauthorized", detail: "unauthorized"}`.
+- `pair`: `{code}` with unknown fields refused (422). A `code` that isn't 43 base64url characters gets 401 without a store call. Otherwise `new_secret()` for the token, `redeem_pair_code`, and on success `204` with the `Set-Cookie` from Global Constraints. `NotFound` becomes 401.
+- Socket `POST /pair-codes` (body `{}` or empty): `new_secret()`, `add_pair_code(hash_secret(code))`, reply `{code, expires_ms}`. It is behind M1's same-user and token checks like every socket route.
+- **Embedding.** `build.rs` emits `cargo:rustc-check-cfg=cfg(ao_ui)` and `cargo:rerun-if-changed=../../web/dist`. If `web/dist/index.html` exists it emits `cargo:rustc-cfg=ao_ui`. If it is missing and `PROFILE` is `release`, it panics with: `web/dist is missing: run npm --prefix web ci && npm --prefix web run build`. Under `cfg(ao_ui)` the shell embeds `web/dist` with `include_dir!`; otherwise it serves a fixed one-line notice page as `index.html` (pending D1).
+- **Shell routes.** GET or HEAD only (others 404). `/assets/<file>` serves the embedded file with a `Content-Type` from its extension (`.js` `text/javascript`, `.css` `text/css`, `.svg` `image/svg+xml`, `.png`, `.woff2`, else 404). Any other path outside `/api/` and `/healthz` serves `index.html` as `text/html; charset=utf-8`.
+- The hourly prune timer also runs `prune_browser` and logs `pruned_browser=n` at INFO when n > 0. A new timing override `AGENT_OFFICE_PRUNE_MS` (read in every build, intended for tests, like M1's `AGENT_OFFICE_SWEEP_MS`) shortens the prune interval.
+
+### D4. Browser API Routes (Task Group 3)
+
+**Interfaces:**
+- Consumes: D3; M1's store calls `snapshot`, `waiting_on_you`, `page`, `answers_for_page`, `submit_answer`, `subscribe`.
+- Produces (all JSON, snake_case):
+  - `GET /api/pages` → `{boot, seq, pages: [PageSummary], waiting: [page id]}`, read in one store call.
+  - `GET /api/pages/{id}` → `PageView` fields plus `answers: [AnswerView]` and, for reports, `report_html`. Id rules as on the socket (`InvalidData{path:"id"}`).
+  - `POST /api/pages/{id}/answers` `{version, kind, client_id, data, anchor?}` → `{id}`; `made_by_person: true`.
+  - `GET /api/events` → SSE of `Envelope`, exactly as the socket's `/events`.
+
+```rust
+// service/browser_api.rs
+pub fn router() -> Router<AppState>;
+pub fn render_report(format: &str, body: &str) -> String;  // markdown: pulldown-cmark (tables, strikethrough, tasklists); html: unchanged
+```
+
+**Rules:**
+- `AnswerView` already omits claim tokens; the reply adds nothing else from the row (no `client_id`).
+- Rendering happens at read time; nothing rendered is stored.
+- Waiting on You ids come from `waiting_on_you()` in the same store call as `snapshot()`, so they match the position.
+- The events handler reuses M1's SSE code (moved to a shared function if needed); behaviour is identical.
+- Logs: the route, the page id once parsed, and the code, as on the socket.
+
+### D5. Open Command (Task Group 4)
+
+**Interfaces:**
+- Consumes: the socket route `POST /pair-codes` (D3); M1's CLI client and `service.json`.
+- Produces: `agent-office open [<page-id>] [--print]` → `{"opened": true}` or `{"url"}`.
+
+**Rules:**
+- The page id is checked against `[a-z0-9-]{1,64}` before any request (exit 2).
+- The URL is `http://127.0.0.1:<port>/#pair=<code>` or `http://127.0.0.1:<port>/pages/<id>#pair=<code>`, with `<port>` from `service.json` (missing file: exit 4).
+- Before launching, the URL must match `^[A-Za-z0-9:/.#=_-]+$`, so nothing in it can end the AppleScript string; otherwise exit 1.
+- Launch: spawn `/usr/bin/osascript -` with stdin piped, write `open location "<url>"\n`, close stdin, wait; a non-zero exit is exit 1 with `{"code": "launch_failed"}`. The URL is never an argument (pending D1).
+- Test seam: in debug builds only, `AGENT_OFFICE_TEST_OPENER` names a program to run in place of `/usr/bin/osascript` (same `-` argument and stdin), as M1 does with its test hooks.
+
+### D6. Web Scaffold and Live Data (Task Group 5)
+
+**Interfaces:**
+- Consumes: D3 and D4 routes.
+- Produces (TypeScript):
+
+```ts
+// api.ts
+export class ApiError extends Error { status: number; code: string }
+export function api<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T>  // always sends X-Agent-Office: 1, credentials 'same-origin'
+// events.ts
+export function openEvents(onEnvelope: (e: Envelope) => void, onState: (s: 'open' | 'down') => void): () => void
+// live.ts
+export interface Listing { boot: string; seq: number; pages: PageSummary[]; waiting: string[] }
+export function useListing(): { listing?: Listing; connected: boolean; unpaired: boolean }
+export function usePage(id: string): { page?: PageWithAnswers; newestVersion: number; reload(): Promise<void>; error?: ApiError }
+// e2e/harness.ts
+export async function startService(): Promise<Service>   // temp home, AGENT_OFFICE_PORT=0, waits for service.json
+export async function pair(page: Page, svc: Service, path?: string): Promise<void>   // agent-office open --print, then goto
+export function cli(svc: Service, ...args: string[]): Promise<{ code: number; stdout: string }>
+```
+
+**Rules:**
+- `openEvents` reads `GET /api/events` with `fetch` and a stream reader (so the custom header is sent), parses `id:`/`data:` frames, and reports `down` on a drop; it reconnects with the backoff in Global Constraints. On every `open` the caller reads again.
+- Catch-up (M1 Task 4 rule): events are buffered from `open`; after the read, apply only those with `seq` above the read's, for the same `boot`. A different `boot` or a `resync` triggers a read. A `page_changed` or `answer_changed` re-reads the listing (coalesced to one read in flight) and, if it is the open page, the page.
+- `usePage` tracks `newestVersion`: the highest version seen from the page read or any `page_changed` for it.
+- Any 401 sets `unpaired`, which shows `NotPaired`.
+- Routes: `/` page list (Waiting on You first, then all pages, newest `created_ms` first); `/waiting`; `/pages/:id`. The header shows "Waiting on You (n)" on every screen.
+- `vite.config.ts` proxies `/api` to a running service for `npm run dev` only; the dev server's own CSP is not the product's.
+- The Playwright harness builds nothing: the acceptance steps run `npm run build` and `cargo build` first, and `playwright.config.ts` uses the debug binary at `target/debug/agent-office`.
+
+### D7. Page Types and Safe Rendering (Task Group 6)
+
+**Interfaces:**
+- Consumes: D6.
+- Produces:
+
+```ts
+// text/links.ts
+export function safeHref(url: unknown): string | null     // http:, https:, mailto: (any case, no leading space) or null
+// text/markdown.tsx
+export function Markdown(props: { text: string }): VNode  // marked.lexer tokens -> elements
+// pages/*.tsx: each takes { page: PageWithAnswers; staged: Staged; marks: Marks; onStage(s: Staged): void; closed: boolean }
+```
+
+**Rules:**
+- **Markdown fields:** `summary`, `questions[].why`, `options[].summary`, `sections[].body`, `asks[].change`, `asks[].reason`, `asks[].risk`, `drafts[].why`, `drafts[].text` when it renders as Markdown (kit rule: `markdown: true`, or not editable and `markdown` not false), `steps.*.detail`, `items.*.next`, `result.text`. Every other field is plain text.
+- The Markdown renderer handles paragraphs, headings, emphasis, strong, code spans, fenced code, block quotes, ordered, unordered and nested lists, tables, links, horizontal rules and line breaks. `html` tokens render as literal text; `image` tokens render as a link to the image URL (scheme rule) with the alt text; a link whose `safeHref` is null renders as its text.
+- Layout and wording follow the it-pages kit (`kit.html`): option cards with pros and cons and a Recommended tag, the Other option with its text box, the note box, decision cards with choices and per-ask note, plan sections with their questions inline and "Other Decisions", the Approve Plan / Request Changes verdict, draft cards with the character counter, Edit Text toggle and Reset to Agent Text, checks with the pass count and step states, and the work board's Waiting on You, In Progress and Done sections with Stale tags.
+- Defaults applied here: `other` true, `allowNote` true, `choices` Approve, Reject and Defer, `doneDays` 14, `staleHours` 48, `submitLabel` "Submit Decisions" (options, decisions) or "Submit Review" (plan, draft).
+- `expires` shows as "Answer by m/d/yyyy"; `item` as "For <link>"; `result` rows show outcome tags.
+- Closed (`state.closed`): choices and Submit disabled, `result` shown.
+
+### D8. Staging, Submit and Version Safety (Task Group 7)
+
+**Interfaces:**
+- Consumes: D6, D7.
+- Produces:
+
+```ts
+// answer/staged.ts
+export interface Staged { version: number; prints: Record<string, string>;   // item key -> fingerprint of the item as shown
+  values: Record<string, string>; other: Record<string, string>; notes: Record<string, string>;
+  verdicts: Record<string, string>; drafts: Record<string, { text: string; base: string }> }   // base: the agent text the edit started from
+export function fresh(data: PageData, version: number): Staged
+export function loadStaged(pageId: string): Staged | undefined
+export function saveStaged(pageId: string, s: Staged): void      // localStorage key ao:staged:<page id> (pending D1)
+export function clearStaged(pageId: string): void
+// answer/carry.ts
+export type Marks = Record<string, 'new' | 'changed'>          // keyed by item id
+export function carryOver(s: Staged, to: PageData, toVersion: number): { staged: Staged; marks: Marks; earlierEdits: Record<string, string> }
+// answer/payloads.ts
+export function buildAnswer(type: PageType, data: PageData, s: Staged): { ok: true; payload: unknown } | { ok: false; problem: string }
+// answer/outbox.ts
+export interface OutItem { clientId: string; pageId: string; body: SubmitBody; state: 'sending' | 'waiting' | 'failed'; code?: string }
+export function send(item: Omit<OutItem, 'state'>): Promise<{ id: string } | ApiError>
+export function useOutbox(pageId: string): OutItem[]
+```
+
+**Rules:**
+- **Items and identity.** Items are questions (options, plan, draft), asks (decisions), drafts (draft) and plan sections, keyed `q:<id>`, `a:<id>`, `d:<id>` and `s:<index>`. Each item's fingerprint is FNV-1a (32-bit, hex) of its JSON with keys sorted. Against the fingerprints in `Staged`, an item is `new` if its key is absent and `changed` if its fingerprint differs; after a carry-over the fingerprints become the new version's. This needs no copy of the old version's data, so it works the same after a reload.
+- **Carry-over.** A pick carries over when its item id and the chosen option id (or decision choice) exist in the new version (whether a pick on a `changed` item is kept is the plan page's question). A draft's edited text carries over only if the new agent `text` equals the edit's `base`; otherwise its verdict is cleared and the edit goes into `earlierEdits`, shown as "Your edit to the previous version" with a Restore button.
+- **Payloads** are exactly M1's (`answers`, `other`, `note`, `decisions`, `verdict`, `drafts{verdict, edited, text?, note?}`), with `note` left out where `allowNote` is false and `other` only for questions answered Other. Checks before sending mirror M1 and the kit: every required question answered, Other text non-empty, every ask decided unless `allowPartial` (then at least one), a verdict and, for Request Changes, a note; for drafts, every draft decided, a note on Change, and no Approve over `limit`.
+- **Submit gating.** Submit is disabled while `page.version < newestVersion`, while the page is closed, and while a submit for this page is in flight.
+- **Race banner.** If `newestVersion` grows while a submit is in flight and the submit then succeeds: banner "Your answer was saved for version N; version M has just arrived."
+- **Stale refusal.** On 409 `stale_version`: read the page, carry staged choices over, and show the banner "The page changed before your answer was saved. Review the marked changes and submit again." Nothing was stored.
+- **Outbox.** Network errors and 5xx keep the item, shown "Not sent yet", retried with the same body and client id per Global Constraints; success or any 4xx ends it. In memory only (roadmap), one outbox per tab.
+- **Kept staged work.** `saveStaged` on every change; restored on load through `carryOver` when the saved version is older than the one read; cleared on a successful submit, on `closed`, or on a 404 for the page (pending D1).
+
+### D9. Messages, Answer Status and Waiting on You (Task Group 8)
+
+**Interfaces:**
+- Consumes: D6–D8.
+- Produces: `AnswerList({answers})`, `MessageBox({page})`, `Waiting` view.
+
+**Rules:**
+- Status words: Held, Delivering (Claimed), Taken, Set Aside (with its reason). Each row shows kind (Answer, Message, Comment), version, time made (m/d/yyyy h:mm), and "by you" or "by agent".
+- `MessageBox`: a textarea with a live count against 4,000 characters, sent through the outbox as `{kind: "message", version: <on screen>, client_id, data: {text}}`; works on closed pages and every type.
+- The Waiting view lists `waiting` pages with title, type and link; the header count is `waiting.length`.
+
+### D10. Reports and Comments (Task Group 9)
+
+**Interfaces:**
+- Consumes: D4 (`report_html`), D6, D8 (outbox).
+- Produces:
+
+```ts
+// report/sanitize.ts
+export function sanitizeReport(html: string): DocumentFragment
+// report/anchor.ts
+export function anchorOf(root: ShadowRoot, range: StaticRange): { start: number; end: number; quote: string }
+export function rangeOf(root: ShadowRoot, start: number, end: number): Range | null
+// report/ReportView.tsx
+export function ReportView(props: { page: PageWithAnswers }): VNode
+```
+
+**Rules:**
+- **DOMPurify config:** `RETURN_DOM_FRAGMENT: true`, `ALLOWED_TAGS`: `p br hr h1 h2 h3 h4 h5 h6 ul ol li blockquote pre code em strong b i u s del ins sub sup a table thead tbody tfoot tr th td caption dl dt dd details summary kbd mark small span div img`; `ALLOWED_ATTR`: `href title alt colspan rowspan start`; `ALLOW_DATA_ATTR: false`; `ALLOW_ARIA_ATTR: false`. A `uponSanitizeElement` hook replaces each `img` with a text node of its alt text. An `afterSanitizeAttributes` hook keeps an `a`'s `href` only if `safeHref` accepts it and it is absolute (it starts with `http://`, `https://` or `mailto:`), and then sets `target="_blank"` and `rel="noopener noreferrer"`; otherwise it removes the `href`. DOMPurify uses its own `dompurify` Trusted Types policy.
+- The fragment goes into a shadow root (`mode: "open"`) on a plain host element, after a `<link rel="stylesheet">` to the report stylesheet built by Vite (`report.css?url`). The site's stylesheet does not reach inside.
+- **Anchors.** Offsets count UTF-16 code units over the shadow root's text nodes in document order (`TreeWalker`, text nodes only). `anchorOf` reads `getSelection().getComposedRanges({ shadowRoots: [root] })`; a selection outside the report offers nothing. The quote is the range's text; over 500 characters the UI says so and sends nothing.
+- **Highlights.** Comments for the version shown are drawn with `CSS.highlights` (one `Highlight` named `ao-comment`) from `rangeOf`; comments on older versions are listed as "on version N" without a highlight.
+- **Report state.** `status` and `closed` from the report's state are shown; a closed report keeps comments enabled (Comment is a kind M1 accepts on any version that still exists).
+
+### D11. Acceptance and Docs (Task Group 10)
+
+- One Playwright run covers every roadmap acceptance item (see `tasks.md` 10).
+- `README.md` gains build and run steps (UI build, then Cargo; `agent-office open`).
+- `docs/roadmap.md`: only the M2 row and the M2 section change.
+
+## Assumptions
+
+- Chrome on this Mac supports `Selection.getComposedRanges`, the CSS Custom Highlight API, Trusted Types and fetch streaming (all in Chromium since 2025); Playwright's bundled Chromium is current enough.
+- The default port 4790 stays free; agents and M3's skill will link pages as `http://127.0.0.1:4790/pages/<id>`.
+- `npm ci` with network access is available on the owner's Mac for the UI build.
+
+## Risks / Trade-offs
+
+- [A sanitiser bypass runs with the site's authority] → strict CSP with Trusted Types limited to DOMPurify is the second layer; the hostile-report test runs in a real browser (Review Focus 1).
+- [Any site can send requests to loopback] → Host, Origin and custom-header checks before any route; SameSite=Strict cookie on `/api`; refusals logged at debug only (Review Focus 2).
+- [The cookie is shared by every port on 127.0.0.1] → `Path=/api` and SameSite=Strict narrow it; a local process running as you is outside the threat model (design, Security).
+- [A per-request store call to check the cookie slows the UI under load] → one indexed read, and at most one write a minute per session.
+- [Staged text in local storage] → readable only by your own account, cleared once sent (pending D1).
+- [Two Markdown renderers] → pulldown-cmark for report bodies (then sanitised), the `marked` lexer for page fields (never HTML). They may differ slightly in edge cases; each is tested on its own path.
+
+## Deferred
+
+- Deleting or hiding pages from the UI (needs a store call and route; belongs with the M5 skill rewrite or its own change).
+- A sign-out button and a list of paired browsers.
+- Sorting the page list by last change (needs an `updated` time on summaries).
+- Other browsers in the Playwright run.
+
+## Migration Plan
+
+No schema change. `agent-office service install` after a release build picks up the UI. Existing M1 pages show at once.
+
+## Open Questions
+
+The five on the decisions page (D1), and the carry-over question on the plan page.
+
+## Review Record
+
+| Round | Reviewer Lane | Result | Changes Made |
+|---|---|---|---|
