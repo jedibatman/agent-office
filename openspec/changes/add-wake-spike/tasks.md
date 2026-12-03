@@ -4,7 +4,7 @@ Review tier: T1 throughout (throwaway spike plus a decision record; no product c
 
 ## 1. Harness
 
-- [ ] 1.1 S0.1: build a tiny answer source in `spikes/m0-wake/` (any language) that writes a JSON answer to a file or FIFO on demand and logs when it was sent and when it was received; verify by sending one answer and seeing both timestamps in the log
+- [x] 1.1 S0.1: build a tiny answer source in `spikes/m0-wake/` (any language) that writes a JSON answer to a file or FIFO on demand and logs when it was sent and when it was received; verify by sending one answer and seeing both timestamps in the log (Python script `answer.py`: send, wait, take and log; one round trip logged at 70 ms)
 
 ## 2. Hooks and Session Ids
 
