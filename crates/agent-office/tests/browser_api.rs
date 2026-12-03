@@ -152,6 +152,14 @@ fn assert_security_headers(reply: &Raw, what: &str) {
     );
 }
 
+/// A request past the cookie check. No `/api` route exists yet, so it
+/// gets the JSON 404; group 3 adds `GET /api/pages` and changes these to
+/// 200.
+fn assert_past_cookie(reply: &Raw, what: &str) {
+    assert_eq!(reply.status, 404, "{what}");
+    assert_eq!(reply.json()["code"], "not_found", "{what}");
+}
+
 fn wait_for_log(svc: &Service, needle: &str) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while !svc.log().contains(needle) {
@@ -265,7 +273,20 @@ fn pair_with_unknown_code_is_401() {
     );
     assert_eq!(extra.status, 422, "{}", extra.text());
     assert_eq!(extra.header("set-cookie"), None);
+    // A body over the 64 KiB /api limit is refused unread, code or not.
+    let padding = "x".repeat(65 * 1024);
+    let big = send(
+        port,
+        "POST",
+        "/api/pair",
+        &Opts::new(port).json(&json!({"code": code, "padding": padding})),
+    );
+    assert_eq!(big.status, 413, "{}", big.text());
+    assert_eq!(big.json()["code"], "too_large");
+    assert_eq!(big.header("set-cookie"), None);
     assert_eq!(count(&svc, "browser_sessions"), 0);
+    // The code is still unspent.
+    assert_eq!(redeem(port, &code).status, 204);
 }
 
 #[test]
@@ -325,7 +346,7 @@ fn active_session_cookie_is_refreshed() {
     let opts = Opts::new(port).cookie(&token);
     // Within 60 s of pairing: no new cookie.
     let fresh = send(port, "GET", "/api/pages", &opts);
-    assert_ne!(fresh.status, 401);
+    assert_past_cookie(&fresh, "fresh");
     assert_eq!(fresh.header("set-cookie"), None);
 
     let back = now_ms() - 61_000;
@@ -333,7 +354,7 @@ fn active_session_cookie_is_refreshed() {
         .execute("UPDATE browser_sessions SET last_seen_ms = ?1", [back])
         .unwrap();
     let refreshed = send(port, "GET", "/api/pages", &opts);
-    assert_ne!(refreshed.status, 401);
+    assert_past_cookie(&refreshed, "refreshed");
     assert_eq!(
         refreshed.header("set-cookie"),
         Some(
@@ -348,7 +369,7 @@ fn active_session_cookie_is_refreshed() {
     assert!(seen > back + 60_000);
     // And within 60 s of that, none again.
     let next = send(port, "GET", "/api/pages", &opts);
-    assert_ne!(next.status, 401);
+    assert_past_cookie(&next, "next");
     assert_eq!(next.header("set-cookie"), None);
 }
 
@@ -491,19 +512,18 @@ fn errors_and_api_carry_csp() {
     let replies = [
         ("404", send(port, "GET", "/assets/nope.js", &opts), 404),
         ("401", send(port, "GET", "/api/pages", &opts), 401),
+        // Past the cookie check: 404 until group 3 adds the route (then 200).
         (
             "api",
             send(port, "GET", "/api/pages", &opts.clone().cookie(&token)),
-            0,
+            404,
         ),
         ("421", send(port, "GET", "/", &bad_host), 421),
         ("403", send(port, "GET", "/api/pages", &no_header), 403),
         ("healthz", send(port, "GET", "/healthz", &opts), 200),
     ];
     for (what, reply, status) in replies {
-        if status != 0 {
-            assert_eq!(reply.status, status, "{what}");
-        }
+        assert_eq!(reply.status, status, "{what}");
         assert_security_headers(&reply, what);
         assert_eq!(reply.header("cache-control"), Some("no-store"), "{what}");
     }
@@ -576,9 +596,9 @@ fn pairing_logs_no_codes_or_tokens() {
     assert_eq!(redeem(port, &"C".repeat(43)).status, 401);
     // The session used, and a bad one refused.
     let opts = Opts::new(port);
-    assert_ne!(
-        send(port, "GET", "/api/pages", &opts.clone().cookie(&token)).status,
-        401
+    assert_past_cookie(
+        &send(port, "GET", "/api/pages", &opts.clone().cookie(&token)),
+        "session used",
     );
     assert_eq!(
         send(port, "GET", "/api/pages", &opts.cookie(&"D".repeat(43))).status,

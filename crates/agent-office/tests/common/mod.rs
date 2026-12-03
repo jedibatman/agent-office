@@ -375,7 +375,8 @@ pub fn http_raw<S: Read + Write>(
     }
     head.push_str("\r\n");
     // The service may refuse an oversized body before reading all of it
-    // and close its side; its reply is still there to read.
+    // and close its side; its reply is still there to read. macOS reports
+    // that closed side as any of these.
     let sent = stream.write_all(head.as_bytes()).and_then(|()| match body {
         Some(b) => stream.write_all(b),
         None => Ok(()),
@@ -383,7 +384,9 @@ pub fn http_raw<S: Read + Write>(
     if let Err(e) = sent
         && !matches!(
             e.kind(),
-            std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset
+            std::io::ErrorKind::BrokenPipe
+                | std::io::ErrorKind::ConnectionReset
+                | std::io::ErrorKind::NotConnected
         )
     {
         return Err(e);

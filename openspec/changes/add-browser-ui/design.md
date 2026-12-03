@@ -9,7 +9,7 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
 **Versions.** `web/package.json` lists exact versions (no ranges), the latest stable at implementation time, and `web/pnpm-lock.yaml` is committed; group 5 records the chosen majors in this file under Settled. Rust crates follow M1's pinning.
 
 **Tech stack** (decided 12/3/2026, D1):
-- **Service (Rust, added):** `include_dir` (embed `web/dist`), `sha2` (secret hashes), `base64` (base64url), `pulldown-cmark` (Markdown reports).
+- **Service (Rust, added):** `include_dir` (embed `web/dist`), `base64` (base64url), `pulldown-cmark` (Markdown reports); `sha2` in `ao-core` (secret hashes) and as a dev-dependency of `agent-office` (its tests check stored hashes; the service hashes through `ao_core::hash_secret`).
 - **UI (TypeScript, new):** Node 24 and pnpm (`packageManager` pinned in `web/package.json`); Vue 3 with single-file components (`<script setup lang="ts">`), `vue-router`, Vite with `@vitejs/plugin-vue`, TypeScript (strict) checked by `vue-tsc`, DOMPurify, `marked` (its lexer only), `ulid`; Vitest with jsdom and `@vue/test-utils` for unit tests; Playwright with Chromium for end-to-end tests. Chromium only, because Chrome is the owner's default browser (checked 12/3/2026).
 
 ## Goals / Non-Goals
@@ -165,7 +165,7 @@ pub const HEADER: &str = "x-agent-office";
 pub fn new_secret() -> std::io::Result<String>;          // 32 OS-random bytes, unpadded base64url
 pub async fn guard(State<Guard>, Request, Next) -> Response;   // Host, Origin, header; before everything on TCP
 pub async fn require_browser(State<AppState>, Request, Next) -> Response; // cookie check for /api except /api/pair
-pub async fn pair(State<AppState>, Json<PairBody>) -> Result<Response, ApiError>;   // POST /api/pair {code}
+pub async fn pair(State<AppState>, body: Result<Bytes, BytesRejection>) -> Result<Response, ApiError>;   // POST /api/pair {code}, parsed as PairBody by M1's parse_body
 pub struct Guard { pub port: u16 }
 // service/shell.rs
 pub const CSP: &str = "…exact string from Global Constraints…";
@@ -184,6 +184,7 @@ pub fn tcp_router(state: AppState, port: u16) -> Router;  // replaces tcp_router
 - Socket `POST /pair-codes` (body `{}` or empty): `new_secret()`, `add_pair_code(hash_secret(code))`, reply `{code, expires_ms}`. It is behind M1's same-user and token checks like every socket route.
 - **Embedding.** `build.rs` emits `cargo:rustc-check-cfg=cfg(ao_ui)` and `cargo:rerun-if-changed=../../web/dist`. If `web/dist/index.html` exists it emits `cargo:rustc-cfg=ao_ui`. If it is missing and `PROFILE` is `release`, it panics with: `web/dist is missing: run pnpm --dir web install --frozen-lockfile && pnpm --dir web build`. Under `cfg(ao_ui)` the shell embeds `web/dist` with `include_dir!`; otherwise it serves a fixed one-line notice page as `index.html` (D1).
 - **Shell routes.** GET or HEAD only; any other method gets the JSON 404 `not_found` (logged at debug only), as M1's TCP fallback does. `/assets/<file>` serves the embedded file with a `Content-Type` from its extension (`.js` `text/javascript`, `.css` `text/css`, `.svg` `image/svg+xml`, `.png`, `.woff2`, else 404). Any other path outside `/api/` and `/healthz` serves `index.html` as `text/html; charset=utf-8`.
+- **Settled in implementation (12/3/2026).** `pair` reads its body through M1's `parse_body` rather than axum's `Json`, so refusals stay JSON `{code, detail}` (unknown fields: 422 `invalid_data`) and never echo parser text. `sha2` is a dev-dependency of `agent-office`, not a service dependency: the service hashes through `ao_core::hash_secret`.
 - The hourly prune timer also runs `prune_browser` and logs `pruned_browser=n` at INFO when n > 0. A new timing override `AGENT_OFFICE_PRUNE_MS` (read in every build, intended for tests, like M1's `AGENT_OFFICE_SWEEP_MS`) shortens the prune interval.
 
 ### D4. Browser API Routes (Task Group 3)

@@ -142,4 +142,47 @@ mod tests {
         assert_eq!(content_type("a.html"), None);
         assert_eq!(content_type("js"), None);
     }
+
+    /// Runs `headers` over a one-route router whose handler sets
+    /// `cache_control` (if any), and returns the reply.
+    async fn through_headers(cache_control: Option<&'static str>) -> Response {
+        use axum::body::Body;
+        use axum::routing::get;
+        use tower::ServiceExt as _;
+
+        let app = Router::new()
+            .route(
+                "/x",
+                get(move || async move {
+                    match cache_control {
+                        Some(value) => ([(CACHE_CONTROL, value)], "x").into_response(),
+                        None => "x".into_response(),
+                    }
+                }),
+            )
+            .layer(axum::middleware::from_fn(headers));
+        let request = Request::builder().uri("/x").body(Body::empty()).unwrap();
+        app.oneshot(request).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn headers_keep_the_asset_cache_header() {
+        let reply = through_headers(Some(IMMUTABLE)).await;
+        assert_eq!(reply.headers()[CACHE_CONTROL], IMMUTABLE);
+        assert_eq!(reply.headers()[CONTENT_SECURITY_POLICY], CSP);
+        assert_eq!(reply.headers()[X_CONTENT_TYPE_OPTIONS], "nosniff");
+    }
+
+    #[tokio::test]
+    async fn headers_replace_any_other_cache_header() {
+        for cache_control in [None, Some("no-cache")] {
+            let reply = through_headers(cache_control).await;
+            assert_eq!(
+                reply.headers()[CACHE_CONTROL],
+                NO_STORE,
+                "{cache_control:?}"
+            );
+            assert_eq!(reply.headers()[CONTENT_SECURITY_POLICY], CSP);
+        }
+    }
 }
