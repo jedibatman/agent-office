@@ -960,3 +960,260 @@ fn wait_sees_answer_held_while_disconnected() {
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
 }
+
+// ---- open ----
+
+fn port(svc: &Service) -> u16 {
+    svc.info()["port"].as_u64().unwrap() as u16
+}
+
+fn pair_code_hashes(svc: &Service) -> Vec<String> {
+    common::db(&svc.home)
+        .prepare("SELECT code_hash FROM pair_codes")
+        .unwrap()
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// The pairing code at the end of `url`, after checking everything before
+/// it is `prefix`.
+#[cfg(debug_assertions)]
+fn code_after<'a>(url: &'a str, prefix: &str) -> &'a str {
+    let code = url
+        .strip_prefix(prefix)
+        .unwrap_or_else(|| panic!("{url} does not start with {prefix}"));
+    assert!(
+        code.len() == 43
+            && code
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || c == b'-' || c == b'_'),
+        "{code}"
+    );
+    code
+}
+
+#[cfg(debug_assertions)]
+fn sha256_hex(s: &str) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(s.as_bytes())
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// A stand-in for `osascript`: writes its arguments, one per line, to
+/// `<tmp>/opener-args` and its stdin to `<tmp>/opener-stdin`, then exits
+/// with `exit_code`.
+#[cfg(debug_assertions)]
+fn opener(svc: &Service, exit_code: i32) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = svc.tmp();
+    let path = dir.join("opener.sh");
+    let script = format!(
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args}'\ncat > '{stdin}'\nexit {exit_code}\n",
+        args = dir.join("opener-args").display(),
+        stdin = dir.join("opener-stdin").display(),
+    );
+    std::fs::write(&path, script).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path.to_string_lossy().into()
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn open_print_prints_pairing_url() {
+    let svc = Service::start();
+    let opener = opener(&svc, 0);
+    let output = cli(&svc)
+        .env("AGENT_OFFICE_TEST_OPENER", &opener)
+        .args(["open", "plan-1", "--print"])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let line = one_line(&output.stdout);
+    let url = line["url"].as_str().unwrap();
+    assert_eq!(line.as_object().unwrap().len(), 1, "{line}");
+    let prefix = format!("http://127.0.0.1:{}/pages/plan-1#pair=", port(&svc));
+    let code = code_after(url, &prefix);
+    // The code is a live one: its hash is stored, never the code itself.
+    assert_eq!(pair_code_hashes(&svc), vec![sha256_hex(code)]);
+    // Nothing was launched.
+    assert!(!svc.tmp().join("opener-args").exists());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn open_print_without_page_uses_root() {
+    let svc = Service::start();
+    let opener = opener(&svc, 0);
+    let output = cli(&svc)
+        .env("AGENT_OFFICE_TEST_OPENER", &opener)
+        .args(["open", "--print"])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let line = one_line(&output.stdout);
+    let prefix = format!("http://127.0.0.1:{}/#pair=", port(&svc));
+    code_after(line["url"].as_str().unwrap(), &prefix);
+    assert!(!svc.tmp().join("opener-args").exists());
+}
+
+/// A release build has no `--print`: clap refuses it as an unknown argument
+/// (exit 2), so nothing is asked of the service and nothing is launched.
+#[cfg(not(debug_assertions))]
+#[test]
+fn open_print_is_absent_in_release() {
+    let svc = Service::start();
+    let output = cli(&svc)
+        .args(["open", "--print"])
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--print"));
+    assert!(pair_code_hashes(&svc).is_empty());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn open_passes_url_on_stdin_not_argv() {
+    let svc = Service::start();
+    let opener = opener(&svc, 0);
+    let output = cli(&svc)
+        .env("AGENT_OFFICE_TEST_OPENER", &opener)
+        .args(["open", "plan-1"])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert_eq!(one_line(&output.stdout), json!({"opened": true}));
+    let args = std::fs::read_to_string(svc.tmp().join("opener-args")).unwrap();
+    assert_eq!(args, "-\n");
+    let stdin = std::fs::read_to_string(svc.tmp().join("opener-stdin")).unwrap();
+    let url = stdin
+        .strip_prefix("open location \"")
+        .and_then(|s| s.strip_suffix("\"\n"))
+        .unwrap_or_else(|| panic!("unexpected script: {stdin:?}"));
+    let prefix = format!("http://127.0.0.1:{}/pages/plan-1#pair=", port(&svc));
+    let code = code_after(url, &prefix);
+    assert_eq!(pair_code_hashes(&svc), vec![sha256_hex(code)]);
+    // The code is on no output either.
+    assert!(!String::from_utf8_lossy(&output.stderr).contains(code));
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn open_launcher_failure_exits_1() {
+    let svc = Service::start();
+    let failing = opener(&svc, 3);
+    let missing = svc.tmp().join("no-such-opener");
+    for launcher in [failing.as_str(), &missing.to_string_lossy()] {
+        let output = cli(&svc)
+            .env("AGENT_OFFICE_TEST_OPENER", launcher)
+            .args(["open", "plan-1"])
+            .assert()
+            .code(1)
+            .get_output()
+            .clone();
+        assert!(output.stdout.is_empty(), "{launcher}");
+        let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(err["code"], "launch_failed", "{launcher}");
+        assert!(!err.to_string().contains("pair="), "{err}");
+    }
+}
+
+#[test]
+fn open_bad_page_id_exits_2() {
+    let svc = Service::start();
+    let too_long = "a".repeat(65);
+    for id in ["Bad Id", "UPPER", "a_b", "a/b", "", too_long.as_str()] {
+        let output = cli(&svc)
+            .args(["open", id])
+            .assert()
+            .code(2)
+            .get_output()
+            .clone();
+        assert!(output.stdout.is_empty(), "{id}");
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(err.contains("page id"), "{id}: {err}");
+    }
+    // The service was asked for nothing.
+    assert!(pair_code_hashes(&svc).is_empty());
+}
+
+#[test]
+fn open_exits_4_when_service_unreachable() {
+    let mut svc = Service::start();
+    // No `service.json`: the port is unknown, so nothing is asked.
+    let info = agent_office::paths::service_json_path(&svc.home);
+    let saved = std::fs::read(&info).unwrap();
+    std::fs::remove_file(&info).unwrap();
+    let output = cli(&svc)
+        .args(["open", "plan-1"])
+        .assert()
+        .code(4)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "unreachable");
+    assert!(pair_code_hashes(&svc).is_empty());
+    // A stopped service.
+    std::fs::write(&info, saved).unwrap();
+    svc.stop();
+    let output = cli(&svc)
+        .args(["open", "plan-1"])
+        .assert()
+        .code(4)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "unreachable");
+}
+
+/// `open` runs without a session id. In every build, with no session and
+/// no service it gets as far as the socket (exit 4, where a command that
+/// needs a session exits 2); in debug builds it also prints a URL. It never
+/// launches a browser in a release build.
+#[test]
+fn open_needs_no_session() {
+    let mut svc = Service::start();
+    #[cfg(debug_assertions)]
+    {
+        let opener = opener(&svc, 0);
+        let output = cli(&svc)
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .env("AGENT_OFFICE_TEST_OPENER", &opener)
+            .args(["open", "--print"])
+            .assert()
+            .success()
+            .get_output()
+            .clone();
+        assert!(one_line(&output.stdout)["url"].is_string());
+        cli(&svc)
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .env("AGENT_OFFICE_TEST_OPENER", &opener)
+            .arg("open")
+            .assert()
+            .success();
+        assert!(svc.tmp().join("opener-args").exists());
+    }
+    svc.stop();
+    cli(&svc)
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .arg("open")
+        .assert()
+        .code(4);
+    // For contrast, a command that needs a session refuses first.
+    cli(&svc)
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .arg("answers")
+        .assert()
+        .code(2);
+}
