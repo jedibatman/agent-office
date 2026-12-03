@@ -885,6 +885,23 @@ fn comment_quote_over_500_chars_rejected() {
 }
 
 #[test]
+fn comment_offsets_beyond_report_are_accepted() {
+    let h = Home::new();
+    h.publish("r", PageType::Report, fixture("report"));
+    let comment = |a: Value| h.submit("r", 1, AnswerKind::Comment, json!({"text": "x"}), Some(a));
+    // Offsets are hints: far past the report's text, or empty there, is fine.
+    comment(json!({"start": 100_000, "end": 200_000, "quote": "Hello"})).unwrap();
+    comment(json!({"start": 100_000, "end": 100_000, "quote": "Hello"})).unwrap();
+    assert_eq!(h.answer_count(), 2);
+    // Only `start <= end` is checked.
+    assert_invalid(
+        comment(json!({"start": 200_001, "end": 200_000, "quote": "Hello"})),
+        "anchor.end",
+    );
+    assert_eq!(h.answer_count(), 2);
+}
+
+#[test]
 fn comment_anchor_shape_is_checked() {
     let h = Home::new();
     h.publish("r", PageType::Report, fixture("report"));

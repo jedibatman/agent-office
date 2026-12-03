@@ -8,11 +8,11 @@ UI commands, run from the repo root: `pnpm --dir web install --frozen-lockfile` 
 
 Review tier: T3 (secrets: pairing codes and browser session tokens).
 
-- [ ] 1.1 Write the failing tests in `crates/ao-core/tests/browser.rs`: `hash_secret_is_sha256_hex`, `pair_code_redeems_once`, `expired_pair_code_is_refused`, `unknown_pair_code_is_not_found_and_writes_nothing`, `redeem_creates_session_with_hash_only`, `session_idle_30_days_is_invalid`, `session_use_updates_last_seen_at_most_once_a_minute` (asserts `Refreshed` then `Valid`), `prune_removes_idle_sessions_and_spent_codes`, `secret_hash_debug_hides_value`; run `cargo test -p ao-core --test browser` and expect FAIL
-- [ ] 1.2 Implement `crates/ao-core/src/browser.rs` per `design.md` D2 (add `sha2` to `crates/ao-core/Cargo.toml`; export from `lib.rs`); verify `cargo test -p ao-core --test browser` passes
-- [ ] 1.3 Write the failing test `comment_offsets_beyond_report_are_accepted` in `crates/ao-core/tests/answers.rs` (offsets past the report's text accepted; `start > end` refused); run it and expect PASS: M1 already checks only `start > end`, so this is a regression test that pins the `answers` spec delta
-- [ ] 1.4 Run `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; expect PASS
-- [ ] 1.5 Commit "Add pairing codes and browser sessions to the store"
+- [x] 1.1 Write the failing tests in `crates/ao-core/tests/browser.rs`: `hash_secret_is_sha256_hex`, `pair_code_redeems_once`, `expired_pair_code_is_refused`, `unknown_pair_code_is_not_found_and_writes_nothing`, `redeem_creates_session_with_hash_only`, `session_idle_30_days_is_invalid`, `session_use_updates_last_seen_at_most_once_a_minute` (asserts `Refreshed` then `Valid`), `prune_removes_idle_sessions_and_spent_codes`, `secret_hash_debug_hides_value`; run `cargo test -p ao-core --test browser` and expect FAIL
+- [x] 1.2 Implement `crates/ao-core/src/browser.rs` per `design.md` D2 (add `sha2` to `crates/ao-core/Cargo.toml`; export from `lib.rs`); verify `cargo test -p ao-core --test browser` passes
+- [x] 1.3 Write the failing test `comment_offsets_beyond_report_are_accepted` in `crates/ao-core/tests/answers.rs` (offsets past the report's text accepted; `start > end` refused); run it and expect PASS: M1 already checks only `start > end`, so this is a regression test that pins the `answers` spec delta
+- [x] 1.4 Run `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; expect PASS
+- [x] 1.5 Commit "Add pairing codes and browser sessions to the store"
 
 ## 2. Browser Access Layer
 
