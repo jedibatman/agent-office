@@ -443,6 +443,7 @@ Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `
 - [Schema decided before M2–M4 exist] → the schema includes their tables and columns now, so M2 and M4 need no migration; M3 adds a sessions route and may add turn tracking.
 - [Install overwrites a running binary] → copy to a temp file in the target folder, then rename (D7).
 - [Uninstall deletes your data] → it removes only the plist, our own symlink and `<home>/bin`; never the database (D7).
+- [A later migration rebuilds a table while foreign keys are on] → a future migration that rebuilds a table must turn foreign keys off before its transaction and run `foreign_key_check` before commit.
 
 ## Migration Plan
 

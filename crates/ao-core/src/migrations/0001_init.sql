@@ -75,7 +75,8 @@ CREATE TABLE runs (
     answer_ids_json TEXT    NOT NULL DEFAULT '[]'
 ) STRICT;
 
-CREATE INDEX runs_open_by_session ON runs (session_id) WHERE ended_ms IS NULL;
+-- At most one open run per session.
+CREATE UNIQUE INDEX runs_open_by_session ON runs (session_id) WHERE ended_ms IS NULL;
 
 CREATE TABLE browser_sessions (
     token_hash   TEXT    PRIMARY KEY NOT NULL,

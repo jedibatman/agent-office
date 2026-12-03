@@ -24,11 +24,28 @@ fn schema_sql(conn: &Connection) -> Vec<(String, String)> {
         .unwrap()
 }
 
-fn columns(conn: &Connection, table: &str) -> Vec<String> {
-    let mut stmt = conn
-        .prepare("SELECT name FROM pragma_table_info(?1) ORDER BY cid")
-        .unwrap();
-    stmt.query_map([table], |r| r.get(0))
+/// One column as `pragma_table_info` reports it: name, declared type,
+/// NOT NULL, and its position in the primary key (0 when not part of it).
+type Col = (&'static str, &'static str, bool, i64);
+
+fn columns(conn: &Connection, table: &str) -> Vec<(String, String, bool, i64)> {
+    rows(
+        conn,
+        "SELECT name, type, \"notnull\", pk FROM pragma_table_info(?1) ORDER BY cid",
+        [table],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+    )
+}
+
+fn rows<T, P: rusqlite::Params>(
+    conn: &Connection,
+    sql: &str,
+    params: P,
+    f: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> Vec<T> {
+    conn.prepare(sql)
+        .unwrap()
+        .query_map(params, f)
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap()
@@ -40,96 +57,175 @@ fn open_creates_schema_v1() {
     let conn = ao_core::open(&db_path(&home)).unwrap();
     assert_eq!(user_version(&conn), 1);
 
-    let expected: &[(&str, &[&str])] = &[
+    const T: &str = "TEXT";
+    const I: &str = "INTEGER";
+    let expected: &[(&str, &[Col])] = &[
         (
             "pages",
             &[
-                "id",
-                "type",
-                "title",
-                "session_id",
-                "current_version",
-                "created_ms",
-                "unattended_requested_version",
-                "confirmed_version",
-                "confirmed_ms",
-                "last_stop_ms",
+                ("id", T, true, 1),
+                ("type", T, true, 0),
+                ("title", T, true, 0),
+                ("session_id", T, true, 0),
+                ("current_version", I, true, 0),
+                ("created_ms", I, true, 0),
+                ("unattended_requested_version", I, false, 0),
+                ("confirmed_version", I, false, 0),
+                ("confirmed_ms", I, false, 0),
+                ("last_stop_ms", I, false, 0),
             ],
         ),
         (
             "page_versions",
-            &["page_id", "version", "data_json", "created_ms"],
+            &[
+                ("page_id", T, true, 1),
+                ("version", I, true, 2),
+                ("data_json", T, true, 0),
+                ("created_ms", I, true, 0),
+            ],
         ),
-        ("page_state", &["page_id", "state_json", "revision"]),
+        (
+            "page_state",
+            &[
+                ("page_id", T, true, 1),
+                ("state_json", T, true, 0),
+                ("revision", I, true, 0),
+            ],
+        ),
         (
             "answers",
             &[
-                "seq",
-                "id",
-                "page_id",
-                "version",
-                "kind",
-                "client_id",
-                "data_json",
-                "anchor_json",
-                "made_ms",
-                "made_by_person",
-                "status",
-                "claim_token",
-                "lease_until_ms",
-                "taken_ms",
-                "set_aside_ms",
-                "set_aside_reason",
+                ("seq", I, false, 1),
+                ("id", T, true, 0),
+                ("page_id", T, true, 0),
+                ("version", I, true, 0),
+                ("kind", T, true, 0),
+                ("client_id", T, true, 0),
+                ("data_json", T, true, 0),
+                ("anchor_json", T, false, 0),
+                ("made_ms", I, true, 0),
+                ("made_by_person", I, true, 0),
+                ("status", T, true, 0),
+                ("claim_token", T, false, 0),
+                ("lease_until_ms", I, false, 0),
+                ("taken_ms", I, false, 0),
+                ("set_aside_ms", I, false, 0),
+                ("set_aside_reason", T, false, 0),
             ],
         ),
         (
             "sessions",
             &[
-                "id",
-                "folder",
-                "config_dir",
-                "first_seen_ms",
-                "last_seen_ms",
+                ("id", T, true, 1),
+                ("folder", T, true, 0),
+                ("config_dir", T, true, 0),
+                ("first_seen_ms", I, true, 0),
+                ("last_seen_ms", I, true, 0),
             ],
         ),
         (
             "runs",
             &[
-                "id",
-                "session_id",
-                "started_ms",
-                "ended_ms",
-                "exit_code",
-                "outcome",
-                "answer_ids_json",
+                ("id", T, true, 1),
+                ("session_id", T, true, 0),
+                ("started_ms", I, true, 0),
+                ("ended_ms", I, false, 0),
+                ("exit_code", I, false, 0),
+                ("outcome", T, false, 0),
+                ("answer_ids_json", T, true, 0),
             ],
         ),
         (
             "browser_sessions",
-            &["token_hash", "created_ms", "last_seen_ms"],
+            &[
+                ("token_hash", T, true, 1),
+                ("created_ms", I, true, 0),
+                ("last_seen_ms", I, true, 0),
+            ],
         ),
-        ("pair_codes", &["code_hash", "expires_ms", "used_ms"]),
+        (
+            "pair_codes",
+            &[
+                ("code_hash", T, true, 1),
+                ("expires_ms", I, true, 0),
+                ("used_ms", I, false, 0),
+            ],
+        ),
     ];
 
-    let mut stmt = conn
-        .prepare(
-            "SELECT name FROM sqlite_master WHERE type = 'table' \
-             AND name NOT LIKE 'sqlite_%' ORDER BY name",
-        )
-        .unwrap();
-    let mut tables: Vec<String> = stmt
-        .query_map([], |r| r.get(0))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
+    let mut tables: Vec<String> = rows(
+        &conn,
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'",
+        [],
+        |r| r.get(0),
+    );
     tables.sort();
     let mut want: Vec<String> = expected.iter().map(|(t, _)| t.to_string()).collect();
     want.sort();
     assert_eq!(tables, want);
 
     for (table, cols) in expected {
-        assert_eq!(columns(&conn, table), *cols, "columns of {table}");
+        let want: Vec<(String, String, bool, i64)> = cols
+            .iter()
+            .map(|&(n, t, nn, pk)| (n.to_string(), t.to_string(), nn, pk))
+            .collect();
+        assert_eq!(columns(&conn, table), want, "columns of {table}");
     }
+
+    // Foreign keys: (table, from column, to table, to column). Nothing points
+    // at page_versions, so pruning versions never touches answers.
+    let mut fks: Vec<(String, String, String, String)> = Vec::new();
+    for (table, _) in expected {
+        for (from, to_table, to) in rows(
+            &conn,
+            "SELECT \"from\", \"table\", \"to\" FROM pragma_foreign_key_list(?1)",
+            [table],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ) {
+            fks.push((table.to_string(), from, to_table, to));
+        }
+    }
+    fks.sort();
+    let fk = |t: &str, f: &str| {
+        (
+            t.to_string(),
+            f.to_string(),
+            "pages".to_string(),
+            "id".to_string(),
+        )
+    };
+    assert_eq!(
+        fks,
+        [
+            fk("answers", "page_id"),
+            fk("page_state", "page_id"),
+            fk("page_versions", "page_id"),
+        ]
+    );
+
+    // Named indexes (auto-created ones for UNIQUE and PRIMARY KEY are excluded).
+    let mut indexes: Vec<(String, String, String)> = rows(
+        &conn,
+        "SELECT name, tbl_name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    );
+    indexes.sort();
+    let names: Vec<(&str, &str)> = indexes
+        .iter()
+        .map(|(n, t, _)| (n.as_str(), t.as_str()))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            ("answers_by_status", "answers"),
+            ("pages_by_session", "pages"),
+            ("runs_open_by_session", "runs"),
+        ]
+    );
+    let runs_open = &indexes[2].2;
+    assert!(runs_open.starts_with("CREATE UNIQUE INDEX"), "{runs_open}");
+    assert!(runs_open.contains("WHERE ended_ms IS NULL"), "{runs_open}");
 
     // answers: seq is the AUTOINCREMENT delivery order (which creates
     // sqlite_sequence); id and (page_id, client_id) are each unique.
@@ -141,18 +237,33 @@ fn open_creates_schema_v1() {
         )
         .unwrap();
     assert!(has_sequence);
-    let mut unique: Vec<String> = conn
-        .prepare(
-            "SELECT group_concat(ii.name, ',') FROM pragma_index_list('answers') il \
-             JOIN pragma_index_info(il.name) ii WHERE il.\"unique\" = 1 GROUP BY il.name",
-        )
-        .unwrap()
-        .query_map([], |r| r.get(0))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
+    let mut unique: Vec<String> = rows(
+        &conn,
+        "SELECT group_concat(ii.name, ',') FROM pragma_index_list('answers') il \
+         JOIN pragma_index_info(il.name) ii WHERE il.\"unique\" = 1 GROUP BY il.name",
+        [],
+        |r| r.get(0),
+    );
     unique.sort();
     assert_eq!(unique, ["id", "page_id,client_id"]);
+}
+
+#[test]
+fn one_open_run_per_session() {
+    let home = TempDir::new().unwrap();
+    let conn = ao_core::open(&db_path(&home)).unwrap();
+    let insert = "INSERT INTO runs (id, session_id, started_ms, ended_ms) VALUES (?1, 's1', 1, ?2)";
+    conn.execute(insert, rusqlite::params!["r1", None::<i64>])
+        .unwrap();
+    assert!(
+        conn.execute(insert, rusqlite::params!["r2", None::<i64>])
+            .is_err()
+    );
+    // Ended runs don't count toward the limit.
+    conn.execute(insert, rusqlite::params!["r3", Some(2_i64)])
+        .unwrap();
+    conn.execute(insert, rusqlite::params!["r4", Some(3_i64)])
+        .unwrap();
 }
 
 #[test]
@@ -205,10 +316,14 @@ fn open_refuses_a_newer_schema() {
         let conn = ao_core::open(&path).unwrap();
         conn.pragma_update(None, "user_version", 99).unwrap();
     }
-    assert!(matches!(ao_core::open(&path), Err(Error::Io(_))));
+    assert!(matches!(
+        ao_core::open(&path),
+        Err(Error::Io(e)) if e.kind() == std::io::ErrorKind::InvalidData
+    ));
 }
 
-/// Fails to compile when a variant is added without a code below.
+/// One sample per variant. The exhaustive match fails to compile when a
+/// variant is added, and the length check catches a sample left out.
 fn sample_of_every_variant() -> Vec<Error> {
     let all = vec![
         Error::NotFound,
@@ -249,6 +364,7 @@ fn sample_of_every_variant() -> Vec<Error> {
             | Error::Db(_) => {}
         }
     }
+    assert_eq!(all.len(), 14, "one sample per Error variant");
     all
 }
 
