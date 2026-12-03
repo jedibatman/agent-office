@@ -2,22 +2,22 @@
 
 ## TL;DR
 
-Six milestones, M0–M5. M0 (wake spike) and M1 (core service) are proposed as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). M2–M5 become OpenSpec changes when each one starts; their slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the two changes replace the earlier build plan.
+Six milestones, M0–M5. M0 (wake spike) is proposed and M1 (core service) is implemented, both as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). M2–M5 become OpenSpec changes when each one starts; their slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the two changes replace the earlier build plan.
 
 ## Milestones
 
 | Milestone | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
 | M0 Wake spike | [`add-wake-spike`](../openspec/changes/add-wake-spike/) | Proposed; not started | None |
-| M1 Core service | [`add-core-service`](../openspec/changes/add-core-service/) | Proposed; not started | None |
+| M1 Core service | [`add-core-service`](../openspec/changes/add-core-service/) | Implemented on `feat/add-core-service`; manual checks pending | None |
 | M2 Browser UI | `add-browser-ui` | Not yet proposed (task plan due at start) | M1 |
 | M3 Claude Code plugin | `add-claude-code-plugin` | Not yet proposed (task plan due after M0) | M0, M1 |
-| M4 Unattended reopen, Stop and notifications | `add-unattended-reopen` | Not yet proposed (task plan due at start) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the confirmation switch is in the UI); M3 (the run's own hooks) |
+| M4 Unattended reopen, Stop and notifications | `add-unattended-reopen` | Not yet proposed (task plan due at start) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the unattended setting is in the UI); M3 (the run's own hooks) |
 | M5 Switch over | `switch-over` | Not yet proposed | M1–M4 |
 
-Why each dependency: M2 builds on M1's shapes, catch-up rule and Waiting on You query. M3's task plan waits for M0's decision. M4's schema and claim filter are built in M1, its runner relies on M0's S0.6 finding about resuming app-owned sessions, its confirmation is turned on in the M2 UI, and it guards against the run's own M3 hooks. M5 comes last.
+Why each dependency: M2 builds on M1's shapes, catch-up rule and Waiting on You query. M3's task plan waits for M0's decision. M4's schema and claim filter are built in M1, its runner relies on M0's S0.6 finding about resuming app-owned sessions, its unattended setting is turned on in the M2 UI, and it guards against the run's own M3 hooks. M5 comes last.
 
-M1 already includes the schema, the state machine and the API that M2–M4 need, so later milestones add features without changing M1's core.
+M1 already includes the schema, the state machine and the API that M2–M4 need, so later milestones add features without changing M1's core. The one exception is M4's change to the claim filter (owner decision 12/3/2026, below).
 
 ## M2: Browser UI (Slice Level; Task Plan at Start)
 

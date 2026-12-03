@@ -63,7 +63,7 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
   - The socket file is mode 0600, inside the 0700 home.
   - The service checks that the peer has the same user id (`getpeereid`).
   - It also checks a per-start token in `<home>/socket-token` (0600, written to a temp file and renamed), compared in constant time.
-  - The token is rewritten on every start. It is not a long-lived secret, so it is not stored in the Keychain. The owner should confirm this choice.
+  - The token is rewritten on every start. It is not a long-lived secret, so it is not stored in the Keychain. Signed off by the owner 12/3/2026 (D5).
   - Nothing secret ever appears on a command line.
 - **Git.** Commits are never signed. No absolute local paths in commits, docs or comments.
 
