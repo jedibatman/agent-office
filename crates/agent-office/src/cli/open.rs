@@ -11,6 +11,7 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 use clap::Args;
 use serde_json::json;
@@ -22,6 +23,13 @@ use crate::paths::{self, ServiceInfo};
 /// The launcher: AppleScript's `open location` opens a URL in the default
 /// browser.
 const OSASCRIPT: &str = "/usr/bin/osascript";
+
+/// How long the launcher may run. Generous, since `osascript` can wait on a
+/// browser's cold start.
+const LAUNCH_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How often a running launcher is checked on.
+const LAUNCH_POLL: Duration = Duration::from_millis(20);
 
 #[derive(Args)]
 pub struct OpenArgs {
@@ -96,9 +104,23 @@ fn launcher() -> OsString {
     OsString::from(OSASCRIPT)
 }
 
+/// [`LAUNCH_TIMEOUT`], or in debug builds `AGENT_OFFICE_TEST_LAUNCH_TIMEOUT_MS`
+/// when set, so tests needn't wait 30 s.
+fn launch_timeout() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(ms) = std::env::var("AGENT_OFFICE_TEST_LAUNCH_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|ms| *ms > 0)
+    {
+        return Duration::from_millis(ms);
+    }
+    LAUNCH_TIMEOUT
+}
+
 /// Runs `<launcher> -` with `open location "<url>"` on its stdin and waits
-/// for it. Its stdout and stderr are discarded, since an error message
-/// could quote the script, and so the code.
+/// for it, killing it at the deadline. Its stdout and stderr are discarded,
+/// since an error message could quote the script, and so the code.
 fn launch(url: &str) -> Result<(), CliError> {
     if !is_safe_url(url) {
         return Err(launch_failed("the URL has characters that aren't allowed"));
@@ -114,9 +136,23 @@ fn launch(url: &str) -> Result<(), CliError> {
     if let Some(mut stdin) = child.stdin.take() {
         let _ = stdin.write_all(format!("open location \"{url}\"\n").as_bytes());
     }
-    let status = child
-        .wait()
-        .map_err(|e| launch_failed(&format!("the launcher can't be waited for: {e}")))?;
+    let deadline = Instant::now() + launch_timeout();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < deadline => std::thread::sleep(LAUNCH_POLL),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(launch_failed("the launcher timed out"));
+            }
+            Err(e) => {
+                return Err(launch_failed(&format!(
+                    "the launcher can't be waited for: {e}"
+                )));
+            }
+        }
+    };
     if status.success() {
         Ok(())
     } else {

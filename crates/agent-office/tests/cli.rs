@@ -1004,15 +1004,16 @@ fn sha256_hex(s: &str) -> String {
 }
 
 /// A stand-in for `osascript`: writes its arguments, one per line, to
-/// `<tmp>/opener-args` and its stdin to `<tmp>/opener-stdin`, then exits
-/// with `exit_code`.
+/// `<tmp>/opener-args` and its stdin to `<tmp>/opener-stdin`, echoes that
+/// stdin to its stdout and stderr (so a leak would show if the launcher's
+/// output were ever passed through), then exits with `exit_code`.
 #[cfg(debug_assertions)]
 fn opener(svc: &Service, exit_code: i32) -> String {
     use std::os::unix::fs::PermissionsExt;
     let dir = svc.tmp();
     let path = dir.join("opener.sh");
     let script = format!(
-        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args}'\ncat > '{stdin}'\nexit {exit_code}\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > '{args}'\ncat > '{stdin}'\ncat '{stdin}'\ncat '{stdin}' >&2\nexit {exit_code}\n",
         args = dir.join("opener-args").display(),
         stdin = dir.join("opener-stdin").display(),
     );
@@ -1125,6 +1126,35 @@ fn open_launcher_failure_exits_1() {
         assert_eq!(err["code"], "launch_failed", "{launcher}");
         assert!(!err.to_string().contains("pair="), "{err}");
     }
+}
+
+/// A launcher that never finishes is killed at the deadline, shortened here
+/// by a debug-only override.
+#[cfg(debug_assertions)]
+#[test]
+fn open_launcher_timeout_exits_1() {
+    use std::os::unix::fs::PermissionsExt;
+    let svc = Service::start();
+    let path = svc.tmp().join("slow-opener.sh");
+    std::fs::write(&path, "#!/bin/sh\ncat > /dev/null\nexec sleep 30\n").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let started = Instant::now();
+    let output = cli(&svc)
+        .env("AGENT_OFFICE_TEST_OPENER", &path)
+        .env("AGENT_OFFICE_TEST_LAUNCH_TIMEOUT_MS", "500")
+        .args(["open", "plan-1"])
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    assert!(started.elapsed() < Duration::from_secs(10));
+    assert!(output.stdout.is_empty());
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(
+        err,
+        json!({"code": "launch_failed", "detail": "the launcher timed out"})
+    );
 }
 
 #[test]
