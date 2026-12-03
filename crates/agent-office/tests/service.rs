@@ -5,6 +5,7 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -151,19 +152,26 @@ fn port_zero_writes_actual_port() {
     let reply = tcp_request(port, "GET", "/healthz");
     assert_eq!(reply.status, 200);
     // TCP serves only /healthz in M1.
-    assert_eq!(tcp_request(port, "GET", "/pages").status, 404);
-    assert_eq!(tcp_request(port, "GET", "/ping").status, 404);
+    for (method, path) in [("GET", "/pages"), ("GET", "/ping"), ("POST", "/healthz")] {
+        let reply = tcp_request(port, method, path);
+        assert_eq!(reply.status, 404, "{method} {path}");
+        assert_eq!(reply.body["code"], "not_found");
+    }
+    // Unknown TCP routes never grow the log.
+    assert!(!svc.log().contains("not_found"), "{}", svc.log());
 }
 
 #[test]
 fn stale_socket_is_replaced_on_start() {
     let mut svc = Service::new(&[]);
     fs::create_dir_all(&svc.home).unwrap();
+    fs::set_permissions(&svc.home, fs::Permissions::from_mode(0o755)).unwrap();
     let stale = svc.socket();
     drop(UnixListener::bind(&stale).unwrap());
     assert!(stale.exists());
     svc.launch();
     assert_eq!(svc.get("/ping").status, 200);
+    assert_eq!(mode(&svc.home), 0o700);
 }
 
 #[test]
@@ -268,6 +276,16 @@ fn unknown_page_is_404_not_found() {
     let reply = svc.get("/no-such-route");
     assert_eq!(reply.status, 404);
     assert_eq!(reply.body["code"], "not_found");
+    // So is a known route with the wrong method.
+    for (method, path) in [
+        ("DELETE", "/pages"),
+        ("POST", "/ping"),
+        ("GET", "/answers/claim"),
+    ] {
+        let reply = svc.request(method, path, Some(&svc.token()), None);
+        assert_eq!(reply.status, 404, "{method} {path}");
+        assert_eq!(reply.body["code"], "not_found");
+    }
 }
 
 // ---- Answers ----
@@ -439,6 +457,15 @@ fn claimer_process() {
     };
     let token = std::env::var("AO_CLAIMER_TOKEN").unwrap();
     let socket = std::path::PathBuf::from(socket);
+    // Say ready, then wait for the start file, so every claimer's first
+    // claim goes out at about the same moment.
+    let barrier = std::path::PathBuf::from(std::env::var("AO_CLAIMER_BARRIER").unwrap());
+    fs::write(barrier.join(format!("ready-{}", std::process::id())), "").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !barrier.join("start").exists() {
+        assert!(Instant::now() < deadline, "never told to start");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     let call = |path: &str, body: Value| {
         let reply = try_request(&socket, "POST", path, Some(&token), Some(&body)).unwrap();
         assert_eq!(reply.status, 200, "{}", reply.body);
@@ -471,6 +498,7 @@ fn concurrent_claimers_get_each_answer_once() {
         .collect();
     assert_eq!(submitted.len(), 50);
 
+    let barrier = short_tmp();
     let me = std::env::current_exe().unwrap();
     let children: Vec<_> = (0..8)
         .map(|_| {
@@ -484,24 +512,37 @@ fn concurrent_claimers_get_each_answer_once() {
                 ])
                 .env("AO_CLAIMER_SOCKET", svc.socket())
                 .env("AO_CLAIMER_TOKEN", svc.token())
+                .env("AO_CLAIMER_BARRIER", barrier.path())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::inherit())
                 .spawn()
                 .unwrap()
         })
         .collect();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while fs::read_dir(barrier.path()).unwrap().count() < children.len() {
+        assert!(Instant::now() < deadline, "the claimers never got ready");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    fs::write(barrier.path().join("start"), "").unwrap();
     let mut acked = Vec::new();
+    let mut busy_children = 0;
     for child in children {
         let out = child.wait_with_output().unwrap();
         assert!(out.status.success());
         let text = String::from_utf8(out.stdout).unwrap();
         // libtest's own "test claimer_process ... " can start the first
         // line, so look for the marker anywhere in a line.
-        acked.extend(
-            text.lines()
-                .filter_map(|l| l.split_once("acked ").map(|(_, id)| id.trim().to_owned())),
-        );
+        let mine: Vec<String> = text
+            .lines()
+            .filter_map(|l| l.split_once("acked ").map(|(_, id)| id.trim().to_owned()))
+            .collect();
+        if !mine.is_empty() {
+            busy_children += 1;
+        }
+        acked.extend(mine);
     }
+    assert!(busy_children >= 2, "the claims never overlapped");
     let unique: BTreeSet<String> = acked.iter().cloned().collect();
     assert_eq!(unique, submitted, "every answer is acked");
     assert_eq!(acked.len(), 50, "no answer is acked twice");

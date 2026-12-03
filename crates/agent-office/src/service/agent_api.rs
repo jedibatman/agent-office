@@ -98,7 +98,8 @@ impl IntoResponse for ApiError {
 
 type ApiResult<T> = Result<Json<T>, ApiError>;
 
-/// The socket router. Every route, and the fallback, requires the owner.
+/// The socket router. Every route, and both fallbacks, require the owner.
+/// An unknown route or a wrong method gets the JSON 404 `not_found`.
 pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
     let router = Router::new()
         .route("/ping", get(ping))
@@ -125,6 +126,7 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
     };
     router
         .fallback(no_route)
+        .method_not_allowed_fallback(no_route)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(middleware::from_fn_with_state(auth, auth::require_owner))
         .with_state(state)
@@ -134,11 +136,21 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
 pub fn tcp_router() -> Router {
     Router::new()
         .route("/healthz", get(healthz))
-        .fallback(no_route)
+        .fallback(tcp_no_route)
+        .method_not_allowed_fallback(tcp_no_route)
 }
 
 async fn no_route() -> ApiError {
     ApiError::new("unknown", Error::NotFound)
+}
+
+/// The TCP 404. Logged at debug only: any web page can send requests to
+/// loopback, so these must not grow the log.
+async fn tcp_no_route() -> Response {
+    tracing::debug!(code = "not_found", "unknown tcp route");
+    let error = Error::NotFound;
+    let body = json!({"code": error.code(), "detail": error.to_string()});
+    (StatusCode::NOT_FOUND, Json(body)).into_response()
 }
 
 /// Answered without the store thread.
