@@ -2,8 +2,8 @@
 
 A personal, local tool where coding agents put decisions in front of you as pages in your browser, and your answers flow back to the session that asked, even hours later.
 
-Status: design approved, build not started.
+Status: M1 (core service) done; its specs are in [openspec/specs/](openspec/specs/). See the [roadmap](docs/roadmap.md).
 
 - Design: [docs/specs/2026-12-03-agent-office-design.md](docs/specs/2026-12-03-agent-office-design.md)
 - Reference (how It works, in plain language): [docs/reference/](docs/reference/)
-- Plans: [docs/plans/](docs/plans/)
+- Plans: OpenSpec changes in [openspec/changes/](openspec/changes/), mapped to milestones in [docs/roadmap.md](docs/roadmap.md)

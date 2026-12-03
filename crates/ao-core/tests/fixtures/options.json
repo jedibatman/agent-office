@@ -1,0 +1,65 @@
+{
+  "type": "options",
+  "title": "How Should Lab-03 Get Its Secrets?",
+  "data": {
+    "item": {
+      "name": "Lab-03 bring-up",
+      "url": "https://example.com/"
+    },
+    "summary": "Two choices block the plan. The recommended pick for each is marked.",
+    "expires": "2026-12-09",
+    "questions": [
+      {
+        "id": "secrets",
+        "title": "Secret Source",
+        "why": "Lab-01 and lab-02 hydrate secrets from the Secrets Library through `hydrate.py`. Lab-03 could follow, or read AWS directly.",
+        "options": [
+          {
+            "id": "library",
+            "name": "Secrets Library + Hydrate Job",
+            "recommended": true,
+            "summary": "Same path as the other labs.",
+            "pros": [
+              "No new IAM",
+              "One runbook"
+            ],
+            "cons": [
+              "Hydrate job must run after rotation"
+            ],
+            "cost": "About 2 h"
+          },
+          {
+            "id": "irsa",
+            "name": "Direct AWS Read",
+            "summary": "Pods read Secrets Manager with IRSA.",
+            "pros": [
+              "No copy step"
+            ],
+            "cons": [
+              "New trust policy per cluster",
+              "Diverges from lab-01/lab-02"
+            ],
+            "cost": "About 1 day"
+          }
+        ]
+      },
+      {
+        "id": "order",
+        "title": "Rollout Order",
+        "options": [
+          {
+            "id": "after",
+            "name": "After Lab-02",
+            "recommended": true,
+            "summary": "Lab-02 proves it first."
+          },
+          {
+            "id": "together",
+            "name": "Together",
+            "summary": "One PR for both labs."
+          }
+        ]
+      }
+    ]
+  }
+}

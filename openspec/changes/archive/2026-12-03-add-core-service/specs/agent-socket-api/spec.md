@@ -1,0 +1,132 @@
+# Spec Delta: Agent Socket API
+
+## Purpose
+
+The owner-only Unix socket that agents, hooks and the CLI use to publish pages, patch state, submit and take answers, and follow change events, plus the loopback health route.
+
+## ADDED Requirements
+
+### Requirement: Same-User Peer Check
+Every socket request SHALL come from a peer with the same user id as the service, or it SHALL get 401.
+
+#### Scenario: Different user (code-review check; no automated test)
+- **WHEN** a process running as another user connects to the socket
+- **THEN** the request gets 401
+
+### Requirement: Per-Start Socket Token
+Every socket request SHALL carry the `X-Agent-Office-Token` header matching `<home>/socket-token`, compared in constant time, or get 401. The token SHALL be new on every start, written to a temp file and renamed, mode 0600. Nothing secret SHALL appear on a command line.
+
+#### Scenario: No token (`request_without_token_is_401`)
+- **WHEN** a request has no `X-Agent-Office-Token` header
+- **THEN** it gets 401
+
+#### Scenario: Wrong token (`wrong_token_is_401`)
+- **WHEN** a request carries a token that does not match the current socket token
+- **THEN** it gets 401
+
+#### Scenario: Token changes on restart (`token_changes_on_restart`)
+- **WHEN** the service restarts
+- **THEN** `<home>/socket-token` holds a new token and the old one gets 401
+
+### Requirement: Owner-Only Socket and Home
+The socket file SHALL be mode 0600, inside the home directory, which SHALL be mode 0700.
+
+#### Scenario: Permissions (`socket_and_home_permissions_are_owner_only`)
+- **WHEN** the service has started
+- **THEN** the socket is mode 0600, the home is mode 0700, and `socket-token` and `service.json` are mode 0600
+
+### Requirement: Socket Routes
+The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /pages`, `GET /pages/{id}`, `PATCH /pages/{id}/state?if_revision=`, `POST /answers`, `POST /answers/claim`, `/renew`, `/ack`, `/release`, `GET /answers/held?session=` (returns `{count, pages: [id]}`), `GET /events` (SSE of envelopes) and `GET /ping`.
+
+#### Scenario: Publish then read (`publish_then_get_over_socket`)
+- **WHEN** an agent posts a page to `POST /pages` and then reads `GET /pages/{id}`
+- **THEN** it gets back the page at version 1
+
+#### Scenario: List pages (`get_pages_lists_summaries_over_socket`)
+- **WHEN** two pages are published and a client reads `GET /pages`
+- **THEN** it gets both page summaries
+
+#### Scenario: Held answers route (`held_route_returns_count_and_pages`)
+- **WHEN** a session has Held answers on two pages and a client reads `GET /answers/held?session=`
+- **THEN** it gets `{count, pages}` with the held count and both page ids
+
+#### Scenario: Bad session or folder (`bad_session_or_folder_is_refused_over_socket`)
+- **WHEN** `POST /pages`, `POST /answers/claim` or `GET /answers/held` carries a session id outside `[A-Za-z0-9_-]{1,128}` (or starting with `-`), or a publish carries a relative `folder` or `config_dir`
+- **THEN** the request gets 422 `invalid_data` naming `session`, `folder` or `config_dir`, and nothing is written
+
+#### Scenario: Claim, renew and ack (`claim_renew_ack_over_socket`)
+- **WHEN** a client claims with `{session, max}`, renews and then acks with the returned tokens
+- **THEN** the answers are Taken and the replies are `{done: [ids], lost: [{id, code}]}`
+
+### Requirement: Socket Submits Are Never Person-Made
+`POST /answers` on the socket SHALL always store the answer as not person-made, whatever the request says.
+
+#### Scenario: Caller claims to be a person (`socket_submit_is_never_person_made`)
+- **WHEN** a socket submit sets `made_by_person` to true
+- **THEN** the stored answer is not person-made
+
+### Requirement: Events Stream
+`GET /events` SHALL stream envelopes as server-sent events and SHALL send `Resync` to a subscriber that lags.
+
+#### Scenario: Page change arrives on the stream (`events_stream_delivers_page_changed`)
+- **WHEN** a client is subscribed to `GET /events` and a page is published
+- **THEN** it receives a `PageChanged` envelope
+
+### Requirement: Error Shape
+Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowercase code and `detail` never contains page data. A data path in `detail` SHALL be cut to 200 characters. A body nested past the depth limit SHALL get `TooLarge{what:"depth"}` before it is parsed.
+
+#### Scenario: Stable error codes (`error_codes_are_stable`)
+- **WHEN** each error variant (`NotFound`, `Exists`, `TooLarge`, `InvalidData`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `VersionGone`, `LeaseLost`, `BadTransition`, `RunOpen`, `SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) is mapped
+- **THEN** each maps to a fixed lowercase code string
+
+#### Scenario: Deep body (`deep_json_is_too_large_over_socket`)
+- **WHEN** a request body is nested 200 levels deep, past the parser's own limit
+- **THEN** it gets 413 `too_large` with detail `too_large: depth`, while data at exactly 32 levels still passes the depth check
+
+#### Scenario: Undecodable page id (`undecodable_page_id_is_json_invalid_data`)
+- **WHEN** `GET /pages/%FF` or `PATCH /pages/%FF/state` is requested
+- **THEN** it gets 422 with `{"code": "invalid_data", "detail": "invalid_data: id"}`
+
+#### Scenario: Long path in detail (`long_path_in_detail_is_capped`)
+- **WHEN** a refusal names a data path longer than 200 characters
+- **THEN** `detail` shows only its first 200 characters
+
+#### Scenario: Unknown page (`unknown_page_is_404_not_found`)
+- **WHEN** a client reads a page id that does not exist
+- **THEN** it gets 404 with `{code, detail}` carrying the `NotFound` code
+
+### Requirement: Error to HTTP Status
+Errors SHALL map to HTTP status: `NotFound` 404; `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone` and `RunOpen` 409; `TooLarge` 413; `InvalidData` 422; all others 500. Authentication failures SHALL be 401.
+
+#### Scenario: Status per error (`error_codes_map_to_http_status`)
+- **WHEN** a request fails with each error variant in turn
+- **THEN** the reply status matches the mapping
+
+### Requirement: Logs Hold Ids and Codes Only
+Logs SHALL contain ids and error codes only, never titles, data, or parser error text that can echo values.
+
+#### Scenario: Failing publish (`failing_publish_logs_no_content`)
+- **WHEN** a publish fails validation
+- **THEN** the log names the page id and error code and contains none of the title or data
+
+#### Scenario: Sweep and prune counts (`sweep_and_prune_log_their_counts`)
+- **WHEN** the lease sweep returns answers to Held, or the prune removes finished answers
+- **THEN** the log gets `expired=n` or `pruned=n` at INFO, with no answer or page ids
+
+### Requirement: Loopback Health Route
+TCP SHALL listen on `127.0.0.1` only and, in M1, serve only `GET /healthz`. `/healthz` and `/ping` SHALL be answered without the store thread.
+
+#### Scenario: Health while the store is busy (`healthz_answers_while_store_is_busy`)
+- **WHEN** the store thread is held busy by a test hook
+- **THEN** `/healthz` still answers
+
+#### Scenario: Health under full CPU load (acceptance check, task 8.4)
+- **WHEN** every CPU core is saturated by a load generator
+- **THEN** `/healthz` answers within 1 s
+
+### Requirement: Exactly-Once Delivery Under Concurrency
+Concurrent claimers in separate processes SHALL each get distinct answers, so every answer is acked exactly once.
+
+#### Scenario: Eight claimers, fifty answers (`concurrent_claimers_get_each_answer_once`)
+- **WHEN** 50 answers are submitted and 8 concurrent clients each loop claim then ack until a claim comes back empty
+- **THEN** together they ack all 50 ids, with no duplicates

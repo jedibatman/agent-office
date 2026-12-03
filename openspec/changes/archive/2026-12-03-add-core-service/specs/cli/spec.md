@@ -1,0 +1,149 @@
+# Spec Delta: CLI
+
+## Purpose
+
+The `agent-office` commands that agents and hooks run to publish pages, patch state, submit, take and wait for answers, with JSON-lines output and fixed exit codes.
+
+## ADDED Requirements
+
+### Requirement: Context Discovery
+The CLI SHALL take the session from `--session`, else `CLAUDE_CODE_SESSION_ID`, and exit 2 with "no session id" if neither is set. The folder SHALL be the current directory; the config dir `CLAUDE_CONFIG_DIR`, else `~/.claude`. Requests SHALL use the socket with the token file and a 10 s timeout; the `/events` stream SHALL be exempt from that timeout.
+
+#### Scenario: No session (`missing_session_exits_2`)
+- **WHEN** a command that needs a session runs with neither `--session` nor `CLAUDE_CODE_SESSION_ID`
+- **THEN** it exits 2 with "no session id"
+
+### Requirement: Session Id and Config Dir Checks
+A session id that isn't 1 to 128 characters of `[A-Za-z0-9_-]`, or starts with `-`, SHALL exit 2 with "invalid session id" before any request. A relative `CLAUDE_CONFIG_DIR` SHALL be made absolute from the current directory before it is sent.
+
+#### Scenario: Bad session id (`bad_session_id_exits_2`)
+- **WHEN** a command runs with `--session=--exec=evil`, a session id holding a line break or space, or such an id in `CLAUDE_CODE_SESSION_ID`
+- **THEN** it exits 2 with "invalid session id" and sends nothing
+
+#### Scenario: Relative config dir (`relative_config_dir_is_made_absolute`)
+- **WHEN** `publish` runs with a relative `CLAUDE_CONFIG_DIR`
+- **THEN** the session's recorded config dir is that path under the current directory
+
+### Requirement: Exit Codes and Output
+Every command SHALL write JSON lines with snake_case fields on stdout and exit 0 on success, 1 on a service error (5xx) not covered by another code, 2 on a usage error, 3 when the service refuses (with `{code}` on stderr), and 4 when the service is unreachable.
+
+#### Scenario: Service error (`service_error_exits_1`)
+- **WHEN** the service replies with a 5xx error
+- **THEN** the command exits 1
+
+#### Scenario: Refused request (`publish_create_only_conflict_exits_3_with_exists`)
+- **WHEN** the service refuses a command's request
+- **THEN** the command exits 3 and writes `{code}` on stderr
+
+#### Scenario: Timeout may have applied (`timeout_says_the_request_may_have_been_applied`)
+- **WHEN** a request gets no reply within 10 s because the store is busy
+- **THEN** the command exits 4 with a detail saying there was no reply within 10 s and the request may still have been applied, and the queued request still commits
+
+#### Scenario: Deep input (`deep_input_is_too_large`)
+- **WHEN** `--data`, `--state`, `--patch` or `--anchor` input is nested 200 levels deep
+- **THEN** the command exits 3 with `{"code": "too_large", "detail": "too_large: depth"}` and sends nothing
+
+#### Scenario: Usage error lists choices (`invalid_type_exits_2_with_choices`)
+- **WHEN** `publish` gets an unknown `--type`
+- **THEN** it exits 2 and lists the valid types
+
+### Requirement: Publish Command
+`agent-office publish --id <id> --type <type> --title <t> --data <file|-> [--state <file>] [--create-only] [--request-unattended]` SHALL publish the page and print `{"id", "version", "took_over_from"}`. `--request-unattended` SHALL record that the agent requested unattended reopen for the published version.
+
+#### Scenario: Prints the version (`publish_prints_version`)
+- **WHEN** an agent publishes a new page
+- **THEN** it prints the id, version 1 and `took_over_from`
+
+#### Scenario: Unattended request is recorded (`publish_request_unattended_records_requested_version`)
+- **WHEN** an agent publishes with `--request-unattended`
+- **THEN** the page records the published version as the unattended-requested version, and nothing is confirmed
+
+#### Scenario: Create-only conflict (`publish_create_only_conflict_exits_3_with_exists`)
+- **WHEN** an agent publishes with `--create-only` to an existing page id
+- **THEN** it exits 3 with the `Exists` code
+
+### Requirement: State Command
+`agent-office state <id> --patch <file|-> [--if-revision N]` SHALL apply the merge patch and print `{"revision"}`.
+
+#### Scenario: Patch prints the new revision (`state_prints_revision`)
+- **WHEN** an agent patches a page's state
+- **THEN** it prints the new revision
+
+### Requirement: Answer Command
+`agent-office answer <page> --version N [--kind answer|message|comment] --data <file|-> [--anchor <file|->] [--client-id X]` SHALL submit and print `{"id"}`. `--anchor` SHALL be passed through as the comment's anchor `{start, end, quote}`; `--data -` with `--anchor -` SHALL be a usage error (exit 2). `--client-id` SHALL default to a generated ULID. Answers made this way SHALL never be person-made.
+
+#### Scenario: CLI answers are not person-made (`answer_prints_id_and_is_not_person_made`)
+- **WHEN** an agent submits with `agent-office answer`
+- **THEN** it prints the answer id and the stored answer is not person-made
+
+#### Scenario: Comment with an anchor (`answer_comment_with_anchor`)
+- **WHEN** an agent submits `--kind comment` with `--anchor` to a report page
+- **THEN** the stored answer is a comment whose anchor matches, and `take` prints it with that anchor
+
+### Requirement: Take Command
+`agent-office take [--max N]` (default 8) SHALL claim, write one JSON line per answer (`{"id", "page", "version", "kind", "data", "anchor", "made_ms", "by_person"}`), flush, then ack with the tokens. If writing fails it SHALL release them. It SHALL renew every 10 s while still writing. Once the write has succeeded it SHALL exit 0 even if the ack fails, reporting the failure on stderr.
+
+#### Scenario: Prints and acks (`answer_then_take_prints_and_acks`)
+- **WHEN** an answer is held and `take` runs
+- **THEN** it prints the answer once and the answer is Taken
+
+#### Scenario: Default batch size (`take_defaults_to_max_8`)
+- **WHEN** ten answers are held and `take` runs without `--max`
+- **THEN** it prints and acks eight, and two stay Held
+
+#### Scenario: Ack fails after printing (`take_exits_0_when_ack_fails`)
+- **WHEN** `take` has printed its answers and the ack can't complete
+- **THEN** it exits 0 and writes `{"code": "ack_failed"}` on stderr
+
+#### Scenario: Stdout closed (`take_when_stdout_closed_releases`)
+- **WHEN** `take` cannot write because stdout is closed
+- **THEN** it releases the claimed answers, which are Held again
+
+### Requirement: Wait Command
+`agent-office wait [--timeout SECS]` SHALL claim nothing. It SHALL subscribe, check the held count, and exit 0 printing `{"held": n}` once n > 0; with no `--timeout` it SHALL wait forever. On timeout it SHALL exit 0 printing `{"held": 0, "timed_out": true}` if the last held read on a live connection returned 0, or `{"timed_out": true}` if no held read has succeeded yet or it is reconnecting. It SHALL never mark anything taken.
+
+#### Scenario: Already held (`wait_returns_immediately_when_already_held`)
+- **WHEN** answers are already held when `wait` starts
+- **THEN** it exits 0 at once printing the held count
+
+#### Scenario: New answer (`wait_returns_on_new_answer`)
+- **WHEN** an answer becomes held while `wait` runs
+- **THEN** it exits 0 printing `{"held": 1}`
+
+#### Scenario: Timeout (`wait_times_out_quietly`)
+- **WHEN** no answer is held before the timeout
+- **THEN** it exits 0 printing `{"held": 0, "timed_out": true}`
+
+#### Scenario: Timeout while reconnecting (`wait_timeout_during_reconnect_omits_held`)
+- **WHEN** the service is killed while `wait` waits, and the timeout fires while it is reconnecting
+- **THEN** it exits 0 printing `{"timed_out": true}`, without `held`
+
+#### Scenario: Timeout before any held read (`wait_timeout_before_any_held_read_omits_held`)
+- **WHEN** the timeout fires while the first held read is still waiting on a busy store
+- **THEN** it exits 0 printing `{"timed_out": true}`, without `held`
+
+#### Scenario: Does not claim (`wait_does_not_claim`)
+- **WHEN** `wait` returns because answers are held
+- **THEN** those answers are still Held
+
+### Requirement: Wait Survives a Service Restart
+If the service restarts while `wait` runs, `wait` SHALL re-read `socket-token`, reconnect for up to 30 s, check the held count again and go on waiting. If it cannot reconnect it SHALL exit 4. Opening `/events` SHALL retry a 401 once with the token read again; a 401 that persists at start SHALL exit 4.
+
+#### Scenario: Restart mid-wait (`wait_survives_service_restart`)
+- **WHEN** the service restarts while `wait` is waiting and an answer is then held
+- **THEN** `wait` reconnects with the new token and exits 0 printing the held count
+
+#### Scenario: Token refused at start (`wait_retries_401_once_then_exits_4`)
+- **WHEN** opening `/events` gets 401, and again after the token is read once more
+- **THEN** `wait` exits 4 with `{"code": "unreachable"}`
+
+#### Scenario: Service stays down (`wait_exits_4_when_service_stays_down`)
+- **WHEN** the service does not come back within 30 s
+- **THEN** `wait` exits 4
+
+### Requirement: Answers Command
+`agent-office answers` SHALL print `{"count", "pages"}` for the session: the held count and the ids of the pages with held answers.
+
+#### Scenario: Held answers listed (`answers_lists_held_pages`)
+- **WHEN** a session has held answers on two pages
+- **THEN** `answers` prints the held count and both page ids

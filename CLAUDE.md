@@ -7,6 +7,7 @@
 
 ## Conventions
 - Service and CLI: Rust. Browser UI: TypeScript. Claude Code integration: a plugin (hooks plus a skill).
-- Plans live in `docs/plans/` and are kept current as work lands.
+- Plans are OpenSpec changes in `openspec/changes/`, kept current as work lands. `docs/roadmap.md` maps milestones to changes; `docs/specs/` holds the approved design.
+- Deliver changes with the `personal-dev-workflow` skill.
 - No absolute local paths (`/Users/...`) in commits, docs, or code comments.
 - Do not sign commits or tags.

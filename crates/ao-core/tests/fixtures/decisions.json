@@ -1,0 +1,35 @@
+{
+  "type": "decisions",
+  "title": "Live Steps After Merge",
+  "data": {
+    "item": {
+      "name": "Retire CloudConsole",
+      "url": "https://example.com/"
+    },
+    "summary": "The readback passed. These steps change live clusters, so each needs your call.",
+    "asks": [
+      {
+        "id": "delete-pvc",
+        "name": "Delete CloudConsole Volume on Lab-01",
+        "kind": "Live Write",
+        "change": "Delete the `cloudconsole-data` claim, guarded on its UID.",
+        "reason": "Nothing mounts it since the merge.",
+        "risk": "Saved connections are lost; none are in use."
+      },
+      {
+        "id": "evidence",
+        "name": "Post the Evidence Comment",
+        "url": "https://example.com/",
+        "kind": "Tracker Write",
+        "change": "Post the readback evidence on the work item. The item moves to Closed on its own once the readback passes."
+      },
+      {
+        "id": "split",
+        "name": "Split Metrics Clean-up Into Its Own Item",
+        "kind": "Tracker Write",
+        "change": "Create a Task for the leftover dashboard panel.",
+        "reason": "Unrelated to this PR."
+      }
+    ]
+  }
+}

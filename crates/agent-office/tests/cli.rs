@@ -1,0 +1,962 @@
+//! The `agent-office` commands against a real service on a temporary home.
+
+mod common;
+
+use std::io::Read;
+use std::path::Path;
+use std::process::{Child, Command as StdCommand, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use assert_cmd::Command;
+use common::{SESSION, Service, wait_exit};
+use serde_json::{Value, json};
+
+const BIN: &str = env!("CARGO_BIN_EXE_agent-office");
+
+/// The environment every CLI run gets: the service's home, a session id,
+/// and a config dir inside the temporary folder.
+fn envs(svc: &Service) -> Vec<(String, String)> {
+    vec![
+        (
+            "AGENT_OFFICE_HOME".into(),
+            svc.home.to_string_lossy().into(),
+        ),
+        ("CLAUDE_CODE_SESSION_ID".into(), SESSION.into()),
+        (
+            "CLAUDE_CONFIG_DIR".into(),
+            svc.tmp().join("config").to_string_lossy().into(),
+        ),
+    ]
+}
+
+/// A CLI command for `svc`, run from its temporary folder.
+fn cli(svc: &Service) -> Command {
+    let mut cmd = Command::new(BIN);
+    cmd.current_dir(svc.tmp())
+        .env_remove("AGENT_OFFICE_RECONNECT_MS")
+        .envs(envs(svc));
+    cmd
+}
+
+/// The same command as a plain process, for runs the test watches.
+fn spawn(svc: &Service, args: &[&str], extra: &[(&str, &str)]) -> Child {
+    let mut cmd = StdCommand::new(BIN);
+    cmd.current_dir(svc.tmp())
+        .env_remove("AGENT_OFFICE_RECONNECT_MS")
+        .envs(envs(svc))
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (k, v) in extra {
+        cmd.env(k, v);
+    }
+    cmd.spawn().unwrap()
+}
+
+/// Waits for `child` and returns its exit code, stdout and stderr.
+fn finish(mut child: Child, limit: Duration) -> (i32, String, String) {
+    let status = wait_exit(&mut child, limit);
+    let mut out = String::new();
+    child
+        .stdout
+        .take()
+        .unwrap()
+        .read_to_string(&mut out)
+        .unwrap();
+    let mut err = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    (status.code().unwrap_or(-1), out, err)
+}
+
+/// Every stdout line parsed as JSON.
+fn lines(out: &[u8]) -> Vec<Value> {
+    String::from_utf8_lossy(out)
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap_or_else(|_| panic!("not JSON: {l}")))
+        .collect()
+}
+
+fn one_line(out: &[u8]) -> Value {
+    let mut all = lines(out);
+    assert_eq!(all.len(), 1, "expected one line: {all:?}");
+    all.remove(0)
+}
+
+fn options_data() -> Value {
+    json!({"questions": [{"id": "q1", "title": "Pick one", "options": [
+        {"id": "a", "name": "A"}, {"id": "b", "name": "B"}
+    ]}]})
+}
+
+fn write_json(dir: &Path, name: &str, value: &Value) -> String {
+    let path = dir.join(name);
+    std::fs::write(&path, value.to_string()).unwrap();
+    path.to_string_lossy().into()
+}
+
+fn status_of(svc: &Service, id: &str) -> String {
+    common::db(&svc.home)
+        .query_row("SELECT status FROM answers WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .unwrap()
+}
+
+fn held(svc: &Service) -> Value {
+    svc.get(&format!("/answers/held?session={SESSION}")).body
+}
+
+#[test]
+fn publish_prints_version() {
+    let svc = Service::start();
+    let out = cli(&svc)
+        .args([
+            "publish", "--id", "p1", "--type", "options", "--title", "Pick", "--data", "-",
+        ])
+        .write_stdin(options_data().to_string())
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(
+        one_line(&out),
+        json!({"id": "p1", "version": 1, "took_over_from": null})
+    );
+    let page = svc.get("/pages/p1").body;
+    assert_eq!(page["session"], SESSION);
+    assert_eq!(page["title"], "Pick");
+    // The folder is the current directory; the config dir comes from
+    // CLAUDE_CONFIG_DIR.
+    let (folder, config_dir): (String, String) = common::db(&svc.home)
+        .query_row(
+            "SELECT folder, config_dir FROM sessions WHERE id = ?1",
+            [SESSION],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(
+        Path::new(&folder).canonicalize().unwrap(),
+        svc.tmp().canonicalize().unwrap()
+    );
+    assert_eq!(Path::new(&config_dir), svc.tmp().join("config"));
+}
+
+#[test]
+fn publish_create_only_conflict_exits_3_with_exists() {
+    let svc = Service::start();
+    let data = write_json(svc.tmp(), "data.json", &json!({}));
+    let args = [
+        "publish",
+        "--id",
+        "p1",
+        "--type",
+        "checks",
+        "--title",
+        "Checks",
+        "--data",
+        &data,
+        "--create-only",
+    ];
+    cli(&svc).args(args).assert().success();
+    let output = cli(&svc).args(args).assert().code(3).get_output().clone();
+    assert!(output.stdout.is_empty());
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "exists");
+}
+
+#[test]
+fn publish_request_unattended_records_requested_version() {
+    let svc = Service::start();
+    let data = write_json(svc.tmp(), "data.json", &options_data());
+    cli(&svc)
+        .args([
+            "publish",
+            "--id",
+            "p1",
+            "--type",
+            "options",
+            "--title",
+            "Pick",
+            "--data",
+            &data,
+            "--request-unattended",
+        ])
+        .assert()
+        .success();
+    let page = svc.get("/pages/p1").body;
+    assert_eq!(page["unattended_requested_version"], 1);
+    assert_eq!(page["confirmed_version"], Value::Null);
+}
+
+#[test]
+fn invalid_type_exits_2_with_choices() {
+    let svc = Service::start();
+    let output = cli(&svc)
+        .args([
+            "publish", "--id", "p1", "--type", "poll", "--title", "T", "--data", "-",
+        ])
+        .write_stdin("{}")
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    let err = String::from_utf8_lossy(&output.stderr);
+    for t in [
+        "options",
+        "decisions",
+        "plan",
+        "draft",
+        "checks",
+        "work",
+        "report",
+    ] {
+        assert!(err.contains(t), "{t} missing from: {err}");
+    }
+}
+
+#[test]
+fn missing_session_exits_2() {
+    let svc = Service::start();
+    let publish = [
+        "publish", "--id", "p1", "--type", "checks", "--title", "T", "--data", "-",
+    ];
+    for args in [
+        &publish[..],
+        &["take"],
+        &["wait", "--timeout", "1"],
+        &["answers"],
+    ] {
+        let output = cli(&svc)
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .args(args)
+            .assert()
+            .code(2)
+            .get_output()
+            .clone();
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("no session id"),
+            "{args:?}"
+        );
+    }
+    // `--session` stands in for the variable.
+    cli(&svc)
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .args(["answers", "--session", SESSION])
+        .assert()
+        .success();
+}
+
+#[test]
+fn bad_session_id_exits_2() {
+    let svc = Service::start();
+    for args in [
+        &["answers", "--session=--exec=evil"][..],
+        &["answers", "--session", "a\nb"],
+        &["take", "--session", "a b"],
+        &["wait", "--timeout", "1", "--session=-x"],
+    ] {
+        let output = cli(&svc).args(args).assert().code(2).get_output().clone();
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("invalid session id"),
+            "{args:?}"
+        );
+        assert!(output.stdout.is_empty());
+    }
+    // The environment variable is held to the same rule.
+    cli(&svc)
+        .env("CLAUDE_CODE_SESSION_ID", "../x")
+        .args([
+            "publish", "--id", "p1", "--type", "checks", "--title", "T", "--data", "-",
+        ])
+        .write_stdin("{}")
+        .assert()
+        .code(2);
+    assert_eq!(svc.get("/pages").body["pages"], json!([]));
+    // A UUID passes.
+    cli(&svc)
+        .args([
+            "answers",
+            "--session",
+            "3f2a9c1e-7b4d-4e8a-9f60-1c2d3e4f5a6b",
+        ])
+        .assert()
+        .success();
+}
+
+#[test]
+fn relative_config_dir_is_made_absolute() {
+    let svc = Service::start();
+    cli(&svc)
+        .env("CLAUDE_CONFIG_DIR", "rel/config")
+        .args([
+            "publish", "--id", "p1", "--type", "checks", "--title", "T", "--data", "-",
+        ])
+        .write_stdin("{}")
+        .assert()
+        .success();
+    let config_dir: String = common::db(&svc.home)
+        .query_row(
+            "SELECT config_dir FROM sessions WHERE id = ?1",
+            [SESSION],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let config_dir = Path::new(&config_dir);
+    assert!(config_dir.is_absolute(), "{config_dir:?}");
+    assert!(config_dir.ends_with("rel/config"), "{config_dir:?}");
+    assert_eq!(
+        config_dir
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .canonicalize()
+            .unwrap(),
+        svc.tmp().canonicalize().unwrap()
+    );
+}
+
+#[test]
+fn state_prints_revision() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let out = cli(&svc)
+        .args(["state", "p1", "--patch", "-", "--if-revision", "1"])
+        .write_stdin(json!({"status": "running"}).to_string())
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(one_line(&out), json!({"revision": 2}));
+    assert_eq!(svc.get("/pages/p1").body["state"]["status"], "running");
+}
+
+#[test]
+fn answer_prints_id_and_is_not_person_made() {
+    let svc = Service::start();
+    assert_eq!(
+        svc.publish_page("p1", "options", options_data(), SESSION)
+            .status,
+        200
+    );
+    let out = cli(&svc)
+        .args(["answer", "p1", "--version", "1", "--data", "-"])
+        .write_stdin(json!({"answers": {"q1": "a"}}).to_string())
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let line = one_line(&out);
+    let id = line["id"].as_str().unwrap();
+    let (kind, by_person, client_id): (String, bool, String) = common::db(&svc.home)
+        .query_row(
+            "SELECT kind, made_by_person, client_id FROM answers WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .unwrap();
+    assert_eq!(kind, "answer");
+    assert!(!by_person);
+    // The default client id is a fresh ULID.
+    assert!(ulid::Ulid::from_string(&client_id).is_ok(), "{client_id}");
+
+    // An explicit client id makes the submit repeatable.
+    let again = |svc: &Service| {
+        one_line(
+            &cli(svc)
+                .args([
+                    "answer",
+                    "p1",
+                    "--version",
+                    "1",
+                    "--kind",
+                    "message",
+                    "--client-id",
+                    "c1",
+                    "--data",
+                    "-",
+                ])
+                .write_stdin(json!({"text": "hi"}).to_string())
+                .assert()
+                .success()
+                .get_output()
+                .stdout,
+        )
+    };
+    assert_eq!(again(&svc), again(&svc));
+}
+
+#[test]
+fn answer_then_take_prints_and_acks() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let submitted = one_line(
+        &cli(&svc)
+            .args(["answer", "p1", "--version", "1", "--kind", "message"])
+            .args(["--data", "-"])
+            .write_stdin(json!({"text": "hello"}).to_string())
+            .assert()
+            .success()
+            .get_output()
+            .stdout,
+    );
+    let id = submitted["id"].as_str().unwrap();
+
+    let out = cli(&svc)
+        .arg("take")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let line = one_line(&out);
+    let made_ms = line["made_ms"].as_i64().unwrap();
+    assert!(made_ms > 0);
+    assert_eq!(
+        line,
+        json!({
+            "id": id, "page": "p1", "version": 1, "kind": "message",
+            "data": {"text": "hello"}, "anchor": null, "made_ms": made_ms,
+            "by_person": false,
+        })
+    );
+    assert_eq!(status_of(&svc, id), "taken");
+
+    // Taken once: a second take prints nothing.
+    cli(&svc).arg("take").assert().success().stdout("");
+}
+
+#[test]
+fn take_defaults_to_max_8() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    for i in 0..10 {
+        svc.message("p1", &format!("c{i}"));
+    }
+    let out = cli(&svc)
+        .arg("take")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let taken = lines(&out);
+    assert_eq!(taken.len(), 8);
+    for line in &taken {
+        assert_eq!(status_of(&svc, line["id"].as_str().unwrap()), "taken");
+    }
+    assert_eq!(held(&svc)["count"], 2);
+
+    let out = cli(&svc)
+        .args(["take", "--max", "1"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(lines(&out).len(), 1);
+    assert_eq!(held(&svc)["count"], 1);
+}
+
+#[test]
+fn take_when_stdout_closed_releases() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let ids: Vec<String> = (0..3)
+        .map(|i| svc.message("p1", &format!("c{i}")))
+        .collect();
+
+    // A pipe whose read end is already closed: every write fails.
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut child = StdCommand::new(BIN)
+        .current_dir(svc.tmp())
+        .envs(envs(&svc))
+        .arg("take")
+        .stdin(Stdio::null())
+        .stdout(writer)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let status = wait_exit(&mut child, Duration::from_secs(20));
+    assert!(!status.success());
+    for id in &ids {
+        assert_eq!(status_of(&svc, id), "held", "{id} was not released");
+    }
+    assert_eq!(held(&svc)["count"], 3);
+}
+
+#[test]
+fn answers_lists_held_pages() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    svc.publish("p2", SESSION);
+    svc.message("p1", "c1");
+    svc.message("p2", "c2");
+    svc.message("p1", "c3");
+    let out = cli(&svc)
+        .arg("answers")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(one_line(&out), json!({"count": 3, "pages": ["p1", "p2"]}));
+}
+
+#[test]
+fn wait_returns_immediately_when_already_held() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    svc.message("p1", "c1");
+    svc.message("p1", "c2");
+    let started = Instant::now();
+    let out = cli(&svc)
+        .arg("wait")
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(one_line(&out), json!({"held": 2}));
+    assert!(started.elapsed() < Duration::from_secs(5));
+}
+
+#[test]
+fn wait_returns_on_new_answer() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    svc.publish("other", "session-b");
+    let child = spawn(&svc, &["wait", "--timeout", "30"], &[]);
+    thread::sleep(Duration::from_millis(500));
+    // Another session's answer doesn't end the wait.
+    svc.message("other", "c0");
+    thread::sleep(Duration::from_millis(200));
+    svc.message("p1", "c1");
+    let (code, out, err) = finish(child, Duration::from_secs(20));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
+}
+
+#[test]
+fn wait_times_out_quietly() {
+    let svc = Service::start();
+    let started = Instant::now();
+    let output = cli(&svc)
+        .args(["wait", "--timeout", "1"])
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert!(started.elapsed() >= Duration::from_secs(1));
+    assert_eq!(
+        one_line(&output.stdout),
+        json!({"held": 0, "timed_out": true})
+    );
+    assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn wait_does_not_claim() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let child = spawn(&svc, &["wait", "--timeout", "30"], &[]);
+    thread::sleep(Duration::from_millis(300));
+    let id = svc.message("p1", "c1");
+    let (code, out, err) = finish(child, Duration::from_secs(20));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
+    assert_eq!(status_of(&svc, &id), "held");
+    // A second wait sees the same answer still held.
+    cli(&svc).arg("wait").assert().success();
+    assert_eq!(status_of(&svc, &id), "held");
+}
+
+#[test]
+fn wait_survives_service_restart() {
+    let mut svc = Service::start();
+    svc.publish("p1", SESSION);
+    let old_token = svc.token();
+    let child = spawn(&svc, &["wait", "--timeout", "60"], &[]);
+    thread::sleep(Duration::from_millis(300));
+    svc.restart();
+    assert_ne!(svc.token(), old_token);
+    thread::sleep(Duration::from_millis(1500));
+    svc.message("p1", "c1");
+    let (code, out, err) = finish(child, Duration::from_secs(30));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
+}
+
+#[test]
+fn wait_retries_401_once_then_exits_4() {
+    let svc = Service::start();
+    // A token file the service never wrote: every request gets 401.
+    std::fs::write(svc.token_path(), "0".repeat(64)).unwrap();
+    let output = cli(&svc)
+        .args(["wait", "--timeout", "10"])
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .code(4)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "unreachable");
+    // Opening `/events` was tried twice: once, then once more after the 401.
+    assert_eq!(svc.log().matches("socket request refused").count(), 2);
+}
+
+#[test]
+fn wait_timeout_during_reconnect_omits_held() {
+    let mut svc = Service::start();
+    let child = spawn(&svc, &["wait", "--timeout", "2"], &[]);
+    thread::sleep(Duration::from_millis(500));
+    svc.stop();
+    let (code, out, err) = finish(child, Duration::from_secs(20));
+    assert_eq!(code, 0, "{err}");
+    // The service is down, so no count is current: `held` is left out.
+    assert_eq!(one_line(out.as_bytes()), json!({"timed_out": true}));
+}
+
+/// The hold-store hook exists only in debug builds.
+#[cfg(debug_assertions)]
+#[test]
+fn wait_timeout_before_any_held_read_omits_held() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let reply = svc.post("/test-hooks/hold-store", &json!({"ms": 4000}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let output = cli(&svc)
+        .args(["wait", "--timeout", "1"])
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert_eq!(one_line(&output.stdout), json!({"timed_out": true}));
+}
+
+#[test]
+fn wait_exits_4_when_service_stays_down() {
+    let mut svc = Service::start();
+    // The reconnect window is shortened for the test; it is 30 s otherwise.
+    let child = spawn(&svc, &["wait"], &[("AGENT_OFFICE_RECONNECT_MS", "1000")]);
+    thread::sleep(Duration::from_millis(300));
+    svc.stop();
+    let (code, out, err) = finish(child, Duration::from_secs(20));
+    assert_eq!(code, 4, "{err}");
+    assert!(out.is_empty());
+    let err: Value = serde_json::from_str(err.trim()).unwrap();
+    assert_eq!(err["code"], "unreachable");
+}
+
+#[test]
+fn relative_home_exits_2() {
+    let svc = Service::start();
+    let output = cli(&svc)
+        .env("AGENT_OFFICE_HOME", "rel/home")
+        .arg("answers")
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    let err = String::from_utf8_lossy(&output.stderr);
+    assert!(err.contains("AGENT_OFFICE_HOME"), "{err}");
+    assert!(err.contains("rel/home"), "{err}");
+}
+
+fn nested(levels: usize) -> Value {
+    let mut v = json!(1);
+    for _ in 0..levels {
+        v = Value::Array(vec![v]);
+    }
+    v
+}
+
+#[test]
+fn deep_input_is_too_large() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let deep = json!({"x": nested(200)}).to_string();
+    let deep_file = write_json(svc.tmp(), "deep.json", &json!({"x": nested(200)}));
+    let runs: [&[&str]; 4] = [
+        &[
+            "publish", "--id", "p2", "--type", "checks", "--title", "T", "--data", "-",
+        ],
+        &[
+            "publish", "--id", "p2", "--type", "checks", "--title", "T", "--data", &deep_file,
+            "--state", "-",
+        ],
+        &[
+            "answer",
+            "p1",
+            "--version",
+            "1",
+            "--kind",
+            "message",
+            "--data",
+            "-",
+        ],
+        &["state", "p1", "--patch", "-"],
+    ];
+    for args in runs {
+        let output = cli(&svc)
+            .args(args)
+            .write_stdin(deep.clone())
+            .assert()
+            .code(3)
+            .get_output()
+            .clone();
+        let err: Value = serde_json::from_slice(&output.stderr)
+            .unwrap_or_else(|_| panic!("{args:?}: {}", String::from_utf8_lossy(&output.stderr)));
+        assert_eq!(
+            err,
+            json!({"code": "too_large", "detail": "too_large: depth"}),
+            "{args:?}"
+        );
+    }
+    let anchor_file = write_json(svc.tmp(), "anchor.json", &json!({"x": nested(200)}));
+    cli(&svc)
+        .args([
+            "answer",
+            "p1",
+            "--version",
+            "1",
+            "--kind",
+            "comment",
+            "--data",
+            "-",
+            "--anchor",
+            &anchor_file,
+        ])
+        .write_stdin(json!({"text": "t"}).to_string())
+        .assert()
+        .code(3);
+    assert_eq!(svc.get("/pages").body["pages"].as_array().unwrap().len(), 1);
+}
+
+/// The hold-store hook exists only in debug builds.
+#[cfg(debug_assertions)]
+#[test]
+fn timeout_says_the_request_may_have_been_applied() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let reply = svc.post("/test-hooks/hold-store", &json!({"ms": 12_000}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let output = cli(&svc)
+        .args([
+            "publish", "--id", "p1", "--type", "checks", "--title", "T", "--data", "-",
+        ])
+        .write_stdin("{}")
+        .timeout(Duration::from_secs(30))
+        .assert()
+        .code(4)
+        .get_output()
+        .clone();
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "unreachable");
+    let detail = err["detail"].as_str().unwrap();
+    assert!(detail.contains("10 s"), "{detail}");
+    assert!(detail.contains("may still have been applied"), "{detail}");
+    // And it was: the queued publish commits once the store is free.
+    assert_eq!(svc.get("/pages/p1").body["version"], 1);
+}
+
+#[test]
+fn unreachable_service_exits_4() {
+    let mut svc = Service::start();
+    svc.stop();
+    let output = cli(&svc)
+        .arg("answers")
+        .assert()
+        .code(4)
+        .get_output()
+        .clone();
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "unreachable");
+}
+
+/// The fail-next-store-call hook exists only in debug builds.
+#[cfg(debug_assertions)]
+#[test]
+fn service_error_exits_1() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let reply = svc.post("/test-hooks/fail-next-store-call", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let output = cli(&svc)
+        .args([
+            "publish", "--id", "p1", "--type", "checks", "--title", "T", "--data", "-",
+        ])
+        .write_stdin("{}")
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "io");
+}
+
+#[test]
+fn answer_comment_with_anchor() {
+    let svc = Service::start();
+    let reply = svc.publish_page(
+        "r1",
+        "report",
+        json!({"format": "markdown", "body": "Hello world"}),
+        SESSION,
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let anchor = json!({"start": 0, "end": 5, "quote": "Hello"});
+    let anchor_file = write_json(svc.tmp(), "anchor.json", &anchor);
+    let line = one_line(
+        &cli(&svc)
+            .args(["answer", "r1", "--version", "1", "--kind", "comment"])
+            .args(["--anchor", &anchor_file, "--data", "-"])
+            .write_stdin(json!({"text": "nice"}).to_string())
+            .assert()
+            .success()
+            .get_output()
+            .stdout,
+    );
+    let id = line["id"].as_str().unwrap();
+    let (kind, stored): (String, String) = common::db(&svc.home)
+        .query_row(
+            "SELECT kind, anchor_json FROM answers WHERE id = ?1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(kind, "comment");
+    assert_eq!(serde_json::from_str::<Value>(&stored).unwrap(), anchor);
+
+    let taken = one_line(&cli(&svc).arg("take").assert().success().get_output().stdout);
+    assert_eq!(taken["id"], id);
+    assert_eq!(taken["kind"], "comment");
+    assert_eq!(taken["anchor"], anchor);
+
+    // Only one of --data and --anchor can read stdin.
+    let output = cli(&svc)
+        .args(["answer", "r1", "--version", "1", "--kind", "comment"])
+        .args(["--anchor", "-", "--data", "-"])
+        .write_stdin("{}")
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    assert!(String::from_utf8_lossy(&output.stderr).contains("stdin"));
+}
+
+#[test]
+fn take_exits_0_when_ack_fails() {
+    let mut svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+
+    // Fill the pipe first, so `take` blocks writing until the test reads.
+    let (mut reader, writer) = std::io::pipe().unwrap();
+    let mut filler = writer.try_clone().unwrap();
+    let fill = thread::spawn(move || {
+        use std::io::Write;
+        let _ = filler.write_all(&vec![b'\n'; 1 << 20]);
+    });
+    thread::sleep(Duration::from_millis(300));
+    let mut cmd = StdCommand::new(BIN);
+    cmd.current_dir(svc.tmp())
+        .envs(envs(&svc))
+        .arg("take")
+        .stdin(Stdio::null())
+        .stdout(writer)
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+    drop(cmd);
+
+    // Once the answer is claimed, `take` is blocked on the write; stop the
+    // service so its ack can't reach it.
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while status_of(&svc, &id) != "claimed" {
+        assert!(Instant::now() < deadline, "take never claimed");
+        thread::sleep(Duration::from_millis(20));
+    }
+    svc.stop();
+    let drain = thread::spawn(move || {
+        let mut all = Vec::new();
+        reader.read_to_end(&mut all).unwrap();
+        all
+    });
+    let status = wait_exit(&mut child, Duration::from_secs(30));
+    fill.join().unwrap();
+    let printed = String::from_utf8(drain.join().unwrap()).unwrap();
+    let mut err = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    assert_eq!(status.code(), Some(0), "{err}");
+    assert!(printed.contains(&id), "the answer was not printed");
+    let err: Value = serde_json::from_str(err.trim()).unwrap();
+    assert_eq!(err["code"], "ack_failed");
+    // Never lost: the answer is still claimed, and Held again once its
+    // lease ends.
+    assert_eq!(status_of(&svc, &id), "claimed");
+}
+
+#[test]
+fn closed_stderr_does_not_panic() {
+    let mut svc = Service::start();
+    svc.stop();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut child = StdCommand::new(BIN)
+        .current_dir(svc.tmp())
+        .envs(envs(&svc))
+        .arg("answers")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(writer)
+        .spawn()
+        .unwrap();
+    let status = wait_exit(&mut child, Duration::from_secs(20));
+    assert_eq!(status.code(), Some(4));
+}
+
+#[test]
+fn wait_sees_answer_held_while_disconnected() {
+    let mut svc = Service::start();
+    svc.publish("p1", SESSION);
+    let child = spawn(&svc, &["wait", "--timeout", "60"], &[]);
+    thread::sleep(Duration::from_millis(300));
+    svc.stop();
+    // The answer arrives while no service is running, so no event for it
+    // ever reaches `wait`; only the held read after reconnecting sees it.
+    let store = ao_core::Store::open(&agent_office::paths::db_path(&svc.home)).unwrap();
+    store
+        .submit_answer(ao_core::SubmitInput {
+            page: ao_core::model::PageId::parse("p1").unwrap(),
+            version: 1,
+            kind: ao_core::model::AnswerKind::Message,
+            client_id: "offline".into(),
+            data: json!({"text": "hi"}),
+            anchor: None,
+            made_by_person: true,
+        })
+        .unwrap();
+    drop(store);
+    svc.launch();
+    let (code, out, err) = finish(child, Duration::from_secs(30));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
+}

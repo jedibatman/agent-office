@@ -1,0 +1,142 @@
+# service-lifecycle Specification
+
+## Purpose
+
+How the agent-office service starts, where it keeps its files, how only one instance runs per home, how it is installed under launchd, and how status tells a slow service from a dead one.
+
+## Requirements
+
+### Requirement: Paths and Overrides
+The home SHALL be `~/Library/Application Support/agent-office/` (mode 0700), overridden by `AGENT_OFFICE_HOME`, which SHALL be absolute (a relative value is refused with an error naming it); logs `~/Library/Logs/agent-office/`; the installed binary `<home>/bin/agent-office`; the launchd label `local.agent-office`.
+
+#### Scenario: Home override (`socket_and_home_permissions_are_owner_only`)
+- **WHEN** `AGENT_OFFICE_HOME` is set
+- **THEN** the service keeps its database, lock, socket, token and `service.json` under that folder, created with mode 0700
+
+#### Scenario: Relative home (`relative_home_is_refused`, `relative_home_exits_2`)
+- **WHEN** `AGENT_OFFICE_HOME` is a relative path
+- **THEN** `service run` exits 1 and the agent commands exit 2, each naming `AGENT_OFFICE_HOME`, and nothing is created
+
+### Requirement: Loopback Port
+The service SHALL listen on `127.0.0.1` only, on port 4790 by default, overridden by `AGENT_OFFICE_PORT`, where `0` means any free port. It SHALL never use ports 4700–4741. It SHALL write the port it actually bound, and its pid, to `<home>/service.json` (mode 0600).
+
+#### Scenario: Port zero (`port_zero_writes_actual_port`)
+- **WHEN** the service starts with `AGENT_OFFICE_PORT=0`
+- **THEN** `service.json` holds the port it actually bound, and `/healthz` answers on it
+
+#### Scenario: Port in use (`port_clash_names_the_address`)
+- **WHEN** the service starts on a port another process already holds
+- **THEN** it exits 1 with an `io` error whose detail names `127.0.0.1:<port>`
+
+### Requirement: Single Instance per Home
+Only one service SHALL run per home. It SHALL hold an exclusive lock on `<home>/service.lock` for its whole life; a second start SHALL exit with `AlreadyRunning`.
+
+#### Scenario: Second service (`second_service_refuses_to_start`)
+- **WHEN** a service is running and a second one starts on the same home
+- **THEN** the second exits with `AlreadyRunning` and the first keeps running
+
+### Requirement: Start-Up Order
+On start the service SHALL: take the lock; remove any stale socket; write the token atomically; bind the socket (0600); bind TCP and write `service.json`; start the store thread, the lease sweeper (every 5 s) and the hourly prune. The store thread's first action SHALL be closing open runs (outcome `service-restarted`), before any request or the sweeper.
+
+#### Scenario: Open runs closed before serving (`startup_closes_open_runs`)
+- **WHEN** the service starts with an open run left in the database
+- **THEN** that run is closed with outcome `service-restarted` before the first request is served
+
+#### Scenario: Stale socket from a crash (`stale_socket_is_replaced_on_start`)
+- **WHEN** the service starts and a socket file is left from an earlier run
+- **THEN** it removes the stale socket and binds a new one
+
+### Requirement: Socket Path Length Limit
+If the socket path would be longer than macOS allows (103 bytes plus the terminator), the service SHALL fail with `SocketPathTooLong` naming the length and the limit 103.
+
+#### Scenario: Deep home (`long_home_path_fails_with_named_limit`)
+- **WHEN** `AGENT_OFFICE_HOME` is deep enough that the socket path exceeds 103 bytes
+- **THEN** the service fails with `SocketPathTooLong{len, max: 103}`
+
+### Requirement: Single Writer Store
+The service SHALL own the only SQLite connection, in WAL mode with a busy timeout of 5000 ms, with all store calls on one dedicated thread. Opening SHALL create the schema at version 1 and be idempotent. Times SHALL be stored as integer milliseconds, UTC.
+
+#### Scenario: Schema created (`open_creates_schema_v1`)
+- **WHEN** the database is opened on an empty home
+- **THEN** every table exists and the schema version is 1
+
+#### Scenario: WAL and busy timeout (`open_uses_wal_and_busy_timeout`)
+- **WHEN** the database is opened
+- **THEN** it is in WAL mode with a 5000 ms busy timeout
+
+#### Scenario: Opening twice (`open_is_idempotent`)
+- **WHEN** the database is opened a second time
+- **THEN** nothing changes and no error occurs
+
+### Requirement: Test Overrides
+The timing overrides `AGENT_OFFICE_SWEEP_MS` (the lease sweep), `AGENT_OFFICE_PING_TIMEOUT_MS` (`status`) and `AGENT_OFFICE_RECONNECT_MS` (`wait`'s reconnect window) SHALL be read in every build and are intended for tests; they change timings, not behaviour. `AGENT_OFFICE_LEASE_MS` is reserved and not yet read. Test hooks SHALL be switched on only by `AGENT_OFFICE_TEST_HOOKS=1` and only in debug builds.
+
+#### Scenario: Release build ignores test hooks (`test_hooks_are_off_in_release_builds`)
+- **WHEN** a release build starts with `AGENT_OFFICE_TEST_HOOKS=1`
+- **THEN** no test hook is active
+
+### Requirement: Launchd Install
+`agent-office service install` SHALL be safe to run twice. It SHALL copy the binary to a temp file in `<home>/bin/` and rename it into place as `<home>/bin/agent-office`, symlink `~/.local/bin/agent-office` to it (warning if `~/.local/bin` is not on `PATH`), write the LaunchAgent plist, then `launchctl bootout` (errors ignored) and `bootstrap gui/<uid>`.
+
+#### Scenario: Plist contents (`plist_has_label_runatload_keepalive_throttle_and_logs`)
+- **WHEN** the plist is rendered for a home and logs folder
+- **THEN** it has label `local.agent-office`, ProgramArguments `[<home>/bin/agent-office, service, run]`, RunAtLoad, KeepAlive, ThrottleInterval 10, and StandardOutPath and StandardErrorPath in the logs folder
+
+#### Scenario: Install twice (manual check, task 7.4)
+- **WHEN** `service install` runs a second time
+- **THEN** it succeeds and leaves one running service
+
+#### Scenario: Binary replaced by rename (code-review check; `install_replaces_the_binary_by_rename_never_in_place`)
+- **WHEN** install runs while an earlier installed binary is running
+- **THEN** the new binary is written to a temp file in `<home>/bin/` and renamed into place, never overwritten in place
+
+### Requirement: Launchd Uninstall
+`agent-office service uninstall` SHALL boot out the service and remove the plist, the `~/.local/bin/agent-office` symlink only if it points to `<home>/bin/agent-office`, and from `<home>/bin` only `agent-office` and install's temp files, then `<home>/bin` itself if that leaves it empty. It SHALL never delete the database or anything else that isn't its own.
+
+#### Scenario: Uninstall keeps your data (manual check, task 7.6)
+- **WHEN** `service uninstall` runs after an install with published pages
+- **THEN** the plist, our symlink and `<home>/bin` are gone, and the database is still in the home
+
+#### Scenario: Someone else's symlink (code-review check; `uninstall_leaves_a_link_that_points_elsewhere`)
+- **WHEN** `~/.local/bin/agent-office` points somewhere other than `<home>/bin/agent-office`
+- **THEN** uninstall leaves it in place
+
+### Requirement: Installer Tests Stay Off the Real System
+Automated tests SHALL NOT call `launchctl` and SHALL NOT write under the real `~/Library` or `~/.local/bin`; the plist SHALL be produced by a pure render step that tests call directly.
+
+#### Scenario: Plist test is pure (`plist_has_label_runatload_keepalive_throttle_and_logs`)
+- **WHEN** the launchd tests run
+- **THEN** they check the rendered plist text without running `launchctl` or touching the real home folders
+
+### Requirement: Foreground Run
+`agent-office service run` SHALL run the service in the foreground.
+
+#### Scenario: Run in the foreground (`second_service_refuses_to_start`; every service test spawns `service run`)
+- **WHEN** `service run` is started in a shell
+- **THEN** the service runs until stopped, holding the lock
+
+### Requirement: Lock-Based Status
+`service status` SHALL print `{"state", "pid"}`. The service is alive if `fcntl(F_GETLK)` for a write lock over the whole of `service.lock` reports a conflicting lock (on macOS this sees the service's `flock`); the check takes no lock itself. If alive, `/ping` gets 10 s: an answer means "running", a timeout "running (slow)". Status SHALL never say "not running" while the lock is held. The pid is for display only.
+
+#### Scenario: No lock holder (`status_without_lock_holder_is_not_running`)
+- **WHEN** no process holds the lock, even with a stale `service.json` whose pid has been reused
+- **THEN** status is "not running"
+
+#### Scenario: Lock and ping ok (`status_with_lock_and_ping_ok_is_running`)
+- **WHEN** the lock is held and `/ping` answers
+- **THEN** status is "running"
+
+#### Scenario: Lock and slow ping (`status_with_lock_and_slow_ping_is_running_slow`)
+- **WHEN** the lock is held and `/ping` does not answer within its timeout
+- **THEN** status is "running (slow)"
+
+### Requirement: Idle Footprint
+One minute after start, with no activity, the service's resident memory SHALL be under 30 MB, and it SHALL do no polling beyond the 5 s lease sweep and the hourly prune. A sweep with no lease to expire SHALL take no write lock.
+
+#### Scenario: Idle sweep takes no write lock (`sweep_with_nothing_to_expire_takes_no_write_lock`)
+- **WHEN** the lease sweep runs while no Claimed answer's lease has ended
+- **THEN** it returns without opening a write transaction
+
+#### Scenario: Idle memory (acceptance check, task 8.3)
+- **WHEN** `ps -o rss` is read one minute after the service starts
+- **THEN** it shows under 30 MB

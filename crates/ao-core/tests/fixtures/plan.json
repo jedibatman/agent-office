@@ -1,0 +1,75 @@
+{
+  "type": "plan",
+  "title": "Plan: Visitor Sign-In for Lab-01",
+  "data": {
+    "item": {
+      "name": "Visitor sign-in rollout",
+      "url": "https://example.com/"
+    },
+    "summary": "Three steps, two decisions inside them. The plan was peer reviewed with no further material findings.",
+    "sections": [
+      {
+        "heading": "1. Gate the Ingress",
+        "body": "Add the sign-in gate to the lab-01 ingress only.\n\n- Staging stays on the private network\n- lab-05 is deferred",
+        "questions": [
+          "gate"
+        ]
+      },
+      {
+        "heading": "2. Read Back",
+        "body": "Prove a signed-out request gets **302** and a signed-in one gets **200**."
+      },
+      {
+        "heading": "3. Lab-02",
+        "body": "Repeat after one quiet day on lab-01.",
+        "questions": [
+          "wait"
+        ]
+      }
+    ],
+    "questions": [
+      {
+        "id": "gate",
+        "title": "Gate Placement",
+        "options": [
+          {
+            "id": "ingress",
+            "name": "Ingress Annotation",
+            "recommended": true,
+            "pros": [
+              "One place per cluster"
+            ],
+            "cons": [
+              "Per-route opt-out needed for health checks"
+            ]
+          },
+          {
+            "id": "app",
+            "name": "Per App",
+            "pros": [
+              "Fine-grained"
+            ],
+            "cons": [
+              "Six apps to change"
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wait",
+        "title": "Soak Before Lab-02",
+        "options": [
+          {
+            "id": "1d",
+            "name": "One Day",
+            "recommended": true
+          },
+          {
+            "id": "3d",
+            "name": "Three Days"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,195 @@
+//! The service: one process per home that owns the store and serves the
+//! agent API on an owner-only Unix socket and `/healthz` on loopback TCP.
+
+pub mod agent_api;
+pub mod auth;
+pub mod lock;
+pub mod store_thread;
+
+use std::fs;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use ao_core::Error;
+use tokio::net::{TcpListener, UnixListener};
+use tokio::time::MissedTickBehavior;
+
+use crate::paths::{self, ServiceInfo};
+pub use agent_api::status_for;
+use store_thread::{StoreHandle, now_ms};
+
+/// The default loopback port.
+pub const DEFAULT_PORT: u16 = 4790;
+/// Ports the service never uses.
+pub const RESERVED_PORTS: std::ops::RangeInclusive<u16> = 4700..=4741;
+/// How often expired leases are returned to Held.
+pub const SWEEP_INTERVAL: Duration = Duration::from_secs(5);
+/// How often finished answers past their retention are pruned.
+pub const PRUNE_INTERVAL: Duration = Duration::from_secs(60 * 60);
+
+/// Settings read from the environment at start.
+struct Config {
+    port: u16,
+    sweep: Duration,
+    hooks: bool,
+}
+
+impl Config {
+    fn from_env() -> Result<Self, Error> {
+        let port = match std::env::var("AGENT_OFFICE_PORT") {
+            Ok(v) => v.parse::<u16>().map_err(|_| {
+                Error::Io(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "AGENT_OFFICE_PORT is not a port number",
+                ))
+            })?,
+            Err(_) => DEFAULT_PORT,
+        };
+        if RESERVED_PORTS.contains(&port) {
+            return Err(Error::Io(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "ports 4700-4741 are reserved",
+            )));
+        }
+        // A shorter lease sweep interval, intended for tests (read in every build).
+        let sweep = std::env::var("AGENT_OFFICE_SWEEP_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|ms| *ms > 0)
+            .map_or(SWEEP_INTERVAL, Duration::from_millis);
+        Ok(Self {
+            port,
+            sweep,
+            hooks: hooks_requested(),
+        })
+    }
+}
+
+/// Test hooks are switched on by `AGENT_OFFICE_TEST_HOOKS=1`, and only in
+/// debug builds; a release build never reads the variable.
+#[cfg(debug_assertions)]
+fn hooks_requested() -> bool {
+    std::env::var("AGENT_OFFICE_TEST_HOOKS").as_deref() == Ok("1")
+}
+
+#[cfg(not(debug_assertions))]
+fn hooks_requested() -> bool {
+    false
+}
+
+/// Runs the service in the foreground until it is killed. Start-up order:
+/// 1. take the lock on `<home>/service.lock`, or fail with `AlreadyRunning`;
+/// 2. remove any stale socket;
+/// 3. write the socket token atomically;
+/// 4. bind the socket, mode 0600;
+/// 5. bind TCP and write `service.json` with the actual port and pid;
+/// 6. start the store thread, whose first action is closing open runs
+///    (6a), then the lease sweeper and the hourly prune, then serve.
+pub fn run(home: &Path) -> Result<(), Error> {
+    let config = Config::from_env()?;
+    let socket = paths::socket_path(home)?;
+    // Everything the service creates is owner-only.
+    // SAFETY: umask has no preconditions; it only sets the process mask.
+    unsafe {
+        libc::umask(0o077);
+    }
+    fs::create_dir_all(home)?;
+    fs::set_permissions(home, fs::Permissions::from_mode(0o700))?;
+
+    let _lock = lock::acquire(&paths::lock_path(home))?;
+    remove_stale_socket(&socket)?;
+    let token = auth::new_token()?;
+    paths::write_private(&paths::token_path(home), token.as_bytes())?;
+
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(serve(home, &socket, token, config))
+}
+
+async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Result<(), Error> {
+    let unix = UnixListener::bind(socket)?;
+    fs::set_permissions(socket, fs::Permissions::from_mode(0o600))?;
+
+    let tcp = TcpListener::bind(("127.0.0.1", config.port))
+        .await
+        .map_err(|e| {
+            std::io::Error::new(
+                e.kind(),
+                format!("can't bind 127.0.0.1:{}: {e}", config.port),
+            )
+        })?;
+    let port = tcp.local_addr()?.port();
+    let info = ServiceInfo {
+        port,
+        pid: std::process::id(),
+    };
+    let json = serde_json::to_vec(&info).map_err(std::io::Error::other)?;
+    paths::write_private(&paths::service_json_path(home), &json)?;
+
+    let (store, bus) = store_thread::start(paths::db_path(home), config.hooks).await?;
+    spawn_timer(store.clone(), config.sweep, "lease_sweep", |s| {
+        let expired = s.expire_leases(now_ms())?;
+        if expired > 0 {
+            tracing::info!(expired, "leases expired");
+        }
+        Ok(())
+    });
+    spawn_timer(store.clone(), PRUNE_INTERVAL, "prune", |s| {
+        let pruned = s.prune(now_ms())?;
+        if pruned > 0 {
+            tracing::info!(pruned, "finished answers pruned");
+        }
+        Ok(())
+    });
+
+    let auth = Arc::new(auth::Auth {
+        uid: auth::own_uid(),
+        token,
+    });
+    let state = agent_api::AppState { store, bus };
+    let socket_app =
+        agent_api::socket_router(state, auth).into_make_service_with_connect_info::<auth::Peer>();
+    let tcp_app = agent_api::tcp_router();
+    tracing::info!(port, pid = info.pid, "service started");
+    tokio::try_join!(async { axum::serve(unix, socket_app).await }, async {
+        axum::serve(tcp, tcp_app).await
+    },)?;
+    Ok(())
+}
+
+/// Removes a socket left by an earlier run. Only a socket is removed; the
+/// lock is held, so no live service is using it.
+fn remove_stale_socket(socket: &Path) -> Result<(), Error> {
+    match fs::symlink_metadata(socket) {
+        Ok(meta) if meta.file_type().is_socket() => Ok(fs::remove_file(socket)?),
+        Ok(_) => Err(Error::Io(std::io::Error::new(
+            std::io::ErrorKind::AlreadyExists,
+            "the socket path is taken by something that is not a socket",
+        ))),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Runs `job` on the store thread every `every`, starting now. A failure is
+/// logged by code and the timer carries on.
+fn spawn_timer(
+    store: StoreHandle,
+    every: Duration,
+    name: &'static str,
+    job: fn(&ao_core::Store) -> Result<(), Error>,
+) {
+    tokio::spawn(async move {
+        let mut ticks = tokio::time::interval(every);
+        ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            ticks.tick().await;
+            if let Err(e) = store.run(job).await {
+                tracing::error!(job = name, code = e.code(), "store job failed");
+            }
+        }
+    });
+}

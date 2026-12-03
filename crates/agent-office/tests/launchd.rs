@@ -1,0 +1,594 @@
+//! `service install`, `uninstall` and `status`.
+//!
+//! These tests never call `launchctl` and never write under the real
+//! `~/Library` or `~/.local/bin`: the plist is checked through the pure
+//! `render_plist`, install and uninstall run against target paths in a
+//! temporary folder with a fake `launchctl`, and `status` runs on a
+//! temporary home.
+
+mod common;
+
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::fs;
+use std::io::Read;
+use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::os::unix::net::UnixListener;
+use std::path::{Path, PathBuf};
+use std::process::Command as StdCommand;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use agent_office::launchd::{self, Launchctl, LaunchctlError, LinkOutcome, Targets};
+use agent_office::paths;
+use agent_office::service::lock;
+use assert_cmd::Command;
+use common::{Service, short_tmp};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+const BIN: &str = env!("CARGO_BIN_EXE_agent-office");
+
+// ---------------------------------------------------------------------------
+// The plist
+
+#[test]
+fn plist_has_label_runatload_keepalive_throttle_and_logs() {
+    let home = Path::new("/home/a & b/agent-office");
+    let logs = Path::new("/logs/agent-office");
+    let plist = launchd::render_plist(home, logs);
+
+    // Plain text checks, including XML escaping of the home.
+    assert!(plist.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
+    assert!(plist.contains("<string>local.agent-office</string>"));
+    assert!(plist.contains("<string>/home/a &amp; b/agent-office/bin/agent-office</string>"));
+    assert!(!plist.contains("a & b"));
+
+    // Structural checks: let macOS parse it.
+    let tmp = TempDir::new().unwrap();
+    let file = tmp.path().join("local.agent-office.plist");
+    fs::write(&file, &plist).unwrap();
+    let out = StdCommand::new("plutil")
+        .args(["-convert", "json", "-o", "-"])
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        parsed,
+        json!({
+            "Label": "local.agent-office",
+            "ProgramArguments": [
+                "/home/a & b/agent-office/bin/agent-office",
+                "service",
+                "run",
+            ],
+            "EnvironmentVariables": {"AGENT_OFFICE_HOME": "/home/a & b/agent-office"},
+            "RunAtLoad": true,
+            "KeepAlive": true,
+            "ThrottleInterval": 10,
+            "StandardOutPath": "/logs/agent-office/service.log",
+            "StandardErrorPath": "/logs/agent-office/service.log",
+        })
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Install and uninstall, against temporary targets and a fake launchctl
+
+/// Records every call and wait; never runs `launchctl` and never sleeps.
+#[derive(Default)]
+struct FakeLaunchctl {
+    calls: Vec<String>,
+    sleeps: Vec<Duration>,
+    fail_bootout: bool,
+    /// Exit statuses for the next bootstraps to fail with, in order.
+    bootstrap_failures: VecDeque<i32>,
+    /// How many `is_loaded` checks say the job is still there.
+    loaded_checks: usize,
+}
+
+impl Launchctl for FakeLaunchctl {
+    fn bootout(&mut self) -> Result<(), LaunchctlError> {
+        self.calls.push("bootout".into());
+        if self.fail_bootout {
+            return Err(LaunchctlError {
+                exit: Some(3),
+                detail: "not loaded".into(),
+            });
+        }
+        Ok(())
+    }
+
+    fn bootstrap(&mut self, plist: &Path) -> Result<(), LaunchctlError> {
+        self.calls.push(format!("bootstrap {}", plist.display()));
+        match self.bootstrap_failures.pop_front() {
+            Some(exit) => Err(LaunchctlError {
+                exit: Some(exit),
+                detail: format!("bootstrap failed: {exit}"),
+            }),
+            None => Ok(()),
+        }
+    }
+
+    fn is_loaded(&mut self) -> bool {
+        self.calls.push("is_loaded".into());
+        if self.loaded_checks > 0 {
+            self.loaded_checks -= 1;
+            return true;
+        }
+        false
+    }
+
+    fn sleep(&mut self, wait: Duration) {
+        self.sleeps.push(wait);
+    }
+}
+
+impl FakeLaunchctl {
+    fn bootstraps(&self) -> usize {
+        self.calls
+            .iter()
+            .filter(|c| c.starts_with("bootstrap"))
+            .count()
+    }
+}
+
+struct Setup {
+    tmp: TempDir,
+    targets: Targets,
+    source: PathBuf,
+}
+
+impl Setup {
+    fn new() -> Self {
+        let tmp = TempDir::new().unwrap();
+        let user = tmp.path().join("user");
+        let targets = Targets {
+            home: user.join("Library/Application Support/agent-office"),
+            logs: user.join("Library/Logs/agent-office"),
+            launch_agents: user.join("Library/LaunchAgents"),
+            local_bin: user.join(".local/bin"),
+        };
+        let source = tmp.path().join("build/agent-office");
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(&source, b"binary v1").unwrap();
+        Self {
+            tmp,
+            targets,
+            source,
+        }
+    }
+
+    /// A `PATH` value that includes `~/.local/bin`.
+    fn path_var(&self) -> OsString {
+        std::env::join_paths([Path::new("/usr/bin"), &self.targets.local_bin]).unwrap()
+    }
+
+    fn install(&self, lc: &mut FakeLaunchctl) -> launchd::InstallReport {
+        launchd::install(&self.targets, &self.source, Some(&self.path_var()), lc).unwrap()
+    }
+}
+
+fn bin_dir_entries(t: &Targets) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(t.bin_dir())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn install_copies_binary_links_writes_plist_and_bootstraps() {
+    let s = Setup::new();
+    let t = &s.targets;
+    let mut lc = FakeLaunchctl::default();
+    let report = s.install(&mut lc);
+
+    assert_eq!(fs::read(t.binary()).unwrap(), b"binary v1");
+    assert_eq!(fs::metadata(t.binary()).unwrap().mode() & 0o777, 0o755);
+    assert_eq!(bin_dir_entries(t), ["agent-office"], "no temp file is left");
+    assert_eq!(fs::read_link(t.link()).unwrap(), t.binary());
+    assert_eq!(report.link, LinkOutcome::Created);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(
+        fs::read_to_string(t.plist()).unwrap(),
+        launchd::render_plist(&t.home, &t.logs)
+    );
+    assert!(t.logs.is_dir());
+    assert_eq!(
+        fs::metadata(&t.home).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        lc.calls,
+        [
+            "bootout".to_owned(),
+            "is_loaded".to_owned(),
+            format!("bootstrap {}", t.plist().display())
+        ]
+    );
+    assert!(lc.sleeps.is_empty());
+}
+
+#[test]
+fn install_replaces_the_binary_by_rename_never_in_place() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+
+    // A running service keeps the old file open.
+    let mut running = fs::File::open(t.binary()).unwrap();
+    let old_inode = running.metadata().unwrap().ino();
+
+    fs::write(&s.source, b"binary v2").unwrap();
+    let mut lc = FakeLaunchctl::default();
+    let report = s.install(&mut lc);
+
+    assert_eq!(fs::read(t.binary()).unwrap(), b"binary v2");
+    assert_ne!(fs::metadata(t.binary()).unwrap().ino(), old_inode);
+    let mut old = Vec::new();
+    running.read_to_end(&mut old).unwrap();
+    assert_eq!(old, b"binary v1", "the open file was not overwritten");
+    assert_eq!(bin_dir_entries(t), ["agent-office"]);
+    assert_eq!(report.link, LinkOutcome::AlreadyOurs);
+    assert_eq!(lc.bootstraps(), 1);
+}
+
+#[test]
+fn install_ignores_a_failed_bootout() {
+    let s = Setup::new();
+    let mut lc = FakeLaunchctl {
+        fail_bootout: true,
+        ..Default::default()
+    };
+    s.install(&mut lc);
+    assert_eq!(lc.bootstraps(), 1);
+}
+
+#[test]
+fn install_waits_until_the_old_job_is_gone() {
+    let s = Setup::new();
+    let mut lc = FakeLaunchctl {
+        loaded_checks: 3,
+        ..Default::default()
+    };
+    s.install(&mut lc);
+    let checks = lc.calls.iter().filter(|c| *c == "is_loaded").count();
+    assert_eq!(checks, 4, "polling stops once the job is gone");
+    assert_eq!(lc.sleeps, [launchd::UNLOAD_POLL; 3]);
+    assert!(lc.calls.last().unwrap().starts_with("bootstrap"));
+}
+
+#[test]
+fn install_stops_waiting_after_five_seconds() {
+    let s = Setup::new();
+    let mut lc = FakeLaunchctl {
+        loaded_checks: usize::MAX,
+        ..Default::default()
+    };
+    s.install(&mut lc);
+    let waited: Duration = lc.sleeps.iter().sum();
+    assert_eq!(waited, launchd::UNLOAD_WAIT);
+    assert_eq!(lc.bootstraps(), 1, "it still tries to bootstrap");
+}
+
+#[test]
+fn install_retries_a_busy_bootstrap() {
+    let s = Setup::new();
+    let mut lc = FakeLaunchctl {
+        bootstrap_failures: VecDeque::from([5, 37]),
+        ..Default::default()
+    };
+    s.install(&mut lc);
+    assert_eq!(lc.bootstraps(), 3);
+    assert_eq!(lc.sleeps, launchd::BOOTSTRAP_BACKOFF[..2]);
+}
+
+#[test]
+fn install_gives_up_after_four_bootstrap_retries() {
+    let s = Setup::new();
+    let mut lc = FakeLaunchctl {
+        bootstrap_failures: VecDeque::from([36; 5]),
+        ..Default::default()
+    };
+    let err = launchd::install(&s.targets, &s.source, Some(&s.path_var()), &mut lc).unwrap_err();
+    assert_eq!(err.code(), "io");
+    assert_eq!(lc.bootstraps(), 5);
+    assert_eq!(lc.sleeps, launchd::BOOTSTRAP_BACKOFF);
+}
+
+#[test]
+fn install_fails_at_once_on_a_bootstrap_error_not_worth_retrying() {
+    let s = Setup::new();
+    let mut lc = FakeLaunchctl {
+        bootstrap_failures: VecDeque::from([1]),
+        ..Default::default()
+    };
+    let err = launchd::install(&s.targets, &s.source, Some(&s.path_var()), &mut lc).unwrap_err();
+    assert_eq!(err.code(), "io");
+    let cause = std::error::Error::source(&err).unwrap().to_string();
+    assert!(cause.contains("bootstrap failed: 1"), "{cause}");
+    assert_eq!(lc.bootstraps(), 1);
+    assert!(lc.sleeps.is_empty());
+}
+
+#[test]
+fn install_leaves_someone_elses_link_alone_and_warns() {
+    let s = Setup::new();
+    let t = &s.targets;
+    fs::create_dir_all(&t.local_bin).unwrap();
+    let other = s.tmp.path().join("other-agent-office");
+    symlink(&other, t.link()).unwrap();
+
+    let report = s.install(&mut FakeLaunchctl::default());
+    assert_eq!(report.link, LinkOutcome::LeftAlone);
+    assert_eq!(fs::read_link(t.link()).unwrap(), other);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains(&format!("a link to {}", other.display())),
+        "{:?}",
+        report.warnings
+    );
+
+    // A regular file is left alone too.
+    fs::remove_file(t.link()).unwrap();
+    fs::write(t.link(), b"mine").unwrap();
+    let report = s.install(&mut FakeLaunchctl::default());
+    assert_eq!(report.link, LinkOutcome::LeftAlone);
+    assert_eq!(fs::read(t.link()).unwrap(), b"mine");
+}
+
+#[test]
+fn install_warns_when_local_bin_is_not_on_path() {
+    let s = Setup::new();
+    let report = launchd::install(
+        &s.targets,
+        &s.source,
+        Some(&OsString::from("/usr/bin:/bin")),
+        &mut FakeLaunchctl::default(),
+    )
+    .unwrap();
+    assert_eq!(report.link, LinkOutcome::Created);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(report.warnings[0].contains("PATH"));
+}
+
+/// Files a service leaves in its home: none of them belong to install.
+fn seed_home(t: &Targets) {
+    fs::create_dir_all(&t.home).unwrap();
+    fs::write(paths::db_path(&t.home), b"pages").unwrap();
+    fs::write(paths::service_json_path(&t.home), b"{}").unwrap();
+    fs::write(paths::lock_path(&t.home), b"").unwrap();
+}
+
+#[test]
+fn uninstall_removes_plist_link_and_bin_but_never_the_database() {
+    let s = Setup::new();
+    let t = &s.targets;
+    seed_home(t);
+    s.install(&mut FakeLaunchctl::default());
+
+    let mut lc = FakeLaunchctl {
+        fail_bootout: true,
+        ..Default::default()
+    };
+    let report = launchd::uninstall(t, &mut lc).unwrap();
+
+    assert_eq!(lc.calls, ["bootout"]);
+    assert!(lc.sleeps.is_empty());
+    assert!(!t.plist().exists());
+    assert!(fs::symlink_metadata(t.link()).is_err());
+    assert!(!t.bin_dir().exists());
+    assert_eq!(fs::read(paths::db_path(&t.home)).unwrap(), b"pages");
+    assert!(paths::service_json_path(&t.home).exists());
+    assert!(paths::lock_path(&t.home).exists());
+    assert!(t.logs.is_dir(), "logs are kept");
+    assert_eq!(
+        report.removed,
+        [t.plist(), t.link(), t.binary(), t.bin_dir()]
+    );
+    assert!(report.left_alone.is_empty());
+}
+
+#[test]
+fn uninstall_removes_only_our_files_from_bin() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    // A temp file from an install that was cut short, and someone's file.
+    let temp = t.bin_dir().join(".agent-office.4242.tmp");
+    fs::write(&temp, b"partial").unwrap();
+    let theirs = t.bin_dir().join("notes.txt");
+    fs::write(&theirs, b"keep me").unwrap();
+
+    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert!(!t.binary().exists());
+    assert!(!temp.exists());
+    assert_eq!(fs::read(&theirs).unwrap(), b"keep me");
+    assert!(
+        t.bin_dir().is_dir(),
+        "the folder stays while it holds something"
+    );
+    assert_eq!(report.removed, [t.plist(), t.link(), t.binary(), temp]);
+    assert_eq!(report.left_alone, [t.bin_dir()]);
+}
+
+#[test]
+fn uninstall_leaves_a_bin_that_is_not_a_folder() {
+    let s = Setup::new();
+    let t = &s.targets;
+    fs::create_dir_all(&t.home).unwrap();
+    let elsewhere = s.tmp.path().join("elsewhere");
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::write(elsewhere.join("agent-office"), b"not ours").unwrap();
+    symlink(&elsewhere, t.bin_dir()).unwrap();
+
+    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert_eq!(report.left_alone, [t.bin_dir()]);
+    assert_eq!(
+        fs::read(elsewhere.join("agent-office")).unwrap(),
+        b"not ours"
+    );
+}
+
+#[test]
+fn uninstall_leaves_a_link_that_points_elsewhere() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    fs::remove_file(t.link()).unwrap();
+    // Same file name, different folder.
+    let other = s.tmp.path().join("bin/agent-office");
+    symlink(&other, t.link()).unwrap();
+
+    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert_eq!(fs::read_link(t.link()).unwrap(), other);
+    assert_eq!(report.left_alone, [t.link()]);
+    assert!(!t.bin_dir().exists());
+
+    // A regular file at the link path is left alone too.
+    fs::remove_file(t.link()).unwrap();
+    fs::write(t.link(), b"mine").unwrap();
+    launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert_eq!(fs::read(t.link()).unwrap(), b"mine");
+}
+
+#[test]
+fn uninstall_removes_a_relative_link_to_our_binary() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    fs::remove_file(t.link()).unwrap();
+    // `~/.local/bin` -> `../../Library/Application Support/agent-office/bin/agent-office`
+    symlink(
+        "../../Library/Application Support/agent-office/bin/agent-office",
+        t.link(),
+    )
+    .unwrap();
+
+    launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert!(fs::symlink_metadata(t.link()).is_err());
+}
+
+#[test]
+fn uninstall_with_nothing_installed_succeeds() {
+    let s = Setup::new();
+    let report = launchd::uninstall(&s.targets, &mut FakeLaunchctl::default()).unwrap();
+    assert!(report.removed.is_empty());
+    assert!(!s.targets.home.exists(), "uninstall creates nothing");
+}
+
+// ---------------------------------------------------------------------------
+// Status
+
+/// `agent-office service status` on `home`, with `HOME` pointed at a
+/// temporary folder too.
+fn status(home: &Path, ping_timeout_ms: Option<u64>) -> (Value, Duration) {
+    let fake_user = home.parent().unwrap().join("user");
+    let mut cmd = Command::new(BIN);
+    cmd.args(["service", "status"])
+        .env("AGENT_OFFICE_HOME", home)
+        .env("HOME", &fake_user)
+        .env_remove("AGENT_OFFICE_PING_TIMEOUT_MS");
+    if let Some(ms) = ping_timeout_ms {
+        cmd.env("AGENT_OFFICE_PING_TIMEOUT_MS", ms.to_string());
+    }
+    let started = Instant::now();
+    let out = cmd.output().unwrap();
+    let took = started.elapsed();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let line = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(line.lines().count(), 1, "{line}");
+    (serde_json::from_str(&line).unwrap(), took)
+}
+
+#[test]
+fn status_without_lock_holder_is_not_running() {
+    let tmp = short_tmp();
+    let home = tmp.path().join("h");
+
+    // No home at all.
+    let (reply, _) = status(&home, None);
+    assert_eq!(reply, json!({"state": "not running", "pid": null}));
+    assert!(!home.exists(), "status creates nothing");
+
+    // A stale service.json whose pid now belongs to a live process (this
+    // test), and a lock file nobody holds.
+    fs::create_dir_all(&home).unwrap();
+    let stale = json!({"port": 1, "pid": std::process::id()});
+    fs::write(paths::service_json_path(&home), stale.to_string()).unwrap();
+    fs::write(paths::lock_path(&home), b"").unwrap();
+    let (reply, _) = status(&home, None);
+    assert_eq!(reply, json!({"state": "not running", "pid": null}));
+
+    // Status only peeked: a service can still take the lock.
+    drop(lock::acquire(&paths::lock_path(&home)).unwrap());
+}
+
+#[test]
+fn status_with_lock_and_ping_ok_is_running() {
+    let svc = Service::start();
+    let (reply, _) = status(&svc.home, None);
+    assert_eq!(reply, json!({"state": "running", "pid": svc.pid()}));
+}
+
+/// A home whose lock is held by this test and whose socket accepts
+/// connections but never replies, like a service that has stalled.
+struct StalledService {
+    _tmp: TempDir,
+    home: PathBuf,
+    _lock: lock::ServiceLock,
+}
+
+impl StalledService {
+    fn new(with_socket: bool) -> Self {
+        let tmp = short_tmp();
+        let home = tmp.path().join("h");
+        fs::create_dir_all(&home).unwrap();
+        let held = lock::acquire(&paths::lock_path(&home)).unwrap();
+        let info = json!({"port": 1, "pid": 4242});
+        fs::write(paths::service_json_path(&home), info.to_string()).unwrap();
+        if with_socket {
+            fs::write(paths::token_path(&home), "token").unwrap();
+            let listener = UnixListener::bind(paths::socket_path(&home).unwrap()).unwrap();
+            thread::spawn(move || {
+                let mut open = Vec::new();
+                for stream in listener.incoming() {
+                    open.push(stream);
+                }
+            });
+        }
+        Self {
+            _tmp: tmp,
+            home,
+            _lock: held,
+        }
+    }
+}
+
+#[test]
+fn status_with_lock_and_slow_ping_is_running_slow() {
+    let stalled = StalledService::new(true);
+    let (reply, took) = status(&stalled.home, Some(300));
+    assert_eq!(reply, json!({"state": "running (slow)", "pid": 4242}));
+    assert!(took >= Duration::from_millis(300), "{took:?}");
+    assert!(took < Duration::from_secs(8), "{took:?}");
+}
+
+#[test]
+fn status_with_lock_but_no_socket_is_never_not_running() {
+    let stalled = StalledService::new(false);
+    let (reply, _) = status(&stalled.home, Some(300));
+    assert_eq!(reply, json!({"state": "running (slow)", "pid": 4242}));
+}

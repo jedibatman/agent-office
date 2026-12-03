@@ -1,0 +1,60 @@
+{
+  "type": "draft",
+  "title": "Push and Open the PR",
+  "data": {
+    "item": {
+      "name": "Lab-02 trace sampling",
+      "url": "https://example.com/"
+    },
+    "summary": "Approving the PR description pushes `feat/11457-trace-sampling` and opens a PR into `trunk`. Approving the Slack text only approves the wording; the question below says whether to create the draft.",
+    "drafts": [
+      {
+        "id": "pr",
+        "target": "PR Description",
+        "name": "Lower Trace Sampling on Lab-02",
+        "limit": 4000,
+        "text": "## Summary\n\nDrops lab-02 head sampling from 100% to 10%.\n\n## Before merge\n\n- None\n\n## After merge\n\n- Read back the collector config on lab-02"
+      },
+      {
+        "id": "slack",
+        "target": "Slack Draft · #platform",
+        "name": "Heads-Up to Systematic",
+        "text": "Heads up: lab-02 trace sampling drops to 10% after today's merge. Shout if that hurts any dashboards.",
+        "why": "Created as a draft only; you send it."
+      }
+    ],
+    "questions": [
+      {
+        "id": "pr-mode",
+        "title": "Open the PR As",
+        "options": [
+          {
+            "id": "ready",
+            "name": "Ready",
+            "recommended": true,
+            "summary": "No auto-complete."
+          },
+          {
+            "id": "draft",
+            "name": "Draft"
+          }
+        ]
+      },
+      {
+        "id": "slack",
+        "title": "Slack Draft",
+        "options": [
+          {
+            "id": "create",
+            "name": "Create It for Me",
+            "summary": "Saved as a draft; you send it."
+          },
+          {
+            "id": "self",
+            "name": "I'll Send It Myself"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "type": "work",
+  "title": "Work Status",
+  "data": {
+    "summary": "Everything agents are working on for the team's projects. Each session updates its own row."
+  },
+  "state": {
+    "items": {
+      "11791": {
+        "name": "Visitor sign-in rollout",
+        "url": "https://example.com/",
+        "repo": "infra-deploy",
+        "stage": "Planning",
+        "waitingOn": "you",
+        "next": "Review the plan and its two decisions.",
+        "pageUrl": "http://127.0.0.1:4790/p/11791-plan",
+        "updated": "2026-12-02T15:40:00Z"
+      },
+      "11457": {
+        "name": "Lab-02 trace sampling",
+        "url": "https://example.com/",
+        "repo": "infra-deploy",
+        "stage": "In Review",
+        "pr": {
+          "name": "Lower Trace Sampling on Lab-02",
+          "url": "https://example.com/"
+        },
+        "waitingOn": "CI",
+        "next": "Merge once policies pass.",
+        "updated": "2026-12-02T14:05:00Z"
+      },
+      "11394": {
+        "name": "Retire CloudConsole",
+        "url": "https://example.com/",
+        "repo": "infra-deploy",
+        "stage": "Implementing",
+        "next": "Adversarial review, tier T1.",
+        "updated": "2026-11-29T10:00:00Z"
+      },
+      "11748": {
+        "name": "PTP grandmaster start gate",
+        "url": "https://example.com/",
+        "repo": "infra-deploy",
+        "stage": "Closed",
+        "next": "Done.",
+        "updated": "2026-12-01T21:00:00Z"
+      }
+    }
+  }
+}

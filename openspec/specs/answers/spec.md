@@ -1,0 +1,222 @@
+# answers Specification
+
+## Purpose
+
+Carries your answers, typed messages and report comments back to the asking session: held until claimed, fenced so each is taken exactly once, refused when stale, and never lost when a claimer dies.
+
+## Requirements
+
+### Requirement: Answer Kinds and Payloads
+An answer SHALL have a kind: `Answer`, `Message` or `Comment`. An `Answer` payload SHALL match its page type: options `{answers, other?, note?}`, decisions `{decisions{askId: {choice, note?}}}`, plan `{answers, other?, verdict, note?}`, draft `{answers?, other?, drafts{draftId: {verdict, edited, text?, note?}}}`, or fail with `InvalidData{path}`.
+
+#### Scenario: Payload that does not match the type (`rejects_payload_that_does_not_match_type`)
+- **WHEN** an `Answer` is submitted to a decisions page with a payload missing `decisions`
+- **THEN** the submit fails with `InvalidData` naming the path and nothing is stored
+
+#### Scenario: Plan and draft verdicts are limited (`rejects_verdict_outside_allowed_values`)
+- **WHEN** a plan answer's verdict is not `approve` or `changes`, or a draft's verdict is not `approve`, `change` or `skip`
+- **THEN** the submit fails with `InvalidData` naming the path
+
+### Requirement: Kinds Allowed per Page Type
+An `Answer`-kind submit to a checks, work or report page SHALL be refused with `InvalidData{path:"kind"}`. A `Comment`-kind submit to any page other than a report SHALL be refused with `InvalidData{path:"kind"}`. A `Message` SHALL be accepted on any page type.
+
+#### Scenario: Answer to a checks page (`answer_kind_to_checks_page_is_refused`)
+- **WHEN** an `Answer`-kind submit targets a checks page
+- **THEN** it fails with `InvalidData{path:"kind"}`
+
+#### Scenario: Comment outside a report (`comment_kind_only_on_report_pages`)
+- **WHEN** a `Comment`-kind submit targets an options page
+- **THEN** it fails with `InvalidData{path:"kind"}`, while the same comment on a report page is accepted
+
+### Requirement: Messages and Comments
+A `Message` SHALL carry `{text}` of at most 4,000 characters. A `Comment` SHALL carry `{text}` of at most 4,000 characters and an anchor `{start, end, quote}`: character offsets into the report's text content plus the quoted text, at most 500 characters.
+
+#### Scenario: Message over 4,000 characters (`message_over_4000_chars_rejected`)
+- **WHEN** a message longer than 4,000 characters is submitted
+- **THEN** it is refused and nothing is stored
+
+#### Scenario: Comment quote over 500 characters (`comment_quote_over_500_chars_rejected`)
+- **WHEN** a comment's anchor quote is longer than 500 characters
+- **THEN** it is refused and nothing is stored
+
+### Requirement: Answer Checks Against the Answered Version
+An `Answer` SHALL be checked against the version it answers, failing with `InvalidData{path}`: question, ask and draft ids exist in it; a decision's `choice` is one of the ask's `choices` (default Approve, Reject, Defer); `other` text only where the question's `other` isn't false; a `note` on an options page only where the page's `allowNote` isn't false, else `InvalidData{path:"note"}` (owner decision 12/3/2026); non-optional questions answered unless the page sets `allowPartial`.
+
+#### Scenario: Unknown id (`answer_ids_must_exist_in_current_version`)
+- **WHEN** an options answer names a question id or option id that is not in the current version
+- **THEN** it fails with `InvalidData` naming the path
+
+#### Scenario: Choice not offered (`decision_choice_must_be_listed`)
+- **WHEN** a decisions answer gives a `choice` that is not in the ask's `choices`
+- **THEN** it fails with `InvalidData` naming the path
+
+#### Scenario: Other text not allowed (`other_refused_when_question_disallows_it`)
+- **WHEN** an answer gives `other` text for a question whose `other` is false
+- **THEN** it fails with `InvalidData` naming the path
+
+#### Scenario: Note not allowed (`note_refused_when_page_disallows_it`)
+- **WHEN** an options answer carries a `note` and the page sets `allowNote` to false
+- **THEN** it fails with `InvalidData{path:"note"}` and nothing is stored, while the same answer without a note is accepted
+
+#### Scenario: Required question left out (`unanswered_required_question_refused_unless_allow_partial`)
+- **WHEN** an answer leaves out a question that isn't optional, or an ask, on a page without `allowPartial`
+- **THEN** it fails with `InvalidData` naming the path, and the same answer is accepted when the page sets `allowPartial`
+
+### Requirement: Answer Data Size Limit
+Answer data SHALL be at most 32 KiB; larger data SHALL be refused with `TooLarge`.
+
+#### Scenario: Answer over 32 KiB (`answer_over_32_kib_rejected`)
+- **WHEN** an answer with more than 32 KiB of data is submitted
+- **THEN** it fails with `TooLarge` and nothing is stored
+
+### Requirement: Submit Rule Order
+Submit SHALL check, in order: (1) client-id dedupe, (2) size limits, (3) version, (4) payload shape; then (5) the service sets `made_ms`. The time an answer was made SHALL always be set by the service, never the caller.
+
+#### Scenario: Dedupe is checked before staleness (`resubmit_identical_returns_same_id_even_after_republish`)
+- **WHEN** an identical answer with the same client id is resubmitted after the page has moved to a new version
+- **THEN** the existing answer id is returned rather than `StaleVersion`
+
+### Requirement: Client-Id Dedupe
+A submit whose `(page, client_id)` already exists with identical kind, version, data and anchor SHALL return the existing answer id. If any of those differ, it SHALL fail with `ClientIdReused`.
+
+#### Scenario: Different payload under a used client id (`resubmit_different_payload_is_client_id_reused`)
+- **WHEN** a submit reuses a client id for that page with different data
+- **THEN** it fails with `ClientIdReused`
+
+### Requirement: Stale Answers Are Refused
+An `Answer` SHALL match the page's current version or fail with `StaleVersion{current}`. A `Message` or `Comment` SHALL be accepted against any version that still exists and keep that version; if that version has been pruned it SHALL fail with `VersionGone`.
+
+#### Scenario: Answer to an old version (`submit_answer_to_old_version_is_stale`)
+- **WHEN** an `Answer` names version 1 of a page now at version 2
+- **THEN** it fails with `StaleVersion` carrying the current version 2
+
+#### Scenario: Message to an old version (`message_to_old_version_is_accepted`)
+- **WHEN** a `Message` names an older version that still exists
+- **THEN** it is accepted and keeps that version
+
+#### Scenario: Message to a pruned version (`message_to_pruned_version_is_version_gone`)
+- **WHEN** a `Message` or `Comment` names a version that has been pruned
+- **THEN** it fails with `VersionGone`
+
+### Requirement: Answer Lifecycle and Transition Table
+Answers SHALL move Held → Claimed → Taken, or to SetAside, exactly as in the transition table in `design.md` (D3). Any operation not listed SHALL fail with `BadTransition`. SetAside SHALL be final.
+
+#### Scenario: Every cell of the table (`transition_table`)
+- **WHEN** each operation (claim, renew, ack, release, set_aside, lease expiry) is applied to an answer in each status (Held, Claimed with a matching token, Claimed with a different token, Taken, SetAside)
+- **THEN** the outcome matches the table cell exactly
+
+#### Scenario: Ack of a taken answer is idempotent (`transition_table`)
+- **WHEN** a Taken answer is acked again
+- **THEN** nothing changes and the ack succeeds
+
+#### Scenario: Set-aside of a taken answer (`transition_table`)
+- **WHEN** a Taken answer is set aside
+- **THEN** it fails with `BadTransition`
+
+### Requirement: Claims Are Fenced by Tokens
+A claim SHALL move Held answers to Claimed, each with its own 128-bit random lowercase-hex token and a lease of 30 s. Renew, ack and release SHALL succeed only with the matching token; otherwise they SHALL fail with `LeaseLost`.
+
+#### Scenario: Late ack after a reclaim (`late_ack_after_reclaim_is_refused`)
+- **WHEN** a claim's lease expires, another claimer claims the answer, and the first claimer then acks with its old token
+- **THEN** the late ack fails with `LeaseLost` and the answer stays with the new claimer
+
+#### Scenario: Stale release does not free a new claim (`stale_release_does_not_free_new_claim`)
+- **WHEN** an old claimer releases with a token that no longer matches
+- **THEN** the release fails with `LeaseLost` and the current claim stays in place
+
+#### Scenario: Renew extends the lease (`renew_extends_lease`)
+- **WHEN** the current claimer renews with its token before the lease ends
+- **THEN** the lease is extended
+
+### Requirement: Claim Order and Session Scope
+A claim SHALL return at most the requested number of Held answers for pages the session owns, in delivery order (`seq`).
+
+#### Scenario: Claims come back in delivery order (`claim_orders_by_seq`)
+- **WHEN** several answers are held for one session and it claims them
+- **THEN** they are returned in the order they were submitted
+
+### Requirement: Lease Expiry
+A lease sweep SHALL run every 5 s and return Claimed answers whose lease has ended to Held, with the token cleared. Taken and SetAside answers SHALL be unaffected.
+
+#### Scenario: Expired lease returns to Held (`expired_lease_returns_to_held`)
+- **WHEN** a claimed answer's 30 s lease passes without renew or ack
+- **THEN** the next sweep makes it Held again with no token
+
+### Requirement: Batch Operations Apply Per Item
+Renew, ack, release and set-aside SHALL accept a batch and apply each item on its own; one failure SHALL never roll back the others, and the result SHALL report each item's outcome.
+
+#### Scenario: One lost lease in a batch ack (`batch_ack_with_one_lost_lease_acks_the_rest`)
+- **WHEN** a batch ack has one item whose lease was lost
+- **THEN** that item reports `LeaseLost` and every other item is Taken
+
+### Requirement: Set-Aside
+Set-aside SHALL mark Held or Claimed answers as SetAside with a reason and time. They SHALL be marked, not deleted, and never delivered again.
+
+#### Scenario: Held answer set aside (`transition_table`)
+- **WHEN** a Held answer is set aside with a reason
+- **THEN** it is SetAside with that reason and time, and later claims never return it
+
+### Requirement: Take-Over Repoints Answers
+When a page is taken over by another session, its Held answers SHALL belong to the new session at once. Answers the old session has already claimed SHALL stay its claims, and its ack with the claim token SHALL stay valid, until they are acked or their lease expires; an expired one SHALL return to Held under the new session. Every answer is still used once.
+
+#### Scenario: Held answers follow the page (`takeover_repoints_held_answers`)
+- **WHEN** session B takes over a page with answers held for session A
+- **THEN** B's claim returns them and A's does not
+
+#### Scenario: Claimed answers stay with the old claim (`takeover_repoints_held_answers`)
+- **WHEN** session B takes over a page with an answer session A has claimed
+- **THEN** B's claim does not return it, A's ack with its token takes it, and if A's lease expires instead, it returns to Held and B's claim returns it
+
+### Requirement: Unattended Run Claim Filter
+While the session has an open run (no end time), a claim SHALL return only answers where the page's confirmed version is its current version, the answer is person-made, and it was made after the confirmation and after the last Stop. Others SHALL stay Held. At startup, open runs SHALL be closed with outcome `service-restarted`.
+
+#### Scenario: Open run filters the claim (`open_run_filters_claim_to_confirmed_person_made_answers`)
+- **WHEN** a session has an open run and holds both confirmed person-made answers and other answers
+- **THEN** the claim returns only the confirmed person-made answers made after confirmation and the last Stop, and the rest stay Held
+
+#### Scenario: Closing open runs lifts the filter (`close_open_runs_lifts_the_filter`)
+- **WHEN** the service closes open runs at startup with outcome `service-restarted`
+- **THEN** the next claim for that session is no longer filtered
+
+### Requirement: Waiting on You
+Waiting on You SHALL list pages of type options, decisions, plan or draft whose state is not closed and whose current version has no person-made `Answer`-kind answer that is Held, Claimed or Taken. Messages, comments, agent-made answers and set-aside answers SHALL NOT count (set-aside: owner decision 12/3/2026).
+
+#### Scenario: What counts (`waiting_on_you_ignores_messages_closed_pages_and_nonquestion_types`)
+- **WHEN** pages exist that are closed, are checks, work or report, have only messages, or have only agent-made answers
+- **THEN** closed pages and non-question types are not listed, and pages with only messages or agent-made answers are still listed
+
+#### Scenario: Set-aside answers don't count (`set_aside_answer_keeps_page_waiting`)
+- **WHEN** a page's only person-made `Answer` has been set aside
+- **THEN** the page is still listed, while a Held, Claimed or Taken person-made answer takes it off
+
+### Requirement: Held Count
+The service SHALL report, per session, how many answers are Held (Claimed answers do not count).
+
+#### Scenario: Claimed answers are not counted (`held_count_ignores_claimed`)
+- **WHEN** a session has three Held answers and claims one
+- **THEN** its held count is two
+
+### Requirement: Held Summary
+The service SHALL report, per session, the held count together with the ids of the pages that have Held answers.
+
+#### Scenario: Pages with held answers (`held_summary_lists_pages_with_held_answers`)
+- **WHEN** a session has Held answers on two pages and only Taken answers on a third
+- **THEN** the summary's count covers the Held answers and its pages are the first two
+
+### Requirement: Answers for a Page
+The store SHALL list every answer of a page with its kind, version, data, anchor, time made, whether a person made it, and its status (and set-aside reason), never its claim token.
+
+#### Scenario: Every status shown (`answers_for_page_lists_every_status`)
+- **WHEN** a page has Held, Claimed, Taken and SetAside answers
+- **THEN** all four are listed with their statuses and no claim token
+
+### Requirement: Retention
+Taken and SetAside answers SHALL be kept for 7 days, then pruned; pruning SHALL run hourly and never remove Held or Claimed answers. Pruning old page versions SHALL never delete answers. A Taken, person-made `Answer` to its page's current version SHALL be kept past 7 days, because it keeps the page off Waiting on You; it SHALL be pruned once a newer version is published (decided 12/3/2026, to preserve the Waiting on You rule).
+
+#### Scenario: Only old finished answers go (`prune_removes_only_old_taken_and_set_aside`)
+- **WHEN** prune runs with Taken and SetAside answers older and newer than 7 days, plus Held and Claimed answers
+- **THEN** only the Taken and SetAside answers older than 7 days are removed
+
+#### Scenario: The answer Waiting on You needs is kept (`prune_keeps_answer_that_keeps_page_off_waiting_on_you`)
+- **WHEN** prune runs and the only person-made `Answer` to a page's current version is Taken and older than 7 days
+- **THEN** it is kept and the page stays off Waiting on You; after a newer version is published, the next prune removes it
