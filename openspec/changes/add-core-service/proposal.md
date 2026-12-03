@@ -37,5 +37,5 @@ None.
 - **New code:** `Cargo.toml`, `rust-toolchain.toml`, `crates/ao-core/`, `crates/agent-office/` (see `design.md`, File Structure).
 - **Dependencies:** Rust (stable, edition 2024) with tokio, axum 0.8, rusqlite (bundled), serde/serde_json, clap 4, ulid, time, tracing, fs4 (file locks) and subtle (constant-time compare); `assert_cmd` for CLI tests.
 - **System:** a per-user LaunchAgent `~/Library/LaunchAgents/local.agent-office.plist`, data under `~/Library/Application Support/agent-office/`, logs under `~/Library/Logs/agent-office/`, a symlink at `~/.local/bin/agent-office`.
-- **Open owner decision:** the socket token lives in an owner-only 0600 file rather than the Keychain (the design doc says secrets go in the Keychain). This is awaiting owner sign-off; see `design.md`, Socket Authentication.
+- **Owner decision (12/3/2026):** the socket token lives in an owner-only 0600 file rather than the Keychain (the design doc says secrets go in the Keychain); see `design.md`, Socket Authentication.
 - **Unblocks:** M2 (browser UI), M3 (plugin, together with M0) and M4 (unattended reopen).

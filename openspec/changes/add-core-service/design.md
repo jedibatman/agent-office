@@ -371,11 +371,11 @@ Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `
 - The store runs on one `std::thread`, and requests reach it over an mpsc channel with oneshot replies.
 - Test-only hooks (hold the store thread; fail the next store call with an internal error) are switched on by the hidden environment variable `AGENT_OFFICE_TEST_HOOKS=1`, and only in debug builds. `cfg(test)` doesn't reach the binary that integration tests spawn. The hook code is compiled only under `cfg(debug_assertions)`, so a release binary has no hook to switch on.
 
-**Socket authentication (decision with an open sign-off).**
+**Socket authentication.**
 - Two checks on every socket request: the peer's user id must match (`getpeereid`), and the `X-Agent-Office-Token` header must match `<home>/socket-token`, compared in constant time (subtle).
 - The token is per start: rewritten on every start, written to a temp file and renamed, mode 0600, inside the 0700 home. The socket file is mode 0600.
 - Nothing secret ever appears on a command line; the CLI reads the token from the file.
-- **Deviation from the design doc, awaiting owner sign-off: owner-only 0600 file vs Keychain.** The design doc's Security section says secrets are stored in the macOS Keychain. M1 keeps the socket token in an owner-only 0600 file instead, because it is rewritten on every start and is not a long-lived secret. Reviewer rounds 2–4 left this open for the owner. Until the owner signs off, implement the 0600 file and keep this note. Archiving this change waits on the sign-off.
+- **Deviation from the design doc, signed off by the owner on 12/3/2026: owner-only 0600 file, not the Keychain.** The design doc's Security section says secrets are stored in the macOS Keychain. M1 keeps the socket token in an owner-only 0600 file instead, because it is rewritten on every start and is not a long-lived secret, and Keychain prompts after unsigned updates would break hooks that run constantly.
 
 ### D6. CLI (Task 6)
 
@@ -439,7 +439,7 @@ Task 4 modifies `store.rs` (from Task 2) to add the bus, adds `(boot, seq)` to `
 - [Huge, deep or malformed agent data] → depth and node checks before typed parsing; one transaction per call (Review Focus 3).
 - [Heavy load makes the service look dead] → lock-based liveness, `/healthz` and `/ping` off the store thread (Review Focus 4).
 - [Deep `AGENT_OFFICE_HOME` breaks the socket path] → `SocketPathTooLong{len, max: 103}` (Review Focus 5).
-- [Socket token in a file, not the Keychain] → owner-only 0600 file, rewritten each start; awaiting owner sign-off (D5).
+- [Socket token in a file, not the Keychain] → owner-only 0600 file, rewritten each start; owner signed off 12/3/2026 (D5).
 - [Schema decided before M2–M4 exist] → the schema includes their tables and columns now, so M2 and M4 need no migration; M3 adds a sessions route and may add turn tracking.
 - [Install overwrites a running binary] → copy to a temp file in the target folder, then rename (D7).
 - [Uninstall deletes your data] → it removes only the plist, our own symlink and `<home>/bin`; never the database (D7).
@@ -450,7 +450,6 @@ New install; no existing data. `agent-office service install` is idempotent and 
 
 ## Open Questions
 
-- Owner sign-off on the socket token file (owner-only 0600 file vs Keychain). See D5. Implementation proceeds with the file unless the owner chooses otherwise.
 
 ## Execution Note
 

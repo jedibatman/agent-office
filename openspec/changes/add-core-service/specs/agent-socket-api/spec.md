@@ -14,7 +14,7 @@ Every socket request SHALL come from a peer with the same user id as the service
 - **THEN** the request gets 401
 
 ### Requirement: Per-Start Socket Token
-Every socket request SHALL carry the `X-Agent-Office-Token` header matching `<home>/socket-token`, compared in constant time, or get 401. The token SHALL be new on every start, written to a temp file and renamed, mode 0600. Nothing secret SHALL appear on a command line. Storing it in a file rather than the Keychain is pending owner sign-off.
+Every socket request SHALL carry the `X-Agent-Office-Token` header matching `<home>/socket-token`, compared in constant time, or get 401. The token SHALL be new on every start, written to a temp file and renamed, mode 0600. Nothing secret SHALL appear on a command line.
 
 #### Scenario: No token (`request_without_token_is_401`)
 - **WHEN** a request has no `X-Agent-Office-Token` header

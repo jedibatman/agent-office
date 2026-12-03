@@ -77,5 +77,4 @@ Review tier: T3 for the integration review of the whole change (it includes sche
 
 ## Workflow Follow-Up
 
-- Record the owner's sign-off on the socket token file (owner-only 0600 file vs Keychain) in `design.md` D5 and the Review Record.
-- Archive this change after review and only after that sign-off; its specs become the main specs.
+- Archive this change after review (the owner signed off on the token file on 12/3/2026); its specs become the main specs.
