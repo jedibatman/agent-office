@@ -109,6 +109,7 @@ fn open_creates_schema_v1() {
                 ("taken_ms", I, false, 0),
                 ("set_aside_ms", I, false, 0),
                 ("set_aside_reason", T, false, 0),
+                ("on_requested", I, true, 0),
             ],
         ),
         (
@@ -719,7 +720,7 @@ fn readme_rollback_restores_v3_schema() {
         readme.contains(rollback),
         "the README's rollback differs from tests/fixtures/rollback_v4.sql"
     );
-    const TABLES: [&str; 3] = ["pages", "sessions", "runs"];
+    const TABLES: [&str; 4] = ["pages", "sessions", "runs", "answers"];
 
     let v3 = TempDir::new().unwrap();
     let want = {

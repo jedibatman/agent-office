@@ -71,10 +71,12 @@ pub(crate) enum Fenced {
 }
 
 /// The eligibility predicate for answer `a` on page `p`, with `u` the
-/// unattended setting row: the page's current version carries the request,
-/// the answer was made on that version (so the person saw the mark when
-/// they answered), by a person, after the setting's on time and after the
-/// page's last Stop. A missing on time fails it. It doesn't read whether the
+/// unattended setting row: the page's current version carries the request
+/// (a publish without it withdraws every answer on the page), the answer
+/// was made on a version that was current and requested at that moment
+/// (`on_requested`, so the person saw the mark when they answered), by a
+/// person, after the setting's on time and after the page's last Stop. A
+/// missing on time fails it. It doesn't read whether the
 /// setting is on now: that gates only the start of a run.
 ///
 /// A macro so that SQL constants (the claim here, run candidates in
@@ -83,7 +85,7 @@ pub(crate) enum Fenced {
 macro_rules! eligible_sql {
     () => {
         "(p.unattended_requested_version = p.current_version
-          AND a.version = p.current_version
+          AND a.on_requested = 1
           AND a.made_by_person = 1
           AND u.on_ms IS NOT NULL
           AND a.made_ms > u.on_ms
@@ -212,11 +214,12 @@ impl Store {
 
         // 3. Version. An Answer must answer the current version. A message
         // or comment may name any version that still exists.
-        let (page_type, current, owner): (String, u32, String) = tx
+        let (page_type, current, owner, requested): (String, u32, String, Option<u32>) = tx
             .query_row(
-                "SELECT type, current_version, session_id FROM pages WHERE id = ?1",
+                "SELECT type, current_version, session_id, unattended_requested_version
+                   FROM pages WHERE id = ?1",
                 [input.page.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?
             .ok_or(Error::NotFound)?;
@@ -242,12 +245,14 @@ impl Store {
             anchor.as_ref(),
         )?;
 
-        // 5. The service sets the time.
+        // 5. The service sets the time, and records whether the answered
+        // version is current and asks for unattended reopen right now.
+        let on_requested = input.version == current && requested == Some(current);
         let id = AnswerId(ulid::Ulid::generate());
         tx.execute(
             "INSERT INTO answers (id, page_id, version, kind, client_id, data_json, anchor_json,
-                                  made_ms, made_by_person, status)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'held')",
+                                  made_ms, made_by_person, status, on_requested)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'held', ?10)",
             params![
                 id.to_string(),
                 input.page.as_str(),
@@ -258,6 +263,7 @@ impl Store {
                 anchor_json,
                 now_ms(),
                 input.made_by_person,
+                on_requested,
             ],
         )?;
         tx.emit(Event::AnswerChanged {

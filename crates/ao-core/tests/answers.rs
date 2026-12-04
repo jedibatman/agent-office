@@ -1729,8 +1729,8 @@ fn open_run_filters_claim_to_confirmed_person_made_answers() {
     let pass_ok = at("ok", 2, STOPPED + 1, true);
     let pass_nostop = at("nostop", 1, ON + 1, true);
     let blocked = [
-        // On an older version of an eligible page: the person didn't see
-        // the request when answering (branch review, 12/4/2026).
+        // On version 1 after version 2 was published: not the current,
+        // requested version when it was made (branch review, 12/4/2026).
         at("ok", 1, STOPPED + 5, true),
         at("ok", 2, STOPPED + 2, false),   // agent-made
         at("ok", 2, ON - 1, true),         // before turn-on

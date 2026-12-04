@@ -410,6 +410,30 @@ fn run_takes_eight_and_leaves_the_rest_held() {
 }
 
 #[test]
+fn run_republish_keeps_the_rest_eligible() {
+    let rig = Rig::new(&[]);
+    rig.mode("sleep 1");
+    rig.block();
+    let ids: Vec<String> = (0..10).map(|i| rig.answer(&format!("c{i}"))).collect();
+    rig.unblock();
+    rig.wait_started(1, START);
+    // The run shows its result on the page, asking again.
+    rig.publish(PAGE, "A Page", true);
+    rig.mode("exit0");
+    let first = rig.wait_closed(1, CLOSE);
+    assert_eq!(first.answers.len(), 8);
+    // The two left over were made on a version that asked: a second run
+    // takes them once the gap has passed.
+    let second = rig.wait_closed(2, CLOSE);
+    let rest: Vec<&String> = ids
+        .iter()
+        .filter(|id| !first.answers.contains(id))
+        .collect();
+    assert_eq!(second.answers.iter().collect::<Vec<_>>(), rest);
+    assert!(ids.iter().all(|id| rig.status(id).0 == "taken"));
+}
+
+#[test]
 fn run_after_failure_carries_cut_off_note() {
     let rig = Rig::new(&[]);
     rig.mode("exit1");

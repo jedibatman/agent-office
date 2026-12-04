@@ -837,3 +837,37 @@ fn answer_on_unrequested_version_stays_out_after_republish() {
     assert_eq!(ids(&opened), [seen]);
     assert_eq!(h.status(early), AnswerStatus::Held);
 }
+
+#[test]
+fn answers_made_on_a_requested_version_stay_eligible_after_republish() {
+    let h = Home::new();
+    let first = h.ready(SESSION_A, "p");
+    // Ten in all on version 1, which asked when each was made.
+    let mut all = vec![first];
+    all.extend((1..10).map(|i| h.answer("p", 1, ON + 1_000 + i, true)));
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!(ids(&opened), all[..8]);
+    // The run shows its result on the page: a republish with the request.
+    assert_eq!(h.publish("p", SESSION_A, true), 2);
+    // One the person makes mid-run, on the new version, counts too.
+    let mid_run = h.answer("p", 2, ON + 5_000, true);
+    h.store
+        .close_run(&opened.run, Some(0), RunOutcome::Done, NOW + 1)
+        .unwrap();
+    assert_eq!(h.candidates(), [SESSION_A]);
+    let next = h.open(SESSION_A, NOW + GAP).unwrap();
+    assert_eq!(ids(&next), [all[8], all[9], mid_run]);
+}
+
+#[test]
+fn republish_without_request_withdraws_answers_made_on_a_requested_version() {
+    let h = Home::new();
+    let early = h.ready(SESSION_A, "p");
+    assert_eq!(h.candidates(), [SESSION_A]);
+    assert_eq!(h.publish("p", SESSION_A, false), 2);
+    h.assert_no_run(SESSION_A);
+    assert_eq!(h.status(early), AnswerStatus::Held);
+    // Asking again on a later version brings them back.
+    assert_eq!(h.publish("p", SESSION_A, true), 3);
+    assert_eq!(h.candidates(), [SESSION_A]);
+}

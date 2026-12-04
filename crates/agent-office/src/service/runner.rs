@@ -452,7 +452,8 @@ impl RunnerHandle {
 }
 
 /// Whether an event can make a new candidate. A publish can, by asking
-/// for unattended reopen on a page that already holds answers.
+/// again for unattended reopen on a page whose answers were made on a
+/// requested version and withdrawn by a publish without the request.
 fn wakes(event: &Event) -> bool {
     matches!(
         event,
