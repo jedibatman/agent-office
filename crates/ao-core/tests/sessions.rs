@@ -169,6 +169,19 @@ fn hook_event_registers_new_session() {
         (folder.as_str(), first, last, last_hook),
         ("/work/other", NOW, NOW + 5, Some(NOW + 5))
     );
+
+    // The config dir is updated too.
+    home.store
+        .record_hook(
+            &SessionId(SESSION_A.into()),
+            Path::new("/work/other"),
+            Path::new("/work/other-config"),
+            HookEvent::StopIdle,
+            None,
+            NOW + 6,
+        )
+        .unwrap();
+    assert_eq!(home.row(SESSION_A).unwrap().1, "/work/other-config");
     assert_eq!(home.session_count(), 1);
 }
 
@@ -301,6 +314,11 @@ fn session_status_reports_pages_and_held() {
             held: 1,
         }
     );
+    // A page with nothing held still counts as owned.
+    home.publish("p2", SESSION_B);
+    let b = home.status(SESSION_B, NOW).unwrap();
+    assert_eq!((b.owns_pages, b.held), (true, 0));
+
     let wire = serde_json::to_value(Turn::Idle).unwrap();
     assert_eq!(wire, json!("idle"));
     assert_eq!(serde_json::to_value(Turn::Busy).unwrap(), json!("busy"));
