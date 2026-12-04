@@ -112,6 +112,20 @@ fn skill_covers_every_page_type() {
 }
 
 #[test]
+fn skill_covers_removing_pages() {
+    let text = skill();
+    for phrase in [
+        "agent-office delete",
+        "answers_pending",
+        "act on each answer",
+        "--force",
+        "from the browser",
+    ] {
+        assert!(text.contains(phrase), "the skill says `{phrase}`");
+    }
+}
+
+#[test]
 fn skill_states_required_rules() {
     let text = skill();
     for phrase in [

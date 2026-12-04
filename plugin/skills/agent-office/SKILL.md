@@ -77,6 +77,14 @@ Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor
 - For anything consequential (pushing, merging, posting, deleting, live or paid changes), act only on answers with `by_person: true`. `agent-office answer` never makes person-made answers.
 - When you have acted, reply on the page: set `status`, a `result` and `closed: true` for question pages, or update the steps or your row.
 
+## Remove Pages When Done
+
+A page is a place to ask one thing, not a record. Once you have acted on a page and closed it with its `result`, delete it with `agent-office delete <id>`; delete test pages when the check ends. It prints `{"id", "last_version"}`.
+
+- If it exits 3 with `answers_pending`, answers for that page haven't reached you yet. Run `agent-office take`, act on each answer (reply on the page if it asks for one), and only then delete. Never take answers just to clear the way.
+- You can delete only pages your session owns (`not_owner` otherwise). A work page needs `--force` (`protected` otherwise); use it only for a work page your own task made, never a shared one.
+- The user can delete any page from the browser, after a confirm step.
+
 ## Keep a Wait Running
 
 While you own pages, keep `agent-office wait` running in the background: start it with the Bash tool and `run_in_background: true`, never in the foreground. It takes nothing; it exits with `{"held": n}` as soon as answers are held, and that wakes you. When it exits, act on any answers the hooks just delivered, then run `agent-office take` for the rest, act, and start the wait again before ending your turn. Run one wait at a time. If the Stop hook says no wait is running, start one and end your turn. If `wait` exits with code 4, the service can't be reached: tell the user rather than restarting it in a loop.
