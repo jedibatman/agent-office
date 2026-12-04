@@ -51,6 +51,7 @@ function clearSearch(): void {
 </script>
 
 <template>
+  <h1 class="sr-only">Pages</h1>
   <p v-if="!listing" class="muted">Loading…</p>
   <template v-else>
     <ListToolbar ref="toolbar" :query="query" :can-clear="canClear" @clear="openClear" />

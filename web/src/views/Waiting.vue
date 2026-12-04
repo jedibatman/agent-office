@@ -11,6 +11,7 @@ const SECTIONS: HeldSection[] = [
 </script>
 
 <template>
+  <h1 class="sr-only">Waiting on You</h1>
   <p v-if="!listing" class="muted">Loading…</p>
   <HeldList v-else :listing="listing" :sections="SECTIONS">
     <template #empty>

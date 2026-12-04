@@ -223,6 +223,7 @@ A hands-on check against the installed service with the owner's yes for machine 
 - A notifications tray; a bell with history.
 - Phone layout beyond the current single column.
 - Agent-app filter (only one agent app exists).
+- Heading order inside page views: question, decision and draft cards use `h3`, which axe's `heading-order` rule (moderate) flags on the options page (found by the group 7 check).
 
 ## Migration Plan
 

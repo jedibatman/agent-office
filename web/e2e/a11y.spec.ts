@@ -27,11 +27,17 @@ const allSection = (page: Page) => main(page).getByRole('region', { name: 'All P
 const toastFor = (page: Page, title: string) => page.getByRole('status', { name: 'Notifications' }).locator('.toast', { hasText: title })
 const finderBox = (page: Page) => page.getByRole('combobox', { name: 'Find a page' })
 
-/** Runs axe on what `page` shows and fails on any serious or critical finding, naming each one. */
-async function check(page: Page, screen: string): Promise<void> {
+/** Rules the list screens must pass too, though axe rates them below serious. */
+const LIST_RULES = ['page-has-heading-one']
+
+/**
+ * Runs axe on what `page` shows and fails on any serious or critical
+ * finding, or any finding of a rule in `rules`, naming each one.
+ */
+async function check(page: Page, screen: string, rules: string[] = []): Promise<void> {
   const { violations } = await new AxeBuilder({ page }).analyze()
   const found = violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical' || rules.includes(v.id))
     .flatMap((v) => v.nodes.map((n) => `${v.id} (${v.impact}): ${n.target.join(' ')}`))
   expect(found, `axe findings on ${screen}`).toEqual([])
 }
@@ -61,7 +67,7 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
       await expect(allSection(page).getByRole('link', { name: t, exact: true })).toBeVisible()
     }
     await expect(allSection(page).getByText('Pinned', { exact: true })).toBeVisible()
-    await check(page, at('the page list'))
+    await check(page, at('the page list'), LIST_RULES)
 
     // A toast, held by the pointer while axe reads it.
     const title = `Question ${scheme}`
@@ -69,7 +75,7 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
     const toast = toastFor(page, title)
     await expect(toast).toBeVisible()
     await toast.hover()
-    await check(page, at('a toast'))
+    await check(page, at('a toast'), LIST_RULES)
     await toast.getByRole('button', { name: `Dismiss ${title}` }).click()
     await page.mouse.move(5, 5)
 
@@ -77,7 +83,7 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
     await main(page).getByRole('button', { name: 'Clear Closed Pages' }).click()
     const clear = main(page).getByRole('alertdialog', { name: 'Clear closed pages?' })
     await expect(clear).toBeVisible()
-    await check(page, at('the Clear Closed confirm step'))
+    await check(page, at('the Clear Closed confirm step'), LIST_RULES)
     await clear.getByRole('button', { name: 'Cancel' }).click()
     await expect(clear).toHaveCount(0)
 
@@ -85,16 +91,21 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
     await allSection(page).getByRole('button', { name: 'Delete Build Checks', exact: true }).click()
     const confirm = main(page).getByRole('alertdialog', { name: 'Delete this page?' })
     await expect(confirm).toBeVisible()
-    await check(page, at('the delete confirm step'))
+    await check(page, at('the delete confirm step'), LIST_RULES)
     await confirm.getByRole('button', { name: 'Cancel' }).click()
     await expect(confirm).toHaveCount(0)
 
     // The finder, open.
     await page.keyboard.press('ControlOrMeta+K')
     await expect(finderBox(page)).toBeFocused()
-    await check(page, at('the finder'))
+    await check(page, at('the finder'), LIST_RULES)
     await page.keyboard.press('Escape')
     await expect(finderBox(page)).toBeHidden()
+
+    // The Waiting on You view.
+    await page.goto(`${svc.origin}/waiting`)
+    await expect(main(page).getByRole('link', { name: 'Pick A Database', exact: true })).toBeVisible()
+    await check(page, at('the Waiting on You view'), LIST_RULES)
 
     // An options page.
     await page.goto(`${svc.origin}/pages/opts`)
