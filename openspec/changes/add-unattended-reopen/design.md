@@ -249,6 +249,8 @@ Run 12/4/2026 with the owner present, on macOS 27.2. **Passed**, in under the ho
 
 ## Acceptance
 
+**Baseline (group 0, 12/4/2026, after merging `origin/main` at cb6ebc0):** fmt, clippy, `cargo test --workspace`, `pnpm --dir web test` and `pnpm --dir web build` pass. Playwright needs a `cargo build` after the UI build (the service binary serves the built UI); without it all 40 tests time out at pairing, so the Acceptance Commands now include that step. With it, 39 of 40 pass on the first run; `page_load_p95_under_200ms` failed once with the machine's load average near 46 and passed twice on its own, so it is load-sensitive rather than broken. No failure is pre-existing in the code.
+
 Not run yet (task group 10).
 
 ## Open Questions

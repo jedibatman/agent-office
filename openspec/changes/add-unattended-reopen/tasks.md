@@ -6,10 +6,10 @@ Work each group test-first: write the failing tests, run them and expect FAIL, i
 
 Review tier: T1 (merge and spec re-sync, no new behaviour).
 
-- [ ] 0.1 Confirm `add-page-delete` is merged and archived on `origin/main` (`openspec list --all --json` shows it archived; `crates/ao-core/src/migrations/0003_deleted_pages.sql` exists); merge `origin/main` into this branch with one merge commit. If page delete landed with another migration number or schema version, renumber `0004` and every "version 4" in this change to follow it
-- [ ] 0.2 Compare each MODIFIED requirement in `openspec/changes/add-unattended-reopen/specs/` word for word with the merged `openspec/specs/`: each must equal the merged text plus only this change's additions (in particular `service-lifecycle` "Single Writer Store", which page delete also modified); check that `live-updates` "Change Events After Commit" is untouched by this change; fix any drift; run `openspec validate add-unattended-reopen --strict` and expect PASS
-- [ ] 0.3 Baseline: run the Acceptance Commands below; record any failure that also fails on `origin/main` as pre-existing in `design.md`
-- [ ] 0.4 Commit "Bring in page delete and re-sync the M4 deltas"
+- [x] 0.1 Confirm `add-page-delete` is merged and archived on `origin/main` (`openspec list --all --json` shows it archived; `crates/ao-core/src/migrations/0003_deleted_pages.sql` exists); merge `origin/main` into this branch with one merge commit. If page delete landed with another migration number or schema version, renumber `0004` and every "version 4" in this change to follow it
+- [x] 0.2 Compare each MODIFIED requirement in `openspec/changes/add-unattended-reopen/specs/` word for word with the merged `openspec/specs/`: each must equal the merged text plus only this change's additions (in particular `service-lifecycle` "Single Writer Store", which page delete also modified); check that `live-updates` "Change Events After Commit" is untouched by this change; fix any drift; run `openspec validate add-unattended-reopen --strict` and expect PASS
+- [x] 0.3 Baseline: run the Acceptance Commands below; record any failure that also fails on `origin/main` as pre-existing in `design.md`
+- [x] 0.4 Commit "Bring in page delete and re-sync the M4 deltas"
 
 ## 1. Notification Spike (One Hour)
 
@@ -111,6 +111,7 @@ cargo clippy --all-targets -- -D warnings
 cargo test --workspace
 pnpm --dir web test
 pnpm --dir web build
+cargo build
 pnpm --dir web exec playwright test
 macos/notifier/build.sh
 claude plugin validate plugin
