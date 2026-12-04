@@ -282,7 +282,9 @@ Run 12/4/2026 with the owner present, on macOS 27.2. **Passed**, in under the ho
 
 **Real session file.** One `~/.claude/sessions/<pid>.json` (values redacted) has the keys `pid` (integer), `sessionId` (string), `cwd`, `startedAt`, `procStart`, `version`, `peerProtocol`, `peerFeatures`, `kind`, `entrypoint`, `hostSessionId`, `pidDomain`, `asksForConvertedSkills`, `messagingSocketPath`, `name`, `nameSource`, `nameSince`, `status`, `updatedAt`, `statusUpdatedAt` and `bridgeSessionId`. `procStart` is written like `ps -o lstart=` (`Fri Dec  4 14:25:03 2026`), and `claude -p` processes write one too. The unknown-shape rule doesn't fire on today's files.
 
-**Hardware checks not run.** Whether Claude Code removes `sessions/` when no session is open, and how the clock behaves across a sleep, weren't checked: sessions stayed open throughout and the laptop didn't sleep. D3 and D4 still describe both as unverified.
+**Hardware checks not run.** Whether Claude Code removes `sessions/` when no session is open, and how the clock behaves across a sleep, weren't checked: sessions stayed open throughout and the laptop didn't sleep. D3 still lists both as to be checked on real hardware.
+
+**Cleanup (10.3).** The two test pages were deleted with `agent-office delete` (their held test answers taken first); the M3 page `m3-accept` was left alone.
 
 **Seen along the way.** In `claude -p`, an agent following the skill restarts `agent-office wait` after each answer, so the process doesn't exit until the wait is ended. This is skill wording for non-interactive use, left for later.
 
