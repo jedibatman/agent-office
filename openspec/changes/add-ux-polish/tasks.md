@@ -68,9 +68,9 @@ Review tier: T2 (holds the test of the owner's hard rule that nothing moves the 
 
 Review tier: T1 (fixes found by the check; one dev dependency).
 
-- [ ] 7.1 Add `@axe-core/playwright` to `web/package.json` devDependencies with `pnpm --dir web add -D @axe-core/playwright` (pinned exact, like the others) and commit the lockfile. Write the failing end-to-end tests in new `web/e2e/a11y.spec.ts`: `a11y_no_serious_violations_light_and_dark` (list with rows, an options page, the finder open, the delete confirm step, the Clear Closed confirm step and a toast, each in light and dark, in a context with `bypassCSP: true`), `row_actions_and_finder_work_from_keyboard`. Run the e2e steps; record what fails
-- [ ] 7.2 Fix every serious or critical finding and the keyboard gaps in the files they name (expected: `web/src/app.css` focus marks and contrast, button names, `aria-current` in `web/src/App.vue`); list each fix in the commit body. Verify the e2e steps pass
-- [ ] 7.3 Commit "Pass the accessibility check in light and dark"
+- [x] 7.1 Add `@axe-core/playwright` to `web/package.json` devDependencies with `pnpm --dir web add -D @axe-core/playwright` (pinned exact, like the others) and commit the lockfile. Write the failing end-to-end tests in new `web/e2e/a11y.spec.ts`: `a11y_no_serious_violations_light_and_dark` (list with rows, an options page, the finder open, the delete confirm step, the Clear Closed confirm step and a toast, each in light and dark, in a context with `bypassCSP: true`), `row_actions_and_finder_work_from_keyboard`. Run the e2e steps; record what fails
+- [x] 7.2 Fix every serious or critical finding and the keyboard gaps in the files they name (expected: `web/src/app.css` focus marks and contrast, button names, `aria-current` in `web/src/App.vue`); list each fix in the commit body. Verify the e2e steps pass
+- [x] 7.3 Commit "Pass the accessibility check in light and dark"
 
 ## 8. Docs, Acceptance and Archive
 
