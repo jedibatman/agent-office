@@ -166,6 +166,8 @@ A hands-on check against the installed service, with the owner's yes for the mac
 
 None. The six decisions were answered on 12/4/2026 (D1).
 
+**Plan approval:** the owner approved version p1 of the plan page on 12/4/2026, with no note. That approval covers implementing this change after M3 merges and archiving it on the branch once the branch review is clean.
+
 ## Review Record
 
 | Round | Reviewer Lane | Result | Changes Made |
