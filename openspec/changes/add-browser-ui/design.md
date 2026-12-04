@@ -264,6 +264,7 @@ export async function restart(svc: Service): Promise<void>   // stops the servic
 - `vite.config.ts` proxies `/api` to a running service for `pnpm --dir web dev` only; the dev server's own CSP is not the product's.
 - The Playwright harness builds nothing: the acceptance steps build the UI and the binary first. It runs `AO_BIN` if set, else `target/debug/agent-office`; the load-time test also runs against the release binary (`AO_BIN=target/release/agent-office`), pairing through the harness's own socket call (`POST /pair-codes` with the token file), since a release binary has no `--print`.
 - `restart` reuses the first bound port (`AGENT_OFFICE_PORT=<port>`), so the page's origin and cookie stay valid.
+- **Settled in implementation (12/3/2026).** Chosen majors, pinned exactly in `web/package.json`: Vue 3, vue-router 5, Vite 8, `@vitejs/plugin-vue` 6, TypeScript 6, vue-tsc 3, DOMPurify 3, marked 18, ulid 3, Vitest 5, jsdom 31, `@vue/test-utils` 2, `@playwright/test` 1, `@types/node` 24 (Node 24's types, for the harness and configs); pnpm 12. TypeScript 7 is the native compiler and ships no JavaScript API, and vue-tsc's Volar needs `typescript <7`, so TypeScript is the newest 6.x. Vue is 3.5.46, not 3.5.47: 3.5.47 was published the same day and is inside pnpm's minimum release age, and taking it would have meant committing an exclusion. No dependency needs an install script, so there is no `web/pnpm-workspace.yaml`.
 
 ### D7. Page Types and Safe Rendering (Task Group 6)
 
