@@ -90,9 +90,9 @@ Review tier: T2 (security-relevant controls in the UI; text still never markup).
 
 Review tier: T1 (text the agent and the owner read).
 
-- [ ] 9.1 Write the failing test `skill_covers_unattended_reopen` in `crates/agent-office/tests/plugin_files.rs`; run `cargo test -p agent-office --test plugin_files` and expect FAIL
-- [ ] 9.2 Add the "Unattended Reopen" section to `plugin/skills/agent-office/SKILL.md` as in `design.md` D8; add to `README.md` the Settings switch, what a run may do, Stop, notifications, building the notifier (`macos/notifier/build.sh` before `service install`), switching the helper on in System Settings › Notifications (macOS may not ask; see the spike) and the M4 rollback; verify `cargo test -p agent-office --test plugin_files` passes and `claude plugin validate plugin` shows no errors
-- [ ] 9.3 Commit "Document unattended reopen in the skill and README"
+- [x] 9.1 Write the failing test `skill_covers_unattended_reopen` in `crates/agent-office/tests/plugin_files.rs`; run `cargo test -p agent-office --test plugin_files` and expect FAIL
+- [x] 9.2 Add the "Unattended Reopen" section to `plugin/skills/agent-office/SKILL.md` as in `design.md` D8; add to `README.md` the Settings switch, what a run may do, Stop, notifications, building the notifier (`macos/notifier/build.sh` before `service install`), switching the helper on in System Settings › Notifications (macOS may not ask; see the spike) and the M4 rollback; verify `cargo test -p agent-office --test plugin_files` passes and `claude plugin validate plugin` shows no errors
+- [x] 9.3 Commit "Document unattended reopen in the skill and README"
 
 ## 10. Acceptance, Docs and Archive
 

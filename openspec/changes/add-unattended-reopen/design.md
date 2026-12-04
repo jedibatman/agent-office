@@ -241,7 +241,7 @@ Earlier owner decisions carried: 12/3/2026 one setting instead of per-version co
 
 ## Migration Plan
 
-`0004` adds a table, two columns and an index, and drops two always-NULL columns. One-way: an older build refuses a version-4 database. Back up first with `sqlite3 agent-office.sqlite ".backup agent-office.sqlite.pre-m4-backup"` (service stopped). To go back: stop the service and `.restore` the backup, or run through `sqlite3`: `DROP TABLE unattended_setting; ALTER TABLE pages ADD COLUMN confirmed_version INTEGER; ALTER TABLE pages ADD COLUMN confirmed_ms INTEGER; ALTER TABLE sessions DROP COLUMN path_env; DROP INDEX runs_by_session_started; ALTER TABLE runs DROP COLUMN pid; PRAGMA user_version = 3;`, then reinstall the older build and remove `<home>/AgentOfficeNotifier.app`. Never copy the database file by hand while a `-wal` file is present.
+`0004` adds a table, two columns and an index, and drops two always-NULL columns. One-way: an older build refuses a version-4 database. Back up first with `sqlite3 agent-office.sqlite ".backup agent-office.sqlite.pre-m4-backup"` (service stopped). To go back: stop the service and `.restore` the backup, or run through `sqlite3`: `BEGIN; DROP TABLE unattended_setting; ALTER TABLE pages ADD COLUMN confirmed_version INTEGER; ALTER TABLE pages ADD COLUMN confirmed_ms INTEGER; ALTER TABLE sessions DROP COLUMN path_env; DROP INDEX runs_by_session_started; ALTER TABLE runs DROP COLUMN pid; PRAGMA user_version = 3; COMMIT;` (one transaction, so a failure part-way changes nothing), then reinstall the older build and remove `<home>/AgentOfficeNotifier.app`. Never copy the database file by hand while a `-wal` file is present.
 
 ## Notification Spike
 

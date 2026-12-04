@@ -147,6 +147,22 @@ fn skill_states_required_rules() {
 }
 
 #[test]
+fn skill_covers_unattended_reopen() {
+    let text = skill();
+    for phrase in [
+        "--request-unattended",
+        "every publish",
+        "outside write",
+        "reopened",
+        "end the turn",
+        "Don't start `agent-office wait`",
+        "Don't delete pages",
+    ] {
+        assert!(text.contains(phrase), "the skill says `{phrase}`");
+    }
+}
+
+#[test]
 fn readme_gives_project_scope_install() {
     let readme = repo_file("README.md");
     for phrase in [
