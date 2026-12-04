@@ -1,11 +1,24 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView } from 'vue-router'
+import Finder from './find/Finder.vue'
 import { useListing } from './live'
 import NotPaired from './views/NotPaired.vue'
 
 const { listing, connected, unpaired } = useListing()
 const waitingCount = computed(() => listing.value?.waiting.length ?? 0)
+const finder = ref<InstanceType<typeof Finder>>()
+
+// Command-K or Ctrl-K opens the finder from any screen; nothing else does.
+// Pressed again while it is open, it does nothing.
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key.toLowerCase() !== 'k' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
+  if (!finder.value) return
+  e.preventDefault()
+  finder.value.open()
+}
+onMounted(() => window.addEventListener('keydown', onKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
@@ -23,5 +36,6 @@ const waitingCount = computed(() => listing.value?.waiting.length ?? 0)
     <main class="main">
       <RouterView />
     </main>
+    <Finder ref="finder" :listing="listing" />
   </template>
 </template>

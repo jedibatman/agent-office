@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { matches, normalise } from './match'
+import type { Listing } from '../live'
+import type { PageSummary } from '../types'
+import { FINDER_LIMIT, finderRows, matches, normalise } from './match'
 
 describe('match', () => {
   it('match_needs_every_word_ignoring_case_and_accents', () => {
@@ -23,5 +25,62 @@ describe('match', () => {
     expect(matches('', ['Plan', 'p1', 'alpha'])).toBe(true)
     expect(matches('   \t ', ['Plan', 'p1', 'alpha'])).toBe(true)
     expect(matches('', [])).toBe(true)
+  })
+})
+
+function summary(id: string, over: Partial<PageSummary> = {}): PageSummary {
+  return {
+    id,
+    page_type: 'plan',
+    title: `Page ${id}`,
+    session: 's1',
+    version: 1,
+    revision: 1,
+    closed: false,
+    created_ms: 0,
+    updated_ms: 0,
+    pinned_ms: null,
+    held: 0,
+    claimed: 0,
+    ...over,
+  }
+}
+
+function listingOf(pages: PageSummary[], waiting: string[] = []): Listing {
+  const owner = { label: 'cafe-tools', turn: 'idle' as const, last_hook_ms: null, run_open: false }
+  return { boot: 'b', seq: 1, pages, waiting, sessions: { s1: owner } }
+}
+
+const ids = (rows: { id: string }[]) => rows.map((r) => r.id)
+
+describe('finder rows', () => {
+  it('finder_rows_put_waiting_first_then_last_change', () => {
+    const l = listingOf(
+      [
+        summary('old-ask', { updated_ms: 1 }),
+        summary('b', { updated_ms: 5 }),
+        // Pins don't count in the finder.
+        summary('pinned', { updated_ms: 2, pinned_ms: 9 }),
+        summary('new-ask', { updated_ms: 3 }),
+        summary('a', { updated_ms: 5 }),
+      ],
+      ['old-ask', 'new-ask'],
+    )
+    expect(ids(finderRows(l, ''))).toEqual(['new-ask', 'old-ask', 'a', 'b', 'pinned'])
+  })
+
+  it('finder_rows_use_the_search_rule_and_limit', () => {
+    const l = listingOf([
+      summary('p1', { title: 'Crème plan', updated_ms: 2 }),
+      summary('p2', { title: 'Other', updated_ms: 1 }),
+    ])
+    expect(ids(finderRows(l, 'creme'))).toEqual(['p1'])
+    // The owner label counts as well as title and id.
+    expect(ids(finderRows(l, 'cafe p2'))).toEqual(['p2'])
+    const many = listingOf(Array.from({ length: 60 }, (_, i) => summary(`m${i}`, { updated_ms: i })))
+    const rows = finderRows(many, '')
+    expect(FINDER_LIMIT).toBe(50)
+    expect(rows).toHaveLength(50)
+    expect(rows[0]?.id).toBe('m59')
   })
 })

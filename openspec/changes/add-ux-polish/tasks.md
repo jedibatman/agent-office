@@ -52,9 +52,9 @@ Review tier: T2 (UI that deletes pages in bulk; the held list guards against mis
 
 Review tier: T2 (modal dialog, focus capture and restore over the group 3 matcher).
 
-- [ ] 5.1 Write the failing end-to-end tests in new `web/e2e/finder.spec.ts`: `finder_opens_page_from_keyboard`, `finder_escape_returns_focus`, `finder_keeps_highlight_when_list_changes` (also rests the pointer over the results and asserts their order doesn't change while a new page arrives). Run the e2e steps and expect FAIL in `finder.spec.ts` only
-- [ ] 5.2 Implement `web/src/find/Finder.vue` and its key listener in `web/src/App.vue` per `design.md` D6; verify the e2e steps pass
-- [ ] 5.3 Commit "Add the Command-K finder"
+- [x] 5.1 Write the failing end-to-end tests in new `web/e2e/finder.spec.ts`: `finder_opens_page_from_keyboard`, `finder_escape_returns_focus`, `finder_keeps_highlight_when_list_changes` (also rests the pointer over the results and asserts their order doesn't change while a new page arrives). Run the e2e steps and expect FAIL in `finder.spec.ts` only
+- [x] 5.2 Implement `web/src/find/Finder.vue` and its key listener in `web/src/App.vue` per `design.md` D6; verify the e2e steps pass
+- [x] 5.3 Commit "Add the Command-K finder"
 
 ## 6. Toasts, Agent Indicator, Made-By Line, Message Button, Try Again
 

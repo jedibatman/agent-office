@@ -754,3 +754,90 @@ button:disabled {
 .clear-result p {
   margin: 0.25rem 0;
 }
+
+/* The finder: a centred dialog with the box, the results and a hint. */
+.finder {
+  width: min(40rem, calc(100vw - 2rem));
+  margin-top: 15vh;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+.finder::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.finder-body {
+  padding: 0.75rem;
+}
+
+.finder-box {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+.finder-results {
+  max-height: 50vh;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.finder-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.5rem;
+  border-left: 3px solid transparent;
+  border-radius: 0.3rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.finder-row:hover {
+  background: var(--tag-bg);
+}
+
+.finder-row.highlighted {
+  border-left-color: var(--accent);
+  background: var(--tag-bg);
+}
+
+.finder-row.gone {
+  opacity: 0.45;
+  cursor: default;
+  text-decoration: line-through;
+}
+
+.finder-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.finder-owner,
+.finder-age,
+.finder-empty,
+.finder-hint {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.finder-empty {
+  margin: 0.5rem 0.5rem 0;
+}
+
+.finder-hint {
+  margin: 0.5rem 0 0;
+}

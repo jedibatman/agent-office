@@ -56,7 +56,7 @@ See `proposal.md` for why. Sources: the plain-language UX reference `docs/refere
   - Held list: "<n> change(s) waiting" and Show Now.
   - Clear Closed: button "Clear Closed Pages"; heading "Clear closed pages?"; "These <n> pages will be deleted. This can't be undone." (for one, "This page will be deleted. This can't be undone."; for none, "None can be deleted now."); "Kept, because an answer hasn't reached its session yet:"; buttons Delete Pages and Cancel; result "Deleted <n> pages." (for one, "Deleted 1 page.") and "<title>: not deleted (<reason>)", where `answers_pending` reads "an answer hasn't reached its session yet" and anything else its code.
   - List controls' names: search box "Search pages", selects "Filter" and "Sort", the held list's group "Pages". A pin that fails: "Not pinned (<code>)" or "Not unpinned (<code>)" in the row.
-  - Finder: placeholder "Find a page"; "No pages match."; hint "Up and Down to move, Enter to open, Esc to close".
+  - Finder: placeholder "Find a page"; "No pages match."; hint "Up and Down to move, Enter to open, Esc to close". The dialog and its box are named "Find a page", the results list "Pages"; a waiting row shows the Waiting badge.
   - Toast: "Waiting on you" and the title; buttons Open and Dismiss.
   - Read error: "The page couldn't be read (<code>)." with Try Again.
 - Clean room (CLAUDE.md): nothing from It's source, binary or repository; behaviour comes from `docs/reference/it-ux.md` only, in our own names and words.
