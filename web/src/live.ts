@@ -163,6 +163,7 @@ export function createLive(source: Source, request: Request) {
   // nothing until the next change of state.
   const connected = ref(true)
   const trackers = new Set<Tracked>()
+  const openListeners = new Set<() => void>()
   let started = false
 
   function start(): void {
@@ -176,6 +177,7 @@ export function createLive(source: Source, request: Request) {
         if (state === 'open') {
           connected.value = true
           for (const t of [...trackers]) void t.read()
+          for (const fn of [...openListeners]) fn()
         } else if (state === 'down') {
           connected.value = false
         } else {
@@ -281,7 +283,13 @@ export function createLive(source: Source, request: Request) {
     }
   }
 
-  return { useListing, usePage }
+  /** Calls `fn` each time the event stream opens (or reopens). Returns a function that stops it. */
+  function onStreamOpen(fn: () => void): () => void {
+    openListeners.add(fn)
+    return () => openListeners.delete(fn)
+  }
+
+  return { useListing, usePage, onStreamOpen }
 }
 
 const live = createLive(shareEvents, api)
@@ -290,3 +298,5 @@ const live = createLive(shareEvents, api)
 export const useListing = live.useListing
 /** One page and its answers, live. */
 export const usePage = live.usePage
+/** Runs a callback each time the event stream opens: the outbox retries then. */
+export const onStreamOpen = live.onStreamOpen

@@ -1,0 +1,124 @@
+// The outbox: answers, messages and comments on their way to the service.
+// A network error or a 5xx keeps the item and tries again with the same
+// body and client id, so the service's dedupe stores it once: after 1 s,
+// doubling to 30 s, and at once when the event stream reconnects. A success
+// or any 4xx ends it. In memory only, one outbox per tab.
+
+import { type ComputedRef, type MaybeRefOrGetter, computed, reactive, toValue } from 'vue'
+import { ApiError, api } from '../api'
+import type { AnswerKind } from '../types'
+
+/** `POST /api/pages/{id}/answers`. */
+export interface SubmitBody {
+  version: number
+  kind: AnswerKind
+  client_id: string
+  data: unknown
+  anchor?: unknown
+}
+
+export interface OutItem {
+  clientId: string
+  pageId: string
+  body: SubmitBody
+  /** `sending` on the first try; `waiting` once a try has failed and another is due; `failed` after a 4xx. */
+  state: 'sending' | 'waiting' | 'failed'
+  /** The refusal's code, when `failed`. */
+  code?: string
+}
+
+type Request = <T>(method: 'GET' | 'POST', path: string, body?: unknown) => Promise<T>
+
+const FIRST_RETRY_MS = 1_000
+const LONGEST_RETRY_MS = 30_000
+
+interface Retry {
+  wait: number
+  timer?: ReturnType<typeof setTimeout>
+  trying: boolean
+  done: (result: { id: string } | ApiError) => void
+}
+
+function asApiError(error: unknown): ApiError {
+  if (error instanceof ApiError) return error
+  return new ApiError(0, 'network', error instanceof Error ? error.message : 'request failed')
+}
+
+/** An outbox over `request` (the real API, or a test's). */
+export function createOutbox(request: Request) {
+  const items = reactive<OutItem[]>([])
+  const retries = new Map<string, Retry>()
+
+  const find = (clientId: string) => items.find((i) => i.clientId === clientId)
+
+  async function attempt(clientId: string): Promise<void> {
+    const item = find(clientId)
+    const retry = retries.get(clientId)
+    if (!item || !retry || retry.trying) return
+    if (retry.timer !== undefined) clearTimeout(retry.timer)
+    retry.timer = undefined
+    retry.trying = true
+    try {
+      const reply = await request<{ id: string }>(
+        'POST',
+        `/api/pages/${encodeURIComponent(item.pageId)}/answers`,
+        item.body,
+      )
+      retries.delete(clientId)
+      forget(clientId)
+      retry.done(reply)
+    } catch (error) {
+      const err = asApiError(error)
+      retry.trying = false
+      if (err.status === 0 || err.status >= 500) {
+        item.state = 'waiting'
+        const wait = retry.wait
+        retry.wait = Math.min(wait * 2, LONGEST_RETRY_MS)
+        retry.timer = setTimeout(() => void attempt(clientId), wait)
+      } else {
+        retries.delete(clientId)
+        item.state = 'failed'
+        item.code = err.code
+        retry.done(err)
+      }
+    }
+  }
+
+  /**
+   * Sends one answer, message or comment, trying again until the service
+   * stores it or refuses it. Resolves to the answer id or the refusal.
+   */
+  function send(item: Omit<OutItem, 'state'>): Promise<{ id: string } | ApiError> {
+    return new Promise((done) => {
+      items.push({ ...item, state: 'sending' })
+      retries.set(item.clientId, { wait: FIRST_RETRY_MS, trying: false, done })
+      void attempt(item.clientId)
+    })
+  }
+
+  /** Tries every waiting item now: the event stream has just reconnected. */
+  function retryNow(): void {
+    for (const clientId of [...retries.keys()]) void attempt(clientId)
+  }
+
+  /** Drops a failed item once its refusal has been dealt with. Items still trying stay. */
+  function forget(clientId: string): void {
+    if (retries.has(clientId)) return
+    const i = items.findIndex((x) => x.clientId === clientId)
+    if (i >= 0) items.splice(i, 1)
+  }
+
+  /** This page's items, live. */
+  function useOutbox(pageId: MaybeRefOrGetter<string>): ComputedRef<OutItem[]> {
+    return computed(() => items.filter((i) => i.pageId === toValue(pageId)))
+  }
+
+  return { send, retryNow, forget, useOutbox }
+}
+
+const outbox = createOutbox(api)
+
+export const send = outbox.send
+export const retryNow = outbox.retryNow
+export const forget = outbox.forget
+export const useOutbox = outbox.useOutbox

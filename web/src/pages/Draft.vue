@@ -15,8 +15,16 @@ import { draftKey, questionKey, resetDraft, setDraftText, setNote, setVerdict } 
 // rendered, with Edit Text and Show Rendered; a fixed draft is shown as it
 // will appear. Each has a character counter, Reset to Agent Text when
 // editable, Approve, Change or Skip, and a note once Change is picked.
-const props = defineProps<{ page: PageWithAnswers; staged: Staged; marks: Marks; closed: boolean }>()
-const emit = defineEmits<{ stage: [s: Staged] }>()
+// After a new version changed a draft's agent text, your edit of the old
+// text is offered back with Restore (`earlierEdits`, never staged).
+const props = defineProps<{
+  page: PageWithAnswers
+  staged: Staged
+  marks: Marks
+  closed: boolean
+  earlierEdits?: Record<string, string>
+}>()
+const emit = defineEmits<{ stage: [s: Staged]; restored: [key: string] }>()
 
 const data = computed(() => draftData(props.page.data))
 
@@ -41,6 +49,16 @@ function toggle(d: Draft): void {
 /** The edit is staged on the first keystroke, with the agent text it started from. */
 function typeText(d: Draft, e: Event): void {
   emit('stage', setDraftText(props.staged, draftKey(d.id), (e.target as HTMLTextAreaElement).value, d.text))
+}
+
+const earlier = (d: Draft) => props.earlierEdits?.[draftKey(d.id)]
+
+/** Puts your earlier edit back as an edit of the new agent text. */
+function restore(d: Draft): void {
+  const text = earlier(d)
+  if (text === undefined) return
+  emit('stage', setDraftText(props.staged, draftKey(d.id), text, d.text))
+  emit('restored', draftKey(d.id))
 }
 
 function typeNote(d: Draft, e: Event): void {
@@ -84,6 +102,11 @@ function typeNote(d: Draft, e: Event): void {
     ></textarea>
     <Markdown v-else-if="draftIsMarkdown(d)" class="draft-text" :text="text(d)" />
     <p v-else class="draft-text plain">{{ d.text }}</p>
+    <div v-if="earlier(d) !== undefined" class="earlier-edit">
+      <p class="field-label">Your edit to the previous version</p>
+      <p class="draft-text plain">{{ earlier(d) }}</p>
+      <button v-if="d.editable" type="button" :disabled="closed" @click="restore(d)">Restore</button>
+    </div>
     <div class="draft-tools">
       <span class="counter" :class="{ over: d.limit !== undefined && draftLength(text(d)) > d.limit }">
         {{ d.limit !== undefined ? `${draftLength(text(d))} / ${d.limit}` : `${draftLength(text(d))} characters` }}

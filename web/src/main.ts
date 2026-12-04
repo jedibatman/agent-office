@@ -1,6 +1,8 @@
 import { createApp } from 'vue'
 import App from './App.vue'
+import { retryNow } from './answer/outbox'
 import { api } from './api'
+import { onStreamOpen } from './live'
 import { makeRouter } from './router'
 import { notifyPaired } from './share'
 
@@ -23,4 +25,6 @@ async function pairFromFragment(): Promise<void> {
 }
 
 await pairFromFragment()
+// Unsent answers go at once when the event stream comes back.
+onStreamOpen(retryNow)
 createApp(App).use(makeRouter()).mount('#app')

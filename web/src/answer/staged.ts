@@ -1,0 +1,100 @@
+// What you have staged on a page, kept in local storage until it is sent,
+// and the fingerprints that let a later version say what changed.
+
+import { askKey, draftKey, questionKey, sectionKey } from '../pages/stage'
+import type { PageData, Staged } from './types'
+
+/**
+ * Every item of a page by key: questions `q:`, asks `a:`, drafts `d:` and
+ * plan sections `s:`.
+ */
+export function itemsOf(data: PageData): Map<string, unknown> {
+  const items = new Map<string, unknown>()
+  if ('questions' in data) for (const q of data.questions) items.set(questionKey(q.id), q)
+  if ('asks' in data) for (const a of data.asks) items.set(askKey(a.id), a)
+  if ('drafts' in data) for (const d of data.drafts) items.set(draftKey(d.id), d)
+  if ('sections' in data) data.sections.forEach((s, i) => items.set(sectionKey(i), s))
+  return items
+}
+
+/** JSON with every object's keys sorted, so equal items give equal text. */
+function sortedJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((v) => (v === undefined ? 'null' : sortedJson(v))).join(',')}]`
+  if (value !== null && typeof value === 'object') {
+    const fields = Object.keys(value)
+      .filter((k) => (value as Record<string, unknown>)[k] !== undefined)
+      .sort()
+      .map((k) => `${JSON.stringify(k)}:${sortedJson((value as Record<string, unknown>)[k])}`)
+    return `{${fields.join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+/** 32-bit FNV-1a of the UTF-8 bytes of `text`, as 8 hex digits. */
+function fnv1a(text: string): string {
+  let hash = 0x811c9dc5
+  for (const byte of new TextEncoder().encode(text)) {
+    hash ^= byte
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+/** Each item's fingerprint: FNV-1a of its JSON with keys sorted. */
+export function fingerprints(data: PageData): Record<string, string> {
+  const prints: Record<string, string> = {}
+  for (const [key, item] of itemsOf(data)) prints[key] = fnv1a(sortedJson(item))
+  return prints
+}
+
+/** Nothing staged yet, on `version` of a page with `data`. */
+export function fresh(data: PageData, version: number): Staged {
+  return { version, prints: fingerprints(data), values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
+}
+
+/** Whether anything is staged: a pick, Other, a note, a verdict or an edit. */
+export function hasChoices(s: Staged): boolean {
+  return [s.values, s.other, s.notes, s.verdicts, s.drafts].some((m) => Object.keys(m).length > 0)
+}
+
+const storageKey = (pageId: string) => `ao:staged:${pageId}`
+
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+const isStrings = (v: unknown): v is Record<string, string> =>
+  isObject(v) && Object.values(v).every((x) => typeof x === 'string')
+const isEdits = (v: unknown): v is Record<string, { text: string; base: string }> =>
+  isObject(v) && Object.values(v).every((e) => isObject(e) && typeof e.text === 'string' && typeof e.base === 'string')
+
+/** What was staged on a page in this browser, if anything readable was saved. */
+export function loadStaged(pageId: string): Staged | undefined {
+  let saved: unknown
+  try {
+    saved = JSON.parse(localStorage.getItem(storageKey(pageId)) ?? 'null')
+  } catch {
+    return undefined
+  }
+  if (!isObject(saved) || typeof saved.version !== 'number') return undefined
+  const { prints, values, other, notes, verdicts, drafts } = saved
+  if (!isStrings(prints) || !isStrings(values) || !isStrings(other) || !isStrings(notes) || !isStrings(verdicts)) {
+    return undefined
+  }
+  if (!isEdits(drafts)) return undefined
+  return { version: saved.version, prints, values, other, notes, verdicts, drafts }
+}
+
+/** Keeps `s` for this page, so a reload or a crash doesn't lose it. */
+export function saveStaged(pageId: string, s: Staged): void {
+  try {
+    localStorage.setItem(storageKey(pageId), JSON.stringify(s))
+  } catch {
+    // Storage is full or turned off: the choices stay on screen, just not across a reload.
+  }
+}
+
+export function clearStaged(pageId: string): void {
+  try {
+    localStorage.removeItem(storageKey(pageId))
+  } catch {
+    // Storage is turned off: there is nothing to clear.
+  }
+}

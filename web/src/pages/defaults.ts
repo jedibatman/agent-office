@@ -4,6 +4,7 @@
 // `staleHours` 48. The service has already checked the shapes; these
 // readers still treat a missing or null field as absent.
 
+import type { PageData } from '../answer/types'
 import type { PageType } from '../types'
 import type {
   Ask,
@@ -142,6 +143,22 @@ export function workData(raw: unknown): WorkData {
     ...common(o),
     doneDays: num(o.doneDays) ?? DEFAULT_DONE_DAYS,
     staleHours: num(o.staleHours) ?? DEFAULT_STALE_HOURS,
+  }
+}
+
+/** The data of a page you answer (options, decisions, plan, draft); undefined for any other type. */
+export function answerData(type: PageType, raw: unknown): PageData | undefined {
+  switch (type) {
+    case 'options':
+      return optionsData(raw)
+    case 'decisions':
+      return decisionsData(raw)
+    case 'plan':
+      return planData(raw)
+    case 'draft':
+      return draftData(raw)
+    default:
+      return undefined
   }
 }
 

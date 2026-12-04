@@ -265,4 +265,19 @@ describe('live catch-up', () => {
     expect(h.count('/api/pages/p1')).toBe(1)
     h.scope.stop()
   })
+
+  it('stream_open_calls_open_listeners', async () => {
+    const h = harness()
+    h.scope.run(() => h.live.useListing())
+    let opened = 0
+    const stop = h.live.onStreamOpen(() => (opened += 1))
+    h.state('down')
+    expect(opened).toBe(0)
+    h.state('open')
+    expect(opened).toBe(1)
+    stop()
+    h.state('open')
+    expect(opened).toBe(1)
+    h.scope.stop()
+  })
 })

@@ -340,6 +340,27 @@ textarea {
   margin: 1.5rem 0;
 }
 
+.outbox-state {
+  margin-left: 0.75rem;
+}
+
+.problem {
+  color: #c62828;
+}
+
+.banner {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.4rem;
+}
+
+.earlier-edit {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px dashed var(--line);
+  border-radius: 0.4rem;
+}
+
 button {
   padding: 0.35rem 0.9rem;
   border: 1px solid var(--line);

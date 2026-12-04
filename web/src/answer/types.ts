@@ -3,6 +3,8 @@
 // and `s:<section index>`; `page` is the page as a whole (its note, a plan's
 // verdict).
 
+import type { DecisionsData, DraftData, OptionsData, PlanData } from '../pages/shapes'
+
 export interface Staged {
   /** The version the choices were made on. */
   version: number
@@ -22,3 +24,6 @@ export interface Staged {
 
 /** Item key to how a new version changed it. */
 export type Marks = Record<string, 'new' | 'changed'>
+
+/** The data of a page you answer, as `pages/defaults.ts` reads it. */
+export type PageData = OptionsData | DecisionsData | PlanData | DraftData
