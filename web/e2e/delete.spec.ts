@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test'
+import { type Page, type Route, expect, test } from '@playwright/test'
 import {
   SESSION,
   type Service,
@@ -218,9 +218,17 @@ test('open_tab_does_not_carry_staged_work_onto_recreated_page', async ({ page })
   await headerDelete(page).click()
   await expect(confirmStep(page)).toBeVisible()
 
+  // The tab's re-read is held until the page is back, so it never sees the
+  // 404: the delete and the republish land within one read.
+  const held: Route[] = []
+  const reads = `${svc.origin}/api/pages/again`
+  await page.route(reads, (route) => void held.push(route))
   await agentDelete('again')
+  await expect.poll(() => held.length).toBeGreaterThan(0)
   // Version numbering continues from the deleted page.
   expect(await publish(svc, 'again', 'options', 'Again Page', OPTIONS)).toBe(2)
+  for (const route of held) await route.continue()
+  await page.unroute(reads)
   await expect(page.getByRole('heading', { name: 'Again Page' })).toBeVisible()
   await expect(radio(page, 'MySQL')).not.toBeChecked()
   await expect(radio(page, 'Postgres')).not.toBeChecked()

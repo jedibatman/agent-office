@@ -133,9 +133,6 @@ watch(
       earlierEdits.value = {}
       othersSending.value = undefined
       editedDuringNote = false
-      // A confirm step opened for the old page doesn't carry over to this one.
-      confirming.value = false
-      deleteProblem.value = ''
     }
     if (closed.value) {
       staged.value = fresh(d, p.version, p.title, p.created_ms)
@@ -163,6 +160,18 @@ watch(
  * and writing it back could undo a clear that came in meanwhile.
  */
 let fromStorage: Staged | undefined
+
+// A confirm step belongs to the page it was opened on. Another page under
+// this id (deleted and published again between two reads) closes it, for
+// every page type.
+watch(
+  () => (page.value ? `${page.value.id}:${page.value.created_ms}` : undefined),
+  (now, before) => {
+    if (now === undefined || before === undefined || now === before) return
+    confirming.value = false
+    deleteProblem.value = ''
+  },
+)
 
 // Saved on every change, so a reload or a crash keeps it.
 watch(staged, (s) => {

@@ -36,7 +36,7 @@ None on `main`; `claude-code-plugin` exists once M3 is archived, and this change
 ## Impact
 
 - **New code:** `crates/ao-core/src/migrations/0003_deleted_pages.sql`; `crates/agent-office/src/cli/delete.rs`; `web/e2e/delete.spec.ts`; `web/src/pages/DeleteConfirm.vue`.
-- **Changed code:** `crates/ao-core/src/{pages.rs,error.rs,events.rs,model.rs,db.rs}`, `crates/agent-office/src/service/{agent_api.rs,browser_api.rs}`, `crates/agent-office/src/cli/mod.rs`, `web/src/{types.ts,live.ts,api.ts}`, `web/src/answer/{types.ts,staged.ts,carry.ts}`, `web/e2e/harness.ts`, `web/src/pages/PageHeader.vue`, `web/src/views/PageView.vue`, `plugin/skills/agent-office/SKILL.md`, `crates/agent-office/tests/plugin_files.rs`, `README.md`, `docs/roadmap.md`.
+- **Changed code:** `crates/ao-core/src/{pages.rs,error.rs,events.rs,model.rs,db.rs}`, `crates/agent-office/src/service/{agent_api.rs,browser_api.rs}`, `crates/agent-office/src/cli/mod.rs`, `web/src/{types.ts,live.ts,api.ts}`, `web/src/answer/{types.ts,staged.ts,carry.ts}`, `web/e2e/harness.ts`, `web/src/pages/PageHeader.vue`, `web/src/views/PageView.vue`, `web/src/app.css`, `plugin/skills/agent-office/SKILL.md`, `crates/agent-office/tests/plugin_files.rs`, `README.md`, `docs/roadmap.md`.
 - **Schema:** version 3, one new table. One-way like M3's upgrade (see `design.md`, Migration Plan).
 - **Ordering:** lands after `add-claude-code-plugin` (M3), which changes the same CLI, socket and schema files and adds the skill this change edits. Implementation starts by merging `main` once M3 is in.
 - **Dependencies:** none new.
