@@ -175,6 +175,8 @@ async function handleReply(pageId: string, version: number, clientId: string, re
   const d = data.value
   if (p && d && stagedFor.value === pageId) staged.value = fresh(d, p.version)
   earlierEdits.value = {}
+  // Marks for the version you answered are done with; a newer version's stay.
+  if (newestVersion.value <= version) marks.value = {}
   banner.value =
     newestVersion.value > version
       ? `Your answer was saved for version ${version}; version ${newestVersion.value} has just arrived.`
