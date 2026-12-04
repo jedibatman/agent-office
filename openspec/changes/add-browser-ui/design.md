@@ -374,6 +374,12 @@ export function useOutbox(pageId: string): OutItem[]
 - Status words: Held, Delivering (Claimed), Taken, Set Aside (with its reason). Each row shows kind (Answer, Message, Comment), version, time made (m/d/yyyy h:mm), and "by you" or "by agent".
 - `MessageBox`: a textarea with a live count against 4,000 characters, sent through the outbox as `{kind: "message", version: <on screen>, client_id, data: {text}}`; works on closed pages and every type.
 - The Waiting view lists `waiting` pages with title, type and link; the header count is `waiting.length`.
+- **Settled in implementation (12/3/2026).**
+  - `answer/status.ts` holds the words: `statusWord`, `kindWord`, `madeBy` and `sentText` (a message's or comment's text). Claimed reads "Delivering"; Set Aside reads "Set Aside: <reason>", or "Set Aside" when the reason is blank. Status tags reuse the result tones: Held and Delivering `warn`, Taken `ok`, Set Aside `bad`.
+  - `AnswerList` is a section named "Answers and Messages", hidden while empty, oldest first by `made_ms`. A row reads kind, "Version N · m/d/yyyy h:mm am · by you" and the status; a message's or comment's text is drawn as text under it.
+  - `MessageBox` ("Message the Agent") sends the text trimmed; the live count and the 4,000 limit apply to the trimmed text in scalar values, so the textarea has no `maxlength` (which counts UTF-16 units). Blank text can't be sent. The box empties on Send, and the message's outbox item is listed under it as "Sending…", "Not sent yet" or "Not sent (<code>)", a refused one with Dismiss (`forget`). Sending is never version-gated and never waits on a pending answer: M1 takes a message for any version that still exists. It shows only `message`-kind outbox items.
+  - Both sit at the end of `PageView`, after Submit, on every page type. Neither uses `role="status"`, since group 7's banner is the only status inside `main`.
+  - `Waiting.vue` and the header count needed no change: group 5 built them to D9, so `waiting_on_you_updates_live` passed when first written.
 
 ### D10. Reports and Comments (Task Group 9)
 

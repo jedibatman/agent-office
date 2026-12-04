@@ -75,9 +75,9 @@ Review tier: T2 (retry and timing code; the version-safety rules of design Answe
 
 Review tier: T2 (new exported components over routes and rules from groups 3 and 7).
 
-- [ ] 8.1 Write the failing Vitest test `web/src/answer/status.test.ts` `status_words_per_answer_status` and the failing Playwright tests in `web/e2e/status.spec.ts`: `answer_status_goes_held_then_taken`, `message_box_sends_message_answer` (on a checks page), `message_over_4000_chars_is_blocked_in_ui`, `waiting_on_you_updates_live`; run them and expect FAIL
-- [ ] 8.2 Implement `web/src/answer/{AnswerList,MessageBox}.vue` and finish `web/src/views/Waiting.vue` and the header count per `design.md` D9; verify `pnpm --dir web test`, `pnpm --dir web typecheck` and the e2e steps pass
-- [ ] 8.3 Commit "Add messages, answer status and Waiting on You"
+- [x] 8.1 Write the failing Vitest test `web/src/answer/status.test.ts` `status_words_per_answer_status` and the failing Playwright tests in `web/e2e/status.spec.ts`: `answer_status_goes_held_then_taken`, `message_box_sends_message_answer` (on a checks page), `message_over_4000_chars_is_blocked_in_ui`, `waiting_on_you_updates_live`; run them and expect FAIL
+- [x] 8.2 Implement `web/src/answer/{AnswerList,MessageBox}.vue` and finish `web/src/views/Waiting.vue` and the header count per `design.md` D9; verify `pnpm --dir web test`, `pnpm --dir web typecheck` and the e2e steps pass
+- [x] 8.3 Commit "Add messages, answer status and Waiting on You"
 
 ## 9. Reports and Comments
 

@@ -85,17 +85,41 @@ test('message_box_sends_message_answer', async ({ page }) => {
   await expect(row).toContainText('by you')
   await expect(page.locator('main b')).toHaveCount(0)
 
-  // A closed page still takes messages.
-  await patchState(svc, 'checks', { closed: true })
+  // A message the service can't be reached for waits and is sent again; one it refuses shows the code until dismissed.
+  let tries = 0
+  await page.route('**/api/pages/checks/answers', async (route) => {
+    tries += 1
+    if (tries === 1) await route.abort('connectionrefused')
+    else if (tries === 2) await route.continue()
+    else await route.fulfill({ status: 409, contentType: 'application/json', body: '{"code":"version_gone","detail":"gone"}' })
+  })
+  await messageBox(page).fill('Retried')
+  await sendButton(page).click()
+  const outbox = page.locator('.message-outbox li')
+  await expect(outbox.filter({ hasText: 'Retried' })).toContainText('Not sent yet')
+  await expect(sent(page).filter({ hasText: 'Retried' })).toHaveCount(1)
+  await expect(outbox).toHaveCount(0)
+  await messageBox(page).fill('Refused')
+  await sendButton(page).click()
+  await expect(outbox.filter({ hasText: 'Refused' })).toContainText('Not sent (version_gone)')
+  await outbox.getByRole('button', { name: 'Dismiss' }).click()
+  await expect(outbox).toHaveCount(0)
+  await page.unroute('**/api/pages/checks/answers')
+
+  // A closed page (checks pages never close) still takes messages.
+  await publish(svc, 'closed', 'options', 'Closed Page', OPTIONS)
+  await patchState(svc, 'closed', { closed: true })
+  await page.goto(`${svc.origin}/pages/closed`)
   await expect(page.getByText('Closed', { exact: true })).toBeVisible()
   await messageBox(page).fill('One more thing')
   await sendButton(page).click()
   await expect(sent(page).filter({ hasText: 'One more thing' })).toHaveCount(1)
 
   const taken = await take()
-  expect(taken.map((t) => [t.kind, t.version, t.by_person, t.data])).toEqual([
-    ['message', 1, true, { text: '<b>Looks good</b>, ship it' }],
-    ['message', 1, true, { text: 'One more thing' }],
+  expect(taken.map((t) => [t.page, t.kind, t.version, t.by_person, t.data])).toEqual([
+    ['checks', 'message', 1, true, { text: '<b>Looks good</b>, ship it' }],
+    ['checks', 'message', 1, true, { text: 'Retried' }],
+    ['closed', 'message', 1, true, { text: 'One more thing' }],
   ])
 })
 

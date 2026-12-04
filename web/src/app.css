@@ -361,6 +361,51 @@ textarea {
   border-radius: 0.4rem;
 }
 
+/* Answers, messages and their status */
+
+.answers h2,
+.message-box h2 {
+  font-size: 1.1rem;
+  margin: 1.5rem 0 0.5rem;
+}
+
+.answer-rows,
+.message-outbox {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.answer-row,
+.message-outbox li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.4rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.answer-text {
+  flex-basis: 100%;
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.message-outbox .answer-text {
+  flex-basis: auto;
+  flex: 1;
+}
+
+.message-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin: 0.4rem 0;
+}
+
 button {
   padding: 0.35rem 0.9rem;
   border: 1px solid var(--line);

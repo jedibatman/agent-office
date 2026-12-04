@@ -2,6 +2,8 @@
 import { ulid } from 'ulid'
 import { type Component, computed, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import AnswerList from '../answer/AnswerList.vue'
+import MessageBox from '../answer/MessageBox.vue'
 import { carryOver } from '../answer/carry'
 import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
 import { buildAnswer } from '../answer/payloads'
@@ -224,5 +226,7 @@ function submit(): void {
       <span v-if="notSentYet" class="muted outbox-state">Not sent yet</span>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </div>
+    <AnswerList :answers="page.answers" />
+    <MessageBox :page="page" />
   </article>
 </template>
