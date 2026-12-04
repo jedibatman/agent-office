@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::answers::{
-    Claimed, Fenced, answer_id, answer_row, claim_in, eligible_sql, fenced_one, set_aside_one,
-    stopped_run_sql, unreadable,
+    Claimed, Fenced, LEASE_MS, answer_id, answer_row, claim_in, eligible_sql, fenced_one,
+    set_aside_one, stopped_run_sql, unreadable,
 };
 use crate::error::Error;
 use crate::events::Event;
@@ -362,10 +362,12 @@ impl Store {
     /// `last_stop_ms = now_ms` on every page it owns, and sets aside, with
     /// reason `stopped`, each Claimed answer listed on the run and each Held
     /// or Claimed answer on its pages made at or before `now_ms`, eligible
-    /// or not. The Claimed ones cover answers the run's own hooks took and
-    /// haven't acked, and answers the runner left out of its input and
-    /// hasn't released yet; answers already Taken stay Taken. From then
-    /// on the run claims nothing more (see [`STOPPED_RUN_SQL`]). It doesn't
+    /// or not, a Claimed one only if its claim began (or was last renewed)
+    /// after the run started. These cover answers the run's own hooks took
+    /// and haven't acked, and answers the runner left out of its input and
+    /// hasn't released yet; answers already Taken stay Taken. It records
+    /// the Stop's time on the run (the first, if repeated); from then on
+    /// the run claims nothing more (see [`STOPPED_RUN_SQL`]). It doesn't
     /// close the run; the runner does. With no open run it changes nothing
     /// and returns `run: None`.
     pub fn stop_session(&self, session: &SessionId, now_ms: i64) -> Result<StopResult, Error> {
@@ -388,20 +390,34 @@ impl Store {
             "UPDATE pages SET last_stop_ms = ?2 WHERE session_id = ?1",
             params![session.as_str(), now_ms],
         )?;
+        // A repeated Stop keeps the first time.
+        let started_ms: i64 = tx.query_row(
+            "UPDATE runs SET stopped_ms = coalesce(stopped_ms, ?2) WHERE id = ?1
+          RETURNING started_ms",
+            params![run.0, now_ms],
+            |r| r.get(0),
+        )?;
 
         // The run's own answers: only those it still has Claimed.
         let listed = read_answer_ids(&tx, &run)?.unwrap_or_default();
-        // Then every answer on its pages, made by now, not yet finished.
+        // Then every answer on its pages, made by now, not yet finished. A
+        // claim counts only if it began (or was last renewed) once the run
+        // had started: an older one belongs to an attended claimer from
+        // before a take-over, not to this run.
         let waiting: Vec<AnswerId> = {
             let mut stmt = tx.prepare(
                 "SELECT a.id FROM answers a JOIN pages p ON p.id = a.page_id
-                  WHERE p.session_id = ?1 AND a.status IN ('held', 'claimed')
-                    AND a.made_ms <= ?2
+                  WHERE p.session_id = ?1 AND a.made_ms <= ?2
+                    AND (a.status = 'held'
+                         OR (a.status = 'claimed' AND a.lease_until_ms - ?3 >= ?4))
                   ORDER BY a.seq",
             )?;
-            stmt.query_map(params![session.as_str(), now_ms], |r| r.get::<_, String>(0))?
-                .map(|id| answer_id(&id?))
-                .collect::<Result<_, Error>>()?
+            stmt.query_map(
+                params![session.as_str(), now_ms, LEASE_MS, started_ms],
+                |r| r.get::<_, String>(0),
+            )?
+            .map(|id| answer_id(&id?))
+            .collect::<Result<_, Error>>()?
         };
         let mut set_aside = 0;
         for (id, open) in listed

@@ -871,3 +871,57 @@ fn republish_without_request_withdraws_answers_made_on_a_requested_version() {
     assert_eq!(h.publish("p", SESSION_A, true), 3);
     assert_eq!(h.candidates(), [SESSION_A]);
 }
+
+#[test]
+fn takeover_does_not_mark_another_sessions_run_stopped() {
+    const STOP: i64 = NOW + 1_000;
+    let h = Home::new();
+    h.ready(SESSION_A, "pa");
+    h.ready(SESSION_B, "pb");
+    let a = h.open(SESSION_A, NOW).unwrap();
+    let b = h.open(SESSION_B, NOW).unwrap();
+    h.store.stop_session(&sid(SESSION_A), STOP).unwrap();
+    h.store
+        .close_run(&a.run, None, RunOutcome::Stopped, STOP + 1)
+        .unwrap();
+    // B takes over A's page, which carries A's Stop time.
+    h.publish("pa", SESSION_B, true);
+    assert_eq!(h.last_stop_ms("pa"), Some(STOP));
+    let open = h.store.open_run_for(&sid(SESSION_B)).unwrap().unwrap();
+    assert_eq!(open.run, b.run);
+    assert!(!open.stopped, "nobody stopped B's run");
+    // B's run still takes eligible answers, on that page too.
+    let later = h.answer("pa", 2, STOP + 10, true);
+    let claimed = h.store.claim(&sid(SESSION_B), 8, STOP + 20).unwrap();
+    assert_eq!(claimed.iter().map(|c| c.id).collect::<Vec<_>>(), [later]);
+    // A repeated Stop keeps the first time.
+    h.store.stop_session(&sid(SESSION_B), STOP + 30).unwrap();
+    h.store.stop_session(&sid(SESSION_B), STOP + 40).unwrap();
+    let stopped_ms: Option<i64> = h
+        .raw()
+        .query_row(
+            "SELECT stopped_ms FROM runs WHERE id = ?1",
+            [&b.run.0],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stopped_ms, Some(STOP + 30));
+}
+
+#[test]
+fn stop_leaves_a_claim_made_before_the_run_alone() {
+    const STOP: i64 = NOW + 1_000;
+    let h = Home::new();
+    // Session A's own wait claimed an answer before B's run began.
+    h.hook(SESSION_A);
+    h.publish("pa", SESSION_A, false);
+    let theirs = h.answer("pa", 1, ON + 1_000, true);
+    let claim = h.store.claim(&sid(SESSION_A), 8, NOW - 10_000).unwrap();
+    assert_eq!(claim.len(), 1);
+    // B takes the page over and has a run open when it is stopped.
+    h.hook(SESSION_B);
+    h.publish("pa", SESSION_B, false);
+    h.store.open_bare_run(&sid(SESSION_B), NOW).unwrap();
+    h.store.stop_session(&sid(SESSION_B), STOP).unwrap();
+    assert_eq!(h.status(theirs), AnswerStatus::Claimed);
+}

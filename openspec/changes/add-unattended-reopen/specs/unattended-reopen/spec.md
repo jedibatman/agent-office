@@ -231,7 +231,7 @@ A run SHALL be ended after 15 minutes: SIGTERM to its process group, SIGKILL 5 s
 - **THEN** its process group is ended and the outcome is `timed-out`
 
 ### Requirement: Stop
-Stop SHALL be offered for a page while its owner session has an open run not yet stopped, and SHALL change nothing when none is open. It SHALL, in one transaction, set `last_stop_ms` to now on every page the session owns and set aside, with reason `stopped`, the run's claimed answers and every Held or Claimed answer on the session's pages made by then; then SIGTERM the run's group, SIGKILL 5 s later. The stopped run SHALL claim nothing more, end `stopped`, and not count toward the failure cap.
+Stop SHALL be offered while the page's owner has an open run not yet stopped, and change nothing with none open. In one transaction it SHALL set the session's pages' `last_stop_ms` to now, mark the run stopped, and set aside (reason `stopped`) the run's claimed answers and each answer on those pages made by then that is Held, or Claimed since the run began; then SIGTERM the run's group, SIGKILL 5 s later. The run SHALL claim nothing more, end `stopped`, and not count toward the failure cap.
 
 #### Scenario: Stop ends the run (`stop_ends_the_run`)
 - **WHEN** a run's fake `claude` sleeps and Stop is pressed for one of the session's pages
@@ -252,6 +252,14 @@ Stop SHALL be offered for a page while its owner session has an open run not yet
 #### Scenario: Answers left out before their release (`stop_sets_aside_answers_left_out_before_release`)
 - **WHEN** Stop lands after the runner narrowed the run's list but before it released the answers it left out
 - **THEN** those answers are SetAside with reason `stopped`, and the runner's late release changes nothing
+
+#### Scenario: A claim from before the run (`stop_leaves_a_claim_made_before_the_run_alone`)
+- **WHEN** another session's attended claim on a page predates the run, the run's session took the page over, and Stop lands
+- **THEN** that answer stays Claimed
+
+#### Scenario: Take-over carries no Stop (`takeover_does_not_mark_another_sessions_run_stopped`)
+- **WHEN** a stopped session's page is taken over by a session whose run nobody stopped
+- **THEN** that run doesn't read as stopped and its hooks still claim eligible answers
 
 #### Scenario: A stopped run takes nothing more (`stopped_run_claims_nothing_more`)
 - **WHEN** an eligible answer is made after Stop while the stopped run is still open, and the run's hook claims

@@ -94,15 +94,15 @@ macro_rules! eligible_sql {
 }
 pub(crate) use eligible_sql;
 
-/// Whether run `r` was stopped: some page of its session has a Stop at
-/// or after the run's start. Stop doesn't close a run (the runner does,
-/// after the kill grace), so this marks an open run that is ending. Shared
+/// Whether run `r` was stopped: a Stop recorded its time on the run.
+/// Stop doesn't close a run (the runner does, after the kill grace), so
+/// this marks an open run that is ending. It is kept on the run, not read
+/// from pages, whose Stop times move with them to another session. Shared
 /// by the claim filter, which gives such a run nothing more, and by the
 /// open-run reads the page view uses.
 macro_rules! stopped_run_sql {
     () => {
-        "EXISTS (SELECT 1 FROM pages sp
-                  WHERE sp.session_id = r.session_id AND sp.last_stop_ms >= r.started_ms)"
+        "(r.stopped_ms IS NOT NULL)"
     };
 }
 pub(crate) use stopped_run_sql;

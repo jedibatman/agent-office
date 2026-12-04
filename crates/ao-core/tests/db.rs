@@ -136,6 +136,7 @@ fn open_creates_schema_v1() {
                 ("outcome", T, false, 0),
                 ("answer_ids_json", T, true, 0),
                 ("pid", I, false, 0),
+                ("stopped_ms", I, false, 0),
             ],
         ),
         (

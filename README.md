@@ -113,7 +113,7 @@ or undo the schema change and keep your pages:
 
 ```sh
 cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
-sqlite3 agent-office.sqlite "BEGIN; DROP TABLE unattended_setting; ALTER TABLE pages ADD COLUMN confirmed_version INTEGER; ALTER TABLE pages ADD COLUMN confirmed_ms INTEGER; ALTER TABLE sessions DROP COLUMN path_env; DROP INDEX runs_by_session_started; ALTER TABLE runs DROP COLUMN pid; ALTER TABLE answers DROP COLUMN on_requested; PRAGMA user_version = 3; COMMIT;"
+sqlite3 agent-office.sqlite "BEGIN; DROP TABLE unattended_setting; ALTER TABLE pages ADD COLUMN confirmed_version INTEGER; ALTER TABLE pages ADD COLUMN confirmed_ms INTEGER; ALTER TABLE sessions DROP COLUMN path_env; DROP INDEX runs_by_session_started; ALTER TABLE runs DROP COLUMN pid; ALTER TABLE runs DROP COLUMN stopped_ms; ALTER TABLE answers DROP COLUMN on_requested; PRAGMA user_version = 3; COMMIT;"
 ```
 
 Then install the older build with its own `service install`. If the helper is still there, remove `~/Library/Application Support/agent-office/AgentOfficeNotifier.app`. Never copy the database file by hand while a `-wal` file is beside it.

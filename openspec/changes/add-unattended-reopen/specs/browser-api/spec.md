@@ -33,7 +33,7 @@ Loopback TCP SHALL serve `GET /api/settings`, returning `{unattended: {on, on_ms
 - **THEN** the reply is `{stopped: false, set_aside: 0, run: null}` and no page's `last_stop_ms` changed
 
 ### Requirement: Page Unattended Status
-`GET /api/pages/{id}` SHALL also return `unattended: {requested, setting_on, run}`, where `run` is `{id, started_ms, stopped}` for the owner session's open run, else null; `stopped` SHALL be true once a Stop has landed on the run (a page of the session has `last_stop_ms` at or after its start).
+`GET /api/pages/{id}` SHALL also return `unattended: {requested, setting_on, run}`, where `run` is `{id, started_ms, stopped}` for the owner session's open run, else null; `stopped` SHALL be true once a Stop has landed on the run (the run has a recorded Stop time).
 
 #### Scenario: Status with a run (`api_page_reports_unattended_status`)
 - **WHEN** a requested page's session has an open run and the setting is on

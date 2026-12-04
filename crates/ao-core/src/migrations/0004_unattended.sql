@@ -18,6 +18,10 @@ ALTER TABLE pages DROP COLUMN confirmed_ms;
 ALTER TABLE sessions ADD COLUMN path_env TEXT;
 
 ALTER TABLE runs ADD COLUMN pid INTEGER;
+-- When the first Stop landed on the run. A stopped run stays open through
+-- the kill grace; this marks it on the run itself, not on pages, which can
+-- move to another session.
+ALTER TABLE runs ADD COLUMN stopped_ms INTEGER;
 
 CREATE INDEX runs_by_session_started ON runs (session_id, started_ms);
 
