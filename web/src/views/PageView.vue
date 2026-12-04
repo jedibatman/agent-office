@@ -7,7 +7,17 @@ import MessageBox from '../answer/MessageBox.vue'
 import { carryOver } from '../answer/carry'
 import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
 import { buildAnswer } from '../answer/payloads'
-import { clearStaged, fresh, hasChoices, loadStaged, saveStaged } from '../answer/staged'
+import {
+  clearStaged,
+  clientIdFor,
+  fresh,
+  hasChoices,
+  loadStaged,
+  notSending,
+  releaseClientId,
+  saveStaged,
+  stagedKey,
+} from '../answer/staged'
 import type { Marks, Staged } from '../answer/types'
 import { ApiError } from '../api'
 import { usePage } from '../live'
@@ -56,11 +66,16 @@ const problem = ref('')
 /** What happened to the last answer you sent. */
 const banner = ref('')
 
+/** The client id of another tab's answer for this page and version, on its way. */
+const othersSending = ref<string>()
+
 /** Set once this view is gone: a reply that arrives later is left to the view showing its page. */
 let disposed = false
 onScopeDispose(() => {
   disposed = true
+  window.removeEventListener('storage', onStorage)
 })
+window.addEventListener('storage', onStorage)
 /** The answers whose reply this view is waiting for, by client id. */
 const following = new Set<string>()
 
@@ -70,6 +85,7 @@ watch(
   id,
   () => {
     stagedFor.value = undefined
+    othersSending.value = undefined
     problem.value = ''
     banner.value = ''
     for (const item of outbox.value) follow(item)
@@ -122,17 +138,48 @@ watch(error, (err) => {
   if (err?.code === 'not_found') clearStaged(id.value)
 })
 
-/** An answer for this page that is being sent or waits to be tried again. */
-const answerPending = computed(() =>
-  outbox.value.some((i) => i.body.kind === 'answer' && (i.state === 'sending' || i.state === 'waiting')),
+/** An answer for this page, from this tab or another, that is being sent or waits to be tried again. */
+const answerPending = computed(
+  () =>
+    othersSending.value !== undefined ||
+    outbox.value.some((i) => i.body.kind === 'answer' && (i.state === 'sending' || i.state === 'waiting')),
 )
+
+/**
+ * Another tab changed this page's staged work. When it has just submitted
+ * work for the version shown, this tab shows that work, read-only, as it
+ * would its own answer on its way. When the stored work is gone while this
+ * tab holds work that was being sent, the answer was saved (or the page
+ * closed): it is done with here too.
+ */
+function onStorage(e: StorageEvent): void {
+  const p = page.value
+  const d = data.value
+  if (e.storageArea !== localStorage || (e.key !== null && e.key !== stagedKey(id.value))) return
+  if (!p || !d || stagedFor.value !== p.id || closed.value) return
+  const kept = loadStaged(p.id)
+  const sending = kept?.sending
+  if (kept && sending !== undefined && kept.version === p.version && !outbox.value.some((i) => i.clientId === sending)) {
+    staged.value = kept
+    othersSending.value = sending
+    problem.value = ''
+    return
+  }
+  if (!kept && (othersSending.value !== undefined || staged.value.sending !== undefined)) {
+    staged.value = fresh(d, p.version)
+    marks.value = {}
+    earlierEdits.value = {}
+  }
+  othersSending.value = undefined
+}
 const notSentYet = computed(() => outbox.value.some((i) => i.body.kind === 'answer' && i.state === 'waiting'))
 /** A newer version is known but not yet drawn. */
 const behind = computed(() => !!page.value && page.value.version < newestVersion.value)
 const canSubmit = computed(() => !!page.value && !closed.value && !behind.value && !answerPending.value)
 
 function stage(s: Staged): void {
-  staged.value = s
+  // Changed work is not the work on its way, so it gets its own client id.
+  staged.value = notSending(s)
   problem.value = ''
 }
 
@@ -159,12 +206,15 @@ function follow(item: OutItem): void {
  */
 async function handleReply(pageId: string, version: number, clientId: string, reply: { id: string } | ApiError) {
   following.delete(clientId)
-  // Storage is per page, not per view: a saved answer clears it wherever you are.
+  // Storage is per page, not per view: a saved answer clears it wherever you
+  // are, and a refused one lets go of its client id.
   if (!(reply instanceof ApiError)) clearStaged(pageId)
+  else releaseClientId(pageId, clientId)
   // This view moved on (a view of the page you come back to follows it then).
   if (disposed || pageId !== id.value) return
   forget(clientId)
   if (reply instanceof ApiError) {
+    if (staged.value.sending === clientId) staged.value = notSending(staged.value)
     if (reply.code === 'stale_version') {
       // Nothing was stored: show the new version with your choices carried over.
       await reload()
@@ -197,7 +247,10 @@ function submit(): void {
     problem.value = built.problem
     return
   }
-  const clientId = ulid()
+  // Kept with the staged work, so another tab submitting the same work sends the same id.
+  const clientId = clientIdFor(loadStaged(p.id), staged.value, ulid)
+  staged.value = { ...staged.value, sending: clientId }
+  saveStaged(p.id, staged.value)
   const item = { clientId, pageId: p.id, body: { kind: 'answer' as const, version: p.version, client_id: clientId, data: built.payload } }
   void send(item)
   follow({ ...item, state: 'sending' })

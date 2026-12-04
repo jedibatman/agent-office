@@ -361,7 +361,7 @@ export function useOutbox(pageId: string): OutItem[]
   - While an answer for the page is being sent or waits, the choices are read-only (the type components get `closed` true), since an edit then would never be sent.
   - Marks merge across versions like earlier edits: older marks stay while their item exists, and the new version's marks are applied on top.
   - The over-limit message formats the limit with `toLocaleString()`.
-  - Two tabs on one page each have their own outbox and client ids, so both can store an answer; group 8's answer status shows both.
+  - Two tabs on one page each have their own outbox. Since branch review (12/3/2026), Submit keeps its client id in the staged record (`sending`), so a tab that submits the same work for the same version (compared key-sorted, bookkeeping left out) sends that id and the service's dedupe stores one answer. Any change to the staged work drops the id; a refusal lets it go; a success clears the record. A tab hears another tab's Submit through `storage` events on `ao:staged:<id>`: it shows that work read-only with Submit disabled, and starts afresh when the record is removed. A tab opened after another tab's Submit isn't shown it as pending (that tab may be gone, and its in-memory outbox with it), but its own Submit of the same work reuses the id.
   - `outbox_retries_with_same_client_id` runs the page on Playwright's clock with time paused, so only the stream's reconnect (250 ms) can resend before the outbox's own 1 s retry: it fails without `onStreamOpen(retryNow)`.
 
 ### D9. Messages, Answer Status and Waiting on You (Task Group 8)

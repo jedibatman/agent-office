@@ -57,7 +57,30 @@ export function hasChoices(s: Staged): boolean {
   return [s.values, s.other, s.notes, s.verdicts, s.drafts].some((m) => Object.keys(m).length > 0)
 }
 
-const storageKey = (pageId: string) => `ao:staged:${pageId}`
+/** What a person staged, without the bookkeeping: equal work gives equal text. */
+const workOf = (s: Staged) =>
+  sortedJson({ version: s.version, values: s.values, other: s.other, notes: s.notes, verdicts: s.verdicts, drafts: s.drafts })
+
+/**
+ * The client id to submit `s` with. When `kept` (the page's stored staged
+ * work) is the same work on the same version and an answer of it is already
+ * on its way, from this tab or another, that answer's id, so the service's
+ * dedupe stores one answer; otherwise a new one from `mint`.
+ */
+export function clientIdFor(kept: Staged | undefined, s: Staged, mint: () => string): string {
+  return kept?.sending !== undefined && workOf(kept) === workOf(s) ? kept.sending : mint()
+}
+
+/** `s` with no answer on its way: what any change to the staged work gives. */
+export function notSending(s: Staged): Staged {
+  if (s.sending === undefined) return s
+  const rest = { ...s }
+  delete rest.sending
+  return rest
+}
+
+/** The storage key of a page's staged work. */
+export const stagedKey = (pageId: string) => `ao:staged:${pageId}`
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isStrings = (v: unknown): v is Record<string, string> =>
@@ -69,7 +92,7 @@ const isEdits = (v: unknown): v is Record<string, { text: string; base: string }
 export function loadStaged(pageId: string): Staged | undefined {
   let saved: unknown
   try {
-    saved = JSON.parse(localStorage.getItem(storageKey(pageId)) ?? 'null')
+    saved = JSON.parse(localStorage.getItem(stagedKey(pageId)) ?? 'null')
   } catch {
     return undefined
   }
@@ -79,21 +102,29 @@ export function loadStaged(pageId: string): Staged | undefined {
     return undefined
   }
   if (!isEdits(drafts)) return undefined
-  return { version: saved.version, prints, values, other, notes, verdicts, drafts }
+  const kept: Staged = { version: saved.version, prints, values, other, notes, verdicts, drafts }
+  if (typeof saved.sending === 'string') kept.sending = saved.sending
+  return kept
 }
 
 /** Keeps `s` for this page, so a reload or a crash doesn't lose it. */
 export function saveStaged(pageId: string, s: Staged): void {
   try {
-    localStorage.setItem(storageKey(pageId), JSON.stringify(s))
+    localStorage.setItem(stagedKey(pageId), JSON.stringify(s))
   } catch {
     // Storage is full or turned off: the choices stay on screen, just not across a reload.
   }
 }
 
+/** Lets go of `clientId` in the page's stored staged work: its answer was refused. */
+export function releaseClientId(pageId: string, clientId: string): void {
+  const kept = loadStaged(pageId)
+  if (kept?.sending === clientId) saveStaged(pageId, notSending(kept))
+}
+
 export function clearStaged(pageId: string): void {
   try {
-    localStorage.removeItem(storageKey(pageId))
+    localStorage.removeItem(stagedKey(pageId))
   } catch {
     // Storage is turned off: there is nothing to clear.
   }

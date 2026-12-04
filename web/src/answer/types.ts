@@ -20,6 +20,12 @@ export interface Staged {
   verdicts: Record<string, string>
   /** `d:` key to edited text and `base`, the agent text the edit started from. */
   drafts: Record<string, { text: string; base: string }>
+  /**
+   * The client id of an answer of exactly this work for `version` that a tab
+   * has sent and has no reply for yet. Kept in storage so another tab that
+   * submits the same work sends the same id, and the service stores it once.
+   */
+  sending?: string
 }
 
 /** Item key to how a new version changed it. */

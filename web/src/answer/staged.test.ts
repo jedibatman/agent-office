@@ -6,7 +6,7 @@ import { optionsData } from '../pages/defaults'
 import { pick, setNote } from '../pages/stage'
 import type { PageWithAnswers } from '../types'
 import PageView from '../views/PageView.vue'
-import { clearStaged, fresh, loadStaged, saveStaged } from './staged'
+import { clearStaged, clientIdFor, fresh, loadStaged, saveStaged } from './staged'
 
 // PageView over a page the test sets by hand, and an API the test answers.
 const live = vi.hoisted(() => ({ page: undefined as unknown, error: undefined as unknown, newest: undefined as unknown }))
@@ -51,6 +51,7 @@ describe('kept staged work', () => {
   beforeEach(() => {
     localStorage.clear()
     request.mockReset()
+    ;(live.error as Ref<ApiError | undefined>).value = undefined
   })
   afterEach(() => {
     localStorage.clear()
@@ -108,6 +109,88 @@ describe('kept staged work', () => {
     page.value = undefined
     await flushPromises()
     expect(localStorage.getItem(KEY)).toBeNull()
+    view.unmount()
+  })
+
+  it('second_tab_reuses_client_id', async () => {
+    const data = optionsData(QUESTIONS)
+    const work = pick(fresh(data, 1), 'q:db', 'pg')
+    const mint = () => 'NEW'
+    // The same work on the same version, already on its way: its id.
+    expect(clientIdFor({ ...work, sending: 'OLD' }, work, mint)).toBe('OLD')
+    // Key order doesn't matter, only what is staged.
+    expect(clientIdFor({ ...setNote(work, 'page', 'a'), sending: 'OLD' }, { ...work, notes: { page: 'a' } }, mint)).toBe('OLD')
+    // Other work, another version, or nothing on its way: a new id.
+    expect(clientIdFor({ ...setNote(work, 'page', 'b'), sending: 'OLD' }, work, mint)).toBe('NEW')
+    expect(clientIdFor({ ...work, version: 2, sending: 'OLD' }, work, mint)).toBe('NEW')
+    expect(clientIdFor(work, work, mint)).toBe('NEW')
+    expect(clientIdFor(undefined, work, mint)).toBe('NEW')
+
+    // A tab that opens the page while another tab's answer waits sends it with the same id.
+    saveStaged('p1', { ...work, sending: 'FROM-TAB-A' })
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    request.mockResolvedValueOnce({ id: 'ans-1' })
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('POST', '/api/pages/p1/answers', expect.objectContaining({ client_id: 'FROM-TAB-A' }))
+    expect(localStorage.getItem(KEY)).toBeNull()
+
+    // A press with no answer on its way keeps its new id with the staged work, for another tab to use.
+    await view.get('input[type=radio]').setValue(true)
+    await flushPromises()
+    let reply: (value: unknown) => void = () => {}
+    request.mockReturnValueOnce(new Promise((done) => (reply = done)))
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    const sent = request.mock.calls.at(-1)?.[2] as { client_id: string }
+    expect(sent.client_id).not.toBe('FROM-TAB-A')
+    expect(loadStaged('p1')?.sending).toBe(sent.client_id)
+    // Refused: the id is let go, so the next Submit is a new answer.
+    reply(Promise.reject(new ApiError(422, 'invalid_data', 'no')))
+    await flushPromises()
+    expect(loadStaged('p1')?.sending).toBeUndefined()
+    expect(loadStaged('p1')?.values).toEqual({ 'q:db': 'pg' })
+    view.unmount()
+  })
+
+  it('other_tab_pending_shows_through_storage', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    const radioInput = () => view.get('input[type=radio]').element as HTMLInputElement
+    const submit = () => view.get('button.primary').element as HTMLButtonElement
+    const choices = () => view.get('fieldset.choices').element as HTMLFieldSetElement
+    const otherTab = async (value: unknown) => {
+      if (value === null) localStorage.removeItem(KEY)
+      else localStorage.setItem(KEY, JSON.stringify(value))
+      window.dispatchEvent(new StorageEvent('storage', { key: KEY, storageArea: localStorage }))
+      await flushPromises()
+    }
+    expect(submit().disabled).toBe(false)
+
+    // Another tab presses Submit: this one shows what it sends, read-only, and can't send its own.
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    expect(radioInput().checked).toBe(true)
+    expect(choices().disabled).toBe(true)
+    expect(submit().disabled).toBe(true)
+
+    // Refused there: the id is let go, and this tab can send again.
+    await otherTab(work)
+    expect(submit().disabled).toBe(false)
+    expect(choices().disabled).toBe(false)
+
+    // Saved there: the staged work is done with here too.
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    expect(submit().disabled).toBe(true)
+    await otherTab(null)
+    expect(submit().disabled).toBe(false)
+    expect(radioInput().checked).toBe(false)
+    expect(request).not.toHaveBeenCalled()
     view.unmount()
   })
 })

@@ -337,6 +337,51 @@ test('answer_sent_after_leaving_and_returning_is_handled_once', async ({ page })
   expect(taken[0]?.data).toEqual({ answers: { db: 'mysql', host: 'gcp' } })
 })
 
+test('two_tabs_store_one_answer', async ({ page, context }) => {
+  await publish(svc, 'tabs', 'options', 'Tabs', TWO_QUESTIONS)
+  const clientIds: string[] = []
+  context.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/pages/tabs/answers')) {
+      clientIds.push((JSON.parse(r.postData() ?? '{}') as { client_id: string }).client_id)
+    }
+  })
+  const submit = (p: Page) => p.getByRole('button', { name: 'Submit Decisions' })
+  await pair(page, svc, '/pages/tabs')
+  const open = await context.newPage()
+  await open.goto(`${svc.origin}/pages/tabs`)
+  await expect(radio(open, 'MySQL')).toBeVisible()
+
+  // Answers can't get through; reads still can.
+  const answers = '**/api/pages/tabs/answers'
+  await context.route(answers, (route) => route.abort())
+  await pickBoth(page)
+  await submit(page).click()
+  await expect(main(page).getByText('Not sent yet')).toBeVisible()
+  // The tab already open shows that answer on its way, read-only, and can't send its own.
+  await expect(radio(open, 'MySQL')).toBeChecked()
+  await expect(radio(open, 'MySQL')).toBeDisabled()
+  await expect(submit(open)).toBeDisabled()
+  // A tab opened now that submits the same work sends it with the same client id.
+  const late = await context.newPage()
+  await late.goto(`${svc.origin}/pages/tabs`)
+  await expect(radio(late, 'GCP')).toBeChecked()
+  await submit(late).click()
+  await expect(main(late).getByText('Not sent yet')).toBeVisible()
+
+  await context.unroute(answers)
+  await expect(saved(page)).toBeVisible({ timeout: 15_000 })
+  await expect(saved(late)).toBeVisible({ timeout: 15_000 })
+  // The open tab's copy of the answered work is done with.
+  await expect(submit(open)).toBeEnabled()
+  await expect(radio(open, 'MySQL')).not.toBeChecked()
+  expect(await staged(page, 'tabs')).toBeNull()
+  expect(clientIds.length).toBeGreaterThanOrEqual(2)
+  expect(new Set(clientIds).size).toBe(1)
+  const taken = await take()
+  expect(taken).toHaveLength(1)
+  expect(taken[0]?.data).toEqual({ answers: { db: 'mysql', host: 'gcp' } })
+})
+
 test('reload_keeps_staged_choices_and_draft_edits', async ({ page }) => {
   await publishFixture(svc, 'keep', fixture('draft'))
   await pair(page, svc, '/pages/keep')
