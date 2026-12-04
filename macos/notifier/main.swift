@@ -1,0 +1,97 @@
+// The agent-office notifier: posts "Waiting on you" notifications and, when
+// one is clicked, opens its page with `agent-office open <page-id>`.
+//
+//   agent-office-notifier post <page-id> <title>
+//
+// Launched by a click (no arguments), it waits up to 10 s for the click to
+// be handed over, opens the page, and exits.
+
+import AppKit
+import Foundation
+import UserNotifications
+
+let waitLimit: TimeInterval = 10
+
+func isPageId(_ s: String) -> Bool {
+    guard (1...64).contains(s.count) else { return false }
+    return s.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
+}
+
+/// `<bundle's parent>/bin/agent-office` when it is executable (the installed
+/// layout), else `~/.local/bin/agent-office`.
+func cliPath() -> String {
+    let parent = Bundle.main.bundleURL.deletingLastPathComponent()
+    let installed = parent.appendingPathComponent("bin/agent-office").path
+    if FileManager.default.isExecutableFile(atPath: installed) { return installed }
+    return FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent(".local/bin/agent-office").path
+}
+
+final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    let args: [String]
+
+    init(args: [String]) { self.args = args }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // Set before launching finishes, so a click that launched us is delivered.
+        UNUserNotificationCenter.current().delegate = self
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if args.count == 3 && args[0] == "post" && isPageId(args[1]) {
+            post(page: args[1], title: args[2])
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + waitLimit) { exit(0) }
+    }
+
+    func post(page: String, title: String) {
+        let center = UNUserNotificationCenter.current()
+        center.requestAuthorization(options: [.alert, .sound]) { granted, error in
+            guard granted else {
+                FileHandle.standardError.write(Data("not allowed: \(String(describing: error))\n".utf8))
+                exit(3)
+            }
+            let content = UNMutableNotificationContent()
+            content.title = "Waiting on you"
+            content.body = String(title.prefix(120))
+            content.userInfo = ["page": page]
+            let request = UNNotificationRequest(
+                identifier: "page-\(page)-\(UUID().uuidString)", content: content, trigger: nil)
+            center.add(request) { error in
+                if let error = error {
+                    FileHandle.standardError.write(Data("post failed: \(error)\n".utf8))
+                    exit(4)
+                }
+                exit(0)
+            }
+        }
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler done: @escaping () -> Void
+    ) {
+        if let page = response.notification.request.content.userInfo["page"] as? String, isPageId(page) {
+            let open = Process()
+            open.executableURL = URL(fileURLWithPath: cliPath())
+            open.arguments = ["open", page]
+            try? open.run()
+            open.waitUntilExit()
+        }
+        done()
+        exit(0)
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+        withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        done([.banner, .sound])
+    }
+}
+
+let app = NSApplication.shared
+let delegate = Delegate(args: Array(CommandLine.arguments.dropFirst()))
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()

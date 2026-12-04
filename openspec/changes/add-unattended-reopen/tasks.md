@@ -15,9 +15,9 @@ Review tier: T1 (merge and spec re-sync, no new behaviour).
 
 Review tier: T0 (throwaway check; the helper's code is reviewed in group 7).
 
-- [ ] 1.1 Write `macos/notifier/main.swift`, `macos/notifier/Info.plist` and `macos/notifier/build.sh` as in `design.md` D6; run `macos/notifier/build.sh` and expect `target/notifier/AgentOfficeNotifier.app` with an ad-hoc signature (`codesign -dv` shows `Signature=adhoc`)
-- [ ] 1.2 With the owner present: run `target/notifier/AgentOfficeNotifier.app/Contents/MacOS/agent-office-notifier post <an existing page id> "Spike"` from a terminal, accept the permission prompt, quit the helper, click the notification; expect the browser to open that page through `agent-office open`
-- [ ] 1.3 Record what happened (prompt, post, click with the helper not running, time spent) under "Notification Spike" in `design.md`. If it failed or ran past an hour: stop, draft group 7 for browser notifications, and bring that revision to the owner before going on
+- [x] 1.1 Write `macos/notifier/main.swift`, `macos/notifier/Info.plist` and `macos/notifier/build.sh` as in `design.md` D6; run `macos/notifier/build.sh` and expect `target/notifier/AgentOfficeNotifier.app` with an ad-hoc signature (`codesign -dv` shows `Signature=adhoc`)
+- [x] 1.2 With the owner present: run `target/notifier/AgentOfficeNotifier.app/Contents/MacOS/agent-office-notifier post <an existing page id> "Spike"` from a terminal, accept the permission prompt, quit the helper, click the notification; expect the browser to open that page through `agent-office open`
+- [x] 1.3 Record what happened (prompt, post, click with the helper not running, time spent) under "Notification Spike" in `design.md`. If it failed or ran past an hour: stop, draft group 7 for browser notifications, and bring that revision to the owner before going on
 - [ ] 1.4 Commit "Add the notifier helper and record the spike"
 
 ## 2. Store: Setting, Eligibility, Filter and Runs
@@ -90,7 +90,7 @@ Review tier: T2 (security-relevant controls in the UI; text still never markup).
 Review tier: T1 (text the agent and the owner read).
 
 - [ ] 9.1 Write the failing test `skill_covers_unattended_reopen` in `crates/agent-office/tests/plugin_files.rs`; run `cargo test -p agent-office --test plugin_files` and expect FAIL
-- [ ] 9.2 Add the "Unattended Reopen" section to `plugin/skills/agent-office/SKILL.md` as in `design.md` D8; add to `README.md` the Settings switch, what a run may do, Stop, notifications, building the notifier (`macos/notifier/build.sh` before `service install`) and the M4 rollback; verify `cargo test -p agent-office --test plugin_files` passes and `claude plugin validate plugin` shows no errors
+- [ ] 9.2 Add the "Unattended Reopen" section to `plugin/skills/agent-office/SKILL.md` as in `design.md` D8; add to `README.md` the Settings switch, what a run may do, Stop, notifications, building the notifier (`macos/notifier/build.sh` before `service install`), switching the helper on in System Settings › Notifications (macOS may not ask; see the spike) and the M4 rollback; verify `cargo test -p agent-office --test plugin_files` passes and `claude plugin validate plugin` shows no errors
 - [ ] 9.3 Commit "Document unattended reopen in the skill and README"
 
 ## 10. Acceptance, Docs and Archive

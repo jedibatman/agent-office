@@ -169,10 +169,10 @@ pub async fn confirm_unattended(program: &Path) -> DialogResult;     // 70 s out
 
 ### D6. Notifications (Groups 1 and 7)
 
-- **Spike (group 1, one hour, decision Q4).** Build `macos/notifier/` by hand, post from a terminal, click with the helper not running. Passes if macOS shows it (after one permission prompt) and the click opens the page through `agent-office open <page-id>`. The result goes under "Notification Spike" below. If it fails, stop: the browser-notification fallback becomes a revised group 7 that comes back for approval.
+- **Spike (group 1, one hour, decision Q4).** Build `macos/notifier/` by hand, post from a terminal, click with the helper not running. Passes if macOS shows it (after one permission prompt; in the event, after switching it on in System Settings) and the click opens the page through `agent-office open <page-id>`. The result goes under "Notification Spike" below. If it fails, stop: the browser-notification fallback becomes a revised group 7 that comes back for approval.
 - **Helper app.** `macos/notifier/main.swift`, `Info.plist` (bundle id per Global Constraints, `LSUIElement` true), `build.sh` (`swiftc -O` into `target/notifier/AgentOfficeNotifier.app/Contents/MacOS/agent-office-notifier`, copy `Info.plist`, `codesign --force --sign -`). `agent-office-notifier post <page-id> <title>` asks for permission once, posts with `userInfo["page"]`, and exits when posted (10 s cap). Launched by a click, its delegate runs `<bundle's parent>/bin/agent-office open <page-id>` if that file is executable, else `<user home>/.local/bin/agent-office open <page-id>`, and exits. (The spike's copy in `target/notifier/` has no `bin/` beside it and uses the second path; LaunchServices may also launch that copy for a click, which the fallback covers.)
 - **Install.** `service install` copies `<exe dir>/../notifier/AgentOfficeNotifier.app` (when present) to a temp name in `<home>` and renames it to `<home>/AgentOfficeNotifier.app`; missing → one warning, install goes on. `service uninstall` removes only that bundle.
-- **Service side** (`notify.rs`): `trait Notifier { fn post(&self, page: &PageId, title: &str) -> io::Result<()> }`; `AppNotifier` runs the bundle's executable with argv `post <page-id> <title>` (never through a shell); with no bundle installed, `NoNotifier` logs once and drops posts. At start `known = waiting_on_you ids` (no posts). On `PageChanged`, `AnswerChanged` or `PageDeleted`, wait 500 ms for more, re-read Waiting on You, post for each id not in `known` with its title cut to 120 characters, then `known = current`.
+- **Service side** (`notify.rs`): `trait Notifier { fn post(&self, page: &PageId, title: &str) -> io::Result<()> }`; `AppNotifier` runs the bundle's executable with argv `post <page-id> <title>` (never through a shell) and logs its exit code when it isn't 0 (spike: 3 means notifications are switched off); with no bundle installed, `NoNotifier` logs once and drops posts. At start `known = waiting_on_you ids` (no posts). On `PageChanged`, `AnswerChanged` or `PageDeleted`, wait 500 ms for more, re-read Waiting on You, post for each id not in `known` with its title cut to 120 characters, then `known = current`.
 
 **Interfaces (produces):** `pub trait Notifier`; `pub fn spawn_notifier(store: StoreHandle, bus: EventBus, notifier: Arc<dyn Notifier>)`; `pub fn notifier_from_env(home: &Path) -> Arc<dyn Notifier>`.
 
@@ -239,7 +239,13 @@ Earlier owner decisions carried: 12/3/2026 one setting instead of per-version co
 
 ## Notification Spike
 
-Not run yet (task group 1).
+Run 12/4/2026 with the owner present, on macOS 27.2. **Passed**, in under the hour.
+
+- **Build:** `macos/notifier/build.sh` made `target/notifier/AgentOfficeNotifier.app`, ad-hoc signed (`Signature=adhoc`, no team id).
+- **Permission:** no prompt appeared. The first `post` was refused at once (`UNErrorDomain` code 1, "not allowed", exit 3), from a terminal and through `open` alike, and with the bundle registered in LaunchServices. macOS had still listed the helper in System Settings › Notifications, switched off. Once the owner switched it on, `post` returned 0.
+- **Post:** the notification showed, titled "Waiting on you" with the page title as its body. Settings then read authorized, banner style.
+- **Click:** with the helper no longer running, clicking it opened the page in the browser through `agent-office open <page-id>` (falling back to `~/.local/bin/agent-office`, since the spike copy has no `bin/` beside it).
+- **What this changes:** the README (task 9.2) tells the owner to switch the helper on in System Settings › Notifications after the first install, because macOS may not ask. `AppNotifier` logs the helper's exit code when it isn't 0 (3 means notifications are switched off for it), added to D6 after the spike. Whether the allowance carries over to the installed copy at `<home>/AgentOfficeNotifier.app` (same bundle id, different path) is checked in the hands-on check, case 7.
 
 ## Acceptance
 
