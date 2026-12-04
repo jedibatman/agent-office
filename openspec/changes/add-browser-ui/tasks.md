@@ -115,8 +115,9 @@ Review tier: T1 (a timing test and docs; the whole branch's review is T3, step 6
     | `openspec validate add-browser-ui --strict` | Pass |
 
     No test failed or needed a rerun.
-- [ ] 10.4 Manual check: `cargo build --release`, `target/release/agent-office service install`, `agent-office open`; verify Chrome opens paired with the address bar showing no `#pair=`, publish an options fixture, answer it in Chrome, and see it Taken after `agent-office take`; record the result here
-- [ ] 10.5 Commit "Record M2 acceptance"
+- [x] 10.4 Manual check: `cargo build --release`, `target/release/agent-office service install`, `agent-office open`; verify Chrome opens paired with the address bar showing no `#pair=`, publish an options fixture, answer it in Chrome, and see it Taken after `agent-office take`; record the result here
+  - Result (12/4/2026, owner-approved run, release build at 8fcda67): passed. `service install` copied the binary, wrote the LaunchAgent and started the service; `agent-office open` printed `{"opened":true}`, the service logged `browser paired`, and Chrome showed the page list at `127.0.0.1:4790` with no `#pair=` in the address bar. Publishing `m2-manual-check` (options) added it to the open tab's Waiting on You without a reload. Answering It Works in Chrome showed "Your answer was saved." with the answer Held; `agent-office take` returned it with `by_person: true`, and the page then showed it Taken.
+- [x] 10.5 Commit "Record M2 acceptance"
 
 ## 11. Branch Review Fixes
 
