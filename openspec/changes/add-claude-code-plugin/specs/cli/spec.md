@@ -12,7 +12,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Context Discovery
-The CLI SHALL take the session from `--session`, else `CLAUDE_CODE_SESSION_ID`, and exit 2 with "no session id" if neither is set. The folder SHALL be the current directory; the config dir `CLAUDE_CONFIG_DIR`, else `~/.claude`. Requests SHALL use the socket with the token file and a 10 s timeout (`hook` uses 3 s; see claude-code-plugin); the `/events` stream SHALL be exempt from that timeout.
+The CLI SHALL take the session from `--session`, else `CLAUDE_CODE_SESSION_ID`, and exit 2 with "no session id" if neither is set. The folder SHALL be the current directory; the config dir `CLAUDE_CONFIG_DIR`, else `~/.claude`. Requests SHALL use the socket with the token file and a 10 s timeout. `hook` takes its session, folder and 3 s timeout from claude-code-plugin and always exits 0; the `/events` stream SHALL be exempt from that timeout.
 
 #### Scenario: No session (`missing_session_exits_2`)
 - **WHEN** a command that needs a session runs with neither `--session` nor `CLAUDE_CODE_SESSION_ID`
