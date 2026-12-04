@@ -19,7 +19,7 @@ cargo build --release
 macos/notifier/build.sh
 ```
 
-The last step builds the notifier helper into `target/notifier/AgentOfficeNotifier.app`, signed ad hoc. Build it before `service install`, which copies it from there.
+The last step builds the notifier helper into `${CARGO_TARGET_DIR:-target}/notifier/AgentOfficeNotifier.app`, signed ad hoc. Build it before `service install`, which copies it from there.
 
 ## Use
 
@@ -46,7 +46,7 @@ After the first install, open System Settings › Notifications, find Agent Offi
 
 Off by default. When it's on, the service can reopen a Claude Code session that has closed and hand it your answers, so the work goes on without you watching.
 
-**Turning it on.** Open Settings from the header and press Turn On. A macOS dialog asks you to confirm; only its Turn On button switches the setting on, and it gives up after 60 seconds. Keep the Settings tab open until you answer the dialog; if it closes first, Turn On does nothing and you can press it again. Turning it off needs no confirm. Off stops new runs but doesn't end one already going.
+**Turning it on.** Open Settings from the header and press Turn On. A macOS dialog asks you to confirm; only its Turn On button switches the setting on, and it gives up after 60 seconds. Keep the Settings tab open until you answer the dialog; if it closes first, the dialog's Turn On does nothing: dismiss the dialog (or wait out its 60 seconds), then press Turn On again. Turning it off needs no confirm. Off stops new runs but doesn't end one already going.
 
 **What starts a run.** An answer, message or comment you make in the browser after turning the setting on, on a page the agent published with `--request-unattended`. Only answers sent on a version that asked for unattended reopen count; a publish without the request withdraws them all. Agents are told to ask for that only where no answer leads to an outside write. Answers made by agents, answers on pages that didn't ask, and answers made before the setting went on never start a run. The session must have run the plugin's hooks before, must have ended its process (a session still open, in a terminal or the app, gets answers through its hooks and `wait` instead), and its transcript must have been quiet for 20 seconds.
 

@@ -86,8 +86,8 @@ describe('api', () => {
     expect(init.method).toBe('POST')
     expect(init.body).toBe('{"on":true}')
 
-    fetchMock.mockResolvedValue(reply(200, { stopped: true, set_aside: 2 }))
-    expect(await stopRun('a b')).toEqual({ stopped: true, set_aside: 2 })
+    fetchMock.mockResolvedValue(reply(200, { stopped: true, set_aside: 2, run: 'r1' }))
+    expect(await stopRun('a b')).toEqual({ stopped: true, set_aside: 2, run: 'r1' })
     const [stopUrl, stopInit] = fetchMock.mock.calls[2] as [string, RequestInit]
     expect(stopUrl).toBe('/api/pages/a%20b/stop')
     expect(stopInit.method).toBe('POST')

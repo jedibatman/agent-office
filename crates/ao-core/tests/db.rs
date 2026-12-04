@@ -28,7 +28,11 @@ fn schema_sql(conn: &Connection) -> Vec<(String, String)> {
 /// NOT NULL, and its position in the primary key (0 when not part of it).
 type Col = (&'static str, &'static str, bool, i64);
 
-fn columns(conn: &Connection, table: &str) -> Vec<(String, String, bool, i64)> {
+/// A column's name, type, whether it is NOT NULL, and its primary-key
+/// position.
+type Column = (String, String, bool, i64);
+
+fn columns(conn: &Connection, table: &str) -> Vec<Column> {
     rows(
         conn,
         "SELECT name, type, \"notnull\", pk FROM pragma_table_info(?1) ORDER BY cid",
@@ -682,29 +686,19 @@ fn error_codes_are_stable() {
 const ROLLBACK_V4: &str = include_str!("fixtures/rollback_v4.sql");
 
 /// Every table and index name, and each listed table's columns, sorted.
-fn schema_shape(conn: &Connection, tables: &[&str]) -> (Vec<String>, Vec<Vec<String>>) {
-    let mut stmt = conn
-        .prepare(
-            "SELECT name FROM sqlite_master WHERE type IN ('table', 'index')
-               AND name NOT LIKE 'sqlite_%' ORDER BY name",
-        )
-        .unwrap();
-    let names = stmt
-        .query_map([], |r| r.get(0))
-        .unwrap()
-        .collect::<Result<_, _>>()
-        .unwrap();
+fn schema_shape(conn: &Connection, tables: &[&str]) -> (Vec<String>, Vec<Vec<Column>>) {
+    let names = rows(
+        conn,
+        "SELECT name FROM sqlite_master WHERE type IN ('table', 'index')
+           AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        [],
+        |r| r.get(0),
+    );
+    // By name: a column the rollback adds back comes last.
     let columns = tables
         .iter()
         .map(|table| {
-            let mut stmt = conn
-                .prepare("SELECT name FROM pragma_table_info(?1)")
-                .unwrap();
-            let mut cols: Vec<String> = stmt
-                .query_map([table], |r| r.get(0))
-                .unwrap()
-                .collect::<Result<_, _>>()
-                .unwrap();
+            let mut cols = columns(conn, table);
             cols.sort();
             cols
         })

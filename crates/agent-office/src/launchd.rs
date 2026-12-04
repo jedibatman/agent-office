@@ -391,10 +391,17 @@ pub fn install(
         Some(bundle) => match install_notifier(&bundle, &t.notifier_bundle()) {
             Ok(None) => {}
             Ok(Some(warning)) => warnings.push(warning),
-            Err(e) => warnings.push(format!(
-                "{NOTIFIER_BUNDLE} could not be installed in {} ({e}); any earlier helper was kept, and install went on",
-                t.home.display()
-            )),
+            Err(e) => {
+                let left = if fs::symlink_metadata(t.notifier_bundle()).is_ok() {
+                    "the earlier helper was kept"
+                } else {
+                    "none is installed, so notifications stay off"
+                };
+                warnings.push(format!(
+                    "{NOTIFIER_BUNDLE} could not be installed in {} ({e}); {left}, and install went on",
+                    t.home.display()
+                ));
+            }
         },
         None if fs::symlink_metadata(t.notifier_bundle()).is_ok() => warnings.push(format!(
             "no {NOTIFIER_BUNDLE} was found beside the binary (build it with macos/notifier/build.sh); the installed helper was kept"
@@ -521,7 +528,10 @@ fn install_notifier(source: &Path, dest: &Path) -> Result<Option<String>, Error>
     }
     let moved_aside = match fs::symlink_metadata(dest) {
         Ok(_) => {
-            fs::rename(dest, &old)?;
+            if let Err(e) = fs::rename(dest, &old) {
+                let _ = remove_any(&temp);
+                return Err(e.into());
+            }
             true
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => false,

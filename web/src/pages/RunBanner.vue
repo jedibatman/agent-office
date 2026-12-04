@@ -5,10 +5,11 @@ import type { RunBrief } from '../types'
 
 // Shown while the page's owner session has an open unattended run that no
 // Stop has landed on (the server marks such a run `stopped`, so a reload or
-// another tab doesn't bring it back during the kill grace). Stop asks first (the page view clears the last Stop's
-// problem then); confirming hands the request to the page view, which
-// shows the result after the banner has gone. Keyed by run, so a new run
-// starts with the confirm step closed.
+// another tab doesn't bring it back during the kill grace). Stop asks
+// first (the page view clears the last Stop's problem then); confirming
+// hands the request to the page view, which shows the result after the
+// banner has gone. Keyed by run, so a new run starts with the confirm step
+// closed.
 defineProps<{ run: RunBrief; busy: boolean; problem: string }>()
 const emit = defineEmits<{ stop: []; confirming: [] }>()
 

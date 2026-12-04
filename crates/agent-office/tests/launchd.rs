@@ -620,6 +620,77 @@ fn install_goes_on_when_notifier_copy_fails() {
     assert_eq!(lc.bootstraps(), 1);
     assert_eq!(fs::read(&exe).unwrap(), b"notifier v1");
     assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
+
+    // With no earlier helper, the warning doesn't say one was kept.
+    let fresh = Setup::new();
+    let unreadable = fresh.notifier_source().join("Contents/Info.plist");
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = launchd::install(
+        &fresh.targets,
+        &fresh.source,
+        Some(&fresh.path_var()),
+        &mut FakeLaunchctl::default(),
+    );
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o644)).unwrap();
+    let report = result.unwrap();
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("AgentOfficeNotifier.app")
+            && !report.warnings[0].contains("kept"),
+        "{:?}",
+        report.warnings
+    );
+    assert!(fs::symlink_metadata(fresh.targets.notifier_bundle()).is_err());
+    assert!(
+        hidden_in_home(&fresh.targets).is_empty(),
+        "no temp copy is left"
+    );
+}
+
+/// Clears the immutable flag when dropped, so the temp dir can be removed
+/// even if the test fails.
+struct Unlock(PathBuf);
+
+impl Drop for Unlock {
+    fn drop(&mut self) {
+        let _ = StdCommand::new("/usr/bin/chflags")
+            .arg("nouchg")
+            .arg(&self.0)
+            .status();
+    }
+}
+
+#[test]
+fn install_removes_its_copy_when_the_earlier_helper_cannot_move() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    let exe = t
+        .notifier_bundle()
+        .join("Contents/MacOS/agent-office-notifier");
+    s.build_notifier(b"notifier v2");
+    // An immutable bundle can't be renamed aside.
+    let unlock = Unlock(t.notifier_bundle());
+    let locked = StdCommand::new("/usr/bin/chflags")
+        .arg("uchg")
+        .arg(t.notifier_bundle())
+        .status()
+        .unwrap();
+    assert!(locked.success());
+    let mut lc = FakeLaunchctl::default();
+    let result = launchd::install(t, &s.source, Some(&s.path_var()), &mut lc);
+    drop(unlock);
+    let report = result.expect("a helper that can't move doesn't abort install");
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("AgentOfficeNotifier.app")
+            && report.warnings[0].contains("kept"),
+        "{:?}",
+        report.warnings
+    );
+    assert_eq!(lc.bootstraps(), 1);
+    assert_eq!(fs::read(&exe).unwrap(), b"notifier v1");
+    assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
 }
 
 #[test]
