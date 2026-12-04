@@ -5,13 +5,14 @@
 //! Turn On result confirms; Cancel (a non-zero exit), the dialog giving up,
 //! any other output, an error or the outer timeout all decline.
 
-use std::io::Read;
-use std::path::Path;
-use std::process::{Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
+use tokio::io::AsyncReadExt;
+use tokio::process::Command;
 use tokio::sync::Mutex;
-use tokio::time::Instant;
 
 /// The program that shows the dialog.
 pub const PROGRAM: &str = "/usr/bin/osascript";
@@ -39,14 +40,13 @@ const CONFIRMED: &str = "button returned:Turn On, gave up:false";
 /// How long to wait for the dialog before declining; past its own 60 s.
 const OUTER_TIMEOUT: Duration = Duration::from_secs(70);
 
-/// How often to check whether the dialog has exited.
-const POLL: Duration = Duration::from_millis(100);
-
 /// The most stdout read; the confirming line is far shorter.
 const STDOUT_LIMIT: u64 = 4096;
 
-/// Held while a dialog is open, so only one shows at a time.
-static OPEN: Mutex<()> = Mutex::const_new(());
+/// Held while a dialog is open, so only one shows at a time. The guard
+/// moves into the task that runs the dialog, so it outlives a dropped
+/// request and is released only once the dialog has exited.
+static OPEN: LazyLock<Arc<Mutex<()>>> = LazyLock::new(|| Arc::new(Mutex::new(())));
 
 /// What the dialog decided.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,46 +83,59 @@ pub fn parse_dialog_output(exit_ok: bool, stdout: &str) -> DialogResult {
 /// Shows the dialog through `program` (normally [`PROGRAM`]) and waits for
 /// the result, at most 70 s. While a dialog is already open, declines at
 /// once without showing another.
+///
+/// The dialog runs in its own task: if this call is dropped (the browser
+/// went away), the dialog still runs to its exit or the 70 s kill, is
+/// reaped, and keeps the lock while it is on screen.
 pub async fn confirm_unattended(program: &Path) -> DialogResult {
-    let Ok(_open) = OPEN.try_lock() else {
+    let Ok(open) = Arc::clone(&OPEN).try_lock_owned() else {
         return DialogResult::Declined;
     };
-    let deadline = Instant::now() + OUTER_TIMEOUT;
-    let mut child = match Command::new(program)
+    let program = program.to_owned();
+    let dialog = tokio::spawn(async move {
+        let result = run_dialog(program).await;
+        drop(open);
+        result
+    });
+    dialog.await.unwrap_or(DialogResult::Declined)
+}
+
+/// Runs the dialog program and reads its result; kills it at the timeout.
+async fn run_dialog(program: PathBuf) -> DialogResult {
+    let mut child = match Command::new(&program)
         .args(dialog_args(MESSAGE, TITLE))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
+        .kill_on_drop(true)
         .spawn()
     {
         Ok(child) => child,
         Err(_) => return DialogResult::Declined,
     };
-    let Some(stdout) = child.stdout.take() else {
-        let _ = child.kill();
-        let _ = child.wait();
+    let Some(mut stdout) = child.stdout.take() else {
+        let _ = child.kill().await;
         return DialogResult::Declined;
     };
-    let reader = tokio::task::spawn_blocking(move || {
-        let mut buf = Vec::new();
-        stdout.take(STDOUT_LIMIT).read_to_end(&mut buf).map(|_| buf)
-    });
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() < deadline => tokio::time::sleep(POLL).await,
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return DialogResult::Declined;
-            }
-        }
-    };
-    match tokio::time::timeout_at(deadline, reader).await {
-        Ok(Ok(Ok(bytes))) => match String::from_utf8(bytes) {
+    let finished = tokio::time::timeout(OUTER_TIMEOUT, async {
+        let mut bytes = Vec::new();
+        (&mut stdout)
+            .take(STDOUT_LIMIT)
+            .read_to_end(&mut bytes)
+            .await?;
+        let status = child.wait().await?;
+        Ok::<_, std::io::Error>((status, bytes))
+    })
+    .await;
+    match finished {
+        Ok(Ok((status, bytes))) => match String::from_utf8(bytes) {
             Ok(text) => parse_dialog_output(status.success(), &text),
             Err(_) => DialogResult::Declined,
         },
-        _ => DialogResult::Declined,
+        _ => {
+            // Kills the dialog and waits for it, so it is reaped.
+            let _ = child.kill().await;
+            DialogResult::Declined
+        }
     }
 }

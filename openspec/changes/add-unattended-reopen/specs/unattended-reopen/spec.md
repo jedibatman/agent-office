@@ -28,6 +28,10 @@ The only way to turn the setting on SHALL be the browser route, which SHALL show
 - **WHEN** the dialog output is parsed for `button returned:Turn On, gave up:false`, the same with a trailing newline, `button returned:, gave up:true`, `button returned:Turn On, gave up:true`, an empty string, and a non-zero exit
 - **THEN** only the first two are `TurnOn`
 
+#### Scenario: Dropped request keeps the dialog (`dropped_dialog_request_keeps_the_lock`)
+- **WHEN** the request waiting on an open dialog is dropped and a second turn-on request arrives while that dialog is still showing
+- **THEN** the second request is declined at once, and a new dialog can open only after the first one exits
+
 ### Requirement: A Page Is Eligible Only While Its Requested Version Is Current
 A page SHALL be eligible for unattended reopen only while its current version was published with an unattended request.
 

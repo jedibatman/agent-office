@@ -105,6 +105,61 @@ fn start_time_a_week_off_is_not_live() {
 }
 
 #[test]
+fn missing_proc_start_counts_as_live() {
+    let config = tempfile::tempdir().unwrap();
+    write_session_file(
+        config.path(),
+        "1",
+        json!({ "pid": std::process::id(), "sessionId": ID }),
+    );
+    assert!(session_is_live(config.path(), &session()));
+}
+
+#[test]
+fn pid_this_user_cannot_signal_counts_as_live() {
+    // launchd's pid 1 belongs to root: kill(1, 0) fails with EPERM.
+    let config = tempfile::tempdir().unwrap();
+    own_session_file(config.path(), 1, &start_time(1));
+    assert!(session_is_live(config.path(), &session()));
+}
+
+#[test]
+fn dead_pid_is_not_live() {
+    let config = tempfile::tempdir().unwrap();
+    let mut child = Command::new("true").spawn().unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    own_session_file(config.path(), pid, "Mon Jan  1 00:00:00 2001");
+    assert!(!session_is_live(config.path(), &session()));
+}
+
+#[test]
+fn half_written_file_named_by_live_pid_counts_as_live() {
+    let config = tempfile::tempdir().unwrap();
+    let dir = config.path().join("sessions");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("not-a-pid.json"), "{\"pid\": ").unwrap();
+    assert!(!session_is_live(config.path(), &session()));
+    fs::write(
+        dir.join(format!("{}.json", std::process::id())),
+        "{\"pid\": ",
+    )
+    .unwrap();
+    assert!(session_is_live(config.path(), &session()));
+}
+
+#[test]
+fn oversized_session_file_counts_as_live() {
+    let config = tempfile::tempdir().unwrap();
+    write_session_file(
+        config.path(),
+        "1",
+        json!({ "sessionId": "some-other-session", "pad": "x".repeat(70 * 1024) }),
+    );
+    assert!(session_is_live(config.path(), &session()));
+}
+
+#[test]
 fn unreadable_sessions_folder_counts_as_live() {
     let config = tempfile::tempdir().unwrap();
     let dir = config.path().join("sessions");
@@ -174,4 +229,32 @@ fn transcript_age_reads_newest_match() {
         .unwrap();
     let age = transcript_age_ms(config.path(), &session(), now).unwrap();
     assert!((4_000..=6_000).contains(&age), "age {age}");
+}
+
+#[test]
+fn unreadable_project_folder_gives_no_transcript_age() {
+    let config = tempfile::tempdir().unwrap();
+    let dir = config.path().join("projects").join("locked");
+    fs::create_dir_all(&dir).unwrap();
+    File::create(dir.join(format!("{ID}.jsonl"))).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).unwrap();
+    let _restore = RestoreMode(dir);
+    assert_eq!(
+        transcript_age_ms(config.path(), &session(), SystemTime::now()),
+        None
+    );
+}
+
+#[test]
+fn future_transcript_mtime_gives_negative_age() {
+    let config = tempfile::tempdir().unwrap();
+    let now = SystemTime::now();
+    let dir = config.path().join("projects").join("p");
+    fs::create_dir_all(&dir).unwrap();
+    File::create(dir.join(format!("{ID}.jsonl")))
+        .unwrap()
+        .set_modified(now + Duration::from_secs(10))
+        .unwrap();
+    let age = transcript_age_ms(config.path(), &session(), now).unwrap();
+    assert!((-11_000..=-9_000).contains(&age), "age {age}");
 }

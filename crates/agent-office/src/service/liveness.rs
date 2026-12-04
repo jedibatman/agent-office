@@ -4,13 +4,17 @@
 //! transcript (decision 0001).
 //!
 //! The session files Claude Code keeps under `<config_dir>/sessions/` are
-//! undocumented, so every case this module can't read counts as live.
+//! undocumented, so a folder or file this module can't read, a file too
+//! large to be one, and a file that names the session but can't be checked
+//! all count as live. Two cases don't: a missing `sessions` folder, and a
+//! file that isn't JSON naming the session (unless its name is a live pid,
+//! which may be a file caught mid-write).
 
-use std::fs;
-use std::io::ErrorKind;
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read};
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use ao_core::model::SessionId;
 use serde_json::Value;
@@ -18,17 +22,30 @@ use serde_json::Value;
 /// Where `ps` lives on macOS; the service's own `PATH` may be minimal.
 const PS: &str = "/bin/ps";
 
+/// The largest session file read; a larger one counts as live.
+const MAX_SESSION_FILE: u64 = 64 * 1024;
+
+/// How long to wait before reading a file that wasn't JSON once more, in
+/// case it was caught mid-write.
+const REREAD_AFTER: Duration = Duration::from_millis(50);
+
 /// Whether `session` has a live process, from the session files under
 /// `<config_dir>/sessions/`.
 ///
 /// A file names the session's process when its `sessionId` matches. That
 /// process is live when its `pid` answers `kill(pid, 0)` and its recorded
-/// `procStart` matches the start time `ps` reports for the pid, allowing
-/// for a time zone change between the two (see [`same_process_start`]).
+/// `procStart` matches the start time `ps` reports for the pid, or differs
+/// from it by whole 15-minute steps within 26 hours (a time zone change).
 /// Only two start times that both parse and differ by any other amount
-/// mean the pid now belongs to another process. A missing `sessions` folder means not live; any other
-/// error reading the folder or one of its files means live. Files that
-/// aren't JSON naming a session are skipped.
+/// mean the pid now belongs to another process.
+///
+/// A missing `sessions` folder means not live; any other error reading the
+/// folder or one of its files, or a file over 64 KiB, means live. A file
+/// that isn't a JSON object is read once more after 50 ms; if it still
+/// isn't, it counts as live when its name is a pid that exists, and is
+/// skipped otherwise. JSON naming another session is skipped.
+///
+/// Blocking: it reads files, may sleep 50 ms and runs `ps`.
 pub fn session_is_live(config_dir: &Path, session: &SessionId) -> bool {
     let entries = match fs::read_dir(config_dir.join("sessions")) {
         Ok(entries) => entries,
@@ -51,17 +68,19 @@ pub fn session_is_live(config_dir: &Path, session: &SessionId) -> bool {
 /// One session file's verdict: true when it names `session` and its
 /// process can't be shown to be gone or to be another process.
 fn file_says_live(path: &Path, session: &SessionId) -> bool {
-    match fs::metadata(path) {
-        Ok(meta) if !meta.is_file() => return false,
-        Ok(_) => {}
-        Err(_) => return true,
-    }
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(_) => return true,
-    };
-    let Ok(Value::Object(file)) = serde_json::from_slice::<Value>(&bytes) else {
-        return false;
+    let file = match read_session_file(path) {
+        SessionFile::Object(file) => file,
+        SessionFile::NotAFile => return false,
+        SessionFile::Unreadable => return true,
+        SessionFile::NotJson => {
+            std::thread::sleep(REREAD_AFTER);
+            match read_session_file(path) {
+                SessionFile::Object(file) => file,
+                SessionFile::NotAFile => return false,
+                SessionFile::Unreadable => return true,
+                SessionFile::NotJson => return name_is_existing_pid(path),
+            }
+        }
     };
     if file.get("sessionId").and_then(Value::as_str) != Some(session.as_str()) {
         return false;
@@ -99,6 +118,45 @@ fn same_process_start(a: i64, b: i64) -> bool {
     const MAX_SHIFT_S: i64 = 26 * 60 * 60;
     let gap = (a - b).abs();
     gap <= MAX_SHIFT_S && gap % STEP_S == 0
+}
+
+/// What reading one session file found.
+enum SessionFile {
+    Object(serde_json::Map<String, Value>),
+    /// A folder or other non-file entry: skipped.
+    NotAFile,
+    /// Not a JSON object, perhaps because it was caught mid-write.
+    NotJson,
+    /// An error, or over 64 KiB: counts as live.
+    Unreadable,
+}
+
+fn read_session_file(path: &Path) -> SessionFile {
+    match fs::metadata(path) {
+        Ok(meta) if !meta.is_file() => return SessionFile::NotAFile,
+        Ok(meta) if meta.len() > MAX_SESSION_FILE => return SessionFile::Unreadable,
+        Ok(_) => {}
+        Err(_) => return SessionFile::Unreadable,
+    }
+    let mut bytes = Vec::new();
+    let read =
+        File::open(path).and_then(|file| file.take(MAX_SESSION_FILE + 1).read_to_end(&mut bytes));
+    if read.is_err() || bytes.len() as u64 > MAX_SESSION_FILE {
+        return SessionFile::Unreadable;
+    }
+    match serde_json::from_slice::<Value>(&bytes) {
+        Ok(Value::Object(file)) => SessionFile::Object(file),
+        _ => SessionFile::NotJson,
+    }
+}
+
+/// Whether a file's name (Claude Code names them `<pid>.json`) is the pid
+/// of a process that exists.
+fn name_is_existing_pid(path: &Path) -> bool {
+    path.file_stem()
+        .and_then(|stem| stem.to_str())
+        .and_then(|stem| stem.parse::<libc::pid_t>().ok())
+        .is_some_and(|pid| pid > 0 && pid_exists(pid))
 }
 
 /// Whether a process with `pid` exists, even one this user may not signal.
@@ -184,7 +242,9 @@ fn number(
 
 /// How long ago, in ms, the session's transcript last changed: the newest
 /// `<config_dir>/projects/*/<session>.jsonl`. None when there is none, or
-/// when a project folder can't be read (the runner then waits).
+/// when a project folder can't be read (the runner then waits). Negative
+/// when the file's modified time is after `now`; callers must treat that
+/// as not quiet.
 pub fn transcript_age_ms(config_dir: &Path, session: &SessionId, now: SystemTime) -> Option<i64> {
     // The id becomes a file name; refuse one that could name another path.
     SessionId::parse(session.as_str()).ok()?;
