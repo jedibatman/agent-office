@@ -1,5 +1,6 @@
 //! `agent-office take`: claim the session's held answers, print them, then
-//! ack them.
+//! ack them. The same claim, write, ack sequence ([`claim_write_ack`])
+//! delivers answers through the Claude Code hooks.
 //!
 //! The order is claim, print, flush, ack. If the answers can't be written
 //! (stdout closed, say), they are released and stay Held, so an answer is
@@ -62,52 +63,134 @@ impl<'a> From<&'a Claimed> for Line<'a> {
 
 pub async fn run(args: TakeArgs, client: &Client) -> Result<(), CliError> {
     let session = args.session.resolve()?;
+    claim_write_ack(
+        client,
+        &session,
+        args.max as usize,
+        render_lines,
+        std::io::stdout(),
+    )
+    .await
+    .map(|_| ())
+}
+
+/// `take`'s output: every claimed answer, one JSON line each.
+fn render_lines(claimed: &[Claimed]) -> Rendered {
+    let mut bytes = Vec::new();
+    for c in claimed {
+        bytes.extend(answer_line(c).into_bytes());
+        bytes.push(b'\n');
+    }
+    Rendered {
+        bytes,
+        included: claimed.iter().map(|c| c.id).collect(),
+    }
+}
+
+/// One answer as the JSON line `take` prints, without the line end.
+pub fn answer_line(c: &Claimed) -> String {
+    // A `Line` holds only JSON values and plain fields, so it always
+    // serializes.
+    serde_json::to_string(&Line::from(c)).unwrap_or_default()
+}
+
+/// What a renderer makes of the claimed answers: the bytes to write, and
+/// the answers those bytes show. Claimed answers left out are released
+/// before the write.
+pub struct Rendered {
+    pub bytes: Vec<u8>,
+    pub included: Vec<AnswerId>,
+}
+
+/// The answers written by [`claim_write_ack`], and whether their ack
+/// failed (they may then be delivered again, never lost).
+pub struct Delivered {
+    pub taken: Vec<AnswerId>,
+    pub ack_failed: bool,
+}
+
+/// Claims up to `max` of the session's held answers, renders them, writes
+/// and flushes the result to `out`, and only then acks.
+///
+/// If nothing is held, `render` is not called and nothing is written.
+/// Answers the renderer leaves out are released before the write. If the
+/// write fails, the included answers are released too and the error is
+/// returned. Once the write has succeeded the call succeeds whatever the
+/// ack does: a failed ack is reported on stderr and in `ack_failed`.
+pub async fn claim_write_ack<W: Write + Send + 'static>(
+    client: &Client,
+    session: &str,
+    max: usize,
+    render: impl FnOnce(&[Claimed]) -> Rendered,
+    out: W,
+) -> Result<Delivered, CliError> {
     let reply = client
-        .post(
-            "/answers/claim",
-            &json!({"session": session, "max": args.max}),
-        )
+        .post("/answers/claim", &json!({"session": session, "max": max}))
         .await?;
     let claimed: Vec<Claimed> = serde_json::from_value(reply["answers"].clone())
         .map_err(|_| CliError::Service(json!({"code": "unexpected_reply"})))?;
     if claimed.is_empty() {
-        return Ok(());
+        return Ok(Delivered {
+            taken: Vec::new(),
+            ack_failed: false,
+        });
     }
-    let items = json!({
-        "items": claimed.iter().map(|c| json!({"id": c.id, "token": c.token})).collect::<Vec<_>>(),
-    });
-
-    let mut out = Vec::new();
-    for c in &claimed {
-        serde_json::to_writer(&mut out, &Line::from(c))
-            .map_err(|e| CliError::Output(e.to_string()))?;
-        out.push(b'\n');
-    }
-    if let Err(e) = write_while_renewing(client, &items, out).await {
-        // Best effort: if the release fails too, the leases run out and the
+    let rendered = render(&claimed);
+    let (included, left_out): (Vec<&Claimed>, Vec<&Claimed>) = claimed
+        .iter()
+        .partition(|c| rendered.included.contains(&c.id));
+    if !left_out.is_empty() {
+        // Best effort: if the release fails, the leases run out and the
         // answers are Held again.
+        let _ = client.post("/answers/release", &items(&left_out)).await;
+    }
+    let items = items(&included);
+
+    if let Err(e) = write_while_renewing(client, &items, out, rendered.bytes).await {
+        // Best effort, as above.
         let _ = client.post("/answers/release", &items).await;
         return Err(e);
     }
 
-    // The answers are printed, so from here on `take` exits 0 whatever
+    // The answers are written, so from here on this succeeds whatever
     // happens: a non-zero exit could make a hook drop lines it should keep.
     // An answer whose ack fails is Held again once its lease ends (or is
     // already someone else's), so it may be delivered twice, never lost.
-    match client.post("/answers/ack", &items).await {
+    let taken: Vec<AnswerId> = included.iter().map(|c| c.id).collect();
+    if taken.is_empty() {
+        return Ok(Delivered {
+            taken,
+            ack_failed: false,
+        });
+    }
+    let ack_failed = match client.post("/answers/ack", &items).await {
         Ok(acked) => match acked["lost"].as_array() {
             Some(lost) if !lost.is_empty() => {
                 warn(&json!({"code": "lease_lost", "lost": lost}).to_string());
+                true
             }
-            Some(_) => {}
-            None => warn(
-                &json!({"code": "ack_failed", "detail": "the ack reply has no `lost` list"})
-                    .to_string(),
-            ),
+            Some(_) => false,
+            None => {
+                warn(
+                    &json!({"code": "ack_failed", "detail": "the ack reply has no `lost` list"})
+                        .to_string(),
+                );
+                true
+            }
         },
-        Err(e) => warn(&json!({"code": "ack_failed", "detail": ack_detail(&e)}).to_string()),
-    }
-    Ok(())
+        Err(e) => {
+            warn(&json!({"code": "ack_failed", "detail": ack_detail(&e)}).to_string());
+            true
+        }
+    };
+    Ok(Delivered { taken, ack_failed })
+}
+
+/// The `{items: [{id, token}]}` body of a renew, ack or release.
+fn items(claimed: &[&Claimed]) -> Value {
+    json!({
+        "items": claimed.iter().map(|c| json!({"id": c.id, "token": c.token})).collect::<Vec<_>>(),
+    })
 }
 
 /// What went wrong with an ack, for `ack_failed`'s detail.
@@ -120,17 +203,16 @@ fn ack_detail(e: &CliError) -> String {
     }
 }
 
-/// Writes and flushes `out` on a blocking thread, renewing the claims every
-/// 10 s until the write finishes.
-async fn write_while_renewing(
+/// Writes and flushes `bytes` to `out` on a blocking thread, renewing the
+/// claims every 10 s until the write finishes.
+async fn write_while_renewing<W: Write + Send + 'static>(
     client: &Client,
     items: &Value,
-    out: Vec<u8>,
+    mut out: W,
+    bytes: Vec<u8>,
 ) -> Result<(), CliError> {
-    let mut write = tokio::task::spawn_blocking(move || {
-        let mut stdout = std::io::stdout().lock();
-        stdout.write_all(&out).and_then(|()| stdout.flush())
-    });
+    let mut write =
+        tokio::task::spawn_blocking(move || out.write_all(&bytes).and_then(|()| out.flush()));
     let mut renew =
         tokio::time::interval_at(tokio::time::Instant::now() + RENEW_EVERY, RENEW_EVERY);
     loop {

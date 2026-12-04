@@ -1,13 +1,15 @@
-//! The agent commands: `publish`, `state`, `answer`, `take`, `wait` and
-//! `answers`; the `service` commands live in [`service`].
+//! The agent commands: `publish`, `state`, `answer`, `take`, `wait`,
+//! `answers` and `hook`; the `service` commands live in [`service`].
 //!
 //! Every command writes JSON lines with snake_case fields on stdout and
 //! exits 0 on success, 1 on a service error (5xx), 2 on a usage error,
 //! 3 when the service refuses (its `{code, detail}` on stderr) and 4 when
-//! the service can't be reached.
+//! the service can't be reached. `hook` is the exception: it always exits
+//! 0 (see [`hook`]).
 
 pub mod answer;
 pub mod client;
+pub mod hook;
 pub mod publish;
 pub mod service;
 pub mod state;
@@ -40,6 +42,9 @@ pub enum AgentCommand {
     Wait(wait::WaitArgs),
     /// Show how many answers the session has held, and on which pages.
     Answers(answer::AnswersArgs),
+    /// Run a Claude Code hook: record it and deliver held answers. Always
+    /// exits 0.
+    Hook(hook::HookArgs),
 }
 
 /// Why a command failed, and so its exit code.
@@ -68,7 +73,7 @@ impl CliError {
     }
 
     /// What goes on stderr: plain text for a usage error, else JSON.
-    fn report(&self) -> String {
+    pub(crate) fn report(&self) -> String {
         match self {
             CliError::Usage(message) => format!("error: {message}"),
             CliError::Refused(value) | CliError::Service(value) => value.to_string(),
@@ -116,6 +121,9 @@ impl SessionArg {
 
 /// Runs one agent command and returns its exit code.
 pub fn run(command: AgentCommand) -> ExitCode {
+    if let AgentCommand::Hook(args) = command {
+        return hook::run(args);
+    }
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -155,6 +163,7 @@ async fn dispatch(command: AgentCommand) -> Result<(), CliError> {
         AgentCommand::Take(args) => take::run(args, &client).await,
         AgentCommand::Wait(args) => wait::run(args, &client).await,
         AgentCommand::Answers(args) => answer::run_answers(args, &client).await,
+        AgentCommand::Hook(_) => unreachable!("`run` sends hooks to `hook::run`"),
     }
 }
 

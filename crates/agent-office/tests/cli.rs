@@ -960,3 +960,67 @@ fn wait_sees_answer_held_while_disconnected() {
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
 }
+
+/// The session's `waiting` flag.
+fn waiting(svc: &Service) -> bool {
+    let reply = svc.get(&format!("/sessions/{SESSION}"));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    reply.body["waiting"].as_bool().unwrap()
+}
+
+/// Polls until the session's `waiting` flag reads `want`, or fails after
+/// `limit`.
+fn wait_for_waiting(svc: &Service, want: bool, limit: Duration) {
+    let deadline = Instant::now() + limit;
+    while waiting(svc) != want {
+        assert!(
+            Instant::now() < deadline,
+            "waiting never became {want} within {limit:?}"
+        );
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn wait_subscribes_with_its_session() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    assert!(!waiting(&svc));
+    let mut child = spawn(&svc, &["wait", "--timeout", "60"], &[]);
+    wait_for_waiting(&svc, true, Duration::from_secs(20));
+    // An answer ends the wait, and the session no longer counts it.
+    svc.message("p1", "c1");
+    let status = wait_exit(&mut child, Duration::from_secs(20));
+    assert_eq!(status.code(), Some(0));
+    wait_for_waiting(&svc, false, Duration::from_secs(20));
+}
+
+#[test]
+fn waiting_counts_again_after_wait_reconnects() {
+    let mut svc = Service::start();
+    svc.publish("p1", SESSION);
+    let child = spawn(&svc, &["wait", "--timeout", "60"], &[]);
+    wait_for_waiting(&svc, true, Duration::from_secs(20));
+    svc.restart();
+    // The new service starts at zero; the reconnected wait counts again.
+    wait_for_waiting(&svc, true, Duration::from_secs(20));
+    svc.message("p1", "c1");
+    let (code, out, err) = finish(child, Duration::from_secs(20));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
+}
+
+#[test]
+fn killed_wait_leaves_answer_held() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let mut child = spawn(&svc, &["wait", "--timeout", "60"], &[]);
+    wait_for_waiting(&svc, true, Duration::from_secs(20));
+    // The session closes: its background wait is killed before any answer.
+    child.kill().unwrap();
+    child.wait().unwrap();
+    wait_for_waiting(&svc, false, Duration::from_secs(20));
+    let id = svc.message("p1", "c1");
+    assert_eq!(status_of(&svc, &id), "held");
+    assert_eq!(held(&svc)["count"], 1);
+}

@@ -1,0 +1,644 @@
+//! `agent-office hook <event>` against a real service on a temporary home.
+
+mod common;
+
+use std::collections::HashMap;
+use std::io::{Read, Write};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use common::{SESSION, Service, wait_exit};
+use serde_json::{Value, json};
+
+const BIN: &str = env!("CARGO_BIN_EXE_agent-office");
+const RUN_LIMIT: Duration = Duration::from_secs(20);
+const FIRST_LINE_ONE: &str =
+    "agent-office: 1 answer(s) arrived. Each is separate; act on each id once.";
+const OVERFLOW: &str = "More answers are held: run agent-office take.";
+
+/// What one run printed, and how long it took.
+struct Run {
+    code: i32,
+    out: String,
+    err: String,
+    elapsed: Duration,
+}
+
+/// A hook command for `svc`, run from its temporary folder. The session
+/// and project variables the test runner may have are removed, so each
+/// test sets exactly the ones it means.
+fn hook_cmd(svc: &Service, event: &str) -> Command {
+    let mut cmd = Command::new(BIN);
+    cmd.current_dir(svc.tmp())
+        .env("AGENT_OFFICE_HOME", &svc.home)
+        .env("CLAUDE_CONFIG_DIR", svc.tmp().join("config"))
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .env_remove("CLAUDE_PROJECT_DIR")
+        .args(["hook", event]);
+    cmd
+}
+
+/// Spawns `cmd` with piped stdio and writes `stdin` to it.
+fn spawn_with(mut cmd: Command, stdin: &str) -> Child {
+    let mut child = cmd
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    // The hook may give up without reading; a broken pipe is fine.
+    let _ = input.write_all(stdin.as_bytes());
+    drop(input);
+    child
+}
+
+/// Waits for a child spawned by `spawn_with` and collects its output.
+fn collect(child: Child, started: Instant) -> Run {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let _ = tx.send(child.wait_with_output());
+    });
+    let output = rx
+        .recv_timeout(RUN_LIMIT)
+        .expect("the hook did not exit in time")
+        .unwrap();
+    Run {
+        code: output.status.code().unwrap_or(-1),
+        out: String::from_utf8(output.stdout).unwrap(),
+        err: String::from_utf8(output.stderr).unwrap(),
+        elapsed: started.elapsed(),
+    }
+}
+
+fn run_with(cmd: Command, stdin: &str) -> Run {
+    let started = Instant::now();
+    collect(spawn_with(cmd, stdin), started)
+}
+
+fn run(svc: &Service, event: &str, input: &Value) -> Run {
+    run_with(hook_cmd(svc, event), &input.to_string())
+}
+
+/// The stdin Claude Code sends, for `SESSION` in the temporary folder.
+fn input(svc: &Service, event_name: &str, extra: Value) -> Value {
+    let mut v = json!({
+        "session_id": SESSION,
+        "transcript_path": svc.tmp().join("t.jsonl"),
+        "cwd": svc.tmp(),
+        "hook_event_name": event_name,
+    });
+    for (k, val) in extra.as_object().unwrap() {
+        v[k] = val.clone();
+    }
+    v
+}
+
+fn status_of(svc: &Service, id: &str) -> String {
+    common::db(&svc.home)
+        .query_row("SELECT status FROM answers WHERE id = ?1", [id], |r| {
+            r.get(0)
+        })
+        .unwrap()
+}
+
+fn session(svc: &Service, id: &str) -> Value {
+    let reply = svc.get(&format!("/sessions/{id}"));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    reply.body
+}
+
+/// Records a hook event directly, as a hook would.
+fn record(svc: &Service, id: &str, event: &str) {
+    let reply = svc.post(
+        "/sessions/hook",
+        &json!({"session": id, "folder": "/work/project",
+                "config_dir": "/work/config", "event": event}),
+    );
+    assert_eq!(reply.status, 204, "{}", reply.body);
+}
+
+/// Submits a message with `text` to version 1 of `page`.
+fn message_text(svc: &Service, page: &str, client_id: &str, text: &str) -> String {
+    let reply = svc.post(
+        "/answers",
+        &json!({"page": page, "version": 1, "kind": "message",
+                "client_id": client_id, "data": {"text": text}}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+/// The one JSON object a hook printed.
+fn printed(run: &Run) -> Value {
+    assert_eq!(run.code, 0, "{}", run.err);
+    let lines: Vec<&str> = run.out.lines().collect();
+    assert_eq!(lines.len(), 1, "expected one line: {}", run.out);
+    serde_json::from_str(lines[0]).unwrap()
+}
+
+/// The `additionalContext` of a hook's output, checking its event name.
+fn context(run: &Run, event_name: &str) -> String {
+    let v = printed(run);
+    assert_eq!(v["hookSpecificOutput"]["hookEventName"], event_name, "{v}");
+    v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// The answer lines in a delivery text (every line that parses as JSON).
+fn answer_lines(text: &str) -> Vec<Value> {
+    text.lines()
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .filter(Value::is_object)
+        .collect()
+}
+
+fn assert_quiet(run: &Run) {
+    assert_eq!(run.code, 0, "{}", run.err);
+    assert!(run.out.is_empty(), "stdout: {}", run.out);
+}
+
+#[test]
+fn hook_fails_open_when_service_down() {
+    let mut svc = Service::start();
+    svc.stop();
+    for (event, name) in [
+        ("session-start", "SessionStart"),
+        ("user-prompt-submit", "UserPromptSubmit"),
+        ("post-tool-use", "PostToolUse"),
+        ("stop", "Stop"),
+    ] {
+        let r = run(&svc, event, &input(&svc, name, json!({})));
+        assert_quiet(&r);
+        assert_eq!(r.err.lines().count(), 1, "{event}: {}", r.err);
+    }
+}
+
+#[test]
+fn hook_ignores_bad_stdin() {
+    let svc = Service::start();
+    // The environment names a session, so a hook that went on would
+    // register it.
+    let mut cmd = hook_cmd(&svc, "post-tool-use");
+    cmd.env("CLAUDE_CODE_SESSION_ID", SESSION);
+    let r = run_with(cmd, "this is not json");
+    assert_quiet(&r);
+    assert_eq!(r.err.lines().count(), 1, "{}", r.err);
+    assert_eq!(svc.get(&format!("/sessions/{SESSION}")).status, 404);
+}
+
+/// The hold-store hook exists only in debug builds.
+#[cfg(debug_assertions)]
+#[test]
+fn hook_gives_up_before_writing_on_slow_service() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    let reply = svc.post("/test-hooks/hold-store", &json!({"ms": 20_000}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let r = run(
+        &svc,
+        "post-tool-use",
+        &input(&svc, "PostToolUse", json!({})),
+    );
+    assert_quiet(&r);
+    assert_eq!(r.err.lines().count(), 1, "{}", r.err);
+    assert!(r.elapsed < Duration::from_secs(7), "took {:?}", r.elapsed);
+    assert_eq!(status_of(&svc, &id), "held");
+}
+
+#[test]
+fn hook_prefers_stdin_session_id() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    let mut cmd = hook_cmd(&svc, "post-tool-use");
+    cmd.env("CLAUDE_CODE_SESSION_ID", "session-b");
+    let r = run_with(cmd, &input(&svc, "PostToolUse", json!({})).to_string());
+    let text = context(&r, "PostToolUse");
+    assert!(text.contains(&id), "{text}");
+    assert_eq!(status_of(&svc, &id), "taken");
+    assert!(session(&svc, SESSION)["last_hook_ms"].is_i64());
+    assert_eq!(svc.get("/sessions/session-b").status, 404);
+}
+
+#[test]
+fn hook_records_project_dir_as_folder() {
+    let svc = Service::start();
+    let project = svc.tmp().join("project");
+    let sub = project.join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    let mut cmd = hook_cmd(&svc, "user-prompt-submit");
+    cmd.env("CLAUDE_PROJECT_DIR", &project);
+    let r = run_with(
+        cmd,
+        &input(
+            &svc,
+            "UserPromptSubmit",
+            json!({"cwd": sub, "prompt": "hi"}),
+        )
+        .to_string(),
+    );
+    assert_quiet(&r);
+    let (folder, config_dir): (String, String) = common::db(&svc.home)
+        .query_row(
+            "SELECT folder, config_dir FROM sessions WHERE id = ?1",
+            [SESSION],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(Path::new(&folder), project);
+    assert_eq!(Path::new(&config_dir), svc.tmp().join("config"));
+    assert_eq!(session(&svc, SESSION)["turn"], "busy");
+}
+
+#[test]
+fn post_tool_use_delivers_held_as_context() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    let r = run(
+        &svc,
+        "post-tool-use",
+        &input(&svc, "PostToolUse", json!({"tool_name": "Bash"})),
+    );
+    let text = context(&r, "PostToolUse");
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert_eq!(lines[0], FIRST_LINE_ONE);
+    let line: Value = serde_json::from_str(lines[1]).unwrap();
+    let made_ms = line["made_ms"].as_i64().unwrap();
+    // The same line `take` prints.
+    assert_eq!(
+        line,
+        json!({
+            "id": id, "page": "p1", "version": 1, "kind": "message",
+            "data": {"text": "hello"}, "anchor": null, "made_ms": made_ms,
+            "by_person": false,
+        })
+    );
+    assert_eq!(status_of(&svc, &id), "taken");
+    assert_eq!(session(&svc, SESSION)["turn"], "busy");
+}
+
+#[test]
+fn user_prompt_submit_delivers_held_as_context() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    let r = run(
+        &svc,
+        "user-prompt-submit",
+        &input(&svc, "UserPromptSubmit", json!({"prompt": "go on"})),
+    );
+    let text = context(&r, "UserPromptSubmit");
+    assert_eq!(text.lines().next(), Some(FIRST_LINE_ONE));
+    assert_eq!(answer_lines(&text)[0]["id"], id.as_str());
+    assert_eq!(status_of(&svc, &id), "taken");
+}
+
+#[test]
+fn post_tool_use_in_subagent_delivers_nothing() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    let r = run(
+        &svc,
+        "post-tool-use",
+        &input(
+            &svc,
+            "PostToolUse",
+            json!({"agent_id": "agent-1", "agent_type": "Explore"}),
+        ),
+    );
+    assert_quiet(&r);
+    assert_eq!(status_of(&svc, &id), "held");
+    // The event is still recorded.
+    assert!(session(&svc, SESSION)["last_hook_ms"].is_i64());
+
+    // A Stop inside a subagent records `stop_idle` and delivers nothing.
+    let r = run(
+        &svc,
+        "stop",
+        &input(&svc, "Stop", json!({"agent_id": "agent-1"})),
+    );
+    assert_quiet(&r);
+    assert_eq!(status_of(&svc, &id), "held");
+    assert_eq!(session(&svc, SESSION)["turn"], "idle");
+}
+
+#[test]
+fn hook_releases_when_stdout_closed() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let ids: Vec<String> = (0..3)
+        .map(|i| svc.message("p1", &format!("c{i}")))
+        .collect();
+
+    // A pipe whose read end is already closed: every write fails.
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let mut cmd = hook_cmd(&svc, "post-tool-use");
+    cmd.stdin(Stdio::piped())
+        .stdout(writer)
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+    drop(cmd);
+    let mut stdin = child.stdin.take().unwrap();
+    stdin
+        .write_all(input(&svc, "PostToolUse", json!({})).to_string().as_bytes())
+        .unwrap();
+    drop(stdin);
+    let status = wait_exit(&mut child, RUN_LIMIT);
+    assert_eq!(status.code(), Some(0));
+    for id in &ids {
+        assert_eq!(status_of(&svc, id), "held", "{id} was not released");
+    }
+}
+
+#[test]
+fn hook_exits_0_when_ack_fails() {
+    let mut svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+
+    // Fill the pipe first, so the hook blocks writing until the test reads.
+    let (mut reader, writer) = std::io::pipe().unwrap();
+    let mut filler = writer.try_clone().unwrap();
+    let fill = thread::spawn(move || {
+        let _ = filler.write_all(&vec![b'\n'; 1 << 20]);
+    });
+    thread::sleep(Duration::from_millis(300));
+    let mut cmd = hook_cmd(&svc, "post-tool-use");
+    cmd.stdin(Stdio::piped())
+        .stdout(writer)
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().unwrap();
+    drop(cmd);
+    let mut stdin = child.stdin.take().unwrap();
+    stdin
+        .write_all(input(&svc, "PostToolUse", json!({})).to_string().as_bytes())
+        .unwrap();
+    drop(stdin);
+
+    // Once the answer is claimed, the hook is blocked on the write; stop
+    // the service so its ack can't reach it.
+    let deadline = Instant::now() + RUN_LIMIT;
+    while status_of(&svc, &id) != "claimed" {
+        assert!(Instant::now() < deadline, "the hook never claimed");
+        thread::sleep(Duration::from_millis(20));
+    }
+    svc.stop();
+    let drain = thread::spawn(move || {
+        let mut all = Vec::new();
+        reader.read_to_end(&mut all).unwrap();
+        all
+    });
+    let status = wait_exit(&mut child, Duration::from_secs(30));
+    fill.join().unwrap();
+    let printed = String::from_utf8(drain.join().unwrap()).unwrap();
+    let mut err = String::new();
+    child
+        .stderr
+        .take()
+        .unwrap()
+        .read_to_string(&mut err)
+        .unwrap();
+    assert_eq!(status.code(), Some(0), "{err}");
+    assert!(printed.contains(&id), "the answer was not printed");
+    let err: Value = serde_json::from_str(err.trim()).unwrap();
+    assert_eq!(err["code"], "ack_failed");
+    // Never lost: the answer is not Taken, and is Held again once its
+    // lease ends.
+    assert_ne!(status_of(&svc, &id), "taken");
+}
+
+#[test]
+fn hook_and_take_race_delivers_each_answer_once() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let ids: Vec<String> = (0..8)
+        .map(|i| svc.message("p1", &format!("c{i}")))
+        .collect();
+
+    let started = Instant::now();
+    let hook = spawn_with(
+        hook_cmd(&svc, "post-tool-use"),
+        &input(&svc, "PostToolUse", json!({})).to_string(),
+    );
+    let mut take = Command::new(BIN);
+    take.current_dir(svc.tmp())
+        .env("AGENT_OFFICE_HOME", &svc.home)
+        .env("CLAUDE_CODE_SESSION_ID", SESSION)
+        .env("CLAUDE_CONFIG_DIR", svc.tmp().join("config"))
+        .arg("take");
+    let take = spawn_with(take, "");
+    let hook = collect(hook, started);
+    let take = collect(take, started);
+    assert_eq!(hook.code, 0, "{}", hook.err);
+    assert_eq!(take.code, 0, "{}", take.err);
+
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    if !hook.out.is_empty() {
+        for line in answer_lines(&context(&hook, "PostToolUse")) {
+            *seen
+                .entry(line["id"].as_str().unwrap().to_owned())
+                .or_default() += 1;
+        }
+    }
+    for line in answer_lines(&take.out) {
+        *seen
+            .entry(line["id"].as_str().unwrap().to_owned())
+            .or_default() += 1;
+    }
+    for id in &ids {
+        assert_eq!(seen.get(id), Some(&1), "{id}: {seen:?}");
+        assert_eq!(status_of(&svc, id), "taken");
+    }
+    assert_eq!(seen.len(), 8);
+}
+
+#[test]
+fn hook_caps_output_and_releases_rest() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let big = "x".repeat(3_000);
+    let ids: Vec<String> = (0..8)
+        .map(|i| message_text(&svc, "p1", &format!("c{i}"), &big))
+        .collect();
+    let r = run(
+        &svc,
+        "post-tool-use",
+        &input(&svc, "PostToolUse", json!({})),
+    );
+    let text = context(&r, "PostToolUse");
+    assert!(text.chars().count() <= 9_000, "{}", text.chars().count());
+    let delivered: Vec<String> = answer_lines(&text)
+        .iter()
+        .map(|l| l["id"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(
+        !delivered.is_empty() && delivered.len() < 8,
+        "{delivered:?}"
+    );
+    assert_eq!(
+        text.lines().next().unwrap(),
+        format!(
+            "agent-office: {} answer(s) arrived. Each is separate; act on each id once.",
+            delivered.len()
+        )
+    );
+    assert_eq!(text.lines().last(), Some(OVERFLOW));
+    // Delivered in claim order: the first ones submitted.
+    assert_eq!(delivered, ids[..delivered.len()]);
+    for id in &ids {
+        let want = if delivered.contains(id) {
+            "taken"
+        } else {
+            "held"
+        };
+        assert_eq!(status_of(&svc, id), want, "{id}");
+    }
+}
+
+#[test]
+fn hook_names_oversized_answer_and_releases_it() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    // Control characters print as `\u0001`, six characters each, so this
+    // answer's line is well over 9,000 characters.
+    let id = message_text(&svc, "p1", "c1", &"\u{1}".repeat(2_000));
+    let r = run(
+        &svc,
+        "post-tool-use",
+        &input(&svc, "PostToolUse", json!({})),
+    );
+    let text = context(&r, "PostToolUse");
+    assert!(text.chars().count() <= 9_000, "{}", text.chars().count());
+    assert!(answer_lines(&text).is_empty(), "{text}");
+    let last = text.lines().last().unwrap();
+    assert!(last.starts_with(OVERFLOW), "{last}");
+    assert!(last.contains(&id), "{last}");
+    assert_eq!(status_of(&svc, &id), "held");
+}
+
+#[test]
+fn session_start_records_and_takes_nothing() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    let r = run(
+        &svc,
+        "session-start",
+        &input(&svc, "SessionStart", json!({"source": "resume"})),
+    );
+    let text = context(&r, "SessionStart");
+    assert!(text.contains("1 answer"), "{text}");
+    assert!(text.contains("agent-office wait"), "{text}");
+    assert!(text.contains("background"), "{text}");
+    assert_eq!(status_of(&svc, &id), "held");
+    let status = session(&svc, SESSION);
+    assert_eq!(status["turn"], "idle");
+    assert!(status["last_hook_ms"].is_i64());
+}
+
+#[test]
+fn session_start_prints_nothing_for_new_session() {
+    let svc = Service::start();
+    let r = run(
+        &svc,
+        "session-start",
+        &input(&svc, "SessionStart", json!({"source": "startup"})),
+    );
+    assert_quiet(&r);
+    let status = session(&svc, SESSION);
+    assert!(status["last_hook_ms"].is_i64());
+    assert_eq!(status["owns_pages"], false);
+}
+
+#[test]
+fn stop_blocks_with_held_answers() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    let r = run(
+        &svc,
+        "stop",
+        &input(&svc, "Stop", json!({"stop_hook_active": false})),
+    );
+    let v = printed(&r);
+    assert_eq!(v["decision"], "block", "{v}");
+    let reason = v["reason"].as_str().unwrap();
+    assert_eq!(reason.lines().next(), Some(FIRST_LINE_ONE));
+    assert_eq!(answer_lines(reason)[0]["id"], id.as_str());
+    assert_eq!(status_of(&svc, &id), "taken");
+    assert_eq!(session(&svc, SESSION)["turn"], "busy");
+}
+
+#[test]
+fn stop_does_not_block_twice() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    record(&svc, SESSION, "user_prompt_submit");
+    let r = run(
+        &svc,
+        "stop",
+        &input(&svc, "Stop", json!({"stop_hook_active": true})),
+    );
+    assert_quiet(&r);
+    assert_eq!(status_of(&svc, &id), "held");
+    assert_eq!(session(&svc, SESSION)["turn"], "idle");
+}
+
+#[test]
+fn stop_nudges_wait_when_none_connected() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    record(&svc, SESSION, "user_prompt_submit");
+    let r = run(&svc, "stop", &input(&svc, "Stop", json!({})));
+    let v = printed(&r);
+    assert_eq!(v["decision"], "block", "{v}");
+    let reason = v["reason"].as_str().unwrap();
+    assert!(reason.contains("agent-office wait"), "{reason}");
+    assert!(reason.contains("background"), "{reason}");
+    assert!(reason.contains("run_in_background"), "{reason}");
+    assert_eq!(session(&svc, SESSION)["turn"], "busy");
+
+    // The next stop in the same chain ends the turn.
+    let r = run(
+        &svc,
+        "stop",
+        &input(&svc, "Stop", json!({"stop_hook_active": true})),
+    );
+    assert_quiet(&r);
+    assert_eq!(session(&svc, SESSION)["turn"], "idle");
+}
+
+#[test]
+fn stop_is_quiet_when_wait_connected() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    record(&svc, SESSION, "user_prompt_submit");
+    let _wait = svc.events_for(SESSION);
+    assert_eq!(session(&svc, SESSION)["waiting"], true);
+    let r = run(&svc, "stop", &input(&svc, "Stop", json!({})));
+    assert_quiet(&r);
+    assert_eq!(session(&svc, SESSION)["turn"], "idle");
+}
+
+#[test]
+fn stop_is_quiet_for_session_without_pages() {
+    let svc = Service::start();
+    record(&svc, SESSION, "user_prompt_submit");
+    let r = run(&svc, "stop", &input(&svc, "Stop", json!({})));
+    assert_quiet(&r);
+    let status = session(&svc, SESSION);
+    assert_eq!(status["turn"], "idle");
+    assert_eq!(status["owns_pages"], false);
+}
