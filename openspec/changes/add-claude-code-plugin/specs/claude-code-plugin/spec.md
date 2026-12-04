@@ -158,7 +158,7 @@ The skill SHALL state: act on an answer only when its version matches the page's
 - **THEN** it contains each of `current version`, `once per answer id`, `by_person`, `secrets`, `local paths`, `your own Work row`, `agent-office wait`, `run_in_background` and `agent-office take`
 
 ### Requirement: Project-Scope Install During M3
-Until M5, the plugin SHALL be installed only at project scope in a test folder (owner decision 12/3/2026). The README SHALL give the commands, run in that folder: `claude plugin marketplace add <repo>` and `claude plugin install agent-office@agent-office --scope project`.
+Until M5, the plugin SHALL be installed only at project scope in a test folder (owner decision 12/3/2026). The README SHALL give the commands, run in that folder: `claude plugin marketplace add <repo> --scope project` and `claude plugin install agent-office@agent-office --scope project`.
 
 #### Scenario: README install steps (`readme_gives_project_scope_install`)
 - **WHEN** a test reads `README.md`

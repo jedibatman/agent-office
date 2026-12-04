@@ -1,7 +1,7 @@
 {
   "name": "agent-office",
   "owner": {
-    "name": "Jared"
+    "name": "jedibatman"
   },
   "description": "The agent-office Claude Code plugin, installed from this repo.",
   "plugins": [

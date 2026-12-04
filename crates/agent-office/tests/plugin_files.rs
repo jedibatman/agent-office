@@ -120,6 +120,8 @@ fn skill_states_required_rules() {
         "agent-office wait",
         "run_in_background",
         "agent-office take",
+        "agent-office state",
+        "--patch",
     ] {
         assert!(text.contains(phrase), "the skill says `{phrase}`");
     }
@@ -130,7 +132,7 @@ fn readme_gives_project_scope_install() {
     let readme = repo_file("README.md");
     for phrase in [
         "## Install the Claude Code Plugin (Test Folder)",
-        "claude plugin marketplace add <path to this repo>",
+        "claude plugin marketplace add <path to this repo> --scope project",
         "claude plugin install agent-office@agent-office --scope project",
     ] {
         assert!(readme.contains(phrase), "the README has `{phrase}`");

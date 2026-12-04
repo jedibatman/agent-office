@@ -15,7 +15,7 @@ Until M5, install the plugin only at project scope, in one test folder outside t
 Run these in the test folder:
 
 ```bash
-claude plugin marketplace add <path to this repo>
+claude plugin marketplace add <path to this repo> --scope project
 claude plugin install agent-office@agent-office --scope project
 ```
 

@@ -96,7 +96,7 @@ Sources: the approved design's "Delivery to Claude Code" section, the roadmap's 
 
 - `plugin/hooks/hooks.json` uses Claude Code's plugin hooks format with `{"type":"command","command":"agent-office hook <event>","timeout":10}`. The CLI must be on PATH (M1's install links it into `~/.local/bin`).
 - The skill is written fresh from the M1 specs (page types and shapes from `openspec/specs/page-store/spec.md`, commands from `openspec/specs/cli/spec.md`) and the rules in the spec delta. Short main file; no text from It.
-- **Install (owner decision 12/3/2026):** project scope in one test folder until M5: `claude plugin marketplace add <path to repo>`, then `claude plugin install agent-office@agent-office --scope project`, run in the test folder. M5 does the user-wide install.
+- **Install (owner decision 12/3/2026):** project scope in one test folder until M5: `claude plugin marketplace add <path to repo> --scope project`, then `claude plugin install agent-office@agent-office --scope project`, run in the test folder. M5 does the user-wide install.
 
 ### D5. Owner Decisions (12/3/2026)
 
