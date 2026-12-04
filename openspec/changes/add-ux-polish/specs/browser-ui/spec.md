@@ -115,7 +115,7 @@ When a page enters `waiting` in a listing read that follows an earlier one in th
 - **THEN** no toast shows for either
 
 ### Requirement: Toast Lifetime
-A toast SHALL hide after 10 seconds, with the countdown paused while the pointer or focus is on it, and SHALL go away when its page stops waiting. At most three toasts SHALL show; a fourth SHALL replace the oldest.
+A toast SHALL hide after 10 seconds, with the countdown paused while the pointer or focus is on it, and SHALL go away when its page stops waiting, except that a toast the pointer or focus is on SHALL stay until both have left. At most three toasts SHALL show; a fourth SHALL replace the oldest toast that neither the pointer nor focus is on, and while every other toast is held the newer one SHALL show over the limit until a hold ends.
 
 #### Scenario: Timer (`toast_timer_hides_after_ten_seconds_and_pauses_on_hover`)
 - **WHEN** a toast shows, the pointer rests on it from 5 s to 20 s, then leaves
