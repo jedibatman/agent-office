@@ -642,3 +642,99 @@ fn stop_is_quiet_for_session_without_pages() {
     assert_eq!(status["turn"], "idle");
     assert_eq!(status["owns_pages"], false);
 }
+
+/// Delays every socket request (or only those to `path`) by `ms` before
+/// the service handles it. Debug builds with test hooks only.
+#[cfg(debug_assertions)]
+fn delay_requests(svc: &Service, ms: u64, path: Option<&str>) {
+    let reply = svc.post(
+        "/test-hooks/delay-requests",
+        &json!({"ms": ms, "path": path}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+}
+
+/// Each request fits its 3 s limit, but the record, the claim and the
+/// release of the answers left out together cross the 6 s pre-write limit.
+#[cfg(debug_assertions)]
+#[test]
+fn hook_gives_up_after_claiming_before_release() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    svc.publish("p1", SESSION);
+    let big = "x".repeat(3_000);
+    let ids: Vec<String> = (0..8)
+        .map(|i| message_text(&svc, "p1", &format!("c{i}"), &big))
+        .collect();
+    delay_requests(&svc, 2_400, None);
+    let r = run(
+        &svc,
+        "post-tool-use",
+        &input(&svc, "PostToolUse", json!({})),
+    );
+    assert_quiet(&r);
+    assert_eq!(r.err.lines().count(), 1, "{}", r.err);
+    assert!(r.elapsed < Duration::from_secs(7), "took {:?}", r.elapsed);
+    // The claim went through before the hook gave up; nothing was taken.
+    let claimed = ids
+        .iter()
+        .filter(|id| status_of(&svc, id) == "claimed")
+        .count();
+    assert!(claimed > 0, "the claim never went through");
+    for id in &ids {
+        assert_ne!(status_of(&svc, id), "taken", "{id}");
+    }
+}
+
+/// After the write, the ack gets one attempt of at most 3 s.
+#[cfg(debug_assertions)]
+#[test]
+fn hook_ack_gives_up_after_3s() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    delay_requests(&svc, 20_000, Some("/answers/ack"));
+    let r = run(
+        &svc,
+        "post-tool-use",
+        &input(&svc, "PostToolUse", json!({})),
+    );
+    let text = context(&r, "PostToolUse");
+    assert!(text.contains(&id), "{text}");
+    assert!(
+        r.elapsed >= Duration::from_millis(2_900) && r.elapsed < Duration::from_secs(5),
+        "took {:?}",
+        r.elapsed
+    );
+    let err: Value = serde_json::from_str(r.err.trim()).unwrap();
+    assert_eq!(err["code"], "ack_failed");
+    assert_eq!(status_of(&svc, &id), "claimed");
+}
+
+#[test]
+fn hook_unknown_event_exits_0() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    for args in [&["hook", "pre-tool-use"][..], &["hook"][..]] {
+        let mut cmd = Command::new(BIN);
+        cmd.current_dir(svc.tmp())
+            .env("AGENT_OFFICE_HOME", &svc.home)
+            .env("CLAUDE_CONFIG_DIR", svc.tmp().join("config"))
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .args(args);
+        let r = run_with(cmd, &input(&svc, "PreToolUse", json!({})).to_string());
+        assert_quiet(&r);
+        assert_eq!(r.err.lines().count(), 1, "{args:?}: {}", r.err);
+    }
+    assert_eq!(status_of(&svc, &id), "held");
+}
+
+#[test]
+fn stop_is_quiet_for_unknown_session() {
+    let svc = Service::start();
+    assert_eq!(svc.get(&format!("/sessions/{SESSION}")).status, 404);
+    let r = run(&svc, "stop", &input(&svc, "Stop", json!({})));
+    assert_quiet(&r);
+    assert_eq!(session(&svc, SESSION)["turn"], "idle");
+}

@@ -6,8 +6,10 @@
 //! nothing to stdout and one line to stderr, so a hook never fails a turn.
 //!
 //! Time: each request has 3 s; everything before the write has 6 s from
-//! the start; after the write, the ack (and Stop's record) has 3 s. That
-//! keeps a hook within 9 s, under the plugin's 10 s hook timeout.
+//! the start; after the write, the ack (and Stop's record) has 3 s. The
+//! write itself goes at the pace of whoever reads stdout (Claude Code reads
+//! it at once), so apart from the write a hook takes at most 9 s, under the
+//! plugin's 10 s hook timeout.
 
 use std::future::Future;
 use std::io::{Read, Write};
@@ -47,9 +49,16 @@ const OVERFLOW_LINE: &str = "More answers are held: run agent-office take.";
 
 #[derive(Args)]
 pub struct HookArgs {
-    /// The Claude Code hook this runs for.
-    #[arg(value_enum)]
-    event: HookName,
+    /// The Claude Code hook this runs for: session-start,
+    /// user-prompt-submit, post-tool-use or stop. Checked by the hook
+    /// itself, so a wrong or missing name still exits 0 (Claude Code reads
+    /// exit 2 as "block").
+    #[arg(
+        value_name = "EVENT",
+        trailing_var_arg = true,
+        allow_hyphen_values = true
+    )]
+    event: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -111,12 +120,24 @@ struct Input {
 
 /// Runs the hook and exits 0 whatever happens.
 pub fn run(args: HookArgs) -> ExitCode {
+    let name = match args.event.as_slice() {
+        [event] => HookName::from_str(event, false).ok(),
+        _ => None,
+    };
+    let Some(name) = name else {
+        // The name is not echoed: it may hold a line break.
+        warn(
+            "error: the hook event must be one of session-start, user-prompt-submit, \
+             post-tool-use and stop",
+        );
+        return ExitCode::SUCCESS;
+    };
     match tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     {
         Ok(runtime) => {
-            if let Err(e) = runtime.block_on(hook(args.event)) {
+            if let Err(e) = runtime.block_on(hook(name)) {
                 warn(&e.report());
             }
             // Nothing left running needs waiting for: a write that gave up
@@ -187,6 +208,9 @@ async fn stop(ctx: &Context, deadline: Instant) -> Result<(), CliError> {
         if !ctx.needs_wait().await? {
             return Ok(false);
         }
+        // No test pins this re-read: a `wait` that connects within these
+        // 500 ms can't be timed deterministically from outside. The quiet
+        // case with a wait already connected is tested.
         tokio::time::sleep(NUDGE_RECHECK).await;
         ctx.needs_wait().await
     })
@@ -291,7 +315,11 @@ async fn deliver(
 /// answer is left out, a last line saying more are held. An answer whose
 /// line doesn't fit even alone is named by id on that last line.
 pub fn delivery_text(claimed: &[Claimed]) -> (String, Vec<AnswerId>) {
-    let lines: Vec<(AnswerId, String)> = claimed.iter().map(|c| (c.id, answer_line(c))).collect();
+    // An answer that can't be printed is left out, so it is released.
+    let lines: Vec<(AnswerId, String)> = claimed
+        .iter()
+        .filter_map(|c| Some((c.id, answer_line(c)?)))
+        .collect();
     let (fitting, oversized): (Vec<_>, Vec<_>) = lines.iter().partition(|(_, line)| {
         first_line(1).chars().count() + 1 + line.chars().count() <= MAX_TEXT_CHARS
     });

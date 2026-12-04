@@ -7,7 +7,7 @@ The Claude Code side of agent-office: the `agent-office hook` command that each 
 ## ADDED Requirements
 
 ### Requirement: Hook Command Never Fails a Turn
-`agent-office hook <event>`, with `<event>` one of `session-start`, `user-prompt-submit`, `post-tool-use` and `stop`, SHALL read the hook's JSON from stdin and always exit 0. On any error (service down, bad stdin, bad session id) it SHALL write nothing to stdout and one line to stderr.
+`agent-office hook <event>`, with `<event>` one of `session-start`, `user-prompt-submit`, `post-tool-use` and `stop`, SHALL read the hook's JSON from stdin and always exit 0. On any error (service down, bad stdin, bad session id, unknown or missing event) it SHALL write nothing to stdout and one line to stderr.
 
 #### Scenario: Service down (`hook_fails_open_when_service_down`)
 - **WHEN** a hook runs and no service is listening
@@ -17,12 +17,24 @@ The Claude Code side of agent-office: the `agent-office hook` command that each 
 - **WHEN** a hook gets stdin that isn't JSON
 - **THEN** it exits 0 with empty stdout and sends nothing
 
+#### Scenario: Unknown event (`hook_unknown_event_exits_0`)
+- **WHEN** `agent-office hook` runs with an event name it doesn't know, or none
+- **THEN** it exits 0 with empty stdout and one stderr line, and takes nothing
+
 ### Requirement: Hook Finishes Within Its Time
 Each socket request a hook makes SHALL time out after 3 s. A hook that hasn't started writing by 6 s SHALL give up and exit 0 with empty stdout; any answer it had claimed returns to Held when its lease expires. Once it has written, it SHALL make one ack attempt of at most 3 s, so it finishes within 9 s, under the plugin's 10 s hook timeout; if that ack fails, the output stands and the answer is re-sent after its lease expires.
 
 #### Scenario: Slow service (`hook_gives_up_before_writing_on_slow_service`)
 - **WHEN** the store is held busy for 20 s and `hook post-tool-use` runs
 - **THEN** it exits 0 with empty stdout in under 7 s
+
+#### Scenario: Requests each in time, together too slow (`hook_gives_up_after_claiming_before_release`)
+- **WHEN** each request takes just under 3 s, so the hook has claimed answers when 6 s pass
+- **THEN** it exits 0 with empty stdout in under 7 s, and no answer is Taken
+
+#### Scenario: Slow ack (`hook_ack_gives_up_after_3s`)
+- **WHEN** the hook has written its output and the ack gets no reply
+- **THEN** it exits 0 about 3 s after the write, its stdout holds the answer, and the answer is not Taken
 
 ### Requirement: Hook Context Sources
 The hook's session SHALL come from stdin `session_id`, else `CLAUDE_CODE_SESSION_ID`. Its folder SHALL be `CLAUDE_PROJECT_DIR` (the project root where the session started), else stdin `cwd`, else the current directory. Its config dir SHALL be found as the other commands find it.
@@ -115,6 +127,10 @@ When `hook stop` claimed nothing and the session owns pages with no `wait` conne
 #### Scenario: Session without pages (`stop_is_quiet_for_session_without_pages`)
 - **WHEN** a session owns no page, nothing is held, and `hook stop` runs
 - **THEN** it prints nothing and the turn is idle
+
+#### Scenario: Session never seen (`stop_is_quiet_for_unknown_session`)
+- **WHEN** `hook stop` runs for a session the service has never seen
+- **THEN** it exits 0 with empty stdout, and the session is then registered with its turn idle
 
 ### Requirement: Plugin Files
 The repo SHALL hold a plugin in `plugin/`: `.claude-plugin/plugin.json` naming it `agent-office`; `hooks/hooks.json` running `agent-office hook session-start`, `agent-office hook user-prompt-submit`, `agent-office hook post-tool-use` (matcher `*`) and `agent-office hook stop` as command hooks with `timeout` 10; and `skills/agent-office/SKILL.md`. `.claude-plugin/marketplace.json` at the repo root SHALL be named `agent-office` and list the plugin with source `./plugin`.

@@ -74,24 +74,25 @@ pub async fn run(args: TakeArgs, client: &Client) -> Result<(), CliError> {
     .map(|_| ())
 }
 
-/// `take`'s output: every claimed answer, one JSON line each.
+/// `take`'s output: every claimed answer, one JSON line each. An answer
+/// that can't be printed is left out, so it is released, never acked.
 fn render_lines(claimed: &[Claimed]) -> Rendered {
     let mut bytes = Vec::new();
+    let mut included = Vec::new();
     for c in claimed {
-        bytes.extend(answer_line(c).into_bytes());
-        bytes.push(b'\n');
+        if let Some(line) = answer_line(c) {
+            bytes.extend(line.into_bytes());
+            bytes.push(b'\n');
+            included.push(c.id);
+        }
     }
-    Rendered {
-        bytes,
-        included: claimed.iter().map(|c| c.id).collect(),
-    }
+    Rendered { bytes, included }
 }
 
-/// One answer as the JSON line `take` prints, without the line end.
-pub fn answer_line(c: &Claimed) -> String {
-    // A `Line` holds only JSON values and plain fields, so it always
-    // serializes.
-    serde_json::to_string(&Line::from(c)).unwrap_or_default()
+/// One answer as the JSON line `take` prints, without the line end; `None`
+/// if it can't be serialized.
+pub fn answer_line(c: &Claimed) -> Option<String> {
+    serde_json::to_string(&Line::from(c)).ok()
 }
 
 /// What a renderer makes of the claimed answers: the bytes to write, and

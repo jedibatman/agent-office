@@ -140,6 +140,11 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
                 "/test-hooks/fail-next-store-call",
                 post(fail_next_store_call),
             )
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                delay_requests,
+            ))
+            .route("/test-hooks/delay-requests", post(set_delay))
     } else {
         router
     };
@@ -663,6 +668,43 @@ async fn hold_store(
     let req: HoldRequest = parse_body("hold_store", body)?;
     app.store.hold(std::time::Duration::from_millis(req.ms));
     Ok(Json(json!({"ok": true})))
+}
+
+#[cfg(debug_assertions)]
+#[derive(Deserialize)]
+struct DelayRequest {
+    ms: u64,
+    #[serde(default)]
+    path: Option<String>,
+}
+
+/// Sets the delay that [`delay_requests`] applies; `ms: 0` clears it.
+#[cfg(debug_assertions)]
+async fn set_delay(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let req: DelayRequest = parse_body("set_delay", body)?;
+    app.store
+        .set_delay(std::time::Duration::from_millis(req.ms), req.path);
+    Ok(Json(json!({"ok": true})))
+}
+
+/// Waits out the test delay before a request is handled, so a client that
+/// gives up first leaves the request unapplied.
+#[cfg(debug_assertions)]
+async fn delay_requests(
+    State(app): State<AppState>,
+    request: axum::extract::Request,
+    next: middleware::Next,
+) -> Response {
+    let path = request.uri().path();
+    if !path.starts_with("/test-hooks/")
+        && let Some(delay) = app.store.delay_for(path)
+    {
+        tokio::time::sleep(delay).await;
+    }
+    next.run(request).await
 }
 
 #[cfg(debug_assertions)]
