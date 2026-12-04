@@ -551,6 +551,41 @@ fn finish_failed_run_releases_then_sets_aside_at_cap() {
     }
     assert_eq!(RunOutcome::TimedOut.as_str(), "timed-out");
     assert_eq!(RunOutcome::AckLost.as_str(), "ack-lost");
+
+    // At the cap, an answer the run no longer holds is left alone: here a
+    // Stop set it aside before the third failed run finished.
+    let stopped = h.ready(SESSION_C, "c");
+    for round in 0..3_i64 {
+        let now = NOW + round * GAP;
+        let opened = h.open(SESSION_C, now).unwrap();
+        let tokens: Vec<_> = opened
+            .claimed
+            .iter()
+            .map(|c| (c.id, c.token.clone()))
+            .collect();
+        assert_eq!(tokens.len(), 1);
+        if round == 2 {
+            let stop = h.store.stop_session(&sid(SESSION_C), now).unwrap();
+            assert_eq!(stop.set_aside, 1);
+        }
+        let finished = h
+            .store
+            .finish_failed_run(
+                &opened.run,
+                &tokens,
+                Some(1),
+                RunOutcome::Failed,
+                3,
+                now + 1,
+            )
+            .unwrap();
+        if round == 2 {
+            assert_eq!(h.store.failed_run_count(&stopped).unwrap(), 3);
+            assert_eq!((finished.released, finished.set_aside), (0, 0));
+            assert_eq!(h.status(stopped), AnswerStatus::SetAside);
+            assert_eq!(h.reason(stopped).as_deref(), Some("stopped"));
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

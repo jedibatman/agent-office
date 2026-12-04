@@ -80,8 +80,9 @@ pub struct SessionStatus {
 impl Store {
     /// Records a hook event: inserts the session or updates its folder,
     /// config dir, `last_seen_ms` and `last_hook_ms`, and sets its turn.
-    /// A `path` (the hook's `PATH`) of at most [`MAX_PATH_ENV_BYTES`] is
-    /// stored; a longer or missing one leaves the stored value as it was.
+    /// A non-empty `path` (the hook's `PATH`) of at most
+    /// [`MAX_PATH_ENV_BYTES`] is stored; an empty, longer or missing one
+    /// leaves the stored value as it was.
     /// A bad id or a relative path is refused with `InvalidData` naming
     /// `session`, `folder` or `config_dir`, and nothing is written.
     // One argument per field a hook reports (design D2 fixes this signature).
@@ -100,7 +101,7 @@ impl Store {
         let folder = path_text(folder, "folder")?;
         let config_dir = path_text(config_dir, "config_dir")?;
         let turn = event.turn(source).map(Turn::as_str);
-        let path = path.filter(|p| p.len() <= MAX_PATH_ENV_BYTES);
+        let path = path.filter(|p| !p.is_empty() && p.len() <= MAX_PATH_ENV_BYTES);
         let tx = self.write_tx()?;
         tx.execute(
             "INSERT INTO sessions

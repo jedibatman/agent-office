@@ -412,7 +412,13 @@ fn hook_records_path_up_to_16_kib() {
     assert_eq!(path_env(&home, SESSION_A), Some(edge.clone()));
     let over = format!("/{}", "z".repeat(16 * 1024));
     hook_with_path(&home, SESSION_A, Some(&over), NOW + 4);
-    assert_eq!(path_env(&home, SESSION_A), Some(edge));
+    assert_eq!(path_env(&home, SESSION_A), Some(edge.clone()));
+
+    // An empty PATH is not recorded either.
+    hook_with_path(&home, SESSION_A, Some(""), NOW + 5);
+    assert_eq!(path_env(&home, SESSION_A).as_deref(), Some(edge.as_str()));
+    hook_with_path(&home, "session-c", Some(""), NOW);
+    assert_eq!(path_env(&home, "session-c"), None);
 
     // A first hook with a PATH too long records the session without one.
     hook_with_path(&home, SESSION_B, Some(&long), NOW);

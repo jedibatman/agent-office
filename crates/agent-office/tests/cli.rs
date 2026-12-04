@@ -193,7 +193,7 @@ fn publish_request_unattended_records_requested_version() {
         .success();
     let page = svc.get("/pages/p1").body;
     assert_eq!(page["unattended_requested_version"], 1);
-    assert_eq!(page["confirmed_version"], Value::Null);
+    assert_eq!(page["unattended_requested"], true);
 }
 
 #[test]
