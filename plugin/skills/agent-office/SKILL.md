@@ -81,9 +81,10 @@ Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor
 
 A page is a place to ask one thing, not a record. Once you have acted on a page and closed it with its `result`, delete it with `agent-office delete <id>`; delete test pages when the check ends. It prints `{"id", "last_version"}`.
 
-- If it exits 3 with `answers_pending`, answers for that page haven't reached you yet. Run `agent-office take`, act on each answer (reply on the page if it asks for one), and only then delete. Never take answers just to clear the way.
+- Deleting your own page when you're done with it is cleanup, not a consequential delete: it needs no answer from the user.
+- If it exits 3 with `answers_pending`, answers for that page haven't reached you yet. Run `agent-office take`, act on each answer (reply on the page if it asks for one), and only then delete. Never take answers just to clear the way. If the detail shows `claimed` above 0, the hooks are delivering those answers right now: act on what they deliver, then delete again.
 - You can delete only pages your session owns (`not_owner` otherwise). A work page needs `--force` (`protected` otherwise); use it only for a work page your own task made, never a shared one.
-- The user can delete any page from the browser, after a confirm step.
+- The user can delete any page from the browser, after a confirm step. If a page of yours answers `not_found`, the user deleted it: don't publish that id again unless they ask.
 
 ## Keep a Wait Running
 

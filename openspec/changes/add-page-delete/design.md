@@ -12,9 +12,9 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
 
 **Goals:**
 - An agent deletes its own finished pages with one command; the owner deletes any page from the browser.
-- No Held or Claimed answer is ever lost without the owner seeing and confirming it.
+- No Held or Claimed answer is ever lost unless the owner confirms discarding that many Held answers.
 - Every open tab and stream learns of a delete at once, without polling.
-- A reused id can't inherit anything from the deleted page.
+- A reused id can't inherit the deleted page's answers, versions or staged work.
 
 **Non-Goals:**
 - Undo or a trash (owner decision: hard delete).
@@ -130,7 +130,7 @@ Interfaces: **Consumes** D4 and `PageDeleted`. **Produces** nothing for later gr
 
 ### D6. Skill and Docs (Task Group 5)
 
-The skill gains a short "Removing Pages" section: once you have acted on a page and closed it with its result, delete it with `agent-office delete <id>`; if the delete says `answers_pending`, run `agent-office take`, act on each answer (replying on the page if it asks for one), and only then delete; `--force` only for a work page your own task made; the owner can delete any page from the browser. README lists the command; the roadmap row moves to Done at archive.
+The skill gains a short "Remove Pages When Done" section: once you have acted on a page and closed it with its result, delete it with `agent-office delete <id>`; if the delete says `answers_pending`, run `agent-office take`, act on each answer (replying on the page if it asks for one), and only then delete; `--force` only for a work page your own task made; the owner can delete any page from the browser. README lists the command; the roadmap row moves to Done at archive.
 
 ### D7. Acceptance (Task Group 6)
 
@@ -148,6 +148,8 @@ A hands-on check against the installed service, with the owner's yes for the mac
 - [A Held answer arrives between the confirm step and the click] → the count shown is sent and checked in the same transaction as the delete; a mismatch refuses and the UI shows the new count.
 - [`deleted_pages` grows by one row per deleted id, forever] → one short row per id; ids are reused, which replaces the row. Pruning it is listed under Deferred.
 - [An agent cleans up a page another session took over] → `NotOwner`; the new owner or the person deletes it.
+- [The person's check is a count, not the answers themselves] → if, while the confirm step is open, the owning session takes a Held answer and a new one arrives, the count still matches and the new answer is discarded unseen. The confirm step shows only a count, so sending answer ids would not show the owner more; accepted as the owner's decision 1 carried out.
+- [State revisions restart at 1 on a reused id] → version numbering continues, but `page_state.revision` does not, so a state patch guarded with `if_revision` and aimed at the deleted page could apply to the new one once its revision reaches the same number. Agents write state only to their own pages, and an unguarded patch already lands on any page with that id; accepted.
 - [Schema version 3 is one-way] → same handling as M3: back up first, and the rollback in Migration Plan.
 - [M4: a person delete during an owner's unattended run] → Claimed answers refuse the delete, but Held answers the run was resumed for are discarded once you confirm, and `runs.answer_ids_json` keeps ids that no longer exist. M4's runner must treat a missing answer or page as done, not as a failure; recorded here as an M4 input.
 
@@ -160,7 +162,7 @@ A hands-on check against the installed service, with the owner's yes for the mac
 
 ## Migration Plan
 
-`0003` adds an empty `deleted_pages` table; existing pages are untouched. The upgrade is one-way: an older build refuses a version-3 database ("database schema is newer than this build"). To go back: stop the service and restore the SQLite backup taken in task 6.1 (`.restore`), or run `DROP TABLE deleted_pages; PRAGMA user_version = 2;` through `sqlite3`. Never copy the database file by hand while a `-wal` file is present.
+`0003` adds an empty `deleted_pages` table; existing pages are untouched. The upgrade is one-way: an older build refuses a version-3 database ("database schema is newer than this build"). To go back: stop the service and restore the SQLite backup taken in task 6.1 (`.restore`), or run `DROP TABLE deleted_pages; PRAGMA user_version = 2;` through `sqlite3`. That second way loses version continuity: the older build publishes a deleted id again at version 1, and since it ignores creation times, staged work left in a browser that never saw the delete can be restored onto the new page if the versions match. Never copy the database file by hand while a `-wal` file is present.
 
 ## Open Questions
 
@@ -176,3 +178,5 @@ None. The six decisions were answered on 12/4/2026 (D1).
 | 2 | Same reviewer: confirmation pass over 20e892a | 2 material, 3 minor | Stale-count e2e order fixed (hold, submit, then confirm; FIFO store) with a new `holdStore` harness helper; `carryOver` keeps `created` and the reload only fires on a known, different creation time. Minors: unsent-submit test aborts the request with `page.route` instead of an unreachable service; log calls use `route = ROUTE, page = id.as_str()`; missing `held_shown` detail is `invalid_data: body`. |
 | 3 | Same reviewer: confirmation pass over 1d0f4d4 | 0 material, 1 minor | Stale-count round sends the message with a direct socket request, waits about 300 ms, and holds the store about 3000 ms. No further material findings. |
 | Impl | Lead, during group 3 | 1 plan wording fix | The browser delete reports an unknown body field by its name (`invalid_data: extra`), like every other route, instead of rewriting it to `body`; the browser-api scenario now says so, and the route-only rewrite helper was removed. |
+| Impl | Lead, groups 4 and 5 | 0 material plan changes | `web/e2e/harness.ts` `env()` now applies `extra` after stripping the test-hooks variable, so a test can turn the hooks on (before, it couldn't). Staged records saved before this change are tagged with the page's creation time on load. `MessageBox` and `ReportView` are keyed by the page's creation time, so a re-created page starts them afresh. The confirm step returns focus to the Delete button, closes on Escape, and shows "The page wasn't deleted (<code>)." for other failures, or "The delete may not have gone through. Try again in a moment." when the service didn't reply. Singular and plural copy for the Held count. |
+| Branch | 6 parallel reviewers (T3 grid) over a74a1fd | 0 material, 20 minor (deduplicated: 11) | A confirm step left open closes when the page is re-created; skill: deleting your own page is cleanup, `claimed` in the detail means the hooks are delivering, `not_found` means the user deleted it; Risks: the person check is a count, state revisions restart; rollback note on version continuity; section name and Impact list corrected; Impl row above. No verifier pass: no material findings. |

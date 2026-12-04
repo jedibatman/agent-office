@@ -133,6 +133,9 @@ watch(
       earlierEdits.value = {}
       othersSending.value = undefined
       editedDuringNote = false
+      // A confirm step opened for the old page doesn't carry over to this one.
+      confirming.value = false
+      deleteProblem.value = ''
     }
     if (closed.value) {
       staged.value = fresh(d, p.version, p.title, p.created_ms)
@@ -338,6 +341,8 @@ async function deletePage(heldShown: number): Promise<void> {
     const code = e instanceof ApiError ? e.code : 'network'
     // A changed count, or a page already gone: reading it again shows which.
     if (code === 'answers_pending' || code === 'not_found') await reload()
+    // With no reply, the delete may have happened; a later read shows which.
+    else if (code === 'network') deleteProblem.value = "The delete may not have gone through. Try again in a moment."
     else deleteProblem.value = `The page wasn't deleted (${code}).`
   } finally {
     deleting.value = false

@@ -53,7 +53,7 @@ Review tier: T2 (UI that removes data; staged-work restore rule).
 Review tier: T1 (text and a text test).
 
 - [x] 5.1 Write the failing test `skill_covers_removing_pages` in `crates/agent-office/tests/plugin_files.rs`; run `cargo test -p agent-office --test plugin_files` and expect FAIL
-- [x] 5.2 Add the "Removing Pages" section to `plugin/skills/agent-office/SKILL.md` per `design.md` D6, and the `delete` command to the command list in `README.md`; verify `cargo test -p agent-office --test plugin_files` passes and `claude plugin validate plugin` reports no errors
+- [x] 5.2 Add the "Remove Pages When Done" section to `plugin/skills/agent-office/SKILL.md` per `design.md` D6, and the `delete` command to the command list in `README.md`; verify `cargo test -p agent-office --test plugin_files` passes and `claude plugin validate plugin` reports no errors
 - [x] 5.3 Commit "Teach the skill to delete pages"
 
 ## 6. Acceptance, Docs and Archive

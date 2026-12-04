@@ -16,8 +16,8 @@ A delete by a session SHALL fail with `AnswersPending{held, claimed}` while any 
 - **WHEN** the owning session deletes a page with one Held answer, then takes it and deletes again
 - **THEN** the first delete fails with `AnswersPending{held: 1, claimed: 0}` and changes nothing, and the second succeeds
 
-### Requirement: A Person Discards Only the Held Answers Shown
-A delete by a person SHALL carry the number of Held answers the person was shown. It SHALL succeed only when that number equals the page's Held count, and then discard those Held answers with the page and report how many; otherwise it SHALL fail with `AnswersPending{held, claimed}` and discard nothing (owner decision, 12/4/2026).
+### Requirement: A Person Discards Held Answers Only at the Count Shown
+A delete by a person SHALL carry the number of Held answers the person was shown. It SHALL succeed only when that number equals the page's Held count, and then discard the page's Held answers with it and report how many; otherwise it SHALL fail with `AnswersPending{held, claimed}` and discard nothing (owner decision, 12/4/2026).
 
 #### Scenario: Person confirms the held answers (`person_delete_discards_exactly_the_held_answers_shown`)
 - **WHEN** a page has two Held answers and a person deletes it showing 2

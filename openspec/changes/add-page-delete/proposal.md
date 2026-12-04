@@ -9,7 +9,7 @@ Agent Office can only close a page (`agent-office state` with `closed: true`). N
 ## What Changes
 
 - **Store.** `delete_page` removes a page, its versions, its state and its answers in one transaction, and records the id with its last version in a new `deleted_pages` table (migration `0003`). Publishing that id again continues from that version (v4 deleted, the new page is v5), so anything left from the old page is refused as stale.
-- **Rules.** A session deletes only its own pages (`not_owner`), needs `--force` for a work page (`protected`), and is refused while any answer is Held or Claimed (`answers_pending`). A person in the browser can delete any page; Held answers they were shown are discarded with the page, but a Claimed answer, or a Held count that changed since the confirm step, refuses the delete.
+- **Rules.** A session deletes only its own pages (`not_owner`), needs `--force` for a work page (`protected`), and is refused while any answer is Held or Claimed (`answers_pending`). A person in the browser can delete any page; its Held answers are discarded with it if their count still matches what the confirm step showed, but a Claimed answer, or a Held count that changed since the confirm step, refuses the delete.
 - **Events.** A new `PageDeleted {page, version, session}` event after commit. Open tabs re-read, show a "deleted" notice and drop staged work; page lists drop the page live.
 - **Routes and CLI.** Socket `DELETE /pages/{id}` with `{session, force?}`; `agent-office delete <id> [--force]`; browser `DELETE /api/pages/{id}` with `{held_shown}`.
 - **UI.** A Delete control in every page header with a confirm step that names undelivered answers and, on work pages, the shared rows. Staged work now records the page's creation time and is not restored onto a re-created page.
@@ -36,7 +36,7 @@ None on `main`; `claude-code-plugin` exists once M3 is archived, and this change
 ## Impact
 
 - **New code:** `crates/ao-core/src/migrations/0003_deleted_pages.sql`; `crates/agent-office/src/cli/delete.rs`; `web/e2e/delete.spec.ts`; `web/src/pages/DeleteConfirm.vue`.
-- **Changed code:** `crates/ao-core/src/{pages.rs,answers.rs,error.rs,events.rs,model.rs,db.rs}`, `crates/agent-office/src/service/{agent_api.rs,browser_api.rs}`, `crates/agent-office/src/cli/mod.rs`, `web/src/{types.ts,live.ts,api.ts}`, `web/src/answer/{types.ts,staged.ts,carry.ts}`, `web/e2e/harness.ts`, `web/src/pages/PageHeader.vue`, `web/src/views/PageView.vue`, `plugin/skills/agent-office/SKILL.md`, `crates/agent-office/tests/plugin_files.rs`, `README.md`, `docs/roadmap.md`.
+- **Changed code:** `crates/ao-core/src/{pages.rs,error.rs,events.rs,model.rs,db.rs}`, `crates/agent-office/src/service/{agent_api.rs,browser_api.rs}`, `crates/agent-office/src/cli/mod.rs`, `web/src/{types.ts,live.ts,api.ts}`, `web/src/answer/{types.ts,staged.ts,carry.ts}`, `web/e2e/harness.ts`, `web/src/pages/PageHeader.vue`, `web/src/views/PageView.vue`, `plugin/skills/agent-office/SKILL.md`, `crates/agent-office/tests/plugin_files.rs`, `README.md`, `docs/roadmap.md`.
 - **Schema:** version 3, one new table. One-way like M3's upgrade (see `design.md`, Migration Plan).
 - **Ordering:** lands after `add-claude-code-plugin` (M3), which changes the same CLI, socket and schema files and adds the skill this change edits. Implementation starts by merging `main` once M3 is in.
 - **Dependencies:** none new.
