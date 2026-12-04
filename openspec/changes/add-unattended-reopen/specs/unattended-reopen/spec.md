@@ -89,9 +89,13 @@ Before starting a run the runner SHALL check that the session has no live proces
 - **WHEN** the config dir has no `sessions` folder
 - **THEN** the session is not live
 
+#### Scenario: Unparseable start time (`unparseable_proc_start_counts_as_live`)
+- **WHEN** a session file names the session with a live pid and a `procStart` in another format
+- **THEN** the session counts as live
+
 #### Scenario: Busy transcript (`recent_transcript_change_defers_the_run`)
-- **WHEN** the transcript changed 5 s ago
-- **THEN** no run starts until it has been quiet for 20 s
+- **WHEN** the transcript changed more recently than the quiet window (20 s; shortened by a test hook)
+- **THEN** no run starts until the transcript has been quiet for the whole window
 
 #### Scenario: Several transcripts (`transcript_age_reads_newest_match`)
 - **WHEN** two project folders hold a transcript for the session, modified 60 s and 5 s ago
@@ -120,11 +124,15 @@ A run SHALL execute `claude --resume <session> --print --permission-mode dontAsk
 - **THEN** the argv is exactly the command above, the folder is the session's, `PATH` is the session's recorded one, and `CLAUDE_CONFIG_DIR` is set for a non-default config dir
 
 ### Requirement: Run Input
-A run SHALL take up to 8 answers in one claim and write to stdin: the fixed note, the cut-off note when the session's previous run ended `failed`, `timed-out` or `service-restarted`, a blank line, then the answers as M3's delivery text. Answers the text leaves out SHALL be released before the run starts, and the run SHALL record only the answers it gave.
+A run SHALL take up to 8 answers in one claim and write to stdin: the fixed note, the cut-off note when the session's previous run ended `failed`, `timed-out`, `stopped` or `service-restarted`, a blank line, then the answers as M3's delivery text. Answers the text leaves out SHALL be released before the run starts, and the run SHALL record only the answers it gave.
 
 #### Scenario: Note and answers (`run_input_has_note_then_answers`)
 - **WHEN** a run starts for 2 eligible answers
 - **THEN** stdin starts with the note, holds both answer ids, and the run's answer list is those 2
+
+#### Scenario: At most eight claimed (`open_run_claims_at_most_eight`)
+- **WHEN** the store opens a run for a session with 9 eligible answers held
+- **THEN** it claims 8, lists all 8 on the run, and 1 stays Held
 
 #### Scenario: Nine held (`run_takes_eight_and_leaves_the_rest_held`)
 - **WHEN** 9 eligible answers are held
@@ -156,8 +164,12 @@ Every run SHALL be recorded in `runs` with its outcome and exit code. On exit 0 
 - **WHEN** a run exits 0 and one of its acks comes back `LeaseLost` (the run's finish step given that ack result)
 - **THEN** the outcome is `ack-lost`, the other answers are Taken, and the runner neither acks nor releases that answer again
 
-#### Scenario: Deleted mid-run (`answer_deleted_mid_run_counts_as_done`)
-- **WHEN** the page of a run's answer is deleted while the run is going and the run exits 0
+#### Scenario: Delete during a run (`delete_during_run_is_refused_and_run_unaffected`)
+- **WHEN** a person tries to delete the page of a run's answer while the run is going, and the run then exits 0
+- **THEN** the delete is refused with `answers_pending` and the outcome is `done`
+
+#### Scenario: Missing answer at finish (`finish_treats_not_found_as_done`)
+- **WHEN** the finish step is given exit 0 and an ack result of `NotFound` for one answer
 - **THEN** the outcome is `done`
 
 #### Scenario: Failure releases (`run_failure_releases_answers`)
@@ -179,11 +191,15 @@ A run SHALL be ended after 15 minutes: SIGTERM to its process group, SIGKILL 5 s
 - **THEN** its process group is ended and the outcome is `timed-out`
 
 ### Requirement: Stop
-Stop SHALL be offered for a page while its owner session has an open run. It SHALL, in one transaction, set `last_stop_ms` to now on every page the session owns and set aside, with reason `stopped`, the run's claimed answers and every Held answer on the session's pages made at or before that moment; then SIGTERM the run's process group and SIGKILL it 5 s later. The run's outcome SHALL be `stopped`, and Stop SHALL NOT count toward the 3-failure cap.
+Stop SHALL be offered for a page while its owner session has an open run, and SHALL change nothing when none is open. It SHALL, in one transaction, set `last_stop_ms` to now on every page the session owns and set aside, with reason `stopped`, the run's claimed answers and every Held answer on the session's pages made at or before that moment; then SIGTERM the run's process group and SIGKILL it 5 s later. The run's outcome SHALL be `stopped`, and Stop SHALL NOT count toward the 3-failure cap.
 
 #### Scenario: Stop ends the run (`stop_ends_the_run`)
 - **WHEN** a run's fake `claude` sleeps and Stop is pressed for one of the session's pages
 - **THEN** its process group is gone within 6 s, the outcome is `stopped`, and its answers are SetAside with reason `stopped`
+
+#### Scenario: Stop before the process starts (`stop_before_spawn_never_starts_the_process`)
+- **WHEN** Stop is pressed after a run is opened but before its process is spawned (held there by a test hook)
+- **THEN** no `claude` process is started, the run's outcome is `stopped`, and its answers are SetAside with reason `stopped`
 
 #### Scenario: Held answers made before Stop (`stop_sets_aside_held_answers_made_before`)
 - **WHEN** the session has a Held answer on another of its pages, made before Stop

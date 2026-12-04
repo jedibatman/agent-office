@@ -34,13 +34,13 @@ agent-office holds an answer until its session takes it. A session that is still
 - `cli`: `publish --request-unattended` is per version.
 - `browser-api`: settings and Stop routes; the page view carries its unattended status.
 - `browser-ui`: Settings view, unattended mark, run banner and Stop.
-- `live-updates`: `RunChanged` and `SettingChanged` events.
-- `service-lifecycle`: schema version 4; new test overrides; install places the notifier app.
+- `live-updates`: `RunChanged` and `SettingChanged` events (a new requirement).
+- `service-lifecycle`: schema version 4; start-up ends orphaned runs; runner and notifier test hooks; the runner in Idle Footprint; install places the notifier app.
 
 ## Impact
 
 - **New code:** `crates/ao-core/src/migrations/0004_unattended.sql`, `crates/ao-core/src/runs.rs`, `crates/ao-core/src/settings.rs`, `crates/agent-office/src/service/runner.rs`, `crates/agent-office/src/service/liveness.rs`, `crates/agent-office/src/service/dialog.rs`, `crates/agent-office/src/service/notify.rs`, `macos/notifier/`, `web/src/views/Settings.vue`, `web/src/pages/RunBanner.vue`, tests beside each.
-- **Changed code:** `crates/ao-core/src/{answers.rs,pages.rs,sessions.rs,events.rs,model.rs,db.rs}`, `crates/agent-office/src/service/{mod.rs,agent_api.rs,browser_api.rs}`, `crates/agent-office/src/cli/hook.rs`, `crates/agent-office/src/launchd.rs`, `web/src/{types.ts,api.ts,live.ts,router.ts,App.vue}`, `web/src/pages/PageHeader.vue`, `web/src/views/PageView.vue`, `plugin/skills/agent-office/SKILL.md`, `README.md`, `docs/roadmap.md`.
+- **Changed code:** `crates/ao-core/src/{answers.rs,pages.rs,sessions.rs,events.rs,model.rs,db.rs}`, `crates/agent-office/src/service/{mod.rs,store_thread.rs,agent_api.rs,browser_api.rs}`, `crates/agent-office/src/cli/hook.rs`, `crates/agent-office/src/launchd.rs`, `web/src/{types.ts,api.ts,live.ts,router.ts,App.vue}`, `web/src/pages/PageHeader.vue`, `web/src/views/PageView.vue`, `plugin/skills/agent-office/SKILL.md`, `README.md`, `docs/roadmap.md`.
 - **Schema:** version 4, one-way like M3's upgrade (see `design.md`, Migration Plan).
-- **Ordering:** implementation starts after `add-page-delete` merges; that change adds migration `0003`, a `PageDeleted` event and new routes in the same files, and modifies two of the same requirements (`Single Writer Store`, `Change Events After Commit`), whose text here already includes its additions.
+- **Ordering:** implementation starts after `add-page-delete` merges; that change adds migration `0003`, a `PageDeleted` event and new routes in the same files, and modifies `Single Writer Store`, which this change also modifies (its text here is page delete's plus version 4).
 - **Machine:** the hands-on check reinstalls the service and the notifier app, with the owner's yes first.

@@ -40,14 +40,29 @@ On start the service SHALL: take the lock; remove any stale socket; write the to
 - **WHEN** the service starts and a socket file is left from an earlier run
 - **THEN** it removes the stale socket and binds a new one
 
+### Requirement: Idle Footprint
+One minute after start, with no activity, the service's resident memory SHALL be under 30 MB, and it SHALL do no polling beyond the 5 s lease sweep and the hourly prune. A sweep with no lease to expire SHALL take no write lock. The reopen runner SHALL set a recheck timer only while an eligible answer is held and held back by a guard.
+
+#### Scenario: Idle sweep takes no write lock (`sweep_with_nothing_to_expire_takes_no_write_lock`)
+- **WHEN** the lease sweep runs while no Claimed answer's lease has ended
+- **THEN** it returns without opening a write transaction
+
+#### Scenario: Idle memory (acceptance check, task 8.3)
+- **WHEN** `ps -o rss` is read one minute after the service starts
+- **THEN** it shows under 30 MB
+
+#### Scenario: No runner timer without candidates (`runner_sets_no_timer_without_candidates`)
+- **WHEN** the setting is on and no eligible answer is held
+- **THEN** the runner has no recheck timer set
+
 ## ADDED Requirements
 
 ### Requirement: Runner and Notifier Test Hooks
-These overrides SHALL be test hooks (debug builds with `AGENT_OFFICE_TEST_HOOKS=1` only): `AGENT_OFFICE_CLAUDE`, `AGENT_OFFICE_OSASCRIPT` and `AGENT_OFFICE_NOTIFIER` (program paths), and `AGENT_OFFICE_RUN_QUIET_MS`, `AGENT_OFFICE_RUN_SETTLE_MS`, `AGENT_OFFICE_RUN_GAP_MS`, `AGENT_OFFICE_RUN_CAP_MS`, `AGENT_OFFICE_RUN_GRACE_MS` and `AGENT_OFFICE_RUN_RENEW_MS` (timings).
+These overrides SHALL be test hooks (debug builds with `AGENT_OFFICE_TEST_HOOKS=1` only): `AGENT_OFFICE_CLAUDE`, `AGENT_OFFICE_OSASCRIPT` and `AGENT_OFFICE_NOTIFIER` (program paths), and `AGENT_OFFICE_RUN_QUIET_MS`, `AGENT_OFFICE_RUN_SETTLE_MS`, `AGENT_OFFICE_RUN_GAP_MS`, `AGENT_OFFICE_RUN_CAP_MS`, `AGENT_OFFICE_RUN_GRACE_MS` `AGENT_OFFICE_RUN_RENEW_MS` and `AGENT_OFFICE_RUN_SPAWN_DELAY_MS` (timings).
 
 #### Scenario: Run limits can't be loosened without test hooks (`run_overrides_need_test_hooks`)
-- **WHEN** a debug build starts with `AGENT_OFFICE_RUN_GAP_MS=1` and `AGENT_OFFICE_CLAUDE` set but without `AGENT_OFFICE_TEST_HOOKS=1`
-- **THEN** the runner uses the 300,000 ms gap and looks for `claude` on the session's `PATH`
+- **WHEN** the runner's config is built from variables that set `AGENT_OFFICE_RUN_GAP_MS=1` and `AGENT_OFFICE_CLAUDE`, with test hooks off
+- **THEN** it has the 300,000 ms gap and no `claude` override, while the same variables with test hooks on give a 1 ms gap and the override
 
 ### Requirement: Notifier Bundle Install
 `service install` SHALL copy `AgentOfficeNotifier.app` from `<exe dir>/../notifier/`, when present, to a temp name in `<home>` and rename it into place as `<home>/AgentOfficeNotifier.app`; with none present it SHALL warn once and go on. `service uninstall` SHALL remove `<home>/AgentOfficeNotifier.app` and nothing else of the home.

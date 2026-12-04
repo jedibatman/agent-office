@@ -37,7 +37,7 @@ The service SHALL post through the installed helper's executable with argv `post
 - **THEN** nothing is posted and the log has one warning
 
 ### Requirement: Clicking Opens the Page
-The helper app SHALL be a bundle with id `local.agent-office.notifier`, signed ad hoc, installed at `<home>/AgentOfficeNotifier.app`. A click on its notification SHALL run `<home>/bin/agent-office open <page-id>`, opening that page in the default browser.
+The helper app SHALL be a bundle with id `local.agent-office.notifier`, signed ad hoc, installed at `<home>/AgentOfficeNotifier.app`. A click on its notification SHALL run `agent-office open <page-id>` from `<bundle's parent>/bin/` when that file is executable, else from `<user home>/.local/bin/`, opening that page in the default browser.
 
 #### Scenario: Click opens the page (manual check, task 10.2 case 7)
 - **WHEN** a notification is clicked while the helper isn't running
