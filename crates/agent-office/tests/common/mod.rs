@@ -248,7 +248,7 @@ impl Service {
 
     /// One browser request with the `Host`, `Origin` and `X-Agent-Office`
     /// headers the app sends, and the session cookie if given.
-    fn browser(&self, method: &str, path: &str, cookie: Option<&str>, body: &Value) -> Raw {
+    pub fn browser(&self, method: &str, path: &str, cookie: Option<&str>, body: &Value) -> Raw {
         let port = self.info()["port"].as_u64().unwrap() as u16;
         let host = format!("127.0.0.1:{port}");
         let origin = format!("http://{host}");

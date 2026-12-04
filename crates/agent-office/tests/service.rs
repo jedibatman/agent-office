@@ -221,12 +221,18 @@ fn startup_closes_open_runs() {
     let mut svc = Service::new(&[]);
     fs::create_dir_all(&svc.home).unwrap();
     {
+        // run-0 ended just now, so the prune at start keeps it.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
         let db = db(&svc.home);
-        db.execute_batch(
+        db.execute_batch(&format!(
             "INSERT INTO runs (id, session_id, started_ms) VALUES ('run-1', 'session-a', 1);
              INSERT INTO runs (id, session_id, started_ms, ended_ms, outcome)
-                  VALUES ('run-0', 'session-a', 1, 2, 'done');",
-        )
+                  VALUES ('run-0', 'session-a', {start}, {now}, 'done');",
+            start = now - 1_000,
+        ))
         .unwrap();
     }
     svc.launch();

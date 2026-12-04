@@ -1,0 +1,619 @@
+//! The reopen runner against a real service, with the fake `claude` from
+//! `tests/fixtures/fake-claude.sh` in place of the real one (through the
+//! `AGENT_OFFICE_CLAUDE` test hook) and a temporary config dir.
+//!
+//! Every test ends the fake's process groups when it finishes, pass or
+//! fail, so none outlives it.
+
+mod common;
+
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use agent_office::service::runner::{CUT_OFF_NOTE, NOTE};
+use common::{Service, db, short_tmp};
+use serde_json::json;
+use tempfile::TempDir;
+
+const BIN: &str = env!("CARGO_BIN_EXE_agent-office");
+const FAKE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-claude.sh");
+const SID: &str = "run-session-1";
+const PAGE: &str = "run-page";
+const ARGV: [&str; 7] = [
+    "--resume",
+    SID,
+    "--print",
+    "--permission-mode",
+    "dontAsk",
+    "--allowedTools",
+    "Bash(agent-office:*)",
+];
+
+/// A service with the runner's short test timings, a hooked session with
+/// a quiet transcript, the setting on and a requested page.
+struct Rig {
+    svc: Service,
+    tmp: TempDir,
+    fake: PathBuf,
+    project: PathBuf,
+    config: PathBuf,
+    path_env: String,
+    cookie: String,
+}
+
+impl Rig {
+    fn new(overrides: &[(&str, &str)]) -> Self {
+        Self::with_title(overrides, "A Page")
+    }
+
+    fn with_title(overrides: &[(&str, &str)], title: &str) -> Self {
+        let tmp = short_tmp();
+        let fake = tmp.path().join("fake");
+        let project = tmp.path().join("proj");
+        let config = tmp.path().join("config");
+        fs::create_dir_all(&fake).unwrap();
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(config.join("projects/p")).unwrap();
+        let transcript = config.join(format!("projects/p/{SID}.jsonl"));
+        fs::write(&transcript, "{}\n").unwrap();
+        set_mtime(&transcript, SystemTime::now() - Duration::from_secs(60));
+
+        let fake_dir = fake.to_str().unwrap().to_owned();
+        let mut envs: Vec<(&str, &str)> = vec![
+            ("AGENT_OFFICE_TEST_HOOKS", "1"),
+            ("AGENT_OFFICE_CLAUDE", FAKE),
+            ("AGENT_OFFICE_RUN_QUIET_MS", "300"),
+            ("AGENT_OFFICE_RUN_SETTLE_MS", "100"),
+            ("AGENT_OFFICE_RUN_GAP_MS", "2000"),
+            ("AGENT_OFFICE_RUN_CAP_MS", "3000"),
+            ("AGENT_OFFICE_RUN_GRACE_MS", "500"),
+            ("AGENT_OFFICE_RUN_RENEW_MS", "1000"),
+            ("AO_FAKE_DIR", &fake_dir),
+            // So a hook inside a run reads only what the run gives it.
+            ("CLAUDE_PROJECT_DIR", ""),
+            ("CLAUDE_CODE_SESSION_ID", ""),
+            ("CLAUDE_CONFIG_DIR", ""),
+        ];
+        envs.extend_from_slice(overrides);
+        let svc = Service::start_with(&envs);
+
+        let bin_dir = Path::new(BIN).parent().unwrap().to_str().unwrap();
+        let path_env = format!("{bin_dir}:/usr/bin:/bin");
+        let reply = svc.post(
+            "/sessions/hook",
+            &json!({"session": SID, "folder": project, "config_dir": config,
+                    "event": "stop_idle", "path": path_env}),
+        );
+        assert_eq!(reply.status, 204, "{}", reply.body);
+        let reply = svc.post("/test-hooks/set-unattended", &json!({"on": true}));
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        // Answers count only when made after the setting's on time.
+        thread::sleep(Duration::from_millis(5));
+        let cookie = svc.pair_browser();
+        let rig = Self {
+            svc,
+            tmp,
+            fake,
+            project,
+            config,
+            path_env,
+            cookie,
+        };
+        rig.publish(PAGE, title, true);
+        rig
+    }
+
+    fn publish(&self, id: &str, title: &str, requested: bool) {
+        let reply = self.svc.post(
+            "/pages",
+            &json!({"id": id, "page_type": "checks", "title": title, "data": {},
+                    "unattended_requested": requested, "session": SID,
+                    "folder": self.project, "config_dir": self.config}),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+
+    fn transcript(&self) -> PathBuf {
+        self.config.join(format!("projects/p/{SID}.jsonl"))
+    }
+
+    /// Makes the transcript look busy (modified in the future), so no run
+    /// starts until `unblock`.
+    fn block(&self) {
+        set_mtime(
+            &self.transcript(),
+            SystemTime::now() + Duration::from_secs(3600),
+        );
+    }
+
+    fn unblock(&self) {
+        set_mtime(
+            &self.transcript(),
+            SystemTime::now() - Duration::from_secs(60),
+        );
+    }
+
+    fn mode(&self, mode: &str) {
+        fs::write(self.fake.join("mode"), mode).unwrap();
+    }
+
+    /// A person-made message on `page`; returns its id.
+    fn answer_on(&self, page: &str, client_id: &str) -> String {
+        self.svc.person_message(&self.cookie, page, 1, client_id)
+    }
+
+    fn answer(&self, client_id: &str) -> String {
+        self.answer_on(PAGE, client_id)
+    }
+
+    fn fake_file(&self, ext: &str) -> String {
+        fs::read_to_string(self.fake.join(format!("{SID}.{ext}"))).unwrap_or_default()
+    }
+
+    /// The pids of the runs that finished recording, in start order.
+    fn started(&self) -> Vec<u32> {
+        self.fake_file("started")
+            .lines()
+            .map(|l| l.trim().parse().unwrap())
+            .collect()
+    }
+
+    fn wait_started(&self, n: usize, limit: Duration) -> u32 {
+        wait_for(limit, &format!("run {n} to start"), || {
+            let started = self.started();
+            (started.len() >= n).then(|| started[n - 1])
+        })
+    }
+
+    fn runs(&self) -> Vec<RunRow> {
+        let db = db(&self.svc.home);
+        let mut stmt = db
+            .prepare(
+                "SELECT id, ended_ms, outcome, exit_code, pid, answer_ids_json
+                   FROM runs ORDER BY started_ms, id",
+            )
+            .unwrap();
+        stmt.query_map([], |r| {
+            Ok(RunRow {
+                id: r.get(0)?,
+                ended_ms: r.get(1)?,
+                outcome: r.get(2)?,
+                exit_code: r.get(3)?,
+                pid: r.get(4)?,
+                answers: serde_json::from_str::<Vec<String>>(&r.get::<_, String>(5)?).unwrap(),
+            })
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+    }
+
+    /// Waits until run `n` (from 1) is closed and returns it.
+    fn wait_closed(&self, n: usize, limit: Duration) -> RunRow {
+        wait_for(limit, &format!("run {n} to close"), || {
+            self.runs()
+                .into_iter()
+                .nth(n - 1)
+                .filter(|r| r.ended_ms.is_some())
+        })
+    }
+
+    /// The answer's status and set-aside reason.
+    fn status(&self, id: &str) -> (String, Option<String>) {
+        db(&self.svc.home)
+            .query_row(
+                "SELECT status, set_aside_reason FROM answers WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    }
+
+    /// Waits until the service logs that it held the session back for
+    /// `reason`.
+    fn wait_held_back(&self, reason: &str, limit: Duration) {
+        wait_for(limit, &format!("held back for {reason}"), || {
+            self.svc
+                .log()
+                .lines()
+                .any(|l| l.contains("run held back") && l.contains(SID) && l.contains(reason))
+                .then_some(())
+        });
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        // The service first, so it starts no more runs; then every group
+        // the fake recorded.
+        self.svc.stop();
+        let pgids = fs::read_to_string(self.fake.join(format!("{SID}.pgids"))).unwrap_or_default();
+        for pid in pgids.lines().filter_map(|l| l.trim().parse::<i32>().ok()) {
+            if pid > 1 {
+                // SAFETY: kill has no memory preconditions; a negative pid
+                // names the fake's own process group.
+                unsafe {
+                    libc::kill(-pid, libc::SIGKILL);
+                }
+            }
+        }
+        let _ = &self.tmp;
+    }
+}
+
+#[derive(Debug)]
+struct RunRow {
+    id: String,
+    ended_ms: Option<i64>,
+    outcome: Option<String>,
+    exit_code: Option<i32>,
+    pid: Option<u32>,
+    answers: Vec<String>,
+}
+
+fn set_mtime(path: &Path, time: SystemTime) {
+    File::options()
+        .write(true)
+        .open(path)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+}
+
+fn wait_for<T>(limit: Duration, what: &str, mut f: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(v) = f() {
+            return v;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+/// Whether a process with this pid exists.
+fn alive(pid: u32) -> bool {
+    // SAFETY: signal 0 only checks that the pid exists.
+    let r = unsafe { libc::kill(pid as i32, 0) };
+    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+const START: Duration = Duration::from_secs(30);
+const CLOSE: Duration = Duration::from_secs(30);
+
+#[test]
+fn run_uses_exact_argv_folder_and_env() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    rig.answer("c1");
+    rig.wait_started(1, START);
+    let argv: Vec<String> = rig.fake_file("argv").lines().map(str::to_owned).collect();
+    assert_eq!(argv, ARGV);
+    assert_eq!(
+        rig.fake_file("cwd").trim(),
+        rig.project.canonicalize().unwrap().to_str().unwrap()
+    );
+    assert_eq!(rig.fake_file("path"), rig.path_env);
+    assert_eq!(rig.fake_file("config"), rig.config.to_str().unwrap());
+}
+
+#[test]
+fn run_input_has_note_then_answers() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    rig.block();
+    let a = rig.answer("c1");
+    let b = rig.answer("c2");
+    rig.unblock();
+    rig.wait_started(1, START);
+    let stdin = rig.fake_file("stdin");
+    assert!(stdin.starts_with(&format!("{NOTE}\n\n")), "stdin: {stdin}");
+    assert!(!stdin.contains(CUT_OFF_NOTE));
+    assert!(stdin.contains(&a) && stdin.contains(&b), "stdin: {stdin}");
+    let run = rig.wait_closed(1, CLOSE);
+    let mut listed = run.answers.clone();
+    listed.sort();
+    let mut want = vec![a, b];
+    want.sort();
+    assert_eq!(listed, want);
+}
+
+#[test]
+fn run_takes_eight_and_leaves_the_rest_held() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    rig.block();
+    let ids: Vec<String> = (0..9).map(|i| rig.answer(&format!("c{i}"))).collect();
+    rig.unblock();
+    rig.wait_started(1, START);
+    // No second run while this one is checked.
+    rig.block();
+    let stdin = rig.fake_file("stdin");
+    let given: Vec<&String> = ids
+        .iter()
+        .filter(|id| stdin.contains(id.as_str()))
+        .collect();
+    assert_eq!(given.len(), 8, "stdin: {stdin}");
+    let run = rig.wait_closed(1, CLOSE);
+    assert_eq!(run.answers.len(), 8);
+    assert_eq!(run.outcome.as_deref(), Some("done"));
+    let held: Vec<&String> = ids.iter().filter(|id| rig.status(id).0 == "held").collect();
+    assert_eq!(held.len(), 1);
+    assert!(!stdin.contains(held[0].as_str()));
+}
+
+#[test]
+fn run_after_failure_carries_cut_off_note() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit1");
+    rig.answer("c1");
+    rig.wait_started(1, START);
+    assert!(!rig.fake_file("stdin").contains(CUT_OFF_NOTE));
+    let first = rig.wait_closed(1, CLOSE);
+    assert_eq!(first.outcome.as_deref(), Some("failed"));
+    rig.mode("exit0");
+    rig.wait_started(2, START);
+    let stdin = rig.fake_file("stdin");
+    assert!(
+        stdin.starts_with(&format!("{NOTE}\n{CUT_OFF_NOTE}\n\n")),
+        "stdin: {stdin}"
+    );
+}
+
+#[test]
+fn reopen_run_does_not_redeliver_its_own_answers() {
+    let rig = Rig::new(&[
+        ("AGENT_OFFICE_RUN_RENEW_MS", "10000"),
+        ("AGENT_OFFICE_RUN_CAP_MS", "60000"),
+    ]);
+    rig.mode("hooks 45");
+    let a = rig.answer("c1");
+    rig.wait_started(1, START);
+    let run = rig.wait_closed(1, Duration::from_secs(120));
+    assert_eq!(run.outcome.as_deref(), Some("done"), "{run:?}");
+    let rounds = rig.fake_file("hook-rounds");
+    assert_eq!(rounds.lines().count(), 5, "rounds: {rounds}");
+    let hooks = rig.fake_file("hooks");
+    assert!(!hooks.contains(&a), "hook output: {hooks}");
+    assert_eq!(rig.status(&a).0, "taken");
+    assert_eq!(rig.runs().len(), 1);
+}
+
+#[test]
+fn unattended_run_hooks_cannot_take_unrequested_page_answers() {
+    let rig = Rig::new(&[]);
+    rig.publish("plain", "Plain", false);
+    rig.mode("sleep 30");
+    rig.answer("c1");
+    rig.wait_started(1, START);
+    let other = rig.answer_on("plain", "p1");
+    let out = Command::new(BIN)
+        .args(["hook", "user-prompt-submit"])
+        .current_dir(&rig.project)
+        .env("AGENT_OFFICE_HOME", &rig.svc.home)
+        .env("CLAUDE_CONFIG_DIR", &rig.config)
+        .env_remove("CLAUDE_PROJECT_DIR")
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            use std::io::Write;
+            let mut stdin = child.stdin.take().unwrap();
+            stdin.write_all(json!({"session_id": SID}).to_string().as_bytes())?;
+            drop(stdin);
+            child.wait_with_output()
+        })
+        .unwrap();
+    let hook_done = now_ms();
+    let run = &rig.runs()[0];
+    assert!(
+        run.ended_ms.is_none_or(|ended| ended > hook_done),
+        "the run ended before the hook claimed; the machine is too slow for this check"
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(!stdout.contains(&other), "hook output: {stdout}");
+    assert_eq!(rig.status(&other).0, "held");
+}
+
+#[test]
+fn run_exit_0_acks_answers() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    let a = rig.answer("c1");
+    let run = rig.wait_closed(1, START + CLOSE);
+    assert_eq!(run.outcome.as_deref(), Some("done"));
+    assert_eq!(run.exit_code, Some(0));
+    assert_eq!(rig.status(&a).0, "taken");
+}
+
+#[test]
+fn run_failure_releases_answers() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit1");
+    let a = rig.answer("c1");
+    rig.wait_started(1, START);
+    rig.block();
+    let run = rig.wait_closed(1, CLOSE);
+    assert_eq!(run.outcome.as_deref(), Some("failed"));
+    assert_eq!(run.exit_code, Some(1));
+    assert_eq!(rig.status(&a).0, "held");
+}
+
+#[test]
+fn three_failed_runs_set_answers_aside() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit1");
+    let a = rig.answer("c1");
+    wait_for(
+        Duration::from_secs(90),
+        "the answer to be set aside",
+        || (rig.status(&a).0 == "set_aside").then_some(()),
+    );
+    assert_eq!(
+        rig.status(&a).1.as_deref(),
+        Some("unattended runs failed 3 times")
+    );
+    let runs = rig.runs();
+    assert_eq!(runs.len(), 3, "{runs:?}");
+    assert!(runs.iter().all(|r| r.outcome.as_deref() == Some("failed")));
+}
+
+#[test]
+fn run_over_cap_is_killed_and_timed_out() {
+    let rig = Rig::new(&[]);
+    rig.mode("sleep 30");
+    let a = rig.answer("c1");
+    let pid = rig.wait_started(1, START);
+    rig.block();
+    let run = rig.wait_closed(1, CLOSE);
+    assert_eq!(run.outcome.as_deref(), Some("timed-out"));
+    wait_for(Duration::from_secs(5), "the fake to be gone", || {
+        (!alive(pid)).then_some(())
+    });
+    assert_eq!(rig.status(&a).0, "held");
+}
+
+#[test]
+fn delete_during_run_is_refused_and_run_unaffected() {
+    let rig = Rig::new(&[]);
+    rig.mode("sleep 2");
+    let a = rig.answer("c1");
+    rig.wait_started(1, START);
+    let reply = rig.svc.browser(
+        "DELETE",
+        &format!("/api/pages/{PAGE}"),
+        Some(&rig.cookie),
+        &json!({"held_shown": 0}),
+    );
+    assert_eq!(reply.status, 409, "{}", reply.text());
+    assert_eq!(reply.json()["code"], "answers_pending");
+    let run = rig.wait_closed(1, CLOSE);
+    assert_eq!(run.outcome.as_deref(), Some("done"), "{run:?}");
+    assert_eq!(rig.status(&a).0, "taken");
+}
+
+#[test]
+fn live_session_is_not_reopened() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    let pid = std::process::id();
+    let out = Command::new("/bin/ps")
+        .args(["-o", "lstart=", "-p", &pid.to_string()])
+        .env("LC_ALL", "C")
+        .output()
+        .unwrap();
+    let start = String::from_utf8(out.stdout).unwrap().trim().to_owned();
+    fs::create_dir_all(rig.config.join("sessions")).unwrap();
+    fs::write(
+        rig.config.join(format!("sessions/{pid}.json")),
+        json!({"pid": pid, "sessionId": SID, "procStart": start}).to_string(),
+    )
+    .unwrap();
+    rig.answer("c1");
+    rig.wait_held_back("live", START);
+    assert!(rig.runs().is_empty());
+    assert!(rig.started().is_empty());
+}
+
+#[test]
+fn recent_transcript_change_defers_the_run() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    let touching = Arc::new(AtomicBool::new(true));
+    let toucher = {
+        let touching = touching.clone();
+        let transcript = rig.transcript();
+        thread::spawn(move || {
+            while touching.load(Ordering::SeqCst) {
+                set_mtime(&transcript, SystemTime::now());
+                thread::sleep(Duration::from_millis(50));
+            }
+        })
+    };
+    rig.answer("c1");
+    rig.wait_held_back("quiet", START);
+    assert!(rig.runs().is_empty());
+    touching.store(false, Ordering::SeqCst);
+    toucher.join().unwrap();
+    let quiet_from = now_ms();
+    rig.wait_started(1, START);
+    let started: i64 = db(&rig.svc.home)
+        .query_row("SELECT started_ms FROM runs", [], |r| r.get(0))
+        .unwrap();
+    assert!(
+        started >= quiet_from,
+        "the run started while the transcript was busy"
+    );
+}
+
+#[test]
+fn missing_transcript_means_no_run() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    fs::remove_file(rig.transcript()).unwrap();
+    rig.answer("c1");
+    rig.wait_held_back("no_transcript", START);
+    assert!(rig.runs().is_empty());
+    assert!(rig.started().is_empty());
+}
+
+#[test]
+fn startup_ends_orphan_run_process() {
+    let mut rig = Rig::new(&[("AGENT_OFFICE_RUN_CAP_MS", "60000")]);
+    rig.mode("sleep 60");
+    rig.answer("c1");
+    let pid = rig.wait_started(1, START);
+    wait_for(CLOSE, "the run's pid to be recorded", || {
+        rig.runs()[0].pid.filter(|p| *p == pid)
+    });
+    // SIGKILL: the service gets no chance to end the run itself.
+    rig.svc.stop();
+    assert!(alive(pid), "the fake ended with the service");
+    rig.mode("exit0");
+    rig.svc.launch();
+    wait_for(Duration::from_secs(10), "the orphan to be ended", || {
+        (!alive(pid)).then_some(())
+    });
+    assert_eq!(rig.runs()[0].outcome.as_deref(), Some("service-restarted"));
+}
+
+#[test]
+fn run_logs_hold_no_content() {
+    const MARKER: &str = "MARKER-5c1e9a";
+    let rig = Rig::with_title(&[], &format!("Title {MARKER}"));
+    rig.mode("exit0");
+    let reply = rig.svc.browser(
+        "POST",
+        &format!("/api/pages/{PAGE}/answers"),
+        Some(&rig.cookie),
+        &json!({"version": 1, "kind": "message", "client_id": "c1",
+                "data": {"text": format!("text {MARKER}")}}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let run = rig.wait_closed(1, START + CLOSE);
+    // The end line is written after the close commits.
+    let log = wait_for(Duration::from_secs(5), "the run's end line", || {
+        let log = rig.svc.log();
+        log.contains("run ended").then_some(log)
+    });
+    assert!(log.contains("run started"), "{log}");
+    assert!(log.contains(&run.id), "{log}");
+    assert!(log.contains(SID), "{log}");
+    assert!(!log.contains(MARKER), "{log}");
+    assert!(!log.contains(rig.project.to_str().unwrap()), "{log}");
+    assert!(!log.contains(&rig.path_env), "{log}");
+    assert!(!log.contains(NOTE), "{log}");
+}
