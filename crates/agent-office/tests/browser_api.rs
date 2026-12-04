@@ -1206,12 +1206,18 @@ fn api_delete_with_stale_held_count_is_409() {
         reply.json(),
         json!({"code": "answers_pending", "detail": "answers_pending: held=1 claimed=0"})
     );
-    for body in [json!({}), json!({"held_shown": 1, "extra": true})] {
+    for (body, detail) in [
+        (json!({}), "invalid_data: body"),
+        (
+            json!({"held_shown": 1, "extra": true}),
+            "invalid_data: extra",
+        ),
+    ] {
         let reply = delete(port, &token, "p", &body);
         assert_eq!(reply.status, 422, "{body}: {}", reply.text());
         assert_eq!(
             reply.json(),
-            json!({"code": "invalid_data", "detail": "invalid_data: body"}),
+            json!({"code": "invalid_data", "detail": detail}),
             "{body}"
         );
     }

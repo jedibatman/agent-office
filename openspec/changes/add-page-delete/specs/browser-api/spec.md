@@ -11,7 +11,7 @@
 
 #### Scenario: Count no longer matches (`api_delete_with_stale_held_count_is_409`)
 - **WHEN** the browser sends `held_shown: 0` for a page with one Held answer, then a body without `held_shown`, then one with an extra field
-- **THEN** it gets 409 `answers_pending`, then 422 `invalid_data` with detail `invalid_data: body` twice, and the page and answer remain
+- **THEN** it gets 409 `answers_pending`, then 422 with detail `invalid_data: body`, then 422 with detail `invalid_data: extra` (the unknown field's name), and the page and answer remain
 
 #### Scenario: Guards apply (`api_delete_needs_cookie_header_and_origin`)
 - **WHEN** a delete is sent without a cookie, without `X-Agent-Office: 1`, with a foreign `Origin`, or with no `Origin`

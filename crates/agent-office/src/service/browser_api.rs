@@ -182,7 +182,7 @@ async fn delete_page(
 ) -> ApiResult<Deleted> {
     const ROUTE: &str = "api_delete_page";
     let id = path_page_id(ROUTE, path)?;
-    let req: DeleteBody = parse_body(ROUTE, body).map_err(|e| e.whole_body().on(&id))?;
+    let req: DeleteBody = parse_body(ROUTE, body).map_err(|e| e.on(&id))?;
     let by = DeleteBy::Person {
         held_shown: req.held_shown,
     };
