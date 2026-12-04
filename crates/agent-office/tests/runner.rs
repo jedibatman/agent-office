@@ -634,6 +634,27 @@ fn startup_ends_orphan_run_process() {
 }
 
 #[test]
+fn service_sigterm_ends_run_processes() {
+    let mut rig = Rig::new(&[("AGENT_OFFICE_RUN_CAP_MS", "60000")]);
+    // Ignores SIGTERM: only the SIGKILL after the grace ends it.
+    rig.mode("stubborn 60");
+    rig.answer("c1");
+    let pid = rig.wait_started(1, START);
+    wait_for(CLOSE, "the run's pid to be recorded", || {
+        rig.runs()[0].pid.filter(|p| *p == pid)
+    });
+    let status = rig.svc.terminate(Duration::from_secs(10));
+    assert!(status.success(), "{status}");
+    // The service waits out the grace (500 ms here) before it exits, so
+    // the group is gone by then, or very soon after.
+    wait_for(Duration::from_secs(2), "the run's group to end", || {
+        (!alive(pid)).then_some(())
+    });
+    // Left open for the next start to close.
+    assert_eq!(rig.runs()[0].ended_ms, None);
+}
+
+#[test]
 fn run_logs_hold_no_content() {
     const MARKER: &str = "MARKER-5c1e9a";
     let rig = Rig::with_title(&[], &format!("Title {MARKER}"));

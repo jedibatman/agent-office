@@ -120,6 +120,17 @@ impl Service {
         }
     }
 
+    /// Sends the service SIGTERM and waits up to `limit` for it to exit.
+    pub fn terminate(&mut self, limit: Duration) -> ExitStatus {
+        let mut child = self.child.take().expect("the service is running");
+        let pid = i32::try_from(child.id()).unwrap();
+        // SAFETY: kill has no memory preconditions; the pid is our child.
+        unsafe {
+            libc::kill(pid, libc::SIGTERM);
+        }
+        wait_exit(&mut child, limit)
+    }
+
     pub fn restart(&mut self) {
         self.stop();
         self.launch();

@@ -99,7 +99,9 @@ fn hooks_requested() -> bool {
     false
 }
 
-/// Runs the service in the foreground until it is killed. Start-up order:
+/// Runs the service in the foreground until it is killed, or until SIGTERM
+/// or SIGINT, after which it returns `Ok` (the process exits 0). Start-up
+/// order:
 /// 1. take the lock on `<home>/service.lock`, or fail with `AlreadyRunning`;
 /// 2. remove any stale socket;
 /// 3. write the socket token atomically;
@@ -110,8 +112,9 @@ fn hooks_requested() -> bool {
 ///    sweeper and the hourly prune, then the reopen runner and the
 ///    notifier, then serve.
 ///
-/// On SIGTERM or SIGINT it SIGTERMs every running run's process group and
-/// returns; the next start closes those runs as `service-restarted`.
+/// On SIGTERM or SIGINT it SIGTERMs every running run's process group,
+/// SIGKILLs any still alive after the runner's grace, and returns; the next
+/// start closes those runs as `service-restarted`.
 pub fn run(home: &Path) -> Result<(), Error> {
     let config = Config::from_env()?;
     let socket = paths::socket_path(home)?;
@@ -217,7 +220,7 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
         _ = interrupt.recv() => Ok(()),
     };
     tracing::info!("service stopping");
-    runner.shutdown();
+    runner.shutdown().await;
     Ok(served?)
 }
 

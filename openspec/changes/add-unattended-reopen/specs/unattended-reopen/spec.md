@@ -246,11 +246,15 @@ Stop SHALL be offered for a page while its owner session has an open run not yet
 - **THEN** the claim returns nothing, the answer stays Held, and it makes the session a candidate once the run closes
 
 ### Requirement: Runs Left Behind by a Restart
-At start, before closing open runs, the service SHALL end each open run's process group whose pid is alive and whose command line holds `--resume` and the session id. On SIGTERM or SIGINT the service SHALL SIGTERM every running group before it exits. Such runs close as `service-restarted` and do not count toward the failure cap.
+At start, before closing open runs, the service SHALL end each open run's process group whose pid is alive and whose command line holds `--resume` and the session id. On SIGTERM or SIGINT the service SHALL SIGTERM every running group, SIGKILL any still alive after the 5 s grace, then exit. Such runs close as `service-restarted` and do not count toward the failure cap.
 
 #### Scenario: Orphan ended at start (`startup_ends_orphan_run_process`)
 - **WHEN** the service is killed with SIGKILL while a fake `claude` run sleeps, and then started again
 - **THEN** that process is gone and the run is closed with outcome `service-restarted`
+
+#### Scenario: SIGTERM to the service (`service_sigterm_ends_run_processes`)
+- **WHEN** the service gets SIGTERM while a fake `claude` run that ignores SIGTERM sleeps
+- **THEN** the service exits 0, the run's group is gone right after the grace, and the run is left open for the next start
 
 ### Requirement: Closed Runs Are Pruned
 The hourly prune SHALL remove closed runs older than 7 days and never an open run.

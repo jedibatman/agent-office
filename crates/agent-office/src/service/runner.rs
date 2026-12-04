@@ -237,6 +237,22 @@ pub fn next_recheck(holds: &[HoldBack]) -> Option<Duration> {
     holds.iter().map(|h| h.recheck()).min()
 }
 
+/// For a session last held back at `since` by a guard that waits on the
+/// outside world (live, no transcript, no `claude`, no folder): how much
+/// longer its guards are left alone, or `None` to check them now. They are
+/// checked again once [`BLOCKED_RECHECK`] has passed, or at once when an
+/// event names the session (`named`), so other sessions' events don't make
+/// it read files and run `ps` each time.
+pub fn blocked_wait(since: Option<Instant>, now: Instant, named: bool) -> Option<Duration> {
+    if named {
+        return None;
+    }
+    let waited = now.saturating_duration_since(since?);
+    BLOCKED_RECHECK
+        .checked_sub(waited)
+        .filter(|left| !left.is_zero())
+}
+
 /// What the finish step decided.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Finish {
@@ -283,6 +299,14 @@ pub fn finish_step(
         };
     }
     Finish::Release(RunOutcome::Failed)
+}
+
+/// The step the drop guard records when a run's task ends without its end
+/// recorded: the step `finish` decided (and failed to record), retried as
+/// it was; or, when none was decided (a panic, an early return), `failed`
+/// through `finish_failed_run`.
+pub fn last_finish(decided: Option<(Finish, Option<i32>)>) -> (Finish, Option<i32>) {
+    decided.unwrap_or((Finish::Release(RunOutcome::Failed), None))
 }
 
 /// A run that lost a claim while renewing it (another claimer took the
@@ -399,20 +423,30 @@ impl RunnerHandle {
     }
 
     /// For service exit: from now on runs are left open for the next start
-    /// to close (`service-restarted`), and every running process group gets
-    /// SIGTERM.
-    pub fn shutdown(&self) {
-        self.shared.shutting_down.store(true, Ordering::SeqCst);
-        let runs = self
-            .shared
-            .runs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        for slot in runs.values() {
-            let pid = slot.pid.load(Ordering::SeqCst);
-            if pid != 0 {
-                signal_group(pid, libc::SIGTERM);
+    /// to close (`service-restarted`). Every running process group gets
+    /// SIGTERM; any still alive after the grace (5 s, inside launchd's 20 s
+    /// exit timeout) gets SIGKILL, so a run that ignores SIGTERM can't
+    /// outlive the service. A group whose pid appears during the wait gets
+    /// the same.
+    pub async fn shutdown(&self) {
+        let shared = &self.shared;
+        shared.shutting_down.store(true, Ordering::SeqCst);
+        let deadline = Instant::now() + shared.config.grace;
+        let mut signalled: HashSet<u32> = HashSet::new();
+        loop {
+            for pid in shared.running_pids() {
+                if signalled.insert(pid) {
+                    signal_group(pid, libc::SIGTERM);
+                }
             }
+            signalled.retain(|pid| group_exists(*pid));
+            if signalled.is_empty() || Instant::now() >= deadline {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        for pid in signalled {
+            signal_group(pid, libc::SIGKILL);
         }
     }
 }
@@ -431,8 +465,39 @@ fn wakes(event: &Event) -> bool {
     )
 }
 
+/// The session an event is about, if any.
+fn names_session(event: &Event) -> Option<&SessionId> {
+    match event {
+        Event::AnswerChanged { session, .. }
+        | Event::PageChanged { session, .. }
+        | Event::PageDeleted { session, .. }
+        | Event::RunChanged { session, .. } => Some(session),
+        Event::SettingChanged { .. } | Event::Resync => None,
+    }
+}
+
+/// What one pass over the candidates left waiting.
+#[derive(Default)]
+struct Pass {
+    /// Why each candidate checked was held back.
+    holds: Vec<HoldBack>,
+    /// How long each blocked candidate left alone still waits.
+    waits: Vec<Duration>,
+}
+
+/// Sessions held back by a guard that waits on the outside world, and the
+/// sessions events have named since the last pass.
+#[derive(Default)]
+struct Blocked {
+    since: HashMap<SessionId, Instant>,
+    named: HashSet<SessionId>,
+    /// Events were missed: check every session.
+    all: bool,
+}
+
 async fn candidate_loop(shared: Arc<Shared>, mut events: broadcast::Receiver<Envelope>) {
     let mut logged: HashMap<(SessionId, HoldBack), Instant> = HashMap::new();
+    let mut blocked = Blocked::default();
     let mut recheck: Option<Instant> = None;
     let mut look = true;
     loop {
@@ -440,14 +505,28 @@ async fn candidate_loop(shared: Arc<Shared>, mut events: broadcast::Receiver<Env
             if shared.shutting_down.load(Ordering::SeqCst) {
                 return;
             }
-            let holds = shared.check(&mut logged).await;
-            recheck = next_recheck(&holds).map(|d| Instant::now() + d);
+            let pass = shared.check(&mut logged, &mut blocked).await;
+            blocked.named.clear();
+            blocked.all = false;
+            recheck = next_recheck(&pass.holds)
+                .into_iter()
+                .chain(pass.waits)
+                .min()
+                .map(|d| Instant::now() + d);
             logged.retain(|_, at| at.elapsed() < HOLD_LOG_EVERY);
         }
         look = tokio::select! {
             event = events.recv() => match event {
-                Ok(envelope) => wakes(&envelope.event),
-                Err(broadcast::error::RecvError::Lagged(_)) => true,
+                Ok(envelope) => {
+                    if let Some(session) = names_session(&envelope.event) {
+                        blocked.named.insert(session.clone());
+                    }
+                    wakes(&envelope.event)
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    blocked.all = true;
+                    true
+                }
                 Err(broadcast::error::RecvError::Closed) => return,
             },
             () = tokio::time::sleep_until(recheck.unwrap_or_else(Instant::now)),
@@ -457,6 +536,17 @@ async fn candidate_loop(shared: Arc<Shared>, mut events: broadcast::Receiver<Env
 }
 
 impl Shared {
+    /// The process group of every run that has one.
+    fn running_pids(&self) -> Vec<u32> {
+        self.runs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .map(|slot| slot.pid.load(Ordering::SeqCst))
+            .filter(|pid| *pid != 0)
+            .collect()
+    }
+
     fn slot(&self, session: &SessionId) -> Option<Arc<Slot>> {
         self.runs
             .lock()
@@ -477,12 +567,14 @@ impl Shared {
         }
     }
 
-    /// One pass over the candidates; returns why each one not started was
-    /// held back.
+    /// One pass over the candidates: returns why each one checked and not
+    /// started was held back, and how long each blocked one left alone
+    /// (see [`blocked_wait`]) still waits.
     async fn check(
         self: &Arc<Self>,
         logged: &mut HashMap<(SessionId, HoldBack), Instant>,
-    ) -> Vec<HoldBack> {
+        blocked: &mut Blocked,
+    ) -> Pass {
         let read = self
             .store
             .run(|s| Ok((s.run_candidates()?, s.open_runs()?.len())))
@@ -491,18 +583,39 @@ impl Shared {
             Ok(read) => read,
             Err(e) => {
                 tracing::error!(code = e.code(), "run candidates could not be read");
-                return vec![HoldBack::StoreError];
+                return Pass {
+                    holds: vec![HoldBack::StoreError],
+                    waits: Vec::new(),
+                };
             }
         };
-        let mut holds = Vec::new();
+        let present: HashSet<&SessionId> = candidates.iter().map(|c| &c.session).collect();
+        blocked.since.retain(|session, _| present.contains(session));
+        let mut pass = Pass::default();
         for candidate in candidates {
             let session = candidate.session.clone();
-            if let Err(hold) = self.try_start(candidate, &mut open).await {
-                log_hold(logged, &session, hold);
-                holds.push(hold);
+            let named = blocked.all || blocked.named.contains(&session);
+            let since = blocked.since.get(&session).copied();
+            if let Some(left) = blocked_wait(since, Instant::now(), named) {
+                pass.waits.push(left);
+                continue;
+            }
+            match self.try_start(candidate, &mut open).await {
+                Ok(()) => {
+                    blocked.since.remove(&session);
+                }
+                Err(hold) => {
+                    if hold.recheck() == BLOCKED_RECHECK {
+                        blocked.since.insert(session.clone(), Instant::now());
+                    } else {
+                        blocked.since.remove(&session);
+                    }
+                    log_hold(logged, &session, hold);
+                    pass.holds.push(hold);
+                }
             }
         }
-        holds
+        pass
     }
 
     /// Checks the guards in order and, if all hold, opens the run and
@@ -594,6 +707,7 @@ impl Shared {
             run: run.clone(),
             tokens: claimed.iter().map(|c| (c.id, c.token.clone())).collect(),
             pid: None,
+            decided: None,
             armed: true,
         };
 
@@ -774,9 +888,16 @@ impl Shared {
             return;
         }
         let run = guard.run.clone();
+        // Ack isn't passed here (the caller acks first); it is recorded as
+        // ack-lost.
+        let step = match step {
+            Finish::Ack => Finish::Close(RunOutcome::AckLost),
+            step => step,
+        };
+        // Should the store call fail, the drop guard retries this step.
+        guard.decided = Some((step, exit_code));
         let (outcome, done) = match step {
             Finish::Close(outcome) => (outcome, self.close(&run, exit_code, outcome).await),
-            // Not passed here (the caller acks first); recorded as ack-lost.
             Finish::Ack => {
                 let outcome = RunOutcome::AckLost;
                 (outcome, self.close(&run, exit_code, outcome).await)
@@ -873,9 +994,11 @@ impl Shared {
     }
 }
 
-/// Closes the run as `failed` through `finish_failed_run` if its task ends
-/// any other way than through `finish` (a panic), and kills its process
-/// group; and always forgets its slot.
+/// Records the run's end if its task ends without `finish` recording it:
+/// the step `finish` decided, retried, when its store call failed; else
+/// `failed` through `finish_failed_run` (a panic, an early return); see
+/// [`last_finish`]. Kills its process group if it was never reaped, and
+/// always forgets its slot.
 struct DropGuard {
     shared: Arc<Shared>,
     slot: Arc<Slot>,
@@ -883,6 +1006,8 @@ struct DropGuard {
     run: RunId,
     tokens: Vec<(AnswerId, ClaimToken)>,
     pid: Option<u32>,
+    /// The step and exit code `finish` decided, set before its store call.
+    decided: Option<(Finish, Option<i32>)>,
     armed: bool,
 }
 
@@ -895,14 +1020,24 @@ impl Drop for DropGuard {
         if let Some(pid) = self.pid {
             signal_group(pid, libc::SIGKILL);
         }
-        tracing::error!(run = %self.run, session = %self.session, "run task ended early");
+        if self.decided.is_none() {
+            tracing::error!(run = %self.run, session = %self.session, "run task ended early");
+        }
+        let (step, exit_code) = last_finish(self.decided);
         let run = self.run.clone();
         let tokens = std::mem::take(&mut self.tokens);
         let cap = self.shared.config.failure_cap;
         self.shared.store.queue(move |s| {
-            if let Err(e) =
-                s.finish_failed_run(&run, &tokens, None, RunOutcome::Failed, cap, now_ms())
-            {
+            let done = match step {
+                Finish::Close(outcome) => s.close_run(&run, exit_code, outcome, now_ms()),
+                Finish::Ack => s.close_run(&run, exit_code, RunOutcome::AckLost, now_ms()),
+                Finish::Release(outcome) => s
+                    .finish_failed_run(&run, &tokens, exit_code, outcome, cap, now_ms())
+                    .map(|_| ()),
+            };
+            if let Err(e) = done {
+                // The run stays open, and its answers Claimed, until the
+                // next start closes it (design D4).
                 tracing::error!(run = %run, code = e.code(), "run end not recorded");
             }
         });
@@ -995,6 +1130,17 @@ fn run_path(path_env: Option<&str>, home: Option<&Path>) -> String {
 
 fn is_executable(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// Whether any process is still in the group `pid` led.
+fn group_exists(pid: u32) -> bool {
+    let Ok(pid) = i32::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: signal 0 sends nothing; a negative pid names the group.
+    pid > 1
+        && (unsafe { libc::kill(-pid, 0) } == 0
+            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM))
 }
 
 /// Sends `signal` to the process group `pid` leads. Never to pid 0 or 1,
@@ -1285,6 +1431,45 @@ mod tests {
         );
         // Unset overrides keep their defaults.
         assert_eq!(hooked.quiet_ms, 20_000);
+    }
+
+    #[test]
+    fn drop_guard_retries_the_decided_finish() {
+        // Nothing decided: a panic or an early return fails the run.
+        assert_eq!(
+            last_finish(None),
+            (Finish::Release(RunOutcome::Failed), None)
+        );
+        // A decided step whose store call failed is retried as it was.
+        for decided in [
+            (Finish::Close(RunOutcome::Done), Some(0)),
+            (Finish::Close(RunOutcome::AckLost), Some(0)),
+            (Finish::Close(RunOutcome::Stopped), Some(143)),
+            (Finish::Release(RunOutcome::TimedOut), Some(0)),
+            (Finish::Release(RunOutcome::Failed), Some(1)),
+        ] {
+            assert_eq!(last_finish(Some(decided)), decided);
+        }
+    }
+
+    #[test]
+    fn blocked_session_skips_outside_guards_until_recheck() {
+        let now = Instant::now();
+        // Never held back: check now.
+        assert_eq!(blocked_wait(None, now, false), None);
+        // Held back 10 s ago: left alone for the other 20 s...
+        let since = now - Duration::from_secs(10);
+        assert_eq!(
+            blocked_wait(Some(since), now, false),
+            Some(Duration::from_secs(20))
+        );
+        // ...unless an event names the session.
+        assert_eq!(blocked_wait(Some(since), now, true), None);
+        // Once the recheck time has passed, checked again.
+        let since = now - BLOCKED_RECHECK;
+        assert_eq!(blocked_wait(Some(since), now, false), None);
+        let since = now - Duration::from_secs(45);
+        assert_eq!(blocked_wait(Some(since), now, false), None);
     }
 
     #[test]
