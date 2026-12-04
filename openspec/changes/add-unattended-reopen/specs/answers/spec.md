@@ -1,0 +1,18 @@
+# Spec Delta: Answers
+
+## MODIFIED Requirements
+
+### Requirement: Unattended Run Claim Filter
+While the session has an open run (no end time), a claim SHALL return only answers on eligible pages (current version requested) that a person made after the setting's `on_ms` and after the page's last Stop, whether or not the setting is on now; others SHALL stay Held (owner decision 12/3/2026). At startup, open runs SHALL be closed with outcome `service-restarted`.
+
+#### Scenario: Open run filters the claim (`open_run_filters_claim_to_confirmed_person_made_answers`)
+- **WHEN** a session has an open run and holds a person-made answer on an eligible page made after turn-on, an agent-made answer, a person-made answer on a page whose current version has no request, one made before turn-on, and one made before the last Stop
+- **THEN** the claim returns only the first, and the rest stay Held (the test keeps its M1 name)
+
+#### Scenario: Setting turned off during the run (`filter_ignores_setting_turned_off_mid_run`)
+- **WHEN** the setting is turned off while a run is open and an eligible answer made before that is claimed
+- **THEN** the claim returns it
+
+#### Scenario: Closing open runs lifts the filter (`close_open_runs_lifts_the_filter`)
+- **WHEN** the service closes open runs at startup with outcome `service-restarted`
+- **THEN** the next claim for that session is no longer filtered

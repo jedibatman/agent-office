@@ -1,0 +1,211 @@
+# Spec Delta: Unattended Reopen
+
+## Purpose
+
+Lets a page reopen its closed Claude Code session, unattended, to act on answers a person made there: only when the owner has turned the setting on, the page's agent asked for it, and every guard holds; within hard limits; and with Stop as the kill switch.
+
+## ADDED Requirements
+
+### Requirement: One Unattended Setting
+The store SHALL keep one unattended setting, off by default, with the time it was last turned on (`on_ms`). Turning it on while off SHALL set `on_ms` to now; turning it on while on SHALL change nothing; turning it off SHALL keep `on_ms`. Each real change SHALL emit `SettingChanged {unattended}`.
+
+#### Scenario: Off by default (`unattended_setting_is_off_by_default`)
+- **WHEN** a new database is opened
+- **THEN** the setting reads off with no `on_ms`
+
+#### Scenario: Turn on, again, off (`set_unattended_records_on_time_once`)
+- **WHEN** the setting is turned on at time 10, turned on again at 20, then turned off at 30
+- **THEN** `on_ms` is 10 after each step, it reads off at the end, and exactly two `SettingChanged` events were sent
+
+### Requirement: Turning On Needs the Native Dialog
+The only way to turn the setting on SHALL be the browser route, which SHALL show a native macOS dialog through `/usr/bin/osascript` with a constant script and the message and title passed only as argv items after `--`. Only exit status 0 with stdout exactly `button returned:Turn On, gave up:false` (one trailing newline allowed) SHALL turn it on; Cancel, a timeout (`giving up after 60`), any other output, or an error SHALL leave it off. One dialog SHALL be open at a time.
+
+#### Scenario: Script holds no caller text (`dialog_script_is_constant_and_text_is_argv`)
+- **WHEN** the dialog arguments are built for a message and title that contain `" & do shell script "`
+- **THEN** the three `-e` script lines equal the module constants, and the message and title appear only as the two argv items after `--`
+
+#### Scenario: Only an exact Turn On confirms (`only_exact_turn_on_result_confirms`)
+- **WHEN** the dialog output is parsed for `button returned:Turn On, gave up:false`, the same with a trailing newline, `button returned:, gave up:true`, `button returned:Turn On, gave up:true`, an empty string, and a non-zero exit
+- **THEN** only the first two are `TurnOn`
+
+### Requirement: A Page Is Eligible Only While Its Requested Version Is Current
+A page SHALL be eligible for unattended reopen only while its current version was published with an unattended request.
+
+#### Scenario: Requested version is current (`page_is_eligible_while_requested_version_is_current`)
+- **WHEN** a page is published at version 1 with the request
+- **THEN** it reads `unattended_requested: true`
+
+#### Scenario: Republished without the request (`republish_without_request_makes_page_ineligible`)
+- **WHEN** that page is published again as version 2 without the request
+- **THEN** it reads `unattended_requested: false` and its answers never start a run
+
+### Requirement: What Can Start a Run
+A run SHALL be started only for Held answers that pass the eligibility predicate: the page is eligible, the answer is person-made, it was made after the setting's `on_ms`, and after the page's last Stop. The setting SHALL be on, and the session SHALL have reported at least one hook.
+
+#### Scenario: Agent-made answer (`agent_made_answer_never_starts_a_run`)
+- **WHEN** an agent-made answer is held on an eligible page of a closed session with the setting on
+- **THEN** no run starts
+
+#### Scenario: Made before turn-on (`answer_made_before_turn_on_never_starts_a_run`)
+- **WHEN** a person-made answer was made before the setting was turned on
+- **THEN** no run starts for it
+
+#### Scenario: Made before Stop (`answer_made_before_stop_never_starts_a_run`)
+- **WHEN** a person-made answer on an eligible page was made before the session's last Stop
+- **THEN** no run starts for it
+
+#### Scenario: Setting off (`setting_off_never_starts_a_run`)
+- **WHEN** an eligible person-made answer is held for a closed session and the setting is off
+- **THEN** no run starts, and one starts once the setting is turned on and a new eligible answer is made
+
+#### Scenario: Unrequested page (`unrequested_page_never_starts_a_run`)
+- **WHEN** a person-made answer is held on a page whose current version has no unattended request
+- **THEN** no run starts
+
+#### Scenario: Session without hooks (`session_without_hooks_is_never_reopened`)
+- **WHEN** an eligible answer is held for a session that has only ever published
+- **THEN** no run starts
+
+### Requirement: A Run Starts Only When the Session Is Closed and Quiet
+Before starting a run the runner SHALL check that the session has no live process and that its transcript exists and has not changed for 20 s. A session SHALL count as live when a `<config_dir>/sessions/*.json` file names it and its `pid` is alive with a matching `procStart` (or `procStart` can't be checked), or when the `sessions` folder exists but can't be read. The transcript is the newest `<config_dir>/projects/*/<session>.jsonl`.
+
+#### Scenario: Live process (`live_session_is_not_reopened`)
+- **WHEN** a session file names the session with this test's own pid and its real start time
+- **THEN** no run starts
+
+#### Scenario: Own process found (`session_file_with_own_pid_is_live`)
+- **WHEN** a session file names the session with this test's pid and the `procStart` that `ps` reports for it
+- **THEN** the session is live
+
+#### Scenario: Reused pid (`reused_pid_with_other_start_time_is_not_live`)
+- **WHEN** a session file names the session with a live pid but a different `procStart`
+- **THEN** the session is not live
+
+#### Scenario: Unreadable sessions folder (`unreadable_sessions_folder_counts_as_live`)
+- **WHEN** the `sessions` folder exists but can't be read
+- **THEN** the session counts as live
+
+#### Scenario: No sessions folder (`missing_sessions_folder_is_not_live`)
+- **WHEN** the config dir has no `sessions` folder
+- **THEN** the session is not live
+
+#### Scenario: Busy transcript (`recent_transcript_change_defers_the_run`)
+- **WHEN** the transcript changed 5 s ago
+- **THEN** no run starts until it has been quiet for 20 s
+
+#### Scenario: Several transcripts (`transcript_age_reads_newest_match`)
+- **WHEN** two project folders hold a transcript for the session, modified 60 s and 5 s ago
+- **THEN** its transcript age is about 5 s
+
+#### Scenario: No transcript (`missing_transcript_means_no_run`)
+- **WHEN** no transcript file exists for the session
+- **THEN** no run starts
+
+### Requirement: Run Limits
+At most 2 runs SHALL be open at once, at most 1 per session, and a session SHALL NOT start a run within 5 minutes of its previous run's start. These checks SHALL be made in the same transaction that opens the run.
+
+#### Scenario: Two runs open (`third_run_waits_for_a_free_slot`)
+- **WHEN** two runs are open and a third closed session has an eligible answer
+- **THEN** the third starts only after one of the two ends
+
+#### Scenario: Gap per session (`second_run_waits_for_the_gap`)
+- **WHEN** a session's run ended and a new eligible answer arrives before 5 minutes have passed since that run started
+- **THEN** the next run starts only once the 5 minutes have passed
+
+### Requirement: The Run Command
+A run SHALL execute `claude --resume <session> --print --permission-mode dontAsk --allowedTools Bash(agent-office:*)` as an argv list (no shell) in the session's hook-recorded folder, in its own process group, with `PATH` from the session's hooks (or the fallback list) and `CLAUDE_CONFIG_DIR` set only when the session's config dir is not `<user home>/.claude`. Its stdout and stderr SHALL be discarded.
+
+#### Scenario: Command, folder and env (`run_uses_exact_argv_folder_and_env`)
+- **WHEN** a run starts with a fake `claude` that records its argv, working folder and environment
+- **THEN** the argv is exactly the command above, the folder is the session's, `PATH` is the session's recorded one, and `CLAUDE_CONFIG_DIR` is set for a non-default config dir
+
+### Requirement: Run Input
+A run SHALL take up to 8 answers in one claim and write to stdin: the fixed note, the cut-off note when the session's previous run ended `failed`, `timed-out` or `service-restarted`, a blank line, then the answers as M3's delivery text. Answers the text leaves out SHALL be released before the run starts, and the run SHALL record only the answers it gave.
+
+#### Scenario: Note and answers (`run_input_has_note_then_answers`)
+- **WHEN** a run starts for 2 eligible answers
+- **THEN** stdin starts with the note, holds both answer ids, and the run's answer list is those 2
+
+#### Scenario: Nine held (`run_takes_eight_and_leaves_the_rest_held`)
+- **WHEN** 9 eligible answers are held
+- **THEN** the run gives 8, and 1 is still Held
+
+#### Scenario: After a cut-off run (`run_after_failure_carries_cut_off_note`)
+- **WHEN** the session's previous run ended `failed`
+- **THEN** the next run's stdin carries the cut-off note
+
+### Requirement: The Run Holds Its Answers
+The runner SHALL renew its claims every 10 s for the life of the run, so the run's own hooks can't take the answers it was given.
+
+#### Scenario: Own answers not redelivered (`reopen_run_does_not_redeliver_its_own_answers`)
+- **WHEN** a run runs for 45 s and its fake `claude` calls `agent-office hook user-prompt-submit` and `agent-office hook stop` for the session every 10 s
+- **THEN** no hook output contains the run's answer ids, and the answers are Taken once when the run exits 0
+
+#### Scenario: Hooks can't take unrequested answers (`unattended_run_hooks_cannot_take_unrequested_page_answers`)
+- **WHEN** during a run, a person answers a page of the same session whose current version has no unattended request, and the run's hook claims
+- **THEN** the hook delivers nothing and the answer stays Held
+
+### Requirement: Run Outcomes
+Every run SHALL be recorded in `runs` with its outcome and exit code. On exit 0 the runner SHALL ack the run's answers: outcome `done`, or `ack-lost` when any ack fails with `LeaseLost`, which SHALL NOT be retried; an answer or page that no longer exists counts as done. Any other exit SHALL be `failed`, and its answers SHALL be released.
+
+#### Scenario: Exit 0 (`run_exit_0_acks_answers`)
+- **WHEN** the fake `claude` exits 0
+- **THEN** the answers are Taken and the run's outcome is `done`
+
+#### Scenario: Ack lost (`run_ack_lost_is_recorded_not_retried`)
+- **WHEN** a run exits 0 and one of its acks comes back `LeaseLost` (the run's finish step given that ack result)
+- **THEN** the outcome is `ack-lost`, the other answers are Taken, and the runner neither acks nor releases that answer again
+
+#### Scenario: Deleted mid-run (`answer_deleted_mid_run_counts_as_done`)
+- **WHEN** the page of a run's answer is deleted while the run is going and the run exits 0
+- **THEN** the outcome is `done`
+
+#### Scenario: Failure releases (`run_failure_releases_answers`)
+- **WHEN** the fake `claude` exits 1
+- **THEN** the answers are Held again and the outcome is `failed`
+
+### Requirement: Failure Cap
+An answer that has been in 3 runs ending `failed` or `timed-out` SHALL be set aside with reason `unattended runs failed 3 times`. `stopped` and `service-restarted` runs SHALL NOT count.
+
+#### Scenario: Three failures (`three_failed_runs_set_answers_aside`)
+- **WHEN** the same answer is given to three runs that each exit 1
+- **THEN** after the third it is SetAside with reason `unattended runs failed 3 times`
+
+### Requirement: Time Cap
+A run SHALL be ended after 15 minutes: SIGTERM to its process group, SIGKILL 5 s later, outcome `timed-out`, answers released.
+
+#### Scenario: Time cap (`run_over_cap_is_killed_and_timed_out`)
+- **WHEN** the fake `claude` sleeps past the cap (shortened by a test hook)
+- **THEN** its process group is ended and the outcome is `timed-out`
+
+### Requirement: Stop
+Stop SHALL be offered for a page while its owner session has an open run. It SHALL, in one transaction, set `last_stop_ms` to now on every page the session owns and set aside, with reason `stopped`, the run's claimed answers and every Held answer on the session's pages made at or before that moment; then SIGTERM the run's process group and SIGKILL it 5 s later. The run's outcome SHALL be `stopped`, and Stop SHALL NOT count toward the 3-failure cap.
+
+#### Scenario: Stop ends the run (`stop_ends_the_run`)
+- **WHEN** a run's fake `claude` sleeps and Stop is pressed for one of the session's pages
+- **THEN** its process group is gone within 6 s, the outcome is `stopped`, and its answers are SetAside with reason `stopped`
+
+#### Scenario: Held answers made before Stop (`stop_sets_aside_held_answers_made_before`)
+- **WHEN** the session has a Held answer on another of its pages, made before Stop
+- **THEN** it is SetAside with reason `stopped`, and every page the session owns has `last_stop_ms` set
+
+### Requirement: Runs Left Behind by a Restart
+At start, before closing open runs, the service SHALL end each open run's process group whose pid is alive and whose command line holds `--resume` and the session id. On SIGTERM or SIGINT the service SHALL SIGTERM every running group before it exits. Such runs close as `service-restarted` and do not count toward the failure cap.
+
+#### Scenario: Orphan ended at start (`startup_ends_orphan_run_process`)
+- **WHEN** the service is killed with SIGKILL while a fake `claude` run sleeps, and then started again
+- **THEN** that process is gone and the run is closed with outcome `service-restarted`
+
+### Requirement: Closed Runs Are Pruned
+The hourly prune SHALL remove closed runs older than 7 days and never an open run.
+
+#### Scenario: Old runs pruned (`prune_removes_old_closed_runs_only`)
+- **WHEN** prune runs with closed runs older and newer than 7 days and one open run
+- **THEN** only the old closed runs are removed
+
+### Requirement: Run Logs Hold Ids Only
+Run log lines SHALL hold run ids, session ids, outcomes, exit codes and reason codes only, never the note, answer data, page titles, folders or `PATH`.
+
+#### Scenario: No content in logs (`run_logs_hold_no_content`)
+- **WHEN** a run starts and ends for an answer whose text and page title hold a marker string
+- **THEN** the service log has the run and session ids and no marker, folder or `PATH`
