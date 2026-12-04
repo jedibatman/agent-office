@@ -14,7 +14,7 @@ Sources: the approved design's "Delivery to Claude Code" section, the roadmap's 
 ## Global Constraints
 
 - Hook commands: exactly `agent-office hook session-start`, `agent-office hook user-prompt-submit`, `agent-office hook post-tool-use`, `agent-office hook stop`; `timeout` 10 (seconds) each; PostToolUse matcher `*`.
-- A hook always exits 0; on error or timeout, empty stdout and one stderr line. Each socket request times out after 3 s; the whole hook gives up after 8 s.
+- A hook always exits 0; on error or timeout, empty stdout and one stderr line. Each socket request times out after 3 s; a hook that hasn't started writing by 6 s gives up; after writing, one ack attempt of at most 3 s.
 - Delivery text: at most 9,000 characters. Claude Code caps hook context at 10,000 and moves anything larger to a file Claude isn't told to read; Stop's `reason` cap is undocumented, so the same cap applies (planner's call). A hook claims at most 8 answers.
 - First line: `agent-office: <n> answer(s) arrived. Each is separate; act on each id once.`; overflow line: `More answers are held: run agent-office take.`
 - Ack only after stdout is fully written and flushed; release on a write failure; release left-out answers before the write.
@@ -32,7 +32,7 @@ Sources: the approved design's "Delivery to Claude Code" section, the roadmap's 
 
 1. **An answer delivered twice or lost** when a hook's stdout write fails, when the ack fails after the write, or when a hook and `take` (run by a woken agent) race for the same answers. M1's claim/lease/ack fencing carries through; each case has a test.
 2. **A Stop hook loop:** an agent that never starts a `wait`, or answers that keep arriving, must not block a stop forever. `stop_hook_active` true always ends the turn.
-3. **A hook that hangs or fails Claude Code** when the service is down, slow or holding a lock: the 3 s request timeout, the 8 s deadline and the exit-0 rule cover it (`hook_gives_up_within_8_s_on_slow_service`).
+3. **A hook that hangs or fails Claude Code** when the service is down, slow or holding a lock: the 3 s request timeout, the 6 s pre-write deadline, the single 3 s ack and the exit-0 rule cover it (`hook_gives_up_before_writing_on_slow_service`).
 4. **Answers swallowed by a subagent** through PostToolUse with matcher `*`: the `agent_id` rule.
 5. **Wait count drift:** a dropped `/events` stream must decrement (keep-alive makes the drop visible); a service restart starts at zero and a reconnecting `wait` counts again.
 
@@ -85,10 +85,11 @@ Sources: the approved design's "Delivery to Claude Code" section, the roadmap's 
   ```
   It claims; calls `render`; releases claimed answers not in `included`; writes `bytes` with M1's `write_while_renewing` (renewing every 10 s); acks `included`; on a write failure releases `included`. `take` uses it with its JSON-lines renderer, so the cli spec's Take Command is unchanged.
 - **Hook renderer:** adds answer lines in claim order while the text stays within 9,000 characters, then appends the overflow line if anything was left out; an answer whose line alone exceeds the cap is left out and named by id.
-- **Hook flow:** `agent-office hook <EVENT>` (clap value enum, kebab-case) reads all stdin and parses `session_id`, `cwd`, `source`, `stop_hook_active` (default false) and `agent_id`. The whole run is wrapped in `tokio::time::timeout(8 s)`; every error or timeout ends in `warn(...)` and exit 0 with nothing on stdout.
+- **Hook flow:** `agent-office hook <EVENT>` (clap value enum, kebab-case) reads all stdin and parses `session_id`, `cwd`, `source`, `stop_hook_active` (default false) and `agent_id`. Everything before the write runs under `tokio::time::timeout(6 s)`; after the write, one ack attempt with a 3 s timeout. Every error or timeout before the write ends in `warn(...)` and exit 0 with nothing on stdout; after the write the output stands.
   - SessionStart: record `session_start` with `source`; read status; print context only when `owns_pages || held > 0`.
-  - UserPromptSubmit, PostToolUse: record the event; if `agent_id` is set, stop; else deliver.
-  - Stop: decide per the spec, then record only the final event (`stop_idle` or `stop_delivered`). With `agent_id` set, record `stop_idle` and print nothing.
+  - Any hook with `agent_id` set: record its event (Stop records `stop_idle`) and print nothing.
+  - UserPromptSubmit, PostToolUse: record the event, then deliver.
+  - Stop: decide per the spec, then record only the final event (`stop_idle` or `stop_delivered`).
 - **Consumes:** D2 routes, M1 claim/renew/ack/release. **Produces:** the `hook` subcommand; `claim_write_ack`; `Client::with_timeout`; `Client::events_for`.
 
 ### D4. Plugin, Skill and Install (Group 4)
@@ -108,7 +109,7 @@ Sources: the approved design's "Delivery to Claude Code" section, the roadmap's 
 - Hooks run a CLI subcommand rather than scripts, so the plugin has no runtime of its own.
 - The Stop wait nudge applies only to sessions that own a page, so sessions that never use agent-office are untouched. It re-reads the status after 500 ms so a `wait` started just before the stop isn't doubled.
 - SessionStart takes nothing: a resumed session gets its answers at the next prompt or tool use, where the agent can act on them. The `session-wake` "Hook Delivery Points" requirement is updated to match.
-- The 3 s request timeout, the 8 s deadline, the 8-answer claim and the 9,000-character cap on Stop's `reason`.
+- The 3 s request timeout, the 6 s pre-write deadline, the 8-answer claim and the 9,000-character cap on Stop's `reason`.
 - Turn state is recorded now for M4's guards; nothing in M3 acts on it except reporting.
 
 ## Risks / Trade-offs
@@ -130,4 +131,5 @@ None.
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| 2 | Same reviewer | 0 (minor: deadline split around the write, one subagent rule, stronger ack-failure test, session-wake wording) | Applied |
 | 1 | Fresh plan reviewer | 8: schema-version spec and tests; SessionStart vs session-wake; tests without scenarios; hook could outrun its timeout; `claim_write_ack` lost renewals; PostToolUse inside subagents; spec collision with M2; skill test too weak | MODIFIED `service-lifecycle` for version 2; session-wake "Hook Delivery Points" updated and fallback removed; a scenario for every test; 3 s per request plus 8 s deadline with a test; new `claim_write_ack` signature; `agent_id` rule; socket changes now ADDED; skill test checks every rule. Minor: Stop order clarified, nudge re-read, keep-alive, compaction keeps the turn, `CLAUDE_PROJECT_DIR`, planner calls marked, column name, ack-failure test method, acceptance logs ids, group 4 is T2, roadmap row |

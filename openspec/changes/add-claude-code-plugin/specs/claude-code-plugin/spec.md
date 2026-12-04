@@ -18,11 +18,11 @@ The Claude Code side of agent-office: the `agent-office hook` command that each 
 - **THEN** it exits 0 with empty stdout and sends nothing
 
 ### Requirement: Hook Finishes Within Its Time
-Each socket request a hook makes SHALL time out after 3 s, and the whole hook SHALL give up after 8 s, under the plugin's 10 s hook timeout. A hook that gives up SHALL exit 0 with empty stdout; any answer it had claimed but not acked returns to Held when its lease expires.
+Each socket request a hook makes SHALL time out after 3 s. A hook that hasn't started writing by 6 s SHALL give up and exit 0 with empty stdout; any answer it had claimed returns to Held when its lease expires. Once it has written, it SHALL make one ack attempt of at most 3 s, so it finishes within 9 s, under the plugin's 10 s hook timeout; if that ack fails, the output stands and the answer is re-sent after its lease expires.
 
-#### Scenario: Slow service (`hook_gives_up_within_8_s_on_slow_service`)
+#### Scenario: Slow service (`hook_gives_up_before_writing_on_slow_service`)
 - **WHEN** the store is held busy for 20 s and `hook post-tool-use` runs
-- **THEN** it exits 0 with empty stdout in under 9 s
+- **THEN** it exits 0 with empty stdout in under 7 s
 
 ### Requirement: Hook Context Sources
 The hook's session SHALL come from stdin `session_id`, else `CLAUDE_CODE_SESSION_ID`. Its folder SHALL be `CLAUDE_PROJECT_DIR` (the project root where the session started), else stdin `cwd`, else the current directory. Its config dir SHALL be found as the other commands find it.
@@ -47,7 +47,7 @@ Delivered answers SHALL be one text: a first line `agent-office: <n> answer(s) a
 - **THEN** stdout carries the answer as `additionalContext` with `hookEventName: "UserPromptSubmit"`, and the answer is Taken
 
 ### Requirement: Subagents Get No Answers
-A PostToolUse or Stop hook whose stdin carries a non-empty `agent_id` (it fired inside a subagent) SHALL record the event and deliver nothing, so answers reach the main agent.
+Any hook whose stdin carries a non-empty `agent_id` (it fired inside a subagent) SHALL record its event (Stop records `stop_idle`) and deliver nothing, so answers reach the main agent.
 
 #### Scenario: Tool call inside a subagent (`post_tool_use_in_subagent_delivers_nothing`)
 - **WHEN** an answer is held and `hook post-tool-use` runs with `agent_id` set
@@ -62,7 +62,7 @@ A hook SHALL claim, write and flush its whole stdout, and only then ack. If the 
 
 #### Scenario: Ack fails after the write (`hook_exits_0_when_ack_fails`)
 - **WHEN** a hook has written its output and the service stops before the ack
-- **THEN** it exits 0
+- **THEN** it exits 0, the drained stdout holds the answer's id, and the answer is not Taken
 
 #### Scenario: Hook and take at once (`hook_and_take_race_delivers_each_answer_once`)
 - **WHEN** a hook and `agent-office take` run at the same time against eight held answers

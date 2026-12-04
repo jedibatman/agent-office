@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines how a held answer reaches a Claude Code session that is idle but still open, and the honest fallback when no wake mechanism is reliable. M0 proves which mechanism can meet these requirements; M3 implements them.
+Defines how a held answer reaches a Claude Code session that is idle but still open. M0 chose the mechanism (decision 0001: a background `wait`); M3 implements it.
 
 ## ADDED Requirements
 
@@ -29,7 +29,7 @@ A wake mechanism SHALL NOT mark an answer taken before the agent has actually re
 - **THEN** each answer is taken exactly once
 
 ### Requirement: Session Identity From Claude Code
-agent-office SHALL identify the asking session by Claude Code's own `CLAUDE_CODE_SESSION_ID`, available to hooks and to Bash, without an add-on. M0 records whether the id stays the same across `--resume`, `/clear` and compaction, and M3 follows that record.
+agent-office SHALL identify the asking session by Claude Code's own `CLAUDE_CODE_SESSION_ID`, available to hooks and to Bash, without an add-on. Hooks read the stdin `session_id` first, which decision 0001 found always equal to it. M0 records whether the id stays the same across `--resume`, `/clear` and compaction, and M3 follows that record.
 
 #### Scenario: Hooks and Bash see the session id (manual: decision 0001)
 - **WHEN** a hook or a Bash command runs in a Code-tab or terminal session
