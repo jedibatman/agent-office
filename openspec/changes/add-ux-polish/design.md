@@ -1,0 +1,220 @@
+# Design: Add UX Polish
+
+## Context
+
+See `proposal.md` for why. Sources: the plain-language UX reference `docs/reference/it-ux.md` (its gap table, §12, and §13; behaviour only, our own names and wording), the owner's interview in its §11, the main specs in `openspec/specs/`, the UI code under `web/src/`, and the planned `add-unattended-reopen` (M4) change on the local branch `feat/add-unattended-reopen`.
+
+**Shape of the change.** A small store change (two columns, two events, a label and an owner-status read) feeds two widened reads and one new route. Almost everything else is browser work on data the UI already holds: the page list, a matcher shared by search and the finder, toasts driven by changes to `waiting`, and an indicator driven by the owner status. No new polling: every live change still comes from the event stream; the only timers are display timers (ages, the stale-turn moment, toast countdowns), which never read anything.
+
+**Ordering.** `add-page-delete` is merged on `main` (schema version 3). M4 is planned, not built: it adds migration `0004` (schema version 4), the `unattended` field on the page read, `RunChanged` and `SettingChanged` events, `run_open` on session status, a Settings view linked from the header, and a run banner in the page view. It changes `crates/ao-core/src/{db.rs,events.rs,model.rs,pages.rs,sessions.rs}`, `browser_api.rs`, `web/src/{types.ts,live.ts,App.vue}`, `PageHeader.vue`, `PageView.vue` and `docs/roadmap.md`, all of which this change also touches. This change is built after M4 merges: task group 0 merges `main` and re-syncs the one MODIFIED requirement M4 also modifies (`service-lifecycle` "Single Writer Store", written here as M4's text with version 5 added).
+
+## Goals / Non-Goals
+
+**Goals:**
+- Find any page in a few keystrokes, from the list or from anywhere with Command-K.
+- See at a glance which pages wait on you, which are closed, whose they are, how fresh they are, and whether their agent is working.
+- Tidy the list: pin what matters, delete from the row, clear closed pages in one step without losing an undelivered answer.
+- Notice a newly waiting page without being moved off the one you are on.
+- Keep the owner's hard rule: nothing an agent does changes what the screen shows or where focus is.
+
+**Non-Goals:**
+- Displays, screen locks, sending pages to screens, network choices (owner never uses them).
+- Phone access, browser push (laptop only; M4 adds macOS notifications).
+- Live page previews, agent "say" lines, the tour.
+- A notifications tray or bell; the Waiting on You view and its count fill that role.
+- Full-text search over page content (owner decision; see Deferred).
+- Showing whether an idle agent has a `wait` connected (owner decision).
+
+## Global Constraints
+
+- **Schema:** migration `crates/ao-core/src/migrations/0005_list_fields.sql`, schema version 5 (after M4's 4):
+  ```sql
+  ALTER TABLE pages ADD COLUMN pinned_ms INTEGER;
+  ALTER TABLE pages ADD COLUMN updated_ms INTEGER NOT NULL DEFAULT 0;
+  UPDATE pages SET updated_ms = coalesce(
+      (SELECT v.created_ms FROM page_versions v
+        WHERE v.page_id = pages.id AND v.version = pages.current_version),
+      pages.created_ms);
+  ```
+- **Events** (`crates/ao-core/src/events.rs`): `Event::SessionChanged { session: SessionId, turn: Turn }` as `{"type": "session_changed", "session", "turn"}`, and `Event::PagePinned { page: PageId, pinned: bool }` as `{"type": "page_pinned", "page", "pinned"}`. Both go out only after commit, through the existing `tx.emit`.
+- **Page summary** (`model.rs` `PageSummary`): adds `updated_ms: i64`, `pinned_ms: Option<i64>`, `held: u32`, `claimed: u32`. **Page view** (`PageView`): adds `updated_ms: i64`. Additive, so the socket snapshot, the socket page read and their readers keep working.
+- **Owner status** (`model.rs`): `OwnerStatus { label: String, turn: Turn, last_hook_ms: Option<i64>, run_open: bool }`.
+- **Browser reads:** `GET /api/pages` adds `sessions: {<session id>: OwnerStatus}` for the owners of listed pages; `GET /api/pages/{id}` adds `owner: OwnerStatus`. Neither ever carries `folder`, `config_dir` or M4's `path_env`.
+- **Pin route:** `PUT /api/pages/{id}/pin`, body `{pinned: bool}` with `deny_unknown_fields` (a missing `pinned` is 422 `invalid_data: body`, an unknown field 422 `invalid_data: <field>`, as the delete route does), reply `{id, pinned_ms}`. Logs route and page id only: `tracing::info!(route = ROUTE, page = id.as_str(), pinned, "page pin set")`.
+- **Label rule** (`sessions.rs` `session_label(folder: &str, id: &SessionId) -> String`): split the folder on `/`, drop empty components; if components `i`, `i+1`, `i+2` are `.claude`, `worktrees` and a name, and `i > 0`, the label is component `i-1`; else the last component; with none, the first 8 characters of the id. Cut to 64 characters at a char boundary. Pure function, no file system access.
+- **Constants:** stale turn 30 min (the existing `STALE_TURN_MS`, mirrored in `web/src/agent/indicator.ts` as `STALE_TURN_MS = 1_800_000`, with a comment pointing at the Rust constant); toast life `TOAST_MS = 10_000`; `MAX_TOASTS = 3`; finder rows `FINDER_LIMIT = 50`; age display timer every 60 s.
+- **Sorts** (`web/src/list/model.ts`): `changed` (by `updated_ms` desc, the default), `newest` (`created_ms` desc), `oldest` (`created_ms` asc), `title` (A to Z by `localeCompare` with `sensitivity: 'base'`); ties by id. Pinned first in every sort. Filters: `all`, `waiting` (id in `waiting`), `open` (not closed), `closed`. URL query keys `q`, `show`, `sort`; defaults are left out of the URL.
+- **Matcher** (`web/src/find/match.ts`): normalise with `normalize('NFD')`, strip combining marks (`\p{M}`), lower-case; split the query on whitespace; a page matches when every word is a substring of `title + ' ' + id + ' ' + label`. An empty query matches all.
+- **Ages** (`web/src/text/age.ts`): under 60 s "just now"; under 60 min "<n> min ago"; under 24 h "<n> h ago"; under 14 days "<n> d ago"; else m/d/yyyy. Whole numbers, rounded down.
+- **UI copy** (our own wording):
+  - Filter: All, Waiting, Open, Closed. Sort: Recently Changed, Newest, Oldest, A to Z. Search placeholder "Search pages". No match: "No pages match." with a Clear Search button.
+  - Row badges: Waiting, Closed, Pinned. Row buttons: Pin, Unpin, Delete, each with `aria-label` "Pin <title>", "Unpin <title>", "Delete <title>".
+  - Indicator words: Working, Running Unattended, Idle.
+  - Made-by line: "By <label> · <indicator> · changed <age>". Header button: Message.
+  - Held list: "<n> change(s) waiting" and Show Now.
+  - Clear Closed: button "Clear Closed Pages"; heading "Clear closed pages?"; "These <n> pages will be deleted. This can't be undone."; "Kept, because an answer hasn't reached its session yet:"; buttons Delete Pages and Cancel; result "Deleted <n> pages." and "<title>: not deleted (<reason>)", where `answers_pending` reads "an answer hasn't reached its session yet" and anything else its code.
+  - Finder: placeholder "Find a page"; "No pages match."; hint "Up and Down to move, Enter to open, Esc to close".
+  - Toast: "Waiting on you" and the title; buttons Open and Dismiss.
+  - Read error: "The page couldn't be read (<code>)." with Try Again.
+- Clean room (CLAUDE.md): nothing from It's source, binary or repository; behaviour comes from `docs/reference/it-ux.md` only, in our own names and words.
+- No polling; no absolute local paths in code, docs or commits; commits unsigned.
+
+## Review Focus
+
+1. **Nothing moves the screen.** No code path started by an event, a toast or a timer calls the router, `focus()`, `scrollIntoView`, `showModal` or `window.open`. The finder and confirm steps open only from a key or click handler.
+2. **No answer lost by Clear Closed.** Only pages with `held == 0 && claimed == 0` in the listing are sent, each with `held_shown: 0`, so the service's existing check refuses any page that gained an answer since; the UI reports the refusal instead of retrying with a new count.
+3. **No local paths in the browser.** The owner status is built from the folder in Rust and only the label leaves the service.
+4. **Event correctness.** `SessionChanged` is sent only on an effective turn change, inside the hook's transaction, after commit; `PagePinned` only on a real pin change. Old `wait` and hook builds ignore unknown types.
+5. **Migration.** `updated_ms` backfills from the current version, never leaves 0 on an existing page, and the migration is one-way like the others.
+6. **The held list.** Rows don't move under the pointer, deleted rows can't be clicked, and leaving the list applies everything once.
+
+## File Structure
+
+| File | Change |
+|---|---|
+| `crates/ao-core/src/migrations/0005_list_fields.sql`, `crates/ao-core/src/db.rs` | Migration and registration |
+| `crates/ao-core/src/events.rs` | `SessionChanged`, `PagePinned` |
+| `crates/ao-core/src/model.rs` | Summary fields, `OwnerStatus` |
+| `crates/ao-core/src/pages.rs` | `updated_ms` on publish and patch, `set_pinned`, summary columns |
+| `crates/ao-core/src/sessions.rs` | `session_label`, `owner_statuses`, turn-change event in `record_hook` |
+| `crates/agent-office/src/service/browser_api.rs` | `sessions` and `owner` on the reads; pin route |
+| `web/src/types.ts`, `web/src/api.ts`, `web/src/live.ts` | New fields and events; `PUT`; relevance |
+| `web/src/list/model.ts`, `PageRow.vue`, `ListToolbar.vue`, `HeldList.vue`, `RowDelete.vue`, `ClearClosed.vue` | The list |
+| `web/src/pages/deletePage.ts` | Delete request and its outcome, shared by the header and rows |
+| `web/src/find/match.ts`, `web/src/find/Finder.vue` | Matcher and finder |
+| `web/src/toast/toasts.ts`, `web/src/toast/Toasts.vue` | Toasts |
+| `web/src/agent/indicator.ts`, `web/src/agent/AgentDot.vue`, `web/src/text/age.ts` | Indicator and ages |
+| `web/src/views/PageList.vue`, `Waiting.vue`, `PageView.vue`, `web/src/pages/PageHeader.vue`, `web/src/answer/MessageBox.vue`, `web/src/App.vue`, `web/src/app.css` | Wiring and styles |
+| `web/e2e/harness.ts`, `web/e2e/{list,finder,toast,agent,a11y}.spec.ts` | Hook and pin helpers; end-to-end tests |
+| `web/package.json`, `web/pnpm-lock.yaml` | `@axe-core/playwright` (dev) |
+| `README.md`, `docs/roadmap.md` | Status |
+
+## Decisions
+
+### D1. Owner Decisions (Decisions Page, 12/4/2026)
+
+All eleven recommended picks were chosen, with no notes:
+
+1. **Scope:** one change, `add-ux-polish`, built in task groups.
+2. **Pins:** kept in the service (`pinned_ms` column, pin route, event).
+3. **Age:** last change, the later of publish and state patch (`updated_ms` column).
+4. **Owner label:** the repo name from the session's folder, worktrees mapped to their repo; the folder never reaches the browser; the short session id in the row's tooltip.
+5. **Agent indicator:** Working or Idle from the turn, plus Running Unattended for an M4 run; no listening state.
+6. **Toasts:** short-lived (10 s, paused on hover or focus), not for the open page or pages already waiting at load, at most three.
+7. **List order:** held while the pointer or focus is inside; changes counted with Show Now; deleted rows greyed in place.
+8. **Clear Closed Pages:** closed, unpinned, nothing Held or Claimed; skipped pages named.
+9. **Search and finder:** title, id and repo label, matched in the browser; finder lists Waiting first, then by last change.
+10. **Message box:** a Message button in the header that scrolls to and focuses it.
+11. **Accessibility:** axe in the end-to-end suite (serious and critical fail), light and dark, plus a keyboard walk-through in acceptance.
+
+Fixed by the owner's interview, not a choice: nothing an agent does moves the screen.
+
+### D2. Store (Task Group 1)
+
+```rust
+impl Store {
+    pub fn set_pinned(&self, id: &PageId, pinned: bool) -> Result<Option<i64>, Error>;
+    pub fn owner_statuses(&self, ids: &[SessionId], now_ms: i64) -> Result<BTreeMap<SessionId, OwnerStatus>, Error>;
+}
+pub fn session_label(folder: &str, id: &SessionId) -> String;
+```
+
+- **Clock:** `publish`, `patch_state` and `set_pinned` read the store's own `now_ms()`, as `publish` does today; `owner_statuses` takes `now_ms`, as `session_status` does.
+- **`updated_ms`:** `publish` sets it to the publish time in its page upsert (new page and new version); `patch_state` sets it in the same transaction as the state write. Take-over is a publish, so it sets it too. Answers and pins don't touch it.
+- **`set_pinned`:** one write transaction: read `pinned_ms` or `NotFound`; if the state already matches, commit nothing and return it; else `UPDATE pages SET pinned_ms = ?` (now or NULL), emit `PagePinned`, commit.
+- **Page view:** the page read adds `p.updated_ms`.
+- **Summaries:** `page_summaries` adds `p.updated_ms`, `p.pinned_ms` and two correlated counts, `(SELECT count(*) FROM answers a WHERE a.page_id = p.id AND a.status = 'held')` and the same for `claimed`. `waiting_on_you` uses `page_summaries` and gets them too.
+- **`record_hook`:** inside its existing transaction, read the row's `turn` and `last_hook_ms` before the upsert and apply the stale rule at `now_ms` (no row: idle); after the upsert, if the event sets a turn and it differs, emit `SessionChanged`. A `session_start` from compaction sets no turn and emits nothing.
+- **`owner_statuses`:** one query over `sessions` for the ids with an `EXISTS` sub-select on `runs` (`ended_ms IS NULL`); stale rule applied at `now_ms`; label from `session_label`. An id with no row gets the id label, `turn: idle`, `last_hook_ms: None`, `run_open: false`.
+
+Interfaces: **Consumes** M1's write transaction and `tx.emit`, M4's `runs` (the table and its open-run meaning exist since M1). **Produces** the summary fields, `OwnerStatus`, `set_pinned`, `owner_statuses` and both events for group 2.
+
+### D3. Browser API (Task Group 2)
+
+- `list_pages`: inside the existing single store call, collect the distinct owners of the snapshot's pages and call `owner_statuses(&owners, now_ms)`; add `sessions` to `Listing`.
+- `get_page`: inside its store call, add `owner` from `owner_statuses(&[page.session], now)`.
+- `PUT /api/pages/{id}/pin`: `path_page_id`, `{pinned}` parsed with `deny_unknown_fields`, `set_pinned(id, pinned)`, reply `{id, pinned_ms}`, the log line from Global Constraints. Behind the existing layers.
+- Clock for `owner_statuses`: the service's `store_thread::now_ms()`, as the hook route uses.
+
+Interfaces: **Consumes** D2. **Produces** the reads and route the UI uses from group 3 on.
+
+### D4. Web Data Layer (Task Group 3)
+
+- `types.ts`: `PageSummary` gains `updated_ms`, `pinned_ms`, `held`, `claimed`; `PageView` gains `updated_ms`; `OwnerStatus`; `Listing.sessions`; `PageWithAnswers.owner`; events `session_changed` and `page_pinned`.
+- `api.ts`: `request` accepts `PUT`.
+- `live.ts`: the listing already re-reads on every event but `resync`. `usePage` treats `session_changed` for its page's session as relevant (it keeps the session from the last read) and ignores `page_pinned`.
+- Pure modules with unit tests: `find/match.ts` (`normalise`, `matches(query, fields)`), `list/model.ts` (`visibleRows(listing, {q, show, sort})`, `parseQuery`, `toQuery`, `heldView(shownIds, latest)` returning rows in held order with `gone` marks plus `pendingCount`), `text/age.ts` (`ageText(ms, now)`), `agent/indicator.ts` (`indicatorState(owner, now)` and `nextChangeAt(owners, now)` for the one stale-turn timer), `toast/toasts.ts` (`ToastQueue` with injected clock and timers: `onListing(waiting, titles, openPageId)`, `pause(id)`, `resume(id)`, `dismiss(id)`; first call sets the baseline).
+
+Interfaces: **Consumes** D3's shapes. **Produces** the modules groups 4–6 render.
+
+### D5. Page List (Task Group 4)
+
+- `PageList.vue` keeps its Waiting on You section above All Pages; both render `PageRow.vue` inside one `HeldList.vue` container. `Waiting.vue` uses `PageRow.vue` in its own `HeldList`.
+- `ListToolbar.vue`: search input, filter and sort selects, Clear Closed Pages, and the reserved slot for "<n> changes waiting" and Show Now. Controls write the URL query with `router.replace` (typing) or `router.push` (filter and sort), so back restores them.
+- `HeldList.vue`: holds while `pointerenter`…`pointerleave` or `focusin`…`focusout` to outside; renders `heldView`; rows marked `gone` get `inert` and a greyed class. Releasing applies the latest rows and, if the focused row's page is still listed, keeps focus on that row's same control.
+- `PageRow.vue`: one line; title `RouterLink` with full title in `aria-label`, type tag, Waiting or Closed, label (session id's first 8 characters in `title`), `AgentDot`, age, Pinned, and the Pin and Delete buttons.
+- Pin: `PUT` and nothing else; the event drives the re-read.
+- `RowDelete.vue`: opens `DeleteConfirm.vue` for one page, reading it with `usePage(id)` so counts follow live; sending goes through `pages/deletePage.ts`, which `PageView.vue` also uses (moved out of it unchanged); on success it closes and returns focus to the list container.
+- `ClearClosed.vue`: a focused `role="alertdialog"` region like `DeleteConfirm`; computes the candidate and kept lists from the listing; on confirm freezes the candidate ids and sends one `DELETE` each in order through `deletePage.ts` with `held_shown: 0`; `not_found` counts as deleted.
+
+Interfaces: **Consumes** D4. **Produces** nothing for later groups but `PageRow`'s `AgentDot` slot.
+
+### D6. Finder (Task Group 5)
+
+`Finder.vue` is a native `<dialog>` opened with `showModal()` from a `keydown` listener on `window` in `App.vue` (Meta-K or Ctrl-K, no Alt or Shift, `preventDefault`), ignored while the finder is already open. It remembers `document.activeElement` on open and restores it on close. The input drives `matches`; rows are ordered by `waiting` first, then `updated_ms` desc, limited to 50. The input is a `combobox` with `aria-controls` on a `listbox` and `aria-activedescendant` on the highlighted `option`. The highlight is kept as a page id. Enter does `router.push` to the page and closes.
+
+### D7. Toasts, Indicator, Header, Retry (Task Group 6)
+
+- `Toasts.vue` in `App.vue`, fed by `ToastQueue` from the listing and the current route's page id; `role="status"` container with `aria-live="polite"`; fixed below the header at the top right, clear of the page's Submit bar. Open is a `RouterLink`.
+- `AgentDot.vue`: a coloured dot plus its word (never colour alone). One `setTimeout` per mounted indicator set, re-armed from `nextChangeAt`.
+- `PageHeader.vue`: made-by line from `page.owner` and `page.updated_ms`, and a Message button emitting `message`. With M4, Running Unattended also follows `page.unattended.run`.
+- `MessageBox.vue` exposes `focus()`; `PageView.vue` handles `message` with `scrollIntoView({block: 'center'})` and `focus()`, started only by the click.
+- `PageView.vue`: the read-error line gets Try Again, calling `reload()`.
+
+### D8. Accessibility Pass (Task Group 7)
+
+- Add `@axe-core/playwright` (dev). `web/e2e/a11y.spec.ts` opens each screen in a context with `bypassCSP: true` (axe injects its own script; CSP is asserted elsewhere, in `csp_header_is_exact_on_the_shell`), runs `new AxeBuilder({page}).analyze()` once with `colorScheme: 'light'` and once with `'dark'`, and fails on any violation with impact `serious` or `critical`.
+- Fixes expected from the gap table: visible `:focus-visible` outline on every control, names on every button, muted text contrast in both schemes, `aria-current` on the active nav link, and confirm steps reachable and dismissable by keyboard. Each fix is listed in the group's commit.
+
+### D9. Acceptance (Task Group 8)
+
+A hands-on check against the installed service with the owner's yes for machine changes: back up the database, reinstall from this branch, then use the list, finder, pins, row delete, Clear Closed, toasts and indicator on real pages, and walk the list, a page and the finder by keyboard. Results under an "Acceptance" heading here.
+
+## Assumptions
+
+- M4 merges first, at schema version 4 with `0004_unattended.sql`; if it lands with another number, `0005` here follows it, and group 0 says so.
+- M4's page read carries `unattended.run`; the indicator uses `owner.run_open` in the list and either in the header (they come from the same table in one read).
+- `page_summaries` is the single place summaries are built, so `waiting_on_you` and the snapshot gain the fields together.
+- A session's folder is recorded by its first hook or publish, so every page owner has a row; the id-label fallback covers a row that is missing anyway.
+
+## Risks / Trade-offs
+
+- [More events re-read the list] → `SessionChanged` fires twice per turn per session, and every listing tracker re-reads on it. One local read per change, under the stream leader's one connection; acceptable for one person's sessions.
+- [Correlated counts in every summary] → two indexed `count(*)` sub-selects per page; the list is tens of pages. Revisit with a grouped join if it shows in the page-load test.
+- [Two sessions in one repo share a label] → owner's pick; the row's tooltip carries the short session id.
+- [axe needs `bypassCSP`] → only in the a11y spec's own context; the CSP test still checks the real header.
+- [A held list lags reality] → only while you point at it, and it says how many changes wait.
+- [Clear Closed is several requests] → a refusal mid-way leaves the earlier deletes done; the result names what happened to each page, and nothing is retried with a new count.
+- [Roadmap merge] → M4's branch edits the M4 row and this branch adds a row after it; group 0's merge may need the two rows kept by hand.
+- [Schema version 5 is one-way] → back up first; rollback in Migration Plan.
+
+## Deferred
+
+- Full-text search over summaries and item names (owner decision 9).
+- A Listening state for idle sessions with a `wait` connected (owner decision 5).
+- A notifications tray; a bell with history.
+- Phone layout beyond the current single column.
+- Agent-app filter (only one agent app exists).
+
+## Migration Plan
+
+`0005` adds two columns and backfills `updated_ms` from each page's current version. One-way: an older build refuses a version-5 database. Back up first with `sqlite3 agent-office.sqlite ".backup agent-office.sqlite.pre-ux-backup"` (service stopped). To go back: stop the service and `.restore` the backup, or run `ALTER TABLE pages DROP COLUMN pinned_ms; ALTER TABLE pages DROP COLUMN updated_ms; PRAGMA user_version = 4;` through `sqlite3`, then reinstall the M4 build. Never copy the database file by hand while a `-wal` file is present.
+
+## Open Questions
+
+None. The eleven decisions were answered on 12/4/2026 (D1).
+
+## Review Record
+
+| Round | Reviewer Lane | Result | Changes Made |
+|---|---|---|---|

@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-Six milestones, M0–M5. M0 (wake spike), M1 (core service), M2 (browser UI) and M3 (Claude Code plugin) are done and archived, all as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). M4 and M5 become OpenSpec changes when each one starts; their slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the changes replace the earlier build plan.
+Six milestones, M0–M5, plus a UX milestone between M4 and M5. M0 (wake spike), M1 (core service), M2 (browser UI) and M3 (Claude Code plugin) are done and archived, all as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). M4 and M5 become OpenSpec changes when each one starts; their slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the changes replace the earlier build plan.
 
 ## Milestones
 
@@ -13,7 +13,8 @@ Six milestones, M0–M5. M0 (wake spike), M1 (core service), M2 (browser UI) and
 | M2 Browser UI | [`add-browser-ui`](../openspec/changes/archive/2026-12-04-add-browser-ui/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M1 |
 | M3 Claude Code plugin | [`add-claude-code-plugin`](../openspec/changes/archive/2026-12-04-add-claude-code-plugin/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M0, M1 |
 | M4 Unattended reopen, Stop and notifications | `add-unattended-reopen` | Not yet proposed (task plan due at start) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the unattended setting is in the UI); M3 (the run's own hooks) |
-| M5 Switch over | `switch-over` | Not yet proposed | M1–M4 |
+| UX polish (between M4 and M5) | [`add-ux-polish`](../openspec/changes/add-ux-polish/) | Planned; build after M4 merges | M4 (same API, event, model and web files; schema version 4); page deletion (row delete and Clear Closed build on it) |
+| M5 Switch over | `switch-over` | Not yet proposed | M1–M4, UX polish |
 | Page deletion | [`add-page-delete`](../openspec/changes/archive/2026-12-04-add-page-delete/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M1, M2, M3 (same CLI, socket and schema files; the skill it edits) |
 
 Why each dependency: M2 builds on M1's shapes, catch-up rule and Waiting on You query. M3's task plan waits for M0's decision. M4's schema and claim filter are built in M1 (the filter is changed in M4, see below), its runner relies on M0's S0.6 finding about resuming app-owned sessions, its unattended setting is turned on in the M2 UI, and it guards against the run's own M3 hooks. M5 comes last.
@@ -118,6 +119,10 @@ The schema for this milestone already exists (M1 Task 1).
 ## Page Deletion
 
 Not a numbered milestone: the owner asked on 12/4/2026 that every task clean up the pages it publishes, and agent-office could only close a page. The plan, decisions and acceptance are in [`add-page-delete`](../openspec/changes/archive/2026-12-04-add-page-delete/). In short: agents delete their own pages with `agent-office delete <id>` (refused while answers are undelivered; `--force` for work pages), the owner deletes any page from the browser after a confirm step that names undelivered answers, and a reused id keeps counting versions.
+
+## UX Polish (Between M4 and M5)
+
+Asked for by the owner on 12/4/2026 so the M5 side-by-side week is a fair trial. Planned from the gap table in the [It UX reference](reference/it-ux.md). The plan, decisions and acceptance are in [`add-ux-polish`](../openspec/changes/add-ux-polish/). In short: search, sort and a Waiting, Open or Closed filter on a list with richer rows; a Command-K finder; pins; delete from list rows and Clear Closed Pages; an agent-working indicator and a made-by line; short in-app toasts when a page starts waiting; Try Again on read errors; an accessibility check. Nothing an agent does moves the screen.
 
 ## M5: Switch Over
 
