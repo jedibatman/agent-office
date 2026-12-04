@@ -460,6 +460,31 @@ fn run_that_never_spawned_is_not_a_cut_off() {
 }
 
 #[test]
+fn run_closed_by_a_restart_before_it_spawned_is_not_a_cut_off() {
+    let h = Home::new();
+    h.ready(SESSION_A, "p");
+    let first = h.open(SESSION_A, NOW).unwrap();
+    h.store.set_run_pid(&first.run, 4_242).unwrap();
+    h.store
+        .close_run(&first.run, Some(0), RunOutcome::Done, NOW + 1)
+        .unwrap();
+    // Opened as the service shut down, then closed at the next start
+    // without a process: it cut nothing off.
+    h.answer("p", 1, ON + 2_000, true);
+    let second = h.open(SESSION_A, NOW + GAP).unwrap();
+    h.store
+        .close_run(
+            &second.run,
+            None,
+            RunOutcome::ServiceRestarted,
+            NOW + GAP + 1,
+        )
+        .unwrap();
+    h.answer("p", 1, ON + 3_000, true);
+    assert!(!h.open(SESSION_A, NOW + 2 * GAP).unwrap().cut_off);
+}
+
+#[test]
 fn second_run_waits_for_the_gap() {
     let h = Home::new();
     h.ready(SESSION_A, "p");

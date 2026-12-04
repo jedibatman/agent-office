@@ -688,10 +688,16 @@ impl Shared {
             pid: AtomicU32::new(0),
         });
         let starting = slot.state.lock().await;
-        self.runs
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .insert(candidate.session.clone(), Arc::clone(&slot));
+        {
+            // Checked again under the map's lock, which shutdown takes after
+            // setting the flag: either shutdown sees this slot and waits for
+            // the open, or this sees the flag and opens nothing.
+            let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
+            if self.shutting_down.load(Ordering::SeqCst) {
+                return Err(HoldBack::ShuttingDown);
+            }
+            runs.insert(candidate.session.clone(), Arc::clone(&slot));
+        }
         let session = candidate.session.clone();
         let limits = config.limits();
         let opened = self

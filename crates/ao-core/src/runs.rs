@@ -200,13 +200,15 @@ impl Store {
             return Ok(None);
         }
         // A failed run with neither pid nor exit code never started its
-        // process (no answer fit its text, or the spawn failed), so it cut
-        // nothing off and is passed over.
+        // process (no answer fit its text, or the spawn failed), and nor did
+        // one a service shutdown closed before it spawned, so neither cut
+        // anything off and both are passed over.
         let cut_off: bool = tx
             .query_row(
                 "SELECT outcome FROM runs
                   WHERE session_id = ?1 AND ended_ms IS NOT NULL
-                    AND NOT (outcome = 'failed' AND pid IS NULL AND exit_code IS NULL)
+                    AND NOT (outcome IN ('failed', 'service-restarted')
+                             AND pid IS NULL AND exit_code IS NULL)
                   ORDER BY started_ms DESC, ended_ms DESC
                   LIMIT 1",
                 [session.as_str()],
