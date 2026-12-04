@@ -23,9 +23,10 @@ const PS: &str = "/bin/ps";
 ///
 /// A file names the session's process when its `sessionId` matches. That
 /// process is live when its `pid` answers `kill(pid, 0)` and its recorded
-/// `procStart` matches the start time `ps` reports for the pid. Only two
-/// start times that both parse and differ mean the pid now belongs to
-/// another process. A missing `sessions` folder means not live; any other
+/// `procStart` matches the start time `ps` reports for the pid, allowing
+/// for a time zone change between the two (see [`same_process_start`]).
+/// Only two start times that both parse and differ by any other amount
+/// mean the pid now belongs to another process. A missing `sessions` folder means not live; any other
 /// error reading the folder or one of its files means live. Files that
 /// aren't JSON naming a session are skipped.
 pub fn session_is_live(config_dir: &Path, session: &SessionId) -> bool {
@@ -84,7 +85,20 @@ fn file_says_live(path: &Path, session: &SessionId) -> bool {
     ) else {
         return true;
     };
-    recorded == actual
+    same_process_start(recorded, actual)
+}
+
+/// Whether two start times, in seconds, can be the same moment. Claude
+/// Code writes `procStart` in its own time zone at session start, and `ps`
+/// prints in the service's, so after a zone change (or with `TZ` set in a
+/// terminal) the two differ by a whole offset. Any gap that is a whole
+/// number of 15-minute steps within 26 hours, zero included, counts as the
+/// same; a reused pid lands on such a gap only about once in 900.
+fn same_process_start(a: i64, b: i64) -> bool {
+    const STEP_S: i64 = 15 * 60;
+    const MAX_SHIFT_S: i64 = 26 * 60 * 60;
+    let gap = (a - b).abs();
+    gap <= MAX_SHIFT_S && gap % STEP_S == 0
 }
 
 /// Whether a process with `pid` exists, even one this user may not signal.
@@ -113,9 +127,10 @@ fn process_start_time(pid: libc::pid_t) -> Option<String> {
 }
 
 /// A start time in the form `%a %b %e %H:%M:%S %Y` (`Fri Dec  4 14:01:13
-/// 2026`), as (year, month, day, hour, minute, second). The weekday must
-/// be a valid name but isn't compared, since the date fixes it.
-fn parse_start_time(text: &str) -> Option<(u32, u32, u32, u32, u32, u32)> {
+/// 2026`), as seconds since 1970-01-01 00:00:00 in the zone it was written
+/// in. The weekday must be a valid name but isn't used, since the date
+/// fixes it.
+fn parse_start_time(text: &str) -> Option<i64> {
     const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -141,7 +156,18 @@ fn parse_start_time(text: &str) -> Option<(u32, u32, u32, u32, u32, u32)> {
     if hms.next().is_some() {
         return None;
     }
-    Some((year, month, day, hour, minute, second))
+    let days = days_from_civil(i64::from(year), i64::from(month), i64::from(day));
+    Some(days * 86_400 + i64::from(hour * 3600 + minute * 60 + second))
+}
+
+/// Days from 1970-01-01 to a date in the proleptic Gregorian calendar.
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let year_of_era = year - era * 400;
+    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
 }
 
 /// A run of ASCII digits whose length and value fall in the given ranges.

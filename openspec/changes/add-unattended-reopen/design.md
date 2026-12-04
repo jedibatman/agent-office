@@ -123,7 +123,7 @@ Event::SettingChanged { unattended: bool }
 
 ### D3. Liveness and Dialog Helpers (Group 4)
 
-- **Live process** (`liveness.rs`): read every `*.json` in `<config_dir>/sessions/`; for each that parses with `sessionId` equal to the session, take `pid` and `procStart`. The session is **live** if any such pid answers `kill(pid, 0)` (success or `EPERM`) and either `procStart` is missing, or `ps -o lstart= -p <pid>` (run with `LC_ALL=C` and the service's `TZ`) fails, or either value doesn't parse as `%a %b %e %H:%M:%S %Y`, or the two parse to the same time. Only two parseable, different times make a pid "not this session". A missing `sessions` folder means not live. Any other error reading the folder means live (no run). Files that don't parse are skipped. The file is undocumented (decision 0001), so this check is paired with the transcript check.
+- **Live process** (`liveness.rs`): read every `*.json` in `<config_dir>/sessions/`; for each that parses with `sessionId` equal to the session, take `pid` and `procStart`. The session is **live** if any such pid answers `kill(pid, 0)` (success or `EPERM`) and either `procStart` is missing, or `ps -o lstart= -p <pid>` (run with `LC_ALL=C` and the service's `TZ`) fails, or either value doesn't parse as `%a %b %e %H:%M:%S %Y`, or the two parse to times whose gap is a whole number of 15-minute steps within 26 hours, which allows for a time zone change. Only two parseable times that differ by any other amount make a pid "not this session". A missing `sessions` folder means not live. Any other error reading the folder means live (no run). Files that don't parse are skipped. The file is undocumented (decision 0001), so this check is paired with the transcript check.
 - **Transcript:** the newest-modified file matching `<config_dir>/projects/*/<session>.jsonl`. None found: no run (recheck in 30 s). Found: its age is `now - mtime`.
 - **Dialog** (`dialog.rs`): `/usr/bin/osascript` with exactly these args: `-e`, `on run argv`, `-e`, `display dialog (item 1 of argv) with title (item 2 of argv) buttons {"Cancel", "Turn On"} default button "Cancel" cancel button "Cancel" giving up after 60`, `-e`, `end run`, `--`, `<message>`, `<title>`. The three script lines are module constants; the message and title arrive only as argv items, so no text ever becomes script. Cancel exits non-zero; a timeout prints `gave up:true`; both are `Declined`. The result is parsed by `parse_dialog_output(exit_ok, stdout)`. One dialog at a time (a `tokio::sync::Mutex`); a second turn-on request while one is open gets `{on: <current>, confirmed: false}` at once. Turning off never waits on the dialog.
 
@@ -222,6 +222,7 @@ Earlier owner decisions carried: 12/3/2026 one setting instead of per-version co
 - The roadmap's test `unattended_run_hooks_cannot_take_unconfirmed_page_answers` is renamed `..._unrequested_page_answers`, since confirmation no longer exists.
 - The runner's 30 s recheck while an eligible answer waits on a live session is the one exception to "no polling" (Idle Footprint).
 - Notifications are always on; macOS's own settings mute them.
+- A `procStart` that differs from `ps`'s start time by a whole number of 15-minute steps within 26 hours counts as the same process, since Claude Code and the service may render times in different zones (group 4 T3 review).
 
 ## Risks / Trade-offs
 

@@ -23,15 +23,44 @@ fn write_session_file(config: &Path, name: &str, body: serde_json::Value) {
     fs::write(dir.join(format!("{name}.json")), body.to_string()).unwrap();
 }
 
-/// This process's start time as `ps -o lstart=` prints it in the C locale.
-fn own_start_time() -> String {
+/// A process's start time as `ps -o lstart=` prints it in the C locale.
+fn start_time(pid: u32) -> String {
     let out = Command::new("ps")
-        .args(["-o", "lstart=", "-p", &std::process::id().to_string()])
+        .args(["-o", "lstart=", "-p", &pid.to_string()])
         .env("LC_ALL", "C")
         .output()
         .unwrap();
     assert!(out.status.success());
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// This process's start time as `ps -o lstart=` prints it.
+fn own_start_time() -> String {
+    start_time(std::process::id())
+}
+
+/// A start time moved by `shift` (`date -v` form, such as `+1H`), in the
+/// same format.
+fn shifted(time: &str, shift: &str) -> String {
+    const FORMAT: &str = "%a %b %e %H:%M:%S %Y";
+    let out = Command::new("date")
+        .args(["-j", &format!("-v{shift}"), "-f", FORMAT, time])
+        .arg(format!("+{FORMAT}"))
+        .env("LC_ALL", "C")
+        .env("TZ", "UTC")
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+}
+
+/// A session file naming this test's session with `pid` and `proc_start`.
+fn own_session_file(config: &Path, pid: u32, proc_start: &str) {
+    write_session_file(
+        config,
+        "1",
+        json!({ "pid": pid, "sessionId": ID, "procStart": proc_start }),
+    );
 }
 
 /// Puts a folder's mode back when dropped, so the temp dir can be removed
@@ -53,15 +82,25 @@ fn missing_sessions_folder_is_not_live() {
 #[test]
 fn reused_pid_with_other_start_time_is_not_live() {
     let config = tempfile::tempdir().unwrap();
-    write_session_file(
-        config.path(),
-        "1",
-        json!({
-            "pid": std::process::id(),
-            "sessionId": ID,
-            "procStart": "Mon Jan  1 00:00:00 2001",
-        }),
-    );
+    // 37 s apart: not a time zone shift, so the pid is another process.
+    let other = shifted(&own_start_time(), "+37S");
+    own_session_file(config.path(), std::process::id(), &other);
+    assert!(!session_is_live(config.path(), &session()));
+}
+
+#[test]
+fn start_time_off_by_whole_hours_counts_as_live() {
+    let config = tempfile::tempdir().unwrap();
+    let zone_shifted = shifted(&own_start_time(), "+1H");
+    own_session_file(config.path(), std::process::id(), &zone_shifted);
+    assert!(session_is_live(config.path(), &session()));
+}
+
+#[test]
+fn start_time_a_week_off_is_not_live() {
+    let config = tempfile::tempdir().unwrap();
+    let old = shifted(&own_start_time(), "-7d");
+    own_session_file(config.path(), std::process::id(), &old);
     assert!(!session_is_live(config.path(), &session()));
 }
 
