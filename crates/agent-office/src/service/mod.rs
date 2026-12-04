@@ -6,6 +6,8 @@ pub mod agent_api;
 pub mod auth;
 pub mod browser_api;
 pub mod browser_auth;
+pub mod dialog;
+pub mod liveness;
 pub mod lock;
 pub mod shell;
 pub mod store_thread;

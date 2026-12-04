@@ -28,6 +28,10 @@ The only way to turn the setting on SHALL be the browser route, which SHALL show
 - **WHEN** the dialog output is parsed for `button returned:Turn On, gave up:false`, the same with a trailing newline, `button returned:, gave up:true`, `button returned:Turn On, gave up:true`, an empty string, and a non-zero exit
 - **THEN** only the first two are `TurnOn`
 
+#### Scenario: Dropped request keeps the dialog (`dropped_dialog_request_keeps_the_lock`)
+- **WHEN** the request waiting on an open dialog is dropped and a second turn-on request arrives while that dialog is still showing
+- **THEN** the second request is declined at once, and a new dialog can open only after the first one exits
+
 ### Requirement: A Page Is Eligible Only While Its Requested Version Is Current
 A page SHALL be eligible for unattended reopen only while its current version was published with an unattended request.
 
@@ -67,7 +71,7 @@ A run SHALL be started only for Held answers that pass the eligibility predicate
 - **THEN** no run starts
 
 ### Requirement: A Run Starts Only When the Session Is Closed and Quiet
-Before starting a run the runner SHALL check that the session has no live process and that its transcript exists and has not changed for 20 s. A session SHALL count as live when a `<config_dir>/sessions/*.json` file names it and its `pid` is alive with a matching `procStart` (or `procStart` can't be checked), or when the `sessions` folder exists but can't be read. The transcript is the newest `<config_dir>/projects/*/<session>.jsonl`.
+Before starting a run the runner SHALL check that the session has no live process and that its transcript exists and has not changed for 20 s. A session SHALL count as live when a `<config_dir>/sessions/*.json` file names it and its `pid` is alive with a `procStart` that matches or is off by whole 15-minute steps within 26 h (a zone change), or can't be checked, or when the `sessions` folder exists but can't be read. The transcript is the newest `<config_dir>/projects/*/<session>.jsonl`.
 
 #### Scenario: Live process (`live_session_is_not_reopened`)
 - **WHEN** a session file names the session with this test's own pid and its real start time
@@ -78,8 +82,12 @@ Before starting a run the runner SHALL check that the session has no live proces
 - **THEN** the session is live
 
 #### Scenario: Reused pid (`reused_pid_with_other_start_time_is_not_live`)
-- **WHEN** a session file names the session with a live pid but a different `procStart`
+- **WHEN** a session file names the session with a live pid and a `procStart` 37 s away from the pid's start time
 - **THEN** the session is not live
+
+#### Scenario: Time zone shift (`start_time_off_by_whole_hours_counts_as_live`)
+- **WHEN** a session file names the session with a live pid and a `procStart` exactly 1 h away from the pid's start time
+- **THEN** the session counts as live
 
 #### Scenario: Unreadable sessions folder (`unreadable_sessions_folder_counts_as_live`)
 - **WHEN** the `sessions` folder exists but can't be read
