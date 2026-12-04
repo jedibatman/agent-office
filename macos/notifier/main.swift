@@ -21,14 +21,17 @@ func isPageId(_ s: String) -> Bool {
     return s.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
 }
 
+/// The CLI to open a page with, and the service home to give it:
 /// `<bundle's parent>/bin/agent-office` when it is executable (the installed
-/// layout), else `~/.local/bin/agent-office`.
-func cliPath() -> String {
+/// layout, where the bundle's parent is the home), else
+/// `~/.local/bin/agent-office` with no home given (it finds its own).
+func cli() -> (path: String, home: String?) {
     let parent = Bundle.main.bundleURL.deletingLastPathComponent()
     let installed = parent.appendingPathComponent("bin/agent-office").path
-    if FileManager.default.isExecutableFile(atPath: installed) { return installed }
-    return FileManager.default.homeDirectoryForCurrentUser
+    if FileManager.default.isExecutableFile(atPath: installed) { return (installed, parent.path) }
+    let fallback = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent(".local/bin/agent-office").path
+    return (fallback, nil)
 }
 
 final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -92,9 +95,17 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             let page = response.notification.request.content.userInfo["page"] as? String,
             isPageId(page)
         {
+            let (path, home) = cli()
             let open = Process()
-            open.executableURL = URL(fileURLWithPath: cliPath())
+            open.executableURL = URL(fileURLWithPath: path)
             open.arguments = ["open", page]
+            if let home = home {
+                // The installed CLI opens the page of the home it sits in,
+                // even one set by AGENT_OFFICE_HOME at install.
+                var env = ProcessInfo.processInfo.environment
+                env["AGENT_OFFICE_HOME"] = home
+                open.environment = env
+            }
             do {
                 try open.run()
                 open.waitUntilExit()

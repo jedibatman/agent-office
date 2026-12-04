@@ -593,6 +593,36 @@ fn install_places_notifier_bundle_by_rename() {
 }
 
 #[test]
+fn install_goes_on_when_notifier_copy_fails() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    let exe = t
+        .notifier_bundle()
+        .join("Contents/MacOS/agent-office-notifier");
+    // A newer helper that can't be read, so copying it fails part-way.
+    s.build_notifier(b"notifier v2");
+    let unreadable = s.notifier_source().join("Contents/Info.plist");
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::write(&s.source, b"binary v2").unwrap();
+    let mut lc = FakeLaunchctl::default();
+    let result = launchd::install(t, &s.source, Some(&s.path_var()), &mut lc);
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o644)).unwrap();
+    let report = result.expect("a failed helper copy doesn't abort install");
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("AgentOfficeNotifier.app"),
+        "{:?}",
+        report.warnings
+    );
+    // The rest of install went on, and the earlier helper is kept.
+    assert_eq!(fs::read(t.binary()).unwrap(), b"binary v2");
+    assert_eq!(lc.bootstraps(), 1);
+    assert_eq!(fs::read(&exe).unwrap(), b"notifier v1");
+    assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
+}
+
+#[test]
 fn uninstall_removes_notifier_bundle_only() {
     let s = Setup::new();
     let t = &s.targets;

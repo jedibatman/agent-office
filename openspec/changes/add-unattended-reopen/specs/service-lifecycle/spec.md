@@ -65,11 +65,15 @@ These overrides SHALL be test hooks (debug builds with `AGENT_OFFICE_TEST_HOOKS=
 - **THEN** it has the 300,000 ms gap and no `claude` override, while the same variables with test hooks on give a 1 ms gap and the override
 
 ### Requirement: Notifier Bundle Install
-`service install` SHALL copy `AgentOfficeNotifier.app` from `<exe dir>/../notifier/`, when present, to a temp name in `<home>` and rename it into place as `<home>/AgentOfficeNotifier.app`; with none present it SHALL warn once and go on. `service uninstall` SHALL remove `<home>/AgentOfficeNotifier.app` and nothing else of the home.
+`service install` SHALL copy `AgentOfficeNotifier.app` from `<exe dir>/../notifier/`, when present, to a temp name in `<home>` and rename it into place as `<home>/AgentOfficeNotifier.app`; with none present, or when the copy fails, it SHALL warn once and go on. `service uninstall` SHALL remove `<home>/AgentOfficeNotifier.app` and any leftover `.AgentOfficeNotifier.app.<pid>.tmp` and `.old` copies, and nothing else of the home.
 
 #### Scenario: Notifier placed (`install_places_notifier_bundle_by_rename`)
 - **WHEN** install's file step runs against test targets with a notifier bundle beside the binary, and again with none
 - **THEN** the first leaves `<home>/AgentOfficeNotifier.app` with the bundle's files, and the second warns once and leaves the earlier bundle alone
+
+#### Scenario: Copy fails (`install_goes_on_when_notifier_copy_fails`)
+- **WHEN** install's file step runs with a notifier bundle beside the binary that can't be read
+- **THEN** it warns once, installs the binary and bootstraps the service, and leaves the earlier bundle and no temp copy
 
 #### Scenario: Notifier removed (`uninstall_removes_notifier_bundle_only`)
 - **WHEN** uninstall's file step runs against test targets holding the notifier bundle and the database

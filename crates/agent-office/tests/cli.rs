@@ -1430,3 +1430,20 @@ fn delete_bad_page_id_exits_2() {
     // For contrast, a good id gets as far as the socket.
     cli(&svc).args(["delete", "p1"]).assert().code(4);
 }
+
+#[test]
+fn publish_help_says_a_plain_publish_withdraws_the_request() {
+    let out = Command::new(BIN)
+        .args(["publish", "--help"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    // Help wraps long lines; compare with the white space folded.
+    let help = String::from_utf8(out.stdout).unwrap();
+    let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        // Clap drops the doc comment's final period.
+        help.contains("; a publish without it withdraws the request"),
+        "{help}"
+    );
+}

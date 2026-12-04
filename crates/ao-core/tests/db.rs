@@ -675,3 +675,69 @@ fn error_codes_are_stable() {
         ]
     );
 }
+
+/// The M4 rollback, as the README gives it to run through `sqlite3`.
+const ROLLBACK_V4: &str = include_str!("fixtures/rollback_v4.sql");
+
+/// Every table and index name, and each listed table's columns, sorted.
+fn schema_shape(conn: &Connection, tables: &[&str]) -> (Vec<String>, Vec<Vec<String>>) {
+    let mut stmt = conn
+        .prepare(
+            "SELECT name FROM sqlite_master WHERE type IN ('table', 'index')
+               AND name NOT LIKE 'sqlite_%' ORDER BY name",
+        )
+        .unwrap();
+    let names = stmt
+        .query_map([], |r| r.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    let columns = tables
+        .iter()
+        .map(|table| {
+            let mut stmt = conn
+                .prepare("SELECT name FROM pragma_table_info(?1)")
+                .unwrap();
+            let mut cols: Vec<String> = stmt
+                .query_map([table], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            cols.sort();
+            cols
+        })
+        .collect();
+    (names, columns)
+}
+
+#[test]
+fn readme_rollback_restores_v3_schema() {
+    // The fixture is the README's text, word for word.
+    let readme = include_str!("../../../README.md");
+    let rollback = ROLLBACK_V4.trim();
+    assert!(
+        readme.contains(rollback),
+        "the README's rollback differs from tests/fixtures/rollback_v4.sql"
+    );
+    const TABLES: [&str; 3] = ["pages", "sessions", "runs"];
+
+    let v3 = TempDir::new().unwrap();
+    let want = {
+        let conn = Connection::open(db_path(&v3)).unwrap();
+        for sql in [
+            include_str!("../src/migrations/0001_init.sql"),
+            include_str!("../src/migrations/0002_session_turns.sql"),
+            include_str!("../src/migrations/0003_deleted_pages.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        schema_shape(&conn, &TABLES)
+    };
+
+    let v4 = TempDir::new().unwrap();
+    let conn = ao_core::open(&db_path(&v4)).unwrap();
+    assert_eq!(user_version(&conn), 4);
+    conn.execute_batch(rollback).unwrap();
+    assert_eq!(user_version(&conn), 3);
+    assert_eq!(schema_shape(&conn, &TABLES), want);
+}

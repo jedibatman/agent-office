@@ -33,7 +33,7 @@ The hook's session SHALL come from stdin `session_id`, else `CLAUDE_CODE_SESSION
 - **THEN** stdout is empty
 
 ### Requirement: Stop Delivers or Ends the Turn
-`hook stop` SHALL record only its final event. With stdin `stop_hook_active` true it SHALL record `stop_idle` and print nothing. Otherwise it SHALL read the session's status, claim held answers and, if any come back, block with them (`decision: "block"`) and record `stop_delivered`, ending with a line to start `agent-office wait` in the background again unless a run is open. Otherwise, or on giving up, it SHALL record `stop_idle` and print nothing.
+`hook stop` SHALL record only its final event. With stdin `stop_hook_active` true it SHALL record `stop_idle` and print nothing. Otherwise it SHALL read the session's status, claim held answers and, if any come back, block with them (`decision: "block"`) and record `stop_delivered`, ending with a line to start `agent-office wait` in the background again unless a run is open or the status can't be read. Otherwise, or on giving up, it SHALL record `stop_idle` and print nothing.
 
 #### Scenario: Held answers keep the turn going (`stop_blocks_with_held_answers`)
 - **WHEN** an answer is held and `hook stop` runs with `stop_hook_active: false`
@@ -42,6 +42,10 @@ The hook's session SHALL come from stdin `session_id`, else `CLAUDE_CODE_SESSION
 #### Scenario: Inside a run (`stop_during_run_delivers_without_wait_line`)
 - **WHEN** an eligible answer is held, the session has an open run, and `hook stop` runs with `stop_hook_active: false`
 - **THEN** it blocks with the answer and no line about the background wait
+
+#### Scenario: Status read failed (`stop_delivers_without_wait_line_when_status_fails`)
+- **WHEN** an answer is held and the status read fails before `hook stop` claims
+- **THEN** it still blocks with the answer, with no line about the background wait, and the answer is Taken
 
 #### Scenario: Never blocks twice in a row (`stop_does_not_block_twice`)
 - **WHEN** an answer is held and `hook stop` runs with `stop_hook_active: true`

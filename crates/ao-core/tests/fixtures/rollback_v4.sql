@@ -1,0 +1,1 @@
+BEGIN; DROP TABLE unattended_setting; ALTER TABLE pages ADD COLUMN confirmed_version INTEGER; ALTER TABLE pages ADD COLUMN confirmed_ms INTEGER; ALTER TABLE sessions DROP COLUMN path_env; DROP INDEX runs_by_session_started; ALTER TABLE runs DROP COLUMN pid; PRAGMA user_version = 3; COMMIT;

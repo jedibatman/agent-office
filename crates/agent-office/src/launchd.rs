@@ -345,8 +345,8 @@ pub struct UninstallReport {
 ///    `~/.local/bin` isn't on `path_var`.
 /// 3. Copies the notifier helper `<exe dir>/../notifier/AgentOfficeNotifier.app`,
 ///    when there is one, to a temp name in the home and renames it into
-///    place as `<home>/AgentOfficeNotifier.app`; with none, warns and goes
-///    on, leaving any installed helper alone.
+///    place as `<home>/AgentOfficeNotifier.app`; with none, or when the
+///    copy fails, warns and goes on, leaving any installed helper alone.
 /// 4. Writes the plist (temp file and rename), then boots out any loaded
 ///    service (errors ignored), waits up to 5 s for it to be gone, and
 ///    bootstraps the plist, retrying while launchd is still busy with the
@@ -386,11 +386,16 @@ pub fn install(
         .parent()
         .map(|dir| dir.join("..").join("notifier").join(NOTIFIER_BUNDLE));
     match notifier.filter(|n| n.is_dir()) {
-        Some(bundle) => {
-            if let Some(warning) = install_notifier(&bundle, &t.notifier_bundle())? {
-                warnings.push(warning);
-            }
-        }
+        // A helper that can't be copied is a warning, like a missing one,
+        // so install never stops halfway over it.
+        Some(bundle) => match install_notifier(&bundle, &t.notifier_bundle()) {
+            Ok(None) => {}
+            Ok(Some(warning)) => warnings.push(warning),
+            Err(e) => warnings.push(format!(
+                "{NOTIFIER_BUNDLE} could not be installed in {} ({e}); any earlier helper was kept, and install went on",
+                t.home.display()
+            )),
+        },
         None if fs::symlink_metadata(t.notifier_bundle()).is_ok() => warnings.push(format!(
             "no {NOTIFIER_BUNDLE} was found beside the binary (build it with macos/notifier/build.sh); the installed helper was kept"
         )),

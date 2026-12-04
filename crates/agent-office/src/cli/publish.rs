@@ -27,7 +27,8 @@ pub struct PublishArgs {
     /// Refuse with `exists` if the page already exists.
     #[arg(long)]
     create_only: bool,
-    /// Ask for this version to be reopened unattended once it's answered.
+    /// Ask for this version to be reopened unattended once it's answered; a
+    /// publish without it withdraws the request.
     #[arg(long)]
     request_unattended: bool,
     #[command(flatten)]
