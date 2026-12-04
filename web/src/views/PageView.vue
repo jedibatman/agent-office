@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ulid } from 'ulid'
-import { type Component, computed, onScopeDispose, ref, watch } from 'vue'
+import { type Component, computed, onScopeDispose, ref, toRaw, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AnswerList from '../answer/AnswerList.vue'
 import MessageBox from '../answer/MessageBox.vue'
@@ -67,7 +67,12 @@ const problem = ref('')
 /** What happened to the last answer you sent. */
 const banner = ref('')
 
-/** The client id of another tab's answer for this page and version, on its way. */
+/**
+ * The client id of another tab's answer for this page and version, on its
+ * way as far as this tab knows. Only a note: that tab may close before its
+ * reply, so this never locks Submit; a Submit here of the same work reuses
+ * the id, and the service's dedupe stores one answer.
+ */
 const othersSending = ref<string>()
 
 /** Set once this view is gone: a reply that arrives later is left to the view showing its page. */
@@ -114,6 +119,8 @@ watch(
       return
     }
     if (staged.value.version !== p.version) {
+      // Another tab's answer was for the version you were shown.
+      othersSending.value = undefined
       const carried = carryOver(staged.value, d, p.version, p.title)
       staged.value = carried.staged
       // Marks and earlier edits from before stay while their item does, until you answer.
@@ -126,10 +133,16 @@ watch(
   { immediate: true },
 )
 
+/**
+ * Staged work just taken from another tab's write. It is in storage already,
+ * and writing it back could undo a clear that came in meanwhile.
+ */
+let fromStorage: Staged | undefined
+
 // Saved on every change, so a reload or a crash keeps it.
 watch(staged, (s) => {
   const pageId = stagedFor.value
-  if (!pageId || pageId !== page.value?.id || closed.value) return
+  if (!pageId || pageId !== page.value?.id || closed.value || toRaw(s) === fromStorage) return
   if (hasChoices(s)) saveStaged(pageId, s)
   else clearStaged(pageId)
 })
@@ -139,19 +152,17 @@ watch(error, (err) => {
   if (err?.code === 'not_found') clearStaged(id.value)
 })
 
-/** An answer for this page, from this tab or another, that is being sent or waits to be tried again. */
-const answerPending = computed(
-  () =>
-    othersSending.value !== undefined ||
-    outbox.value.some((i) => i.body.kind === 'answer' && (i.state === 'sending' || i.state === 'waiting')),
+/** An answer for this page that is being sent or waits to be tried again. */
+const answerPending = computed(() =>
+  outbox.value.some((i) => i.body.kind === 'answer' && (i.state === 'sending' || i.state === 'waiting')),
 )
 
 /**
  * Another tab changed this page's staged work. When it has just submitted
- * work for the version shown, this tab shows that work, read-only, as it
- * would its own answer on its way. When the stored work is gone while this
- * tab holds work that was being sent, the answer was saved (or the page
- * closed): it is done with here too.
+ * work for the version shown, this tab shows that work and says it is being
+ * sent from another tab. When the stored work is gone while this tab holds
+ * work that was being sent, the answer was saved (or the page closed): it
+ * is done with here too.
  */
 function onStorage(e: StorageEvent): void {
   const p = page.value
@@ -161,13 +172,13 @@ function onStorage(e: StorageEvent): void {
   const kept = loadStaged(p.id)
   const sending = kept?.sending
   if (kept && sending !== undefined && kept.version === p.version && !outbox.value.some((i) => i.clientId === sending)) {
-    staged.value = kept
+    staged.value = fromStorage = kept
     othersSending.value = sending
     problem.value = ''
     return
   }
   if (!kept && (othersSending.value !== undefined || staged.value.sending !== undefined)) {
-    staged.value = fresh(d, p.version, p.title)
+    staged.value = fromStorage = fresh(d, p.version, p.title)
     marks.value = {}
     earlierEdits.value = {}
   }
@@ -252,6 +263,7 @@ function submit(): void {
   const clientId = clientIdFor(loadStaged(p.id), staged.value, ulid)
   staged.value = { ...staged.value, sending: clientId }
   saveStaged(p.id, staged.value)
+  othersSending.value = undefined
   const item = { clientId, pageId: p.id, body: { kind: 'answer' as const, version: p.version, client_id: clientId, data: built.payload } }
   void send(item)
   follow({ ...item, state: 'sending' })
@@ -280,6 +292,7 @@ function submit(): void {
     <div v-if="data" class="submit-row">
       <button type="button" class="primary" :disabled="!canSubmit" @click="submit">{{ label }}</button>
       <span v-if="notSentYet" class="muted outbox-state">Not sent yet</span>
+      <span v-else-if="othersSending && !answerPending" class="muted outbox-state elsewhere">Sending from another tab</span>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </div>
     <AnswerList :answers="page.answers" :version="page.version" />

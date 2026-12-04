@@ -47,6 +47,14 @@ function optionsPage(version: number, state: Record<string, unknown> = {}): Page
 
 const KEY = 'ao:staged:p1'
 
+/** Another tab writes the page's staged work (or removes it), and this tab hears of it. */
+async function otherTab(value: unknown): Promise<void> {
+  if (value === null) localStorage.removeItem(KEY)
+  else localStorage.setItem(KEY, JSON.stringify(value))
+  window.dispatchEvent(new StorageEvent('storage', { key: KEY, storageArea: localStorage }))
+  await flushPromises()
+}
+
 describe('kept staged work', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -164,33 +172,61 @@ describe('kept staged work', () => {
     const radioInput = () => view.get('input[type=radio]').element as HTMLInputElement
     const submit = () => view.get('button.primary').element as HTMLButtonElement
     const choices = () => view.get('fieldset.choices').element as HTMLFieldSetElement
-    const otherTab = async (value: unknown) => {
-      if (value === null) localStorage.removeItem(KEY)
-      else localStorage.setItem(KEY, JSON.stringify(value))
-      window.dispatchEvent(new StorageEvent('storage', { key: KEY, storageArea: localStorage }))
-      await flushPromises()
-    }
+    const elsewhere = () => view.find('.outbox-state.elsewhere').exists()
     expect(submit().disabled).toBe(false)
 
-    // Another tab presses Submit: this one shows what it sends, read-only, and can't send its own.
+    // Another tab presses Submit: this one shows what it sends and says so, but stays usable.
     const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
     await otherTab({ ...work, sending: 'FROM-TAB-A' })
     expect(radioInput().checked).toBe(true)
-    expect(choices().disabled).toBe(true)
-    expect(submit().disabled).toBe(true)
-
-    // Refused there: the id is let go, and this tab can send again.
-    await otherTab(work)
-    expect(submit().disabled).toBe(false)
+    expect(view.get('.outbox-state.elsewhere').text()).toBe('Sending from another tab')
     expect(choices().disabled).toBe(false)
+    expect(submit().disabled).toBe(false)
+
+    // Refused there: the id is let go.
+    await otherTab(work)
+    expect(elsewhere()).toBe(false)
 
     // Saved there: the staged work is done with here too.
     await otherTab({ ...work, sending: 'FROM-TAB-A' })
-    expect(submit().disabled).toBe(true)
+    expect(elsewhere()).toBe(true)
     await otherTab(null)
-    expect(submit().disabled).toBe(false)
+    expect(elsewhere()).toBe(false)
     expect(radioInput().checked).toBe(false)
     expect(request).not.toHaveBeenCalled()
+
+    // What came from another tab isn't written back: a clear that races in stays cleared.
+    localStorage.setItem(KEY, JSON.stringify({ ...work, sending: 'FROM-TAB-A' }))
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, storageArea: localStorage }))
+    localStorage.removeItem(KEY)
+    await flushPromises()
+    expect(localStorage.getItem(KEY)).toBeNull()
+    view.unmount()
+  })
+
+  it('silent_other_tab_does_not_lock_submit', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    const elsewhere = () => view.find('.outbox-state.elsewhere').exists()
+    // Another tab presses Submit, then closes before any reply: no event ever follows.
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    expect(elsewhere()).toBe(true)
+    // This tab can still send, with the same id, so the service stores one answer.
+    request.mockResolvedValueOnce({ id: 'ans-1' })
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('POST', '/api/pages/p1/answers', expect.objectContaining({ client_id: 'FROM-TAB-A' }))
+    expect(elsewhere()).toBe(false)
+
+    // A new version shown drops the note, since that answer was for the old one.
+    await otherTab({ ...work, sending: 'FROM-TAB-B' })
+    expect(elsewhere()).toBe(true)
+    page.value = optionsPage(2)
+    await flushPromises()
+    expect(elsewhere()).toBe(false)
     view.unmount()
   })
 })

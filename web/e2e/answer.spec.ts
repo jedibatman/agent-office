@@ -374,10 +374,12 @@ test('two_tabs_store_one_answer', async ({ page, context }) => {
   await pickBoth(page)
   await submit(page).click()
   await expect(main(page).getByText('Not sent yet')).toBeVisible()
-  // The tab already open shows that answer on its way, read-only, and can't send its own.
+  // The tab already open shows that answer and says it is on its way, but stays usable,
+  // since the tab sending it may close before its reply.
   await expect(radio(open, 'MySQL')).toBeChecked()
-  await expect(radio(open, 'MySQL')).toBeDisabled()
-  await expect(submit(open)).toBeDisabled()
+  await expect(main(open).getByText('Sending from another tab')).toBeVisible()
+  await expect(radio(open, 'MySQL')).toBeEnabled()
+  await expect(submit(open)).toBeEnabled()
   // A tab opened now that submits the same work sends it with the same client id.
   const late = await context.newPage()
   await late.goto(`${svc.origin}/pages/tabs`)
@@ -385,12 +387,14 @@ test('two_tabs_store_one_answer', async ({ page, context }) => {
   await submit(late).click()
   await expect(main(late).getByText('Not sent yet')).toBeVisible()
 
+  // So does the open tab, if you press Submit there too.
+  await submit(open).click()
+  await expect(main(open).getByText('Not sent yet')).toBeVisible()
+
   await context.unroute(answers)
-  await expect(saved(page)).toBeVisible({ timeout: 15_000 })
-  await expect(saved(late)).toBeVisible({ timeout: 15_000 })
-  // The open tab's copy of the answered work is done with.
-  await expect(submit(open)).toBeEnabled()
+  for (const tab of [page, late, open]) await expect(saved(tab)).toBeVisible({ timeout: 15_000 })
   await expect(radio(open, 'MySQL')).not.toBeChecked()
+  await expect(main(open).getByText('Sending from another tab')).toHaveCount(0)
   expect(await staged(page, 'tabs')).toBeNull()
   expect(clientIds.length).toBeGreaterThanOrEqual(2)
   expect(new Set(clientIds).size).toBe(1)

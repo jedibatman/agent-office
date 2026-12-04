@@ -128,6 +128,7 @@ Review tier: T2 (fixes from the branch review, 12/3/2026; each test fails before
 - [x] 11.4 Two tabs submitting the same staged work for the same version share one client id, kept in the staged record, and a tab sees another tab's pending answer through `storage` events: `web/src/answer/{staged.ts,types.ts}`, `web/src/views/PageView.vue`; tests `staged.test.ts` `second_tab_reuses_client_id`, `other_tab_pending_shows_through_storage` and the Playwright test `two_tabs_store_one_answer` in `web/e2e/answer.spec.ts`
 - [x] 11.5 The sink scan exempts link drawers by path under `web/src` (`text/SafeLink.ts`, `text/Markdown.ts`), not by file name: `web/src/no-html-sinks.test.ts` `web_src_has_no_html_sinks` (its self-check refuses a same-named file elsewhere)
 - [x] 11.6 Docs: `design.md` Risks gains the cookie shadowing and `made_by_person` lines, `README.md` says how to remove a paired browser by hand, and `proposal.md` names M1's dedupe change
+- [x] 11.7 Another tab's answer on its way is only a note ("Sending from another tab"), never a lock, since that tab may close before its reply; the note goes on a new version; work from a `storage` event is not written back: `web/src/views/PageView.vue`; tests `staged.test.ts` `silent_other_tab_does_not_lock_submit`, `other_tab_pending_shows_through_storage` (now also the racing clear) and the Playwright test `two_tabs_store_one_answer` (the open tab submits too)
 
 ## Acceptance (Roadmap M2)
 
