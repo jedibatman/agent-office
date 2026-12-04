@@ -1,0 +1,120 @@
+# Spec Delta: Claude Code Plugin
+
+## Purpose
+
+The Claude Code side of agent-office: the `agent-office hook` command that each hook runs, the plugin that wires those hooks up, and the skill that teaches agents to publish pages and act on answers.
+
+## ADDED Requirements
+
+### Requirement: Hook Command Never Fails a Turn
+`agent-office hook <event>`, with `<event>` one of `session-start`, `user-prompt-submit`, `post-tool-use` and `stop`, SHALL read the hook's JSON from stdin and always exit 0. Its socket requests SHALL time out after 3 s. On any error (service down, bad stdin, bad session id, timeout) it SHALL write nothing to stdout and one line to stderr.
+
+#### Scenario: Service down (`hook_fails_open_when_service_down`)
+- **WHEN** a hook runs and no service is listening
+- **THEN** it exits 0 with empty stdout
+
+#### Scenario: Bad stdin (`hook_ignores_bad_stdin`)
+- **WHEN** a hook gets stdin that isn't JSON
+- **THEN** it exits 0 with empty stdout and sends nothing
+
+### Requirement: Hook Context Sources
+The hook's session SHALL come from stdin `session_id`, else `CLAUDE_CODE_SESSION_ID`; its folder from stdin `cwd`, else the current directory; its config dir as the other commands find it.
+
+#### Scenario: Session from stdin wins (`hook_prefers_stdin_session_id`)
+- **WHEN** stdin `session_id` and `CLAUDE_CODE_SESSION_ID` differ
+- **THEN** the hook records and delivers for the stdin `session_id`
+
+### Requirement: Delivery Text
+Delivered answers SHALL be one text: a first line `agent-office: <n> answer(s) arrived. Each is separate; act on each id once.` and then one JSON line per answer, in the same format `take` prints. PostToolUse and UserPromptSubmit SHALL return it as `{"hookSpecificOutput": {"hookEventName", "additionalContext"}}`; Stop SHALL return `{"decision": "block", "reason": <text>}`.
+
+#### Scenario: PostToolUse delivers held answers (`post_tool_use_delivers_held_as_context`)
+- **WHEN** an answer is held and `hook post-tool-use` runs
+- **THEN** stdout is one JSON object whose `additionalContext` holds the first line and the answer's JSON line, and the answer is Taken
+
+#### Scenario: UserPromptSubmit delivers held answers (`user_prompt_submit_delivers_held_as_context`)
+- **WHEN** an answer is held and `hook user-prompt-submit` runs
+- **THEN** stdout carries the answer as `additionalContext` with `hookEventName: "UserPromptSubmit"`, and the answer is Taken
+
+### Requirement: Ack Only After the Output Is Written
+A hook SHALL claim, write and flush its whole stdout, and only then ack. If the write fails it SHALL release the claimed answers. If the ack fails after the write, it SHALL still exit 0.
+
+#### Scenario: Stdout closed (`hook_releases_when_stdout_closed`)
+- **WHEN** a hook has claimed answers and cannot write because stdout is closed
+- **THEN** the answers are Held again
+
+### Requirement: Delivery Fits Claude Code's Limit
+The delivery text SHALL be at most 9,000 characters, under Claude Code's 10,000-character cap on hook context. A hook SHALL claim at most 8 answers; answers that don't fit SHALL be released, and the text SHALL end with the line `More answers are held: run agent-office take.` An answer that doesn't fit even alone SHALL be released and named by id on that line instead.
+
+#### Scenario: Too many to fit (`hook_caps_output_and_releases_rest`)
+- **WHEN** eight answers of 3,000 characters each are held and `hook post-tool-use` runs
+- **THEN** the text is at most 9,000 characters, the answers in it are Taken, the rest are Held, and the last line says more are held
+
+#### Scenario: One answer too large (`hook_names_oversized_answer_and_releases_it`)
+- **WHEN** the only held answer's JSON line is longer than 9,000 characters
+- **THEN** the text names its id and says to run `agent-office take`, and the answer is still Held
+
+### Requirement: SessionStart Registers Without Taking
+`hook session-start` SHALL record `session_start` and take nothing. When the session owns pages or has answers held, it SHALL return `additionalContext` saying how many answers are held and that the agent should keep `agent-office wait` running in the background; otherwise it SHALL print nothing.
+
+#### Scenario: Resumed session with held answers (`session_start_records_and_takes_nothing`)
+- **WHEN** a session with one answer held starts
+- **THEN** its turn is idle, the context says one answer is held and names the background wait, and the answer is still Held
+
+### Requirement: Stop Hook Rules
+`hook stop` SHALL act in this order:
+1. If stdin `stop_hook_active` is true: record `stop_idle` and print nothing.
+2. If answers are held: deliver them with `decision: "block"` and record `stop_delivered`.
+3. If the session owns pages and no `wait` is connected for it: block with a reason telling the agent to start `agent-office wait` in the background and then end its turn, and record `stop_delivered`.
+4. Otherwise: record `stop_idle` and print nothing.
+
+#### Scenario: Held answers keep the turn going (`stop_blocks_with_held_answers`)
+- **WHEN** an answer is held and `hook stop` runs with `stop_hook_active: false`
+- **THEN** it prints `decision: "block"` with the answer in `reason`, the answer is Taken, and the turn is busy
+
+#### Scenario: Never blocks twice in a row (`stop_does_not_block_twice`)
+- **WHEN** an answer is held and `hook stop` runs with `stop_hook_active: true`
+- **THEN** it prints nothing, the answer is still Held, and the turn is idle
+
+#### Scenario: No wait connected (`stop_nudges_wait_when_none_connected`)
+- **WHEN** a session owns a page, nothing is held, no `wait` is connected, and `hook stop` runs
+- **THEN** it blocks with a reason naming `agent-office wait` and the background
+
+#### Scenario: Wait already connected (`stop_is_quiet_when_wait_connected`)
+- **WHEN** a session owns a page, nothing is held, a `wait` is connected, and `hook stop` runs
+- **THEN** it prints nothing and the turn is idle
+
+#### Scenario: Session without pages (`stop_is_quiet_for_session_without_pages`)
+- **WHEN** a session owns no page, nothing is held, and `hook stop` runs
+- **THEN** it prints nothing and the turn is idle
+
+### Requirement: Plugin Files
+The repo SHALL hold a plugin in `plugin/`: `.claude-plugin/plugin.json` naming it `agent-office`; `hooks/hooks.json` running `agent-office hook session-start`, `agent-office hook user-prompt-submit`, `agent-office hook post-tool-use` (matcher `*`) and `agent-office hook stop` as command hooks with `timeout` 10; and `skills/agent-office/SKILL.md`. `.claude-plugin/marketplace.json` at the repo root SHALL be named `agent-office` and list the plugin with source `./plugin`.
+
+#### Scenario: Hooks name the CLI (`plugin_hooks_run_the_hook_command`)
+- **WHEN** a test reads `plugin/hooks/hooks.json`
+- **THEN** each of the four events has exactly one command hook, its command is `agent-office hook <event>` with the matching event, and its timeout is 10
+
+#### Scenario: Marketplace lists the plugin (`marketplace_lists_the_plugin`)
+- **WHEN** a test reads `.claude-plugin/marketplace.json` and `plugin/.claude-plugin/plugin.json`
+- **THEN** the marketplace is named `agent-office` and has one plugin named `agent-office` with source `./plugin`, matching the plugin's own name
+
+### Requirement: Skill Covers Publishing
+The skill SHALL have YAML front matter with `name: agent-office` and a `description`, and SHALL tell agents how to publish each page type and patch its state with the CLI.
+
+#### Scenario: Skill names every page type (`skill_covers_every_page_type`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** it has the front matter and names every page type the store accepts
+
+### Requirement: Skill States the Answer Rules
+The skill SHALL state: act on an answer only when its version matches the page's current version, and once per answer id; for anything consequential, act only on person-made answers (`by_person: true`); never put secrets or local absolute paths on a page; patch only your own Work row; keep `agent-office wait` running in the background while you own pages, and when it exits run `agent-office take`, act, and start the wait again before ending the turn.
+
+#### Scenario: Skill states each rule (`skill_states_required_rules`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** it contains `by_person`, `agent-office wait`, `run_in_background` and `agent-office take`
+
+### Requirement: Project-Scope Install During M3
+Until M5, the plugin SHALL be installed only at project scope in a test folder (owner decision 12/3/2026). The README SHALL give the commands: `claude plugin marketplace add <repo>` and `claude plugin install agent-office@agent-office --scope project`, run in that folder.
+
+#### Scenario: README install steps (`readme_gives_project_scope_install`)
+- **WHEN** a test reads `README.md`
+- **THEN** it contains `--scope project`
