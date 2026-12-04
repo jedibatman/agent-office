@@ -26,11 +26,11 @@ Review tier: T3 (schema migration; events every browser and `wait` reads).
 
 Review tier: T2 (a new authenticated write route; wider reads that must not leak folders).
 
-- [ ] 2.1 Write the failing tests in `crates/agent-office/tests/browser_api.rs`: `api_pages_includes_owner_sessions`, `api_page_includes_owner`, `api_pin_and_unpin_page`, `api_pin_refuses_bad_body_and_unknown_page`, `api_pin_needs_cookie_header_and_origin`, `api_pin_logs_route_and_page_only`; keep `api_pages_lists_summaries_and_waiting_in_one_read`, `api_page_includes_answers_without_tokens` and `unknown_api_route_is_404_after_auth` passing. Run `cargo test -p agent-office --test browser_api` and expect FAIL
-- [ ] 2.2 Add `sessions` to `list_pages`, `owner` to `get_page`, and `PUT /api/pages/{id}/pin` with its log line in `crates/agent-office/src/service/browser_api.rs` per `design.md` D3; verify `cargo test -p agent-office` passes
-- [ ] 2.3 Write `wait_ignores_session_and_pin_events` in `crates/agent-office/tests/cli.rs`: while `agent-office wait` runs for a session, post a `user_prompt_submit` hook for it over the socket and pin one of its pages with a paired client's `PUT /api/pages/{id}/pin`; assert `wait` is still running, then submit an answer and assert it returns. Expect PASS without code changes (`wait` matches only `answer_changed` and `resync`); if it fails, fix `crates/agent-office/src/cli/wait.rs` to ignore unknown types
-- [ ] 2.4 Run clippy and fmt as in 1.3; expect PASS
-- [ ] 2.5 Commit "Expose page owners and pins to the browser"
+- [x] 2.1 Write the failing tests in `crates/agent-office/tests/browser_api.rs`: `api_pages_includes_owner_sessions`, `api_page_includes_owner`, `api_pin_and_unpin_page`, `api_pin_refuses_bad_body_and_unknown_page`, `api_pin_needs_cookie_header_and_origin`, `api_pin_logs_route_and_page_only`; keep `api_pages_lists_summaries_and_waiting_in_one_read`, `api_page_includes_answers_without_tokens` and `unknown_api_route_is_404_after_auth` passing. Run `cargo test -p agent-office --test browser_api` and expect FAIL
+- [x] 2.2 Add `sessions` to `list_pages`, `owner` to `get_page`, and `PUT /api/pages/{id}/pin` with its log line in `crates/agent-office/src/service/browser_api.rs` per `design.md` D3; verify `cargo test -p agent-office` passes
+- [x] 2.3 Write `wait_ignores_session_and_pin_events` in `crates/agent-office/tests/cli.rs`: while `agent-office wait` runs for a session, post a `user_prompt_submit` hook for it over the socket and pin one of its pages with a paired client's `PUT /api/pages/{id}/pin`; assert `wait` is still running, then submit an answer and assert it returns. Expect PASS without code changes (`wait` matches only `answer_changed` and `resync`); if it fails, fix `crates/agent-office/src/cli/wait.rs` to ignore unknown types
+- [x] 2.4 Run clippy and fmt as in 1.3; expect PASS
+- [x] 2.5 Commit "Expose page owners and pins to the browser"
 
 ## 3. Web Data Layer
 

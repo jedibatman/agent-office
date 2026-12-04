@@ -1033,6 +1033,47 @@ fn waiting_counts_again_after_wait_reconnects() {
 }
 
 #[test]
+fn wait_ignores_session_and_pin_events() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let cookie = svc.pair_browser();
+    let mut events = svc.events();
+    let mut child = spawn(&svc, &["wait", "--timeout", "60"], &[]);
+    wait_for_waiting(&svc, true, Duration::from_secs(20));
+    // The session's turn changes and one of its pages is pinned.
+    let hooked = svc.post(
+        "/sessions/hook",
+        &json!({"session": SESSION, "folder": svc.tmp().join("repo"),
+                "config_dir": svc.tmp().join("config"), "event": "user_prompt_submit"}),
+    );
+    assert_eq!(hooked.status, 204, "{}", hooked.body);
+    let pinned = svc.browser(
+        "PUT",
+        "/api/pages/p1/pin",
+        Some(&cookie),
+        &json!({"pinned": true}),
+    );
+    assert_eq!(pinned.status, 200, "{}", pinned.text());
+    // Both events went out to every subscriber, `wait` included.
+    assert_eq!(
+        events.next().data["event"],
+        json!({"type": "session_changed", "session": SESSION, "turn": "busy"})
+    );
+    assert_eq!(
+        events.next().data["event"],
+        json!({"type": "page_pinned", "page": "p1", "pinned": true})
+    );
+    thread::sleep(Duration::from_millis(500));
+    assert!(child.try_wait().unwrap().is_none(), "wait returned early");
+    assert!(waiting(&svc));
+    // Only a held answer ends it.
+    svc.message("p1", "c1");
+    let (code, out, err) = finish(child, Duration::from_secs(20));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
+}
+
+#[test]
 fn killed_wait_leaves_answer_held() {
     let svc = Service::start();
     svc.publish("p1", SESSION);
