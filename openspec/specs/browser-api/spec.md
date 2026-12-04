@@ -51,7 +51,7 @@ Loopback TCP SHALL serve these JSON routes with snake_case fields, each behind t
 - **THEN** both replies carry the same answer id and one answer is stored
 
 ### Requirement: Browser Events Stream
-`GET /api/events` SHALL stream M1's envelopes as server-sent events exactly as the socket's `/events` does: `seq` as the event id except on `Resync`, `Resync` on lag, and no keep-alive comments.
+`GET /api/events` SHALL stream M1's envelopes as server-sent events exactly as the socket's `/events` does: `seq` as the event id except on `Resync`, `Resync` on lag, and a keep-alive comment every 15 s.
 
 #### Scenario: Events reach the browser (`api_events_stream_delivers_page_changed`)
 - **WHEN** a client with a valid cookie is subscribed to `GET /api/events` and an agent publishes

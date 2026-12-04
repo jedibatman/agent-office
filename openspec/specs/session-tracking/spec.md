@@ -1,0 +1,89 @@
+# session-tracking Specification
+
+## Purpose
+
+What the service knows about each Claude Code session from its hooks: when it was last heard from, whether a turn is running, and whether a background `wait` is listening for it.
+
+## Requirements
+
+### Requirement: Hook Events Record Activity
+`POST /sessions/hook` with `{session, folder, config_dir, event, source?}` SHALL insert or update the session's row (folder and config dir updated, `last_seen_ms` and `last_hook_ms` set to now) and set its turn: `user_prompt_submit`, `post_tool_use` and `stop_delivered` set it busy; `stop_idle` sets it idle; `session_start` sets it idle unless `source` is `compact`, which leaves the turn as it was.
+
+#### Scenario: First hook registers the session (`hook_event_registers_new_session`)
+- **WHEN** a `session_start` event arrives for a session the store has never seen
+- **THEN** the session's row exists with its folder and config dir, and its turn is idle
+
+#### Scenario: Prompt starts a turn (`user_prompt_submit_sets_busy`)
+- **WHEN** a `user_prompt_submit` event arrives
+- **THEN** the session's turn is busy
+
+#### Scenario: Empty stop ends a turn (`stop_idle_sets_idle`)
+- **WHEN** a `stop_idle` event arrives after a `post_tool_use`
+- **THEN** the session's turn is idle
+
+#### Scenario: Compaction mid-turn (`session_start_from_compact_keeps_turn`)
+- **WHEN** a `session_start` event with `source: "compact"` arrives while the turn is busy
+- **THEN** the turn is still busy
+
+### Requirement: Hook Events Are Checked
+Any other `event`, a bad session id, or a relative `folder` or `config_dir` SHALL be refused with `InvalidData` naming the field (422 `invalid_data` on the socket), writing nothing.
+
+#### Scenario: Unknown event (`unknown_hook_event_is_refused`)
+- **WHEN** an event named `pre_compact` is parsed
+- **THEN** it is refused with `InvalidData{path:"event"}`
+
+#### Scenario: Bad session or folder in the store (`record_hook_refuses_bad_session_or_relative_folder`)
+- **WHEN** a hook event carries a session id starting with `-` or a relative folder
+- **THEN** it is refused with `InvalidData` naming `session` or `folder`, and no row is written
+
+#### Scenario: Bad fields on the socket (`post_session_hook_refuses_bad_fields`)
+- **WHEN** `POST /sessions/hook` carries a bad `session`, a relative `folder` or `config_dir`, or an unknown `event`
+- **THEN** it gets 422 `invalid_data` naming that field
+
+### Requirement: Stale Turns Count as Over
+A turn SHALL read as idle once more than 30 minutes have passed since the session's last hook, whatever was last recorded.
+
+#### Scenario: Busy turn with no hook for 30 minutes (`busy_turn_without_hook_for_30_min_reads_idle`)
+- **WHEN** a session's last hook was a `post_tool_use` 30 minutes and 1 ms ago
+- **THEN** its status reports the turn as idle, while at exactly 30 minutes it still reads busy
+
+### Requirement: Session Status
+`GET /sessions/{id}` SHALL return `{id, turn, last_hook_ms, owns_pages, held, waiting}`: `turn` is `busy` or `idle`, `last_hook_ms` is null for a session seen only through publishing, `owns_pages` is true when it owns at least one page, `held` is its held count, and `waiting` is true while at least one `wait` for it is connected. An unknown session SHALL be `NotFound` (404 `not_found` on the socket).
+
+#### Scenario: Status of a publishing session (`session_status_reports_pages_and_held`)
+- **WHEN** a session has published a page with one answer held and has sent no hook
+- **THEN** its status has `owns_pages: true`, `held: 1`, `last_hook_ms: null` and `turn: "idle"`
+
+#### Scenario: Unknown session in the store (`session_status_unknown_is_not_found`)
+- **WHEN** the store is asked for the status of a session it has never seen
+- **THEN** it returns `NotFound`
+
+#### Scenario: Unknown session on the socket (`get_session_unknown_is_404`)
+- **WHEN** a client reads `GET /sessions/{id}` for a session the store has never seen
+- **THEN** it gets 404 `not_found`
+
+### Requirement: Connected Waits Are Counted
+A `GET /events?session=<id>` subscriber SHALL count as a connected `wait` for that session from when its stream starts until it disconnects. The count SHALL live only in the service's memory: a service restart starts it at zero, and a `wait` that reconnects counts again.
+
+#### Scenario: Subscriber connected (`waiting_counts_events_subscriber_with_session`)
+- **WHEN** an `/events?session=` subscriber for a session is connected
+- **THEN** the session's status has `waiting: true`
+
+#### Scenario: Subscriber gone (`waiting_drops_when_subscriber_disconnects`)
+- **WHEN** that subscriber disconnects (for example, `wait` exits because an answer is held)
+- **THEN** the session's status has `waiting: false`
+
+#### Scenario: Service restart (`waiting_is_zero_after_service_restart`)
+- **WHEN** the service restarts while no `wait` has reconnected yet
+- **THEN** the session's status has `waiting: false`
+
+#### Scenario: Wait reconnects (`waiting_counts_again_after_wait_reconnects`)
+- **WHEN** the service restarts while `agent-office wait` runs, and `wait` reconnects
+- **THEN** the session's status has `waiting: true` again
+
+### Requirement: Answers Stay With the Page's Session
+A new session id SHALL NOT receive answers held for pages another session owns, even in the same folder (owner decision 12/3/2026, for `/clear`). Republishing the page from the new session takes it over and moves its held answers, as M1's take-over does.
+
+#### Scenario: New session in the same folder (`new_session_in_same_folder_gets_no_old_answers`)
+- **WHEN** session A owns a page with an answer held, and session B registers in the same folder and claims
+- **THEN** B gets nothing, and the answer is still held for A

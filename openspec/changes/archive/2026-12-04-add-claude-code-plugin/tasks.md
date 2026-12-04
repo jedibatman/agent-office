@@ -45,10 +45,10 @@ Review tier: T1 (docs and a manual check; machine changes ask the owner first).
 
 - [x] 5.1 With the owner's yes for the machine changes: stop the service (`agent-office service uninstall` keeps the data) and back up the database with SQLite's own copy, which includes the write-ahead log (in the service's home: `sqlite3 agent-office.sqlite ".backup agent-office.sqlite.m2-backup"`), noting the backup in the acceptance notes; then reinstall the service from this branch (`agent-office service install`), make a test folder outside the repo, and install the plugin there at project scope (D4); verify `claude plugin list` in that folder shows `agent-office`
 - [x] 5.2 In a Code-tab session opened in the test folder, have the agent publish a page and append each answer id it acts on to a log file in the test folder. Answer it: while the session is busy (delivered by PostToolUse or Stop); while it is idle with a background `wait` running (woken in under 5 s, 5 rounds); while idle with no wait (delivered on the next message); and once during a subagent's tool call (delivered to the main agent, not the subagent). Verify the log has every answer id exactly once and `agent-office answers` reports none held; record the results in `design.md` under an "Acceptance" heading; then mark the test page done (a `checks` page has no `closed` field, so set its `status`) so it doesn't look like live work
-- [ ] 5.3 Update `docs/roadmap.md` (M3 row: done; archived with M0) and the `README.md` status; verify both name M3 as done
-- [ ] 5.4 Verify `openspec validate add-wake-spike --strict` passes with the `session-wake` changes made on this branch (fallback removed, "Hook Delivery Points" matching D3, test names on its scenarios)
-- [ ] 5.5 Bring in `main` if M2 merged first (one merge commit), then archive both changes: `openspec archive add-wake-spike --yes` and `openspec archive add-claude-code-plugin --yes`; verify `openspec validate --all --strict` passes and `openspec/specs/` has `session-wake`, `session-tracking` and `claude-code-plugin`
-- [ ] 5.6 Commit "Archive M0 and M3"
+- [x] 5.3 Update `docs/roadmap.md` (M3 row: done; archived with M0) and the `README.md` status; verify both name M3 as done
+- [x] 5.4 Verify `openspec validate add-wake-spike --strict` passes with the `session-wake` changes made on this branch (fallback removed, "Hook Delivery Points" matching D3, test names on its scenarios)
+- [x] 5.5 Bring in `main` if M2 merged first (one merge commit), then archive both changes: `openspec archive add-wake-spike --yes` and `openspec archive add-claude-code-plugin --yes`; verify `openspec validate --all --strict` passes and `openspec/specs/` has `session-wake`, `session-tracking` and `claude-code-plugin`
+- [x] 5.6 Commit "Archive M0 and M3"
 
 ## Acceptance Commands
 

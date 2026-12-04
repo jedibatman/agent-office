@@ -2,7 +2,7 @@
 
 ## Context
 
-M1 stores pages and holds answers until the owning session claims them; `take` claims, prints and acks, and `wait` exits once something is held without taking it. Nothing in Claude Code calls them yet. M0's decision record [`docs/decisions/0001-wake-idle-session.md`](../../../docs/decisions/0001-wake-idle-session.md) found that all four hooks work the same in the Code tab and the terminal, that `CLAUDE_CODE_SESSION_ID` matches the hook's stdin `session_id`, that `/clear` gives a new session id, and chose the background `wait` (b) to wake an idle session (owner, 12/3/2026).
+M1 stores pages and holds answers until the owning session claims them; `take` claims, prints and acks, and `wait` exits once something is held without taking it. Nothing in Claude Code calls them yet. M0's decision record [`docs/decisions/0001-wake-idle-session.md`](../../../../docs/decisions/0001-wake-idle-session.md) found that all four hooks work the same in the Code tab and the terminal, that `CLAUDE_CODE_SESSION_ID` matches the hook's stdin `session_id`, that `/clear` gives a new session id, and chose the background `wait` (b) to wake an idle session (owner, 12/3/2026).
 
 Sources: the approved design's "Delivery to Claude Code" section, the roadmap's M3 section, decision 0001, the M1 specs in `openspec/specs/`, the plain-language reference `docs/reference/it-service-cli-and-agents.md` (Claude Code delivery and hook-only rules), Claude Code's hooks and plugin docs, and `add-wake-spike`'s `session-wake` delta, which this change implements and is archived with.
 
