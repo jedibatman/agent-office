@@ -8,9 +8,9 @@ Work each group test-first: write the failing tests, run them and expect FAIL, i
 
 Review tier: T0 (a merge with no new code).
 
-- [ ] 0.1 Verify `add-claude-code-plugin` is merged into `origin/main` and archived (`openspec/specs/claude-code-plugin/spec.md` exists there); if not, stop: this change waits for it
-- [ ] 0.2 Merge `origin/main` into `feat/add-page-delete` with one merge commit; verify `openspec validate add-page-delete --strict` and `openspec validate --all --strict` pass, and that the newest migration on `main` is `0002_session_turns.sql` (otherwise renumber this change's migration to follow it and say so in `design.md`)
-- [ ] 0.3 Run `cargo test --workspace`; expect PASS (baseline)
+- [x] 0.1 Verify `add-claude-code-plugin` is merged into `origin/main` and archived (`openspec/specs/claude-code-plugin/spec.md` exists there); if not, stop: this change waits for it
+- [x] 0.2 Merge `origin/main` into `feat/add-page-delete` with one merge commit; verify `openspec validate add-page-delete --strict` and `openspec validate --all --strict` pass, and that the newest migration on `main` is `0002_session_turns.sql` (otherwise renumber this change's migration to follow it and say so in `design.md`)
+- [x] 0.3 Run `cargo test --workspace`; expect PASS (baseline)
 
 ## 1. Store: Delete, Deleted Ids and the Event
 
