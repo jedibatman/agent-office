@@ -11,7 +11,7 @@ Six milestones, M0–M5. M0 (wake spike) is decided (it stays active until it is
 | M0 Wake spike | [`add-wake-spike`](../openspec/changes/add-wake-spike/) | Decided: (b) background `wait` ([0001](decisions/0001-wake-idle-session.md)); stays active until archived with M3 | None |
 | M1 Core service | [`add-core-service`](../openspec/changes/archive/2026-12-03-add-core-service/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | None |
 | M2 Browser UI | `add-browser-ui` | Not yet proposed (task plan due at start) | M1 |
-| M3 Claude Code plugin | `add-claude-code-plugin` | Not yet proposed (task plan due now that M0 is decided) | M0, M1 |
+| M3 Claude Code plugin | [`add-claude-code-plugin`](../openspec/changes/add-claude-code-plugin/) | Proposed; plan in review | M0, M1 |
 | M4 Unattended reopen, Stop and notifications | `add-unattended-reopen` | Not yet proposed (task plan due at start) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the unattended setting is in the UI); M3 (the run's own hooks) |
 | M5 Switch over | `switch-over` | Not yet proposed | M1–M4 |
 

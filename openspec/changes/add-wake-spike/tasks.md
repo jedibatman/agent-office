@@ -29,7 +29,7 @@ Review tier: T1 throughout (throwaway spike plus a decision record; no product c
 - [x] 5.2 Write `docs/decisions/0001-wake-idle-session.md` with a results table for each option and each place it was tried; verify every option (a), (b), (c) has a row for the Code tab and the terminal
 - [x] 5.3 Update M3 in `docs/roadmap.md` and the "Delivery to Claude Code" section of `docs/specs/2026-12-03-agent-office-design.md` to match the decision; verify both name the chosen option or the fallback
 - [x] 5.4 Delete `spikes/m0-wake/` in the same commit as the decision record; verify `spikes/m0-wake/` is absent at that commit
-- [ ] 5.5 Before archive, delete the requirement for the branch not chosen in `specs/session-wake/spec.md` (keep "Wake an Idle Open Session When a Mechanism Is Chosen" or "Honest Fallback When the Decision Names the Fallback", not both); verify `openspec validate add-wake-spike --strict` still passes
+- [x] 5.5 Before archive, delete the requirement for the branch not chosen in `specs/session-wake/spec.md` (keep "Wake an Idle Open Session When a Mechanism Is Chosen" or "Honest Fallback When the Decision Names the Fallback", not both); verify `openspec validate add-wake-spike --strict` still passes (done on the M3 plan branch: fallback removed and "Hook Delivery Points" updated to M3's design)
 
 ## Workflow Follow-Up
 

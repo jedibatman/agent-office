@@ -4,43 +4,48 @@
 
 M1 stores pages and holds answers until the owning session claims them; `take` claims, prints and acks, and `wait` exits once something is held without taking it. Nothing in Claude Code calls them yet. M0's decision record [`docs/decisions/0001-wake-idle-session.md`](../../../docs/decisions/0001-wake-idle-session.md) found that all four hooks work the same in the Code tab and the terminal, that `CLAUDE_CODE_SESSION_ID` matches the hook's stdin `session_id`, that `/clear` gives a new session id, and chose the background `wait` (b) to wake an idle session (owner, 12/3/2026).
 
-Sources: the approved design's "Delivery to Claude Code" section, the roadmap's M3 section, decision 0001, the M1 specs in `openspec/specs/`, and `add-wake-spike`'s `session-wake` delta, which this change implements.
+Sources: the approved design's "Delivery to Claude Code" section, the roadmap's M3 section, decision 0001, the M1 specs in `openspec/specs/`, the plain-language reference `docs/reference/it-service-cli-and-agents.md` (Claude Code delivery and hook-only rules), Claude Code's hooks and plugin docs, and `add-wake-spike`'s `session-wake` delta, which this change implements and is archived with.
 
 ## Goals / Non-Goals
 
-- **Goals:** deliver held answers through the four hooks; wake an idle open session through a background `wait`; record turn state and connected waits; a plugin and skill installable from the repo.
+- **Goals:** deliver held answers through UserPromptSubmit, PostToolUse and Stop; register sessions on SessionStart; wake an idle open session through a background `wait`; record turn state and connected waits; a plugin and skill installable from the repo.
 - **Non-goals:** the unattended reopen and its runner (M4); a user-wide install or removing It's add-on (M5); moving answers across `/clear` (owner decision below); interrupted-turn detection beyond the 30-minute rule.
 
 ## Global Constraints
 
 - Hook commands: exactly `agent-office hook session-start`, `agent-office hook user-prompt-submit`, `agent-office hook post-tool-use`, `agent-office hook stop`; `timeout` 10 (seconds) each; PostToolUse matcher `*`.
-- A hook always exits 0; on error, empty stdout and one stderr line. Its socket requests time out after 3 s.
-- Delivery text: at most 9,000 characters (Claude Code caps hook context at 10,000 and moves anything larger to a file that Claude isn't told to read). A hook claims at most 8 answers.
+- A hook always exits 0; on error or timeout, empty stdout and one stderr line. Each socket request times out after 3 s; the whole hook gives up after 8 s.
+- Delivery text: at most 9,000 characters. Claude Code caps hook context at 10,000 and moves anything larger to a file Claude isn't told to read; Stop's `reason` cap is undocumented, so the same cap applies (planner's call). A hook claims at most 8 answers.
 - First line: `agent-office: <n> answer(s) arrived. Each is separate; act on each id once.`; overflow line: `More answers are held: run agent-office take.`
-- Ack only after stdout is fully written and flushed; release on a write failure.
-- A turn with no hook for 30 minutes (1,800,000 ms) reads as idle.
+- Ack only after stdout is fully written and flushed; release on a write failure; release left-out answers before the write.
+- A hook with a non-empty stdin `agent_id` (inside a subagent) delivers nothing.
+- A turn with no hook for more than 30 minutes (`STALE_TURN_MS = 1_800_000`) reads as idle.
 - Hook event names on the socket: `session_start`, `user_prompt_submit`, `post_tool_use`, `stop_delivered`, `stop_idle`.
-- Session ids: M1's rule (1–128 of `[A-Za-z0-9_-]`, not starting with `-`). Folders and config dirs absolute.
+- Session ids: M1's rule (1–128 of `[A-Za-z0-9_-]`, not starting with `-`). Folders and config dirs absolute. Folder: `CLAUDE_PROJECT_DIR`, else stdin `cwd`, else the current directory.
+- Schema version 2 after this change.
+- `/events` keep-alive comment every 15 s.
 - Plugin name `agent-office`; marketplace name `agent-office`; plugin source `./plugin`.
 - Clean room: nothing from It's source, binary or repo. The skill's wording is our own.
 - No absolute local paths in code, docs, comments or commits. Commits unsigned.
 
 ## Review Focus
 
-1. **An answer delivered twice or lost** when a hook's stdout write fails, when the ack fails after the write, or when a hook and `take` (run by a woken agent) race for the same answers. The M1 claim/lease/ack fencing must carry through; tests cover each.
+1. **An answer delivered twice or lost** when a hook's stdout write fails, when the ack fails after the write, or when a hook and `take` (run by a woken agent) race for the same answers. M1's claim/lease/ack fencing carries through; each case has a test.
 2. **A Stop hook loop:** an agent that never starts a `wait`, or answers that keep arriving, must not block a stop forever. `stop_hook_active` true always ends the turn.
-3. **A hook that hangs or fails Claude Code** when the service is down, slow or holding a lock: the 3 s request timeout and exit-0 rule cover it.
-4. **Oversized delivery** pushed into a file Claude never reads: the 9,000-character cap and the release of what doesn't fit.
-5. **Wait count drift:** a dropped `/events` stream must decrement; a service restart starts at zero and a reconnecting `wait` counts again.
+3. **A hook that hangs or fails Claude Code** when the service is down, slow or holding a lock: the 3 s request timeout, the 8 s deadline and the exit-0 rule cover it (`hook_gives_up_within_8_s_on_slow_service`).
+4. **Answers swallowed by a subagent** through PostToolUse with matcher `*`: the `agent_id` rule.
+5. **Wait count drift:** a dropped `/events` stream must decrement (keep-alive makes the drop visible); a service restart starts at zero and a reconnecting `wait` counts again.
 
 ## File Structure
 
 - `crates/ao-core/src/migrations/0002_session_turns.sql`: adds `turn TEXT NOT NULL DEFAULT 'idle' CHECK (turn IN ('busy','idle'))` and `last_hook_ms INTEGER` to `sessions`.
-- `crates/ao-core/src/sessions.rs`: `Store::record_hook`, `Store::session_status`.
-- `crates/ao-core/tests/sessions.rs`.
-- `crates/agent-office/src/service/agent_api.rs`: the two session routes; `/events?session=`.
+- `crates/ao-core/src/sessions.rs`: `HookEvent`, `Turn`, `SessionStatus`, `Store::record_hook`, `Store::session_status`.
+- `crates/ao-core/tests/sessions.rs`; `crates/ao-core/tests/db.rs` updated for version 2.
 - `crates/agent-office/src/service/waiters.rs`: the in-memory connected-wait count.
-- `crates/agent-office/src/cli/hook.rs`: the `hook` command. `crates/agent-office/src/cli/take.rs`: the claim–write–ack sequence moved into a function the hook shares.
+- `crates/agent-office/src/service/agent_api.rs`: the two session routes; `/events?session=` with keep-alive.
+- `crates/agent-office/src/cli/client.rs`: `Client::with_timeout`, `Client::events_for`.
+- `crates/agent-office/src/cli/take.rs`: the claim–write–ack sequence as a shared function.
+- `crates/agent-office/src/cli/hook.rs`: the `hook` command.
 - `crates/agent-office/tests/hooks.rs`; additions to `tests/service.rs` and `tests/cli.rs`.
 - `plugin/.claude-plugin/plugin.json`, `plugin/hooks/hooks.json`, `plugin/skills/agent-office/SKILL.md`, `.claude-plugin/marketplace.json`.
 - `crates/agent-office/tests/plugin_files.rs`: checks the plugin files, the skill and the README.
@@ -49,37 +54,48 @@ Sources: the approved design's "Delivery to Claude Code" section, the roadmap's 
 
 ### D1. Session Tracking in the Store (Group 1)
 
-- Migration `0002` adds `turn` and `last_hook_ms` to `sessions` (both nullable-safe for rows M1 wrote at publish: `turn` defaults to `idle`, `last_hook_ms` NULL).
-- `record_hook` upserts in one transaction: on insert `first_seen_ms = last_seen_ms = now`; always sets `folder`, `config_dir`, `last_seen_ms`, `last_hook_ms` and `turn` per the event mapping in the spec.
-- `session_status` reads the row, the held count and whether any page has `session = id`; it applies the 30-minute rule at read time. `waiting` is not stored; the service fills it in.
+- Migration `0002` adds `turn` and `last_hook_ms` to `sessions`. M1 rows (written at publish) read `turn = 'idle'` and `last_hook_ms` NULL. The schema version becomes 2; M1's `db.rs` tests that assert version 1 and the `sessions` columns are updated (the scenario `open_creates_schema_v1` keeps its name).
+- `record_hook` upserts in one transaction: on insert `first_seen_ms = last_seen_ms = now`; always sets `folder`, `config_dir`, `last_seen_ms` and `last_hook_ms`; sets `turn` per the spec's mapping (`session_start` with `source = "compact"` leaves it).
+- `session_status` reads the row, the held count, and whether any `pages` row has `session_id = id`; it applies the stale-turn rule at read time. `waiting` is not stored; the service fills it in.
 
 **Interfaces (produces):**
 - `pub enum HookEvent { SessionStart, UserPromptSubmit, PostToolUse, StopDelivered, StopIdle }` with `HookEvent::parse(&str) -> Result<HookEvent, Error>` (snake_case names; anything else `InvalidData{path:"event"}`).
 - `pub enum Turn { Busy, Idle }` (serde lowercase).
 - `pub struct SessionStatus { pub id: SessionId, pub turn: Turn, pub last_hook_ms: Option<i64>, pub owns_pages: bool, pub held: usize }`.
-- `impl Store { pub fn record_hook(&self, id: &SessionId, folder: &Path, config_dir: &Path, event: HookEvent, now_ms: i64) -> Result<(), Error>; pub fn session_status(&self, id: &SessionId, now_ms: i64) -> Result<SessionStatus, Error> }` (`NotFound` for an unknown id; `InvalidData` for a bad id or relative path).
+- `impl Store { pub fn record_hook(&self, id: &SessionId, folder: &Path, config_dir: &Path, event: HookEvent, source: Option<&str>, now_ms: i64) -> Result<(), Error>; pub fn session_status(&self, id: &SessionId, now_ms: i64) -> Result<SessionStatus, Error> }` (`NotFound` for an unknown id; `InvalidData` for a bad id or relative path).
 - `pub const STALE_TURN_MS: i64 = 1_800_000;`
 
 ### D2. Socket Routes and Connected Waits (Group 2)
 
-- `POST /sessions/hook` body `{session, folder, config_dir, event}` → 204. `GET /sessions/{id}` → `{id, turn, last_hook_ms, owns_pages, held, waiting}`.
-- `Waiters` is an `Arc<Mutex<HashMap<String, usize>>>` in `AppState`. `/events?session=X` increments X when the stream starts and decrements in the stream's `Drop` guard, removing the key at zero. A bad `session` value gets 422 before the stream starts.
-- **Consumes:** D1's `record_hook`, `session_status`. **Produces:** the two routes; `GET /events?session=`.
+- `POST /sessions/hook` body `{session, folder, config_dir, event, source?}` → 204. `GET /sessions/{id}` → `{id, turn, last_hook_ms, owns_pages, held, waiting}`. Both are new requirements in `agent-socket-api` (ADDED, so they don't touch the "Socket Routes" requirement that M2 also modifies).
+- `Waiters` is an `Arc<Mutex<HashMap<String, usize>>>` in `AppState`. `/events?session=X` checks X (422 before the stream starts), increments X, and decrements in a guard dropped with the stream, removing the key at zero. The stream uses `Sse::keep_alive` with a 15 s interval so a closed client is noticed.
+- **Consumes:** D1. **Produces:** the two routes; `GET /events?session=`.
 
-### D3. Hook Command (Group 3)
+### D3. Hook Command and Wait Session (Group 3)
 
-- `agent-office hook <EVENT>` (clap value enum, kebab-case). Reads all of stdin; parses `session_id`, `cwd`, `stop_hook_active` (default false). Uses a `Client` with a 3 s timeout. Every error path ends in `warn(...)` and exit 0 with nothing on stdout.
-- **Delivery:** `take.rs` gains `pub async fn claim_write_ack(client, session, max, render: impl FnOnce(&[Value]) -> Rendered, out: &mut impl Write) -> Result<Delivered, CliError>`; `take` uses it with its JSON-lines renderer, the hook with its envelope renderer. The hook renderer adds answer lines in claim order while the text stays within 9,000 characters, then appends the overflow line if any were left out; left-out answers are released before the write; an answer whose line alone exceeds the cap is released and named by id in the overflow line.
-- **Per event:** SessionStart records `session_start`, reads status, and prints context only when `owns_pages || held > 0`. UserPromptSubmit and PostToolUse record their event, then deliver. Stop follows the spec's four steps; step 3 reads `owns_pages` and `waiting` from `GET /sessions/{id}`.
-- **Hook order of calls:** record the event first (so turn state is right even if delivery fails), then deliver, then (Stop only) record `stop_delivered` or `stop_idle`.
-- `wait` passes `?session=` on `/events` (`Client::events_for(session)`).
-- **Consumes:** D2 routes, M1 claim/ack/release. **Produces:** the `hook` subcommand; `claim_write_ack`.
+- **Client:** `Client::with_timeout(self, Duration) -> Self` sets the per-request timeout (the hook uses 3 s; other commands keep 10 s). `Client::events_for(&self, session: &str) -> Result<Events, CliError>` opens `/events?session=`; `wait` uses it for its first subscribe and every reconnect.
+- **Shared delivery in `take.rs`:**
+  ```rust
+  pub struct Rendered { pub bytes: Vec<u8>, pub included: Vec<AnswerId> }
+  pub struct Delivered { pub taken: Vec<AnswerId>, pub ack_failed: bool }
+  pub async fn claim_write_ack<W: Write + Send + 'static>(
+      client: &Client, session: &str, max: usize,
+      render: impl FnOnce(&[Claimed]) -> Rendered, out: W,
+  ) -> Result<Delivered, CliError>
+  ```
+  It claims; calls `render`; releases claimed answers not in `included`; writes `bytes` with M1's `write_while_renewing` (renewing every 10 s); acks `included`; on a write failure releases `included`. `take` uses it with its JSON-lines renderer, so the cli spec's Take Command is unchanged.
+- **Hook renderer:** adds answer lines in claim order while the text stays within 9,000 characters, then appends the overflow line if anything was left out; an answer whose line alone exceeds the cap is left out and named by id.
+- **Hook flow:** `agent-office hook <EVENT>` (clap value enum, kebab-case) reads all stdin and parses `session_id`, `cwd`, `source`, `stop_hook_active` (default false) and `agent_id`. The whole run is wrapped in `tokio::time::timeout(8 s)`; every error or timeout ends in `warn(...)` and exit 0 with nothing on stdout.
+  - SessionStart: record `session_start` with `source`; read status; print context only when `owns_pages || held > 0`.
+  - UserPromptSubmit, PostToolUse: record the event; if `agent_id` is set, stop; else deliver.
+  - Stop: decide per the spec, then record only the final event (`stop_idle` or `stop_delivered`). With `agent_id` set, record `stop_idle` and print nothing.
+- **Consumes:** D2 routes, M1 claim/renew/ack/release. **Produces:** the `hook` subcommand; `claim_write_ack`; `Client::with_timeout`; `Client::events_for`.
 
 ### D4. Plugin, Skill and Install (Group 4)
 
 - `plugin/hooks/hooks.json` uses Claude Code's plugin hooks format with `{"type":"command","command":"agent-office hook <event>","timeout":10}`. The CLI must be on PATH (M1's install links it into `~/.local/bin`).
-- The skill is written fresh from the M1 specs (page types and shapes from `openspec/specs/page-store/spec.md`, CLI from `openspec/specs/cli/spec.md`) and the rules in the spec delta. Short main file; no copied text from It.
-- **Install (owner decision 12/3/2026):** project scope in one test folder until M5: `claude plugin marketplace add <path to repo>` then `claude plugin install agent-office@agent-office --scope project`, run in the test folder. M5 does the user-wide install.
+- The skill is written fresh from the M1 specs (page types and shapes from `openspec/specs/page-store/spec.md`, commands from `openspec/specs/cli/spec.md`) and the rules in the spec delta. Short main file; no text from It.
+- **Install (owner decision 12/3/2026):** project scope in one test folder until M5: `claude plugin marketplace add <path to repo>`, then `claude plugin install agent-office@agent-office --scope project`, run in the test folder. M5 does the user-wide install.
 
 ### D5. Owner Decisions (12/3/2026)
 
@@ -90,15 +106,17 @@ Sources: the approved design's "Delivery to Claude Code" section, the roadmap's 
 ### Settled by the Planner
 
 - Hooks run a CLI subcommand rather than scripts, so the plugin has no runtime of its own.
-- The Stop-hook wait nudge applies only to sessions that own a page, so sessions that never use agent-office are untouched.
-- SessionStart takes nothing: a resumed session gets its answers at the next prompt or tool use, where the agent can act on them.
+- The Stop wait nudge applies only to sessions that own a page, so sessions that never use agent-office are untouched. It re-reads the status after 500 ms so a `wait` started just before the stop isn't doubled.
+- SessionStart takes nothing: a resumed session gets its answers at the next prompt or tool use, where the agent can act on them. The `session-wake` "Hook Delivery Points" requirement is updated to match.
+- The 3 s request timeout, the 8 s deadline, the 8-answer claim and the 9,000-character cap on Stop's `reason`.
 - Turn state is recorded now for M4's guards; nothing in M3 acts on it except reporting.
 
 ## Risks / Trade-offs
 
 - Waking when a background task ends is documented only for `-p`; it works in the Code tab today (decision 0001). If it stops, the hooks still deliver on the next message or turn.
 - The Stop nudge spends one extra model turn when a session owns pages but has no wait. It runs at most once per stop because of `stop_hook_active`.
-- M2 (`feat/add-browser-ui`) also changes `cli/take.rs`, `service/agent_api.rs` and `tests/common/mod.rs`. Whichever branch merges second brings `main` in with one merge commit and resolves there.
+- The `agent_id` field marks a subagent per Claude Code's hooks docs; acceptance step 5.2 checks it in a real session.
+- **Overlap with M2** (`feat/add-browser-ui`, in flight): it also changes `cli/take.rs`, `cli/mod.rs` (a new `CliError::Launch`), `service/agent_api.rs`, `service/mod.rs`, `tests/common/mod.rs`, `tests/cli.rs` and `tests/service.rs`. Whichever branch merges second brings `main` in with one merge commit and resolves there. In specs, M2 MODIFIES "Socket Routes"; this change only ADDS requirements to `agent-socket-api`, so the two deltas don't collide.
 
 ## Migration Plan
 
@@ -112,3 +130,4 @@ None.
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| 1 | Fresh plan reviewer | 8: schema-version spec and tests; SessionStart vs session-wake; tests without scenarios; hook could outrun its timeout; `claim_write_ack` lost renewals; PostToolUse inside subagents; spec collision with M2; skill test too weak | MODIFIED `service-lifecycle` for version 2; session-wake "Hook Delivery Points" updated and fallback removed; a scenario for every test; 3 s per request plus 8 s deadline with a test; new `claim_write_ack` signature; `agent_id` rule; socket changes now ADDED; skill test checks every rule. Minor: Stop order clarified, nudge re-read, keep-alive, compaction keeps the turn, `CLAUDE_PROJECT_DIR`, planner calls marked, column name, ack-failure test method, acceptance logs ids, group 4 is T2, roadmap row |

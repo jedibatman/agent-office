@@ -7,7 +7,7 @@ The Claude Code side of agent-office: the `agent-office hook` command that each 
 ## ADDED Requirements
 
 ### Requirement: Hook Command Never Fails a Turn
-`agent-office hook <event>`, with `<event>` one of `session-start`, `user-prompt-submit`, `post-tool-use` and `stop`, SHALL read the hook's JSON from stdin and always exit 0. Its socket requests SHALL time out after 3 s. On any error (service down, bad stdin, bad session id, timeout) it SHALL write nothing to stdout and one line to stderr.
+`agent-office hook <event>`, with `<event>` one of `session-start`, `user-prompt-submit`, `post-tool-use` and `stop`, SHALL read the hook's JSON from stdin and always exit 0. On any error (service down, bad stdin, bad session id) it SHALL write nothing to stdout and one line to stderr.
 
 #### Scenario: Service down (`hook_fails_open_when_service_down`)
 - **WHEN** a hook runs and no service is listening
@@ -17,12 +17,23 @@ The Claude Code side of agent-office: the `agent-office hook` command that each 
 - **WHEN** a hook gets stdin that isn't JSON
 - **THEN** it exits 0 with empty stdout and sends nothing
 
+### Requirement: Hook Finishes Within Its Time
+Each socket request a hook makes SHALL time out after 3 s, and the whole hook SHALL give up after 8 s, under the plugin's 10 s hook timeout. A hook that gives up SHALL exit 0 with empty stdout; any answer it had claimed but not acked returns to Held when its lease expires.
+
+#### Scenario: Slow service (`hook_gives_up_within_8_s_on_slow_service`)
+- **WHEN** the store is held busy for 20 s and `hook post-tool-use` runs
+- **THEN** it exits 0 with empty stdout in under 9 s
+
 ### Requirement: Hook Context Sources
-The hook's session SHALL come from stdin `session_id`, else `CLAUDE_CODE_SESSION_ID`; its folder from stdin `cwd`, else the current directory; its config dir as the other commands find it.
+The hook's session SHALL come from stdin `session_id`, else `CLAUDE_CODE_SESSION_ID`. Its folder SHALL be `CLAUDE_PROJECT_DIR` (the project root where the session started), else stdin `cwd`, else the current directory. Its config dir SHALL be found as the other commands find it.
 
 #### Scenario: Session from stdin wins (`hook_prefers_stdin_session_id`)
 - **WHEN** stdin `session_id` and `CLAUDE_CODE_SESSION_ID` differ
 - **THEN** the hook records and delivers for the stdin `session_id`
+
+#### Scenario: Project folder wins (`hook_records_project_dir_as_folder`)
+- **WHEN** `CLAUDE_PROJECT_DIR` is set and stdin `cwd` is a subfolder of it
+- **THEN** the session's recorded folder is `CLAUDE_PROJECT_DIR`
 
 ### Requirement: Delivery Text
 Delivered answers SHALL be one text: a first line `agent-office: <n> answer(s) arrived. Each is separate; act on each id once.` and then one JSON line per answer, in the same format `take` prints. PostToolUse and UserPromptSubmit SHALL return it as `{"hookSpecificOutput": {"hookEventName", "additionalContext"}}`; Stop SHALL return `{"decision": "block", "reason": <text>}`.
@@ -35,6 +46,13 @@ Delivered answers SHALL be one text: a first line `agent-office: <n> answer(s) a
 - **WHEN** an answer is held and `hook user-prompt-submit` runs
 - **THEN** stdout carries the answer as `additionalContext` with `hookEventName: "UserPromptSubmit"`, and the answer is Taken
 
+### Requirement: Subagents Get No Answers
+A PostToolUse or Stop hook whose stdin carries a non-empty `agent_id` (it fired inside a subagent) SHALL record the event and deliver nothing, so answers reach the main agent.
+
+#### Scenario: Tool call inside a subagent (`post_tool_use_in_subagent_delivers_nothing`)
+- **WHEN** an answer is held and `hook post-tool-use` runs with `agent_id` set
+- **THEN** stdout is empty and the answer is still Held
+
 ### Requirement: Ack Only After the Output Is Written
 A hook SHALL claim, write and flush its whole stdout, and only then ack. If the write fails it SHALL release the claimed answers. If the ack fails after the write, it SHALL still exit 0.
 
@@ -42,8 +60,16 @@ A hook SHALL claim, write and flush its whole stdout, and only then ack. If the 
 - **WHEN** a hook has claimed answers and cannot write because stdout is closed
 - **THEN** the answers are Held again
 
+#### Scenario: Ack fails after the write (`hook_exits_0_when_ack_fails`)
+- **WHEN** a hook has written its output and the service stops before the ack
+- **THEN** it exits 0
+
+#### Scenario: Hook and take at once (`hook_and_take_race_delivers_each_answer_once`)
+- **WHEN** a hook and `agent-office take` run at the same time against eight held answers
+- **THEN** every answer id appears exactly once across both outputs
+
 ### Requirement: Delivery Fits Claude Code's Limit
-The delivery text SHALL be at most 9,000 characters, under Claude Code's 10,000-character cap on hook context. A hook SHALL claim at most 8 answers; answers that don't fit SHALL be released, and the text SHALL end with the line `More answers are held: run agent-office take.` An answer that doesn't fit even alone SHALL be released and named by id on that line instead.
+The delivery text SHALL be at most 9,000 characters, under Claude Code's documented 10,000-character cap on hook context (the planner applies the same cap to Stop's `reason`, whose cap is undocumented). A hook SHALL claim at most 8 answers; answers that don't fit SHALL be released before the write, and the text SHALL end with the line `More answers are held: run agent-office take.` An answer that doesn't fit even alone SHALL be released and named by id on that line.
 
 #### Scenario: Too many to fit (`hook_caps_output_and_releases_rest`)
 - **WHEN** eight answers of 3,000 characters each are held and `hook post-tool-use` runs
@@ -54,18 +80,18 @@ The delivery text SHALL be at most 9,000 characters, under Claude Code's 10,000-
 - **THEN** the text names its id and says to run `agent-office take`, and the answer is still Held
 
 ### Requirement: SessionStart Registers Without Taking
-`hook session-start` SHALL record `session_start` and take nothing. When the session owns pages or has answers held, it SHALL return `additionalContext` saying how many answers are held and that the agent should keep `agent-office wait` running in the background; otherwise it SHALL print nothing.
+`hook session-start` SHALL record `session_start` (with stdin `source`) and take nothing. When the session owns pages or has answers held, it SHALL return `additionalContext` saying how many answers are held and that the agent should keep `agent-office wait` running in the background; otherwise it SHALL print nothing.
 
 #### Scenario: Resumed session with held answers (`session_start_records_and_takes_nothing`)
 - **WHEN** a session with one answer held starts
 - **THEN** its turn is idle, the context says one answer is held and names the background wait, and the answer is still Held
 
-### Requirement: Stop Hook Rules
-`hook stop` SHALL act in this order:
-1. If stdin `stop_hook_active` is true: record `stop_idle` and print nothing.
-2. If answers are held: deliver them with `decision: "block"` and record `stop_delivered`.
-3. If the session owns pages and no `wait` is connected for it: block with a reason telling the agent to start `agent-office wait` in the background and then end its turn, and record `stop_delivered`.
-4. Otherwise: record `stop_idle` and print nothing.
+#### Scenario: Brand-new session (`session_start_prints_nothing_for_new_session`)
+- **WHEN** a session that owns no page and has nothing held starts
+- **THEN** stdout is empty and the session is registered
+
+### Requirement: Stop Delivers or Ends the Turn
+`hook stop` SHALL record only its final event. If stdin `stop_hook_active` is true, it SHALL record `stop_idle` and print nothing. Otherwise it SHALL claim held answers; if any come back, it SHALL deliver them with `decision: "block"` and record `stop_delivered`. If none come back and no wait nudge applies, it SHALL record `stop_idle` and print nothing.
 
 #### Scenario: Held answers keep the turn going (`stop_blocks_with_held_answers`)
 - **WHEN** an answer is held and `hook stop` runs with `stop_hook_active: false`
@@ -74,6 +100,9 @@ The delivery text SHALL be at most 9,000 characters, under Claude Code's 10,000-
 #### Scenario: Never blocks twice in a row (`stop_does_not_block_twice`)
 - **WHEN** an answer is held and `hook stop` runs with `stop_hook_active: true`
 - **THEN** it prints nothing, the answer is still Held, and the turn is idle
+
+### Requirement: Stop Nudges a Background Wait
+When `hook stop` claimed nothing and the session owns pages with no `wait` connected, it SHALL read the status again after 500 ms; if still none is connected, it SHALL block with a reason telling the agent to start `agent-office wait` in the background and then end its turn, and record `stop_delivered`.
 
 #### Scenario: No wait connected (`stop_nudges_wait_when_none_connected`)
 - **WHEN** a session owns a page, nothing is held, no `wait` is connected, and `hook stop` runs
@@ -106,15 +135,15 @@ The skill SHALL have YAML front matter with `name: agent-office` and a `descript
 - **THEN** it has the front matter and names every page type the store accepts
 
 ### Requirement: Skill States the Answer Rules
-The skill SHALL state: act on an answer only when its version matches the page's current version, and once per answer id; for anything consequential, act only on person-made answers (`by_person: true`); never put secrets or local absolute paths on a page; patch only your own Work row; keep `agent-office wait` running in the background while you own pages, and when it exits run `agent-office take`, act, and start the wait again before ending the turn.
+The skill SHALL state: act on an answer only when its version matches the page's current version, and once per answer id; for anything consequential, act only on person-made answers (`by_person: true`); never put secrets or local paths on a page; patch only your own Work row; keep `agent-office wait` running in the background while you own pages, and when it exits run `agent-office take`, act, and start the wait again before ending the turn.
 
 #### Scenario: Skill states each rule (`skill_states_required_rules`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
-- **THEN** it contains `by_person`, `agent-office wait`, `run_in_background` and `agent-office take`
+- **THEN** it contains each of `current version`, `once per answer id`, `by_person`, `secrets`, `local paths`, `your own Work row`, `agent-office wait`, `run_in_background` and `agent-office take`
 
 ### Requirement: Project-Scope Install During M3
-Until M5, the plugin SHALL be installed only at project scope in a test folder (owner decision 12/3/2026). The README SHALL give the commands: `claude plugin marketplace add <repo>` and `claude plugin install agent-office@agent-office --scope project`, run in that folder.
+Until M5, the plugin SHALL be installed only at project scope in a test folder (owner decision 12/3/2026). The README SHALL give the commands, run in that folder: `claude plugin marketplace add <repo>` and `claude plugin install agent-office@agent-office --scope project`.
 
 #### Scenario: README install steps (`readme_gives_project_scope_install`)
 - **WHEN** a test reads `README.md`
-- **THEN** it contains `--scope project`
+- **THEN** it contains `claude plugin install agent-office@agent-office --scope project`
