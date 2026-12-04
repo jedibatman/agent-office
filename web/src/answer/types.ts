@@ -1,0 +1,24 @@
+// What you have staged on a page before Submit, and which items a new
+// version marked. Item keys: `q:<question id>`, `a:<ask id>`, `d:<draft id>`
+// and `s:<section index>`; `page` is the page as a whole (its note, a plan's
+// verdict).
+
+export interface Staged {
+  /** The version the choices were made on. */
+  version: number
+  /** Item key to the fingerprint of the item as shown. */
+  prints: Record<string, string>
+  /** `q:` key to the picked option id; `a:` key to the picked choice. */
+  values: Record<string, string>
+  /** `q:` key to Other text. A key here means Other is picked, even with empty text. */
+  other: Record<string, string>
+  /** `page`, `a:` or `d:` key to a note. */
+  notes: Record<string, string>
+  /** `page` to a plan verdict (`approve`, `changes`); `d:` key to a draft verdict (`approve`, `change`, `skip`). */
+  verdicts: Record<string, string>
+  /** `d:` key to edited text and `base`, the agent text the edit started from. */
+  drafts: Record<string, { text: string; base: string }>
+}
+
+/** Item key to how a new version changed it. */
+export type Marks = Record<string, 'new' | 'changed'>

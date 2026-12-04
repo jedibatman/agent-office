@@ -72,10 +72,9 @@ describe('Markdown', () => {
     expect(w.text()).toContain('<b>bold</b>')
     expect(w.text()).toContain('<img src=x onerror=alert(1)>')
     expect(w.text()).toContain('<div onclick="x()">block <script>alert(1)</script></div>')
-    for (const tag of ['b', 'img', 'div div', 'script']) {
-      expect(w.find(tag).exists()).toBe(false)
+    for (const selector of ['b', 'img', '.md div', 'script', '[onerror]', '[onclick]']) {
+      expect(w.find(selector).exists()).toBe(false)
     }
-    expect(w.html()).not.toContain('onerror=')
     expect(w.html()).not.toContain('<script')
   })
 

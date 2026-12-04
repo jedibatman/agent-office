@@ -39,6 +39,7 @@ const main = (page: Page) => page.locator('main')
 async function occurrences(page: Page, text: string): Promise<number> {
   return ((await main(page).textContent()) ?? '').split(text).length - 1
 }
+const named = (page: Page, name: string) => page.getByRole('heading', { name, exact: true })
 const heading = (page: Page, name: string) => main(page).getByRole('heading', { name, exact: true })
 
 test('each_page_type_renders_from_fixture', async ({ page }) => {
@@ -53,7 +54,7 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   // option and the note box (both defaults), Answer by, the item link.
   await expect(page.getByRole('heading', { level: 1, name: 'How Should Lab-03 Get Its Secrets?' })).toBeVisible()
   await expect(main(page).getByRole('link', { name: 'Lab-03 bring-up' })).toHaveAttribute('href', 'https://example.com/')
-  await expect(main(page).getByText('For', { exact: true })).toBeVisible()
+  await expect(main(page).locator('.item')).toHaveText('For Lab-03 bring-up')
   await expect(main(page).getByText('Answer by 12/9/2026')).toBeVisible()
   await expect(main(page).getByText('Two choices block the plan.')).toBeVisible()
   await expect(heading(page, 'Secret Source')).toBeVisible()
@@ -97,7 +98,7 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   await expect(main(page).locator('strong', { hasText: '302' })).toBeVisible()
   await expect(main(page).getByText('Staging stays on the private network')).toBeVisible()
   await expect(heading(page, 'Other Decisions')).toHaveCount(0)
-  const gate = main(page).locator('section', { has: heading(page, '1. Gate the Ingress') })
+  const gate = main(page).locator('section', { has: named(page, '1. Gate the Ingress') })
   await expect(gate.getByRole('radio', { name: 'Ingress Annotation' })).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Approve Plan' })).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Request Changes' })).toBeVisible()
@@ -119,7 +120,7 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   await expect(page.getByRole('radio', { name: 'Skip', exact: true })).toHaveCount(2)
   await expect(heading(page, 'Open the PR As')).toBeVisible()
   await expect(page.getByRole('radio', { name: 'I\'ll Send It Myself' })).toBeVisible()
-  const pr = main(page).locator('section', { has: heading(page, 'Lower Trace Sampling on Lab-02') })
+  const pr = main(page).locator('section', { has: named(page, 'Lower Trace Sampling on Lab-02') })
   await pr.getByRole('button', { name: 'Edit Text' }).click()
   const editor = pr.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' })
   await editor.fill('Shorter.')
@@ -143,7 +144,7 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   // Work: Waiting on You, In Progress and Done, with the Stale tag (staleHours 48).
   await page.goto(`${svc.origin}/pages/fx-work`)
   await expect(page.getByRole('heading', { level: 1, name: 'Work Status' })).toBeVisible()
-  const section = (name: string) => main(page).locator('section', { has: heading(page, name) })
+  const section = (name: string) => main(page).locator('section', { has: named(page, name) })
   await expect(section('Waiting on You').locator('.work-name')).toHaveText(['Visitor sign-in rollout'])
   await expect(section('In Progress').locator('.work-name')).toHaveText(['Lab-02 trace sampling', 'Retire CloudConsole'])
   await expect(section('Done').locator('.work-name')).toHaveText(['PTP grandmaster start gate'])
@@ -184,8 +185,9 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(hostile)
   await expect(page.getByRole('radio', { name: hostile })).toBeVisible()
-  // Title, item, summary, question, why, option name, its summary, pro, con and cost all show the text as typed.
-  expect(await occurrences(page, hostile)).toBe(10)
+  // Title, item, summary, question (and its fieldset legend), why, option
+  // name, its summary, pro, con and cost all show the text as typed.
+  expect(await occurrences(page, hostile)).toBe(11)
   await expect(main(page).locator('img, script, iframe, object, embed, svg')).toHaveCount(0)
 
   await page.goto(`${svc.origin}/pages/hostile-checks`)

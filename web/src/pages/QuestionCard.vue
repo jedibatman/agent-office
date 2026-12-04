@@ -1,0 +1,84 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { Staged } from '../answer/types'
+import { Markdown } from '../text/Markdown'
+import MarkTag from './MarkTag.vue'
+import type { Question } from './shapes'
+import { pick, pickOther, questionKey, setOther } from './stage'
+
+// One question: option cards (pros, cons, cost, Recommended) and Other with its text box.
+const props = defineProps<{ question: Question; staged: Staged; mark?: 'new' | 'changed'; closed: boolean }>()
+const emit = defineEmits<{ stage: [s: Staged] }>()
+
+const key = computed(() => questionKey(props.question.id))
+const otherPicked = computed(() => Object.hasOwn(props.staged.other, key.value))
+
+function choose(optionId: string): void {
+  emit('stage', pick(props.staged, key.value, optionId))
+}
+
+function chooseOther(): void {
+  emit('stage', pickOther(props.staged, key.value))
+}
+
+function typeOther(e: Event): void {
+  emit('stage', setOther(props.staged, key.value, (e.target as HTMLTextAreaElement).value))
+}
+</script>
+
+<template>
+  <section class="card question" :class="mark ? `mark-${mark}` : undefined">
+    <div class="card-head">
+      <h3>{{ question.title }}</h3>
+      <span v-if="question.optional" class="tag">Optional</span>
+      <MarkTag :mark="mark" />
+    </div>
+    <Markdown v-if="question.why" class="why" :text="question.why" />
+    <fieldset class="choices" :disabled="closed">
+      <legend class="sr-only">{{ question.title }}</legend>
+      <div
+        v-for="o in question.options"
+        :key="o.id"
+        class="option"
+        :class="{ picked: staged.values[key] === o.id }"
+      >
+        <div class="option-head">
+          <label class="option-label">
+            <input type="radio" :name="key" :checked="staged.values[key] === o.id" @change="choose(o.id)" />
+            <span class="option-name">{{ o.name }}</span>
+          </label>
+          <span v-if="o.recommended" class="tag recommended">Recommended</span>
+        </div>
+        <Markdown v-if="o.summary" :text="o.summary" />
+        <div v-if="o.pros.length > 0 || o.cons.length > 0" class="pros-cons">
+          <div v-if="o.pros.length > 0" class="pros">
+            <p class="field-label">Pros</p>
+            <ul>
+              <li v-for="(p, i) in o.pros" :key="i">{{ p }}</li>
+            </ul>
+          </div>
+          <div v-if="o.cons.length > 0" class="cons">
+            <p class="field-label">Cons</p>
+            <ul>
+              <li v-for="(c, i) in o.cons" :key="i">{{ c }}</li>
+            </ul>
+          </div>
+        </div>
+        <p v-if="o.cost" class="cost"><span class="field-label">Cost</span> {{ o.cost }}</p>
+      </div>
+      <div v-if="question.other" class="option other" :class="{ picked: otherPicked }">
+        <label class="option-label">
+          <input type="radio" :name="key" :checked="otherPicked" @change="chooseOther" />
+          <span class="option-name">Other</span>
+        </label>
+        <textarea
+          v-if="otherPicked"
+          :aria-label="`Other answer for ${question.title}`"
+          :value="staged.other[key]"
+          rows="2"
+          @input="typeOther"
+        ></textarea>
+      </div>
+    </fieldset>
+  </section>
+</template>

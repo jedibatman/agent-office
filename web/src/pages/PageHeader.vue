@@ -1,0 +1,27 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { Markdown } from '../text/Markdown'
+import { SafeLink } from '../text/SafeLink'
+import { shortDate } from '../text/format'
+import type { PageWithAnswers } from '../types'
+import { commonData, questionState } from './defaults'
+
+// Title, the item it's for, Answer by, closed, status and summary: what every page shows.
+const props = defineProps<{ page: PageWithAnswers }>()
+
+const data = computed(() => commonData(props.page.data))
+const state = computed(() => questionState(props.page.state))
+</script>
+
+<template>
+  <header class="page-head">
+    <h1>{{ page.title }}</h1>
+    <p v-if="data.item || data.expires || state.closed" class="meta">
+      <span v-if="state.closed" class="tag closed">Closed</span>
+      <span v-if="data.item" class="item">For <SafeLink :href="data.item.url">{{ data.item.name }}</SafeLink></span>
+      <span v-if="data.expires" class="expires">Answer by {{ shortDate(data.expires) }}</span>
+    </p>
+    <p v-if="state.status" class="status">{{ state.status }}</p>
+    <Markdown v-if="data.summary" class="summary" :text="data.summary" />
+  </header>
+</template>

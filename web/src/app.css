@@ -106,3 +106,311 @@ a:hover {
   border-radius: 0.25rem;
   background: var(--tag-bg);
 }
+
+/* Pages */
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.page-head h1 {
+  margin: 0.5rem 0 0.25rem;
+  overflow-wrap: anywhere;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+}
+
+.status {
+  margin: 0.25rem 0;
+  font-style: italic;
+}
+
+.card {
+  margin: 1rem 0;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  overflow-wrap: anywhere;
+}
+
+.card .card {
+  margin: 0.75rem 0;
+}
+
+.card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.card-head h2,
+.card-head h3 {
+  margin: 0.25rem 0;
+}
+
+.mark-new,
+.mark-changed {
+  border-color: var(--accent);
+}
+
+.tag.mark,
+.tag.recommended {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.tag.closed,
+.tag.stale {
+  background: var(--muted);
+  color: var(--bg);
+}
+
+.field-label {
+  margin: 0.5rem 0 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.choices {
+  margin: 0.5rem 0;
+  padding: 0;
+  border: 0;
+}
+
+.choices.inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.option {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+.option.picked,
+.choice.picked {
+  border-color: var(--accent);
+}
+
+.option-head {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.option-label,
+.choice {
+  cursor: pointer;
+}
+
+.option-name {
+  font-weight: 600;
+}
+
+.choice {
+  padding: 0.25rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+}
+
+fieldset:disabled .option-label,
+fieldset:disabled .choice {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.pros-cons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1.5rem;
+}
+
+.pros-cons ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.cost {
+  margin: 0.25rem 0;
+}
+
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0.25rem 0;
+  font: inherit;
+}
+
+.plan-section {
+  margin: 1.5rem 0;
+}
+
+.draft-text.plain {
+  white-space: pre-wrap;
+}
+
+.draft-text {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.4rem;
+  background: var(--tag-bg);
+}
+
+.draft-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.counter {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.counter.over {
+  color: #c62828;
+  font-weight: 600;
+}
+
+.pass-count {
+  margin: 0 0 0.5rem;
+  font-weight: 600;
+}
+
+.steps {
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
+.step {
+  margin: 0.4rem 0;
+}
+
+.step-name {
+  margin-left: 0.5rem;
+}
+
+.step.state-pass .step-state {
+  background: #2e7d32;
+  color: #fff;
+}
+
+.step.state-fail .step-state {
+  background: #c62828;
+  color: #fff;
+}
+
+.step.state-running .step-state {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.work-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.work-name {
+  font-weight: 600;
+}
+
+.result-rows {
+  padding-left: 1.2rem;
+}
+
+.submit-row {
+  margin: 1.5rem 0;
+}
+
+button {
+  padding: 0.35rem 0.9rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--bg);
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+/* Markdown fields */
+
+.md > :first-child {
+  margin-top: 0;
+}
+
+.md > :last-child {
+  margin-bottom: 0;
+}
+
+.md pre {
+  padding: 0.5rem 0.75rem;
+  overflow-x: auto;
+  border-radius: 0.4rem;
+  background: var(--tag-bg);
+}
+
+.md code {
+  font-size: 0.9em;
+}
+
+.md blockquote {
+  margin: 0.5rem 0;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+
+.md table {
+  border-collapse: collapse;
+}
+
+.md th,
+.md td {
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--line);
+}
+
+.md .align-left {
+  text-align: left;
+}
+
+.md .align-center {
+  text-align: center;
+}
+
+.md .align-right {
+  text-align: right;
+}
+
+.md .md-raw {
+  white-space: pre-wrap;
+}
