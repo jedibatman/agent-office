@@ -19,7 +19,7 @@ import {
   stagedKey,
 } from '../answer/staged'
 import type { Marks, Staged } from '../answer/types'
-import { ApiError, api, stopRun } from '../api'
+import { ApiError, stopRun } from '../api'
 import { usePage } from '../live'
 import Checks from '../pages/Checks.vue'
 import Decisions from '../pages/Decisions.vue'
@@ -31,10 +31,11 @@ import Plan from '../pages/Plan.vue'
 import ResultBox from '../pages/ResultBox.vue'
 import RunBanner from '../pages/RunBanner.vue'
 import Work from '../pages/Work.vue'
+import { deleteFailureLine, deletePage } from '../pages/deletePage'
 import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
 import { HEADER } from '../pages/stage'
 import ReportView from '../report/ReportView.vue'
-import type { DeletedPage, PageType } from '../types'
+import type { PageType } from '../types'
 
 const route = useRoute()
 const router = useRouter()
@@ -394,24 +395,23 @@ function openDelete(): void {
  * meanwhile is refused: the page is read again, and the confirm step shows
  * the new count.
  */
-async function deletePage(heldShown: number): Promise<void> {
+async function confirmDelete(heldShown: number): Promise<void> {
   const p = page.value
   if (!p || deleting.value) return
   const pageId = p.id
   deleting.value = true
   deleteProblem.value = ''
   try {
-    await api<DeletedPage>('DELETE', `/api/pages/${encodeURIComponent(pageId)}`, { held_shown: heldShown })
-    clearStaged(pageId)
-    if (!disposed && id.value === pageId) await router.push({ name: 'list' })
-  } catch (e) {
+    const out = await deletePage(pageId, heldShown)
+    if (out.ok) {
+      if (!disposed && id.value === pageId) await router.push({ name: 'list' })
+      return
+    }
     if (disposed || id.value !== pageId) return
-    const code = e instanceof ApiError ? e.code : 'network'
+    const line = deleteFailureLine(out.code)
     // A changed count, or a page already gone: reading it again shows which.
-    if (code === 'answers_pending' || code === 'not_found') await reload()
-    // With no reply, the delete may have happened; a later read shows which.
-    else if (code === 'network') deleteProblem.value = "The delete may not have gone through. Try again in a moment."
-    else deleteProblem.value = `The page wasn't deleted (${code}).`
+    if (line === undefined) await reload()
+    else deleteProblem.value = line
   } finally {
     deleting.value = false
   }
@@ -442,7 +442,7 @@ async function deletePage(heldShown: number): Promise<void> {
       :page="page"
       :busy="deleting"
       :problem="deleteProblem"
-      @confirm="deletePage"
+      @confirm="confirmDelete"
       @cancel="confirming = false"
     />
     <ResultBox v-if="result" :result="result" />

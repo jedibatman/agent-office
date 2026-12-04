@@ -1,0 +1,199 @@
+<script lang="ts">
+import type { ListQuery } from './model'
+
+/** One run of rows in a held list, with its own query; a null query shows no rows. */
+export interface HeldSection {
+  key: string
+  heading: string
+  query: ListQuery | null
+  /** Leave the whole section out while it has no rows. */
+  hideWhenEmpty?: boolean
+}
+
+/** A pin or delete made from one of the list's rows. */
+type Act = { id: string; pinned: boolean } | { id: string; deleted: true }
+</script>
+
+<script setup lang="ts">
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import type { Listing } from '../live'
+import type { PageSummary } from '../types'
+import PageRow from './PageRow.vue'
+import RowDelete from './RowDelete.vue'
+import { heldView, visibleRows } from './model'
+
+// Rows that hold still under the pointer. While the pointer or keyboard
+// focus is inside, a new listing only updates the rows shown in place (a
+// deleted page's row greys out) and is counted on the first line; search,
+// filter and sort apply at once over the listing last applied. Leaving,
+// Show Now, or a listing that shows a pin or delete made from these rows
+// applies the latest listing. Focus is touched only when it was inside at
+// that moment: it stays on the same control of the same row, or goes to
+// the list when that row is gone.
+const props = defineProps<{ listing: Listing; sections: HeldSection[] }>()
+defineSlots<{ empty(props: { section: string }): unknown }>()
+
+const container = ref<HTMLElement>()
+const pointerIn = ref(false)
+const focusIn = ref(false)
+const holding = computed(() => pointerIn.value || focusIn.value)
+
+function snapshot(listing: Listing): Record<string, PageSummary[]> {
+  return Object.fromEntries(props.sections.map((s) => [s.key, s.query ? visibleRows(listing, s.query) : []]))
+}
+
+/** The listing as of the last release: a query change re-runs over it. */
+let applied = props.listing
+/** Each section's rows as last applied, in order. */
+const shown = shallowRef(snapshot(applied))
+/** Pins and deletes from these rows not yet seen in a listing. */
+let acts: Act[] = []
+/** A release is putting focus back: the focus moves it causes are its own. */
+let restoring = false
+/** The row whose confirm step is open. */
+const deleting = ref<{ section: string; id: string }>()
+
+const views = computed(() =>
+  props.sections.map((section) => {
+    const view = section.query
+      ? heldView(shown.value[section.key] ?? [], props.listing, section.query)
+      : { rows: [], pendingCount: 0 }
+    return { section, ...view }
+  }),
+)
+const pending = computed(() => views.value.reduce((n, v) => n + v.pendingCount, 0))
+const waiting = computed(() => new Set(props.listing.waiting))
+
+function seen(listing: Listing, act: Act): boolean {
+  const page = listing.pages.find((p) => p.id === act.id)
+  return 'deleted' in act ? !page : page !== undefined && (page.pinned_ms !== null) === act.pinned
+}
+
+/**
+ * Applies the latest listing; see the note at the top for focus. `ownMove`
+ * is false only for a listing applied while nothing holds the list, which
+ * never touches focus.
+ */
+function release(ownMove = true): void {
+  const el = container.value
+  const active = document.activeElement
+  const focusWasIn = ownMove && !!el && active instanceof HTMLElement && el.contains(active)
+  const row = focusWasIn ? active.closest<HTMLElement>('[data-row]')?.dataset.row : undefined
+  const role = focusWasIn ? active.closest<HTMLElement>('[data-role]')?.dataset.role : undefined
+  applied = props.listing
+  shown.value = snapshot(applied)
+  acts = acts.filter((a) => !seen(applied, a))
+  const open = deleting.value
+  if (open && !shown.value[open.section]?.some((p) => p.id === open.id)) deleting.value = undefined
+  if (!focusWasIn) return
+  restoring = true
+  void nextTick(() => {
+    restoring = false
+    const host = container.value
+    if (!host) return
+    const control =
+      row && role
+        ? host.querySelector<HTMLElement>(`[data-row="${CSS.escape(row)}"] [data-role="${CSS.escape(role)}"]`)
+        : null
+    if (control && !control.closest('[inert]')) {
+      if (document.activeElement !== control) control.focus()
+    } else {
+      // Focusable only while it holds focus, so a click on the list's
+      // background never takes focus and holds the list.
+      host.tabIndex = -1
+      host.focus()
+    }
+    focusIn.value = host.contains(document.activeElement)
+  })
+}
+
+watch(
+  () => props.listing,
+  (listing) => {
+    if (acts.some((a) => seen(listing, a))) release()
+    else if (!holding.value) release(false)
+  },
+)
+watch(holding, (held) => {
+  if (!held) release()
+})
+// Search, filter and sort apply at once, over the listing last applied.
+watch(
+  () => JSON.stringify(props.sections.map((s) => [s.key, s.query])),
+  () => {
+    shown.value = snapshot(applied)
+  },
+)
+
+function acted(act: Act): void {
+  acts.push(act)
+  if (seen(props.listing, act)) release()
+}
+
+function onFocusOut(e: FocusEvent): void {
+  if (e.target === container.value) container.value?.removeAttribute('tabindex')
+  if (restoring) return
+  const next = e.relatedTarget
+  if (next instanceof Node && container.value?.contains(next)) return
+  focusIn.value = false
+}
+
+function onPointerLeave(): void {
+  // Focus can be lost without an event (its element removed): check it here.
+  focusIn.value = !!container.value?.contains(document.activeElement)
+  pointerIn.value = false
+}
+
+// Focus landing anywhere else, even after it was lost without an event, ends the focus hold.
+function onDocumentFocus(e: FocusEvent): void {
+  if (restoring) return
+  focusIn.value = e.target instanceof Node && !!container.value?.contains(e.target)
+}
+document.addEventListener('focusin', onDocumentFocus)
+onScopeDispose(() => document.removeEventListener('focusin', onDocumentFocus))
+
+const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
+</script>
+
+<template>
+  <div
+    ref="container"
+    class="held-list"
+    role="group"
+    aria-label="Pages"
+    @pointerenter="pointerIn = true"
+    @pointerleave="onPointerLeave"
+    @focusout="onFocusOut"
+  >
+    <p class="held-line" :class="{ quiet: pending === 0 }">
+      <span aria-live="polite">{{ pending > 0 ? plural(pending) : '' }}</span>
+      <button v-if="pending > 0" type="button" @click="release()">Show Now</button>
+    </p>
+    <template v-for="view in views" :key="view.section.key">
+      <section
+        v-if="!view.section.hideWhenEmpty || view.rows.length > 0"
+        class="section"
+        :aria-labelledby="`held-${view.section.key}`"
+      >
+        <h2 :id="`held-${view.section.key}`">{{ view.section.heading }}</h2>
+        <ul v-if="view.rows.length > 0" class="rows">
+          <template v-for="row in view.rows" :key="row.id">
+            <PageRow
+              :data-row="`${view.section.key}:${row.id}`"
+              :page="row.page"
+              :owner="listing.sessions[row.page.session]"
+              :waiting="!row.gone && waiting.has(row.id)"
+              :gone="row.gone"
+              @delete="deleting = { section: view.section.key, id: row.id }"
+              @acted="acted"
+            />
+            <li v-if="deleting?.section === view.section.key && deleting.id === row.id" class="row-confirm">
+              <RowDelete :id="row.id" @close="deleting = undefined" @acted="acted" />
+            </li>
+          </template>
+        </ul>
+        <slot v-else name="empty" :section="view.section.key" />
+      </section>
+    </template>
+  </div>
+</template>

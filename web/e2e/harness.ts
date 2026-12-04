@@ -256,3 +256,36 @@ export function fixture(name: string): Fixture {
 export function publishFixture(svc: Service, id: string, f: Fixture, title = f.title): Promise<number> {
   return publish(svc, id, f.type, title, f.data, f.state)
 }
+
+/**
+ * Posts a hook event for `session` over the socket, as the plugin's hooks
+ * do. The first hook records the session's folder, which names its label
+ * (`/u/repos/alpha` reads `alpha`); later publishes don't move it.
+ */
+export async function hook(
+  svc: Service,
+  session: string,
+  event: string,
+  folder = '/u/repos/alpha',
+  configDir = '/u/.claude',
+): Promise<void> {
+  const reply = await socketRequest(svc.home, 'POST', '/sessions/hook', { session, folder, config_dir: configDir, event })
+  if (reply.status !== 204) throw new Error(`hook ${event} failed: ${reply.status}`)
+}
+
+/** Pins or unpins `id` with a `PUT` from the paired `page`: for setting a test up only. */
+export async function pin(page: Page, id: string, pinned: boolean): Promise<void> {
+  const status = await page.evaluate(
+    async ([pageId, on]) => {
+      const res = await fetch(`/api/pages/${encodeURIComponent(pageId)}/pin`, {
+        method: 'PUT',
+        credentials: 'same-origin',
+        headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pinned: on }),
+      })
+      return res.status
+    },
+    [id, pinned] as const,
+  )
+  if (status !== 200) throw new Error(`pin ${id} failed: ${status}`)
+}

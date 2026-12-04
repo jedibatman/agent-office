@@ -1,0 +1,437 @@
+import { type Page, type Request, expect, test } from '@playwright/test'
+import {
+  SESSION,
+  type Service,
+  cli,
+  fixture,
+  hook,
+  pair,
+  patchState,
+  pin,
+  publish,
+  publishFixture,
+  socket,
+  startService,
+  stopService,
+} from './harness'
+
+let svc: Service
+
+test.beforeEach(async () => {
+  svc = await startService()
+  // The session's first hook records its folder: every row reads `alpha`.
+  await hook(svc, SESSION, 'session_start')
+})
+
+test.afterEach(async () => {
+  await stopService(svc)
+})
+
+const OPTIONS = {
+  questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'Postgres' }, { id: 'my', name: 'MySQL' }] }],
+}
+const CLOSED = { closed: true }
+const ONE_HELD = "1 answer, message or comment hasn't reached the session yet. It'll be discarded."
+const NOT_REACHED = "an answer hasn't reached its session yet"
+
+const main = (page: Page) => page.getByRole('main')
+const allSection = (page: Page) => main(page).getByRole('region', { name: 'All Pages' })
+const allRows = (page: Page) => allSection(page).locator('li.row')
+// By class: an inert (greyed) row is left out of the accessibility tree.
+const allTitles = (page: Page) => allRows(page).locator('.row-title')
+const heldList = (page: Page) => main(page).locator('.held-list')
+const changesLine = (page: Page) => heldList(page).getByText(/^\d+ changes? waiting$/)
+const search = (page: Page) => main(page).getByRole('searchbox', { name: 'Search pages' })
+const filter = (page: Page) => main(page).getByRole('combobox', { name: 'Filter' })
+const sort = (page: Page) => main(page).getByRole('combobox', { name: 'Sort' })
+const rowButton = (page: Page, name: string) => allSection(page).getByRole('button', { name, exact: true })
+const listed = (page: Page, title: string) => main(page).getByRole('link', { name: title, exact: true })
+const query = (page: Page) => Object.fromEntries(new URL(page.url()).searchParams)
+/** A point in the header, outside every list. */
+const leaveList = (page: Page) => page.mouse.move(5, 5)
+
+let made = 0
+
+/** An agent-made message on `id`, sent over the socket: Held until taken. */
+function agentMessage(id: string, version: number, text: string) {
+  return socket(svc, 'POST', '/answers', {
+    page: id,
+    version,
+    kind: 'message',
+    client_id: `e2e-list-${Date.now()}-${made++}`,
+    data: { text },
+  })
+}
+
+/** Marks the document, so a later check can tell it was never reloaded. */
+async function mark(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    ;(window as unknown as { __aoMark: number }).__aoMark = 1
+  })
+}
+
+const stillMarked = (page: Page) => page.evaluate(() => (window as unknown as { __aoMark?: number }).__aoMark === 1)
+
+/** Every `DELETE /api/pages/...` the page sends, in order. */
+function watchDeletes(page: Page): Request[] {
+  const sent: Request[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'DELETE' && new URL(r.url()).pathname.startsWith('/api/pages/')) sent.push(r)
+  })
+  return sent
+}
+
+const pathOf = (r: Request) => new URL(r.url()).pathname
+
+/** Publishes a question page and closes it: only question pages close. */
+async function closedPage(id: string, title: string): Promise<void> {
+  await publish(svc, id, 'options', title, OPTIONS)
+  await patchState(svc, id, CLOSED)
+}
+
+test('list_row_shows_state_owner_and_age', async ({ page }) => {
+  const long = `A very long title that goes on and on ${'and further still '.repeat(8)}to the end`
+  await publish(svc, 'long', 'checks', long)
+  await publishFixture(svc, 'shut', fixture('plan'), 'Shut Plan')
+  await patchState(svc, 'shut', CLOSED)
+  await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
+
+  await page.clock.install()
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Pick a Database', 'Shut Plan', long])
+  const [first, second, third] = [allRows(page).nth(0), allRows(page).nth(1), allRows(page).nth(2)]
+  await expect(first).toContainText('Waiting')
+  await expect(first).toContainText('options')
+  await expect(first).not.toContainText('Closed')
+  await expect(first.getByText('alpha', { exact: true })).toHaveAttribute('title', SESSION.slice(0, 8))
+  await expect(first).toContainText('just now')
+  await expect(second).toContainText('Closed')
+  await expect(second).not.toContainText('Waiting')
+  await expect(third).not.toContainText('Waiting')
+  await expect(third).not.toContainText('Closed')
+  // Waiting pages show in Waiting on You too.
+  await expect(main(page).getByRole('region', { name: 'Waiting on You' }).getByRole('link')).toHaveText(['Pick a Database'])
+
+  // Ages follow the clock, with no new read.
+  await page.clock.fastForward('05:00')
+  await expect(first).toContainText('5 min ago')
+  await expect(second).toContainText('5 min ago')
+
+  // Pin and Delete are named with the page's title.
+  await expect(rowButton(page, 'Pin Pick a Database')).toBeVisible()
+  await expect(rowButton(page, 'Delete Pick a Database')).toBeVisible()
+  await expect(rowButton(page, `Pin ${long}`)).toBeVisible()
+
+  // One line high: the long title is cut short on screen, whole for assistive technology.
+  const heights = await Promise.all([first, third].map(async (r) => (await r.boundingBox())?.height ?? 0))
+  expect(heights[1]).toBeGreaterThan(0)
+  expect(Math.abs(heights[1]! - heights[0]!)).toBeLessThanOrEqual(1)
+  const title = allSection(page).getByRole('link', { name: long, exact: true })
+  await expect(title).toBeVisible()
+  expect(await title.evaluate((a) => a.scrollWidth > a.clientWidth)).toBe(true)
+})
+
+test('list_filter_sort_and_search_follow_url', async ({ page }) => {
+  await closedPage('c2', 'Plan Alpha')
+  await closedPage('c1', 'Plan Bravo')
+  await closedPage('c3', 'Old Notes')
+  await publish(svc, 'o1', 'checks', 'Plan Open')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Plan Open', 'Old Notes', 'Plan Bravo', 'Plan Alpha'])
+  await expect(filter(page)).toHaveValue('all')
+  await expect(sort(page)).toHaveValue('changed')
+  expect(query(page)).toEqual({})
+
+  await filter(page).selectOption({ label: 'Closed' })
+  await expect(allTitles(page)).toHaveText(['Old Notes', 'Plan Bravo', 'Plan Alpha'])
+  await sort(page).selectOption({ label: 'A to Z' })
+  await expect(allTitles(page)).toHaveText(['Old Notes', 'Plan Alpha', 'Plan Bravo'])
+  await search(page).pressSequentially('plan')
+  await expect(allTitles(page)).toHaveText(['Plan Alpha', 'Plan Bravo'])
+  await expect.poll(() => query(page)).toEqual({ show: 'closed', sort: 'title', q: 'plan' })
+
+  await page.reload()
+  await expect(allTitles(page)).toHaveText(['Plan Alpha', 'Plan Bravo'])
+  await expect(filter(page)).toHaveValue('closed')
+  await expect(sort(page)).toHaveValue('title')
+  await expect(search(page)).toHaveValue('plan')
+
+  // Typing replaced its entry; the filter and sort each pushed one.
+  await page.goBack()
+  await expect.poll(() => query(page)).toEqual({ show: 'closed' })
+  await expect(allTitles(page)).toHaveText(['Old Notes', 'Plan Bravo', 'Plan Alpha'])
+  await expect(filter(page)).toHaveValue('closed')
+  await expect(sort(page)).toHaveValue('changed')
+  await expect(search(page)).toHaveValue('')
+})
+
+test('pinned_pages_sort_first', async ({ page }) => {
+  await publish(svc, 'old', 'checks', 'Oldest Page')
+  await publish(svc, 'mid', 'checks', 'Middle Page')
+  await publish(svc, 'new', 'checks', 'Newest Page')
+  await pair(page, svc)
+  await sort(page).selectOption({ label: 'Newest' })
+  await expect(allTitles(page)).toHaveText(['Newest Page', 'Middle Page', 'Oldest Page'])
+  await expect(allRows(page).filter({ hasText: 'Pinned' })).toHaveCount(0)
+
+  await pin(page, 'old', true)
+  await expect(allTitles(page)).toHaveText(['Oldest Page', 'Newest Page', 'Middle Page'])
+  await expect(allRows(page).first()).toContainText('Pinned')
+  await expect(allRows(page).filter({ hasText: 'Pinned' })).toHaveCount(1)
+
+  await sort(page).selectOption({ label: 'A to Z' })
+  await expect(allTitles(page)).toHaveText(['Oldest Page', 'Middle Page', 'Newest Page'])
+  await filter(page).selectOption({ label: 'Open' })
+  await expect(allTitles(page)).toHaveText(['Oldest Page', 'Middle Page', 'Newest Page'])
+})
+
+test('search_with_no_match_offers_clear', async ({ page }) => {
+  await publish(svc, 'r1', 'checks', 'First Report')
+  await publish(svc, 'r2', 'checks', 'Second Report')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Second Report', 'First Report'])
+  await expect(main(page).getByText('No pages match.')).toHaveCount(0)
+
+  await search(page).pressSequentially('zzqx')
+  await expect(allTitles(page)).toHaveCount(0)
+  await expect(main(page).getByText('No pages match.')).toBeVisible()
+  await main(page).getByRole('button', { name: 'Clear Search' }).click()
+  await expect(allTitles(page)).toHaveText(['Second Report', 'First Report'])
+  await expect(search(page)).toHaveValue('')
+  await expect.poll(() => query(page)).toEqual({})
+  await expect(main(page).getByText('No pages match.')).toHaveCount(0)
+})
+
+test('pin_from_row_moves_page_first_in_every_tab', async ({ page, context }) => {
+  await publish(svc, 'p1', 'checks', 'First Page')
+  await publish(svc, 'p2', 'checks', 'Second Page')
+  await publish(svc, 'p3', 'checks', 'Third Page')
+  await pair(page, svc)
+  const other = await context.newPage()
+  await other.goto(`${svc.origin}/`)
+  for (const tab of [page, other]) {
+    await expect(allTitles(tab)).toHaveText(['Third Page', 'Second Page', 'First Page'])
+    await mark(tab)
+  }
+
+  const sent = page.waitForRequest((r) => r.method() === 'PUT' && r.url().endsWith('/api/pages/p1/pin'))
+  await rowButton(page, 'Pin First Page').click()
+  expect((await sent).postDataJSON()).toEqual({ pinned: true })
+  for (const tab of [page, other]) {
+    await expect(allTitles(tab)).toHaveText(['First Page', 'Third Page', 'Second Page'])
+    await expect(allRows(tab).first()).toContainText('Pinned')
+    await expect(rowButton(tab, 'Unpin First Page')).toBeVisible()
+    expect(await stillMarked(tab)).toBe(true)
+  }
+  const stored = (await socket(svc, 'GET', '/pages')).body as { pages: { id: string; pinned_ms: number | null }[] }
+  expect(stored.pages.find((p) => p.id === 'p1')?.pinned_ms).not.toBeNull()
+})
+
+test('delete_from_row_uses_confirm_step_and_stays_on_list', async ({ page, context }) => {
+  await publish(svc, 'doomed', 'options', 'Doomed Page', OPTIONS)
+  await publish(svc, 'kept', 'checks', 'Kept Page')
+  expect((await agentMessage('doomed', 1, 'Before the delete')).status).toBe(200)
+  await pair(page, svc)
+  const other = await context.newPage()
+  await other.goto(`${svc.origin}/`)
+  await expect(listed(other, 'Doomed Page').first()).toBeVisible()
+
+  const confirmStep = page.getByRole('alertdialog', { name: 'Delete this page?' })
+  await rowButton(page, 'Delete Doomed Page').click()
+  await expect(confirmStep).toBeFocused()
+  await expect(confirmStep).toContainText(ONE_HELD)
+
+  const sent = page.waitForRequest((r) => r.method() === 'DELETE' && r.url().endsWith('/api/pages/doomed'))
+  await confirmStep.getByRole('button', { name: 'Delete', exact: true }).click()
+  expect((await sent).postDataJSON()).toEqual({ held_shown: 1 })
+  for (const tab of [page, other]) {
+    await expect(listed(tab, 'Doomed Page')).toHaveCount(0)
+    await expect(listed(tab, 'Kept Page')).toBeVisible()
+  }
+  await expect(confirmStep).toHaveCount(0)
+  expect(page.url()).toBe(`${svc.origin}/`)
+  // Focus went back to the list.
+  await expect(heldList(page)).toBeFocused()
+  expect((await socket(svc, 'GET', '/pages/doomed')).status).toBe(404)
+})
+
+test('clear_closed_removes_only_closed_unpinned_delivered_pages', async ({ page }) => {
+  await closedPage('done', 'Closed Done')
+  await closedPage('kept-pin', 'Closed Pinned')
+  await publish(svc, 'kept-held', 'options', 'Closed Held', OPTIONS)
+  expect((await agentMessage('kept-held', 1, 'Not taken yet')).status).toBe(200)
+  await patchState(svc, 'kept-held', CLOSED)
+  await publish(svc, 'open', 'checks', 'Open Page')
+  await pair(page, svc)
+  await pin(page, 'kept-pin', true)
+  await expect(allRows(page).first()).toContainText('Pinned')
+  const deletes = watchDeletes(page)
+
+  await main(page).getByRole('button', { name: 'Clear Closed Pages' }).click()
+  const step = page.getByRole('alertdialog', { name: 'Clear closed pages?' })
+  await expect(step).toBeFocused()
+  await expect(step.getByRole('list', { name: /will be deleted/ }).getByRole('listitem')).toHaveText(['Closed Done'])
+  const kept = step.getByRole('list', { name: /^Kept, because an answer hasn't reached its session yet/ })
+  await expect(kept.getByRole('listitem')).toHaveText(['Closed Held'])
+  await expect(kept.getByRole('link', { name: 'Closed Held' })).toBeVisible()
+  await expect(step).not.toContainText('Closed Pinned')
+  await expect(step).not.toContainText('Open Page')
+
+  await step.getByRole('button', { name: 'Delete Pages' }).click()
+  await expect(main(page).getByText('Deleted 1 page.')).toBeVisible()
+  await expect(step).toHaveCount(0)
+  expect(deletes.map(pathOf)).toEqual(['/api/pages/done'])
+  expect(deletes[0]!.postDataJSON()).toEqual({ held_shown: 0 })
+
+  // The step has closed: the pointer may rest over the list, which then holds.
+  await leaveList(page)
+  await expect(listed(page, 'Closed Done')).toHaveCount(0)
+  for (const title of ['Closed Pinned', 'Closed Held', 'Open Page']) await expect(listed(page, title).first()).toBeVisible()
+  expect((await socket(svc, 'GET', '/pages/done')).status).toBe(404)
+  for (const id of ['kept-pin', 'kept-held', 'open']) expect((await socket(svc, 'GET', `/pages/${id}`)).status).toBe(200)
+})
+
+test('clear_closed_reports_page_refused_after_new_answer', async ({ page }) => {
+  await closedPage('first-closed', 'First Closed')
+  await closedPage('second-closed', 'Second Closed')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Second Closed', 'First Closed'])
+  const deletes = watchDeletes(page)
+
+  await main(page).getByRole('button', { name: 'Clear Closed Pages' }).click()
+  const step = page.getByRole('alertdialog', { name: 'Clear closed pages?' })
+  const doomed = step.getByRole('list', { name: /will be deleted/ }).getByRole('listitem')
+  await expect(doomed).toHaveText(['Second Closed', 'First Closed'])
+
+  // The message lands after the step shows; the tab's re-read is held, so
+  // the step still lists the page when you confirm.
+  let held = 0
+  let open!: () => void
+  const gate = new Promise<void>((resolve) => (open = resolve))
+  await page.route(`${svc.origin}/api/pages`, async (route) => {
+    held += 1
+    await gate
+    await route.continue()
+  })
+  expect((await agentMessage('first-closed', 1, 'Arrived late')).status).toBe(200)
+  await expect.poll(() => held).toBeGreaterThan(0)
+  await expect(doomed).toHaveText(['Second Closed', 'First Closed'])
+
+  const refused = page.waitForResponse((r) => r.request().method() === 'DELETE' && r.url().endsWith('/api/pages/first-closed'))
+  await step.getByRole('button', { name: 'Delete Pages' }).click()
+  const reply = await refused
+  expect(reply.status()).toBe(409)
+  expect(((await reply.json()) as { code: string }).code).toBe('answers_pending')
+  await expect(main(page).getByText('Deleted 1 page.')).toBeVisible()
+  await expect(main(page).getByText(`First Closed: not deleted (${NOT_REACHED})`)).toBeVisible()
+  expect(deletes.map(pathOf)).toEqual(['/api/pages/second-closed', '/api/pages/first-closed'])
+  for (const r of deletes) expect(r.postDataJSON()).toEqual({ held_shown: 0 })
+
+  open()
+  // The step has closed: the pointer may rest over the list, which then holds.
+  await leaveList(page)
+  await expect(listed(page, 'Second Closed')).toHaveCount(0)
+  await expect(listed(page, 'First Closed').first()).toBeVisible()
+  expect((await socket(svc, 'GET', '/pages/first-closed')).status).toBe(200)
+  // Refused, and not tried again with a new count.
+  await page.waitForTimeout(500)
+  expect(deletes).toHaveLength(2)
+})
+
+test('list_holds_order_while_pointer_inside', async ({ page }) => {
+  await publish(svc, 'ra', 'checks', 'Row A')
+  await publish(svc, 'rb', 'checks', 'Row B')
+  await publish(svc, 'rc', 'checks', 'Row C')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Row C', 'Row B', 'Row A'])
+  await expect(changesLine(page)).toBeHidden()
+  const topBefore = (await allRows(page).first().boundingBox())?.y
+
+  await allRows(page).nth(1).hover()
+  await publish(svc, 'rd', 'checks', 'Row D')
+  await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
+  await expect(allTitles(page)).toHaveText(['Row C', 'Row B', 'Row A'])
+  // The count line had its space kept: nothing moved when it showed.
+  expect((await allRows(page).first().boundingBox())?.y).toBe(topBefore)
+
+  await leaveList(page)
+  await expect(allTitles(page)).toHaveText(['Row D', 'Row C', 'Row B', 'Row A'])
+  await expect(changesLine(page)).toBeHidden()
+
+  // Show Now applies them with the pointer still inside; focus, on Show Now, goes to the list.
+  await allRows(page).nth(1).hover()
+  await publish(svc, 're', 'checks', 'Row E')
+  await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
+  await expect(allTitles(page)).toHaveText(['Row D', 'Row C', 'Row B', 'Row A'])
+  await heldList(page).getByRole('button', { name: 'Show Now' }).click()
+  await expect(allTitles(page)).toHaveText(['Row E', 'Row D', 'Row C', 'Row B', 'Row A'])
+  await expect(changesLine(page)).toBeHidden()
+  await expect(heldList(page)).toBeFocused()
+  // Still held: the next change waits again.
+  await allRows(page).nth(1).hover()
+  await publish(svc, 'rf', 'checks', 'Row F')
+  await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
+  await expect(allTitles(page)).toHaveText(['Row E', 'Row D', 'Row C', 'Row B', 'Row A'])
+})
+
+test('own_pin_and_search_apply_while_held', async ({ page }) => {
+  await publish(svc, 'apple', 'checks', 'Apple Report')
+  await publish(svc, 'berry', 'checks', 'Berry Report')
+  await publish(svc, 'cherry', 'checks', 'Cherry Report')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Cherry Report', 'Berry Report', 'Apple Report'])
+
+  await allRows(page).nth(1).hover()
+  await publish(svc, 'delta', 'checks', 'Delta Notes')
+  await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
+  await expect(allTitles(page)).toHaveText(['Cherry Report', 'Berry Report', 'Apple Report'])
+
+  // Your own pin applies everything waiting, and focus stays on the row's control.
+  await rowButton(page, 'Pin Apple Report').click()
+  await expect(allTitles(page)).toHaveText(['Apple Report', 'Delta Notes', 'Cherry Report', 'Berry Report'])
+  await expect(rowButton(page, 'Unpin Apple Report')).toBeFocused()
+  await expect(changesLine(page)).toBeHidden()
+
+  // Search applies at once, the pointer still on the list.
+  await allRows(page).first().hover()
+  await search(page).focus()
+  await search(page).pressSequentially('notes')
+  await expect(allTitles(page)).toHaveText(['Delta Notes'])
+
+  // Leaving with the pointer releases a waiting change and leaves focus in the search box.
+  await allRows(page).first().hover()
+  await publish(svc, 'echo', 'checks', 'Echo Notes')
+  await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
+  await expect(allTitles(page)).toHaveText(['Delta Notes'])
+  await leaveList(page)
+  await expect(allTitles(page)).toHaveText(['Echo Notes', 'Delta Notes'])
+  await expect(search(page)).toBeFocused()
+})
+
+test('deleted_row_greys_in_place_while_held', async ({ page }) => {
+  await publish(svc, 'ga', 'checks', 'Grey A')
+  await publish(svc, 'gb', 'checks', 'Grey B')
+  await publish(svc, 'gc', 'checks', 'Grey C')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Grey C', 'Grey B', 'Grey A'])
+
+  await allRows(page).first().hover()
+  expect((await cli(svc, 'delete', 'gb', '--session', SESSION)).code).toBe(0)
+  await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
+  await expect(allTitles(page)).toHaveText(['Grey C', 'Grey B', 'Grey A'])
+  const gone = allRows(page).nth(1)
+  await expect(gone).toHaveClass(/\bgone\b/)
+  await expect(gone).toHaveAttribute('inert', '')
+
+  // Not clickable: a click on its title goes nowhere.
+  const box = await gone.locator('.row-title').boundingBox()
+  expect(box).not.toBeNull()
+  await page.mouse.click(box!.x + 5, box!.y + box!.height / 2)
+  await page.waitForTimeout(300)
+  expect(page.url()).toBe(`${svc.origin}/`)
+  await expect(allTitles(page)).toHaveText(['Grey C', 'Grey B', 'Grey A'])
+
+  await leaveList(page)
+  await expect(allTitles(page)).toHaveText(['Grey C', 'Grey A'])
+  await expect(changesLine(page)).toBeHidden()
+})

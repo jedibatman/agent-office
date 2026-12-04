@@ -1,29 +1,20 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { RouterLink } from 'vue-router'
+import HeldList, { type HeldSection } from '../list/HeldList.vue'
+import { DEFAULT_QUERY } from '../list/model'
 import { useListing } from '../live'
-import type { PageSummary } from '../types'
 
 const { listing } = useListing()
-
-const waitingPages = computed<PageSummary[]>(() => {
-  const l = listing.value
-  if (!l) return []
-  const byId = new Map(l.pages.map((p) => [p.id, p]))
-  return l.waiting.flatMap((id) => byId.get(id) ?? [])
-})
+// Oldest first, as the service lists them (pinned pages first, as everywhere).
+const SECTIONS: HeldSection[] = [
+  { key: 'waiting', heading: 'Waiting on You', query: { ...DEFAULT_QUERY, show: 'waiting', sort: 'oldest' } },
+]
 </script>
 
 <template>
-  <section class="section">
-    <h2>Waiting on You</h2>
-    <p v-if="!listing" class="muted">Loading…</p>
-    <p v-else-if="waitingPages.length === 0" class="muted">Nothing is waiting on you.</p>
-    <ul v-else class="pages">
-      <li v-for="p in waitingPages" :key="p.id">
-        <RouterLink :to="{ name: 'page', params: { id: p.id } }">{{ p.title }}</RouterLink>
-        <span class="tag">{{ p.page_type }}</span>
-      </li>
-    </ul>
-  </section>
+  <p v-if="!listing" class="muted">Loading…</p>
+  <HeldList v-else :listing="listing" :sections="SECTIONS">
+    <template #empty>
+      <p class="muted">Nothing is waiting on you.</p>
+    </template>
+  </HeldList>
 </template>

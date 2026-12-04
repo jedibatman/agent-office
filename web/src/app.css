@@ -633,3 +633,128 @@ button:disabled {
   margin: 0.25rem 0;
   font-size: 1.1rem;
 }
+
+/* The page list: toolbar, held rows and Clear Closed Pages */
+
+.list-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+}
+
+.list-search {
+  flex: 1;
+  min-width: 12rem;
+}
+
+.list-search,
+.list-toolbar select {
+  padding: 0.35rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.4rem;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
+/* Always takes its height, so rows never move when it shows. */
+.held-line {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.25rem;
+  margin: 0.5rem 0 0;
+  color: var(--muted);
+}
+
+.held-line.quiet {
+  visibility: hidden;
+}
+
+.held-line button {
+  padding: 0.1rem 0.6rem;
+}
+
+.held-list .section h2 {
+  margin-top: 0.75rem;
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  padding: 0.35rem 0;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.row-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row > :not(.row-title) {
+  flex: none;
+}
+
+.row-owner,
+.row-age {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.row-agent:empty {
+  display: none;
+}
+
+.row-actions {
+  display: flex;
+  gap: 0.35rem;
+}
+
+.row-actions button {
+  padding: 0.1rem 0.5rem;
+  font-size: 0.85rem;
+}
+
+.row-problem {
+  font-size: 0.85rem;
+}
+
+.row.gone {
+  opacity: 0.45;
+}
+
+.row.gone .row-title {
+  text-decoration: line-through;
+}
+
+.tag.waiting,
+.tag.pinned {
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.row-confirm {
+  border-bottom: 1px solid var(--line);
+}
+
+.clear-list {
+  margin: 0.25rem 0 0.75rem;
+  padding-left: 1.2rem;
+}
+
+.clear-result p {
+  margin: 0.25rem 0;
+}

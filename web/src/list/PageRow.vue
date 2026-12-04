@@ -1,0 +1,70 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { RouterLink } from 'vue-router'
+import { useNow } from '../agent/indicator'
+import { ApiError, api } from '../api'
+import { ageText } from '../text/age'
+import type { OwnerStatus, PageSummary, PinReply } from '../types'
+
+// One page in a list, one line high: its title (cut short on screen, whole
+// for assistive technology), type, Waiting or Closed, owner, agent, age and
+// Pinned, with Pin (or Unpin) and Delete. A `gone` row's page was deleted
+// while the list was held: it is greyed and can't be used.
+const props = defineProps<{ page: PageSummary; owner?: OwnerStatus; waiting: boolean; gone: boolean }>()
+const emit = defineEmits<{
+  /** Delete was pressed: the list opens the confirm step for this page. */
+  delete: []
+  /** A pin or unpin was stored. */
+  acted: [act: { id: string; pinned: boolean }]
+}>()
+
+const now = useNow()
+const age = computed(() => ageText(props.page.updated_ms, now.value))
+const pinned = computed(() => props.page.pinned_ms !== null)
+const label = computed(() => props.owner?.label ?? props.page.session.slice(0, 8))
+const pinning = ref(false)
+const problem = ref('')
+
+/** Pins or unpins the page; every tab follows from the event. */
+async function togglePin(): Promise<void> {
+  if (pinning.value) return
+  const id = props.page.id
+  const on = !pinned.value
+  pinning.value = true
+  problem.value = ''
+  try {
+    await api<PinReply>('PUT', `/api/pages/${encodeURIComponent(id)}/pin`, { pinned: on })
+    emit('acted', { id, pinned: on })
+  } catch (e) {
+    problem.value = `Not ${on ? 'pinned' : 'unpinned'} (${e instanceof ApiError ? e.code : 'network'})`
+  } finally {
+    pinning.value = false
+  }
+}
+</script>
+
+<template>
+  <li class="row" :class="{ gone }" :inert="gone">
+    <RouterLink
+      class="row-title"
+      data-role="link"
+      :to="{ name: 'page', params: { id: page.id } }"
+      :aria-label="page.title"
+    >{{ page.title }}</RouterLink>
+    <span class="tag">{{ page.page_type }}</span>
+    <span v-if="waiting" class="tag waiting">Waiting</span>
+    <span v-else-if="page.closed" class="tag closed">Closed</span>
+    <span class="row-owner" :title="page.session.slice(0, 8)">{{ label }}</span>
+    <!-- The agent indicator for `owner` goes here. -->
+    <span class="row-agent"><slot name="agent" :owner="owner" /></span>
+    <span class="row-age">{{ age }}</span>
+    <span v-if="pinned" class="tag pinned">Pinned</span>
+    <span v-if="problem" class="problem row-problem" role="alert">{{ problem }}</span>
+    <span class="row-actions">
+      <button type="button" data-role="pin" :aria-label="`${pinned ? 'Unpin' : 'Pin'} ${page.title}`" @click="togglePin">
+        {{ pinned ? 'Unpin' : 'Pin' }}
+      </button>
+      <button type="button" data-role="delete" :aria-label="`Delete ${page.title}`" @click="emit('delete')">Delete</button>
+    </span>
+  </li>
+</template>
