@@ -105,6 +105,10 @@ fn skill_covers_every_page_type() {
         let publish = format!("--type {page_type}");
         assert!(text.contains(&publish), "the skill shows `{publish}`");
     }
+    // Patching a page's live state is part of publishing.
+    for phrase in ["agent-office state", "--patch"] {
+        assert!(text.contains(phrase), "the skill says `{phrase}`");
+    }
 }
 
 #[test]
@@ -120,8 +124,6 @@ fn skill_states_required_rules() {
         "agent-office wait",
         "run_in_background",
         "agent-office take",
-        "agent-office state",
-        "--patch",
     ] {
         assert!(text.contains(phrase), "the skill says `{phrase}`");
     }
