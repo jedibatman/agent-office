@@ -10,6 +10,11 @@ const props = defineProps<{ page: PageWithAnswers; busy: boolean; problem: strin
 const emit = defineEmits<{ confirm: [heldShown: number]; cancel: [] }>()
 
 const held = computed(() => props.page.answers.filter((a) => a.status === 'held').length)
+const heldLine = computed(() =>
+  held.value === 1
+    ? "1 answer, message or comment hasn't reached the session yet. It'll be discarded."
+    : `${held.value} answers, messages or comments haven't reached the session yet. They'll be discarded.`,
+)
 const claimed = computed(() => props.page.answers.filter((a) => a.status === 'claimed').length)
 const work = computed(() => props.page.page_type === 'work')
 const canDelete = computed(() => claimed.value === 0 && !props.busy)
@@ -34,7 +39,7 @@ function confirm(): void {
     <h2 id="delete-confirm-title">Delete this page?</h2>
     <p>This can't be undone.</p>
     <p v-if="held > 0">
-      {{ held }} answer(s), message(s) or comment(s) haven't reached the session yet. They'll be discarded.
+      {{ heldLine }}
     </p>
     <p v-if="work">Other sessions write rows on this page.</p>
     <p v-if="claimed > 0" class="muted">An answer is being delivered. Try again in a moment.</p>

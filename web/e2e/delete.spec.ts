@@ -29,8 +29,8 @@ const OPTIONS = {
 }
 
 const CANT_UNDO = "This can't be undone."
-const ONE_HELD = "1 answer(s), message(s) or comment(s) haven't reached the session yet. They'll be discarded."
-const HELD_LINE = "haven't reached the session yet"
+const ONE_HELD = "1 answer, message or comment hasn't reached the session yet. It'll be discarded."
+const HELD_LINE = "reached the session yet"
 const SHARED_ROWS = 'Other sessions write rows on this page.'
 const DELIVERING = 'An answer is being delivered. Try again in a moment.'
 const GONE = 'This page was deleted, or never existed.'
