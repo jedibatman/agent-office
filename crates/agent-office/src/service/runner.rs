@@ -385,38 +385,17 @@ impl RunnerHandle {
     /// answers aside); then ends its process group, if it has one, with
     /// SIGTERM and SIGKILL after the grace. With no open run, it changes
     /// nothing.
+    ///
+    /// The work runs in a task of its own, so it finishes even if the
+    /// caller is dropped (the browser went away mid-request). A Stop of a
+    /// run already `Stopping` signals its group again, if it has one, so
+    /// a repeated Stop always ends the process.
     pub async fn stop(&self, session: &SessionId) -> Result<StopResult, Error> {
-        let shared = &self.shared;
-        loop {
-            let Some(slot) = shared.slot(session) else {
-                let session = session.clone();
-                return shared
-                    .store
-                    .run(move |s| s.stop_session(&session, now_ms()))
-                    .await;
-            };
-            let mut state = slot.state.lock().await;
-            if !shared.is_current(session, &slot) {
-                // The run finished while this waited; look again.
-                continue;
-            }
-            let before = std::mem::replace(&mut *state, RunState::Stopping);
-            let stopping = session.clone();
-            let result = shared
-                .store
-                .run(move |s| s.stop_session(&stopping, now_ms()))
-                .await;
-            if result.is_err() {
-                // Nothing committed: the run goes on as it was.
-                *state = before;
-                return result;
-            }
-            drop(state);
-            if let RunState::Running(pid) = before {
-                end_group(pid, shared.config.grace);
-            }
-            return result;
-        }
+        let shared = Arc::clone(&self.shared);
+        let session = session.clone();
+        tokio::spawn(async move { stop_run(&shared, &session).await })
+            .await
+            .unwrap_or_else(|_| Err(Error::Io(std::io::Error::other("the stop task failed"))))
     }
 
     /// For service exit: from now on runs are left open for the next start
@@ -1020,6 +999,46 @@ fn signal_group(pid: u32, signal: libc::c_int) {
     // run's own process group.
     unsafe {
         libc::kill(-pid, signal);
+    }
+}
+
+/// The body of [`RunnerHandle::stop`].
+async fn stop_run(shared: &Shared, session: &SessionId) -> Result<StopResult, Error> {
+    loop {
+        let Some(slot) = shared.slot(session) else {
+            let session = session.clone();
+            return shared
+                .store
+                .run(move |s| s.stop_session(&session, now_ms()))
+                .await;
+        };
+        let mut state = slot.state.lock().await;
+        if !shared.is_current(session, &slot) {
+            // The run finished while this waited; look again.
+            continue;
+        }
+        let before = std::mem::replace(&mut *state, RunState::Stopping);
+        let stopping = session.clone();
+        let result = shared
+            .store
+            .run(move |s| s.stop_session(&stopping, now_ms()))
+            .await;
+        if result.is_err() {
+            // Nothing committed: the run goes on as it was.
+            *state = before;
+            return result;
+        }
+        drop(state);
+        let pid = match before {
+            RunState::Running(pid) => Some(pid),
+            // An earlier Stop may not have reached its signals.
+            RunState::Stopping => Some(slot.pid.load(Ordering::SeqCst)).filter(|p| *p != 0),
+            RunState::Starting => None,
+        };
+        if let Some(pid) = pid {
+            end_group(pid, shared.config.grace);
+        }
+        return result;
     }
 }
 

@@ -1527,6 +1527,33 @@ fn wait_for<T>(limit: Duration, what: &str, mut f: impl FnMut() -> Option<T>) ->
     }
 }
 
+/// Sends one request over loopback TCP, waits `linger`, then closes the
+/// connection without reading the reply, as a browser that reloads does.
+fn send_and_close(port: u16, method: &str, path: &str, opts: &Opts, linger: Duration) {
+    use std::io::Write;
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let body = opts.body.clone().unwrap_or_default();
+    let mut head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
+        body.len()
+    );
+    for (name, value) in [
+        ("Origin", &opts.origin),
+        ("X-Agent-Office", &opts.custom),
+        ("Cookie", &opts.cookie),
+    ] {
+        if let Some(value) = value {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+    }
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes()).unwrap();
+    stream.write_all(&body).unwrap();
+    stream.flush().unwrap();
+    thread::sleep(linger);
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+}
+
 /// Whether any process is left in the group `pgid`.
 fn group_alive(pgid: i32) -> bool {
     // SAFETY: signal 0 only checks that the group has a member.
@@ -1763,6 +1790,21 @@ fn api_page_reports_unattended_status() {
     );
 
     rig.set_on(true);
+    // Another session's run is not this page's.
+    let reply = rig.svc.post(
+        "/pages",
+        &json!({"id": "o", "page_type": "checks", "title": "T", "data": {},
+                "session": "other-session", "folder": "/f", "config_dir": "/c"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let reply = rig
+        .svc
+        .post("/test-hooks/open-run", &json!({"session": "other-session"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(
+        unattended("p"),
+        json!({"requested": true, "setting_on": true, "run": null})
+    );
     let reply = rig
         .svc
         .post("/test-hooks/open-run", &json!({"session": SESSION}));
@@ -1816,10 +1858,112 @@ fn stop_ends_the_run() {
         ("set_aside".into(), Some("stopped".into()))
     );
     // The browser hears the run close.
+    let run = rig.runs()[0].0.clone();
     let event = wait_event(&mut events, |e| {
         e["type"] == "run_changed" && e["open"] == false
     });
-    assert_eq!(event["session"], RUN_SID);
+    assert_eq!(
+        event,
+        json!({"type": "run_changed", "session": RUN_SID, "run": run, "open": false})
+    );
+}
+
+#[test]
+fn stop_finishes_when_the_browser_goes_away() {
+    let rig = Rig::new(&[]);
+    rig.hooked_session(&[RUN_PAGE]);
+    rig.fake_mode("sleep 60");
+    let answer = rig.svc.person_message(&rig.token, RUN_PAGE, 1, "c1");
+    let pgid = rig.wait_started();
+
+    // The store runs one job at a time, in order. Three holds put the
+    // Stop's own `stop_session` behind the third: hold A; the cookie check
+    // queues behind A; hold B; the page lookup queues behind B; hold C;
+    // `stop_session` queues behind C. The browser goes away during C.
+    let hold_ms = 3_000;
+    let hold = |label: &str| {
+        let reply = rig
+            .svc
+            .post("/test-hooks/hold-store", &json!({"ms": hold_ms}));
+        assert_eq!(reply.status, 200, "hold {label}: {}", reply.body);
+    };
+    let t0 = Instant::now();
+    let at = |ms: u64| {
+        if let Some(left) = Duration::from_millis(ms).checked_sub(t0.elapsed()) {
+            thread::sleep(left);
+        }
+    };
+    hold("A"); // the store is busy until 3.0 s
+    let closer = {
+        let (port, opts) = (rig.port, rig.opts().json(&json!({})));
+        thread::spawn(move || {
+            // Sent at once; closed at 7.5 s, during hold C.
+            send_and_close(
+                port,
+                "POST",
+                &format!("/api/pages/{RUN_PAGE}/stop"),
+                &opts,
+                Duration::from_millis(7_500),
+            )
+        })
+    };
+    at(600);
+    hold("B"); // runs 3.0 to 6.0 s
+    at(4_500);
+    hold("C"); // runs 6.0 to 9.0 s
+    closer.join().unwrap();
+    at(9_000);
+    wait_for(Duration::from_secs(6), "the run's group to end", || {
+        (!group_alive(pgid)).then_some(())
+    });
+    assert_eq!(rig.wait_run_closed(), "stopped");
+    assert_eq!(
+        rig.status(&answer),
+        ("set_aside".into(), Some("stopped".into()))
+    );
+}
+
+#[test]
+fn dropped_dialog_request_leaves_setting_off() {
+    let rig = Rig::new(&[]);
+    let mut events = Events::open_tcp(rig.port, &rig.token);
+    rig.dialog("slow 3");
+    let opts = rig.opts().json(&json!({"on": true}));
+    let closer = {
+        let (port, opts) = (rig.port, opts.clone());
+        thread::spawn(move || {
+            send_and_close(
+                port,
+                "POST",
+                "/api/settings/unattended",
+                &opts,
+                Duration::from_millis(1_000),
+            )
+        })
+    };
+    wait_for(Duration::from_secs(10), "the dialog to open", || {
+        (!rig.dialogs().is_empty()).then_some(())
+    });
+    // Past the fake reading its mode; later dialogs are cancelled.
+    thread::sleep(Duration::from_millis(300));
+    rig.dialog("cancel");
+    closer.join().unwrap();
+
+    // Once the dropped request's dialog has printed Turn On and exited,
+    // the next request gets a dialog of its own.
+    wait_for(Duration::from_secs(15), "the first dialog to exit", || {
+        let reply = rig.post("/api/settings/unattended", &json!({"on": true}));
+        assert_eq!(reply.json(), json!({"on": false, "confirmed": false}));
+        (rig.dialogs().len() == 2).then_some(())
+    });
+    assert_eq!(
+        rig.settings(),
+        json!({"unattended": {"on": false, "on_ms": null}})
+    );
+    // No setting change reached the browser before this page did.
+    publish(&rig.svc, "p", "checks", json!({}));
+    let event = wait_event(&mut events, |e| e["type"] != "answer_changed");
+    assert_eq!(event["type"], "page_changed", "{event}");
 }
 
 #[test]

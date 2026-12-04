@@ -23,7 +23,7 @@ use std::convert::Infallible;
 use ao_core::model::{
     AnswerKind, AnswerView, DeleteBy, Deleted, PageId, PageType, PageView, Snapshot,
 };
-use ao_core::{RunId, SubmitInput};
+use ao_core::{Error, RunId, SubmitInput};
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{Path, State};
@@ -258,6 +258,9 @@ struct Stopped {
 /// Stop for the open run of the page's owner session, through the runner,
 /// which ends the run's process. With no open run (checked inside the
 /// store's Stop transaction) nothing changes and `stopped` is false.
+///
+/// The lookup and the Stop run in a task of their own, so a Stop the
+/// browser sent finishes even if the browser goes away before the reply.
 async fn stop(
     State(app): State<AppState>,
     path: Result<Path<String>, PathRejection>,
@@ -266,17 +269,14 @@ async fn stop(
     const ROUTE: &str = "api_stop";
     let id = path_page_id(ROUTE, path)?;
     let StopBody {} = parse_body(ROUTE, body).map_err(|e| e.on(&id))?;
-    let key = id.clone();
-    let session = app
-        .store
-        .call(move |s| Ok(s.page(&key)?.session))
-        .await
-        .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
-    let result = app
-        .runner
-        .stop(&session)
-        .await
-        .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
+    let page = id.clone();
+    let result = tokio::spawn(async move {
+        let session = app.store.call(move |s| Ok(s.page(&page)?.session)).await?;
+        app.runner.stop(&session).await
+    })
+    .await
+    .unwrap_or_else(|_| Err(Error::Io(std::io::Error::other("the stop task failed"))))
+    .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
     tracing::info!(
         route = ROUTE,
         page = id.as_str(),
