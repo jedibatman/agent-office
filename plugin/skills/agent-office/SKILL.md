@@ -15,7 +15,7 @@ agent-office publish --id <id> --type <type> --title "<title>" --data - <<'JSON'
 JSON
 ```
 
-- `--id`: 1 to 64 of `a-z`, `0-9` and `-`. Publishing the same id again makes the next version. Publishing an id that another session owns takes the page over, with its held answers, so only do that on purpose.
+- `--id`: 1 to 64 of `a-z`, `0-9` and `-`. Publishing the same id again makes the next version. Publishing an id that another session owns takes the page over, with its held answers, so only do that on purpose. It is refused (exit 3, `run_open`) while the owning session has an unattended run open.
 - `--title`: at most 200 characters. `--data` and `--state` take a file or `-` for stdin, but only one of them can read stdin. `--state` seeds live state only when the page is created. `--create-only` refuses if the id exists.
 - It prints `{"id", "version", "took_over_from"}`. Remember the version: it is the page's current version until you publish again.
 - Every type takes the optional fields `summary` (light Markdown), `item` (`{"name", "url"}`), `expires` (`YYYY-MM-DD`) and `submitLabel`. Links must be `http`, `https` or `mailto`. Unknown fields are refused.
@@ -47,7 +47,7 @@ JSON
 
 `agent-office state <id> --patch <file|-> [--if-revision N]` applies a JSON merge patch (`null` deletes a key, arrays are replaced whole) and prints the new `revision`. It doesn't make a new version.
 
-- **options, decisions, plan, draft:** `status` (a line of text), `result` `{"heading", "text", "rows": [{"name", "outcome", "url"?, "note"?}]}`, `closed`, `updated`. Publishing a new version clears `status`, `result` and `closed`.
+- **options, decisions, plan, draft:** `status` (a line of text), `result` `{"heading", "text", "rows": [{"name", "outcome", "url"?, "note"?}]}`, `closed`, `updated`. Publishing a new version of these, or of a report, clears `status`, `result` and `closed`.
 - **checks:** `status`, `updated`, `order` (step ids), `steps` keyed by id: `{"name", "state", "detail"?, "url"?}`, with `state` one of `pending`, `running`, `pass`, `fail`, `skipped`.
 - **work:** `items` keyed by row id: `{"name", "stage", "updated", "repo"?, "url"?, "pr"?: {"name", "url"}, "waitingOn"?, "next"?, "pageUrl"?}`. Patch it as `{"items": {"<your row>": {...}}}` so the other rows are left alone.
 - **report:** `status`, `closed`.
@@ -58,7 +58,7 @@ Publishing checks and work pages again never touches their state.
 
 Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor", "made_ms", "by_person"}`. They arrive three ways:
 
-- **Hooks.** While you work, after a tool call or with the user's next message, the plugin adds a block that starts `agent-office: <n> answer(s) arrived.` with one line per answer. When you try to end your turn with answers held, the Stop hook keeps the turn going and hands them over the same way (once per stop; after that the turn ends and the background wait picks up the rest). Answers delivered like this are already taken: act on them, don't take them again. If the last line starts with `More answers are held`, run `agent-office take`.
+- **Hooks.** While you work, after a tool call or with the user's next message, the plugin adds a block that starts `agent-office: <n> answer(s) arrived.` with one line per answer. When you try to end your turn with answers held, the Stop hook keeps the turn going and hands them over the same way (once per stop). Your background wait exited when those answers were held, so start `agent-office wait` again before ending your turn. Answers delivered like this are already taken: act on them, don't take them again. If the last line starts with `More answers are held`, run `agent-office take`.
 - **`agent-office take`** prints up to 8 held answers (`--max N`) and marks them taken. `agent-office answers` shows how many are held, and on which pages, without taking any.
 - **The background wait** (next section) tells you when answers are held while you are idle.
 
@@ -79,7 +79,7 @@ Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor
 
 ## Keep a Wait Running
 
-While you own pages, keep `agent-office wait` running in the background: start it with the Bash tool and `run_in_background: true`, never in the foreground. It takes nothing; it exits with `{"held": n}` as soon as answers are held, and that wakes you. When it exits, run `agent-office take`, act on each answer, and start the wait again before ending your turn. Run one wait at a time. If the Stop hook says no wait is running, start one and end your turn. If `wait` exits with code 4, the service can't be reached: tell the user rather than restarting it in a loop.
+While you own pages, keep `agent-office wait` running in the background: start it with the Bash tool and `run_in_background: true`, never in the foreground. It takes nothing; it exits with `{"held": n}` as soon as answers are held, and that wakes you. When it exits, act on any answers the hooks just delivered, then run `agent-office take` for the rest, act, and start the wait again before ending your turn. Run one wait at a time. If the Stop hook says no wait is running, start one and end your turn. If `wait` exits with code 4, the service can't be reached: tell the user rather than restarting it in a loop.
 
 ## Page Rules
 

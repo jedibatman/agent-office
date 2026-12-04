@@ -121,9 +121,18 @@ Sources: the approved design's "Delivery to Claude Code" section, the roadmap's 
 - The `agent_id` field marks a subagent per Claude Code's hooks docs; acceptance step 5.2 checks it in a real session.
 - **Overlap with M2** (`feat/add-browser-ui`, in flight): it also changes `cli/take.rs`, `cli/mod.rs` (a new `CliError::Launch`), `service/agent_api.rs`, `service/mod.rs`, `tests/common/mod.rs`, `tests/cli.rs` and `tests/service.rs`. Whichever branch merges second brings `main` in with one merge commit and resolves there. In specs, M2 MODIFIES "Socket Routes"; this change only ADDS requirements to `agent-socket-api`, so the two deltas don't collide.
 
+## Inputs for Later Milestones
+
+1. `publish` records the shell's current folder, while hooks record `CLAUDE_PROJECT_DIR`, so a session's folder can flip between the two. M4 must pick one before it resumes a session in its folder.
+2. `owns_pages` counts closed pages too, so a session that ever published is nudged on every stop with no wait connected. Revisit at M4 or M5.
+3. An older CLI on `PATH` makes every hook exit 2 (block). M5's user-wide install should consider ending each hook command with `|| true`.
+4. Claude Code also sets `agent_id` for `--agent` sessions and teammates, which then get no answers through hooks. Acceptance covers the Code tab's main agent only.
+
 ## Migration Plan
 
 Migration `0002` only adds columns with defaults; M1 rows read as idle with no hook time. No data is rewritten.
+
+**Rollback.** The upgrade is one-way: an older build refuses a version-2 database ("database schema is newer than this build"). To go back, uninstall the plugin from the test folder first (an older CLI has no `hook` command and exits 2, which Claude Code reads as "block"), stop the service, and either restore the backup made in task 5.1 or run `ALTER TABLE sessions DROP COLUMN turn; ALTER TABLE sessions DROP COLUMN last_hook_ms; PRAGMA user_version = 1;`. Setting `user_version` alone breaks the next upgrade with "duplicate column name". The in-flight M2 branch has only migration `0001`, so its acceptance install must run before M3's task 5.1, or M2 must carry `0002`.
 
 ## Open Questions
 

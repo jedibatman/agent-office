@@ -19,4 +19,15 @@ claude plugin marketplace add <path to this repo> --scope project
 claude plugin install agent-office@agent-office --scope project
 ```
 
+Install the service from an M3-or-later build first. The hooks need the `hook` command: an older `agent-office` on `PATH` exits 2, which Claude Code reads as "block", so every prompt and every stop in that folder is blocked.
+
 Sessions that are already open need `/reload-plugins`. M5 installs the plugin user-wide.
+
+Before going back to an older build, uninstall the plugin in the test folder and check it's gone:
+
+```bash
+claude plugin uninstall agent-office@agent-office --scope project
+claude plugin list
+```
+
+An older build also refuses the M3 database (schema version 2); see the rollback steps in `openspec/changes/add-claude-code-plugin/design.md` (or its archived copy).
