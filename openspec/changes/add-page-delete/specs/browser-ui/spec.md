@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Delete Control and Confirm Step
-Every page view SHALL have a Delete control in its header. Choosing it SHALL open a focused confirm step that says the delete can't be undone and gives the number of your answers, messages and comments not yet delivered (Held), which will be discarded. On a work page it SHALL also say that other sessions write rows there. While any answer of the page is Claimed, it SHALL say one is being delivered and keep Delete disabled.
+Every page view SHALL have a Delete control in its header. Choosing it SHALL open a focused confirm step that says the delete can't be undone and gives the number of answers, messages and comments not yet delivered (Held), which will be discarded. On a work page it SHALL also say that other sessions write rows there. While any answer of the page is Claimed, it SHALL say one is being delivered and keep Delete disabled.
 
 #### Scenario: Work page warning (`delete_work_page_confirm_names_shared_rows`)
 - **WHEN** you choose Delete on a work page
@@ -18,18 +18,26 @@ Confirming SHALL send `DELETE /api/pages/{id}` with the Held count the confirm s
 
 #### Scenario: Delete from the page (`delete_page_from_header_with_confirm`)
 - **WHEN** you open a page with one Held message, choose Delete and confirm
-- **THEN** the confirm step named one undelivered item, the UI goes to the page list, and the page is not listed in this or any other open tab
+- **THEN** the confirm step said it can't be undone and named one undelivered item, the UI goes to the page list, and the page is not listed in this or any other open tab
 
 #### Scenario: Count changed while confirming (`delete_confirm_refreshes_when_new_answer_arrives`)
-- **WHEN** the confirm step shows no Held answers and a message is then submitted over the socket before you confirm
-- **THEN** the confirm step updates to one undelivered item, and a confirm sent with the old count is refused, re-read and shown again with one
+- **WHEN** the confirm step shows no Held answers and a message is then submitted over the socket, and, in a second round, the store is held with `/test-hooks/hold-store`, you confirm, a message is submitted, and the store is released
+- **THEN** in the first round the confirm step updates to one undelivered item; in the second the delete is refused, the page is read again, and the confirm step shows one
 
 ### Requirement: Deleted Page in an Open Tab
-A tab showing a page SHALL treat `page_deleted` for that page as a change: it SHALL read the page again and, on `not_found`, show "This page was deleted, or never existed." with a link to the page list, show no page data, clear the page's staged work, and stop retrying unsent submits for it. The page list and Waiting on You SHALL drop the page live.
+A tab showing a page SHALL treat `page_deleted` for that page as a change: it SHALL read the page again and, on `not_found`, show "This page was deleted, or never existed." with a link to the page list, show no page data, clear the page's staged work from local storage and from memory, and stop retrying unsent submits for it. If the same id is published again while the tab is open, the tab SHALL show the new page with nothing staged. The page list and Waiting on You SHALL drop the page live.
 
 #### Scenario: Agent deletes while you look (`open_tab_shows_deleted_notice`)
 - **WHEN** a page is open with staged picks in one tab and listed in another, and its session deletes it
 - **THEN** the first tab shows the deleted notice with a link to the list, `ao:staged:<id>` is gone from local storage, and the second tab's list no longer shows the page, all without a reload
+
+#### Scenario: Re-created while the tab is open (`open_tab_does_not_carry_staged_work_onto_recreated_page`)
+- **WHEN** a page is open with staged picks, its session deletes it, and the same id is published again with the same content
+- **THEN** the tab shows the new version with nothing picked, and `ao:staged:<id>` holds no picks
+
+#### Scenario: Unsent submit stops (`unsent_submit_for_deleted_page_is_dropped`)
+- **WHEN** an answer waits in the outbox because the service is unreachable, and the page is deleted before the service comes back
+- **THEN** the retry gets `not_found` and settles without another retry, and the tab shows the deleted notice
 
 ## MODIFIED Requirements
 

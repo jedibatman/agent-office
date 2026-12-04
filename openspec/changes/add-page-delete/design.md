@@ -29,8 +29,8 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
 - **Schema:** migration `crates/ao-core/src/migrations/0003_deleted_pages.sql` creates `deleted_pages (id TEXT PRIMARY KEY NOT NULL CHECK (same id rule as pages), last_version INTEGER NOT NULL CHECK (last_version >= 1), deleted_ms INTEGER NOT NULL) STRICT`. Schema version 3.
 - **Routes:** socket `DELETE /pages/{id}`, body `{session: string, force?: bool}` (unknown fields refused), reply `{id, last_version}`. Browser `DELETE /api/pages/{id}`, body `{held_shown: u32}` (required; unknown fields refused), reply `{id, last_version, discarded}`. Both use the existing body limits and error shape.
 - **CLI:** `agent-office delete <id> [--force]`, stdout `{"id", "last_version"}`; session from Context Discovery; bad id exits 2 before any request.
-- **Logs:** route, page id, error code, and `discarded=<n>` on a person delete. Never titles, data or answer text.
-- **UI copy:** the confirm step says "Delete this page? This can't be undone."; with Held answers, "<n> answer(s), message(s) or comment(s) you sent haven't reached the session yet. They'll be discarded."; on a work page, "Other sessions write rows on this page."; while Claimed, "An answer is being delivered. Try again in a moment."; the gone notice reads "This page was deleted, or never existed." with a link "Back to pages".
+- **Logs:** a refusal logs route, page id and code through the existing `ApiError` path. A success logs one new INFO line: `tracing::info!(route, page = %id, "page deleted")` on the socket, and the same with `discarded = n` on the browser route. Never titles, data or answer text.
+- **UI copy:** the confirm step says "Delete this page? This can't be undone."; with Held answers, "<n> answer(s), message(s) or comment(s) haven't reached the session yet. They'll be discarded."; on a work page, "Other sessions write rows on this page."; while Claimed, "An answer is being delivered. Try again in a moment."; the gone notice reads "This page was deleted, or never existed." with a link "Back to pages".
 - Clean room (CLAUDE.md): nothing from It's source, binary or repository; our own names and wording.
 - No polling anywhere; no absolute local paths in code, docs or commits; commits unsigned.
 
@@ -57,7 +57,7 @@ See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-a
 | `crates/agent-office/src/cli/delete.rs`, `cli/mod.rs` | `delete` command |
 | `web/src/types.ts`, `web/src/api.ts` | `page_deleted` event; `DELETE` with a body |
 | `web/src/live.ts` | Page view treats `page_deleted` as relevant |
-| `web/src/answer/staged.ts` | `created` on the staged record |
+| `web/src/answer/types.ts`, `web/src/answer/staged.ts` | `created` on the staged record |
 | `web/src/pages/PageHeader.vue`, `web/src/pages/DeleteConfirm.vue`, `web/src/views/PageView.vue` | Control, confirm step, gone notice |
 | `plugin/skills/agent-office/SKILL.md`, `crates/agent-office/tests/plugin_files.rs` | Skill learns `delete` |
 | `README.md`, `docs/roadmap.md` | Command list, status |
@@ -97,6 +97,8 @@ In one write transaction, in this order, returning at the first refusal (the tra
 
 `publish`, when no page row exists: read `deleted_pages.last_version` for the id; the first version is that plus one, else 1; delete the record in the same transaction. The `INSERT INTO pages` uses that version for `current_version` and, with `--request-unattended`, for `unattended_requested_version` (today it hard-codes 1).
 
+Store tests drive Claimed answers with claim, ack and release only; they don't simulate lease expiry, and `delete_page` takes no clock.
+
 Messages and comments for a version that no longer exists already fail with `VersionGone`, and `Answer`s for any version but the current one fail with `StaleVersion`, so the continued numbering is what makes old submissions harmless; no new submit rule is needed.
 
 Interfaces: **Consumes** the M1 write transaction and `tx.emit`. **Produces** `delete_page`, `DeleteBy`, `Deleted`, the three errors and `PageDeleted` for groups 2–4.
@@ -118,19 +120,20 @@ Interfaces: **Consumes** D2. **Produces** the route group 4 calls.
 
 - `types.ts`: add `{type: 'page_deleted', page, version, session}` to the event union. `api.ts`: `request` accepts `DELETE` with a JSON body.
 - `live.ts`: `usePage`'s relevant filter adds `page_deleted` for its page, so the tracker re-reads and gets `not_found`. The listing already re-reads on any event but `resync`.
-- `PageView.vue`: on `not_found`, show the gone notice and link (copy in Global Constraints); clearing staged work is already there. The outbox already settles a 4xx without retrying.
+- `PageView.vue`: on `not_found`, show the gone notice and link (copy in Global Constraints), and clear staged work both in storage (M2 already does this) and in memory: set `stagedFor` to `undefined` and reset `staged`, `marks` and `earlierEdits`, so a re-created page under the same id loads fresh instead of carrying over the old work. The page watcher also compares `staged.created` with `p.created_ms` and reloads when they differ. The outbox already settles a 4xx without retrying.
 - `PageHeader.vue`: a Delete button emits `delete`. `DeleteConfirm.vue`: a focused region (`role="alertdialog"`, labelled by its heading) with the copy from Global Constraints, Cancel and Delete. Counts come from `page.answers` (status `held` and `claimed`), which update live as answer events re-read the page. Delete is disabled while `claimed > 0` or a delete is in flight. On success: `clearStaged(id)` and `router.push` to the list. On `answers_pending`: re-read the page and keep the confirm step open with the new counts.
-- `staged.ts`: the stored record gains `created` (the page's `created_ms`); restore returns nothing when `created` is present and differs from the page shown, and the record is replaced on the next save. A record without `created` (from M2) restores as before.
+- `answer/types.ts` and `answer/staged.ts`: `Staged` gains `created?: number` (the page's `created_ms`), and `fresh` takes it. `loadStaged(pageId, created: number)` returns nothing when the stored `created` is present and differs, and the record is replaced on the next save; a record without `created` (from M2) restores as before.
+- Tests that need the old count to reach the service hold the store with the debug-build `/test-hooks/hold-store` route (as M2's e2e tests do), click, submit over the socket, then release.
 
 Interfaces: **Consumes** D4 and `PageDeleted`. **Produces** nothing for later groups.
 
 ### D6. Skill and Docs (Task Group 5)
 
-The skill gains a short "Removing Pages" section: once you have acted on a page and closed it with its result, delete it with `agent-office delete <id>`; `take` first if the delete says answers are pending; `--force` only for a work page your own task made; the owner can delete any page from the browser. README lists the command; the roadmap row moves to Done at archive.
+The skill gains a short "Removing Pages" section: once you have acted on a page and closed it with its result, delete it with `agent-office delete <id>`; if the delete says `answers_pending`, run `agent-office take`, act on each answer (replying on the page if it asks for one), and only then delete; `--force` only for a work page your own task made; the owner can delete any page from the browser. README lists the command; the roadmap row moves to Done at archive.
 
 ### D7. Acceptance (Task Group 6)
 
-A hands-on check against the installed service, with the owner's yes for the machine changes: back up the database through SQLite, reinstall from this branch, delete the two leftover test pages (`m2-manual-check`, `manual-check-options`) from the browser, and have an agent publish and delete a test page with the CLI. Results go under an "Acceptance" heading here.
+A hands-on check against the installed service, with the owner's yes for the machine changes: back up the database through SQLite, reinstall from this branch, delete the two leftover test pages (`m2-manual-check`, `manual-check-options`) from the browser, and run the CLI path from a plain terminal with `--session ao-delete-check`, so no plugin hook takes the answer before `delete` runs. Results go under an "Acceptance" heading here.
 
 ## Assumptions
 
@@ -145,6 +148,7 @@ A hands-on check against the installed service, with the owner's yes for the mac
 - [`deleted_pages` grows by one row per deleted id, forever] → one short row per id; ids are reused, which replaces the row. Pruning it is listed under Deferred.
 - [An agent cleans up a page another session took over] → `NotOwner`; the new owner or the person deletes it.
 - [Schema version 3 is one-way] → same handling as M3: back up first, and the rollback in Migration Plan.
+- [M4: a person delete during an owner's unattended run] → Claimed answers refuse the delete, but Held answers the run was resumed for are discarded once you confirm, and `runs.answer_ids_json` keeps ids that no longer exist. M4's runner must treat a missing answer or page as done, not as a failure; recorded here as an M4 input.
 
 ## Deferred
 
@@ -165,3 +169,4 @@ None. The six decisions were answered on 12/4/2026 (D1).
 
 | Round | Reviewer Lane | Result | Changes Made |
 |---|---|---|---|
+| 1 | Fresh plan reviewer (adversarial, read-only) | 5 material, 11 minor | Error-variant matches fixed in group 1 (`status_for`, `sample_of_every_variant`, `error_codes_are_stable` in `ao-core/tests/db.rs`); open tab clears staged work in memory and compares creation time, with a new scenario; skill says act on each answer before deleting; success log lines defined and tested on both routes; store tests use claim, ack and release only. Minors: `loadStaged` signature and `Staged.created`; unit tests named; hold-store mechanism for the stale-count test; confirm copy no longer says "you sent"; acceptance CLI path runs without hooks; scenarios for runs kept, unknown or missing body fields, unsent submit, "can't be undone", `DELETE /api/pages` 404 and missing Origin; M4 interplay in Risks. |

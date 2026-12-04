@@ -3,19 +3,19 @@
 ## ADDED Requirements
 
 ### Requirement: Page Delete Route
-`DELETE /pages/{id}` with the body `{session, force?}` SHALL delete the page for that session under the `page-store` and `answers` rules and reply `{id, last_version}`. A bad `session` SHALL get 422 `invalid_data` naming `session`, and an unknown body field SHALL be refused as `invalid_data`. A socket delete SHALL never discard a Held answer.
+`DELETE /pages/{id}` with the body `{session, force?}` SHALL delete the page for that session under the `page-store` and `answers` rules, reply `{id, last_version}`, and log one INFO line with the route and page id. A bad `session` SHALL get 422 `invalid_data` naming `session`, and an unknown body field SHALL be refused as `invalid_data`. A socket delete SHALL never discard a Held answer.
 
 #### Scenario: Delete then read (`delete_page_over_socket`)
 - **WHEN** the owning session deletes a page over the socket and then reads `GET /pages/{id}`
 - **THEN** the delete replies `{id, last_version}` and the read gets 404 `not_found`
 
 #### Scenario: Refusals over the socket (`delete_refusals_over_socket`)
-- **WHEN** a socket delete comes from another session, targets a work page without `force`, targets a page with a Held answer, or carries `session: "--x"`
-- **THEN** they get 409 `not_owner`, 409 `protected`, 409 `answers_pending` with detail `answers_pending: held=1 claimed=0`, and 422 `invalid_data` naming `session`
+- **WHEN** a socket delete comes from another session, targets a work page without `force`, targets a page with a Held answer, carries `session: "--x"`, or carries an unknown body field
+- **THEN** they get 409 `not_owner`, 409 `protected`, 409 `answers_pending` with detail `answers_pending: held=1 claimed=0`, 422 `invalid_data` naming `session`, and 422 `invalid_data`
 
 #### Scenario: Delete logs ids only (`delete_logs_ids_and_codes_only`)
 - **WHEN** a page is deleted and another delete is refused
-- **THEN** the log names the route, page id and code (and the count discarded), and holds no title or data
+- **THEN** the log names the route and page id for the delete and the route, page id and code for the refusal, and holds no title or data
 
 ## MODIFIED Requirements
 
