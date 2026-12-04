@@ -386,7 +386,14 @@ pub fn install(
         .parent()
         .map(|dir| dir.join("..").join("notifier").join(NOTIFIER_BUNDLE));
     match notifier.filter(|n| n.is_dir()) {
-        Some(bundle) => install_notifier(&bundle, &t.notifier_bundle())?,
+        Some(bundle) => {
+            if let Some(warning) = install_notifier(&bundle, &t.notifier_bundle())? {
+                warnings.push(warning);
+            }
+        }
+        None if fs::symlink_metadata(t.notifier_bundle()).is_ok() => warnings.push(format!(
+            "no {NOTIFIER_BUNDLE} was found beside the binary (build it with macos/notifier/build.sh); the installed helper was kept"
+        )),
         None => warnings.push(format!(
             "no {NOTIFIER_BUNDLE} was found beside the binary (build it with macos/notifier/build.sh); notifications stay off"
         )),
@@ -413,7 +420,9 @@ pub fn install(
 /// symlink only if it points to `<home>/bin/agent-office`, in
 /// `<home>/bin` only our binary and install's temp files, then the folder
 /// itself if that leaves it empty, and last the notifier helper
-/// `<home>/AgentOfficeNotifier.app` when it is a real folder. Nothing
+/// `<home>/AgentOfficeNotifier.app` when it is a real folder, with any
+/// copies of it install left behind (real folders named
+/// `.AgentOfficeNotifier.app.<pid>.tmp` or `.old`). Nothing
 /// else, in `<home>/bin` or the rest of the home (the database included),
 /// is ever removed.
 pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<UninstallReport, Error> {
@@ -450,13 +459,49 @@ pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Uninstall
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
+
+    // Copies an install of the helper left when it was cut short.
+    let mut copies: Vec<PathBuf> = Vec::new();
+    match fs::read_dir(&t.home) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry?;
+                let name = entry.file_name();
+                if is_notifier_temp(&name.to_string_lossy()) && entry.file_type()?.is_dir() {
+                    copies.push(entry.path());
+                }
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    copies.sort();
+    for copy in copies {
+        fs::remove_dir_all(&copy)?;
+        report.removed.push(copy);
+    }
     Ok(report)
+}
+
+/// The names install gives the helper's copies while it swaps them:
+/// `.AgentOfficeNotifier.app.<pid>.tmp` and `.AgentOfficeNotifier.app.<pid>.old`.
+fn is_notifier_temp(name: &str) -> bool {
+    name.strip_prefix('.')
+        .and_then(|rest| rest.strip_prefix(NOTIFIER_BUNDLE))
+        .and_then(|rest| rest.strip_prefix('.'))
+        .and_then(|rest| {
+            rest.strip_suffix(".tmp")
+                .or_else(|| rest.strip_suffix(".old"))
+        })
+        .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Copies the bundle at `source` to a temp name beside `dest` and renames
 /// it into place. A bundle already at `dest` is first renamed aside and
-/// removed after, so a helper that is running keeps its files.
-fn install_notifier(source: &Path, dest: &Path) -> Result<(), Error> {
+/// removed after, so a helper that is running keeps its files. Failing to
+/// remove that old copy is a warning, returned, not an error: the new
+/// helper is in place and install goes on.
+fn install_notifier(source: &Path, dest: &Path) -> Result<Option<String>, Error> {
     let dir = dest
         .parent()
         .ok_or_else(|| io::Error::other("the notifier path has no folder"))?;
@@ -485,10 +530,13 @@ fn install_notifier(source: &Path, dest: &Path) -> Result<(), Error> {
         let _ = remove_any(&temp);
         return Err(e.into());
     }
-    if moved_aside {
-        remove_any(&old)?;
+    if moved_aside && let Err(e) = remove_any(&old) {
+        return Ok(Some(format!(
+            "the earlier notifier helper could not be removed from {} ({e}); uninstall removes it",
+            old.display()
+        )));
     }
-    Ok(())
+    Ok(None)
 }
 
 /// Copies the folder `from` to `to` (which must not exist): folders,
@@ -676,6 +724,17 @@ mod tests {
         assert!(!is_install_temp(".agent-office.12a.tmp"));
         assert!(!is_install_temp("agent-office.123.tmp"));
         assert!(!is_install_temp(".agent-office.123.tmp.keep"));
+    }
+
+    #[test]
+    fn notifier_temp_names_match_only_our_pattern() {
+        assert!(is_notifier_temp(".AgentOfficeNotifier.app.123.tmp"));
+        assert!(is_notifier_temp(".AgentOfficeNotifier.app.123.old"));
+        assert!(!is_notifier_temp(".AgentOfficeNotifier.app..tmp"));
+        assert!(!is_notifier_temp(".AgentOfficeNotifier.app.12a.old"));
+        assert!(!is_notifier_temp("AgentOfficeNotifier.app.123.tmp"));
+        assert!(!is_notifier_temp("AgentOfficeNotifier.app"));
+        assert!(!is_notifier_temp(".AgentOfficeNotifier.app.123.tmp.keep"));
     }
 
     #[test]

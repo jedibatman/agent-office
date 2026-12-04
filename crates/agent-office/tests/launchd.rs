@@ -572,12 +572,24 @@ fn install_places_notifier_bundle_by_rename() {
     let report = s.install(&mut lc);
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
     assert!(
-        report.warnings[0].contains("AgentOfficeNotifier.app"),
+        report.warnings[0].contains("AgentOfficeNotifier.app")
+            && report.warnings[0].contains("kept"),
         "{:?}",
         report.warnings
     );
     assert_eq!(fs::read(&exe).unwrap(), b"notifier v2");
     assert_eq!(lc.bootstraps(), 1, "install goes on");
+
+    // With none installed either, it says notifications stay off.
+    let fresh = Setup::new();
+    fs::remove_dir_all(fresh.notifier_source()).unwrap();
+    let report = fresh.install(&mut FakeLaunchctl::default());
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("stay off"),
+        "{:?}",
+        report.warnings
+    );
 }
 
 #[test]
@@ -606,6 +618,33 @@ fn uninstall_removes_notifier_bundle_only() {
     let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
     assert_eq!(report.left_alone, [t.notifier_bundle()]);
     assert!(elsewhere.is_dir());
+}
+
+#[test]
+fn uninstall_removes_leftover_notifier_temp_copies() {
+    let s = Setup::new();
+    let t = &s.targets;
+    seed_home(t);
+    s.install(&mut FakeLaunchctl::default());
+    // Copies an install that was cut short left behind, and look-alikes.
+    let tmp_copy = t.home.join(".AgentOfficeNotifier.app.4242.tmp");
+    let old_copy = t.home.join(".AgentOfficeNotifier.app.4243.old");
+    for dir in [&tmp_copy, &old_copy] {
+        fs::create_dir_all(dir.join("Contents/MacOS")).unwrap();
+        fs::write(dir.join("Contents/Info.plist"), b"<plist/>").unwrap();
+    }
+    let not_a_pid = t.home.join(".AgentOfficeNotifier.app.12a.tmp");
+    fs::create_dir_all(&not_a_pid).unwrap();
+    let a_file = t.home.join(".AgentOfficeNotifier.app.4244.tmp");
+    fs::write(&a_file, b"not a folder").unwrap();
+
+    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert!(!tmp_copy.exists() && !old_copy.exists());
+    assert!(report.removed.contains(&tmp_copy), "{:?}", report.removed);
+    assert!(report.removed.contains(&old_copy), "{:?}", report.removed);
+    assert!(not_a_pid.is_dir());
+    assert_eq!(fs::read(&a_file).unwrap(), b"not a folder");
+    assert_eq!(fs::read(paths::db_path(&t.home)).unwrap(), b"pages");
 }
 
 // ---------------------------------------------------------------------------

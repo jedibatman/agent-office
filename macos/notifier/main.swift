@@ -3,8 +3,9 @@
 //
 //   agent-office-notifier post <page-id> <title>
 //
-// Exit codes for `post`: 0 posted, 2 bad arguments, 3 notifications are
-// switched off for the helper, 4 the post failed, 5 no answer within 10 s.
+// Exit codes: 0 posted, 2 bad arguments (any first argument but `post`),
+// 3 notifications are switched off for the helper, 4 the post failed, 5 no
+// answer within 10 s.
 //
 // Launched by a click (no arguments), it waits up to 10 s for the click to
 // be handed over, opens the page, and exits.
@@ -41,6 +42,10 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let first = args.first, first != "post" {
+            FileHandle.standardError.write(Data("usage: agent-office-notifier post <page-id> <title>\n".utf8))
+            exit(2)
+        }
         if args.first == "post" {
             guard args.count == 3 && isPageId(args[1]) else {
                 FileHandle.standardError.write(Data("usage: agent-office-notifier post <page-id> <title>\n".utf8))
@@ -93,8 +98,11 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             do {
                 try open.run()
                 open.waitUntilExit()
+                if open.terminationStatus != 0 {
+                    NSLog("agent-office open exited with status %d", open.terminationStatus)
+                }
             } catch {
-                FileHandle.standardError.write(Data("could not run agent-office open: \(error)\n".utf8))
+                NSLog("could not run agent-office open: %@", String(describing: error))
             }
         }
         done()
