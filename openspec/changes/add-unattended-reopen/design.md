@@ -65,7 +65,7 @@ Sources: the approved design's "Unattended Reopen" and "Notifications and Waitin
 - **Per-version request.** Publish sets `unattended_requested_version = CASE WHEN <flag> THEN <new version> ELSE NULL END` on every publish, new page or not. A page is **eligible** when `unattended_requested_version = current_version`.
 - **Eligibility predicate** (one SQL fragment, `ELIGIBLE_SQL`, used by both the claim filter and `run_candidates`), for answer `a` on page `p`, with `u` the setting row:
   `p.unattended_requested_version = p.current_version AND a.made_by_person = 1 AND u.on_ms IS NOT NULL AND a.made_ms > u.on_ms AND (p.last_stop_ms IS NULL OR a.made_ms > p.last_stop_ms)`.
-  All kinds count (Answer, Message, Comment), per decision Q3 (pending). The claim filter does not require `is_on`: turning the setting off doesn't change what a running run's hooks may take.
+  All kinds count (Answer, Message, Comment), per decision Q3. The claim filter does not require `is_on`: turning the setting off doesn't change what a running run's hooks may take.
 - **Runs.** `open_run` runs in one transaction: setting on; open runs < `max_open`; the session has no open run; the session's latest `started_ms` + `gap_ms` <= now; insert the run (ULID id); claim up to `max_answers` through the filtered claim (the run is open, so the filter applies); if nothing is claimed, roll back and return `None`. `answer_ids_json` is written by `set_run_answers` after the runner has rendered the input, so it holds only the answers actually given. `cut_off` is true when the session's most recent closed run ended `failed`, `timed-out` or `service-restarted`.
 - **Stop.** `stop_session` in one transaction: `last_stop_ms = now` on every page the session owns; set aside, with reason `stopped`, every Claimed answer listed in the open run's `answer_ids_json` and every Held answer on the session's pages with `made_ms <= now`. It returns the open run's id, if any, and how many were set aside. It does not close the run; the runner does when the process exits. With no open run it still stamps and sets aside nothing and returns `run: None` — the browser route only calls it while a run is open (D5).
 - **Failure count.** `failed_run_count(answer)` counts closed runs whose `answer_ids_json` holds the id and whose outcome is `failed` or `timed-out`.
@@ -108,7 +108,7 @@ Event::SettingChanged { unattended: bool }
 
 ### D2. Sessions and Hooks (Group 3)
 
-- **Folder (decision Q6, pending).** Publish's session upsert updates `folder` and `config_dir` only while `last_hook_ms IS NULL`; once a hook has reported, only hooks move them. `run_candidates` requires `last_hook_ms IS NOT NULL`, so sessions without the plugin are never reopened. This settles M3 input 1.
+- **Folder (decision Q6).** Publish's session upsert updates `folder` and `config_dir` only while `last_hook_ms IS NULL`; once a hook has reported, only hooks move them. `run_candidates` requires `last_hook_ms IS NOT NULL`, so sessions without the plugin are never reopened. This settles M3 input 1.
 - **PATH.** `POST /sessions/hook` takes an optional `path` (the hook process's `PATH`); `record_hook` stores it in `path_env` when present and at most 16 KiB, and leaves the old value otherwise. `hook` sends `std::env::var("PATH")`.
 - **Session status** gains `run_open: bool` (an open `runs` row for the session).
 - **Hook behaviour while `run_open`:** SessionStart prints nothing; Stop never nudges a wait and, when it delivers, leaves out the "start the background wait again" line. Stop reads the status before claiming (one more request inside M3's 6 s budget). PostToolUse and UserPromptSubmit are unchanged: their claims are already filtered by D1.
@@ -163,7 +163,7 @@ pub async fn confirm_unattended(program: &Path) -> DialogResult;     // 70 s out
 
 ### D6. Notifications (Groups 1 and 7)
 
-- **Spike (group 1, one hour, decision Q4 pending).** Build `macos/notifier/` by hand, post from a terminal, click with the helper not running. Passes if macOS shows it (after one permission prompt) and the click opens the page through `agent-office open <page-id>`. The result goes under "Notification Spike" below. If it fails, stop: the browser-notification fallback becomes a revised group 7 that comes back for approval.
+- **Spike (group 1, one hour, decision Q4).** Build `macos/notifier/` by hand, post from a terminal, click with the helper not running. Passes if macOS shows it (after one permission prompt) and the click opens the page through `agent-office open <page-id>`. The result goes under "Notification Spike" below. If it fails, stop: the browser-notification fallback becomes a revised group 7 that comes back for approval.
 - **Helper app.** `macos/notifier/main.swift`, `Info.plist` (bundle id per Global Constraints, `LSUIElement` true), `build.sh` (`swiftc -O` into `target/notifier/AgentOfficeNotifier.app/Contents/MacOS/agent-office-notifier`, copy `Info.plist`, `codesign --force --sign -`). `agent-office-notifier post <page-id> <title>` asks for permission once, posts with `userInfo["page"]`, and exits when posted (10 s cap). Launched by a click, its delegate runs `<bundle's parent>/bin/agent-office open <page-id>` and exits.
 - **Install.** `service install` copies `<exe dir>/../notifier/AgentOfficeNotifier.app` (when present) to a temp name in `<home>` and renames it to `<home>/AgentOfficeNotifier.app`; missing → one warning, install goes on. `service uninstall` removes only that bundle.
 - **Service side** (`notify.rs`): `trait Notifier { fn post(&self, page: &PageId, title: &str) -> io::Result<()> }`; `AppNotifier` runs the bundle's executable with argv `post <page-id> <title>` (never through a shell); with no bundle installed, `NoNotifier` logs once and drops posts. At start `known = waiting_on_you ids` (no posts). On `PageChanged`, `AnswerChanged` or `PageDeleted`, wait 500 ms for more, re-read Waiting on You, post for each id not in `known` with its title cut to 120 characters, then `known = current`.
@@ -184,18 +184,18 @@ pub async fn confirm_unattended(program: &Path) -> DialogResult;     // 70 s out
 
 ### Owner Decisions
 
-Pending: the decisions page (`add-unattended-reopen-decisions`, 12/4/2026). This plan is drafted on the recommended pick of each; answers and dates go here.
+Answered on the decisions page on 12/4/2026; every pick was the recommended one.
 
 | Question | Pick | Date |
 |---|---|---|
-| Q1 How the setting is turned on | Pending (recommended: browser switch plus native dialog) | |
-| Q2 When a page counts as requested | Pending (recommended: only the version that asked) | |
-| Q3 Which answers can start a run | Pending (recommended: any person-made kind, made after turn-on) | |
-| Q4 Notification mechanism | Pending (recommended: helper app, browser fallback) | |
-| Q5 Per-session rate limit | Pending (recommended: 1 start per 5 minutes) | |
-| Q6 Which folder a run resumes in | Pending (recommended: hook-recorded folder) | |
-| Q7 S0.6 | Pending (recommended: plan from decision 0001, re-check at acceptance) | |
-| Q8 When implementation starts | Pending (recommended: after `add-page-delete` merges) | |
+| Q1 How the setting is turned on | Browser switch plus native dialog | 12/4/2026 |
+| Q2 When a page counts as requested | Only the version that asked | 12/4/2026 |
+| Q3 Which answers can start a run | Any person-made answer, message or comment, made after turn-on | 12/4/2026 |
+| Q4 Notification mechanism | Helper app first, browser notifications as fallback | 12/4/2026 |
+| Q5 Per-session rate limit | 1 start per 5 minutes (roadmap) | 12/4/2026 |
+| Q6 Which folder a run resumes in | The hook-recorded project folder | 12/4/2026 |
+| Q7 S0.6 | Plan from decision 0001, re-check at acceptance (no new experiment) | 12/4/2026 |
+| Q8 When implementation starts | After `add-page-delete` merges | 12/4/2026 |
 
 Earlier owner decisions carried: 12/3/2026 one setting instead of per-version confirmation, eligibility on the agent's request, person-made answers after the last Stop, the run's limits; 12/3/2026 no take-over during the owner's run (M1, unchanged).
 
@@ -232,7 +232,7 @@ Not run yet (task group 10).
 
 ## Open Questions
 
-The eight on the decisions page.
+None.
 
 ## Review Record
 
