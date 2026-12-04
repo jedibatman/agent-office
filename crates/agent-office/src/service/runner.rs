@@ -618,10 +618,21 @@ impl Shared {
             armed: true,
         };
 
-        // The input, and the answers it holds. When none fits, nothing is
-        // spawned: the run fails with every answer it claimed, so the
-        // failure cap ends the retries without starting `claude`.
-        let (text, included) = delivery_text(&claimed, false, None);
+        // The input, and the answers it holds. With several claimed and
+        // none fitting beside the line saying more are held, the first that
+        // fits alone is given. When none fits, nothing is spawned: the run
+        // fails with every answer it claimed, so the failure cap ends the
+        // retries without starting `claude`.
+        let (mut text, mut included) = delivery_text(&claimed, false, None);
+        if included.is_empty()
+            && claimed.len() > 1
+            && let Some(alone) = claimed
+                .iter()
+                .map(|c| delivery_text(std::slice::from_ref(c), false, None))
+                .find(|(_, included)| !included.is_empty())
+        {
+            (text, included) = alone;
+        }
         let nothing_fits = included.is_empty();
         let mut tokens = guard.tokens.clone();
         if !nothing_fits {
@@ -1156,7 +1167,7 @@ mod tests {
     }
 
     #[test]
-    fn finish_step_follows_stop_then_exit_then_cap() {
+    fn finish_step_follows_stop_then_cap_then_exit() {
         assert_eq!(
             finish_step(true, false, true, None),
             Finish::Close(RunOutcome::Stopped)

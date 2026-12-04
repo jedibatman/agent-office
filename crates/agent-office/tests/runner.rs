@@ -15,7 +15,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use agent_office::cli::take::answer_line;
 use agent_office::service::runner::{CUT_OFF_NOTE, NOTE};
+use ao_core::Claimed;
+use ao_core::model::{AnswerId, AnswerKind, ClaimToken, PageId};
 use common::{Service, db, short_tmp};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -713,4 +716,72 @@ fn answer_too_long_to_show_never_spawns() {
             .all(|r| r.outcome.as_deref() == Some("failed") && r.pid.is_none())
     );
     assert!(rig.fake_file("pgids").is_empty(), "the fake claude ran");
+    // Runs that never spawned cut nothing off: the next run's note says so.
+    rig.answer("c2");
+    rig.wait_started(1, START);
+    let stdin = rig.fake_file("stdin");
+    assert!(!stdin.contains(CUT_OFF_NOTE), "stdin: {stdin}");
+}
+
+/// Message text whose answer line, as a run's input shows it, is `units`
+/// UTF-16 units long: control characters (six units each once escaped)
+/// and a few letters.
+fn text_for_line_units(units: usize) -> String {
+    let line = |text: &str| {
+        let claimed = Claimed {
+            id: AnswerId(ulid::Ulid::generate()),
+            token: ClaimToken("t".into()),
+            page: PageId(PAGE.into()),
+            version: 1,
+            kind: AnswerKind::Message,
+            data: json!({"text": text}),
+            anchor: None,
+            made_ms: now_ms(),
+            made_by_person: true,
+        };
+        answer_line(&claimed).unwrap().encode_utf16().count()
+    };
+    let rest = units - line("");
+    let text = format!("{}{}", "\u{1}".repeat(rest / 6), "a".repeat(rest % 6));
+    assert_eq!(line(&text), units);
+    text
+}
+
+#[test]
+fn oversized_batch_narrows_to_an_answer_that_fits_alone() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    // Each fits the 9,000-unit text alone, but not with the line saying
+    // more are held.
+    let text = text_for_line_units(8_900);
+    rig.block();
+    let ids: Vec<String> = ["c1", "c2"]
+        .iter()
+        .map(|client_id| {
+            let reply = rig.svc.browser(
+                "POST",
+                &format!("/api/pages/{PAGE}/answers"),
+                Some(&rig.cookie),
+                &json!({"version": 1, "kind": "message", "client_id": client_id,
+                        "data": {"text": text}}),
+            );
+            assert_eq!(reply.status, 200, "{}", reply.text());
+            reply.json()["id"].as_str().unwrap().to_owned()
+        })
+        .collect();
+    rig.unblock();
+    rig.wait_started(1, START);
+    // No second run while this one is checked.
+    rig.block();
+    let stdin = rig.fake_file("stdin");
+    let given: Vec<&String> = ids
+        .iter()
+        .filter(|id| stdin.contains(id.as_str()))
+        .collect();
+    assert_eq!(given.len(), 1, "both or neither given");
+    let run = rig.wait_closed(1, CLOSE);
+    assert_eq!(run.answers, [given[0].clone()]);
+    assert_eq!(run.outcome.as_deref(), Some("done"));
+    let other = ids.iter().find(|id| *id != given[0]).unwrap();
+    assert_eq!(rig.status(other).0, "held");
 }

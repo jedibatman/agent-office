@@ -132,7 +132,7 @@ A run SHALL execute `claude --resume <session> --print --permission-mode dontAsk
 - **THEN** the argv is exactly the command above, the folder is the session's, `PATH` is the session's recorded one, and `CLAUDE_CONFIG_DIR` is set for a non-default config dir
 
 ### Requirement: Run Input
-A run SHALL take up to 8 answers in one claim and write to stdin: the fixed note, the cut-off note when the session's previous run ended `failed`, `timed-out`, `stopped` or `service-restarted`, a blank line, then the answers as M3's delivery text. Answers the text leaves out SHALL be released before the run starts, and the run SHALL record only the answers it gave.
+A run SHALL claim up to 8 answers and write to stdin: the fixed note; the cut-off note when the session's previous run, not counting a `failed` one that never spawned, ended `failed`, `timed-out`, `stopped` or `service-restarted`; a blank line; then M3's delivery text. Left-out answers SHALL be released and the run SHALL list only those it gave. If none fit together, it SHALL give the first that fits alone; if none fits, it SHALL end `failed` without spawning.
 
 #### Scenario: Note and answers (`run_input_has_note_then_answers`)
 - **WHEN** a run starts for 2 eligible answers
@@ -149,6 +149,14 @@ A run SHALL take up to 8 answers in one claim and write to stdin: the fixed note
 #### Scenario: After a cut-off run (`run_after_failure_carries_cut_off_note`)
 - **WHEN** the session's previous run ended `failed`
 - **THEN** the next run's stdin carries the cut-off note
+
+#### Scenario: Two that fit only alone (`oversized_batch_narrows_to_an_answer_that_fits_alone`)
+- **WHEN** two eligible answers are held whose lines each fit the text alone but not beside the line saying more are held
+- **THEN** a run starts with exactly one of them, and the other stays Held
+
+#### Scenario: Too long to show (`answer_too_long_to_show_never_spawns`)
+- **WHEN** the only eligible answer is too long for the text
+- **THEN** no `claude` process starts, three runs end `failed`, the answer is SetAside with reason `unattended runs failed 3 times`, and the next run carries no cut-off note
 
 ### Requirement: The Run Holds Its Answers
 The runner SHALL renew its claims every 10 s for the life of the run, so the run's own hooks can't take the answers it was given.
@@ -192,7 +200,7 @@ An answer that has been in 3 runs ending `failed` or `timed-out` SHALL be set as
 - **THEN** after the third it is SetAside with reason `unattended runs failed 3 times`
 
 ### Requirement: Time Cap
-A run SHALL be ended after 15 minutes: SIGTERM to its process group, SIGKILL 5 s later, outcome `timed-out`, answers released.
+A run SHALL be ended after 15 minutes: SIGTERM to its process group, SIGKILL 5 s later, outcome `timed-out` whatever the exit status, answers released.
 
 #### Scenario: Time cap (`run_over_cap_is_killed_and_timed_out`)
 - **WHEN** the fake `claude` sleeps past the cap (shortened by a test hook)

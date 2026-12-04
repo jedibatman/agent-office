@@ -439,6 +439,27 @@ fn third_run_waits_for_a_free_slot() {
 }
 
 #[test]
+fn run_that_never_spawned_is_not_a_cut_off() {
+    let h = Home::new();
+    h.ready(SESSION_A, "p");
+    // Failed with no pid and no exit code: its process never started.
+    let first = h.open(SESSION_A, NOW).unwrap();
+    h.store
+        .close_run(&first.run, None, RunOutcome::Failed, NOW + 1)
+        .unwrap();
+    h.answer("p", 1, ON + 2_000, true);
+    let second = h.open(SESSION_A, NOW + GAP).unwrap();
+    assert!(!second.cut_off);
+    // A process ended by a signal has a pid and no exit code: cut off.
+    h.store.set_run_pid(&second.run, 4_242).unwrap();
+    h.store
+        .close_run(&second.run, None, RunOutcome::Failed, NOW + GAP + 1)
+        .unwrap();
+    h.answer("p", 1, ON + 3_000, true);
+    assert!(h.open(SESSION_A, NOW + 2 * GAP).unwrap().cut_off);
+}
+
+#[test]
 fn second_run_waits_for_the_gap() {
     let h = Home::new();
     h.ready(SESSION_A, "p");
