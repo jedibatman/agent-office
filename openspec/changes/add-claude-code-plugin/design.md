@@ -134,6 +134,23 @@ Migration `0002` only adds columns with defaults; M1 rows read as idle with no h
 
 **Rollback.** The upgrade is one-way: an older build refuses a version-2 database ("database schema is newer than this build"). To go back, uninstall the plugin from the test folder first (an older CLI has no `hook` command and exits 2, which Claude Code reads as "block"), stop the service, and either restore the backup made in task 5.1 with `sqlite3 agent-office.sqlite ".restore agent-office.sqlite.m2-backup"` or run, also through `sqlite3`, `ALTER TABLE sessions DROP COLUMN turn; ALTER TABLE sessions DROP COLUMN last_hook_ms; PRAGMA user_version = 1;`. Setting `user_version` alone breaks the next upgrade with "duplicate column name". The database runs in WAL mode and the service is stopped without a checkpoint, so recent writes can sit in `agent-office.sqlite-wal`: never copy the main file alone, and never copy a backup over it by hand while a `-wal` file is present, or the newer log is replayed onto it. `.backup` and `.restore` go through SQLite and handle the log. The in-flight M2 branch has only migration `0001`, so its acceptance install must run before M3's task 5.1, or M2 must carry `0002`.
 
+## Acceptance (12/4/2026)
+
+**Setup (5.1).** The service was stopped and the M2 database backed up with `sqlite3 ".backup"` to `agent-office.sqlite.m2-backup` (owner-only) in the service's home, then reinstalled from this branch. A test folder outside the repo got the plugin at project scope; `claude plugin list` there shows `agent-office@agent-office`, project scope, enabled.
+
+**Hands-on check (5.2).** A Code-tab session in the test folder followed a scripted checklist (publish a `checks` page, log each answer id it acts on with how it arrived), while a tester script sent messages to its page with `agent-office answer` on cue.
+
+| Case | Answers | How They Arrived | Result |
+|---|---|---|---|
+| Busy (10 × `sleep 3`) | 3 | PostToolUse | Passed |
+| Idle with a background `wait`, 5 rounds | 5 | Wait woke the session; delivered by UserPromptSubmit. Send-to-hook time 0.03–0.08 s (rounds 2–5; round 1 not timed) | Passed |
+| Idle with no wait | 1 | Stop hook asked once for a wait, as designed; delivered by UserPromptSubmit on the next message | Passed |
+| During a subagent's tool calls (2 rounds) | 3 | Main agent only (PostToolUse, UserPromptSubmit); both subagents reported no agent-office text | Passed |
+
+All 12 answer ids are in the log exactly once, and `agent-office answers` reports none held afterwards. `agent-office take` was never needed: hooks delivered every answer first.
+
+Two notes from the run. The desktop app's Agent tool runs subagents in the background, so the main agent was idle rather than blocked on a tool call while each subagent worked; the property that matters (subagent hooks carry `agent_id` and get no delivery, and the main agent gets each answer once) held both times. The Stop hook also asked for a wait right after a background subagent was spawned, which is the intended behaviour for a session that owns pages.
+
 ## Open Questions
 
 None.
