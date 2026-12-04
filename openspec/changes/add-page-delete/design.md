@@ -1,0 +1,167 @@
+# Design: Add Page Deletion
+
+## Context
+
+See `proposal.md` for why. Sources: the approved design `docs/specs/2026-12-03-agent-office-design.md` (answers are marked, not deleted; Security), the plain-language reference `docs/reference/it-backend-and-data.md` §4.8 and §5 (page deletion exists in It and is an owner-browser power; described behaviour only), the main specs in `openspec/specs/`, and the in-flight `add-claude-code-plugin` (M3) change, which this change follows.
+
+**Shape of the change.** One store call, `delete_page`, does all the work in one write transaction on the store thread, then sends one `PageDeleted` event after commit. Two thin routes call it: the socket route for agents (as a session) and the browser route for the owner (as a person). The CLI command wraps the socket route. The UI already re-reads on events and already treats a 404 as "gone" (M2 cleared staged work on `not_found`), so the UI work is a Delete control, its confirm step, one more event type, and tying staged work to the page's creation time.
+
+**Ordering.** M3 (`add-claude-code-plugin`, local branch `feat/add-claude-code-plugin`, acceptance pending on 12/4/2026) changes `cli/mod.rs`, `agent_api.rs`, `store_thread.rs`, adds migration `0002`, and adds the skill this change edits. This change is planned now and implemented after M3 merges: task group 0 merges `main` first. The `service-lifecycle` and `claude-code-plugin` deltas are written against the specs as they stand after M3 is archived.
+
+## Goals / Non-Goals
+
+**Goals:**
+- An agent deletes its own finished pages with one command; the owner deletes any page from the browser.
+- No Held or Claimed answer is ever lost without the owner seeing and confirming it.
+- Every open tab and stream learns of a delete at once, without polling.
+- A reused id can't inherit anything from the deleted page.
+
+**Non-Goals:**
+- Undo or a trash (owner decision: hard delete).
+- Automatic cleanup of closed pages (owner decision: not in this change; see Deferred).
+- Deleting several pages in one command, or a delete control in the page list.
+- Any change to how answers are pruned, taken or set aside.
+
+## Global Constraints
+
+- **Errors:** three new variants in `ao_core::Error`: `NotOwner` (code `not_owner`), `Protected` (code `protected`) and `AnswersPending { held: u32, claimed: u32 }` (code `answers_pending`, detail `answers_pending: held=<n> claimed=<m>`). All three map to HTTP 409, so the CLI exits 3. `NotFound` (404) is reused for an unknown page.
+- **Event:** `Event::PageDeleted { page: PageId, version: u32, session: SessionId }`, serialised as `{"type": "page_deleted", "page", "version", "session"}`, sent once, after commit. Answers removed with the page send no `AnswerChanged`.
+- **Schema:** migration `crates/ao-core/src/migrations/0003_deleted_pages.sql` creates `deleted_pages (id TEXT PRIMARY KEY NOT NULL CHECK (same id rule as pages), last_version INTEGER NOT NULL CHECK (last_version >= 1), deleted_ms INTEGER NOT NULL) STRICT`. Schema version 3.
+- **Routes:** socket `DELETE /pages/{id}`, body `{session: string, force?: bool}` (unknown fields refused), reply `{id, last_version}`. Browser `DELETE /api/pages/{id}`, body `{held_shown: u32}` (required; unknown fields refused), reply `{id, last_version, discarded}`. Both use the existing body limits and error shape.
+- **CLI:** `agent-office delete <id> [--force]`, stdout `{"id", "last_version"}`; session from Context Discovery; bad id exits 2 before any request.
+- **Logs:** route, page id, error code, and `discarded=<n>` on a person delete. Never titles, data or answer text.
+- **UI copy:** the confirm step says "Delete this page? This can't be undone."; with Held answers, "<n> answer(s), message(s) or comment(s) you sent haven't reached the session yet. They'll be discarded."; on a work page, "Other sessions write rows on this page."; while Claimed, "An answer is being delivered. Try again in a moment."; the gone notice reads "This page was deleted, or never existed." with a link "Back to pages".
+- Clean room (CLAUDE.md): nothing from It's source, binary or repository; our own names and wording.
+- No polling anywhere; no absolute local paths in code, docs or commits; commits unsigned.
+
+## Review Focus
+
+1. **No answer lost silently.** The Held and Claimed counts are read in the same transaction as the deletes, and a person delete discards only when the count shown equals the count found.
+2. **Atomicity.** A refusal at any step writes nothing and sends no event; the event goes out only after commit.
+3. **Id reuse.** Republishing a deleted id continues numbering, so stale answers, messages, staged work and the outbox can't land on the new page.
+4. **Authorization.** `NotOwner` and `Protected` apply only to sessions; the browser route is person-only and behind the same guards as every `/api` route (Host, Origin, `X-Agent-Office: 1`, cookie), so a foreign site can't send it.
+5. **Compatibility.** Older `wait` and M3 hook builds ignore event types they don't know (checked: `wait` matches only `answer_changed` and `resync`).
+
+## File Structure
+
+| File | Change |
+|---|---|
+| `crates/ao-core/src/migrations/0003_deleted_pages.sql` | New table |
+| `crates/ao-core/src/db.rs` | Register migration 3 |
+| `crates/ao-core/src/error.rs` | Three variants, codes, Display |
+| `crates/ao-core/src/events.rs` | `PageDeleted` |
+| `crates/ao-core/src/model.rs` | `DeleteBy`, `Deleted` |
+| `crates/ao-core/src/pages.rs` | `delete_page`; `publish` reads and clears `deleted_pages` |
+| `crates/agent-office/src/service/agent_api.rs` | Socket route; status mapping for the new errors |
+| `crates/agent-office/src/service/browser_api.rs` | Browser route |
+| `crates/agent-office/src/cli/delete.rs`, `cli/mod.rs` | `delete` command |
+| `web/src/types.ts`, `web/src/api.ts` | `page_deleted` event; `DELETE` with a body |
+| `web/src/live.ts` | Page view treats `page_deleted` as relevant |
+| `web/src/answer/staged.ts` | `created` on the staged record |
+| `web/src/pages/PageHeader.vue`, `web/src/pages/DeleteConfirm.vue`, `web/src/views/PageView.vue` | Control, confirm step, gone notice |
+| `plugin/skills/agent-office/SKILL.md`, `crates/agent-office/tests/plugin_files.rs` | Skill learns `delete` |
+| `README.md`, `docs/roadmap.md` | Command list, status |
+
+## Decisions
+
+### D1. Owner Decisions (Decisions Page, 12/4/2026)
+
+All six recommended picks were chosen, with no notes:
+
+1. **Undelivered answers:** an agent's delete is refused while answers are Held or Claimed; the owner in the browser sees the Held count and confirms discarding them; a Claimed answer refuses every delete for the moment it takes to deliver.
+2. **Removal:** hard delete. The page, versions, state and all its answers go; only an id-and-last-version record stays.
+3. **Reusing a deleted id:** keep counting versions from the deleted page's last version.
+4. **Who may delete:** over the socket, only the owning session; in the browser, the owner may delete any page, from a Delete control in the page header with a confirm step.
+5. **Work pages:** an agent needs `--force`; the browser confirm says other sessions write rows there.
+6. **Automatic cleanup of closed pages:** not in this change.
+
+### D2. Store (Task Group 1)
+
+```rust
+pub enum DeleteBy {
+    Session { session: SessionId, force: bool },
+    Person { held_shown: u32 },
+}
+pub struct Deleted { pub id: PageId, pub last_version: u32, pub discarded: u32 }
+impl Store { pub fn delete_page(&self, id: &PageId, by: DeleteBy) -> Result<Deleted, Error>; }
+```
+
+In one write transaction, in this order, returning at the first refusal (the transaction is dropped, so nothing is written and no event queued):
+1. Read the page's type, owner and current version, or `NotFound`.
+2. `Session`: owner differs → `NotOwner`; type is work and not `force` → `Protected`.
+3. Count the page's answers by status: `held`, `claimed`.
+4. `claimed > 0` → `AnswersPending{held, claimed}`.
+5. `Session` and `held > 0` → `AnswersPending`. `Person` and `held != held_shown` → `AnswersPending`.
+6. `DELETE FROM answers WHERE page_id`, then `page_versions`, `page_state`, `pages`; `INSERT OR REPLACE INTO deleted_pages (id, last_version, deleted_ms)`.
+7. Queue `PageDeleted { page, version: current, session: owner }`; commit. `discarded` is `held` for a person, 0 for a session.
+
+`publish`, when no page row exists: read `deleted_pages.last_version` for the id; the first version is that plus one, else 1; delete the record in the same transaction. The `INSERT INTO pages` uses that version for `current_version` and, with `--request-unattended`, for `unattended_requested_version` (today it hard-codes 1).
+
+Messages and comments for a version that no longer exists already fail with `VersionGone`, and `Answer`s for any version but the current one fail with `StaleVersion`, so the continued numbering is what makes old submissions harmless; no new submit rule is needed.
+
+Interfaces: **Consumes** the M1 write transaction and `tx.emit`. **Produces** `delete_page`, `DeleteBy`, `Deleted`, the three errors and `PageDeleted` for groups 2–4.
+
+### D3. Socket Route and CLI (Task Group 2)
+
+- `DELETE /pages/{id}` parses the id with the existing `path_page_id` (undecodable → 422 `invalid_data: id`), the body as `{session, force}` with `deny_unknown_fields`, checks the session with `SessionId::parse`, then calls `delete_page(id, DeleteBy::Session{..})`.
+- `agent-office delete <id> [--force]` (`cli/delete.rs`): parses the id with `PageId::parse` (exit 2 before any request), sends the request with the session from Context Discovery, prints the reply line. Refusals use the existing exit-3 path.
+
+Interfaces: **Consumes** D2. **Produces** the socket route used by the CLI, the skill and the acceptance check.
+
+### D4. Browser Route (Task Group 3)
+
+`DELETE /api/pages/{id}` sits in `browser_api.rs` behind the existing layers (Host, Origin, header, cookie), parses `{held_shown}` with `deny_unknown_fields`, and calls `delete_page(id, DeleteBy::Person{held_shown})`. Reply `{id, last_version, discarded}`.
+
+Interfaces: **Consumes** D2. **Produces** the route group 4 calls.
+
+### D5. Browser UI (Task Group 4)
+
+- `types.ts`: add `{type: 'page_deleted', page, version, session}` to the event union. `api.ts`: `request` accepts `DELETE` with a JSON body.
+- `live.ts`: `usePage`'s relevant filter adds `page_deleted` for its page, so the tracker re-reads and gets `not_found`. The listing already re-reads on any event but `resync`.
+- `PageView.vue`: on `not_found`, show the gone notice and link (copy in Global Constraints); clearing staged work is already there. The outbox already settles a 4xx without retrying.
+- `PageHeader.vue`: a Delete button emits `delete`. `DeleteConfirm.vue`: a focused region (`role="alertdialog"`, labelled by its heading) with the copy from Global Constraints, Cancel and Delete. Counts come from `page.answers` (status `held` and `claimed`), which update live as answer events re-read the page. Delete is disabled while `claimed > 0` or a delete is in flight. On success: `clearStaged(id)` and `router.push` to the list. On `answers_pending`: re-read the page and keep the confirm step open with the new counts.
+- `staged.ts`: the stored record gains `created` (the page's `created_ms`); restore returns nothing when `created` is present and differs from the page shown, and the record is replaced on the next save. A record without `created` (from M2) restores as before.
+
+Interfaces: **Consumes** D4 and `PageDeleted`. **Produces** nothing for later groups.
+
+### D6. Skill and Docs (Task Group 5)
+
+The skill gains a short "Removing Pages" section: once you have acted on a page and closed it with its result, delete it with `agent-office delete <id>`; `take` first if the delete says answers are pending; `--force` only for a work page your own task made; the owner can delete any page from the browser. README lists the command; the roadmap row moves to Done at archive.
+
+### D7. Acceptance (Task Group 6)
+
+A hands-on check against the installed service, with the owner's yes for the machine changes: back up the database through SQLite, reinstall from this branch, delete the two leftover test pages (`m2-manual-check`, `manual-check-options`) from the browser, and have an agent publish and delete a test page with the CLI. Results go under an "Acceptance" heading here.
+
+## Assumptions
+
+- M3 merges before implementation starts and leaves the schema at version 2 with `0002_session_turns.sql`; if M3 changes its migration number, migration `0003` here is renumbered to follow it.
+- The leftover test pages have no Held or Claimed answers (both were answered and taken, or never answered); if one does, the browser confirm shows it and discarding it is the point of the check.
+- A page view's `answers` list includes every answer status, as M2's `GET /api/pages/{id}` already returns.
+
+## Risks / Trade-offs
+
+- [Hard delete has no undo] → owner decision; the confirm step says so, and agents can't discard Held answers.
+- [A Held answer arrives between the confirm step and the click] → the count shown is sent and checked in the same transaction as the delete; a mismatch refuses and the UI shows the new count.
+- [`deleted_pages` grows by one row per deleted id, forever] → one short row per id; ids are reused, which replaces the row. Pruning it is listed under Deferred.
+- [An agent cleans up a page another session took over] → `NotOwner`; the new owner or the person deletes it.
+- [Schema version 3 is one-way] → same handling as M3: back up first, and the rollback in Migration Plan.
+
+## Deferred
+
+- Automatic deletion of closed pages after some days (owner decision 6).
+- A delete control in the page list, and deleting several pages at once.
+- Pruning old `deleted_pages` rows.
+- A read-only "was deleted" distinction in `GET /pages/{id}` (today both say `not_found`).
+
+## Migration Plan
+
+`0003` adds an empty `deleted_pages` table; existing pages are untouched. The upgrade is one-way: an older build refuses a version-3 database ("database schema is newer than this build"). To go back: stop the service and restore the SQLite backup taken in task 6.1 (`.restore`), or run `DROP TABLE deleted_pages; PRAGMA user_version = 2;` through `sqlite3`. Never copy the database file by hand while a `-wal` file is present.
+
+## Open Questions
+
+None. The six decisions were answered on 12/4/2026 (D1).
+
+## Review Record
+
+| Round | Reviewer Lane | Result | Changes Made |
+|---|---|---|---|
