@@ -258,3 +258,45 @@ fn future_transcript_mtime_gives_negative_age() {
     let age = transcript_age_ms(config.path(), &session(), now).unwrap();
     assert!((-11_000..=-9_000).contains(&age), "age {age}");
 }
+
+#[test]
+fn start_time_a_second_off_counts_as_live() {
+    // `ps` and Claude Code may round the start time differently.
+    for shift in ["+1S", "-1S", "+2S"] {
+        let config = tempfile::tempdir().unwrap();
+        let rounded = shifted(&own_start_time(), shift);
+        own_session_file(config.path(), std::process::id(), &rounded);
+        assert!(session_is_live(config.path(), &session()), "{shift}");
+    }
+}
+
+#[test]
+fn session_file_without_session_id_named_by_live_pid_counts_as_live() {
+    let config = tempfile::tempdir().unwrap();
+    let own = std::process::id().to_string();
+    // A file of an unknown shape whose name isn't a pid is passed over.
+    write_session_file(config.path(), "not-a-pid", json!({ "session": ID }));
+    assert!(!session_is_live(config.path(), &session()));
+    // A file that names another session is passed over, whatever its name.
+    write_session_file(
+        config.path(),
+        &own,
+        json!({ "pid": std::process::id(), "sessionId": "some-other-session" }),
+    );
+    assert!(!session_is_live(config.path(), &session()));
+    // A renamed key: the file no longer says which session it is, and its
+    // name is a live pid.
+    write_session_file(
+        config.path(),
+        &own,
+        json!({ "pid": std::process::id(), "session": ID }),
+    );
+    assert!(session_is_live(config.path(), &session()));
+}
+
+#[test]
+fn session_file_without_session_id_named_by_the_session_counts_as_live() {
+    let config = tempfile::tempdir().unwrap();
+    write_session_file(config.path(), ID, json!({ "process": 1 }));
+    assert!(session_is_live(config.path(), &session()));
+}

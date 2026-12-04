@@ -90,6 +90,14 @@ macro_rules! eligible_sql {
 }
 pub(crate) use eligible_sql;
 
+/// True for an answer (the `answers` row) that no open run lists.
+macro_rules! not_in_open_run_sql {
+    () => {
+        "NOT EXISTS (SELECT 1 FROM runs r, json_each(r.answer_ids_json) j
+                     WHERE r.ended_ms IS NULL AND j.value = answers.id)"
+    };
+}
+
 /// See [`eligible_sql`]. Used by the claim filter and by run candidates, so
 /// a run starts only for answers its own claims may take.
 pub const ELIGIBLE_SQL: &str = eligible_sql!();
@@ -303,12 +311,20 @@ impl Store {
 
     /// Returns every Claimed answer whose lease ended at or before `now_ms`
     /// to Held, with its token cleared, under the page's current owner.
-    /// Returns how many. When nothing is due, it returns after one read and
-    /// never takes the write lock, so the idle sweep costs no transaction.
+    /// An answer listed on an open run is skipped: a sleep longer than the
+    /// lease must not free it for a second delivery while the run lives
+    /// (the run's finish, Stop, or the next start's `close_open_runs` ends
+    /// its claim). Returns how many. When nothing is due, it returns after
+    /// one read and never takes the write lock, so the idle sweep costs no
+    /// transaction.
     pub fn expire_leases(&self, now_ms: i64) -> Result<usize, Error> {
         let due: bool = self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM answers
-                             WHERE status = 'claimed' AND lease_until_ms <= ?1)",
+            concat!(
+                "SELECT EXISTS (SELECT 1 FROM answers
+                             WHERE status = 'claimed' AND lease_until_ms <= ?1 AND ",
+                not_in_open_run_sql!(),
+                ")"
+            ),
             [now_ms],
             |r| r.get(0),
         )?;
@@ -317,12 +333,14 @@ impl Store {
         }
         let tx = self.write_tx()?;
         let mut expired: Vec<(i64, String, String, String)> = {
-            let mut stmt = tx.prepare(
+            let mut stmt = tx.prepare(concat!(
                 "UPDATE answers SET status = 'held', claim_token = NULL, lease_until_ms = NULL
-                  WHERE status = 'claimed' AND lease_until_ms <= ?1
+                  WHERE status = 'claimed' AND lease_until_ms <= ?1 AND ",
+                not_in_open_run_sql!(),
+                "
               RETURNING seq, id, page_id,
-                        (SELECT session_id FROM pages WHERE pages.id = answers.page_id)",
-            )?;
+                        (SELECT session_id FROM pages WHERE pages.id = answers.page_id)"
+            ))?;
             stmt.query_map([now_ms], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })?

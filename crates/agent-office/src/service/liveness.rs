@@ -5,10 +5,14 @@
 //!
 //! The session files Claude Code keeps under `<config_dir>/sessions/` are
 //! undocumented, so a folder or file this module can't read, a file too
-//! large to be one, and a file that names the session but can't be checked
-//! all count as live. Two cases don't: a missing `sessions` folder, and a
-//! file that isn't JSON naming the session (unless its name is a live pid,
-//! which may be a file caught mid-write).
+//! large to be one, a file that names the session but can't be checked, and
+//! a file of an unknown shape named by a live pid or by the session all
+//! count as live. A file naming another session is passed over.
+//!
+//! One case fails open: a missing `sessions` folder reads "not live", so
+//! the runner's transcript quiet check is then the only guard. Whether
+//! Claude Code removes the folder when no session is open is still to be
+//! checked on real hardware.
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
@@ -39,11 +43,14 @@ const REREAD_AFTER: Duration = Duration::from_millis(50);
 /// Only two start times that both parse and differ by any other amount
 /// mean the pid now belongs to another process.
 ///
-/// A missing `sessions` folder means not live; any other error reading the
+/// A missing `sessions` folder means not live (this fails open; the
+/// transcript check is then the only guard); any other error reading the
 /// folder or one of its files, or a file over 64 KiB, means live. A file
 /// that isn't a JSON object is read once more after 50 ms; if it still
-/// isn't, it counts as live when its name is a pid that exists, and is
-/// skipped otherwise. JSON naming another session is skipped.
+/// isn't, or it is an object without a string `sessionId` (an unknown
+/// shape), it counts as live when its name is a pid that exists or the
+/// session's id, and is skipped otherwise. JSON naming another session is
+/// skipped.
 ///
 /// Blocking: it reads files, may sleep 50 ms and runs `ps`.
 pub fn session_is_live(config_dir: &Path, session: &SessionId) -> bool {
@@ -78,12 +85,15 @@ fn file_says_live(path: &Path, session: &SessionId) -> bool {
                 SessionFile::Object(file) => file,
                 SessionFile::NotAFile => return false,
                 SessionFile::Unreadable => return true,
-                SessionFile::NotJson => return name_is_existing_pid(path),
+                SessionFile::NotJson => return unknown_shape_is_live(path, session),
             }
         }
     };
-    if file.get("sessionId").and_then(Value::as_str) != Some(session.as_str()) {
-        return false;
+    match file.get("sessionId").and_then(Value::as_str) {
+        Some(id) if id == session.as_str() => {}
+        Some(_) => return false,
+        // The key may have been renamed: judge the file by its name.
+        None => return unknown_shape_is_live(path, session),
     }
     // The file names this session; from here on, anything unclear is live.
     let pid = match file.get("pid").and_then(Value::as_i64) {
@@ -110,14 +120,17 @@ fn file_says_live(path: &Path, session: &SessionId) -> bool {
 /// Whether two start times, in seconds, can be the same moment. Claude
 /// Code writes `procStart` in its own time zone at session start, and `ps`
 /// prints in the service's, so after a zone change (or with `TZ` set in a
-/// terminal) the two differ by a whole offset. Any gap that is a whole
-/// number of 15-minute steps within 26 hours, zero included, counts as the
-/// same; a reused pid lands on such a gap only about once in 900.
+/// terminal) the two differ by a whole offset. Any gap within 2 s of a
+/// whole number of 15-minute steps within 26 hours, zero included, counts
+/// as the same, since the two may round the start differently; a reused
+/// pid lands on such a gap only about once in 180.
 fn same_process_start(a: i64, b: i64) -> bool {
     const STEP_S: i64 = 15 * 60;
+    const SLACK_S: i64 = 2;
     const MAX_SHIFT_S: i64 = 26 * 60 * 60;
     let gap = (a - b).abs();
-    gap <= MAX_SHIFT_S && gap % STEP_S == 0
+    let off_step = gap % STEP_S;
+    gap <= MAX_SHIFT_S + SLACK_S && (off_step <= SLACK_S || off_step >= STEP_S - SLACK_S)
 }
 
 /// What reading one session file found.
@@ -150,13 +163,18 @@ fn read_session_file(path: &Path) -> SessionFile {
     }
 }
 
-/// Whether a file's name (Claude Code names them `<pid>.json`) is the pid
-/// of a process that exists.
-fn name_is_existing_pid(path: &Path) -> bool {
-    path.file_stem()
-        .and_then(|stem| stem.to_str())
-        .and_then(|stem| stem.parse::<libc::pid_t>().ok())
-        .is_some_and(|pid| pid > 0 && pid_exists(pid))
+/// A file that can't say which session it is: live when its name is the
+/// pid of a process that exists (Claude Code names them `<pid>.json`; the
+/// file may be mid-write or of a new shape) or the session's own id (the
+/// naming may have changed).
+fn unknown_shape_is_live(path: &Path, session: &SessionId) -> bool {
+    let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
+        return false;
+    };
+    stem == session.as_str()
+        || stem
+            .parse::<libc::pid_t>()
+            .is_ok_and(|pid| pid > 0 && pid_exists(pid))
 }
 
 /// Whether a process with `pid` exists, even one this user may not signal.

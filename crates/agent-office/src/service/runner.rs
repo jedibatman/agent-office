@@ -613,11 +613,11 @@ impl Shared {
             (text, included) = alone;
         }
         let nothing_fits = included.is_empty();
+        let mut narrow_failed = false;
         let mut tokens = guard.tokens.clone();
         if !nothing_fits {
             let keep: HashSet<AnswerId> = included.iter().copied().collect();
-            let left_out;
-            (tokens, left_out) = claimed
+            let (kept, left_out): (Vec<_>, Vec<_>) = claimed
                 .iter()
                 .map(|c| (c.id, c.token.clone()))
                 .partition(|(id, _)| keep.contains(id));
@@ -628,14 +628,21 @@ impl Shared {
                 .run(move |s| s.set_run_answers(&narrowing, &included))
                 .await
             {
+                // The run still lists every answer it claimed, and the lease
+                // sweep skips listed answers: releasing some now would let a
+                // hook claim one that stays listed. Keep them all and fail
+                // the run, which releases them together.
                 tracing::error!(run = %run, code = e.code(), "run answer list not narrowed");
+                narrow_failed = true;
+            } else {
+                tokens = kept;
+                if !left_out.is_empty()
+                    && let Err(e) = self.store.run(move |s| s.release(&left_out)).await
+                {
+                    tracing::error!(run = %run, code = e.code(), "left-out answers not released");
+                }
+                guard.tokens = tokens.clone();
             }
-            if !left_out.is_empty()
-                && let Err(e) = self.store.run(move |s| s.release(&left_out)).await
-            {
-                tracing::error!(run = %run, code = e.code(), "left-out answers not released");
-            }
-            guard.tokens = tokens.clone();
             if !self.config.spawn_delay.is_zero() {
                 tokio::time::sleep(self.config.spawn_delay).await;
             }
@@ -656,8 +663,10 @@ impl Shared {
             drop(state);
             return;
         }
-        if nothing_fits {
-            tracing::info!(run = %run, session = %session, "run has no answer short enough to show");
+        if nothing_fits || narrow_failed {
+            if nothing_fits {
+                tracing::info!(run = %run, session = %session, "run has no answer short enough to show");
+            }
             self.finish(&mut guard, None, Finish::Release(RunOutcome::Failed))
                 .await;
             drop(state);

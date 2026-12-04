@@ -698,3 +698,33 @@ fn prune_removes_old_closed_runs_only() {
     assert_eq!(gone, None);
     assert_eq!(h.store.prune_runs(NOW).unwrap(), 0);
 }
+
+// ---------------------------------------------------------------------------
+// Leases
+
+#[test]
+fn lease_sweep_skips_answers_of_open_runs() {
+    let h = Home::new();
+    let listed = h.ready(SESSION_A, "p");
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!(ids(&opened), [listed]);
+    // An ordinary claim of another session, with no run, still expires.
+    h.ready(SESSION_B, "theirs");
+    let plain = h.store.claim(&sid(SESSION_B), 8, NOW).unwrap();
+    assert_eq!(plain.len(), 1);
+
+    // Long after both leases ran out (a laptop asleep, say).
+    let late = NOW + ao_core::answers::LEASE_MS * 10;
+    assert_eq!(h.store.expire_leases(late).unwrap(), 1);
+    assert_eq!(h.status(listed), AnswerStatus::Claimed);
+    assert_eq!(h.status(plain[0].id), AnswerStatus::Held);
+    // The run's own hooks can't take it a second time.
+    assert!(h.store.claim(&sid(SESSION_A), 8, late).unwrap().is_empty());
+
+    // Once the run is closed, the sweep frees it.
+    h.store
+        .close_run(&opened.run, None, RunOutcome::ServiceRestarted, late)
+        .unwrap();
+    assert_eq!(h.store.expire_leases(late).unwrap(), 1);
+    assert_eq!(h.status(listed), AnswerStatus::Held);
+}

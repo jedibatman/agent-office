@@ -71,7 +71,7 @@ A run SHALL be started only for Held answers that pass the eligibility predicate
 - **THEN** no run starts
 
 ### Requirement: A Run Starts Only When the Session Is Closed and Quiet
-Before starting a run the runner SHALL check that the session has no live process and that its transcript exists and has not changed for 20 s. A session SHALL count as live when a `<config_dir>/sessions/*.json` file names it and its `pid` is alive with a `procStart` that matches or is off by whole 15-minute steps within 26 h (a zone change), or can't be checked, or when the `sessions` folder exists but can't be read. The transcript is the newest `<config_dir>/projects/*/<session>.jsonl`.
+Before a run the runner SHALL check that the session has no live process and that its newest `<config_dir>/projects/*/<session>.jsonl` exists and is 20 s unchanged. The session SHALL count as live when a `<config_dir>/sessions/*.json` file names it with a live `pid` whose `procStart` is within 2 s of whole 15-minute steps within 26 h, or can't be checked; when a file without a string `sessionId` is named by a live pid or the session id; or when the `sessions` folder exists but can't be read.
 
 #### Scenario: Live process (`live_session_is_not_reopened`)
 - **WHEN** a session file names the session with this test's own pid and its real start time
@@ -89,13 +89,21 @@ Before starting a run the runner SHALL check that the session has no live proces
 - **WHEN** a session file names the session with a live pid and a `procStart` exactly 1 h away from the pid's start time
 - **THEN** the session counts as live
 
+#### Scenario: Rounding (`start_time_a_second_off_counts_as_live`)
+- **WHEN** a session file names the session with a live pid and a `procStart` 1 s or 2 s away from the pid's start time
+- **THEN** the session counts as live
+
+#### Scenario: Unknown file shape (`session_file_without_session_id_named_by_live_pid_counts_as_live`)
+- **WHEN** a session file has no `sessionId` and is named by a live pid, or by the session id (`session_file_without_session_id_named_by_the_session_counts_as_live`)
+- **THEN** the session counts as live; the same file under another name, or one naming another session, is passed over
+
 #### Scenario: Unreadable sessions folder (`unreadable_sessions_folder_counts_as_live`)
 - **WHEN** the `sessions` folder exists but can't be read
 - **THEN** the session counts as live
 
 #### Scenario: No sessions folder (`missing_sessions_folder_is_not_live`)
 - **WHEN** the config dir has no `sessions` folder
-- **THEN** the session is not live
+- **THEN** the session is not live (this fails open; the transcript check is then the only guard)
 
 #### Scenario: Unparseable start time (`unparseable_proc_start_counts_as_live`)
 - **WHEN** a session file names the session with a live pid and a `procStart` in another format
@@ -159,7 +167,11 @@ A run SHALL claim up to 8 answers and write to stdin: the fixed note; the cut-of
 - **THEN** no `claude` process starts, three runs end `failed`, the answer is SetAside with reason `unattended runs failed 3 times`, and the next run carries no cut-off note
 
 ### Requirement: The Run Holds Its Answers
-The runner SHALL renew its claims every 10 s for the life of the run, so the run's own hooks can't take the answers it was given.
+The runner SHALL renew its claims every 10 s for the life of the run, and the lease sweep SHALL skip Claimed answers listed on an open run, so the run's own hooks can't take the answers it was given, even after a sleep longer than the lease.
+
+#### Scenario: Sleep past the lease (`lease_sweep_skips_answers_of_open_runs`)
+- **WHEN** the lease sweep runs long after the leases of an open run's answers and of another session's plain claim ran out
+- **THEN** only the plain claim returns to Held; the run's answers return to Held once the run is closed
 
 #### Scenario: Own answers not redelivered (`reopen_run_does_not_redeliver_its_own_answers`)
 - **WHEN** a run runs for 45 s and its fake `claude` calls `agent-office hook user-prompt-submit` and `agent-office hook stop` for the session every 10 s
