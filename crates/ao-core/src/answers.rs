@@ -20,6 +20,7 @@ use crate::model::{
     AnswerId, AnswerKind, AnswerStatus, AnswerView, ClaimToken, HeldSummary, PageId, PageSummary,
     SessionId,
 };
+use crate::runs::RunOutcome;
 use crate::shapes;
 use crate::store::{Store, WriteTx, now_ms, stored_json};
 
@@ -29,9 +30,6 @@ pub const LEASE_MS: i64 = 30_000;
 pub const KEEP_FINISHED_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 /// Longest client id, in bytes.
 pub const MAX_CLIENT_ID_BYTES: usize = 128;
-
-/// What the run outcome says when the service closes runs at startup.
-const RESTARTED: &str = "service-restarted";
 
 #[derive(Debug, Clone)]
 pub struct SubmitInput {
@@ -66,41 +64,100 @@ pub type BatchResult = Vec<(AnswerId, Result<(), Error>)>;
 
 /// The token-fenced operations.
 #[derive(Debug, Clone, Copy)]
-enum Fenced {
+pub(crate) enum Fenced {
     Renew { now_ms: i64 },
     Ack { now_ms: i64 },
     Release,
 }
 
+/// The eligibility predicate for answer `a` on page `p`, with `u` the
+/// unattended setting row: the page's current version carries the request
+/// (a publish without it withdraws every answer on the page), the answer
+/// was made on a version that was current and requested at that moment
+/// (`on_requested`, so the person saw the mark when they answered), by a
+/// person, after the setting's on time and after the page's last Stop. A
+/// missing on time fails it. It doesn't read whether the
+/// setting is on now: that gates only the start of a run.
+///
+/// A macro so that SQL constants (the claim here, run candidates in
+/// `runs`) can splice it in with `concat!`; [`ELIGIBLE_SQL`] is the same
+/// text as a value.
+macro_rules! eligible_sql {
+    () => {
+        "(p.unattended_requested_version = p.current_version
+          AND a.on_requested = 1
+          AND a.made_by_person = 1
+          AND u.on_ms IS NOT NULL
+          AND a.made_ms > u.on_ms
+          AND (p.last_stop_ms IS NULL OR a.made_ms > p.last_stop_ms))"
+    };
+}
+pub(crate) use eligible_sql;
+
+/// Whether run `r` was stopped: a Stop recorded its time on the run.
+/// Stop doesn't close a run (the runner does, after the kill grace), so
+/// this marks an open run that is ending. It is kept on the run, not read
+/// from pages, whose Stop times move with them to another session. Shared
+/// by the claim filter, which gives such a run nothing more, and by the
+/// open-run reads the page view uses.
+macro_rules! stopped_run_sql {
+    () => {
+        "(r.stopped_ms IS NOT NULL)"
+    };
+}
+pub(crate) use stopped_run_sql;
+
+/// See [`stopped_run_sql`].
+pub const STOPPED_RUN_SQL: &str = stopped_run_sql!();
+
+/// True for an answer (the `answers` row) that no open run lists.
+macro_rules! not_in_open_run_sql {
+    () => {
+        "NOT EXISTS (SELECT 1 FROM runs r, json_each(r.answer_ids_json) j
+                     WHERE r.ended_ms IS NULL AND j.value = answers.id)"
+    };
+}
+
+/// See [`eligible_sql`]. Used by the claim filter and by run candidates, so
+/// a run starts only for answers its own claims may take.
+pub const ELIGIBLE_SQL: &str = eligible_sql!();
+
 /// Claims up to `?2` Held answers of session `?1` in `seq` order, giving
 /// each its own token (SQLite evaluates `randomblob` once per row) and a
 /// lease until `?3`.
 ///
-/// While the session has an open run, only answers that pass the unattended
-/// filter are claimed: the page's confirmed version is its current one, the
-/// answer is person-made, and it was made after the confirmation and after
-/// the last Stop. A missing confirmation time fails the filter. The filter
-/// sits inside the subquery, so filtered answers never use up the limit.
-const CLAIM_SQL: &str = "
+/// While the session has an open run, only answers that pass
+/// [`ELIGIBLE_SQL`] are claimed, and none at all once a Stop has landed on
+/// that run ([`STOPPED_RUN_SQL`]): its process may live on through the kill
+/// grace, and an answer made after the Stop is eligible. The filter sits
+/// inside the subquery, so filtered answers never use up the limit. The
+/// setting row is joined loosely: were it missing, the filter would fail
+/// closed and ordinary claims would go on.
+const CLAIM_SQL: &str = concat!(
+    "
 UPDATE answers
    SET status = 'claimed', claim_token = lower(hex(randomblob(16))), lease_until_ms = ?3
  WHERE seq IN (
        SELECT a.seq
-         FROM answers a JOIN pages p ON p.id = a.page_id
+         FROM answers a
+         JOIN pages p ON p.id = a.page_id
+         LEFT JOIN unattended_setting u ON u.id = 1
         WHERE a.status = 'held'
           AND p.session_id = ?1
+          AND NOT EXISTS (SELECT 1 FROM runs r
+                           WHERE r.session_id = ?1 AND r.ended_ms IS NULL AND ",
+    stopped_run_sql!(),
+    ")
           AND (NOT EXISTS (SELECT 1 FROM runs r
                             WHERE r.session_id = ?1 AND r.ended_ms IS NULL)
-               OR (p.confirmed_version IS NOT NULL
-                   AND p.confirmed_version = p.current_version
-                   AND p.confirmed_ms IS NOT NULL
-                   AND a.made_by_person = 1
-                   AND a.made_ms > p.confirmed_ms
-                   AND (p.last_stop_ms IS NULL OR a.made_ms > p.last_stop_ms)))
+               OR ",
+    eligible_sql!(),
+    ")
         ORDER BY a.seq
         LIMIT ?2)
 RETURNING seq, id, claim_token, page_id, version, kind, data_json, anchor_json, made_ms,
-          made_by_person";
+          made_by_person"
+);
 
 impl Store {
     /// Stores an answer, checking in order: (1) client-id dedupe, (2) size
@@ -157,11 +214,12 @@ impl Store {
 
         // 3. Version. An Answer must answer the current version. A message
         // or comment may name any version that still exists.
-        let (page_type, current, owner): (String, u32, String) = tx
+        let (page_type, current, owner, requested): (String, u32, String, Option<u32>) = tx
             .query_row(
-                "SELECT type, current_version, session_id FROM pages WHERE id = ?1",
+                "SELECT type, current_version, session_id, unattended_requested_version
+                   FROM pages WHERE id = ?1",
                 [input.page.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )
             .optional()?
             .ok_or(Error::NotFound)?;
@@ -187,12 +245,14 @@ impl Store {
             anchor.as_ref(),
         )?;
 
-        // 5. The service sets the time.
+        // 5. The service sets the time, and records whether the answered
+        // version is current and asks for unattended reopen right now.
+        let on_requested = input.version == current && requested == Some(current);
         let id = AnswerId(ulid::Ulid::generate());
         tx.execute(
             "INSERT INTO answers (id, page_id, version, kind, client_id, data_json, anchor_json,
-                                  made_ms, made_by_person, status)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'held')",
+                                  made_ms, made_by_person, status, on_requested)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'held', ?10)",
             params![
                 id.to_string(),
                 input.page.as_str(),
@@ -203,6 +263,7 @@ impl Store {
                 anchor_json,
                 now_ms(),
                 input.made_by_person,
+                on_requested,
             ],
         )?;
         tx.emit(Event::AnswerChanged {
@@ -229,58 +290,10 @@ impl Store {
         if max == 0 {
             return Ok(Vec::new());
         }
-        let limit = i64::try_from(max).unwrap_or(i64::MAX);
         let tx = self.write_tx()?;
-        let mut rows: Vec<(i64, Claimed)> = {
-            let mut stmt = tx.prepare(CLAIM_SQL)?;
-            let rows = stmt.query_map(
-                params![session.0, limit, now_ms.saturating_add(LEASE_MS)],
-                |r| {
-                    Ok((
-                        r.get::<_, i64>(0)?,
-                        r.get::<_, String>(1)?,
-                        r.get::<_, String>(2)?,
-                        r.get::<_, String>(3)?,
-                        r.get::<_, u32>(4)?,
-                        r.get::<_, String>(5)?,
-                        r.get::<_, String>(6)?,
-                        r.get::<_, Option<String>>(7)?,
-                        r.get::<_, i64>(8)?,
-                        r.get::<_, bool>(9)?,
-                    ))
-                },
-            )?;
-            rows.map(|row| {
-                let (seq, id, token, page, version, kind, data, anchor, made_ms, person) = row?;
-                Ok((
-                    seq,
-                    Claimed {
-                        id: answer_id(&id)?,
-                        token: ClaimToken(token),
-                        page: PageId(page),
-                        version,
-                        kind: stored(&kind)?,
-                        data: stored_json(&data)?,
-                        anchor: anchor.as_deref().map(stored_json).transpose()?,
-                        made_ms,
-                        made_by_person: person,
-                    },
-                ))
-            })
-            .collect::<Result<_, Error>>()?
-        };
-        // RETURNING gives no order; delivery order is `seq`.
-        rows.sort_by_key(|(seq, _)| *seq);
-        for (_, c) in &rows {
-            tx.emit(Event::AnswerChanged {
-                answer: c.id,
-                page: c.page.clone(),
-                session: session.clone(),
-                status: AnswerStatus::Claimed,
-            });
-        }
+        let claimed = claim_in(&tx, session, max, now_ms)?;
         tx.commit()?;
-        Ok(rows.into_iter().map(|(_, c)| c).collect())
+        Ok(claimed)
     }
 
     /// Extends each claim's lease to `now_ms + LEASE_MS`. Only the current
@@ -316,27 +329,9 @@ impl Store {
         let tx = self.write_tx()?;
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
-            let Some(row) = answer_row(&tx, id)? else {
-                out.push((*id, Err(Error::NotFound)));
-                continue;
-            };
-            let outcome = match row.status {
-                AnswerStatus::Held | AnswerStatus::Claimed => {
-                    tx.execute(
-                        "UPDATE answers
-                            SET status = 'set_aside', claim_token = NULL, lease_until_ms = NULL,
-                                set_aside_ms = ?2, set_aside_reason = ?3
-                          WHERE id = ?1",
-                        params![id.to_string(), now_ms, reason],
-                    )?;
-                    row.emit(&tx, *id, AnswerStatus::SetAside);
-                    Ok(())
-                }
-                AnswerStatus::SetAside => Ok(()),
-                AnswerStatus::Taken => Err(Error::BadTransition {
-                    from: AnswerStatus::Taken,
-                    op: "set_aside",
-                }),
+            let outcome = match answer_row(&tx, id)? {
+                Some(row) => set_aside_one(&tx, id, &row, reason, now_ms)?,
+                None => Err(Error::NotFound),
             };
             out.push((*id, outcome));
         }
@@ -346,12 +341,20 @@ impl Store {
 
     /// Returns every Claimed answer whose lease ended at or before `now_ms`
     /// to Held, with its token cleared, under the page's current owner.
-    /// Returns how many. When nothing is due, it returns after one read and
-    /// never takes the write lock, so the idle sweep costs no transaction.
+    /// An answer listed on an open run is skipped: a sleep longer than the
+    /// lease must not free it for a second delivery while the run lives
+    /// (the run's finish, Stop, or the next start's `close_open_runs` ends
+    /// its claim). Returns how many. When nothing is due, it returns after
+    /// one read and never takes the write lock, so the idle sweep costs no
+    /// transaction.
     pub fn expire_leases(&self, now_ms: i64) -> Result<usize, Error> {
         let due: bool = self.conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM answers
-                             WHERE status = 'claimed' AND lease_until_ms <= ?1)",
+            concat!(
+                "SELECT EXISTS (SELECT 1 FROM answers
+                             WHERE status = 'claimed' AND lease_until_ms <= ?1 AND ",
+                not_in_open_run_sql!(),
+                ")"
+            ),
             [now_ms],
             |r| r.get(0),
         )?;
@@ -360,12 +363,14 @@ impl Store {
         }
         let tx = self.write_tx()?;
         let mut expired: Vec<(i64, String, String, String)> = {
-            let mut stmt = tx.prepare(
+            let mut stmt = tx.prepare(concat!(
                 "UPDATE answers SET status = 'held', claim_token = NULL, lease_until_ms = NULL
-                  WHERE status = 'claimed' AND lease_until_ms <= ?1
+                  WHERE status = 'claimed' AND lease_until_ms <= ?1 AND ",
+                not_in_open_run_sql!(),
+                "
               RETURNING seq, id, page_id,
-                        (SELECT session_id FROM pages WHERE pages.id = answers.page_id)",
-            )?;
+                        (SELECT session_id FROM pages WHERE pages.id = answers.page_id)"
+            ))?;
             stmt.query_map([now_ms], |r| {
                 Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
             })?
@@ -512,16 +517,30 @@ impl Store {
     }
 
     /// Closes every open run with the outcome `service-restarted`, lifting
-    /// the unattended claim filter. The service calls this at startup,
+    /// the unattended claim filter, and sends `RunChanged` for each. The service calls this at startup,
     /// before it serves anything. Returns how many runs were closed.
     pub fn close_open_runs(&self, now_ms: i64) -> Result<usize, Error> {
         let tx = self.write_tx()?;
-        let n = tx.execute(
-            "UPDATE runs SET ended_ms = ?1, outcome = ?2 WHERE ended_ms IS NULL",
-            params![now_ms, RESTARTED],
-        )?;
+        let closed: Vec<(String, String)> = {
+            let mut stmt = tx.prepare(
+                "UPDATE runs SET ended_ms = ?1, outcome = ?2 WHERE ended_ms IS NULL
+              RETURNING id, session_id",
+            )?;
+            stmt.query_map(
+                params![now_ms, RunOutcome::ServiceRestarted.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
+            .collect::<Result<_, _>>()?
+        };
+        for (run, session) in &closed {
+            tx.emit(Event::RunChanged {
+                session: SessionId(session.clone()),
+                run: run.clone(),
+                open: false,
+            });
+        }
         tx.commit()?;
-        Ok(n)
+        Ok(closed.len())
     }
 
     /// Applies one fenced operation to each item, in one transaction.
@@ -538,9 +557,69 @@ impl Store {
     }
 }
 
+/// Claims up to `max` Held answers of the session inside `tx`, queueing an
+/// `AnswerChanged` for each; see [`CLAIM_SQL`]. The caller commits.
+pub(crate) fn claim_in(
+    tx: &WriteTx<'_>,
+    session: &SessionId,
+    max: usize,
+    now_ms: i64,
+) -> Result<Vec<Claimed>, Error> {
+    let limit = i64::try_from(max).unwrap_or(i64::MAX);
+    let mut rows: Vec<(i64, Claimed)> = {
+        let mut stmt = tx.prepare(CLAIM_SQL)?;
+        let rows = stmt.query_map(
+            params![session.0, limit, now_ms.saturating_add(LEASE_MS)],
+            |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, u32>(4)?,
+                    r.get::<_, String>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, Option<String>>(7)?,
+                    r.get::<_, i64>(8)?,
+                    r.get::<_, bool>(9)?,
+                ))
+            },
+        )?;
+        rows.map(|row| {
+            let (seq, id, token, page, version, kind, data, anchor, made_ms, person) = row?;
+            Ok((
+                seq,
+                Claimed {
+                    id: answer_id(&id)?,
+                    token: ClaimToken(token),
+                    page: PageId(page),
+                    version,
+                    kind: stored(&kind)?,
+                    data: stored_json(&data)?,
+                    anchor: anchor.as_deref().map(stored_json).transpose()?,
+                    made_ms,
+                    made_by_person: person,
+                },
+            ))
+        })
+        .collect::<Result<_, Error>>()?
+    };
+    // RETURNING gives no order; delivery order is `seq`.
+    rows.sort_by_key(|(seq, _)| *seq);
+    for (_, c) in &rows {
+        tx.emit(Event::AnswerChanged {
+            answer: c.id,
+            page: c.page.clone(),
+            session: session.clone(),
+            status: AnswerStatus::Claimed,
+        });
+    }
+    Ok(rows.into_iter().map(|(_, c)| c).collect())
+}
+
 /// One cell of the transition table for renew, ack or release. The outer
 /// error is a database failure; the inner one is this item's refusal.
-fn fenced_one(
+pub(crate) fn fenced_one(
     tx: &WriteTx<'_>,
     answer: &AnswerId,
     token: &ClaimToken,
@@ -584,10 +663,40 @@ fn fenced_one(
     Ok(Ok(()))
 }
 
+/// Sets one answer aside inside `tx` if it is Held or Claimed, queueing its
+/// event. Already SetAside is left as it is; Taken is refused. The outer
+/// error is a database failure; the inner one is this item's refusal.
+pub(crate) fn set_aside_one(
+    tx: &WriteTx<'_>,
+    id: &AnswerId,
+    row: &AnswerRow,
+    reason: &str,
+    now_ms: i64,
+) -> Result<Result<(), Error>, Error> {
+    Ok(match row.status {
+        AnswerStatus::Held | AnswerStatus::Claimed => {
+            tx.execute(
+                "UPDATE answers
+                    SET status = 'set_aside', claim_token = NULL, lease_until_ms = NULL,
+                        set_aside_ms = ?2, set_aside_reason = ?3
+                  WHERE id = ?1",
+                params![id.to_string(), now_ms, reason],
+            )?;
+            row.emit(tx, *id, AnswerStatus::SetAside);
+            Ok(())
+        }
+        AnswerStatus::SetAside => Ok(()),
+        AnswerStatus::Taken => Err(Error::BadTransition {
+            from: AnswerStatus::Taken,
+            op: "set_aside",
+        }),
+    })
+}
+
 /// What a fenced or set-aside operation needs to know about one answer.
-struct AnswerRow {
-    status: AnswerStatus,
-    token: Option<String>,
+pub(crate) struct AnswerRow {
+    pub(crate) status: AnswerStatus,
+    pub(crate) token: Option<String>,
     page: PageId,
     /// The page's current owner.
     session: SessionId,
@@ -605,7 +714,7 @@ impl AnswerRow {
     }
 }
 
-fn answer_row(tx: &Transaction<'_>, id: &AnswerId) -> Result<Option<AnswerRow>, Error> {
+pub(crate) fn answer_row(tx: &Transaction<'_>, id: &AnswerId) -> Result<Option<AnswerRow>, Error> {
     let row: Option<(String, Option<String>, String, String)> = tx
         .query_row(
             "SELECT a.status, a.claim_token, a.page_id, p.session_id
@@ -639,7 +748,7 @@ pub(crate) fn stored<T: FromStr>(text: &str) -> Result<T, Error> {
         .map_err(|_| unreadable("stored value is unreadable"))
 }
 
-fn unreadable(what: &'static str) -> Error {
+pub(crate) fn unreadable(what: &'static str) -> Error {
     Error::Db(rusqlite::Error::FromSqlConversionFailure(
         0,
         Type::Text,

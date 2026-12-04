@@ -221,12 +221,18 @@ fn startup_closes_open_runs() {
     let mut svc = Service::new(&[]);
     fs::create_dir_all(&svc.home).unwrap();
     {
+        // run-0 ended just now, so the prune at start keeps it.
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
         let db = db(&svc.home);
-        db.execute_batch(
+        db.execute_batch(&format!(
             "INSERT INTO runs (id, session_id, started_ms) VALUES ('run-1', 'session-a', 1);
              INSERT INTO runs (id, session_id, started_ms, ended_ms, outcome)
-                  VALUES ('run-0', 'session-a', 1, 2, 'done');",
-        )
+                  VALUES ('run-0', 'session-a', {start}, {now}, 'done');",
+            start = now - 1_000,
+        ))
         .unwrap();
     }
     svc.launch();
@@ -1032,9 +1038,22 @@ fn session_routes_over_socket() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as i64;
-    let reply = hook(&svc, SESSION, "session_start");
+    let reply = svc.post(
+        "/sessions/hook",
+        &json!({"session": SESSION, "folder": "/work/project",
+                "config_dir": "/work/config", "event": "session_start",
+                "path": "/usr/bin:/bin"}),
+    );
     assert_eq!(reply.status, 204, "{}", reply.body);
     assert_eq!(reply.body, Value::Null);
+    let path_env: Option<String> = db(&svc.home)
+        .query_row(
+            "SELECT path_env FROM sessions WHERE id = ?1",
+            [SESSION],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(path_env.as_deref(), Some("/usr/bin:/bin"));
     let reply = svc.get(&format!("/sessions/{SESSION}"));
     assert_eq!(reply.status, 200, "{}", reply.body);
     let last_hook_ms = reply.body["last_hook_ms"].as_i64().unwrap();
@@ -1042,7 +1061,7 @@ fn session_routes_over_socket() {
     assert_eq!(
         reply.body,
         json!({"id": SESSION, "turn": "idle", "last_hook_ms": last_hook_ms,
-               "owns_pages": false, "held": 0, "waiting": false})
+               "owns_pages": false, "held": 0, "waiting": false, "run_open": false})
     );
 
     // A prompt starts a turn; `source` is optional and accepted.
@@ -1498,6 +1517,15 @@ fn healthz_answers_while_store_is_busy() {
     assert!(waited >= Duration::from_millis(2000), "{waited:?}");
 }
 
+/// A debug build has no test hooks unless `AGENT_OFFICE_TEST_HOOKS=1`.
+#[cfg(debug_assertions)]
+#[test]
+fn test_hooks_need_the_variable() {
+    let svc = Service::start();
+    let reply = svc.post("/test-hooks/set-unattended", &json!({"on": true}));
+    assert_eq!(reply.status, 404, "{}", reply.body);
+}
+
 #[cfg(not(debug_assertions))]
 #[test]
 fn test_hooks_are_off_in_release_builds() {
@@ -1505,6 +1533,13 @@ fn test_hooks_are_off_in_release_builds() {
     let reply = svc.post("/test-hooks/hold-store", &json!({"ms": 5000}));
     assert_eq!(reply.status, 404);
     let reply = svc.post("/test-hooks/fail-next-store-call", &json!({}));
+    assert_eq!(reply.status, 404);
+    // Nothing turns the unattended setting on without the dialog.
+    let reply = svc.post("/test-hooks/set-unattended", &json!({"on": true}));
+    assert_eq!(reply.status, 404);
+    let reply = svc.post("/test-hooks/open-run", &json!({"session": SESSION}));
+    assert_eq!(reply.status, 404);
+    let reply = svc.post("/test-hooks/close-run", &json!({"run": "r"}));
     assert_eq!(reply.status, 404);
     let started = Instant::now();
     assert_eq!(svc.get("/pages").status, 200);

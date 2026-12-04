@@ -193,7 +193,29 @@ fn publish_request_unattended_records_requested_version() {
         .success();
     let page = svc.get("/pages/p1").body;
     assert_eq!(page["unattended_requested_version"], 1);
-    assert_eq!(page["confirmed_version"], Value::Null);
+    assert_eq!(page["unattended_requested"], true);
+}
+
+#[test]
+fn publish_without_flag_clears_unattended_request() {
+    let svc = Service::start();
+    let data = write_json(svc.tmp(), "data.json", &options_data());
+    let publish = |extra: &[&str]| {
+        cli(&svc)
+            .args([
+                "publish", "--id", "p1", "--type", "options", "--title", "Pick", "--data", &data,
+            ])
+            .args(extra)
+            .assert()
+            .success();
+    };
+    publish(&["--request-unattended"]);
+    assert_eq!(svc.get("/pages/p1").body["unattended_requested"], true);
+    publish(&[]);
+    let page = svc.get("/pages/p1").body;
+    assert_eq!(page["version"], 2, "{page}");
+    assert_eq!(page["unattended_requested_version"], Value::Null);
+    assert_eq!(page["unattended_requested"], false);
 }
 
 #[test]
@@ -1407,4 +1429,21 @@ fn delete_bad_page_id_exits_2() {
     }
     // For contrast, a good id gets as far as the socket.
     cli(&svc).args(["delete", "p1"]).assert().code(4);
+}
+
+#[test]
+fn publish_help_says_a_plain_publish_withdraws_the_request() {
+    let out = Command::new(BIN)
+        .args(["publish", "--help"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    // Help wraps long lines; compare with the white space folded.
+    let help = String::from_utf8(out.stdout).unwrap();
+    let help = help.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(
+        // Clap drops the doc comment's final period.
+        help.contains("; a publish without it withdraws the request"),
+        "{help}"
+    );
 }

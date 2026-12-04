@@ -1,7 +1,7 @@
 // The one way the UI calls the service's `/api`.
 
 import { ref } from 'vue'
-import type { ErrorBody } from './types'
+import type { ErrorBody, Settings, StopReply, UnattendedReply } from './types'
 
 /** A refusal or failure: the HTTP status (0 for a network error) and the service's code. */
 export class ApiError extends Error {
@@ -56,4 +56,22 @@ export async function api<T>(method: Method, path: string, body?: unknown): Prom
   unpaired.value = false
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
+}
+
+/** `GET /api/settings`. */
+export function readSettings(): Promise<Settings> {
+  return api<Settings>('GET', '/api/settings')
+}
+
+/**
+ * Turns the unattended setting on or off. On waits for the dialog on the
+ * Mac (up to a minute) and is carried out only for its Turn On.
+ */
+export function setUnattended(on: boolean): Promise<UnattendedReply> {
+  return api<UnattendedReply>('POST', '/api/settings/unattended', { on })
+}
+
+/** Stops the open unattended run of the page's owner session, if there is one. */
+export function stopRun(pageId: string): Promise<StopReply> {
+  return api<StopReply>('POST', `/api/pages/${encodeURIComponent(pageId)}/stop`, {})
 }

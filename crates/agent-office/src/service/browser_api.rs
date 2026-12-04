@@ -3,11 +3,16 @@
 //!
 //! - `GET /api/pages`: every page summary and the Waiting on You ids, with
 //!   the position they were read at.
-//! - `GET /api/pages/{id}`: the page view, its answers and, for a report,
-//!   `report_html`.
+//! - `GET /api/pages/{id}`: the page view, its answers, its unattended
+//!   status and, for a report, `report_html`.
 //! - `POST /api/pages/{id}/answers`: a submit, always person-made.
 //! - `DELETE /api/pages/{id}`: a delete as the person, discarding the Held
 //!   answers only when the count shown still matches.
+//! - `POST /api/pages/{id}/stop`: Stop for the open run of the page's
+//!   owner session.
+//! - `GET /api/settings` and `POST /api/settings/unattended`: the
+//!   unattended setting. Turning it on takes the native dialog's Turn On;
+//!   this route is the only way to turn it on.
 //! - `GET /api/events`: the event stream, as on the socket.
 //!
 //! Errors and logs follow the socket's rules: `{code, detail}` and M1's
@@ -15,10 +20,10 @@
 
 use std::convert::Infallible;
 
-use ao_core::SubmitInput;
 use ao_core::model::{
     AnswerKind, AnswerView, DeleteBy, Deleted, PageId, PageType, PageView, Snapshot,
 };
+use ao_core::{Error, RunId, SubmitInput};
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{Path, State};
@@ -33,6 +38,8 @@ use serde_json::Value;
 use super::agent_api::{
     ApiError, ApiResult, AppState, Submitted, event_stream, parse_body, path_page_id,
 };
+use super::dialog::{self, DialogResult};
+use super::store_thread::now_ms;
 
 /// The browser routes, relative to `/api`. The TCP router nests them
 /// behind the cookie check and adds the JSON 404 fallbacks.
@@ -41,6 +48,9 @@ pub fn router() -> Router<AppState> {
         .route("/pages", get(list_pages))
         .route("/pages/{id}", get(get_page).delete(delete_page))
         .route("/pages/{id}/answers", post(submit))
+        .route("/pages/{id}/stop", post(stop))
+        .route("/settings", get(get_settings))
+        .route("/settings/unattended", post(set_unattended))
         .route("/events", get(events))
 }
 
@@ -82,20 +92,41 @@ async fn list_pages(State(app): State<AppState>) -> ApiResult<Listing> {
 }
 
 /// `GET /api/pages/{id}`: M1's page view plus its answers (as M1's answer
-/// view, which has no claim token or client id) and, for a report, the
-/// body as HTML.
+/// view, which has no claim token or client id), its unattended status
+/// and, for a report, the body as HTML.
 #[derive(Serialize)]
 struct PageWithAnswers {
     #[serde(flatten)]
     page: PageView,
     answers: Vec<AnswerView>,
+    unattended: PageUnattended,
     #[serde(skip_serializing_if = "Option::is_none")]
     report_html: Option<String>,
 }
 
-/// The page and its answers are read in one store call, so the answers
-/// match the page's position. A report is rendered afterwards, on this
-/// task rather than the store thread, and nothing rendered is stored.
+/// A page's unattended status: whether its current version asked for
+/// unattended reopen, whether the setting is on, and the open run of its
+/// owner session, if any.
+#[derive(Serialize)]
+struct PageUnattended {
+    requested: bool,
+    setting_on: bool,
+    run: Option<RunBrief>,
+}
+
+/// The owner session's open run. `stopped` once a Stop has landed on it:
+/// it is waiting out the kill grace, and the page offers no second Stop.
+#[derive(Serialize)]
+struct RunBrief {
+    id: RunId,
+    started_ms: i64,
+    stopped: bool,
+}
+
+/// The page, its answers, the setting and the owner's open run are read in
+/// one store call, so all match the page's position. A report is rendered
+/// afterwards, on this task rather than the store thread, and nothing
+/// rendered is stored.
 async fn get_page(
     State(app): State<AppState>,
     path: Result<Path<String>, PathRejection>,
@@ -103,9 +134,22 @@ async fn get_page(
     const ROUTE: &str = "api_page";
     let id = path_page_id(ROUTE, path)?;
     let key = id.clone();
-    let (page, answers) = app
+    let (page, answers, unattended) = app
         .store
-        .call(move |s| Ok((s.page(&key)?, s.answers_for_page(&key)?)))
+        .call(move |s| {
+            let page = s.page(&key)?;
+            let answers = s.answers_for_page(&key)?;
+            let unattended = PageUnattended {
+                requested: page.unattended_requested,
+                setting_on: s.unattended_setting()?.on,
+                run: s.open_run_for(&page.session)?.map(|run| RunBrief {
+                    id: run.run,
+                    started_ms: run.started_ms,
+                    stopped: run.stopped,
+                }),
+            };
+            Ok((page, answers, unattended))
+        })
         .await
         .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
     let report_html = (page.page_type == PageType::Report)
@@ -118,6 +162,7 @@ async fn get_page(
     Ok(Json(PageWithAnswers {
         page,
         answers,
+        unattended,
         report_html,
     }))
 }
@@ -199,6 +244,159 @@ async fn delete_page(
         "page deleted"
     );
     Ok(Json(deleted))
+}
+
+/// The body of `POST /api/pages/{id}/stop`: an empty object.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StopBody {}
+
+/// `{stopped, set_aside, run}`: whether a run was open, how many answers
+/// the Stop set aside, and the stopped run's id (null with none).
+#[derive(Serialize)]
+struct Stopped {
+    stopped: bool,
+    set_aside: usize,
+    run: Option<RunId>,
+}
+
+/// Stop for the open run of the page's owner session, through the runner,
+/// which ends the run's process. With no open run (checked inside the
+/// store's Stop transaction) nothing changes and `stopped` is false.
+///
+/// The lookup and the Stop run in a task of their own, so a Stop the
+/// browser sent finishes even if the browser goes away before the reply.
+async fn stop(
+    State(app): State<AppState>,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<Stopped> {
+    const ROUTE: &str = "api_stop";
+    let id = path_page_id(ROUTE, path)?;
+    let StopBody {} = parse_body(ROUTE, body).map_err(|e| e.on(&id))?;
+    let page = id.clone();
+    let result = tokio::spawn(async move {
+        let session = app.store.call(move |s| Ok(s.page(&page)?.session)).await?;
+        app.runner.stop(&session).await
+    })
+    .await
+    .unwrap_or_else(|_| Err(Error::Io(std::io::Error::other("the stop task failed"))))
+    .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
+    tracing::info!(
+        route = ROUTE,
+        page = id.as_str(),
+        run = result.run.as_ref().map_or("-", |r| r.0.as_str()),
+        set_aside = result.set_aside,
+        "stop requested"
+    );
+    Ok(Json(Stopped {
+        stopped: result.run.is_some(),
+        set_aside: result.set_aside,
+        run: result.run,
+    }))
+}
+
+/// `GET /api/settings`.
+#[derive(Serialize)]
+struct Settings {
+    unattended: SettingView,
+}
+
+#[derive(Serialize)]
+struct SettingView {
+    on: bool,
+    on_ms: Option<i64>,
+}
+
+async fn get_settings(State(app): State<AppState>) -> ApiResult<Settings> {
+    app.store
+        .call(|s| s.unattended_setting())
+        .await
+        .map(|u| {
+            Json(Settings {
+                unattended: SettingView {
+                    on: u.on,
+                    on_ms: u.on_ms,
+                },
+            })
+        })
+        .map_err(|e| ApiError::new("api_settings", e))
+}
+
+/// The body of `POST /api/settings/unattended`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UnattendedBody {
+    on: bool,
+}
+
+/// `{on, confirmed}`: the setting after the request, and whether the
+/// request was carried out.
+#[derive(Serialize)]
+struct UnattendedReply {
+    on: bool,
+    confirmed: bool,
+}
+
+/// Turns the unattended setting on or off. Off is immediate. On, while
+/// off, shows the native dialog and turns the setting on only for its
+/// Turn On; anything else (Cancel, giving up, a dialog already open)
+/// leaves it as it is and replies with the current value and
+/// `confirmed: false`. On while already on shows no dialog.
+async fn set_unattended(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<UnattendedReply> {
+    const ROUTE: &str = "api_set_unattended";
+    let req: UnattendedBody = parse_body(ROUTE, body)?;
+    let fail = |e| ApiError::new(ROUTE, e);
+    let (setting, confirmed) = if req.on {
+        let current = app
+            .store
+            .call(|s| s.unattended_setting())
+            .await
+            .map_err(fail)?;
+        if current.on {
+            return Ok(Json(UnattendedReply {
+                on: true,
+                confirmed: true,
+            }));
+        }
+        match dialog::confirm_unattended(&app.dialog).await {
+            DialogResult::TurnOn => (
+                app.store
+                    .call(|s| s.set_unattended(true, now_ms()))
+                    .await
+                    .map_err(fail)?,
+                true,
+            ),
+            DialogResult::Declined => (
+                app.store
+                    .call(|s| s.unattended_setting())
+                    .await
+                    .map_err(fail)?,
+                false,
+            ),
+        }
+    } else {
+        let setting = app
+            .store
+            .call(|s| s.set_unattended(false, now_ms()))
+            .await
+            .map_err(fail)?;
+        (setting, true)
+    };
+    tracing::info!(
+        route = ROUTE,
+        asked_on = req.on,
+        on = setting.on,
+        confirmed,
+        "unattended setting"
+    );
+    Ok(Json(UnattendedReply {
+        on: setting.on,
+        confirmed,
+    }))
 }
 
 /// `GET /api/events`: the socket's event stream, unchanged.

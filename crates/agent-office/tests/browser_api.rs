@@ -1,12 +1,18 @@
 //! The browser side of the service on loopback TCP: pairing, the session
 //! cookie, the Host, Origin and header guard, the response headers, the
-//! app shell, and the browser API (pages, answers and events). Each test
-//! spawns `agent-office service run` on a temporary home with port 0.
+//! app shell, and the browser API (pages, answers, events, the unattended
+//! setting and Stop). Each test spawns `agent-office service run` on a
+//! temporary home with port 0. The setting and Stop tests use the fake
+//! dialog and the fake `claude` from `tests/fixtures`, never the real ones.
 
 mod common;
 
+use std::fs::{self, File};
+use std::path::PathBuf;
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use agent_office::service::dialog::{MESSAGE, TITLE, dialog_args};
 use common::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -1284,4 +1290,729 @@ fn api_delete_logs_ids_and_discard_count() {
     for secret in [TITLE, TEXT, "Secret", token.as_str()] {
         assert!(!log.contains(secret), "{secret} in the log: {log}");
     }
+}
+
+// ---- The unattended setting, Stop and page status ----
+
+const FAKE_DIALOG: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/fake-osascript.sh"
+);
+const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-claude.sh");
+/// The session the runner reopens in the Stop tests.
+const RUN_SID: &str = "run-session-1";
+const RUN_PAGE: &str = "run-page";
+
+/// A paired browser on a service with test hooks on, the fake dialog in
+/// place of `osascript` (so no dialog ever shows) and the fake `claude`
+/// in place of the real one, with short runner timings and a long cap.
+/// `dir` holds the dialog's mode file and log and the fake's records.
+struct Rig {
+    svc: Service,
+    dir: tempfile::TempDir,
+    port: u16,
+    token: String,
+}
+
+impl Rig {
+    fn new(extra: &[(&str, &str)]) -> Self {
+        let dir = short_tmp();
+        let fake = dir.path().join("fake");
+        fs::create_dir_all(&fake).unwrap();
+        let text = |p: PathBuf| p.to_str().unwrap().to_owned();
+        let log = text(dir.path().join("dialog.log"));
+        let mode = text(dir.path().join("dialog.mode"));
+        let fake = text(fake);
+        let mut envs: Vec<(&str, &str)> = vec![
+            ("AGENT_OFFICE_TEST_HOOKS", "1"),
+            ("AGENT_OFFICE_OSASCRIPT", FAKE_DIALOG),
+            ("AO_DIALOG_LOG", &log),
+            ("AO_DIALOG_MODE", &mode),
+            ("AGENT_OFFICE_CLAUDE", FAKE_CLAUDE),
+            ("AO_FAKE_DIR", &fake),
+            ("AGENT_OFFICE_RUN_QUIET_MS", "300"),
+            ("AGENT_OFFICE_RUN_SETTLE_MS", "100"),
+            ("AGENT_OFFICE_RUN_GAP_MS", "2000"),
+            ("AGENT_OFFICE_RUN_CAP_MS", "60000"),
+            ("AGENT_OFFICE_RUN_GRACE_MS", "500"),
+            ("AGENT_OFFICE_RUN_RENEW_MS", "1000"),
+            // So nothing a run's hooks read comes from this process.
+            ("CLAUDE_PROJECT_DIR", ""),
+            ("CLAUDE_CODE_SESSION_ID", ""),
+            ("CLAUDE_CONFIG_DIR", ""),
+        ];
+        envs.extend_from_slice(extra);
+        let svc = Service::start_with(&envs);
+        let port = port(&svc);
+        let token = pair(&svc);
+        Self {
+            svc,
+            dir,
+            port,
+            token,
+        }
+    }
+
+    /// Sets what the fake dialog does next (see `fake-osascript.sh`).
+    fn dialog(&self, mode: &str) {
+        fs::write(self.dir.path().join("dialog.mode"), mode).unwrap();
+    }
+
+    /// The argv of each dialog the service ran, in order.
+    fn dialogs(&self) -> Vec<Vec<String>> {
+        fs::read_to_string(self.dir.path().join("dialog.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+
+    fn opts(&self) -> Opts {
+        Opts::new(self.port).cookie(&self.token)
+    }
+
+    fn post(&self, path: &str, body: &Value) -> Raw {
+        send(self.port, "POST", path, &self.opts().json(body))
+    }
+
+    fn get(&self, path: &str) -> Raw {
+        get(self.port, &self.token, path)
+    }
+
+    fn set_on(&self, on: bool) {
+        let reply = self
+            .svc
+            .post("/test-hooks/set-unattended", &json!({"on": on}));
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+
+    fn settings(&self) -> Value {
+        let reply = self.get("/api/settings");
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        reply.json()
+    }
+
+    /// Registers `RUN_SID` through a hook with a quiet transcript, turns
+    /// the setting on and publishes a requested page for each id.
+    fn hooked_session(&self, pages: &[&str]) {
+        let project = self.dir.path().join("proj");
+        let config = self.dir.path().join("config");
+        fs::create_dir_all(&project).unwrap();
+        fs::create_dir_all(config.join("projects/p")).unwrap();
+        let transcript = config.join(format!("projects/p/{RUN_SID}.jsonl"));
+        fs::write(&transcript, "{}\n").unwrap();
+        File::options()
+            .write(true)
+            .open(&transcript)
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(60))
+            .unwrap();
+        let reply = self.svc.post(
+            "/sessions/hook",
+            &json!({"session": RUN_SID, "folder": project, "config_dir": config,
+                    "event": "stop_idle", "path": "/usr/bin:/bin"}),
+        );
+        assert_eq!(reply.status, 204, "{}", reply.body);
+        self.set_on(true);
+        // Answers count only when made after the setting's on time.
+        thread::sleep(Duration::from_millis(5));
+        for id in pages {
+            let reply = self.svc.post(
+                "/pages",
+                &json!({"id": id, "page_type": "checks", "title": "A Page", "data": {},
+                        "unattended_requested": true, "session": RUN_SID,
+                        "folder": project, "config_dir": config}),
+            );
+            assert_eq!(reply.status, 200, "{}", reply.body);
+        }
+    }
+
+    fn fake_mode(&self, mode: &str) {
+        fs::write(self.dir.path().join("fake/mode"), mode).unwrap();
+    }
+
+    fn fake_file(&self, ext: &str) -> Option<String> {
+        fs::read_to_string(self.dir.path().join(format!("fake/{RUN_SID}.{ext}"))).ok()
+    }
+
+    /// The pid (and process group) of the first run the fake recorded.
+    fn wait_started(&self) -> i32 {
+        wait_for(Duration::from_secs(30), "the run to start", || {
+            self.fake_file("started")?
+                .lines()
+                .next()?
+                .trim()
+                .parse()
+                .ok()
+        })
+    }
+
+    /// Every run as `(id, ended_ms, outcome)`, oldest first.
+    fn runs(&self) -> Vec<(String, Option<i64>, Option<String>)> {
+        let db = db(&self.svc.home);
+        let mut stmt = db
+            .prepare("SELECT id, ended_ms, outcome FROM runs ORDER BY started_ms, id")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    fn wait_run_open(&self) -> String {
+        wait_for(Duration::from_secs(30), "a run to open", || {
+            let runs = self.runs();
+            runs.into_iter().find(|r| r.1.is_none()).map(|r| r.0)
+        })
+    }
+
+    fn wait_run_closed(&self) -> String {
+        wait_for(Duration::from_secs(30), "the run to close", || {
+            let runs = self.runs();
+            let (_, ended, outcome) = runs.into_iter().next()?;
+            ended.and(outcome)
+        })
+    }
+
+    /// The answer's status and set-aside reason.
+    fn status(&self, id: &str) -> (String, Option<String>) {
+        db(&self.svc.home)
+            .query_row(
+                "SELECT status, set_aside_reason FROM answers WHERE id = ?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    }
+
+    /// Every page's `last_stop_ms`, by id.
+    fn last_stops(&self) -> Vec<(String, Option<i64>)> {
+        let db = db(&self.svc.home);
+        let mut stmt = db
+            .prepare("SELECT id, last_stop_ms FROM pages ORDER BY id")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+}
+
+impl Drop for Rig {
+    fn drop(&mut self) {
+        // The service first, so it starts no more runs; then every group
+        // the fake recorded.
+        self.svc.stop();
+        let pgids = self.fake_file("pgids").unwrap_or_default();
+        for pid in pgids.lines().filter_map(|l| l.trim().parse::<i32>().ok()) {
+            if pid > 1 {
+                // SAFETY: kill has no memory preconditions; a negative pid
+                // names the fake's own process group.
+                unsafe {
+                    libc::kill(-pid, libc::SIGKILL);
+                }
+            }
+        }
+    }
+}
+
+fn wait_for<T>(limit: Duration, what: &str, mut f: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + limit;
+    loop {
+        if let Some(v) = f() {
+            return v;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Sends one request over loopback TCP, waits `linger`, then closes the
+/// connection without reading the reply, as a browser that reloads does.
+fn send_and_close(port: u16, method: &str, path: &str, opts: &Opts, linger: Duration) {
+    use std::io::Write;
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let body = opts.body.clone().unwrap_or_default();
+    let mut head = format!(
+        "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n",
+        body.len()
+    );
+    for (name, value) in [
+        ("Origin", &opts.origin),
+        ("X-Agent-Office", &opts.custom),
+        ("Cookie", &opts.cookie),
+    ] {
+        if let Some(value) = value {
+            head.push_str(&format!("{name}: {value}\r\n"));
+        }
+    }
+    head.push_str("\r\n");
+    stream.write_all(head.as_bytes()).unwrap();
+    stream.write_all(&body).unwrap();
+    stream.flush().unwrap();
+    thread::sleep(linger);
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+}
+
+/// Whether any process is left in the group `pgid`.
+fn group_alive(pgid: i32) -> bool {
+    // SAFETY: signal 0 only checks that the group has a member.
+    let r = unsafe { libc::kill(-pgid, 0) };
+    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+}
+
+/// Reads frames until one whose event matches `want`.
+fn wait_event(events: &mut Events, want: impl Fn(&Value) -> bool) -> Value {
+    loop {
+        let frame = events.next();
+        if want(&frame.data["event"]) {
+            return frame.data["event"].clone();
+        }
+    }
+}
+
+#[test]
+fn settings_turn_on_after_dialog_confirms() {
+    let rig = Rig::new(&[]);
+    assert_eq!(
+        rig.settings(),
+        json!({"unattended": {"on": false, "on_ms": null}})
+    );
+    let mut events = Events::open_tcp(rig.port, &rig.token);
+
+    rig.dialog("slow 3");
+    let first = {
+        let (port, opts) = (rig.port, rig.opts().json(&json!({"on": true})));
+        thread::spawn(move || send(port, "POST", "/api/settings/unattended", &opts))
+    };
+    wait_for(Duration::from_secs(10), "the dialog to open", || {
+        (!rig.dialogs().is_empty()).then_some(())
+    });
+    // A second request while the dialog is open gets the current value at
+    // once, without a second dialog.
+    let started = Instant::now();
+    let second = rig.post("/api/settings/unattended", &json!({"on": true}));
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert_eq!(second.status, 200, "{}", second.text());
+    assert_eq!(second.json(), json!({"on": false, "confirmed": false}));
+
+    let first = first.join().unwrap();
+    assert_eq!(first.status, 200, "{}", first.text());
+    assert_eq!(first.json(), json!({"on": true, "confirmed": true}));
+    assert_eq!(rig.dialogs(), vec![dialog_args(MESSAGE, TITLE)]);
+    let settings = rig.settings();
+    assert_eq!(settings["unattended"]["on"], true, "{settings}");
+    assert!(
+        settings["unattended"]["on_ms"].as_i64().is_some(),
+        "{settings}"
+    );
+    let event = wait_event(&mut events, |e| e["type"] == "setting_changed");
+    assert_eq!(
+        event,
+        json!({"type": "setting_changed", "unattended": true})
+    );
+
+    // Already on: confirmed with no dialog.
+    let again = rig.post("/api/settings/unattended", &json!({"on": true}));
+    assert_eq!(again.json(), json!({"on": true, "confirmed": true}));
+    assert_eq!(rig.dialogs().len(), 1);
+    assert_eq!(rig.settings(), settings);
+
+    for body in [
+        json!({"on": true, "force": true}),
+        json!({}),
+        json!({"on": 1}),
+    ] {
+        let reply = rig.post("/api/settings/unattended", &body);
+        assert_eq!(reply.status, 422, "{body}: {}", reply.text());
+        assert_eq!(reply.json()["code"], "invalid_data", "{body}");
+    }
+    assert_eq!(rig.dialogs().len(), 1);
+}
+
+#[test]
+fn settings_stay_off_when_dialog_cancelled() {
+    let rig = Rig::new(&[]);
+    rig.dialog("cancel");
+    let reply = rig.post("/api/settings/unattended", &json!({"on": true}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json(), json!({"on": false, "confirmed": false}));
+    assert_eq!(rig.dialogs().len(), 1);
+    assert_eq!(
+        rig.settings(),
+        json!({"unattended": {"on": false, "on_ms": null}})
+    );
+}
+
+#[test]
+fn settings_turn_off_without_dialog() {
+    let rig = Rig::new(&[]);
+    rig.dialog("turn-on");
+    rig.set_on(true);
+    let on = rig.settings();
+    assert_eq!(on["unattended"]["on"], true, "{on}");
+    let on_ms = on["unattended"]["on_ms"].clone();
+    assert!(on_ms.is_i64(), "{on}");
+    for _ in 0..2 {
+        let reply = rig.post("/api/settings/unattended", &json!({"on": false}));
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        assert_eq!(reply.json(), json!({"on": false, "confirmed": true}));
+    }
+    assert!(rig.dialogs().is_empty(), "{:?}", rig.dialogs());
+    // The on time is kept until the next turn-on.
+    assert_eq!(
+        rig.settings(),
+        json!({"unattended": {"on": false, "on_ms": on_ms}})
+    );
+}
+
+#[test]
+fn settings_routes_need_cookie_and_header() {
+    let rig = Rig::new(&[]);
+    rig.dialog("turn-on");
+    let port = rig.port;
+    publish(&rig.svc, "p", "checks", json!({}));
+    // An open run, so a Stop that got through would show in last_stop_ms.
+    let reply = rig
+        .svc
+        .post("/test-hooks/open-run", &json!({"session": SESSION}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    for (method, path, body) in [
+        (
+            "POST",
+            "/api/settings/unattended",
+            Some(json!({"on": true})),
+        ),
+        ("GET", "/api/settings", None),
+        ("POST", "/api/pages/p/stop", Some(json!({}))),
+    ] {
+        let mut good = rig.opts();
+        if let Some(body) = &body {
+            good = good.json(body);
+        }
+        let mut no_cookie = good.clone();
+        no_cookie.cookie = None;
+        let mut no_header = good.clone();
+        no_header.custom = None;
+        let mut foreign = good.clone();
+        foreign.origin = Some("http://evil.example".into());
+        let mut cases = vec![
+            ("no cookie", no_cookie, 401),
+            ("no header", no_header, 403),
+            ("foreign origin", foreign, 403),
+        ];
+        if method == "POST" {
+            let mut no_origin = good.clone();
+            no_origin.origin = None;
+            cases.push(("no origin", no_origin, 403));
+        }
+        for (what, opts, status) in cases {
+            let reply = send(port, method, path, &opts);
+            assert_eq!(reply.status, status, "{path} {what}: {}", reply.text());
+        }
+    }
+    assert!(rig.dialogs().is_empty(), "{:?}", rig.dialogs());
+    assert_eq!(
+        rig.settings(),
+        json!({"unattended": {"on": false, "on_ms": null}})
+    );
+    assert_eq!(rig.last_stops(), vec![("p".to_owned(), None)]);
+}
+
+#[test]
+fn api_stop_ends_run_and_reports_set_aside() {
+    let rig = Rig::new(&[]);
+    rig.hooked_session(&[RUN_PAGE]);
+    rig.fake_mode("sleep 60");
+    let a1 = rig.svc.person_message(&rig.token, RUN_PAGE, 1, "c1");
+    let a2 = rig.svc.person_message(&rig.token, RUN_PAGE, 1, "c2");
+    rig.wait_started();
+
+    let path = format!("/api/pages/{RUN_PAGE}/stop");
+    let reply = rig.post(&path, &json!({"x": 1}));
+    assert_eq!(reply.status, 422, "{}", reply.text());
+    let reply = rig.post(&path, &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let run = rig.runs()[0].0.clone();
+    assert_eq!(
+        reply.json(),
+        json!({"stopped": true, "set_aside": 2, "run": run})
+    );
+    for id in [&a1, &a2] {
+        assert_eq!(rig.status(id), ("set_aside".into(), Some("stopped".into())));
+    }
+    assert_eq!(rig.wait_run_closed(), "stopped");
+
+    let missing = rig.post("/api/pages/no-such-page/stop", &json!({}));
+    assert_eq!(missing.status, 404, "{}", missing.text());
+    assert_eq!(missing.json()["code"], "not_found");
+}
+
+#[test]
+fn api_stop_without_run_changes_nothing() {
+    let rig = Rig::new(&[]);
+    publish(&rig.svc, "p", "checks", json!({}));
+    publish(&rig.svc, "q", "checks", json!({}));
+    let held = rig.svc.person_message(&rig.token, "p", 1, "c1");
+    let reply = rig.post("/api/pages/p/stop", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(
+        reply.json(),
+        json!({"stopped": false, "set_aside": 0, "run": null})
+    );
+    assert_eq!(
+        rig.last_stops(),
+        vec![("p".to_owned(), None), ("q".to_owned(), None)]
+    );
+    assert_eq!(rig.status(&held), ("held".into(), None));
+    assert!(rig.runs().is_empty());
+
+    let missing = rig.post("/api/pages/no-such-page/stop", &json!({}));
+    assert_eq!(missing.status, 404, "{}", missing.text());
+    assert_eq!(missing.json()["code"], "not_found");
+}
+
+#[test]
+fn api_page_reports_unattended_status() {
+    let rig = Rig::new(&[]);
+    let publish_requested = |id: &str, requested: bool| {
+        let reply = rig.svc.post(
+            "/pages",
+            &json!({"id": id, "page_type": "checks", "title": "T", "data": {},
+                    "unattended_requested": requested, "session": SESSION,
+                    "folder": "/f", "config_dir": "/c"}),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    };
+    publish_requested("p", true);
+    publish_requested("q", false);
+    let unattended = |id: &str| {
+        let reply = rig.get(&format!("/api/pages/{id}"));
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        reply.json()["unattended"].clone()
+    };
+    assert_eq!(
+        unattended("p"),
+        json!({"requested": true, "setting_on": false, "run": null})
+    );
+
+    rig.set_on(true);
+    // Another session's run is not this page's.
+    let reply = rig.svc.post(
+        "/pages",
+        &json!({"id": "o", "page_type": "checks", "title": "T", "data": {},
+                "session": "other-session", "folder": "/f", "config_dir": "/c"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let reply = rig
+        .svc
+        .post("/test-hooks/open-run", &json!({"session": "other-session"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(
+        unattended("p"),
+        json!({"requested": true, "setting_on": true, "run": null})
+    );
+    let reply = rig
+        .svc
+        .post("/test-hooks/open-run", &json!({"session": SESSION}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let run = reply.body["run"].as_str().unwrap().to_owned();
+    let started_ms: i64 = db(&rig.svc.home)
+        .query_row("SELECT started_ms FROM runs WHERE id = ?1", [&run], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(
+        unattended("p"),
+        json!({"requested": true, "setting_on": true,
+               "run": {"id": run, "started_ms": started_ms, "stopped": false}})
+    );
+    assert_eq!(
+        unattended("q"),
+        json!({"requested": false, "setting_on": true,
+               "run": {"id": run, "started_ms": started_ms, "stopped": false}})
+    );
+
+    // Once a Stop lands, the run reads stopped while it waits out the kill
+    // grace, so a reload or another tab offers no second Stop.
+    let reply = rig.post("/api/pages/q/stop", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["run"], json!(run));
+    for page in ["p", "q"] {
+        assert_eq!(
+            unattended(page)["run"],
+            json!({"id": run, "started_ms": started_ms, "stopped": true})
+        );
+    }
+
+    let reply = rig.svc.post("/test-hooks/close-run", &json!({"run": run}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(
+        unattended("p"),
+        json!({"requested": true, "setting_on": true, "run": null})
+    );
+}
+
+#[test]
+fn stop_ends_the_run() {
+    let rig = Rig::new(&[]);
+    rig.hooked_session(&[RUN_PAGE]);
+    rig.fake_mode("sleep 60");
+    let answer = rig.svc.person_message(&rig.token, RUN_PAGE, 1, "c1");
+    let pgid = rig.wait_started();
+    assert!(group_alive(pgid));
+    let mut events = Events::open_tcp(rig.port, &rig.token);
+
+    let pressed = Instant::now();
+    let reply = rig.post(&format!("/api/pages/{RUN_PAGE}/stop"), &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["stopped"], json!(true));
+    assert_eq!(reply.json()["set_aside"], json!(1));
+    wait_for(Duration::from_secs(6), "the run's group to end", || {
+        (!group_alive(pgid)).then_some(())
+    });
+    assert!(pressed.elapsed() < Duration::from_secs(6));
+    assert_eq!(rig.wait_run_closed(), "stopped");
+    assert_eq!(
+        rig.status(&answer),
+        ("set_aside".into(), Some("stopped".into()))
+    );
+    // The browser hears the run close.
+    let run = rig.runs()[0].0.clone();
+    let event = wait_event(&mut events, |e| {
+        e["type"] == "run_changed" && e["open"] == false
+    });
+    assert_eq!(
+        event,
+        json!({"type": "run_changed", "session": RUN_SID, "run": run, "open": false})
+    );
+}
+
+#[test]
+fn stop_finishes_when_the_browser_goes_away() {
+    let rig = Rig::new(&[]);
+    rig.hooked_session(&[RUN_PAGE]);
+    rig.fake_mode("sleep 60");
+    let answer = rig.svc.person_message(&rig.token, RUN_PAGE, 1, "c1");
+    let pgid = rig.wait_started();
+
+    // The store runs one job at a time, in order. Three holds put the
+    // Stop's own `stop_session` behind the third: hold A; the cookie check
+    // queues behind A; hold B; the page lookup queues behind B; hold C;
+    // `stop_session` queues behind C. The browser goes away during C.
+    let hold_ms = 3_000;
+    let hold = |label: &str| {
+        let reply = rig
+            .svc
+            .post("/test-hooks/hold-store", &json!({"ms": hold_ms}));
+        assert_eq!(reply.status, 200, "hold {label}: {}", reply.body);
+    };
+    let t0 = Instant::now();
+    let at = |ms: u64| {
+        if let Some(left) = Duration::from_millis(ms).checked_sub(t0.elapsed()) {
+            thread::sleep(left);
+        }
+    };
+    hold("A"); // the store is busy until 3.0 s
+    let closer = {
+        let (port, opts) = (rig.port, rig.opts().json(&json!({})));
+        thread::spawn(move || {
+            // Sent at once; closed at 7.5 s, during hold C.
+            send_and_close(
+                port,
+                "POST",
+                &format!("/api/pages/{RUN_PAGE}/stop"),
+                &opts,
+                Duration::from_millis(7_500),
+            )
+        })
+    };
+    at(600);
+    hold("B"); // runs 3.0 to 6.0 s
+    at(4_500);
+    hold("C"); // runs 6.0 to 9.0 s
+    closer.join().unwrap();
+    at(9_000);
+    wait_for(Duration::from_secs(6), "the run's group to end", || {
+        (!group_alive(pgid)).then_some(())
+    });
+    assert_eq!(rig.wait_run_closed(), "stopped");
+    assert_eq!(
+        rig.status(&answer),
+        ("set_aside".into(), Some("stopped".into()))
+    );
+}
+
+#[test]
+fn dropped_dialog_request_leaves_setting_off() {
+    let rig = Rig::new(&[]);
+    let mut events = Events::open_tcp(rig.port, &rig.token);
+    rig.dialog("slow 3");
+    let opts = rig.opts().json(&json!({"on": true}));
+    let closer = {
+        let (port, opts) = (rig.port, opts.clone());
+        thread::spawn(move || {
+            send_and_close(
+                port,
+                "POST",
+                "/api/settings/unattended",
+                &opts,
+                Duration::from_millis(1_000),
+            )
+        })
+    };
+    wait_for(Duration::from_secs(10), "the dialog to open", || {
+        (!rig.dialogs().is_empty()).then_some(())
+    });
+    // Past the fake reading its mode; later dialogs are cancelled.
+    thread::sleep(Duration::from_millis(300));
+    rig.dialog("cancel");
+    closer.join().unwrap();
+
+    // Once the dropped request's dialog has printed Turn On and exited,
+    // the next request gets a dialog of its own.
+    wait_for(Duration::from_secs(15), "the first dialog to exit", || {
+        let reply = rig.post("/api/settings/unattended", &json!({"on": true}));
+        assert_eq!(reply.json(), json!({"on": false, "confirmed": false}));
+        (rig.dialogs().len() == 2).then_some(())
+    });
+    assert_eq!(
+        rig.settings(),
+        json!({"unattended": {"on": false, "on_ms": null}})
+    );
+    // No setting change reached the browser before this page did.
+    publish(&rig.svc, "p", "checks", json!({}));
+    let event = wait_event(&mut events, |e| e["type"] != "answer_changed");
+    assert_eq!(event["type"], "page_changed", "{event}");
+}
+
+#[test]
+fn stop_before_spawn_never_starts_the_process() {
+    let rig = Rig::new(&[("AGENT_OFFICE_RUN_SPAWN_DELAY_MS", "3000")]);
+    rig.hooked_session(&[RUN_PAGE, "other-page"]);
+    rig.fake_mode("sleep 60");
+    let answer = rig.svc.person_message(&rig.token, RUN_PAGE, 1, "c1");
+    rig.wait_run_open();
+
+    let pressed = Instant::now();
+    let reply = rig.post(&format!("/api/pages/{RUN_PAGE}/stop"), &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["stopped"], json!(true));
+    assert_eq!(reply.json()["set_aside"], json!(1));
+    assert_eq!(rig.wait_run_closed(), "stopped");
+    // Past the spawn delay, with room to spare: still nothing started.
+    let past = Duration::from_millis(4_500);
+    if let Some(left) = past.checked_sub(pressed.elapsed()) {
+        thread::sleep(left);
+    }
+    assert_eq!(rig.fake_file("pgids"), None);
+    assert_eq!(rig.fake_file("started"), None);
+    assert_eq!(
+        rig.status(&answer),
+        ("set_aside".into(), Some("stopped".into()))
+    );
+    let stops = rig.last_stops();
+    assert_eq!(stops.len(), 2, "{stops:?}");
+    assert!(stops.iter().all(|(_, ms)| ms.is_some()), "{stops:?}");
+    assert_eq!(rig.runs().len(), 1);
 }

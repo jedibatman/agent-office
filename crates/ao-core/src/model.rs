@@ -215,8 +215,12 @@ pub struct PageView {
     pub state: Value,
     pub revision: u64,
     pub created_ms: i64,
+    /// The version published with the unattended request, if any; it may
+    /// be an older one, left from before the per-version rule.
     pub unattended_requested_version: Option<u32>,
-    pub confirmed_version: Option<u32>,
+    /// True while the current version is the requested one, which is when
+    /// the page is eligible for unattended reopen.
+    pub unattended_requested: bool,
     pub boot: ulid::Ulid,
     pub seq: u64,
 }

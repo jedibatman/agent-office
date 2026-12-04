@@ -120,6 +120,17 @@ impl Service {
         }
     }
 
+    /// Sends the service SIGTERM and waits up to `limit` for it to exit.
+    pub fn terminate(&mut self, limit: Duration) -> ExitStatus {
+        let mut child = self.child.take().expect("the service is running");
+        let pid = i32::try_from(child.id()).unwrap();
+        // SAFETY: kill has no memory preconditions; the pid is our child.
+        unsafe {
+            libc::kill(pid, libc::SIGTERM);
+        }
+        wait_exit(&mut child, limit)
+    }
+
     pub fn restart(&mut self) {
         self.stop();
         self.launch();
@@ -212,6 +223,53 @@ impl Service {
         );
         assert_eq!(reply.status, 200, "{}", reply.body);
         reply.body["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Pairs a browser over loopback TCP; returns its `ao_session` token.
+    pub fn pair_browser(&self) -> String {
+        let reply = self.post("/pair-codes", &json!({}));
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        let code = reply.body["code"].as_str().unwrap().to_owned();
+        let reply = self.browser("POST", "/api/pair", None, &json!({"code": code}));
+        assert_eq!(reply.status, 204, "{}", reply.text());
+        let cookie = reply.header("set-cookie").unwrap();
+        let first = cookie.split(';').next().unwrap();
+        first.strip_prefix("ao_session=").unwrap().to_owned()
+    }
+
+    /// Submits a person-made message to `version` of `page` through the
+    /// browser API, as the owner would; returns the answer id.
+    pub fn person_message(
+        &self,
+        cookie: &str,
+        page: &str,
+        version: u32,
+        client_id: &str,
+    ) -> String {
+        let reply = self.browser(
+            "POST",
+            &format!("/api/pages/{page}/answers"),
+            Some(cookie),
+            &json!({"version": version, "kind": "message", "client_id": client_id,
+                    "data": {"text": "from the owner"}}),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        reply.json()["id"].as_str().unwrap().to_owned()
+    }
+
+    /// One browser request with the `Host`, `Origin` and `X-Agent-Office`
+    /// headers the app sends, and the session cookie if given.
+    pub fn browser(&self, method: &str, path: &str, cookie: Option<&str>, body: &Value) -> Raw {
+        let port = self.info()["port"].as_u64().unwrap() as u16;
+        let host = format!("127.0.0.1:{port}");
+        let origin = format!("http://{host}");
+        let cookie = cookie.map(|c| format!("ao_session={c}"));
+        let mut headers = vec![("Origin", origin.as_str()), ("X-Agent-Office", "1")];
+        if let Some(cookie) = &cookie {
+            headers.push(("Cookie", cookie));
+        }
+        let body = serde_json::to_vec(body).unwrap();
+        tcp_raw(port, method, path, Some(&host), &headers, Some(&body))
     }
 
     pub fn events(&self) -> Events {

@@ -39,14 +39,17 @@ pub const BOOTSTRAP_BACKOFF: [Duration; 4] = [
 pub const RETRYABLE_BOOTSTRAP_EXITS: [i32; 3] = [5, 36, 37];
 
 const BIN_NAME: &str = "agent-office";
+/// The notifier helper's bundle name, beside the build's binary folder
+/// (`<exe dir>/../notifier/`) and in the home.
+pub const NOTIFIER_BUNDLE: &str = "AgentOfficeNotifier.app";
 /// One log file for stdout and stderr; the service logs to stderr only.
 const LOG_NAME: &str = "service.log";
 
 /// Where install and uninstall read and write.
 #[derive(Debug, Clone)]
 pub struct Targets {
-    /// The service home. Install adds `bin/` to it; nothing else in it is
-    /// ever touched.
+    /// The service home. Install adds `bin/` and the notifier helper to
+    /// it; nothing else in it is ever touched.
     pub home: PathBuf,
     /// The logs folder, `~/Library/Logs/agent-office`.
     pub logs: PathBuf,
@@ -88,6 +91,11 @@ impl Targets {
     /// `PATH`.
     pub fn link(&self) -> PathBuf {
         self.local_bin.join(BIN_NAME)
+    }
+
+    /// `<home>/AgentOfficeNotifier.app`, the installed notifier helper.
+    pub fn notifier_bundle(&self) -> PathBuf {
+        self.home.join(NOTIFIER_BUNDLE)
     }
 }
 
@@ -335,7 +343,11 @@ pub struct UninstallReport {
 /// 2. Symlinks `~/.local/bin/agent-office` to it, unless something else is
 ///    already there, which is left alone with a warning. Warns too when
 ///    `~/.local/bin` isn't on `path_var`.
-/// 3. Writes the plist (temp file and rename), then boots out any loaded
+/// 3. Copies the notifier helper `<exe dir>/../notifier/AgentOfficeNotifier.app`,
+///    when there is one, to a temp name in the home and renames it into
+///    place as `<home>/AgentOfficeNotifier.app`; with none, or when the
+///    copy fails, warns and goes on, leaving any installed helper alone.
+/// 4. Writes the plist (temp file and rename), then boots out any loaded
 ///    service (errors ignored), waits up to 5 s for it to be gone, and
 ///    bootstraps the plist, retrying while launchd is still busy with the
 ///    old job.
@@ -370,6 +382,35 @@ pub fn install(
         ));
     }
 
+    let notifier = source
+        .parent()
+        .map(|dir| dir.join("..").join("notifier").join(NOTIFIER_BUNDLE));
+    match notifier.filter(|n| n.is_dir()) {
+        // A helper that can't be copied is a warning, like a missing one,
+        // so install never stops halfway over it.
+        Some(bundle) => match install_notifier(&bundle, &t.notifier_bundle()) {
+            Ok(None) => {}
+            Ok(Some(warning)) => warnings.push(warning),
+            Err(e) => {
+                let left = if fs::symlink_metadata(t.notifier_bundle()).is_ok() {
+                    "the earlier helper was kept"
+                } else {
+                    "none is installed, so notifications stay off"
+                };
+                warnings.push(format!(
+                    "{NOTIFIER_BUNDLE} could not be installed in {} ({e}); {left}, and install went on",
+                    t.home.display()
+                ));
+            }
+        },
+        None if fs::symlink_metadata(t.notifier_bundle()).is_ok() => warnings.push(format!(
+            "no {NOTIFIER_BUNDLE} was found beside the binary (build it with macos/notifier/build.sh); the installed helper was kept"
+        )),
+        None => warnings.push(format!(
+            "no {NOTIFIER_BUNDLE} was found beside the binary (build it with macos/notifier/build.sh); notifications stay off"
+        )),
+    }
+
     fs::create_dir_all(&t.logs)?;
     fs::create_dir_all(&t.launch_agents)?;
     let plist = t.plist();
@@ -388,10 +429,14 @@ pub fn install(
 
 /// Uninstalls the service: boots it out (errors ignored, since it may not
 /// be loaded), then removes the plist, the `~/.local/bin/agent-office`
-/// symlink only if it points to `<home>/bin/agent-office`, and in
+/// symlink only if it points to `<home>/bin/agent-office`, in
 /// `<home>/bin` only our binary and install's temp files, then the folder
-/// itself if that leaves it empty. Nothing else, in `<home>/bin` or the
-/// rest of the home (the database included), is ever removed.
+/// itself if that leaves it empty, and last the notifier helper
+/// `<home>/AgentOfficeNotifier.app` when it is a real folder, with any
+/// copies of it install left behind (real folders named
+/// `.AgentOfficeNotifier.app.<pid>.tmp` or `.old`). Nothing
+/// else, in `<home>/bin` or the rest of the home (the database included),
+/// is ever removed.
 pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<UninstallReport, Error> {
     let _ = launchctl.bootout();
     let mut report = UninstallReport::default();
@@ -415,7 +460,129 @@ pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Uninstall
     }
 
     remove_bin(t, &mut report)?;
+
+    let bundle = t.notifier_bundle();
+    match fs::symlink_metadata(&bundle) {
+        Ok(meta) if meta.is_dir() => {
+            fs::remove_dir_all(&bundle)?;
+            report.removed.push(bundle);
+        }
+        Ok(_) => report.left_alone.push(bundle),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+
+    // Copies an install of the helper left when it was cut short.
+    let mut copies: Vec<PathBuf> = Vec::new();
+    match fs::read_dir(&t.home) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry?;
+                let name = entry.file_name();
+                if is_notifier_temp(&name.to_string_lossy()) && entry.file_type()?.is_dir() {
+                    copies.push(entry.path());
+                }
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    copies.sort();
+    for copy in copies {
+        fs::remove_dir_all(&copy)?;
+        report.removed.push(copy);
+    }
     Ok(report)
+}
+
+/// The names install gives the helper's copies while it swaps them:
+/// `.AgentOfficeNotifier.app.<pid>.tmp` and `.AgentOfficeNotifier.app.<pid>.old`.
+fn is_notifier_temp(name: &str) -> bool {
+    name.strip_prefix('.')
+        .and_then(|rest| rest.strip_prefix(NOTIFIER_BUNDLE))
+        .and_then(|rest| rest.strip_prefix('.'))
+        .and_then(|rest| {
+            rest.strip_suffix(".tmp")
+                .or_else(|| rest.strip_suffix(".old"))
+        })
+        .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Copies the bundle at `source` to a temp name beside `dest` and renames
+/// it into place. A bundle already at `dest` is first renamed aside and
+/// removed after, so a helper that is running keeps its files. Failing to
+/// remove that old copy is a warning, returned, not an error: the new
+/// helper is in place and install goes on.
+fn install_notifier(source: &Path, dest: &Path) -> Result<Option<String>, Error> {
+    let dir = dest
+        .parent()
+        .ok_or_else(|| io::Error::other("the notifier path has no folder"))?;
+    let pid = std::process::id();
+    let temp = dir.join(format!(".{NOTIFIER_BUNDLE}.{pid}.tmp"));
+    let old = dir.join(format!(".{NOTIFIER_BUNDLE}.{pid}.old"));
+    remove_any(&temp)?;
+    remove_any(&old)?;
+    if let Err(e) = copy_tree(source, &temp) {
+        let _ = remove_any(&temp);
+        return Err(e.into());
+    }
+    let moved_aside = match fs::symlink_metadata(dest) {
+        Ok(_) => {
+            if let Err(e) = fs::rename(dest, &old) {
+                let _ = remove_any(&temp);
+                return Err(e.into());
+            }
+            true
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e.into()),
+    };
+    if let Err(e) = fs::rename(&temp, dest) {
+        // Put the earlier helper back.
+        if moved_aside {
+            let _ = fs::rename(&old, dest);
+        }
+        let _ = remove_any(&temp);
+        return Err(e.into());
+    }
+    if moved_aside && let Err(e) = remove_any(&old) {
+        return Ok(Some(format!(
+            "the earlier notifier helper could not be removed from {} ({e}); uninstall removes it",
+            old.display()
+        )));
+    }
+    Ok(None)
+}
+
+/// Copies the folder `from` to `to` (which must not exist): folders,
+/// files with their modes, and symlinks as symlinks.
+fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+    fs::create_dir(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let target = to.join(entry.file_name());
+        if kind.is_symlink() {
+            symlink(fs::read_link(entry.path())?, &target)?;
+        } else if kind.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    let mode = fs::metadata(from)?.permissions().mode();
+    fs::set_permissions(to, fs::Permissions::from_mode(mode))
+}
+
+/// Removes whatever is at `path` (a folder with its contents, a file or a
+/// symlink); nothing there is fine.
+fn remove_any(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
+        Ok(_) => fs::remove_file(path),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
 }
 
 /// Removes our files from `<home>/bin`, then the folder if it is empty.
@@ -572,6 +739,17 @@ mod tests {
         assert!(!is_install_temp(".agent-office.12a.tmp"));
         assert!(!is_install_temp("agent-office.123.tmp"));
         assert!(!is_install_temp(".agent-office.123.tmp.keep"));
+    }
+
+    #[test]
+    fn notifier_temp_names_match_only_our_pattern() {
+        assert!(is_notifier_temp(".AgentOfficeNotifier.app.123.tmp"));
+        assert!(is_notifier_temp(".AgentOfficeNotifier.app.123.old"));
+        assert!(!is_notifier_temp(".AgentOfficeNotifier.app..tmp"));
+        assert!(!is_notifier_temp(".AgentOfficeNotifier.app.12a.old"));
+        assert!(!is_notifier_temp("AgentOfficeNotifier.app.123.tmp"));
+        assert!(!is_notifier_temp("AgentOfficeNotifier.app"));
+        assert!(!is_notifier_temp(".AgentOfficeNotifier.app.123.tmp.keep"));
     }
 
     #[test]

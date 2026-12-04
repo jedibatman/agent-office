@@ -2,7 +2,7 @@
 
 A personal, local tool where coding agents put decisions in front of you as pages in your browser, and your answers flow back to the session that asked, even hours later.
 
-Status: M1 (core service), M2 (browser UI), M3 (Claude Code plugin) and page deletion done; their specs are in [openspec/specs/](openspec/specs/). See the [roadmap](docs/roadmap.md).
+Status: M1 (core service), M2 (browser UI), M3 (Claude Code plugin), page deletion and M4 (unattended reopen, Stop and notifications) done; their specs are in [openspec/specs/](openspec/specs/). See the [roadmap](docs/roadmap.md).
 
 - Design: [docs/specs/2026-12-03-agent-office-design.md](docs/specs/2026-12-03-agent-office-design.md)
 - Reference (how It works, in plain language): [docs/reference/](docs/reference/)
@@ -10,13 +10,16 @@ Status: M1 (core service), M2 (browser UI), M3 (Claude Code plugin) and page del
 
 ## Build
 
-Needs Rust, Node 24 and pnpm. The UI is built first, because the release binary embeds `web/dist`:
+Needs Rust, Node 24, pnpm and the Xcode command line tools (for `swiftc` and `codesign`). The UI is built first, because the release binary embeds `web/dist`:
 
 ```sh
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web build
 cargo build --release
+macos/notifier/build.sh
 ```
+
+The last step builds the notifier helper into `${CARGO_TARGET_DIR:-target}/notifier/AgentOfficeNotifier.app`, signed ad hoc. Build it before `service install`, which copies it from there.
 
 ## Use
 
@@ -25,11 +28,33 @@ target/release/agent-office service install
 agent-office open
 ```
 
-`service install` copies the binary into Agent Office's home, links `agent-office` into `~/.local/bin`, and starts the service as a LaunchAgent; it is safe to repeat after a rebuild. `agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs; pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
+`service install` copies the binary into Agent Office's home (`~/Library/Application Support/agent-office`), links `agent-office` into `~/.local/bin`, copies the notifier helper into the home, and starts the service as a LaunchAgent; it is safe to repeat after a rebuild. Without a built helper it warns and goes on, keeping any helper installed earlier. `agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs; pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
+
+Upgrading from an earlier build? Back up first (see [Going Back Before M4](#going-back-before-m4)).
 
 ### Deleting Pages
 
 An agent deletes a page its session owns with `agent-office delete <id>` (`--force` for a work page). It is refused with `answers_pending` while answers for the page are still waiting to be taken. In the browser, every page has a Delete button: its confirm step says how many answers haven't reached the session yet, and those are discarded with the page. A deleted page can't be restored; publishing the same id again starts a new page that continues the old page's version numbers.
+
+### Notifications
+
+When a page starts waiting on you, the service posts a macOS notification titled "Waiting on you", with the page's title as its body. Clicking it opens the page. Pages already waiting when the service starts don't notify, and a page notifies again only after it stops waiting and starts again. There is no switch in Agent Office; mute or style them in macOS's own settings.
+
+After the first install, open System Settings › Notifications, find Agent Office (the helper's name there) and switch it on. macOS may never ask: in testing it listed the helper there switched off and refused every post until it was switched on by hand. While it is off, the service log (`~/Library/Logs/agent-office/service.log`) shows the helper exiting with code 3. A rebuilt helper may need switching on again.
+
+### Unattended Reopen
+
+Off by default. When it's on, the service can reopen a Claude Code session that has closed and hand it your answers, so the work goes on without you watching.
+
+**Turning it on.** Open Settings from the header and press Turn On. A macOS dialog asks you to confirm; only its Turn On button switches the setting on, and it gives up after 60 seconds. Keep the Settings tab open until you answer the dialog; if it closes first, the dialog's Turn On does nothing: dismiss the dialog (or wait out its 60 seconds), then press Turn On again. Turning it off needs no confirm. Off stops new runs but doesn't end one already going.
+
+**What starts a run.** An answer, message or comment you make in the browser after turning the setting on, on a page the agent published with `--request-unattended`. Only answers sent on a version that asked for unattended reopen count; a publish without the request withdraws them all. Agents are told to ask for that only where no answer leads to an outside write. Answers made by agents, answers on pages that didn't ask, and answers made before the setting went on never start a run. The session must have run the plugin's hooks before, must have ended its process (a session still open, in a terminal or the app, gets answers through its hooks and `wait` instead), and its transcript must have been quiet for 20 seconds.
+
+**What a run may do.** The run is `claude --resume <session> --print --permission-mode dontAsk --allowedTools "Bash(agent-office:*)"`, started in the session's project folder with the `PATH` its hooks reported. It can use the `agent-office` CLI and whatever your Claude Code allow rules already permit; anything that would need your approval is refused, never asked. Its first message tells it to do what the answers ask, show the result on the page, leave outside writes (pushes, pull requests, work items, chat, cloud changes) for you, and end its turn. That is an instruction, not a lock: your allow rules are the real limit.
+
+**Limits.** At most 8 answers per run, 2 runs at once, and one start per session every 5 minutes. A run is stopped after 15 minutes. An answer whose runs failed or ran out of time 3 times is set aside. Don't open a session in the app while its run is going: both would write to one transcript.
+
+**Stop.** While a run is going, its page shows a banner with a Stop button. Stop ends the run's processes and sets aside the answers it started with and any still waiting for the session that were made before the Stop, including ones the run had picked up but not yet finished. Answers the run already finished stay finished. The stopped run takes nothing more, and answers made after the Stop can start a new run once it has ended.
 
 ### Removing a Paired Browser
 
@@ -66,3 +91,29 @@ claude plugin list
 ```
 
 An older build also refuses the M3 database (schema version 2); see the rollback steps in [its design](openspec/changes/archive/2026-12-04-add-claude-code-plugin/design.md). Page deletion moves the database to schema version 3; its rollback is in [that change's design](openspec/changes/archive/2026-12-04-add-page-delete/design.md).
+
+## Going Back Before M4
+
+M4 (unattended reopen and notifications) moves the database to schema version 4, which older builds refuse. The upgrade also clears any unattended request a page carried from before M4, since you were never shown it; agents ask again on their next publish. Before installing M4, stop the service and back the database up through SQLite:
+
+```sh
+agent-office service uninstall
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
+sqlite3 agent-office.sqlite ".backup agent-office.sqlite.pre-m4-backup"
+```
+
+To go back, run `agent-office service uninstall` from the M4 build (it also removes the notifier helper from the home), then either restore the backup, which loses everything since:
+
+```sh
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
+sqlite3 agent-office.sqlite ".restore agent-office.sqlite.pre-m4-backup"
+```
+
+or undo the schema change and keep your pages:
+
+```sh
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
+sqlite3 agent-office.sqlite "BEGIN; DROP TABLE unattended_setting; ALTER TABLE pages ADD COLUMN confirmed_version INTEGER; ALTER TABLE pages ADD COLUMN confirmed_ms INTEGER; ALTER TABLE sessions DROP COLUMN path_env; DROP INDEX runs_by_session_started; ALTER TABLE runs DROP COLUMN pid; ALTER TABLE runs DROP COLUMN stopped_ms; ALTER TABLE answers DROP COLUMN on_requested; PRAGMA user_version = 3; COMMIT;"
+```
+
+Then install the older build with its own `service install`. If the helper is still there, remove `~/Library/Application Support/agent-office/AgentOfficeNotifier.app`. Never copy the database file by hand while a `-wal` file is beside it.

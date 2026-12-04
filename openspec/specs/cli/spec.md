@@ -48,7 +48,7 @@ Every command SHALL write JSON lines with snake_case fields on stdout and exit 0
 - **THEN** it exits 2 and lists the valid types
 
 ### Requirement: Publish Command
-`agent-office publish --id <id> --type <type> --title <t> --data <file|-> [--state <file>] [--create-only] [--request-unattended]` SHALL publish the page and print `{"id", "version", "took_over_from"}`. `--request-unattended` SHALL record that the agent requested unattended reopen for the published version.
+`agent-office publish --id <id> --type <type> --title <t> --data <file|-> [--state <file>] [--create-only] [--request-unattended]` SHALL publish the page and print `{"id", "version", "took_over_from"}`. `--request-unattended` SHALL request unattended reopen for the published version only; a publish without it SHALL clear any earlier request.
 
 #### Scenario: Prints the version (`publish_prints_version`)
 - **WHEN** an agent publishes a new page
@@ -56,7 +56,11 @@ Every command SHALL write JSON lines with snake_case fields on stdout and exit 0
 
 #### Scenario: Unattended request is recorded (`publish_request_unattended_records_requested_version`)
 - **WHEN** an agent publishes with `--request-unattended`
-- **THEN** the page records the published version as the unattended-requested version, and nothing is confirmed
+- **THEN** the page records the published version as the unattended-requested version and reads `unattended_requested: true`
+
+#### Scenario: A plain republish clears it (`publish_without_flag_clears_unattended_request`)
+- **WHEN** the agent publishes the same page again without `--request-unattended`
+- **THEN** the page reads `unattended_requested: false`
 
 #### Scenario: Create-only conflict (`publish_create_only_conflict_exits_3_with_exists`)
 - **WHEN** an agent publishes with `--create-only` to an existing page id

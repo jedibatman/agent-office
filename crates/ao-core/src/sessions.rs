@@ -20,6 +20,8 @@ use crate::store::Store;
 
 /// A busy turn with no hook for longer than this reads as idle.
 pub const STALE_TURN_MS: i64 = 1_800_000;
+/// The longest `PATH` a hook may record, in bytes; a longer one is ignored.
+pub const MAX_PATH_ENV_BYTES: usize = 16 * 1024;
 
 string_enum!(
     /// What a hook reported. Stop records `stop_delivered` when it handed
@@ -71,13 +73,20 @@ pub struct SessionStatus {
     pub last_hook_ms: Option<i64>,
     pub owns_pages: bool,
     pub held: usize,
+    /// The session has an open unattended run.
+    pub run_open: bool,
 }
 
 impl Store {
     /// Records a hook event: inserts the session or updates its folder,
     /// config dir, `last_seen_ms` and `last_hook_ms`, and sets its turn.
+    /// A non-empty `path` (the hook's `PATH`) of at most
+    /// [`MAX_PATH_ENV_BYTES`] is stored; an empty, longer or missing one
+    /// leaves the stored value as it was.
     /// A bad id or a relative path is refused with `InvalidData` naming
     /// `session`, `folder` or `config_dir`, and nothing is written.
+    // One argument per field a hook reports (design D2 fixes this signature).
+    #[allow(clippy::too_many_arguments)]
     pub fn record_hook(
         &self,
         id: &SessionId,
@@ -85,35 +94,40 @@ impl Store {
         config_dir: &Path,
         event: HookEvent,
         source: Option<&str>,
+        path: Option<&str>,
         now_ms: i64,
     ) -> Result<(), Error> {
         SessionId::parse(id.as_str())?;
         let folder = path_text(folder, "folder")?;
         let config_dir = path_text(config_dir, "config_dir")?;
         let turn = event.turn(source).map(Turn::as_str);
+        let path = path.filter(|p| !p.is_empty() && p.len() <= MAX_PATH_ENV_BYTES);
         let tx = self.write_tx()?;
         tx.execute(
             "INSERT INTO sessions
-                    (id, folder, config_dir, first_seen_ms, last_seen_ms, last_hook_ms, turn)
-             VALUES (?1, ?2, ?3, ?4, ?4, ?4, coalesce(?5, 'idle'))
+                    (id, folder, config_dir, first_seen_ms, last_seen_ms, last_hook_ms, turn,
+                     path_env)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?4, coalesce(?5, 'idle'), ?6)
              ON CONFLICT (id) DO UPDATE
                 SET folder = excluded.folder, config_dir = excluded.config_dir,
                     last_seen_ms = excluded.last_seen_ms, last_hook_ms = excluded.last_hook_ms,
-                    turn = coalesce(?5, turn)",
-            params![id.as_str(), folder, config_dir, now_ms, turn],
+                    turn = coalesce(?5, turn), path_env = coalesce(?6, path_env)",
+            params![id.as_str(), folder, config_dir, now_ms, turn, path],
         )?;
         tx.commit()
     }
 
     /// The session's turn (stale turns read idle), last hook time, whether
-    /// it owns a page, and its held count. `NotFound` for an unknown id.
+    /// it owns a page, its held count, and whether it has an open run.
+    /// `NotFound` for an unknown id.
     pub fn session_status(&self, id: &SessionId, now_ms: i64) -> Result<SessionStatus, Error> {
         SessionId::parse(id.as_str())?;
-        let (turn, last_hook_ms, owns_pages) = self
+        let (turn, last_hook_ms, owns_pages, run_open) = self
             .conn
             .query_row(
                 "SELECT turn, last_hook_ms,
-                        EXISTS (SELECT 1 FROM pages WHERE session_id = ?1)
+                        EXISTS (SELECT 1 FROM pages WHERE session_id = ?1),
+                        EXISTS (SELECT 1 FROM runs WHERE session_id = ?1 AND ended_ms IS NULL)
                    FROM sessions WHERE id = ?1",
                 [id.as_str()],
                 |r| {
@@ -121,6 +135,7 @@ impl Store {
                         r.get::<_, String>(0)?,
                         r.get::<_, Option<i64>>(1)?,
                         r.get::<_, bool>(2)?,
+                        r.get::<_, bool>(3)?,
                     ))
                 },
             )
@@ -137,6 +152,7 @@ impl Store {
             last_hook_ms,
             owns_pages,
             held: self.held_count(id)?,
+            run_open,
         })
     }
 }

@@ -6,7 +6,7 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::mpsc;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ao_core::{Error, EventBus, Store};
 use tokio::sync::oneshot;
@@ -22,18 +22,28 @@ pub struct StoreHandle {
 }
 
 /// Starts the store thread and waits until it is ready to serve. Its first
-/// action after opening the database is closing open runs, so nothing is
-/// served, and no sweep runs, before that.
+/// actions after opening the database are ending the processes of open
+/// runs left behind by an earlier start (SIGTERM, then SIGKILL after
+/// `orphan_grace`) and then closing those runs, so nothing is served, and
+/// no sweep runs, before that.
 ///
 /// Returns the handle and the event bus, which callers use off the store
 /// thread (subscribing, the position, `Resync`).
-pub async fn start(db: PathBuf, hooks_enabled: bool) -> Result<(StoreHandle, EventBus), Error> {
+pub async fn start(
+    db: PathBuf,
+    hooks_enabled: bool,
+    orphan_grace: Duration,
+) -> Result<(StoreHandle, EventBus), Error> {
     let (jobs, rx) = mpsc::channel::<Job>();
     let (ready_tx, ready_rx) = oneshot::channel::<Result<EventBus, Error>>();
     std::thread::Builder::new()
         .name("store".into())
         .spawn(move || {
             let store = match Store::open(&db).and_then(|s| {
+                let ended = super::runner::end_orphan_runs(&s, orphan_grace)?;
+                if ended > 0 {
+                    tracing::info!(ended, "ended run processes left by an earlier start");
+                }
                 let closed = s.close_open_runs(now_ms())?;
                 if closed > 0 {
                     tracing::info!(closed, "closed runs left open by an earlier start");
@@ -87,6 +97,15 @@ impl StoreHandle {
             f(store)
         })
         .await
+    }
+
+    /// Queues `f` on the store thread without waiting for it, for a caller
+    /// that can't wait (a drop guard).
+    pub fn queue<F>(&self, f: F)
+    where
+        F: FnOnce(&Store) + Send + 'static,
+    {
+        let _ = self.jobs.send(Box::new(f));
     }
 
     /// Runs `f` on the store thread for the service itself (the lease sweep
