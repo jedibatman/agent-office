@@ -1847,3 +1847,229 @@ fn answer_for_deleted_page_version_is_stale_after_republish() {
     assert!(matches!(r, Err(Error::VersionGone)), "{r:?}");
     assert!(home.store.answers_for_page(&id("p")).unwrap().is_empty());
 }
+
+// ---------------------------------------------------------------------------
+// Change time and pins
+
+/// The wall clock in milliseconds, as the store reads it.
+fn wall_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64
+}
+
+/// Waits long enough that the next store call reads a later millisecond.
+fn tick() {
+    std::thread::sleep(std::time::Duration::from_millis(5));
+}
+
+/// Runs `action` and returns the wall clock just before and just after it.
+fn timed(action: impl FnOnce()) -> (i64, i64) {
+    let before = wall_ms();
+    action();
+    (before, wall_ms())
+}
+
+fn summary(home: &Home, page: &str) -> ao_core::model::PageSummary {
+    home.store
+        .pages()
+        .unwrap()
+        .into_iter()
+        .find(|p| p.id.as_str() == page)
+        .unwrap()
+}
+
+/// The page's `updated_ms`, checking that its view and summary agree.
+fn updated_ms(home: &Home, page: &str) -> i64 {
+    let view = home.store.page(&id(page)).unwrap().updated_ms;
+    assert_eq!(
+        summary(home, page).updated_ms,
+        view,
+        "view and summary of {page}"
+    );
+    view
+}
+
+fn pin(home: &Home, page: &str, pinned: bool) -> Option<i64> {
+    home.store.set_pinned(&id(page), pinned).unwrap()
+}
+
+/// Every `PagePinned` event waiting on the receiver, as (page, pinned).
+fn pin_events(rx: &mut tokio::sync::broadcast::Receiver<ao_core::Envelope>) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    loop {
+        match rx.try_recv() {
+            Ok(env) => {
+                if let ao_core::Event::PagePinned { page, pinned } = env.event {
+                    out.push((page.0, pinned));
+                }
+            }
+            Err(TryRecvError::Empty) => return out,
+            Err(e) => panic!("unexpected receive error: {e:?}"),
+        }
+    }
+}
+
+#[test]
+fn page_summary_has_change_time_pin_and_counts() {
+    let home = Home::new();
+    publish_versions(&home, "p", 1);
+    publish_versions(&home, "q", 1);
+    tick();
+    let (before, after) = timed(|| {
+        home.store
+            .patch_state(&id("p"), json!({"status": "Working"}), None)
+            .unwrap();
+    });
+    tick();
+    pin(&home, "p", true).unwrap();
+    // Two messages: one stays Held, the other is Claimed.
+    home.submit("p", 1, AnswerKind::Message).unwrap();
+    home.submit("p", 1, AnswerKind::Message).unwrap();
+    let claimed = home
+        .store
+        .claim(&SessionId(SESSION_A.into()), 1, wall_ms())
+        .unwrap();
+    assert_eq!(claimed.len(), 1);
+
+    let view = home.store.page(&id("p")).unwrap();
+    assert!((before..=after).contains(&view.updated_ms), "{view:?}");
+    assert!(view.updated_ms > view.created_ms);
+    let p = summary(&home, "p");
+    assert_eq!(p.updated_ms, view.updated_ms);
+    assert!(p.pinned_ms.is_some());
+    assert_eq!((p.held, p.claimed), (1, 1));
+
+    let q = summary(&home, "q");
+    assert_eq!((q.pinned_ms, q.held, q.claimed), (None, 0, 0));
+    assert_eq!(q.updated_ms, home.store.page(&id("q")).unwrap().updated_ms);
+
+    // Waiting on You is built from the same summaries.
+    let wire = serde_json::to_value(&p).unwrap();
+    for key in ["updated_ms", "pinned_ms", "held", "claimed"] {
+        assert!(wire.get(key).is_some(), "{key} missing from {wire}");
+    }
+    let q_wire = serde_json::to_value(&q).unwrap();
+    assert_eq!(q_wire["pinned_ms"], Value::Null);
+    let waiting = home.store.waiting_on_you().unwrap();
+    let q_waiting = waiting.iter().find(|s| s.id.as_str() == "q").unwrap();
+    assert_eq!(q_waiting, &q);
+}
+
+#[test]
+fn publish_and_patch_set_updated_ms() {
+    let home = Home::new();
+    let mut last = 0;
+    type Step = fn(&Home);
+    let steps: [(&str, Step); 3] = [
+        ("publish", |h| publish_versions(h, "p", 1)),
+        ("patch", |h| {
+            h.store
+                .patch_state(&id("p"), json!({"status": "Working"}), None)
+                .unwrap();
+        }),
+        ("republish", |h| publish_versions(h, "p", 1)),
+    ];
+    for (step, action) in steps {
+        tick();
+        let (before, after) = timed(|| action(&home));
+        let t = updated_ms(&home, "p");
+        assert!(
+            (before..=after).contains(&t),
+            "{step}: {t} not in {before}..={after}"
+        );
+        assert!(t > last, "{step}: {t} did not go up from {last}");
+        last = t;
+    }
+}
+
+#[test]
+fn answers_and_pins_leave_updated_ms() {
+    let home = Home::new();
+    let (before, after) = timed(|| publish_versions(&home, "p", 1));
+    let published = updated_ms(&home, "p");
+    assert!((before..=after).contains(&published));
+    tick();
+    home.submit("p", 1, AnswerKind::Message).unwrap();
+    home.take_all(SESSION_A);
+    pin(&home, "p", true).unwrap();
+    pin(&home, "p", false);
+    assert_eq!(updated_ms(&home, "p"), published);
+}
+
+#[test]
+fn pin_sets_and_clears_pinned_ms() {
+    let home = Home::new();
+    publish_versions(&home, "p", 1);
+    let mut rx = home.store.subscribe();
+
+    let (before, after) = timed(|| {
+        pin(&home, "p", true);
+    });
+    let first = summary(&home, "p").pinned_ms.unwrap();
+    assert!((before..=after).contains(&first));
+    tick();
+    assert_eq!(pin(&home, "p", true), Some(first));
+    assert_eq!(summary(&home, "p").pinned_ms, Some(first));
+
+    assert_eq!(pin(&home, "p", false), None);
+    assert_eq!(summary(&home, "p").pinned_ms, None);
+    // Unpinning an unpinned page changes nothing either.
+    assert_eq!(pin(&home, "p", false), None);
+
+    assert_eq!(
+        pin_events(&mut rx),
+        [("p".to_string(), true), ("p".to_string(), false)]
+    );
+    // Nothing else was sent: the publish's PageChanged, then the two pins.
+    assert_eq!(home.store.position().1, 3);
+}
+
+#[test]
+fn pin_survives_republish_and_takeover() {
+    let home = Home::new();
+    publish_versions(&home, "p", 1);
+    let pinned = pin(&home, "p", true).unwrap();
+    tick();
+    publish_versions(&home, "p", 1);
+    assert_eq!(summary(&home, "p").pinned_ms, Some(pinned));
+    let mut takeover = input("p", PageType::Options, options_data(), None);
+    takeover.session = SessionId(SESSION_B.into());
+    assert!(
+        home.store
+            .publish(takeover)
+            .unwrap()
+            .took_over_from
+            .is_some()
+    );
+    let p = summary(&home, "p");
+    assert_eq!(
+        (p.session.0.as_str(), p.pinned_ms),
+        (SESSION_B, Some(pinned))
+    );
+}
+
+#[test]
+fn recreated_page_starts_unpinned() {
+    let home = Home::new();
+    publish_versions(&home, "p", 1);
+    pin(&home, "p", true).unwrap();
+    home.store.delete_page(&id("p"), person_delete(0)).unwrap();
+    publish_versions(&home, "p", 1);
+    assert_eq!(summary(&home, "p").pinned_ms, None);
+}
+
+#[test]
+fn pin_unknown_page_is_not_found() {
+    let home = Home::new();
+    publish_versions(&home, "p", 1);
+    let mut rx = home.store.subscribe();
+    let before = home.dump();
+    for pinned in [true, false] {
+        let r = home.store.set_pinned(&id("nope"), pinned);
+        assert!(matches!(r, Err(Error::NotFound)), "{r:?}");
+    }
+    assert_eq!(home.dump(), before);
+    assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
+}

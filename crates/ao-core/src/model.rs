@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::Error;
+use crate::sessions::Turn;
 
 /// A page id: 1 to 64 characters from `[a-z0-9-]`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -200,6 +201,13 @@ pub struct PageSummary {
     pub revision: u64,
     pub closed: bool,
     pub created_ms: i64,
+    /// The last publish or state patch.
+    pub updated_ms: i64,
+    /// When a person pinned the page; `None` when it isn't pinned.
+    pub pinned_ms: Option<i64>,
+    /// How many of its answers are Held, and how many Claimed.
+    pub held: u32,
+    pub claimed: u32,
 }
 
 /// A page's current version data and live state, plus the event position
@@ -215,6 +223,8 @@ pub struct PageView {
     pub state: Value,
     pub revision: u64,
     pub created_ms: i64,
+    /// The last publish or state patch.
+    pub updated_ms: i64,
     /// The version published with the unattended request, if any; it may
     /// be an older one, left from before the per-version rule.
     pub unattended_requested_version: Option<u32>,
@@ -223,6 +233,18 @@ pub struct PageView {
     pub unattended_requested: bool,
     pub boot: ulid::Ulid,
     pub seq: u64,
+}
+
+/// What the browser is told about a page's owning session. It carries the
+/// label made from the session's folder, never the folder itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnerStatus {
+    pub label: String,
+    /// With the stale-turn rule applied.
+    pub turn: Turn,
+    pub last_hook_ms: Option<i64>,
+    /// The session has an open unattended run.
+    pub run_open: bool,
 }
 
 /// One answer as the store reports it, without its claim token.

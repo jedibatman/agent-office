@@ -59,7 +59,7 @@ fn rows<T, P: rusqlite::Params>(
 fn open_creates_schema_v1() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 4);
+    assert_eq!(user_version(&conn), 5);
 
     const T: &str = "TEXT";
     const I: &str = "INTEGER";
@@ -75,6 +75,8 @@ fn open_creates_schema_v1() {
                 ("created_ms", I, true, 0),
                 ("unattended_requested_version", I, false, 0),
                 ("last_stop_ms", I, false, 0),
+                ("pinned_ms", I, false, 0),
+                ("updated_ms", I, true, 0),
             ],
         ),
         (
@@ -328,7 +330,7 @@ fn open_is_idempotent() {
     assert!(before.iter().any(|(name, _)| name == "deleted_pages"));
     assert!(before.iter().any(|(name, _)| name == "unattended_setting"));
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 4);
+    assert_eq!(user_version(&conn), 5);
     assert_eq!(schema_sql(&conn), before);
     let n: i64 = conn
         .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
@@ -355,7 +357,7 @@ fn migration_0002_adds_turn_columns() {
     }
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 4);
+    assert_eq!(user_version(&conn), 5);
     let row: (String, String, i64, i64, String, Option<i64>) = conn
         .query_row(
             "SELECT folder, config_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms \
@@ -422,8 +424,9 @@ fn migration_0003_adds_deleted_pages() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 4);
+    assert_eq!(user_version(&conn), 5);
     assert_eq!(read_page(&conn), before);
+    assert_eq!(list_fields(&conn, "p1"), (None, 7));
     let n: i64 = conn
         .query_row("SELECT count(*) FROM deleted_pages", [], |r| r.get(0))
         .unwrap();
@@ -519,12 +522,13 @@ fn migration_0004_adds_unattended_setting() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 4);
+    assert_eq!(user_version(&conn), 5);
     // A request made under M3's rules no longer counts: the person never
     // saw the mark M4 shows.
     let mut page_after = page_before;
     page_after.6 = None;
     assert_eq!(read_page(&conn), page_after);
+    assert_eq!(list_fields(&conn, "p1"), (None, 7));
     assert_eq!(read_run(&conn), run_before);
     let pid: Option<i64> = conn
         .query_row("SELECT pid FROM runs WHERE id = 'r1'", [], |r| r.get(0))
@@ -560,6 +564,91 @@ fn migration_0004_adds_unattended_setting() {
         conn.execute("UPDATE unattended_setting SET is_on = 2", [])
             .is_err()
     );
+}
+
+/// A page's `pinned_ms` and `updated_ms`.
+fn list_fields(conn: &Connection, page: &str) -> (Option<i64>, i64) {
+    conn.query_row(
+        "SELECT pinned_ms, updated_ms FROM pages WHERE id = ?1",
+        [page],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .unwrap()
+}
+
+/// The first four migrations, as a version-4 database has them.
+const MIGRATIONS_TO_V4: [&str; 4] = [
+    include_str!("../src/migrations/0001_init.sql"),
+    include_str!("../src/migrations/0002_session_turns.sql"),
+    include_str!("../src/migrations/0003_deleted_pages.sql"),
+    include_str!("../src/migrations/0004_unattended.sql"),
+];
+
+#[test]
+fn migration_0005_adds_list_fields() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    // Every column a version-4 database has, for the before-and-after check.
+    let page_sql = "SELECT id, type, title, session_id, current_version, created_ms, \
+                           unattended_requested_version, last_stop_ms FROM pages ORDER BY id";
+    let other_sql = "SELECT page_id || '|' || version || '|' || data_json || '|' || created_ms \
+                       FROM page_versions \
+                     UNION ALL \
+                     SELECT page_id || '|' || state_json || '|' || revision FROM page_state \
+                     ORDER BY 1";
+    type Page = (
+        String,
+        String,
+        String,
+        String,
+        i64,
+        i64,
+        Option<i64>,
+        Option<i64>,
+    );
+    let read = |conn: &Connection| -> (Vec<Page>, Vec<String>) {
+        let pages = rows(conn, page_sql, [], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+            ))
+        });
+        (pages, rows(conn, other_sql, [], |r| r.get(0)))
+    };
+    let before = {
+        // A version-4 database as M4 left it: page p1 at version 2, created
+        // at 5000 with its version 2 published at 7000; page p2 has lost its
+        // version row, so it falls back to its own creation time.
+        let conn = Connection::open(&path).unwrap();
+        for sql in MIGRATIONS_TO_V4 {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 4).unwrap();
+        conn.execute_batch(
+            "INSERT INTO pages (id, type, title, session_id, current_version, created_ms, \
+                                unattended_requested_version, last_stop_ms) \
+             VALUES ('p1', 'options', 'A Page', 's1', 2, 5000, 2, 6000), \
+                    ('p2', 'report', 'Other', 's1', 1, 3000, NULL, NULL); \
+             INSERT INTO page_state (page_id, state_json, revision) \
+             VALUES ('p1', '{\"status\":\"x\"}', 3), ('p2', '{}', 1); \
+             INSERT INTO page_versions (page_id, version, data_json, created_ms) \
+             VALUES ('p1', 1, '{\"v\":1}', 5000), ('p1', 2, '{\"v\":2}', 7000);",
+        )
+        .unwrap();
+        read(&conn)
+    };
+
+    let conn = ao_core::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 5);
+    assert_eq!(list_fields(&conn, "p1"), (None, 7000));
+    assert_eq!(list_fields(&conn, "p2"), (None, 3000));
+    assert_eq!(read(&conn), before);
 }
 
 #[test]
@@ -730,9 +819,13 @@ fn readme_rollback_restores_v3_schema() {
         schema_shape(&conn, &TABLES)
     };
 
+    // Built by hand: this build opens to a later version.
     let v4 = TempDir::new().unwrap();
-    let conn = ao_core::open(&db_path(&v4)).unwrap();
-    assert_eq!(user_version(&conn), 4);
+    let conn = Connection::open(db_path(&v4)).unwrap();
+    for sql in MIGRATIONS_TO_V4 {
+        conn.execute_batch(sql).unwrap();
+    }
+    conn.pragma_update(None, "user_version", 4).unwrap();
     conn.execute_batch(rollback).unwrap();
     assert_eq!(user_version(&conn), 3);
     assert_eq!(schema_shape(&conn, &TABLES), want);

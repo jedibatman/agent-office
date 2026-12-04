@@ -1,7 +1,8 @@
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use ao_core::model::{AnswerKind, AnswerStatus, PageId, PageType, SessionId};
-use ao_core::sessions::{HookEvent, STALE_TURN_MS, SessionStatus, Turn};
+use ao_core::model::{AnswerKind, AnswerStatus, OwnerStatus, PageId, PageType, SessionId};
+use ao_core::sessions::{HookEvent, STALE_TURN_MS, SessionStatus, Turn, session_label};
 use ao_core::{Error, PublishInput, Store, SubmitInput};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
@@ -451,4 +452,137 @@ fn session_status_reports_open_run() {
     assert!(!home.status(SESSION_A, NOW).unwrap().run_open);
     let wire = serde_json::to_value(home.status(SESSION_A, NOW).unwrap()).unwrap();
     assert_eq!(wire["run_open"], json!(false));
+}
+
+// ---------------------------------------------------------------------------
+// Labels and owner status
+
+#[test]
+fn session_label_from_folder() {
+    let home = Home::new();
+    let cases = [
+        ("session-plain", "/u/repos/agent-office", "agent-office"),
+        (
+            "session-worktree",
+            "/u/repos/agent-office/.claude/worktrees/objective-kare-432a8f",
+            "agent-office",
+        ),
+        (
+            "session-sibling",
+            "/u/repos/agent-office-add-unattended-reopen",
+            "agent-office-add-unattended-reopen",
+        ),
+        ("rootless-session", "/", "rootless"),
+    ];
+    for (session, folder, _) in cases {
+        home.hook_in(session, folder, HookEvent::SessionStart, None, NOW)
+            .unwrap();
+    }
+    let ids: Vec<SessionId> = cases.iter().map(|c| SessionId(c.0.into())).collect();
+    let statuses = home.store.owner_statuses(&ids, NOW).unwrap();
+    assert_eq!(statuses.len(), cases.len());
+    for (session, folder, label) in cases {
+        let id = SessionId(session.into());
+        assert_eq!(statuses[&id].label, label, "{folder}");
+        assert_eq!(session_label(folder, &id), label, "{folder}");
+    }
+
+    // A subfolder of a worktree still maps to the repo; `.claude/worktrees`
+    // with no name after it, or at the root, does not.
+    let id = SessionId("abcdefgh-1".into());
+    for (folder, label) in [
+        ("/u/repo/.claude/worktrees/wt/crates/core", "repo"),
+        ("/u/repo/.claude/worktrees", "worktrees"),
+        ("/.claude/worktrees/wt", "wt"),
+        ("//u//repo//", "repo"),
+    ] {
+        assert_eq!(session_label(folder, &id), label, "{folder}");
+    }
+}
+
+#[test]
+fn session_label_falls_back_and_is_cut() {
+    let home = Home::new();
+    let unknown = SessionId("unknown-session-id".into());
+    let statuses = home
+        .store
+        .owner_statuses(std::slice::from_ref(&unknown), NOW)
+        .unwrap();
+    assert_eq!(
+        statuses[&unknown],
+        OwnerStatus {
+            label: "unknown-".into(),
+            turn: Turn::Idle,
+            last_hook_ms: None,
+            run_open: false,
+        }
+    );
+    assert_eq!(session_label("", &unknown), "unknown-");
+
+    // Multi-byte characters, so a byte cut would split one.
+    let long = "é".repeat(100);
+    let folder = format!("/u/{long}");
+    let cut = "é".repeat(64);
+    let id = SessionId("session-long".into());
+    assert_eq!(session_label(&folder, &id), cut);
+    home.hook_in("session-long", &folder, HookEvent::SessionStart, None, NOW)
+        .unwrap();
+    let statuses = home
+        .store
+        .owner_statuses(std::slice::from_ref(&id), NOW)
+        .unwrap();
+    assert_eq!(statuses[&id].label, cut);
+}
+
+#[test]
+fn owner_status_applies_stale_rule_and_reports_open_run() {
+    let home = Home::new();
+    let a = SessionId(SESSION_A.into());
+    let b = SessionId(SESSION_B.into());
+    let a_hook = NOW - STALE_TURN_MS - 1;
+    let b_hook = NOW - 60_000;
+    home.hook(SESSION_A, HookEvent::PostToolUse, None, a_hook);
+    home.store.open_bare_run(&a, NOW).unwrap();
+    home.hook(SESSION_B, HookEvent::UserPromptSubmit, None, b_hook);
+
+    let statuses = home
+        .store
+        .owner_statuses(&[a.clone(), b.clone()], NOW)
+        .unwrap();
+    assert_eq!(
+        statuses,
+        BTreeMap::from([
+            (
+                a.clone(),
+                OwnerStatus {
+                    label: "project".into(),
+                    turn: Turn::Idle,
+                    last_hook_ms: Some(a_hook),
+                    run_open: true,
+                }
+            ),
+            (
+                b.clone(),
+                OwnerStatus {
+                    label: "project".into(),
+                    turn: Turn::Busy,
+                    last_hook_ms: Some(b_hook),
+                    run_open: false,
+                }
+            ),
+        ])
+    );
+    // A's turn is still busy just inside the stale limit.
+    let fresh = home
+        .store
+        .owner_statuses(std::slice::from_ref(&a), a_hook + STALE_TURN_MS)
+        .unwrap();
+    assert_eq!(fresh[&a].turn, Turn::Busy);
+
+    // Only the label leaves: no folder, config dir or PATH.
+    let wire = serde_json::to_value(&statuses[&a]).unwrap();
+    assert_eq!(
+        wire,
+        json!({"label": "project", "turn": "idle", "last_hook_ms": a_hook, "run_open": true})
+    );
 }

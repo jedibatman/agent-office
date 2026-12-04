@@ -98,8 +98,8 @@ impl Store {
                 tx.execute("DELETE FROM deleted_pages WHERE id = ?1", [id.as_str()])?;
                 tx.execute(
                     "INSERT INTO pages (id, type, title, session_id, current_version, created_ms,
-                                        unattended_requested_version)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                                        unattended_requested_version, updated_ms)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?6)",
                     params![
                         id.as_str(),
                         input.page_type.as_str(),
@@ -147,7 +147,8 @@ impl Store {
                 tx.execute(
                     "UPDATE pages
                         SET title = ?2, session_id = ?3, current_version = ?4,
-                            unattended_requested_version = CASE WHEN ?5 THEN ?4 ELSE NULL END
+                            unattended_requested_version = CASE WHEN ?5 THEN ?4 ELSE NULL END,
+                            updated_ms = ?6
                       WHERE id = ?1",
                     params![
                         id.as_str(),
@@ -155,6 +156,7 @@ impl Store {
                         input.session.0,
                         version,
                         input.unattended_requested,
+                        now,
                     ],
                 )?;
                 if opens_rounds(input.page_type) {
@@ -290,7 +292,7 @@ impl Store {
             .query_row(
                 "SELECT p.type, p.title, p.session_id, p.current_version, v.data_json,
                         s.state_json, s.revision, p.created_ms,
-                        p.unattended_requested_version
+                        p.unattended_requested_version, p.updated_ms
                    FROM pages p
                    JOIN page_versions v ON v.page_id = p.id AND v.version = p.current_version
                    JOIN page_state s ON s.page_id = p.id
@@ -307,14 +309,25 @@ impl Store {
                         r.get::<_, i64>(6)?,
                         r.get::<_, i64>(7)?,
                         r.get::<_, Option<u32>>(8)?,
+                        r.get::<_, i64>(9)?,
                     ))
                 },
             )
             .optional()?
             .ok_or(Error::NotFound)?;
         let (boot, seq) = self.position();
-        let (page_type, title, session, version, data, state, revision, created_ms, unattended) =
-            row;
+        let (
+            page_type,
+            title,
+            session,
+            version,
+            data,
+            state,
+            revision,
+            created_ms,
+            unattended,
+            updated_ms,
+        ) = row;
         Ok(PageView {
             id: id.clone(),
             page_type: page_type.parse()?,
@@ -325,6 +338,7 @@ impl Store {
             state: stored_json(&state)?,
             revision: revision as u64,
             created_ms,
+            updated_ms,
             unattended_requested_version: unattended,
             unattended_requested: unattended == Some(version),
             boot,
@@ -343,37 +357,81 @@ impl Store {
     pub(crate) fn page_summaries(&self, filter: &str) -> Result<Vec<PageSummary>, Error> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT p.id, p.type, p.title, p.session_id, p.current_version, s.revision,
-                    json_type(s.state_json, '$.closed') = 'true', p.created_ms
+                    json_type(s.state_json, '$.closed') = 'true', p.created_ms,
+                    p.updated_ms, p.pinned_ms,
+                    (SELECT count(*) FROM answers a
+                      WHERE a.page_id = p.id AND a.status = 'held'),
+                    (SELECT count(*) FROM answers a
+                      WHERE a.page_id = p.id AND a.status = 'claimed')
                FROM pages p JOIN page_state s ON s.page_id = p.id
               WHERE {filter}
               ORDER BY p.created_ms, p.id"
         ))?;
         let rows = stmt.query_map([], |r| {
-            Ok((
-                r.get::<_, String>(0)?,
-                r.get::<_, String>(1)?,
-                r.get::<_, String>(2)?,
-                r.get::<_, String>(3)?,
-                r.get::<_, u32>(4)?,
-                r.get::<_, i64>(5)?,
-                r.get::<_, Option<bool>>(6)?,
-                r.get::<_, i64>(7)?,
-            ))
+            Ok(SummaryRow {
+                id: r.get(0)?,
+                page_type: r.get(1)?,
+                title: r.get(2)?,
+                session: r.get(3)?,
+                version: r.get(4)?,
+                revision: r.get(5)?,
+                closed: r.get(6)?,
+                created_ms: r.get(7)?,
+                updated_ms: r.get(8)?,
+                pinned_ms: r.get(9)?,
+                held: r.get(10)?,
+                claimed: r.get(11)?,
+            })
         })?;
         rows.map(|row| {
-            let (id, page_type, title, session, version, revision, closed, created_ms) = row?;
+            let row = row?;
             Ok(PageSummary {
-                id: PageId(id),
-                page_type: page_type.parse()?,
-                title,
-                session: SessionId(session),
-                version,
-                revision: revision as u64,
-                closed: closed.unwrap_or(false),
-                created_ms,
+                id: PageId(row.id),
+                page_type: row.page_type.parse()?,
+                title: row.title,
+                session: SessionId(row.session),
+                version: row.version,
+                revision: row.revision as u64,
+                closed: row.closed.unwrap_or(false),
+                created_ms: row.created_ms,
+                updated_ms: row.updated_ms,
+                pinned_ms: row.pinned_ms,
+                held: row.held,
+                claimed: row.claimed,
             })
         })
         .collect()
+    }
+
+    /// Pins or unpins the page, in one transaction, and returns its
+    /// `pinned_ms` afterwards. Pinning sets it to now; unpinning clears it.
+    /// When the page is already as asked, nothing is written and no event
+    /// is sent, so a repeated pin keeps the first pin's time. `NotFound`
+    /// for an id with no page. Sends `PagePinned` after commit.
+    pub fn set_pinned(&self, id: &PageId, pinned: bool) -> Result<Option<i64>, Error> {
+        let tx = self.write_tx()?;
+        let current: Option<i64> = tx
+            .query_row(
+                "SELECT pinned_ms FROM pages WHERE id = ?1",
+                [id.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::NotFound)?;
+        if current.is_some() == pinned {
+            return Ok(current);
+        }
+        let next = pinned.then(now_ms);
+        tx.execute(
+            "UPDATE pages SET pinned_ms = ?2 WHERE id = ?1",
+            params![id.as_str(), next],
+        )?;
+        tx.emit(Event::PagePinned {
+            page: id.clone(),
+            pinned,
+        });
+        tx.commit()?;
+        Ok(next)
     }
 
     /// Applies a JSON merge patch to the page's state and returns the new
@@ -420,6 +478,10 @@ impl Store {
             "UPDATE page_state SET state_json = ?2, revision = ?3 WHERE page_id = ?1",
             params![id.as_str(), text, next as i64],
         )?;
+        tx.execute(
+            "UPDATE pages SET updated_ms = ?2 WHERE id = ?1",
+            params![id.as_str(), now_ms()],
+        )?;
         tx.emit(Event::PageChanged {
             page: id.clone(),
             version,
@@ -429,6 +491,22 @@ impl Store {
         tx.commit()?;
         Ok(next)
     }
+}
+
+/// One row of [`Store::page_summaries`], before its text is parsed.
+struct SummaryRow {
+    id: String,
+    page_type: String,
+    title: String,
+    session: String,
+    version: u32,
+    revision: i64,
+    closed: Option<bool>,
+    created_ms: i64,
+    updated_ms: i64,
+    pinned_ms: Option<i64>,
+    held: u32,
+    claimed: u32,
 }
 
 /// Queues `AnswerChanged` for each answer that was Held when the page was
