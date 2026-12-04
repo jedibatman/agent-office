@@ -3,7 +3,7 @@
 // fingerprints are all the old version this needs, so a reload carries over
 // the same way.
 
-import { PAGE } from '../pages/stage'
+import { HEADER, PAGE } from '../pages/stage'
 import type { Ask, Draft, Question } from '../pages/shapes'
 import { fingerprints, itemsOf } from './staged'
 import type { Marks, PageData, Staged } from './types'
@@ -31,7 +31,8 @@ export function carryOver(s: Staged, to: PageData, toVersion: number, title?: st
   const items = itemsOf(to, title)
   const marks: Marks = {}
   for (const [key, print] of Object.entries(prints)) {
-    if (!Object.hasOwn(s.prints, key)) marks[key] = 'new'
+    // A plan always had a header: work saved before it had a print sees it as changed.
+    if (!Object.hasOwn(s.prints, key)) marks[key] = key === HEADER ? 'changed' : 'new'
     else if (s.prints[key] !== print) marks[key] = 'changed'
   }
   const removed = Object.keys(s.prints).some((key) => !Object.hasOwn(prints, key))

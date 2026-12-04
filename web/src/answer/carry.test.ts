@@ -131,10 +131,10 @@ describe('carry-over', () => {
       expect(out.marks).toEqual({ 'p:summary': 'changed' })
       expect(out.staged.verdicts).toEqual({})
     }
-    // Work saved before the header had a print: the header counts as new, so the verdict is cleared.
+    // Work saved before the header had a print: the header counts as changed, so the verdict is cleared.
     const { 'p:summary': _header, ...older } = approved.prints
     const before = carryOver({ ...approved, prints: older }, planData(body), 2, 'The Plan')
-    expect(before.marks).toEqual({ 'p:summary': 'new' })
+    expect(before.marks).toEqual({ 'p:summary': 'changed' })
     expect(before.staged.verdicts).toEqual({})
     // Other page types have no header print: no pick covers the whole page.
     const o1 = optionsData({ summary: 'One', questions: [q('db', 'Database', ['pg'])] })
