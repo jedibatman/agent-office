@@ -95,7 +95,26 @@ Review tier: T1 (a timing test and docs; the whole branch's review is T3, step 6
 - [x] 10.1 Write `web/e2e/perf.spec.ts` `page_load_p95_under_200ms`: publish a plan page from the fixture, open it 20 times from a fresh navigation, measure from `performance.timeOrigin` to the moment the plan's first section heading is visible, and assert the 95th percentile is under 200 ms; run it on an idle Mac and record the numbers here
   - **Result (12/3/2026).** Passed. The test pairs once, then opens the plan page in a new tab 20 times; an init script notes `performance.now()` when the `h2` "1. Gate the Ingress" is first in the DOM and visible (`checkVisibility`), and p95 is the nearest rank (19th of 20). Release binary (`AO_BIN=target/release/agent-office`, built after `pnpm --dir web build`): min 73.7 ms, median 76.1 ms, p95 81.0 ms, max 93.6 ms. Debug binary, for comparison: min 72.5 ms, median 75.7 ms, p95 79.1 ms, max 79.7 ms. Measured on the owner's Mac with other sessions open, so not proven idle.
 - [x] 10.2 Update `README.md` (build: `pnpm --dir web install --frozen-lockfile`, `pnpm --dir web build`, `cargo build --release`; use: `agent-office service install`, then `agent-office open`) and the M2 row and M2 section of `docs/roadmap.md` (status, link to this change, and the owner's 12/3/2026 change from Preact to Vue with pnpm); no other roadmap section
-- [ ] 10.3 Run the full acceptance from a clean checkout of the branch and record the results here: `pnpm --dir web install --frozen-lockfile`, `pnpm --dir web build`, `pnpm --dir web typecheck`, `pnpm --dir web test`, `cargo build`, `pnpm --dir web e2e`, `cargo test --workspace`, `cargo test --release -p agent-office --test service --test cli`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `openspec validate add-browser-ui --strict`; all pass
+- [x] 10.3 Run the full acceptance from a clean checkout of the branch and record the results here: `pnpm --dir web install --frozen-lockfile`, `pnpm --dir web build`, `pnpm --dir web typecheck`, `pnpm --dir web test`, `cargo build`, `pnpm --dir web e2e`, `cargo test --workspace`, `cargo test --release -p agent-office --test service --test cli`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`, `openspec validate add-browser-ui --strict`; all pass
+  - **Result (12/3/2026).** All pass, run in a scratch worktree detached at 472aa23 (removed afterwards), in this order:
+
+    | Command | Result |
+    |---|---|
+    | `pnpm --dir web install --frozen-lockfile --offline` | Pass (from the local pnpm store; lockfile up to date) |
+    | `pnpm --dir web build` | Pass |
+    | `pnpm --dir web typecheck` | Pass |
+    | `pnpm --dir web test` | Pass: 19 files, 80 tests |
+    | `cargo build` | Pass |
+    | `pnpm --dir web e2e` | Pass: 30 tests (debug binary; load p95 78.0 ms) |
+    | `cargo test --workspace` | Pass: 249 passed, 1 ignored (`claimer_process`, a helper process run by `concurrent_claimers_get_each_answer_once`) |
+    | `cargo build --release` | Pass |
+    | `cargo test --release -p agent-office --test service --test cli` | Pass: 63 passed, 1 ignored (the same helper); includes `open_print_is_absent_in_release` |
+    | `AO_BIN=target/release/agent-office pnpm --dir web exec playwright test perf` | Pass: min 71.0 ms, median 72.4 ms, p95 74.2 ms, max 97.8 ms |
+    | `cargo clippy --all-targets -- -D warnings` | Pass |
+    | `cargo fmt --check` | Pass |
+    | `openspec validate add-browser-ui --strict` | Pass |
+
+    No test failed or needed a rerun.
 - [ ] 10.4 Manual check: `cargo build --release`, `target/release/agent-office service install`, `agent-office open`; verify Chrome opens paired with the address bar showing no `#pair=`, publish an options fixture, answer it in Chrome, and see it Taken after `agent-office take`; record the result here
 - [ ] 10.5 Commit "Record M2 acceptance"
 
