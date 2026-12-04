@@ -24,8 +24,8 @@ const SINKS: [string, RegExp][] = [
   ['parseFromString', /\bparseFromString\b/],
 ]
 
-/** The only files that may set a link or source attribute. */
-const LINK_DRAWERS = ['SafeLink.ts', 'Markdown.ts']
+/** The only files that may set a link or source attribute, by path under `web/src`. */
+const LINK_DRAWERS = [join('text', 'SafeLink.ts'), join('text', 'Markdown.ts')]
 
 /**
  * The report sanitiser names the link attribute in DOMPurify's allow-list,
@@ -41,9 +41,9 @@ const SANITISER_LINK_USES = ["'href', 'title'", "a.getAttribute('href')", "a.rem
  * prop or `setAttribute`. In a component, `<SafeLink :href="…">` passes the
  * URL to SafeLink and is allowed.
  */
-function linkAttributes(name: string, text: string, path = name): string[] {
-  if (LINK_DRAWERS.includes(name)) return []
-  let rest = name.endsWith('.vue') ? text.replace(/(<SafeLink\b[^>]*?)\s:href="[^"]*"/g, '$1') : text
+function linkAttributes(path: string, text: string): string[] {
+  if (LINK_DRAWERS.includes(path)) return []
+  let rest = path.endsWith('.vue') ? text.replace(/(<SafeLink\b[^>]*?)\s:href="[^"]*"/g, '$1') : text
   if (path === SANITISER) {
     if (SANITISER_LINK_USES.some((use) => rest.split(use).length !== 2)) return ['href use in sanitize.ts not exactly once']
     rest = SANITISER_LINK_USES.reduce((t, use) => t.split(use).join(''), rest)
@@ -74,8 +74,7 @@ describe('HTML sinks', () => {
     expect(names.some((n) => n.includes('.test.'))).toBe(false)
     const found = files.flatMap((f) => {
       const text = readFileSync(f, 'utf8')
-      const name = f.split(/[\\/]/).pop() ?? f
-      return [...scan(text), ...linkAttributes(name, text, relative(SRC, f))].map((sink) => `${relative(SRC, f)}: ${sink}`)
+      return [...scan(text), ...linkAttributes(relative(SRC, f), text)].map((sink) => `${relative(SRC, f)}: ${sink}`)
     })
     expect(found).toEqual([])
     // The patterns do catch each sink.
@@ -104,17 +103,21 @@ describe('HTML sinks', () => {
     for (const bad of ["h('a', { href: x })", "el.setAttribute('src', x)", 'el.href = x']) {
       expect(linkAttributes('x.ts', bad)).toHaveLength(1)
     }
-    expect(linkAttributes('Markdown.ts', "h('a', { href })")).toEqual([])
+    expect(linkAttributes(join('text', 'Markdown.ts'), "h('a', { href })")).toEqual([])
+    // Only those two files are exempt: a file of the same name elsewhere is not.
+    for (const stray of ['Markdown.ts', join('pages', 'Markdown.ts'), join('report', 'SafeLink.ts')]) {
+      expect(linkAttributes(stray, "h('a', { href })")).toHaveLength(1)
+    }
     // The sanitiser's three uses pass there, and nothing else does.
-    expect(linkAttributes('sanitize.ts', SANITISER_LINK_USES.join('\n'), SANITISER)).toEqual([])
-    expect(linkAttributes('sanitize.ts', SANITISER_LINK_USES.join('\n'), 'sanitize.ts')).toHaveLength(1)
+    expect(linkAttributes(SANITISER, SANITISER_LINK_USES.join('\n'))).toEqual([])
+    expect(linkAttributes('sanitize.ts', SANITISER_LINK_USES.join('\n'))).toHaveLength(1)
     for (const bad of ["a.setAttribute('href', x)", "img.getAttribute('src')", 'const href = 1']) {
-      expect(linkAttributes('sanitize.ts', [...SANITISER_LINK_USES, bad].join('\n'), SANITISER)).toHaveLength(1)
+      expect(linkAttributes(SANITISER, [...SANITISER_LINK_USES, bad].join('\n'))).toHaveLength(1)
     }
     // Each of the three appears exactly once: a second copy, or a missing one, fails.
     for (const use of SANITISER_LINK_USES) {
-      expect(linkAttributes('sanitize.ts', [...SANITISER_LINK_USES, use].join('\n'), SANITISER)).toHaveLength(1)
-      expect(linkAttributes('sanitize.ts', SANITISER_LINK_USES.filter((u) => u !== use).join('\n'), SANITISER)).toHaveLength(1)
+      expect(linkAttributes(SANITISER, [...SANITISER_LINK_USES, use].join('\n'))).toHaveLength(1)
+      expect(linkAttributes(SANITISER, SANITISER_LINK_USES.filter((u) => u !== use).join('\n'))).toHaveLength(1)
     }
   })
 })
