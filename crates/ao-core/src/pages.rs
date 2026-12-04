@@ -8,7 +8,9 @@ use serde_json::Value;
 
 use crate::error::Error;
 use crate::events::Event;
-use crate::model::{AnswerStatus, PageId, PageSummary, PageType, PageView, SessionId};
+use crate::model::{
+    AnswerStatus, DeleteBy, Deleted, PageId, PageSummary, PageType, PageView, SessionId,
+};
 use crate::shapes::{self, MAX_TITLE_CHARS};
 use crate::store::{Store, WriteTx, now_ms, stored_json};
 
@@ -44,9 +46,10 @@ pub struct Published {
 }
 
 impl Store {
-    /// Publishes a new page (version 1) or the next version of an existing
-    /// one, all in one transaction. Everything is checked before anything is
-    /// written.
+    /// Publishes a new page or the next version of an existing one, all in
+    /// one transaction. Everything is checked before anything is written. A
+    /// new page starts at version 1, or, for an id that was deleted, at the
+    /// version after its last one; publishing it clears the deleted record.
     pub fn publish(&self, input: PublishInput) -> Result<Published, Error> {
         let id = PageId::parse(input.id.as_str())?;
         if input.title.chars().count() > MAX_TITLE_CHARS {
@@ -80,24 +83,36 @@ impl Store {
 
         let (version, took_over_from) = match existing {
             None => {
+                // Owner decision 12/4/2026: a deleted id keeps counting, so
+                // nothing aimed at the old page can land on the new one.
+                let last_deleted: Option<u32> = tx
+                    .query_row(
+                        "SELECT last_version FROM deleted_pages WHERE id = ?1",
+                        [id.as_str()],
+                        |r| r.get(0),
+                    )
+                    .optional()?;
+                let version = last_deleted.map_or(1, |last| last + 1);
+                tx.execute("DELETE FROM deleted_pages WHERE id = ?1", [id.as_str()])?;
                 tx.execute(
                     "INSERT INTO pages (id, type, title, session_id, current_version, created_ms,
                                         unattended_requested_version)
-                     VALUES (?1, ?2, ?3, ?4, 1, ?5, ?6)",
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                     params![
                         id.as_str(),
                         input.page_type.as_str(),
                         input.title,
                         input.session.0,
+                        version,
                         now,
-                        input.unattended_requested.then_some(1u32),
+                        input.unattended_requested.then_some(version),
                     ],
                 )?;
                 tx.execute(
                     "INSERT INTO page_state (page_id, state_json, revision) VALUES (?1, ?2, 1)",
                     params![id.as_str(), seed_json.as_deref().unwrap_or("{}")],
                 )?;
-                (1, None)
+                (version, None)
             }
             Some((page_type, owner, current)) => {
                 if input.create_only {
@@ -186,6 +201,78 @@ impl Store {
             id,
             version,
             took_over_from,
+        })
+    }
+
+    /// Deletes the page with its versions, state and every answer, and
+    /// records its id and last version, in one transaction. The checks run
+    /// in a fixed order and a refusal writes nothing and sends nothing:
+    /// `NotFound`; for a session, `NotOwner`, then `Protected` for a work
+    /// page without force; then `AnswersPending` while any answer is
+    /// Claimed, or Held for a session, or when a person's `held_shown`
+    /// isn't the Held count. Sends one `PageDeleted` after commit.
+    pub fn delete_page(&self, id: &PageId, by: DeleteBy) -> Result<Deleted, Error> {
+        let tx = self.write_tx()?;
+        let (page_type, owner, version): (String, String, u32) = tx
+            .query_row(
+                "SELECT type, session_id, current_version FROM pages WHERE id = ?1",
+                [id.as_str()],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?
+            .ok_or(Error::NotFound)?;
+        if let DeleteBy::Session { session, force } = &by {
+            if owner != session.0 {
+                return Err(Error::NotOwner);
+            }
+            if page_type == PageType::Work.as_str() && !force {
+                return Err(Error::Protected);
+            }
+        }
+        // Counted in the same transaction as the deletes below, so no answer
+        // can arrive in between.
+        let (held, claimed): (u32, u32) = tx.query_row(
+            "SELECT count(*) FILTER (WHERE status = 'held'),
+                    count(*) FILTER (WHERE status = 'claimed')
+               FROM answers WHERE page_id = ?1",
+            [id.as_str()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let pending = match by {
+            _ if claimed > 0 => true,
+            DeleteBy::Session { .. } => held > 0,
+            DeleteBy::Person { held_shown } => held != held_shown,
+        };
+        if pending {
+            return Err(Error::AnswersPending { held, claimed });
+        }
+
+        for sql in [
+            "DELETE FROM answers WHERE page_id = ?1",
+            "DELETE FROM page_versions WHERE page_id = ?1",
+            "DELETE FROM page_state WHERE page_id = ?1",
+            "DELETE FROM pages WHERE id = ?1",
+        ] {
+            tx.execute(sql, [id.as_str()])?;
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO deleted_pages (id, last_version, deleted_ms)
+             VALUES (?1, ?2, ?3)",
+            params![id.as_str(), version, now_ms()],
+        )?;
+        tx.emit(Event::PageDeleted {
+            page: id.clone(),
+            version,
+            session: SessionId(owner),
+        });
+        tx.commit()?;
+        Ok(Deleted {
+            id: id.clone(),
+            last_version: version,
+            discarded: match by {
+                DeleteBy::Person { .. } => held,
+                DeleteBy::Session { .. } => 0,
+            },
         })
     }
 

@@ -1,11 +1,14 @@
 use std::path::{Path, PathBuf};
 
-use ao_core::model::{PageId, PageType, SessionId};
+use ao_core::answers::SubmitInput;
+use ao_core::model::{AnswerId, AnswerKind, DeleteBy, Deleted, PageId, PageType, SessionId};
 use ao_core::shapes::{self, PageData};
 use ao_core::{Error, PublishInput, Store};
 use rusqlite::Connection;
+use rusqlite::types::Value as SqlValue;
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use tokio::sync::broadcast::error::TryRecvError;
 
 const SESSION_A: &str = "session-a";
 const SESSION_B: &str = "session-b";
@@ -31,6 +34,91 @@ impl Home {
         self.raw()
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
             .unwrap()
+    }
+
+    /// Every row of the tables a delete touches, for before-and-after checks.
+    fn dump(&self) -> Vec<(String, Vec<String>)> {
+        let conn = self.raw();
+        [
+            "pages",
+            "page_versions",
+            "page_state",
+            "answers",
+            "deleted_pages",
+            "runs",
+        ]
+        .iter()
+        .map(|table| {
+            let mut stmt = conn
+                .prepare(&format!("SELECT * FROM {table} ORDER BY 1, 2"))
+                .unwrap();
+            let n = stmt.column_count();
+            let rows = stmt
+                .query_map([], |r| {
+                    (0..n)
+                        .map(|i| r.get::<_, SqlValue>(i).map(|v| format!("{v:?}")))
+                        .collect::<Result<Vec<_>, _>>()
+                        .map(|cols| cols.join("|"))
+                })
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap();
+            (table.to_string(), rows)
+        })
+        .collect()
+    }
+
+    /// Rows of the page in a page table, by `page_id` (or `id` for pages).
+    fn page_rows(&self, table: &str, page: &str) -> i64 {
+        let column = if table == "pages" { "id" } else { "page_id" };
+        self.raw()
+            .query_row(
+                &format!("SELECT count(*) FROM {table} WHERE {column} = ?1"),
+                [page],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    fn deleted_records(&self) -> Vec<(String, u32)> {
+        let conn = self.raw();
+        let mut stmt = conn
+            .prepare("SELECT id, last_version FROM deleted_pages ORDER BY id")
+            .unwrap();
+        stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    fn submit(&self, page: &str, version: u32, kind: AnswerKind) -> Result<AnswerId, Error> {
+        let data = match kind {
+            AnswerKind::Answer => json!({"answers": {"q1": "a"}}),
+            _ => json!({"text": "hello"}),
+        };
+        self.store.submit_answer(SubmitInput {
+            page: id(page),
+            version,
+            kind,
+            client_id: ulid::Ulid::generate().to_string(),
+            data,
+            anchor: None,
+            made_by_person: true,
+        })
+    }
+
+    /// Claims and acks every claimable answer of the session.
+    fn take_all(&self, session: &str) {
+        let claims: Vec<_> = self
+            .store
+            .claim(&SessionId(session.into()), 100, 1)
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.id, c.token))
+            .collect();
+        for (_, outcome) in self.store.ack(&claims).unwrap() {
+            outcome.unwrap();
+        }
     }
 
     fn assert_empty(&self) {
@@ -161,6 +249,24 @@ fn publish_new_page_is_version_1_with_seeded_state() {
     let page = home.store.page(&id("p2")).unwrap();
     assert_eq!(page.state, json!({}));
     assert_eq!(page.revision, 1);
+
+    // A never-deleted id starts at 1 even when another id was deleted, and
+    // the other id's record stays.
+    home.store
+        .publish(input("gone", PageType::Checks, json!({}), None))
+        .unwrap();
+    home.store
+        .publish(input("gone", PageType::Checks, json!({}), None))
+        .unwrap();
+    home.store
+        .delete_page(&id("gone"), session_delete(SESSION_A))
+        .unwrap();
+    let published = home
+        .store
+        .publish(input("p3", PageType::Checks, json!({}), None))
+        .unwrap();
+    assert_eq!(published.version, 1);
+    assert_eq!(home.deleted_records(), [("gone".to_string(), 2)]);
 }
 
 #[test]
@@ -1308,4 +1414,319 @@ fn text_depth_scan_skips_strings() {
         shapes::check_text_depth(deep(200).as_bytes(), shapes::MAX_DEPTH),
         Err(Error::TooLarge { what: "depth" })
     ));
+}
+
+// ---------------------------------------------------------------------------
+// Deleting pages
+
+fn session_delete(session: &str) -> DeleteBy {
+    DeleteBy::Session {
+        session: SessionId(session.into()),
+        force: false,
+    }
+}
+
+fn person_delete(held_shown: u32) -> DeleteBy {
+    DeleteBy::Person { held_shown }
+}
+
+/// Publishes `page` as an options page `versions` times, owned by session A.
+fn publish_versions(home: &Home, page: &str, versions: u32) {
+    for _ in 0..versions {
+        home.store
+            .publish(input(page, PageType::Options, options_data(), None))
+            .unwrap();
+    }
+}
+
+fn work_input(page: &str) -> PublishInput {
+    input(
+        page,
+        PageType::Work,
+        json!({}),
+        Some(json!({"items": {"r1": work_row("Row")}})),
+    )
+}
+
+#[test]
+fn delete_removes_page_versions_state_and_answers() {
+    let home = Home::new();
+    publish_versions(&home, "p", 3);
+    home.store
+        .patch_state(&id("p"), json!({"status": "Working"}), None)
+        .unwrap();
+    // A Taken message and a set-aside Answer, which leaves the page waiting.
+    home.submit("p", 3, AnswerKind::Message).unwrap();
+    home.take_all(SESSION_A);
+    let aside = home.submit("p", 3, AnswerKind::Answer).unwrap();
+    home.store.set_aside(&[aside], "not needed", 1).unwrap();
+    // Another page, which must be left alone.
+    publish_versions(&home, "other", 1);
+    home.submit("other", 1, AnswerKind::Message).unwrap();
+    // The session's closed run.
+    home.raw()
+        .execute(
+            "INSERT INTO runs (id, session_id, started_ms, ended_ms, outcome, answer_ids_json)
+             VALUES ('r1', ?1, 1, 2, 'done', ?2)",
+            rusqlite::params![SESSION_A, format!("[\"{aside}\"]")],
+        )
+        .unwrap();
+    let listed = |home: &Home| home.store.pages().unwrap().iter().any(|p| p.id == id("p"));
+    let waiting = |home: &Home| {
+        home.store
+            .waiting_on_you()
+            .unwrap()
+            .iter()
+            .any(|p| p.id == id("p"))
+    };
+    assert!(listed(&home) && waiting(&home));
+    let before = home.dump();
+    let table = |dump: &[(String, Vec<String>)], name: &str| {
+        dump.iter().find(|(t, _)| t == name).unwrap().1.clone()
+    };
+
+    let deleted = home
+        .store
+        .delete_page(&id("p"), session_delete(SESSION_A))
+        .unwrap();
+    assert_eq!(
+        deleted,
+        Deleted {
+            id: id("p"),
+            last_version: 3,
+            discarded: 0,
+        }
+    );
+    for t in ["pages", "page_versions", "page_state", "answers"] {
+        assert_eq!(home.page_rows(t, "p"), 0, "{t}");
+    }
+    let after = home.dump();
+    assert_eq!(table(&after, "runs"), table(&before, "runs"));
+    assert_eq!(home.page_rows("pages", "other"), 1);
+    assert_eq!(home.page_rows("answers", "other"), 1);
+    assert_eq!(home.deleted_records(), [("p".to_string(), 3)]);
+    assert!(!listed(&home));
+    assert!(!waiting(&home));
+    assert!(matches!(home.store.page(&id("p")), Err(Error::NotFound)));
+    assert!(matches!(
+        home.store.answers_for_page(&id("p")),
+        Err(Error::NotFound)
+    ));
+}
+
+#[test]
+fn delete_unknown_page_is_not_found() {
+    let home = Home::new();
+    publish_versions(&home, "p", 1);
+    let mut rx = home.store.subscribe();
+    let before = home.dump();
+    for by in [session_delete(SESSION_A), person_delete(0)] {
+        let r = home.store.delete_page(&id("nope"), by);
+        assert!(matches!(r, Err(Error::NotFound)), "{r:?}");
+    }
+    assert_eq!(home.dump(), before);
+    assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
+}
+
+#[test]
+fn refused_delete_changes_nothing() {
+    type Setup = fn(&Home);
+    let cases: [(&str, Setup, DeleteBy, &str); 5] = [
+        ("not owner", |_| {}, session_delete(SESSION_B), "not_owner"),
+        ("protected", |_| {}, session_delete(SESSION_A), "protected"),
+        (
+            "session with held",
+            |h| {
+                h.submit("p", 2, AnswerKind::Message).unwrap();
+            },
+            DeleteBy::Session {
+                session: SessionId(SESSION_A.into()),
+                force: true,
+            },
+            "answers_pending: held=1 claimed=0",
+        ),
+        (
+            "claimed",
+            |h| {
+                h.submit("p", 2, AnswerKind::Message).unwrap();
+                h.store.claim(&SessionId(SESSION_A.into()), 1, 1).unwrap();
+            },
+            person_delete(0),
+            "answers_pending: held=0 claimed=1",
+        ),
+        (
+            "person wrong count",
+            |h| {
+                h.submit("p", 2, AnswerKind::Message).unwrap();
+            },
+            person_delete(0),
+            "answers_pending: held=1 claimed=0",
+        ),
+    ];
+    for (name, setup, by, want) in cases {
+        let home = Home::new();
+        // A deleted id already on record, which must stay as it is.
+        publish_versions(&home, "gone", 1);
+        home.store
+            .delete_page(&id("gone"), session_delete(SESSION_A))
+            .unwrap();
+        // The page under test: a work page at version 2, with patched state
+        // and a Taken message. Being a work page, a session's delete without
+        // force stops at `Protected` before the answers are counted.
+        home.store.publish(work_input("p")).unwrap();
+        home.store.publish(work_input("p")).unwrap();
+        home.store
+            .patch_state(&id("p"), json!({"items": {"r2": work_row("Two")}}), None)
+            .unwrap();
+        home.submit("p", 2, AnswerKind::Message).unwrap();
+        home.take_all(SESSION_A);
+        setup(&home);
+
+        let mut rx = home.store.subscribe();
+        let position = home.store.position();
+        let before = home.dump();
+        let r = home.store.delete_page(&id("p"), by);
+        match &r {
+            Err(e) => assert_eq!(e.to_string(), want, "{name}"),
+            Ok(d) => panic!("{name}: expected {want}, deleted {d:?}"),
+        }
+        assert_eq!(home.dump(), before, "{name}");
+        assert!(
+            matches!(rx.try_recv(), Err(TryRecvError::Empty)),
+            "{name}: an event was sent"
+        );
+        assert_eq!(home.store.position(), position, "{name}");
+    }
+}
+
+#[test]
+fn delete_by_other_session_is_not_owner() {
+    let home = Home::new();
+    publish_versions(&home, "p", 2);
+    let r = home.store.delete_page(&id("p"), session_delete(SESSION_B));
+    assert!(matches!(r, Err(Error::NotOwner)), "{r:?}");
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(
+        (page.version, page.session),
+        (2, SessionId(SESSION_A.into()))
+    );
+    assert!(home.deleted_records().is_empty());
+}
+
+#[test]
+fn delete_work_page_needs_force() {
+    let home = Home::new();
+    home.store.publish(work_input("w")).unwrap();
+    let r = home.store.delete_page(&id("w"), session_delete(SESSION_A));
+    assert!(matches!(r, Err(Error::Protected)), "{r:?}");
+    assert_eq!(home.page_rows("pages", "w"), 1);
+    assert!(home.deleted_records().is_empty());
+
+    let deleted = home
+        .store
+        .delete_page(
+            &id("w"),
+            DeleteBy::Session {
+                session: SessionId(SESSION_A.into()),
+                force: true,
+            },
+        )
+        .unwrap();
+    assert_eq!((deleted.last_version, deleted.discarded), (1, 0));
+    assert!(matches!(home.store.page(&id("w")), Err(Error::NotFound)));
+}
+
+#[test]
+fn person_delete_ignores_owner_and_work_protection() {
+    let home = Home::new();
+    home.store.publish(work_input("w")).unwrap();
+    let deleted = home.store.delete_page(&id("w"), person_delete(0)).unwrap();
+    assert_eq!(
+        deleted,
+        Deleted {
+            id: id("w"),
+            last_version: 1,
+            discarded: 0,
+        }
+    );
+    assert!(matches!(home.store.page(&id("w")), Err(Error::NotFound)));
+    assert_eq!(home.deleted_records(), [("w".to_string(), 1)]);
+}
+
+#[test]
+fn republish_after_delete_continues_numbering() {
+    let home = Home::new();
+    publish_versions(&home, "p", 4);
+    home.store
+        .patch_state(&id("p"), json!({"status": "Old"}), None)
+        .unwrap();
+    home.submit("p", 4, AnswerKind::Answer).unwrap();
+    home.take_all(SESSION_A);
+    home.store
+        .delete_page(&id("p"), session_delete(SESSION_A))
+        .unwrap();
+
+    let seed = json!({"status": "New"});
+    let mut again = input("p", PageType::Options, options_data(), Some(seed.clone()));
+    again.unattended_requested = true;
+    let published = home.store.publish(again).unwrap();
+    assert_eq!(published.version, 5);
+    assert_eq!(published.took_over_from, None);
+
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.version, 5);
+    assert_eq!(page.state, seed);
+    assert_eq!(page.revision, 1);
+    assert_eq!(page.unattended_requested_version, Some(5));
+    let versions: Vec<u32> = {
+        let conn = home.raw();
+        let mut stmt = conn
+            .prepare("SELECT version FROM page_versions WHERE page_id = 'p'")
+            .unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(versions, [5]);
+    assert!(home.store.answers_for_page(&id("p")).unwrap().is_empty());
+    assert!(home.deleted_records().is_empty());
+
+    // From here it numbers on as usual.
+    publish_versions(&home, "p", 1);
+    assert_eq!(home.store.page(&id("p")).unwrap().version, 6);
+}
+
+#[test]
+fn create_only_after_delete_succeeds() {
+    let home = Home::new();
+    publish_versions(&home, "p", 1);
+    home.store
+        .delete_page(&id("p"), session_delete(SESSION_A))
+        .unwrap();
+    let mut create = input("p", PageType::Options, options_data(), None);
+    create.create_only = true;
+    let published = home.store.publish(create).unwrap();
+    assert_eq!(published.version, 2);
+    assert!(home.deleted_records().is_empty());
+}
+
+#[test]
+fn answer_for_deleted_page_version_is_stale_after_republish() {
+    let home = Home::new();
+    publish_versions(&home, "p", 2);
+    home.store
+        .delete_page(&id("p"), session_delete(SESSION_A))
+        .unwrap();
+    publish_versions(&home, "p", 1);
+    assert_eq!(home.store.page(&id("p")).unwrap().version, 3);
+
+    let r = home.submit("p", 2, AnswerKind::Answer);
+    assert!(
+        matches!(r, Err(Error::StaleVersion { current: 3 })),
+        "{r:?}"
+    );
+    let r = home.submit("p", 2, AnswerKind::Message);
+    assert!(matches!(r, Err(Error::VersionGone)), "{r:?}");
+    assert!(home.store.answers_for_page(&id("p")).unwrap().is_empty());
 }

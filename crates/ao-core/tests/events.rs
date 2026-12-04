@@ -5,7 +5,9 @@ use std::thread;
 
 use ao_core::answers::{LEASE_MS, SubmitInput};
 use ao_core::events::{EVENT_BUFFER, Envelope, Event};
-use ao_core::model::{AnswerId, AnswerKind, AnswerStatus, ClaimToken, PageId, PageType, SessionId};
+use ao_core::model::{
+    AnswerId, AnswerKind, AnswerStatus, ClaimToken, DeleteBy, PageId, PageType, SessionId,
+};
 use ao_core::{Error, PublishInput, Store};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -549,5 +551,65 @@ fn envelope_wire_format_is_snake_case() {
     assert_eq!(
         serde_json::to_value(Event::Resync).unwrap(),
         json!({"type": "resync"})
+    );
+}
+
+#[test]
+fn delete_emits_page_deleted_after_commit() {
+    let home = Home::new();
+    for _ in 0..3 {
+        home.publish("p", SESSION_A).unwrap();
+    }
+    let answer = home.submit("p", 3);
+    let claims: Vec<(AnswerId, ClaimToken)> = home
+        .store
+        .claim(&sid(SESSION_A), 10, NOW)
+        .unwrap()
+        .into_iter()
+        .map(|c| (c.id, c.token))
+        .collect();
+    assert_eq!(claims[0].0, answer);
+    home.store.ack(&claims).unwrap();
+
+    let mut rx = home.store.subscribe();
+    let raw = home.raw();
+    // The subscriber checks, on another connection, that the delete is
+    // already committed when its event arrives.
+    let watcher = thread::spawn(move || {
+        let env = rx.blocking_recv().unwrap();
+        let rows: i64 = raw
+            .query_row(
+                "SELECT (SELECT count(*) FROM pages WHERE id = 'p')
+                      + (SELECT count(*) FROM answers WHERE page_id = 'p')",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        (env, rows, rx)
+    });
+    home.store
+        .delete_page(
+            &pid("p"),
+            DeleteBy::Session {
+                session: sid(SESSION_A),
+                force: false,
+            },
+        )
+        .unwrap();
+    let (env, rows, mut rx) = watcher.join().unwrap();
+    let want = Event::PageDeleted {
+        page: pid("p"),
+        version: 3,
+        session: sid(SESSION_A),
+    };
+    assert_eq!(env.event, want);
+    assert_eq!(rows, 0);
+    // Exactly one event: none for the answer that went with the page.
+    assert!(drain(&mut rx).is_empty());
+    assert_eq!(home.store.position().1, env.seq);
+
+    assert_eq!(
+        serde_json::to_value(&want).unwrap(),
+        json!({"type": "page_deleted", "page": "p", "version": 3, "session": SESSION_A})
     );
 }
