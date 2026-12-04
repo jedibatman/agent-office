@@ -103,11 +103,13 @@ Sources: the approved design's "Delivery to Claude Code" section, the roadmap's 
 - **Wake:** background `wait` (decision 0001).
 - **After `/clear`:** answers held for the old id stay with it; the cleared conversation gets them only by republishing the page (M1 take-over). No adoption logic.
 - **Install during M3:** project scope in one test folder; user scope at M5.
+- **Stop wait nudge:** nudge once per stop (plan approval, 12/3/2026), as specified in "Stop Nudges a Background Wait".
+- **Plan:** approved 12/3/2026, including archiving this change and `add-wake-spike` on the branch once review is clean.
 
 ### Settled by the Planner
 
 - Hooks run a CLI subcommand rather than scripts, so the plugin has no runtime of its own.
-- The Stop wait nudge applies only to sessions that own a page, so sessions that never use agent-office are untouched. It re-reads the status after 500 ms so a `wait` started just before the stop isn't doubled.
+- The Stop wait nudge (its existence is the owner's call above) applies only to sessions that own a page, so sessions that never use agent-office are untouched. It re-reads the status after 500 ms so a `wait` started just before the stop isn't doubled.
 - SessionStart takes nothing: a resumed session gets its answers at the next prompt or tool use, where the agent can act on them. The `session-wake` "Hook Delivery Points" requirement is updated to match.
 - The 3 s request timeout, the 6 s pre-write deadline, the 8-answer claim and the 9,000-character cap on Stop's `reason`.
 - Turn state is recorded now for M4's guards; nothing in M3 acts on it except reporting.
