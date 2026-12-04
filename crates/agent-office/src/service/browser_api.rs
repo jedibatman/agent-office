@@ -163,7 +163,7 @@ async fn submit(
 async fn events(
     State(app): State<AppState>,
 ) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
-    event_stream(app.bus)
+    event_stream(app.bus, None)
 }
 
 #[cfg(test)]

@@ -1,0 +1,142 @@
+//! The Claude Code plugin's files, its skill and the README's install steps.
+
+use std::path::PathBuf;
+
+use ao_core::model::PageType;
+use serde_json::Value;
+
+/// The four hooks the plugin runs, by Claude Code event name and the
+/// `agent-office hook` event name.
+const HOOKS: [(&str, &str); 4] = [
+    ("SessionStart", "session-start"),
+    ("UserPromptSubmit", "user-prompt-submit"),
+    ("PostToolUse", "post-tool-use"),
+    ("Stop", "stop"),
+];
+
+fn repo_file(rel: &str) -> String {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .join(rel);
+    std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("can't read {rel}: {e}"))
+}
+
+fn repo_json(rel: &str) -> Value {
+    serde_json::from_str(&repo_file(rel)).unwrap_or_else(|e| panic!("{rel} is not JSON: {e}"))
+}
+
+fn skill() -> String {
+    repo_file("plugin/skills/agent-office/SKILL.md")
+}
+
+#[test]
+fn plugin_hooks_run_the_hook_command() {
+    let hooks = repo_json("plugin/hooks/hooks.json");
+    let events = hooks["hooks"].as_object().expect("a `hooks` object");
+
+    let mut names: Vec<&str> = events.keys().map(String::as_str).collect();
+    names.sort_unstable();
+    let mut expected: Vec<&str> = HOOKS.iter().map(|(name, _)| *name).collect();
+    expected.sort_unstable();
+    assert_eq!(names, expected, "exactly the four hook events");
+
+    for (event, arg) in HOOKS {
+        let groups = events[event].as_array().expect("a list of matcher groups");
+        let commands: Vec<&Value> = groups
+            .iter()
+            .flat_map(|g| g["hooks"].as_array().expect("a `hooks` list"))
+            .collect();
+        assert_eq!(commands.len(), 1, "{event}: exactly one hook");
+        let hook = commands[0];
+        assert_eq!(hook["type"], "command", "{event}");
+        assert_eq!(
+            hook["command"],
+            format!("agent-office hook {arg}").as_str(),
+            "{event}"
+        );
+        assert_eq!(hook["timeout"], 10, "{event}");
+        if event == "PostToolUse" {
+            assert_eq!(groups[0]["matcher"], "*", "PostToolUse matches every tool");
+        }
+    }
+}
+
+#[test]
+fn marketplace_lists_the_plugin() {
+    let market = repo_json(".claude-plugin/marketplace.json");
+    let plugin = repo_json("plugin/.claude-plugin/plugin.json");
+
+    assert_eq!(market["name"], "agent-office");
+    let listed = market["plugins"].as_array().expect("a `plugins` list");
+    assert_eq!(listed.len(), 1, "one plugin");
+    assert_eq!(listed[0]["name"], "agent-office");
+    assert_eq!(listed[0]["source"], "./plugin");
+
+    assert_eq!(plugin["name"], listed[0]["name"], "names match");
+    for field in ["version", "description"] {
+        let text = plugin[field].as_str().unwrap_or_default();
+        assert!(!text.is_empty(), "plugin.json needs a {field}");
+    }
+}
+
+#[test]
+fn skill_covers_every_page_type() {
+    let text = skill();
+    let front = text
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.split_once("\n---\n"))
+        .map(|(front, _)| front)
+        .expect("YAML front matter between `---` lines");
+    let lines: Vec<&str> = front.lines().collect();
+    assert!(
+        lines.contains(&"name: agent-office"),
+        "front matter names the skill"
+    );
+    assert!(
+        lines.iter().any(|l| l
+            .strip_prefix("description:")
+            .is_some_and(|d| !d.trim().is_empty())),
+        "front matter has a description"
+    );
+
+    // Read from the crate, so a new page type fails here until the skill
+    // says how to publish it.
+    for page_type in PageType::ALL {
+        let publish = format!("--type {page_type}");
+        assert!(text.contains(&publish), "the skill shows `{publish}`");
+    }
+    // Patching a page's live state is part of publishing.
+    for phrase in ["agent-office state", "--patch"] {
+        assert!(text.contains(phrase), "the skill says `{phrase}`");
+    }
+}
+
+#[test]
+fn skill_states_required_rules() {
+    let text = skill();
+    for phrase in [
+        "current version",
+        "once per answer id",
+        "by_person",
+        "secrets",
+        "local paths",
+        "your own Work row",
+        "agent-office wait",
+        "run_in_background",
+        "agent-office take",
+    ] {
+        assert!(text.contains(phrase), "the skill says `{phrase}`");
+    }
+}
+
+#[test]
+fn readme_gives_project_scope_install() {
+    let readme = repo_file("README.md");
+    for phrase in [
+        "## Install the Claude Code Plugin (Test Folder)",
+        "claude plugin marketplace add <path to this repo> --scope project",
+        "claude plugin install agent-office@agent-office --scope project",
+    ] {
+        assert!(readme.contains(phrase), "the README has `{phrase}`");
+    }
+}

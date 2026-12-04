@@ -7,6 +7,8 @@
 //! or when the service sends `Resync` (this subscriber fell behind). If the
 //! stream drops, it reconnects (re-reading the socket token, which changes
 //! on every start) for up to 30 s, reads the count again and carries on.
+//! Every subscription names the session, so the service counts this as a
+//! connected wait for it while it listens.
 
 use std::cell::Cell;
 use std::time::Duration;
@@ -75,7 +77,7 @@ async fn watch(
 ) -> Result<Value, CliError> {
     // A 401 that persists after the client's retry means the token file
     // doesn't match the running service: unreachable, as at any start.
-    let mut events = client.events().await.map_err(|e| match e {
+    let mut events = client.events_for(session).await.map_err(|e| match e {
         CliError::Refused(v) if v["code"] == "unauthorized" => {
             CliError::Unreachable("the service refused the socket token (401) twice".into())
         }
@@ -88,7 +90,7 @@ async fn watch(
             None => {
                 current.set(None);
                 let deadline = *lost_since.get_or_insert_with(Instant::now) + window;
-                events = reconnect(client, deadline, window).await?;
+                events = reconnect(client, session, deadline, window).await?;
             }
         }
     }
@@ -152,6 +154,7 @@ fn may_add_held(data: &str, session: &str) -> bool {
 /// may have been read just before the new service replaced it.
 async fn reconnect(
     client: &Client,
+    session: &str,
     deadline: Instant,
     window: Duration,
 ) -> Result<Events, CliError> {
@@ -166,7 +169,7 @@ async fn reconnect(
                 window.as_secs_f64()
             )));
         }
-        match client.events().await {
+        match client.events_for(session).await {
             Ok(events) => return Ok(events),
             Err(CliError::Unreachable(_)) => {}
             Err(CliError::Refused(v)) if v["code"] == "unauthorized" => {}

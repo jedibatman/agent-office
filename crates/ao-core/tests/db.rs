@@ -55,7 +55,7 @@ fn rows<T, P: rusqlite::Params>(
 fn open_creates_schema_v1() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 1);
+    assert_eq!(user_version(&conn), 2);
 
     const T: &str = "TEXT";
     const I: &str = "INTEGER";
@@ -121,6 +121,8 @@ fn open_creates_schema_v1() {
                 ("config_dir", T, true, 0),
                 ("first_seen_ms", I, true, 0),
                 ("last_seen_ms", I, true, 0),
+                ("turn", T, true, 0),
+                ("last_hook_ms", I, false, 0),
             ],
         ),
         (
@@ -300,12 +302,60 @@ fn open_is_idempotent() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 1);
+    assert_eq!(user_version(&conn), 2);
     assert_eq!(schema_sql(&conn), before);
     let n: i64 = conn
         .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
         .unwrap();
     assert_eq!(n, 1);
+}
+
+#[test]
+fn migration_0002_adds_turn_columns() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    {
+        // A version-1 database as M1 left it, holding one session row.
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(include_str!("../src/migrations/0001_init.sql"))
+            .unwrap();
+        conn.pragma_update(None, "user_version", 1).unwrap();
+        conn.execute(
+            "INSERT INTO sessions (id, folder, config_dir, first_seen_ms, last_seen_ms) \
+             VALUES ('s1', '/f', '/c', 1, 2)",
+            [],
+        )
+        .unwrap();
+    }
+
+    let conn = ao_core::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 2);
+    let row: (String, String, i64, i64, String, Option<i64>) = conn
+        .query_row(
+            "SELECT folder, config_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms \
+               FROM sessions WHERE id = 's1'",
+            [],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                ))
+            },
+        )
+        .unwrap();
+    assert_eq!(row, ("/f".into(), "/c".into(), 1, 2, "idle".into(), None));
+
+    // The turn takes only 'busy' or 'idle'.
+    conn.execute("UPDATE sessions SET turn = 'busy' WHERE id = 's1'", [])
+        .unwrap();
+    assert!(
+        conn.execute("UPDATE sessions SET turn = 'done' WHERE id = 's1'", [])
+            .is_err()
+    );
 }
 
 #[test]

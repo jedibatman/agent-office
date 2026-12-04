@@ -9,6 +9,7 @@ pub mod browser_auth;
 pub mod lock;
 pub mod shell;
 pub mod store_thread;
+pub mod waiters;
 
 use std::fs;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
@@ -171,7 +172,11 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
         uid: auth::own_uid(),
         token,
     });
-    let state = agent_api::AppState { store, bus };
+    let state = agent_api::AppState {
+        store,
+        bus,
+        waiters: waiters::Waiters::default(),
+    };
     let tcp_app = agent_api::tcp_router(state.clone(), port);
     let socket_app =
         agent_api::socket_router(state, auth).into_make_service_with_connect_info::<auth::Peer>();
