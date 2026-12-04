@@ -9,7 +9,10 @@ use crate::error::Error;
 
 /// Embedded migrations, applied in order. Migration `i` (0-based) brings the
 /// schema to version `i + 1`, recorded in `PRAGMA user_version`.
-const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_init.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_init.sql"),
+    include_str!("migrations/0002_session_turns.sql"),
+];
 
 /// The schema version this build creates and expects.
 pub const SCHEMA_VERSION: u32 = MIGRATIONS.len() as u32;

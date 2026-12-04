@@ -1,0 +1,345 @@
+use std::path::{Path, PathBuf};
+
+use ao_core::model::{AnswerKind, AnswerStatus, PageId, PageType, SessionId};
+use ao_core::sessions::{HookEvent, STALE_TURN_MS, SessionStatus, Turn};
+use ao_core::{Error, PublishInput, Store, SubmitInput};
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::json;
+use tempfile::TempDir;
+
+const SESSION_A: &str = "session-a";
+const SESSION_B: &str = "session-b";
+const FOLDER: &str = "/work/project";
+const CONFIG: &str = "/work/config";
+/// The clock the tests run on.
+const NOW: i64 = 1_000_000_000;
+
+struct Home {
+    dir: TempDir,
+    store: Store,
+}
+
+/// A session's row as stored: folder, config dir, first seen, last seen,
+/// turn and last hook time.
+type Row = (String, String, i64, i64, String, Option<i64>);
+
+impl Home {
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(&dir.path().join("agent-office.sqlite")).unwrap();
+        Self { dir, store }
+    }
+
+    /// A second connection, for rows the store API doesn't show.
+    fn raw(&self) -> Connection {
+        ao_core::open(&self.dir.path().join("agent-office.sqlite")).unwrap()
+    }
+
+    fn row(&self, session: &str) -> Option<Row> {
+        self.raw()
+            .query_row(
+                "SELECT folder, config_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms
+                   FROM sessions WHERE id = ?1",
+                [session],
+                |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get(4)?,
+                        r.get(5)?,
+                    ))
+                },
+            )
+            .optional()
+            .unwrap()
+    }
+
+    fn session_count(&self) -> i64 {
+        self.raw()
+            .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    fn hook_in(
+        &self,
+        session: &str,
+        folder: &str,
+        event: HookEvent,
+        source: Option<&str>,
+        now_ms: i64,
+    ) -> Result<(), Error> {
+        self.store.record_hook(
+            &SessionId(session.into()),
+            Path::new(folder),
+            Path::new(CONFIG),
+            event,
+            source,
+            now_ms,
+        )
+    }
+
+    fn hook(&self, session: &str, event: HookEvent, source: Option<&str>, now_ms: i64) {
+        self.hook_in(session, FOLDER, event, source, now_ms)
+            .unwrap();
+    }
+
+    fn status(&self, session: &str, now_ms: i64) -> Result<SessionStatus, Error> {
+        self.store
+            .session_status(&SessionId(session.into()), now_ms)
+    }
+
+    fn turn(&self, session: &str, now_ms: i64) -> Turn {
+        self.status(session, now_ms).unwrap().turn
+    }
+
+    /// Publishes a report page owned by `session` in `FOLDER`.
+    fn publish(&self, page: &str, session: &str) {
+        self.store
+            .publish(PublishInput {
+                id: PageId(page.into()),
+                page_type: PageType::Report,
+                title: "A Page".into(),
+                data: json!({"summary": "S", "format": "markdown", "body": "B"}),
+                state: None,
+                create_only: false,
+                unattended_requested: false,
+                session: SessionId(session.into()),
+                folder: PathBuf::from(FOLDER),
+                config_dir: PathBuf::from(CONFIG),
+            })
+            .unwrap();
+    }
+
+    fn message(&self, page: &str) -> ao_core::model::AnswerId {
+        self.store
+            .submit_answer(SubmitInput {
+                page: PageId(page.into()),
+                version: 1,
+                kind: AnswerKind::Message,
+                client_id: ulid::Ulid::generate().to_string(),
+                data: json!({"text": "hello"}),
+                anchor: None,
+                made_by_person: true,
+            })
+            .unwrap()
+    }
+}
+
+fn invalid(result: Result<(), Error>) -> String {
+    match result {
+        Err(Error::InvalidData { path }) => path,
+        other => panic!("expected InvalidData, got {other:?}"),
+    }
+}
+
+#[test]
+fn hook_event_registers_new_session() {
+    let home = Home::new();
+    home.hook(SESSION_A, HookEvent::SessionStart, Some("startup"), NOW);
+
+    assert_eq!(
+        home.row(SESSION_A),
+        Some((
+            FOLDER.into(),
+            CONFIG.into(),
+            NOW,
+            NOW,
+            "idle".into(),
+            Some(NOW)
+        ))
+    );
+    assert_eq!(
+        home.status(SESSION_A, NOW).unwrap(),
+        SessionStatus {
+            id: SessionId(SESSION_A.into()),
+            turn: Turn::Idle,
+            last_hook_ms: Some(NOW),
+            owns_pages: false,
+            held: 0,
+        }
+    );
+
+    // A later hook updates the folder and the times, but not first_seen_ms.
+    home.hook_in(SESSION_A, "/work/other", HookEvent::StopIdle, None, NOW + 5)
+        .unwrap();
+    let (folder, _, first, last, _, last_hook) = home.row(SESSION_A).unwrap();
+    assert_eq!(
+        (folder.as_str(), first, last, last_hook),
+        ("/work/other", NOW, NOW + 5, Some(NOW + 5))
+    );
+    assert_eq!(home.session_count(), 1);
+}
+
+#[test]
+fn user_prompt_submit_sets_busy() {
+    let home = Home::new();
+    home.hook(SESSION_A, HookEvent::SessionStart, None, NOW);
+    home.hook(SESSION_A, HookEvent::UserPromptSubmit, None, NOW + 1);
+    assert_eq!(home.turn(SESSION_A, NOW + 1), Turn::Busy);
+
+    // The other busy events, each from idle, and a first hook that is busy.
+    for event in [HookEvent::PostToolUse, HookEvent::StopDelivered] {
+        home.hook(SESSION_A, HookEvent::StopIdle, None, NOW + 2);
+        home.hook(SESSION_A, event, None, NOW + 3);
+        assert_eq!(home.turn(SESSION_A, NOW + 3), Turn::Busy, "{event:?}");
+    }
+    home.hook(SESSION_B, HookEvent::UserPromptSubmit, None, NOW);
+    assert_eq!(home.turn(SESSION_B, NOW), Turn::Busy);
+}
+
+#[test]
+fn stop_idle_sets_idle() {
+    let home = Home::new();
+    home.hook(SESSION_A, HookEvent::PostToolUse, None, NOW);
+    assert_eq!(home.turn(SESSION_A, NOW), Turn::Busy);
+    home.hook(SESSION_A, HookEvent::StopIdle, None, NOW + 1);
+    assert_eq!(home.turn(SESSION_A, NOW + 1), Turn::Idle);
+}
+
+#[test]
+fn session_start_from_compact_keeps_turn() {
+    let home = Home::new();
+    home.hook(SESSION_A, HookEvent::PostToolUse, None, NOW);
+    home.hook(SESSION_A, HookEvent::SessionStart, Some("compact"), NOW + 1);
+    assert_eq!(home.turn(SESSION_A, NOW + 1), Turn::Busy);
+    // The hook time still moves.
+    assert_eq!(home.row(SESSION_A).unwrap().5, Some(NOW + 1));
+
+    // Any other source ends the turn.
+    home.hook(SESSION_A, HookEvent::SessionStart, Some("resume"), NOW + 2);
+    assert_eq!(home.turn(SESSION_A, NOW + 2), Turn::Idle);
+
+    // A brand-new session that starts from compaction is inserted idle.
+    home.hook(SESSION_B, HookEvent::SessionStart, Some("compact"), NOW);
+    assert_eq!(home.row(SESSION_B).unwrap().4, "idle");
+}
+
+#[test]
+fn unknown_hook_event_is_refused() {
+    for name in ["pre_compact", "", "SessionStart", "session-start", "stop"] {
+        assert!(
+            matches!(HookEvent::parse(name), Err(Error::InvalidData { path }) if path == "event"),
+            "{name:?}"
+        );
+    }
+    let known = [
+        ("session_start", HookEvent::SessionStart),
+        ("user_prompt_submit", HookEvent::UserPromptSubmit),
+        ("post_tool_use", HookEvent::PostToolUse),
+        ("stop_delivered", HookEvent::StopDelivered),
+        ("stop_idle", HookEvent::StopIdle),
+    ];
+    for (name, event) in known {
+        assert_eq!(HookEvent::parse(name).unwrap(), event);
+    }
+}
+
+#[test]
+fn record_hook_refuses_bad_session_or_relative_folder() {
+    let home = Home::new();
+    let e = HookEvent::UserPromptSubmit;
+    assert_eq!(
+        invalid(home.hook_in("-bad", FOLDER, e, None, NOW)),
+        "session"
+    );
+    assert_eq!(invalid(home.hook_in("", FOLDER, e, None, NOW)), "session");
+    assert_eq!(
+        invalid(home.hook_in("a b", FOLDER, e, None, NOW)),
+        "session"
+    );
+    assert_eq!(
+        invalid(home.hook_in(SESSION_A, "work/project", e, None, NOW)),
+        "folder"
+    );
+    assert_eq!(invalid(home.hook_in(SESSION_A, "", e, None, NOW)), "folder");
+    assert_eq!(
+        invalid(home.store.record_hook(
+            &SessionId(SESSION_A.into()),
+            Path::new(FOLDER),
+            Path::new("config"),
+            e,
+            None,
+            NOW,
+        )),
+        "config_dir"
+    );
+    assert_eq!(home.session_count(), 0);
+
+    // A refused event leaves an existing row as it was.
+    home.hook(SESSION_A, HookEvent::SessionStart, None, NOW);
+    let before = home.row(SESSION_A);
+    invalid(home.hook_in(SESSION_A, "relative", e, None, NOW + 1));
+    assert_eq!(home.row(SESSION_A), before);
+}
+
+#[test]
+fn busy_turn_without_hook_for_30_min_reads_idle() {
+    assert_eq!(STALE_TURN_MS, 1_800_000);
+    let home = Home::new();
+    home.hook(SESSION_A, HookEvent::PostToolUse, None, NOW);
+    assert_eq!(home.turn(SESSION_A, NOW + 1_800_000), Turn::Busy);
+    assert_eq!(home.turn(SESSION_A, NOW + 1_800_001), Turn::Idle);
+    // The rule applies when read; the stored turn is unchanged.
+    assert_eq!(home.row(SESSION_A).unwrap().4, "busy");
+}
+
+#[test]
+fn session_status_reports_pages_and_held() {
+    let home = Home::new();
+    home.publish("p1", SESSION_A);
+    home.message("p1");
+
+    assert_eq!(
+        home.status(SESSION_A, NOW).unwrap(),
+        SessionStatus {
+            id: SessionId(SESSION_A.into()),
+            turn: Turn::Idle,
+            last_hook_ms: None,
+            owns_pages: true,
+            held: 1,
+        }
+    );
+    let wire = serde_json::to_value(Turn::Idle).unwrap();
+    assert_eq!(wire, json!("idle"));
+    assert_eq!(serde_json::to_value(Turn::Busy).unwrap(), json!("busy"));
+}
+
+#[test]
+fn session_status_unknown_is_not_found() {
+    let home = Home::new();
+    assert!(matches!(home.status(SESSION_A, NOW), Err(Error::NotFound)));
+    assert!(matches!(
+        home.status("-bad", NOW),
+        Err(Error::InvalidData { path }) if path == "session"
+    ));
+}
+
+#[test]
+fn new_session_in_same_folder_gets_no_old_answers() {
+    let home = Home::new();
+    home.publish("p1", SESSION_A);
+    let answer = home.message("p1");
+
+    home.hook(SESSION_B, HookEvent::SessionStart, Some("clear"), NOW);
+    assert_eq!(home.row(SESSION_B).unwrap().0, FOLDER);
+    let claimed = home
+        .store
+        .claim(&SessionId(SESSION_B.into()), 8, NOW)
+        .unwrap();
+    assert!(claimed.is_empty());
+
+    let status: String = home
+        .raw()
+        .query_row(
+            "SELECT status FROM answers WHERE id = ?1",
+            [answer.to_string()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(status, AnswerStatus::Held.as_str());
+    assert_eq!(home.status(SESSION_A, NOW).unwrap().held, 1);
+    let b = home.status(SESSION_B, NOW).unwrap();
+    assert_eq!((b.owns_pages, b.held), (false, 0));
+}

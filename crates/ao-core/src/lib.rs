@@ -6,6 +6,7 @@ pub mod error;
 pub mod events;
 pub mod model;
 pub mod pages;
+pub mod sessions;
 pub mod shapes;
 pub mod store;
 
@@ -14,4 +15,5 @@ pub use db::open;
 pub use error::Error;
 pub use events::{Envelope, Event, EventBus};
 pub use pages::{PublishInput, Published};
+pub use sessions::{HookEvent, SessionStatus, Turn};
 pub use store::Store;

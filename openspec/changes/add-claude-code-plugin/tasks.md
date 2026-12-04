@@ -6,10 +6,10 @@ Work each group test-first: write the failing tests, run them and expect FAIL, i
 
 Review tier: T3 (schema migration).
 
-- [ ] 1.1 Write the failing tests in `crates/ao-core/tests/sessions.rs`: `hook_event_registers_new_session`, `user_prompt_submit_sets_busy`, `stop_idle_sets_idle`, `session_start_from_compact_keeps_turn`, `unknown_hook_event_is_refused`, `record_hook_refuses_bad_session_or_relative_folder`, `busy_turn_without_hook_for_30_min_reads_idle` (busy at `now - 1_800_001` reads idle; at `now - 1_800_000` reads busy), `session_status_reports_pages_and_held`, `session_status_unknown_is_not_found`, `new_session_in_same_folder_gets_no_old_answers`; in `crates/ao-core/tests/db.rs`, add `migration_0002_adds_turn_columns` and update `open_creates_schema_v1` and `open_is_idempotent` to expect version 2 and the new `sessions` columns; run `cargo test -p ao-core --test sessions --test db` and expect FAIL
-- [ ] 1.2 Add `crates/ao-core/src/migrations/0002_session_turns.sql` and register it in the migration runner; implement `crates/ao-core/src/sessions.rs` as in `design.md` D1; verify `cargo test -p ao-core` passes (all M1 tests included)
-- [ ] 1.3 Run `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; expect PASS
-- [ ] 1.4 Commit "Track session hook activity and turn state"
+- [x] 1.1 Write the failing tests in `crates/ao-core/tests/sessions.rs`: `hook_event_registers_new_session`, `user_prompt_submit_sets_busy`, `stop_idle_sets_idle`, `session_start_from_compact_keeps_turn`, `unknown_hook_event_is_refused`, `record_hook_refuses_bad_session_or_relative_folder`, `busy_turn_without_hook_for_30_min_reads_idle` (busy at `now - 1_800_001` reads idle; at `now - 1_800_000` reads busy), `session_status_reports_pages_and_held`, `session_status_unknown_is_not_found`, `new_session_in_same_folder_gets_no_old_answers`; in `crates/ao-core/tests/db.rs`, add `migration_0002_adds_turn_columns` and update `open_creates_schema_v1` and `open_is_idempotent` to expect version 2 and the new `sessions` columns; run `cargo test -p ao-core --test sessions --test db` and expect FAIL
+- [x] 1.2 Add `crates/ao-core/src/migrations/0002_session_turns.sql` and register it in the migration runner; implement `crates/ao-core/src/sessions.rs` as in `design.md` D1; verify `cargo test -p ao-core` passes (all M1 tests included)
+- [x] 1.3 Run `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; expect PASS
+- [x] 1.4 Commit "Track session hook activity and turn state"
 
 ## 2. Session Routes and Connected Waits
 
