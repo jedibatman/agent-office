@@ -394,12 +394,14 @@ fn delete_refusals_over_socket() {
         "invalid_data",
     );
     assert_eq!(detail, "invalid_data: session");
-    refused(
+    let detail = refused(
         svc.delete("/pages/mine", &json!({"session": SESSION, "extra": true})),
         422,
         "invalid_data",
     );
-    refused(svc.delete("/pages/mine", &json!({})), 422, "invalid_data");
+    assert_eq!(detail, "invalid_data: extra");
+    let detail = refused(svc.delete("/pages/mine", &json!({})), 422, "invalid_data");
+    assert_eq!(detail, "invalid_data: body");
     // Nothing was removed.
     for id in ["mine", "w", "held"] {
         assert_eq!(svc.get(&format!("/pages/{id}")).status, 200, "{id}");
