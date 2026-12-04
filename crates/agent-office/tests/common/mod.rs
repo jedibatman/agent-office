@@ -171,6 +171,10 @@ impl Service {
         self.request("PATCH", path, Some(&self.token()), Some(body))
     }
 
+    pub fn delete(&self, path: &str, body: &Value) -> Reply {
+        self.request("DELETE", path, Some(&self.token()), Some(body))
+    }
+
     /// Publishes a page of the given type and data for `session`.
     pub fn publish_page(&self, id: &str, page_type: &str, data: Value, session: &str) -> Reply {
         self.post(

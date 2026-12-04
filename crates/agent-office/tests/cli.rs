@@ -1311,3 +1311,100 @@ fn open_needs_no_session() {
         .assert()
         .code(2);
 }
+
+// ---- delete ----
+
+#[test]
+fn delete_prints_id_and_last_version() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    svc.publish("p1", SESSION);
+    let out = cli(&svc)
+        .args(["delete", "p1"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(one_line(&out), json!({"id": "p1", "last_version": 2}));
+    let read = svc.get("/pages/p1");
+    assert_eq!(read.status, 404);
+    assert_eq!(read.body["code"], "not_found");
+}
+
+#[test]
+fn delete_with_held_answer_exits_3() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    let output = cli(&svc)
+        .args(["delete", "p1"])
+        .assert()
+        .code(3)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "answers_pending");
+    assert_eq!(err["detail"], "answers_pending: held=1 claimed=0");
+    assert_eq!(status_of(&svc, &id), "held");
+    // Once the answer is taken, the same delete goes through.
+    cli(&svc).arg("take").assert().success();
+    let out = cli(&svc)
+        .args(["delete", "p1"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(one_line(&out), json!({"id": "p1", "last_version": 1}));
+    assert_eq!(svc.get("/pages/p1").status, 404);
+}
+
+#[test]
+fn delete_work_page_without_force_exits_3() {
+    let svc = Service::start();
+    let reply = svc.publish_page("work", "work", json!({"summary": "s"}), SESSION);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let output = cli(&svc)
+        .args(["delete", "work"])
+        .assert()
+        .code(3)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "protected");
+    assert_eq!(svc.get("/pages/work").status, 200);
+    let out = cli(&svc)
+        .args(["delete", "work", "--force"])
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(one_line(&out), json!({"id": "work", "last_version": 1}));
+    assert_eq!(svc.get("/pages/work").status, 404);
+}
+
+#[test]
+fn delete_bad_page_id_exits_2() {
+    let mut svc = Service::start();
+    // With the service stopped, any request would exit 4; a bad id exits 2
+    // before one is made.
+    svc.stop();
+    let too_long = "a".repeat(65);
+    for id in ["Bad Id", "UPPER", "a_b", "a/b", "", too_long.as_str()] {
+        let output = cli(&svc)
+            .args(["delete", id])
+            .assert()
+            .code(2)
+            .get_output()
+            .clone();
+        assert!(output.stdout.is_empty(), "{id}");
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(err.contains("page id"), "{id}: {err}");
+    }
+    // For contrast, a good id gets as far as the socket.
+    cli(&svc).args(["delete", "p1"]).assert().code(4);
+}

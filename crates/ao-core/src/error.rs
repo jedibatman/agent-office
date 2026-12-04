@@ -32,6 +32,15 @@ pub enum Error {
     /// A take-over refused because the page's owning session has an open
     /// unattended run.
     RunOpen,
+    /// A session tried to delete a page another session owns.
+    NotOwner,
+    /// A session tried to delete a work page without force.
+    Protected,
+    /// A delete refused because answers of the page are not yet delivered.
+    AnswersPending {
+        held: u32,
+        claimed: u32,
+    },
     SocketPathTooLong {
         len: usize,
         max: usize,
@@ -57,6 +66,9 @@ impl Error {
             Error::LeaseLost => "lease_lost",
             Error::BadTransition { .. } => "bad_transition",
             Error::RunOpen => "run_open",
+            Error::NotOwner => "not_owner",
+            Error::Protected => "protected",
+            Error::AnswersPending { .. } => "answers_pending",
             Error::SocketPathTooLong { .. } => "socket_path_too_long",
             Error::AlreadyRunning => "already_running",
             Error::Io(_) => "io",
@@ -84,6 +96,9 @@ impl fmt::Display for Error {
             Error::StaleVersion { current } => write!(f, "{code}: current {current}"),
             Error::RevisionMismatch { current } => write!(f, "{code}: current {current}"),
             Error::BadTransition { from, op } => write!(f, "{code}: {op} from {from}"),
+            Error::AnswersPending { held, claimed } => {
+                write!(f, "{code}: held={held} claimed={claimed}")
+            }
             Error::SocketPathTooLong { len, max } => write!(f, "{code}: {len} > {max}"),
             _ => f.write_str(code),
         }

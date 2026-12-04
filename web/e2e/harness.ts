@@ -25,20 +25,24 @@ export interface Service {
   port: number
   origin: string
   proc: ChildProcess
+  /** Whether the debug build's test hooks (`/test-hooks/...`) are on. */
+  hooks: boolean
 }
 
-/** The environment for the service and the CLI: nothing from the owner's own setup. */
+/** The environment for the service and the CLI: nothing from the owner's own setup, then `extra`. */
 function env(tmp: string, home: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = { ...process.env, AGENT_OFFICE_HOME: home, CLAUDE_CONFIG_DIR: join(tmp, 'config'), ...extra }
+  const out: NodeJS.ProcessEnv = { ...process.env, AGENT_OFFICE_HOME: home, CLAUDE_CONFIG_DIR: join(tmp, 'config') }
   delete out.AGENT_OFFICE_TEST_HOOKS
   delete out.CLAUDE_CODE_SESSION_ID
-  return out
+  return { ...out, ...extra }
 }
 
-function launch(tmp: string, home: string, port: number): ChildProcess {
+function launch(tmp: string, home: string, port: number, hooks: boolean): ChildProcess {
   const log = openSync(join(tmp, 'service.log'), 'a')
+  const extra: Record<string, string> = { AGENT_OFFICE_PORT: String(port) }
+  if (hooks) extra.AGENT_OFFICE_TEST_HOOKS = '1'
   const proc = spawn(BIN, ['service', 'run'], {
-    env: env(tmp, home, { AGENT_OFFICE_PORT: String(port) }),
+    env: env(tmp, home, extra),
     stdio: ['ignore', 'ignore', log],
   })
   closeSync(log)
@@ -68,14 +72,18 @@ async function ready(tmp: string, home: string, proc: ChildProcess): Promise<num
   }
 }
 
-/** Starts a service on a new temporary home with port 0. */
-export async function startService(): Promise<Service> {
+/**
+ * Starts a service on a new temporary home with port 0. `hooks` switches on
+ * the debug build's test hooks, such as `holdStore`.
+ */
+export async function startService(opts: { hooks?: boolean } = {}): Promise<Service> {
+  const hooks = opts.hooks ?? false
   // A short folder under /tmp keeps the socket path under macOS's limit.
   const tmp = mkdtempSync('/tmp/ao-e2e-')
   const home = join(tmp, 'h')
-  const proc = launch(tmp, home, 0)
+  const proc = launch(tmp, home, 0, hooks)
   const port = await ready(tmp, home, proc)
-  return { tmp, home, port, origin: `http://127.0.0.1:${port}`, proc }
+  return { tmp, home, port, origin: `http://127.0.0.1:${port}`, proc, hooks }
 }
 
 async function kill(proc: ChildProcess): Promise<void> {
@@ -93,7 +101,7 @@ export async function halt(svc: Service): Promise<void> {
 /** Stops the service (if it is running) and starts it again on the same home and the port it first bound. */
 export async function restart(svc: Service): Promise<void> {
   await kill(svc.proc)
-  svc.proc = launch(svc.tmp, svc.home, svc.port)
+  svc.proc = launch(svc.tmp, svc.home, svc.port, svc.hooks)
   await ready(svc.tmp, svc.home, svc.proc)
 }
 
@@ -137,6 +145,20 @@ function socketRequest(home: string, method: string, path: string, body?: unknow
     req.on('error', fail)
     req.end(payload)
   })
+}
+
+/** One request over the socket as an agent: for calls the CLI has no command for, or that must not wait for a process to start. */
+export function socket(svc: Service, method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+  return socketRequest(svc.home, method, path, body)
+}
+
+/**
+ * Keeps the store busy for `ms` (debug build, `startService({ hooks: true })`).
+ * Store calls run in order, so every call sent after this waits for it.
+ */
+export async function holdStore(svc: Service, ms: number): Promise<void> {
+  const reply = await socketRequest(svc.home, 'POST', '/test-hooks/hold-store', { ms })
+  if (reply.status !== 200) throw new Error(`hold-store failed: ${reply.status}`)
 }
 
 /**

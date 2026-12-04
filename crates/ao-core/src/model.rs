@@ -169,6 +169,26 @@ string_enum!(
     }
 );
 
+/// Who is deleting a page, which decides the checks that apply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DeleteBy {
+    /// An agent over the socket: only its own pages, a work page only with
+    /// `force`, and never while answers are Held.
+    Session { session: SessionId, force: bool },
+    /// The person in the browser: any page, discarding the Held answers
+    /// only when `held_shown` is how many there are.
+    Person { held_shown: u32 },
+}
+
+/// A completed delete. `discarded` counts the Held answers a person's delete
+/// removed; it is 0 for a session's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Deleted {
+    pub id: PageId,
+    pub last_version: u32,
+    pub discarded: u32,
+}
+
 /// One page in a listing.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PageSummary {

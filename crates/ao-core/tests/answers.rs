@@ -1,7 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use ao_core::answers::{BatchResult, KEEP_FINISHED_MS, LEASE_MS, SubmitInput};
-use ao_core::model::{AnswerId, AnswerKind, AnswerStatus, ClaimToken, PageId, PageType, SessionId};
+use ao_core::model::{
+    AnswerId, AnswerKind, AnswerStatus, ClaimToken, DeleteBy, Deleted, PageId, PageType, SessionId,
+};
 use ao_core::{Error, PublishInput, Store};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -2189,4 +2191,120 @@ fn prune_keeps_answer_that_keeps_page_off_waiting_on_you() {
     assert_eq!(h.store.prune(base).unwrap(), 1);
     assert!(h.answer_row_missing(kept));
     assert_eq!(waiting(&h), vec![pid("p")]);
+}
+
+// ---------------------------------------------------------------------------
+// Deleting a page with answers that haven't been delivered
+
+fn session_delete() -> DeleteBy {
+    DeleteBy::Session {
+        session: session(SESSION_A),
+        force: false,
+    }
+}
+
+fn assert_pending(result: Result<Deleted, Error>, held: u32, claimed: u32) {
+    match result {
+        Err(Error::AnswersPending {
+            held: h,
+            claimed: c,
+        }) => assert_eq!((h, c), (held, claimed)),
+        other => panic!("expected AnswersPending{{{held}, {claimed}}}, got {other:?}"),
+    }
+}
+
+#[test]
+fn delete_refused_while_answer_claimed() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    h.message("p", 1, true);
+    let claims = h.claim_tokens(SESSION_A, NOW);
+    assert_eq!(claims.len(), 1);
+
+    assert_pending(h.store.delete_page(&pid("p"), session_delete()), 0, 1);
+    assert_pending(
+        h.store
+            .delete_page(&pid("p"), DeleteBy::Person { held_shown: 0 }),
+        0,
+        1,
+    );
+    assert_eq!(h.status(claims[0].0), AnswerStatus::Claimed);
+    assert_eq!(
+        h.token(claims[0].0).as_deref(),
+        Some(claims[0].1.0.as_str())
+    );
+
+    // The claimer's ack still works, and then the delete goes through.
+    assert_eq!(one(h.store.ack(&claims), claims[0].0), "ok");
+    assert_eq!(h.status(claims[0].0), AnswerStatus::Taken);
+    h.store.delete_page(&pid("p"), session_delete()).unwrap();
+}
+
+#[test]
+fn session_delete_refused_while_answer_held() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let held = h.message("p", 1, true);
+
+    assert_pending(h.store.delete_page(&pid("p"), session_delete()), 1, 0);
+    assert_eq!(h.status(held), AnswerStatus::Held);
+    assert!(h.store.page(&pid("p")).is_ok());
+
+    let claims = h.claim_tokens(SESSION_A, NOW);
+    h.store.ack(&claims).unwrap();
+    let deleted = h.store.delete_page(&pid("p"), session_delete()).unwrap();
+    assert_eq!(deleted.discarded, 0);
+    assert!(h.answer_row_missing(held));
+}
+
+#[test]
+fn person_delete_discards_exactly_the_held_answers_shown() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    // A Taken one goes too, but isn't counted as discarded.
+    let taken = h.message("p", 1, false);
+    let claims = h.claim_tokens(SESSION_A, NOW);
+    h.store.ack(&claims).unwrap();
+    assert_eq!(h.status(taken), AnswerStatus::Taken);
+    let first = h.message("p", 1, true);
+    let second = h
+        .submit("p", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+
+    let deleted = h
+        .store
+        .delete_page(&pid("p"), DeleteBy::Person { held_shown: 2 })
+        .unwrap();
+    assert_eq!(
+        deleted,
+        Deleted {
+            id: pid("p"),
+            last_version: 1,
+            discarded: 2,
+        }
+    );
+    for id in [first, second, taken] {
+        assert!(h.answer_row_missing(id));
+    }
+    assert_eq!(h.answer_count(), 0);
+    assert!(matches!(h.store.page(&pid("p")), Err(Error::NotFound)));
+}
+
+#[test]
+fn person_delete_with_stale_held_count_is_refused() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let a = h.message("p", 1, true);
+    let b = h.message("p", 1, true);
+
+    assert_pending(
+        h.store
+            .delete_page(&pid("p"), DeleteBy::Person { held_shown: 1 }),
+        2,
+        0,
+    );
+    assert_eq!(h.status(a), AnswerStatus::Held);
+    assert_eq!(h.status(b), AnswerStatus::Held);
+    assert_eq!(h.answer_count(), 2);
+    assert!(h.store.page(&pid("p")).is_ok());
 }

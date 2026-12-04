@@ -8,8 +8,10 @@ import MarkTag from './MarkTag.vue'
 import { commonData, questionState } from './defaults'
 
 // Title, the item it's for, Answer by, closed, status and summary: what every
-// page shows. `mark` is how a new version changed a plan's header.
+// page shows, with its Delete control. `mark` is how a new version changed a
+// plan's header.
 const props = defineProps<{ page: PageWithAnswers; mark?: 'new' | 'changed' }>()
+const emit = defineEmits<{ delete: [] }>()
 
 const data = computed(() => commonData(props.page.data))
 const state = computed(() => questionState(props.page.state))
@@ -17,7 +19,10 @@ const state = computed(() => questionState(props.page.state))
 
 <template>
   <header class="page-head">
-    <h1>{{ page.title }}</h1>
+    <div class="head-row">
+      <h1>{{ page.title }}</h1>
+      <button type="button" class="delete" @click="emit('delete')">Delete</button>
+    </div>
     <p v-if="data.item || data.expires || state.closed || mark" class="meta">
       <span v-if="state.closed" class="tag closed">Closed</span>
       <MarkTag :mark="mark" />
