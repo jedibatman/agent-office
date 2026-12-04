@@ -55,7 +55,7 @@ fn rows<T, P: rusqlite::Params>(
 fn open_creates_schema_v1() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 3);
+    assert_eq!(user_version(&conn), 4);
 
     const T: &str = "TEXT";
     const I: &str = "INTEGER";
@@ -70,8 +70,6 @@ fn open_creates_schema_v1() {
                 ("current_version", I, true, 0),
                 ("created_ms", I, true, 0),
                 ("unattended_requested_version", I, false, 0),
-                ("confirmed_version", I, false, 0),
-                ("confirmed_ms", I, false, 0),
                 ("last_stop_ms", I, false, 0),
             ],
         ),
@@ -123,6 +121,7 @@ fn open_creates_schema_v1() {
                 ("last_seen_ms", I, true, 0),
                 ("turn", T, true, 0),
                 ("last_hook_ms", I, false, 0),
+                ("path_env", T, false, 0),
             ],
         ),
         (
@@ -135,6 +134,7 @@ fn open_creates_schema_v1() {
                 ("exit_code", I, false, 0),
                 ("outcome", T, false, 0),
                 ("answer_ids_json", T, true, 0),
+                ("pid", I, false, 0),
             ],
         ),
         (
@@ -159,6 +159,15 @@ fn open_creates_schema_v1() {
                 ("id", T, true, 1),
                 ("last_version", I, true, 0),
                 ("deleted_ms", I, true, 0),
+            ],
+        ),
+        (
+            "unattended_setting",
+            &[
+                ("id", I, false, 1),
+                ("is_on", I, true, 0),
+                ("on_ms", I, false, 0),
+                ("changed_ms", I, true, 0),
             ],
         ),
     ];
@@ -230,10 +239,11 @@ fn open_creates_schema_v1() {
         [
             ("answers_by_status", "answers"),
             ("pages_by_session", "pages"),
+            ("runs_by_session_started", "runs"),
             ("runs_open_by_session", "runs"),
         ]
     );
-    let runs_open = &indexes[2].2;
+    let runs_open = &indexes[3].2;
     assert!(runs_open.starts_with("CREATE UNIQUE INDEX"), "{runs_open}");
     assert!(runs_open.contains("WHERE ended_ms IS NULL"), "{runs_open}");
 
@@ -310,8 +320,9 @@ fn open_is_idempotent() {
     };
 
     assert!(before.iter().any(|(name, _)| name == "deleted_pages"));
+    assert!(before.iter().any(|(name, _)| name == "unattended_setting"));
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 3);
+    assert_eq!(user_version(&conn), 4);
     assert_eq!(schema_sql(&conn), before);
     let n: i64 = conn
         .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
@@ -338,7 +349,7 @@ fn migration_0002_adds_turn_columns() {
     }
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 3);
+    assert_eq!(user_version(&conn), 4);
     let row: (String, String, i64, i64, String, Option<i64>) = conn
         .query_row(
             "SELECT folder, config_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms \
@@ -405,7 +416,7 @@ fn migration_0003_adds_deleted_pages() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 3);
+    assert_eq!(user_version(&conn), 4);
     assert_eq!(read_page(&conn), before);
     let n: i64 = conn
         .query_row("SELECT count(*) FROM deleted_pages", [], |r| r.get(0))
@@ -422,6 +433,123 @@ fn migration_0003_adds_deleted_pages() {
             "{id:?} {version}"
         );
     }
+}
+
+#[test]
+fn migration_0004_adds_unattended_setting() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    let page_sql = "SELECT id, type, title, session_id, current_version, created_ms, \
+                           unattended_requested_version, last_stop_ms FROM pages";
+    type Page = (
+        String,
+        String,
+        String,
+        String,
+        i64,
+        i64,
+        Option<i64>,
+        Option<i64>,
+    );
+    let read_page = |conn: &Connection| -> Page {
+        conn.query_row(page_sql, [], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+            ))
+        })
+        .unwrap()
+    };
+    let run_sql = "SELECT id, session_id, started_ms, ended_ms, exit_code, outcome, \
+                          answer_ids_json FROM runs";
+    type Run = (String, String, i64, i64, i64, String, String);
+    let read_run = |conn: &Connection| -> Run {
+        conn.query_row(run_sql, [], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+            ))
+        })
+        .unwrap()
+    };
+    let (page_before, run_before) = {
+        // A version-3 database as page delete left it: a requested page and
+        // a closed run.
+        let conn = Connection::open(&path).unwrap();
+        for sql in [
+            include_str!("../src/migrations/0001_init.sql"),
+            include_str!("../src/migrations/0002_session_turns.sql"),
+            include_str!("../src/migrations/0003_deleted_pages.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 3).unwrap();
+        conn.execute_batch(
+            "INSERT INTO pages (id, type, title, session_id, current_version, created_ms, \
+                                unattended_requested_version, last_stop_ms) \
+             VALUES ('p1', 'options', 'A Page', 's1', 2, 7, 2, 9); \
+             INSERT INTO page_state (page_id, state_json, revision) VALUES ('p1', '{}', 1); \
+             INSERT INTO page_versions (page_id, version, data_json, created_ms) \
+             VALUES ('p1', 2, '{}', 7); \
+             INSERT INTO sessions (id, folder, config_dir, first_seen_ms, last_seen_ms) \
+             VALUES ('s1', '/f', '/c', 1, 2); \
+             INSERT INTO runs (id, session_id, started_ms, ended_ms, exit_code, outcome, \
+                               answer_ids_json) \
+             VALUES ('r1', 's1', 3, 4, 1, 'failed', '[\"a\"]');",
+        )
+        .unwrap();
+        (read_page(&conn), read_run(&conn))
+    };
+
+    let conn = ao_core::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 4);
+    assert_eq!(read_page(&conn), page_before);
+    assert_eq!(read_run(&conn), run_before);
+    let pid: Option<i64> = conn
+        .query_row("SELECT pid FROM runs WHERE id = 'r1'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(pid, None);
+    let path_env: Option<String> = conn
+        .query_row("SELECT path_env FROM sessions WHERE id = 's1'", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(path_env, None);
+    drop(conn);
+
+    let store = ao_core::Store::open(&path).unwrap();
+    assert_eq!(
+        store.unattended_setting().unwrap(),
+        ao_core::settings::UnattendedSetting {
+            on: false,
+            on_ms: None,
+            changed_ms: 0,
+        }
+    );
+    // The setting is one row and only 0 or 1.
+    let conn = ao_core::open(&path).unwrap();
+    assert!(
+        conn.execute(
+            "INSERT INTO unattended_setting (id, is_on, changed_ms) VALUES (2, 0, 0)",
+            []
+        )
+        .is_err()
+    );
+    assert!(
+        conn.execute("UPDATE unattended_setting SET is_on = 2", [])
+            .is_err()
+    );
 }
 
 #[test]

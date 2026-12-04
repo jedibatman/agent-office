@@ -635,6 +635,8 @@ async fn session_hook(
                 &req.config_dir,
                 event,
                 req.source.as_deref(),
+                // Group 3 accepts `path` on this route.
+                None,
                 now_ms(),
             )
         })

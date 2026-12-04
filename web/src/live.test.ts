@@ -84,7 +84,7 @@ function page(id: string, version: number, seq: number, boot = 'b1'): PageWithAn
     revision: 1,
     created_ms: 0,
     unattended_requested_version: null,
-    confirmed_version: null,
+    unattended_requested: false,
     boot,
     seq,
     answers: [],

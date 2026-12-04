@@ -199,14 +199,24 @@ impl Home {
             .unwrap();
     }
 
-    /// Records the person's confirmation of `version` at `ms`, as M4 will.
-    fn confirm(&self, page: &str, version: Option<u32>, ms: Option<i64>) {
-        self.raw()
-            .execute(
-                "UPDATE pages SET confirmed_version = ?2, confirmed_ms = ?3 WHERE id = ?1",
-                params![page, version, ms],
-            )
-            .unwrap();
+    /// Publishes the next version of an options page with the unattended
+    /// request.
+    fn publish_requested(&self, page: &str, session: &str) -> u32 {
+        self.store
+            .publish(PublishInput {
+                id: pid(page),
+                page_type: PageType::Options,
+                title: "A Page".into(),
+                data: options_data(),
+                state: None,
+                create_only: false,
+                unattended_requested: true,
+                session: SessionId(session.into()),
+                folder: PathBuf::from("/work/project"),
+                config_dir: PathBuf::from("/work/config"),
+            })
+            .unwrap()
+            .version
     }
 
     fn stop(&self, page: &str, ms: i64) {
@@ -1689,33 +1699,25 @@ fn takeover_repoints_held_answers() {
 // ---------------------------------------------------------------------------
 // The unattended claim filter (an authorization gate)
 
-/// One page with a person's confirmation at `CONFIRMED` and a Stop at
-/// `STOPPED`, and answers made at chosen times.
-const CONFIRMED: i64 = 2_000;
+/// The setting is turned on at `ON`, and the `ok` page is stopped at
+/// `STOPPED`; answers are made at chosen times around them.
+const ON: i64 = 2_000;
 const STOPPED: i64 = 3_000;
 
 #[test]
 fn open_run_filters_claim_to_confirmed_person_made_answers() {
     let h = Home::new();
-    // `ok` is confirmed at its current version and stopped at STOPPED.
-    h.publish("ok", PageType::Options, options_data());
-    h.publish("ok", PageType::Options, options_data());
-    h.confirm("ok", Some(2), Some(CONFIRMED));
+    // `ok` is requested at its current version and stopped at STOPPED.
+    h.publish_requested("ok", SESSION_A);
+    h.publish_requested("ok", SESSION_A);
     h.stop("ok", STOPPED);
-    // `nostop` is confirmed and never stopped.
-    h.publish("nostop", PageType::Options, options_data());
-    h.confirm("nostop", Some(1), Some(CONFIRMED));
-    // `old` was confirmed at version 1, then republished.
+    // `nostop` is requested and never stopped.
+    h.publish_requested("nostop", SESSION_A);
+    // `old` was requested at version 1, then republished without it.
+    h.publish_requested("old", SESSION_A);
     h.publish("old", PageType::Options, options_data());
-    h.confirm("old", Some(1), Some(CONFIRMED));
-    h.publish("old", PageType::Options, options_data());
-    // `unconfirmed` never was; `noms` has a version but no time.
-    h.publish("unconfirmed", PageType::Options, options_data());
-    h.publish("noms", PageType::Options, options_data());
-    h.confirm("noms", Some(1), None);
-    // `future` is confirmed at a version beyond its current one.
-    h.publish("future", PageType::Options, options_data());
-    h.confirm("future", Some(2), Some(CONFIRMED));
+    // `plain` never was.
+    h.publish("plain", PageType::Options, options_data());
 
     let at = |page: &str, version: u32, ms: i64, person: bool| {
         let id = h.message(page, version, person);
@@ -1723,20 +1725,20 @@ fn open_run_filters_claim_to_confirmed_person_made_answers() {
         id
     };
     let pass_ok = at("ok", 2, STOPPED + 1, true);
+    // A message on an older version of an eligible page passes.
     let pass_ok_old_version = at("ok", 1, STOPPED + 5, true);
-    let pass_nostop = at("nostop", 1, CONFIRMED + 1, true);
+    let pass_nostop = at("nostop", 1, ON + 1, true);
     let blocked = [
-        at("ok", 2, STOPPED + 2, false),       // agent-made
-        at("ok", 2, CONFIRMED - 1, true),      // before confirmation
-        at("ok", 2, CONFIRMED, true),          // at confirmation, not after
-        at("ok", 2, CONFIRMED + 1, true),      // after confirmation, before Stop
-        at("ok", 2, STOPPED, true),            // at Stop, not after
-        at("nostop", 1, CONFIRMED, true),      // at confirmation
-        at("nostop", 1, CONFIRMED + 9, false), // agent-made
-        at("old", 2, STOPPED + 1, true),       // confirmed version isn't current
-        at("unconfirmed", 1, STOPPED + 1, true),
-        at("noms", 1, STOPPED + 1, true),
-        at("future", 1, STOPPED + 1, true),
+        at("ok", 2, STOPPED + 2, false),   // agent-made
+        at("ok", 2, ON - 1, true),         // before turn-on
+        at("ok", 2, ON, true),             // at turn-on, not after
+        at("ok", 2, ON + 1, true),         // after turn-on, before Stop
+        at("ok", 2, STOPPED, true),        // at Stop, not after
+        at("nostop", 1, ON, true),         // at turn-on
+        at("nostop", 1, ON + 9, false),    // agent-made
+        at("old", 2, STOPPED + 1, true),   // current version not requested
+        at("old", 1, STOPPED + 1, true),   // nor on the requested version
+        at("plain", 1, STOPPED + 1, true), // never requested
     ];
     // A person's Answer-kind answer passes the same way.
     let pass_answer = h
@@ -1744,11 +1746,14 @@ fn open_run_filters_claim_to_confirmed_person_made_answers() {
         .unwrap();
     h.set_made_ms(pass_answer, STOPPED + 10);
     // Another session's answers are never this session's to take.
-    h.publish_full("theirs", PageType::Options, options_data(), None, SESSION_B);
-    h.confirm("theirs", Some(1), Some(CONFIRMED));
+    h.publish_requested("theirs", SESSION_B);
     let theirs = at("theirs", 1, STOPPED + 1, true);
 
     h.open_run(SESSION_A);
+    // Before the setting was ever turned on, nothing passes.
+    assert!(h.claim_ids(SESSION_A, 100, NOW).is_empty());
+    h.store.set_unattended(true, ON).unwrap();
+
     // A small max still reaches past the blocked answers.
     let first = h.claim_ids(SESSION_A, 1, NOW);
     assert_eq!(first, vec![pass_ok]);
@@ -1778,6 +1783,24 @@ fn open_run_filters_claim_to_confirmed_person_made_answers() {
     let mut want = blocked.to_vec();
     want.sort();
     assert_eq!(all, want);
+}
+
+#[test]
+fn filter_ignores_setting_turned_off_mid_run() {
+    let h = Home::new();
+    h.publish_requested("p", SESSION_A);
+    h.store.set_unattended(true, ON).unwrap();
+    let before_off = h.message("p", 1, true);
+    h.set_made_ms(before_off, ON + 1);
+    h.open_run(SESSION_A);
+    h.store.set_unattended(false, ON + 10).unwrap();
+
+    assert_eq!(h.claim_ids(SESSION_A, 10, NOW), vec![before_off]);
+    // The filter reads only the on time, so an answer made after the
+    // turn-off passes too; the setting decides only whether runs start.
+    let after_off = h.message("p", 1, true);
+    h.set_made_ms(after_off, ON + 20);
+    assert_eq!(h.claim_ids(SESSION_A, 10, NOW), vec![after_off]);
 }
 
 #[test]

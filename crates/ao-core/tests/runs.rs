@@ -1,0 +1,644 @@
+//! The unattended setting, page eligibility and the store side of runs.
+
+use std::path::{Path, PathBuf};
+
+use ao_core::answers::SubmitInput;
+use ao_core::events::Event;
+use ao_core::model::{AnswerId, AnswerKind, AnswerStatus, PageId, PageType, SessionId};
+use ao_core::runs::{OpenedRun, RunId, RunLimits, RunOutcome, StopResult};
+use ao_core::sessions::HookEvent;
+use ao_core::settings::UnattendedSetting;
+use ao_core::{PublishInput, Store};
+use rusqlite::{Connection, OptionalExtension, params};
+use serde_json::json;
+use tempfile::TempDir;
+use tokio::sync::broadcast::error::TryRecvError;
+
+const SESSION_A: &str = "session-a";
+const SESSION_B: &str = "session-b";
+const SESSION_C: &str = "session-c";
+const FOLDER: &str = "/work/project";
+const CONFIG: &str = "/work/config";
+/// When most tests turn the setting on. Answers get chosen `made_ms` values
+/// after it.
+const ON: i64 = 1_000;
+/// The clock runs are opened on.
+const NOW: i64 = 10_000_000;
+const GAP: i64 = 300_000;
+const LIMITS: RunLimits = RunLimits {
+    max_answers: 8,
+    max_open: 2,
+    gap_ms: GAP,
+};
+const SEVEN_DAYS: i64 = 7 * 24 * 60 * 60 * 1_000;
+
+struct Home {
+    dir: TempDir,
+    store: Store,
+}
+
+impl Home {
+    fn new() -> Self {
+        let dir = TempDir::new().unwrap();
+        let store = Store::open(&dir.path().join("agent-office.sqlite")).unwrap();
+        Self { dir, store }
+    }
+
+    /// A second connection, for rows the store API doesn't show or set.
+    fn raw(&self) -> Connection {
+        ao_core::open(&self.dir.path().join("agent-office.sqlite")).unwrap()
+    }
+
+    /// Records one hook event for the session, as the plugin would.
+    fn hook(&self, session: &str) {
+        self.store
+            .record_hook(
+                &sid(session),
+                Path::new(FOLDER),
+                Path::new(CONFIG),
+                HookEvent::SessionStart,
+                None,
+                Some("/usr/bin:/bin"),
+                1,
+            )
+            .unwrap();
+    }
+
+    fn publish(&self, page: &str, session: &str, requested: bool) -> u32 {
+        self.store
+            .publish(PublishInput {
+                id: pid(page),
+                page_type: PageType::Options,
+                title: "A Page".into(),
+                data: json!({"questions": [{"id": "q", "title": "Q",
+                                            "options": [{"id": "a", "name": "A"}]}]}),
+                state: None,
+                create_only: false,
+                unattended_requested: requested,
+                session: sid(session),
+                folder: PathBuf::from(FOLDER),
+                config_dir: PathBuf::from(CONFIG),
+            })
+            .unwrap()
+            .version
+    }
+
+    /// A message on `page` at `version`, with `made_ms` set to `ms`.
+    fn answer(&self, page: &str, version: u32, ms: i64, person: bool) -> AnswerId {
+        let id = self
+            .store
+            .submit_answer(SubmitInput {
+                page: pid(page),
+                version,
+                kind: AnswerKind::Message,
+                client_id: ulid::Ulid::generate().to_string(),
+                data: json!({"text": "hello"}),
+                anchor: None,
+                made_by_person: person,
+            })
+            .unwrap();
+        self.raw()
+            .execute(
+                "UPDATE answers SET made_ms = ?2 WHERE id = ?1",
+                params![id.to_string(), ms],
+            )
+            .unwrap();
+        id
+    }
+
+    /// A session that has sent a hook and owns a requested page, the
+    /// setting on at `ON`, and one eligible answer on that page.
+    fn ready(&self, session: &str, page: &str) -> AnswerId {
+        self.hook(session);
+        self.publish(page, session, true);
+        if !self.store.unattended_setting().unwrap().on {
+            self.store.set_unattended(true, ON).unwrap();
+        }
+        self.answer(page, 1, ON + 1_000, true)
+    }
+
+    fn status(&self, id: AnswerId) -> AnswerStatus {
+        self.answer_row(id).0
+    }
+
+    fn reason(&self, id: AnswerId) -> Option<String> {
+        self.answer_row(id).1
+    }
+
+    fn answer_row(&self, id: AnswerId) -> (AnswerStatus, Option<String>) {
+        let (status, reason): (String, Option<String>) = self
+            .raw()
+            .query_row(
+                "SELECT status, set_aside_reason FROM answers WHERE id = ?1",
+                [id.to_string()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        (status.parse().unwrap(), reason)
+    }
+
+    fn candidates(&self) -> Vec<String> {
+        self.store
+            .run_candidates()
+            .unwrap()
+            .into_iter()
+            .map(|c| c.session.0)
+            .collect()
+    }
+
+    fn open(&self, session: &str, now: i64) -> Option<OpenedRun> {
+        self.store.open_run(&sid(session), LIMITS, now).unwrap()
+    }
+
+    /// `ended_ms`, `exit_code`, `outcome` and the answer ids of a run.
+    fn run_row(&self, run: &RunId) -> (Option<i64>, Option<i32>, Option<String>, Vec<String>) {
+        let (ended, code, outcome, ids): (Option<i64>, Option<i32>, Option<String>, String) = self
+            .raw()
+            .query_row(
+                "SELECT ended_ms, exit_code, outcome, answer_ids_json FROM runs WHERE id = ?1",
+                [&run.0],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .unwrap();
+        (ended, code, outcome, serde_json::from_str(&ids).unwrap())
+    }
+
+    fn last_stop_ms(&self, page: &str) -> Option<i64> {
+        self.raw()
+            .query_row(
+                "SELECT last_stop_ms FROM pages WHERE id = ?1",
+                [page],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    fn run_count(&self) -> i64 {
+        self.raw()
+            .query_row("SELECT count(*) FROM runs", [], |r| r.get(0))
+            .unwrap()
+    }
+
+    /// Asserts the session is no candidate and that opening a run for it
+    /// gives nothing and writes nothing.
+    fn assert_no_run(&self, session: &str) {
+        assert!(!self.candidates().contains(&session.to_string()));
+        let runs = self.run_count();
+        assert!(self.open(session, NOW).is_none());
+        assert_eq!(self.run_count(), runs, "a refused open writes no run");
+    }
+}
+
+fn pid(s: &str) -> PageId {
+    PageId::parse(s).unwrap()
+}
+
+fn sid(s: &str) -> SessionId {
+    SessionId(s.into())
+}
+
+fn ids(opened: &OpenedRun) -> Vec<AnswerId> {
+    opened.claimed.iter().map(|c| c.id).collect()
+}
+
+// ---------------------------------------------------------------------------
+// The setting
+
+#[test]
+fn unattended_setting_is_off_by_default() {
+    let h = Home::new();
+    assert_eq!(
+        h.store.unattended_setting().unwrap(),
+        UnattendedSetting {
+            on: false,
+            on_ms: None,
+            changed_ms: 0,
+        }
+    );
+}
+
+#[test]
+fn set_unattended_records_on_time_once() {
+    let h = Home::new();
+    let mut rx = h.store.subscribe();
+    let on = UnattendedSetting {
+        on: true,
+        on_ms: Some(10),
+        changed_ms: 10,
+    };
+    assert_eq!(h.store.set_unattended(true, 10).unwrap(), on);
+    // Already on: nothing changes, not even the change time.
+    assert_eq!(h.store.set_unattended(true, 20).unwrap(), on);
+    let off = UnattendedSetting {
+        on: false,
+        on_ms: Some(10),
+        changed_ms: 30,
+    };
+    assert_eq!(h.store.set_unattended(false, 30).unwrap(), off);
+    assert_eq!(h.store.unattended_setting().unwrap(), off);
+    // Already off: nothing changes.
+    assert_eq!(h.store.set_unattended(false, 40).unwrap(), off);
+
+    let mut events = Vec::new();
+    loop {
+        match rx.try_recv() {
+            Ok(env) => events.push(env.event),
+            Err(TryRecvError::Empty) => break,
+            Err(e) => panic!("{e:?}"),
+        }
+    }
+    assert_eq!(
+        events,
+        [
+            Event::SettingChanged { unattended: true },
+            Event::SettingChanged { unattended: false },
+        ]
+    );
+
+    // The next turn-on replaces the on time.
+    assert_eq!(h.store.set_unattended(true, 50).unwrap().on_ms, Some(50));
+}
+
+// ---------------------------------------------------------------------------
+// Eligibility
+
+#[test]
+fn page_is_eligible_while_requested_version_is_current() {
+    let h = Home::new();
+    let answer = h.ready(SESSION_A, "p");
+    let page = h.store.page(&pid("p")).unwrap();
+    assert!(page.unattended_requested);
+    assert_eq!(page.unattended_requested_version, Some(1));
+
+    let candidates = h.store.run_candidates().unwrap();
+    assert_eq!(candidates.len(), 1);
+    let c = &candidates[0];
+    assert_eq!(c.session, sid(SESSION_A));
+    assert_eq!(c.folder, PathBuf::from(FOLDER));
+    assert_eq!(c.config_dir, PathBuf::from(CONFIG));
+    assert_eq!(c.path_env.as_deref(), Some("/usr/bin:/bin"));
+    assert_eq!(c.newest_made_ms, ON + 1_000);
+    assert_eq!(c.last_start_ms, None);
+
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!(ids(&opened), [answer]);
+    assert!(!opened.cut_off);
+    assert_eq!(h.status(answer), AnswerStatus::Claimed);
+}
+
+#[test]
+fn republish_without_request_makes_page_ineligible() {
+    let h = Home::new();
+    let on_v1 = h.ready(SESSION_A, "p");
+    assert_eq!(h.publish("p", SESSION_A, false), 2);
+    let page = h.store.page(&pid("p")).unwrap();
+    assert!(!page.unattended_requested);
+    assert_eq!(page.unattended_requested_version, None);
+
+    let on_v2 = h.answer("p", 2, ON + 2_000, true);
+    h.assert_no_run(SESSION_A);
+    assert_eq!(h.status(on_v1), AnswerStatus::Held);
+    assert_eq!(h.status(on_v2), AnswerStatus::Held);
+}
+
+#[test]
+fn agent_made_answer_never_starts_a_run() {
+    let h = Home::new();
+    h.hook(SESSION_A);
+    h.publish("p", SESSION_A, true);
+    h.store.set_unattended(true, ON).unwrap();
+    let agent = h.answer("p", 1, ON + 1_000, false);
+    h.assert_no_run(SESSION_A);
+    assert_eq!(h.status(agent), AnswerStatus::Held);
+}
+
+#[test]
+fn answer_made_before_turn_on_never_starts_a_run() {
+    let h = Home::new();
+    h.hook(SESSION_A);
+    h.publish("p", SESSION_A, true);
+    h.store.set_unattended(true, ON).unwrap();
+    let before = h.answer("p", 1, ON - 1, true);
+    let at = h.answer("p", 1, ON, true);
+    h.assert_no_run(SESSION_A);
+    assert_eq!(h.status(before), AnswerStatus::Held);
+    assert_eq!(h.status(at), AnswerStatus::Held);
+
+    // One made after turn-on goes alone.
+    let after = h.answer("p", 1, ON + 1, true);
+    assert_eq!(ids(&h.open(SESSION_A, NOW).unwrap()), [after]);
+}
+
+#[test]
+fn answer_made_before_stop_never_starts_a_run() {
+    let h = Home::new();
+    h.hook(SESSION_A);
+    h.publish("p", SESSION_A, true);
+    h.store.set_unattended(true, ON).unwrap();
+    // A Stop at STOP, during a run that started well before the gap.
+    const STOP: i64 = 5_000;
+    let run = h.store.open_bare_run(&sid(SESSION_A), STOP - GAP).unwrap();
+    h.store.stop_session(&sid(SESSION_A), STOP).unwrap();
+    h.store
+        .close_run(&run, None, RunOutcome::Stopped, STOP)
+        .unwrap();
+    assert_eq!(h.last_stop_ms("p"), Some(STOP));
+
+    let before = h.answer("p", 1, STOP - 1, true);
+    let at = h.answer("p", 1, STOP, true);
+    h.assert_no_run(SESSION_A);
+    assert_eq!(h.status(before), AnswerStatus::Held);
+    assert_eq!(h.status(at), AnswerStatus::Held);
+
+    let after = h.answer("p", 1, STOP + 1, true);
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!(ids(&opened), [after]);
+    // The run before it was stopped, so this one carries the cut-off note.
+    assert!(opened.cut_off);
+}
+
+#[test]
+fn setting_off_never_starts_a_run() {
+    let h = Home::new();
+    h.hook(SESSION_A);
+    h.publish("p", SESSION_A, true);
+    // Never turned on.
+    let early = h.answer("p", 1, 2_000, true);
+    h.assert_no_run(SESSION_A);
+
+    // Turned on later: the earlier answer still doesn't count.
+    h.store.set_unattended(true, 3_000).unwrap();
+    h.assert_no_run(SESSION_A);
+
+    // A new one would, but the setting is turned off again first.
+    let second = h.answer("p", 1, 4_000, true);
+    h.store.set_unattended(false, 5_000).unwrap();
+    h.assert_no_run(SESSION_A);
+
+    // Turning it on again moves the on time past `second`.
+    h.store.set_unattended(true, 6_000).unwrap();
+    h.assert_no_run(SESSION_A);
+
+    let third = h.answer("p", 1, 7_000, true);
+    assert_eq!(h.candidates(), [SESSION_A]);
+    assert_eq!(ids(&h.open(SESSION_A, NOW).unwrap()), [third]);
+    assert_eq!(h.status(early), AnswerStatus::Held);
+    assert_eq!(h.status(second), AnswerStatus::Held);
+}
+
+#[test]
+fn unrequested_page_never_starts_a_run() {
+    let h = Home::new();
+    h.hook(SESSION_A);
+    h.publish("p", SESSION_A, false);
+    h.store.set_unattended(true, ON).unwrap();
+    let answer = h.answer("p", 1, ON + 1_000, true);
+    assert!(!h.store.page(&pid("p")).unwrap().unattended_requested);
+    h.assert_no_run(SESSION_A);
+    assert_eq!(h.status(answer), AnswerStatus::Held);
+}
+
+#[test]
+fn session_without_hooks_is_never_reopened() {
+    let h = Home::new();
+    h.publish("p", SESSION_A, true);
+    h.store.set_unattended(true, ON).unwrap();
+    let answer = h.answer("p", 1, ON + 1_000, true);
+    h.assert_no_run(SESSION_A);
+    assert_eq!(h.status(answer), AnswerStatus::Held);
+
+    // The same session once its plugin has reported.
+    h.hook(SESSION_A);
+    assert_eq!(h.candidates(), [SESSION_A]);
+}
+
+// ---------------------------------------------------------------------------
+// Limits
+
+#[test]
+fn third_run_waits_for_a_free_slot() {
+    let h = Home::new();
+    h.ready(SESSION_A, "a");
+    h.ready(SESSION_B, "b");
+    let c = h.ready(SESSION_C, "c");
+    assert_eq!(h.candidates(), [SESSION_A, SESSION_B, SESSION_C]);
+
+    let a = h.open(SESSION_A, NOW).unwrap();
+    h.open(SESSION_B, NOW).unwrap();
+    // Sessions with an open run are no longer candidates.
+    assert_eq!(h.candidates(), [SESSION_C]);
+    assert!(h.open(SESSION_C, NOW).is_none());
+    assert_eq!(h.status(c), AnswerStatus::Held);
+    assert_eq!(h.run_count(), 2);
+
+    h.store
+        .close_run(&a.run, Some(0), RunOutcome::Done, NOW + 1)
+        .unwrap();
+    assert_eq!(ids(&h.open(SESSION_C, NOW + 2).unwrap()), [c]);
+    assert_eq!(h.store.open_runs().unwrap().len(), 2);
+}
+
+#[test]
+fn second_run_waits_for_the_gap() {
+    let h = Home::new();
+    h.ready(SESSION_A, "p");
+    let first = h.open(SESSION_A, NOW).unwrap();
+    h.store
+        .close_run(&first.run, Some(1), RunOutcome::Failed, NOW + 1_000)
+        .unwrap();
+
+    let next = h.answer("p", 1, ON + 2_000, true);
+    let c = &h.store.run_candidates().unwrap()[0];
+    assert_eq!(c.last_start_ms, Some(NOW));
+    // Closing a run releases nothing (the runner does), so only the new
+    // answer is Held.
+    assert_eq!(c.newest_made_ms, ON + 2_000);
+
+    assert!(h.open(SESSION_A, NOW + GAP - 1).is_none());
+    assert_eq!(h.status(next), AnswerStatus::Held);
+    let second = h.open(SESSION_A, NOW + GAP).unwrap();
+    assert!(ids(&second).contains(&next));
+    // The previous run failed, so this one is told it was cut off.
+    assert!(second.cut_off);
+
+    h.store
+        .close_run(&second.run, Some(0), RunOutcome::Done, NOW + GAP + 1)
+        .unwrap();
+    h.answer("p", 1, ON + 3_000, true);
+    assert!(!h.open(SESSION_A, NOW + 2 * GAP).unwrap().cut_off);
+}
+
+#[test]
+fn open_run_claims_at_most_eight() {
+    let h = Home::new();
+    h.hook(SESSION_A);
+    h.publish("p", SESSION_A, true);
+    h.store.set_unattended(true, ON).unwrap();
+    let all: Vec<AnswerId> = (0..9).map(|i| h.answer("p", 1, ON + 1 + i, true)).collect();
+
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!(ids(&opened), all[..8]);
+    let (ended, _, outcome, listed) = h.run_row(&opened.run);
+    assert_eq!((ended, outcome), (None, None));
+    let want: Vec<String> = all[..8].iter().map(ToString::to_string).collect();
+    assert_eq!(listed, want);
+    assert_eq!(h.status(all[8]), AnswerStatus::Held);
+
+    let open = h.store.open_run_for(&sid(SESSION_A)).unwrap().unwrap();
+    assert_eq!(open.run, opened.run);
+    assert_eq!(open.session, sid(SESSION_A));
+    assert_eq!((open.pid, open.started_ms), (None, NOW));
+
+    // Narrowing keeps only listed ids, and never adds one.
+    h.store
+        .set_run_answers(&opened.run, &[all[0], all[1], all[8]])
+        .unwrap();
+    assert_eq!(h.run_row(&opened.run).3, want[..2]);
+    h.store.set_run_pid(&opened.run, 4242).unwrap();
+    assert_eq!(h.store.open_runs().unwrap()[0].pid, Some(4242));
+}
+
+#[test]
+fn finish_failed_run_releases_then_sets_aside_at_cap() {
+    let h = Home::new();
+    let answer = h.ready(SESSION_A, "p");
+    let reason = "unattended runs failed 3 times";
+    for round in 0..3_i64 {
+        let now = NOW + round * GAP;
+        let opened = h.open(SESSION_A, now).unwrap();
+        let tokens: Vec<_> = opened
+            .claimed
+            .iter()
+            .map(|c| (c.id, c.token.clone()))
+            .collect();
+        let finished = h
+            .store
+            .finish_failed_run(
+                &opened.run,
+                &tokens,
+                Some(1),
+                RunOutcome::Failed,
+                3,
+                now + 1,
+            )
+            .unwrap();
+        assert_eq!(h.store.failed_run_count(&answer).unwrap(), round as u32 + 1);
+        let (ended, code, outcome, _) = h.run_row(&opened.run);
+        assert_eq!(
+            (ended, code, outcome.as_deref()),
+            (Some(now + 1), Some(1), Some("failed"))
+        );
+        if round < 2 {
+            assert_eq!((finished.released, finished.set_aside), (1, 0));
+            assert_eq!(h.status(answer), AnswerStatus::Held);
+        } else {
+            assert_eq!((finished.released, finished.set_aside), (0, 1));
+            assert_eq!(h.status(answer), AnswerStatus::SetAside);
+            assert_eq!(h.reason(answer).as_deref(), Some(reason));
+        }
+    }
+    // Stopped and restarted runs that held it don't count.
+    for outcome in [RunOutcome::Stopped, RunOutcome::ServiceRestarted] {
+        let run = h.store.open_bare_run(&sid(SESSION_B), NOW).unwrap();
+        h.raw()
+            .execute(
+                "UPDATE runs SET answer_ids_json = json_array(?2) WHERE id = ?1",
+                params![run.0, answer.to_string()],
+            )
+            .unwrap();
+        h.store.close_run(&run, None, outcome, NOW + 1).unwrap();
+        assert_eq!(h.store.failed_run_count(&answer).unwrap(), 3, "{outcome:?}");
+    }
+    assert_eq!(RunOutcome::TimedOut.as_str(), "timed-out");
+    assert_eq!(RunOutcome::AckLost.as_str(), "ack-lost");
+}
+
+// ---------------------------------------------------------------------------
+// Stop and prune
+
+#[test]
+fn stop_sets_aside_held_answers_made_before() {
+    const STOP: i64 = 5_000;
+    let h = Home::new();
+    let claimed = h.ready(SESSION_A, "p");
+    h.publish("other", SESSION_A, false);
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!(ids(&opened), [claimed]);
+    // Held on the session's pages: eligible or not, all made before Stop.
+    let unrequested = h.answer("other", 1, STOP - 1, true);
+    let agent = h.answer("p", 1, STOP, false);
+    let late = h.answer("other", 1, STOP + 1, true);
+    // Another session's answers are not touched.
+    h.ready(SESSION_B, "theirs");
+    let theirs = h.answer("theirs", 1, STOP - 1, true);
+
+    let result = h.store.stop_session(&sid(SESSION_A), STOP).unwrap();
+    assert_eq!(
+        result,
+        StopResult {
+            run: Some(opened.run.clone()),
+            set_aside: 3,
+        }
+    );
+    for id in [claimed, unrequested, agent] {
+        assert_eq!(h.status(id), AnswerStatus::SetAside, "{id}");
+        assert_eq!(h.reason(id).as_deref(), Some("stopped"));
+    }
+    assert_eq!(h.status(late), AnswerStatus::Held);
+    assert_eq!(h.status(theirs), AnswerStatus::Held);
+    assert_eq!(h.last_stop_ms("p"), Some(STOP));
+    assert_eq!(h.last_stop_ms("other"), Some(STOP));
+    assert_eq!(h.last_stop_ms("theirs"), None);
+    // Stop leaves closing the run to the runner.
+    assert_eq!(h.run_row(&opened.run).0, None);
+
+    // Without an open run, Stop changes nothing.
+    let none = h.store.stop_session(&sid(SESSION_B), STOP).unwrap();
+    assert_eq!(
+        none,
+        StopResult {
+            run: None,
+            set_aside: 0,
+        }
+    );
+    assert_eq!(h.status(theirs), AnswerStatus::Held);
+    assert_eq!(h.last_stop_ms("theirs"), None);
+}
+
+#[test]
+fn prune_removes_old_closed_runs_only() {
+    let h = Home::new();
+    let old = h.store.open_bare_run(&sid(SESSION_A), 1).unwrap();
+    h.store
+        .close_run(&old, Some(0), RunOutcome::Done, NOW - SEVEN_DAYS - 1)
+        .unwrap();
+    let edge = h.store.open_bare_run(&sid(SESSION_A), 2).unwrap();
+    h.store
+        .close_run(&edge, Some(0), RunOutcome::Done, NOW - SEVEN_DAYS)
+        .unwrap();
+    let recent = h.store.open_bare_run(&sid(SESSION_B), 3).unwrap();
+    h.store
+        .close_run(&recent, Some(1), RunOutcome::Failed, NOW - 1)
+        .unwrap();
+    let open = h.store.open_bare_run(&sid(SESSION_C), 4).unwrap();
+
+    assert_eq!(h.store.prune_runs(NOW).unwrap(), 1);
+    let left: Vec<String> = {
+        let conn = h.raw();
+        let mut stmt = conn
+            .prepare("SELECT id FROM runs ORDER BY started_ms")
+            .unwrap();
+        stmt.query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    assert_eq!(left, [edge.0.clone(), recent.0.clone(), open.0.clone()]);
+    let gone: Option<i64> = h
+        .raw()
+        .query_row("SELECT 1 FROM runs WHERE id = ?1", [&old.0], |r| r.get(0))
+        .optional()
+        .unwrap();
+    assert_eq!(gone, None);
+    assert_eq!(h.store.prune_runs(NOW).unwrap(), 0);
+}

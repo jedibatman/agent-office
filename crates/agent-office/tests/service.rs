@@ -1042,7 +1042,7 @@ fn session_routes_over_socket() {
     assert_eq!(
         reply.body,
         json!({"id": SESSION, "turn": "idle", "last_hook_ms": last_hook_ms,
-               "owns_pages": false, "held": 0, "waiting": false})
+               "owns_pages": false, "held": 0, "waiting": false, "run_open": false})
     );
 
     // A prompt starts a turn; `source` is optional and accepted.

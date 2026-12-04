@@ -43,6 +43,14 @@ pub enum Event {
         version: u32,
         session: SessionId,
     },
+    /// An unattended run of `session` opened or closed. `run` is its id.
+    RunChanged {
+        session: SessionId,
+        run: String,
+        open: bool,
+    },
+    /// The unattended setting was turned on or off.
+    SettingChanged { unattended: bool },
     /// Sent only to a subscriber that fell behind: read a fresh snapshot.
     Resync,
 }

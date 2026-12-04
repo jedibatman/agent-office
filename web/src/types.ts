@@ -28,7 +28,8 @@ export interface PageView {
   revision: number
   created_ms: number
   unattended_requested_version: number | null
-  confirmed_version: number | null
+  /** The current version carries the unattended request. */
+  unattended_requested: boolean
   boot: string
   seq: number
 }
