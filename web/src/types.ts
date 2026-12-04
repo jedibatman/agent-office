@@ -3,6 +3,20 @@
 export type PageType = 'options' | 'decisions' | 'plan' | 'draft' | 'checks' | 'work' | 'report'
 export type AnswerKind = 'answer' | 'message' | 'comment'
 export type AnswerStatus = 'held' | 'claimed' | 'taken' | 'set_aside'
+export type Turn = 'busy' | 'idle'
+
+/**
+ * A page owner's session as the browser sees it: a label made from its
+ * folder (never the folder itself), its turn with the service's stale-turn
+ * rule applied when read, its last hook, and whether it has an open
+ * unattended run.
+ */
+export interface OwnerStatus {
+  label: string
+  turn: Turn
+  last_hook_ms: number | null
+  run_open: boolean
+}
 
 /** One page in `GET /api/pages`. */
 export interface PageSummary {
@@ -14,6 +28,13 @@ export interface PageSummary {
   revision: number
   closed: boolean
   created_ms: number
+  /** The last publish or state change. */
+  updated_ms: number
+  /** When it was pinned; null when it isn't. */
+  pinned_ms: number | null
+  /** Answers the session hasn't received yet: Held, and Claimed. */
+  held: number
+  claimed: number
 }
 
 /** A page's current version and live state, and the position it was read at. */
@@ -27,6 +48,8 @@ export interface PageView {
   state: Record<string, unknown>
   revision: number
   created_ms: number
+  /** The last publish or state change. */
+  updated_ms: number
   unattended_requested_version: number | null
   /** The current version carries the unattended request. */
   unattended_requested: boolean
@@ -75,6 +98,7 @@ export interface PageUnattended {
 export interface PageWithAnswers extends PageView {
   answers: AnswerView[]
   unattended: PageUnattended
+  owner: OwnerStatus
   report_html?: string
 }
 
@@ -103,6 +127,8 @@ export type Event =
   | { type: 'page_deleted'; page: string; version: number; session: string }
   | { type: 'run_changed'; session: string; run: string; open: boolean }
   | { type: 'setting_changed'; unattended: boolean }
+  | { type: 'session_changed'; session: string; turn: Turn }
+  | { type: 'page_pinned'; page: string; pinned: boolean }
   | { type: 'resync' }
 
 /** An event and its position: the service's `boot` and a `seq` counting up from 1. */
@@ -117,6 +143,12 @@ export interface DeletedPage {
   id: string
   last_version: number
   discarded: number
+}
+
+/** `PUT /api/pages/{id}/pin`: the page and when it was pinned, null when it isn't. */
+export interface PinReply {
+  id: string
+  pinned_ms: number | null
 }
 
 /** Every refusal's body. */

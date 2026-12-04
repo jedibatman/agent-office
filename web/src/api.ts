@@ -20,7 +20,7 @@ export class ApiError extends Error {
 export const unpaired = ref(false)
 
 /** The methods the UI calls the API with. */
-export type Method = 'GET' | 'POST' | 'DELETE'
+export type Method = 'GET' | 'POST' | 'PUT' | 'DELETE'
 
 /** The header every `/api` request carries. */
 export const HEADERS = { 'X-Agent-Office': '1' } as const
