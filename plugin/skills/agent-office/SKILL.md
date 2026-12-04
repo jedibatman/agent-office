@@ -58,7 +58,7 @@ Publishing checks and work pages again never touches their state.
 
 Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor", "made_ms", "by_person"}`. They arrive three ways:
 
-- **Hooks.** While you work, after a tool call or with the user's next message, the plugin adds a block that starts `agent-office: <n> answer(s) arrived.` with one line per answer. When you try to end your turn with answers held, the Stop hook keeps the turn going and hands them over the same way (once per stop). Your background wait exited when those answers were held, so start `agent-office wait` again before ending your turn. Answers delivered like this are already taken: act on them, don't take them again. If the last line starts with `More answers are held`, run `agent-office take`.
+- **Hooks.** While you work, after a tool call or with the user's next message, the plugin adds a block that starts `agent-office: <n> answer(s) arrived.` with one line per answer. When you try to end your turn with answers held, the Stop hook keeps the turn going and hands them over the same way (once per stop). Your background wait exited when those answers were held, so start `agent-office wait` again before ending your turn (not in a reopened run; see Unattended Reopen). Answers delivered like this are already taken: act on them, don't take them again. If the last line starts with `More answers are held`, run `agent-office take`.
 - **`agent-office take`** prints up to 8 held answers (`--max N`) and marks them taken. `agent-office answers` shows how many are held, and on which pages, without taking any.
 - **The background wait** (next section) tells you when answers are held while you are idle.
 

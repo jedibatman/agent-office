@@ -30,6 +30,8 @@ agent-office open
 
 `service install` copies the binary into Agent Office's home (`~/Library/Application Support/agent-office`), links `agent-office` into `~/.local/bin`, copies the notifier helper into the home, and starts the service as a LaunchAgent; it is safe to repeat after a rebuild. Without a built helper it warns and goes on, keeping any helper installed earlier. `agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs; pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
 
+Upgrading from an earlier build? Back up first (see [Going Back Before M4](#going-back-before-m4)).
+
 ### Deleting Pages
 
 An agent deletes a page its session owns with `agent-office delete <id>` (`--force` for a work page). It is refused with `answers_pending` while answers for the page are still waiting to be taken. In the browser, every page has a Delete button: its confirm step says how many answers haven't reached the session yet, and those are discarded with the page. A deleted page can't be restored; publishing the same id again starts a new page that continues the old page's version numbers.
@@ -46,9 +48,9 @@ Off by default. When it's on, the service can reopen a Claude Code session that 
 
 **Turning it on.** Open Settings from the header and press Turn On. A macOS dialog asks you to confirm; only its Turn On button switches the setting on, and it gives up after 60 seconds. Turning it off needs no confirm. Off stops new runs but doesn't end one already going.
 
-**What starts a run.** An answer, message or comment you make in the browser after turning the setting on, on a page whose current version the agent published with `--request-unattended`. Agents are told to ask for that only where no answer leads to an outside write. Answers made by agents, answers on pages that didn't ask, and answers made before the setting went on never start a run. The session must have run the plugin's hooks before, must have ended its process (a session still open in a terminal gets answers through its hooks and `wait` instead), and its transcript must have been quiet for 20 seconds.
+**What starts a run.** An answer, message or comment you make in the browser after turning the setting on, on a page whose current version the agent published with `--request-unattended`. Agents are told to ask for that only where no answer leads to an outside write. Answers made by agents, answers on pages that didn't ask, and answers made before the setting went on never start a run. The session must have run the plugin's hooks before, must have ended its process (a session still open, in a terminal or the app, gets answers through its hooks and `wait` instead), and its transcript must have been quiet for 20 seconds.
 
-**What a run may do.** The run is `claude --resume <session> --print --permission-mode dontAsk --allowedTools "Bash(agent-office:*)"`, started in the session's project folder with the `PATH` its hooks reported. It can use the `agent-office` CLI and whatever your Claude Code allow rules already permit; anything that would need your approval is refused, never asked. Its first message tells it to do only what the answers ask, show the result on the page, leave outside writes (pushes, pull requests, work items, chat, cloud changes) for you, and end its turn. That is an instruction, not a lock: your allow rules are the real limit.
+**What a run may do.** The run is `claude --resume <session> --print --permission-mode dontAsk --allowedTools "Bash(agent-office:*)"`, started in the session's project folder with the `PATH` its hooks reported. It can use the `agent-office` CLI and whatever your Claude Code allow rules already permit; anything that would need your approval is refused, never asked. Its first message tells it to do what the answers ask, show the result on the page, leave outside writes (pushes, pull requests, work items, chat, cloud changes) for you, and end its turn. That is an instruction, not a lock: your allow rules are the real limit.
 
 **Limits.** At most 8 answers per run, 2 runs at once, and one start per session every 5 minutes. A run is stopped after 15 minutes. An answer whose runs failed or ran out of time 3 times is set aside. Don't open a session in the app while its run is going: both would write to one transcript.
 
@@ -96,20 +98,22 @@ M4 (unattended reopen and notifications) moves the database to schema version 4,
 
 ```sh
 agent-office service uninstall
-cd ~/"Library/Application Support/agent-office"
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
 sqlite3 agent-office.sqlite ".backup agent-office.sqlite.pre-m4-backup"
 ```
 
 To go back, run `agent-office service uninstall` from the M4 build (it also removes the notifier helper from the home), then either restore the backup, which loses everything since:
 
 ```sh
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
 sqlite3 agent-office.sqlite ".restore agent-office.sqlite.pre-m4-backup"
 ```
 
 or undo the schema change and keep your pages:
 
 ```sh
-sqlite3 agent-office.sqlite "DROP TABLE unattended_setting; ALTER TABLE pages ADD COLUMN confirmed_version INTEGER; ALTER TABLE pages ADD COLUMN confirmed_ms INTEGER; ALTER TABLE sessions DROP COLUMN path_env; DROP INDEX runs_by_session_started; ALTER TABLE runs DROP COLUMN pid; PRAGMA user_version = 3;"
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
+sqlite3 agent-office.sqlite "BEGIN; DROP TABLE unattended_setting; ALTER TABLE pages ADD COLUMN confirmed_version INTEGER; ALTER TABLE pages ADD COLUMN confirmed_ms INTEGER; ALTER TABLE sessions DROP COLUMN path_env; DROP INDEX runs_by_session_started; ALTER TABLE runs DROP COLUMN pid; PRAGMA user_version = 3; COMMIT;"
 ```
 
 Then install the older build with its own `service install`. If the helper is still there, remove `~/Library/Application Support/agent-office/AgentOfficeNotifier.app`. Never copy the database file by hand while a `-wal` file is beside it.

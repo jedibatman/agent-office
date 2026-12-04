@@ -155,6 +155,8 @@ fn skill_covers_unattended_reopen() {
         "outside write",
         "reopened",
         "end the turn",
+        "Don't start `agent-office wait`",
+        "Don't delete pages",
     ] {
         assert!(text.contains(phrase), "the skill says `{phrase}`");
     }
