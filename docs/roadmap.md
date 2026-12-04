@@ -10,7 +10,7 @@ Six milestones, M0–M5. M0 (wake spike) is proposed and M1 (core service) is do
 |---|---|---|---|
 | M0 Wake spike | [`add-wake-spike`](../openspec/changes/add-wake-spike/) | Proposed; not started | None |
 | M1 Core service | [`add-core-service`](../openspec/changes/archive/2026-12-03-add-core-service/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | None |
-| M2 Browser UI | `add-browser-ui` | Plan approved 12/3/2026; implementing | M1 |
+| M2 Browser UI | [`add-browser-ui`](../openspec/changes/add-browser-ui/) | Implemented on branch; in review | M1 |
 | M3 Claude Code plugin | `add-claude-code-plugin` | Not yet proposed (task plan due after M0) | M0, M1 |
 | M4 Unattended reopen, Stop and notifications | `add-unattended-reopen` | Not yet proposed (task plan due at start) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the unattended setting is in the UI); M3 (the run's own hooks) |
 | M5 Switch over | `switch-over` | Not yet proposed | M1–M4 |
@@ -19,7 +19,9 @@ Why each dependency: M2 builds on M1's shapes, catch-up rule and Waiting on You 
 
 M1 already includes the schema, the state machine and the API that M2–M4 need, so later milestones add features without changing M1's core. The one exception is M4's change to the claim filter (owner decision 12/3/2026, below).
 
-## M2: Browser UI (Slice Level; Task Plan at Start)
+## M2: Browser UI
+
+Implemented on branch `feat/add-browser-ui`; in review. The task plan, design and acceptance map are in [`add-browser-ui`](../openspec/changes/add-browser-ui/). The slices below are the roadmap summary it was planned from.
 
 - **S2.1 Pairing.**
   1. `agent-office open` asks the service for a one-use code: 32 random bytes in base64url, valid for 10 minutes. It then opens `http://127.0.0.1:<port>/#pair=<code>`.
