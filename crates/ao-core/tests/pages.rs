@@ -1532,8 +1532,24 @@ fn delete_unknown_page_is_not_found() {
 fn refused_delete_changes_nothing() {
     type Setup = fn(&Home);
     let cases: [(&str, Setup, DeleteBy, &str); 5] = [
-        ("not owner", |_| {}, session_delete(SESSION_B), "not_owner"),
-        ("protected", |_| {}, session_delete(SESSION_A), "protected"),
+        (
+            "not owner",
+            |h| {
+                // A held answer that the owner and work checks must stop before.
+                h.submit("p", 2, AnswerKind::Message).unwrap();
+            },
+            session_delete(SESSION_B),
+            "not_owner",
+        ),
+        (
+            "protected",
+            |h| {
+                // A held answer that the owner and work checks must stop before.
+                h.submit("p", 2, AnswerKind::Message).unwrap();
+            },
+            session_delete(SESSION_A),
+            "protected",
+        ),
         (
             "session with held",
             |h| {
