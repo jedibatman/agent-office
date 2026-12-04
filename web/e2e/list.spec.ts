@@ -280,6 +280,8 @@ test('clear_closed_removes_only_closed_unpinned_delivered_pages', async ({ page 
   await step.getByRole('button', { name: 'Delete Pages' }).click()
   await expect(main(page).getByText('Deleted 1 page.')).toBeVisible()
   await expect(step).toHaveCount(0)
+  // You stayed with the step: focus goes to what it did.
+  await expect(main(page).locator('.clear-result')).toBeFocused()
   expect(deletes.map(pathOf)).toEqual(['/api/pages/done'])
   expect(deletes[0]!.postDataJSON()).toEqual({ held_shown: 0 })
 
@@ -359,12 +361,14 @@ test('list_holds_order_while_pointer_inside', async ({ page }) => {
   await expect(changesLine(page)).toBeHidden()
 
   // Show Now applies them with the pointer still inside; focus, on Show Now, goes to the list.
+  // A question page lands in Waiting on You and All Pages: still one change.
   await allRows(page).nth(1).hover()
-  await publish(svc, 're', 'checks', 'Row E')
+  await publish(svc, 're', 'options', 'Row E', OPTIONS)
   await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
   await expect(allTitles(page)).toHaveText(['Row D', 'Row C', 'Row B', 'Row A'])
   await heldList(page).getByRole('button', { name: 'Show Now' }).click()
   await expect(allTitles(page)).toHaveText(['Row E', 'Row D', 'Row C', 'Row B', 'Row A'])
+  await expect(main(page).getByRole('region', { name: 'Waiting on You' }).locator('.row-title')).toHaveText(['Row E'])
   await expect(changesLine(page)).toBeHidden()
   await expect(heldList(page)).toBeFocused()
   // Still held: the next change waits again.
@@ -434,4 +438,69 @@ test('deleted_row_greys_in_place_while_held', async ({ page }) => {
   await leaveList(page)
   await expect(allTitles(page)).toHaveText(['Grey C', 'Grey A'])
   await expect(changesLine(page)).toBeHidden()
+})
+
+test('clear_closed_result_leaves_focus_you_moved', async ({ page }) => {
+  await closedPage('slow-one', 'Slow One')
+  await closedPage('slow-two', 'Slow Two')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Slow Two', 'Slow One'])
+
+  // The deletes wait until you have moved on to the search box.
+  let open!: () => void
+  const gate = new Promise<void>((resolve) => (open = resolve))
+  let sent = 0
+  await page.route('**/api/pages/slow-*', async (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback()
+    sent += 1
+    await gate
+    await route.continue()
+  })
+  await main(page).getByRole('button', { name: 'Clear Closed Pages' }).click()
+  await page.getByRole('alertdialog', { name: 'Clear closed pages?' }).getByRole('button', { name: 'Delete Pages' }).click()
+  await expect.poll(() => sent).toBe(1)
+  await search(page).focus()
+  open()
+  await expect(main(page).getByText('Deleted 2 pages.')).toBeVisible()
+  await expect(search(page)).toBeFocused()
+})
+
+test('stale_own_pin_never_releases_hold_later', async ({ page, context }) => {
+  await publish(svc, 'sa', 'checks', 'Stale A')
+  await publish(svc, 'sb', 'checks', 'Stale B')
+  await publish(svc, 'sc', 'checks', 'Stale C')
+  await pair(page, svc)
+  const other = await context.newPage()
+  await other.goto(`${svc.origin}/`)
+  await expect(allTitles(page)).toHaveText(['Stale C', 'Stale B', 'Stale A'])
+
+  // This tab's reads wait while another tab undoes the pin made here.
+  let open!: () => void
+  const gate = new Promise<void>((resolve) => (open = resolve))
+  let held = 0
+  await page.route(`${svc.origin}/api/pages`, async (route) => {
+    held += 1
+    await gate
+    await route.continue()
+  })
+  await allRows(page).nth(1).hover()
+  await rowButton(page, 'Pin Stale A').click()
+  await expect.poll(() => held).toBeGreaterThan(0)
+  await pin(other, 'sa', false)
+  open()
+  // The listing never showed the pin: the hold stays, the row in place.
+  await expect(rowButton(page, 'Pin Stale A')).toBeVisible()
+  await expect(allTitles(page)).toHaveText(['Stale C', 'Stale B', 'Stale A'])
+
+  // The hold ends (focus, on Pin, leaves too); a later hold must not be released by that old pin.
+  await search(page).focus()
+  await leaveList(page)
+  await expect(allTitles(page)).toHaveText(['Stale C', 'Stale B', 'Stale A'])
+  await allRows(page).nth(1).hover()
+  await publish(svc, 'sd', 'checks', 'Stale D')
+  await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
+  await pin(other, 'sa', true)
+  await expect(heldList(page).getByText('2 changes waiting', { exact: true })).toBeVisible()
+  await expect(allTitles(page)).toHaveText(['Stale C', 'Stale B', 'Stale A'])
+  await expect(allRows(page).nth(2)).toContainText('Pinned')
 })

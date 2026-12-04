@@ -152,4 +152,21 @@ describe('list model', () => {
     ])
     expect(heldView([base[0]!], searched, q({ q: 'xyz' })).pendingCount).toBe(1)
   })
+
+  it('held_view_names_changed_ids', () => {
+    const base = [summary('a', { updated_ms: 3 }), summary('b', { updated_ms: 2 }), summary('c', { updated_ms: 1 })]
+    const changed = (latest: PageSummary[], query = q(), waiting: string[] = []) =>
+      [...heldView(base, listingOf(latest, waiting), query).changed].sort()
+    expect(changed(base)).toEqual([])
+    expect(changed([...base, summary('d', { updated_ms: 9 })])).toEqual(['d'])
+    expect(changed([base[0]!, base[2]!, summary('d', { updated_ms: 9 })])).toEqual(['b', 'd'])
+    // The page that moved, not the ones it passed.
+    expect(changed([base[0]!, base[1]!, { ...base[2]!, updated_ms: 9 }])).toEqual(['c'])
+    expect(changed([base[0]!, { ...base[1]!, updated_ms: 0 }, base[2]!])).toHaveLength(1)
+    expect(changed(base, q({ show: 'waiting' }), ['a', 'b'])).toEqual(['c'])
+    for (const latest of [base, [...base, summary('d', { updated_ms: 9 })], [base[1]!, base[0]!, base[2]!]]) {
+      const view = heldView(base, listingOf(latest), q())
+      expect(view.pendingCount).toBe(view.changed.length)
+    }
+  })
 })

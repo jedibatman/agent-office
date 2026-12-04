@@ -35,10 +35,11 @@ function openClear(): void {
   clearing.value = true
 }
 
-/** The clear is done: say what happened, where focus can find it. */
+/** The clear is done: say what happened, and focus it unless you moved on meanwhile. */
 async function cleared(result: ClearResult): Promise<void> {
   clearing.value = false
   clearResult.value = result
+  if (!result.focusResult) return
   await nextTick()
   resultLine.value?.focus()
 }
@@ -56,7 +57,7 @@ function clearSearch(): void {
     <ClearClosed v-if="clearing" :listing="listing" @done="cleared" @cancel="clearing = false" />
     <div v-if="clearResult" ref="resultLine" class="banner clear-result" role="status" tabindex="-1">
       <p>Deleted {{ clearResult.deleted }} {{ clearResult.deleted === 1 ? 'page' : 'pages' }}.</p>
-      <p v-for="r in clearResult.refused" :key="r.title">{{ r.title }}: not deleted ({{ r.reason }})</p>
+      <p v-for="r in clearResult.refused" :key="r.id">{{ r.title }}: not deleted ({{ r.reason }})</p>
     </div>
     <HeldList :listing="listing" :sections="sections">
       <template #empty>

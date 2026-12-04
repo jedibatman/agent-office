@@ -57,11 +57,12 @@ const views = computed(() =>
   props.sections.map((section) => {
     const view = section.query
       ? heldView(shown.value[section.key] ?? [], props.listing, section.query)
-      : { rows: [], pendingCount: 0 }
+      : { rows: [], changed: [], pendingCount: 0 }
     return { section, ...view }
   }),
 )
-const pending = computed(() => views.value.reduce((n, v) => n + v.pendingCount, 0))
+/** Pages a release would change, each counted once though it shows in several sections. */
+const pending = computed(() => new Set(views.value.flatMap((v) => v.changed)).size)
 const waiting = computed(() => new Set(props.listing.waiting))
 
 function seen(listing: Listing, act: Act): boolean {
@@ -115,7 +116,10 @@ watch(
   },
 )
 watch(holding, (held) => {
-  if (!held) release()
+  if (held) return
+  // Once the hold ends, a pin or delete never seen can't release a later one.
+  acts = []
+  release()
 })
 // Search, filter and sort apply at once, over the listing last applied.
 watch(
@@ -165,7 +169,7 @@ const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
     @pointerleave="onPointerLeave"
     @focusout="onFocusOut"
   >
-    <p class="held-line" :class="{ quiet: pending === 0 }">
+    <p class="held-line">
       <span aria-live="polite">{{ pending > 0 ? plural(pending) : '' }}</span>
       <button v-if="pending > 0" type="button" @click="release()">Show Now</button>
     </p>

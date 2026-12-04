@@ -95,9 +95,16 @@ export interface HeldRow {
   page: PageSummary
 }
 
-/** What a held list shows, and how many changes releasing it would apply. */
+/** What a held list shows, and the changes releasing it would apply. */
 export interface HeldView {
   rows: HeldRow[]
+  /**
+   * The pages a release would add, remove or move (the fewest moves that
+   * reach the new order), by id: a list showing several runs of rows counts
+   * a page once however many runs it changes in.
+   */
+  changed: string[]
+  /** How many those are. */
   pendingCount: number
 }
 
@@ -105,8 +112,8 @@ export interface HeldView {
  * The rows a held list shows: the rows it showed, in that order, each with
  * its summary from the `latest` listing, or its shown summary marked gone
  * when the page is no longer listed. A row that no longer passes the query
- * stays until release. `pendingCount` is how many rows releasing would add,
- * remove or move (the fewest moves that reach the new order) under `query`.
+ * stays until release. `changed` names the pages releasing would add,
+ * remove or move under `query`.
  */
 export function heldView(shown: readonly PageSummary[], latest: Listing, query: ListQuery): HeldView {
   const pages = new Map(latest.pages.map((p) => [p.id, p]))
@@ -116,26 +123,35 @@ export function heldView(shown: readonly PageSummary[], latest: Listing, query: 
   })
   const next = visibleRows(latest, query).map((p) => p.id)
   const nextIndex = new Map(next.map((id, i) => [id, i]))
-  const kept = shown.flatMap((p) => nextIndex.get(p.id) ?? [])
-  const added = next.length - kept.length
-  const removed = shown.length - kept.length
-  const moved = kept.length - longestRising(kept)
-  return { rows, pendingCount: added + removed + moved }
+  const shownIds = new Set(shown.map((p) => p.id))
+  const kept = shown.filter((p) => nextIndex.has(p.id)).map((p) => p.id)
+  const staying = new Set(longestRising(kept, (id) => nextIndex.get(id)!))
+  const changed = [
+    ...next.filter((id) => !shownIds.has(id)),
+    ...shown.filter((p) => !nextIndex.has(p.id)).map((p) => p.id),
+    ...kept.filter((id) => !staying.has(id)),
+  ]
+  return { rows, changed, pendingCount: changed.length }
 }
 
-/** The length of the longest strictly rising subsequence. */
-function longestRising(values: readonly number[]): number {
-  // tails[k] is the smallest last value of a rising run of length k + 1.
+/** One longest run of `items` whose `key` strictly rises, in order. */
+function longestRising<T>(items: readonly T[], key: (item: T) => number): T[] {
+  // tails[k] is the index of the smallest last key of a rising run of length k + 1.
   const tails: number[] = []
-  for (const v of values) {
+  const before: number[] = []
+  items.forEach((item, i) => {
+    const v = key(item)
     let lo = 0
     let hi = tails.length
     while (lo < hi) {
       const mid = (lo + hi) >> 1
-      if (tails[mid]! < v) lo = mid + 1
+      if (key(items[tails[mid]!]!) < v) lo = mid + 1
       else hi = mid
     }
-    tails[lo] = v
-  }
-  return tails.length
+    before[i] = lo > 0 ? tails[lo - 1]! : -1
+    tails[lo] = i
+  })
+  const run: T[] = []
+  for (let i = tails.length > 0 ? tails[tails.length - 1]! : -1; i >= 0; i = before[i]!) run.push(items[i]!)
+  return run.reverse()
 }

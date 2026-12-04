@@ -669,10 +669,6 @@ button:disabled {
   color: var(--muted);
 }
 
-.held-line.quiet {
-  visibility: hidden;
-}
-
 .held-line button {
   padding: 0.1rem 0.6rem;
 }

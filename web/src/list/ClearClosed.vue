@@ -2,7 +2,9 @@
 /** What a clear did: how many pages went, and which were refused, with the reason. */
 export interface ClearResult {
   deleted: number
-  refused: { title: string; reason: string }[]
+  refused: { id: string; title: string; reason: string }[]
+  /** Focus was still in the step (or nowhere) when it finished: the result may take it. */
+  focusResult: boolean
 }
 </script>
 
@@ -55,13 +57,15 @@ async function confirm(): Promise<void> {
   if (sending.value || doomed.value.length === 0) return
   sending.value = true
   const pages = doomed.value.map((p) => ({ id: p.id, title: p.title }))
-  const result: ClearResult = { deleted: 0, refused: [] }
+  const result: ClearResult = { deleted: 0, refused: [], focusResult: false }
   for (const page of pages) {
     const out = await deletePage(page.id, 0)
     // A page already gone counts as deleted.
     if (out.ok || out.code === 'not_found') result.deleted += 1
-    else result.refused.push({ title: page.title, reason: out.code === 'answers_pending' ? NOT_REACHED : out.code })
+    else result.refused.push({ id: page.id, title: page.title, reason: out.code === 'answers_pending' ? NOT_REACHED : out.code })
   }
+  // You may have moved on while the deletes went out: then focus stays there.
+  result.focusResult = focusInOrLost(region.value)
   finished = true
   emit('done', result)
 }
