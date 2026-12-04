@@ -89,9 +89,10 @@ function draft(data: DraftData, s: Staged): unknown {
   const reviews: Record<string, { verdict: string; edited: boolean; text?: string; note?: string }> = {}
   for (const d of data.drafts) {
     const verdict = verdictOf(d.id) ?? ''
-    const text = s.drafts[draftKey(d.id)]?.text ?? d.text
+    // A draft the agent has made fixed is reviewed as the agent wrote it, whatever was staged before.
+    const text = d.editable ? (s.drafts[draftKey(d.id)]?.text ?? d.text) : d.text
     if (verdict === 'approve' && d.limit !== undefined && draftLength(text) > d.limit) {
-      throw new Problem(`“${d.name}” is over its ${d.limit}-character limit.`)
+      throw new Problem(`“${d.name}” is over its ${d.limit.toLocaleString()}-character limit.`)
     }
     // Edited means different from the agent's text, however it got there.
     const edited = text !== d.text

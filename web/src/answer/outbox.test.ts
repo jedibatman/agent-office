@@ -140,4 +140,18 @@ describe('outbox', () => {
     expect(mine.value.map((i) => i.clientId)).toEqual(['c-1'])
     scope.stop()
   })
+
+  it('when_settled_gives_a_later_view_the_result', async () => {
+    const { request } = scripted([down, () => ({ id: 'ans-1' })])
+    const box = createOutbox(request)
+    void box.send({ clientId: 'c-1', pageId: 'p1', body: body('c-1') })
+    await vi.advanceTimersByTimeAsync(0)
+    // A view opened after the send still hears the reply.
+    const later = box.whenSettled('c-1')
+    expect(later).toBeDefined()
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(await later).toEqual({ id: 'ans-1' })
+    // Once the item is gone, there is nothing to follow.
+    expect(box.whenSettled('c-1')).toBeUndefined()
+  })
 })

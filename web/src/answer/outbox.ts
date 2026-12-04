@@ -48,6 +48,8 @@ function asApiError(error: unknown): ApiError {
 export function createOutbox(request: Request) {
   const items = reactive<OutItem[]>([])
   const retries = new Map<string, Retry>()
+  /** Each listed item's result, for a view that opens after it was sent. */
+  const settled = new Map<string, Promise<{ id: string } | ApiError>>()
 
   const find = (clientId: string) => items.find((i) => i.clientId === clientId)
 
@@ -89,11 +91,18 @@ export function createOutbox(request: Request) {
    * stores it or refuses it. Resolves to the answer id or the refusal.
    */
   function send(item: Omit<OutItem, 'state'>): Promise<{ id: string } | ApiError> {
-    return new Promise((done) => {
+    const result = new Promise<{ id: string } | ApiError>((done) => {
       items.push({ ...item, state: 'sending' })
       retries.set(item.clientId, { wait: FIRST_RETRY_MS, trying: false, done })
-      void attempt(item.clientId)
     })
+    settled.set(item.clientId, result)
+    void attempt(item.clientId)
+    return result
+  }
+
+  /** The result of a listed item, as `send` resolves it; undefined once it is no longer listed. */
+  function whenSettled(clientId: string): Promise<{ id: string } | ApiError> | undefined {
+    return settled.get(clientId)
   }
 
   /** Tries every waiting item now: the event stream has just reconnected. */
@@ -104,6 +113,7 @@ export function createOutbox(request: Request) {
   /** Drops a failed item once its refusal has been dealt with. Items still trying stay. */
   function forget(clientId: string): void {
     if (retries.has(clientId)) return
+    settled.delete(clientId)
     const i = items.findIndex((x) => x.clientId === clientId)
     if (i >= 0) items.splice(i, 1)
   }
@@ -113,12 +123,13 @@ export function createOutbox(request: Request) {
     return computed(() => items.filter((i) => i.pageId === toValue(pageId)))
   }
 
-  return { send, retryNow, forget, useOutbox }
+  return { send, whenSettled, retryNow, forget, useOutbox }
 }
 
 const outbox = createOutbox(api)
 
 export const send = outbox.send
+export const whenSettled = outbox.whenSettled
 export const retryNow = outbox.retryNow
 export const forget = outbox.forget
 export const useOutbox = outbox.useOutbox

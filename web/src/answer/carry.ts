@@ -69,7 +69,8 @@ export function carryOver(s: Staged, to: PageData, toVersion: number): Carried {
   for (const [key, edit] of Object.entries(s.drafts)) {
     const draft = items.get(key) as Draft | undefined
     // Typed back to the text it started from: no edit at all.
-    if (!draft || !key.startsWith('d:') || edit.text === edit.base) continue
+    // A draft that is gone or no longer editable can't take the edit back.
+    if (!draft || !draft.editable || !key.startsWith('d:') || edit.text === edit.base) continue
     if (draft.text === edit.base) drafts[key] = edit
     else if (edit.text !== draft.text) earlierEdits[key] = edit.text
   }

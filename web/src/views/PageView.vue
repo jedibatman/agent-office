@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { ulid } from 'ulid'
-import { type Component, computed, ref, watch } from 'vue'
+import { type Component, computed, onScopeDispose, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { carryOver } from '../answer/carry'
-import { forget, send, useOutbox } from '../answer/outbox'
+import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
 import { buildAnswer } from '../answer/payloads'
 import { clearStaged, fresh, hasChoices, loadStaged, saveStaged } from '../answer/staged'
 import type { Marks, Staged } from '../answer/types'
@@ -53,6 +53,27 @@ const problem = ref('')
 /** What happened to the last answer you sent. */
 const banner = ref('')
 
+/** Set once this view is gone: a reply that arrives later is left to the view showing its page. */
+let disposed = false
+onScopeDispose(() => {
+  disposed = true
+})
+/** The answers whose reply this view is waiting for, by client id. */
+const following = new Set<string>()
+
+// A new page id starts afresh; any answer still on its way for that page
+// (sent from an earlier view of it) is followed here.
+watch(
+  id,
+  () => {
+    stagedFor.value = undefined
+    problem.value = ''
+    banner.value = ''
+    for (const item of outbox.value) follow(item)
+  },
+  { immediate: true },
+)
+
 // Keep staged choices in step with the page: restore them when the page is
 // first drawn, carry them over to each new version, and drop them once the
 // page is closed.
@@ -66,8 +87,6 @@ watch(
       staged.value = loadStaged(p.id) ?? fresh(d, p.version)
       marks.value = {}
       earlierEdits.value = {}
-      problem.value = ''
-      banner.value = ''
     }
     if (closed.value) {
       staged.value = fresh(d, p.version)
@@ -77,9 +96,11 @@ watch(
     if (staged.value.version !== p.version) {
       const carried = carryOver(staged.value, d, p.version)
       staged.value = carried.staged
-      marks.value = carried.marks
-      const kept = Object.entries(earlierEdits.value).filter(([key]) => Object.hasOwn(carried.staged.prints, key))
-      earlierEdits.value = { ...Object.fromEntries(kept), ...carried.earlierEdits }
+      // Marks and earlier edits from before stay while their item does, until you answer.
+      const stillThere = <T,>(map: Record<string, T>) =>
+        Object.fromEntries(Object.entries(map).filter(([key]) => Object.hasOwn(carried.staged.prints, key)))
+      marks.value = { ...stillThere(marks.value), ...carried.marks }
+      earlierEdits.value = { ...stillThere(earlierEdits.value), ...carried.earlierEdits }
     }
   },
   { immediate: true },
@@ -118,27 +139,28 @@ function restored(key: string): void {
   earlierEdits.value = rest
 }
 
-async function submit(): Promise<void> {
-  const p = page.value
-  const d = data.value
-  if (!p || !d || !canSubmit.value) return
-  problem.value = ''
-  banner.value = ''
-  const built = buildAnswer(p.page_type, d, staged.value)
-  if (!built.ok) {
-    problem.value = built.problem
-    return
-  }
-  const version = p.version
-  const clientId = ulid()
-  const reply = await send({
-    clientId,
-    pageId: p.id,
-    body: { kind: 'answer', version, client_id: clientId, data: built.payload },
-  })
+/** Waits for an answer's reply (once per view), then deals with it. */
+function follow(item: OutItem): void {
+  if (item.body.kind !== 'answer' || following.has(item.clientId)) return
+  const result = whenSettled(item.clientId)
+  if (!result) return
+  following.add(item.clientId)
+  void result.then((reply) => handleReply(item.pageId, item.body.version, item.clientId, reply))
+}
+
+/**
+ * An answer's reply: a success clears the page's staged work and says so; a
+ * stale refusal reads the page again (your choices carry over) and asks you
+ * to review; any other refusal names its code. Whichever view shows the page
+ * when the reply comes deals with it.
+ */
+async function handleReply(pageId: string, version: number, clientId: string, reply: { id: string } | ApiError) {
+  following.delete(clientId)
+  // Storage is per page, not per view: a saved answer clears it wherever you are.
+  if (!(reply instanceof ApiError)) clearStaged(pageId)
+  // This view moved on (a view of the page you come back to follows it then).
+  if (disposed || pageId !== id.value) return
   forget(clientId)
-  if (!(reply instanceof ApiError)) clearStaged(p.id)
-  if (stagedFor.value !== p.id) return
   if (reply instanceof ApiError) {
     if (reply.code === 'stale_version') {
       // Nothing was stored: show the new version with your choices carried over.
@@ -149,13 +171,31 @@ async function submit(): Promise<void> {
     }
     return
   }
-  const current = page.value ?? p
-  staged.value = fresh(data.value ?? d, current.version)
+  const p = page.value
+  const d = data.value
+  if (p && d && stagedFor.value === pageId) staged.value = fresh(d, p.version)
   earlierEdits.value = {}
   banner.value =
     newestVersion.value > version
       ? `Your answer was saved for version ${version}; version ${newestVersion.value} has just arrived.`
       : 'Your answer was saved.'
+}
+
+function submit(): void {
+  const p = page.value
+  const d = data.value
+  if (!p || !d || !canSubmit.value) return
+  problem.value = ''
+  banner.value = ''
+  const built = buildAnswer(p.page_type, d, staged.value)
+  if (!built.ok) {
+    problem.value = built.problem
+    return
+  }
+  const clientId = ulid()
+  const item = { clientId, pageId: p.id, body: { kind: 'answer' as const, version: p.version, client_id: clientId, data: built.payload } }
+  void send(item)
+  follow({ ...item, state: 'sending' })
 }
 </script>
 
@@ -173,7 +213,7 @@ async function submit(): Promise<void> {
       :page="page"
       :staged="staged"
       :marks="marks"
-      :closed="closed"
+      :closed="closed || answerPending"
       v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"
       @stage="stage"
     />
