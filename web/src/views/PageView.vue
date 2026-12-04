@@ -162,7 +162,8 @@ const answerPending = computed(() =>
  * work for the version shown, this tab shows that work and says it is being
  * sent from another tab. When the stored work is gone while this tab holds
  * work that was being sent, the answer was saved (or the page closed): it
- * is done with here too.
+ * is done with here too. Work this tab has changed since is its own, and is
+ * kept, in storage too.
  */
 function onStorage(e: StorageEvent): void {
   const p = page.value
@@ -181,6 +182,9 @@ function onStorage(e: StorageEvent): void {
     staged.value = fromStorage = fresh(d, p.version, p.title)
     marks.value = {}
     earlierEdits.value = {}
+  } else if (!kept && hasChoices(staged.value)) {
+    // The other tab cleared work this tab has since changed: keep this tab's in storage.
+    saveStaged(p.id, staged.value)
   }
   othersSending.value = undefined
 }
@@ -190,8 +194,10 @@ const behind = computed(() => !!page.value && page.value.version < newestVersion
 const canSubmit = computed(() => !!page.value && !closed.value && !behind.value && !answerPending.value)
 
 function stage(s: Staged): void {
-  // Changed work is not the work on its way, so it gets its own client id.
+  // Changed work is not the work on its way, so it gets its own client id,
+  // and is no longer the other tab's work: its save must not wipe it.
   staged.value = notSending(s)
+  othersSending.value = undefined
   problem.value = ''
 }
 

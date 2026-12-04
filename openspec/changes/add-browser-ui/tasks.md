@@ -131,6 +131,7 @@ Review tier: T2 (fixes from the branch review, 12/3/2026; each test fails before
 - [x] 11.7 Another tab's answer on its way is only a note ("Sending from another tab"), never a lock, since that tab may close before its reply; the note goes on a new version; work from a `storage` event is not written back: `web/src/views/PageView.vue`; tests `staged.test.ts` `silent_other_tab_does_not_lock_submit`, `other_tab_pending_shows_through_storage` (now also the racing clear) and the Playwright test `two_tabs_store_one_answer` (the open tab submits too)
 - [x] 11.8 Work saved before the plan header had a print marks the header Changed, not New: `web/src/answer/carry.ts`; test `carry.test.ts` `plan_header_change_clears_verdict`
 - [x] 11.9 The cap's boundary: four decoys before the valid cookie is refused: `crates/agent-office/tests/browser_api.rs` `session_cookie_values_are_capped`
+- [x] 11.10 An edit made while another tab's answer is noted is this tab's own work: the note goes, and that tab's save keeps the edit on screen and in storage; the note reads "Submitted in another tab", true even once that tab has closed: `web/src/views/PageView.vue`; tests `staged.test.ts` `edit_during_other_tab_note_survives_its_save`, `other_tab_pending_shows_through_storage` and the Playwright test `two_tabs_store_one_answer`
 
 ## Acceptance (Roadmap M2)
 

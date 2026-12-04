@@ -204,6 +204,25 @@ describe('kept staged work', () => {
     view.unmount()
   })
 
+  it('edit_during_other_tab_note_survives_its_save', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    expect(view.find('.outbox-state.elsewhere').exists()).toBe(true)
+    // You type a note: that is new work, not what the other tab sent.
+    await view.get('#page-note').setValue('Mine')
+    await flushPromises()
+    expect(view.find('.outbox-state.elsewhere').exists()).toBe(false)
+    // The other tab's answer is saved and it clears storage: your note stays, here and in storage.
+    await otherTab(null)
+    expect((view.get('#page-note').element as HTMLTextAreaElement).value).toBe('Mine')
+    expect(loadStaged('p1')?.notes).toEqual({ page: 'Mine' })
+    view.unmount()
+  })
+
   it('silent_other_tab_does_not_lock_submit', async () => {
     const page = live.page as Ref<PageWithAnswers | undefined>
     page.value = optionsPage(1)
