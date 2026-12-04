@@ -8,10 +8,10 @@ Work each group test-first: write the failing tests, run them and expect FAIL, i
 
 Review tier: T1 (merge and spec re-sync, no new behaviour).
 
-- [ ] 0.1 Confirm `add-unattended-reopen` is merged and archived on `origin/main` (`openspec list --all --json` shows it archived; `crates/ao-core/src/migrations/0004_unattended.sql` exists); if not, stop: this change waits for it. Merge `origin/main` into `feat/add-ux-polish` with one merge commit, keeping both rows in `docs/roadmap.md`. If M4 landed with another migration number or schema version, renumber `0005` and every "version 5" in this change to follow it and say so in `design.md`
-- [ ] 0.2 Compare `openspec/changes/add-ux-polish/specs/service-lifecycle/spec.md` "Single Writer Store" word for word with the merged `openspec/specs/service-lifecycle/spec.md`: it must equal the merged text plus only version 5 and the `migration_0005_adds_list_fields` scenario. Check that the MODIFIED `browser-api` "Page List With Waiting on You" and `page-store` "Page Listing" still equal the merged text plus only this change's additions. Check M4's page read field name (`unattended.run`) against `design.md` D7. Fix any drift; run `openspec validate add-ux-polish --strict` and expect PASS
-- [ ] 0.3 Baseline: run the Acceptance Commands below; record any failure that also fails on `origin/main` as pre-existing in `design.md`
-- [ ] 0.4 Commit "Bring in M4 and re-sync the UX polish deltas"
+- [x] 0.1 Confirm `add-unattended-reopen` is merged and archived on `origin/main` (`openspec list --all --json` shows it archived; `crates/ao-core/src/migrations/0004_unattended.sql` exists); if not, stop: this change waits for it. Merge `origin/main` into `feat/add-ux-polish` with one merge commit, keeping both rows in `docs/roadmap.md`. If M4 landed with another migration number or schema version, renumber `0005` and every "version 5" in this change to follow it and say so in `design.md`
+- [x] 0.2 Compare `openspec/changes/add-ux-polish/specs/service-lifecycle/spec.md` "Single Writer Store" word for word with the merged `openspec/specs/service-lifecycle/spec.md`: it must equal the merged text plus only version 5 and the `migration_0005_adds_list_fields` scenario. Check that the MODIFIED `browser-api` "Page List With Waiting on You" and `page-store` "Page Listing" still equal the merged text plus only this change's additions. Check M4's page read field name (`unattended.run`) against `design.md` D7. Fix any drift; run `openspec validate add-ux-polish --strict` and expect PASS
+- [x] 0.3 Baseline: run the Acceptance Commands below; record any failure that also fails on `origin/main` as pre-existing in `design.md`
+- [x] 0.4 Commit "Bring in M4 and re-sync the UX polish deltas"
 
 ## 1. Store: Pins, Change Time, Labels and Events
 

@@ -8,6 +8,8 @@ See `proposal.md` for why. Sources: the plain-language UX reference `docs/refere
 
 **Ordering.** `add-page-delete` is merged on `main` (schema version 3). M4 is planned, not built: it adds migration `0004` (schema version 4), the `unattended` field on the page read, `RunChanged` and `SettingChanged` events, `run_open` on session status, a Settings view linked from the header, and a run banner in the page view. It changes `crates/ao-core/src/{db.rs,events.rs,model.rs,pages.rs,sessions.rs}`, `browser_api.rs`, `web/src/{types.ts,live.ts,App.vue}`, `PageHeader.vue`, `PageView.vue` and `docs/roadmap.md`, all of which this change also touches. This change is built after M4 merges: task group 0 merges `main` and re-syncs the one MODIFIED requirement M4 also modifies (`service-lifecycle` "Single Writer Store", written here as M4's text with version 5 added).
 
+**Group 0 drift check (12/4/2026).** M4 merged as PR 7 (merge commit 42e4979) with `0004_unattended.sql` at schema version 4, as assumed, so `0005` and version 5 stand. M4's final text of the `migration_0004_adds_unattended_setting` scenario adds "and the page's cleared unattended request"; this change's "Single Writer Store" delta now carries it. The `browser-api` "Page List With Waiting on You" and `page-store` "Page Listing" deltas equal the merged text plus only this change's additions. M4's page read names the run `unattended.run`, and `usePage` already re-reads on `run_changed` for its page's session, so group 3 adds nothing for it. The baseline after the merge passed every Acceptance Command (no pre-existing failures).
+
 ## Goals / Non-Goals
 
 **Goals:**
