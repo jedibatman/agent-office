@@ -346,11 +346,13 @@ fn session_cookie_values_are_capped() {
     // Four tries: three decoys, then the real one.
     opts.cookie = Some(format!("{}; ao_session={token}", decoys[..3].join("; ")));
     assert_past_cookie(&send(port, "GET", "/api/pages", &opts), "fourth");
-    // Five decoys first: the real one is never tried.
-    opts.cookie = Some(format!("{}; ao_session={token}", decoys.join("; ")));
-    let refused = send(port, "GET", "/api/pages", &opts);
-    assert_eq!(refused.status, 401, "{}", refused.text());
-    assert_eq!(refused.json()["code"], "unauthorized");
+    // Four decoys first fill the cap, and so do five: the real one is never tried.
+    for n in [4, 5] {
+        opts.cookie = Some(format!("{}; ao_session={token}", decoys[..n].join("; ")));
+        let refused = send(port, "GET", "/api/pages", &opts);
+        assert_eq!(refused.status, 401, "{n} decoys: {}", refused.text());
+        assert_eq!(refused.json()["code"], "unauthorized");
+    }
 }
 
 #[test]
