@@ -170,6 +170,15 @@ None. The six decisions were answered on 12/4/2026 (D1).
 
 **Plan approval:** the owner approved version p1 of the plan page on 12/4/2026, with no note. That approval covers implementing this change after M3 merges and archiving it on the branch once the branch review is clean.
 
+## Acceptance
+
+Run on 12/4/2026 against the service on the Mac, with the owner's yes (given on an It page):
+
+- **Reinstall (6.1):** stopped the M3 service with `service uninstall` and backed the database up through SQLite to `agent-office.sqlite.m3-backup`. The backup passed `integrity_check`, at schema version 2 with 3 pages, and the M2 backup was left alone. Then installed a release build of `feat/add-page-delete` at 5beb100 with `service install`. Read back: `service status` running, schema version 3, all three existing pages listed in the browser.
+- **Browser deletes (6.2):** deleted `m2-manual-check` and `manual-check-options` from the page header, with a second tab open on the page list. Each confirm step showed "This can't be undone." and no Held line; both pages had 0 Held answers (one taken answer each). Both pages left the list in both tabs at once. The service logged `page deleted route="api_delete_page" … discarded=0` twice, and `deleted_pages` holds both at last version 1.
+- **CLI path (6.2):** from a folder outside the repo with no plugin hooks, using `--session ao-delete-check`, published "Test: Delete Check" (`ao-delete-check`, version 1) and answered it in the browser (Held). `agent-office delete` exited 3 with `answers_pending: held=1 claimed=0`. `agent-office take` returned the person-made answer. `agent-office delete` then printed `{"id":"ao-delete-check","last_version":1}`. The tab still open on the page showed "This page was deleted, or never existed.", and the other tab's list dropped it.
+- **Left behind:** no test pages. `m3-accept` (M3's own check page) is the only page left. The browser session paired for this check was removed from `browser_sessions`; the owner's Chrome pairing is kept.
+
 ## Review Record
 
 | Round | Reviewer Lane | Result | Changes Made |

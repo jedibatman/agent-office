@@ -60,11 +60,11 @@ Review tier: T1 (text and a text test).
 
 Review tier: T1 (a hands-on check; machine changes ask the owner first).
 
-- [ ] 6.1 With the owner's yes for the machine changes: stop the service (`agent-office service uninstall` keeps the data), back up the database through SQLite (in the service's home: `sqlite3 agent-office.sqlite ".backup agent-office.sqlite.m3-backup"`), build a release binary, and reinstall the service from this branch (`agent-office service install`); verify `agent-office service status` reports it running and the existing pages are listed in the browser
-- [ ] 6.2 In the browser, delete the two leftover test pages `m2-manual-check` and `manual-check-options` with the Delete control, noting the counts each confirm step showed; verify both are gone from the list in every open tab. Then, from a plain terminal in a test folder outside the repo, with `--session ao-delete-check` on every command (no plugin hooks run there), publish an obviously-test options page ("Test: Delete Check"), answer it in the browser, run `agent-office delete` (expect exit 3 `answers_pending`), `agent-office take`, and `agent-office delete` again (expect the last version); verify the page is gone from the list with its tab still open showing the deleted notice. Record the results in `design.md` under an "Acceptance" heading. No test page may be left behind
-- [ ] 6.3 Update `docs/roadmap.md` (Page deletion row: done) and the `README.md` status; verify both name page deletion as done
-- [ ] 6.4 Archive: `openspec archive add-page-delete --yes`; verify `openspec validate --all --strict` passes and `openspec/specs/page-store/spec.md` has "Page Deletion"
-- [ ] 6.5 Commit "Archive add-page-delete"
+- [x] 6.1 With the owner's yes for the machine changes: stop the service (`agent-office service uninstall` keeps the data), back up the database through SQLite (in the service's home: `sqlite3 agent-office.sqlite ".backup agent-office.sqlite.m3-backup"`), build a release binary, and reinstall the service from this branch (`agent-office service install`); verify `agent-office service status` reports it running and the existing pages are listed in the browser
+- [x] 6.2 In the browser, delete the two leftover test pages `m2-manual-check` and `manual-check-options` with the Delete control, noting the counts each confirm step showed; verify both are gone from the list in every open tab. Then, from a plain terminal in a test folder outside the repo, with `--session ao-delete-check` on every command (no plugin hooks run there), publish an obviously-test options page ("Test: Delete Check"), answer it in the browser, run `agent-office delete` (expect exit 3 `answers_pending`), `agent-office take`, and `agent-office delete` again (expect the last version); verify the page is gone from the list with its tab still open showing the deleted notice. Record the results in `design.md` under an "Acceptance" heading. No test page may be left behind
+- [x] 6.3 Update `docs/roadmap.md` (Page deletion row: done) and the `README.md` status; verify both name page deletion as done
+- [x] 6.4 Archive: `openspec archive add-page-delete --yes`; verify `openspec validate --all --strict` passes and `openspec/specs/page-store/spec.md` has "Page Deletion"
+- [x] 6.5 Commit "Archive add-page-delete"
 
 ## Acceptance Commands
 

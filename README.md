@@ -2,7 +2,7 @@
 
 A personal, local tool where coding agents put decisions in front of you as pages in your browser, and your answers flow back to the session that asked, even hours later.
 
-Status: M1 (core service), M2 (browser UI) and M3 (Claude Code plugin) done; their specs are in [openspec/specs/](openspec/specs/). See the [roadmap](docs/roadmap.md).
+Status: M1 (core service), M2 (browser UI), M3 (Claude Code plugin) and page deletion done; their specs are in [openspec/specs/](openspec/specs/). See the [roadmap](docs/roadmap.md).
 
 - Design: [docs/specs/2026-12-03-agent-office-design.md](docs/specs/2026-12-03-agent-office-design.md)
 - Reference (how It works, in plain language): [docs/reference/](docs/reference/)
@@ -65,4 +65,4 @@ claude plugin uninstall agent-office@agent-office --scope project
 claude plugin list
 ```
 
-An older build also refuses the M3 database (schema version 2); see the rollback steps in [its design](openspec/changes/archive/2026-12-04-add-claude-code-plugin/design.md).
+An older build also refuses the M3 database (schema version 2); see the rollback steps in [its design](openspec/changes/archive/2026-12-04-add-claude-code-plugin/design.md). Page deletion moves the database to schema version 3; its rollback is in [that change's design](openspec/changes/archive/2026-12-04-add-page-delete/design.md).
