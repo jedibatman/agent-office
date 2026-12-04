@@ -106,6 +106,36 @@ test('message_box_sends_message_answer', async ({ page }) => {
   await expect(outbox).toHaveCount(0)
   await page.unroute('**/api/pages/checks/answers')
 
+  // On a question page a message leaves staged picks and Submit alone, and goes through while an answer is in flight.
+  await publish(svc, 'open', 'options', 'Open Page', OPTIONS)
+  await page.goto(`${svc.origin}/pages/open`)
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  await radio(page, 'MySQL').check()
+  await messageBox(page).fill('With a pick')
+  await sendButton(page).click()
+  await expect(sent(page).filter({ hasText: 'With a pick' })).toHaveCount(1)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(submit).toBeEnabled()
+
+  let release: () => void = () => {}
+  const gate = new Promise<void>((r) => (release = r))
+  await page.route('**/api/pages/open/answers', async (route) => {
+    const kind = (JSON.parse(route.request().postData() ?? '{}') as { kind?: string }).kind
+    if (kind === 'answer') await gate
+    await route.continue()
+  })
+  await submit.click()
+  await expect(submit).toBeDisabled()
+  await messageBox(page).fill('During the answer')
+  await sendButton(page).click()
+  await expect(sent(page).filter({ hasText: 'During the answer' })).toHaveCount(1)
+  // The held answer still gates Submit; the message changed nothing.
+  await expect(submit).toBeDisabled()
+  release()
+  await expect(page.getByRole('main').getByRole('status')).toHaveText('Your answer was saved.')
+  await expect(sent(page).filter({ has: page.getByText('Answer', { exact: true }) })).toHaveCount(1)
+  await page.unroute('**/api/pages/open/answers')
+
   // A closed page (checks pages never close) still takes messages.
   await publish(svc, 'closed', 'options', 'Closed Page', OPTIONS)
   await patchState(svc, 'closed', { closed: true })
@@ -119,6 +149,9 @@ test('message_box_sends_message_answer', async ({ page }) => {
   expect(taken.map((t) => [t.page, t.kind, t.version, t.by_person, t.data])).toEqual([
     ['checks', 'message', 1, true, { text: '<b>Looks good</b>, ship it' }],
     ['checks', 'message', 1, true, { text: 'Retried' }],
+    ['open', 'message', 1, true, { text: 'With a pick' }],
+    ['open', 'message', 1, true, { text: 'During the answer' }],
+    ['open', 'answer', 1, true, { answers: { db: 'my' } }],
     ['closed', 'message', 1, true, { text: 'One more thing' }],
   ])
 })
@@ -160,7 +193,10 @@ test('waiting_on_you_updates_live', async ({ page, context }) => {
   await expect(listed).toHaveText(['Waiting A', 'Waiting B'])
   await expect(waitingLink(page)).toHaveText('Waiting on You (2)')
 
-  // Answer one in another tab; this one never reloads.
+  // Answer one in another tab; this one never reloads (the mark would be lost).
+  await page.evaluate(() => {
+    ;(window as unknown as { __mark: number }).__mark = 1
+  })
   const other = await context.newPage()
   await other.goto(`${svc.origin}/pages/wait-a`)
   await radio(other, 'MySQL').check()
@@ -169,5 +205,6 @@ test('waiting_on_you_updates_live', async ({ page, context }) => {
 
   await expect(listed).toHaveText(['Waiting B'])
   await expect(waitingLink(page)).toHaveText('Waiting on You (1)')
+  expect(await page.evaluate(() => (window as unknown as { __mark?: number }).__mark)).toBe(1)
   await other.close()
 })

@@ -227,6 +227,6 @@ function submit(): void {
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </div>
     <AnswerList :answers="page.answers" />
-    <MessageBox :page="page" />
+    <MessageBox :key="page.id" :page="page" />
   </article>
 </template>
