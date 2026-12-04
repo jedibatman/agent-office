@@ -54,8 +54,8 @@ Command-K or Ctrl-K SHALL open a finder dialog from any screen, with focus in it
 While the finder is open, live changes SHALL keep the highlight on the same page by id, and SHALL NOT reorder the results while the pointer is over them; if the highlighted page goes away, the highlight SHALL move to the first row.
 
 #### Scenario: Highlight survives live changes (`finder_keeps_highlight_when_list_changes`)
-- **WHEN** the finder highlights a page and an agent publishes a new waiting page that sorts above it
-- **THEN** the highlight stays on the same page
+- **WHEN** the finder highlights a page, the pointer rests over the results, and an agent publishes a new waiting page that sorts above it
+- **THEN** the highlight stays on the same page and the results' order doesn't change while the pointer stays
 
 ### Requirement: Pin From the List
 A row's Pin and Unpin buttons SHALL send `PUT /api/pages/{id}/pin`, and every open tab SHALL follow the change live.
@@ -97,11 +97,11 @@ While the pointer or keyboard focus is inside a page list (on the list view or i
 - **THEN** that row stays in place, greyed and not clickable, until the pointer leaves
 
 ### Requirement: What Releases the Hold
-Search, filter and sort changes SHALL apply at once. Leaving the list with pointer and focus, pressing Show Now, or a pin or delete you made from that list SHALL apply every waiting change, keeping focus on the same control of the same row if that page is still listed, else on the list.
+Search, filter and sort changes SHALL apply at once. Leaving the list with pointer and focus, pressing Show Now, or the first listing that shows a pin or delete you made from that list SHALL apply every waiting change. If focus was inside the list, it SHALL stay on the same control of the same row when that page is still listed, else go to the list; otherwise the release SHALL NOT touch focus.
 
 #### Scenario: Own actions apply (`own_pin_and_search_apply_while_held`)
 - **WHEN** the pointer rests on the list, an agent publishes a new page, and you pin the third row
-- **THEN** the pinned page moves first, the new page appears, focus is on that row's Unpin, and typing in the search box filters the rows at once
+- **THEN** the pinned page moves first, the new page appears, focus is on that row's Unpin, and typing in the search box filters the rows at once; and when you then type in the search box with the pointer back on the list, moving the pointer away keeps focus in the search box
 
 ### Requirement: Toast When a Page Starts Waiting
 When a page enters `waiting` in a listing read that follows an earlier one in the same tab, the UI SHALL show a toast naming it, with Open and Dismiss, below the header at the top right, in a polite live region. It SHALL NOT toast for pages already waiting at the tab's first read, nor for the page the tab shows.
@@ -151,8 +151,8 @@ The page header SHALL show a line with the owner's label, the agent indicator an
 When a page can't be read for any reason but `not_found`, the page view SHALL show the error code and a Try Again button that reads the page again.
 
 #### Scenario: Try again (`read_error_shows_try_again_that_reads_again`)
-- **WHEN** every read of the page fails with a 500 that the test injects, the view shows the error and Try Again, and the test then lets reads through and presses Try Again within 300 ms
-- **THEN** a read is sent by the press and the page shows well before the tracker's own 1 s retry
+- **WHEN** the browser clock is frozen, the page read fails with a 500 that the test injects, the view shows the error and Try Again, and the test then lets reads through and presses Try Again
+- **THEN** a read is sent by the press and the page shows, though the tracker's own retry timer never fired
 
 ### Requirement: Accessibility Check
 The end-to-end suite SHALL check the page list with rows, a page view, the finder, the delete confirm step, the Clear Closed confirm step and a toast with axe, in light and in dark, and fail on any finding of serious or critical impact. Every control SHALL be reachable and usable from the keyboard with a visible focus mark, and icon-like controls SHALL have names.

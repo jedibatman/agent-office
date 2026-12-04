@@ -52,7 +52,7 @@ Review tier: T2 (UI that deletes pages in bulk; the held list guards against mis
 
 Review tier: T2 (modal dialog, focus capture and restore over the group 3 matcher).
 
-- [ ] 5.1 Write the failing end-to-end tests in new `web/e2e/finder.spec.ts`: `finder_opens_page_from_keyboard`, `finder_escape_returns_focus`, `finder_keeps_highlight_when_list_changes`. Run the e2e steps and expect FAIL in `finder.spec.ts` only
+- [ ] 5.1 Write the failing end-to-end tests in new `web/e2e/finder.spec.ts`: `finder_opens_page_from_keyboard`, `finder_escape_returns_focus`, `finder_keeps_highlight_when_list_changes` (also rests the pointer over the results and asserts their order doesn't change while a new page arrives). Run the e2e steps and expect FAIL in `finder.spec.ts` only
 - [ ] 5.2 Implement `web/src/find/Finder.vue` and its key listener in `web/src/App.vue` per `design.md` D6; verify the e2e steps pass
 - [ ] 5.3 Commit "Add the Command-K finder"
 
@@ -60,7 +60,7 @@ Review tier: T2 (modal dialog, focus capture and restore over the group 3 matche
 
 Review tier: T2 (holds the test of the owner's hard rule that nothing moves the screen).
 
-- [ ] 6.1 Write the failing end-to-end tests. New `web/e2e/toast.spec.ts`: `toast_appears_when_page_starts_waiting_without_moving_focus`, `no_toast_for_open_page_or_pages_waiting_at_load`. New `web/e2e/agent.spec.ts`: `agent_indicator_follows_turn_live`, `page_header_shows_made_by_line`, `message_button_focuses_message_box`, `read_error_shows_try_again_that_reads_again` (`page.route` answers every `GET /api/pages/<id>` with 500 until the error and Try Again show, then is removed; the test presses Try Again within 300 ms, records that a GET followed the press, and expects the page within 500 ms), `live_changes_never_move_focus_or_route` (records `document.activeElement`, the caret, `scrollY` and the URL before and after the changes in the scenario). Run the e2e steps and expect FAIL in those two files only
+- [ ] 6.1 Write the failing end-to-end tests (ages through `page.clock`, as in 4.1). New `web/e2e/toast.spec.ts`: `toast_appears_when_page_starts_waiting_without_moving_focus`, `no_toast_for_open_page_or_pages_waiting_at_load`. New `web/e2e/agent.spec.ts`: `agent_indicator_follows_turn_live`, `page_header_shows_made_by_line`, `message_button_focuses_message_box`, `read_error_shows_try_again_that_reads_again` (`page.clock.install()` with the clock never advanced, so the tracker's retry timer can't fire; `page.route` answers `GET /api/pages/<id>` with 500 until the error and Try Again show, then is removed; the test presses Try Again and asserts a GET followed the press and the page shows), `live_changes_never_move_focus_or_route` (records `document.activeElement`, the caret, `scrollY` and the URL before and after the changes in the scenario). Run the e2e steps and expect FAIL in those two files only
 - [ ] 6.2 Implement per `design.md` D7: new `web/src/toast/Toasts.vue` and `web/src/agent/AgentDot.vue`; mount the toasts in `web/src/App.vue`; `AgentDot` in `web/src/list/PageRow.vue`; made-by line and Message button in `web/src/pages/PageHeader.vue`; `focus()` in `web/src/answer/MessageBox.vue`; Message handling and Try Again in `web/src/views/PageView.vue`; styles in `web/src/app.css`. Verify the e2e steps pass
 - [ ] 6.3 Commit "Show agent status, made-by lines and toasts for waiting pages"
 
