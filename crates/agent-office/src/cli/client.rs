@@ -2,7 +2,8 @@
 //!
 //! Every request reads the token file afresh, because the service writes a
 //! new token on every start. A request, reply included, must finish within
-//! 10 s; the `/events` stream is exempt once its reply head has arrived.
+//! 10 s (or the client's own limit, see [`Client::with_timeout`]); the
+//! `/events` stream is exempt once its reply head has arrived.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -20,12 +21,13 @@ use super::CliError;
 use crate::paths;
 use crate::service::auth::TOKEN_HEADER;
 
-/// The limit on one request and its reply.
+/// The default limit on one request and its reply.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub struct Client {
     socket: PathBuf,
     token_path: PathBuf,
+    timeout: Duration,
 }
 
 impl Client {
@@ -34,7 +36,14 @@ impl Client {
         Ok(Self {
             socket,
             token_path: paths::token_path(home),
+            timeout: REQUEST_TIMEOUT,
         })
+    }
+
+    /// Sets the limit on each request and its reply (10 s by default).
+    pub fn with_timeout(mut self, timeout: Duration) -> Self {
+        self.timeout = timeout;
+        self
     }
 
     pub async fn get(&self, path: &str) -> Result<Value, CliError> {
@@ -59,11 +68,11 @@ impl Client {
         body: Option<&Value>,
     ) -> Result<Value, CliError> {
         match self
-            .call_once(method.clone(), path, body, REQUEST_TIMEOUT)
+            .call_once(method.clone(), path, body, self.timeout)
             .await
         {
             Err(CliError::Refused(v)) if v["code"] == "unauthorized" => {
-                self.call_once(method, path, body, REQUEST_TIMEOUT).await
+                self.call_once(method, path, body, self.timeout).await
             }
             result => result,
         }
@@ -105,21 +114,27 @@ impl Client {
         })?
     }
 
-    /// Opens `GET /events` and returns once the reply head has arrived, so
-    /// the subscription is live. Only the head is under the 10 s limit. A
-    /// 401 is retried once with the token read again, as in [`Self::call`].
-    pub async fn events(&self) -> Result<Events, CliError> {
-        match self.events_once().await {
-            Err(CliError::Refused(v)) if v["code"] == "unauthorized" => self.events_once().await,
+    /// Opens `GET /events?session=<session>` and returns once the reply
+    /// head has arrived, so the subscription is live; while it lasts, the
+    /// service counts it as a connected wait for `session`. Only the head
+    /// is under the request limit. A 401 is retried once with the token
+    /// read again, as in [`Self::call`].
+    pub async fn events_for(&self, session: &str) -> Result<Events, CliError> {
+        let path = format!("/events?session={}", segment(session));
+        match self.events_once(&path).await {
+            Err(CliError::Refused(v)) if v["code"] == "unauthorized" => {
+                self.events_once(&path).await
+            }
             result => result,
         }
     }
 
-    async fn events_once(&self) -> Result<Events, CliError> {
-        let response =
-            tokio::time::timeout(REQUEST_TIMEOUT, self.send(Method::GET, "/events", None))
-                .await
-                .map_err(|_| CliError::Unreachable("no reply within 10 s".into()))??;
+    async fn events_once(&self, path: &str) -> Result<Events, CliError> {
+        let response = tokio::time::timeout(self.timeout, self.send(Method::GET, path, None))
+            .await
+            .map_err(|_| {
+                CliError::Unreachable(format!("no reply within {} s", self.timeout.as_secs_f64()))
+            })??;
         let status = response.status();
         if !status.is_success() {
             let bytes = response

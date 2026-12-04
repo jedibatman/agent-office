@@ -634,7 +634,7 @@ pub(crate) fn answer_id(text: &str) -> Result<AnswerId, Error> {
 
 /// Parses an enum the store wrote earlier. A failure means the database was
 /// changed outside the store, so it is a database error, not bad input.
-fn stored<T: FromStr>(text: &str) -> Result<T, Error> {
+pub(crate) fn stored<T: FromStr>(text: &str) -> Result<T, Error> {
     text.parse()
         .map_err(|_| unreadable("stored value is unreadable"))
 }

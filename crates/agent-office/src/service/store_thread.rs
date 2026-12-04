@@ -121,17 +121,21 @@ pub fn now_ms() -> i64 {
 /// only into debug builds, so a release binary has none to switch on.
 #[cfg(debug_assertions)]
 pub mod hooks {
+    use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
     use super::{Job, StoreHandle};
 
-    /// The longest a test may hold the store thread.
+    /// The longest a test may hold the store thread or delay a request.
     const MAX_HOLD: Duration = Duration::from_secs(30);
 
     pub struct Hooks {
         pub enabled: bool,
         fail_next: AtomicBool,
+        /// How long to delay requests, and to which path (any path if
+        /// `None`).
+        delay: Mutex<Option<(Duration, Option<String>)>>,
     }
 
     impl Hooks {
@@ -139,6 +143,7 @@ pub mod hooks {
             Self {
                 enabled,
                 fail_next: AtomicBool::new(false),
+                delay: Mutex::new(None),
             }
         }
 
@@ -163,6 +168,23 @@ pub mod hooks {
         /// Makes the next request's store call fail with an internal error.
         pub fn fail_next(&self) {
             self.hooks.fail_next.store(true, Ordering::SeqCst);
+        }
+
+        /// Delays every later request to `path` (any path if `None`) by
+        /// `duration` before it is handled; zero stops delaying.
+        pub fn set_delay(&self, duration: Duration, path: Option<String>) {
+            let delay = (!duration.is_zero()).then(|| (duration.min(MAX_HOLD), path));
+            *self.hooks.delay.lock().unwrap_or_else(|e| e.into_inner()) = delay;
+        }
+
+        /// How long to delay a request to `path`, if at all.
+        pub fn delay_for(&self, path: &str) -> Option<Duration> {
+            let delay = self.hooks.delay.lock().unwrap_or_else(|e| e.into_inner());
+            match &*delay {
+                Some((duration, None)) => Some(*duration),
+                Some((duration, Some(only))) if only == path => Some(*duration),
+                _ => None,
+            }
         }
     }
 }

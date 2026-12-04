@@ -1,0 +1,14 @@
+{
+  "name": "agent-office",
+  "owner": {
+    "name": "jedibatman"
+  },
+  "description": "The agent-office Claude Code plugin, installed from this repo.",
+  "plugins": [
+    {
+      "name": "agent-office",
+      "source": "./plugin",
+      "description": "Hooks that deliver agent-office answers, and a skill for publishing pages and acting on answers."
+    }
+  ]
+}

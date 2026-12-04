@@ -7,7 +7,7 @@ The `agent-office` commands that agents and hooks run to publish pages, patch st
 ## Requirements
 
 ### Requirement: Context Discovery
-The CLI SHALL take the session from `--session`, else `CLAUDE_CODE_SESSION_ID`, and exit 2 with "no session id" if neither is set. The folder SHALL be the current directory; the config dir `CLAUDE_CONFIG_DIR`, else `~/.claude`. Requests SHALL use the socket with the token file and a 10 s timeout; the `/events` stream SHALL be exempt from that timeout.
+The CLI SHALL take the session from `--session`, else `CLAUDE_CODE_SESSION_ID`, and exit 2 with "no session id" if neither is set. The folder SHALL be the current directory; the config dir `CLAUDE_CONFIG_DIR`, else `~/.claude`. Requests SHALL use the socket with the token file and a 10 s timeout, from which the `/events` stream SHALL be exempt. `hook` takes its session, folder and 3 s timeout from claude-code-plugin and always exits 0.
 
 #### Scenario: No session (`missing_session_exits_2`)
 - **WHEN** a command that needs a session runs with neither `--session` nor `CLAUDE_CODE_SESSION_ID`
@@ -25,7 +25,7 @@ A session id that isn't 1 to 128 characters of `[A-Za-z0-9_-]`, or starts with `
 - **THEN** the session's recorded config dir is that path under the current directory
 
 ### Requirement: Exit Codes and Output
-Every command SHALL write JSON lines with snake_case fields on stdout and exit 0 on success, 1 on a service error (5xx) not covered by another code, 2 on a usage error, 3 when the service refuses (with `{code}` on stderr), and 4 when the service is unreachable.
+Every command SHALL write JSON lines with snake_case fields on stdout and exit 0 on success, 1 on a service error (5xx) not covered by another code, 2 on a usage error, 3 when the service refuses (with `{code}` on stderr), and 4 when the service is unreachable. `hook` is exempt: it always exits 0 (see claude-code-plugin).
 
 #### Scenario: Service error (`service_error_exits_1`)
 - **WHEN** the service replies with a 5xx error
@@ -176,3 +176,10 @@ In debug builds only, `open --print` SHALL launch nothing and print `{"url"}` in
 #### Scenario: Code stays off the command line (`open_passes_url_on_stdin_not_argv`)
 - **WHEN** `agent-office open` launches the browser, with the launcher replaced by a test double that records its arguments and stdin
 - **THEN** the arguments are exactly `-` and the URL is only on stdin
+
+### Requirement: Wait Names Its Session
+`agent-office wait` SHALL subscribe to `/events` with its session (`?session=`), so the service counts it as a connected `wait` for that session while it listens. Everything else about `wait` is unchanged.
+
+#### Scenario: Counted while it waits (`wait_subscribes_with_its_session`)
+- **WHEN** `wait` is running for a session
+- **THEN** its `/events` request carries that session, and the session's status reports `waiting: true`

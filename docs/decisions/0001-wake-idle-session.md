@@ -2,7 +2,7 @@
 
 Status: Decided 12/3/2026 (owner's pick)
 Date: 12/3/2026
-Change: `openspec/changes/add-wake-spike/` (M0)
+Change: `openspec/changes/archive/2026-12-04-add-wake-spike/` (M0)
 
 ## TL;DR
 

@@ -8,16 +8,17 @@
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ao_core::answers::BatchResult;
 use ao_core::hash_secret;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, PageId, PageType, SessionId};
-use ao_core::{Error, EventBus, PublishInput, SubmitInput, shapes};
+use ao_core::{Error, EventBus, HookEvent, PublishInput, SessionStatus, SubmitInput, shapes};
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::StatusCode;
-use axum::response::sse::{Event as SseEvent, Sse};
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router, middleware};
@@ -32,6 +33,7 @@ use super::browser_api;
 use super::browser_auth::{self, Guard};
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
+use super::waiters::{WaitGuard, Waiters};
 
 /// The largest request body read. Page data and state are each limited to
 /// 512 KiB by the store; this leaves room for both plus whitespace.
@@ -42,10 +44,15 @@ pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 /// which still applies to them exactly.
 pub const MAX_BODY_DEPTH: usize = shapes::MAX_DEPTH + 1;
 
+/// How often `/events` sends a keep-alive comment, so a subscriber that
+/// has gone is noticed (and its wait uncounted) even when nothing happens.
+pub const EVENTS_KEEP_ALIVE: Duration = Duration::from_secs(15);
+
 #[derive(Clone)]
 pub struct AppState {
     pub store: StoreHandle,
     pub bus: EventBus,
+    pub waiters: Waiters,
 }
 
 /// The HTTP status for each error.
@@ -122,6 +129,13 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/answers/ack", post(ack))
         .route("/answers/release", post(release))
         .route("/answers/held", get(held))
+        // `hook` is also a valid session id, so this path serves its status
+        // too; the fixed route would otherwise hide it from `/sessions/{id}`.
+        .route(
+            "/sessions/hook",
+            post(session_hook).get(hook_session_status),
+        )
+        .route("/sessions/{id}", get(session_status))
         .route("/pair-codes", post(pair_codes))
         .route("/events", get(events));
     #[cfg(debug_assertions)]
@@ -132,6 +146,11 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
                 "/test-hooks/fail-next-store-call",
                 post(fail_next_store_call),
             )
+            .layer(middleware::from_fn_with_state(
+                state.clone(),
+                delay_requests,
+            ))
+            .route("/test-hooks/delay-requests", post(set_delay))
     } else {
         router
     };
@@ -533,6 +552,88 @@ async fn held(
         .map_err(|e| ApiError::new(ROUTE, e))
 }
 
+// ---- Sessions ----
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HookRequest {
+    session: String,
+    folder: PathBuf,
+    config_dir: PathBuf,
+    /// Checked with `HookEvent::parse`, so an unknown name is refused as
+    /// `event` like any other bad field.
+    event: String,
+    #[serde(default)]
+    source: Option<String>,
+}
+
+/// Records a hook event. Replies 204 with no body.
+async fn session_hook(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<StatusCode, ApiError> {
+    const ROUTE: &str = "session_hook";
+    let req: HookRequest = parse_body(ROUTE, body)?;
+    let fail = |e| ApiError::new(ROUTE, e);
+    let session = SessionId::parse(&req.session).map_err(fail)?;
+    let event = HookEvent::parse(&req.event).map_err(fail)?;
+    app.store
+        .call(move |s| {
+            s.record_hook(
+                &session,
+                &req.folder,
+                &req.config_dir,
+                event,
+                req.source.as_deref(),
+                now_ms(),
+            )
+        })
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(fail)
+}
+
+/// A session's status from the store, plus whether a wait is connected.
+#[derive(Serialize)]
+struct SessionReply {
+    #[serde(flatten)]
+    status: SessionStatus,
+    waiting: bool,
+}
+
+async fn session_status(
+    State(app): State<AppState>,
+    path: Result<Path<String>, PathRejection>,
+) -> ApiResult<SessionReply> {
+    const ROUTE: &str = "session";
+    let fail = |e| ApiError::new(ROUTE, e);
+    let session = match path {
+        Ok(Path(id)) => SessionId::parse(&id).map_err(fail)?,
+        Err(_) => {
+            return Err(fail(Error::InvalidData {
+                path: "session".into(),
+            }));
+        }
+    };
+    status_reply(app, session).await
+}
+
+/// `GET /sessions/hook`: the status of the session whose id is `hook`.
+async fn hook_session_status(State(app): State<AppState>) -> ApiResult<SessionReply> {
+    status_reply(app, SessionId("hook".into())).await
+}
+
+async fn status_reply(app: AppState, session: SessionId) -> ApiResult<SessionReply> {
+    let fail = |e| ApiError::new("session", e);
+    let status = app
+        .store
+        .call(move |s| s.session_status(&session, now_ms()))
+        .await
+        .map_err(fail)?;
+    let waiting = app.waiters.count(status.id.as_str()) > 0;
+    Ok(Json(SessionReply { status, waiting }))
+}
+
 // ---- Pairing ----
 
 /// The body of `POST /pair-codes`: empty, or `{}`.
@@ -573,18 +674,36 @@ async fn pair_codes(
 /// than the bus buffer behind gets one `Resync` envelope and then carries
 /// on from the oldest envelope still buffered; the `Resync` has no SSE id,
 /// because its `seq` is never a resume point.
+///
+/// With `?session=<id>`, the subscriber counts as a connected wait for that
+/// session for as long as the stream lives. A bad id is refused before the
+/// stream starts. A keep-alive comment every 15 s makes a closed subscriber
+/// show up even when no events flow.
 async fn events(
     State(app): State<AppState>,
-) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
-    event_stream(app.bus)
+    RawQuery(query): RawQuery,
+) -> Result<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>, ApiError> {
+    const ROUTE: &str = "events";
+    let session = query_param(query.as_deref(), "session")
+        .and_then(|s| s.map(|s| SessionId::parse(&s)).transpose())
+        .map_err(|e| ApiError::new(ROUTE, e))?;
+    let guard = session.map(|s| app.waiters.join(s.as_str()));
+    Ok(event_stream(app.bus, guard))
 }
 
 /// The event stream body shared by the socket's `/events` and the
 /// browser's `/api/events`. It subscribes at once, so every envelope
-/// committed after the call is in it.
-pub(crate) fn event_stream(bus: EventBus) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+/// committed after the call is in it. `guard`, when given, keeps a wait
+/// counted for as long as the stream lives.
+pub(crate) fn event_stream(
+    bus: EventBus,
+    guard: Option<WaitGuard>,
+) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
     let receiver = bus.subscribe();
     let stream = BroadcastStream::new(receiver).map(move |item| {
+        // The stream owns the guard, so the wait is uncounted when the
+        // stream is dropped (the subscriber went away).
+        let _counted = &guard;
         let event = match item {
             Ok(envelope) => SseEvent::default()
                 .id(envelope.seq.to_string())
@@ -593,7 +712,7 @@ pub(crate) fn event_stream(bus: EventBus) -> Sse<impl Stream<Item = Result<SseEv
         };
         Ok(event.unwrap_or_else(|_| SseEvent::default().comment("unencodable event")))
     });
-    Sse::new(stream)
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(EVENTS_KEEP_ALIVE))
 }
 
 // ---- Test hooks (debug builds only) ----
@@ -612,6 +731,43 @@ async fn hold_store(
     let req: HoldRequest = parse_body("hold_store", body)?;
     app.store.hold(std::time::Duration::from_millis(req.ms));
     Ok(Json(json!({"ok": true})))
+}
+
+#[cfg(debug_assertions)]
+#[derive(Deserialize)]
+struct DelayRequest {
+    ms: u64,
+    #[serde(default)]
+    path: Option<String>,
+}
+
+/// Sets the delay that [`delay_requests`] applies; `ms: 0` clears it.
+#[cfg(debug_assertions)]
+async fn set_delay(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let req: DelayRequest = parse_body("set_delay", body)?;
+    app.store
+        .set_delay(std::time::Duration::from_millis(req.ms), req.path);
+    Ok(Json(json!({"ok": true})))
+}
+
+/// Waits out the test delay before a request is handled, so a client that
+/// gives up first leaves the request unapplied.
+#[cfg(debug_assertions)]
+async fn delay_requests(
+    State(app): State<AppState>,
+    request: axum::extract::Request,
+    next: middleware::Next,
+) -> Response {
+    let path = request.uri().path();
+    if !path.starts_with("/test-hooks/")
+        && let Some(delay) = app.store.delay_for(path)
+    {
+        tokio::time::sleep(delay).await;
+    }
+    next.run(request).await
 }
 
 #[cfg(debug_assertions)]

@@ -1,0 +1,8 @@
+{
+  "name": "agent-office",
+  "version": "0.1.0",
+  "description": "Publish agent-office pages and get the answers back in the session that asked: hooks that deliver held answers, plus a skill for the page types and answer rules.",
+  "author": {
+    "name": "jedibatman"
+  }
+}

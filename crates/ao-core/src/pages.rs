@@ -401,7 +401,7 @@ fn reopen(tx: &rusqlite::Transaction<'_>, id: &PageId) -> Result<(), Error> {
 /// The path as text: absolute and UTF-8, else `InvalidData{path: field}`.
 /// M4 resumes sessions in the recorded folder, so a relative or empty path
 /// is refused.
-fn path_text<'a>(path: &'a Path, field: &str) -> Result<&'a str, Error> {
+pub(crate) fn path_text<'a>(path: &'a Path, field: &str) -> Result<&'a str, Error> {
     path.to_str()
         .filter(|_| path.is_absolute())
         .ok_or_else(|| Error::InvalidData {
