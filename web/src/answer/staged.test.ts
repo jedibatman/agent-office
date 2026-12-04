@@ -128,6 +128,50 @@ describe('kept staged work', () => {
     view.unmount()
   })
 
+  it('recreated_page_without_404_drops_staged_work', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1, {}, 100)
+    const view = mount(PageView)
+    await flushPromises()
+    const radioInput = () => view.get('input[type=radio]').element as HTMLInputElement
+    await view.get('input[type=radio]').setValue(true)
+    await flushPromises()
+    expect(loadStaged('p1', 100)?.values).toEqual({ 'q:db': 'pg' })
+    // Deleted and published again between two reads: this tab never sees a 404.
+    page.value = optionsPage(2, {}, 200)
+    await flushPromises()
+    expect(radioInput().checked).toBe(false)
+    expect(localStorage.getItem(KEY)).toBeNull()
+    // A normal new version of that page carries the pick over.
+    await view.get('input[type=radio]').setValue(true)
+    await flushPromises()
+    page.value = optionsPage(3, {}, 200)
+    await flushPromises()
+    expect(radioInput().checked).toBe(true)
+    expect(loadStaged('p1', 200)).toMatchObject({ version: 3, created: 200, values: { 'q:db': 'pg' } })
+    view.unmount()
+  })
+
+  it('not_found_then_recreated_drops_staged_work', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    const error = live.error as Ref<ApiError | undefined>
+    page.value = optionsPage(1, {}, 100)
+    const view = mount(PageView)
+    await flushPromises()
+    await view.get('input[type=radio]').setValue(true)
+    await flushPromises()
+    // Gone, then back under the same id; its creation time doesn't tell them apart here.
+    error.value = new ApiError(404, 'not_found', 'not_found')
+    page.value = undefined
+    await flushPromises()
+    expect(localStorage.getItem(KEY)).toBeNull()
+    error.value = undefined
+    page.value = optionsPage(2, {}, 100)
+    await flushPromises()
+    expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(false)
+    view.unmount()
+  })
+
   it('clears_on_success_closed_or_gone', async () => {
     const page = live.page as Ref<PageWithAnswers | undefined>
     const error = live.error as Ref<ApiError | undefined>

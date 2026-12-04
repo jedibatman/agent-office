@@ -374,7 +374,7 @@ async function deletePage(heldShown: number): Promise<void> {
       v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"
       @stage="stage"
     />
-    <ReportView v-if="page.page_type === 'report'" :key="page.id" :page="page" />
+    <ReportView v-if="page.page_type === 'report'" :key="`${page.id}:${page.created_ms}`" :page="page" />
     <div v-if="data" class="submit-row">
       <button type="button" class="primary" :disabled="!canSubmit" @click="submit">{{ label }}</button>
       <span v-if="notSentYet" class="muted outbox-state">Not sent yet</span>
@@ -382,6 +382,7 @@ async function deletePage(heldShown: number): Promise<void> {
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </div>
     <AnswerList :answers="page.answers" :version="page.version" />
-    <MessageBox :key="page.id" :page="page" />
+    <!-- Keyed by creation too: text typed on a deleted page doesn't carry onto one published again under its id. -->
+    <MessageBox :key="`${page.id}:${page.created_ms}`" :page="page" />
   </article>
 </template>

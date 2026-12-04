@@ -118,9 +118,10 @@ function readStaged(pageId: string): Staged | undefined {
 /**
  * What was staged in this browser on the page created at `created`, if
  * anything readable was saved. Work from an earlier page with the same id
- * (deleted, then published again) is not this page's: it is left in storage
- * for the next save to replace. Work saved without a creation time counts as
- * this page's.
+ * (deleted, then published again) is not this page's and is not returned:
+ * a tab that sees the page gone, or starts this page afresh, clears it, and
+ * otherwise the next save replaces it. Work saved without a creation time
+ * counts as this page's.
  */
 export function loadStaged(pageId: string, created: number): Staged | undefined {
   const kept = readStaged(pageId)

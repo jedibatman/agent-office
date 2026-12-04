@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { PageWithAnswers } from '../types'
 
 // The step between the header's Delete and the delete itself. The counts
@@ -20,7 +20,12 @@ const work = computed(() => props.page.page_type === 'work')
 const canDelete = computed(() => claimed.value === 0 && !props.busy)
 
 const region = ref<HTMLElement>()
+// Focus moves here, and back to what opened the step when it closes, if that is still on the page.
+const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
 onMounted(() => region.value?.focus())
+onBeforeUnmount(() => {
+  if (opener?.isConnected) opener.focus()
+})
 
 function confirm(): void {
   if (canDelete.value) emit('confirm', held.value)
