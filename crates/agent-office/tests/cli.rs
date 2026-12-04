@@ -197,6 +197,28 @@ fn publish_request_unattended_records_requested_version() {
 }
 
 #[test]
+fn publish_without_flag_clears_unattended_request() {
+    let svc = Service::start();
+    let data = write_json(svc.tmp(), "data.json", &options_data());
+    let publish = |extra: &[&str]| {
+        cli(&svc)
+            .args([
+                "publish", "--id", "p1", "--type", "options", "--title", "Pick", "--data", &data,
+            ])
+            .args(extra)
+            .assert()
+            .success();
+    };
+    publish(&["--request-unattended"]);
+    assert_eq!(svc.get("/pages/p1").body["unattended_requested"], true);
+    publish(&[]);
+    let page = svc.get("/pages/p1").body;
+    assert_eq!(page["version"], 2, "{page}");
+    assert_eq!(page["unattended_requested_version"], Value::Null);
+    assert_eq!(page["unattended_requested"], false);
+}
+
+#[test]
 fn invalid_type_exits_2_with_choices() {
     let svc = Service::start();
     let output = cli(&svc)

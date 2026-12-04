@@ -808,11 +808,137 @@ fn stop_records_idle_when_it_gives_up() {
     svc.publish("p1", SESSION);
     record(&svc, SESSION, "user_prompt_submit");
     assert_eq!(session(&svc, SESSION)["turn"], "busy");
-    // Claim, status, 500 ms, status: the second status read crosses 6 s.
+    // Status, claim, 500 ms, status: the second status read crosses 6 s.
     delay_requests(&svc, 2_400, None);
     let r = run(&svc, "stop", &input(&svc, "Stop", json!({})));
     assert_quiet(&r);
     assert!(r.elapsed < Duration::from_secs(10), "took {:?}", r.elapsed);
     delay_requests(&svc, 0, None);
+    assert_eq!(session(&svc, SESSION)["turn"], "idle");
+}
+
+#[test]
+fn hook_sends_its_path() {
+    let svc = Service::start();
+    let path = "/opt/test-tools/bin:/usr/bin:/bin";
+    let mut cmd = hook_cmd(&svc, "user-prompt-submit");
+    cmd.env("PATH", path);
+    let r = run_with(
+        cmd,
+        &input(&svc, "UserPromptSubmit", json!({"prompt": "hi"})).to_string(),
+    );
+    assert_quiet(&r);
+    let stored: Option<String> = common::db(&svc.home)
+        .query_row(
+            "SELECT path_env FROM sessions WHERE id = ?1",
+            [SESSION],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stored.as_deref(), Some(path));
+}
+
+/// Opens a run with no answers for `session` through the test hook;
+/// returns its id.
+#[cfg(debug_assertions)]
+fn open_run(svc: &Service, session: &str) -> String {
+    let reply = svc.post("/test-hooks/open-run", &json!({"session": session}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    reply.body["run"].as_str().unwrap().to_owned()
+}
+
+/// Closes `run` through the test hook.
+#[cfg(debug_assertions)]
+fn close_run(svc: &Service, run: &str) {
+    let reply = svc.post("/test-hooks/close-run", &json!({"run": run}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+}
+
+/// Turns the unattended setting on or off through the test hook.
+#[cfg(debug_assertions)]
+fn set_unattended(svc: &Service, on: bool) {
+    let reply = svc.post("/test-hooks/set-unattended", &json!({"on": on}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body["on"], on, "{}", reply.body);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn session_start_is_quiet_during_run() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    let run_id = open_run(&svc, SESSION);
+    assert_eq!(session(&svc, SESSION)["run_open"], true);
+    let r = run(
+        &svc,
+        "session-start",
+        &input(&svc, "SessionStart", json!({"source": "resume"})),
+    );
+    assert_quiet(&r);
+    assert_eq!(status_of(&svc, &id), "held");
+    assert!(session(&svc, SESSION)["last_hook_ms"].is_i64());
+
+    // Once the run is closed, a start names the held answer again.
+    close_run(&svc, &run_id);
+    assert_eq!(session(&svc, SESSION)["run_open"], false);
+    let r = run(
+        &svc,
+        "session-start",
+        &input(&svc, "SessionStart", json!({"source": "resume"})),
+    );
+    let text = context(&r, "SessionStart");
+    assert!(text.contains("1 answer"), "{text}");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn stop_during_run_delivers_without_wait_line() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    set_unattended(&svc, true);
+    let reply = svc.post(
+        "/pages",
+        &json!({"id": "p1", "page_type": "checks", "title": "A Page", "data": {},
+                "unattended_requested": true, "session": SESSION,
+                "folder": "/work/project", "config_dir": "/work/config"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let cookie = svc.pair_browser();
+    let id = svc.person_message(&cookie, "p1", 1, "c1");
+    open_run(&svc, SESSION);
+    let r = run(
+        &svc,
+        "stop",
+        &input(&svc, "Stop", json!({"stop_hook_active": false})),
+    );
+    let v = printed(&r);
+    assert_eq!(v["decision"], "block", "{v}");
+    let reason = v["reason"].as_str().unwrap();
+    let lines: Vec<&str> = reason.lines().collect();
+    assert_eq!(lines.len(), 2, "{reason}");
+    assert_eq!(lines[0], FIRST_LINE_ONE);
+    assert_eq!(answer_lines(reason)[0]["id"], id.as_str());
+    assert!(!reason.contains("agent-office wait"), "{reason}");
+    assert!(!reason.contains("background"), "{reason}");
+    assert_eq!(status_of(&svc, &id), "taken");
+    assert_eq!(session(&svc, SESSION)["turn"], "busy");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn stop_never_nudges_during_run() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    svc.publish("p1", SESSION);
+    record(&svc, SESSION, "user_prompt_submit");
+    open_run(&svc, SESSION);
+    // A session has at most one open run.
+    let reply = svc.post("/test-hooks/open-run", &json!({"session": SESSION}));
+    assert_eq!(reply.status, 409, "{}", reply.body);
+    assert_eq!(reply.body["code"], "run_open");
+    let status = session(&svc, SESSION);
+    assert_eq!(status["owns_pages"], true);
+    assert_eq!(status["waiting"], false);
+    let r = run(&svc, "stop", &input(&svc, "Stop", json!({})));
+    assert_quiet(&r);
     assert_eq!(session(&svc, SESSION)["turn"], "idle");
 }

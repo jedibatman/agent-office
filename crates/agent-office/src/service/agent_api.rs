@@ -145,6 +145,9 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
     let router = if state.store.hooks_enabled() {
         router
             .route("/test-hooks/hold-store", post(hold_store))
+            .route("/test-hooks/open-run", post(open_run))
+            .route("/test-hooks/close-run", post(close_run))
+            .route("/test-hooks/set-unattended", post(set_unattended))
             .route(
                 "/test-hooks/fail-next-store-call",
                 post(fail_next_store_call),
@@ -615,6 +618,10 @@ struct HookRequest {
     event: String,
     #[serde(default)]
     source: Option<String>,
+    /// The hook process's `PATH`; the store keeps it only when it is at
+    /// most 16 KiB.
+    #[serde(default)]
+    path: Option<String>,
 }
 
 /// Records a hook event. Replies 204 with no body.
@@ -635,8 +642,7 @@ async fn session_hook(
                 &req.config_dir,
                 event,
                 req.source.as_deref(),
-                // Group 3 accepts `path` on this route.
-                None,
+                req.path.as_deref(),
                 now_ms(),
             )
         })
@@ -826,4 +832,75 @@ async fn delay_requests(
 async fn fail_next_store_call(State(app): State<AppState>) -> Json<Value> {
     app.store.fail_next();
     Json(json!({"ok": true}))
+}
+
+#[cfg(debug_assertions)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpenRunRequest {
+    session: String,
+}
+
+/// Opens a run with no answers for the session, so tests can see how
+/// hooks behave inside one: `{run}`, or 409 `run_open` if it has one.
+#[cfg(debug_assertions)]
+async fn open_run(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    const ROUTE: &str = "open_run";
+    let req: OpenRunRequest = parse_body(ROUTE, body)?;
+    let fail = |e| ApiError::new(ROUTE, e);
+    let session = SessionId::parse(&req.session).map_err(fail)?;
+    let run = app
+        .store
+        .call(move |s| s.open_bare_run(&session, now_ms()))
+        .await
+        .map_err(fail)?;
+    Ok(Json(json!({"run": run})))
+}
+
+#[cfg(debug_assertions)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CloseRunRequest {
+    run: ao_core::RunId,
+}
+
+/// Closes a run with outcome `done`; 404 for an unknown run.
+#[cfg(debug_assertions)]
+async fn close_run(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    const ROUTE: &str = "close_run";
+    let req: CloseRunRequest = parse_body(ROUTE, body)?;
+    app.store
+        .call(move |s| s.close_run(&req.run, None, ao_core::RunOutcome::Done, now_ms()))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e))?;
+    Ok(Json(json!({"ok": true})))
+}
+
+#[cfg(debug_assertions)]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SetUnattendedRequest {
+    on: bool,
+}
+
+/// Turns the unattended setting on or off without the dialog; replies
+/// with the setting.
+#[cfg(debug_assertions)]
+async fn set_unattended(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<ao_core::UnattendedSetting> {
+    const ROUTE: &str = "set_unattended";
+    let req: SetUnattendedRequest = parse_body(ROUTE, body)?;
+    app.store
+        .call(move |s| s.set_unattended(req.on, now_ms()))
+        .await
+        .map(Json)
+        .map_err(|e| ApiError::new(ROUTE, e))
 }

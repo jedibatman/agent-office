@@ -1032,9 +1032,22 @@ fn session_routes_over_socket() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_millis() as i64;
-    let reply = hook(&svc, SESSION, "session_start");
+    let reply = svc.post(
+        "/sessions/hook",
+        &json!({"session": SESSION, "folder": "/work/project",
+                "config_dir": "/work/config", "event": "session_start",
+                "path": "/usr/bin:/bin"}),
+    );
     assert_eq!(reply.status, 204, "{}", reply.body);
     assert_eq!(reply.body, Value::Null);
+    let path_env: Option<String> = db(&svc.home)
+        .query_row(
+            "SELECT path_env FROM sessions WHERE id = ?1",
+            [SESSION],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(path_env.as_deref(), Some("/usr/bin:/bin"));
     let reply = svc.get(&format!("/sessions/{SESSION}"));
     assert_eq!(reply.status, 200, "{}", reply.body);
     let last_hook_ms = reply.body["last_hook_ms"].as_i64().unwrap();
@@ -1505,6 +1518,13 @@ fn test_hooks_are_off_in_release_builds() {
     let reply = svc.post("/test-hooks/hold-store", &json!({"ms": 5000}));
     assert_eq!(reply.status, 404);
     let reply = svc.post("/test-hooks/fail-next-store-call", &json!({}));
+    assert_eq!(reply.status, 404);
+    // Nothing turns the unattended setting on without the dialog.
+    let reply = svc.post("/test-hooks/set-unattended", &json!({"on": true}));
+    assert_eq!(reply.status, 404);
+    let reply = svc.post("/test-hooks/open-run", &json!({"session": SESSION}));
+    assert_eq!(reply.status, 404);
+    let reply = svc.post("/test-hooks/close-run", &json!({"run": "r"}));
     assert_eq!(reply.status, 404);
     let started = Instant::now();
     assert_eq!(svc.get("/pages").status, 200);
