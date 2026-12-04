@@ -199,7 +199,7 @@ Stop SHALL be offered for a page while its owner session has an open run, and SH
 
 #### Scenario: Stop before the process starts (`stop_before_spawn_never_starts_the_process`)
 - **WHEN** Stop is pressed after a run is opened but before its process is spawned (held there by a test hook)
-- **THEN** no `claude` process is started, the run's outcome is `stopped`, and its answers are SetAside with reason `stopped`
+- **THEN** no `claude` process is started, the run's outcome is `stopped`, its answers are SetAside with reason `stopped`, and every page the session owns has `last_stop_ms` set
 
 #### Scenario: Held answers made before Stop (`stop_sets_aside_held_answers_made_before`)
 - **WHEN** the session has a Held answer on another of its pages, made before Stop
