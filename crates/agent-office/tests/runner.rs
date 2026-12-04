@@ -693,16 +693,24 @@ fn default_config_dir_run_gets_no_config_var_and_fallback_path() {
 }
 
 #[test]
-fn republish_with_request_starts_a_run() {
+fn republish_with_request_counts_only_answers_on_it() {
     let rig = Rig::new(&[]);
     rig.mode("exit0");
     rig.publish("late", "Late", false);
-    rig.answer_on("late", "c1");
+    let early = rig.answer_on("late", "c1");
     // Long enough for the answer to settle and be passed over.
     thread::sleep(Duration::from_millis(500));
     assert!(rig.runs().is_empty());
+    // Version 2 asks; the answer on version 1 was made without the mark,
+    // so it still starts nothing (branch review, 12/4/2026).
     rig.publish("late", "Late", true);
+    thread::sleep(Duration::from_millis(500));
+    assert!(rig.runs().is_empty());
+    let seen = rig.svc.person_message(&rig.cookie, "late", 2, "c2");
     rig.wait_started(1, START);
+    let run = rig.wait_closed(1, CLOSE);
+    assert_eq!(run.answers, [seen]);
+    assert_eq!(rig.status(&early).0, "held");
 }
 
 #[test]

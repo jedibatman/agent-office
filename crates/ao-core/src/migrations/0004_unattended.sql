@@ -20,3 +20,9 @@ ALTER TABLE sessions ADD COLUMN path_env TEXT;
 ALTER TABLE runs ADD COLUMN pid INTEGER;
 
 CREATE INDEX runs_by_session_started ON runs (session_id, started_ms);
+
+-- Requests made under M3's rules don't count: they were made before the
+-- page showed the person an "Unattended reopen requested" mark, and before
+-- a request applied only to the version that made it. An agent that still
+-- wants one asks again on its next publish.
+UPDATE pages SET unattended_requested_version = NULL;

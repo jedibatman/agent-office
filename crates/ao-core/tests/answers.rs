@@ -1727,10 +1727,11 @@ fn open_run_filters_claim_to_confirmed_person_made_answers() {
         id
     };
     let pass_ok = at("ok", 2, STOPPED + 1, true);
-    // A message on an older version of an eligible page passes.
-    let pass_ok_old_version = at("ok", 1, STOPPED + 5, true);
     let pass_nostop = at("nostop", 1, ON + 1, true);
     let blocked = [
+        // On an older version of an eligible page: the person didn't see
+        // the request when answering (branch review, 12/4/2026).
+        at("ok", 1, STOPPED + 5, true),
         at("ok", 2, STOPPED + 2, false),   // agent-made
         at("ok", 2, ON - 1, true),         // before turn-on
         at("ok", 2, ON, true),             // at turn-on, not after
@@ -1760,7 +1761,7 @@ fn open_run_filters_claim_to_confirmed_person_made_answers() {
     let first = h.claim_ids(SESSION_A, 1, NOW);
     assert_eq!(first, vec![pass_ok]);
     let rest = h.claim_ids(SESSION_A, 100, NOW);
-    assert_eq!(rest, vec![pass_ok_old_version, pass_nostop, pass_answer]);
+    assert_eq!(rest, vec![pass_nostop, pass_answer]);
     assert!(h.claim_ids(SESSION_A, 100, NOW).is_empty());
 
     // Everything else stays Held, untouched.

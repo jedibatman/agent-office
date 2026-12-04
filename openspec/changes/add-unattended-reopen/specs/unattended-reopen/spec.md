@@ -44,7 +44,7 @@ A page SHALL be eligible for unattended reopen only while its current version wa
 - **THEN** it reads `unattended_requested: false` and its answers never start a run
 
 ### Requirement: What Can Start a Run
-A run SHALL be started only for Held answers that pass the eligibility predicate: the page is eligible, the answer is person-made, it was made after the setting's `on_ms`, and after the page's last Stop. The setting SHALL be on, and the session SHALL have reported at least one hook.
+A run SHALL be started only for Held answers that pass the eligibility predicate: the page is eligible, the answer was made on its current (requested) version, by a person, after the setting's `on_ms`, and after the page's last Stop. The setting SHALL be on, and the session SHALL have reported at least one hook.
 
 #### Scenario: Agent-made answer (`agent_made_answer_never_starts_a_run`)
 - **WHEN** an agent-made answer is held on an eligible page of a closed session with the setting on
@@ -57,6 +57,10 @@ A run SHALL be started only for Held answers that pass the eligibility predicate
 #### Scenario: Made before Stop (`answer_made_before_stop_never_starts_a_run`)
 - **WHEN** a person-made answer on an eligible page was made before the session's last Stop
 - **THEN** no run starts for it
+
+#### Scenario: Made on a version that didn't ask (`answer_on_unrequested_version_stays_out_after_republish`)
+- **WHEN** a person answers version 1 of a page that didn't request reopen, and the agent then publishes version 2 with the request
+- **THEN** no run starts for that answer and an open run's hooks can't claim it; an answer on version 2 starts one
 
 #### Scenario: Setting off (`setting_off_never_starts_a_run`)
 - **WHEN** an eligible person-made answer is held for a closed session and the setting is off

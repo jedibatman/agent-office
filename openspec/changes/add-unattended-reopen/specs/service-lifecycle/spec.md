@@ -19,7 +19,7 @@ The service SHALL own the only SQLite connection, in WAL mode with a busy timeou
 
 #### Scenario: Upgrade from version 3 (`migration_0004_adds_unattended_setting`)
 - **WHEN** a version-3 database holding a page with an unattended request and a closed run is opened
-- **THEN** the schema version is 4, the setting reads off, the page and run read back unchanged apart from the dropped confirmation columns, and the run's `pid` is NULL
+- **THEN** the schema version is 4, the setting reads off, the page and run read back unchanged apart from the dropped confirmation columns and the page's cleared unattended request, and the run's `pid` is NULL
 
 #### Scenario: WAL and busy timeout (`open_uses_wal_and_busy_timeout`)
 - **WHEN** the database is opened

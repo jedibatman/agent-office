@@ -72,7 +72,8 @@ pub(crate) enum Fenced {
 
 /// The eligibility predicate for answer `a` on page `p`, with `u` the
 /// unattended setting row: the page's current version carries the request,
-/// a person made the answer, after the setting's on time and after the
+/// the answer was made on that version (so the person saw the mark when
+/// they answered), by a person, after the setting's on time and after the
 /// page's last Stop. A missing on time fails it. It doesn't read whether the
 /// setting is on now: that gates only the start of a run.
 ///
@@ -82,6 +83,7 @@ pub(crate) enum Fenced {
 macro_rules! eligible_sql {
     () => {
         "(p.unattended_requested_version = p.current_version
+          AND a.version = p.current_version
           AND a.made_by_person = 1
           AND u.on_ms IS NOT NULL
           AND a.made_ms > u.on_ms

@@ -48,7 +48,7 @@ Off by default. When it's on, the service can reopen a Claude Code session that 
 
 **Turning it on.** Open Settings from the header and press Turn On. A macOS dialog asks you to confirm; only its Turn On button switches the setting on, and it gives up after 60 seconds. Turning it off needs no confirm. Off stops new runs but doesn't end one already going.
 
-**What starts a run.** An answer, message or comment you make in the browser after turning the setting on, on a page whose current version the agent published with `--request-unattended`. Agents are told to ask for that only where no answer leads to an outside write. Answers made by agents, answers on pages that didn't ask, and answers made before the setting went on never start a run. The session must have run the plugin's hooks before, must have ended its process (a session still open, in a terminal or the app, gets answers through its hooks and `wait` instead), and its transcript must have been quiet for 20 seconds.
+**What starts a run.** An answer, message or comment you make in the browser after turning the setting on, on the current version of a page the agent published with `--request-unattended`. Something you sent on an earlier version doesn't count, even if a later version asks: that version didn't show you the request. Agents are told to ask for that only where no answer leads to an outside write. Answers made by agents, answers on pages that didn't ask, and answers made before the setting went on never start a run. The session must have run the plugin's hooks before, must have ended its process (a session still open, in a terminal or the app, gets answers through its hooks and `wait` instead), and its transcript must have been quiet for 20 seconds.
 
 **What a run may do.** The run is `claude --resume <session> --print --permission-mode dontAsk --allowedTools "Bash(agent-office:*)"`, started in the session's project folder with the `PATH` its hooks reported. It can use the `agent-office` CLI and whatever your Claude Code allow rules already permit; anything that would need your approval is refused, never asked. Its first message tells it to do what the answers ask, show the result on the page, leave outside writes (pushes, pull requests, work items, chat, cloud changes) for you, and end its turn. That is an instruction, not a lock: your allow rules are the real limit.
 
@@ -94,7 +94,7 @@ An older build also refuses the M3 database (schema version 2); see the rollback
 
 ## Going Back Before M4
 
-M4 (unattended reopen and notifications) moves the database to schema version 4, which older builds refuse. Before installing M4, stop the service and back the database up through SQLite:
+M4 (unattended reopen and notifications) moves the database to schema version 4, which older builds refuse. The upgrade also clears any unattended request a page carried from before M4, since you were never shown it; agents ask again on their next publish. Before installing M4, stop the service and back the database up through SQLite:
 
 ```sh
 agent-office service uninstall

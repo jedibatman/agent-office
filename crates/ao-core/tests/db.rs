@@ -514,7 +514,11 @@ fn migration_0004_adds_unattended_setting() {
 
     let conn = ao_core::open(&path).unwrap();
     assert_eq!(user_version(&conn), 4);
-    assert_eq!(read_page(&conn), page_before);
+    // A request made under M3's rules no longer counts: the person never
+    // saw the mark M4 shows.
+    let mut page_after = page_before;
+    page_after.6 = None;
+    assert_eq!(read_page(&conn), page_after);
     assert_eq!(read_run(&conn), run_before);
     let pid: Option<i64> = conn
         .query_row("SELECT pid FROM runs WHERE id = 'r1'", [], |r| r.get(0))

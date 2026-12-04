@@ -812,3 +812,28 @@ fn stopped_run_claims_nothing_more() {
         .unwrap();
     assert_eq!(h.candidates(), [SESSION_A]);
 }
+
+#[test]
+fn answer_on_unrequested_version_stays_out_after_republish() {
+    let h = Home::new();
+    h.hook(SESSION_A);
+    h.store.set_unattended(true, ON).unwrap();
+    // Version 1 never asked: the person saw no mark when answering it.
+    h.publish("p", SESSION_A, false);
+    let early = h.answer("p", 1, ON + 1_000, true);
+    // The agent republishes with the request.
+    assert_eq!(h.publish("p", SESSION_A, true), 2);
+    h.assert_no_run(SESSION_A);
+    assert_eq!(h.status(early), AnswerStatus::Held);
+    // An open run's hooks can't take it either.
+    let run = h.store.open_bare_run(&sid(SESSION_A), NOW).unwrap();
+    assert!(h.store.claim(&sid(SESSION_A), 8, NOW).unwrap().is_empty());
+    h.store
+        .close_run(&run, None, RunOutcome::Done, NOW + 1)
+        .unwrap();
+    // An answer on the requested version counts.
+    let seen = h.answer("p", 2, ON + 2_000, true);
+    let opened = h.open(SESSION_A, NOW + GAP).unwrap();
+    assert_eq!(ids(&opened), [seen]);
+    assert_eq!(h.status(early), AnswerStatus::Held);
+}
