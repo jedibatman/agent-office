@@ -51,9 +51,11 @@ export function fingerprints(data: PageData, title?: string): Record<string, str
   return prints
 }
 
-/** Nothing staged yet, on `version` of a page with `data` and `title`. */
-export function fresh(data: PageData, version: number, title?: string): Staged {
-  return { version, prints: fingerprints(data, title), values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
+/** Nothing staged yet, on `version` of a page with `data` and `title`, created at `created`. */
+export function fresh(data: PageData, version: number, title?: string, created?: number): Staged {
+  const s: Staged = { version, prints: fingerprints(data, title), values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
+  if (created !== undefined) s.created = created
+  return s
 }
 
 /** Whether anything is staged: a pick, Other, a note, a verdict or an edit. */
@@ -92,8 +94,8 @@ const isStrings = (v: unknown): v is Record<string, string> =>
 const isEdits = (v: unknown): v is Record<string, { text: string; base: string }> =>
   isObject(v) && Object.values(v).every((e) => isObject(e) && typeof e.text === 'string' && typeof e.base === 'string')
 
-/** What was staged on a page in this browser, if anything readable was saved. */
-export function loadStaged(pageId: string): Staged | undefined {
+/** What is stored for a page, if anything readable, whichever page it was made on. */
+function readStaged(pageId: string): Staged | undefined {
   let saved: unknown
   try {
     saved = JSON.parse(localStorage.getItem(stagedKey(pageId)) ?? 'null')
@@ -106,8 +108,24 @@ export function loadStaged(pageId: string): Staged | undefined {
     return undefined
   }
   if (!isEdits(drafts)) return undefined
+  if (saved.created !== undefined && typeof saved.created !== 'number') return undefined
   const kept: Staged = { version: saved.version, prints, values, other, notes, verdicts, drafts }
+  if (typeof saved.created === 'number') kept.created = saved.created
   if (typeof saved.sending === 'string') kept.sending = saved.sending
+  return kept
+}
+
+/**
+ * What was staged in this browser on the page created at `created`, if
+ * anything readable was saved. Work from an earlier page with the same id
+ * (deleted, then published again) is not this page's and is not returned:
+ * a tab that sees the page gone, or starts this page afresh, clears it, and
+ * otherwise the next save replaces it. Work saved without a creation time
+ * counts as this page's.
+ */
+export function loadStaged(pageId: string, created: number): Staged | undefined {
+  const kept = readStaged(pageId)
+  if (kept?.created !== undefined && kept.created !== created) return undefined
   return kept
 }
 
@@ -122,7 +140,7 @@ export function saveStaged(pageId: string, s: Staged): void {
 
 /** Lets go of `clientId` in the page's stored staged work: its answer was refused. */
 export function releaseClientId(pageId: string, clientId: string): void {
-  const kept = loadStaged(pageId)
+  const kept = readStaged(pageId)
   if (kept?.sending === clientId) saveStaged(pageId, notSending(kept))
 }
 

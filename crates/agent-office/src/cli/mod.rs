@@ -1,5 +1,6 @@
-//! The agent commands: `publish`, `state`, `answer`, `take`, `wait`,
-//! `answers`, `open` and `hook`; the `service` commands live in [`service`].
+//! The agent commands: `publish`, `state`, `delete`, `answer`, `take`,
+//! `wait`, `answers`, `open` and `hook`; the `service` commands live in
+//! [`service`].
 //!
 //! Every command writes JSON lines with snake_case fields on stdout and
 //! exits 0 on success, 1 on a service error (5xx), 2 on a usage error,
@@ -9,6 +10,7 @@
 
 pub mod answer;
 pub mod client;
+pub mod delete;
 pub mod hook;
 pub mod open;
 pub mod publish;
@@ -35,6 +37,9 @@ pub enum AgentCommand {
     Publish(publish::PublishArgs),
     /// Apply a JSON merge patch to a page's live state.
     State(state::StateArgs),
+    /// Delete one of the session's pages; refused while it has answers
+    /// not yet taken.
+    Delete(delete::DeleteArgs),
     /// Submit an answer, message or comment to a page (never person-made).
     Answer(answer::AnswerArgs),
     /// Take the session's held answers: print them, then mark them taken.
@@ -167,6 +172,7 @@ async fn dispatch(command: AgentCommand) -> Result<(), CliError> {
     match command {
         AgentCommand::Publish(args) => publish::run(args, &client).await,
         AgentCommand::State(args) => state::run(args, &client).await,
+        AgentCommand::Delete(args) => delete::run(args, &client).await,
         AgentCommand::Answer(args) => answer::run(args, &client).await,
         AgentCommand::Take(args) => take::run(args, &client).await,
         AgentCommand::Wait(args) => wait::run(args, &client).await,

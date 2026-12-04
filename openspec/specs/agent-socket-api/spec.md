@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The owner-only Unix socket that agents, hooks and the CLI use to publish pages, patch state, submit and take answers, and follow change events, plus the loopback health route.
+The owner-only Unix socket that agents, hooks and the CLI use to publish and delete pages, patch state, submit and take answers, and follow change events, plus the loopback health route.
 
 ## Requirements
 
@@ -36,7 +36,7 @@ The socket file SHALL be mode 0600, inside the home directory, which SHALL be mo
 - **THEN** the socket is mode 0600, the home is mode 0700, and `socket-token` and `service.json` are mode 0600
 
 ### Requirement: Socket Routes
-The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /pages`, `GET /pages/{id}`, `PATCH /pages/{id}/state?if_revision=`, `POST /answers`, `POST /answers/claim`, `/renew`, `/ack`, `/release`, `GET /answers/held?session=` (returns `{count, pages: [id]}`), `POST /pair-codes` (returns `{code, expires_ms}`, see `browser-access`), `GET /events` (SSE of envelopes) and `GET /ping`.
+The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /pages`, `GET /pages/{id}`, `DELETE /pages/{id}`, `PATCH /pages/{id}/state?if_revision=`, `POST /answers`, `POST /answers/claim`, `/renew`, `/ack`, `/release`, `GET /answers/held?session=` (returns `{count, pages: [id]}`), `POST /pair-codes` (returns `{code, expires_ms}`, see `browser-access`), `GET /events` (SSE of envelopes) and `GET /ping`.
 
 #### Scenario: Publish then read (`publish_then_get_over_socket`)
 - **WHEN** an agent posts a page to `POST /pages` and then reads `GET /pages/{id}`
@@ -80,7 +80,7 @@ The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /
 Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowercase code and `detail` never contains page data. A data path in `detail` SHALL be cut to 200 characters. A body nested past the depth limit SHALL get `TooLarge{what:"depth"}` before it is parsed.
 
 #### Scenario: Stable error codes (`error_codes_are_stable`)
-- **WHEN** each error variant (`NotFound`, `Exists`, `TooLarge`, `InvalidData`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `VersionGone`, `LeaseLost`, `BadTransition`, `RunOpen`, `SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) is mapped
+- **WHEN** each error variant (`NotFound`, `Exists`, `TooLarge`, `InvalidData`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `VersionGone`, `LeaseLost`, `BadTransition`, `RunOpen`, `NotOwner`, `Protected`, `AnswersPending`, `SocketPathTooLong`, `AlreadyRunning`, `Io`, `Db`) is mapped
 - **THEN** each maps to a fixed lowercase code string
 
 #### Scenario: Deep body (`deep_json_is_too_large_over_socket`)
@@ -88,7 +88,7 @@ Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowerca
 - **THEN** it gets 413 `too_large` with detail `too_large: depth`, while data at exactly 32 levels still passes the depth check
 
 #### Scenario: Undecodable page id (`undecodable_page_id_is_json_invalid_data`)
-- **WHEN** `GET /pages/%FF` or `PATCH /pages/%FF/state` is requested
+- **WHEN** `GET /pages/%FF`, `DELETE /pages/%FF` or `PATCH /pages/%FF/state` is requested
 - **THEN** it gets 422 with `{"code": "invalid_data", "detail": "invalid_data: id"}`
 
 #### Scenario: Long path in detail (`long_path_in_detail_is_capped`)
@@ -100,7 +100,7 @@ Errors SHALL be JSON `{code, detail}`, where `code` is the error's fixed lowerca
 - **THEN** it gets 404 with `{code, detail}` carrying the `NotFound` code
 
 ### Requirement: Error to HTTP Status
-Errors SHALL map to HTTP status: `NotFound` 404; `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone` and `RunOpen` 409; `TooLarge` 413; `InvalidData` 422; all others 500. Authentication failures SHALL be 401.
+Errors SHALL map to HTTP status: `NotFound` 404; `Exists`, `StaleVersion`, `RevisionMismatch`, `ClientIdReused`, `LeaseLost`, `BadTransition`, `VersionGone`, `RunOpen`, `NotOwner`, `Protected` and `AnswersPending` 409; `TooLarge` 413; `InvalidData` 422; all others 500. Authentication failures SHALL be 401.
 
 #### Scenario: Status per error (`error_codes_map_to_http_status`)
 - **WHEN** a request fails with each error variant in turn
@@ -152,3 +152,18 @@ The socket SHALL serve `POST /sessions/hook` (record a hook event, reply 204) an
 #### Scenario: Stream without a session (`events_without_session_counts_for_none`)
 - **WHEN** a client opens `GET /events` with no `session`
 - **THEN** no session's status reports `waiting: true` because of it
+
+### Requirement: Page Delete Route
+`DELETE /pages/{id}` with the body `{session, force?}` SHALL delete the page for that session under the `page-store` and `answers` rules, reply `{id, last_version}`, and log one INFO line with the route and page id. A bad `session` SHALL get 422 `invalid_data` naming `session`, and an unknown body field SHALL be refused as `invalid_data`. A socket delete SHALL never discard a Held answer.
+
+#### Scenario: Delete then read (`delete_page_over_socket`)
+- **WHEN** the owning session deletes a page over the socket and then reads `GET /pages/{id}`
+- **THEN** the delete replies `{id, last_version}` and the read gets 404 `not_found`
+
+#### Scenario: Refusals over the socket (`delete_refusals_over_socket`)
+- **WHEN** a socket delete comes from another session, targets a work page without `force`, targets a page with a Held answer, carries `session: "--x"`, or carries an unknown body field
+- **THEN** they get 409 `not_owner`, 409 `protected`, 409 `answers_pending` with detail `answers_pending: held=1 claimed=0`, 422 `invalid_data` naming `session`, and 422 `invalid_data`
+
+#### Scenario: Delete logs ids only (`delete_logs_ids_and_codes_only`)
+- **WHEN** a page is deleted and another delete is refused
+- **THEN** the log names the route and page id for the delete and the route, page id and code for the refusal, and holds no title or data

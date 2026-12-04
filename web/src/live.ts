@@ -252,7 +252,9 @@ export function createLive(source: Source, request: Request) {
       page.value = undefined
       newestVersion.value = 0
       error.value = undefined
-      const mine = (e: Event) => (e.type === 'page_changed' || e.type === 'answer_changed') && e.page === pageId
+      // A delete reads the page again too: the 404 that follows shows it gone.
+      const mine = (e: Event) =>
+        (e.type === 'page_changed' || e.type === 'answer_changed' || e.type === 'page_deleted') && e.page === pageId
       tracker = track<PageWithAnswers>({
         load: () => request<PageWithAnswers>('GET', `/api/pages/${encodeURIComponent(pageId)}`),
         relevant: mine,

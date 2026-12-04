@@ -55,7 +55,7 @@ fn rows<T, P: rusqlite::Params>(
 fn open_creates_schema_v1() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 2);
+    assert_eq!(user_version(&conn), 3);
 
     const T: &str = "TEXT";
     const I: &str = "INTEGER";
@@ -151,6 +151,14 @@ fn open_creates_schema_v1() {
                 ("code_hash", T, true, 1),
                 ("expires_ms", I, true, 0),
                 ("used_ms", I, false, 0),
+            ],
+        ),
+        (
+            "deleted_pages",
+            &[
+                ("id", T, true, 1),
+                ("last_version", I, true, 0),
+                ("deleted_ms", I, true, 0),
             ],
         ),
     ];
@@ -301,8 +309,9 @@ fn open_is_idempotent() {
         schema_sql(&conn)
     };
 
+    assert!(before.iter().any(|(name, _)| name == "deleted_pages"));
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 2);
+    assert_eq!(user_version(&conn), 3);
     assert_eq!(schema_sql(&conn), before);
     let n: i64 = conn
         .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
@@ -329,7 +338,7 @@ fn migration_0002_adds_turn_columns() {
     }
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 2);
+    assert_eq!(user_version(&conn), 3);
     let row: (String, String, i64, i64, String, Option<i64>) = conn
         .query_row(
             "SELECT folder, config_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms \
@@ -356,6 +365,63 @@ fn migration_0002_adds_turn_columns() {
         conn.execute("UPDATE sessions SET turn = 'done' WHERE id = 's1'", [])
             .is_err()
     );
+}
+
+#[test]
+fn migration_0003_adds_deleted_pages() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    let page_sql = "SELECT id, type, title, session_id, current_version, created_ms FROM pages";
+    let read_page = |conn: &Connection| -> (String, String, String, String, i64, i64) {
+        conn.query_row(page_sql, [], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        })
+        .unwrap()
+    };
+    let before = {
+        // A version-2 database as M3 left it, holding one page.
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(include_str!("../src/migrations/0001_init.sql"))
+            .unwrap();
+        conn.execute_batch(include_str!("../src/migrations/0002_session_turns.sql"))
+            .unwrap();
+        conn.pragma_update(None, "user_version", 2).unwrap();
+        conn.execute_batch(
+            "INSERT INTO pages (id, type, title, session_id, current_version, created_ms) \
+             VALUES ('p1', 'options', 'A Page', 's1', 4, 7); \
+             INSERT INTO page_state (page_id, state_json, revision) VALUES ('p1', '{}', 1); \
+             INSERT INTO page_versions (page_id, version, data_json, created_ms) \
+             VALUES ('p1', 4, '{}', 7);",
+        )
+        .unwrap();
+        read_page(&conn)
+    };
+
+    let conn = ao_core::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 3);
+    assert_eq!(read_page(&conn), before);
+    let n: i64 = conn
+        .query_row("SELECT count(*) FROM deleted_pages", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(n, 0);
+
+    // The id follows the page id rule, and the last version is 1 or more.
+    let insert = "INSERT INTO deleted_pages (id, last_version, deleted_ms) VALUES (?1, ?2, 1)";
+    conn.execute(insert, rusqlite::params!["p1", 4]).unwrap();
+    for (id, version) in [("Bad_Id", 1), ("", 1), ("p2", 0)] {
+        assert!(
+            conn.execute(insert, rusqlite::params![id, version])
+                .is_err(),
+            "{id:?} {version}"
+        );
+    }
 }
 
 #[test]
@@ -392,6 +458,12 @@ fn sample_of_every_variant() -> Vec<Error> {
             op: "set_aside",
         },
         Error::RunOpen,
+        Error::NotOwner,
+        Error::Protected,
+        Error::AnswersPending {
+            held: 2,
+            claimed: 1,
+        },
         Error::SocketPathTooLong { len: 120, max: 103 },
         Error::AlreadyRunning,
         Error::Io(std::io::Error::other("x")),
@@ -410,13 +482,16 @@ fn sample_of_every_variant() -> Vec<Error> {
             | Error::LeaseLost
             | Error::BadTransition { .. }
             | Error::RunOpen
+            | Error::NotOwner
+            | Error::Protected
+            | Error::AnswersPending { .. }
             | Error::SocketPathTooLong { .. }
             | Error::AlreadyRunning
             | Error::Io(_)
             | Error::Db(_) => {}
         }
     }
-    assert_eq!(all.len(), 15, "one sample per Error variant");
+    assert_eq!(all.len(), 18, "one sample per Error variant");
     all
 }
 
@@ -437,6 +512,9 @@ fn error_codes_are_stable() {
             "lease_lost",
             "bad_transition",
             "run_open",
+            "not_owner",
+            "protected",
+            "answers_pending",
             "socket_path_too_long",
             "already_running",
             "io",
@@ -449,4 +527,19 @@ fn error_codes_are_stable() {
             "{code} is not lowercase"
         );
     }
+
+    // The detail the routes send for the delete refusals.
+    let details: Vec<String> = sample_of_every_variant()
+        .iter()
+        .filter(|e| matches!(e.code(), "not_owner" | "protected" | "answers_pending"))
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        details,
+        [
+            "not_owner",
+            "protected",
+            "answers_pending: held=2 claimed=1"
+        ]
+    );
 }

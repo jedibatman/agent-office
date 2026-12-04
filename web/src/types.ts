@@ -59,6 +59,7 @@ export interface PageWithAnswers extends PageView {
 export type Event =
   | { type: 'page_changed'; page: string; version: number; revision: number; session: string }
   | { type: 'answer_changed'; answer: string; page: string; session: string; status: AnswerStatus }
+  | { type: 'page_deleted'; page: string; version: number; session: string }
   | { type: 'resync' }
 
 /** An event and its position: the service's `boot` and a `seq` counting up from 1. */
@@ -66,6 +67,13 @@ export interface Envelope {
   boot: string
   seq: number
   event: Event
+}
+
+/** `DELETE /api/pages/{id}`: the page is gone, with the Held answers it discarded. */
+export interface DeletedPage {
+  id: string
+  last_version: number
+  discarded: number
 }
 
 /** Every refusal's body. */

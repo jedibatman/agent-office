@@ -8,6 +8,12 @@ import type { DecisionsData, DraftData, OptionsData, PlanData } from '../pages/s
 export interface Staged {
   /** The version the choices were made on. */
   version: number
+  /**
+   * The page's `created_ms`: a page deleted and published again under the
+   * same id is another page, and gets none of this work. Absent in work
+   * saved before pages could be deleted.
+   */
+  created?: number
   /** Item key to the fingerprint of the item as shown. */
   prints: Record<string, string>
   /** `q:` key to the picked option id; `a:` key to the picked choice. */

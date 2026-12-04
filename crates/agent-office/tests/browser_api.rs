@@ -751,6 +751,7 @@ fn unknown_api_route_is_404_after_auth() {
         ("POST", "/api/pages"),
         ("GET", "/api/pages/p/answers"),
         ("POST", "/api/events"),
+        ("DELETE", "/api/pages"),
     ];
     for (method, path) in routes {
         let body = |o: &Opts| {
@@ -1138,4 +1139,149 @@ fn api_refused_submit_logs_no_content() {
     assert!(log.contains("invalid_data"), "{log}");
     assert!(!log.contains(TEXT), "{log}");
     assert!(!log.contains(&token), "{log}");
+}
+
+// ---- Deleting pages ----
+
+/// `DELETE /api/pages/<page>` with the session cookie and `body`.
+fn delete(port: u16, token: &str, page: &str, body: &Value) -> Raw {
+    send(
+        port,
+        "DELETE",
+        &format!("/api/pages/{page}"),
+        &Opts::new(port).cookie(token).json(body),
+    )
+}
+
+/// A message-kind submit with `client_id` and `text`.
+fn message(client_id: &str, text: &str) -> Value {
+    json!({"version": 1, "kind": "message", "client_id": client_id, "data": {"text": text}})
+}
+
+#[test]
+fn api_delete_page_as_person() {
+    let svc = Service::start();
+    let port = port(&svc);
+    // Owned by a session, not the person.
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let sent = submit(port, &token, "p", &message("c1", "hi"));
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    let mut events = Events::open_tcp(port, &token);
+    let reply = delete(port, &token, "p", &json!({"held_shown": 1}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(
+        reply.json(),
+        json!({"id": "p", "last_version": 1, "discarded": 1})
+    );
+    assert_eq!(
+        events.next().data["event"],
+        json!({"type": "page_deleted", "page": "p", "version": 1, "session": SESSION})
+    );
+    let gone = get(port, &token, "/api/pages/p");
+    assert_eq!(gone.status, 404);
+    assert_eq!(gone.json()["code"], "not_found");
+    assert_eq!(count(&svc, "answers"), 0);
+    // A work page needs no force from the person.
+    publish(&svc, "w", "work", json!({"summary": "s"}));
+    let reply = delete(port, &token, "w", &json!({"held_shown": 0}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(
+        reply.json(),
+        json!({"id": "w", "last_version": 1, "discarded": 0})
+    );
+}
+
+#[test]
+fn api_delete_with_stale_held_count_is_409() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let sent = submit(port, &token, "p", &message("c1", "hi"));
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    let reply = delete(port, &token, "p", &json!({"held_shown": 0}));
+    assert_eq!(reply.status, 409, "{}", reply.text());
+    assert_eq!(
+        reply.json(),
+        json!({"code": "answers_pending", "detail": "answers_pending: held=1 claimed=0"})
+    );
+    for (body, detail) in [
+        (json!({}), "invalid_data: body"),
+        (
+            json!({"held_shown": 1, "extra": true}),
+            "invalid_data: extra",
+        ),
+    ] {
+        let reply = delete(port, &token, "p", &body);
+        assert_eq!(reply.status, 422, "{body}: {}", reply.text());
+        assert_eq!(
+            reply.json(),
+            json!({"code": "invalid_data", "detail": detail}),
+            "{body}"
+        );
+    }
+    assert_eq!(get(port, &token, "/api/pages/p").status, 200);
+    assert_eq!(count(&svc, "answers"), 1);
+}
+
+#[test]
+fn api_delete_needs_cookie_header_and_origin() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let body = json!({"held_shown": 0});
+    let good = Opts::new(port).cookie(&token).json(&body);
+    let no_cookie = Opts::new(port).json(&body);
+    let mut no_header = good.clone();
+    no_header.custom = None;
+    let mut foreign = good.clone();
+    foreign.origin = Some("http://evil.example".into());
+    let mut no_origin = good.clone();
+    no_origin.origin = None;
+    for (what, opts, status) in [
+        ("no cookie", &no_cookie, 401),
+        ("no header", &no_header, 403),
+        ("foreign origin", &foreign, 403),
+        ("no origin", &no_origin, 403),
+    ] {
+        let reply = send(port, "DELETE", "/api/pages/p", opts);
+        assert_eq!(reply.status, status, "{what}: {}", reply.text());
+        assert_eq!(get(port, &token, "/api/pages/p").status, 200, "{what}");
+    }
+    // The same request with every guard met goes through.
+    let reply = send(port, "DELETE", "/api/pages/p", &good);
+    assert_eq!(reply.status, 200, "{}", reply.text());
+}
+
+#[test]
+fn api_delete_logs_ids_and_discard_count() {
+    const TITLE: &str = "Secret Title Nobody Logs";
+    const TEXT: &str = "secret-message-nobody-logs";
+    let svc = Service::start();
+    let port = port(&svc);
+    let reply = svc.post(
+        "/pages",
+        &json!({"id": "gone-page", "page_type": "checks", "title": TITLE, "data": {},
+                "session": SESSION, "folder": "/f", "config_dir": "/c"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let token = pair(&svc);
+    let sent = submit(port, &token, "gone-page", &message("c1", TEXT));
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    let reply = delete(port, &token, "gone-page", &json!({"held_shown": 1}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+
+    let log = svc.log();
+    let lines: Vec<&str> = log.lines().filter(|l| l.contains("page deleted")).collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    let line = lines[0];
+    assert!(line.contains("INFO"), "{line}");
+    assert!(line.contains("api_delete_page"), "{line}");
+    assert!(line.contains("gone-page"), "{line}");
+    assert!(line.contains("discarded=1"), "{line}");
+    for secret in [TITLE, TEXT, "Secret", token.as_str()] {
+        assert!(!log.contains(secret), "{secret} in the log: {log}");
+    }
 }

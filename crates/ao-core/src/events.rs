@@ -36,6 +36,13 @@ pub enum Event {
         session: SessionId,
         status: AnswerStatus,
     },
+    /// A page was deleted. `version` is its last version and `session` the
+    /// session that owned it. Answers removed with it send no event.
+    PageDeleted {
+        page: PageId,
+        version: u32,
+        session: SessionId,
+    },
     /// Sent only to a subscriber that fell behind: read a fresh snapshot.
     Resync,
 }

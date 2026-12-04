@@ -196,4 +196,12 @@ describe('carry-over', () => {
     expect(out.staged.drafts).toEqual({})
     expect(out.earlierEdits).toEqual({})
   })
+
+  it('carry_over_keeps_created', () => {
+    const v1 = options(q('db', 'Database', ['pg', 'my']))
+    const v2 = options(q('db', 'Database', ['pg', 'my', 'lite']))
+    // The page's creation time stays with the work, so a later version doesn't look like another page.
+    expect(carryOver(fresh(v1, 1, undefined, 42), v2, 2).staged.created).toBe(42)
+    expect(carryOver(fresh(v1, 1), v2, 2).staged.created).toBeUndefined()
+  })
 })

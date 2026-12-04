@@ -14,6 +14,7 @@ Six milestones, M0–M5. M0 (wake spike), M1 (core service), M2 (browser UI) and
 | M3 Claude Code plugin | [`add-claude-code-plugin`](../openspec/changes/archive/2026-12-04-add-claude-code-plugin/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M0, M1 |
 | M4 Unattended reopen, Stop and notifications | `add-unattended-reopen` | Not yet proposed (task plan due at start) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the unattended setting is in the UI); M3 (the run's own hooks) |
 | M5 Switch over | `switch-over` | Not yet proposed | M1–M4 |
+| Page deletion | [`add-page-delete`](../openspec/changes/archive/2026-12-04-add-page-delete/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M1, M2, M3 (same CLI, socket and schema files; the skill it edits) |
 
 Why each dependency: M2 builds on M1's shapes, catch-up rule and Waiting on You query. M3's task plan waits for M0's decision. M4's schema and claim filter are built in M1 (the filter is changed in M4, see below), its runner relies on M0's S0.6 finding about resuming app-owned sessions, its unattended setting is turned on in the M2 UI, and it guards against the run's own M3 hooks. M5 comes last.
 
@@ -113,6 +114,10 @@ The schema for this milestone already exists (M1 Task 1).
   - Stop ends the run.
   - `reopen_run_does_not_redeliver_its_own_answers`.
   - `unattended_run_hooks_cannot_take_unconfirmed_page_answers`.
+
+## Page Deletion
+
+Not a numbered milestone: the owner asked on 12/4/2026 that every task clean up the pages it publishes, and agent-office could only close a page. The plan, decisions and acceptance are in [`add-page-delete`](../openspec/changes/archive/2026-12-04-add-page-delete/). In short: agents delete their own pages with `agent-office delete <id>` (refused while answers are undelivered; `--force` for work pages), the owner deletes any page from the browser after a confirm step that names undelivered answers, and a reused id keeps counting versions.
 
 ## M5: Switch Over
 

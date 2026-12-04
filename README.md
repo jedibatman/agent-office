@@ -2,7 +2,7 @@
 
 A personal, local tool where coding agents put decisions in front of you as pages in your browser, and your answers flow back to the session that asked, even hours later.
 
-Status: M1 (core service), M2 (browser UI) and M3 (Claude Code plugin) done; their specs are in [openspec/specs/](openspec/specs/). See the [roadmap](docs/roadmap.md).
+Status: M1 (core service), M2 (browser UI), M3 (Claude Code plugin) and page deletion done; their specs are in [openspec/specs/](openspec/specs/). See the [roadmap](docs/roadmap.md).
 
 - Design: [docs/specs/2026-12-03-agent-office-design.md](docs/specs/2026-12-03-agent-office-design.md)
 - Reference (how It works, in plain language): [docs/reference/](docs/reference/)
@@ -26,6 +26,10 @@ agent-office open
 ```
 
 `service install` copies the binary into Agent Office's home, links `agent-office` into `~/.local/bin`, and starts the service as a LaunchAgent; it is safe to repeat after a rebuild. `agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs; pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
+
+### Deleting Pages
+
+An agent deletes a page its session owns with `agent-office delete <id>` (`--force` for a work page). It is refused with `answers_pending` while answers for the page are still waiting to be taken. In the browser, every page has a Delete button: its confirm step says how many answers haven't reached the session yet, and those are discarded with the page. A deleted page can't be restored; publishing the same id again starts a new page that continues the old page's version numbers.
 
 ### Removing a Paired Browser
 
@@ -61,4 +65,4 @@ claude plugin uninstall agent-office@agent-office --scope project
 claude plugin list
 ```
 
-An older build also refuses the M3 database (schema version 2); see the rollback steps in [its design](openspec/changes/archive/2026-12-04-add-claude-code-plugin/design.md).
+An older build also refuses the M3 database (schema version 2); see the rollback steps in [its design](openspec/changes/archive/2026-12-04-add-claude-code-plugin/design.md). Page deletion moves the database to schema version 3; its rollback is in [that change's design](openspec/changes/archive/2026-12-04-add-page-delete/design.md).

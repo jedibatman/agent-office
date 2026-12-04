@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use ao_core::answers::BatchResult;
 use ao_core::hash_secret;
-use ao_core::model::{AnswerId, AnswerKind, ClaimToken, PageId, PageType, SessionId};
+use ao_core::model::{AnswerId, AnswerKind, ClaimToken, DeleteBy, PageId, PageType, SessionId};
 use ao_core::{Error, EventBus, HookEvent, PublishInput, SessionStatus, SubmitInput, shapes};
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
@@ -66,7 +66,10 @@ pub fn status_for(e: &Error) -> StatusCode {
         | Error::LeaseLost
         | Error::BadTransition { .. }
         | Error::VersionGone
-        | Error::RunOpen => StatusCode::CONFLICT,
+        | Error::RunOpen
+        | Error::NotOwner
+        | Error::Protected
+        | Error::AnswersPending { .. } => StatusCode::CONFLICT,
         Error::TooLarge { .. } => StatusCode::PAYLOAD_TOO_LARGE,
         Error::InvalidData { .. } => StatusCode::UNPROCESSABLE_ENTITY,
         Error::SocketPathTooLong { .. } | Error::AlreadyRunning | Error::Io(_) | Error::Db(_) => {
@@ -121,7 +124,7 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
     let router = Router::new()
         .route("/ping", get(ping))
         .route("/pages", post(publish).get(list_pages))
-        .route("/pages/{id}", get(get_page))
+        .route("/pages/{id}", get(get_page).delete(delete_page))
         .route("/pages/{id}/state", patch(patch_state))
         .route("/answers", post(submit))
         .route("/answers/claim", post(claim))
@@ -332,6 +335,53 @@ async fn get_page(
         .await
         .map(Json)
         .map_err(|e| ApiError::new(ROUTE, e).on(&id))
+}
+
+/// The body of `DELETE /pages/{id}`. `session` is checked with
+/// `SessionId::parse`, so a bad id is refused as `session`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeleteRequest {
+    session: String,
+    #[serde(default)]
+    force: bool,
+}
+
+/// A socket delete's reply: no discard count, since a session's delete
+/// never discards an answer.
+#[derive(Serialize)]
+struct DeleteReply {
+    id: PageId,
+    last_version: u32,
+}
+
+/// Deletes a page for the session that owns it. A work page needs
+/// `force`; Held or Claimed answers refuse the delete.
+async fn delete_page(
+    State(app): State<AppState>,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<DeleteReply> {
+    const ROUTE: &str = "delete_page";
+    let id = path_page_id(ROUTE, path)?;
+    let fail = |e| ApiError::new(ROUTE, e).on(&id);
+    let req: DeleteRequest = parse_body(ROUTE, body).map_err(|e| e.on(&id))?;
+    let session = SessionId::parse(&req.session).map_err(fail)?;
+    let by = DeleteBy::Session {
+        session,
+        force: req.force,
+    };
+    let key = id.clone();
+    let deleted = app
+        .store
+        .call(move |s| s.delete_page(&key, by))
+        .await
+        .map_err(fail)?;
+    tracing::info!(route = ROUTE, page = id.as_str(), "page deleted");
+    Ok(Json(DeleteReply {
+        id: deleted.id,
+        last_version: deleted.last_version,
+    }))
 }
 
 #[derive(Serialize)]
