@@ -298,7 +298,7 @@ function submit(): void {
     <div v-if="data" class="submit-row">
       <button type="button" class="primary" :disabled="!canSubmit" @click="submit">{{ label }}</button>
       <span v-if="notSentYet" class="muted outbox-state">Not sent yet</span>
-      <span v-else-if="othersSending && !answerPending" class="muted outbox-state elsewhere">Sending from another tab</span>
+      <span v-else-if="othersSending && !answerPending" class="muted outbox-state elsewhere">Submitted in another tab</span>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </div>
     <AnswerList :answers="page.answers" :version="page.version" />

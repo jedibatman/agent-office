@@ -129,11 +129,11 @@ A submit, message or comment that fails with a network error or a 5xx SHALL stay
 - **THEN** Submit stays disabled while the answer waits, and the answer is stored once, with the client id it was first sent with
 
 ### Requirement: One Answer From Several Tabs
-An answer's client id SHALL be kept with the staged work in local storage until its reply, so that a submit of the same staged work for the same version from another tab sends the same client id and the service stores one answer. A tab showing the page SHALL show another tab's answer on its way for the version shown, and say "Sending from another tab", without disabling Submit or the choices, since that tab may close before its reply.
+An answer's client id SHALL be kept with the staged work in local storage until its reply, so that a submit of the same staged work for the same version from another tab sends the same client id and the service stores one answer. A tab showing the page SHALL show another tab's answer on its way for the version shown, and say "Submitted in another tab", without disabling Submit or the choices, since that tab may close before its reply.
 
 #### Scenario: Two tabs, one answer (`two_tabs_store_one_answer`)
 - **WHEN** the page is open in two tabs, you submit in one while answers can't get through, and a third tab opened meanwhile submits the same staged work
-- **THEN** the second tab shows that work and "Sending from another tab", the third and then the second send the same client id, and one answer is stored
+- **THEN** the second tab shows that work and "Submitted in another tab", the third and then the second send the same client id, and one answer is stored
 
 ### Requirement: Staged Choices Kept Until Sent
 Staged picks, notes and edited draft text SHALL be kept in the browser's local storage under `ao:staged:<page id>` with the version they were made on, restored on load with the carry-over rule, and removed once the answer is accepted or the page is closed or gone.

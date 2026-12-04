@@ -377,7 +377,7 @@ test('two_tabs_store_one_answer', async ({ page, context }) => {
   // The tab already open shows that answer and says it is on its way, but stays usable,
   // since the tab sending it may close before its reply.
   await expect(radio(open, 'MySQL')).toBeChecked()
-  await expect(main(open).getByText('Sending from another tab')).toBeVisible()
+  await expect(main(open).getByText('Submitted in another tab')).toBeVisible()
   await expect(radio(open, 'MySQL')).toBeEnabled()
   await expect(submit(open)).toBeEnabled()
   // A tab opened now that submits the same work sends it with the same client id.
@@ -394,7 +394,7 @@ test('two_tabs_store_one_answer', async ({ page, context }) => {
   await context.unroute(answers)
   for (const tab of [page, late, open]) await expect(saved(tab)).toBeVisible({ timeout: 15_000 })
   await expect(radio(open, 'MySQL')).not.toBeChecked()
-  await expect(main(open).getByText('Sending from another tab')).toHaveCount(0)
+  await expect(main(open).getByText('Submitted in another tab')).toHaveCount(0)
   expect(await staged(page, 'tabs')).toBeNull()
   expect(clientIds.length).toBeGreaterThanOrEqual(2)
   expect(new Set(clientIds).size).toBe(1)

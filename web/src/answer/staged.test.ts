@@ -179,7 +179,7 @@ describe('kept staged work', () => {
     const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
     await otherTab({ ...work, sending: 'FROM-TAB-A' })
     expect(radioInput().checked).toBe(true)
-    expect(view.get('.outbox-state.elsewhere').text()).toBe('Sending from another tab')
+    expect(view.get('.outbox-state.elsewhere').text()).toBe('Submitted in another tab')
     expect(choices().disabled).toBe(false)
     expect(submit().disabled).toBe(false)
 
