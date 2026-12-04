@@ -1511,6 +1511,15 @@ fn healthz_answers_while_store_is_busy() {
     assert!(waited >= Duration::from_millis(2000), "{waited:?}");
 }
 
+/// A debug build has no test hooks unless `AGENT_OFFICE_TEST_HOOKS=1`.
+#[cfg(debug_assertions)]
+#[test]
+fn test_hooks_need_the_variable() {
+    let svc = Service::start();
+    let reply = svc.post("/test-hooks/set-unattended", &json!({"on": true}));
+    assert_eq!(reply.status, 404, "{}", reply.body);
+}
+
 #[cfg(not(debug_assertions))]
 #[test]
 fn test_hooks_are_off_in_release_builds() {

@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use ao_core::Claimed;
 use ao_core::model::{AnswerId, SessionId};
+use ao_core::sessions::MAX_PATH_ENV_BYTES;
 use clap::{Args, ValueEnum};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -217,20 +218,31 @@ async fn stop(ctx: &Context, deadline: Instant) -> Result<(), CliError> {
 
 async fn stop_or_fail(ctx: &Context, deadline: Instant) -> Result<(), CliError> {
     // Read before claiming, so the delivery knows whether a run is open.
-    let status = within(deadline, ctx.status_or_unseen()).await?;
-    let in_run = run_open(&status);
+    // If the read fails, deliver anyway, as if a run were open: no wait
+    // line and no nudge, which is safe either way.
+    let (status, status_error) = match within(deadline, ctx.status_or_unseen()).await {
+        Ok(status) => (Some(status), None),
+        Err(e) => (None, Some(e)),
+    };
+    let in_run = status.as_ref().is_none_or(run_open);
     let delivered = async {
         if let Err(e) = ctx.record("stop_delivered", None).await {
             warn(&e.report());
         }
     };
     let tail = (!in_run).then_some(RESTART_WAIT_LINE);
-    if deliver(ctx, HookName::Stop, tail, deadline, delivered).await? {
+    let delivery = deliver(ctx, HookName::Stop, tail, deadline, delivered).await;
+    // Reported only when the hook goes on, so a failing hook still writes
+    // one line to stderr.
+    if let (Some(e), Ok(_)) = (&status_error, &delivery) {
+        warn(&e.report());
+    }
+    if delivery? {
         return Ok(());
     }
     let nudge = within(deadline, async {
         // The read before the claim is the first check.
-        if !needs_wait(&status) {
+        if !status.as_ref().is_some_and(needs_wait) {
             return Ok(false);
         }
         // No test pins this re-read: a `wait` that connects within these
@@ -500,8 +512,11 @@ impl Context {
                     "config_dir": self.config_dir,
                     "event": event,
                     "source": source,
-                    // Not UTF-8 or unset: sent as null, which records nothing.
-                    "path": std::env::var("PATH").ok(),
+                    // Not UTF-8, unset or over the store's limit: sent as
+                    // null, which records nothing.
+                    "path": std::env::var("PATH")
+                        .ok()
+                        .filter(|p| p.len() <= MAX_PATH_ENV_BYTES),
                 }),
             )
             .await

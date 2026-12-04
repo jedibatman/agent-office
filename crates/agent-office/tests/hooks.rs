@@ -942,3 +942,32 @@ fn stop_never_nudges_during_run() {
     assert_quiet(&r);
     assert_eq!(session(&svc, SESSION)["turn"], "idle");
 }
+
+/// A Stop whose status read fails can't tell whether a run is open, so it
+/// still delivers, as if one were: no wait line, and no nudge.
+#[cfg(debug_assertions)]
+#[test]
+fn stop_delivers_without_wait_line_when_status_fails() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    // The status read is Stop's first store call.
+    let reply = svc.post("/test-hooks/fail-next-store-call", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let r = run(
+        &svc,
+        "stop",
+        &input(&svc, "Stop", json!({"stop_hook_active": false})),
+    );
+    let v = printed(&r);
+    assert_eq!(v["decision"], "block", "{v}");
+    let reason = v["reason"].as_str().unwrap();
+    let lines: Vec<&str> = reason.lines().collect();
+    assert_eq!(lines.len(), 2, "{reason}");
+    assert_eq!(lines[0], FIRST_LINE_ONE);
+    assert_eq!(answer_lines(reason)[0]["id"], id.as_str());
+    assert!(!reason.contains("agent-office wait"), "{reason}");
+    assert_eq!(r.err.lines().count(), 1, "{}", r.err);
+    assert_eq!(status_of(&svc, &id), "taken");
+    assert_eq!(session(&svc, SESSION)["turn"], "busy");
+}
