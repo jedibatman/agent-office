@@ -195,6 +195,8 @@ pub enum HoldBack {
     Quiet,
     /// The candidates couldn't be read.
     StoreError,
+    /// The service is shutting down.
+    ShuttingDown,
 }
 
 impl HoldBack {
@@ -211,6 +213,7 @@ impl HoldBack {
             HoldBack::NoTranscript => "no_transcript",
             HoldBack::Quiet => "quiet",
             HoldBack::StoreError => "store_error",
+            HoldBack::ShuttingDown => "shutting_down",
         }
     }
 
@@ -226,7 +229,8 @@ impl HoldBack {
             | HoldBack::Slots
             | HoldBack::NotOpened
             | HoldBack::Quiet
-            | HoldBack::StoreError => TIMING_RECHECK,
+            | HoldBack::StoreError
+            | HoldBack::ShuttingDown => TIMING_RECHECK,
         }
     }
 }
@@ -431,6 +435,19 @@ impl RunnerHandle {
     pub async fn shutdown(&self) {
         let shared = &self.shared;
         shared.shutting_down.store(true, Ordering::SeqCst);
+        // A run spawns under its slot's lock and checks the flag first:
+        // once each lock has been taken here, every spawn either saw the
+        // flag or has recorded its pid for the sweep below.
+        let slots: Vec<Arc<Slot>> = shared
+            .runs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect();
+        for slot in slots {
+            drop(slot.state.lock().await);
+        }
         let deadline = Instant::now() + shared.config.grace;
         let mut signalled: HashSet<u32> = HashSet::new();
         loop {
@@ -626,6 +643,11 @@ impl Shared {
         candidate: RunCandidate,
         open: &mut usize,
     ) -> Result<(), HoldBack> {
+        // A pass already under way when shutdown began opens nothing: a run
+        // opened now would sit open, unspawned, through the grace.
+        if self.shutting_down.load(Ordering::SeqCst) {
+            return Err(HoldBack::ShuttingDown);
+        }
         let now = now_ms();
         let config = &self.config;
         if candidate.newest_made_ms.saturating_add(config.settle_ms) > now {
@@ -891,31 +913,29 @@ impl Shared {
         let run = guard.run.clone();
         // Ack isn't passed here (the caller acks first); it is recorded as
         // ack-lost.
-        let step = match step {
-            Finish::Ack => Finish::Close(RunOutcome::AckLost),
-            step => step,
+        let (outcome, release) = match step {
+            Finish::Close(outcome) => (outcome, false),
+            Finish::Ack => (RunOutcome::AckLost, false),
+            Finish::Release(outcome) => (outcome, true),
         };
         // Should the store call fail, the drop guard retries this step.
-        guard.decided = Some((step, exit_code));
-        let (outcome, done) = match step {
-            Finish::Close(outcome) => (outcome, self.close(&run, exit_code, outcome).await),
-            Finish::Ack => {
-                let outcome = RunOutcome::AckLost;
-                (outcome, self.close(&run, exit_code, outcome).await)
-            }
-            Finish::Release(outcome) => {
-                let closing = run.clone();
-                let tokens = guard.tokens.clone();
-                let cap = self.config.failure_cap;
-                let done = self
-                    .store
-                    .run(move |s| {
-                        s.finish_failed_run(&closing, &tokens, exit_code, outcome, cap, now_ms())
-                    })
-                    .await
-                    .map(|_| ());
-                (outcome, done)
-            }
+        guard.decided = Some(if release {
+            (Finish::Release(outcome), exit_code)
+        } else {
+            (Finish::Close(outcome), exit_code)
+        });
+        let done = if release {
+            let closing = run.clone();
+            let tokens = guard.tokens.clone();
+            let cap = self.config.failure_cap;
+            self.store
+                .run(move |s| {
+                    s.finish_failed_run(&closing, &tokens, exit_code, outcome, cap, now_ms())
+                })
+                .await
+                .map(|_| ())
+        } else {
+            self.close(&run, exit_code, outcome).await
         };
         match done {
             Ok(()) => {
@@ -1313,6 +1333,42 @@ mod tests {
 
     fn id() -> AnswerId {
         AnswerId(ulid::Ulid::generate())
+    }
+
+    /// A pass already under way when shutdown begins opens no run.
+    #[tokio::test]
+    async fn try_start_holds_back_while_shutting_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _bus) = super::super::store_thread::start(
+            dir.path().join("db.sqlite"),
+            false,
+            Duration::from_millis(10),
+        )
+        .await
+        .unwrap();
+        let shared = Arc::new(Shared {
+            store: store.clone(),
+            config: RunnerConfig::from_vars(|_| None, false),
+            user_home: None,
+            runs: StdMutex::new(HashMap::new()),
+            shutting_down: AtomicBool::new(true),
+        });
+        let candidate = RunCandidate {
+            session: SessionId("s1".into()),
+            folder: dir.path().to_path_buf(),
+            config_dir: dir.path().to_path_buf(),
+            path_env: None,
+            newest_made_ms: 0,
+            last_start_ms: None,
+        };
+        let mut open = 0;
+        assert_eq!(
+            shared.try_start(candidate, &mut open).await,
+            Err(HoldBack::ShuttingDown)
+        );
+        assert_eq!(open, 0);
+        assert!(shared.runs.lock().unwrap().is_empty());
+        assert!(store.run(|s| s.open_runs()).await.unwrap().is_empty());
     }
 
     #[test]

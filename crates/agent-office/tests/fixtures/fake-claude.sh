@@ -3,7 +3,8 @@
 #
 # Called as `claude --resume <session> --print ...`. It records its argv,
 # working folder, PATH, CLAUDE_CONFIG_DIR and stdin into files named by
-# the session id in $AO_FAKE_DIR, then acts on the mode file there:
+# the session id in $AO_FAKE_DIR, then acts on the mode file there (read
+# once, before anything is recorded):
 #   exit0        exit 0
 #   exit1        exit 1
 #   sleep <s>    sleep <s> seconds, then exit 0
@@ -22,6 +23,13 @@ dir="${AO_FAKE_DIR:?AO_FAKE_DIR is not set}"
 session="$2"
 base="$dir/$session"
 
+mode=$(cat "$dir/mode" 2>/dev/null || echo exit0)
+# A stubborn run ignores SIGTERM from its first moment, before it says it
+# started, so a test that sees it started can rely on that.
+case "$mode" in
+    "stubborn "*) trap '' TERM ;;
+esac
+
 echo "$$" >> "$base.pgids"
 printf '%s\n' "$@" > "$base.argv"
 pwd -P > "$base.cwd"
@@ -31,7 +39,6 @@ cat > "$base.stdin.tmp"
 mv "$base.stdin.tmp" "$base.stdin"
 echo "$$" >> "$base.started"
 
-mode=$(cat "$dir/mode" 2>/dev/null || echo exit0)
 case "$mode" in
     exit0) exit 0 ;;
     exit1) exit 1 ;;
@@ -40,8 +47,7 @@ case "$mode" in
         exit 0
         ;;
     "stubborn "*)
-        # An ignored signal stays ignored in the child `sleep` too.
-        trap '' TERM
+        # SIGTERM was ignored above; that carries to the child `sleep` too.
         sleep "${mode#stubborn }"
         exit 0
         ;;
