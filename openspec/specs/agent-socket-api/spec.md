@@ -136,11 +136,11 @@ Concurrent claimers in separate processes SHALL each get distinct answers, so ev
 - **THEN** together they ack all 50 ids, with no duplicates
 
 ### Requirement: Session Routes
-The socket SHALL serve `POST /sessions/hook` (record a hook event, reply 204) and `GET /sessions/{id}` (a session's status), with the same authentication and error shape as the other routes.
+The socket SHALL serve `POST /sessions/hook` (record a hook event with `{session, folder, config_dir, event, source?, path?}`, reply 204) and `GET /sessions/{id}` (a session's status, including `run_open`), with the same authentication and error shape as the other routes.
 
 #### Scenario: Record then read (`session_routes_over_socket`)
-- **WHEN** a client posts a `session_start` hook event to `POST /sessions/hook` and then reads `GET /sessions/{id}`
-- **THEN** it gets the session's status with `turn: "idle"`
+- **WHEN** a client posts a `session_start` hook event with a `path` to `POST /sessions/hook` and then reads `GET /sessions/{id}`
+- **THEN** it gets the session's status with `turn: "idle"` and `run_open: false`
 
 ### Requirement: Events Stream Names a Session
 `GET /events` SHALL accept an optional `session` query parameter; with it, the subscriber counts as a connected `wait` for that session. A bad `session` value SHALL get 422 `invalid_data` naming `session` before the stream starts. The stream SHALL send a keep-alive comment every 15 s, so a closed subscriber is noticed.

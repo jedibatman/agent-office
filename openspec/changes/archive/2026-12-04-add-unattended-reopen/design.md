@@ -267,7 +267,24 @@ Run 12/4/2026 with the owner present, on macOS 27.2. **Passed**, in under the ho
 
 **Baseline (group 0, 12/4/2026, after merging `origin/main` at cb6ebc0):** fmt, clippy, `cargo test --workspace`, `pnpm --dir web test` and `pnpm --dir web build` pass. Playwright needs a `cargo build` after the UI build (the service binary serves the built UI); without it all 40 tests time out at pairing, so the Acceptance Commands now include that step. With it, 39 of 40 pass on the first run; `page_load_p95_under_200ms` failed once with the machine's load average near 46 and passed twice on its own, so it is load-sensitive rather than broken. No failure is pre-existing in the code.
 
-Not run yet (task group 10).
+**Setup (10.1, 12/4/2026, owner's yes in the M4 session).** The service was stopped (`launchctl bootout`) and the database backed up with `sqlite3 ".backup"` to `agent-office.sqlite.pre-m4-backup` (owner-only; integrity check ok, schema version 3). `macos/notifier/build.sh` built the helper, and the release build's `service install` reinstalled the service, which reports `running`; the database is at schema version 4 and the helper sits in the home. (`agent-office status`, as 10.1 first said, isn't a command; `agent-office service status` is.) The M3 test folder no longer existed, so a new one got the plugin at project scope from this branch. Test sessions were made with `claude -p`, closed by ending their process, and answered through the browser UI paired in a separate browser.
+
+**Hands-on check (10.2, 12/4/2026, at 6d2b7f3).**
+
+1. Setting off: a person-made answer on a requested page of a closed session stayed Held and no run opened. Pass.
+2. Settings: Cancel left the setting off, and Turn On switched it on; the service logged `confirmed=false` and then `confirmed=true`. The answer from case 1, made before the setting was on, started nothing afterwards. Pass.
+3. Reopen: an answer on the next requested version reopened the closed session once, after the settle hold, as a run that ended `done` with exit code 0. The agent recorded the pick in the page's state, and the answer reads Taken. Pass.
+4. Republished without the request: an answer on that version stayed Held, with `on_requested = 0`, and no run opened. Pass.
+5. Session open: with the session's `claude` process alive, its foreground `wait` returned on the answer and the hooks delivered it (Taken); no run opened for that session. Pass.
+6. Stop: a run in progress was stopped from its page's banner, after the confirm step. The run ended `stopped` (exit 143) within half a second of the Stop, and the message it started with was set aside. An answer made 4 s before the Stop had already been claimed by the run's own hook, so it reads Taken, as designed. The rule that an answer still waiting at the Stop never runs wasn't reached by hand; `answer_made_before_stop_never_starts_a_run` covers it. A first attempt asked the reopened agent to block in `agent-office wait`, and it declined, as the skill tells it to. Pass.
+7. Notifications: the owner saw several "Waiting on you" notifications from the installed helper as the test pages started waiting, so its notification allowance carried over to the installed copy. Clicking one wasn't checked on the installed copy; the spike checked it on the built helper. Pass, with the click not re-checked.
+8. Archived Code-tab session (S0.6 re-check): not run, skipped by the owner.
+
+**Real session file.** One `~/.claude/sessions/<pid>.json` (values redacted) has the keys `pid` (integer), `sessionId` (string), `cwd`, `startedAt`, `procStart`, `version`, `peerProtocol`, `peerFeatures`, `kind`, `entrypoint`, `hostSessionId`, `pidDomain`, `asksForConvertedSkills`, `messagingSocketPath`, `name`, `nameSource`, `nameSince`, `status`, `updatedAt`, `statusUpdatedAt` and `bridgeSessionId`. `procStart` is written like `ps -o lstart=` (`Fri Dec  4 14:25:03 2026`), and `claude -p` processes write one too. The unknown-shape rule doesn't fire on today's files.
+
+**Hardware checks not run.** Whether Claude Code removes `sessions/` when no session is open, and how the clock behaves across a sleep, weren't checked: sessions stayed open throughout and the laptop didn't sleep. D3 and D4 still describe both as unverified.
+
+**Seen along the way.** In `claude -p`, an agent following the skill restarts `agent-office wait` after each answer, so the process doesn't exit until the wait is ended. This is skill wording for non-interactive use, left for later.
 
 ## Open Questions
 
