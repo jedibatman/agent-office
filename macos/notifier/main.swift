@@ -42,7 +42,7 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let first = args.first, first != "post" {
+        if let first = args.first, first != "post", !first.hasPrefix("-psn_") {
             FileHandle.standardError.write(Data("usage: agent-office-notifier post <page-id> <title>\n".utf8))
             exit(2)
         }
