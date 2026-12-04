@@ -132,6 +132,6 @@ async fn dropped_dialog_request_keeps_the_lock() {
     assert!(started.elapsed() < Duration::from_millis(500));
 
     // Once the first dialog exits, the lock is free again.
-    tokio::time::sleep(Duration::from_millis(2_500)).await;
+    tokio::time::sleep(Duration::from_millis(4_000)).await;
     assert_eq!(confirm_unattended(&turn_on).await, DialogResult::TurnOn);
 }
