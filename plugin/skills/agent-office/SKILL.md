@@ -1,0 +1,89 @@
+---
+name: agent-office
+description: Publish agent-office pages (options, decisions, plans, drafts, checks, work status, reports) for the user to answer in the browser, and act on the answers that come back. Use it whenever you want the user to pick, approve, review or watch something through agent-office, when agent-office answers show up in your context, or when `agent-office wait` exits.
+---
+
+# Agent Office
+
+agent-office is a small local service. You publish a page with its CLI; the user opens it in the browser and answers; the answer is held for your session until it reaches you. Your session id comes from `CLAUDE_CODE_SESSION_ID`, so you rarely need `--session`.
+
+## Publish a Page
+
+```bash
+agent-office publish --id <id> --type <type> --title "<title>" --data - <<'JSON'
+{ ...version data... }
+JSON
+```
+
+- `--id`: 1 to 64 of `a-z`, `0-9` and `-`. Publishing the same id again makes the next version. Publishing an id that another session owns takes the page over, with its held answers, so only do that on purpose.
+- `--title`: at most 200 characters. `--data` and `--state` take a file or `-` for stdin. `--state` seeds live state only when the page is created. `--create-only` refuses if the id exists.
+- It prints `{"id", "version", "took_over_from"}`. Remember the version: it is the page's current version until you publish again.
+- Every type takes the optional fields `summary` (light Markdown), `item` (`{"name", "url"}`), `expires` (`YYYY-MM-DD`) and `submitLabel`. Links must be `http`, `https` or `mailto`. Unknown fields are refused.
+
+A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}` (`other`, a free-text choice, defaults to on). An option is `{"id", "name", "summary"?, "pros"?: [], "cons"?: [], "cost"?, "recommended"?}`.
+
+| Type | Use it to | Publish with | Version data |
+|---|---|---|---|
+| options | ask the user to pick | `--type options` | `questions` (required), `allowNote` (default on) |
+| decisions | get approve, reject or defer per step | `--type decisions` | `asks`: `{"id", "name", "change", "kind"?, "reason"?, "risk"?, "url"?, "choices"?}` (choices default to Approve, Reject, Defer); `allowPartial`, `notePlaceholder`, `emptyText` |
+| plan | get a plan approved, with choices inside it | `--type plan` | `sections`: `{"heading", "body", "questions"?: [question ids]}`; `questions` (required, may be `[]`) |
+| draft | get text approved before you post it | `--type draft` | `drafts`: `{"id", "target", "name", "text", "limit"?, "editable"?, "markdown"?, "why"?, "url"?}`; `questions` (optional) |
+| checks | show checks while they run | `--type checks` | the common fields only; the steps live in state |
+| work | keep a shared status board | `--type work` | `doneDays` (default 14), `staleHours` (default 48); the rows live in state |
+| report | share a write-up the user can comment on | `--type report` | `format` (`markdown` or `html`), `body` |
+
+Example:
+
+```bash
+agent-office publish --id cache-choice --type options --title "Which Cache Should We Use?" --data - <<'JSON'
+{"summary": "One choice blocks the build work.",
+ "questions": [{"id": "cache", "title": "Cache", "options": [
+   {"id": "memory", "name": "In Memory", "recommended": true, "summary": "Simplest; lost on restart."},
+   {"id": "disk", "name": "On Disk", "cons": ["Needs clean-up"]}]}]}
+JSON
+```
+
+## Update Live State
+
+`agent-office state <id> --patch <file|-> [--if-revision N]` applies a JSON merge patch (`null` deletes a key, arrays are replaced whole) and prints the new `revision`. It doesn't make a new version.
+
+- **options, decisions, plan, draft:** `status` (a line of text), `result` `{"heading", "text", "rows": [{"name", "outcome", "url"?, "note"?}]}`, `closed`, `updated`. Publishing a new version clears `status`, `result` and `closed`.
+- **checks:** `status`, `updated`, `order` (step ids), `steps` keyed by id: `{"name", "state", "detail"?, "url"?}`, with `state` one of `pending`, `running`, `pass`, `fail`, `skipped`.
+- **work:** `items` keyed by row id: `{"name", "stage", "updated", "repo"?, "url"?, "pr"?: {"name", "url"}, "waitingOn"?, "next"?, "pageUrl"?}`. Patch it as `{"items": {"<your row>": {...}}}` so the other rows are left alone.
+- **report:** `status`, `closed`.
+
+Publishing checks and work pages again never touches their state.
+
+## How Answers Reach You
+
+Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor", "made_ms", "by_person"}`. They arrive three ways:
+
+- **Hooks.** While you work, after a tool call or with the user's next message, the plugin adds a block that starts `agent-office: <n> answer(s) arrived.` with one line per answer. When you try to end your turn with answers held, the Stop hook keeps the turn going and hands them over the same way. Answers delivered like this are already taken: act on them, don't take them again. If the block ends with `More answers are held: run agent-office take.`, run it.
+- **`agent-office take`** prints up to 8 held answers (`--max N`) and marks them taken. `agent-office answers` shows how many are held, and on which pages, without taking any.
+- **The background wait** (next section) tells you when answers are held while you are idle.
+
+`data` by kind and page type:
+
+- `answer` on options: `{"answers": {question: option}, "other": {question: text}, "note"?}`
+- `answer` on decisions: `{"decisions": {ask: {"choice", "note"?}}}`
+- `answer` on plan: `{"answers", "other", "verdict": "approve" | "changes", "note"?}`
+- `answer` on draft: `{"answers", "other", "drafts": {draft: {"verdict": "approve" | "change" | "skip", "edited", "text"?, "note"?}}}`; when `edited` is true, `text` is the user's version, so use it
+- `message` on any page, and `comment` on a report: `{"text"}`; a comment's `anchor` is `{"start", "end", "quote"}`
+
+## Answer Rules
+
+- Act on an answer only when its `version` is the page's current version. An answer to an older version is stale: don't act on it; say so on the page and wait for an answer to the current one.
+- Act once per answer id. Ids you have already acted on can come again after a crash; skip them.
+- For anything consequential (pushing, merging, posting, deleting, live or paid changes), act only on answers with `by_person: true`. `agent-office answer` never makes person-made answers.
+- When you have acted, reply on the page: set `status`, a `result` and `closed: true` for question pages, or update the steps or your row.
+
+## Keep a Wait Running
+
+While you own pages, keep `agent-office wait` running in the background: start it with the Bash tool and `run_in_background: true`, never in the foreground. It takes nothing; it exits with `{"held": n}` as soon as answers are held, and that wakes you. When it exits, run `agent-office take`, act on each answer, and start the wait again before ending your turn. Run one wait at a time. If the Stop hook says no wait is running, start one and end your turn. If `wait` exits with an error, the service is down: tell the user rather than restarting it in a loop.
+
+## Page Rules
+
+- Never put secrets (tokens, passwords, keys, connection strings) on a page, in data or state.
+- Never put local paths on a page, such as anything under a home folder; use repo-relative paths or links.
+- On a shared work page, patch only your own Work row, and never publish it again from your session (that would take it over).
+- Keep pages short: what the user needs to decide, and why.

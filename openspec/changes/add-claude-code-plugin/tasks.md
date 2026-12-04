@@ -34,10 +34,10 @@ Review tier: T3 (exactly-once delivery through hooks that run in every session w
 
 Review tier: T2 (`hooks.json` runs in every session where the plugin is installed).
 
-- [ ] 4.1 Write the failing tests in `crates/agent-office/tests/plugin_files.rs`: `plugin_hooks_run_the_hook_command`, `marketplace_lists_the_plugin`, `skill_covers_every_page_type` (every page type in `ao_core`'s type list appears in the skill), `skill_states_required_rules`, `readme_gives_project_scope_install`; run `cargo test -p agent-office --test plugin_files` and expect FAIL
-- [ ] 4.2 Add `plugin/.claude-plugin/plugin.json`, `plugin/hooks/hooks.json`, `plugin/skills/agent-office/SKILL.md` and `.claude-plugin/marketplace.json` as in `design.md` D4; add an "Install the Claude Code Plugin (Test Folder)" section to `README.md`; verify `cargo test -p agent-office --test plugin_files` passes
-- [ ] 4.3 Run `claude plugin validate plugin`; expect no errors
-- [ ] 4.4 Commit "Add the Claude Code plugin and skill"
+- [x] 4.1 Write the failing tests in `crates/agent-office/tests/plugin_files.rs`: `plugin_hooks_run_the_hook_command`, `marketplace_lists_the_plugin`, `skill_covers_every_page_type` (every page type in `ao_core`'s type list appears in the skill), `skill_states_required_rules`, `readme_gives_project_scope_install`; run `cargo test -p agent-office --test plugin_files` and expect FAIL
+- [x] 4.2 Add `plugin/.claude-plugin/plugin.json`, `plugin/hooks/hooks.json`, `plugin/skills/agent-office/SKILL.md` and `.claude-plugin/marketplace.json` as in `design.md` D4; add an "Install the Claude Code Plugin (Test Folder)" section to `README.md`; verify `cargo test -p agent-office --test plugin_files` passes
+- [x] 4.3 Run `claude plugin validate plugin`; expect no errors
+- [x] 4.4 Commit "Add the Claude Code plugin and skill"
 
 ## 5. Acceptance, Docs and Archive
 

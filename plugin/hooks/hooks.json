@@ -1,0 +1,34 @@
+{
+  "description": "Register the session and deliver held agent-office answers. Each hook runs the agent-office CLI, which must be on PATH, and always exits 0.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "agent-office hook session-start", "timeout": 10 }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          { "type": "command", "command": "agent-office hook user-prompt-submit", "timeout": 10 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          { "type": "command", "command": "agent-office hook post-tool-use", "timeout": 10 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "agent-office hook stop", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}

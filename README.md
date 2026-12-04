@@ -7,3 +7,16 @@ Status: M1 (core service) done; its specs are in [openspec/specs/](openspec/spec
 - Design: [docs/specs/2026-12-03-agent-office-design.md](docs/specs/2026-12-03-agent-office-design.md)
 - Reference (how It works, in plain language): [docs/reference/](docs/reference/)
 - Plans: OpenSpec changes in [openspec/changes/](openspec/changes/), mapped to milestones in [docs/roadmap.md](docs/roadmap.md)
+
+## Install the Claude Code Plugin (Test Folder)
+
+Until M5, install the plugin only at project scope, in one test folder outside this repo. The plugin's hooks run `agent-office hook <event>`, so the `agent-office` CLI must be on your `PATH` (`agent-office service install` links it into `~/.local/bin`).
+
+Run these in the test folder:
+
+```bash
+claude plugin marketplace add <path to this repo>
+claude plugin install agent-office@agent-office --scope project
+```
+
+Sessions that are already open need `/reload-plugins`. M5 installs the plugin user-wide.
