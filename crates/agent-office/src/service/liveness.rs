@@ -168,6 +168,15 @@ fn pid_exists(pid: libc::pid_t) -> bool {
     std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
+/// The pid's start time from `ps`, as seconds since 1970-01-01 00:00:00
+/// in the service's local time (not UTC), or None when it can't be read or
+/// parsed.
+pub(crate) fn process_start_local_s(pid: libc::pid_t) -> Option<i64> {
+    process_start_time(pid)
+        .as_deref()
+        .and_then(parse_start_time)
+}
+
 /// The start time `ps -o lstart=` reports for `pid` in the C locale and
 /// the service's time zone, or None when `ps` fails.
 fn process_start_time(pid: libc::pid_t) -> Option<String> {

@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use agent_office::service::runner::{CUT_OFF_NOTE, NOTE};
 use common::{Service, db, short_tmp};
-use serde_json::json;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const BIN: &str = env!("CARGO_BIN_EXE_agent-office");
@@ -52,10 +52,22 @@ impl Rig {
     }
 
     fn with_title(overrides: &[(&str, &str)], title: &str) -> Self {
+        Self::build(overrides, title, false)
+    }
+
+    /// With `default_config`, the service's `HOME` is a temporary folder,
+    /// the session's config dir is `<HOME>/.claude` and its hooks report no
+    /// `PATH`; `path_env` is then the `PATH` a run should get instead.
+    fn build(overrides: &[(&str, &str)], title: &str, default_config: bool) -> Self {
         let tmp = short_tmp();
         let fake = tmp.path().join("fake");
         let project = tmp.path().join("proj");
-        let config = tmp.path().join("config");
+        let home = tmp.path().join("home");
+        let config = if default_config {
+            home.join(".claude")
+        } else {
+            tmp.path().join("config")
+        };
         fs::create_dir_all(&fake).unwrap();
         fs::create_dir_all(&project).unwrap();
         fs::create_dir_all(config.join("projects/p")).unwrap();
@@ -64,6 +76,7 @@ impl Rig {
         set_mtime(&transcript, SystemTime::now() - Duration::from_secs(60));
 
         let fake_dir = fake.to_str().unwrap().to_owned();
+        let home_dir = home.to_str().unwrap().to_owned();
         let mut envs: Vec<(&str, &str)> = vec![
             ("AGENT_OFFICE_TEST_HOOKS", "1"),
             ("AGENT_OFFICE_CLAUDE", FAKE),
@@ -79,15 +92,29 @@ impl Rig {
             ("CLAUDE_CODE_SESSION_ID", ""),
             ("CLAUDE_CONFIG_DIR", ""),
         ];
+        if default_config {
+            envs.push(("HOME", &home_dir));
+        }
         envs.extend_from_slice(overrides);
         let svc = Service::start_with(&envs);
 
         let bin_dir = Path::new(BIN).parent().unwrap().to_str().unwrap();
-        let path_env = format!("{bin_dir}:/usr/bin:/bin");
+        let (path_env, posted) = if default_config {
+            (
+                format!(
+                    "{home_dir}/.local/bin:/opt/homebrew/bin:/usr/local/bin:\
+                     /usr/bin:/bin:/usr/sbin:/sbin"
+                ),
+                Value::Null,
+            )
+        } else {
+            let path = format!("{bin_dir}:/usr/bin:/bin");
+            (path.clone(), Value::from(path))
+        };
         let reply = svc.post(
             "/sessions/hook",
             &json!({"session": SID, "folder": project, "config_dir": config,
-                    "event": "stop_idle", "path": path_env}),
+                    "event": "stop_idle", "path": posted}),
         );
         assert_eq!(reply.status, 204, "{}", reply.body);
         let reply = svc.post("/test-hooks/set-unattended", &json!({"on": true}));
@@ -246,6 +273,31 @@ impl Drop for Rig {
     }
 }
 
+/// Runs `agent-office hook user-prompt-submit` for the session, as a
+/// hook inside a run would; returns its stdout.
+fn prompt_hook(rig: &Rig) -> String {
+    use std::io::Write;
+    let mut child = Command::new(BIN)
+        .args(["hook", "user-prompt-submit"])
+        .current_dir(&rig.project)
+        .env("AGENT_OFFICE_HOME", &rig.svc.home)
+        .env("CLAUDE_CONFIG_DIR", &rig.config)
+        .env_remove("CLAUDE_PROJECT_DIR")
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin
+        .write_all(json!({"session_id": SID}).to_string().as_bytes())
+        .unwrap();
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "the hook failed: {out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
 #[derive(Debug)]
 struct RunRow {
     id: String,
@@ -398,34 +450,22 @@ fn unattended_run_hooks_cannot_take_unrequested_page_answers() {
     rig.mode("sleep 30");
     rig.answer("c1");
     rig.wait_started(1, START);
+    // No second run once this one ends, for the check after it.
+    rig.block();
     let other = rig.answer_on("plain", "p1");
-    let out = Command::new(BIN)
-        .args(["hook", "user-prompt-submit"])
-        .current_dir(&rig.project)
-        .env("AGENT_OFFICE_HOME", &rig.svc.home)
-        .env("CLAUDE_CONFIG_DIR", &rig.config)
-        .env_remove("CLAUDE_PROJECT_DIR")
-        .env_remove("CLAUDE_CODE_SESSION_ID")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .and_then(|mut child| {
-            use std::io::Write;
-            let mut stdin = child.stdin.take().unwrap();
-            stdin.write_all(json!({"session_id": SID}).to_string().as_bytes())?;
-            drop(stdin);
-            child.wait_with_output()
-        })
-        .unwrap();
+    let stdout = prompt_hook(&rig);
     let hook_done = now_ms();
     let run = &rig.runs()[0];
     assert!(
         run.ended_ms.is_none_or(|ended| ended > hook_done),
         "the run ended before the hook claimed; the machine is too slow for this check"
     );
-    let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(!stdout.contains(&other), "hook output: {stdout}");
     assert_eq!(rig.status(&other).0, "held");
+    // Control: with the run closed, the same hook takes it.
+    rig.wait_closed(1, CLOSE);
+    let stdout = prompt_hook(&rig);
+    assert!(stdout.contains(&other), "hook output: {stdout}");
 }
 
 #[test]
@@ -616,4 +656,61 @@ fn run_logs_hold_no_content() {
     assert!(!log.contains(rig.project.to_str().unwrap()), "{log}");
     assert!(!log.contains(&rig.path_env), "{log}");
     assert!(!log.contains(NOTE), "{log}");
+}
+
+#[test]
+fn default_config_dir_run_gets_no_config_var_and_fallback_path() {
+    let rig = Rig::build(&[], "A Page", true);
+    rig.mode("exit0");
+    rig.answer("c1");
+    rig.wait_started(1, START);
+    assert_eq!(rig.fake_file("config"), "<unset>");
+    assert_eq!(rig.fake_file("path"), rig.path_env);
+}
+
+#[test]
+fn republish_with_request_starts_a_run() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    rig.publish("late", "Late", false);
+    rig.answer_on("late", "c1");
+    // Long enough for the answer to settle and be passed over.
+    thread::sleep(Duration::from_millis(500));
+    assert!(rig.runs().is_empty());
+    rig.publish("late", "Late", true);
+    rig.wait_started(1, START);
+}
+
+#[test]
+fn answer_too_long_to_show_never_spawns() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    // 4,000 control characters: each is six units once JSON-escaped, so
+    // the answer's line can't fit the 9,000-unit text.
+    let text = "\u{1}".repeat(4_000);
+    let reply = rig.svc.browser(
+        "POST",
+        &format!("/api/pages/{PAGE}/answers"),
+        Some(&rig.cookie),
+        &json!({"version": 1, "kind": "message", "client_id": "c1",
+                "data": {"text": text}}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let a = reply.json()["id"].as_str().unwrap().to_owned();
+    wait_for(
+        Duration::from_secs(90),
+        "the answer to be set aside",
+        || (rig.status(&a).0 == "set_aside").then_some(()),
+    );
+    assert_eq!(
+        rig.status(&a).1.as_deref(),
+        Some("unattended runs failed 3 times")
+    );
+    let runs = rig.runs();
+    assert_eq!(runs.len(), 3, "{runs:?}");
+    assert!(
+        runs.iter()
+            .all(|r| r.outcome.as_deref() == Some("failed") && r.pid.is_none())
+    );
+    assert!(rig.fake_file("pgids").is_empty(), "the fake claude ran");
 }

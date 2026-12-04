@@ -37,7 +37,7 @@ use tokio::process::Command;
 use tokio::sync::{Mutex, broadcast};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use super::liveness::{session_is_live, transcript_age_ms};
+use super::liveness::{process_start_local_s, session_is_live, transcript_age_ms};
 use super::store_thread::{StoreHandle, now_ms};
 use crate::cli::hook::delivery_text;
 use crate::paths;
@@ -250,9 +250,9 @@ pub enum Finish {
 }
 
 /// The finish step. A Stop wins (`stopped`; Stop already set the answers
-/// aside). Else exit 0 acks: `ack-lost` if any ack came back refused,
-/// never retried, with an answer that no longer exists counting as done.
-/// Else the cap gives `timed-out`, and any other exit `failed`.
+/// aside). Then the cap: `timed-out`, whatever the exit. Else exit 0 acks:
+/// `ack-lost` if any ack came back refused, never retried, with an answer
+/// that no longer exists counting as done. Any other exit is `failed`.
 pub fn finish_step(
     stopped: bool,
     capped: bool,
@@ -261,6 +261,11 @@ pub fn finish_step(
 ) -> Finish {
     if stopped {
         return Finish::Close(RunOutcome::Stopped);
+    }
+    // The cap wins over the exit status: a run that handles SIGTERM and
+    // exits 0 still ran out of time.
+    if capped {
+        return Finish::Release(RunOutcome::TimedOut);
     }
     if exit_ok {
         return match acks {
@@ -277,11 +282,39 @@ pub fn finish_step(
             }
         };
     }
-    Finish::Release(if capped {
-        RunOutcome::TimedOut
-    } else {
-        RunOutcome::Failed
-    })
+    Finish::Release(RunOutcome::Failed)
+}
+
+/// A run that lost a claim while renewing it (another claimer took the
+/// answer) can't end `done`: an exit-0 finish becomes `ack-lost`.
+pub fn after_renewals(step: Finish, lease_lost: bool) -> Finish {
+    match step {
+        Finish::Close(RunOutcome::Done) if lease_lost => Finish::Close(RunOutcome::AckLost),
+        step => step,
+    }
+}
+
+/// The claims a renewal kept, and whether any came back `LeaseLost`. One
+/// that is lost or missing (set aside by Stop, or gone with its page) is
+/// dropped; only a lost one counts against the run.
+pub fn kept_after_renew(
+    tokens: Vec<(AnswerId, ClaimToken)>,
+    results: BatchResult,
+) -> (Vec<(AnswerId, ClaimToken)>, bool) {
+    let mut lost = false;
+    let kept = tokens
+        .into_iter()
+        .zip(results)
+        .filter_map(|(token, (_, result))| match result {
+            Err(Error::LeaseLost) => {
+                lost = true;
+                None
+            }
+            Err(Error::NotFound) => None,
+            _ => Some(token),
+        })
+        .collect();
+    (kept, lost)
 }
 
 /// A run's input: the note, the cut-off note if asked, a blank line, then
@@ -405,7 +438,8 @@ impl RunnerHandle {
     }
 }
 
-/// Whether an event can make a new candidate.
+/// Whether an event can make a new candidate. A publish can, by asking
+/// for unattended reopen on a page that already holds answers.
 fn wakes(event: &Event) -> bool {
     matches!(
         event,
@@ -414,6 +448,7 @@ fn wakes(event: &Event) -> bool {
             ..
         } | Event::SettingChanged { unattended: true }
             | Event::RunChanged { open: false, .. }
+            | Event::PageChanged { .. }
     )
 }
 
@@ -583,19 +618,20 @@ impl Shared {
             armed: true,
         };
 
-        // The input, and the answers it holds; the rest go back at once.
+        // The input, and the answers it holds. When none fits, nothing is
+        // spawned: the run fails with every answer it claimed, so the
+        // failure cap ends the retries without starting `claude`.
         let (text, included) = delivery_text(&claimed, false, None);
-        let keep: HashSet<AnswerId> = included.iter().copied().collect();
-        let (tokens, left_out): (Vec<_>, Vec<_>) = claimed
-            .iter()
-            .map(|c| (c.id, c.token.clone()))
-            .partition(|(id, _)| keep.contains(id));
-        if !left_out.is_empty()
-            && let Err(e) = self.store.run(move |s| s.release(&left_out)).await
-        {
-            tracing::error!(run = %run, code = e.code(), "left-out answers not released");
-        }
-        {
+        let nothing_fits = included.is_empty();
+        let mut tokens = guard.tokens.clone();
+        if !nothing_fits {
+            let keep: HashSet<AnswerId> = included.iter().copied().collect();
+            let left_out;
+            (tokens, left_out) = claimed
+                .iter()
+                .map(|c| (c.id, c.token.clone()))
+                .partition(|(id, _)| keep.contains(id));
+            // Narrowed first, so the run never lists an answer it let go.
             let narrowing = run.clone();
             if let Err(e) = self
                 .store
@@ -604,18 +640,35 @@ impl Shared {
             {
                 tracing::error!(run = %run, code = e.code(), "run answer list not narrowed");
             }
+            if !left_out.is_empty()
+                && let Err(e) = self.store.run(move |s| s.release(&left_out)).await
+            {
+                tracing::error!(run = %run, code = e.code(), "left-out answers not released");
+            }
+            guard.tokens = tokens.clone();
+            if !self.config.spawn_delay.is_zero() {
+                tokio::time::sleep(self.config.spawn_delay).await;
+            }
         }
-        guard.tokens = tokens.clone();
         let input = run_input(cut_off, &text);
-        if !self.config.spawn_delay.is_zero() {
-            tokio::time::sleep(self.config.spawn_delay).await;
-        }
 
-        // Spawn under the lock, unless Stop came first.
+        // Spawn under the lock, unless Stop or shutdown came first.
         let mut state = slot.state.lock().await;
+        if self.shutting_down.load(Ordering::SeqCst) {
+            // Left open for the next start to close.
+            guard.armed = false;
+            return;
+        }
         if matches!(*state, RunState::Stopping) {
             // Stop already set the answers aside.
             self.finish(&mut guard, None, Finish::Close(RunOutcome::Stopped))
+                .await;
+            drop(state);
+            return;
+        }
+        if nothing_fits {
+            tracing::info!(run = %run, session = %session, "run has no answer short enough to show");
+            self.finish(&mut guard, None, Finish::Release(RunOutcome::Failed))
                 .await;
             drop(state);
             return;
@@ -639,6 +692,10 @@ impl Shared {
         *state = RunState::Running(pid);
         slot.pid.store(pid, Ordering::SeqCst);
         guard.pid = Some(pid);
+        if self.shutting_down.load(Ordering::SeqCst) {
+            // Shutdown's sweep may have missed this pid.
+            signal_group(pid, libc::SIGTERM);
+        }
         {
             let recording = run.clone();
             if let Err(e) = self
@@ -661,7 +718,7 @@ impl Shared {
             });
         }
 
-        let mut tokens = tokens;
+        let mut lease_lost = false;
         let mut renew =
             tokio::time::interval_at(Instant::now() + self.config.renew, self.config.renew);
         renew.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -671,7 +728,9 @@ impl Shared {
             tokio::select! {
                 status = child.wait() => break status,
                 _ = renew.tick() => {
-                    tokens = self.renew(&run, tokens).await;
+                    let lost;
+                    (tokens, lost) = self.renew(&run, tokens).await;
+                    lease_lost |= lost;
                     guard.tokens = tokens.clone();
                 }
                 () = tokio::time::sleep_until(cap_at), if !capped => {
@@ -702,6 +761,7 @@ impl Shared {
             }
             step => step,
         };
+        let step = after_renewals(step, lease_lost);
         self.finish(&mut guard, exit_code, step).await;
         drop(state);
     }
@@ -765,28 +825,23 @@ impl Shared {
             .await
     }
 
-    /// Renews the run's claims and keeps those still held: one that comes
-    /// back lost or missing (set aside by Stop, or gone with its page) is
-    /// dropped. A store error keeps them all, to try again.
+    /// Renews the run's claims; returns those kept (see
+    /// [`kept_after_renew`]) and whether any lease was lost. A store error
+    /// keeps them all, to try again.
     async fn renew(
         &self,
         run: &RunId,
         tokens: Vec<(AnswerId, ClaimToken)>,
-    ) -> Vec<(AnswerId, ClaimToken)> {
+    ) -> (Vec<(AnswerId, ClaimToken)>, bool) {
         if tokens.is_empty() {
-            return tokens;
+            return (tokens, false);
         }
         let items = tokens.clone();
         match self.store.run(move |s| s.renew(&items, now_ms())).await {
-            Ok(results) => tokens
-                .into_iter()
-                .zip(results)
-                .filter(|(_, (_, r))| !matches!(r, Err(Error::LeaseLost | Error::NotFound)))
-                .map(|(token, _)| token)
-                .collect(),
+            Ok(results) => kept_after_renew(tokens, results),
             Err(e) => {
                 tracing::error!(run = %run, code = e.code(), "run claims not renewed");
-                tokens
+                (tokens, false)
             }
         }
     }
@@ -967,14 +1022,20 @@ fn end_group(pid: u32, grace: Duration) {
 }
 
 /// At start, before open runs are closed: ends the process group of each
-/// open run whose pid is alive and whose command line holds `--resume`
-/// and the session id (SIGTERM now, SIGKILL after `grace` on a thread of
+/// open run whose pid is alive, leads its own process group, has a command
+/// line holding `--resume` and the session id, and started within
+/// `[started_ms - 2 s, started_ms + 60 s]` by `ps`; a start time that
+/// can't be read or parsed leaves the process alone (SIGTERM now, SIGKILL after `grace` on a thread of
 /// its own). Returns how many it ended. Blocking: it runs `ps`.
 pub fn end_orphan_runs(store: &Store, grace: Duration) -> Result<usize, Error> {
     let mut ended = 0;
     for run in store.open_runs()? {
         let Some(pid) = run.pid else { continue };
-        if pid_exists(pid) && command_is_run(pid, &run.session) {
+        if pid_exists(pid)
+            && leads_own_group(pid)
+            && command_is_run(pid, &run.session)
+            && process_started_near(pid, run.started_ms)
+        {
             signal_group(pid, libc::SIGTERM);
             std::thread::spawn(move || {
                 std::thread::sleep(grace);
@@ -984,6 +1045,50 @@ pub fn end_orphan_runs(store: &Store, grace: Duration) -> Result<usize, Error> {
         }
     }
     Ok(ended)
+}
+
+/// Whether the pid leads its own process group, as a run's process does.
+fn leads_own_group(pid: u32) -> bool {
+    let Ok(pid) = i32::try_from(pid) else {
+        return false;
+    };
+    // SAFETY: getpgid only reads the process table.
+    pid > 1 && unsafe { libc::getpgid(pid) } == pid
+}
+
+/// Whether `ps` shows the pid starting near the run's start.
+fn process_started_near(pid: u32, started_ms: i64) -> bool {
+    let Ok(pid) = i32::try_from(pid) else {
+        return false;
+    };
+    // `ps` prints local time; the store keeps UTC.
+    let (Some(local_s), Some(offset_s)) = (process_start_local_s(pid), utc_offset_s(started_ms))
+    else {
+        return false;
+    };
+    started_near(local_s - offset_s, started_ms)
+}
+
+/// Whether a process start, in seconds since the epoch, falls within
+/// `[started_ms - 2 s, started_ms + 60 s]`: `ps` shows whole seconds, and
+/// a run spawns after its row is written.
+pub fn started_near(start_s: i64, started_ms: i64) -> bool {
+    let start_ms = start_s.saturating_mul(1_000);
+    start_ms >= started_ms.saturating_sub(2_000) && start_ms <= started_ms.saturating_add(60_000)
+}
+
+/// The local time zone's offset from UTC, in seconds, at `at_ms`.
+fn utc_offset_s(at_ms: i64) -> Option<i64> {
+    let secs = libc::time_t::try_from(at_ms.div_euclid(1_000)).ok()?;
+    // SAFETY: localtime_r writes only to the tm it is given (macOS's reads
+    // the zone itself).
+    unsafe {
+        let mut tm: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&secs, &mut tm).is_null() {
+            return None;
+        }
+        Some(tm.tm_gmtoff)
+    }
 }
 
 fn pid_exists(pid: u32) -> bool {
@@ -1016,7 +1121,7 @@ mod tests {
     use std::collections::HashMap;
 
     use ao_core::Error;
-    use ao_core::model::AnswerId;
+    use ao_core::model::{AnswerId, ClaimToken};
 
     use super::*;
 
@@ -1068,6 +1173,56 @@ mod tests {
             finish_step(false, false, false, None),
             Finish::Release(RunOutcome::Failed)
         );
+        // A capped run that handles SIGTERM and exits 0 still timed out.
+        assert_eq!(
+            finish_step(false, true, true, None),
+            Finish::Release(RunOutcome::TimedOut)
+        );
+    }
+
+    #[test]
+    fn renewal_lost_lease_makes_exit_0_ack_lost() {
+        let token = |n: &str| ClaimToken(n.to_owned());
+        let (a, b, c) = (id(), id(), id());
+        let tokens = vec![(a, token("a")), (b, token("b")), (c, token("c"))];
+        let results = vec![
+            (a, Ok(())),
+            (b, Err(Error::LeaseLost)),
+            (c, Err(Error::NotFound)),
+        ];
+        let (kept, lost) = kept_after_renew(tokens.clone(), results);
+        assert_eq!(kept, vec![(a, token("a"))]);
+        assert!(lost);
+        // A missing answer alone is not a lost lease.
+        let results = vec![(a, Ok(())), (b, Ok(())), (c, Err(Error::NotFound))];
+        let (kept, lost) = kept_after_renew(tokens, results);
+        assert_eq!(kept.len(), 2);
+        assert!(!lost);
+
+        let done = Finish::Close(RunOutcome::Done);
+        assert_eq!(after_renewals(done, false), done);
+        assert_eq!(
+            after_renewals(done, true),
+            Finish::Close(RunOutcome::AckLost)
+        );
+        for other in [
+            Finish::Close(RunOutcome::Stopped),
+            Finish::Release(RunOutcome::Failed),
+            Finish::Release(RunOutcome::TimedOut),
+        ] {
+            assert_eq!(after_renewals(other, true), other);
+        }
+    }
+
+    #[test]
+    fn orphan_start_time_must_fall_near_the_run_start() {
+        let started_ms = 1_000_000_000_000;
+        let started_s = started_ms / 1_000;
+        assert!(started_near(started_s, started_ms));
+        assert!(started_near(started_s - 2, started_ms));
+        assert!(started_near(started_s + 60, started_ms));
+        assert!(!started_near(started_s - 3, started_ms));
+        assert!(!started_near(started_s + 61, started_ms));
     }
 
     #[test]
