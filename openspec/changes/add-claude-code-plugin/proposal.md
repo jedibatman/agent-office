@@ -17,7 +17,7 @@ M1 holds a person's answers until the asking session takes them, but nothing in 
 
 - **New:** `session-tracking`, `claude-code-plugin`.
 - **Added to:** `agent-socket-api` (session routes; `/events` names a session), `cli` (`wait` names its session).
-- **Modified:** `service-lifecycle` (schema version 2).
+- **Modified:** `service-lifecycle` (schema version 2); `cli` (`hook` is exempt from the usual context, timeout and exit codes); `browser-api` (`/api/events` shares the socket stream's 15 s keep-alive, after M2 merged first).
 - **Implemented from `add-wake-spike`:** `session-wake`.
 
 ## Impact

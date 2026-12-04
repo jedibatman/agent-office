@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-Six milestones, M0–M5. M0 (wake spike) is decided (it stays active until it is archived with M3) and M1 (core service) is done and archived, both as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). M2–M5 become OpenSpec changes when each one starts; their slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the two changes replace the earlier build plan.
+Six milestones, M0–M5. M0 (wake spike) is decided (it stays active until it is archived with M3), M1 (core service) and M2 (browser UI) are done and archived, and M3 (Claude Code plugin) is in progress, all as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). M4 and M5 become OpenSpec changes when each one starts; their slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the two changes replace the earlier build plan.
 
 ## Milestones
 
