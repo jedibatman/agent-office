@@ -1,0 +1,317 @@
+<script setup lang="ts">
+import { ulid } from 'ulid'
+import { type Component, computed, onScopeDispose, ref, toRaw, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import AnswerList from '../answer/AnswerList.vue'
+import MessageBox from '../answer/MessageBox.vue'
+import { carryOver } from '../answer/carry'
+import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
+import { buildAnswer } from '../answer/payloads'
+import {
+  clearStaged,
+  clientIdFor,
+  fresh,
+  hasChoices,
+  loadStaged,
+  notSending,
+  releaseClientId,
+  saveStaged,
+  stagedKey,
+} from '../answer/staged'
+import type { Marks, Staged } from '../answer/types'
+import { ApiError } from '../api'
+import { usePage } from '../live'
+import Checks from '../pages/Checks.vue'
+import Decisions from '../pages/Decisions.vue'
+import Draft from '../pages/Draft.vue'
+import Options from '../pages/Options.vue'
+import PageHeader from '../pages/PageHeader.vue'
+import Plan from '../pages/Plan.vue'
+import ResultBox from '../pages/ResultBox.vue'
+import Work from '../pages/Work.vue'
+import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
+import { HEADER } from '../pages/stage'
+import ReportView from '../report/ReportView.vue'
+import type { PageType } from '../types'
+
+const route = useRoute()
+const id = computed(() => String(route.params.id ?? ''))
+const { page, newestVersion, reload, error } = usePage(id)
+const outbox = useOutbox(id)
+
+const BODIES: Partial<Record<PageType, Component>> = {
+  options: Options,
+  decisions: Decisions,
+  plan: Plan,
+  draft: Draft,
+  checks: Checks,
+  work: Work,
+}
+
+const body = computed(() => (page.value ? BODIES[page.value.page_type] : undefined))
+/** The data of a page you answer with one Submit; undefined for the other types. */
+const data = computed(() => (page.value ? answerData(page.value.page_type, page.value.data) : undefined))
+const state = computed(() => questionState(page.value?.state))
+const closed = computed(() => state.value.closed)
+const result = computed(() => (data.value ? state.value.result : undefined))
+const label = computed(() => (page.value ? submitLabel(page.value.page_type, commonData(page.value.data)) : ''))
+
+const staged = ref<Staged>({ version: 0, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} })
+const marks = ref<Marks>({})
+/** Your edits to draft texts the agent has since changed, offered back with Restore. */
+const earlierEdits = ref<Record<string, string>>({})
+/** The page `staged` belongs to. */
+const stagedFor = ref<string>()
+/** What Submit found missing, or why the service refused. */
+const problem = ref('')
+/** What happened to the last answer you sent. */
+const banner = ref('')
+
+/**
+ * The client id of another tab's answer for this page and version, on its
+ * way as far as this tab knows. Only a note: that tab may close before its
+ * reply, so this never locks Submit; a Submit here of the same work reuses
+ * the id, and the service's dedupe stores one answer.
+ */
+const othersSending = ref<string>()
+/** You changed the staged work while another tab's answer was noted: that work is yours to keep. */
+let editedDuringNote = false
+
+/** Set once this view is gone: a reply that arrives later is left to the view showing its page. */
+let disposed = false
+onScopeDispose(() => {
+  disposed = true
+  window.removeEventListener('storage', onStorage)
+})
+window.addEventListener('storage', onStorage)
+/** The answers whose reply this view is waiting for, by client id. */
+const following = new Set<string>()
+
+// A new page id starts afresh; any answer still on its way for that page
+// (sent from an earlier view of it) is followed here.
+watch(
+  id,
+  () => {
+    stagedFor.value = undefined
+    othersSending.value = undefined
+    editedDuringNote = false
+    problem.value = ''
+    banner.value = ''
+    for (const item of outbox.value) follow(item)
+  },
+  { immediate: true },
+)
+
+// Keep staged choices in step with the page: restore them when the page is
+// first drawn, carry them over to each new version, and drop them once the
+// page is closed.
+watch(
+  page,
+  (p) => {
+    const d = data.value
+    if (!p || !d) return
+    if (stagedFor.value !== p.id) {
+      stagedFor.value = p.id
+      staged.value = loadStaged(p.id) ?? fresh(d, p.version, p.title)
+      marks.value = {}
+      earlierEdits.value = {}
+    }
+    if (closed.value) {
+      staged.value = fresh(d, p.version, p.title)
+      clearStaged(p.id)
+      return
+    }
+    if (staged.value.version !== p.version) {
+      // Another tab's answer was for the version you were shown.
+      othersSending.value = undefined
+      editedDuringNote = false
+      const carried = carryOver(staged.value, d, p.version, p.title)
+      staged.value = carried.staged
+      // Marks and earlier edits from before stay while their item does, until you answer.
+      const stillThere = <T,>(map: Record<string, T>) =>
+        Object.fromEntries(Object.entries(map).filter(([key]) => Object.hasOwn(carried.staged.prints, key)))
+      marks.value = { ...stillThere(marks.value), ...carried.marks }
+      earlierEdits.value = { ...stillThere(earlierEdits.value), ...carried.earlierEdits }
+    }
+  },
+  { immediate: true },
+)
+
+/**
+ * Staged work just taken from another tab's write. It is in storage already,
+ * and writing it back could undo a clear that came in meanwhile.
+ */
+let fromStorage: Staged | undefined
+
+// Saved on every change, so a reload or a crash keeps it.
+watch(staged, (s) => {
+  const pageId = stagedFor.value
+  if (!pageId || pageId !== page.value?.id || closed.value || toRaw(s) === fromStorage) return
+  if (hasChoices(s)) saveStaged(pageId, s)
+  else clearStaged(pageId)
+})
+
+// A page that is gone keeps nothing.
+watch(error, (err) => {
+  if (err?.code === 'not_found') clearStaged(id.value)
+})
+
+/** An answer for this page that is being sent or waits to be tried again. */
+const answerPending = computed(() =>
+  outbox.value.some((i) => i.body.kind === 'answer' && (i.state === 'sending' || i.state === 'waiting')),
+)
+
+/**
+ * Another tab changed this page's staged work. When it has just submitted
+ * work for the version shown, this tab shows that work and says it was
+ * submitted in another tab. When the stored work is gone while this tab
+ * holds work that was being sent, the answer was saved (or the page
+ * closed): it is done with here too. Work you changed here while that
+ * answer was noted is your own, and is kept, in storage too; otherwise a
+ * clear made in another tab stands.
+ */
+function onStorage(e: StorageEvent): void {
+  const p = page.value
+  const d = data.value
+  if (e.storageArea !== localStorage || (e.key !== null && e.key !== stagedKey(id.value))) return
+  if (!p || !d || stagedFor.value !== p.id || closed.value) return
+  const kept = loadStaged(p.id)
+  const sending = kept?.sending
+  if (kept && sending !== undefined && kept.version === p.version && !outbox.value.some((i) => i.clientId === sending)) {
+    staged.value = fromStorage = kept
+    othersSending.value = sending
+    editedDuringNote = false
+    problem.value = ''
+    return
+  }
+  if (!kept && (othersSending.value !== undefined || staged.value.sending !== undefined)) {
+    staged.value = fromStorage = fresh(d, p.version, p.title)
+    marks.value = {}
+    earlierEdits.value = {}
+  } else if (!kept && editedDuringNote && hasChoices(staged.value)) {
+    // The other tab's save cleared work you changed here meanwhile: keep it in storage.
+    saveStaged(p.id, staged.value)
+  }
+  // Once only: a later clear, made by hand in another tab, stands.
+  if (!kept) editedDuringNote = false
+  othersSending.value = undefined
+}
+const notSentYet = computed(() => outbox.value.some((i) => i.body.kind === 'answer' && i.state === 'waiting'))
+/** A newer version is known but not yet drawn. */
+const behind = computed(() => !!page.value && page.value.version < newestVersion.value)
+const canSubmit = computed(() => !!page.value && !closed.value && !behind.value && !answerPending.value)
+
+function stage(s: Staged): void {
+  // Changed work is not the work on its way, so it gets its own client id,
+  // and is no longer the other tab's work: its save must not wipe it.
+  staged.value = notSending(s)
+  if (othersSending.value !== undefined) editedDuringNote = true
+  othersSending.value = undefined
+  problem.value = ''
+}
+
+function restored(key: string): void {
+  const rest = { ...earlierEdits.value }
+  delete rest[key]
+  earlierEdits.value = rest
+}
+
+/** Waits for an answer's reply (once per view), then deals with it. */
+function follow(item: OutItem): void {
+  if (item.body.kind !== 'answer' || following.has(item.clientId)) return
+  const result = whenSettled(item.clientId)
+  if (!result) return
+  following.add(item.clientId)
+  void result.then((reply) => handleReply(item.pageId, item.body.version, item.clientId, reply))
+}
+
+/**
+ * An answer's reply: a success clears the page's staged work and says so; a
+ * stale refusal reads the page again (your choices carry over) and asks you
+ * to review; any other refusal names its code. Whichever view shows the page
+ * when the reply comes deals with it.
+ */
+async function handleReply(pageId: string, version: number, clientId: string, reply: { id: string } | ApiError) {
+  following.delete(clientId)
+  // Storage is per page, not per view: a saved answer clears it wherever you
+  // are, and a refused one lets go of its client id.
+  if (!(reply instanceof ApiError)) clearStaged(pageId)
+  else releaseClientId(pageId, clientId)
+  // This view moved on (a view of the page you come back to follows it then).
+  if (disposed || pageId !== id.value) return
+  forget(clientId)
+  if (reply instanceof ApiError) {
+    if (staged.value.sending === clientId) staged.value = notSending(staged.value)
+    if (reply.code === 'stale_version') {
+      // Nothing was stored: show the new version with your choices carried over.
+      await reload()
+      banner.value = 'The page changed before your answer was saved. Review the marked changes and submit again.'
+    } else {
+      problem.value = `Your answer wasn't saved (${reply.code}).`
+    }
+    return
+  }
+  const p = page.value
+  const d = data.value
+  if (p && d && stagedFor.value === pageId) staged.value = fresh(d, p.version, p.title)
+  earlierEdits.value = {}
+  // Marks for the version you answered are done with; a newer version's stay.
+  if (newestVersion.value <= version) marks.value = {}
+  banner.value =
+    newestVersion.value > version
+      ? `Your answer was saved for version ${version}; version ${newestVersion.value} has just arrived.`
+      : 'Your answer was saved.'
+}
+
+function submit(): void {
+  const p = page.value
+  const d = data.value
+  if (!p || !d || !canSubmit.value) return
+  problem.value = ''
+  banner.value = ''
+  const built = buildAnswer(p.page_type, d, staged.value)
+  if (!built.ok) {
+    problem.value = built.problem
+    return
+  }
+  // Kept with the staged work, so another tab submitting the same work sends the same id.
+  const clientId = clientIdFor(loadStaged(p.id), staged.value, ulid)
+  staged.value = { ...staged.value, sending: clientId }
+  saveStaged(p.id, staged.value)
+  othersSending.value = undefined
+  editedDuringNote = false
+  const item = { clientId, pageId: p.id, body: { kind: 'answer' as const, version: p.version, client_id: clientId, data: built.payload } }
+  void send(item)
+  follow({ ...item, state: 'sending' })
+}
+</script>
+
+<template>
+  <p v-if="error?.code === 'not_found'" class="muted">This page doesn't exist, or no longer does.</p>
+  <p v-else-if="error && !page" class="muted">The page couldn't be read ({{ error.code }}).</p>
+  <p v-else-if="!page" class="muted">Loading…</p>
+  <article v-else class="page">
+    <PageHeader :page="page" :mark="marks[HEADER]" />
+    <ResultBox v-if="result" :result="result" />
+    <p v-if="banner" class="banner" role="status">{{ banner }}</p>
+    <component
+      :is="body"
+      v-if="body"
+      :page="page"
+      :staged="staged"
+      :marks="marks"
+      :closed="closed || answerPending"
+      v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"
+      @stage="stage"
+    />
+    <ReportView v-if="page.page_type === 'report'" :key="page.id" :page="page" />
+    <div v-if="data" class="submit-row">
+      <button type="button" class="primary" :disabled="!canSubmit" @click="submit">{{ label }}</button>
+      <span v-if="notSentYet" class="muted outbox-state">Not sent yet</span>
+      <span v-else-if="othersSending && !answerPending" class="muted outbox-state elsewhere">Submitted in another tab</span>
+      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+    </div>
+    <AnswerList :answers="page.answers" :version="page.version" />
+    <MessageBox :key="page.id" :page="page" />
+  </article>
+</template>

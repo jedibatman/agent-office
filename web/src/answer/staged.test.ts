@@ -1,0 +1,267 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Ref } from 'vue'
+import { ApiError } from '../api'
+import { optionsData } from '../pages/defaults'
+import { pick, setNote } from '../pages/stage'
+import type { PageWithAnswers } from '../types'
+import PageView from '../views/PageView.vue'
+import { clearStaged, clientIdFor, fresh, loadStaged, saveStaged } from './staged'
+
+// PageView over a page the test sets by hand, and an API the test answers.
+const live = vi.hoisted(() => ({ page: undefined as unknown, error: undefined as unknown, newest: undefined as unknown }))
+const request = vi.hoisted(() => vi.fn())
+
+vi.mock('../live', async () => {
+  const { ref } = await import('vue')
+  live.page = ref()
+  live.error = ref()
+  live.newest = ref(0)
+  return {
+    usePage: () => ({ page: live.page, error: live.error, newestVersion: live.newest, reload: () => Promise.resolve() }),
+  }
+})
+vi.mock('vue-router', () => ({ useRoute: () => ({ params: { id: 'p1' } }) }))
+vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), api: request }))
+
+const QUESTIONS = { questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'PG' }] }] }
+
+function optionsPage(version: number, state: Record<string, unknown> = {}): PageWithAnswers {
+  return {
+    id: 'p1',
+    page_type: 'options',
+    title: 'Pick',
+    session: 's',
+    version,
+    data: QUESTIONS,
+    state,
+    revision: 1,
+    created_ms: 0,
+    unattended_requested_version: null,
+    confirmed_version: null,
+    boot: 'b',
+    seq: 1,
+    answers: [],
+  }
+}
+
+const KEY = 'ao:staged:p1'
+
+/** Another tab writes the page's staged work (or removes it), and this tab hears of it. */
+async function otherTab(value: unknown): Promise<void> {
+  if (value === null) localStorage.removeItem(KEY)
+  else localStorage.setItem(KEY, JSON.stringify(value))
+  window.dispatchEvent(new StorageEvent('storage', { key: KEY, storageArea: localStorage }))
+  await flushPromises()
+}
+
+describe('kept staged work', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    request.mockReset()
+    ;(live.error as Ref<ApiError | undefined>).value = undefined
+  })
+  afterEach(() => {
+    localStorage.clear()
+  })
+
+  it('saves_and_restores_by_page', () => {
+    const data = optionsData(QUESTIONS)
+    const s = setNote(pick(fresh(data, 4), 'q:db', 'pg'), 'page', 'Hi')
+    saveStaged('p1', s)
+    expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toEqual(s)
+    expect(loadStaged('p1')).toEqual(s)
+    expect(loadStaged('p2')).toBeUndefined()
+    clearStaged('p1')
+    expect(localStorage.getItem(KEY)).toBeNull()
+    // Anything unreadable counts as nothing saved.
+    localStorage.setItem(KEY, '{not json')
+    expect(loadStaged('p1')).toBeUndefined()
+    localStorage.setItem(KEY, JSON.stringify({ ...s, values: { 'q:db': 7 } }))
+    expect(loadStaged('p1')).toBeUndefined()
+    localStorage.setItem(KEY, JSON.stringify({ ...s, drafts: { 'd:x': { text: 'a' } } }))
+    expect(loadStaged('p1')).toBeUndefined()
+  })
+
+  it('clears_on_success_closed_or_gone', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    const error = live.error as Ref<ApiError | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    const stagePick = async () => {
+      await view.get('input[type=radio]').setValue(true)
+      await flushPromises()
+      expect(loadStaged('p1')?.values).toEqual({ 'q:db': 'pg' })
+    }
+
+    // Accepted: gone from storage.
+    await stagePick()
+    request.mockResolvedValueOnce({ id: 'ans-1' })
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('POST', '/api/pages/p1/answers', expect.objectContaining({ kind: 'answer', version: 1 }))
+    expect(localStorage.getItem(KEY)).toBeNull()
+
+    // Closed by the agent.
+    await stagePick()
+    page.value = optionsPage(1, { closed: true })
+    await flushPromises()
+    expect(localStorage.getItem(KEY)).toBeNull()
+
+    // Gone from the service.
+    page.value = optionsPage(2)
+    await flushPromises()
+    await stagePick()
+    error.value = new ApiError(404, 'not_found', 'not_found')
+    page.value = undefined
+    await flushPromises()
+    expect(localStorage.getItem(KEY)).toBeNull()
+    view.unmount()
+  })
+
+  it('second_tab_reuses_client_id', async () => {
+    const data = optionsData(QUESTIONS)
+    const work = pick(fresh(data, 1), 'q:db', 'pg')
+    const mint = () => 'NEW'
+    // The same work on the same version, already on its way: its id.
+    expect(clientIdFor({ ...work, sending: 'OLD' }, work, mint)).toBe('OLD')
+    // Key order doesn't matter, only what is staged.
+    expect(clientIdFor({ ...setNote(work, 'page', 'a'), sending: 'OLD' }, { ...work, notes: { page: 'a' } }, mint)).toBe('OLD')
+    // Other work, another version, or nothing on its way: a new id.
+    expect(clientIdFor({ ...setNote(work, 'page', 'b'), sending: 'OLD' }, work, mint)).toBe('NEW')
+    expect(clientIdFor({ ...work, version: 2, sending: 'OLD' }, work, mint)).toBe('NEW')
+    expect(clientIdFor(work, work, mint)).toBe('NEW')
+    expect(clientIdFor(undefined, work, mint)).toBe('NEW')
+
+    // A tab that opens the page while another tab's answer waits sends it with the same id.
+    saveStaged('p1', { ...work, sending: 'FROM-TAB-A' })
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    request.mockResolvedValueOnce({ id: 'ans-1' })
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('POST', '/api/pages/p1/answers', expect.objectContaining({ client_id: 'FROM-TAB-A' }))
+    expect(localStorage.getItem(KEY)).toBeNull()
+
+    // A press with no answer on its way keeps its new id with the staged work, for another tab to use.
+    await view.get('input[type=radio]').setValue(true)
+    await flushPromises()
+    let reply: (value: unknown) => void = () => {}
+    request.mockReturnValueOnce(new Promise((done) => (reply = done)))
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    const sent = request.mock.calls.at(-1)?.[2] as { client_id: string }
+    expect(sent.client_id).not.toBe('FROM-TAB-A')
+    expect(loadStaged('p1')?.sending).toBe(sent.client_id)
+    // Refused: the id is let go, so the next Submit is a new answer.
+    reply(Promise.reject(new ApiError(422, 'invalid_data', 'no')))
+    await flushPromises()
+    expect(loadStaged('p1')?.sending).toBeUndefined()
+    expect(loadStaged('p1')?.values).toEqual({ 'q:db': 'pg' })
+    view.unmount()
+  })
+
+  it('other_tab_pending_shows_through_storage', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    const radioInput = () => view.get('input[type=radio]').element as HTMLInputElement
+    const submit = () => view.get('button.primary').element as HTMLButtonElement
+    const choices = () => view.get('fieldset.choices').element as HTMLFieldSetElement
+    const elsewhere = () => view.find('.outbox-state.elsewhere').exists()
+    expect(submit().disabled).toBe(false)
+
+    // Another tab presses Submit: this one shows what it sends and says so, but stays usable.
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    expect(radioInput().checked).toBe(true)
+    expect(view.get('.outbox-state.elsewhere').text()).toBe('Submitted in another tab')
+    expect(choices().disabled).toBe(false)
+    expect(submit().disabled).toBe(false)
+
+    // Refused there: the id is let go.
+    await otherTab(work)
+    expect(elsewhere()).toBe(false)
+
+    // Saved there: the staged work is done with here too.
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    expect(elsewhere()).toBe(true)
+    await otherTab(null)
+    expect(elsewhere()).toBe(false)
+    expect(radioInput().checked).toBe(false)
+    expect(request).not.toHaveBeenCalled()
+
+    // What came from another tab isn't written back: a clear that races in stays cleared.
+    localStorage.setItem(KEY, JSON.stringify({ ...work, sending: 'FROM-TAB-A' }))
+    window.dispatchEvent(new StorageEvent('storage', { key: KEY, storageArea: localStorage }))
+    localStorage.removeItem(KEY)
+    await flushPromises()
+    expect(localStorage.getItem(KEY)).toBeNull()
+    view.unmount()
+  })
+
+  it('edit_during_other_tab_note_survives_its_save', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    expect(view.find('.outbox-state.elsewhere').exists()).toBe(true)
+    // You type a note: that is new work, not what the other tab sent.
+    await view.get('#page-note').setValue('Mine')
+    await flushPromises()
+    expect(view.find('.outbox-state.elsewhere').exists()).toBe(false)
+    // The other tab's answer is saved and it clears storage: your note stays, here and in storage.
+    await otherTab(null)
+    expect((view.get('#page-note').element as HTMLTextAreaElement).value).toBe('Mine')
+    expect(loadStaged('p1')?.notes).toEqual({ page: 'Mine' })
+    // That kept your edit once; a later clear made by hand in another tab stands.
+    await otherTab(null)
+    expect(localStorage.getItem(KEY)).toBeNull()
+    view.unmount()
+  })
+
+  it('clear_in_other_tab_is_not_undone', async () => {
+    saveStaged('p1', pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg'))
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
+    // You clear the page's staged work in another tab; this one, untouched, doesn't bring it back.
+    await otherTab(null)
+    expect(localStorage.getItem(KEY)).toBeNull()
+    view.unmount()
+  })
+
+  it('silent_other_tab_does_not_lock_submit', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    const elsewhere = () => view.find('.outbox-state.elsewhere').exists()
+    // Another tab presses Submit, then closes before any reply: no event ever follows.
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    expect(elsewhere()).toBe(true)
+    // This tab can still send, with the same id, so the service stores one answer.
+    request.mockResolvedValueOnce({ id: 'ans-1' })
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('POST', '/api/pages/p1/answers', expect.objectContaining({ client_id: 'FROM-TAB-A' }))
+    expect(elsewhere()).toBe(false)
+
+    // A new version shown drops the note, since that answer was for the old one.
+    await otherTab({ ...work, sending: 'FROM-TAB-B' })
+    expect(elsewhere()).toBe(true)
+    page.value = optionsPage(2)
+    await flushPromises()
+    expect(elsewhere()).toBe(false)
+    view.unmount()
+  })
+})

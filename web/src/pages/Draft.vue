@@ -1,0 +1,145 @@
+<script setup lang="ts">
+import { computed, reactive } from 'vue'
+import type { Marks, Staged } from '../answer/types'
+import { Markdown } from '../text/Markdown'
+import { SafeLink } from '../text/SafeLink'
+import type { PageWithAnswers } from '../types'
+import MarkTag from './MarkTag.vue'
+import QuestionCard from './QuestionCard.vue'
+import { draftData, draftIsMarkdown, draftLength } from './defaults'
+import type { Draft } from './shapes'
+import { draftKey, questionKey, resetDraft, setDraftText, setNote, setVerdict } from './stage'
+
+// Any questions first, then draft cards as the it-pages kit draws them. An
+// editable plain draft is its text box; an editable Markdown draft opens
+// rendered, with Edit Text and Show Rendered; a fixed draft is shown as it
+// will appear. Each has a character counter, Reset to Agent Text when
+// editable, Approve, Change or Skip, and a note once Change is picked.
+// After a new version changed a draft's agent text, your edit of the old
+// text is offered back with Restore (`earlierEdits`, never staged).
+const props = defineProps<{
+  page: PageWithAnswers
+  staged: Staged
+  marks: Marks
+  closed: boolean
+  earlierEdits?: Record<string, string>
+}>()
+const emit = defineEmits<{ stage: [s: Staged]; restored: [key: string] }>()
+
+const data = computed(() => draftData(props.page.data))
+
+/** Editable Markdown drafts showing their text box: this tab's view only, never staged. */
+const editing = reactive(new Set<string>())
+
+const VERDICTS = [
+  { value: 'approve', label: 'Approve' },
+  { value: 'change', label: 'Change' },
+  { value: 'skip', label: 'Skip' },
+]
+
+/** The text on screen: your edit, or the agent's. */
+const text = (d: Draft) => props.staged.drafts[draftKey(d.id)]?.text ?? d.text
+const showsBox = (d: Draft) => d.editable && (!draftIsMarkdown(d) || editing.has(d.id))
+
+function toggle(d: Draft): void {
+  if (editing.has(d.id)) editing.delete(d.id)
+  else editing.add(d.id)
+}
+
+/** The edit is staged on the first keystroke, with the agent text it started from. */
+function typeText(d: Draft, e: Event): void {
+  emit('stage', setDraftText(props.staged, draftKey(d.id), (e.target as HTMLTextAreaElement).value, d.text))
+}
+
+const earlier = (d: Draft) => props.earlierEdits?.[draftKey(d.id)]
+
+/** Puts your earlier edit back as an edit of the new agent text. */
+function restore(d: Draft): void {
+  const text = earlier(d)
+  if (text === undefined) return
+  emit('stage', setDraftText(props.staged, draftKey(d.id), text, d.text))
+  emit('restored', draftKey(d.id))
+}
+
+function typeNote(d: Draft, e: Event): void {
+  emit('stage', setNote(props.staged, draftKey(d.id), (e.target as HTMLTextAreaElement).value))
+}
+</script>
+
+<template>
+  <QuestionCard
+    v-for="q in data.questions"
+    :key="q.id"
+    :question="q"
+    :staged="staged"
+    :mark="marks[questionKey(q.id)]"
+    :closed="closed"
+    @stage="emit('stage', $event)"
+  />
+  <section
+    v-for="d in data.drafts"
+    :key="d.id"
+    class="card draft"
+    :class="marks[draftKey(d.id)] ? `mark-${marks[draftKey(d.id)]}` : undefined"
+  >
+    <div class="card-head">
+      <span class="tag">{{ d.target }}</span>
+      <MarkTag :mark="marks[draftKey(d.id)]" />
+    </div>
+    <h3><SafeLink :href="d.url">{{ d.name }}</SafeLink></h3>
+    <Markdown v-if="d.why" class="why" :text="d.why" />
+    <div v-if="d.editable && draftIsMarkdown(d)" class="draft-toggle">
+      <button type="button" @click="toggle(d)">{{ editing.has(d.id) ? 'Show Rendered' : 'Edit Text' }}</button>
+    </div>
+    <textarea
+      v-if="showsBox(d)"
+      class="draft-editor"
+      :aria-label="`Text of ${d.name}`"
+      :value="text(d)"
+      :disabled="closed"
+      rows="8"
+      @input="typeText(d, $event)"
+    ></textarea>
+    <Markdown v-else-if="draftIsMarkdown(d)" class="draft-text" :text="text(d)" />
+    <p v-else class="draft-text plain">{{ d.text }}</p>
+    <div v-if="earlier(d) !== undefined" class="earlier-edit">
+      <p class="field-label">Your edit to the previous version</p>
+      <p class="draft-text plain">{{ earlier(d) }}</p>
+      <button v-if="d.editable" type="button" :disabled="closed" @click="restore(d)">Restore</button>
+    </div>
+    <div class="draft-tools">
+      <span class="counter" :class="{ over: d.limit !== undefined && draftLength(text(d)) > d.limit }">
+        {{ d.limit !== undefined ? `${draftLength(text(d))} / ${d.limit}` : `${draftLength(text(d))} characters` }}
+      </span>
+      <button v-if="d.editable" type="button" :disabled="closed" @click="emit('stage', resetDraft(staged, draftKey(d.id)))">
+        Reset to Agent Text
+      </button>
+    </div>
+    <fieldset class="choices inline" :disabled="closed">
+      <legend class="sr-only">Verdict on {{ d.name }}</legend>
+      <label
+        v-for="v in VERDICTS"
+        :key="v.value"
+        class="choice"
+        :class="{ picked: staged.verdicts[draftKey(d.id)] === v.value }"
+      >
+        <input
+          type="radio"
+          :name="`${draftKey(d.id)}:verdict`"
+          :checked="staged.verdicts[draftKey(d.id)] === v.value"
+          @change="emit('stage', setVerdict(staged, draftKey(d.id), v.value))"
+        />
+        {{ v.label }}
+      </label>
+    </fieldset>
+    <textarea
+      v-if="staged.verdicts[draftKey(d.id)] === 'change'"
+      :aria-label="`Note on ${d.name}`"
+      placeholder="What should change? I’ll redraft it and ask again."
+      :value="staged.notes[draftKey(d.id)] ?? ''"
+      :disabled="closed"
+      rows="2"
+      @input="typeNote(d, $event)"
+    ></textarea>
+  </section>
+</template>

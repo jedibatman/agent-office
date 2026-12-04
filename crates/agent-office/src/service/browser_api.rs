@@ -1,0 +1,197 @@
+//! The browser API under `/api` on loopback TCP, behind the guard and the
+//! cookie check (see `browser_auth`):
+//!
+//! - `GET /api/pages`: every page summary and the Waiting on You ids, with
+//!   the position they were read at.
+//! - `GET /api/pages/{id}`: the page view, its answers and, for a report,
+//!   `report_html`.
+//! - `POST /api/pages/{id}/answers`: a submit, always person-made.
+//! - `GET /api/events`: the event stream, as on the socket.
+//!
+//! Errors and logs follow the socket's rules: `{code, detail}` and M1's
+//! status table, and logs carry the route, the page id and the code only.
+
+use std::convert::Infallible;
+
+use ao_core::SubmitInput;
+use ao_core::model::{AnswerKind, AnswerView, PageId, PageType, PageView, Snapshot};
+use axum::body::Bytes;
+use axum::extract::rejection::{BytesRejection, PathRejection};
+use axum::extract::{Path, State};
+use axum::response::sse::{Event as SseEvent, Sse};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use futures_util::Stream;
+use pulldown_cmark::{Options, Parser};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::agent_api::{
+    ApiError, ApiResult, AppState, Submitted, event_stream, parse_body, path_page_id,
+};
+
+/// The browser routes, relative to `/api`. The TCP router nests them
+/// behind the cookie check and adds the JSON 404 fallbacks.
+pub fn router() -> Router<AppState> {
+    Router::new()
+        .route("/pages", get(list_pages))
+        .route("/pages/{id}", get(get_page))
+        .route("/pages/{id}/answers", post(submit))
+        .route("/events", get(events))
+}
+
+/// A report body as HTML. `markdown` is rendered by pulldown-cmark with
+/// tables and strikethrough on and task lists off (the UI's sanitiser
+/// allows no `input`, so `[x]` stays text); `html` (the only other format
+/// the store accepts) is returned unchanged. Nothing is sanitised here:
+/// the UI sanitises every report before drawing it.
+pub fn render_report(format: &str, body: &str) -> String {
+    if format != "markdown" {
+        return body.to_owned();
+    }
+    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
+    let mut html = String::with_capacity(body.len() + body.len() / 2);
+    pulldown_cmark::html::push_html(&mut html, Parser::new_ext(body, options));
+    html
+}
+
+/// `GET /api/pages`: M1's snapshot plus the Waiting on You ids.
+#[derive(Serialize)]
+struct Listing {
+    #[serde(flatten)]
+    snapshot: Snapshot,
+    waiting: Vec<PageId>,
+}
+
+/// The snapshot and Waiting on You, read in one store call so both match
+/// one position.
+async fn list_pages(State(app): State<AppState>) -> ApiResult<Listing> {
+    app.store
+        .call(|s| {
+            let snapshot = s.snapshot()?;
+            let waiting = s.waiting_on_you()?.into_iter().map(|p| p.id).collect();
+            Ok(Listing { snapshot, waiting })
+        })
+        .await
+        .map(Json)
+        .map_err(|e| ApiError::new("api_pages", e))
+}
+
+/// `GET /api/pages/{id}`: M1's page view plus its answers (as M1's answer
+/// view, which has no claim token or client id) and, for a report, the
+/// body as HTML.
+#[derive(Serialize)]
+struct PageWithAnswers {
+    #[serde(flatten)]
+    page: PageView,
+    answers: Vec<AnswerView>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    report_html: Option<String>,
+}
+
+/// The page and its answers are read in one store call, so the answers
+/// match the page's position. A report is rendered afterwards, on this
+/// task rather than the store thread, and nothing rendered is stored.
+async fn get_page(
+    State(app): State<AppState>,
+    path: Result<Path<String>, PathRejection>,
+) -> ApiResult<PageWithAnswers> {
+    const ROUTE: &str = "api_page";
+    let id = path_page_id(ROUTE, path)?;
+    let key = id.clone();
+    let (page, answers) = app
+        .store
+        .call(move |s| Ok((s.page(&key)?, s.answers_for_page(&key)?)))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
+    let report_html = (page.page_type == PageType::Report)
+        .then(|| {
+            let format = page.data.get("format")?.as_str()?;
+            let body = page.data.get("body")?.as_str()?;
+            Some(render_report(format, body))
+        })
+        .flatten();
+    Ok(Json(PageWithAnswers {
+        page,
+        answers,
+        report_html,
+    }))
+}
+
+/// The body of `POST /api/pages/{id}/answers`. The page comes from the
+/// path and the browser is always a person, so `page` and
+/// `made_by_person` are refused as unknown fields.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SubmitBody {
+    version: u32,
+    kind: AnswerKind,
+    client_id: String,
+    data: Value,
+    #[serde(default)]
+    anchor: Option<Value>,
+}
+
+/// A submit from the browser: M1's `submit_answer` with every rule
+/// unchanged, and `made_by_person` true. This route is the only way to
+/// make a person-made answer.
+async fn submit(
+    State(app): State<AppState>,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<Submitted> {
+    const ROUTE: &str = "api_submit";
+    let page = path_page_id(ROUTE, path)?;
+    let req: SubmitBody = parse_body(ROUTE, body).map_err(|e| e.on(&page))?;
+    let input = SubmitInput {
+        page: page.clone(),
+        version: req.version,
+        kind: req.kind,
+        client_id: req.client_id,
+        data: req.data,
+        anchor: req.anchor,
+        made_by_person: true,
+    };
+    app.store
+        .call(move |s| s.submit_answer(input))
+        .await
+        .map(|id| Json(Submitted { id }))
+        .map_err(|e| ApiError::new(ROUTE, e).on(&page))
+}
+
+/// `GET /api/events`: the socket's event stream, unchanged.
+async fn events(
+    State(app): State<AppState>,
+) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+    event_stream(app.bus)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markdown_has_tables_and_strikethrough_but_no_task_lists() {
+        let html = render_report(
+            "markdown",
+            "| a | b |\n|---|---|\n| 1 | 2 |\n\n~~x~~\n\n- [x] done\n",
+        );
+        assert!(html.contains("<table>"), "{html}");
+        assert!(html.contains("<del>x</del>"), "{html}");
+        // Task lists are off: the UI's sanitiser allows no `input`.
+        assert!(html.contains("<li>[x] done</li>"), "{html}");
+        assert!(!html.contains("<input"), "{html}");
+    }
+
+    #[test]
+    fn html_is_unchanged() {
+        let body = "<p onclick=\"x()\">*not markdown*</p>";
+        assert_eq!(render_report("html", body), body);
+    }
+
+    #[test]
+    fn markdown_raw_html_is_left_for_the_ui_to_sanitise() {
+        let html = render_report("markdown", "<script>x()</script>\n");
+        assert!(html.contains("<script>"), "{html}");
+    }
+}

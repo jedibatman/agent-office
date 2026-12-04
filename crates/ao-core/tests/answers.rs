@@ -786,6 +786,35 @@ fn resubmit_different_payload_is_client_id_reused() {
     .unwrap();
 }
 
+/// A browser (person-made) and an agent (socket) submit can't share a
+/// client id on one page, even with the same payload.
+#[test]
+fn same_client_id_from_other_channel_is_client_id_reused() {
+    let h = Home::new();
+    h.publish("p", PageType::Checks, json!({}));
+    let send = |client: &str, person: bool| {
+        h.submit_with(
+            "p",
+            1,
+            AnswerKind::Message,
+            client,
+            json!({"text": "hello"}),
+            None,
+            person,
+        )
+    };
+    let by_person = send("c1", true).unwrap();
+    let by_agent = send("c2", false).unwrap();
+    for (client, person) in [("c1", false), ("c2", true)] {
+        let r = send(client, person);
+        assert!(matches!(r, Err(Error::ClientIdReused)), "{client}: {r:?}");
+    }
+    // The same channel still gets its id back.
+    assert_eq!(send("c1", true).unwrap(), by_person);
+    assert_eq!(send("c2", false).unwrap(), by_agent);
+    assert_eq!(h.answer_count(), 2);
+}
+
 #[test]
 fn rejects_empty_client_id() {
     let h = Home::new();
@@ -882,6 +911,23 @@ fn comment_quote_over_500_chars_rejected() {
         Some(json!({"start": 0, "end": 500, "quote": "q".repeat(500)})),
     )
     .unwrap();
+}
+
+#[test]
+fn comment_offsets_beyond_report_are_accepted() {
+    let h = Home::new();
+    h.publish("r", PageType::Report, fixture("report"));
+    let comment = |a: Value| h.submit("r", 1, AnswerKind::Comment, json!({"text": "x"}), Some(a));
+    // Offsets are hints: far past the report's text, or empty there, is fine.
+    comment(json!({"start": 100_000, "end": 200_000, "quote": "Hello"})).unwrap();
+    comment(json!({"start": 100_000, "end": 100_000, "quote": "Hello"})).unwrap();
+    assert_eq!(h.answer_count(), 2);
+    // Only `start <= end` is checked.
+    assert_invalid(
+        comment(json!({"start": 200_001, "end": 200_000, "quote": "Hello"})),
+        "anchor.end",
+    );
+    assert_eq!(h.answer_count(), 2);
 }
 
 #[test]

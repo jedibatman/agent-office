@@ -1,4 +1,5 @@
-//! The agent API on the socket, and the health route on TCP.
+//! The agent API on the socket, and the loopback TCP router: `/healthz`,
+//! the browser routes under `/api` and the app shell.
 //!
 //! Every reply is JSON with snake_case fields. Errors are `{code, detail}`,
 //! where `detail` never contains page data. Logs carry ids and error codes
@@ -9,6 +10,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ao_core::answers::BatchResult;
+use ao_core::hash_secret;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, PageId, PageType, SessionId};
 use ao_core::{Error, EventBus, PublishInput, SubmitInput, shapes};
 use axum::body::Bytes;
@@ -26,6 +28,9 @@ use serde_json::{Value, json};
 use tokio_stream::wrappers::BroadcastStream;
 
 use super::auth::{self, Auth};
+use super::browser_api;
+use super::browser_auth::{self, Guard};
+use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
 
 /// The largest request body read. Page data and state are each limited to
@@ -71,7 +76,7 @@ pub struct ApiError {
 }
 
 impl ApiError {
-    fn new(route: &'static str, error: Error) -> Self {
+    pub(crate) fn new(route: &'static str, error: Error) -> Self {
         Self {
             error,
             route,
@@ -79,7 +84,7 @@ impl ApiError {
         }
     }
 
-    fn on(mut self, page: &PageId) -> Self {
+    pub(crate) fn on(mut self, page: &PageId) -> Self {
         self.page = Some(page.clone());
         self
     }
@@ -101,7 +106,7 @@ impl IntoResponse for ApiError {
     }
 }
 
-type ApiResult<T> = Result<Json<T>, ApiError>;
+pub(crate) type ApiResult<T> = Result<Json<T>, ApiError>;
 
 /// The socket router. Every route, and both fallbacks, require the owner.
 /// An unknown route or a wrong method gets the JSON 404 `not_found`.
@@ -117,6 +122,7 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/answers/ack", post(ack))
         .route("/answers/release", post(release))
         .route("/answers/held", get(held))
+        .route("/pair-codes", post(pair_codes))
         .route("/events", get(events));
     #[cfg(debug_assertions)]
     let router = if state.store.hooks_enabled() {
@@ -137,25 +143,39 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .with_state(state)
 }
 
-/// The loopback TCP router: only `/healthz` in M1.
-pub fn tcp_router() -> Router {
-    Router::new()
-        .route("/healthz", get(healthz))
+/// The loopback TCP router. Outermost first: the security headers (so
+/// every reply carries them), the Host, Origin and header guard, then
+/// `/healthz` and `POST /api/pair` (no cookie), the rest of `/api` behind
+/// the cookie check, and the app shell for everything else.
+pub fn tcp_router(state: AppState, port: u16) -> Router {
+    let api = browser_api::router()
         .fallback(tcp_no_route)
         .method_not_allowed_fallback(tcp_no_route)
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            browser_auth::require_browser,
+        ));
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/api/pair", post(browser_auth::pair))
+        .nest("/api", api)
+        .with_state(state)
+        .merge(shell::router())
+        .method_not_allowed_fallback(tcp_no_route)
+        .layer(DefaultBodyLimit::max(browser_auth::MAX_BODY_BYTES))
+        .layer(middleware::from_fn_with_state(
+            Guard { port },
+            browser_auth::guard,
+        ))
+        .layer(middleware::from_fn(shell::headers))
 }
 
 async fn no_route() -> ApiError {
     ApiError::new("unknown", Error::NotFound)
 }
 
-/// The TCP 404. Logged at debug only: any web page can send requests to
-/// loopback, so these must not grow the log.
 async fn tcp_no_route() -> Response {
-    tracing::debug!(code = "not_found", "unknown tcp route");
-    let error = Error::NotFound;
-    let body = json!({"code": error.code(), "detail": error.to_string()});
-    (StatusCode::NOT_FOUND, Json(body)).into_response()
+    shell::not_found()
 }
 
 /// Answered without the store thread.
@@ -170,7 +190,7 @@ async fn healthz() -> Json<Value> {
 
 /// Parses a JSON body. A shape error names only the path, never the
 /// parser's text, which can echo values.
-fn parse_body<T: DeserializeOwned>(
+pub(crate) fn parse_body<T: DeserializeOwned>(
     route: &'static str,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<T, ApiError> {
@@ -204,7 +224,7 @@ fn page_id(route: &'static str, id: &str) -> Result<PageId, ApiError> {
 /// The page id from the route. A segment axum can't decode (such as
 /// `%FF`, which isn't UTF-8) gets the JSON `InvalidData{path:"id"}`, like
 /// any other bad id, rather than axum's plain-text 400.
-fn path_page_id(
+pub(crate) fn path_page_id(
     route: &'static str,
     path: Result<Path<String>, PathRejection>,
 ) -> Result<PageId, ApiError> {
@@ -346,8 +366,8 @@ struct SubmitRequest {
 }
 
 #[derive(Serialize)]
-struct Submitted {
-    id: AnswerId,
+pub(crate) struct Submitted {
+    pub(crate) id: AnswerId,
 }
 
 async fn submit(
@@ -513,6 +533,39 @@ async fn held(
         .map_err(|e| ApiError::new(ROUTE, e))
 }
 
+// ---- Pairing ----
+
+/// The body of `POST /pair-codes`: empty, or `{}`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PairCodeRequest {}
+
+#[derive(Serialize)]
+struct PairCode {
+    code: String,
+    expires_ms: i64,
+}
+
+/// A new one-use pairing code for a browser. Only its hash is stored, and
+/// this reply is the only place the code appears.
+async fn pair_codes(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<PairCode> {
+    const ROUTE: &str = "pair_codes";
+    if !matches!(&body, Ok(bytes) if bytes.is_empty()) {
+        let PairCodeRequest {} = parse_body(ROUTE, body)?;
+    }
+    let code = browser_auth::new_secret().map_err(|e| ApiError::new(ROUTE, Error::Io(e)))?;
+    let hash = hash_secret(&code);
+    let expires_ms = app
+        .store
+        .call(move |s| s.add_pair_code(&hash, now_ms()))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e))?;
+    Ok(Json(PairCode { code, expires_ms }))
+}
+
 // ---- Events ----
 
 /// Every envelope committed from the moment of the request, as server-sent
@@ -523,7 +576,13 @@ async fn held(
 async fn events(
     State(app): State<AppState>,
 ) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
-    let bus = app.bus.clone();
+    event_stream(app.bus)
+}
+
+/// The event stream body shared by the socket's `/events` and the
+/// browser's `/api/events`. It subscribes at once, so every envelope
+/// committed after the call is in it.
+pub(crate) fn event_stream(bus: EventBus) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
     let receiver = bus.subscribe();
     let stream = BroadcastStream::new(receiver).map(move |item| {
         let event = match item {
