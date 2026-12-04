@@ -273,6 +273,37 @@ describe('live catch-up', () => {
     h.scope.stop()
   })
 
+  it('page_deleted_rereads_open_page', async () => {
+    const h = harness()
+    const view = h.scope.run(() => h.live.usePage(ref('p1')))!
+    await flush()
+    h.answer('/api/pages/p1', page('p1', 3, 4))
+    await flush()
+    expect(view.page.value?.version).toBe(3)
+    // The page is deleted: read again, and the 404 leaves no page shown.
+    h.send({ boot: 'b1', seq: 5, event: { type: 'page_deleted', page: 'p1', version: 3, session: 's' } })
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(1)
+    h.fail('/api/pages/p1', new ApiError(404, 'not_found', 'not_found'))
+    await flush()
+    expect(view.page.value).toBeUndefined()
+    expect(view.error.value?.code).toBe('not_found')
+    h.scope.stop()
+  })
+
+  it('page_deleted_for_other_page_is_ignored', async () => {
+    const h = harness()
+    const view = h.scope.run(() => h.live.usePage(ref('p1')))!
+    await flush()
+    h.answer('/api/pages/p1', page('p1', 1, 1))
+    await flush()
+    h.send({ boot: 'b1', seq: 2, event: { type: 'page_deleted', page: 'p2', version: 1, session: 's' } })
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(0)
+    expect(view.page.value?.version).toBe(1)
+    h.scope.stop()
+  })
+
   it('pairing_rereads_every_view', async () => {
     const h = harness()
     h.scope.run(() => {

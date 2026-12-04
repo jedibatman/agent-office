@@ -19,6 +19,9 @@ export class ApiError extends Error {
 /** Set by any 401 from the API, cleared by any success: the browser needs pairing. */
 export const unpaired = ref(false)
 
+/** The methods the UI calls the API with. */
+export type Method = 'GET' | 'POST' | 'DELETE'
+
 /** The header every `/api` request carries. */
 export const HEADERS = { 'X-Agent-Office': '1' } as const
 
@@ -31,7 +34,7 @@ function isErrorBody(value: unknown): value is ErrorBody {
  * Calls the API with the custom header and same-origin cookies. Resolves to
  * the JSON reply (undefined for 204); rejects with an `ApiError`.
  */
-export async function api<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+export async function api<T>(method: Method, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { ...HEADERS }
   const init: RequestInit = { method, headers, credentials: 'same-origin' }
   if (body !== undefined) {

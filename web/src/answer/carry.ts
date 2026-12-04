@@ -77,8 +77,11 @@ export function carryOver(s: Staged, to: PageData, toVersion: number, title?: st
     else if (edit.text !== draft.text) earlierEdits[key] = edit.text
   }
 
+  const staged: Staged = { version: toVersion, prints, values, other, notes, verdicts, drafts }
+  // Still the same page: a later version is no reason to reload.
+  if (s.created !== undefined) staged.created = s.created
   return {
-    staged: { version: toVersion, prints, values, other, notes, verdicts, drafts },
+    staged,
     marks,
     earlierEdits,
   }

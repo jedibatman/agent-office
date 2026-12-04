@@ -1,0 +1,47 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import type { PageWithAnswers } from '../types'
+
+// The step between the header's Delete and the delete itself. The counts
+// come from the page's answers, which the page view reads again on every
+// answer change, so they follow live while this is open. Confirming sends
+// the Held count shown: the service refuses if it no longer matches.
+const props = defineProps<{ page: PageWithAnswers; busy: boolean; problem: string }>()
+const emit = defineEmits<{ confirm: [heldShown: number]; cancel: [] }>()
+
+const held = computed(() => props.page.answers.filter((a) => a.status === 'held').length)
+const claimed = computed(() => props.page.answers.filter((a) => a.status === 'claimed').length)
+const work = computed(() => props.page.page_type === 'work')
+const canDelete = computed(() => claimed.value === 0 && !props.busy)
+
+const region = ref<HTMLElement>()
+onMounted(() => region.value?.focus())
+
+function confirm(): void {
+  if (canDelete.value) emit('confirm', held.value)
+}
+</script>
+
+<template>
+  <section
+    ref="region"
+    class="card delete-confirm"
+    role="alertdialog"
+    aria-labelledby="delete-confirm-title"
+    tabindex="-1"
+    @keydown.esc="emit('cancel')"
+  >
+    <h2 id="delete-confirm-title">Delete this page?</h2>
+    <p>This can't be undone.</p>
+    <p v-if="held > 0">
+      {{ held }} answer(s), message(s) or comment(s) haven't reached the session yet. They'll be discarded.
+    </p>
+    <p v-if="work">Other sessions write rows on this page.</p>
+    <p v-if="claimed > 0" class="muted">An answer is being delivered. Try again in a moment.</p>
+    <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+    <div class="confirm-actions">
+      <button type="button" @click="emit('cancel')">Cancel</button>
+      <button type="button" class="danger" :disabled="!canDelete" @click="confirm">Delete</button>
+    </div>
+  </section>
+</template>

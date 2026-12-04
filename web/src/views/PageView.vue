@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ulid } from 'ulid'
 import { type Component, computed, onScopeDispose, ref, toRaw, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AnswerList from '../answer/AnswerList.vue'
 import MessageBox from '../answer/MessageBox.vue'
 import { carryOver } from '../answer/carry'
@@ -19,10 +19,11 @@ import {
   stagedKey,
 } from '../answer/staged'
 import type { Marks, Staged } from '../answer/types'
-import { ApiError } from '../api'
+import { ApiError, api } from '../api'
 import { usePage } from '../live'
 import Checks from '../pages/Checks.vue'
 import Decisions from '../pages/Decisions.vue'
+import DeleteConfirm from '../pages/DeleteConfirm.vue'
 import Draft from '../pages/Draft.vue'
 import Options from '../pages/Options.vue'
 import PageHeader from '../pages/PageHeader.vue'
@@ -32,9 +33,10 @@ import Work from '../pages/Work.vue'
 import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
 import { HEADER } from '../pages/stage'
 import ReportView from '../report/ReportView.vue'
-import type { PageType } from '../types'
+import type { DeletedPage, PageType } from '../types'
 
 const route = useRoute()
+const router = useRouter()
 const id = computed(() => String(route.params.id ?? ''))
 const { page, newestVersion, reload, error } = usePage(id)
 const outbox = useOutbox(id)
@@ -56,7 +58,8 @@ const closed = computed(() => state.value.closed)
 const result = computed(() => (data.value ? state.value.result : undefined))
 const label = computed(() => (page.value ? submitLabel(page.value.page_type, commonData(page.value.data)) : ''))
 
-const staged = ref<Staged>({ version: 0, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} })
+const nothingStaged = (): Staged => ({ version: 0, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} })
+const staged = ref<Staged>(nothingStaged())
 const marks = ref<Marks>({})
 /** Your edits to draft texts the agent has since changed, offered back with Restore. */
 const earlierEdits = ref<Record<string, string>>({})
@@ -66,6 +69,12 @@ const stagedFor = ref<string>()
 const problem = ref('')
 /** What happened to the last answer you sent. */
 const banner = ref('')
+/** The Delete confirm step is open. */
+const confirming = ref(false)
+/** A delete request is on its way. */
+const deleting = ref(false)
+/** Why the last delete failed, other than a count that changed. */
+const deleteProblem = ref('')
 
 /**
  * The client id of another tab's answer for this page and version, on its
@@ -97,6 +106,8 @@ watch(
     editedDuringNote = false
     problem.value = ''
     banner.value = ''
+    confirming.value = false
+    deleteProblem.value = ''
     for (const item of outbox.value) follow(item)
   },
   { immediate: true },
@@ -104,20 +115,27 @@ watch(
 
 // Keep staged choices in step with the page: restore them when the page is
 // first drawn, carry them over to each new version, and drop them once the
-// page is closed.
+// page is closed. A page with another creation time is another page under
+// the same id (the old one was deleted and the id published again between
+// two reads): it starts afresh.
 watch(
   page,
   (p) => {
     const d = data.value
     if (!p || !d) return
-    if (stagedFor.value !== p.id) {
+    const created = staged.value.created
+    if (stagedFor.value !== p.id || (created !== undefined && created !== p.created_ms)) {
       stagedFor.value = p.id
-      staged.value = loadStaged(p.id) ?? fresh(d, p.version, p.title)
+      const kept = loadStaged(p.id, p.created_ms)
+      // Work saved before staged work knew its page is this page's from now on.
+      staged.value = kept ? { ...kept, created: p.created_ms } : fresh(d, p.version, p.title, p.created_ms)
       marks.value = {}
       earlierEdits.value = {}
+      othersSending.value = undefined
+      editedDuringNote = false
     }
     if (closed.value) {
-      staged.value = fresh(d, p.version, p.title)
+      staged.value = fresh(d, p.version, p.title, p.created_ms)
       clearStaged(p.id)
       return
     }
@@ -151,9 +169,18 @@ watch(staged, (s) => {
   else clearStaged(pageId)
 })
 
-// A page that is gone keeps nothing.
+// A page that is gone keeps nothing, in storage or here: if its id is
+// published again, that page starts afresh.
 watch(error, (err) => {
-  if (err?.code === 'not_found') clearStaged(id.value)
+  if (err?.code !== 'not_found') return
+  clearStaged(id.value)
+  stagedFor.value = undefined
+  staged.value = nothingStaged()
+  marks.value = {}
+  earlierEdits.value = {}
+  othersSending.value = undefined
+  editedDuringNote = false
+  confirming.value = false
 })
 
 /** An answer for this page that is being sent or waits to be tried again. */
@@ -175,7 +202,7 @@ function onStorage(e: StorageEvent): void {
   const d = data.value
   if (e.storageArea !== localStorage || (e.key !== null && e.key !== stagedKey(id.value))) return
   if (!p || !d || stagedFor.value !== p.id || closed.value) return
-  const kept = loadStaged(p.id)
+  const kept = loadStaged(p.id, p.created_ms)
   const sending = kept?.sending
   if (kept && sending !== undefined && kept.version === p.version && !outbox.value.some((i) => i.clientId === sending)) {
     staged.value = fromStorage = kept
@@ -185,7 +212,7 @@ function onStorage(e: StorageEvent): void {
     return
   }
   if (!kept && (othersSending.value !== undefined || staged.value.sending !== undefined)) {
-    staged.value = fromStorage = fresh(d, p.version, p.title)
+    staged.value = fromStorage = fresh(d, p.version, p.title, p.created_ms)
     marks.value = {}
     earlierEdits.value = {}
   } else if (!kept && editedDuringNote && hasChoices(staged.value)) {
@@ -253,7 +280,7 @@ async function handleReply(pageId: string, version: number, clientId: string, re
   }
   const p = page.value
   const d = data.value
-  if (p && d && stagedFor.value === pageId) staged.value = fresh(d, p.version, p.title)
+  if (p && d && stagedFor.value === pageId) staged.value = fresh(d, p.version, p.title, p.created_ms)
   earlierEdits.value = {}
   // Marks for the version you answered are done with; a newer version's stay.
   if (newestVersion.value <= version) marks.value = {}
@@ -275,7 +302,7 @@ function submit(): void {
     return
   }
   // Kept with the staged work, so another tab submitting the same work sends the same id.
-  const clientId = clientIdFor(loadStaged(p.id), staged.value, ulid)
+  const clientId = clientIdFor(loadStaged(p.id, p.created_ms), staged.value, ulid)
   staged.value = { ...staged.value, sending: clientId }
   saveStaged(p.id, staged.value)
   othersSending.value = undefined
@@ -284,14 +311,57 @@ function submit(): void {
   void send(item)
   follow({ ...item, state: 'sending' })
 }
+
+function openDelete(): void {
+  deleteProblem.value = ''
+  confirming.value = true
+}
+
+/**
+ * Deletes the page with the Held count the confirm step showed. Done: its
+ * staged work goes and you are back at the list. A count that changed
+ * meanwhile is refused: the page is read again, and the confirm step shows
+ * the new count.
+ */
+async function deletePage(heldShown: number): Promise<void> {
+  const p = page.value
+  if (!p || deleting.value) return
+  const pageId = p.id
+  deleting.value = true
+  deleteProblem.value = ''
+  try {
+    await api<DeletedPage>('DELETE', `/api/pages/${encodeURIComponent(pageId)}`, { held_shown: heldShown })
+    clearStaged(pageId)
+    if (!disposed && id.value === pageId) await router.push({ name: 'list' })
+  } catch (e) {
+    if (disposed || id.value !== pageId) return
+    const code = e instanceof ApiError ? e.code : 'network'
+    // A changed count, or a page already gone: reading it again shows which.
+    if (code === 'answers_pending' || code === 'not_found') await reload()
+    else deleteProblem.value = `The page wasn't deleted (${code}).`
+  } finally {
+    deleting.value = false
+  }
+}
 </script>
 
 <template>
-  <p v-if="error?.code === 'not_found'" class="muted">This page doesn't exist, or no longer does.</p>
+  <div v-if="error?.code === 'not_found'" class="gone">
+    <p class="muted">This page was deleted, or never existed.</p>
+    <p><RouterLink :to="{ name: 'list' }">Back to pages</RouterLink></p>
+  </div>
   <p v-else-if="error && !page" class="muted">The page couldn't be read ({{ error.code }}).</p>
   <p v-else-if="!page" class="muted">Loading…</p>
   <article v-else class="page">
-    <PageHeader :page="page" :mark="marks[HEADER]" />
+    <PageHeader :page="page" :mark="marks[HEADER]" @delete="openDelete" />
+    <DeleteConfirm
+      v-if="confirming"
+      :page="page"
+      :busy="deleting"
+      :problem="deleteProblem"
+      @confirm="deletePage"
+      @cancel="confirming = false"
+    />
     <ResultBox v-if="result" :result="result" />
     <p v-if="banner" class="banner" role="status">{{ banner }}</p>
     <component

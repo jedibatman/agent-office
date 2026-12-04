@@ -21,12 +21,19 @@ vi.mock('../live', async () => {
     usePage: () => ({ page: live.page, error: live.error, newestVersion: live.newest, reload: () => Promise.resolve() }),
   }
 })
-vi.mock('vue-router', () => ({ useRoute: () => ({ params: { id: 'p1' } }) }))
+vi.mock('vue-router', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    useRoute: () => ({ params: { id: 'p1' } }),
+    useRouter: () => ({ push: () => Promise.resolve() }),
+    RouterLink: defineComponent({ setup: (_, { slots }) => () => h('a', slots.default?.()) }),
+  }
+})
 vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), api: request }))
 
 const QUESTIONS = { questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'PG' }] }] }
 
-function optionsPage(version: number, state: Record<string, unknown> = {}): PageWithAnswers {
+function optionsPage(version: number, state: Record<string, unknown> = {}, created = 0): PageWithAnswers {
   return {
     id: 'p1',
     page_type: 'options',
@@ -36,7 +43,7 @@ function optionsPage(version: number, state: Record<string, unknown> = {}): Page
     data: QUESTIONS,
     state,
     revision: 1,
-    created_ms: 0,
+    created_ms: created,
     unattended_requested_version: null,
     confirmed_version: null,
     boot: 'b',
@@ -70,17 +77,55 @@ describe('kept staged work', () => {
     const s = setNote(pick(fresh(data, 4), 'q:db', 'pg'), 'page', 'Hi')
     saveStaged('p1', s)
     expect(JSON.parse(localStorage.getItem(KEY) ?? 'null')).toEqual(s)
-    expect(loadStaged('p1')).toEqual(s)
-    expect(loadStaged('p2')).toBeUndefined()
+    expect(loadStaged('p1', 0)).toEqual(s)
+    expect(loadStaged('p2', 0)).toBeUndefined()
     clearStaged('p1')
     expect(localStorage.getItem(KEY)).toBeNull()
     // Anything unreadable counts as nothing saved.
     localStorage.setItem(KEY, '{not json')
-    expect(loadStaged('p1')).toBeUndefined()
+    expect(loadStaged('p1', 0)).toBeUndefined()
     localStorage.setItem(KEY, JSON.stringify({ ...s, values: { 'q:db': 7 } }))
-    expect(loadStaged('p1')).toBeUndefined()
+    expect(loadStaged('p1', 0)).toBeUndefined()
     localStorage.setItem(KEY, JSON.stringify({ ...s, drafts: { 'd:x': { text: 'a' } } }))
-    expect(loadStaged('p1')).toBeUndefined()
+    expect(loadStaged('p1', 0)).toBeUndefined()
+  })
+
+  it('staged_record_from_other_creation_is_not_restored', async () => {
+    const data = optionsData(QUESTIONS)
+    // Staged on a page created at 100, which was deleted; the id was published again at 200.
+    const old = pick(fresh(data, 3, undefined, 100), 'q:db', 'pg')
+    expect(old.created).toBe(100)
+    saveStaged('p1', old)
+    expect(loadStaged('p1', 100)).toEqual(old)
+    expect(loadStaged('p1', 200)).toBeUndefined()
+
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(4, {}, 200)
+    const view = mount(PageView)
+    await flushPromises()
+    expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(false)
+    // The next save replaces the old record with work for this page.
+    await view.get('#page-note').setValue('New')
+    await flushPromises()
+    const kept = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Record<string, unknown>
+    expect(kept).toMatchObject({ version: 4, created: 200, values: {}, notes: { page: 'New' } })
+    view.unmount()
+  })
+
+  it('staged_record_without_created_restores', async () => {
+    const data = optionsData(QUESTIONS)
+    // Written before staged work knew its page's creation time.
+    const old = pick(fresh(data, 1), 'q:db', 'pg')
+    expect(old.created).toBeUndefined()
+    saveStaged('p1', old)
+    expect(loadStaged('p1', 200)).toEqual(old)
+
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1, {}, 200)
+    const view = mount(PageView)
+    await flushPromises()
+    expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
+    view.unmount()
   })
 
   it('clears_on_success_closed_or_gone', async () => {
@@ -92,7 +137,7 @@ describe('kept staged work', () => {
     const stagePick = async () => {
       await view.get('input[type=radio]').setValue(true)
       await flushPromises()
-      expect(loadStaged('p1')?.values).toEqual({ 'q:db': 'pg' })
+      expect(loadStaged('p1', 0)?.values).toEqual({ 'q:db': 'pg' })
     }
 
     // Accepted: gone from storage.
@@ -155,12 +200,12 @@ describe('kept staged work', () => {
     await flushPromises()
     const sent = request.mock.calls.at(-1)?.[2] as { client_id: string }
     expect(sent.client_id).not.toBe('FROM-TAB-A')
-    expect(loadStaged('p1')?.sending).toBe(sent.client_id)
+    expect(loadStaged('p1', 0)?.sending).toBe(sent.client_id)
     // Refused: the id is let go, so the next Submit is a new answer.
     reply(Promise.reject(new ApiError(422, 'invalid_data', 'no')))
     await flushPromises()
-    expect(loadStaged('p1')?.sending).toBeUndefined()
-    expect(loadStaged('p1')?.values).toEqual({ 'q:db': 'pg' })
+    expect(loadStaged('p1', 0)?.sending).toBeUndefined()
+    expect(loadStaged('p1', 0)?.values).toEqual({ 'q:db': 'pg' })
     view.unmount()
   })
 
@@ -219,7 +264,7 @@ describe('kept staged work', () => {
     // The other tab's answer is saved and it clears storage: your note stays, here and in storage.
     await otherTab(null)
     expect((view.get('#page-note').element as HTMLTextAreaElement).value).toBe('Mine')
-    expect(loadStaged('p1')?.notes).toEqual({ page: 'Mine' })
+    expect(loadStaged('p1', 0)?.notes).toEqual({ page: 'Mine' })
     // That kept your edit once; a later clear made by hand in another tab stands.
     await otherTab(null)
     expect(localStorage.getItem(KEY)).toBeNull()
