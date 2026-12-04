@@ -20,7 +20,7 @@ function typeNote(key: string, e: Event): void {
 </script>
 
 <template>
-  <p v-if="data.asks.length === 0" class="muted">{{ data.emptyText ?? 'Nothing to decide.' }}</p>
+  <p v-if="data.asks.length === 0" class="muted">{{ data.emptyText ?? 'Nothing to decide right now.' }}</p>
   <section
     v-for="a in data.asks"
     :key="a.id"

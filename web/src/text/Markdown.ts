@@ -58,8 +58,8 @@ function inline(tokens: Token[] | undefined): Child[] {
   })
 }
 
-function blocks(tokens: Token[] | undefined): VNode[] {
-  return (tokens ?? []).flatMap((t): VNode[] => {
+function blocks(tokens: Token[] | undefined): Child[] {
+  return (tokens ?? []).flatMap((t): Child[] => {
     switch (t.type) {
       case 'space':
       case 'def':
@@ -102,6 +102,9 @@ function blocks(tokens: Token[] | undefined): VNode[] {
         )
         return [h('table', [head, body])]
       }
+      case 'checkbox':
+        // A task item's box: its source text, inline before the item's text.
+        return [(t as Tokens.Checkbox).raw]
       case 'html':
         // Raw HTML stays text.
         return [h('p', { class: 'md-raw' }, (t as Tokens.HTML).text)]
@@ -111,7 +114,7 @@ function blocks(tokens: Token[] | undefined): VNode[] {
   })
 }
 
-function draw(text: string): VNode[] {
+function draw(text: string): Child[] {
   try {
     return blocks(Lexer.lex(text, { gfm: true, breaks: false }))
   } catch {

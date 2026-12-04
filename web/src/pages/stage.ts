@@ -39,12 +39,10 @@ export function setVerdict(s: Staged, key: string, verdict: string): Staged {
   return { ...s, verdicts: { ...s.verdicts, [key]: verdict } }
 }
 
-/** Starts editing a draft from the agent's text, or keeps an edit already made. */
-export function editDraft(s: Staged, key: string, agentText: string): Staged {
-  if (s.drafts[key]) return s
-  return { ...s, drafts: { ...s.drafts, [key]: { text: agentText, base: agentText } } }
-}
-
+/**
+ * Stages a draft's text as typed. The first keystroke creates the entry, with
+ * `base` the agent text it started from; later ones keep that base.
+ */
 export function setDraftText(s: Staged, key: string, text: string, agentText: string): Staged {
   const base = s.drafts[key]?.base ?? agentText
   return { ...s, drafts: { ...s.drafts, [key]: { text, base } } }

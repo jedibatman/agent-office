@@ -155,6 +155,11 @@ export function draftIsMarkdown(d: Pick<Draft, 'editable' | 'markdown'>): boolea
   return d.markdown === true || (!d.editable && d.markdown !== false)
 }
 
+/** A draft's length against its `limit`, counted as the kit counts it: UTF-16 code units. */
+export function draftLength(text: string): number {
+  return text.length
+}
+
 /** The Submit button's words: the page's own, or the kit's for its type. */
 export function submitLabel(type: PageType, data: Common): string {
   if (data.submitLabel) return data.submitLabel

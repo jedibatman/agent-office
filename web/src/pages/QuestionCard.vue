@@ -74,6 +74,7 @@ function typeOther(e: Event): void {
         <textarea
           v-if="otherPicked"
           :aria-label="`Other answer for ${question.title}`"
+          placeholder="What should it be instead?"
           :value="staged.other[key]"
           rows="2"
           @input="typeOther"

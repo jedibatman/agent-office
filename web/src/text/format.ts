@@ -1,4 +1,5 @@
-// Dates and times as the UI shows them: m/d/yyyy, and m/d/yyyy h:mm.
+// Dates and times as the UI shows them, as the it-pages kit does: m/d/yyyy,
+// and m/d/yyyy h:mm am/pm.
 
 /** `YYYY-MM-DD` as `m/d/yyyy`, read as written (no time zone); anything else as given. */
 export function shortDate(ymd: string): string {
@@ -6,10 +7,11 @@ export function shortDate(ymd: string): string {
   return m ? `${Number(m[2])}/${Number(m[3])}/${m[1]}` : ymd
 }
 
-/** A timestamp (ISO text or epoch ms) as local `m/d/yyyy h:mm`; text that isn't a time as given. */
+/** A timestamp (ISO text or epoch ms) as local `m/d/yyyy h:mm am`; text that isn't a time as given. */
 export function shortTime(when: string | number): string {
   const d = new Date(when)
   if (Number.isNaN(d.getTime())) return String(when)
+  const hours = d.getHours()
   const minutes = String(d.getMinutes()).padStart(2, '0')
-  return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()} ${d.getHours()}:${minutes}`
+  return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()} ${hours % 12 || 12}:${minutes} ${hours < 12 ? 'am' : 'pm'}`
 }

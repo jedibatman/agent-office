@@ -1,22 +1,27 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, reactive } from 'vue'
 import type { Marks, Staged } from '../answer/types'
 import { Markdown } from '../text/Markdown'
 import { SafeLink } from '../text/SafeLink'
 import type { PageWithAnswers } from '../types'
 import MarkTag from './MarkTag.vue'
 import QuestionCard from './QuestionCard.vue'
-import { draftData, draftIsMarkdown } from './defaults'
+import { draftData, draftIsMarkdown, draftLength } from './defaults'
 import type { Draft } from './shapes'
-import { draftKey, editDraft, questionKey, resetDraft, setDraftText, setNote, setVerdict } from './stage'
+import { draftKey, questionKey, resetDraft, setDraftText, setNote, setVerdict } from './stage'
 
-// Draft cards: the text to post (or your edit of it) with a character
-// counter, Edit Text and Reset to Agent Text, a verdict and a note; then any
-// questions.
+// Any questions first, then draft cards as the it-pages kit draws them. An
+// editable plain draft is its text box; an editable Markdown draft opens
+// rendered, with Edit Text and Show Rendered; a fixed draft is shown as it
+// will appear. Each has a character counter, Reset to Agent Text when
+// editable, Approve, Change or Skip, and a note once Change is picked.
 const props = defineProps<{ page: PageWithAnswers; staged: Staged; marks: Marks; closed: boolean }>()
 const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const data = computed(() => draftData(props.page.data))
+
+/** Editable Markdown drafts showing their text box: this tab's view only, never staged. */
+const editing = reactive(new Set<string>())
 
 const VERDICTS = [
   { value: 'approve', label: 'Approve' },
@@ -24,10 +29,16 @@ const VERDICTS = [
   { value: 'skip', label: 'Skip' },
 ]
 
-const edit = (d: Draft) => props.staged.drafts[draftKey(d.id)]
-/** Characters as M1 counts them: Unicode scalar values. */
-const count = (d: Draft) => Array.from(edit(d)?.text ?? d.text).length
+/** The text on screen: your edit, or the agent's. */
+const text = (d: Draft) => props.staged.drafts[draftKey(d.id)]?.text ?? d.text
+const showsBox = (d: Draft) => d.editable && (!draftIsMarkdown(d) || editing.has(d.id))
 
+function toggle(d: Draft): void {
+  if (editing.has(d.id)) editing.delete(d.id)
+  else editing.add(d.id)
+}
+
+/** The edit is staged on the first keystroke, with the agent text it started from. */
 function typeText(d: Draft, e: Event): void {
   emit('stage', setDraftText(props.staged, draftKey(d.id), (e.target as HTMLTextAreaElement).value, d.text))
 }
@@ -38,6 +49,15 @@ function typeNote(d: Draft, e: Event): void {
 </script>
 
 <template>
+  <QuestionCard
+    v-for="q in data.questions"
+    :key="q.id"
+    :question="q"
+    :staged="staged"
+    :mark="marks[questionKey(q.id)]"
+    :closed="closed"
+    @stage="emit('stage', $event)"
+  />
   <section
     v-for="d in data.drafts"
     :key="d.id"
@@ -50,30 +70,25 @@ function typeNote(d: Draft, e: Event): void {
     </div>
     <h3><SafeLink :href="d.url">{{ d.name }}</SafeLink></h3>
     <Markdown v-if="d.why" class="why" :text="d.why" />
+    <div v-if="d.editable && draftIsMarkdown(d)" class="draft-toggle">
+      <button type="button" @click="toggle(d)">{{ editing.has(d.id) ? 'Show Rendered' : 'Edit Text' }}</button>
+    </div>
     <textarea
-      v-if="edit(d)"
+      v-if="showsBox(d)"
       class="draft-editor"
       :aria-label="`Text of ${d.name}`"
-      :value="edit(d)?.text"
+      :value="text(d)"
       :disabled="closed"
       rows="8"
       @input="typeText(d, $event)"
     ></textarea>
-    <Markdown v-else-if="draftIsMarkdown(d)" class="draft-text" :text="d.text" />
+    <Markdown v-else-if="draftIsMarkdown(d)" class="draft-text" :text="text(d)" />
     <p v-else class="draft-text plain">{{ d.text }}</p>
     <div class="draft-tools">
-      <span class="counter" :class="{ over: d.limit !== undefined && count(d) > d.limit }">
-        {{ d.limit !== undefined ? `${count(d)} / ${d.limit}` : `${count(d)} characters` }}
+      <span class="counter" :class="{ over: d.limit !== undefined && draftLength(text(d)) > d.limit }">
+        {{ d.limit !== undefined ? `${draftLength(text(d))} / ${d.limit}` : `${draftLength(text(d))} characters` }}
       </span>
-      <button
-        v-if="d.editable && !edit(d)"
-        type="button"
-        :disabled="closed"
-        @click="emit('stage', editDraft(staged, draftKey(d.id), d.text))"
-      >
-        Edit Text
-      </button>
-      <button v-if="edit(d)" type="button" :disabled="closed" @click="emit('stage', resetDraft(staged, draftKey(d.id)))">
+      <button v-if="d.editable" type="button" :disabled="closed" @click="emit('stage', resetDraft(staged, draftKey(d.id)))">
         Reset to Agent Text
       </button>
     </div>
@@ -95,24 +110,13 @@ function typeNote(d: Draft, e: Event): void {
       </label>
     </fieldset>
     <textarea
+      v-if="staged.verdicts[draftKey(d.id)] === 'change'"
       :aria-label="`Note on ${d.name}`"
-      placeholder="Note (needed for Change)"
+      placeholder="What should change? I’ll redraft it and ask again."
       :value="staged.notes[draftKey(d.id)] ?? ''"
       :disabled="closed"
       rows="2"
       @input="typeNote(d, $event)"
     ></textarea>
-  </section>
-  <section v-if="data.questions.length > 0" class="plan-section">
-    <h2>Questions</h2>
-    <QuestionCard
-      v-for="q in data.questions"
-      :key="q.id"
-      :question="q"
-      :staged="staged"
-      :mark="marks[questionKey(q.id)]"
-      :closed="closed"
-      @stage="emit('stage', $event)"
-    />
   </section>
 </template>

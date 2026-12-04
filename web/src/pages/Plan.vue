@@ -68,7 +68,7 @@ function typeNote(e: Event): void {
     />
   </section>
   <section class="card verdict">
-    <h2>Your Review</h2>
+    <h2>Your Verdict</h2>
     <fieldset class="choices inline" :disabled="closed">
       <legend class="sr-only">Verdict</legend>
       <label v-for="v in VERDICTS" :key="v.value" class="choice" :class="{ picked: staged.verdicts[PAGE] === v.value }">
@@ -84,7 +84,7 @@ function typeNote(e: Event): void {
     <label for="page-note" class="field-label">Note</label>
     <textarea
       id="page-note"
-      placeholder="Needed for Request Changes"
+      placeholder="What should change (optional when approving)"
       :value="staged.notes[PAGE] ?? ''"
       :disabled="closed"
       rows="3"

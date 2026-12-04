@@ -414,3 +414,32 @@ button:disabled {
 .md .md-raw {
   white-space: pre-wrap;
 }
+
+/* Outcome tones, as the it-pages kit colours them */
+
+.tag.ok {
+  background: #2e7d32;
+  color: #fff;
+}
+
+.tag.bad {
+  background: #c62828;
+  color: #fff;
+}
+
+.tag.warn {
+  background: #a86a00;
+  color: #fff;
+}
+
+.work-group summary {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1.1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.draft-toggle {
+  display: flex;
+  justify-content: flex-end;
+}
