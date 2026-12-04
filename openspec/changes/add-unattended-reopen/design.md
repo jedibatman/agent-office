@@ -203,6 +203,8 @@ Answered on the decisions page on 12/4/2026; every pick was the recommended one.
 | Q7 S0.6 | Plan from decision 0001, re-check at acceptance (no new experiment) | 12/4/2026 |
 | Q8 When implementation starts | After `add-page-delete` merges | 12/4/2026 |
 
+**Plan approved** by the owner on 12/4/2026 (plan page, version p1), including archiving this change on the branch once branch review is clean. Implementation starts after `add-page-delete` merges. The hands-on check's machine changes still need their own yes.
+
 Earlier owner decisions carried: 12/3/2026 one setting instead of per-version confirmation, eligibility on the agent's request, person-made answers after the last Stop, the run's limits; 12/3/2026 no take-over during the owner's run (M1, unchanged).
 
 ### Settled by the Planner

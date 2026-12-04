@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-Six milestones, M0–M5. M0 (wake spike), M1 (core service), M2 (browser UI) and M3 (Claude Code plugin) are done and archived, all as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). M4 and M5 become OpenSpec changes when each one starts; their slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the changes replace the earlier build plan.
+Six milestones, M0–M5. M0 (wake spike), M1 (core service), M2 (browser UI) and M3 (Claude Code plugin) are done and archived, all as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). M4 is planned as [`add-unattended-reopen`](../openspec/changes/add-unattended-reopen/) (approved 12/4/2026; it supersedes the M4 slice notes below where they differ, notably the per-version confirmation). M5 becomes an OpenSpec change when it starts; its slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the changes replace the earlier build plan.
 
 ## Milestones
 
@@ -12,7 +12,7 @@ Six milestones, M0–M5. M0 (wake spike), M1 (core service), M2 (browser UI) and
 | M1 Core service | [`add-core-service`](../openspec/changes/archive/2026-12-03-add-core-service/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | None |
 | M2 Browser UI | [`add-browser-ui`](../openspec/changes/archive/2026-12-04-add-browser-ui/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M1 |
 | M3 Claude Code plugin | [`add-claude-code-plugin`](../openspec/changes/archive/2026-12-04-add-claude-code-plugin/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M0, M1 |
-| M4 Unattended reopen, Stop and notifications | `add-unattended-reopen` | Not yet proposed (task plan due at start) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the unattended setting is in the UI); M3 (the run's own hooks) |
+| M4 Unattended reopen, Stop and notifications | [`add-unattended-reopen`](../openspec/changes/add-unattended-reopen/) | Planned; plan approved 12/4/2026; implementation starts after `add-page-delete` merges | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the unattended setting is in the UI); M3 (the run's own hooks) |
 | M5 Switch over | `switch-over` | Not yet proposed | M1–M4 |
 
 Why each dependency: M2 builds on M1's shapes, catch-up rule and Waiting on You query. M3's task plan waits for M0's decision. M4's schema and claim filter are built in M1 (the filter is changed in M4, see below), its runner relies on M0's S0.6 finding about resuming app-owned sessions, its unattended setting is turned on in the M2 UI, and it guards against the run's own M3 hooks. M5 comes last.
