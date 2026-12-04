@@ -26,3 +26,15 @@ agent-office open
 ```
 
 `service install` copies the binary into Agent Office's home, links `agent-office` into `~/.local/bin`, and starts the service as a LaunchAgent; it is safe to repeat after a rebuild. `agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs; pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
+
+### Removing a Paired Browser
+
+There is no sign-out yet. A session is removed from the store by hand, which signs that browser out on its next request (it shows Not Paired). The store keeps only a hash of each session's token, with when it was made and last used, so sessions can't be told apart by browser: list them, then delete by last use, or delete them all and pair again with `agent-office open`.
+
+```sh
+db=~/"Library/Application Support/agent-office/agent-office.sqlite"   # or $AGENT_OFFICE_HOME/agent-office.sqlite
+sqlite3 "$db" "SELECT rowid, datetime(created_ms/1000, 'unixepoch', 'localtime'), datetime(last_seen_ms/1000, 'unixepoch', 'localtime') FROM browser_sessions ORDER BY last_seen_ms DESC;"
+sqlite3 "$db" "DELETE FROM browser_sessions WHERE rowid = <rowid>;"   # or: DELETE FROM browser_sessions;
+```
+
+The service can stay running while you do this. Clearing the browser's site data for `127.0.0.1` removes its cookie too, but leaves the session in the store until it has been idle for 30 days.

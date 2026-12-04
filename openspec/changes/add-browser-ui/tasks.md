@@ -127,7 +127,7 @@ Review tier: T2 (fixes from the branch review, 12/3/2026; each test fails before
 - [x] 11.3 A read that fails with a 4xx still reads again for a relevant change buffered while it was in flight: `web/src/live.ts`; test `live.test.ts` `failed_read_keeps_buffered_change`
 - [x] 11.4 Two tabs submitting the same staged work for the same version share one client id, kept in the staged record, and a tab sees another tab's pending answer through `storage` events: `web/src/answer/{staged.ts,types.ts}`, `web/src/views/PageView.vue`; tests `staged.test.ts` `second_tab_reuses_client_id`, `other_tab_pending_shows_through_storage` and the Playwright test `two_tabs_store_one_answer` in `web/e2e/answer.spec.ts`
 - [x] 11.5 The sink scan exempts link drawers by path under `web/src` (`text/SafeLink.ts`, `text/Markdown.ts`), not by file name: `web/src/no-html-sinks.test.ts` `web_src_has_no_html_sinks` (its self-check refuses a same-named file elsewhere)
-- [ ] 11.6 Docs: `design.md` Risks gains the cookie shadowing and `made_by_person` lines, `README.md` says how to remove a paired browser by hand, and `proposal.md` names M1's dedupe change
+- [x] 11.6 Docs: `design.md` Risks gains the cookie shadowing and `made_by_person` lines, `README.md` says how to remove a paired browser by hand, and `proposal.md` names M1's dedupe change
 
 ## Acceptance (Roadmap M2)
 

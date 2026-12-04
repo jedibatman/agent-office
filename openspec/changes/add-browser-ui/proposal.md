@@ -33,7 +33,7 @@ M1 holds pages and answers, but the only way to answer today is the `agent-offic
 ## Impact
 
 - **New code:** `web/` (Vue app, Vitest unit tests, Playwright end-to-end tests); `crates/ao-core/src/browser.rs`; `crates/agent-office/src/service/{browser_api.rs,browser_auth.rs,shell.rs}`; `crates/agent-office/build.rs`; `crates/agent-office/src/cli/open.rs`.
-- **Changed code:** `crates/agent-office/src/service/{mod.rs,agent_api.rs}` (TCP router, pair-code route, prune), `crates/agent-office/src/cli/mod.rs`, and M1's tests `crates/agent-office/tests/common/mod.rs` (TCP requests send `Host: 127.0.0.1:<port>`) and `crates/agent-office/tests/service.rs` (`port_zero_writes_actual_port` now expects the shell on GET).
+- **Changed code:** `crates/agent-office/src/service/{mod.rs,agent_api.rs}` (TCP router, pair-code route, prune), `crates/agent-office/src/cli/mod.rs`, `crates/ao-core/src/answers.rs` (M1's client-id dedupe now also matches who made the answer, so a socket submit is never handed a person-made answer's id, or the reverse), and M1's tests `crates/agent-office/tests/common/mod.rs` (TCP requests send `Host: 127.0.0.1:<port>`) and `crates/agent-office/tests/service.rs` (`port_zero_writes_actual_port` now expects the shell on GET).
 - **Dependencies:** Rust: `include_dir`, `sha2`, `base64`, `pulldown-cmark`. Web (pnpm, Node 24): `vue`, `vue-router`, `vite`, `@vitejs/plugin-vue`, `typescript`, `vue-tsc`, `dompurify`, `marked` (lexer only), `ulid`, `vitest`, `jsdom`, `@vue/test-utils`, `@playwright/test` (Chromium).
 - **Schema:** none; M1 already created `browser_sessions` and `pair_codes`.
 - **Build:** a release build needs `web/dist/` built first (D1).

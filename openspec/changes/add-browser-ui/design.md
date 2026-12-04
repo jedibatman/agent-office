@@ -428,6 +428,7 @@ export function rangeOf(root: ShadowRoot, start: number, end: number): Range | n
 - [Any site can send requests to loopback] → Host, Origin and custom-header checks before any route; SameSite=Strict cookie on `/api`; refusals logged at debug only (Review Focus 2).
 - [The cookie is shared by every port on 127.0.0.1] → `Path=/api` and SameSite=Strict narrow it; a local process running as you is outside the threat model (design, Security).
 - [Another server on 127.0.0.1 sets its own `ao_session` with a longer path, which the browser sends first, and locks you out] → the cookie check tries up to four well-shaped `ao_session` values and goes on with the first valid one; the cap bounds the store reads per request (branch review, 12/3/2026).
+- [`made_by_person` is only as strong as pairing] → an agent running as you can mint a pairing code over the owner-only socket, pair itself, and send answers marked person-made. A local process running as you is outside M2's threat model, but M4's unattended mode relies on the flag and must address this (branch review, 12/3/2026).
 - [A per-request store call to check the cookie slows the UI under load] → one indexed read, and at most one write a minute per session.
 - [Staged text in local storage] → readable only by your own account, cleared once sent (D1).
 - [Vue binds URLs without filtering] → every `:href`/`:src` goes through `safeHref`; the hostile-data test covers links in every field.
