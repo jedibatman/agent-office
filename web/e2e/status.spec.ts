@@ -1,0 +1,149 @@
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { type Page, expect, test } from '@playwright/test'
+import { SESSION, type Service, cli, fixture, pair, patchState, publish, publishFixture, startService, stopService } from './harness'
+
+let svc: Service
+
+test.beforeEach(async () => {
+  svc = await startService()
+})
+
+test.afterEach(async () => {
+  await stopService(svc)
+})
+
+interface Taken {
+  page: string
+  version: number
+  kind: string
+  data: unknown
+  by_person: boolean
+}
+
+/** Takes every held answer for `SESSION`, as its agent would. */
+async function take(): Promise<Taken[]> {
+  const out = await cli(svc, 'take', '--session', SESSION, '--max', '20')
+  expect(out.code).toBe(0)
+  return out.stdout
+    .split('\n')
+    .filter((l) => l.trim() !== '')
+    .map((l) => JSON.parse(l) as Taken)
+}
+
+const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
+/** The page's list of answers, messages and comments. */
+const sent = (page: Page) => page.getByRole('region', { name: 'Answers and Messages' }).getByRole('listitem')
+const messageBox = (page: Page) => page.getByRole('textbox', { name: 'Message', exact: true })
+const sendButton = (page: Page) => page.getByRole('button', { name: 'Send Message' })
+const waitingLink = (page: Page) => page.getByRole('navigation').getByRole('link', { name: /^Waiting on You/ })
+
+const OPTIONS = {
+  questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'Postgres' }, { id: 'my', name: 'MySQL' }] }],
+}
+
+test('answer_status_goes_held_then_taken', async ({ page }) => {
+  await publish(svc, 'status', 'options', 'Status', OPTIONS)
+  await pair(page, svc, '/pages/status')
+  await radio(page, 'MySQL').check()
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+
+  const row = sent(page).filter({ hasText: 'Answer' })
+  await expect(row).toHaveCount(1)
+  await expect(row).toContainText('Held')
+  await expect(row).toContainText('Version 1')
+  await expect(row).toContainText('by you')
+  await expect(row).toContainText(/\d{1,2}\/\d{1,2}\/\d{4} \d{1,2}:\d{2} (am|pm)/)
+
+  // The agent takes it: the row follows without a reload.
+  expect(await take()).toHaveLength(1)
+  await expect(row).toContainText('Taken')
+  await expect(row).not.toContainText('Held')
+
+  // An agent-made message shows as the agent's.
+  const data = join(svc.tmp, 'agent-message.json')
+  writeFileSync(data, JSON.stringify({ text: 'From the agent' }))
+  expect((await cli(svc, 'answer', 'status', '--version', '1', '--kind', 'message', '--data', data)).code).toBe(0)
+  const agentRow = sent(page).filter({ hasText: 'From the agent' })
+  await expect(agentRow).toContainText('Message')
+  await expect(agentRow).toContainText('by agent')
+  await expect(agentRow).toContainText('Held')
+})
+
+test('message_box_sends_message_answer', async ({ page }) => {
+  await publishFixture(svc, 'checks', fixture('checks'))
+  await pair(page, svc, '/pages/checks')
+  await expect(sendButton(page)).toBeDisabled()
+
+  await messageBox(page).fill('<b>Looks good</b>, ship it')
+  await expect(page.getByText('26 / 4,000')).toBeVisible()
+  await sendButton(page).click()
+  await expect(messageBox(page)).toHaveValue('')
+  // Drawn as text, never as markup.
+  const row = sent(page).filter({ hasText: '<b>Looks good</b>, ship it' })
+  await expect(row).toContainText('Message')
+  await expect(row).toContainText('by you')
+  await expect(page.locator('main b')).toHaveCount(0)
+
+  // A closed page still takes messages.
+  await patchState(svc, 'checks', { closed: true })
+  await expect(page.getByText('Closed', { exact: true })).toBeVisible()
+  await messageBox(page).fill('One more thing')
+  await sendButton(page).click()
+  await expect(sent(page).filter({ hasText: 'One more thing' })).toHaveCount(1)
+
+  const taken = await take()
+  expect(taken.map((t) => [t.kind, t.version, t.by_person, t.data])).toEqual([
+    ['message', 1, true, { text: '<b>Looks good</b>, ship it' }],
+    ['message', 1, true, { text: 'One more thing' }],
+  ])
+})
+
+test('message_over_4000_chars_is_blocked_in_ui', async ({ page }) => {
+  await publishFixture(svc, 'long', fixture('checks'))
+  const posts: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/answers')) posts.push(r.url())
+  })
+  await pair(page, svc, '/pages/long')
+
+  await messageBox(page).fill('a'.repeat(4_001))
+  await expect(page.getByText('4,001 / 4,000')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveText('Messages are limited to 4,000 characters.')
+  await expect(sendButton(page)).toBeDisabled()
+  await sendButton(page).click({ force: true })
+  expect(posts).toEqual([])
+
+  // Characters are counted as the service counts them: one per emoji, not per UTF-16 unit.
+  const emoji = '😀'.repeat(4_000)
+  await messageBox(page).fill(emoji)
+  await expect(page.getByText('4,000 / 4,000')).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await sendButton(page).click()
+  await expect(messageBox(page)).toHaveValue('')
+  await expect(sent(page)).toHaveCount(1)
+  const taken = await take()
+  expect(taken.map((t) => t.data)).toEqual([{ text: emoji }])
+})
+
+test('waiting_on_you_updates_live', async ({ page, context }) => {
+  await publish(svc, 'wait-a', 'options', 'Waiting A', OPTIONS)
+  await publish(svc, 'wait-b', 'options', 'Waiting B', OPTIONS)
+  // A checks page never waits on you.
+  await publishFixture(svc, 'wait-checks', fixture('checks'), 'Not Waiting')
+  await pair(page, svc, '/waiting')
+  const listed = page.getByRole('main').getByRole('link')
+  await expect(listed).toHaveText(['Waiting A', 'Waiting B'])
+  await expect(waitingLink(page)).toHaveText('Waiting on You (2)')
+
+  // Answer one in another tab; this one never reloads.
+  const other = await context.newPage()
+  await other.goto(`${svc.origin}/pages/wait-a`)
+  await radio(other, 'MySQL').check()
+  await other.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(waitingLink(other)).toHaveText('Waiting on You (1)')
+
+  await expect(listed).toHaveText(['Waiting B'])
+  await expect(waitingLink(page)).toHaveText('Waiting on You (1)')
+  await other.close()
+})
