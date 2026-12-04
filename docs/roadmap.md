@@ -13,7 +13,7 @@ Six milestones, M0–M5, plus a UX milestone between M4 and M5. M0 (wake spike),
 | M2 Browser UI | [`add-browser-ui`](../openspec/changes/archive/2026-12-04-add-browser-ui/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M1 |
 | M3 Claude Code plugin | [`add-claude-code-plugin`](../openspec/changes/archive/2026-12-04-add-claude-code-plugin/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M0, M1 |
 | M4 Unattended reopen, Stop and notifications | [`add-unattended-reopen`](../openspec/changes/archive/2026-12-04-add-unattended-reopen/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the unattended setting is in the UI); M3 (the run's own hooks) |
-| UX polish (between M4 and M5) | [`add-ux-polish`](../openspec/changes/add-ux-polish/) | In progress | M4 (same API, event, model and web files; schema version 4); page deletion (row delete and Clear Closed build on it) |
+| UX polish (between M4 and M5) | [`add-ux-polish`](../openspec/changes/add-ux-polish/) | Implemented on the branch; hands-on check and archive pending | M4 (same API, event, model and web files; schema version 4); page deletion (row delete and Clear Closed build on it) |
 | M5 Switch over | `switch-over` | Not yet proposed | M1–M4, UX polish |
 | Page deletion | [`add-page-delete`](../openspec/changes/archive/2026-12-04-add-page-delete/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M1, M2, M3 (same CLI, socket and schema files; the skill it edits) |
 

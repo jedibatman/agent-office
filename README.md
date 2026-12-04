@@ -2,7 +2,7 @@
 
 A personal, local tool where coding agents put decisions in front of you as pages in your browser, and your answers flow back to the session that asked, even hours later.
 
-Status: M1 (core service), M2 (browser UI), M3 (Claude Code plugin), page deletion and M4 (unattended reopen, Stop and notifications) done; their specs are in [openspec/specs/](openspec/specs/). See the [roadmap](docs/roadmap.md).
+Status: M1 (core service), M2 (browser UI), M3 (Claude Code plugin), page deletion and M4 (unattended reopen, Stop and notifications) done; their specs are in [openspec/specs/](openspec/specs/). The UX polish ([`add-ux-polish`](openspec/changes/add-ux-polish/)) is built; its hands-on check and archive are pending. See the [roadmap](docs/roadmap.md).
 
 - Design: [docs/specs/2026-12-03-agent-office-design.md](docs/specs/2026-12-03-agent-office-design.md)
 - Reference (how It works, in plain language): [docs/reference/](docs/reference/)
@@ -30,7 +30,22 @@ agent-office open
 
 `service install` copies the binary into Agent Office's home (`~/Library/Application Support/agent-office`), links `agent-office` into `~/.local/bin`, copies the notifier helper into the home, and starts the service as a LaunchAgent; it is safe to repeat after a rebuild. Without a built helper it warns and goes on, keeping any helper installed earlier. `agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs; pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
 
-Upgrading from an earlier build? Back up first (see [Going Back Before M4](#going-back-before-m4)).
+Upgrading from an earlier build? Back up first (see [Going Back Before the UX Polish](#going-back-before-the-ux-polish)).
+
+### The Page List
+
+Each row is one line: the title, the page type, Waiting or Closed, the session that made it, what that session's agent is doing, how long ago the page last changed, and Pinned, with Pin (or Unpin) and Delete at the end. Waiting on You sits above All Pages. Search matches every word you type against a page's title, id and session name; the filter shows All, Waiting, Open or Closed pages; the sort is Recently Changed, Newest, Oldest or A to Z. All three live in the address, so Back undoes them.
+
+The list holds still while the pointer or keyboard focus is on it: changes are counted on the line above the rows instead of moving them, and apply when you leave or press Show Now. A page deleted meanwhile is greyed in place.
+
+- **Finder.** Command-K (or Control-K) opens it from any screen. Type to narrow, Up and Down to move, Enter to open, Escape to close; focus goes back where it was.
+- **Pins.** A pinned page stays at the top of All Pages and Waiting on You until you unpin it, in every open tab.
+- **Delete from a row.** Opens the same confirm step as the page's own Delete, under the row.
+- **Clear Closed Pages.** Lists the closed, unpinned pages it will delete, and apart from them the ones it keeps because an answer hasn't reached their session yet. Confirming deletes only the pages listed; one that gained an answer since is refused and named, not retried.
+- **Toasts.** When a page starts waiting on you, a short note shows at the top right for 10 seconds, with Open and Dismiss. It never takes focus or changes the page you're on; the pointer or focus on it keeps it showing. Pages already waiting when the tab loads, and the page you're looking at, get none.
+- **Agent indicator.** Working while the session's turn is going, Running Unattended while an unattended run is open, else Idle (a turn with no hook for 30 minutes reads Idle). It shows in rows and in each page's made-by line, which also names the session and when the page last changed.
+- **Message.** The button in a page's header brings the message box into view and puts focus in it.
+- **Try Again.** If a page can't be read, its error line has Try Again, which reads it again.
 
 ### Deleting Pages
 
@@ -92,9 +107,35 @@ claude plugin list
 
 An older build also refuses the M3 database (schema version 2); see the rollback steps in [its design](openspec/changes/archive/2026-12-04-add-claude-code-plugin/design.md). Page deletion moves the database to schema version 3; its rollback is in [that change's design](openspec/changes/archive/2026-12-04-add-page-delete/design.md).
 
+## Going Back Before the UX Polish
+
+The UX polish adds when each page was pinned and when it last changed, moving the database to schema version 5, which older builds refuse. Before installing it, stop the service and back the database up through SQLite:
+
+```sh
+agent-office service uninstall
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
+sqlite3 agent-office.sqlite ".backup agent-office.sqlite.pre-ux-backup"
+```
+
+To go back, run `agent-office service uninstall`, then either restore the backup, which loses everything since:
+
+```sh
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
+sqlite3 agent-office.sqlite ".restore agent-office.sqlite.pre-ux-backup"
+```
+
+or undo the schema change and keep your pages (pins are lost):
+
+```sh
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
+sqlite3 agent-office.sqlite "ALTER TABLE pages DROP COLUMN pinned_ms; ALTER TABLE pages DROP COLUMN updated_ms; PRAGMA user_version = 4;"
+```
+
+Then install the M4 build with its own `service install`. Never copy the database file by hand while a `-wal` file is beside it.
+
 ## Going Back Before M4
 
-M4 (unattended reopen and notifications) moves the database to schema version 4, which older builds refuse. The upgrade also clears any unattended request a page carried from before M4, since you were never shown it; agents ask again on their next publish. Before installing M4, stop the service and back the database up through SQLite:
+M4 (unattended reopen and notifications) moves the database to schema version 4, which older builds refuse. From a version-5 database, first go back before the UX polish (above). The upgrade also clears any unattended request a page carried from before M4, since you were never shown it; agents ask again on their next publish. Before installing M4, stop the service and back the database up through SQLite:
 
 ```sh
 agent-office service uninstall

@@ -830,3 +830,42 @@ fn readme_rollback_restores_v3_schema() {
     assert_eq!(user_version(&conn), 3);
     assert_eq!(schema_shape(&conn, &TABLES), want);
 }
+
+/// The UX polish rollback, as the README and the change's design give it.
+const ROLLBACK_V5: &str = include_str!("fixtures/rollback_v5.sql");
+
+#[test]
+fn readme_rollback_restores_v4_schema() {
+    let rollback = ROLLBACK_V5.trim();
+    let readme = include_str!("../../../README.md");
+    assert!(
+        readme.contains(rollback),
+        "the README's rollback differs from tests/fixtures/rollback_v5.sql"
+    );
+    let design = include_str!("../../../openspec/changes/add-ux-polish/design.md");
+    assert!(
+        design.contains(rollback),
+        "the Migration Plan's rollback differs from tests/fixtures/rollback_v5.sql"
+    );
+    const TABLES: [&str; 1] = ["pages"];
+
+    let v4 = TempDir::new().unwrap();
+    let want = {
+        let conn = Connection::open(db_path(&v4)).unwrap();
+        for sql in MIGRATIONS_TO_V4 {
+            conn.execute_batch(sql).unwrap();
+        }
+        schema_shape(&conn, &TABLES)
+    };
+
+    // A version-5 database as this build makes it, then the rollback through a plain connection.
+    let v5 = TempDir::new().unwrap();
+    drop(ao_core::open(&db_path(&v5)).unwrap());
+    let conn = Connection::open(db_path(&v5)).unwrap();
+    assert_eq!(user_version(&conn), 5);
+    conn.execute_batch(rollback).unwrap();
+    assert_eq!(user_version(&conn), 4);
+    let names: Vec<String> = columns(&conn, "pages").into_iter().map(|c| c.0).collect();
+    assert!(!names.iter().any(|n| n == "pinned_ms" || n == "updated_ms"));
+    assert_eq!(schema_shape(&conn, &TABLES), want);
+}
