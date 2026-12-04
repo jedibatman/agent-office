@@ -438,7 +438,7 @@ describe('live catch-up', () => {
     await flush()
     expect(h.count('/api/pages/p1')).toBe(1)
     expect(h.count('/api/settings')).toBe(1)
-    // The page list shows neither runs nor the setting.
+    // The page list doesn't show the setting.
     expect(h.count('/api/pages')).toBe(0)
     h.answer('/api/settings', { unattended: { on: true, on_ms: 5 } })
     await flush()

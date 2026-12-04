@@ -85,8 +85,15 @@ export function visibleRows(listing: Listing, query: ListQuery): PageSummary[] {
     .sort((a, b) => Number(b.pinned_ms !== null) - Number(a.pinned_ms !== null) || order(a, b) || byId(a, b))
 }
 
-/** A row of a held list: its latest summary, or gone when its page was deleted. */
-export type HeldRow = { id: string; gone: false; page: PageSummary } | { id: string; gone: true }
+/**
+ * A row of a held list: its latest summary, or its last one with `gone` when
+ * its page was deleted (drawn greyed in place).
+ */
+export interface HeldRow {
+  id: string
+  gone: boolean
+  page: PageSummary
+}
 
 /** What a held list shows, and how many changes releasing it would apply. */
 export interface HeldView {
@@ -95,23 +102,23 @@ export interface HeldView {
 }
 
 /**
- * The rows a held list shows: the ids it showed, in that order, each with
- * its summary from the `latest` listing, or marked gone when the page is no
- * longer listed. A row that no longer passes the query stays until release.
- * `pendingCount` is how many rows releasing would add, remove or move (the
- * fewest moves that reach the new order) under `query`.
+ * The rows a held list shows: the rows it showed, in that order, each with
+ * its summary from the `latest` listing, or its shown summary marked gone
+ * when the page is no longer listed. A row that no longer passes the query
+ * stays until release. `pendingCount` is how many rows releasing would add,
+ * remove or move (the fewest moves that reach the new order) under `query`.
  */
-export function heldView(shownIds: readonly string[], latest: Listing, query: ListQuery): HeldView {
+export function heldView(shown: readonly PageSummary[], latest: Listing, query: ListQuery): HeldView {
   const pages = new Map(latest.pages.map((p) => [p.id, p]))
-  const rows = shownIds.map((id): HeldRow => {
-    const page = pages.get(id)
-    return page ? { id, gone: false, page } : { id, gone: true }
+  const rows = shown.map((old): HeldRow => {
+    const page = pages.get(old.id)
+    return page ? { id: old.id, gone: false, page } : { id: old.id, gone: true, page: old }
   })
   const next = visibleRows(latest, query).map((p) => p.id)
   const nextIndex = new Map(next.map((id, i) => [id, i]))
-  const kept = shownIds.flatMap((id) => nextIndex.get(id) ?? [])
+  const kept = shown.flatMap((p) => nextIndex.get(p.id) ?? [])
   const added = next.length - kept.length
-  const removed = shownIds.length - kept.length
+  const removed = shown.length - kept.length
   const moved = kept.length - longestRising(kept)
   return { rows, pendingCount: added + removed + moved }
 }

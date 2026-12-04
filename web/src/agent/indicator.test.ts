@@ -68,6 +68,33 @@ describe('indicator', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
+  it('early_wake_still_reads_the_stale_moment', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(NOW)
+    const a = ref(owner('busy', NOW - 29 * MIN))
+    const scope = effectScope()
+    const state = scope.run(() => {
+      const now = useNow(() => [a.value])
+      return computed(() => indicatorState(a.value, now.value))
+    })!
+    await vi.advanceTimersByTimeAsync(MIN)
+    expect(state.value).toBe('working')
+    // The system clock runs a little behind the timers, so the wake-up fires
+    // 4 ms before the stale moment by Date.now: it still reads as that moment.
+    vi.setSystemTime(Date.now() - 5)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(Date.now()).toBeLessThan(NOW - 29 * MIN + STALE_TURN_MS + 1)
+    expect(state.value).toBe('idle')
+    scope.stop()
+  })
+
+  it('use_now_needs_a_scope', () => {
+    vi.useFakeTimers()
+    // Outside a component or effect scope nothing could ever stop the clock.
+    expect(() => useNow()).toThrow(/scope/)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it('next_change_at_is_earliest_stale_moment', () => {
     const owners = [
       owner('busy', NOW - 10 * MIN),

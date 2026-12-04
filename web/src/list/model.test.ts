@@ -102,7 +102,7 @@ describe('list model', () => {
   })
 
   it('held_view_keeps_order_and_marks_gone', () => {
-    const shown = ['a', 'b', 'c']
+    const shown = [summary('a', { updated_ms: 3 }), summary('b', { updated_ms: 2, title: 'Old b' }), summary('c', { updated_ms: 1 })]
     // b is deleted, a changed (it would now sort below c) and d arrived.
     const latest = listingOf([
       summary('a', { updated_ms: 1, title: 'A renamed' }),
@@ -110,17 +110,15 @@ describe('list model', () => {
       summary('d', { updated_ms: 9 }),
     ])
     const view = heldView(shown, latest, q())
-    expect(view.rows.map((r) => [r.id, r.gone])).toEqual([
-      ['a', false],
-      ['b', true],
-      ['c', false],
+    expect(view.rows.map((r) => [r.id, r.gone, r.page.title])).toEqual([
+      // Shown rows carry their latest summary, updated in place.
+      ['a', false, 'A renamed'],
+      // A deleted row keeps its last summary, to draw it greyed in place.
+      ['b', true, 'Old b'],
+      ['c', false, 'Page c'],
     ])
-    // Shown rows carry their latest summary, updated in place.
-    const a = view.rows[0]
-    expect(a?.gone === false && a.page.title).toBe('A renamed')
-    expect('page' in view.rows[1]!).toBe(false)
     // A row that stops matching the filter is not deleted: it stays, live.
-    const stopped = heldView(['a', 'c'], listingOf([summary('a'), summary('c')], ['c']), q({ show: 'waiting' }))
+    const stopped = heldView([summary('a'), summary('c')], listingOf([summary('a'), summary('c')], ['c']), q({ show: 'waiting' }))
     expect(stopped.rows.map((r) => [r.id, r.gone])).toEqual([
       ['a', false],
       ['c', false],
@@ -129,7 +127,7 @@ describe('list model', () => {
 
   it('held_view_counts_pending_changes', () => {
     const base = [summary('a', { updated_ms: 3 }), summary('b', { updated_ms: 2 }), summary('c', { updated_ms: 1 })]
-    const shown = ['a', 'b', 'c']
+    const shown = base
     // Nothing changed, or only in place.
     expect(heldView(shown, listingOf(base), q()).pendingCount).toBe(0)
     expect(heldView(shown, listingOf([{ ...base[0]!, title: 'New' }, base[1]!, base[2]!]), q()).pendingCount).toBe(0)
@@ -143,7 +141,7 @@ describe('list model', () => {
     expect(heldView(shown, listingOf([base[0]!, base[1]!, { ...base[2]!, pinned_ms: 5 }]), q()).pendingCount).toBe(1)
     // A page that stopped matching the filter would leave: one change.
     const waiting = listingOf(base, ['a', 'b'])
-    expect(heldView(['a', 'b', 'c'], waiting, q({ show: 'waiting' })).pendingCount).toBe(1)
+    expect(heldView(base, waiting, q({ show: 'waiting' })).pendingCount).toBe(1)
     // Counted against the current search, too.
     const searched = listingOf([
       { ...base[0]!, title: 'xyz one' },
@@ -152,6 +150,6 @@ describe('list model', () => {
       summary('e', { updated_ms: 9, title: 'xyz two' }),
       summary('f', { updated_ms: 10, title: 'other' }),
     ])
-    expect(heldView(['a'], searched, q({ q: 'xyz' })).pendingCount).toBe(1)
+    expect(heldView([base[0]!], searched, q({ q: 'xyz' })).pendingCount).toBe(1)
   })
 })

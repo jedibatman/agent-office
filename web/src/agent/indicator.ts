@@ -77,7 +77,14 @@ function startClock(): () => void {
       nextAt,
       (at) => {
         if (wake !== undefined) clearTimeout(wake)
-        wake = at === null ? undefined : setTimeout(tick, Math.max(0, at - Date.now()))
+        // A timer may fire a little before `at` by Date.now; it still reads
+        // as `at`, so the change shows and the next wake-up is set.
+        wake =
+          at === null
+            ? undefined
+            : setTimeout(() => {
+                now.value = Math.max(Date.now(), at)
+              }, Math.max(0, at - Date.now()))
       },
       { immediate: true, flush: 'sync' },
     )
@@ -92,21 +99,21 @@ function startClock(): () => void {
 /**
  * The shared clock, as of its last tick or wake-up. `owners`, if given, are
  * the owners this caller shows: the clock also wakes when one of them goes
- * stale. Both stop being used when the calling scope (a component) ends.
+ * stale. Both stop being used when the calling scope (a component) ends, so
+ * it must be called inside one.
  */
 export function useNow(owners?: () => Iterable<OwnerStatus>): Readonly<Ref<number>> {
+  if (!getCurrentScope()) throw new Error('useNow needs a component or effect scope')
   users += 1
   if (users === 1) stop = startClock()
   if (owners) sources.add(owners)
-  if (getCurrentScope()) {
-    onScopeDispose(() => {
-      if (owners) sources.delete(owners)
-      users -= 1
-      if (users === 0) {
-        stop?.()
-        stop = undefined
-      }
-    })
-  }
+  onScopeDispose(() => {
+    if (owners) sources.delete(owners)
+    users -= 1
+    if (users === 0) {
+      stop?.()
+      stop = undefined
+    }
+  })
   return readonly(now)
 }
