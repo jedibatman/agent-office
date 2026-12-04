@@ -330,6 +330,133 @@ fn unknown_page_is_404_not_found() {
     }
 }
 
+// ---- Deleting pages ----
+
+#[test]
+fn delete_page_over_socket() {
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    svc.publish("p", SESSION);
+    let mut events = svc.events();
+    let reply = svc.delete("/pages/p", &json!({"session": SESSION}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    // Only the id and the last version: the discard count is the browser's.
+    assert_eq!(reply.body, json!({"id": "p", "last_version": 2}));
+    let read = svc.get("/pages/p");
+    assert_eq!(read.status, 404);
+    assert_eq!(read.body["code"], "not_found");
+    assert_eq!(
+        events.next().data["event"],
+        json!({"type": "page_deleted", "page": "p", "version": 2, "session": SESSION})
+    );
+    // Gone: a second delete finds nothing.
+    let again = svc.delete("/pages/p", &json!({"session": SESSION}));
+    assert_eq!(again.status, 404);
+    assert_eq!(again.body["code"], "not_found");
+}
+
+#[test]
+fn delete_refusals_over_socket() {
+    let svc = Service::start();
+    svc.publish("mine", SESSION);
+    let work = svc.publish_page("w", "work", json!({"summary": "s"}), SESSION);
+    assert_eq!(work.status, 200, "{}", work.body);
+    svc.publish("held", SESSION);
+    svc.message("held", "c1");
+    let refused = |reply: Reply, status: u16, code: &str| {
+        assert_eq!(
+            (reply.status, reply.body["code"].as_str()),
+            (status, Some(code)),
+            "{}",
+            reply.body
+        );
+        reply.body["detail"].as_str().unwrap().to_owned()
+    };
+    refused(
+        svc.delete("/pages/mine", &json!({"session": "session-b"})),
+        409,
+        "not_owner",
+    );
+    refused(
+        svc.delete("/pages/w", &json!({"session": SESSION})),
+        409,
+        "protected",
+    );
+    let detail = refused(
+        svc.delete("/pages/held", &json!({"session": SESSION})),
+        409,
+        "answers_pending",
+    );
+    assert_eq!(detail, "answers_pending: held=1 claimed=0");
+    let detail = refused(
+        svc.delete("/pages/mine", &json!({"session": "--x"})),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: session");
+    refused(
+        svc.delete("/pages/mine", &json!({"session": SESSION, "extra": true})),
+        422,
+        "invalid_data",
+    );
+    refused(svc.delete("/pages/mine", &json!({})), 422, "invalid_data");
+    // Nothing was removed.
+    for id in ["mine", "w", "held"] {
+        assert_eq!(svc.get(&format!("/pages/{id}")).status, 200, "{id}");
+    }
+    assert_eq!(
+        svc.get(&format!("/answers/held?session={SESSION}")).body["count"],
+        1
+    );
+    // With force, the work page goes.
+    let reply = svc.delete("/pages/w", &json!({"session": SESSION, "force": true}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, json!({"id": "w", "last_version": 1}));
+}
+
+#[test]
+fn delete_logs_ids_and_codes_only() {
+    const TITLE: &str = "Secret Title Nobody Logs";
+    const DATA: &str = "secret-data-nobody-logs";
+    const TEXT: &str = "secret-message-nobody-logs";
+    let svc = Service::start();
+    for id in ["gone-page", "kept-page"] {
+        let reply = svc.post(
+            "/pages",
+            &json!({"id": id, "page_type": "checks", "title": TITLE,
+                    "data": {"summary": DATA}, "session": SESSION,
+                    "folder": "/f", "config_dir": "/c"}),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+    let sent = svc.post(
+        "/answers",
+        &json!({"page": "kept-page", "version": 1, "kind": "message",
+                "client_id": "c1", "data": {"text": TEXT}}),
+    );
+    assert_eq!(sent.status, 200, "{}", sent.body);
+    let deleted = svc.delete("/pages/gone-page", &json!({"session": SESSION}));
+    assert_eq!(deleted.status, 200, "{}", deleted.body);
+    let refused = svc.delete("/pages/kept-page", &json!({"session": SESSION}));
+    assert_eq!(refused.status, 409, "{}", refused.body);
+
+    let log = svc.log();
+    let deleted_lines: Vec<&str> = log.lines().filter(|l| l.contains("page deleted")).collect();
+    assert_eq!(deleted_lines.len(), 1, "{log}");
+    let line = deleted_lines[0];
+    assert!(line.contains("INFO"), "{line}");
+    assert!(line.contains("delete_page"), "{line}");
+    assert!(line.contains("gone-page"), "{line}");
+    let refusal = log
+        .lines()
+        .find(|l| l.contains("kept-page") && l.contains("answers_pending"))
+        .unwrap_or_else(|| panic!("no refusal logged: {log}"));
+    assert!(refusal.contains("delete_page"), "{refusal}");
+    for secret in [TITLE, DATA, TEXT, "Secret"] {
+        assert!(!log.contains(secret), "{secret} in the log: {log}");
+    }
+}
+
 // ---- Answers ----
 
 #[test]
@@ -1115,6 +1242,15 @@ fn error_codes_map_to_http_status() {
         ),
         (E::VersionGone, 409),
         (E::RunOpen, 409),
+        (E::NotOwner, 409),
+        (E::Protected, 409),
+        (
+            E::AnswersPending {
+                held: 1,
+                claimed: 0,
+            },
+            409,
+        ),
         (E::TooLarge { what: "bytes" }, 413),
         (
             E::InvalidData {
@@ -1159,6 +1295,25 @@ fn error_codes_map_to_http_status() {
         "invalid_data",
     );
     svc.message("p", "same");
+    // Deletes refused by the store: another session's page, a work page
+    // without force, and a page with a Held answer.
+    check(
+        svc.delete("/pages/p", &json!({"session": "session-b"})),
+        409,
+        "not_owner",
+    );
+    let work = svc.publish_page("w", "work", json!({"summary": "s"}), SESSION);
+    assert_eq!(work.status, 200, "{}", work.body);
+    check(
+        svc.delete("/pages/w", &json!({"session": SESSION})),
+        409,
+        "protected",
+    );
+    check(
+        svc.delete("/pages/p", &json!({"session": SESSION})),
+        409,
+        "answers_pending",
+    );
     check(
         svc.post(
             "/answers",
@@ -1248,6 +1403,7 @@ fn undecodable_page_id_is_json_invalid_data() {
     for (method, path, body) in [
         ("GET", "/pages/%FF", None),
         ("PATCH", "/pages/%FF/state", Some(json!({}))),
+        ("DELETE", "/pages/%FF", Some(json!({"session": SESSION}))),
     ] {
         let reply = svc.request(method, path, Some(&token), body.as_ref());
         assert_eq!(reply.status, 422, "{method} {path}: {}", reply.body);

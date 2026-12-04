@@ -25,10 +25,10 @@ Review tier: T3 (schema migration and permanent removal of data, including your 
 
 Review tier: T2 (a new authenticated route and CLI command that remove data).
 
-- [ ] 2.1 Write the failing tests. In `crates/agent-office/tests/service.rs`: `delete_page_over_socket`, `delete_refusals_over_socket`, `delete_logs_ids_and_codes_only`; extend `error_codes_map_to_http_status` with the three new variants, and `undecodable_page_id_is_json_invalid_data` with `DELETE /pages/%FF`. In `crates/agent-office/tests/cli.rs`: `delete_prints_id_and_last_version`, `delete_with_held_answer_exits_3`, `delete_work_page_without_force_exits_3`, `delete_bad_page_id_exits_2`. Run `cargo test -p agent-office --test service --test cli` and expect FAIL
-- [ ] 2.2 Add the `DELETE /pages/{id}` route and its success log line in `crates/agent-office/src/service/agent_api.rs` per `design.md` D3 and Global Constraints; add `crates/agent-office/src/cli/delete.rs` and register `Delete` in `crates/agent-office/src/cli/mod.rs`; verify `cargo test -p agent-office --test service --test cli` passes
-- [ ] 2.3 Run clippy and fmt as in 1.3; expect PASS
-- [ ] 2.4 Commit "Add the socket delete route and the delete command"
+- [x] 2.1 Write the failing tests. In `crates/agent-office/tests/service.rs`: `delete_page_over_socket`, `delete_refusals_over_socket`, `delete_logs_ids_and_codes_only`; extend `error_codes_map_to_http_status` with the three new variants, and `undecodable_page_id_is_json_invalid_data` with `DELETE /pages/%FF`. In `crates/agent-office/tests/cli.rs`: `delete_prints_id_and_last_version`, `delete_with_held_answer_exits_3`, `delete_work_page_without_force_exits_3`, `delete_bad_page_id_exits_2`. Run `cargo test -p agent-office --test service --test cli` and expect FAIL
+- [x] 2.2 Add the `DELETE /pages/{id}` route and its success log line in `crates/agent-office/src/service/agent_api.rs` per `design.md` D3 and Global Constraints; add `crates/agent-office/src/cli/delete.rs` and register `Delete` in `crates/agent-office/src/cli/mod.rs`; verify `cargo test -p agent-office --test service --test cli` passes
+- [x] 2.3 Run clippy and fmt as in 1.3; expect PASS
+- [x] 2.4 Commit "Add the socket delete route and the delete command"
 
 ## 3. Browser Delete Route
 
