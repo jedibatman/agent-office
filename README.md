@@ -2,7 +2,7 @@
 
 A personal, local tool where coding agents put decisions in front of you as pages in your browser, and your answers flow back to the session that asked, even hours later.
 
-Status: M1 (core service) and M2 (browser UI) done; its specs are in [openspec/specs/](openspec/specs/). See the [roadmap](docs/roadmap.md).
+Status: M1 (core service) and M2 (browser UI) done; their specs are in [openspec/specs/](openspec/specs/). See the [roadmap](docs/roadmap.md).
 
 - Design: [docs/specs/2026-12-03-agent-office-design.md](docs/specs/2026-12-03-agent-office-design.md)
 - Reference (how It works, in plain language): [docs/reference/](docs/reference/)
