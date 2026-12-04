@@ -4,6 +4,7 @@ import {
   decisionsData,
   draftData,
   draftIsMarkdown,
+  draftLength,
   optionsData,
   planData,
   questionState,
@@ -50,6 +51,10 @@ describe('it-pages defaults', () => {
     expect(draftIsMarkdown({ editable: true, markdown: true })).toBe(true)
     expect(draftIsMarkdown({ editable: false })).toBe(true)
     expect(draftIsMarkdown({ editable: false, markdown: false })).toBe(false)
+
+    // Kit rule: a draft's limit counts UTF-16 code units.
+    expect(draftLength('abc')).toBe(3)
+    expect(draftLength('\u{1F600}é')).toBe(3)
 
     expect(submitLabel('options', {})).toBe('Submit Decisions')
     expect(submitLabel('decisions', {})).toBe('Submit Decisions')

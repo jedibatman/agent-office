@@ -36,6 +36,12 @@ describe('safeHref', () => {
       '\nhttps://example.com/',
       '\u0000https://example.com/',
       'https',
+      // A scheme without `//` is relative to this site.
+      'http:/api/pair',
+      'http:foo',
+      'HTTP:relative',
+      'https:example.com',
+      'https:/x',
     ]) {
       expect(safeHref(url)).toBeNull()
     }

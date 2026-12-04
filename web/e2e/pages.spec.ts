@@ -45,9 +45,21 @@ const heading = (page: Page, name: string) => main(page).getByRole('heading', { 
 test('each_page_type_renders_from_fixture', async ({ page }) => {
   // The work fixture's rows are dated 11/29–12/2/2026; fix the clock so Stale and Done hold.
   await page.clock.setFixedTime(new Date('2026-12-03T12:00:00Z'))
-  for (const name of ['options', 'decisions', 'plan', 'draft', 'checks', 'work']) {
+  for (const name of ['options', 'decisions', 'plan', 'draft', 'checks']) {
     await publishFixture(svc, `fx-${name}`, fixture(name))
   }
+  // The work fixture plus rows for the Done rule and an unreadable time.
+  const work = fixture('work')
+  const items = work.state?.items as Record<string, unknown>
+  items['ab-1'] = { name: 'Old Spike', stage: 'Abandoned', updated: '2026-12-02T09:00:00Z' }
+  items['mg-1'] = { name: 'Merged Branch', stage: 'Merged', updated: '2026-12-02T08:00:00Z' }
+  items['bad-time'] = { name: 'Clockless Row', stage: 'Implementing', updated: 'whenever' }
+  items['bad-done'] = { name: 'Clockless Closed', stage: 'Closed', updated: 'whenever' }
+  await publishFixture(svc, 'fx-work', work)
+  await publish(svc, 'fx-md-draft', 'draft', 'A Markdown Draft', {
+    drafts: [{ id: 'm', target: 'Comment', name: 'Rendered First', text: 'Some **bold** words.', markdown: true }],
+  })
+  await publish(svc, 'fx-empty', 'decisions', 'Nothing Here', { asks: [] })
   await pair(page, svc, '/pages/fx-options')
 
   // Options: questions, option cards, Recommended, pros and cons, the Other
@@ -72,7 +84,10 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Submit Decisions' })).toBeVisible()
   // Picking Other opens its text box.
   await page.getByRole('radio', { name: 'Other' }).first().check()
-  await expect(page.getByRole('textbox', { name: 'Other answer for Secret Source' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Other answer for Secret Source' })).toHaveAttribute(
+    'placeholder',
+    'What should it be instead?',
+  )
 
   // Decisions: each ask with its kind, change, reason and risk, and the default choices.
   await page.goto(`${svc.origin}/pages/fx-decisions`)
@@ -88,6 +103,8 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   }
   await expect(page.getByRole('textbox', { name: 'Note on Delete CloudConsole Volume on Lab-01' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Submit Decisions' })).toBeVisible()
+  await page.goto(`${svc.origin}/pages/fx-empty`)
+  await expect(main(page).getByText('Nothing to decide right now.')).toBeVisible()
 
   // Plan: sections with their questions inline, and the verdict.
   await page.goto(`${svc.origin}/pages/fx-plan`)
@@ -102,17 +119,28 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   await expect(gate.getByRole('radio', { name: 'Ingress Annotation' })).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Approve Plan' })).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Request Changes' })).toBeVisible()
+  await expect(heading(page, 'Your Verdict')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Note' })).toHaveAttribute(
+    'placeholder',
+    'What should change (optional when approving)',
+  )
   await expect(page.getByRole('button', { name: 'Submit Review' })).toBeVisible()
 
-  // Draft: cards with target, counter, Edit Text and Reset, verdicts, and the questions.
+  // Draft: the questions first, then cards with target, an editor, counter, Reset and verdicts.
   await page.goto(`${svc.origin}/pages/fx-draft`)
   await expect(page.getByRole('heading', { level: 1, name: 'Push and Open the PR' })).toBeVisible()
   await expect(heading(page, 'Lower Trace Sampling on Lab-02')).toBeVisible()
   await expect(heading(page, 'Heads-Up to Systematic')).toBeVisible()
   await expect(main(page).getByText('PR Description', { exact: true })).toBeVisible()
   await expect(main(page).getByText('Slack Draft · #platform', { exact: true })).toBeVisible()
-  // An editable draft without `markdown` shows its text as typed.
-  await expect(main(page).getByText('## Summary', { exact: false })).toBeVisible()
+  // An editable draft without `markdown` opens in its editor, with Reset always there.
+  const editor = page.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' })
+  await expect(editor).toBeVisible()
+  const prText = (fixture('draft').data.drafts as { text: string }[])[0]?.text
+  await expect(editor).toHaveValue(prText ?? 'missing')
+  await expect(page.getByRole('textbox', { name: 'Text of Heads-Up to Systematic' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Edit Text' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Reset to Agent Text' })).toHaveCount(2)
   await expect(main(page).getByText('141 / 4000')).toBeVisible()
   await expect(main(page).getByText('Created as a draft only; you send it.')).toBeVisible()
   await expect(page.getByRole('radio', { name: 'Approve', exact: true })).toHaveCount(2)
@@ -120,15 +148,35 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   await expect(page.getByRole('radio', { name: 'Skip', exact: true })).toHaveCount(2)
   await expect(heading(page, 'Open the PR As')).toBeVisible()
   await expect(page.getByRole('radio', { name: 'I\'ll Send It Myself' })).toBeVisible()
+  await expect(heading(page, 'Questions')).toHaveCount(0)
+  // The questions come before the drafts.
+  const order = await main(page).locator('h3').allTextContents()
+  expect(order.indexOf('Open the PR As')).toBeLessThan(order.indexOf('Lower Trace Sampling on Lab-02'))
   const pr = main(page).locator('section', { has: named(page, 'Lower Trace Sampling on Lab-02') })
-  await pr.getByRole('button', { name: 'Edit Text' }).click()
-  const editor = pr.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' })
   await editor.fill('Shorter.')
   await expect(pr.getByText('8 / 4000')).toBeVisible()
   await pr.getByRole('button', { name: 'Reset to Agent Text' }).click()
-  await expect(editor).toHaveCount(0)
+  await expect(editor).toHaveValue(prText ?? 'missing')
   await expect(pr.getByText('141 / 4000')).toBeVisible()
+  // The note for Change shows only once Change is picked.
+  const changeNote = page.getByRole('textbox', { name: 'Note on Lower Trace Sampling on Lab-02' })
+  await expect(changeNote).toHaveCount(0)
+  await pr.getByRole('radio', { name: 'Change', exact: true }).check()
+  await expect(changeNote).toHaveAttribute('placeholder', 'What should change? I’ll redraft it and ask again.')
   await expect(page.getByRole('button', { name: 'Submit Review' })).toBeVisible()
+
+  // An editable Markdown draft opens rendered, with Edit Text and Show Rendered.
+  await page.goto(`${svc.origin}/pages/fx-md-draft`)
+  await expect(main(page).locator('strong', { hasText: 'bold' })).toBeVisible()
+  const mdEditor = page.getByRole('textbox', { name: 'Text of Rendered First' })
+  await expect(mdEditor).toHaveCount(0)
+  await page.getByRole('button', { name: 'Edit Text' }).click()
+  await expect(mdEditor).toHaveValue('Some **bold** words.')
+  await mdEditor.fill('Some *new* words.')
+  await page.getByRole('button', { name: 'Show Rendered' }).click()
+  await expect(mdEditor).toHaveCount(0)
+  await expect(main(page).locator('em', { hasText: 'new' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Reset to Agent Text' })).toBeVisible()
 
   // Checks: the pass count, steps in order with their states, and the status.
   await page.goto(`${svc.origin}/pages/fx-checks`)
@@ -145,11 +193,25 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   await page.goto(`${svc.origin}/pages/fx-work`)
   await expect(page.getByRole('heading', { level: 1, name: 'Work Status' })).toBeVisible()
   const section = (name: string) => main(page).locator('section', { has: named(page, name) })
-  await expect(section('Waiting on You').locator('.work-name')).toHaveText(['Visitor sign-in rollout'])
-  await expect(section('In Progress').locator('.work-name')).toHaveText(['Lab-02 trace sampling', 'Retire CloudConsole'])
-  await expect(section('Done').locator('.work-name')).toHaveText(['PTP grandmaster start gate'])
+  await expect(section('Waiting on You (1)').locator('.work-name')).toHaveText(['Visitor sign-in rollout'])
+  // Merged alone is not done; an unreadable time sorts last and is Stale.
+  await expect(section('In Progress (4)').locator('.work-name')).toHaveText([
+    'Lab-02 trace sampling',
+    'Merged Branch',
+    'Retire CloudConsole',
+    'Clockless Row',
+  ])
+  // Done is folded away; a done row with an unreadable time is past `doneDays`.
+  const done = main(page).locator('details', { hasText: 'Done in the Last 14 Days (2)' })
+  await expect(done.locator('.work-name').first()).toBeHidden()
+  await done.getByText('Done in the Last 14 Days (2)').click()
+  await expect(done.locator('.work-name')).toHaveText(['Old Spike', 'PTP grandmaster start gate'])
+  await expect(done.locator('.work-name').first()).toBeVisible()
   const row = (name: string) => main(page).locator('li', { has: page.locator('.work-name', { hasText: name }) })
   await expect(row('Retire CloudConsole').getByText('Stale', { exact: true })).toBeVisible()
+  await expect(row('Clockless Row').getByText('Stale', { exact: true })).toBeVisible()
+  await expect(row('Visitor sign-in rollout').getByText(/Waiting on/)).toHaveCount(0)
+  await expect(row('Lab-02 trace sampling').getByText('Waiting on CI')).toBeVisible()
   await expect(row('Lab-02 trace sampling').getByText('Stale', { exact: true })).toHaveCount(0)
   await expect(row('Lab-02 trace sampling').getByRole('link', { name: 'Lower Trace Sampling on Lab-02' })).toBeVisible()
   await expect(row('Visitor sign-in rollout').getByText('Review the plan and its two decisions.')).toBeVisible()
@@ -181,6 +243,38 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
     order: ['s'],
     steps: { s: { name: hostile, state: 'fail', detail: hostile } },
   })
+  await publish(svc, 'hostile-decisions', 'decisions', 'Hostile Decisions', {
+    notePlaceholder: hostile,
+    asks: [{ id: 'a', name: hostile, kind: hostile, change: hostile, reason: hostile, risk: hostile, choices: [hostile] }],
+  })
+  await publish(svc, 'hostile-plan', 'plan', 'Hostile Plan', {
+    sections: [{ heading: hostile, body: hostile, questions: ['q'] }],
+    questions: [{ id: 'q', title: hostile, why: hostile, options: [{ id: 'a', name: hostile }] }],
+  })
+  await publish(svc, 'hostile-draft', 'draft', 'Hostile Draft', {
+    drafts: [
+      { id: 'a', target: hostile, name: hostile, why: hostile, text: hostile },
+      { id: 'b', target: hostile, name: hostile, why: hostile, text: hostile, editable: false },
+      { id: 'c', target: hostile, name: hostile, text: hostile, markdown: true },
+    ],
+  })
+  await publish(svc, 'hostile-work', 'work', 'Hostile Work', {}, {
+    items: {
+      w: {
+        name: hostile,
+        repo: hostile,
+        stage: hostile,
+        pr: { name: hostile, url: 'https://example.com/' },
+        waitingOn: hostile,
+        next: hostile,
+        updated: '2026-12-02T15:40:00Z',
+      },
+    },
+  })
+  await publish(svc, 'hostile-result', 'options', 'Hostile Result', { questions: [] }, {
+    status: hostile,
+    result: { heading: hostile, text: hostile, rows: [{ name: hostile, outcome: hostile, note: hostile }] },
+  })
   await pair(page, svc, '/pages/hostile')
 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(hostile)
@@ -195,6 +289,24 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   // Summary, status, step name and detail.
   expect(await occurrences(page, hostile)).toBe(4)
   await expect(main(page).locator('img, script, iframe, object, embed, svg')).toHaveCount(0)
+
+  // Every other drawn field, at least once each (fieldset legends repeat some).
+  const atLeast: [string, string, number][] = [
+    ['hostile-decisions', 'Hostile Decisions', 7],
+    ['hostile-plan', 'Hostile Plan', 5],
+    // The first draft's text is in its editor, not the page's text.
+    ['hostile-draft', 'Hostile Draft', 10],
+    ['hostile-work', 'Hostile Work', 6],
+    ['hostile-result', 'Hostile Result', 6],
+  ]
+  for (const [id, title, fields] of atLeast) {
+    await page.goto(`${svc.origin}/pages/${id}`)
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+    expect(await occurrences(page, hostile)).toBeGreaterThanOrEqual(fields)
+    await expect(main(page).locator('img, script, iframe, object, embed, svg, [onerror]')).toHaveCount(0)
+  }
+  await page.goto(`${svc.origin}/pages/hostile-draft`)
+  await expect(page.getByRole('textbox', { name: `Text of ${hostile}` }).first()).toHaveValue(hostile)
 
   expect(await problems()).toEqual([])
 })
@@ -230,7 +342,12 @@ test('closed_page_shows_result_and_disables_choices', async ({ page }) => {
     result: {
       heading: 'What Happened',
       text: 'Went with **the library**.',
-      rows: [{ name: 'Lab-03 secrets PR', url: 'https://example.com/pr/12', outcome: 'Merged', note: 'Squashed.' }],
+      rows: [
+        { name: 'Lab-03 secrets PR', url: 'https://example.com/pr/12', outcome: 'Merged', note: 'Squashed.' },
+        { name: 'Readback', outcome: 'Not Applied' },
+        { name: 'Slack draft', outcome: 'Deferred' },
+        { name: 'Odd row', outcome: 'Sideways' },
+      ],
     },
   })
 
@@ -239,7 +356,11 @@ test('closed_page_shows_result_and_disables_choices', async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { __aoMark?: number }).__aoMark)).toBe(1)
   await expect(main(page).locator('strong', { hasText: 'the library' })).toBeVisible()
   await expect(main(page).getByRole('link', { name: 'Lab-03 secrets PR' })).toHaveAttribute('href', 'https://example.com/pr/12')
-  await expect(main(page).getByText('Merged', { exact: true })).toBeVisible()
+  // Outcome words coloured as the kit colours them.
+  await expect(main(page).locator('.outcome', { hasText: 'Merged' })).toHaveClass(/\bok\b/)
+  await expect(main(page).locator('.outcome', { hasText: 'Not Applied' })).toHaveClass(/\bbad\b/)
+  await expect(main(page).locator('.outcome', { hasText: 'Deferred' })).toHaveClass(/\bwarn\b/)
+  await expect(main(page).locator('.outcome', { hasText: 'Sideways' })).not.toHaveClass(/\b(ok|bad|warn)\b/)
   await expect(main(page).getByText('Squashed.')).toBeVisible()
   await expect(main(page).getByText('Applied.')).toBeVisible()
   await expect(main(page).getByText('Closed', { exact: true })).toBeVisible()

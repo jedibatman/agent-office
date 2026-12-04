@@ -101,4 +101,11 @@ describe('Markdown', () => {
     expect(w.text()).toContain('rel')
     expect(w.html()).not.toContain('javascript:')
   })
+
+  it('task_checkbox_stays_inline_text', () => {
+    const w = draw('- [x] done\n- [ ] open')
+    expect(w.findAll('li').map((li) => li.text())).toEqual(['[x] done', '[ ] open'])
+    expect(w.find('li p').exists()).toBe(false)
+    expect(w.find('input').exists()).toBe(false)
+  })
 })

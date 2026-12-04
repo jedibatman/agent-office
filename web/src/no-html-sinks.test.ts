@@ -17,7 +17,26 @@ const SINKS: [string, RegExp][] = [
   ['new Function', /\bnew\s+Function\b/],
   ['template: option', /\btemplate\s*:/],
   ['vue.esm-bundler', /vue\.esm-bundler/],
+  ['srcdoc', /\bsrcdoc\b/i],
+  ['setHTMLUnsafe', /\bsetHTMLUnsafe\b/],
+  ['parseHTMLUnsafe', /\bparseHTMLUnsafe\b/],
+  ['createContextualFragment', /\bcreateContextualFragment\b/],
+  ['parseFromString', /\bparseFromString\b/],
 ]
+
+/** The only files that may set a link or source attribute. */
+const LINK_DRAWERS = ['SafeLink.ts', 'Markdown.ts']
+
+/**
+ * `href` or `src` anywhere else: an attribute, a binding, a render-function
+ * prop or `setAttribute`. In a component, `<SafeLink :href="…">` passes the
+ * URL to SafeLink and is allowed.
+ */
+function linkAttributes(name: string, text: string): string[] {
+  if (LINK_DRAWERS.includes(name)) return []
+  const rest = name.endsWith('.vue') ? text.replace(/(<SafeLink\b[^>]*?)\s:href="[^"]*"/g, '$1') : text
+  return /\b(?:href|src)\b/i.test(rest) ? ['href or src outside SafeLink.ts and Markdown.ts'] : []
+}
 
 /** `web/src/**\/*.{ts,vue}`, without tests (which name the sinks). */
 function sources(dir: string): string[] {
@@ -40,7 +59,11 @@ describe('HTML sinks', () => {
     // The scan reaches the code that draws agent data.
     expect(names).toEqual(expect.arrayContaining(['main.ts', 'App.vue', join('text', 'Markdown.ts'), join('pages', 'Options.vue')]))
     expect(names.some((n) => n.includes('.test.'))).toBe(false)
-    const found = files.flatMap((f) => scan(readFileSync(f, 'utf8')).map((sink) => `${relative(SRC, f)}: ${sink}`))
+    const found = files.flatMap((f) => {
+      const text = readFileSync(f, 'utf8')
+      const name = f.split(/[\\/]/).pop() ?? f
+      return [...scan(text), ...linkAttributes(name, text)].map((sink) => `${relative(SRC, f)}: ${sink}`)
+    })
     expect(found).toEqual([])
     // The patterns do catch each sink.
     const samples = [
@@ -53,7 +76,21 @@ describe('HTML sinks', () => {
       'new Function("x")',
       'defineComponent({ template: "<p/>" })',
       "import 'vue/dist/vue.esm-bundler.js'",
+      '<iframe srcdoc="x">',
+      'el.setHTMLUnsafe(x)',
+      'Document.parseHTMLUnsafe(x)',
+      'range.createContextualFragment(x)',
+      'new DOMParser().parseFromString(x, "text/html")',
     ]
     expect(samples.map((s) => scan(s).length)).toEqual(samples.map(() => 1))
+    // The link rule: only SafeLink's own prop is allowed outside the two drawers.
+    expect(linkAttributes('X.vue', '<SafeLink class="a" :href="row.url">x</SafeLink>')).toEqual([])
+    for (const bad of ['<a :href="x">', '<a href="x">', '<img :src="x">', '<a v-bind:href="x">', "<SafeLink :href=\"a\" /><a :href='b'>"]) {
+      expect(linkAttributes('X.vue', bad)).toHaveLength(1)
+    }
+    for (const bad of ["h('a', { href: x })", "el.setAttribute('src', x)", 'el.href = x']) {
+      expect(linkAttributes('x.ts', bad)).toHaveLength(1)
+    }
+    expect(linkAttributes('Markdown.ts', "h('a', { href })")).toEqual([])
   })
 })
