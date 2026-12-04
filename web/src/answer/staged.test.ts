@@ -220,6 +220,9 @@ describe('kept staged work', () => {
     await otherTab(null)
     expect((view.get('#page-note').element as HTMLTextAreaElement).value).toBe('Mine')
     expect(loadStaged('p1')?.notes).toEqual({ page: 'Mine' })
+    // That kept your edit once; a later clear made by hand in another tab stands.
+    await otherTab(null)
+    expect(localStorage.getItem(KEY)).toBeNull()
     view.unmount()
   })
 

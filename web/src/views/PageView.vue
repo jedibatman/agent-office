@@ -192,6 +192,8 @@ function onStorage(e: StorageEvent): void {
     // The other tab's save cleared work you changed here meanwhile: keep it in storage.
     saveStaged(p.id, staged.value)
   }
+  // Once only: a later clear, made by hand in another tab, stands.
+  if (!kept) editedDuringNote = false
   othersSending.value = undefined
 }
 const notSentYet = computed(() => outbox.value.some((i) => i.body.kind === 'answer' && i.state === 'waiting'))
