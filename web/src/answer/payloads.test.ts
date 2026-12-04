@@ -163,4 +163,15 @@ describe('answer payloads', () => {
     const s = setOther(fresh(OPTIONS, 1), 'q:db', 'x'.repeat(33 * 1024))
     expect(buildAnswer('options', OPTIONS, s)).toEqual({ ok: false, problem: 'Your answer is over the 32 KiB limit.' })
   })
+
+  it('ignores_edit_on_non_editable_draft', () => {
+    const fixed = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR Text', text: 'Agent text', editable: false, limit: 12 }] })
+    // An edit staged before the agent made the draft fixed: the agent text is what you approve.
+    let s = setDraftText(fresh(fixed, 1), 'd:pr', 'An edit that is far too long', 'Agent text')
+    s = setVerdict(s, 'd:pr', 'approve')
+    expect(buildAnswer('draft', fixed, s)).toEqual({
+      ok: true,
+      payload: { drafts: { pr: { verdict: 'approve', edited: false } } },
+    })
+  })
 })

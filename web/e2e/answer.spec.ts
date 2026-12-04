@@ -194,6 +194,18 @@ test('staged_choices_carry_over_and_changes_are_highlighted', async ({ page }) =
   await expect(card('Where Should It Run?').getByText('Changed', { exact: true })).toBeVisible()
   await expect(card('Cache').getByText('New', { exact: true })).toBeVisible()
   await expect(card('Database').locator('.tag.mark')).toHaveCount(0)
+  // A later version that changes neither keeps both marks until you have seen them answered.
+  await publish(svc, 'carry', 'options', 'Carry', {
+    summary: 'Third version.',
+    questions: [
+      question('db', 'Database', ['Postgres', 'MySQL']),
+      question('host', 'Where Should It Run?', ['AWS', 'GCP']),
+      question('cache', 'Cache', ['Redis', 'None']),
+    ],
+  })
+  await expect(main(page).getByText('Third version.')).toBeVisible()
+  await expect(card('Where Should It Run?').getByText('Changed', { exact: true })).toBeVisible()
+  await expect(card('Cache').getByText('New', { exact: true })).toBeVisible()
 
   // A draft whose agent text changed loses its verdict, and your edit is offered back.
   const draft = { drafts: [{ id: 'pr', target: 'PR', name: 'The PR', text: 'Agent text one.' }] }
@@ -272,9 +284,13 @@ test('outbox_retries_with_same_client_id', async ({ page }) => {
       clientIds.push((JSON.parse(r.postData() ?? '{}') as { client_id: string }).client_id)
     }
   })
+  // The page's timers run only when the test says: the outbox's own retry
+  // (1 s away) never fires, so only the stream's reconnect can send it.
+  await page.clock.install()
   await pair(page, svc, '/pages/outage')
   await pickBoth(page)
   const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  await page.clock.pauseAt(Date.now() + 1_000)
 
   await halt(svc)
   await submit.click()
@@ -284,10 +300,38 @@ test('outbox_retries_with_same_client_id', async ({ page }) => {
   await submit.click({ force: true })
 
   await restart(svc)
-  await expect(saved(page)).toBeVisible({ timeout: 15_000 })
+  // The stream's first reconnect is 250 ms after the drop; the outbox's retry is 1 s after the failure.
+  await page.clock.runFor(300)
+  await expect(saved(page)).toBeVisible({ timeout: 10_000 })
   await expect(main(page).getByText('Not sent yet')).toHaveCount(0)
   expect(clientIds.length).toBeGreaterThanOrEqual(2)
   expect(new Set(clientIds).size).toBe(1)
+  const taken = await take()
+  expect(taken).toHaveLength(1)
+  expect(taken[0]?.data).toEqual({ answers: { db: 'mysql', host: 'gcp' } })
+})
+
+test('answer_sent_after_leaving_and_returning_is_handled_once', async ({ page }) => {
+  await publish(svc, 'away', 'options', 'Away Page', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/away')
+  await pickBoth(page)
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+
+  await halt(svc)
+  await submit.click()
+  await expect(main(page).getByText('Not sent yet')).toBeVisible()
+  // While it waits, the choices are read-only: an edit now would never be sent.
+  await expect(radio(page, 'Postgres')).toBeDisabled()
+
+  // Leave and come back inside the app, so the tab (and its outbox) stays.
+  await page.getByRole('link', { name: 'All Pages' }).click()
+  await page.getByRole('link', { name: 'Away Page' }).first().click()
+  await restart(svc)
+
+  // The view you came back to hears the reply: saved, staged work gone, and no second answer possible.
+  await expect(saved(page)).toBeVisible({ timeout: 15_000 })
+  await expect(radio(page, 'MySQL')).not.toBeChecked()
+  expect(await staged(page, 'away')).toBeNull()
   const taken = await take()
   expect(taken).toHaveLength(1)
   expect(taken[0]?.data).toEqual({ answers: { db: 'mysql', host: 'gcp' } })

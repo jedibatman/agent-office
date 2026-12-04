@@ -74,6 +74,11 @@ describe('carry-over', () => {
     const a1 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c', choices: ['Go', 'Stop'] }] })
     const a2 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c', choices: ['Go'] }] })
     expect(carryOver(pick(fresh(a1, 1), 'a:x', 'Stop'), a2, 2).staged.values).toEqual({})
+    // With the ask unchanged (same fingerprint), only the offered check drops a choice it doesn't list.
+    const strayChoice = { ...fresh(a2, 1), values: { 'a:x': 'Stop' } }
+    expect(carryOver(strayChoice, a2, 2).marks).toEqual({})
+    expect(carryOver(strayChoice, a2, 2).staged.values).toEqual({})
+    expect(carryOver({ ...strayChoice, values: { 'a:x': 'Go' } }, a2, 2).staged.values).toEqual({ 'a:x': 'Go' })
   })
 
   it('clears_picks_on_changed_items', () => {
@@ -152,5 +157,15 @@ describe('carry-over', () => {
     expect(out.earlierEdits).toEqual({ 'd:pr': 'My edit' })
     // A draft that is gone takes its edit with it.
     expect(carryOver(s, draftData({ drafts: [] }), 2).earlierEdits).toEqual({})
+  })
+
+  it('drops_edit_when_draft_becomes_non_editable', () => {
+    const d1 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1' }] })
+    const d2 = draftData({ drafts: [{ id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1', editable: false }] })
+    const s = setDraftText(fresh(d1, 1), 'd:pr', 'My edit', 'Agent v1')
+    const out = carryOver(s, d2, 2)
+    // Its agent text is unchanged, but it can no longer be edited: the edit can't be staged or restored.
+    expect(out.staged.drafts).toEqual({})
+    expect(out.earlierEdits).toEqual({})
   })
 })
