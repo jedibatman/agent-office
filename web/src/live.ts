@@ -10,12 +10,14 @@
 // view, and changes that arrive meanwhile make one more read afterwards
 // only if the read in flight didn't already include them. A read that fails
 // for a network error or a 5xx is tried again after 1 s, doubling to 5 s.
+// A read with no position (the settings) counts every relevant event as
+// newer: it may read once too often, never too few times.
 
 import { type Ref, getCurrentScope, onScopeDispose, ref, watch } from 'vue'
 import { ApiError, api, unpaired } from './api'
 import type { StreamState } from './events'
 import { shareEvents } from './share'
-import type { Envelope, Event, PageSummary, PageWithAnswers } from './types'
+import type { Envelope, Event, PageSummary, PageWithAnswers, Settings } from './types'
 
 /** `GET /api/pages`. */
 export interface Listing {
@@ -40,6 +42,12 @@ interface Positioned {
   seq: number
 }
 
+/** A read's position, if it carries one. */
+function position(value: object): Positioned | undefined {
+  const v = value as Partial<Positioned>
+  return typeof v.boot === 'string' && typeof v.seq === 'number' ? { boot: v.boot, seq: v.seq } : undefined
+}
+
 interface TrackerOptions<T> {
   load: () => Promise<T>
   /** Whether an event changes what this view shows. */
@@ -58,7 +66,7 @@ interface Tracked {
 }
 
 /** Keeps one read current: reads on request, and again when a newer event arrives. */
-class Tracker<T extends Positioned> implements Tracked {
+class Tracker<T extends object> implements Tracked {
   private value: T | undefined
   private cycle: Promise<void> | undefined
   private inFlight = false
@@ -112,8 +120,10 @@ class Tracker<T extends Positioned> implements Tracked {
     }
   }
 
-  /** Whether `e` is a change the read at `at` doesn't include. */
-  private newer(e: Envelope, at: Positioned): boolean {
+  /** Whether `e` is a change the read `value` doesn't include. */
+  private newer(e: Envelope, value: T): boolean {
+    const at = position(value)
+    if (!at) return this.opts.relevant(e.event)
     return e.boot !== at.boot || (this.opts.relevant(e.event) && e.seq > at.seq)
   }
 
@@ -194,7 +204,7 @@ export function createLive(source: Source, request: Request) {
     )
   }
 
-  function track<T extends Positioned>(opts: TrackerOptions<T>): Tracker<T> {
+  function track<T extends object>(opts: TrackerOptions<T>): Tracker<T> {
     const t = new Tracker(opts)
     trackers.add(t)
     void t.read()
@@ -216,7 +226,8 @@ export function createLive(source: Source, request: Request) {
     listingUsers += 1
     listingTracker ??= track<Listing>({
       load: () => request<Listing>('GET', '/api/pages'),
-      relevant: (e) => e.type !== 'resync',
+      // Runs and the setting change no page in the list.
+      relevant: (e) => e.type === 'page_changed' || e.type === 'answer_changed' || e.type === 'page_deleted',
       onValue: (value) => {
         listing.value = value
       },
@@ -253,8 +264,12 @@ export function createLive(source: Source, request: Request) {
       newestVersion.value = 0
       error.value = undefined
       // A delete reads the page again too: the 404 that follows shows it gone.
+      // A run of the page's owner session opening or closing, or the
+      // setting changing, changes its unattended status.
       const mine = (e: Event) =>
-        (e.type === 'page_changed' || e.type === 'answer_changed' || e.type === 'page_deleted') && e.page === pageId
+        ((e.type === 'page_changed' || e.type === 'answer_changed' || e.type === 'page_deleted') && e.page === pageId) ||
+        (e.type === 'run_changed' && page.value !== undefined && e.session === page.value.session) ||
+        e.type === 'setting_changed'
       tracker = track<PageWithAnswers>({
         load: () => request<PageWithAnswers>('GET', `/api/pages/${encodeURIComponent(pageId)}`),
         relevant: mine,
@@ -288,13 +303,37 @@ export function createLive(source: Source, request: Request) {
     }
   }
 
+  /** The settings, read again when they change; `reload` reads them now (on refocus, say). */
+  function useSettings(): {
+    settings: Ref<Settings | undefined>
+    reload(): Promise<void>
+    error: Ref<ApiError | undefined>
+  } {
+    start()
+    const settings = ref<Settings>()
+    const error = ref<ApiError>()
+    const tracker = track<Settings>({
+      load: () => request<Settings>('GET', '/api/settings'),
+      relevant: (e) => e.type === 'setting_changed',
+      onValue: (value) => {
+        settings.value = value
+        error.value = undefined
+      },
+      onError: (err) => {
+        error.value = err
+      },
+    })
+    onDispose(() => untrack(tracker))
+    return { settings, reload: () => tracker.read(), error }
+  }
+
   /** Calls `fn` each time the event stream opens (or reopens). Returns a function that stops it. */
   function onStreamOpen(fn: () => void): () => void {
     openListeners.add(fn)
     return () => openListeners.delete(fn)
   }
 
-  return { useListing, usePage, onStreamOpen }
+  return { useListing, usePage, useSettings, onStreamOpen }
 }
 
 const live = createLive(shareEvents, api)
@@ -303,5 +342,7 @@ const live = createLive(shareEvents, api)
 export const useListing = live.useListing
 /** One page and its answers, live. */
 export const usePage = live.usePage
+/** The settings, live. */
+export const useSettings = live.useSettings
 /** Runs a callback each time the event stream opens: the outbox retries then. */
 export const onStreamOpen = live.onStreamOpen

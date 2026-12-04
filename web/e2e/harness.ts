@@ -27,7 +27,13 @@ export interface Service {
   proc: ChildProcess
   /** Whether the debug build's test hooks (`/test-hooks/...`) are on. */
   hooks: boolean
+  /** More environment for the service, kept across restarts. */
+  extra: Record<string, string>
 }
+
+/** The stand-ins for `claude` and `/usr/bin/osascript` (groups 5 and 6); the real ones never run in tests. */
+export const FAKE_CLAUDE = join(REPO, 'crates/agent-office/tests/fixtures/fake-claude.sh')
+export const FAKE_OSASCRIPT = join(REPO, 'crates/agent-office/tests/fixtures/fake-osascript.sh')
 
 /** The environment for the service and the CLI: nothing from the owner's own setup, then `extra`. */
 function env(tmp: string, home: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
@@ -37,9 +43,9 @@ function env(tmp: string, home: string, extra: Record<string, string> = {}): Nod
   return { ...out, ...extra }
 }
 
-function launch(tmp: string, home: string, port: number, hooks: boolean): ChildProcess {
+function launch(tmp: string, home: string, port: number, hooks: boolean, more: Record<string, string>): ChildProcess {
   const log = openSync(join(tmp, 'service.log'), 'a')
-  const extra: Record<string, string> = { AGENT_OFFICE_PORT: String(port) }
+  const extra: Record<string, string> = { ...more, AGENT_OFFICE_PORT: String(port) }
   if (hooks) extra.AGENT_OFFICE_TEST_HOOKS = '1'
   const proc = spawn(BIN, ['service', 'run'], {
     env: env(tmp, home, extra),
@@ -74,16 +80,20 @@ async function ready(tmp: string, home: string, proc: ChildProcess): Promise<num
 
 /**
  * Starts a service on a new temporary home with port 0. `hooks` switches on
- * the debug build's test hooks, such as `holdStore`.
+ * the debug build's test hooks, such as `holdStore`. `env` adds to the
+ * service's environment; `(tmp)` gives the temporary folder, for paths in it.
  */
-export async function startService(opts: { hooks?: boolean } = {}): Promise<Service> {
+export async function startService(
+  opts: { hooks?: boolean; env?: (tmp: string) => Record<string, string> } = {},
+): Promise<Service> {
   const hooks = opts.hooks ?? false
   // A short folder under /tmp keeps the socket path under macOS's limit.
   const tmp = mkdtempSync('/tmp/ao-e2e-')
   const home = join(tmp, 'h')
-  const proc = launch(tmp, home, 0, hooks)
+  const extra = opts.env?.(tmp) ?? {}
+  const proc = launch(tmp, home, 0, hooks, extra)
   const port = await ready(tmp, home, proc)
-  return { tmp, home, port, origin: `http://127.0.0.1:${port}`, proc, hooks }
+  return { tmp, home, port, origin: `http://127.0.0.1:${port}`, proc, hooks, extra }
 }
 
 async function kill(proc: ChildProcess): Promise<void> {
@@ -101,7 +111,7 @@ export async function halt(svc: Service): Promise<void> {
 /** Stops the service (if it is running) and starts it again on the same home and the port it first bound. */
 export async function restart(svc: Service): Promise<void> {
   await kill(svc.proc)
-  svc.proc = launch(svc.tmp, svc.home, svc.port, svc.hooks)
+  svc.proc = launch(svc.tmp, svc.home, svc.port, svc.hooks, svc.extra)
   await ready(svc.tmp, svc.home, svc.proc)
 }
 

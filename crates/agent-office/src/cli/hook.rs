@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use ao_core::Claimed;
 use ao_core::model::{AnswerId, SessionId};
+use ao_core::sessions::MAX_PATH_ENV_BYTES;
 use clap::{Args, ValueEnum};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -176,7 +177,9 @@ async fn hook(name: HookName) -> Result<(), CliError> {
                 let status = ctx.status().await?;
                 let held = status["held"].as_u64().unwrap_or(0);
                 let owns_pages = status["owns_pages"].as_bool() == Some(true);
-                Ok((owns_pages || held > 0).then(|| session_start_text(held)))
+                // A run agent-office reopened gets no advice to keep a wait.
+                let quiet = run_open(&status) || !(owns_pages || held > 0);
+                Ok((!quiet).then(|| session_start_text(held)))
             })
             .await?;
             match text {
@@ -186,7 +189,7 @@ async fn hook(name: HookName) -> Result<(), CliError> {
         }
         HookName::UserPromptSubmit | HookName::PostToolUse => {
             within(deadline, ctx.record(name.quiet_event(), None)).await?;
-            deliver(&ctx, name, deadline, std::future::ready(())).await?;
+            deliver(&ctx, name, None, deadline, std::future::ready(())).await?;
             Ok(())
         }
         HookName::Stop if input.stop_hook_active => {
@@ -199,7 +202,8 @@ async fn hook(name: HookName) -> Result<(), CliError> {
 
 /// Stop: deliver held answers, else nudge a background `wait` if the
 /// session owns pages and has none, else end the turn. Only the final
-/// event is recorded.
+/// event is recorded. Inside an unattended run it never nudges, and a
+/// delivery leaves out the line about starting the wait again.
 async fn stop(ctx: &Context, deadline: Instant) -> Result<(), CliError> {
     let result = stop_or_fail(ctx, deadline).await;
     if result.is_err() {
@@ -213,23 +217,39 @@ async fn stop(ctx: &Context, deadline: Instant) -> Result<(), CliError> {
 }
 
 async fn stop_or_fail(ctx: &Context, deadline: Instant) -> Result<(), CliError> {
+    // Read before claiming, so the delivery knows whether a run is open.
+    // If the read fails, deliver anyway, as if a run were open: no wait
+    // line and no nudge, which is safe either way.
+    let (status, status_error) = match within(deadline, ctx.status_or_unseen()).await {
+        Ok(status) => (Some(status), None),
+        Err(e) => (None, Some(e)),
+    };
+    let in_run = status.as_ref().is_none_or(run_open);
     let delivered = async {
         if let Err(e) = ctx.record("stop_delivered", None).await {
             warn(&e.report());
         }
     };
-    if deliver(ctx, HookName::Stop, deadline, delivered).await? {
+    let tail = (!in_run).then_some(RESTART_WAIT_LINE);
+    let delivery = deliver(ctx, HookName::Stop, tail, deadline, delivered).await;
+    // Reported only when the hook goes on, so a failing hook still writes
+    // one line to stderr.
+    if let (Some(e), Ok(_)) = (&status_error, &delivery) {
+        warn(&e.report());
+    }
+    if delivery? {
         return Ok(());
     }
     let nudge = within(deadline, async {
-        if !ctx.needs_wait().await? {
+        // The read before the claim is the first check.
+        if !status.as_ref().is_some_and(needs_wait) {
             return Ok(false);
         }
         // No test pins this re-read: a `wait` that connects within these
         // 500 ms can't be timed deterministically from outside. The quiet
         // case with a wait already connected is tested.
         tokio::time::sleep(NUDGE_RECHECK).await;
-        ctx.needs_wait().await
+        Ok(needs_wait(&ctx.status_or_unseen().await?))
     })
     .await?;
     if !nudge {
@@ -259,18 +279,32 @@ fn session_start_text(held: u64) -> String {
     )
 }
 
-/// Claims, writes and acks held answers within the hook's limits, and
-/// runs `after_write` alongside the ack once something has been written.
+/// Whether the session has an open unattended run.
+fn run_open(status: &Value) -> bool {
+    status["run_open"].as_bool() == Some(true)
+}
+
+/// Whether the session owns pages, has no `wait` connected and no open
+/// run. A session the service has never seen (`Null`) owns none.
+fn needs_wait(status: &Value) -> bool {
+    status["owns_pages"].as_bool() == Some(true)
+        && status["waiting"].as_bool() == Some(false)
+        && !run_open(status)
+}
+
+/// Claims, writes and acks held answers within the hook's limits, with
+/// `tail` as the text's last line before any overflow line, and runs
+/// `after_write` alongside the ack once something has been written.
 /// Returns whether anything was written.
 async fn deliver(
     ctx: &Context,
     name: HookName,
+    tail: Option<&str>,
     deadline: Instant,
     after_write: impl Future<Output = ()>,
 ) -> Result<bool, CliError> {
     let gate = Gate::new();
     let render = |claimed: &[Claimed]| {
-        let tail = (name == HookName::Stop).then_some(RESTART_WAIT_LINE);
         let (text, included) = delivery_text(claimed, claimed.len() >= MAX_ANSWERS, tail);
         let mut bytes = name.output(&text).to_string().into_bytes();
         bytes.push(b'\n');
@@ -478,6 +512,11 @@ impl Context {
                     "config_dir": self.config_dir,
                     "event": event,
                     "source": source,
+                    // Not UTF-8, unset or over the store's limit: sent as
+                    // null, which records nothing.
+                    "path": std::env::var("PATH")
+                        .ok()
+                        .filter(|p| p.len() <= MAX_PATH_ENV_BYTES),
                 }),
             )
             .await
@@ -490,14 +529,12 @@ impl Context {
             .await
     }
 
-    /// Whether the session owns pages and has no `wait` connected. A
-    /// session the service has never seen owns none.
-    async fn needs_wait(&self) -> Result<bool, CliError> {
+    /// The session's status, or `Null` for a session the service has
+    /// never seen.
+    async fn status_or_unseen(&self) -> Result<Value, CliError> {
         match self.status().await {
-            Ok(status) => Ok(status["owns_pages"].as_bool() == Some(true)
-                && status["waiting"].as_bool() == Some(false)),
-            Err(CliError::Refused(v)) if v["code"] == "not_found" => Ok(false),
-            Err(e) => Err(e),
+            Err(CliError::Refused(v)) if v["code"] == "not_found" => Ok(Value::Null),
+            other => other,
         }
     }
 }

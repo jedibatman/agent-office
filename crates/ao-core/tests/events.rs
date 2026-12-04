@@ -613,3 +613,132 @@ fn delete_emits_page_deleted_after_commit() {
         json!({"type": "page_deleted", "page": "p", "version": 3, "session": SESSION_A})
     );
 }
+
+/// Runs `action` while a watcher waits for the next envelope; once it
+/// arrives, the watcher reads `sql` (one integer) on another connection, so
+/// the value shows what was committed when the event was sent.
+fn event_then_read(home: &Home, sql: &'static str, action: impl FnOnce()) -> (Event, i64) {
+    let mut rx = home.store.subscribe();
+    let raw = home.raw();
+    let watcher = thread::spawn(move || {
+        let env = rx.blocking_recv().unwrap();
+        let value: i64 = raw.query_row(sql, [], |r| r.get(0)).unwrap();
+        (env.event, value)
+    });
+    action();
+    watcher.join().unwrap()
+}
+
+#[test]
+fn run_and_setting_changes_emit_events() {
+    use ao_core::runs::{RunLimits, RunOutcome};
+
+    let home = Home::new();
+    home.store
+        .record_hook(
+            &sid(SESSION_A),
+            std::path::Path::new("/work/project"),
+            std::path::Path::new("/work/config"),
+            ao_core::HookEvent::SessionStart,
+            None,
+            None,
+            1,
+        )
+        .unwrap();
+    let mut requested = input("p", PageType::Options, SESSION_A);
+    requested.unattended_requested = true;
+    home.store.publish(requested).unwrap();
+
+    // The setting: one event per real change, after its commit.
+    let (event, on) = event_then_read(
+        &home,
+        "SELECT is_on FROM unattended_setting WHERE id = 1",
+        || {
+            home.store.set_unattended(true, 10).unwrap();
+        },
+    );
+    assert_eq!(event, Event::SettingChanged { unattended: true });
+    assert_eq!(on, 1);
+    let answer = home.submit("p", 1);
+
+    // Opening a run: RunChanged first, then each claimed answer.
+    let mut rx = home.store.subscribe();
+    let limits = RunLimits {
+        max_answers: 8,
+        max_open: 2,
+        gap_ms: 300_000,
+    };
+    let (event, open) = event_then_read(
+        &home,
+        "SELECT count(*) FROM runs WHERE ended_ms IS NULL",
+        || {
+            home.store.open_run(&sid(SESSION_A), limits, NOW).unwrap();
+        },
+    );
+    let run = home
+        .store
+        .open_run_for(&sid(SESSION_A))
+        .unwrap()
+        .unwrap()
+        .run;
+    assert_eq!(
+        event,
+        Event::RunChanged {
+            session: sid(SESSION_A),
+            run: run.0.clone(),
+            open: true,
+        }
+    );
+    assert_eq!(open, 1);
+    assert_eq!(
+        events(&mut rx),
+        [
+            Event::RunChanged {
+                session: sid(SESSION_A),
+                run: run.0.clone(),
+                open: true,
+            },
+            answer_changed(answer, "p", SESSION_A, AnswerStatus::Claimed),
+        ]
+    );
+
+    // Closing it.
+    let (event, open) = event_then_read(
+        &home,
+        "SELECT count(*) FROM runs WHERE ended_ms IS NULL",
+        || {
+            home.store
+                .close_run(&run, Some(0), RunOutcome::Done, NOW + 1)
+                .unwrap();
+        },
+    );
+    let closed = Event::RunChanged {
+        session: sid(SESSION_A),
+        run: run.0.clone(),
+        open: false,
+    };
+    assert_eq!(event, closed);
+    assert_eq!(open, 0);
+
+    // Closing runs at startup sends one event per run it closed.
+    let bare = home.store.open_bare_run(&sid(SESSION_B), NOW).unwrap();
+    let mut rx = home.store.subscribe();
+    assert_eq!(home.store.close_open_runs(NOW + 2).unwrap(), 1);
+    assert_eq!(
+        events(&mut rx),
+        [Event::RunChanged {
+            session: sid(SESSION_B),
+            run: bare.0.clone(),
+            open: false,
+        }]
+    );
+
+    assert_eq!(
+        serde_json::to_value(&closed).unwrap(),
+        json!({"type": "run_changed", "session": SESSION_A, "run": run.0, "open": false})
+    );
+    assert_eq!(
+        serde_json::to_value(Event::SettingChanged { unattended: true }).unwrap(),
+        json!({"type": "setting_changed", "unattended": true})
+    );
+}

@@ -6,7 +6,11 @@ pub mod agent_api;
 pub mod auth;
 pub mod browser_api;
 pub mod browser_auth;
+pub mod dialog;
+pub mod liveness;
 pub mod lock;
+pub mod notify;
+pub mod runner;
 pub mod shell;
 pub mod store_thread;
 pub mod waiters;
@@ -19,6 +23,7 @@ use std::time::Duration;
 
 use ao_core::Error;
 use tokio::net::{TcpListener, UnixListener};
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::MissedTickBehavior;
 
 use crate::paths::{self, ServiceInfo};
@@ -31,8 +36,8 @@ pub const DEFAULT_PORT: u16 = 4790;
 pub const RESERVED_PORTS: std::ops::RangeInclusive<u16> = 4700..=4741;
 /// How often expired leases are returned to Held.
 pub const SWEEP_INTERVAL: Duration = Duration::from_secs(5);
-/// How often finished answers past their retention, idle browser sessions
-/// and spent pairing codes are pruned.
+/// How often finished answers past their retention, idle browser sessions,
+/// spent pairing codes and closed runs past theirs are pruned.
 pub const PRUNE_INTERVAL: Duration = Duration::from_secs(60 * 60);
 
 /// Settings read from the environment at start.
@@ -94,14 +99,22 @@ fn hooks_requested() -> bool {
     false
 }
 
-/// Runs the service in the foreground until it is killed. Start-up order:
+/// Runs the service in the foreground until it is killed, or until SIGTERM
+/// or SIGINT, after which it returns `Ok` (the process exits 0). Start-up
+/// order:
 /// 1. take the lock on `<home>/service.lock`, or fail with `AlreadyRunning`;
 /// 2. remove any stale socket;
 /// 3. write the socket token atomically;
 /// 4. bind the socket, mode 0600;
 /// 5. bind TCP and write `service.json` with the actual port and pid;
-/// 6. start the store thread, whose first action is closing open runs
-///    (6a), then the lease sweeper and the hourly prune, then serve.
+/// 6. start the store thread, whose first actions are ending the processes
+///    of open runs left behind and closing those runs (6a), then the lease
+///    sweeper and the hourly prune, then the reopen runner and the
+///    notifier, then serve.
+///
+/// On SIGTERM or SIGINT it SIGTERMs every running run's process group,
+/// SIGKILLs any still alive after the runner's grace, and returns; the next
+/// start closes those runs as `service-restarted`.
 pub fn run(home: &Path) -> Result<(), Error> {
     let config = Config::from_env()?;
     let socket = paths::socket_path(home)?;
@@ -121,10 +134,15 @@ pub fn run(home: &Path) -> Result<(), Error> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    runtime.block_on(serve(home, &socket, token, config))
+    let served = runtime.block_on(serve(home, &socket, token, config));
+    // Don't wait on blocking work (a liveness check) past a moment.
+    runtime.shutdown_timeout(Duration::from_secs(1));
+    served
 }
 
 async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Result<(), Error> {
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
     let unix = UnixListener::bind(socket)?;
     fs::set_permissions(socket, fs::Permissions::from_mode(0o600))?;
 
@@ -144,7 +162,9 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
     let json = serde_json::to_vec(&info).map_err(std::io::Error::other)?;
     paths::write_private(&paths::service_json_path(home), &json)?;
 
-    let (store, bus) = store_thread::start(paths::db_path(home), config.hooks).await?;
+    let runner_config = runner::RunnerConfig::from_env();
+    let (store, bus) =
+        store_thread::start(paths::db_path(home), config.hooks, runner_config.grace).await?;
     spawn_timer(store.clone(), config.sweep, "lease_sweep", |s| {
         let expired = s.expire_leases(now_ms())?;
         if expired > 0 {
@@ -165,8 +185,15 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
                 tracing::info!(pruned_browser, "browser sessions and pairing codes pruned");
             }
         });
-        answers.and(browser)
+        let runs = s.prune_runs(now).map(|pruned_runs| {
+            if pruned_runs > 0 {
+                tracing::info!(pruned_runs, "closed runs pruned");
+            }
+        });
+        answers.and(browser).and(runs)
     });
+    let runner = runner::spawn(store.clone(), bus.clone(), runner_config);
+    notify::spawn_notifier(store.clone(), bus.clone(), notify::notifier_from_env(home));
 
     let auth = Arc::new(auth::Auth {
         uid: auth::own_uid(),
@@ -176,15 +203,25 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
         store,
         bus,
         waiters: waiters::Waiters::default(),
+        runner: runner.clone(),
+        dialog: dialog::dialog_program_from_env(),
     };
     let tcp_app = agent_api::tcp_router(state.clone(), port);
     let socket_app =
         agent_api::socket_router(state, auth).into_make_service_with_connect_info::<auth::Peer>();
     tracing::info!(port, pid = info.pid, "service started");
-    tokio::try_join!(async { axum::serve(unix, socket_app).await }, async {
-        axum::serve(tcp, tcp_app).await
-    },)?;
-    Ok(())
+    let served = tokio::select! {
+        served = async {
+            tokio::try_join!(async { axum::serve(unix, socket_app).await }, async {
+                axum::serve(tcp, tcp_app).await
+            },)
+        } => served.map(|_| ()),
+        _ = terminate.recv() => Ok(()),
+        _ = interrupt.recv() => Ok(()),
+    };
+    tracing::info!("service stopping");
+    runner.shutdown().await;
+    Ok(served?)
 }
 
 /// Removes a socket left by an earlier run. Only a socket is removed; the

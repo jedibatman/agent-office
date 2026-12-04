@@ -31,6 +31,8 @@ pub struct PublishInput {
     /// Refuse with `Exists` if the page already exists.
     pub create_only: bool,
     /// Record this version as the one the agent asks to run unattended.
+    /// Without it, a publish clears any earlier request: each version asks
+    /// anew.
     pub unattended_requested: bool,
     pub session: SessionId,
     pub folder: PathBuf,
@@ -145,8 +147,7 @@ impl Store {
                 tx.execute(
                     "UPDATE pages
                         SET title = ?2, session_id = ?3, current_version = ?4,
-                            unattended_requested_version =
-                                CASE WHEN ?5 THEN ?4 ELSE unattended_requested_version END
+                            unattended_requested_version = CASE WHEN ?5 THEN ?4 ELSE NULL END
                       WHERE id = ?1",
                     params![
                         id.as_str(),
@@ -173,11 +174,16 @@ impl Store {
             "DELETE FROM page_versions WHERE page_id = ?1 AND version <= ?2",
             params![id.as_str(), i64::from(version) - i64::from(VERSIONS_KEPT)],
         )?;
+        // Once a hook has reported the session's folder, only hooks move it:
+        // a run resumes there, and a publish may come from a subfolder.
         tx.execute(
             "INSERT INTO sessions (id, folder, config_dir, first_seen_ms, last_seen_ms)
              VALUES (?1, ?2, ?3, ?4, ?4)
              ON CONFLICT (id) DO UPDATE
-                SET folder = excluded.folder, config_dir = excluded.config_dir,
+                SET folder = CASE WHEN last_hook_ms IS NULL
+                                  THEN excluded.folder ELSE folder END,
+                    config_dir = CASE WHEN last_hook_ms IS NULL
+                                      THEN excluded.config_dir ELSE config_dir END,
                     last_seen_ms = excluded.last_seen_ms",
             params![input.session.0, folder, config_dir, now],
         )?;
@@ -284,7 +290,7 @@ impl Store {
             .query_row(
                 "SELECT p.type, p.title, p.session_id, p.current_version, v.data_json,
                         s.state_json, s.revision, p.created_ms,
-                        p.unattended_requested_version, p.confirmed_version
+                        p.unattended_requested_version
                    FROM pages p
                    JOIN page_versions v ON v.page_id = p.id AND v.version = p.current_version
                    JOIN page_state s ON s.page_id = p.id
@@ -301,25 +307,14 @@ impl Store {
                         r.get::<_, i64>(6)?,
                         r.get::<_, i64>(7)?,
                         r.get::<_, Option<u32>>(8)?,
-                        r.get::<_, Option<u32>>(9)?,
                     ))
                 },
             )
             .optional()?
             .ok_or(Error::NotFound)?;
         let (boot, seq) = self.position();
-        let (
-            page_type,
-            title,
-            session,
-            version,
-            data,
-            state,
-            revision,
-            created_ms,
-            unattended,
-            confirmed,
-        ) = row;
+        let (page_type, title, session, version, data, state, revision, created_ms, unattended) =
+            row;
         Ok(PageView {
             id: id.clone(),
             page_type: page_type.parse()?,
@@ -331,7 +326,7 @@ impl Store {
             revision: revision as u64,
             created_ms,
             unattended_requested_version: unattended,
-            confirmed_version: confirmed,
+            unattended_requested: unattended == Some(version),
             boot,
             seq,
         })

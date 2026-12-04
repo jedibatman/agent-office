@@ -71,3 +71,10 @@ Browsers, `wait` and hooks SHALL be woken by change events, never by polling.
 #### Scenario: Wait is woken by an event (`wait_returns_on_new_answer`; no-polling is a code-review check)
 - **WHEN** `agent-office wait` is waiting and an answer becomes held for its session
 - **THEN** it returns because of the event, without polling the store
+
+### Requirement: Run and Setting Events
+Besides the events in "Change Events After Commit", the service SHALL send `RunChanged {session, run, open}` when a run opens and when it closes, and `SettingChanged {unattended}` when the unattended setting changes, each only after its transaction commits.
+
+#### Scenario: Runs and the setting (`run_and_setting_changes_emit_events`)
+- **WHEN** a run is opened and closed, and the setting is turned on
+- **THEN** subscribers receive `RunChanged {open: true}`, `RunChanged {open: false}` and `SettingChanged {unattended: true}`, each after its commit

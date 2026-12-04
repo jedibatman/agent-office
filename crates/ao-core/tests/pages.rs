@@ -225,7 +225,7 @@ fn publish_new_page_is_version_1_with_seeded_state() {
     assert_eq!(page.state, state);
     assert_eq!(page.revision, 1);
     assert_eq!(page.unattended_requested_version, None);
-    assert_eq!(page.confirmed_version, None);
+    assert!(!page.unattended_requested);
     assert!(page.created_ms > 0);
 
     // The session row is written on publish.
@@ -1317,36 +1317,137 @@ fn republish_with_different_type_is_refused() {
 }
 
 #[test]
-fn unattended_request_is_kept_across_republish() {
+fn unattended_request_is_cleared_by_plain_republish() {
     let home = Home::new();
-    let mut first = input("p", PageType::Options, options_data(), None);
-    first.unattended_requested = true;
-    home.store.publish(first).unwrap();
-    assert_eq!(
-        home.store
-            .page(&id("p"))
-            .unwrap()
-            .unattended_requested_version,
-        Some(1)
-    );
+    let requested = |page: &str| {
+        let mut i = input(page, PageType::Options, options_data(), None);
+        i.unattended_requested = true;
+        i
+    };
+    let read = |home: &Home| {
+        let page = home.store.page(&id("p")).unwrap();
+        (
+            page.version,
+            page.unattended_requested_version,
+            page.unattended_requested,
+        )
+    };
+    home.store.publish(requested("p")).unwrap();
+    assert_eq!(read(&home), (1, Some(1), true));
 
     home.store
         .publish(input("p", PageType::Options, options_data(), None))
         .unwrap();
+    assert_eq!(read(&home), (2, None, false));
+
+    // Asking again records the new version, and each version asks anew.
+    home.store.publish(requested("p")).unwrap();
+    assert_eq!(read(&home), (3, Some(3), true));
+    home.store.publish(requested("p")).unwrap();
+    assert_eq!(read(&home), (4, Some(4), true));
+
+    // A request left behind on an older version (as a version-3 database
+    // may hold) doesn't make the page requested.
+    home.raw()
+        .execute(
+            "UPDATE pages SET unattended_requested_version = 3 WHERE id = 'p'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(read(&home), (4, Some(3), false));
+}
+
+#[test]
+fn takeover_without_request_clears_it() {
+    let home = Home::new();
+    let mut first = input("p", PageType::Options, options_data(), None);
+    first.unattended_requested = true;
+    home.store.publish(first).unwrap();
+    assert!(home.store.page(&id("p")).unwrap().unattended_requested);
+
+    let mut takeover = input("p", PageType::Options, options_data(), None);
+    takeover.session = SessionId(SESSION_B.into());
+    let published = home.store.publish(takeover).unwrap();
+    assert_eq!(published.took_over_from, Some(SessionId(SESSION_A.into())));
     let page = home.store.page(&id("p")).unwrap();
     assert_eq!(page.version, 2);
-    assert_eq!(page.unattended_requested_version, Some(1));
+    assert_eq!(page.unattended_requested_version, None);
+    assert!(!page.unattended_requested);
 
-    // Asking again moves it to the new version.
-    let mut third = input("p", PageType::Options, options_data(), None);
-    third.unattended_requested = true;
-    home.store.publish(third).unwrap();
+    // A take-over that asks records its own version.
+    let mut again = input("p", PageType::Options, options_data(), None);
+    again.session = SessionId("session-c".into());
+    again.unattended_requested = true;
+    home.store.publish(again).unwrap();
+    let page = home.store.page(&id("p")).unwrap();
+    assert_eq!(page.unattended_requested_version, Some(3));
+    assert!(page.unattended_requested);
+}
+
+/// The session's stored folder and config dir.
+fn session_paths(home: &Home, session: &str) -> (String, String) {
+    home.raw()
+        .query_row(
+            "SELECT folder, config_dir FROM sessions WHERE id = ?1",
+            [session],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+}
+
+fn publish_from(home: &Home, page: &str, folder: &str, config: &str) {
+    let mut i = input(page, PageType::Checks, json!({}), None);
+    i.folder = PathBuf::from(folder);
+    i.config_dir = PathBuf::from(config);
+    home.store.publish(i).unwrap();
+}
+
+#[test]
+fn publish_does_not_move_hook_recorded_folder() {
+    let home = Home::new();
+    home.store
+        .record_hook(
+            &SessionId(SESSION_A.into()),
+            Path::new("/p"),
+            Path::new("/c"),
+            ao_core::HookEvent::SessionStart,
+            None,
+            None,
+            1,
+        )
+        .unwrap();
+    publish_from(&home, "x", "/p/sub", "/c2");
+    assert_eq!(session_paths(&home, SESSION_A), ("/p".into(), "/c".into()));
+    publish_from(&home, "y", "/elsewhere", "/c3");
+    assert_eq!(session_paths(&home, SESSION_A), ("/p".into(), "/c".into()));
+
+    // Hooks still move them.
+    home.store
+        .record_hook(
+            &SessionId(SESSION_A.into()),
+            Path::new("/p2"),
+            Path::new("/c4"),
+            ao_core::HookEvent::StopIdle,
+            None,
+            None,
+            2,
+        )
+        .unwrap();
     assert_eq!(
-        home.store
-            .page(&id("p"))
-            .unwrap()
-            .unattended_requested_version,
-        Some(3)
+        session_paths(&home, SESSION_A),
+        ("/p2".into(), "/c4".into())
+    );
+}
+
+#[test]
+fn publish_sets_folder_before_any_hook() {
+    let home = Home::new();
+    publish_from(&home, "x", "/q", "/c");
+    assert_eq!(session_paths(&home, SESSION_A), ("/q".into(), "/c".into()));
+    publish_from(&home, "y", "/q/sub", "/c2");
+    assert_eq!(
+        session_paths(&home, SESSION_A),
+        ("/q/sub".into(), "/c2".into())
     );
 }
 

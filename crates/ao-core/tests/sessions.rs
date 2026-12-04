@@ -76,6 +76,7 @@ impl Home {
             Path::new(CONFIG),
             event,
             source,
+            None,
             now_ms,
         )
     }
@@ -158,6 +159,7 @@ fn hook_event_registers_new_session() {
             last_hook_ms: Some(NOW),
             owns_pages: false,
             held: 0,
+            run_open: false,
         }
     );
 
@@ -177,6 +179,7 @@ fn hook_event_registers_new_session() {
             Path::new("/work/other"),
             Path::new("/work/other-config"),
             HookEvent::StopIdle,
+            None,
             None,
             NOW + 6,
         )
@@ -274,6 +277,7 @@ fn record_hook_refuses_bad_session_or_relative_folder() {
             Path::new("config"),
             e,
             None,
+            None,
             NOW,
         )),
         "config_dir"
@@ -312,6 +316,7 @@ fn session_status_reports_pages_and_held() {
             last_hook_ms: None,
             owns_pages: true,
             held: 1,
+            run_open: false,
         }
     );
     // A page with nothing held still counts as owned.
@@ -360,4 +365,90 @@ fn new_session_in_same_folder_gets_no_old_answers() {
     assert_eq!(home.status(SESSION_A, NOW).unwrap().held, 1);
     let b = home.status(SESSION_B, NOW).unwrap();
     assert_eq!((b.owns_pages, b.held), (false, 0));
+}
+
+fn path_env(home: &Home, session: &str) -> Option<String> {
+    home.raw()
+        .query_row(
+            "SELECT path_env FROM sessions WHERE id = ?1",
+            [session],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+fn hook_with_path(home: &Home, session: &str, path: Option<&str>, now_ms: i64) {
+    home.store
+        .record_hook(
+            &SessionId(session.into()),
+            Path::new(FOLDER),
+            Path::new(CONFIG),
+            HookEvent::PostToolUse,
+            None,
+            path,
+            now_ms,
+        )
+        .unwrap();
+}
+
+#[test]
+fn hook_records_path_up_to_16_kib() {
+    let home = Home::new();
+    let first = "/usr/local/bin:/usr/bin:/bin";
+    hook_with_path(&home, SESSION_A, Some(first), NOW);
+    assert_eq!(path_env(&home, SESSION_A).as_deref(), Some(first));
+
+    let long = format!("/{}", "x".repeat(17 * 1024));
+    hook_with_path(&home, SESSION_A, Some(&long), NOW + 1);
+    assert_eq!(path_env(&home, SESSION_A).as_deref(), Some(first));
+    hook_with_path(&home, SESSION_A, None, NOW + 2);
+    assert_eq!(path_env(&home, SESSION_A).as_deref(), Some(first));
+    // The event itself is still recorded.
+    assert_eq!(home.row(SESSION_A).unwrap().5, Some(NOW + 2));
+
+    // Exactly 16 KiB is kept; one byte more is not.
+    let edge = format!("/{}", "y".repeat(16 * 1024 - 1));
+    hook_with_path(&home, SESSION_A, Some(&edge), NOW + 3);
+    assert_eq!(path_env(&home, SESSION_A), Some(edge.clone()));
+    let over = format!("/{}", "z".repeat(16 * 1024));
+    hook_with_path(&home, SESSION_A, Some(&over), NOW + 4);
+    assert_eq!(path_env(&home, SESSION_A), Some(edge.clone()));
+
+    // An empty PATH is not recorded either.
+    hook_with_path(&home, SESSION_A, Some(""), NOW + 5);
+    assert_eq!(path_env(&home, SESSION_A).as_deref(), Some(edge.as_str()));
+    hook_with_path(&home, "session-c", Some(""), NOW);
+    assert_eq!(path_env(&home, "session-c"), None);
+
+    // A first hook with a PATH too long records the session without one.
+    hook_with_path(&home, SESSION_B, Some(&long), NOW);
+    assert_eq!(path_env(&home, SESSION_B), None);
+    assert!(home.row(SESSION_B).is_some());
+
+    // Publishing never sets or clears it.
+    home.publish("p1", SESSION_A);
+    assert!(path_env(&home, SESSION_A).is_some());
+}
+
+#[test]
+fn session_status_reports_open_run() {
+    let home = Home::new();
+    home.hook(SESSION_A, HookEvent::SessionStart, None, NOW);
+    assert!(!home.status(SESSION_A, NOW).unwrap().run_open);
+
+    let run = home
+        .store
+        .open_bare_run(&SessionId(SESSION_A.into()), NOW)
+        .unwrap();
+    assert!(home.status(SESSION_A, NOW).unwrap().run_open);
+    // Only the session's own run counts.
+    home.hook(SESSION_B, HookEvent::SessionStart, None, NOW);
+    assert!(!home.status(SESSION_B, NOW).unwrap().run_open);
+
+    home.store
+        .close_run(&run, Some(0), ao_core::runs::RunOutcome::Done, NOW + 1)
+        .unwrap();
+    assert!(!home.status(SESSION_A, NOW).unwrap().run_open);
+    let wire = serde_json::to_value(home.status(SESSION_A, NOW).unwrap()).unwrap();
+    assert_eq!(wire["run_open"], json!(false));
 }

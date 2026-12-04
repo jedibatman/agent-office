@@ -158,11 +158,30 @@ impl Setup {
         let source = tmp.path().join("build/agent-office");
         fs::create_dir_all(source.parent().unwrap()).unwrap();
         fs::write(&source, b"binary v1").unwrap();
-        Self {
+        let s = Self {
             tmp,
             targets,
             source,
-        }
+        };
+        s.build_notifier(b"notifier v1");
+        s
+    }
+
+    /// `<exe dir>/../notifier/AgentOfficeNotifier.app`, beside the source.
+    fn notifier_source(&self) -> PathBuf {
+        self.tmp.path().join("notifier/AgentOfficeNotifier.app")
+    }
+
+    /// A notifier bundle beside the source binary, its executable holding
+    /// `bytes`.
+    fn build_notifier(&self, bytes: &[u8]) {
+        let bundle = self.notifier_source();
+        let macos = bundle.join("Contents/MacOS");
+        fs::create_dir_all(&macos).unwrap();
+        fs::write(bundle.join("Contents/Info.plist"), b"<plist/>").unwrap();
+        let exe = macos.join("agent-office-notifier");
+        fs::write(&exe, bytes).unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     /// A `PATH` value that includes `~/.local/bin`.
@@ -392,7 +411,13 @@ fn uninstall_removes_plist_link_and_bin_but_never_the_database() {
     assert!(t.logs.is_dir(), "logs are kept");
     assert_eq!(
         report.removed,
-        [t.plist(), t.link(), t.binary(), t.bin_dir()]
+        [
+            t.plist(),
+            t.link(),
+            t.binary(),
+            t.bin_dir(),
+            t.notifier_bundle()
+        ]
     );
     assert!(report.left_alone.is_empty());
 }
@@ -416,7 +441,10 @@ fn uninstall_removes_only_our_files_from_bin() {
         t.bin_dir().is_dir(),
         "the folder stays while it holds something"
     );
-    assert_eq!(report.removed, [t.plist(), t.link(), t.binary(), temp]);
+    assert_eq!(
+        report.removed,
+        [t.plist(), t.link(), t.binary(), temp, t.notifier_bundle()]
+    );
     assert_eq!(report.left_alone, [t.bin_dir()]);
 }
 
@@ -483,6 +511,241 @@ fn uninstall_with_nothing_installed_succeeds() {
     let report = launchd::uninstall(&s.targets, &mut FakeLaunchctl::default()).unwrap();
     assert!(report.removed.is_empty());
     assert!(!s.targets.home.exists(), "uninstall creates nothing");
+}
+
+/// The files under `dir`, relative to it, with their contents.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else {
+                let rel = path.strip_prefix(root).unwrap().to_owned();
+                out.push((rel, fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+/// The names in the home that start with a dot (temp names).
+fn hidden_in_home(t: &Targets) -> Vec<String> {
+    fs::read_dir(&t.home)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with('.'))
+        .collect()
+}
+
+#[test]
+fn install_places_notifier_bundle_by_rename() {
+    let s = Setup::new();
+    let t = &s.targets;
+    let report = s.install(&mut FakeLaunchctl::default());
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let bundle = t.notifier_bundle();
+    assert_eq!(bundle, t.home.join("AgentOfficeNotifier.app"));
+    assert_eq!(tree(&bundle), tree(&s.notifier_source()));
+    let exe = bundle.join("Contents/MacOS/agent-office-notifier");
+    assert_eq!(fs::metadata(&exe).unwrap().mode() & 0o777, 0o755);
+    assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
+
+    // A newer build replaces it by rename: a helper that is running keeps
+    // its old file.
+    let mut running = fs::File::open(&exe).unwrap();
+    s.build_notifier(b"notifier v2");
+    s.install(&mut FakeLaunchctl::default());
+    assert_eq!(fs::read(&exe).unwrap(), b"notifier v2");
+    let mut old = Vec::new();
+    running.read_to_end(&mut old).unwrap();
+    assert_eq!(old, b"notifier v1");
+    assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
+
+    // With none beside the binary: one warning, and the earlier bundle
+    // stays as it was.
+    fs::remove_dir_all(s.notifier_source()).unwrap();
+    let mut lc = FakeLaunchctl::default();
+    let report = s.install(&mut lc);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("AgentOfficeNotifier.app")
+            && report.warnings[0].contains("kept"),
+        "{:?}",
+        report.warnings
+    );
+    assert_eq!(fs::read(&exe).unwrap(), b"notifier v2");
+    assert_eq!(lc.bootstraps(), 1, "install goes on");
+
+    // With none installed either, it says notifications stay off.
+    let fresh = Setup::new();
+    fs::remove_dir_all(fresh.notifier_source()).unwrap();
+    let report = fresh.install(&mut FakeLaunchctl::default());
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("stay off"),
+        "{:?}",
+        report.warnings
+    );
+}
+
+#[test]
+fn install_goes_on_when_notifier_copy_fails() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    let exe = t
+        .notifier_bundle()
+        .join("Contents/MacOS/agent-office-notifier");
+    // A newer helper that can't be read, so copying it fails part-way.
+    s.build_notifier(b"notifier v2");
+    let unreadable = s.notifier_source().join("Contents/Info.plist");
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+    fs::write(&s.source, b"binary v2").unwrap();
+    let mut lc = FakeLaunchctl::default();
+    let result = launchd::install(t, &s.source, Some(&s.path_var()), &mut lc);
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o644)).unwrap();
+    let report = result.expect("a failed helper copy doesn't abort install");
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("AgentOfficeNotifier.app"),
+        "{:?}",
+        report.warnings
+    );
+    // The rest of install went on, and the earlier helper is kept.
+    assert_eq!(fs::read(t.binary()).unwrap(), b"binary v2");
+    assert_eq!(lc.bootstraps(), 1);
+    assert_eq!(fs::read(&exe).unwrap(), b"notifier v1");
+    assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
+
+    // With no earlier helper, the warning doesn't say one was kept.
+    let fresh = Setup::new();
+    let unreadable = fresh.notifier_source().join("Contents/Info.plist");
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+    let result = launchd::install(
+        &fresh.targets,
+        &fresh.source,
+        Some(&fresh.path_var()),
+        &mut FakeLaunchctl::default(),
+    );
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o644)).unwrap();
+    let report = result.unwrap();
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("AgentOfficeNotifier.app")
+            && !report.warnings[0].contains("kept"),
+        "{:?}",
+        report.warnings
+    );
+    assert!(fs::symlink_metadata(fresh.targets.notifier_bundle()).is_err());
+    assert!(
+        hidden_in_home(&fresh.targets).is_empty(),
+        "no temp copy is left"
+    );
+}
+
+/// Clears the immutable flag when dropped, so the temp dir can be removed
+/// even if the test fails.
+struct Unlock(PathBuf);
+
+impl Drop for Unlock {
+    fn drop(&mut self) {
+        let _ = StdCommand::new("/usr/bin/chflags")
+            .arg("nouchg")
+            .arg(&self.0)
+            .status();
+    }
+}
+
+#[test]
+fn install_removes_its_copy_when_the_earlier_helper_cannot_move() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    let exe = t
+        .notifier_bundle()
+        .join("Contents/MacOS/agent-office-notifier");
+    s.build_notifier(b"notifier v2");
+    // An immutable bundle can't be renamed aside.
+    let unlock = Unlock(t.notifier_bundle());
+    let locked = StdCommand::new("/usr/bin/chflags")
+        .arg("uchg")
+        .arg(t.notifier_bundle())
+        .status()
+        .unwrap();
+    assert!(locked.success());
+    let mut lc = FakeLaunchctl::default();
+    let result = launchd::install(t, &s.source, Some(&s.path_var()), &mut lc);
+    drop(unlock);
+    let report = result.expect("a helper that can't move doesn't abort install");
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("AgentOfficeNotifier.app")
+            && report.warnings[0].contains("kept"),
+        "{:?}",
+        report.warnings
+    );
+    assert_eq!(lc.bootstraps(), 1);
+    assert_eq!(fs::read(&exe).unwrap(), b"notifier v1");
+    assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
+}
+
+#[test]
+fn uninstall_removes_notifier_bundle_only() {
+    let s = Setup::new();
+    let t = &s.targets;
+    seed_home(t);
+    s.install(&mut FakeLaunchctl::default());
+    assert!(t.notifier_bundle().is_dir());
+    // Someone's file in the home.
+    fs::write(t.home.join("notes.txt"), b"keep me").unwrap();
+
+    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert!(fs::symlink_metadata(t.notifier_bundle()).is_err());
+    assert!(report.removed.contains(&t.notifier_bundle()));
+    assert_eq!(fs::read(paths::db_path(&t.home)).unwrap(), b"pages");
+    assert!(paths::service_json_path(&t.home).exists());
+    assert!(paths::lock_path(&t.home).exists());
+    assert_eq!(fs::read(t.home.join("notes.txt")).unwrap(), b"keep me");
+    assert!(s.notifier_source().is_dir(), "the build is untouched");
+
+    // A bundle path that is a link is left alone.
+    let elsewhere = s.tmp.path().join("elsewhere.app");
+    fs::create_dir_all(&elsewhere).unwrap();
+    symlink(&elsewhere, t.notifier_bundle()).unwrap();
+    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert_eq!(report.left_alone, [t.notifier_bundle()]);
+    assert!(elsewhere.is_dir());
+}
+
+#[test]
+fn uninstall_removes_leftover_notifier_temp_copies() {
+    let s = Setup::new();
+    let t = &s.targets;
+    seed_home(t);
+    s.install(&mut FakeLaunchctl::default());
+    // Copies an install that was cut short left behind, and look-alikes.
+    let tmp_copy = t.home.join(".AgentOfficeNotifier.app.4242.tmp");
+    let old_copy = t.home.join(".AgentOfficeNotifier.app.4243.old");
+    for dir in [&tmp_copy, &old_copy] {
+        fs::create_dir_all(dir.join("Contents/MacOS")).unwrap();
+        fs::write(dir.join("Contents/Info.plist"), b"<plist/>").unwrap();
+    }
+    let not_a_pid = t.home.join(".AgentOfficeNotifier.app.12a.tmp");
+    fs::create_dir_all(&not_a_pid).unwrap();
+    let a_file = t.home.join(".AgentOfficeNotifier.app.4244.tmp");
+    fs::write(&a_file, b"not a folder").unwrap();
+
+    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert!(!tmp_copy.exists() && !old_copy.exists());
+    assert!(report.removed.contains(&tmp_copy), "{:?}", report.removed);
+    assert!(report.removed.contains(&old_copy), "{:?}", report.removed);
+    assert!(not_a_pid.is_dir());
+    assert_eq!(fs::read(&a_file).unwrap(), b"not a folder");
+    assert_eq!(fs::read(paths::db_path(&t.home)).unwrap(), b"pages");
 }
 
 // ---------------------------------------------------------------------------
