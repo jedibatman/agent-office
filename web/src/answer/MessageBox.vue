@@ -3,6 +3,7 @@ import { ulid } from 'ulid'
 import { computed, ref } from 'vue'
 import type { PageWithAnswers } from '../types'
 import { forget, send, useOutbox } from './outbox'
+import { outboxWord } from './status'
 
 // A box for telling the agent something, on every page, closed ones too. It
 // sends a Message for the version on screen through the outbox, which keeps
@@ -26,12 +27,6 @@ const pending = computed(() => outbox.value.filter((i) => i.body.kind === 'messa
 function messageText(data: unknown): string {
   const t = (data as { text?: unknown } | null)?.text
   return typeof t === 'string' ? t : ''
-}
-
-function stateWord(state: 'sending' | 'waiting' | 'failed', code?: string): string {
-  if (state === 'sending') return 'Sending…'
-  if (state === 'waiting') return 'Not sent yet'
-  return `Not sent (${code ?? 'error'})`
 }
 
 function sendMessage(): void {
@@ -58,7 +53,7 @@ function sendMessage(): void {
     <ul v-if="pending.length > 0" class="message-outbox">
       <li v-for="item in pending" :key="item.clientId">
         <span class="answer-text">{{ messageText(item.body.data) }}</span>
-        <span class="muted outbox-state">{{ stateWord(item.state, item.code) }}</span>
+        <span class="muted outbox-state">{{ outboxWord(item.state, item.code) }}</span>
         <button v-if="item.state === 'failed'" type="button" @click="forget(item.clientId)">Dismiss</button>
       </li>
     </ul>

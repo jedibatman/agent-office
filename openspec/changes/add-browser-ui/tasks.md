@@ -83,10 +83,10 @@ Review tier: T2 (new exported components over routes and rules from groups 3 and
 
 Review tier: T3 (the HTML sanitiser for agent-written reports).
 
-- [ ] 9.1 Write the failing Vitest tests (jsdom): `web/src/report/sanitize.test.ts` `strips_scripts_handlers_forms_frames_svg_math_style_link_meta_base`, `drops_style_id_name_class_attributes`, `keeps_only_absolute_http_https_mailto_links_with_noopener`, `drops_same_origin_and_loopback_links`, `replaces_images_with_alt_text`, `returns_fragment_not_string`; `web/src/report/anchor.test.ts` `offsets_count_utf16_units_over_text_nodes`, `range_of_round_trips_anchor_of`, `quote_limit_counts_scalar_values`; run `pnpm --dir web test` and expect FAIL
-- [ ] 9.2 Write the failing Playwright tests in `web/e2e/report.spec.ts`: `report_with_script_onerror_and_javascript_link_runs_nothing` (dialogs, console errors, `securitypolicyviolation` events and a `window.__pwned` canary all absent; none of the listed elements in the shadow root), `markdown_report_renders_table_in_shadow_root`, `report_styles_do_not_leak_to_site`, `comment_on_selected_report_text` (selects with the mouse, sends, checks `take` output and the highlight); run the e2e steps and expect FAIL
-- [ ] 9.3 Implement `web/src/report/{sanitize.ts,anchor.ts,ReportView.vue,report.css}` and route report pages to `ReportView` per `design.md` D10; verify `pnpm --dir web test`, `pnpm --dir web typecheck` and the e2e steps pass
-- [ ] 9.4 Commit "Add sanitised reports with comments"
+- [x] 9.1 Write the failing Vitest tests (jsdom): `web/src/report/sanitize.test.ts` `strips_scripts_handlers_forms_frames_svg_math_style_link_meta_base`, `drops_style_id_name_class_attributes`, `keeps_only_absolute_http_https_mailto_links_with_noopener`, `drops_same_origin_and_loopback_links`, `replaces_images_with_alt_text`, `returns_fragment_not_string`; `web/src/report/anchor.test.ts` `offsets_count_utf16_units_over_text_nodes`, `range_of_round_trips_anchor_of`, `quote_limit_counts_scalar_values`; run `pnpm --dir web test` and expect FAIL
+- [x] 9.2 Write the failing Playwright tests in `web/e2e/report.spec.ts`: `report_with_script_onerror_and_javascript_link_runs_nothing` (dialogs, console errors, `securitypolicyviolation` events and a `window.__pwned` canary all absent; none of the listed elements in the shadow root), `markdown_report_renders_table_in_shadow_root`, `report_styles_do_not_leak_to_site`, `comment_on_selected_report_text` (selects with the mouse, sends, checks `take` output and the highlight); run the e2e steps and expect FAIL
+- [x] 9.3 Implement `web/src/report/{sanitize.ts,anchor.ts,ReportView.vue,report.css}` and route report pages to `ReportView` per `design.md` D10; verify `pnpm --dir web test`, `pnpm --dir web typecheck` and the e2e steps pass
+- [x] 9.4 Commit "Add sanitised reports with comments"
 
 ## 10. M2 Acceptance and Docs
 

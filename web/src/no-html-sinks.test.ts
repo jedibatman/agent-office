@@ -28,13 +28,22 @@ const SINKS: [string, RegExp][] = [
 const LINK_DRAWERS = ['SafeLink.ts', 'Markdown.ts']
 
 /**
+ * The report sanitiser names the link attribute in DOMPurify's allow-list,
+ * and reads and removes it on an `a` DOMPurify has allowed (dropping links
+ * that aren't external). Those three uses, and no other, are allowed there.
+ */
+const SANITISER = join('report', 'sanitize.ts')
+const SANITISER_LINK_USES = ["'href', 'title'", "a.getAttribute('href')", "a.removeAttribute('href')"]
+
+/**
  * `href` or `src` anywhere else: an attribute, a binding, a render-function
  * prop or `setAttribute`. In a component, `<SafeLink :href="…">` passes the
  * URL to SafeLink and is allowed.
  */
-function linkAttributes(name: string, text: string): string[] {
+function linkAttributes(name: string, text: string, path = name): string[] {
   if (LINK_DRAWERS.includes(name)) return []
-  const rest = name.endsWith('.vue') ? text.replace(/(<SafeLink\b[^>]*?)\s:href="[^"]*"/g, '$1') : text
+  let rest = name.endsWith('.vue') ? text.replace(/(<SafeLink\b[^>]*?)\s:href="[^"]*"/g, '$1') : text
+  if (path === SANITISER) rest = SANITISER_LINK_USES.reduce((t, use) => t.split(use).join(''), rest)
   return /\b(?:href|src)\b/i.test(rest) ? ['href or src outside SafeLink.ts and Markdown.ts'] : []
 }
 
@@ -62,7 +71,7 @@ describe('HTML sinks', () => {
     const found = files.flatMap((f) => {
       const text = readFileSync(f, 'utf8')
       const name = f.split(/[\\/]/).pop() ?? f
-      return [...scan(text), ...linkAttributes(name, text)].map((sink) => `${relative(SRC, f)}: ${sink}`)
+      return [...scan(text), ...linkAttributes(name, text, relative(SRC, f))].map((sink) => `${relative(SRC, f)}: ${sink}`)
     })
     expect(found).toEqual([])
     // The patterns do catch each sink.
@@ -92,5 +101,11 @@ describe('HTML sinks', () => {
       expect(linkAttributes('x.ts', bad)).toHaveLength(1)
     }
     expect(linkAttributes('Markdown.ts', "h('a', { href })")).toEqual([])
+    // The sanitiser's three uses pass there, and nothing else does.
+    expect(linkAttributes('sanitize.ts', SANITISER_LINK_USES.join('\n'), SANITISER)).toEqual([])
+    expect(linkAttributes('sanitize.ts', SANITISER_LINK_USES.join('\n'), 'sanitize.ts')).toHaveLength(1)
+    for (const bad of ["a.setAttribute('href', x)", "img.getAttribute('src')", 'const href = 1']) {
+      expect(linkAttributes('sanitize.ts', bad, SANITISER)).toHaveLength(1)
+    }
   })
 })

@@ -20,6 +20,7 @@ import Plan from '../pages/Plan.vue'
 import ResultBox from '../pages/ResultBox.vue'
 import Work from '../pages/Work.vue'
 import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
+import ReportView from '../report/ReportView.vue'
 import type { PageType } from '../types'
 
 const route = useRoute()
@@ -221,12 +222,13 @@ function submit(): void {
       v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"
       @stage="stage"
     />
+    <ReportView v-if="page.page_type === 'report'" :key="page.id" :page="page" />
     <div v-if="data" class="submit-row">
       <button type="button" class="primary" :disabled="!canSubmit" @click="submit">{{ label }}</button>
       <span v-if="notSentYet" class="muted outbox-state">Not sent yet</span>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </div>
-    <AnswerList :answers="page.answers" />
+    <AnswerList :answers="page.answers" :version="page.version" />
     <MessageBox :key="page.id" :page="page" />
   </article>
 </template>

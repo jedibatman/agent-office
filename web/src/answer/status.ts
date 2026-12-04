@@ -1,5 +1,6 @@
-// The words a page's answer list uses: each answer's kind, who made it, and
-// where it is on its way to the agent.
+// The words a page's answer list and outbox lists use: each answer's kind,
+// who made it, where it is on its way to the agent, and how far an unsent
+// one has got.
 
 import type { AnswerKind, AnswerView } from '../types'
 
@@ -36,4 +37,18 @@ export function sentText(a: Pick<AnswerView, 'kind' | 'data'>): string | undefin
   if (a.kind === 'answer' || typeof a.data !== 'object' || a.data === null) return undefined
   const text = (a.data as { text?: unknown }).text
   return typeof text === 'string' ? text : undefined
+}
+
+/** A comment's anchor quote, if it has one. */
+export function commentQuote(a: Pick<AnswerView, 'kind' | 'anchor'>): string | undefined {
+  if (a.kind !== 'comment' || typeof a.anchor !== 'object' || a.anchor === null) return undefined
+  const quote = (a.anchor as { quote?: unknown }).quote
+  return typeof quote === 'string' ? quote : undefined
+}
+
+/** An outbox item's state: on its first try, waiting to try again, or refused with its code. */
+export function outboxWord(state: 'sending' | 'waiting' | 'failed', code?: string): string {
+  if (state === 'sending') return 'Sending…'
+  if (state === 'waiting') return 'Not sent yet'
+  return `Not sent (${code ?? 'error'})`
 }

@@ -87,6 +87,24 @@ const HOSTILE = [
   '<a href="https://example.com/ok">external link</a>',
 ].join('\n')
 
+/** Chrome's console line for the report's <base>, blocked by `base-uri 'none'` inside DOMPurify's inert parse document. */
+const BLOCKED_BASE =
+  /^console: Setting the document's base URI to '[^']*' violates the following Content Security Policy directive: "base-uri 'none'"\. The action has been blocked\.$/
+/** The page's `securitypolicyviolation` event for that same block (recorded as `csp: <directive> <blocked URI>`). */
+const BASE_VIOLATION = /^csp: base-uri( |$)/
+
+/**
+ * DOMPurify's inert parse document inherits the page's CSP, so a report's
+ * <base> is blocked there by `base-uri 'none'`: Chrome logs it and fires a
+ * base-uri violation on the page (at most twice each: set, then removed).
+ * Those alone are allowed; any other problem fails.
+ */
+function onlyBlockedBase(found: string[]): void {
+  expect(found.filter((p) => BLOCKED_BASE.test(p)).length).toBeLessThanOrEqual(2)
+  expect(found.filter((p) => BASE_VIOLATION.test(p)).length).toBeLessThanOrEqual(2)
+  expect(found.filter((p) => !BLOCKED_BASE.test(p) && !BASE_VIOLATION.test(p))).toEqual([])
+}
+
 const BANNED = 'script, img, svg, math, form, input, button, iframe, style, link, meta, base, object, embed'
 
 test('report_with_script_onerror_and_javascript_link_runs_nothing', async ({ page }) => {
@@ -117,9 +135,15 @@ test('report_with_script_onerror_and_javascript_link_runs_nothing', async ({ pag
   await report(page).getByText('Click me').click()
   await report(page).getByText('More').click()
   await expect(page).toHaveURL(`${svc.origin}/pages/hostile`)
+  expect(await page.evaluate(() => document.baseURI)).toBe(`${svc.origin}/pages/hostile`)
   // The report is in a shadow root: none of it is in the page's own tree.
   expect(await page.evaluate(() => document.getElementById('first'))).toBeNull()
   expect(await page.evaluate(() => document.querySelector('.report-host')?.shadowRoot?.mode)).toBe('open')
+
+  // On the hostile page itself (violation events are per document): no canary,
+  // an unchanged base URL, and nothing but the blocked <base>.
+  expect(await page.evaluate(() => (window as unknown as { __pwned?: unknown }).__pwned)).toBeUndefined()
+  onlyBlockedBase(await problems())
 
   // The same through Markdown with raw HTML.
   await page.goto(`${svc.origin}/pages/hostile-md`)
@@ -129,7 +153,9 @@ test('report_with_script_onerror_and_javascript_link_runs_nothing', async ({ pag
   await expect(report(page).locator('a[href]')).toHaveCount(0)
 
   expect(await page.evaluate(() => (window as unknown as { __pwned?: unknown }).__pwned)).toBeUndefined()
-  expect(await problems()).toEqual([])
+  // Nothing changed this document's base URL either.
+  expect(await page.evaluate(() => document.baseURI)).toBe(`${svc.origin}/pages/hostile-md`)
+  onlyBlockedBase(await problems())
 })
 
 test('markdown_report_renders_table_in_shadow_root', async ({ page }) => {
@@ -294,7 +320,9 @@ test('comment_on_selected_report_text', async ({ page }) => {
   expect(expected.slice(comment?.anchor?.start, comment?.anchor?.end)).toBe(sentence)
   await expect(row).toContainText('Taken')
 
-  // A refused comment shows its code until dismissed.
+  expect(await problems()).toEqual([])
+
+  // A refused comment shows its code until dismissed (the browser logs the refused request).
   await page.route('**/api/pages/review/answers', (route) =>
     route.fulfill({ status: 409, contentType: 'application/json', body: '{"code":"version_gone","detail":"gone"}' }),
   )
@@ -312,5 +340,5 @@ test('comment_on_selected_report_text', async ({ page }) => {
   await publish(svc, 'review', 'report', 'Review Report', { format: 'markdown', body: `## Findings\n\n${sentence}\n` })
   await expect(row).toContainText('on version 1')
   await expect.poll(() => page.evaluate(() => CSS.highlights.get('ao-comment')?.size ?? 0)).toBe(0)
-  expect(await problems()).toEqual([])
+  expect((await problems()).filter((p) => !p.includes('status of 409'))).toEqual([])
 })
