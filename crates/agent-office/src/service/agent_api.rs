@@ -7,15 +7,16 @@
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use ao_core::answers::BatchResult;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, PageId, PageType, SessionId};
-use ao_core::{Error, EventBus, PublishInput, SubmitInput, shapes};
+use ao_core::{Error, EventBus, HookEvent, PublishInput, SessionStatus, SubmitInput, shapes};
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::StatusCode;
-use axum::response::sse::{Event as SseEvent, Sse};
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Json, Router, middleware};
@@ -27,6 +28,7 @@ use tokio_stream::wrappers::BroadcastStream;
 
 use super::auth::{self, Auth};
 use super::store_thread::{StoreHandle, now_ms};
+use super::waiters::Waiters;
 
 /// The largest request body read. Page data and state are each limited to
 /// 512 KiB by the store; this leaves room for both plus whitespace.
@@ -37,10 +39,15 @@ pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 /// which still applies to them exactly.
 pub const MAX_BODY_DEPTH: usize = shapes::MAX_DEPTH + 1;
 
+/// How often `/events` sends a keep-alive comment, so a subscriber that
+/// has gone is noticed (and its wait uncounted) even when nothing happens.
+pub const EVENTS_KEEP_ALIVE: Duration = Duration::from_secs(15);
+
 #[derive(Clone)]
 pub struct AppState {
     pub store: StoreHandle,
     pub bus: EventBus,
+    pub waiters: Waiters,
 }
 
 /// The HTTP status for each error.
@@ -117,6 +124,8 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/answers/ack", post(ack))
         .route("/answers/release", post(release))
         .route("/answers/held", get(held))
+        .route("/sessions/hook", post(session_hook))
+        .route("/sessions/{id}", get(session_status))
         .route("/events", get(events));
     #[cfg(debug_assertions)]
     let router = if state.store.hooks_enabled() {
@@ -513,6 +522,78 @@ async fn held(
         .map_err(|e| ApiError::new(ROUTE, e))
 }
 
+// ---- Sessions ----
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HookRequest {
+    session: String,
+    folder: PathBuf,
+    config_dir: PathBuf,
+    /// Checked with `HookEvent::parse`, so an unknown name is refused as
+    /// `event` like any other bad field.
+    event: String,
+    #[serde(default)]
+    source: Option<String>,
+}
+
+/// Records a hook event. Replies 204 with no body.
+async fn session_hook(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<StatusCode, ApiError> {
+    const ROUTE: &str = "session_hook";
+    let req: HookRequest = parse_body(ROUTE, body)?;
+    let fail = |e| ApiError::new(ROUTE, e);
+    let session = SessionId::parse(&req.session).map_err(fail)?;
+    let event = HookEvent::parse(&req.event).map_err(fail)?;
+    app.store
+        .call(move |s| {
+            s.record_hook(
+                &session,
+                &req.folder,
+                &req.config_dir,
+                event,
+                req.source.as_deref(),
+                now_ms(),
+            )
+        })
+        .await
+        .map(|()| StatusCode::NO_CONTENT)
+        .map_err(fail)
+}
+
+/// A session's status from the store, plus whether a wait is connected.
+#[derive(Serialize)]
+struct SessionReply {
+    #[serde(flatten)]
+    status: SessionStatus,
+    waiting: bool,
+}
+
+async fn session_status(
+    State(app): State<AppState>,
+    path: Result<Path<String>, PathRejection>,
+) -> ApiResult<SessionReply> {
+    const ROUTE: &str = "session";
+    let fail = |e| ApiError::new(ROUTE, e);
+    let session = match path {
+        Ok(Path(id)) => SessionId::parse(&id).map_err(fail)?,
+        Err(_) => {
+            return Err(fail(Error::InvalidData {
+                path: "session".into(),
+            }));
+        }
+    };
+    let status = app
+        .store
+        .call(move |s| s.session_status(&session, now_ms()))
+        .await
+        .map_err(fail)?;
+    let waiting = app.waiters.count(status.id.as_str()) > 0;
+    Ok(Json(SessionReply { status, waiting }))
+}
+
 // ---- Events ----
 
 /// Every envelope committed from the moment of the request, as server-sent
@@ -520,12 +601,26 @@ async fn held(
 /// than the bus buffer behind gets one `Resync` envelope and then carries
 /// on from the oldest envelope still buffered; the `Resync` has no SSE id,
 /// because its `seq` is never a resume point.
+///
+/// With `?session=<id>`, the subscriber counts as a connected wait for that
+/// session for as long as the stream lives. A bad id is refused before the
+/// stream starts. A keep-alive comment every 15 s makes a closed subscriber
+/// show up even when no events flow.
 async fn events(
     State(app): State<AppState>,
-) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+    RawQuery(query): RawQuery,
+) -> Result<Sse<impl Stream<Item = Result<SseEvent, Infallible>>>, ApiError> {
+    const ROUTE: &str = "events";
+    let session = query_param(query.as_deref(), "session")
+        .and_then(|s| s.map(|s| SessionId::parse(&s)).transpose())
+        .map_err(|e| ApiError::new(ROUTE, e))?;
+    let guard = session.map(|s| app.waiters.join(s.as_str()));
     let bus = app.bus.clone();
     let receiver = bus.subscribe();
     let stream = BroadcastStream::new(receiver).map(move |item| {
+        // The stream owns the guard, so the wait is uncounted when the
+        // stream is dropped (the subscriber went away).
+        let _counted = &guard;
         let event = match item {
             Ok(envelope) => SseEvent::default()
                 .id(envelope.seq.to_string())
@@ -534,7 +629,7 @@ async fn events(
         };
         Ok(event.unwrap_or_else(|_| SseEvent::default().comment("unencodable event")))
     });
-    Sse::new(stream)
+    Ok(Sse::new(stream).keep_alive(KeepAlive::new().interval(EVENTS_KEEP_ALIVE)))
 }
 
 // ---- Test hooks (debug builds only) ----

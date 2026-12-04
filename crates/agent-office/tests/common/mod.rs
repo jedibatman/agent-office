@@ -213,6 +213,16 @@ impl Service {
     pub fn events(&self) -> Events {
         Events::open(&self.socket(), &self.token())
     }
+
+    /// An `/events` subscriber that names `session`, so it counts as a
+    /// connected wait for it.
+    pub fn events_for(&self, session: &str) -> Events {
+        Events::open_path(
+            &self.socket(),
+            &self.token(),
+            &format!("/events?session={session}"),
+        )
+    }
 }
 
 impl Drop for Service {
@@ -381,11 +391,16 @@ impl Events {
     /// Connects and reads the reply head, so the subscription is live when
     /// this returns.
     pub fn open(socket: &Path, token: &str) -> Self {
+        Self::open_path(socket, token, "/events")
+    }
+
+    /// Like `open`, for a path such as `/events?session=<id>`.
+    pub fn open_path(socket: &Path, token: &str, path: &str) -> Self {
         let mut stream = UnixStream::connect(socket).unwrap();
         stream.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
         write!(
             stream,
-            "GET /events HTTP/1.1\r\nHost: localhost\r\n{TOKEN_HEADER}: {token}\r\n\r\n"
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\n{TOKEN_HEADER}: {token}\r\n\r\n"
         )
         .unwrap();
         let mut reader = BufReader::new(stream);

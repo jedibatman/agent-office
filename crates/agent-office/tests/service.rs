@@ -779,6 +779,223 @@ fn lagged_subscriber_gets_resync() {
     assert!(seen_resync, "no resync after {PATCHES} unread events");
 }
 
+// ---- Sessions ----
+
+/// Posts one hook event for `session` with absolute folders.
+fn hook(svc: &Service, session: &str, event: &str) -> Reply {
+    svc.post(
+        "/sessions/hook",
+        &json!({"session": session, "folder": "/work/project",
+                "config_dir": "/work/config", "event": event}),
+    )
+}
+
+/// The session's `waiting` flag.
+fn waiting(svc: &Service, session: &str) -> bool {
+    let reply = svc.get(&format!("/sessions/{session}"));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    reply.body["waiting"].as_bool().unwrap()
+}
+
+/// Polls until the session's `waiting` flag reads `want`, or fails after
+/// `limit`.
+fn wait_for_waiting(svc: &Service, session: &str, want: bool, limit: Duration) {
+    let deadline = Instant::now() + limit;
+    while waiting(svc, session) != want {
+        assert!(
+            Instant::now() < deadline,
+            "waiting never became {want} within {limit:?}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn session_routes_over_socket() {
+    let svc = Service::start();
+    let before = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as i64;
+    let reply = hook(&svc, SESSION, "session_start");
+    assert_eq!(reply.status, 204, "{}", reply.body);
+    assert_eq!(reply.body, Value::Null);
+    let reply = svc.get(&format!("/sessions/{SESSION}"));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let last_hook_ms = reply.body["last_hook_ms"].as_i64().unwrap();
+    assert!(last_hook_ms >= before, "{}", reply.body);
+    assert_eq!(
+        reply.body,
+        json!({"id": SESSION, "turn": "idle", "last_hook_ms": last_hook_ms,
+               "owns_pages": false, "held": 0, "waiting": false})
+    );
+
+    // A prompt starts a turn; `source` is optional and accepted.
+    let reply = svc.post(
+        "/sessions/hook",
+        &json!({"session": SESSION, "folder": "/work/project",
+                "config_dir": "/work/config", "event": "user_prompt_submit",
+                "source": null}),
+    );
+    assert_eq!(reply.status, 204, "{}", reply.body);
+    assert_eq!(
+        svc.get(&format!("/sessions/{SESSION}")).body["turn"],
+        "busy"
+    );
+
+    // A compaction start keeps the turn.
+    let reply = svc.post(
+        "/sessions/hook",
+        &json!({"session": SESSION, "folder": "/work/project",
+                "config_dir": "/work/config", "event": "session_start",
+                "source": "compact"}),
+    );
+    assert_eq!(reply.status, 204, "{}", reply.body);
+    assert_eq!(
+        svc.get(&format!("/sessions/{SESSION}")).body["turn"],
+        "busy"
+    );
+
+    // Pages and held answers show up in the status.
+    svc.publish("p", SESSION);
+    svc.message("p", "c1");
+    let body = svc.get(&format!("/sessions/{SESSION}")).body;
+    assert_eq!(body["owns_pages"], true);
+    assert_eq!(body["held"], 1);
+
+    // Both routes need the token.
+    let path = format!("/sessions/{SESSION}");
+    assert_eq!(svc.request("GET", &path, None, None).status, 401);
+    let body = json!({"session": SESSION, "folder": "/f", "config_dir": "/c",
+                      "event": "stop_idle"});
+    let reply = svc.request("POST", "/sessions/hook", None, Some(&body));
+    assert_eq!(reply.status, 401);
+}
+
+#[test]
+fn post_session_hook_refuses_bad_fields() {
+    let svc = Service::start();
+    let refused = |body: Value, path: &str| {
+        let reply = svc.post("/sessions/hook", &body);
+        assert_eq!(reply.status, 422, "{body}: {}", reply.body);
+        assert_eq!(reply.body["code"], "invalid_data");
+        assert_eq!(reply.body["detail"], format!("invalid_data: {path}"));
+    };
+    let body = |session: &str, folder: &str, config_dir: &str, event: &str| {
+        json!({"session": session, "folder": folder, "config_dir": config_dir,
+               "event": event})
+    };
+    for bad in ["", "--x", "-x", "a\nb", "a b"] {
+        refused(body(bad, "/f", "/c", "session_start"), "session");
+    }
+    refused(body(SESSION, "rel/dir", "/c", "session_start"), "folder");
+    refused(
+        body(SESSION, "/f", "rel/dir", "session_start"),
+        "config_dir",
+    );
+    refused(body(SESSION, "/f", "", "session_start"), "config_dir");
+    for bad in ["pre_compact", "SessionStart", ""] {
+        refused(body(SESSION, "/f", "/c", bad), "event");
+    }
+    refused(
+        json!({"session": SESSION, "folder": "/f", "config_dir": "/c",
+               "event": 7}),
+        "event",
+    );
+    // Nothing was written by any refused event.
+    assert_eq!(svc.get(&format!("/sessions/{SESSION}")).status, 404);
+}
+
+#[test]
+fn get_session_unknown_is_404() {
+    let svc = Service::start();
+    let reply = svc.get("/sessions/never-seen");
+    assert_eq!(reply.status, 404, "{}", reply.body);
+    assert_eq!(reply.body["code"], "not_found");
+    // A malformed id is refused, not looked up.
+    let reply = svc.get("/sessions/-x");
+    assert_eq!(reply.status, 422, "{}", reply.body);
+    assert_eq!(reply.body["detail"], "invalid_data: session");
+}
+
+#[test]
+fn events_with_bad_session_is_422() {
+    let svc = Service::start();
+    for path in [
+        "/events?session=--x",
+        "/events?session=",
+        "/events?session=a%20b",
+    ] {
+        // The reply is a plain JSON error, so the request reads to its end.
+        let reply = svc.get(path);
+        assert_eq!(reply.status, 422, "{path}: {}", reply.body);
+        assert_eq!(reply.body["code"], "invalid_data");
+        assert_eq!(reply.body["detail"], "invalid_data: session");
+    }
+}
+
+#[test]
+fn events_without_session_counts_for_none() {
+    let svc = Service::start();
+    assert_eq!(hook(&svc, SESSION, "session_start").status, 204);
+    let mut events = svc.events();
+    assert!(!waiting(&svc, SESSION));
+    // The stream still works as in M1.
+    svc.publish("p", SESSION);
+    assert_eq!(events.next().data["event"]["type"], "page_changed");
+    assert!(!waiting(&svc, SESSION));
+}
+
+#[test]
+fn waiting_counts_events_subscriber_with_session() {
+    let svc = Service::start();
+    assert_eq!(hook(&svc, SESSION, "session_start").status, 204);
+    assert_eq!(hook(&svc, "session-b", "session_start").status, 204);
+    assert!(!waiting(&svc, SESSION));
+    let mut events = svc.events_for(SESSION);
+    assert!(waiting(&svc, SESSION));
+    assert!(!waiting(&svc, "session-b"));
+    // A named stream carries every event, as the plain one does.
+    svc.publish("p", "session-b");
+    assert_eq!(events.next().data["event"]["type"], "page_changed");
+    assert!(waiting(&svc, SESSION));
+}
+
+#[test]
+fn waiting_drops_when_subscriber_disconnects() {
+    // Long enough for the 15 s keep-alive to find the closed stream.
+    const LIMIT: Duration = Duration::from_secs(25);
+    let svc = Service::start();
+    assert_eq!(hook(&svc, SESSION, "session_start").status, 204);
+    let first = svc.events_for(SESSION);
+    let second = svc.events_for(SESSION);
+    assert!(waiting(&svc, SESSION));
+    // With no traffic on the stream, the drop is found and counted.
+    drop(first);
+    drop(second);
+    wait_for_waiting(&svc, SESSION, false, LIMIT);
+    // A new subscriber counts again.
+    let third = svc.events_for(SESSION);
+    assert!(waiting(&svc, SESSION));
+    drop(third);
+    wait_for_waiting(&svc, SESSION, false, LIMIT);
+}
+
+#[test]
+fn waiting_is_zero_after_service_restart() {
+    let mut svc = Service::start();
+    assert_eq!(hook(&svc, SESSION, "session_start").status, 204);
+    let events = svc.events_for(SESSION);
+    assert!(waiting(&svc, SESSION));
+    svc.restart();
+    // The session is still known, and nobody is waiting for it.
+    assert!(!waiting(&svc, SESSION));
+    drop(events);
+    // A subscriber that reconnects counts again.
+    let _again = svc.events_for(SESSION);
+    assert!(waiting(&svc, SESSION));
+}
+
 // ---- Errors and logs ----
 
 #[test]

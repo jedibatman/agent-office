@@ -15,10 +15,10 @@ Review tier: T3 (schema migration).
 
 Review tier: T2 (new authenticated routes and a connection-lifetime count).
 
-- [ ] 2.1 Write the failing tests in `crates/agent-office/tests/service.rs`: `session_routes_over_socket`, `post_session_hook_refuses_bad_fields`, `get_session_unknown_is_404`, `events_with_bad_session_is_422`, `events_without_session_counts_for_none`, `waiting_counts_events_subscriber_with_session`, `waiting_drops_when_subscriber_disconnects`, `waiting_is_zero_after_service_restart`; run `cargo test -p agent-office --test service` and expect FAIL
-- [ ] 2.2 Add `crates/agent-office/src/service/waiters.rs` and, in `crates/agent-office/src/service/agent_api.rs`, the routes `POST /sessions/hook`, `GET /sessions/{id}` and `GET /events?session=` with a 15 s keep-alive, as in `design.md` D2; verify `cargo test -p agent-office --test service` passes
-- [ ] 2.3 Run clippy and fmt as in 1.3; expect PASS
-- [ ] 2.4 Commit "Add session routes and count connected waits"
+- [x] 2.1 Write the failing tests in `crates/agent-office/tests/service.rs`: `session_routes_over_socket`, `post_session_hook_refuses_bad_fields`, `get_session_unknown_is_404`, `events_with_bad_session_is_422`, `events_without_session_counts_for_none`, `waiting_counts_events_subscriber_with_session`, `waiting_drops_when_subscriber_disconnects`, `waiting_is_zero_after_service_restart`; run `cargo test -p agent-office --test service` and expect FAIL
+- [x] 2.2 Add `crates/agent-office/src/service/waiters.rs` and, in `crates/agent-office/src/service/agent_api.rs`, the routes `POST /sessions/hook`, `GET /sessions/{id}` and `GET /events?session=` with a 15 s keep-alive, as in `design.md` D2; verify `cargo test -p agent-office --test service` passes
+- [x] 2.3 Run clippy and fmt as in 1.3; expect PASS
+- [x] 2.4 Commit "Add session routes and count connected waits"
 
 ## 3. Hook Command and Wait Session
 
