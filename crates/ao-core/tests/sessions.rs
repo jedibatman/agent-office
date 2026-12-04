@@ -544,6 +544,11 @@ fn owner_status_applies_stale_rule_and_reports_open_run() {
     home.hook(SESSION_A, HookEvent::PostToolUse, None, a_hook);
     home.store.open_bare_run(&a, NOW).unwrap();
     home.hook(SESSION_B, HookEvent::UserPromptSubmit, None, b_hook);
+    // B's run has ended, so it doesn't count.
+    let b_run = home.store.open_bare_run(&b, NOW - 2).unwrap();
+    home.store
+        .close_run(&b_run, Some(0), ao_core::runs::RunOutcome::Done, NOW - 1)
+        .unwrap();
 
     let statuses = home
         .store
@@ -585,4 +590,15 @@ fn owner_status_applies_stale_rule_and_reports_open_run() {
         wire,
         json!({"label": "project", "turn": "idle", "last_hook_ms": a_hook, "run_open": true})
     );
+}
+
+#[test]
+fn owner_statuses_refuses_bad_session_id() {
+    let home = Home::new();
+    home.hook(SESSION_A, HookEvent::SessionStart, None, NOW);
+    let ids = [SessionId(SESSION_A.into()), SessionId("-bad".into())];
+    match home.store.owner_statuses(&ids, NOW) {
+        Err(Error::InvalidData { path }) => assert_eq!(path, "session"),
+        other => panic!("expected InvalidData, got {other:?}"),
+    }
 }

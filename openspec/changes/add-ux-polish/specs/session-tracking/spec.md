@@ -20,5 +20,5 @@ A folder with no usable component, or a session with no row, SHALL be labelled w
 The store SHALL report, for a set of session ids, each session's label, its turn with the stale-turn rule applied at the time given, its `last_hook_ms`, and `run_open`: whether it has a run with no end time.
 
 #### Scenario: Stale rule and open run (`owner_status_applies_stale_rule_and_reports_open_run`)
-- **WHEN** session A's last hook was a `post_tool_use` 30 minutes and 1 ms ago and A has an open run, and session B's last hook was a `user_prompt_submit` 1 minute ago
+- **WHEN** session A's last hook was a `post_tool_use` 30 minutes and 1 ms ago and A has an open run, and session B's last hook was a `user_prompt_submit` 1 minute ago and B has a run that has ended
 - **THEN** A reads `turn: idle` and `run_open: true`, and B reads `turn: busy` and `run_open: false`, each with its label and `last_hook_ms`

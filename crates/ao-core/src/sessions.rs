@@ -22,9 +22,12 @@ use crate::store::Store;
 
 /// A busy turn with no hook for longer than this reads as idle.
 pub const STALE_TURN_MS: i64 = 1_800_000;
-/// A busy hook this long after the session's previous hook sends
+/// The refresh window. A busy hook in a different window (of the epoch,
+/// `ms.div_euclid(TURN_REFRESH_MS)`) from the session's previous hook sends
 /// `SessionChanged` even though the turn stays busy, so a browser's last
-/// hook time never falls far behind during a long turn.
+/// hook time never falls far behind during a long turn. Hooks arrive seconds
+/// apart in a long turn, so a gap rule would rarely fire; a window rule
+/// fires once per window.
 pub const TURN_REFRESH_MS: i64 = 300_000;
 /// The longest session label, in characters.
 pub const MAX_LABEL_CHARS: usize = 64;
@@ -92,8 +95,8 @@ impl Store {
     /// config dir, `last_seen_ms` and `last_hook_ms`, and sets its turn.
     /// Sends `SessionChanged` after commit when the turn after the hook
     /// differs from the turn read just before it (stale rule applied, idle
-    /// for a new session), or when it is busy and the previous hook was more
-    /// than [`TURN_REFRESH_MS`] earlier.
+    /// for a new session), or when it is busy and falls in a different
+    /// [`TURN_REFRESH_MS`] window from the previous hook (or there was none).
     /// A non-empty `path` (the hook's `PATH`) of at most
     /// [`MAX_PATH_ENV_BYTES`] is stored; an empty, longer or missing one
     /// leaves the stored value as it was.
@@ -130,8 +133,9 @@ impl Store {
         };
         let turn_before = read_turn(stored_turn, last_hook_ms, now_ms);
         let turn_after = event.turn(source).unwrap_or(stored_turn);
-        let refresh = turn_after == Turn::Busy
-            && last_hook_ms.is_some_and(|t| now_ms.saturating_sub(t) > TURN_REFRESH_MS);
+        let window = |ms: i64| ms.div_euclid(TURN_REFRESH_MS);
+        let refresh =
+            turn_after == Turn::Busy && last_hook_ms.is_none_or(|t| window(t) != window(now_ms));
         tx.execute(
             "INSERT INTO sessions
                     (id, folder, config_dir, first_seen_ms, last_seen_ms, last_hook_ms, turn,
