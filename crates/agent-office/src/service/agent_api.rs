@@ -124,7 +124,12 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/answers/ack", post(ack))
         .route("/answers/release", post(release))
         .route("/answers/held", get(held))
-        .route("/sessions/hook", post(session_hook))
+        // `hook` is also a valid session id, so this path serves its status
+        // too; the fixed route would otherwise hide it from `/sessions/{id}`.
+        .route(
+            "/sessions/hook",
+            post(session_hook).get(hook_session_status),
+        )
         .route("/sessions/{id}", get(session_status))
         .route("/events", get(events));
     #[cfg(debug_assertions)]
@@ -585,6 +590,16 @@ async fn session_status(
             }));
         }
     };
+    status_reply(app, session).await
+}
+
+/// `GET /sessions/hook`: the status of the session whose id is `hook`.
+async fn hook_session_status(State(app): State<AppState>) -> ApiResult<SessionReply> {
+    status_reply(app, SessionId("hook".into())).await
+}
+
+async fn status_reply(app: AppState, session: SessionId) -> ApiResult<SessionReply> {
+    let fail = |e| ApiError::new("session", e);
     let status = app
         .store
         .call(move |s| s.session_status(&session, now_ms()))

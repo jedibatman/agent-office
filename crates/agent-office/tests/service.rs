@@ -863,6 +863,17 @@ fn session_routes_over_socket() {
     assert_eq!(body["owns_pages"], true);
     assert_eq!(body["held"], 1);
 
+    // A session named `hook` is served by the fixed route's GET.
+    assert_eq!(svc.get("/sessions/hook").status, 404);
+    assert_eq!(hook(&svc, "hook", "user_prompt_submit").status, 204);
+    let reply = svc.get("/sessions/hook");
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body["id"], "hook");
+    assert_eq!(reply.body["turn"], "busy");
+    assert_eq!(reply.body["waiting"], false);
+    let _events = svc.events_for("hook");
+    assert_eq!(svc.get("/sessions/hook").body["waiting"], true);
+
     // Both routes need the token.
     let path = format!("/sessions/{SESSION}");
     assert_eq!(svc.request("GET", &path, None, None).status, 401);
@@ -963,14 +974,15 @@ fn waiting_counts_events_subscriber_with_session() {
 
 #[test]
 fn waiting_drops_when_subscriber_disconnects() {
-    // Long enough for the 15 s keep-alive to find the closed stream.
+    // The service notices the close (EOF, or at worst the 15 s
+    // keep-alive); 25 s covers both.
     const LIMIT: Duration = Duration::from_secs(25);
     let svc = Service::start();
     assert_eq!(hook(&svc, SESSION, "session_start").status, 204);
     let first = svc.events_for(SESSION);
     let second = svc.events_for(SESSION);
     assert!(waiting(&svc, SESSION));
-    // With no traffic on the stream, the drop is found and counted.
+    // With no traffic on the stream, the drop is still noticed and counted.
     drop(first);
     drop(second);
     wait_for_waiting(&svc, SESSION, false, LIMIT);
