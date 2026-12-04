@@ -22,7 +22,7 @@ The service SHALL post one notification for each page that enters Waiting on You
 - **THEN** a second notification is posted for it
 
 #### Scenario: Long title (`notification_title_is_cut_to_120_chars`)
-- **WHEN** a page with a 300-character title enters Waiting on You
+- **WHEN** a page with a 200-character title (the longest a page title can be) enters Waiting on You
 - **THEN** the posted body is its first 120 characters
 
 ### Requirement: Notifications Run the Helper Without a Shell
