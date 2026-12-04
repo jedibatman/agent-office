@@ -40,9 +40,9 @@ See `proposal.md` for why. Sources: the plain-language UX reference `docs/refere
 - **Page summary** (`model.rs` `PageSummary`): adds `updated_ms: i64`, `pinned_ms: Option<i64>`, `held: u32`, `claimed: u32`. **Page view** (`PageView`): adds `updated_ms: i64`. Additive, so the socket snapshot, the socket page read and their readers keep working.
 - **Owner status** (`model.rs`): `OwnerStatus { label: String, turn: Turn, last_hook_ms: Option<i64>, run_open: bool }`.
 - **Browser reads:** `GET /api/pages` adds `sessions: {<session id>: OwnerStatus}` for the owners of listed pages; `GET /api/pages/{id}` adds `owner: OwnerStatus`. Neither ever carries `folder`, `config_dir` or M4's `path_env`.
-- **Pin route:** `PUT /api/pages/{id}/pin`, body `{pinned: bool}` with `deny_unknown_fields` (a missing `pinned` is 422 `invalid_data: body`, an unknown field 422 `invalid_data: <field>`, as the delete route does), reply `{id, pinned_ms}`. Logs route and page id only: `tracing::info!(route = ROUTE, page = id.as_str(), pinned, "page pin set")`.
+- **Pin route:** `PUT /api/pages/{id}/pin`, body `{pinned: bool}` with `deny_unknown_fields` (a missing `pinned` is 422 `invalid_data: body`, an unknown field 422 `invalid_data: <field>`, as the delete route does), reply `{id, pinned_ms}`. Logs route, page id and the flag, never content: `tracing::info!(route = ROUTE, page = id.as_str(), pinned, "page pin set")`.
 - **Label rule** (`sessions.rs` `session_label(folder: &str, id: &SessionId) -> String`): split the folder on `/`, drop empty components; if components `i`, `i+1`, `i+2` are `.claude`, `worktrees` and a name, and `i > 0`, the label is component `i-1`; else the last component; with none, the first 8 characters of the id. Cut to 64 characters at a char boundary. Pure function, no file system access.
-- **Constants:** stale turn 30 min (the existing `STALE_TURN_MS`, mirrored in `web/src/agent/indicator.ts` as `STALE_TURN_MS = 1_800_000`, with a comment pointing at the Rust constant); toast life `TOAST_MS = 10_000`; `MAX_TOASTS = 3`; finder rows `FINDER_LIMIT = 50`; age display timer every 60 s.
+- **Constants:** turn refresh `TURN_REFRESH_MS = 300_000` in `sessions.rs`; stale turn 30 min (the existing `STALE_TURN_MS`, mirrored in `web/src/agent/indicator.ts` as `STALE_TURN_MS = 1_800_000`, with a comment pointing at the Rust constant); toast life `TOAST_MS = 10_000`; `MAX_TOASTS = 3`; finder rows `FINDER_LIMIT = 50`; age display timer every 60 s.
 - **Sorts** (`web/src/list/model.ts`): `changed` (by `updated_ms` desc, the default), `newest` (`created_ms` desc), `oldest` (`created_ms` asc), `title` (A to Z by `localeCompare` with `sensitivity: 'base'`); ties by id. Pinned first in every sort. Filters: `all`, `waiting` (id in `waiting`), `open` (not closed), `closed`. URL query keys `q`, `show`, `sort`; defaults are left out of the URL.
 - **Matcher** (`web/src/find/match.ts`): normalise with `normalize('NFD')`, strip combining marks (`\p{M}`), lower-case; split the query on whitespace; a page matches when every word is a substring of `title + ' ' + id + ' ' + label`. An empty query matches all.
 - **Ages** (`web/src/text/age.ts`): under 60 s "just now"; under 60 min "<n> min ago"; under 24 h "<n> h ago"; under 14 days "<n> d ago"; else m/d/yyyy. Whole numbers, rounded down.
@@ -124,7 +124,7 @@ pub fn session_label(folder: &str, id: &SessionId) -> String;
 - **`set_pinned`:** one write transaction: read `pinned_ms` or `NotFound`; if the state already matches, commit nothing and return it; else `UPDATE pages SET pinned_ms = ?` (now or NULL), emit `PagePinned`, commit.
 - **Page view:** the page read adds `p.updated_ms`.
 - **Summaries:** `page_summaries` adds `p.updated_ms`, `p.pinned_ms` and two correlated counts, `(SELECT count(*) FROM answers a WHERE a.page_id = p.id AND a.status = 'held')` and the same for `claimed`. `waiting_on_you` uses `page_summaries` and gets them too.
-- **`record_hook`:** inside its existing transaction, read the row's `turn` and `last_hook_ms` before the upsert and apply the stale rule at `now_ms` (no row: idle); after the upsert, if the event sets a turn and it differs, emit `SessionChanged`. A `session_start` from compaction sets no turn and emits nothing.
+- **`record_hook`:** inside its existing transaction, read the row's `turn` and `last_hook_ms` before the upsert and apply the stale rule at `now_ms` (no row: idle); after the upsert, emit `SessionChanged` with the turn after the hook when the event sets a turn that differs, or when the turn after is busy and the previous `last_hook_ms` is more than `TURN_REFRESH_MS` (5 min) earlier, so the browser's `last_hook_ms` never falls 30 minutes behind during a long turn. A `session_start` from compaction sets no turn; it emits only under the refresh rule.
 - **`owner_statuses`:** one query over `sessions` for the ids with an `EXISTS` sub-select on `runs` (`ended_ms IS NULL`); stale rule applied at `now_ms`; label from `session_label`. An id with no row gets the id label, `turn: idle`, `last_hook_ms: None`, `run_open: false`.
 
 Interfaces: **Consumes** M1's write transaction and `tx.emit`, M4's `runs` (the table and its open-run meaning exist since M1). **Produces** the summary fields, `OwnerStatus`, `set_pinned`, `owner_statuses` and both events for group 2.
@@ -140,34 +140,34 @@ Interfaces: **Consumes** D2. **Produces** the reads and route the UI uses from g
 
 ### D4. Web Data Layer (Task Group 3)
 
-- `types.ts`: `PageSummary` gains `updated_ms`, `pinned_ms`, `held`, `claimed`; `PageView` gains `updated_ms`; `OwnerStatus`; `Listing.sessions`; `PageWithAnswers.owner`; events `session_changed` and `page_pinned`.
+- `types.ts`: `PageSummary` gains `updated_ms`, `pinned_ms`, `held`, `claimed`; `PageView` gains `updated_ms`; `OwnerStatus`; `PageWithAnswers.owner`; `live.ts`: `Listing.sessions`; events `session_changed` and `page_pinned`.
 - `api.ts`: `request` accepts `PUT`.
 - `live.ts`: the listing already re-reads on every event but `resync`. `usePage` treats `session_changed` for its page's session as relevant (it keeps the session from the last read) and ignores `page_pinned`.
-- Pure modules with unit tests: `find/match.ts` (`normalise`, `matches(query, fields)`), `list/model.ts` (`visibleRows(listing, {q, show, sort})`, `parseQuery`, `toQuery`, `heldView(shownIds, latest)` returning rows in held order with `gone` marks plus `pendingCount`), `text/age.ts` (`ageText(ms, now)`), `agent/indicator.ts` (`indicatorState(owner, now)` and `nextChangeAt(owners, now)` for the one stale-turn timer), `toast/toasts.ts` (`ToastQueue` with injected clock and timers: `onListing(waiting, titles, openPageId)`, `pause(id)`, `resume(id)`, `dismiss(id)`; first call sets the baseline).
+- Pure modules with unit tests: `find/match.ts` (`normalise`, `matches(query, fields)`), `list/model.ts` (`visibleRows(listing, {q, show, sort})`, `parseQuery`, `toQuery`, `heldView(shownIds, latest)` returning rows in held order with `gone` marks plus `pendingCount`), `text/age.ts` (`ageText(ms, now)`), `agent/indicator.ts` (`indicatorState(owner, now)`, `nextChangeAt(owners, now)`, and one shared reactive clock, `useNow()`, that ticks every 60 s for ages and is also woken at `nextChangeAt` by one shared `setTimeout`, so every indicator and age reads the same `now`), `toast/toasts.ts` (`ToastQueue` with injected clock and timers: `onListing(waiting, titles, openPageId)`, `pause(id)`, `resume(id)`, `dismiss(id)`; first call sets the baseline).
 
 Interfaces: **Consumes** D3's shapes. **Produces** the modules groups 4–6 render.
 
 ### D5. Page List (Task Group 4)
 
 - `PageList.vue` keeps its Waiting on You section above All Pages; both render `PageRow.vue` inside one `HeldList.vue` container. `Waiting.vue` uses `PageRow.vue` in its own `HeldList`.
-- `ListToolbar.vue`: search input, filter and sort selects, Clear Closed Pages, and the reserved slot for "<n> changes waiting" and Show Now. Controls write the URL query with `router.replace` (typing) or `router.push` (filter and sort), so back restores them.
-- `HeldList.vue`: holds while `pointerenter`…`pointerleave` or `focusin`…`focusout` to outside; renders `heldView`; rows marked `gone` get `inert` and a greyed class. Releasing applies the latest rows and, if the focused row's page is still listed, keeps focus on that row's same control.
+- `ListToolbar.vue` (list view only, outside `HeldList`): search input, filter and sort selects, Clear Closed Pages. Controls write the URL query with `router.replace` (typing) or `router.push` (filter and sort), so back restores them.
+- `HeldList.vue`: takes the listing and the current `{q, show, sort}`. The hold freezes only listing-driven changes: it holds while `pointerenter`…`pointerleave` or `focusin`…`focusout` to outside, and renders `heldView`; rows marked `gone` get `inert` and a greyed class. A query change re-runs `visibleRows` on the held listing at once. Its first line, inside the container and always taking its height, holds "<n> changes waiting" and Show Now. Show Now, leaving, or a pin or delete made from one of its rows (`PageRow` emits `acted`) releases: it applies the latest listing and, if the focused row's page is still listed, focuses that row's control with the same role (Pin and Unpin count as one), else the container.
 - `PageRow.vue`: one line; title `RouterLink` with full title in `aria-label`, type tag, Waiting or Closed, label (session id's first 8 characters in `title`), `AgentDot`, age, Pinned, and the Pin and Delete buttons.
-- Pin: `PUT` and nothing else; the event drives the re-read.
-- `RowDelete.vue`: opens `DeleteConfirm.vue` for one page, reading it with `usePage(id)` so counts follow live; sending goes through `pages/deletePage.ts`, which `PageView.vue` also uses (moved out of it unchanged); on success it closes and returns focus to the list container.
+- `RowDelete.vue`: opens `DeleteConfirm.vue` for one page, reading it with `usePage(id)` so counts follow live; sending goes through `pages/deletePage.ts`, which `PageView.vue` also uses (moved out of it unchanged); on success it closes, emits `acted` and the hold is released, so the row goes (focus then lands on the list container).
+- Pin: `PageRow` sends the `PUT`, then emits `acted`; the release waits for the re-read that the `page_pinned` event starts (the listing value whose `seq` is past the pin's reply).
 - `ClearClosed.vue`: a focused `role="alertdialog"` region like `DeleteConfirm`; computes the candidate and kept lists from the listing; on confirm freezes the candidate ids and sends one `DELETE` each in order through `deletePage.ts` with `held_shown: 0`; `not_found` counts as deleted.
 
 Interfaces: **Consumes** D4. **Produces** nothing for later groups but `PageRow`'s `AgentDot` slot.
 
 ### D6. Finder (Task Group 5)
 
-`Finder.vue` is a native `<dialog>` opened with `showModal()` from a `keydown` listener on `window` in `App.vue` (Meta-K or Ctrl-K, no Alt or Shift, `preventDefault`), ignored while the finder is already open. It remembers `document.activeElement` on open and restores it on close. The input drives `matches`; rows are ordered by `waiting` first, then `updated_ms` desc, limited to 50. The input is a `combobox` with `aria-controls` on a `listbox` and `aria-activedescendant` on the highlighted `option`. The highlight is kept as a page id. Enter does `router.push` to the page and closes.
+`Finder.vue` is a native `<dialog>` opened with `showModal()` from a `keydown` listener on `window` in `App.vue` (Meta-K or Ctrl-K, no Alt or Shift, `preventDefault`), ignored while the finder is already open. It remembers `document.activeElement` on open and restores it on close. The input drives `matches`; rows are ordered by `waiting` first, then `updated_ms` desc, limited to 50. The input is a `combobox` with `aria-controls` on a `listbox` and `aria-activedescendant` on the highlighted `option`. The highlight is kept as a page id, and the result order is frozen while the pointer is over the results (like `HeldList`, without a count line). Enter does `router.push` to the page and closes.
 
 ### D7. Toasts, Indicator, Header, Retry (Task Group 6)
 
 - `Toasts.vue` in `App.vue`, fed by `ToastQueue` from the listing and the current route's page id; `role="status"` container with `aria-live="polite"`; fixed below the header at the top right, clear of the page's Submit bar. Open is a `RouterLink`.
-- `AgentDot.vue`: a coloured dot plus its word (never colour alone). One `setTimeout` per mounted indicator set, re-armed from `nextChangeAt`.
-- `PageHeader.vue`: made-by line from `page.owner` and `page.updated_ms`, and a Message button emitting `message`. With M4, Running Unattended also follows `page.unattended.run`.
+- `AgentDot.vue`: a coloured dot plus its word (never colour alone), reading `useNow()`; the indicator uses `owner.run_open` everywhere, in rows and header.
+- `PageHeader.vue`: made-by line from `page.owner` and `page.updated_ms`, and a Message button emitting `message`. The page view already re-reads on M4's `RunChanged` for its session, so `owner.run_open` follows the run.
 - `MessageBox.vue` exposes `focus()`; `PageView.vue` handles `message` with `scrollIntoView({block: 'center'})` and `focus()`, started only by the click.
 - `PageView.vue`: the read-error line gets Try Again, calling `reload()`.
 
@@ -183,15 +183,17 @@ A hands-on check against the installed service with the owner's yes for machine 
 ## Assumptions
 
 - M4 merges first, at schema version 4 with `0004_unattended.sql`; if it lands with another number, `0005` here follows it, and group 0 says so.
-- M4's page read carries `unattended.run`; the indicator uses `owner.run_open` in the list and either in the header (they come from the same table in one read).
+- M4's page view re-reads on `RunChanged` for its own session (its run banner needs that); group 0 checks it, and if not, group 3 adds `run_changed` to `usePage`'s relevant events. The indicator reads only `owner.run_open`.
 - `page_summaries` is the single place summaries are built, so `waiting_on_you` and the snapshot gain the fields together.
 - A session's folder is recorded by its first hook or publish, so every page owner has a row; the id-label fallback covers a row that is missing anyway.
 
 ## Risks / Trade-offs
 
-- [More events re-read the list] → `SessionChanged` fires twice per turn per session, and every listing tracker re-reads on it. One local read per change, under the stream leader's one connection; acceptable for one person's sessions.
+- [More events re-read the list] → `SessionChanged` fires twice per turn per session, plus once per 5 minutes in a long turn, and every listing tracker re-reads on it. One local read per change, under the stream leader's one connection; acceptable for one person's sessions.
 - [Correlated counts in every summary] → two indexed `count(*)` sub-selects per page; the list is tens of pages. Revisit with a grouped join if it shows in the page-load test.
 - [Two sessions in one repo share a label] → owner's pick; the row's tooltip carries the short session id.
+- [Sibling worktrees keep their own folder name] → a worktree made beside the repo (such as `agent-office-add-unattended-reopen`) is labelled with that name, not the repo's; only `.claude/worktrees/<name>` folders map to their repo. Accepted: the name still reads as the repo plus the change.
+- [Toast order] → toasts that start in one listing read are ordered by `updated_ms`, then id.
 - [axe needs `bypassCSP`] → only in the a11y spec's own context; the CSP test still checks the real header.
 - [A held list lags reality] → only while you point at it, and it says how many changes wait.
 - [Clear Closed is several requests] → a refusal mid-way leaves the earlier deletes done; the result names what happened to each page, and nothing is retried with a new count.
@@ -218,3 +220,4 @@ None. The eleven decisions were answered on 12/4/2026 (D1).
 
 | Round | Reviewer Lane | Result | Changes Made |
 |---|---|---|---|
+| 1 | Fresh plan reviewer (adversarial, read-only) over 6d126e2 | 4 material, 13 minor | The hold freezes only listing-driven changes: search, sort and filter apply at once, your own pin or delete releases it, and the count line with Show Now lives inside `HeldList` (so Waiting on You has it), with new requirement "What Releases the Hold" and scenario `own_pin_and_search_apply_while_held`; `SessionChanged` also fires for a busy hook more than 5 minutes after the last (`busy_hook_refreshes_after_five_minutes`), so a long turn never reads Idle; the Try Again test keeps reads failing and presses within 300 ms; `wait_ignores_session_and_pin_events` moved to group 2 with a real pin route. Minors: indicator uses `owner.run_open` only; one shared `useNow()` clock and stale timer; `Listing` is in `live.ts`; harness `hook()` sends `config_dir`; `page.clock` for ages; acceptance reads `PRAGMA user_version`; pin log keeps the flag and gets a scenario; Back's expected state named; toast order key; finder order frozen under the pointer; the no-move rule scoped for a deleted or closed open page; sibling-worktree labels noted in Risks; groups 5 and 6 at T2. |

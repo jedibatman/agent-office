@@ -23,7 +23,7 @@
 - **THEN** `owner` is `{label: "alpha", turn: "busy", last_hook_ms, run_open: false}` and the reply doesn't contain the folder
 
 ### Requirement: Pin Route
-`PUT /api/pages/{id}/pin` with `{pinned: bool}` SHALL pin or unpin the page under the `page-store` "Pins" rule and reply `{id, pinned_ms}`, behind the same Host, Origin, header and cookie checks as every `/api` route. A missing `pinned` or any other body field SHALL get 422 `invalid_data`; an unknown page SHALL get 404 `not_found`. A pin SHALL log the route and page id only.
+`PUT /api/pages/{id}/pin` with `{pinned: bool}` SHALL pin or unpin the page under the `page-store` "Pins" rule and reply `{id, pinned_ms}`, behind the same Host, Origin, header and cookie checks as every `/api` route. A missing `pinned` or any other body field SHALL get 422 `invalid_data`; an unknown page SHALL get 404 `not_found`. A pin SHALL log the route, the page id and whether it pinned, and nothing of the page's content.
 
 #### Scenario: Pin and unpin (`api_pin_and_unpin_page`)
 - **WHEN** a paired browser sends `{pinned: true}`, then `{pinned: false}`
@@ -32,6 +32,10 @@
 #### Scenario: Bad requests (`api_pin_refuses_bad_body_and_unknown_page`)
 - **WHEN** a pin is sent with `{}`, with `{pinned: true, x: 1}`, and for an id with no page
 - **THEN** they get 422, 422 and 404 `not_found`, and nothing is pinned
+
+#### Scenario: Log holds no content (`api_pin_logs_route_and_page_only`)
+- **WHEN** a page titled with a unique marker is pinned
+- **THEN** the log has one INFO line naming the route, the page id and `pinned=true`, and doesn't contain the marker
 
 #### Scenario: Guards apply (`api_pin_needs_cookie_header_and_origin`)
 - **WHEN** a pin is sent without a cookie, without `X-Agent-Office: 1`, or with a foreign `Origin`

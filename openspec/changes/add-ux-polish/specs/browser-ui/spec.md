@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: Nothing an Agent Does Moves the Screen
-No event, toast, indicator or list change SHALL change the route, move keyboard focus, scroll the view, or open a dialog or finder. Only the person's own input MAY do those things.
+No event, toast, indicator or list change SHALL change the route, move keyboard focus, scroll the view, or open a dialog or finder. Only the person's own input MAY do those things. The one exception is the page you are on being deleted or closed by its agent: the existing deleted notice or disabled controls apply, and focus stays where the browser leaves it, never moved by the UI to another page or control.
 
 #### Scenario: Live changes while typing (`live_changes_never_move_focus_or_route`)
 - **WHEN** you are typing in a page's message box, and meanwhile another session publishes a page that starts waiting, this page's session changes its turn, another page is pinned in a second tab, and a third page is deleted
@@ -29,7 +29,7 @@ The page list SHALL have a search box, a filter (All, Waiting, Open, Closed) and
 
 #### Scenario: URL keeps them (`list_filter_sort_and_search_follow_url`)
 - **WHEN** you pick Closed and A to Z and search "plan", reload, then go back
-- **THEN** after the reload the same pages show in the same order with the controls set, and back restores the previous controls
+- **THEN** after the reload the same pages show in the same order with the controls set, and back shows Closed with Recently Changed and no search
 
 #### Scenario: Pinned first (`pinned_pages_sort_first`)
 - **WHEN** a pinned page is the oldest and the sort is Newest
@@ -51,7 +51,7 @@ Command-K or Ctrl-K SHALL open a finder dialog from any screen, with focus in it
 - **THEN** the finder is gone and focus is back on that text box with its text unchanged
 
 ### Requirement: Finder Highlight Follows the Page
-While the finder is open, live changes SHALL keep the highlight on the same page by id; if that page goes away, the highlight SHALL move to the first row.
+While the finder is open, live changes SHALL keep the highlight on the same page by id, and SHALL NOT reorder the results while the pointer is over them; if the highlighted page goes away, the highlight SHALL move to the first row.
 
 #### Scenario: Highlight survives live changes (`finder_keeps_highlight_when_list_changes`)
 - **WHEN** the finder highlights a page and an agent publishes a new waiting page that sorts above it
@@ -86,7 +86,7 @@ Confirming a clear SHALL delete exactly the pages listed when you confirmed, one
 - **THEN** the other is deleted, the result names the first as not deleted because an answer hasn't reached its session, and it is still listed
 
 ### Requirement: The List Holds Still Under the Pointer
-While the pointer or keyboard focus is inside the page list, the UI SHALL NOT add, remove or reorder its rows; it SHALL update the shown rows' content in place, grey out rows whose page was deleted and make them inert, and show how many changes are waiting with a Show Now button, in space kept for it so nothing shifts. When the pointer and focus leave the list, or you press Show Now, it SHALL apply every change, keeping focus on the same row if that page is still listed.
+While the pointer or keyboard focus is inside a page list (on the list view or in Waiting on You), changes from listing reads SHALL NOT add, remove or reorder its rows. The UI SHALL update shown rows in place, grey out and make inert rows whose page was deleted, and show inside the list, in space kept for it, how many changes are waiting with a Show Now button.
 
 #### Scenario: Order held (`list_holds_order_while_pointer_inside`)
 - **WHEN** the pointer rests on the second row and an agent publishes a new page
@@ -95,6 +95,13 @@ While the pointer or keyboard focus is inside the page list, the UI SHALL NOT ad
 #### Scenario: Deleted row greyed (`deleted_row_greys_in_place_while_held`)
 - **WHEN** the pointer rests on the list and another row's page is deleted
 - **THEN** that row stays in place, greyed and not clickable, until the pointer leaves
+
+### Requirement: What Releases the Hold
+Search, filter and sort changes SHALL apply at once. Leaving the list with pointer and focus, pressing Show Now, or a pin or delete you made from that list SHALL apply every waiting change, keeping focus on the same control of the same row if that page is still listed, else on the list.
+
+#### Scenario: Own actions apply (`own_pin_and_search_apply_while_held`)
+- **WHEN** the pointer rests on the list, an agent publishes a new page, and you pin the third row
+- **THEN** the pinned page moves first, the new page appears, focus is on that row's Unpin, and typing in the search box filters the rows at once
 
 ### Requirement: Toast When a Page Starts Waiting
 When a page enters `waiting` in a listing read that follows an earlier one in the same tab, the UI SHALL show a toast naming it, with Open and Dismiss, below the header at the top right, in a polite live region. It SHALL NOT toast for pages already waiting at the tab's first read, nor for the page the tab shows.
@@ -116,10 +123,10 @@ A toast SHALL hide after 10 seconds, with the countdown paused while the pointer
 
 #### Scenario: Cap (`at_most_three_toasts`)
 - **WHEN** four pages start waiting within a second
-- **THEN** three toasts show, for the three newest
+- **THEN** three toasts show, for the three newest by `updated_ms` and then id
 
 ### Requirement: Agent Indicator
-The page header and each list row SHALL show the owning session's state, live: Running Unattended while it has an open run, else Working while its turn is busy, else Idle, as a dot with its word. A busy turn SHALL read Idle once more than 30 minutes have passed since `last_hook_ms`, without a new event; the UI SHALL set one timer for the earliest such moment rather than poll.
+The page header and each list row SHALL show the owning session's state, live: Running Unattended while it has an open run, else Working while its turn is busy, else Idle, as a dot with its word. A busy turn SHALL read Idle once more than 30 minutes have passed since `last_hook_ms`, without a new event; the UI SHALL set one shared timer for the earliest such moment rather than poll.
 
 #### Scenario: Follows the turn (`agent_indicator_follows_turn_live`)
 - **WHEN** a page is open and listed in a second tab, and its session sends `user_prompt_submit` and then `stop_idle`
@@ -144,8 +151,8 @@ The page header SHALL show a line with the owner's label, the agent indicator an
 When a page can't be read for any reason but `not_found`, the page view SHALL show the error code and a Try Again button that reads the page again.
 
 #### Scenario: Try again (`read_error_shows_try_again_that_reads_again`)
-- **WHEN** the page read fails with a 500 that the test injects, and the next read is allowed through
-- **THEN** the view shows the error and Try Again, and pressing it shows the page
+- **WHEN** every read of the page fails with a 500 that the test injects, the view shows the error and Try Again, and the test then lets reads through and presses Try Again within 300 ms
+- **THEN** a read is sent by the press and the page shows well before the tracker's own 1 s retry
 
 ### Requirement: Accessibility Check
 The end-to-end suite SHALL check the page list with rows, a page view, the finder, the delete confirm step, the Clear Closed confirm step and a toast with axe, in light and in dark, and fail on any finding of serious or critical impact. Every control SHALL be reachable and usable from the keyboard with a visible focus mark, and icon-like controls SHALL have names.
