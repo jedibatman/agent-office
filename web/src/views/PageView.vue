@@ -74,6 +74,8 @@ const banner = ref('')
  * the id, and the service's dedupe stores one answer.
  */
 const othersSending = ref<string>()
+/** You changed the staged work while another tab's answer was noted: that work is yours to keep. */
+let editedDuringNote = false
 
 /** Set once this view is gone: a reply that arrives later is left to the view showing its page. */
 let disposed = false
@@ -92,6 +94,7 @@ watch(
   () => {
     stagedFor.value = undefined
     othersSending.value = undefined
+    editedDuringNote = false
     problem.value = ''
     banner.value = ''
     for (const item of outbox.value) follow(item)
@@ -121,6 +124,7 @@ watch(
     if (staged.value.version !== p.version) {
       // Another tab's answer was for the version you were shown.
       othersSending.value = undefined
+      editedDuringNote = false
       const carried = carryOver(staged.value, d, p.version, p.title)
       staged.value = carried.staged
       // Marks and earlier edits from before stay while their item does, until you answer.
@@ -159,11 +163,12 @@ const answerPending = computed(() =>
 
 /**
  * Another tab changed this page's staged work. When it has just submitted
- * work for the version shown, this tab shows that work and says it is being
- * sent from another tab. When the stored work is gone while this tab holds
- * work that was being sent, the answer was saved (or the page closed): it
- * is done with here too. Work this tab has changed since is its own, and is
- * kept, in storage too.
+ * work for the version shown, this tab shows that work and says it was
+ * submitted in another tab. When the stored work is gone while this tab
+ * holds work that was being sent, the answer was saved (or the page
+ * closed): it is done with here too. Work you changed here while that
+ * answer was noted is your own, and is kept, in storage too; otherwise a
+ * clear made in another tab stands.
  */
 function onStorage(e: StorageEvent): void {
   const p = page.value
@@ -175,6 +180,7 @@ function onStorage(e: StorageEvent): void {
   if (kept && sending !== undefined && kept.version === p.version && !outbox.value.some((i) => i.clientId === sending)) {
     staged.value = fromStorage = kept
     othersSending.value = sending
+    editedDuringNote = false
     problem.value = ''
     return
   }
@@ -182,8 +188,8 @@ function onStorage(e: StorageEvent): void {
     staged.value = fromStorage = fresh(d, p.version, p.title)
     marks.value = {}
     earlierEdits.value = {}
-  } else if (!kept && hasChoices(staged.value)) {
-    // The other tab cleared work this tab has since changed: keep this tab's in storage.
+  } else if (!kept && editedDuringNote && hasChoices(staged.value)) {
+    // The other tab's save cleared work you changed here meanwhile: keep it in storage.
     saveStaged(p.id, staged.value)
   }
   othersSending.value = undefined
@@ -197,6 +203,7 @@ function stage(s: Staged): void {
   // Changed work is not the work on its way, so it gets its own client id,
   // and is no longer the other tab's work: its save must not wipe it.
   staged.value = notSending(s)
+  if (othersSending.value !== undefined) editedDuringNote = true
   othersSending.value = undefined
   problem.value = ''
 }
@@ -270,6 +277,7 @@ function submit(): void {
   staged.value = { ...staged.value, sending: clientId }
   saveStaged(p.id, staged.value)
   othersSending.value = undefined
+  editedDuringNote = false
   const item = { clientId, pageId: p.id, body: { kind: 'answer' as const, version: p.version, client_id: clientId, data: built.payload } }
   void send(item)
   follow({ ...item, state: 'sending' })

@@ -223,6 +223,19 @@ describe('kept staged work', () => {
     view.unmount()
   })
 
+  it('clear_in_other_tab_is_not_undone', async () => {
+    saveStaged('p1', pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg'))
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
+    // You clear the page's staged work in another tab; this one, untouched, doesn't bring it back.
+    await otherTab(null)
+    expect(localStorage.getItem(KEY)).toBeNull()
+    view.unmount()
+  })
+
   it('silent_other_tab_does_not_lock_submit', async () => {
     const page = live.page as Ref<PageWithAnswers | undefined>
     page.value = optionsPage(1)
