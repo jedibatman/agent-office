@@ -21,8 +21,8 @@ Confirming SHALL send `DELETE /api/pages/{id}` with the Held count the confirm s
 - **THEN** the confirm step said it can't be undone and named one undelivered item, the UI goes to the page list, and the page is not listed in this or any other open tab
 
 #### Scenario: Count changed while confirming (`delete_confirm_refreshes_when_new_answer_arrives`)
-- **WHEN** the confirm step shows no Held answers and a message is then submitted over the socket, and, in a second round, the store is held with `/test-hooks/hold-store`, you confirm, a message is submitted, and the store is released
-- **THEN** in the first round the confirm step updates to one undelivered item; in the second the delete is refused, the page is read again, and the confirm step shows one
+- **WHEN** the confirm step shows no Held answers and a message is then submitted over the socket, and, in a second round on a fresh page, the store is held with `/test-hooks/hold-store` for a few seconds, a message is submitted over the socket (not awaited), and then you confirm
+- **THEN** in the first round the confirm step updates to one undelivered item; in the second, when the hold ends, the message is stored first, the delete is refused, the page is read again, and the confirm step shows one
 
 ### Requirement: Deleted Page in an Open Tab
 A tab showing a page SHALL treat `page_deleted` for that page as a change: it SHALL read the page again and, on `not_found`, show "This page was deleted, or never existed." with a link to the page list, show no page data, clear the page's staged work from local storage and from memory, and stop retrying unsent submits for it. If the same id is published again while the tab is open, the tab SHALL show the new page with nothing staged. The page list and Waiting on You SHALL drop the page live.
@@ -36,7 +36,7 @@ A tab showing a page SHALL treat `page_deleted` for that page as a change: it SH
 - **THEN** the tab shows the new version with nothing picked, and `ao:staged:<id>` holds no picks
 
 #### Scenario: Unsent submit stops (`unsent_submit_for_deleted_page_is_dropped`)
-- **WHEN** an answer waits in the outbox because the service is unreachable, and the page is deleted before the service comes back
+- **WHEN** an answer waits in the outbox because its submit request is being aborted by the test, the page is deleted over the socket, and the requests are let through again
 - **THEN** the retry gets `not_found` and settles without another retry, and the tab shows the deleted notice
 
 ## MODIFIED Requirements
