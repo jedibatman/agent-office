@@ -52,10 +52,18 @@ A browser session SHALL be valid while it was last used within the last 30 days.
 - **THEN** only the live code remains
 
 ### Requirement: Every Browser API Route Needs the Cookie
-Every `/api` route except `POST /api/pair` SHALL require a valid `ao_session` cookie, or get 401 `{code: "unauthorized", detail}`.
+Every `/api` route except `POST /api/pair` SHALL require a valid `ao_session` cookie, or get 401 `{code: "unauthorized", detail}`. Cookies are not port-scoped, so another server on 127.0.0.1 can set its own `ao_session`, which the browser may send first: the first four `ao_session` values that have a token's shape SHALL be checked in order, and the request SHALL go on with the first valid one.
 
 #### Scenario: No cookie (`api_without_cookie_is_401`)
 - **WHEN** `GET /api/pages` is requested without a cookie, or with a cookie whose hash is unknown
+- **THEN** it gets 401 `unauthorized`
+
+#### Scenario: A shadowing cookie (`shadowing_cookie_does_not_lock_out`)
+- **WHEN** the request carries a well-shaped unknown `ao_session` before the valid one
+- **THEN** it goes on with the valid session
+
+#### Scenario: At most four values (`session_cookie_values_are_capped`)
+- **WHEN** five well-shaped unknown `ao_session` values come before the valid one
 - **THEN** it gets 401 `unauthorized`
 
 ### Requirement: Host, Origin and Header Checks

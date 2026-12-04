@@ -36,10 +36,16 @@ pub const HEADER: &str = "x-agent-office";
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
 
 /// The cookie's attributes: the browser keeps it for 30 days, sends it only
-/// to `/api` on this host and port, never cross-site, and never to script.
+/// to `/api` on 127.0.0.1 (on any port: cookies are not port-scoped), never
+/// cross-site, and never to script.
 const COOKIE_ATTRS: &str = "HttpOnly; SameSite=Strict; Path=/api; Max-Age=2592000";
 /// 32 bytes in unpadded base64url.
 const SECRET_CHARS: usize = 43;
+/// The most `ao_session` values a request's cookies are checked for.
+/// Another server on 127.0.0.1 can set its own `ao_session` with a longer
+/// path, which the browser sends first, so more than one is tried; the cap
+/// bounds the store reads one request can cause.
+const MAX_SESSION_COOKIES: usize = 4;
 
 /// A new secret: 32 random bytes from the OS, unpadded base64url.
 pub fn new_secret() -> std::io::Result<String> {
@@ -107,17 +113,19 @@ fn unauthorized(route: &'static str) -> Response {
     refusal(StatusCode::UNAUTHORIZED, "unauthorized")
 }
 
-/// The `ao_session` cookie's value, if it has the shape of a token.
-fn session_cookie(headers: &HeaderMap) -> Option<String> {
+/// The first `MAX_SESSION_COOKIES` `ao_session` values that have the shape
+/// of a token, in the order sent.
+fn session_cookies(headers: &HeaderMap) -> Vec<String> {
     headers
         .get_all(COOKIE_HEADER)
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, _)| *name == COOKIE)
+        .filter(|(name, value)| *name == COOKIE && is_secret(value))
         .map(|(_, value)| value.to_owned())
-        .filter(|value| is_secret(value))
+        .take(MAX_SESSION_COOKIES)
+        .collect()
 }
 
 /// The `Set-Cookie` value for a session token.
@@ -125,35 +133,36 @@ fn set_cookie(token: &str) -> Option<HeaderValue> {
     HeaderValue::from_str(&format!("{COOKIE}={token}; {COOKIE_ATTRS}")).ok()
 }
 
-/// The cookie check on `/api` routes other than pairing. A valid session
-/// goes on; when its `last_seen_ms` was just written, the reply sets the
-/// cookie again so the browser keeps it 30 days from last use.
+/// The cookie check on `/api` routes other than pairing. The `ao_session`
+/// values are tried in order and the first valid session goes on; when its
+/// `last_seen_ms` was just written, the reply sets the cookie again so the
+/// browser keeps it 30 days from last use.
 pub async fn require_browser(
     State(app): State<AppState>,
     request: Request,
     next: Next,
 ) -> Response {
     const ROUTE: &str = "session";
-    let Some(token) = session_cookie(request.headers()) else {
-        return unauthorized(ROUTE);
-    };
-    let hash = hash_secret(&token);
-    let check = app
-        .store
-        .call(move |s| s.check_browser_session(&hash, now_ms()))
-        .await;
-    match check {
-        Ok(SessionCheck::Invalid) => unauthorized(ROUTE),
-        Ok(SessionCheck::Valid) => next.run(request).await,
-        Ok(SessionCheck::Refreshed) => {
-            let mut response = next.run(request).await;
-            if let Some(cookie) = set_cookie(&token) {
-                response.headers_mut().append(SET_COOKIE, cookie);
+    for token in session_cookies(request.headers()) {
+        let hash = hash_secret(&token);
+        let check = app
+            .store
+            .call(move |s| s.check_browser_session(&hash, now_ms()))
+            .await;
+        match check {
+            Ok(SessionCheck::Invalid) => continue,
+            Ok(SessionCheck::Valid) => return next.run(request).await,
+            Ok(SessionCheck::Refreshed) => {
+                let mut response = next.run(request).await;
+                if let Some(cookie) = set_cookie(&token) {
+                    response.headers_mut().append(SET_COOKIE, cookie);
+                }
+                return response;
             }
-            response
+            Err(e) => return ApiError::new(ROUTE, e).into_response(),
         }
-        Err(e) => ApiError::new(ROUTE, e).into_response(),
     }
+    unauthorized(ROUTE)
 }
 
 /// The body of `POST /api/pair`.
@@ -219,20 +228,32 @@ mod tests {
         assert!(!is_secret(&format!("{}+", "a".repeat(42))));
     }
 
+    fn cookies(value: &str) -> Vec<String> {
+        let mut headers = HeaderMap::new();
+        headers.insert(COOKIE_HEADER, HeaderValue::from_str(value).unwrap());
+        session_cookies(&headers)
+    }
+
     #[test]
     fn reads_only_the_session_cookie() {
         let token = "t".repeat(43);
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            COOKIE_HEADER,
-            HeaderValue::from_str(&format!("a=1; ao_session={token}; b=2")).unwrap(),
+        assert_eq!(
+            cookies(&format!("a=1; ao_session={token}; b=2")),
+            vec![token.clone()]
         );
-        assert_eq!(session_cookie(&headers), Some(token));
-        let mut other = HeaderMap::new();
-        other.insert(COOKIE_HEADER, HeaderValue::from_static("x_ao_session=1"));
-        assert_eq!(session_cookie(&other), None);
-        let mut bad = HeaderMap::new();
-        bad.insert(COOKIE_HEADER, HeaderValue::from_static("ao_session=short"));
-        assert_eq!(session_cookie(&bad), None);
+        assert!(cookies(&format!("x_ao_session={token}")).is_empty());
+        assert!(cookies("ao_session=short").is_empty());
+    }
+
+    #[test]
+    fn reads_up_to_four_session_cookies() {
+        let shaped: Vec<String> = ('a'..='e').map(|c| c.to_string().repeat(43)).collect();
+        let header = shaped
+            .iter()
+            .map(|v| format!("ao_session={v}; ao_session=junk"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        // In the order sent, badly shaped values skipped, the fifth left out.
+        assert_eq!(cookies(&header), shaped[..4].to_vec());
     }
 }

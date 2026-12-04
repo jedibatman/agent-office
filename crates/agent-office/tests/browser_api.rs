@@ -320,6 +320,40 @@ fn api_without_cookie_is_401() {
 }
 
 #[test]
+fn shadowing_cookie_does_not_lock_out() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let token = pair(&svc);
+    // Cookies aren't port-scoped: another server on 127.0.0.1 can set an
+    // `ao_session` with a longer path, which the browser sends first.
+    let mut opts = Opts::new(port);
+    opts.cookie = Some(format!("ao_session={}; ao_session={token}", "G".repeat(43)));
+    assert_past_cookie(&send(port, "GET", "/api/pages", &opts), "shadowed");
+    // Badly shaped values don't count against the cap.
+    opts.cookie = Some(format!("ao_session=x; ao_session=; ao_session={token}"));
+    assert_past_cookie(&send(port, "GET", "/api/pages", &opts), "junk first");
+}
+
+#[test]
+fn session_cookie_values_are_capped() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let token = pair(&svc);
+    let decoys: Vec<String> = (b'A'..=b'E')
+        .map(|c| format!("ao_session={}", (c as char).to_string().repeat(43)))
+        .collect();
+    let mut opts = Opts::new(port);
+    // Four tries: three decoys, then the real one.
+    opts.cookie = Some(format!("{}; ao_session={token}", decoys[..3].join("; ")));
+    assert_past_cookie(&send(port, "GET", "/api/pages", &opts), "fourth");
+    // Five decoys first: the real one is never tried.
+    opts.cookie = Some(format!("{}; ao_session={token}", decoys.join("; ")));
+    let refused = send(port, "GET", "/api/pages", &opts);
+    assert_eq!(refused.status, 401, "{}", refused.text());
+    assert_eq!(refused.json()["code"], "unauthorized");
+}
+
+#[test]
 fn session_idle_30_days_is_401() {
     let svc = Service::start();
     let port = port(&svc);
