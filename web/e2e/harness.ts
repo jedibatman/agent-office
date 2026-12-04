@@ -85,7 +85,12 @@ async function kill(proc: ChildProcess): Promise<void> {
   await exited
 }
 
-/** Stops the service and starts it again on the same home and the port it first bound. */
+/** Stops the service and keeps its home, so `restart` can start it again. */
+export async function halt(svc: Service): Promise<void> {
+  await kill(svc.proc)
+}
+
+/** Stops the service (if it is running) and starts it again on the same home and the port it first bound. */
 export async function restart(svc: Service): Promise<void> {
   await kill(svc.proc)
   svc.proc = launch(svc.tmp, svc.home, svc.port)

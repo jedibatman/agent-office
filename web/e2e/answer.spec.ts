@@ -1,0 +1,315 @@
+import { type Page, expect, test } from '@playwright/test'
+import {
+  SESSION,
+  type Service,
+  cli,
+  fixture,
+  halt,
+  pair,
+  patchState,
+  publish,
+  publishFixture,
+  restart,
+  startService,
+  stopService,
+} from './harness'
+
+let svc: Service
+
+test.beforeEach(async () => {
+  svc = await startService()
+})
+
+test.afterEach(async () => {
+  await stopService(svc)
+})
+
+interface Taken {
+  page: string
+  version: number
+  kind: string
+  data: unknown
+  by_person: boolean
+}
+
+/** Takes every held answer for `SESSION`, as its agent would. */
+async function take(): Promise<Taken[]> {
+  const out = await cli(svc, 'take', '--session', SESSION, '--max', '20')
+  expect(out.code).toBe(0)
+  return out.stdout
+    .split('\n')
+    .filter((l) => l.trim() !== '')
+    .map((l) => JSON.parse(l) as Taken)
+}
+
+const main = (page: Page) => page.locator('main')
+const radio = (page: Page, name: string) => page.getByRole('radio', { name, exact: true })
+/** A radio inside the fieldset named `group` (a question, an ask's decision, a draft's verdict). */
+const inGroup = (page: Page, group: string, name: string) =>
+  page.getByRole('group', { name: group, exact: true }).getByRole('radio', { name, exact: true })
+const saved = (page: Page) => main(page).getByRole('status').filter({ hasText: 'Your answer was saved.' })
+const staged = (page: Page, id: string) => page.evaluate((key) => localStorage.getItem(key), `ao:staged:${id}`)
+
+/** Questions as the options fixture shapes them, for pages the tests change between versions. */
+const question = (id: string, title: string, options: string[]) => ({
+  id,
+  title,
+  options: options.map((o) => ({ id: o.toLowerCase(), name: o })),
+})
+const TWO_QUESTIONS = {
+  summary: 'First version.',
+  questions: [question('db', 'Database', ['Postgres', 'MySQL']), question('host', 'Host', ['AWS', 'GCP'])],
+}
+
+/** Picks both of `TWO_QUESTIONS`'s questions. */
+async function pickBoth(page: Page): Promise<void> {
+  await radio(page, 'MySQL').check()
+  await radio(page, 'GCP').check()
+}
+
+test('answers_each_question_type_end_to_end', async ({ page }) => {
+  for (const name of ['options', 'decisions', 'plan', 'draft']) await publishFixture(svc, `e2e-${name}`, fixture(name))
+  await pair(page, svc, '/pages/e2e-options')
+
+  await radio(page, 'Direct AWS Read').check()
+  await inGroup(page, 'Rollout Order', 'Other').check()
+  await page.getByRole('textbox', { name: 'Other answer for Rollout Order' }).fill('After lab-04')
+  await page.getByRole('textbox', { name: 'Note' }).fill('Thanks')
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+
+  await page.goto(`${svc.origin}/pages/e2e-decisions`)
+  await inGroup(page, 'Decision on Delete CloudConsole Volume on Lab-01', 'Approve').check()
+  await inGroup(page, 'Decision on Post the Evidence Comment', 'Reject').check()
+  await page.getByRole('textbox', { name: 'Note on Post the Evidence Comment' }).fill('Wait for Monday')
+  await inGroup(page, 'Decision on Split Metrics Clean-up Into Its Own Item', 'Defer').check()
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+
+  await page.goto(`${svc.origin}/pages/e2e-plan`)
+  await radio(page, 'Per App').check()
+  await radio(page, 'One Day').check()
+  await radio(page, 'Request Changes').check()
+  await page.getByRole('textbox', { name: 'Note' }).fill('Soak longer')
+  await page.getByRole('button', { name: 'Submit Review' }).click()
+  await expect(saved(page)).toBeVisible()
+
+  await page.goto(`${svc.origin}/pages/e2e-draft`)
+  await radio(page, 'Ready').check()
+  await radio(page, 'Create It for Me').check()
+  await page.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' }).fill('Short PR text')
+  await inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve').check()
+  await inGroup(page, 'Verdict on Heads-Up to Systematic', 'Change').check()
+  await page.getByRole('textbox', { name: 'Note on Heads-Up to Systematic' }).fill('Friendlier')
+  await page.getByRole('button', { name: 'Submit Review' }).click()
+  await expect(saved(page)).toBeVisible()
+
+  const taken = await take()
+  const byPage = Object.fromEntries(taken.map((t) => [t.page, t]))
+  expect(taken).toHaveLength(4)
+  for (const t of taken) {
+    expect(t.kind).toBe('answer')
+    expect(t.version).toBe(1)
+    expect(t.by_person).toBe(true)
+  }
+  expect(byPage['e2e-options']?.data).toEqual({ answers: { secrets: 'irsa' }, other: { order: 'After lab-04' }, note: 'Thanks' })
+  expect(byPage['e2e-decisions']?.data).toEqual({
+    decisions: { 'delete-pvc': { choice: 'Approve' }, evidence: { choice: 'Reject', note: 'Wait for Monday' }, split: { choice: 'Defer' } },
+  })
+  expect(byPage['e2e-plan']?.data).toEqual({ answers: { gate: 'app', wait: '1d' }, verdict: 'changes', note: 'Soak longer' })
+  expect(byPage['e2e-draft']?.data).toEqual({
+    answers: { 'pr-mode': 'ready', slack: 'create' },
+    drafts: {
+      pr: { verdict: 'approve', edited: true, text: 'Short PR text' },
+      slack: { verdict: 'change', edited: false, note: 'Friendlier' },
+    },
+  })
+})
+
+test('submit_names_the_missing_question', async ({ page }) => {
+  await publishFixture(svc, 'missing', fixture('options'))
+  const posts: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/answers')) posts.push(r.url())
+  })
+  await pair(page, svc, '/pages/missing')
+  await radio(page, 'Direct AWS Read').check()
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(page.getByRole('alert')).toHaveText('Answer “Rollout Order” first.')
+  expect(posts).toEqual([])
+  expect(await take()).toEqual([])
+})
+
+test('closed_page_disables_submit', async ({ page }) => {
+  await publishFixture(svc, 'closing', fixture('options'))
+  await pair(page, svc, '/pages/closing')
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  await radio(page, 'Direct AWS Read').check()
+  await expect(submit).toBeEnabled()
+  await expect.poll(() => staged(page, 'closing')).not.toBeNull()
+
+  await patchState(svc, 'closing', { closed: true })
+  await expect(submit).toBeDisabled()
+  // A closed page keeps no staged work.
+  await expect.poll(() => staged(page, 'closing')).toBeNull()
+})
+
+test('race_banner_names_saved_version', async ({ page }) => {
+  await publish(svc, 'race', 'options', 'Race', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/race')
+  await pickBoth(page)
+  // The answer reaches the service (and is saved for version 1); its reply
+  // is held until version 2 has been published and has reached the page.
+  await page.route('**/api/pages/race/answers', async (route) => {
+    const reply = await route.fetch()
+    await publish(svc, 'race', 'options', 'Race', { ...TWO_QUESTIONS, summary: 'Second version.' })
+    await expect(main(page).getByText('Second version.')).toBeVisible()
+    await route.fulfill({ response: reply })
+  })
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(main(page).getByRole('status')).toHaveText('Your answer was saved for version 1; version 2 has just arrived.')
+  const taken = await take()
+  expect(taken.map((t) => t.version)).toEqual([1])
+})
+
+test('staged_choices_carry_over_and_changes_are_highlighted', async ({ page }) => {
+  await publish(svc, 'carry', 'options', 'Carry', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/carry')
+  await pickBoth(page)
+
+  // Version 2 rewords Host and adds Cache.
+  await publish(svc, 'carry', 'options', 'Carry', {
+    questions: [
+      question('db', 'Database', ['Postgres', 'MySQL']),
+      question('host', 'Where Should It Run?', ['AWS', 'GCP']),
+      question('cache', 'Cache', ['Redis', 'None']),
+    ],
+  })
+  const card = (title: string) => main(page).locator('section.question', { has: page.getByRole('heading', { name: title, exact: true }) })
+  await expect(card('Cache')).toBeVisible()
+  // The unchanged question keeps its pick; the reworded one is cleared, so you pick again.
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).not.toBeChecked()
+  await expect(radio(page, 'AWS')).not.toBeChecked()
+  await expect(card('Where Should It Run?').getByText('Changed', { exact: true })).toBeVisible()
+  await expect(card('Cache').getByText('New', { exact: true })).toBeVisible()
+  await expect(card('Database').locator('.tag.mark')).toHaveCount(0)
+
+  // A draft whose agent text changed loses its verdict, and your edit is offered back.
+  const draft = { drafts: [{ id: 'pr', target: 'PR', name: 'The PR', text: 'Agent text one.' }] }
+  await publish(svc, 'carry-draft', 'draft', 'Carry Draft', draft)
+  await page.goto(`${svc.origin}/pages/carry-draft`)
+  const editor = page.getByRole('textbox', { name: 'Text of The PR' })
+  await editor.fill('My own words.')
+  await radio(page, 'Approve').check()
+  await publish(svc, 'carry-draft', 'draft', 'Carry Draft', { drafts: [{ ...draft.drafts[0], text: 'Agent text two.' }] })
+  await expect(editor).toHaveValue('Agent text two.')
+  await expect(radio(page, 'Approve')).not.toBeChecked()
+  const earlier = main(page).locator('.earlier-edit')
+  await expect(earlier.getByText('Your edit to the previous version')).toBeVisible()
+  await expect(earlier.getByText('My own words.')).toBeVisible()
+  await earlier.getByRole('button', { name: 'Restore' }).click()
+  await expect(editor).toHaveValue('My own words.')
+  await expect(earlier).toHaveCount(0)
+})
+
+test('submit_disabled_until_version_shown_is_current', async ({ page }) => {
+  await publish(svc, 'held', 'options', 'Held', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/held')
+  await pickBoth(page)
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  await expect(submit).toBeEnabled()
+
+  // Hold the next read of the page; its event still arrives.
+  let release: () => void = () => {}
+  const gate = new Promise<void>((r) => (release = r))
+  await page.route('**/api/pages/held', async (route) => {
+    await gate
+    await route.continue()
+  })
+  await publish(svc, 'held', 'options', 'Held', { ...TWO_QUESTIONS, summary: 'Second version.' })
+  await expect(submit).toBeDisabled()
+  await expect(main(page).getByText('First version.')).toBeVisible()
+
+  release()
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  await expect(submit).toBeEnabled()
+})
+
+test('stale_refusal_reloads_and_keeps_staged_choices', async ({ page }) => {
+  await publish(svc, 'stale', 'options', 'Stale', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/stale')
+  await pickBoth(page)
+  // Version 2 is published before the held answer reaches the service.
+  let held = true
+  await page.route('**/api/pages/stale/answers', async (route) => {
+    if (held) {
+      held = false
+      await publish(svc, 'stale', 'options', 'Stale', { ...TWO_QUESTIONS, summary: 'Second version.' })
+    }
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(main(page).getByRole('status')).toHaveText(
+    'The page changed before your answer was saved. Review the marked changes and submit again.',
+  )
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  expect(await take()).toEqual([])
+
+  // Submitting again answers version 2.
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+  expect((await take()).map((t) => [t.version, t.data])).toEqual([[2, { answers: { db: 'mysql', host: 'gcp' } }]])
+})
+
+test('outbox_retries_with_same_client_id', async ({ page }) => {
+  await publish(svc, 'outage', 'options', 'Outage', TWO_QUESTIONS)
+  const clientIds: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/pages/outage/answers')) {
+      clientIds.push((JSON.parse(r.postData() ?? '{}') as { client_id: string }).client_id)
+    }
+  })
+  await pair(page, svc, '/pages/outage')
+  await pickBoth(page)
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+
+  await halt(svc)
+  await submit.click()
+  await expect(main(page).getByText('Not sent yet')).toBeVisible()
+  // A second press can't make a second answer.
+  await expect(submit).toBeDisabled()
+  await submit.click({ force: true })
+
+  await restart(svc)
+  await expect(saved(page)).toBeVisible({ timeout: 15_000 })
+  await expect(main(page).getByText('Not sent yet')).toHaveCount(0)
+  expect(clientIds.length).toBeGreaterThanOrEqual(2)
+  expect(new Set(clientIds).size).toBe(1)
+  const taken = await take()
+  expect(taken).toHaveLength(1)
+  expect(taken[0]?.data).toEqual({ answers: { db: 'mysql', host: 'gcp' } })
+})
+
+test('reload_keeps_staged_choices_and_draft_edits', async ({ page }) => {
+  await publishFixture(svc, 'keep', fixture('draft'))
+  await pair(page, svc, '/pages/keep')
+  await radio(page, 'Draft').check()
+  await radio(page, 'I\'ll Send It Myself').check()
+  const editor = page.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' })
+  await editor.fill('Kept across a reload')
+  await inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip').check()
+
+  await page.reload()
+  await expect(radio(page, 'Draft')).toBeChecked()
+  await expect(radio(page, 'I\'ll Send It Myself')).toBeChecked()
+  await expect(editor).toHaveValue('Kept across a reload')
+  await expect(inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip')).toBeChecked()
+
+  await inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve').check()
+  await page.getByRole('button', { name: 'Submit Review' }).click()
+  await expect(saved(page)).toBeVisible()
+  expect(await staged(page, 'keep')).toBeNull()
+})
