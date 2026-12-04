@@ -167,11 +167,55 @@ export function cli(svc: Service, ...args: string[]): Promise<{ code: number; st
   })
 }
 
-/** Publishes a page as `SESSION` and returns its version; throws if the CLI fails. */
-export async function publish(svc: Service, id: string, type: string, title: string, data: unknown = {}): Promise<number> {
-  const file = join(svc.tmp, `${id}-${Date.now()}.json`)
-  writeFileSync(file, JSON.stringify(data))
-  const out = await cli(svc, 'publish', '--id', id, '--type', type, '--title', title, '--data', file, '--session', SESSION)
+let scratch = 0
+
+/** Writes `value` as JSON to a new file in the service's temporary folder. */
+function jsonFile(svc: Service, name: string, value: unknown): string {
+  const file = join(svc.tmp, `${name}-${Date.now()}-${scratch++}.json`)
+  writeFileSync(file, JSON.stringify(value))
+  return file
+}
+
+/**
+ * Publishes a page as `SESSION` and returns its version; throws if the CLI
+ * fails. `state` seeds the live state, which the service uses only when the
+ * page is created.
+ */
+export async function publish(
+  svc: Service,
+  id: string,
+  type: string,
+  title: string,
+  data: unknown = {},
+  state?: unknown,
+): Promise<number> {
+  const args = ['publish', '--id', id, '--type', type, '--title', title, '--data', jsonFile(svc, id, data)]
+  if (state !== undefined) args.push('--state', jsonFile(svc, `${id}-state`, state))
+  const out = await cli(svc, ...args, '--session', SESSION)
   if (out.code !== 0) throw new Error(`publish ${id} exited ${out.code}`)
   return (JSON.parse(out.stdout) as { version: number }).version
+}
+
+/** Applies a JSON merge patch to a page's live state and returns the new revision. */
+export async function patchState(svc: Service, id: string, patch: unknown): Promise<number> {
+  const out = await cli(svc, 'state', id, '--patch', jsonFile(svc, `${id}-patch`, patch))
+  if (out.code !== 0) throw new Error(`state ${id} exited ${out.code}`)
+  return (JSON.parse(out.stdout) as { revision: number }).revision
+}
+
+/** One of M1's page fixtures in `crates/ao-core/tests/fixtures/`, read in place. */
+export interface Fixture {
+  type: string
+  title: string
+  data: Record<string, unknown>
+  state?: Record<string, unknown>
+}
+
+export function fixture(name: string): Fixture {
+  return JSON.parse(readFileSync(join(REPO, 'crates/ao-core/tests/fixtures', `${name}.json`), 'utf8')) as Fixture
+}
+
+/** Publishes a fixture under `id`, with its own title unless one is given. */
+export function publishFixture(svc: Service, id: string, f: Fixture, title = f.title): Promise<number> {
+  return publish(svc, id, f.type, title, f.data, f.state)
 }
