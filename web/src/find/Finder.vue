@@ -120,16 +120,34 @@ function onKeydown(e: KeyboardEvent): void {
   }
 }
 
-/** A click on the backdrop (the dialog itself, outside its body) closes it. */
+/** Whether the last press landed on the backdrop (the dialog itself, outside its body). */
+let pressedBackdrop = false
+
+function onDialogPointerdown(e: PointerEvent): void {
+  pressedBackdrop = e.target === dialog.value
+}
+
+/**
+ * A click on the backdrop closes it, when the press was there too: a text
+ * selection dragged out of the box and let go there keeps it open.
+ */
 function onDialogClick(e: MouseEvent): void {
-  if (e.target === dialog.value) close()
+  if (pressedBackdrop && e.target === dialog.value) close()
+  pressedBackdrop = false
 }
 
 defineExpose({ open })
 </script>
 
 <template>
-  <dialog ref="dialog" class="finder" aria-label="Find a page" @close="onClose" @click="onDialogClick">
+  <dialog
+    ref="dialog"
+    class="finder"
+    aria-label="Find a page"
+    @close="onClose"
+    @pointerdown="onDialogPointerdown"
+    @click="onDialogClick"
+  >
     <div class="finder-body">
       <input
         ref="box"
@@ -174,7 +192,7 @@ defineExpose({ open })
           <span class="finder-age">{{ ageText(row.page.updated_ms, now) }}</span>
         </li>
       </ul>
-      <p v-if="rows.length === 0" class="finder-empty">No pages match.</p>
+      <p class="finder-empty" role="status">{{ rows.length === 0 ? 'No pages match.' : '' }}</p>
       <p id="finder-hint" class="finder-hint">Up and Down to move, Enter to open, Esc to close</p>
     </div>
   </dialog>

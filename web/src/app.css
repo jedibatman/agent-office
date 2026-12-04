@@ -804,8 +804,13 @@ button:disabled {
   cursor: pointer;
 }
 
+/* Lighter than the highlight, so only one row reads as chosen. */
 .finder-row:hover {
-  background: var(--tag-bg);
+  background: color-mix(in srgb, var(--tag-bg) 45%, transparent);
+}
+
+.finder-row.gone:hover {
+  background: none;
 }
 
 .finder-row.highlighted {
@@ -836,6 +841,11 @@ button:disabled {
 
 .finder-empty {
   margin: 0.5rem 0.5rem 0;
+}
+
+/* Always present, so screen readers announce the text when it appears; empty, it takes no room. */
+.finder-empty:empty {
+  margin: 0;
 }
 
 .finder-hint {

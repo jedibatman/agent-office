@@ -51,11 +51,22 @@ test('finder_opens_page_from_keyboard', async ({ page }) => {
   await expect(finder(page)).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(finder(page)).toBeHidden()
+  // The key's own default is prevented on every platform, not only where it edits text.
+  const prevented = await page.evaluate(() => {
+    const e = new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true })
+    document.body.dispatchEvent(e)
+    return e.defaultPrevented
+  })
+  expect(prevented).toBe(true)
+  await expect(finder(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(finder(page)).toBeHidden()
 
   await page.keyboard.press('Control+K')
   await expect(finder(page)).toBeVisible()
   await expect(box(page)).toBeFocused()
   await expect(box(page)).toHaveAttribute('placeholder', 'Find a page')
+  await expect(finder(page).getByRole('status')).toHaveText('')
   await expect(finder(page)).toContainText('Up and Down to move, Enter to open, Esc to close')
   // Every page at first, waiting first, each with its owner's label and age.
   await expect(titles(page)).toHaveText(['Plan Question', 'Something Else', 'Plan Three', 'Plan Two'])
@@ -92,7 +103,20 @@ test('finder_opens_page_from_keyboard', async ({ page }) => {
   await expect(box(page)).toHaveValue('')
   await page.keyboard.type('zebra')
   await expect(options(page)).toHaveCount(0)
-  await expect(finder(page)).toContainText('No pages match.')
+  await expect(finder(page).getByRole('status')).toHaveText('No pages match.')
+
+  // Selecting the box's text by dragging out onto the backdrop keeps the finder open.
+  const at = await box(page).boundingBox()
+  if (!at) throw new Error('no box')
+  await page.mouse.move(at.x + at.width - 5, at.y + at.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(5, 5, { steps: 5 })
+  await page.mouse.up()
+  await expect(finder(page)).toBeVisible()
+  await expect(box(page)).toHaveValue('zebra')
+  // A click on the backdrop itself closes it.
+  await page.mouse.click(5, 5)
+  await expect(finder(page)).toBeHidden()
 })
 
 test('finder_escape_returns_focus', async ({ page }) => {
