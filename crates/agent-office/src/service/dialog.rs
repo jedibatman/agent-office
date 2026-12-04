@@ -55,6 +55,21 @@ pub enum DialogResult {
     Declined,
 }
 
+/// The dialog program for this service: [`dialog_program`] with the
+/// process environment and test hooks as the service has them.
+pub fn dialog_program_from_env() -> PathBuf {
+    dialog_program(|k| std::env::var(k).ok(), super::hooks_requested())
+}
+
+/// [`PROGRAM`], or `AGENT_OFFICE_OSASCRIPT` when test hooks are on and it
+/// is set. With test hooks off, nothing is read.
+pub fn dialog_program(get: impl Fn(&str) -> Option<String>, test_hooks: bool) -> PathBuf {
+    if test_hooks && let Some(program) = get("AGENT_OFFICE_OSASCRIPT").filter(|v| !v.is_empty()) {
+        return PathBuf::from(program);
+    }
+    PathBuf::from(PROGRAM)
+}
+
 /// The full argv after the program: the three script lines, `--`, then
 /// `message` and `title`.
 pub fn dialog_args(message: &str, title: &str) -> Vec<String> {
@@ -137,5 +152,22 @@ async fn run_dialog(program: PathBuf) -> DialogResult {
             let _ = child.kill().await;
             DialogResult::Declined
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn osascript_override_needs_test_hooks() {
+        let get = |k: &str| (k == "AGENT_OFFICE_OSASCRIPT").then(|| "/fake/osascript".to_owned());
+        assert_eq!(dialog_program(get, false), Path::new(PROGRAM));
+        assert_eq!(dialog_program(get, true), Path::new("/fake/osascript"));
+        assert_eq!(
+            dialog_program(|_| Some(String::new()), true),
+            Path::new(PROGRAM)
+        );
+        assert_eq!(dialog_program(|_| None, true), Path::new(PROGRAM));
     }
 }

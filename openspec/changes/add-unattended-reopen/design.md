@@ -169,6 +169,8 @@ pub async fn confirm_unattended(program: &Path) -> DialogResult;     // 70 s out
 
 **Consumes:** D1, D3 (`confirm_unattended`), D4 (`RunnerHandle::stop`). **Produces:** the routes, used by D7.
 
+**As built (group 6):** `AppState` gains `runner: RunnerHandle` and `dialog: PathBuf`; the program is `dialog::dialog_program(get, test_hooks)` (`AGENT_OFFICE_OSASCRIPT` only with test hooks, else `/usr/bin/osascript`, unit test `osascript_override_needs_test_hooks`), read once at start through `dialog_program_from_env()`. The Stop route reads the page's owner session, then calls `RunnerHandle::stop`, which goes straight to `stop_session` when the runner has no run for the session. A declined dialog replies with the setting re-read after it closes. The route applies the dialog's Turn On itself, so if the request is dropped while the dialog is open, a Turn On click leaves the setting off. Logs: `stop requested {page, run, set_aside}` and `unattended setting {asked_on, on, confirmed}`. The fake dialog is `tests/fixtures/fake-osascript.sh` (`AO_DIALOG_LOG`, `AO_DIALOG_MODE`: `turn-on`, `cancel`, `slow <s>`).
+
 ### D6. Notifications (Groups 1 and 7)
 
 - **Spike (group 1, one hour, decision Q4).** Build `macos/notifier/` by hand, post from a terminal, click with the helper not running. Passes if macOS shows it (after one permission prompt; in the event, after switching it on in System Settings) and the click opens the page through `agent-office open <page-id>`. The result goes under "Notification Spike" below. If it fails, stop: the browser-notification fallback becomes a revised group 7 that comes back for approval.

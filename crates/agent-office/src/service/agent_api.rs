@@ -31,6 +31,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use super::auth::{self, Auth};
 use super::browser_api;
 use super::browser_auth::{self, Guard};
+use super::runner::RunnerHandle;
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
 use super::waiters::{WaitGuard, Waiters};
@@ -53,6 +54,10 @@ pub struct AppState {
     pub store: StoreHandle,
     pub bus: EventBus,
     pub waiters: Waiters,
+    /// Stops unattended runs (the browser's Stop route).
+    pub runner: RunnerHandle,
+    /// The program that shows the turn-on dialog.
+    pub dialog: PathBuf,
 }
 
 /// The HTTP status for each error.

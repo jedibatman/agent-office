@@ -200,6 +200,8 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
         store,
         bus,
         waiters: waiters::Waiters::default(),
+        runner: runner.clone(),
+        dialog: dialog::dialog_program_from_env(),
     };
     let tcp_app = agent_api::tcp_router(state.clone(), port);
     let socket_app =
