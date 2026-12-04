@@ -72,7 +72,7 @@ A link in page data or Markdown SHALL be drawn only if its scheme is http, https
 - **THEN** "click" shows as plain text with no link
 
 ### Requirement: Staging and One Submit
-On options, decisions, plan and draft pages, choices SHALL be staged locally and sent together by one Submit as an `Answer` with the M1 payload for that type, the version on screen and a new ULID client id. Before sending, the UI SHALL check what M1 checks (required questions answered, Other text present) and the kit's own rules, which M1 does not check (a note on Request Changes and on a Change verdict, no Approve over a draft's limit), and say what is missing.
+On options, decisions, plan and draft pages, choices SHALL be staged locally and sent together by one Submit as an `Answer` with the M1 payload for that type, the version on screen and a ULID client id. Before sending, the UI SHALL check what M1 checks (required questions answered, Other text present) and the kit's own rules, which M1 does not check (a note on Request Changes and on a Change verdict, no Approve over a draft's limit), and say what is missing.
 
 #### Scenario: Answer each type (`answers_each_question_type_end_to_end`)
 - **WHEN** you answer an options, a decisions, a plan and a draft page in the browser
@@ -88,6 +88,13 @@ When a new version of the open page arrives, the UI SHALL show it at once, carry
 #### Scenario: Picks survive a new version (`staged_choices_carry_over_and_changes_are_highlighted`)
 - **WHEN** you stage picks on two questions and the agent publishes a version that rewords one of them and adds a third
 - **THEN** the pick on the unchanged question stays chosen, the pick on the reworded question is cleared, and the reworded and the new question are marked
+
+### Requirement: A Plan Approval Covers Its Header
+On a plan page, the header (the title, the `item` link and the `summary`) SHALL count as an item: a new version that changes it SHALL mark the header Changed and clear a staged plan verdict, as a changed section or question does. Other page types' headers SHALL count as no item, since no pick there covers the whole page.
+
+#### Scenario: Summary-only change (`plan_summary_change_clears_staged_approve`)
+- **WHEN** you stage Approve Plan and the agent publishes a version that changes only the summary
+- **THEN** the header shows Changed and Approve Plan is no longer selected
 
 ### Requirement: Changed Draft Text Is Never Approved Unseen
 When a new version changes a draft's agent text, that draft's verdict SHALL be cleared, whether or not you had edited it. An edited text SHALL carry over only if the agent text is unchanged; otherwise your edit is offered as "Your edit to the previous version", with a Restore button.

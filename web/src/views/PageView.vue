@@ -30,6 +30,7 @@ import Plan from '../pages/Plan.vue'
 import ResultBox from '../pages/ResultBox.vue'
 import Work from '../pages/Work.vue'
 import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
+import { HEADER } from '../pages/stage'
 import ReportView from '../report/ReportView.vue'
 import type { PageType } from '../types'
 
@@ -103,17 +104,17 @@ watch(
     if (!p || !d) return
     if (stagedFor.value !== p.id) {
       stagedFor.value = p.id
-      staged.value = loadStaged(p.id) ?? fresh(d, p.version)
+      staged.value = loadStaged(p.id) ?? fresh(d, p.version, p.title)
       marks.value = {}
       earlierEdits.value = {}
     }
     if (closed.value) {
-      staged.value = fresh(d, p.version)
+      staged.value = fresh(d, p.version, p.title)
       clearStaged(p.id)
       return
     }
     if (staged.value.version !== p.version) {
-      const carried = carryOver(staged.value, d, p.version)
+      const carried = carryOver(staged.value, d, p.version, p.title)
       staged.value = carried.staged
       // Marks and earlier edits from before stay while their item does, until you answer.
       const stillThere = <T,>(map: Record<string, T>) =>
@@ -166,7 +167,7 @@ function onStorage(e: StorageEvent): void {
     return
   }
   if (!kept && (othersSending.value !== undefined || staged.value.sending !== undefined)) {
-    staged.value = fresh(d, p.version)
+    staged.value = fresh(d, p.version, p.title)
     marks.value = {}
     earlierEdits.value = {}
   }
@@ -226,7 +227,7 @@ async function handleReply(pageId: string, version: number, clientId: string, re
   }
   const p = page.value
   const d = data.value
-  if (p && d && stagedFor.value === pageId) staged.value = fresh(d, p.version)
+  if (p && d && stagedFor.value === pageId) staged.value = fresh(d, p.version, p.title)
   earlierEdits.value = {}
   // Marks for the version you answered are done with; a newer version's stay.
   if (newestVersion.value <= version) marks.value = {}
@@ -262,7 +263,7 @@ function submit(): void {
   <p v-else-if="error && !page" class="muted">The page couldn't be read ({{ error.code }}).</p>
   <p v-else-if="!page" class="muted">Loading…</p>
   <article v-else class="page">
-    <PageHeader :page="page" />
+    <PageHeader :page="page" :mark="marks[HEADER]" />
     <ResultBox v-if="result" :result="result" />
     <p v-if="banner" class="banner" role="status">{{ banner }}</p>
     <component

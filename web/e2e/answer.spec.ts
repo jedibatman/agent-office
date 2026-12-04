@@ -225,6 +225,23 @@ test('staged_choices_carry_over_and_changes_are_highlighted', async ({ page }) =
   await expect(earlier).toHaveCount(0)
 })
 
+test('plan_summary_change_clears_staged_approve', async ({ page }) => {
+  const plan = { summary: 'Ship it on Friday.', sections: [{ heading: 'Rollout', body: 'One region at a time.' }], questions: [] }
+  await publish(svc, 'plan-head', 'plan', 'Rollout Plan', plan)
+  await pair(page, svc, '/pages/plan-head')
+  const approve = radio(page, 'Approve Plan')
+  await approve.check()
+  const header = main(page).locator('header.page-head')
+  await expect(header.locator('.tag.mark')).toHaveCount(0)
+
+  // Version 2 changes only the summary.
+  await publish(svc, 'plan-head', 'plan', 'Rollout Plan', { ...plan, summary: 'Ship it on Monday.' })
+  await expect(header.getByText('Ship it on Monday.')).toBeVisible()
+  await expect(header.getByText('Changed', { exact: true })).toBeVisible()
+  await expect(approve).not.toBeChecked()
+  await expect(main(page).locator('.plan-section .tag.mark')).toHaveCount(0)
+})
+
 test('submit_disabled_until_version_shown_is_current', async ({ page }) => {
   await publish(svc, 'held', 'options', 'Held', TWO_QUESTIONS)
   await pair(page, svc, '/pages/held')

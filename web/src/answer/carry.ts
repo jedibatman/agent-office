@@ -16,18 +16,19 @@ export interface Carried {
 }
 
 /**
- * Moves `s` to version `toVersion`, with data `to`. A pick (an option, Other,
- * a decision, a draft verdict) carries only if its item is still there,
- * unchanged, and still offers what was picked: a pick on a changed item is
- * cleared, so you pick again against the text on screen. A plan's verdict is
- * on the whole plan, so any new, changed or removed section or question
- * clears it. Notes are your own words and stay while their item does. A
- * draft edit carries only if the agent text is still the one it started
- * from; otherwise it becomes an earlier edit.
+ * Moves `s` to version `toVersion`, with data `to` and the page's `title`.
+ * A pick (an option, Other, a decision, a draft verdict) carries only if its
+ * item is still there, unchanged, and still offers what was picked: a pick
+ * on a changed item is cleared, so you pick again against the text on
+ * screen. A plan's verdict is on the whole plan, so any new, changed or
+ * removed section, question or header clears it. Notes are your own words
+ * and stay while their item does. A draft edit carries only if the agent
+ * text is still the one it started from; otherwise it becomes an earlier
+ * edit.
  */
-export function carryOver(s: Staged, to: PageData, toVersion: number): Carried {
-  const prints = fingerprints(to)
-  const items = itemsOf(to)
+export function carryOver(s: Staged, to: PageData, toVersion: number, title?: string): Carried {
+  const prints = fingerprints(to, title)
+  const items = itemsOf(to, title)
   const marks: Marks = {}
   for (const [key, print] of Object.entries(prints)) {
     if (!Object.hasOwn(s.prints, key)) marks[key] = 'new'

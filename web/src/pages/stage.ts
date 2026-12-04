@@ -6,6 +6,9 @@ import type { Staged } from '../answer/types'
 /** The note and verdict key for the page as a whole. */
 export const PAGE = 'page'
 
+/** The item key of a plan's header: its title, item and summary. */
+export const HEADER = 'p:summary'
+
 export const questionKey = (id: string) => `q:${id}`
 export const askKey = (id: string) => `a:${id}`
 export const draftKey = (id: string) => `d:${id}`

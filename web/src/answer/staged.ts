@@ -1,15 +1,19 @@
 // What you have staged on a page, kept in local storage until it is sent,
 // and the fingerprints that let a later version say what changed.
 
-import { askKey, draftKey, questionKey, sectionKey } from '../pages/stage'
+import { HEADER, askKey, draftKey, questionKey, sectionKey } from '../pages/stage'
 import type { PageData, Staged } from './types'
 
 /**
- * Every item of a page by key: questions `q:`, asks `a:`, drafts `d:` and
- * plan sections `s:`.
+ * Every item of a page by key: questions `q:`, asks `a:`, drafts `d:`, plan
+ * sections `s:`, and a plan's header `p:summary` (`title`, the page's title,
+ * with the data's `item` and `summary`), since a plan's verdict covers the
+ * whole plan. Other types' headers are no item: no pick there covers the
+ * whole page.
  */
-export function itemsOf(data: PageData): Map<string, unknown> {
+export function itemsOf(data: PageData, title?: string): Map<string, unknown> {
   const items = new Map<string, unknown>()
+  if ('sections' in data) items.set(HEADER, { title, item: data.item, summary: data.summary })
   if ('questions' in data) for (const q of data.questions) items.set(questionKey(q.id), q)
   if ('asks' in data) for (const a of data.asks) items.set(askKey(a.id), a)
   if ('drafts' in data) for (const d of data.drafts) items.set(draftKey(d.id), d)
@@ -41,15 +45,15 @@ function fnv1a(text: string): string {
 }
 
 /** Each item's fingerprint: FNV-1a of its JSON with keys sorted. */
-export function fingerprints(data: PageData): Record<string, string> {
+export function fingerprints(data: PageData, title?: string): Record<string, string> {
   const prints: Record<string, string> = {}
-  for (const [key, item] of itemsOf(data)) prints[key] = fnv1a(sortedJson(item))
+  for (const [key, item] of itemsOf(data, title)) prints[key] = fnv1a(sortedJson(item))
   return prints
 }
 
-/** Nothing staged yet, on `version` of a page with `data`. */
-export function fresh(data: PageData, version: number): Staged {
-  return { version, prints: fingerprints(data), values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
+/** Nothing staged yet, on `version` of a page with `data` and `title`. */
+export function fresh(data: PageData, version: number, title?: string): Staged {
+  return { version, prints: fingerprints(data, title), values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
 }
 
 /** Whether anything is staged: a pick, Other, a note, a verdict or an edit. */

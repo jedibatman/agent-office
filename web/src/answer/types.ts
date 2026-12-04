@@ -1,7 +1,7 @@
 // What you have staged on a page before Submit, and which items a new
-// version marked. Item keys: `q:<question id>`, `a:<ask id>`, `d:<draft id>`
-// and `s:<section index>`; `page` is the page as a whole (its note, a plan's
-// verdict).
+// version marked. Item keys: `q:<question id>`, `a:<ask id>`, `d:<draft id>`,
+// `s:<section index>` and `p:summary` (a plan's header); `page` is the page as
+// a whole (its note, a plan's verdict).
 
 import type { DecisionsData, DraftData, OptionsData, PlanData } from '../pages/shapes'
 

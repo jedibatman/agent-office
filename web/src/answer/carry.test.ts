@@ -108,10 +108,38 @@ describe('carry-over', () => {
     const approved = setNote(setVerdict(fresh(p1, 1), 'page', 'approve'), 'page', 'ok')
     expect(carryOver(approved, p2, 2).staged.verdicts).toEqual({})
     expect(carryOver(approved, p2, 2).staged.notes).toEqual({ page: 'ok' })
-    expect(carryOver(approved, planData({ summary: 'x', sections: [{ heading: 'One', body: 'a' }] }), 2).staged.verdicts).toEqual({
-      page: 'approve',
-    })
+    // So does a change to the summary alone: an approval never covers text you haven't seen.
+    const summaryOnly = carryOver(approved, planData({ summary: 'x', sections: [{ heading: 'One', body: 'a' }] }), 2)
+    expect(summaryOnly.staged.verdicts).toEqual({})
+    expect(summaryOnly.marks).toEqual({ 'p:summary': 'changed' })
+    expect(summaryOnly.staged.notes).toEqual({ page: 'ok' })
     expect(carryOver(approved, planData({ sections: [] }), 2).staged.verdicts).toEqual({})
+  })
+
+  it('plan_header_change_clears_verdict', () => {
+    const body = { summary: 'Why.', item: { name: 'PR 1', url: 'https://example.com/1' }, sections: [{ heading: 'One', body: 'a' }] }
+    const approved = setVerdict(fresh(planData(body), 1, 'The Plan'), 'page', 'approve')
+    // The same header and body: the verdict stands.
+    expect(carryOver(approved, planData(body), 2, 'The Plan').staged.verdicts).toEqual({ page: 'approve' })
+    expect(carryOver(approved, planData(body), 2, 'The Plan').marks).toEqual({})
+    // A new title or item is a change to what you approved.
+    for (const [to, title] of [
+      [planData(body), 'Another Plan'],
+      [planData({ ...body, item: { name: 'PR 2', url: 'https://example.com/2' } }), 'The Plan'],
+    ] as const) {
+      const out = carryOver(approved, to, 2, title)
+      expect(out.marks).toEqual({ 'p:summary': 'changed' })
+      expect(out.staged.verdicts).toEqual({})
+    }
+    // Work saved before the header had a print: the header counts as new, so the verdict is cleared.
+    const { 'p:summary': _header, ...older } = approved.prints
+    const before = carryOver({ ...approved, prints: older }, planData(body), 2, 'The Plan')
+    expect(before.marks).toEqual({ 'p:summary': 'new' })
+    expect(before.staged.verdicts).toEqual({})
+    // Other page types have no header print: no pick covers the whole page.
+    const o1 = optionsData({ summary: 'One', questions: [q('db', 'Database', ['pg'])] })
+    const o2 = optionsData({ summary: 'Two', questions: [q('db', 'Database', ['pg'])] })
+    expect(carryOver(fresh(o1, 1, 'A'), o2, 2, 'B').marks).toEqual({})
   })
 
   it('draft_edit_carries_only_if_agent_text_unchanged', () => {
