@@ -54,57 +54,82 @@ const REREAD_AFTER: Duration = Duration::from_millis(50);
 ///
 /// Blocking: it reads files, may sleep 50 ms and runs `ps`.
 pub fn session_is_live(config_dir: &Path, session: &SessionId) -> bool {
+    session_liveness(config_dir, session) != Liveness::NotLive
+}
+
+/// The verdict of [`session_is_live`], and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Liveness {
+    NotLive,
+    /// A file names the session and its process can't be shown gone, or
+    /// the folder or a file couldn't be read.
+    Live,
+    /// Only a file of an unknown shape holds it: one named by the session
+    /// or by a live pid. It holds until the file is removed or the pid
+    /// ends.
+    LiveUnknownFile,
+}
+
+/// [`session_is_live`] with its reason. A file of an unknown shape doesn't
+/// end the search: any other file that settles it as live wins, so the
+/// reason doesn't depend on the order the folder lists its files.
+pub fn session_liveness(config_dir: &Path, session: &SessionId) -> Liveness {
     let entries = match fs::read_dir(config_dir.join("sessions")) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return false,
-        Err(_) => return true,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Liveness::NotLive,
+        Err(_) => return Liveness::Live,
     };
+    let mut verdict = Liveness::NotLive;
     for entry in entries {
-        let Ok(entry) = entry else { return true };
+        let Ok(entry) = entry else {
+            return Liveness::Live;
+        };
         let path = entry.path();
         if path.extension().is_none_or(|ext| ext != "json") {
             continue;
         }
-        if file_says_live(&path, session) {
-            return true;
+        match file_says_live(&path, session) {
+            Liveness::Live => return Liveness::Live,
+            Liveness::LiveUnknownFile => verdict = Liveness::LiveUnknownFile,
+            Liveness::NotLive => {}
         }
     }
-    false
+    verdict
 }
 
-/// One session file's verdict: true when it names `session` and its
+/// One session file's verdict: live when it names `session` and its
 /// process can't be shown to be gone or to be another process.
-fn file_says_live(path: &Path, session: &SessionId) -> bool {
+fn file_says_live(path: &Path, session: &SessionId) -> Liveness {
     let file = match read_session_file(path) {
         SessionFile::Object(file) => file,
-        SessionFile::NotAFile => return false,
-        SessionFile::Unreadable => return true,
+        SessionFile::NotAFile => return Liveness::NotLive,
+        SessionFile::Unreadable => return Liveness::Live,
         SessionFile::NotJson => {
             std::thread::sleep(REREAD_AFTER);
             match read_session_file(path) {
                 SessionFile::Object(file) => file,
-                SessionFile::NotAFile => return false,
-                SessionFile::Unreadable => return true,
-                SessionFile::NotJson => return unknown_shape_is_live(path, session),
+                SessionFile::NotAFile => return Liveness::NotLive,
+                SessionFile::Unreadable => return Liveness::Live,
+                SessionFile::NotJson => return unknown_shape(path, session),
             }
         }
     };
     match file.get("sessionId").and_then(Value::as_str) {
         Some(id) if id == session.as_str() => {}
-        Some(_) => return false,
+        Some(_) => return Liveness::NotLive,
         // The key may have been renamed: judge the file by its name.
-        None => return unknown_shape_is_live(path, session),
+        None => return unknown_shape(path, session),
     }
     // The file names this session; from here on, anything unclear is live.
     let pid = match file.get("pid").and_then(Value::as_i64) {
         Some(pid) if pid > 0 && pid <= i64::from(libc::pid_t::MAX) => pid as libc::pid_t,
-        _ => return true,
+        _ => return Liveness::Live,
     };
     if !pid_exists(pid) {
-        return false;
+        return Liveness::NotLive;
     }
     let Some(recorded) = file.get("procStart").and_then(Value::as_str) else {
-        return true;
+        return Liveness::Live;
     };
     let (Some(recorded), Some(actual)) = (
         parse_start_time(recorded),
@@ -112,9 +137,13 @@ fn file_says_live(path: &Path, session: &SessionId) -> bool {
             .as_deref()
             .and_then(parse_start_time),
     ) else {
-        return true;
+        return Liveness::Live;
     };
-    same_process_start(recorded, actual)
+    if same_process_start(recorded, actual) {
+        Liveness::Live
+    } else {
+        Liveness::NotLive
+    }
 }
 
 /// Whether two start times, in seconds, can be the same moment. Claude
@@ -167,14 +196,19 @@ fn read_session_file(path: &Path) -> SessionFile {
 /// pid of a process that exists (Claude Code names them `<pid>.json`; the
 /// file may be mid-write or of a new shape) or the session's own id (the
 /// naming may have changed).
-fn unknown_shape_is_live(path: &Path, session: &SessionId) -> bool {
+fn unknown_shape(path: &Path, session: &SessionId) -> Liveness {
     let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
-        return false;
+        return Liveness::NotLive;
     };
-    stem == session.as_str()
+    let live = stem == session.as_str()
         || stem
             .parse::<libc::pid_t>()
-            .is_ok_and(|pid| pid > 0 && pid_exists(pid))
+            .is_ok_and(|pid| pid > 0 && pid_exists(pid));
+    if live {
+        Liveness::LiveUnknownFile
+    } else {
+        Liveness::NotLive
+    }
 }
 
 /// Whether a process with `pid` exists, even one this user may not signal.

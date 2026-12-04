@@ -37,7 +37,7 @@ use tokio::process::Command;
 use tokio::sync::{Mutex, broadcast};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use super::liveness::{process_start_local_s, session_is_live, transcript_age_ms};
+use super::liveness::{Liveness, process_start_local_s, session_liveness, transcript_age_ms};
 use super::store_thread::{StoreHandle, now_ms};
 use crate::cli::hook::delivery_text;
 use crate::paths;
@@ -189,6 +189,9 @@ pub enum HoldBack {
     NoClaude,
     /// It has a live process.
     Live,
+    /// Only a session file of an unknown shape says it is live (see
+    /// [`Liveness::LiveUnknownFile`]).
+    LiveUnknownFile,
     /// It has no transcript.
     NoTranscript,
     /// Its transcript changed within the quiet time.
@@ -210,6 +213,7 @@ impl HoldBack {
             HoldBack::NoFolder => "no_folder",
             HoldBack::NoClaude => "no_claude",
             HoldBack::Live => "live",
+            HoldBack::LiveUnknownFile => "live_unknown_file",
             HoldBack::NoTranscript => "no_transcript",
             HoldBack::Quiet => "quiet",
             HoldBack::StoreError => "store_error",
@@ -221,9 +225,11 @@ impl HoldBack {
     /// waits on the outside world.
     pub fn recheck(self) -> Duration {
         match self {
-            HoldBack::Live | HoldBack::NoTranscript | HoldBack::NoClaude | HoldBack::NoFolder => {
-                BLOCKED_RECHECK
-            }
+            HoldBack::Live
+            | HoldBack::LiveUnknownFile
+            | HoldBack::NoTranscript
+            | HoldBack::NoClaude
+            | HoldBack::NoFolder => BLOCKED_RECHECK,
             HoldBack::Settle
             | HoldBack::Gap
             | HoldBack::Slots
@@ -1100,8 +1106,10 @@ fn outside_guards(
         None => find_claude(candidate.path_env.as_deref(), home),
     }
     .ok_or(HoldBack::NoClaude)?;
-    if session_is_live(&candidate.config_dir, &candidate.session) {
-        return Err(HoldBack::Live);
+    match session_liveness(&candidate.config_dir, &candidate.session) {
+        Liveness::NotLive => {}
+        Liveness::Live => return Err(HoldBack::Live),
+        Liveness::LiveUnknownFile => return Err(HoldBack::LiveUnknownFile),
     }
     let age = transcript_age_ms(&candidate.config_dir, &candidate.session, SystemTime::now())
         .ok_or(HoldBack::NoTranscript)?;
