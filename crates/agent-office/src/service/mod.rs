@@ -9,6 +9,7 @@ pub mod browser_auth;
 pub mod dialog;
 pub mod liveness;
 pub mod lock;
+pub mod notify;
 pub mod runner;
 pub mod shell;
 pub mod store_thread;
@@ -106,7 +107,8 @@ fn hooks_requested() -> bool {
 /// 5. bind TCP and write `service.json` with the actual port and pid;
 /// 6. start the store thread, whose first actions are ending the processes
 ///    of open runs left behind and closing those runs (6a), then the lease
-///    sweeper and the hourly prune, then the reopen runner, then serve.
+///    sweeper and the hourly prune, then the reopen runner and the
+///    notifier, then serve.
 ///
 /// On SIGTERM or SIGINT it SIGTERMs every running run's process group and
 /// returns; the next start closes those runs as `service-restarted`.
@@ -188,6 +190,7 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
         answers.and(browser).and(runs)
     });
     let runner = runner::spawn(store.clone(), bus.clone(), runner_config);
+    notify::spawn_notifier(store.clone(), bus.clone(), notify::notifier_from_env(home));
 
     let auth = Arc::new(auth::Auth {
         uid: auth::own_uid(),

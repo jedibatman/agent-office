@@ -3,6 +3,9 @@
 //
 //   agent-office-notifier post <page-id> <title>
 //
+// Exit codes for `post`: 0 posted, 2 bad arguments, 3 notifications are
+// switched off for the helper, 4 the post failed, 5 no answer within 10 s.
+//
 // Launched by a click (no arguments), it waits up to 10 s for the click to
 // be handed over, opens the page, and exits.
 
@@ -38,9 +41,17 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if args.count == 3 && args[0] == "post" && isPageId(args[1]) {
+        if args.first == "post" {
+            guard args.count == 3 && isPageId(args[1]) else {
+                FileHandle.standardError.write(Data("usage: agent-office-notifier post <page-id> <title>\n".utf8))
+                exit(2)
+            }
             post(page: args[1], title: args[2])
+            // Posting has 10 s; no answer by then is a failure.
+            DispatchQueue.main.asyncAfter(deadline: .now() + waitLimit) { exit(5) }
+            return
         }
+        // Launched for a click: wait for it to be handed over, at most 10 s.
         DispatchQueue.main.asyncAfter(deadline: .now() + waitLimit) { exit(0) }
     }
 
@@ -71,12 +82,20 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler done: @escaping () -> Void
     ) {
-        if let page = response.notification.request.content.userInfo["page"] as? String, isPageId(page) {
+        // Only a click on the notification itself opens the page.
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+            let page = response.notification.request.content.userInfo["page"] as? String,
+            isPageId(page)
+        {
             let open = Process()
             open.executableURL = URL(fileURLWithPath: cliPath())
             open.arguments = ["open", page]
-            try? open.run()
-            open.waitUntilExit()
+            do {
+                try open.run()
+                open.waitUntilExit()
+            } catch {
+                FileHandle.standardError.write(Data("could not run agent-office open: \(error)\n".utf8))
+            }
         }
         done()
         exit(0)

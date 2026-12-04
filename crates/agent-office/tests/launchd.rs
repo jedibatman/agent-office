@@ -158,11 +158,30 @@ impl Setup {
         let source = tmp.path().join("build/agent-office");
         fs::create_dir_all(source.parent().unwrap()).unwrap();
         fs::write(&source, b"binary v1").unwrap();
-        Self {
+        let s = Self {
             tmp,
             targets,
             source,
-        }
+        };
+        s.build_notifier(b"notifier v1");
+        s
+    }
+
+    /// `<exe dir>/../notifier/AgentOfficeNotifier.app`, beside the source.
+    fn notifier_source(&self) -> PathBuf {
+        self.tmp.path().join("notifier/AgentOfficeNotifier.app")
+    }
+
+    /// A notifier bundle beside the source binary, its executable holding
+    /// `bytes`.
+    fn build_notifier(&self, bytes: &[u8]) {
+        let bundle = self.notifier_source();
+        let macos = bundle.join("Contents/MacOS");
+        fs::create_dir_all(&macos).unwrap();
+        fs::write(bundle.join("Contents/Info.plist"), b"<plist/>").unwrap();
+        let exe = macos.join("agent-office-notifier");
+        fs::write(&exe, bytes).unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
     /// A `PATH` value that includes `~/.local/bin`.
@@ -392,7 +411,13 @@ fn uninstall_removes_plist_link_and_bin_but_never_the_database() {
     assert!(t.logs.is_dir(), "logs are kept");
     assert_eq!(
         report.removed,
-        [t.plist(), t.link(), t.binary(), t.bin_dir()]
+        [
+            t.plist(),
+            t.link(),
+            t.binary(),
+            t.bin_dir(),
+            t.notifier_bundle()
+        ]
     );
     assert!(report.left_alone.is_empty());
 }
@@ -416,7 +441,10 @@ fn uninstall_removes_only_our_files_from_bin() {
         t.bin_dir().is_dir(),
         "the folder stays while it holds something"
     );
-    assert_eq!(report.removed, [t.plist(), t.link(), t.binary(), temp]);
+    assert_eq!(
+        report.removed,
+        [t.plist(), t.link(), t.binary(), temp, t.notifier_bundle()]
+    );
     assert_eq!(report.left_alone, [t.bin_dir()]);
 }
 
@@ -483,6 +511,101 @@ fn uninstall_with_nothing_installed_succeeds() {
     let report = launchd::uninstall(&s.targets, &mut FakeLaunchctl::default()).unwrap();
     assert!(report.removed.is_empty());
     assert!(!s.targets.home.exists(), "uninstall creates nothing");
+}
+
+/// The files under `dir`, relative to it, with their contents.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else {
+                let rel = path.strip_prefix(root).unwrap().to_owned();
+                out.push((rel, fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
+}
+
+/// The names in the home that start with a dot (temp names).
+fn hidden_in_home(t: &Targets) -> Vec<String> {
+    fs::read_dir(&t.home)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with('.'))
+        .collect()
+}
+
+#[test]
+fn install_places_notifier_bundle_by_rename() {
+    let s = Setup::new();
+    let t = &s.targets;
+    let report = s.install(&mut FakeLaunchctl::default());
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    let bundle = t.notifier_bundle();
+    assert_eq!(bundle, t.home.join("AgentOfficeNotifier.app"));
+    assert_eq!(tree(&bundle), tree(&s.notifier_source()));
+    let exe = bundle.join("Contents/MacOS/agent-office-notifier");
+    assert_eq!(fs::metadata(&exe).unwrap().mode() & 0o777, 0o755);
+    assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
+
+    // A newer build replaces it by rename: a helper that is running keeps
+    // its old file.
+    let mut running = fs::File::open(&exe).unwrap();
+    s.build_notifier(b"notifier v2");
+    s.install(&mut FakeLaunchctl::default());
+    assert_eq!(fs::read(&exe).unwrap(), b"notifier v2");
+    let mut old = Vec::new();
+    running.read_to_end(&mut old).unwrap();
+    assert_eq!(old, b"notifier v1");
+    assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
+
+    // With none beside the binary: one warning, and the earlier bundle
+    // stays as it was.
+    fs::remove_dir_all(s.notifier_source()).unwrap();
+    let mut lc = FakeLaunchctl::default();
+    let report = s.install(&mut lc);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("AgentOfficeNotifier.app"),
+        "{:?}",
+        report.warnings
+    );
+    assert_eq!(fs::read(&exe).unwrap(), b"notifier v2");
+    assert_eq!(lc.bootstraps(), 1, "install goes on");
+}
+
+#[test]
+fn uninstall_removes_notifier_bundle_only() {
+    let s = Setup::new();
+    let t = &s.targets;
+    seed_home(t);
+    s.install(&mut FakeLaunchctl::default());
+    assert!(t.notifier_bundle().is_dir());
+    // Someone's file in the home.
+    fs::write(t.home.join("notes.txt"), b"keep me").unwrap();
+
+    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert!(fs::symlink_metadata(t.notifier_bundle()).is_err());
+    assert!(report.removed.contains(&t.notifier_bundle()));
+    assert_eq!(fs::read(paths::db_path(&t.home)).unwrap(), b"pages");
+    assert!(paths::service_json_path(&t.home).exists());
+    assert!(paths::lock_path(&t.home).exists());
+    assert_eq!(fs::read(t.home.join("notes.txt")).unwrap(), b"keep me");
+    assert!(s.notifier_source().is_dir(), "the build is untouched");
+
+    // A bundle path that is a link is left alone.
+    let elsewhere = s.tmp.path().join("elsewhere.app");
+    fs::create_dir_all(&elsewhere).unwrap();
+    symlink(&elsewhere, t.notifier_bundle()).unwrap();
+    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert_eq!(report.left_alone, [t.notifier_bundle()]);
+    assert!(elsewhere.is_dir());
 }
 
 // ---------------------------------------------------------------------------
