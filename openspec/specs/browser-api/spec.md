@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The cookie-protected JSON routes the UI uses on loopback TCP: list pages with Waiting on You, read a page with its answers, submit answers, messages and comments as person-made, and stream change events.
+The cookie-protected JSON routes the UI uses on loopback TCP: list pages with Waiting on You, read a page with its answers, submit answers, messages and comments as person-made, delete pages, and stream change events.
 
 ## Requirements
 

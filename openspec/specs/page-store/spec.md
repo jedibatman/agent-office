@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Holds the pages agents publish: numbered versions of the agent's data, small live state that changes without a new version, per-type shapes adapted from the it-pages skill, and hard limits so bad data is refused whole.
+Holds the pages agents publish: numbered versions of the agent's data, small live state that changes without a new version, per-type shapes adapted from the it-pages skill, hard limits so bad data is refused whole, and deletion that keeps a deleted id's version count.
 
 ## Requirements
 

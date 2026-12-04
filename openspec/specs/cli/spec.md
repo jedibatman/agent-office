@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The `agent-office` commands that agents and hooks run to publish pages, patch state, submit, take and wait for answers, with JSON-lines output and fixed exit codes.
+The `agent-office` commands that agents and hooks run to publish and delete pages, patch state, submit, take and wait for answers, with JSON-lines output and fixed exit codes.
 
 ## Requirements
 

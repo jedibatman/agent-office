@@ -2,7 +2,7 @@
 
 ## Purpose
 
-The owner-only Unix socket that agents, hooks and the CLI use to publish pages, patch state, submit and take answers, and follow change events, plus the loopback health route.
+The owner-only Unix socket that agents, hooks and the CLI use to publish and delete pages, patch state, submit and take answers, and follow change events, plus the loopback health route.
 
 ## Requirements
 
