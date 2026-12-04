@@ -4,9 +4,9 @@
 // own `dompurify` policy, which it creates on first use; this module keeps the
 // one DOMPurify instance in the app, so that policy is created once.
 //
-// The sink scan allows this file exactly three uses of the link attribute:
-// naming it in the allow-list, and reading and removing it on an `a` that
-// DOMPurify has already allowed. Nothing here sets a link or a source.
+// The sink scan allows this file exactly three uses of the link attribute,
+// each once: naming it in the allow-list, and reading and removing it on an
+// element DOMPurify has kept. Nothing here sets a link or a source.
 
 import DOMPurify from 'dompurify'
 import { safeHref } from '../text/links'
@@ -25,7 +25,8 @@ const ALLOWED_ATTR = ['href', 'title', 'alt', 'colspan', 'rowspan', 'start']
 /**
  * A loopback host as the URL parser writes it: 127.0.0.0/8 (which also
  * covers short and numeric spellings), 0.0.0.0, `localhost` and any
- * `.localhost` name, `[::1]` and an IPv4-mapped loopback.
+ * `.localhost` name, `[::1]`, `[::]`, and the IPv4-mapped and
+ * IPv4-compatible forms of 127.0.0.0/8 and 0.0.0.0.
  */
 function isLoopback(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/\.$/, '')
@@ -36,7 +37,7 @@ function isLoopback(hostname: string): boolean {
     host.endsWith('.localhost') ||
     host === '[::1]' ||
     host === '[::]' ||
-    /^\[::ffff:7f[0-9a-f]{2}:[0-9a-f]{1,4}\]$/.test(host)
+    /^\[::(?:ffff:)?(?:7f[0-9a-f]{2}:[0-9a-f]{1,4}|0:0)\]$/.test(host)
   )
 }
 
@@ -59,15 +60,16 @@ function externalLink(raw: string | null): string | null {
   return link
 }
 
+// `a` is every element DOMPurify has kept: only a link keeps a link
+// attribute, and only an external one; any other element loses it.
 DOMPurify.addHook('afterSanitizeAttributes', (node) => {
-  if (node.nodeName !== 'A') return
   const a = node as Element
-  if (externalLink(a.getAttribute('href')) === null) {
-    a.removeAttribute('href')
+  if (node.nodeName === 'A' && externalLink(a.getAttribute('href')) !== null) {
+    a.setAttribute('target', '_blank')
+    a.setAttribute('rel', 'noopener noreferrer')
     return
   }
-  a.setAttribute('target', '_blank')
-  a.setAttribute('rel', 'noopener noreferrer')
+  a.removeAttribute('href')
 })
 
 /**

@@ -29,8 +29,9 @@ const LINK_DRAWERS = ['SafeLink.ts', 'Markdown.ts']
 
 /**
  * The report sanitiser names the link attribute in DOMPurify's allow-list,
- * and reads and removes it on an `a` DOMPurify has allowed (dropping links
- * that aren't external). Those three uses, and no other, are allowed there.
+ * and reads and removes it on an element DOMPurify has kept (dropping links
+ * that aren't external, and the attribute on anything but a link). Those
+ * three uses, each exactly once, and no other, are allowed there.
  */
 const SANITISER = join('report', 'sanitize.ts')
 const SANITISER_LINK_USES = ["'href', 'title'", "a.getAttribute('href')", "a.removeAttribute('href')"]
@@ -43,7 +44,10 @@ const SANITISER_LINK_USES = ["'href', 'title'", "a.getAttribute('href')", "a.rem
 function linkAttributes(name: string, text: string, path = name): string[] {
   if (LINK_DRAWERS.includes(name)) return []
   let rest = name.endsWith('.vue') ? text.replace(/(<SafeLink\b[^>]*?)\s:href="[^"]*"/g, '$1') : text
-  if (path === SANITISER) rest = SANITISER_LINK_USES.reduce((t, use) => t.split(use).join(''), rest)
+  if (path === SANITISER) {
+    if (SANITISER_LINK_USES.some((use) => rest.split(use).length !== 2)) return ['href use in sanitize.ts not exactly once']
+    rest = SANITISER_LINK_USES.reduce((t, use) => t.split(use).join(''), rest)
+  }
   return /\b(?:href|src)\b/i.test(rest) ? ['href or src outside SafeLink.ts and Markdown.ts'] : []
 }
 
@@ -105,7 +109,12 @@ describe('HTML sinks', () => {
     expect(linkAttributes('sanitize.ts', SANITISER_LINK_USES.join('\n'), SANITISER)).toEqual([])
     expect(linkAttributes('sanitize.ts', SANITISER_LINK_USES.join('\n'), 'sanitize.ts')).toHaveLength(1)
     for (const bad of ["a.setAttribute('href', x)", "img.getAttribute('src')", 'const href = 1']) {
-      expect(linkAttributes('sanitize.ts', bad, SANITISER)).toHaveLength(1)
+      expect(linkAttributes('sanitize.ts', [...SANITISER_LINK_USES, bad].join('\n'), SANITISER)).toHaveLength(1)
+    }
+    // Each of the three appears exactly once: a second copy, or a missing one, fails.
+    for (const use of SANITISER_LINK_USES) {
+      expect(linkAttributes('sanitize.ts', [...SANITISER_LINK_USES, use].join('\n'), SANITISER)).toHaveLength(1)
+      expect(linkAttributes('sanitize.ts', SANITISER_LINK_USES.filter((u) => u !== use).join('\n'), SANITISER)).toHaveLength(1)
     }
   })
 })

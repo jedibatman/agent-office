@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { QUOTE_LIMIT, anchorOf, quoteFits, rangeOf } from './anchor'
+import { QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, readAnchor } from './anchor'
 
 type Child = Node | string
 
@@ -91,5 +91,50 @@ describe('report anchors', () => {
     expect(quoteFits('a'.repeat(500))).toBe(true)
     expect(quoteFits('a'.repeat(501))).toBe(false)
     expect(quoteFits('')).toBe(true)
+  })
+
+  it('locate_falls_back_to_nearest_quote', () => {
+    // "ab x ab" then "y " <em>a</em> "b": the text is "ab x aby ab", with "ab" at 0, 5 and 9 (the last across the em).
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = host.attachShadow({ mode: 'open' })
+    root.append(el('p', 'ab x ab'), el('p', 'y ', el('em', 'a'), 'b'))
+    const at = (start: number, end: number, quote: string) => {
+      const range = locate(root, { start, end, quote })
+      return range ? anchorOf(root, range) : null
+    }
+    // Offsets that still hold the quote are used as they are.
+    expect(at(5, 7, 'ab')).toEqual({ start: 5, end: 7, quote: 'ab' })
+    expect(at(0, 2, 'ab')).toEqual({ start: 0, end: 2, quote: 'ab' })
+    // Stale offsets: the occurrence nearest the old start, across element boundaries too.
+    expect(at(4, 6, 'ab')).toEqual({ start: 5, end: 7, quote: 'ab' })
+    expect(at(8, 10, 'ab')).toEqual({ start: 9, end: 11, quote: 'ab' })
+    expect(locate(root, { start: 8, end: 10, quote: 'ab' })?.toString()).toBe('ab')
+    expect(at(100, 102, 'ab')).toEqual({ start: 9, end: 11, quote: 'ab' })
+    expect(at(1, 3, 'ab')).toEqual({ start: 0, end: 2, quote: 'ab' })
+    expect(at(0, 4, 'aby a')).toEqual({ start: 5, end: 10, quote: 'aby a' })
+    // A quote that isn't there, or an empty one, has no place.
+    expect(locate(root, { start: 0, end: 2, quote: 'zz' })).toBeNull()
+    expect(locate(root, { start: 0, end: 0, quote: '' })).toBeNull()
+    expect(locate(root, { start: 3, end: 3, quote: '' })).toBeNull()
+  })
+
+  it('read_anchor_checks_shape', () => {
+    expect(readAnchor({ start: 1, end: 4, quote: 'abc' })).toEqual({ start: 1, end: 4, quote: 'abc' })
+    // Only the three fields are kept.
+    expect(readAnchor({ start: 0, end: 0, quote: '', extra: true })).toEqual({ start: 0, end: 0, quote: '' })
+    for (const bad of [
+      null,
+      undefined,
+      'quote',
+      42,
+      [],
+      { start: 1, end: 4 },
+      { start: '1', end: 4, quote: 'a' },
+      { start: 1, end: null, quote: 'a' },
+      { start: 1, end: 4, quote: 5 },
+    ]) {
+      expect(readAnchor(bad), JSON.stringify(bad) ?? 'undefined').toBeUndefined()
+    }
   })
 })

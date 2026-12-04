@@ -70,6 +70,10 @@ describe('sanitizeReport', () => {
     expect(f.querySelector('ol')?.getAttribute('start')).toBe('3')
     expect(f.querySelector('ol')?.getAttribute('title')).toBe('t')
     expect(f.querySelector('a')?.getAttribute('title')).toBe('ok')
+    // A link attribute survives only on a link: anywhere else it goes, whatever it points at.
+    const off = sanitizeReport('<div href="/api/pair">d</div><span href="https://example.com/">s</span><p href="mailto:x@example.com">p</p>')
+    expect(attributes(off)).toEqual([])
+    expect(off.textContent).toBe('dsp')
   })
 
   it('keeps_only_absolute_http_https_mailto_links_with_noopener', () => {
@@ -120,12 +124,14 @@ describe('sanitizeReport', () => {
         '<a href="http://[::1]:4790/">ipv6 loopback</a>',
         '<a href="http://[::ffff:127.0.0.1]/">mapped loopback</a>',
         '<a href="http://0.0.0.0:4790/">any address</a>',
+        '<a href="http://[::ffff:0.0.0.0]/">mapped any address</a>',
+        '<a href="http://[::127.0.0.1]/">compatible loopback</a>',
         '<a href="https://example.com/ok">external</a>',
       ].join(''),
     )
     const kept = anchors(f).filter((a) => a.hasAttribute('href'))
     expect(kept.map((a) => a.textContent)).toEqual(['external'])
-    expect(anchors(f)).toHaveLength(11)
+    expect(anchors(f)).toHaveLength(13)
   })
 
   it('replaces_images_with_alt_text', () => {
