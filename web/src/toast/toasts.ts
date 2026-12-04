@@ -7,6 +7,12 @@
 // paused while the pointer or focus is on it, and goes as soon as its page
 // stops waiting or the tab opens it. At most `MAX_TOASTS` show; a newer one
 // replaces the oldest.
+//
+// Nothing an agent does takes away a toast the pointer or focus is on, so
+// focus never drops to the page because of it: a held toast whose page
+// stops waiting goes once nothing holds it, and a newer toast replaces the
+// oldest one not held. With every other toast held, the newer one shows
+// anyway, over the cap, until a hold ends.
 
 import type { PageSummary } from '../types'
 
@@ -39,6 +45,8 @@ interface Entry extends Toast {
   since: number
   /** How many of pointer and focus hold it. */
   holds: number
+  /** Its page stopped waiting while it was held: it goes when the hold ends. */
+  leaving: boolean
   timer: unknown
 }
 
@@ -68,11 +76,13 @@ export class ToastQueue {
     this.waiting = now
     let changed = false
     for (const e of [...this.entries]) {
-      if (!now.has(e.id) || e.id === openPageId) changed = this.remove(e.id) || changed
+      // The tab opening the page is the person's own move: it goes at once.
+      if (e.id === openPageId || (!now.has(e.id) && e.holds === 0)) changed = this.remove(e.id) || changed
+      else e.leaving = !now.has(e.id)
     }
     if (previous) {
       const entering = pages
-        .filter((p) => now.has(p.id) && !previous.has(p.id) && p.id !== openPageId)
+        .filter((p) => now.has(p.id) && !previous.has(p.id) && p.id !== openPageId && !this.find(p.id))
         .sort((a, b) => a.updated_ms - b.updated_ms || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       for (const p of entering) {
         this.add(p.id, p.title)
@@ -92,12 +102,19 @@ export class ToastQueue {
     e.left -= this.timers.now() - e.since
   }
 
-  /** Lets go of one hold; the countdown runs again once nothing holds it. */
+  /**
+   * Lets go of one hold. Once nothing holds it, it goes if its page stopped
+   * waiting meanwhile, else its countdown runs again; toasts over the cap go.
+   */
   resume(id: string): void {
     const e = this.find(id)
     if (!e || e.holds === 0) return
     e.holds -= 1
-    if (e.holds === 0) this.run(e)
+    if (e.holds > 0) return
+    if (e.leaving) this.remove(id)
+    else this.run(e)
+    const trimmed = this.trim()
+    if (e.leaving || trimmed) this.emit()
   }
 
   /** Hides a toast now. */
@@ -106,13 +123,25 @@ export class ToastQueue {
   }
 
   private add(id: string, title: string): void {
-    const e: Entry = { id, title, left: TOAST_MS, since: 0, holds: 0, timer: undefined }
+    const e: Entry = { id, title, left: TOAST_MS, since: 0, holds: 0, leaving: false, timer: undefined }
     this.entries.push(e)
     this.run(e)
+    this.trim(e)
+  }
+
+  /**
+   * Over the cap, takes away the oldest toasts not held, never `keep` (the
+   * one just added). Whether any went.
+   */
+  private trim(keep?: Entry): boolean {
+    let any = false
     while (this.entries.length > MAX_TOASTS) {
-      const oldest = this.entries[0]
-      if (oldest) this.remove(oldest.id)
+      const oldest = this.entries.find((x) => x.holds === 0 && x !== keep)
+      if (!oldest) break
+      this.remove(oldest.id)
+      any = true
     }
+    return any
   }
 
   private run(e: Entry): void {

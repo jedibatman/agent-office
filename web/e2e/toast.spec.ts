@@ -84,9 +84,12 @@ test('no_toast_for_open_page_or_pages_waiting_at_load', async ({ page }) => {
   })
   expect(status).toBe(200)
 
-  // A fresh load: C is already waiting, D isn't.
+  // A fresh load: C is already waiting, D isn't. The browser clock stands
+  // still from here, so a wrong toast can't time out before the last check.
+  await page.clock.install()
   await page.goto(`${svc.origin}/pages/d`)
   await expect(heading(page)).toHaveText('Question D')
+  await page.clock.pauseAt(Date.now() + 10)
   await expect(nav(page)).toContainText('Waiting on You (1)')
 
   // D, the page this tab shows, is published again and starts waiting.

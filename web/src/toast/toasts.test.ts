@@ -171,4 +171,56 @@ describe('toasts', () => {
     u.listing(['z', 'y', 'x', 'w'], null, same)
     expect(u.ids()).toEqual(['x', 'y', 'z'])
   })
+
+  it('held_toast_is_not_evicted', () => {
+    const t = queue()
+    t.listing([])
+    t.listing(['a', 'b', 'c'])
+    // Focus is on the oldest: a fourth replaces the oldest one not held.
+    t.q.pause('a')
+    t.listing(['a', 'b', 'c', 'd'])
+    expect(t.ids()).toEqual(['a', 'c', 'd'])
+    // With every toast held, a new one shows too, over the cap...
+    t.q.pause('c')
+    t.q.pause('d')
+    t.listing(['a', 'b', 'c', 'd', 'e'])
+    expect(t.ids()).toEqual(['a', 'c', 'd', 'e'])
+    // ...until a hold ends: then the oldest not held goes.
+    t.q.resume('c')
+    expect(t.ids()).toEqual(['a', 'd', 'e'])
+    expect(vi.getTimerCount()).toBe(1)
+  })
+
+  it('held_toast_leaves_after_release_when_page_stopped_waiting', () => {
+    const t = queue()
+    t.listing([])
+    t.listing(['a', 'b'])
+    // Pointer and focus both on a; its page stops waiting: it stays while held.
+    t.q.pause('a')
+    t.q.pause('a')
+    t.listing(['b'])
+    expect(t.ids()).toEqual(['a', 'b'])
+    vi.advanceTimersByTime(TOAST_MS * 3)
+    expect(t.ids()).toEqual(['a'])
+    t.q.resume('a')
+    expect(t.ids()).toEqual(['a'])
+    // Once nothing holds it, it goes, with no timer left behind.
+    t.q.resume('a')
+    expect(t.ids()).toEqual([])
+    expect(vi.getTimerCount()).toBe(0)
+
+    // Waiting again while still held keeps it, as one toast.
+    t.listing(['c'])
+    t.q.pause('c')
+    t.listing([])
+    t.listing(['c'])
+    expect(t.ids()).toEqual(['c'])
+    t.q.resume('c')
+    expect(t.ids()).toEqual(['c'])
+    expect(vi.getTimerCount()).toBe(1)
+    // The page the tab opens goes at once, held or not.
+    t.q.pause('c')
+    t.listing(['c'], 'c')
+    expect(t.ids()).toEqual([])
+  })
 })
