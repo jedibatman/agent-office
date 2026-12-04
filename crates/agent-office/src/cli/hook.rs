@@ -37,8 +37,9 @@ pub const REQUEST_LIMIT: Duration = Duration::from_secs(3);
 pub const PRE_WRITE_LIMIT: Duration = Duration::from_secs(6);
 /// After the write: the time for the one ack attempt.
 pub const ACK_LIMIT: Duration = Duration::from_secs(3);
-/// The longest delivery text, in characters.
-pub const MAX_TEXT_CHARS: usize = 9_000;
+/// The longest delivery text, in UTF-16 code units (the length Claude
+/// Code's 10,000 cap counts).
+pub const MAX_TEXT_UNITS: usize = 9_000;
 /// The most answers one hook claims.
 pub const MAX_ANSWERS: usize = 8;
 /// How long Stop waits before reading the session's status again, so a
@@ -46,6 +47,10 @@ pub const MAX_ANSWERS: usize = 8;
 const NUDGE_RECHECK: Duration = Duration::from_millis(500);
 
 const OVERFLOW_LINE: &str = "More answers are held: run agent-office take.";
+/// Stop's last line before any overflow line: the background wait exited
+/// when the answers were held, and the next stop won't remind the agent.
+const RESTART_WAIT_LINE: &str = "After acting on these, start `agent-office wait` in the \
+background again (run_in_background) before ending your turn.";
 
 #[derive(Args)]
 pub struct HookArgs {
@@ -196,6 +201,18 @@ async fn hook(name: HookName) -> Result<(), CliError> {
 /// session owns pages and has none, else end the turn. Only the final
 /// event is recorded.
 async fn stop(ctx: &Context, deadline: Instant) -> Result<(), CliError> {
+    let result = stop_or_fail(ctx, deadline).await;
+    if result.is_err() {
+        // Nothing was written, so the turn ends here. Record that, best
+        // effort, within the 3 s after the pre-write limit (9 s in all), so
+        // the turn doesn't read busy until the 30-minute rule.
+        let record = ctx.record("stop_idle", None);
+        let _ = tokio::time::timeout_at(deadline + ACK_LIMIT, record).await;
+    }
+    result
+}
+
+async fn stop_or_fail(ctx: &Context, deadline: Instant) -> Result<(), CliError> {
     let delivered = async {
         if let Err(e) = ctx.record("stop_delivered", None).await {
             warn(&e.report());
@@ -253,7 +270,8 @@ async fn deliver(
 ) -> Result<bool, CliError> {
     let gate = Gate::new();
     let render = |claimed: &[Claimed]| {
-        let (text, included) = delivery_text(claimed);
+        let tail = (name == HookName::Stop).then_some(RESTART_WAIT_LINE);
+        let (text, included) = delivery_text(claimed, claimed.len() >= MAX_ANSWERS, tail);
         let mut bytes = name.output(&text).to_string().into_bytes();
         bytes.push(b'\n');
         Rendered { bytes, included }
@@ -310,21 +328,27 @@ async fn deliver(
 }
 
 /// The delivery text for `claimed`, and the answers it shows, in claim
-/// order. It is at most `MAX_TEXT_CHARS` characters: a first line with the
-/// count, one JSON line per answer (as `take` prints it), and, if any
-/// answer is left out, a last line saying more are held. An answer whose
-/// line doesn't fit even alone is named by id on that last line.
-pub fn delivery_text(claimed: &[Claimed]) -> (String, Vec<AnswerId>) {
+/// order. It is at most `MAX_TEXT_UNITS` UTF-16 units: a first line with
+/// the count, one JSON line per answer (as `take` prints it), `tail` if
+/// given, and a last line saying more are held when any answer is left
+/// out or the claim was `full` (more may be waiting). An answer whose line
+/// doesn't fit even alone is named by id on that last line.
+pub fn delivery_text(
+    claimed: &[Claimed],
+    full: bool,
+    tail: Option<&str>,
+) -> (String, Vec<AnswerId>) {
     // An answer that can't be printed is left out, so it is released.
     let lines: Vec<(AnswerId, String)> = claimed
         .iter()
         .filter_map(|c| Some((c.id, answer_line(c)?)))
         .collect();
     let (fitting, oversized): (Vec<_>, Vec<_>) = lines.iter().partition(|(_, line)| {
-        first_line(1).chars().count() + 1 + line.chars().count() <= MAX_TEXT_CHARS
+        let tail = tail.map_or(0, |t| 1 + units(t));
+        units(&first_line(1)) + 1 + units(line) + tail <= MAX_TEXT_UNITS
     });
     let overflow = |left_out: bool| -> Option<String> {
-        if oversized.is_empty() && !left_out {
+        if oversized.is_empty() && !left_out && !full {
             return None;
         }
         let mut line = OVERFLOW_LINE.to_owned();
@@ -340,14 +364,20 @@ pub fn delivery_text(claimed: &[Claimed]) -> (String, Vec<AnswerId>) {
             parts.push(first_line(k));
             parts.extend(fitting[..k].iter().map(|(_, line)| line.clone()));
         }
+        parts.extend(tail.map(str::to_owned));
         parts.extend(overflow(k < fitting.len()));
         let text = parts.join("\n");
-        if text.chars().count() <= MAX_TEXT_CHARS {
+        if units(&text) <= MAX_TEXT_UNITS {
             return (text, fitting[..k].iter().map(|(id, _)| *id).collect());
         }
     }
     // Unreachable in practice: the overflow line alone always fits.
     (OVERFLOW_LINE.to_owned(), Vec::new())
+}
+
+/// A text's length as Claude Code counts it: UTF-16 code units.
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
 }
 
 fn first_line(n: usize) -> String {

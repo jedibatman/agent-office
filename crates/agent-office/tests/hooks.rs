@@ -18,6 +18,13 @@ const RUN_LIMIT: Duration = Duration::from_secs(20);
 const FIRST_LINE_ONE: &str =
     "agent-office: 1 answer(s) arrived. Each is separate; act on each id once.";
 const OVERFLOW: &str = "More answers are held: run agent-office take.";
+const STOP_RESTART_WAIT: &str = "After acting on these, start `agent-office wait` in the \
+     background again (run_in_background) before ending your turn.";
+
+/// A text's length as Claude Code counts it: UTF-16 code units.
+fn units(text: &str) -> usize {
+    text.encode_utf16().count()
+}
 
 /// What one run printed, and how long it took.
 struct Run {
@@ -422,7 +429,8 @@ fn hook_exits_0_when_ack_fails() {
 fn hook_and_take_race_delivers_each_answer_once() {
     let svc = Service::start();
     svc.publish("p1", SESSION);
-    let ids: Vec<String> = (0..8)
+    // Sixteen held and each side claims at most eight, so both get some.
+    let ids: Vec<String> = (0..16)
         .map(|i| svc.message("p1", &format!("c{i}")))
         .collect();
 
@@ -444,14 +452,15 @@ fn hook_and_take_race_delivers_each_answer_once() {
     assert_eq!(take.code, 0, "{}", take.err);
 
     let mut seen: HashMap<String, usize> = HashMap::new();
-    if !hook.out.is_empty() {
-        for line in answer_lines(&context(&hook, "PostToolUse")) {
-            *seen
-                .entry(line["id"].as_str().unwrap().to_owned())
-                .or_default() += 1;
-        }
+    let hook_lines = answer_lines(&context(&hook, "PostToolUse"));
+    let take_lines = answer_lines(&take.out);
+    assert!(!hook_lines.is_empty() && !take_lines.is_empty());
+    for line in hook_lines {
+        *seen
+            .entry(line["id"].as_str().unwrap().to_owned())
+            .or_default() += 1;
     }
-    for line in answer_lines(&take.out) {
+    for line in take_lines {
         *seen
             .entry(line["id"].as_str().unwrap().to_owned())
             .or_default() += 1;
@@ -460,7 +469,7 @@ fn hook_and_take_race_delivers_each_answer_once() {
         assert_eq!(seen.get(id), Some(&1), "{id}: {seen:?}");
         assert_eq!(status_of(&svc, id), "taken");
     }
-    assert_eq!(seen.len(), 8);
+    assert_eq!(seen.len(), 16);
 }
 
 #[test]
@@ -477,7 +486,7 @@ fn hook_caps_output_and_releases_rest() {
         &input(&svc, "PostToolUse", json!({})),
     );
     let text = context(&r, "PostToolUse");
-    assert!(text.chars().count() <= 9_000, "{}", text.chars().count());
+    assert!(units(&text) <= 9_000, "{}", units(&text));
     let delivered: Vec<String> = answer_lines(&text)
         .iter()
         .map(|l| l["id"].as_str().unwrap().to_owned())
@@ -519,7 +528,7 @@ fn hook_names_oversized_answer_and_releases_it() {
         &input(&svc, "PostToolUse", json!({})),
     );
     let text = context(&r, "PostToolUse");
-    assert!(text.chars().count() <= 9_000, "{}", text.chars().count());
+    assert!(units(&text) <= 9_000, "{}", units(&text));
     assert!(answer_lines(&text).is_empty(), "{text}");
     let last = text.lines().last().unwrap();
     assert!(last.starts_with(OVERFLOW), "{last}");
@@ -576,6 +585,8 @@ fn stop_blocks_with_held_answers() {
     let reason = v["reason"].as_str().unwrap();
     assert_eq!(reason.lines().next(), Some(FIRST_LINE_ONE));
     assert_eq!(answer_lines(reason)[0]["id"], id.as_str());
+    // The background wait exited when the answer was held: start it again.
+    assert_eq!(reason.lines().last(), Some(STOP_RESTART_WAIT));
     assert_eq!(status_of(&svc, &id), "taken");
     assert_eq!(session(&svc, SESSION)["turn"], "busy");
 }
@@ -736,5 +747,72 @@ fn stop_is_quiet_for_unknown_session() {
     assert_eq!(svc.get(&format!("/sessions/{SESSION}")).status, 404);
     let r = run(&svc, "stop", &input(&svc, "Stop", json!({})));
     assert_quiet(&r);
+    assert_eq!(session(&svc, SESSION)["turn"], "idle");
+}
+
+/// Characters outside the Basic Multilingual Plane are two UTF-16 units
+/// each, which is how Claude Code counts length.
+#[test]
+fn hook_caps_output_in_utf16_units() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let wide = "\u{1F600}".repeat(2_000);
+    let ids: Vec<String> = (0..4)
+        .map(|i| message_text(&svc, "p1", &format!("c{i}"), &wide))
+        .collect();
+    let r = run(
+        &svc,
+        "post-tool-use",
+        &input(&svc, "PostToolUse", json!({})),
+    );
+    let text = context(&r, "PostToolUse");
+    assert!(units(&text) <= 9_000, "{}", units(&text));
+    let delivered = answer_lines(&text).len();
+    assert!(delivered >= 1, "{text}");
+    assert_eq!(text.lines().last(), Some(OVERFLOW));
+    let held = ids
+        .iter()
+        .filter(|id| status_of(&svc, id) == "held")
+        .count();
+    assert_eq!(held, 4 - delivered);
+}
+
+/// A full claim may have left answers behind, so the text says so.
+#[test]
+fn hook_full_claim_says_more_may_be_held() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let ids: Vec<String> = (0..10)
+        .map(|i| svc.message("p1", &format!("c{i}")))
+        .collect();
+    let r = run(
+        &svc,
+        "post-tool-use",
+        &input(&svc, "PostToolUse", json!({})),
+    );
+    let text = context(&r, "PostToolUse");
+    assert_eq!(answer_lines(&text).len(), 8, "{text}");
+    assert_eq!(text.lines().last(), Some(OVERFLOW));
+    let held: Vec<&String> = ids
+        .iter()
+        .filter(|id| status_of(&svc, id) == "held")
+        .collect();
+    assert_eq!(held, [&ids[8], &ids[9]]);
+}
+
+/// A Stop that runs out of time before deciding still ends the turn.
+#[cfg(debug_assertions)]
+#[test]
+fn stop_records_idle_when_it_gives_up() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    svc.publish("p1", SESSION);
+    record(&svc, SESSION, "user_prompt_submit");
+    assert_eq!(session(&svc, SESSION)["turn"], "busy");
+    // Claim, status, 500 ms, status: the second status read crosses 6 s.
+    delay_requests(&svc, 2_400, None);
+    let r = run(&svc, "stop", &input(&svc, "Stop", json!({})));
+    assert_quiet(&r);
+    assert!(r.elapsed < Duration::from_secs(10), "took {:?}", r.elapsed);
+    delay_requests(&svc, 0, None);
     assert_eq!(session(&svc, SESSION)["turn"], "idle");
 }

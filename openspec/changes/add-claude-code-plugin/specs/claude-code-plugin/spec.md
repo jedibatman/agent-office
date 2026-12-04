@@ -81,7 +81,7 @@ A hook SHALL claim, write and flush its whole stdout, and only then ack. If the 
 - **THEN** every answer id appears exactly once across both outputs
 
 ### Requirement: Delivery Fits Claude Code's Limit
-The delivery text SHALL be at most 9,000 characters, under Claude Code's documented 10,000-character cap on hook context (the planner applies the same cap to Stop's `reason`, whose cap is undocumented). A hook SHALL claim at most 8 answers; answers that don't fit SHALL be released before the write, and the text SHALL end with the line `More answers are held: run agent-office take.` An answer that doesn't fit even alone SHALL be released and named by id on that line.
+The delivery text SHALL be at most 9,000 UTF-16 units, under Claude Code's 10,000-character cap on hook context (also applied to Stop's `reason`). A hook SHALL claim at most 8; answers that don't fit SHALL be released before the write. When any is left out or the claim is full, the text SHALL end with `More answers are held: run agent-office take.` An answer that doesn't fit even alone SHALL be released and named by id on that line.
 
 #### Scenario: Too many to fit (`hook_caps_output_and_releases_rest`)
 - **WHEN** eight answers of 3,000 characters each are held and `hook post-tool-use` runs
@@ -90,6 +90,14 @@ The delivery text SHALL be at most 9,000 characters, under Claude Code's documen
 #### Scenario: One answer too large (`hook_names_oversized_answer_and_releases_it`)
 - **WHEN** the only held answer's JSON line is longer than 9,000 characters
 - **THEN** the text names its id and says to run `agent-office take`, and the answer is still Held
+
+#### Scenario: Length counted as Claude Code counts it (`hook_caps_output_in_utf16_units`)
+- **WHEN** held answers are made of characters that take two UTF-16 units each
+- **THEN** the text is at most 9,000 UTF-16 units, and the answers left out are Held
+
+#### Scenario: Full claim (`hook_full_claim_says_more_may_be_held`)
+- **WHEN** ten small answers are held and `hook post-tool-use` runs
+- **THEN** eight are delivered, the last line says more are held, and two are still Held
 
 ### Requirement: SessionStart Registers Without Taking
 `hook session-start` SHALL record `session_start` (with stdin `source`) and take nothing. When the session owns pages or has answers held, it SHALL return `additionalContext` saying how many answers are held and that the agent should keep `agent-office wait` running in the background; otherwise it SHALL print nothing.
@@ -103,15 +111,19 @@ The delivery text SHALL be at most 9,000 characters, under Claude Code's documen
 - **THEN** stdout is empty and the session is registered
 
 ### Requirement: Stop Delivers or Ends the Turn
-`hook stop` SHALL record only its final event. If stdin `stop_hook_active` is true, it SHALL record `stop_idle` and print nothing. Otherwise it SHALL claim held answers; if any come back, it SHALL deliver them with `decision: "block"` and record `stop_delivered`. If none come back and no wait nudge applies, it SHALL record `stop_idle` and print nothing.
+`hook stop` SHALL record only its final event. If stdin `stop_hook_active` is true, it SHALL record `stop_idle` and print nothing. Otherwise it SHALL claim held answers; if any come back, it SHALL deliver them with `decision: "block"`, a line saying to start `agent-office wait` in the background again before ending the turn, and record `stop_delivered`. If none come back and no nudge applies, or it gives up, it SHALL record `stop_idle` and print nothing.
 
 #### Scenario: Held answers keep the turn going (`stop_blocks_with_held_answers`)
 - **WHEN** an answer is held and `hook stop` runs with `stop_hook_active: false`
-- **THEN** it prints `decision: "block"` with the answer in `reason`, the answer is Taken, and the turn is busy
+- **THEN** it prints `decision: "block"` with the answer in `reason` and a last line saying to start the background wait again, the answer is Taken, and the turn is busy
 
 #### Scenario: Never blocks twice in a row (`stop_does_not_block_twice`)
 - **WHEN** an answer is held and `hook stop` runs with `stop_hook_active: true`
 - **THEN** it prints nothing, the answer is still Held, and the turn is idle
+
+#### Scenario: Out of time (`stop_records_idle_when_it_gives_up`)
+- **WHEN** the session is busy and `hook stop` gives up at 6 s before writing
+- **THEN** it exits 0 with empty stdout within 10 s, and the turn is idle
 
 ### Requirement: Stop Nudges a Background Wait
 When `hook stop` claimed nothing and the session owns pages with no `wait` connected, it SHALL read the status again after 500 ms; if still none is connected, it SHALL block with a reason telling the agent to start `agent-office wait` in the background and then end its turn, and record `stop_delivered`.
