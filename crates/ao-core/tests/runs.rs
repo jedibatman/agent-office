@@ -728,3 +728,87 @@ fn lease_sweep_skips_answers_of_open_runs() {
     assert_eq!(h.store.expire_leases(late).unwrap(), 1);
     assert_eq!(h.status(listed), AnswerStatus::Held);
 }
+
+// ---------------------------------------------------------------------------
+// What Stop sets aside, and what a stopped run may still claim
+
+#[test]
+fn stop_sets_aside_answers_claimed_by_the_runs_hooks() {
+    const STOP: i64 = NOW + 60_000;
+    let h = Home::new();
+    let first = h.ready(SESSION_A, "p");
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!(ids(&opened), [first]);
+    // Mid-run, the run's own hook claims a new eligible answer and hasn't
+    // acked it yet; another it took and acked stays Taken.
+    let acked = h.answer("p", 1, NOW + 1_000, true);
+    let taken = h.store.claim(&sid(SESSION_A), 8, NOW + 1_000).unwrap();
+    assert_eq!(taken.len(), 1);
+    h.store
+        .ack(&[(taken[0].id, taken[0].token.clone())])
+        .unwrap();
+    let pending = h.answer("p", 1, NOW + 2_000, true);
+    let hooked = h.store.claim(&sid(SESSION_A), 8, NOW + 2_000).unwrap();
+    assert_eq!(hooked.iter().map(|c| c.id).collect::<Vec<_>>(), [pending]);
+
+    let result = h.store.stop_session(&sid(SESSION_A), STOP).unwrap();
+    assert_eq!(result.set_aside, 2);
+    for id in [first, pending] {
+        assert_eq!(h.status(id), AnswerStatus::SetAside, "{id}");
+        assert_eq!(h.reason(id).as_deref(), Some("stopped"));
+    }
+    assert_eq!(h.status(acked), AnswerStatus::Taken);
+}
+
+#[test]
+fn stop_sets_aside_answers_left_out_before_release() {
+    const STOP: i64 = NOW + 60_000;
+    let h = Home::new();
+    let given = h.ready(SESSION_A, "p");
+    let left_out = h.answer("p", 1, ON + 2_000, true);
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    assert_eq!(ids(&opened), [given, left_out]);
+    // The runner narrows the list; Stop lands before it releases the rest.
+    h.store.set_run_answers(&opened.run, &[given]).unwrap();
+    let result = h.store.stop_session(&sid(SESSION_A), STOP).unwrap();
+    assert_eq!(result.set_aside, 2);
+    assert_eq!(h.status(left_out), AnswerStatus::SetAside);
+    assert_eq!(h.reason(left_out).as_deref(), Some("stopped"));
+    // The runner's late release finds the claim gone.
+    let token = opened.claimed[1].token.clone();
+    let released = h.store.release(&[(left_out, token)]).unwrap();
+    assert!(released[0].1.is_err());
+    assert_eq!(h.status(left_out), AnswerStatus::SetAside);
+}
+
+#[test]
+fn stopped_run_claims_nothing_more() {
+    const STOP: i64 = NOW + 60_000;
+    let h = Home::new();
+    h.ready(SESSION_A, "p");
+    let opened = h.open(SESSION_A, NOW).unwrap();
+    let open = h.store.open_run_for(&sid(SESSION_A)).unwrap().unwrap();
+    assert!(!open.stopped);
+    h.store.stop_session(&sid(SESSION_A), STOP).unwrap();
+    let open = h.store.open_run_for(&sid(SESSION_A)).unwrap().unwrap();
+    assert_eq!(open.run, opened.run);
+    assert!(open.stopped);
+    assert!(h.store.open_runs().unwrap()[0].stopped);
+
+    // Made after the Stop, so eligible; the stopped run's process, still
+    // alive in the kill grace, must not take it.
+    let after = h.answer("p", 1, STOP + 1, true);
+    assert!(
+        h.store
+            .claim(&sid(SESSION_A), 8, STOP + 2)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(h.status(after), AnswerStatus::Held);
+
+    // Once the run closes, the answer may start the next one.
+    h.store
+        .close_run(&opened.run, None, RunOutcome::Stopped, STOP + 3)
+        .unwrap();
+    assert_eq!(h.candidates(), [SESSION_A]);
+}

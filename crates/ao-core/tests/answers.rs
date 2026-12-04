@@ -193,7 +193,9 @@ impl Home {
     fn open_run(&self, session: &str) {
         self.raw()
             .execute(
-                "INSERT INTO runs (id, session_id, started_ms) VALUES (?1, ?2, 1)",
+                // Started after any page Stop these tests make, so the run
+                // reads as not stopped.
+                "INSERT INTO runs (id, session_id, started_ms) VALUES (?1, ?2, 10000)",
                 params![ulid::Ulid::generate().to_string(), session],
             )
             .unwrap();

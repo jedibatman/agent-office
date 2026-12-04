@@ -50,10 +50,14 @@ export interface AnswerView {
   set_aside_reason: string | null
 }
 
-/** An open unattended run: its id and when it started. */
+/**
+ * An open unattended run: its id, when it started, and whether a Stop has
+ * landed on it (it is then waiting out the kill grace).
+ */
 export interface RunBrief {
   id: string
   started_ms: number
+  stopped: boolean
 }
 
 /**
@@ -85,10 +89,11 @@ export interface UnattendedReply {
   confirmed: boolean
 }
 
-/** `POST /api/pages/{id}/stop`: whether a run was open, and how many answers were set aside. */
+/** `POST /api/pages/{id}/stop`: whether a run was open, how many answers were set aside, and the stopped run. */
 export interface StopReply {
   stopped: boolean
   set_aside: number
+  run: string | null
 }
 
 /** What changed, as the event stream reports it. */

@@ -22,19 +22,19 @@ Loopback TCP SHALL serve `GET /api/settings`, returning `{unattended: {on, on_ms
 - **THEN** it is refused as other browser routes are, and the dialog is not run
 
 ### Requirement: Stop Route
-`POST /api/pages/{id}/stop` with `{}` SHALL stop the open run of the page's owner session and return `{stopped: true, set_aside}`; with no open run it SHALL return `{stopped: false, set_aside: 0}` and change nothing. An unknown page SHALL get 404 `not_found`.
+`POST /api/pages/{id}/stop` with `{}` SHALL stop the open run of the page's owner session and return `{stopped: true, set_aside, run}` with the run's id; with no open run it SHALL return `{stopped: false, set_aside: 0, run: null}` and change nothing. An unknown page SHALL get 404 `not_found`.
 
 #### Scenario: Stop over the browser API (`api_stop_ends_run_and_reports_set_aside`)
 - **WHEN** a run is open for a page's session with 2 answers and the browser posts `/api/pages/{id}/stop`
-- **THEN** the reply is `{stopped: true, set_aside: 2}`
+- **THEN** the reply is `{stopped: true, set_aside: 2, run}` with the run's id
 
 #### Scenario: Nothing to stop (`api_stop_without_run_changes_nothing`)
 - **WHEN** no run is open and the browser posts the stop route
-- **THEN** the reply is `{stopped: false, set_aside: 0}` and no page's `last_stop_ms` changed
+- **THEN** the reply is `{stopped: false, set_aside: 0, run: null}` and no page's `last_stop_ms` changed
 
 ### Requirement: Page Unattended Status
-`GET /api/pages/{id}` SHALL also return `unattended: {requested, setting_on, run}`, where `run` is `{id, started_ms}` for the owner session's open run, else null.
+`GET /api/pages/{id}` SHALL also return `unattended: {requested, setting_on, run}`, where `run` is `{id, started_ms, stopped}` for the owner session's open run, else null; `stopped` SHALL be true once a Stop has landed on the run (a page of the session has `last_stop_ms` at or after its start).
 
 #### Scenario: Status with a run (`api_page_reports_unattended_status`)
 - **WHEN** a requested page's session has an open run and the setting is on
-- **THEN** the reply has `unattended: {requested: true, setting_on: true, run: {id, started_ms}}`
+- **THEN** the reply has `unattended: {requested: true, setting_on: true, run: {id, started_ms, stopped: false}}`, and after a Stop on any of the session's pages, `stopped: true` until the run closes

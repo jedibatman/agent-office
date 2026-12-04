@@ -219,7 +219,7 @@ A run SHALL be ended after 15 minutes: SIGTERM to its process group, SIGKILL 5 s
 - **THEN** its process group is ended and the outcome is `timed-out`
 
 ### Requirement: Stop
-Stop SHALL be offered for a page while its owner session has an open run, and SHALL change nothing when none is open. It SHALL, in one transaction, set `last_stop_ms` to now on every page the session owns and set aside, with reason `stopped`, the run's claimed answers and every Held answer on the session's pages made at or before that moment; then SIGTERM the run's process group and SIGKILL it 5 s later. The run's outcome SHALL be `stopped`, and Stop SHALL NOT count toward the 3-failure cap.
+Stop SHALL be offered for a page while its owner session has an open run not yet stopped, and SHALL change nothing when none is open. It SHALL, in one transaction, set `last_stop_ms` to now on every page the session owns and set aside, with reason `stopped`, the run's claimed answers and every Held or Claimed answer on the session's pages made by then; then SIGTERM the run's group, SIGKILL 5 s later. The stopped run SHALL claim nothing more, end `stopped`, and not count toward the failure cap.
 
 #### Scenario: Stop ends the run (`stop_ends_the_run`)
 - **WHEN** a run's fake `claude` sleeps and Stop is pressed for one of the session's pages
@@ -232,6 +232,18 @@ Stop SHALL be offered for a page while its owner session has an open run, and SH
 #### Scenario: Held answers made before Stop (`stop_sets_aside_held_answers_made_before`)
 - **WHEN** the session has a Held answer on another of its pages, made before Stop
 - **THEN** it is SetAside with reason `stopped`, and every page the session owns has `last_stop_ms` set
+
+#### Scenario: Answers the run's hooks took (`stop_sets_aside_answers_claimed_by_the_runs_hooks`)
+- **WHEN** the run's own hook has claimed one answer without acking it, and taken and acked another, before Stop
+- **THEN** the claimed one is SetAside with reason `stopped`, and the acked one stays Taken
+
+#### Scenario: Answers left out before their release (`stop_sets_aside_answers_left_out_before_release`)
+- **WHEN** Stop lands after the runner narrowed the run's list but before it released the answers it left out
+- **THEN** those answers are SetAside with reason `stopped`, and the runner's late release changes nothing
+
+#### Scenario: A stopped run takes nothing more (`stopped_run_claims_nothing_more`)
+- **WHEN** an eligible answer is made after Stop while the stopped run is still open, and the run's hook claims
+- **THEN** the claim returns nothing, the answer stays Held, and it makes the session a candidate once the run closes
 
 ### Requirement: Runs Left Behind by a Restart
 At start, before closing open runs, the service SHALL end each open run's process group whose pid is alive and whose command line holds `--resume` and the session id. On SIGTERM or SIGINT the service SHALL SIGTERM every running group before it exits. Such runs close as `service-restarted` and do not count toward the failure cap.

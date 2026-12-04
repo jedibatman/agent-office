@@ -90,6 +90,22 @@ macro_rules! eligible_sql {
 }
 pub(crate) use eligible_sql;
 
+/// Whether run `r` was stopped: some page of its session has a Stop at
+/// or after the run's start. Stop doesn't close a run (the runner does,
+/// after the kill grace), so this marks an open run that is ending. Shared
+/// by the claim filter, which gives such a run nothing more, and by the
+/// open-run reads the page view uses.
+macro_rules! stopped_run_sql {
+    () => {
+        "EXISTS (SELECT 1 FROM pages sp
+                  WHERE sp.session_id = r.session_id AND sp.last_stop_ms >= r.started_ms)"
+    };
+}
+pub(crate) use stopped_run_sql;
+
+/// See [`stopped_run_sql`].
+pub const STOPPED_RUN_SQL: &str = stopped_run_sql!();
+
 /// True for an answer (the `answers` row) that no open run lists.
 macro_rules! not_in_open_run_sql {
     () => {
@@ -107,10 +123,12 @@ pub const ELIGIBLE_SQL: &str = eligible_sql!();
 /// lease until `?3`.
 ///
 /// While the session has an open run, only answers that pass
-/// [`ELIGIBLE_SQL`] are claimed. The filter sits inside the subquery, so
-/// filtered answers never use up the limit. The setting row is joined
-/// loosely: were it missing, the filter would fail closed and ordinary
-/// claims would go on.
+/// [`ELIGIBLE_SQL`] are claimed, and none at all once a Stop has landed on
+/// that run ([`STOPPED_RUN_SQL`]): its process may live on through the kill
+/// grace, and an answer made after the Stop is eligible. The filter sits
+/// inside the subquery, so filtered answers never use up the limit. The
+/// setting row is joined loosely: were it missing, the filter would fail
+/// closed and ordinary claims would go on.
 const CLAIM_SQL: &str = concat!(
     "
 UPDATE answers
@@ -122,6 +140,10 @@ UPDATE answers
          LEFT JOIN unattended_setting u ON u.id = 1
         WHERE a.status = 'held'
           AND p.session_id = ?1
+          AND NOT EXISTS (SELECT 1 FROM runs r
+                           WHERE r.session_id = ?1 AND r.ended_ms IS NULL AND ",
+    stopped_run_sql!(),
+    ")
           AND (NOT EXISTS (SELECT 1 FROM runs r
                             WHERE r.session_id = ?1 AND r.ended_ms IS NULL)
                OR ",

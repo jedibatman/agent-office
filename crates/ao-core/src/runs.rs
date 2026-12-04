@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::answers::{
     Claimed, Fenced, answer_id, answer_row, claim_in, eligible_sql, fenced_one, set_aside_one,
-    unreadable,
+    stopped_run_sql, unreadable,
 };
 use crate::error::Error;
 use crate::events::Event;
@@ -114,6 +114,9 @@ pub struct OpenRun {
     /// The run's process id, once spawned.
     pub pid: Option<u32>,
     pub started_ms: i64,
+    /// A Stop has landed on it (see [`STOPPED_RUN_SQL`]); it is waiting
+    /// out the kill grace.
+    pub stopped: bool,
 }
 
 /// What a Stop did: the open run it found, if any, and how many answers it
@@ -270,10 +273,11 @@ impl Store {
 
     /// Every open run, oldest first.
     pub fn open_runs(&self) -> Result<Vec<OpenRun>, Error> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, session_id, pid, started_ms FROM runs
-              WHERE ended_ms IS NULL ORDER BY started_ms, id",
-        )?;
+        let mut stmt = self.conn.prepare(concat!(
+            "SELECT r.id, r.session_id, r.pid, r.started_ms, ",
+            stopped_run_sql!(),
+            " FROM runs r WHERE r.ended_ms IS NULL ORDER BY r.started_ms, r.id"
+        ))?;
         let rows = stmt.query_map([], open_run_row)?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
@@ -283,8 +287,11 @@ impl Store {
         Ok(self
             .conn
             .query_row(
-                "SELECT id, session_id, pid, started_ms FROM runs
-                  WHERE session_id = ?1 AND ended_ms IS NULL",
+                concat!(
+                    "SELECT r.id, r.session_id, r.pid, r.started_ms, ",
+                    stopped_run_sql!(),
+                    " FROM runs r WHERE r.session_id = ?1 AND r.ended_ms IS NULL"
+                ),
                 [session.as_str()],
                 open_run_row,
             )
@@ -354,9 +361,13 @@ impl Store {
     /// Stops the session's open run, in one transaction: sets
     /// `last_stop_ms = now_ms` on every page it owns, and sets aside, with
     /// reason `stopped`, each Claimed answer listed on the run and each Held
-    /// answer on its pages made at or before `now_ms`, eligible or not. It
-    /// doesn't close the run; the runner does. With no open run it changes
-    /// nothing and returns `run: None`.
+    /// or Claimed answer on its pages made at or before `now_ms`, eligible
+    /// or not. The Claimed ones cover answers the run's own hooks took and
+    /// haven't acked, and answers the runner left out of its input and
+    /// hasn't released yet; answers already Taken stay Taken. From then
+    /// on the run claims nothing more (see [`STOPPED_RUN_SQL`]). It doesn't
+    /// close the run; the runner does. With no open run it changes nothing
+    /// and returns `run: None`.
     pub fn stop_session(&self, session: &SessionId, now_ms: i64) -> Result<StopResult, Error> {
         SessionId::parse(session.as_str())?;
         let tx = self.write_tx()?;
@@ -380,10 +391,12 @@ impl Store {
 
         // The run's own answers: only those it still has Claimed.
         let listed = read_answer_ids(&tx, &run)?.unwrap_or_default();
-        let held: Vec<AnswerId> = {
+        // Then every answer on its pages, made by now, not yet finished.
+        let waiting: Vec<AnswerId> = {
             let mut stmt = tx.prepare(
                 "SELECT a.id FROM answers a JOIN pages p ON p.id = a.page_id
-                  WHERE p.session_id = ?1 AND a.status = 'held' AND a.made_ms <= ?2
+                  WHERE p.session_id = ?1 AND a.status IN ('held', 'claimed')
+                    AND a.made_ms <= ?2
                   ORDER BY a.seq",
             )?;
             stmt.query_map(params![session.as_str(), now_ms], |r| r.get::<_, String>(0))?
@@ -391,13 +404,19 @@ impl Store {
                 .collect::<Result<_, Error>>()?
         };
         let mut set_aside = 0;
-        for (id, want) in listed
+        for (id, open) in listed
             .iter()
-            .map(|id| (id, AnswerStatus::Claimed))
-            .chain(held.iter().map(|id| (id, AnswerStatus::Held)))
+            .map(|id| (id, &[AnswerStatus::Claimed][..]))
+            .chain(
+                waiting
+                    .iter()
+                    .map(|id| (id, &[AnswerStatus::Held, AnswerStatus::Claimed][..])),
+            )
         {
+            // An answer already set aside here reads SetAside and is
+            // skipped, so none is counted twice.
             if let Some(row) = answer_row(&tx, id)?
-                && row.status == want
+                && open.contains(&row.status)
                 && set_aside_one(&tx, id, &row, STOPPED_REASON, now_ms)?.is_ok()
             {
                 set_aside += 1;
@@ -580,5 +599,6 @@ fn open_run_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<OpenRun> {
         session: SessionId(r.get(1)?),
         pid: r.get(2)?,
         started_ms: r.get(3)?,
+        stopped: r.get(4)?,
     })
 }

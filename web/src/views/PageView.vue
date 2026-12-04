@@ -352,8 +352,8 @@ function submit(): void {
 
 /**
  * Stops the open run of the page's owner session. The service sets aside
- * the run's answers and every Held one of the session made before the
- * Stop; the page is read again to show it.
+ * the answers the run started with and every unfinished one of the session
+ * made before the Stop; the page is read again to show it.
  */
 async function stopPageRun(): Promise<void> {
   const p = page.value
@@ -366,7 +366,7 @@ async function stopPageRun(): Promise<void> {
     const reply = await stopRun(pageId)
     if (disposed || id.value !== pageId) return
     const n = reply.set_aside
-    if (reply.stopped) stoppedRun.value = runId
+    if (reply.stopped) stoppedRun.value = reply.run ?? runId
     stopResult.value = reply.stopped
       ? `Stopped. ${n} ${n === 1 ? 'answer' : 'answers'} set aside.`
       : 'The run had already ended.'
@@ -428,7 +428,7 @@ async function deletePage(heldShown: number): Promise<void> {
   <article v-else class="page">
     <PageHeader :page="page" :mark="marks[HEADER]" @delete="openDelete" />
     <RunBanner
-      v-if="page.unattended.run && page.unattended.run.id !== stoppedRun"
+      v-if="page.unattended.run && !page.unattended.run.stopped && page.unattended.run.id !== stoppedRun"
       :key="page.unattended.run.id"
       :run="page.unattended.run"
       :busy="stopping"

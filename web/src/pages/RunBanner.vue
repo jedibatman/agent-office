@@ -4,7 +4,8 @@ import { clockTime } from '../text/format'
 import type { RunBrief } from '../types'
 
 // Shown while the page's owner session has an open unattended run that no
-// Stop has landed on. Stop asks first (the page view clears the last Stop's
+// Stop has landed on (the server marks such a run `stopped`, so a reload or
+// another tab doesn't bring it back during the kill grace). Stop asks first (the page view clears the last Stop's
 // problem then); confirming hands the request to the page view, which
 // shows the result after the banner has gone. Keyed by run, so a new run
 // starts with the confirm step closed.
@@ -46,7 +47,7 @@ async function cancel(): Promise<void> {
       @keydown.esc="cancel"
     >
       <p id="stop-run-ask">
-        Stop this run? The answers it was given, and any still waiting for this session, are set aside.
+        Stop this run? The answers it started with, and any still waiting for this session, are set aside.
       </p>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
       <div class="confirm-actions">

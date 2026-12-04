@@ -114,10 +114,13 @@ struct PageUnattended {
     run: Option<RunBrief>,
 }
 
+/// The owner session's open run. `stopped` once a Stop has landed on it:
+/// it is waiting out the kill grace, and the page offers no second Stop.
 #[derive(Serialize)]
 struct RunBrief {
     id: RunId,
     started_ms: i64,
+    stopped: bool,
 }
 
 /// The page, its answers, the setting and the owner's open run are read in
@@ -142,6 +145,7 @@ async fn get_page(
                 run: s.open_run_for(&page.session)?.map(|run| RunBrief {
                     id: run.run,
                     started_ms: run.started_ms,
+                    stopped: run.stopped,
                 }),
             };
             Ok((page, answers, unattended))
@@ -247,12 +251,13 @@ async fn delete_page(
 #[serde(deny_unknown_fields)]
 struct StopBody {}
 
-/// `{stopped, set_aside}`: whether a run was open, and how many answers
-/// the Stop set aside.
+/// `{stopped, set_aside, run}`: whether a run was open, how many answers
+/// the Stop set aside, and the stopped run's id (null with none).
 #[derive(Serialize)]
 struct Stopped {
     stopped: bool,
     set_aside: usize,
+    run: Option<RunId>,
 }
 
 /// Stop for the open run of the page's owner session, through the runner,
@@ -287,6 +292,7 @@ async fn stop(
     Ok(Json(Stopped {
         stopped: result.run.is_some(),
         set_aside: result.set_aside,
+        run: result.run,
     }))
 }
 

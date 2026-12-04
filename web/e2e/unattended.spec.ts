@@ -61,7 +61,7 @@ const CONFIRMING = 'Confirm in the dialog on your Mac'
 const NOT_ON = 'Not turned on'
 const MARK = 'Unattended reopen requested'
 const OFF_HINT = '(off in Settings)'
-const STOP_ASK = 'Stop this run? The answers it was given, and any still waiting for this session, are set aside.'
+const STOP_ASK = 'Stop this run? The answers it started with, and any still waiting for this session, are set aside.'
 
 const settingState = (page: Page) => page.locator('.setting-state')
 const settingResult = (page: Page) => page.locator('.setting-result')

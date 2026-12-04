@@ -54,7 +54,7 @@ Off by default. When it's on, the service can reopen a Claude Code session that 
 
 **Limits.** At most 8 answers per run, 2 runs at once, and one start per session every 5 minutes. A run is stopped after 15 minutes. An answer whose runs failed or ran out of time 3 times is set aside. Don't open a session in the app while its run is going: both would write to one transcript.
 
-**Stop.** While a run is going, its page shows a banner with a Stop button. Stop ends the run's processes and sets aside the answers it was given, along with every answer still waiting for that session that was made before the Stop. Answers made after it can start a new run.
+**Stop.** While a run is going, its page shows a banner with a Stop button. Stop ends the run's processes and sets aside the answers it started with and any still waiting for the session that were made before the Stop, including ones the run had picked up but not yet finished. Answers the run already finished stay finished. The stopped run takes nothing more, and answers made after the Stop can start a new run once it has ended.
 
 ### Removing a Paired Browser
 

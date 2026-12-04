@@ -1733,7 +1733,11 @@ fn api_stop_ends_run_and_reports_set_aside() {
     assert_eq!(reply.status, 422, "{}", reply.text());
     let reply = rig.post(&path, &json!({}));
     assert_eq!(reply.status, 200, "{}", reply.text());
-    assert_eq!(reply.json(), json!({"stopped": true, "set_aside": 2}));
+    let run = rig.runs()[0].0.clone();
+    assert_eq!(
+        reply.json(),
+        json!({"stopped": true, "set_aside": 2, "run": run})
+    );
     for id in [&a1, &a2] {
         assert_eq!(rig.status(id), ("set_aside".into(), Some("stopped".into())));
     }
@@ -1752,7 +1756,10 @@ fn api_stop_without_run_changes_nothing() {
     let held = rig.svc.person_message(&rig.token, "p", 1, "c1");
     let reply = rig.post("/api/pages/p/stop", &json!({}));
     assert_eq!(reply.status, 200, "{}", reply.text());
-    assert_eq!(reply.json(), json!({"stopped": false, "set_aside": 0}));
+    assert_eq!(
+        reply.json(),
+        json!({"stopped": false, "set_aside": 0, "run": null})
+    );
     assert_eq!(
         rig.last_stops(),
         vec![("p".to_owned(), None), ("q".to_owned(), None)]
@@ -1818,13 +1825,25 @@ fn api_page_reports_unattended_status() {
     assert_eq!(
         unattended("p"),
         json!({"requested": true, "setting_on": true,
-               "run": {"id": run, "started_ms": started_ms}})
+               "run": {"id": run, "started_ms": started_ms, "stopped": false}})
     );
     assert_eq!(
         unattended("q"),
         json!({"requested": false, "setting_on": true,
-               "run": {"id": run, "started_ms": started_ms}})
+               "run": {"id": run, "started_ms": started_ms, "stopped": false}})
     );
+
+    // Once a Stop lands, the run reads stopped while it waits out the kill
+    // grace, so a reload or another tab offers no second Stop.
+    let reply = rig.post("/api/pages/q/stop", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["run"], json!(run));
+    for page in ["p", "q"] {
+        assert_eq!(
+            unattended(page)["run"],
+            json!({"id": run, "started_ms": started_ms, "stopped": true})
+        );
+    }
 
     let reply = rig.svc.post("/test-hooks/close-run", &json!({"run": run}));
     assert_eq!(reply.status, 200, "{}", reply.body);
@@ -1847,7 +1866,8 @@ fn stop_ends_the_run() {
     let pressed = Instant::now();
     let reply = rig.post(&format!("/api/pages/{RUN_PAGE}/stop"), &json!({}));
     assert_eq!(reply.status, 200, "{}", reply.text());
-    assert_eq!(reply.json(), json!({"stopped": true, "set_aside": 1}));
+    assert_eq!(reply.json()["stopped"], json!(true));
+    assert_eq!(reply.json()["set_aside"], json!(1));
     wait_for(Duration::from_secs(6), "the run's group to end", || {
         (!group_alive(pgid)).then_some(())
     });
@@ -1977,7 +1997,8 @@ fn stop_before_spawn_never_starts_the_process() {
     let pressed = Instant::now();
     let reply = rig.post(&format!("/api/pages/{RUN_PAGE}/stop"), &json!({}));
     assert_eq!(reply.status, 200, "{}", reply.text());
-    assert_eq!(reply.json(), json!({"stopped": true, "set_aside": 1}));
+    assert_eq!(reply.json()["stopped"], json!(true));
+    assert_eq!(reply.json()["set_aside"], json!(1));
     assert_eq!(rig.wait_run_closed(), "stopped");
     // Past the spawn delay, with room to spare: still nothing started.
     let past = Duration::from_millis(4_500);
