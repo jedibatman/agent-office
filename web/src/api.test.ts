@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api, unpaired } from './api'
+import { ApiError, api, readSettings, setUnattended, stopRun, unpaired } from './api'
 
 function reply(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -70,5 +70,27 @@ describe('api', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(reply(200, {})))
     await api('GET', '/api/pages')
     expect(unpaired.value).toBe(false)
+  })
+
+  it('settings_and_stop_calls_send_their_bodies', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply(200, { unattended: { on: false, on_ms: null } }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await readSettings()).toEqual({ unattended: { on: false, on_ms: null } })
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/settings')
+    expect((fetchMock.mock.calls[0]?.[1] as RequestInit).method).toBe('GET')
+
+    fetchMock.mockResolvedValue(reply(200, { on: true, confirmed: true }))
+    expect(await setUnattended(true)).toEqual({ on: true, confirmed: true })
+    const [url, init] = fetchMock.mock.calls[1] as [string, RequestInit]
+    expect(url).toBe('/api/settings/unattended')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{"on":true}')
+
+    fetchMock.mockResolvedValue(reply(200, { stopped: true, set_aside: 2 }))
+    expect(await stopRun('a b')).toEqual({ stopped: true, set_aside: 2 })
+    const [stopUrl, stopInit] = fetchMock.mock.calls[2] as [string, RequestInit]
+    expect(stopUrl).toBe('/api/pages/a%20b/stop')
+    expect(stopInit.method).toBe('POST')
+    expect(stopInit.body).toBe('{}')
   })
 })

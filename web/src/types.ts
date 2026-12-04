@@ -50,10 +50,45 @@ export interface AnswerView {
   set_aside_reason: string | null
 }
 
+/** An open unattended run: its id and when it started. */
+export interface RunBrief {
+  id: string
+  started_ms: number
+}
+
+/**
+ * A page's unattended status: whether its current version asked for
+ * unattended reopen, whether the setting is on, and the open run of the
+ * page's owner session, if any.
+ */
+export interface PageUnattended {
+  requested: boolean
+  setting_on: boolean
+  run: RunBrief | null
+}
+
 /** `GET /api/pages/{id}`. `report_html` is present on report pages only. */
 export interface PageWithAnswers extends PageView {
   answers: AnswerView[]
+  unattended: PageUnattended
   report_html?: string
+}
+
+/** `GET /api/settings`. `on_ms` is when the setting was last turned on. */
+export interface Settings {
+  unattended: { on: boolean; on_ms: number | null }
+}
+
+/** `POST /api/settings/unattended`: the setting after the request, and whether it was carried out. */
+export interface UnattendedReply {
+  on: boolean
+  confirmed: boolean
+}
+
+/** `POST /api/pages/{id}/stop`: whether a run was open, and how many answers were set aside. */
+export interface StopReply {
+  stopped: boolean
+  set_aside: number
 }
 
 /** What changed, as the event stream reports it. */
@@ -61,6 +96,8 @@ export type Event =
   | { type: 'page_changed'; page: string; version: number; revision: number; session: string }
   | { type: 'answer_changed'; answer: string; page: string; session: string; status: AnswerStatus }
   | { type: 'page_deleted'; page: string; version: number; session: string }
+  | { type: 'run_changed'; session: string; run: string; open: boolean }
+  | { type: 'setting_changed'; unattended: boolean }
   | { type: 'resync' }
 
 /** An event and its position: the service's `boot` and a `seq` counting up from 1. */

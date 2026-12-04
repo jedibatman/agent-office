@@ -11,7 +11,16 @@ export function shortDate(ymd: string): string {
 export function shortTime(when: string | number): string {
   const d = new Date(when)
   if (Number.isNaN(d.getTime())) return String(when)
+  return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()} ${clock(d)}`
+}
+
+/** Epoch ms as the local time of day, `h:mm am`. */
+export function clockTime(ms: number): string {
+  return clock(new Date(ms))
+}
+
+function clock(d: Date): string {
   const hours = d.getHours()
   const minutes = String(d.getMinutes()).padStart(2, '0')
-  return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()} ${hours % 12 || 12}:${minutes} ${hours < 12 ? 'am' : 'pm'}`
+  return `${hours % 12 || 12}:${minutes} ${hours < 12 ? 'am' : 'pm'}`
 }

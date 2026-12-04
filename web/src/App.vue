@@ -16,6 +16,7 @@ const waitingCount = computed(() => listing.value?.waiting.length ?? 0)
       <nav class="nav">
         <RouterLink to="/">All Pages</RouterLink>
         <RouterLink to="/waiting">Waiting on You ({{ waitingCount }})</RouterLink>
+        <RouterLink to="/settings">Settings</RouterLink>
       </nav>
       <p v-if="!connected" class="offline" role="status">Reconnecting…</p>
     </header>

@@ -85,6 +85,7 @@ function page(id: string, version: number, seq: number, boot = 'b1'): PageWithAn
     created_ms: 0,
     unattended_requested_version: null,
     unattended_requested: false,
+    unattended: { requested: false, setting_on: false, run: null },
     boot,
     seq,
     answers: [],
@@ -333,6 +334,71 @@ describe('live catch-up', () => {
     stop()
     h.state('open')
     expect(opened).toBe(1)
+    h.scope.stop()
+  })
+
+  it('run_changed_for_owner_session_rereads_page', async () => {
+    const h = harness()
+    const view = h.scope.run(() => h.live.usePage(ref('p1')))!
+    await flush()
+    h.answer('/api/pages/p1', page('p1', 1, 1))
+    await flush()
+    expect(view.page.value?.session).toBe('s')
+    // Another session's run is not this page's.
+    h.send({ boot: 'b1', seq: 2, event: { type: 'run_changed', session: 'other', run: 'r1', open: true } })
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(0)
+    h.send({ boot: 'b1', seq: 3, event: { type: 'run_changed', session: 's', run: 'r2', open: true } })
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(1)
+    h.scope.stop()
+  })
+
+  it('setting_changed_rereads_page_and_settings', async () => {
+    const h = harness()
+    const view = h.scope.run(() => {
+      h.live.useListing()
+      return { page: h.live.usePage(ref('p1')), settings: h.live.useSettings() }
+    })!
+    await flush()
+    h.answer('/api/pages', listing(1))
+    h.answer('/api/pages/p1', page('p1', 1, 1))
+    h.answer('/api/settings', { unattended: { on: false, on_ms: null } })
+    await flush()
+    expect(view.settings.settings.value?.unattended.on).toBe(false)
+    h.send({ boot: 'b1', seq: 2, event: { type: 'setting_changed', unattended: true } })
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(1)
+    expect(h.count('/api/settings')).toBe(1)
+    // The page list shows neither runs nor the setting.
+    expect(h.count('/api/pages')).toBe(0)
+    h.answer('/api/settings', { unattended: { on: true, on_ms: 5 } })
+    await flush()
+    expect(view.settings.settings.value?.unattended.on).toBe(true)
+    // Page events don't concern the settings.
+    h.send({ boot: 'b1', seq: 3, event: changed('p2', 1) })
+    await flush()
+    expect(h.count('/api/settings')).toBe(0)
+    h.scope.stop()
+  })
+
+  it('settings_change_during_read_reads_again', async () => {
+    const h = harness()
+    const view = h.scope.run(() => h.live.useSettings())!
+    await flush()
+    // The settings carry no position: a change heard while the read is in
+    // flight may be missing from it, so it reads once more.
+    h.send({ boot: 'b1', seq: 7, event: { type: 'setting_changed', unattended: true } })
+    h.answer('/api/settings', { unattended: { on: false, on_ms: null } })
+    await flush()
+    expect(h.count('/api/settings')).toBe(1)
+    h.answer('/api/settings', { unattended: { on: true, on_ms: 9 } })
+    await flush()
+    expect(view.settings.value?.unattended.on).toBe(true)
+    // Read again on request (a refocus, say).
+    void view.reload()
+    await flush()
+    expect(h.count('/api/settings')).toBe(1)
     h.scope.stop()
   })
 })

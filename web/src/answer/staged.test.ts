@@ -46,6 +46,7 @@ function optionsPage(version: number, state: Record<string, unknown> = {}, creat
     created_ms: created,
     unattended_requested_version: null,
     unattended_requested: false,
+    unattended: { requested: false, setting_on: false, run: null },
     boot: 'b',
     seq: 1,
     answers: [],

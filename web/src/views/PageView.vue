@@ -19,7 +19,7 @@ import {
   stagedKey,
 } from '../answer/staged'
 import type { Marks, Staged } from '../answer/types'
-import { ApiError, api } from '../api'
+import { ApiError, api, stopRun } from '../api'
 import { usePage } from '../live'
 import Checks from '../pages/Checks.vue'
 import Decisions from '../pages/Decisions.vue'
@@ -29,6 +29,7 @@ import Options from '../pages/Options.vue'
 import PageHeader from '../pages/PageHeader.vue'
 import Plan from '../pages/Plan.vue'
 import ResultBox from '../pages/ResultBox.vue'
+import RunBanner from '../pages/RunBanner.vue'
 import Work from '../pages/Work.vue'
 import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
 import { HEADER } from '../pages/stage'
@@ -75,6 +76,12 @@ const confirming = ref(false)
 const deleting = ref(false)
 /** Why the last delete failed, other than a count that changed. */
 const deleteProblem = ref('')
+/** A Stop request is on its way. */
+const stopping = ref(false)
+/** Why the last Stop failed. */
+const stopProblem = ref('')
+/** What the last Stop did; shown after the run banner has gone. */
+const stopResult = ref('')
 
 /**
  * The client id of another tab's answer for this page and version, on its
@@ -108,6 +115,8 @@ watch(
     banner.value = ''
     confirming.value = false
     deleteProblem.value = ''
+    stopProblem.value = ''
+    stopResult.value = ''
     for (const item of outbox.value) follow(item)
   },
   { immediate: true },
@@ -236,6 +245,16 @@ function onStorage(e: StorageEvent): void {
   othersSending.value = undefined
 }
 const notSentYet = computed(() => outbox.value.some((i) => i.body.kind === 'answer' && i.state === 'waiting'))
+// A new run makes the last Stop's result old news.
+watch(
+  () => page.value?.unattended.run?.id,
+  (run) => {
+    if (run === undefined) return
+    stopResult.value = ''
+    stopProblem.value = ''
+  },
+)
+
 /** A newer version is known but not yet drawn. */
 const behind = computed(() => !!page.value && page.value.version < newestVersion.value)
 const canSubmit = computed(() => !!page.value && !closed.value && !behind.value && !answerPending.value)
@@ -324,6 +343,33 @@ function submit(): void {
   follow({ ...item, state: 'sending' })
 }
 
+/**
+ * Stops the open run of the page's owner session. The service sets aside
+ * the run's answers and every Held one of the session made before the
+ * Stop; the page is read again to show it.
+ */
+async function stopPageRun(): Promise<void> {
+  const p = page.value
+  if (!p || stopping.value) return
+  const pageId = p.id
+  stopping.value = true
+  stopProblem.value = ''
+  try {
+    const reply = await stopRun(pageId)
+    if (disposed || id.value !== pageId) return
+    const n = reply.set_aside
+    stopResult.value = reply.stopped
+      ? `Stopped. ${n} ${n === 1 ? 'answer' : 'answers'} set aside.`
+      : 'The run had already ended.'
+    await reload()
+  } catch (e) {
+    if (disposed || id.value !== pageId) return
+    stopProblem.value = `The run wasn't stopped (${e instanceof ApiError ? e.code : 'network'}).`
+  } finally {
+    stopping.value = false
+  }
+}
+
 function openDelete(): void {
   deleteProblem.value = ''
   confirming.value = true
@@ -368,6 +414,15 @@ async function deletePage(heldShown: number): Promise<void> {
   <p v-else-if="!page" class="muted">Loading…</p>
   <article v-else class="page">
     <PageHeader :page="page" :mark="marks[HEADER]" @delete="openDelete" />
+    <RunBanner
+      v-if="page.unattended.run"
+      :key="page.unattended.run.id"
+      :run="page.unattended.run"
+      :busy="stopping"
+      :problem="stopProblem"
+      @stop="stopPageRun"
+    />
+    <p v-if="stopResult" class="banner stop-result" role="status">{{ stopResult }}</p>
     <DeleteConfirm
       v-if="confirming"
       :page="page"

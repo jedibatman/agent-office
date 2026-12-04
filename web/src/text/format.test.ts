@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { shortDate, shortTime } from './format'
+import { clockTime, shortDate, shortTime } from './format'
 
 describe('format', () => {
   it('dates_are_m_d_yyyy', () => {
@@ -13,5 +13,12 @@ describe('format', () => {
     expect(shortTime(new Date(2026, 11, 3, 12, 0).getTime())).toBe('12/3/2026 12:00 pm')
     expect(shortTime(new Date(2026, 11, 3, 16, 10).toISOString())).toBe('12/3/2026 4:10 pm')
     expect(shortTime('not a time')).toBe('not a time')
+  })
+
+  it('clock_times_are_h_mm_am_pm', () => {
+    expect(clockTime(new Date(2026, 11, 3, 0, 5).getTime())).toBe('12:05 am')
+    expect(clockTime(new Date(2026, 11, 3, 9, 30).getTime())).toBe('9:30 am')
+    expect(clockTime(new Date(2026, 11, 3, 12, 0).getTime())).toBe('12:00 pm')
+    expect(clockTime(new Date(2026, 11, 3, 16, 10).getTime())).toBe('4:10 pm')
   })
 })

@@ -600,3 +600,36 @@ button:disabled {
 .comment-outbox .answer-text {
   flex: 1;
 }
+
+/* Unattended reopen: the page's mark, the run banner and Settings. */
+.unattended-mark {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+
+.run-banner {
+  border-color: var(--accent);
+}
+
+.run-row,
+.setting-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1rem;
+}
+
+.run-line {
+  flex: 1;
+  margin: 0;
+}
+
+.stop-confirm {
+  margin-top: 0.75rem;
+}
+
+.setting h2 {
+  margin: 0.25rem 0;
+  font-size: 1.1rem;
+}

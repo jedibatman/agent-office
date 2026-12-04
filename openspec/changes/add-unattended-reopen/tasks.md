@@ -81,10 +81,10 @@ Review tier: T2 (runs a helper per page title; install writes into the home).
 
 Review tier: T2 (security-relevant controls in the UI; text still never markup).
 
-- [ ] 8.1 Write the failing Playwright tests in new `web/e2e/unattended.spec.ts`, starting the service through `web/e2e/harness.ts` with the test hooks and the fake `claude` and `osascript` from groups 5 and 6: `settings_view_turns_unattended_on_and_off`, `settings_view_shows_not_turned_on`, `page_shows_unattended_mark_and_off_hint`, `run_banner_stop_ends_run`; run `pnpm --dir web exec playwright test unattended` and expect FAIL
-- [ ] 8.2 Add `web/src/views/Settings.vue` and its route in `web/src/router.ts` and header link in `web/src/App.vue`; the mark in `web/src/pages/PageHeader.vue`; `web/src/pages/RunBanner.vue` in `web/src/views/PageView.vue`; the calls in `web/src/api.ts`; `RunChanged` and `SettingChanged` handling in `web/src/live.ts`; all as in `design.md` D7. Verify `pnpm --dir web test` (including `no-html-sinks.test.ts`) and `pnpm --dir web exec playwright test` pass
-- [ ] 8.3 Run `pnpm --dir web build` and `cargo build`; expect PASS
-- [ ] 8.4 Commit "Add Settings, the unattended mark and the Stop banner"
+- [x] 8.1 Write the failing Playwright tests in new `web/e2e/unattended.spec.ts`, starting the service through `web/e2e/harness.ts` with the test hooks and the fake `claude` and `osascript` from groups 5 and 6: `settings_view_turns_unattended_on_and_off`, `settings_view_shows_not_turned_on`, `page_shows_unattended_mark_and_off_hint`, `run_banner_stop_ends_run`; run `pnpm --dir web exec playwright test unattended` and expect FAIL
+- [x] 8.2 Add `web/src/views/Settings.vue` and its route in `web/src/router.ts` and header link in `web/src/App.vue`; the mark in `web/src/pages/PageHeader.vue`; `web/src/pages/RunBanner.vue` in `web/src/views/PageView.vue`; the calls in `web/src/api.ts`; `RunChanged` and `SettingChanged` handling in `web/src/live.ts`; all as in `design.md` D7. Verify `pnpm --dir web test` (including `no-html-sinks.test.ts`) and `pnpm --dir web exec playwright test` pass
+- [x] 8.3 Run `pnpm --dir web build` and `cargo build`; expect PASS
+- [x] 8.4 Commit "Add Settings, the unattended mark and the Stop banner"
 
 ## 9. Skill and Docs
 
