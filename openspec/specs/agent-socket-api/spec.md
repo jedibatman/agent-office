@@ -36,7 +36,7 @@ The socket file SHALL be mode 0600, inside the home directory, which SHALL be mo
 - **THEN** the socket is mode 0600, the home is mode 0700, and `socket-token` and `service.json` are mode 0600
 
 ### Requirement: Socket Routes
-The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /pages`, `GET /pages/{id}`, `PATCH /pages/{id}/state?if_revision=`, `POST /answers`, `POST /answers/claim`, `/renew`, `/ack`, `/release`, `GET /answers/held?session=` (returns `{count, pages: [id]}`), `GET /events` (SSE of envelopes) and `GET /ping`.
+The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /pages`, `GET /pages/{id}`, `PATCH /pages/{id}/state?if_revision=`, `POST /answers`, `POST /answers/claim`, `/renew`, `/ack`, `/release`, `GET /answers/held?session=` (returns `{count, pages: [id]}`), `POST /pair-codes` (returns `{code, expires_ms}`, see `browser-access`), `GET /events` (SSE of envelopes) and `GET /ping`.
 
 #### Scenario: Publish then read (`publish_then_get_over_socket`)
 - **WHEN** an agent posts a page to `POST /pages` and then reads `GET /pages/{id}`
@@ -57,6 +57,10 @@ The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /
 #### Scenario: Claim, renew and ack (`claim_renew_ack_over_socket`)
 - **WHEN** a client claims with `{session, max}`, renews and then acks with the returned tokens
 - **THEN** the answers are Taken and the replies are `{done: [ids], lost: [{id, code}]}`
+
+#### Scenario: Pair code over the socket only (`pair_codes_route_is_socket_only`)
+- **WHEN** `POST /pair-codes` is called on the socket with the token, and `POST /pair-codes` is called on loopback TCP
+- **THEN** the socket returns `{code, expires_ms}` and TCP gets 404 `not_found`
 
 ### Requirement: Socket Submits Are Never Person-Made
 `POST /answers` on the socket SHALL always store the answer as not person-made, whatever the request says.
@@ -114,7 +118,7 @@ Logs SHALL contain ids and error codes only, never titles, data, or parser error
 - **THEN** the log gets `expired=n` or `pruned=n` at INFO, with no answer or page ids
 
 ### Requirement: Loopback Health Route
-TCP SHALL listen on `127.0.0.1` only and, in M1, serve only `GET /healthz`. `/healthz` and `/ping` SHALL be answered without the store thread.
+TCP SHALL listen on `127.0.0.1` only and serve `GET /healthz`, the browser routes under `/api/` (`browser-api`) and the app shell (`browser-access`), all behind the Host check. `/healthz` and `/ping` SHALL be answered without the store thread. `/healthz` SHALL need no cookie.
 
 #### Scenario: Health while the store is busy (`healthz_answers_while_store_is_busy`)
 - **WHEN** the store thread is held busy by a test hook
