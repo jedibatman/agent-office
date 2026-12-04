@@ -198,9 +198,10 @@ fn items(claimed: &[&Claimed]) -> Value {
 fn ack_detail(e: &CliError) -> String {
     match e {
         CliError::Refused(v) | CliError::Service(v) => v.to_string(),
-        CliError::Unreachable(detail) | CliError::Usage(detail) | CliError::Output(detail) => {
-            detail.clone()
-        }
+        CliError::Unreachable(detail)
+        | CliError::Usage(detail)
+        | CliError::Output(detail)
+        | CliError::Launch(detail) => detail.clone(),
     }
 }
 

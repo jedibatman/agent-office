@@ -1,0 +1,226 @@
+// Spawns `agent-office service run` on a temporary home with port 0 and
+// talks to it like an agent: over the owner-only socket with the token file
+// (pairing codes) and through the CLI (publishing). Builds nothing: run
+// `pnpm --dir web build` and `cargo build` first. `AO_BIN` picks another
+// binary, such as `target/release/agent-office`.
+
+import { type ChildProcess, spawn } from 'node:child_process'
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Page } from '@playwright/test'
+
+const REPO = fileURLToPath(new URL('../..', import.meta.url))
+const BIN = process.env.AO_BIN ? resolve(REPO, process.env.AO_BIN) : join(REPO, 'target/debug/agent-office')
+const READY_MS = 20_000
+/** The session the harness publishes as. */
+export const SESSION = 'e2e-session'
+
+export interface Service {
+  /** The temporary folder: holds the home, the log and scratch files. */
+  tmp: string
+  home: string
+  /** The TCP port the service first bound; restarts reuse it. */
+  port: number
+  origin: string
+  proc: ChildProcess
+}
+
+/** The environment for the service and the CLI: nothing from the owner's own setup. */
+function env(tmp: string, home: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = { ...process.env, AGENT_OFFICE_HOME: home, CLAUDE_CONFIG_DIR: join(tmp, 'config'), ...extra }
+  delete out.AGENT_OFFICE_TEST_HOOKS
+  delete out.CLAUDE_CODE_SESSION_ID
+  return out
+}
+
+function launch(tmp: string, home: string, port: number): ChildProcess {
+  const log = openSync(join(tmp, 'service.log'), 'a')
+  const proc = spawn(BIN, ['service', 'run'], {
+    env: env(tmp, home, { AGENT_OFFICE_PORT: String(port) }),
+    stdio: ['ignore', 'ignore', log],
+  })
+  closeSync(log)
+  return proc
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Waits until this start of the service has written `service.json` and answers on its socket. */
+async function ready(tmp: string, home: string, proc: ChildProcess): Promise<number> {
+  const deadline = Date.now() + READY_MS
+  for (;;) {
+    if (proc.exitCode !== null) {
+      throw new Error(`service exited early (${proc.exitCode}): ${readFileSync(join(tmp, 'service.log'), 'utf8')}`)
+    }
+    try {
+      const info = JSON.parse(readFileSync(join(home, 'service.json'), 'utf8')) as { port: number; pid: number }
+      if (info.pid === proc.pid) {
+        const ping = await socketRequest(home, 'GET', '/ping')
+        if (ping.status === 200) return info.port
+      }
+    } catch {
+      // Not written yet, or not answering yet.
+    }
+    if (Date.now() > deadline) throw new Error('service never became ready')
+    await sleep(20)
+  }
+}
+
+/** Starts a service on a new temporary home with port 0. */
+export async function startService(): Promise<Service> {
+  // A short folder under /tmp keeps the socket path under macOS's limit.
+  const tmp = mkdtempSync('/tmp/ao-e2e-')
+  const home = join(tmp, 'h')
+  const proc = launch(tmp, home, 0)
+  const port = await ready(tmp, home, proc)
+  return { tmp, home, port, origin: `http://127.0.0.1:${port}`, proc }
+}
+
+async function kill(proc: ChildProcess): Promise<void> {
+  if (proc.exitCode !== null || proc.signalCode !== null) return
+  const exited = new Promise((r) => proc.once('exit', r))
+  proc.kill('SIGKILL')
+  await exited
+}
+
+/** Stops the service and keeps its home, so `restart` can start it again. */
+export async function halt(svc: Service): Promise<void> {
+  await kill(svc.proc)
+}
+
+/** Stops the service (if it is running) and starts it again on the same home and the port it first bound. */
+export async function restart(svc: Service): Promise<void> {
+  await kill(svc.proc)
+  svc.proc = launch(svc.tmp, svc.home, svc.port)
+  await ready(svc.tmp, svc.home, svc.proc)
+}
+
+/** Stops the service and removes its temporary folder. */
+export async function stopService(svc: Service): Promise<void> {
+  await kill(svc.proc)
+  rmSync(svc.tmp, { recursive: true, force: true })
+}
+
+/** One request over the owner-only socket, with the token from the token file. */
+function socketRequest(home: string, method: string, path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
+  const token = readFileSync(join(home, 'socket-token'), 'utf8').trim()
+  const payload = body === undefined ? undefined : JSON.stringify(body)
+  return new Promise((done, fail) => {
+    const req = request(
+      {
+        socketPath: join(home, 'agent-office.sock'),
+        method,
+        path,
+        headers: {
+          Host: 'localhost',
+          'X-Agent-Office-Token': token,
+          ...(payload === undefined ? {} : { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }),
+        },
+      },
+      (res) => {
+        const chunks: Buffer[] = []
+        res.on('data', (c: Buffer) => chunks.push(c))
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8')
+          let parsed: unknown = text
+          try {
+            parsed = JSON.parse(text)
+          } catch {
+            // Not JSON; keep the text.
+          }
+          done({ status: res.statusCode ?? 0, body: parsed })
+        })
+      },
+    )
+    req.on('error', fail)
+    req.end(payload)
+  })
+}
+
+/**
+ * Pairs `page` the way `agent-office open` does, without a launcher: asks
+ * the socket for a code, opens `<path>#pair=<code>`, and waits for the
+ * pairing request to succeed. The code is never in a process's arguments.
+ */
+export async function pair(page: Page, svc: Service, path = '/'): Promise<void> {
+  const reply = await socketRequest(svc.home, 'POST', '/pair-codes', {})
+  const { code } = reply.body as { code: string }
+  if (reply.status !== 200 || typeof code !== 'string') throw new Error(`pair-codes failed: ${reply.status}`)
+  const paired = page.waitForResponse((r) => r.url() === `${svc.origin}/api/pair` && r.request().method() === 'POST', {
+    timeout: 10_000,
+  })
+  await page.goto(`${svc.origin}${path}#pair=${code}`)
+  const res = await paired
+  if (res.status() !== 204) throw new Error(`pairing failed: ${res.status()}`)
+}
+
+/** Runs the CLI against the service, as session `SESSION`'s agent would. */
+export function cli(svc: Service, ...args: string[]): Promise<{ code: number; stdout: string }> {
+  return new Promise((done, fail) => {
+    const proc = spawn(BIN, args, { cwd: svc.tmp, env: env(svc.tmp, svc.home), stdio: ['ignore', 'pipe', 'pipe'] })
+    let stdout = ''
+    let stderr = ''
+    proc.stdout.on('data', (c: Buffer) => (stdout += c.toString('utf8')))
+    proc.stderr.on('data', (c: Buffer) => (stderr += c.toString('utf8')))
+    proc.on('error', fail)
+    proc.on('close', (code) => {
+      if (code !== 0) process.stderr.write(`agent-office ${args[0]} exited ${code}: ${stderr}\n`)
+      done({ code: code ?? -1, stdout })
+    })
+  })
+}
+
+let scratch = 0
+
+/** Writes `value` as JSON to a new file in the service's temporary folder. */
+function jsonFile(svc: Service, name: string, value: unknown): string {
+  const file = join(svc.tmp, `${name}-${Date.now()}-${scratch++}.json`)
+  writeFileSync(file, JSON.stringify(value))
+  return file
+}
+
+/**
+ * Publishes a page as `SESSION` and returns its version; throws if the CLI
+ * fails. `state` seeds the live state, which the service uses only when the
+ * page is created.
+ */
+export async function publish(
+  svc: Service,
+  id: string,
+  type: string,
+  title: string,
+  data: unknown = {},
+  state?: unknown,
+): Promise<number> {
+  const args = ['publish', '--id', id, '--type', type, '--title', title, '--data', jsonFile(svc, id, data)]
+  if (state !== undefined) args.push('--state', jsonFile(svc, `${id}-state`, state))
+  const out = await cli(svc, ...args, '--session', SESSION)
+  if (out.code !== 0) throw new Error(`publish ${id} exited ${out.code}`)
+  return (JSON.parse(out.stdout) as { version: number }).version
+}
+
+/** Applies a JSON merge patch to a page's live state and returns the new revision. */
+export async function patchState(svc: Service, id: string, patch: unknown): Promise<number> {
+  const out = await cli(svc, 'state', id, '--patch', jsonFile(svc, `${id}-patch`, patch))
+  if (out.code !== 0) throw new Error(`state ${id} exited ${out.code}`)
+  return (JSON.parse(out.stdout) as { revision: number }).revision
+}
+
+/** One of M1's page fixtures in `crates/ao-core/tests/fixtures/`, read in place. */
+export interface Fixture {
+  type: string
+  title: string
+  data: Record<string, unknown>
+  state?: Record<string, unknown>
+}
+
+export function fixture(name: string): Fixture {
+  return JSON.parse(readFileSync(join(REPO, 'crates/ao-core/tests/fixtures', `${name}.json`), 'utf8')) as Fixture
+}
+
+/** Publishes a fixture under `id`, with its own title unless one is given. */
+export function publishFixture(svc: Service, id: string, f: Fixture, title = f.title): Promise<number> {
+  return publish(svc, id, f.type, title, f.data, f.state)
+}

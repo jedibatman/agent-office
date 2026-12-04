@@ -1,5 +1,5 @@
 //! The agent commands: `publish`, `state`, `answer`, `take`, `wait`,
-//! `answers` and `hook`; the `service` commands live in [`service`].
+//! `answers`, `open` and `hook`; the `service` commands live in [`service`].
 //!
 //! Every command writes JSON lines with snake_case fields on stdout and
 //! exits 0 on success, 1 on a service error (5xx), 2 on a usage error,
@@ -10,6 +10,7 @@
 pub mod answer;
 pub mod client;
 pub mod hook;
+pub mod open;
 pub mod publish;
 pub mod service;
 pub mod state;
@@ -45,6 +46,8 @@ pub enum AgentCommand {
     /// Run a Claude Code hook: record it and deliver held answers. Always
     /// exits 0.
     Hook(hook::HookArgs),
+    /// Open the browser UI, paired, at the page list or one page.
+    Open(open::OpenArgs),
 }
 
 /// Why a command failed, and so its exit code.
@@ -60,12 +63,14 @@ pub enum CliError {
     Unreachable(String),
     /// Exit 1: the output couldn't be written.
     Output(String),
+    /// Exit 1: the browser couldn't be opened.
+    Launch(String),
 }
 
 impl CliError {
     pub fn exit_code(&self) -> u8 {
         match self {
-            CliError::Service(_) | CliError::Output(_) => 1,
+            CliError::Service(_) | CliError::Output(_) | CliError::Launch(_) => 1,
             CliError::Usage(_) => 2,
             CliError::Refused(_) => 3,
             CliError::Unreachable(_) => 4,
@@ -81,6 +86,9 @@ impl CliError {
                 json!({"code": "unreachable", "detail": detail}).to_string()
             }
             CliError::Output(detail) => json!({"code": "output", "detail": detail}).to_string(),
+            CliError::Launch(detail) => {
+                json!({"code": "launch_failed", "detail": detail}).to_string()
+            }
         }
     }
 }
@@ -164,6 +172,7 @@ async fn dispatch(command: AgentCommand) -> Result<(), CliError> {
         AgentCommand::Wait(args) => wait::run(args, &client).await,
         AgentCommand::Answers(args) => answer::run_answers(args, &client).await,
         AgentCommand::Hook(_) => unreachable!("`run` sends hooks to `hook::run`"),
+        AgentCommand::Open(args) => open::run(args, &client, &home).await,
     }
 }
 

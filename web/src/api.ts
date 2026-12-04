@@ -1,0 +1,56 @@
+// The one way the UI calls the service's `/api`.
+
+import { ref } from 'vue'
+import type { ErrorBody } from './types'
+
+/** A refusal or failure: the HTTP status (0 for a network error) and the service's code. */
+export class ApiError extends Error {
+  readonly status: number
+  readonly code: string
+
+  constructor(status: number, code: string, detail: string) {
+    super(detail)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
+
+/** Set by any 401 from the API, cleared by any success: the browser needs pairing. */
+export const unpaired = ref(false)
+
+/** The header every `/api` request carries. */
+export const HEADERS = { 'X-Agent-Office': '1' } as const
+
+function isErrorBody(value: unknown): value is ErrorBody {
+  const v = value as Partial<ErrorBody> | null
+  return typeof v === 'object' && v !== null && typeof v.code === 'string' && typeof v.detail === 'string'
+}
+
+/**
+ * Calls the API with the custom header and same-origin cookies. Resolves to
+ * the JSON reply (undefined for 204); rejects with an `ApiError`.
+ */
+export async function api<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = { ...HEADERS }
+  const init: RequestInit = { method, headers, credentials: 'same-origin' }
+  if (body !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    init.body = JSON.stringify(body)
+  }
+  let res: Response
+  try {
+    res = await fetch(path, init)
+  } catch (e) {
+    throw new ApiError(0, 'network', e instanceof Error ? e.message : 'network error')
+  }
+  if (res.status === 401) unpaired.value = true
+  if (!res.ok) {
+    const parsed: unknown = await res.json().catch(() => undefined)
+    if (isErrorBody(parsed)) throw new ApiError(res.status, parsed.code, parsed.detail)
+    throw new ApiError(res.status, `http_${res.status}`, res.statusText || `HTTP ${res.status}`)
+  }
+  unpaired.value = false
+  if (res.status === 204) return undefined as T
+  return (await res.json()) as T
+}
