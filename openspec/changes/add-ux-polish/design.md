@@ -109,6 +109,11 @@ All eleven recommended picks were chosen, with no notes:
 
 Fixed by the owner's interview, not a choice: nothing an agent does moves the screen.
 
+Two more, asked on the plan page (12/4/2026), both recommended picks:
+
+12. **Waiting on You on the list page:** keep the section above All Pages, with the new rows; waiting pages show in both.
+13. **Toast and M4's macOS notification:** both appear, with no extra wiring.
+
 ### D2. Store (Task Group 1)
 
 ```rust
@@ -215,7 +220,9 @@ A hands-on check against the installed service with the owner's yes for machine 
 
 ## Open Questions
 
-None. The eleven decisions were answered on 12/4/2026 (D1).
+None. The thirteen decisions were answered on 12/4/2026 (D1).
+
+**Plan approval:** the owner approved version p1 of the plan page on 12/4/2026, with no note. That approval covers implementing this change after M4 merges and archiving it on the branch once the branch review is clean. Pushing, opening or merging a PR, and reinstalling the service each need their own yes.
 
 ## Review Record
 
