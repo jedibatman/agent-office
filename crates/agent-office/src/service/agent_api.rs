@@ -98,6 +98,16 @@ impl ApiError {
         self.page = Some(page.clone());
         self
     }
+
+    /// Names the whole body in a shape error, rather than the field, for a
+    /// route whose body is one field: a missing field and an unknown one
+    /// then read the same.
+    pub(crate) fn whole_body(mut self) -> Self {
+        if let Error::InvalidData { path } = &mut self.error {
+            *path = "body".into();
+        }
+        self
+    }
 }
 
 impl IntoResponse for ApiError {

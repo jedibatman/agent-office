@@ -6,6 +6,8 @@
 //! - `GET /api/pages/{id}`: the page view, its answers and, for a report,
 //!   `report_html`.
 //! - `POST /api/pages/{id}/answers`: a submit, always person-made.
+//! - `DELETE /api/pages/{id}`: a delete as the person, discarding the Held
+//!   answers only when the count shown still matches.
 //! - `GET /api/events`: the event stream, as on the socket.
 //!
 //! Errors and logs follow the socket's rules: `{code, detail}` and M1's
@@ -14,7 +16,9 @@
 use std::convert::Infallible;
 
 use ao_core::SubmitInput;
-use ao_core::model::{AnswerKind, AnswerView, PageId, PageType, PageView, Snapshot};
+use ao_core::model::{
+    AnswerKind, AnswerView, DeleteBy, Deleted, PageId, PageType, PageView, Snapshot,
+};
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{Path, State};
@@ -35,7 +39,7 @@ use super::agent_api::{
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/pages", get(list_pages))
-        .route("/pages/{id}", get(get_page))
+        .route("/pages/{id}", get(get_page).delete(delete_page))
         .route("/pages/{id}/answers", post(submit))
         .route("/events", get(events))
 }
@@ -157,6 +161,44 @@ async fn submit(
         .await
         .map(|id| Json(Submitted { id }))
         .map_err(|e| ApiError::new(ROUTE, e).on(&page))
+}
+
+/// The body of `DELETE /api/pages/{id}`: how many Held answers the confirm
+/// step showed. Required, so a delete can't discard answers it never
+/// counted.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DeleteBody {
+    held_shown: u32,
+}
+
+/// A delete as the person: any page, a work page included. The store
+/// refuses while an answer is Claimed, or when `held_shown` is not the
+/// number of Held answers, which it then discards with the page.
+async fn delete_page(
+    State(app): State<AppState>,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<Deleted> {
+    const ROUTE: &str = "api_delete_page";
+    let id = path_page_id(ROUTE, path)?;
+    let req: DeleteBody = parse_body(ROUTE, body).map_err(|e| e.whole_body().on(&id))?;
+    let by = DeleteBy::Person {
+        held_shown: req.held_shown,
+    };
+    let key = id.clone();
+    let deleted = app
+        .store
+        .call(move |s| s.delete_page(&key, by))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
+    tracing::info!(
+        route = ROUTE,
+        page = id.as_str(),
+        discarded = deleted.discarded,
+        "page deleted"
+    );
+    Ok(Json(deleted))
 }
 
 /// `GET /api/events`: the socket's event stream, unchanged.

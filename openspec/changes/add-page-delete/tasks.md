@@ -34,10 +34,10 @@ Review tier: T2 (a new authenticated route and CLI command that remove data).
 
 Review tier: T3 (a browser route that discards your undelivered answers; reachable only through the browser-access guards).
 
-- [ ] 3.1 Write the failing tests in `crates/agent-office/tests/browser_api.rs`: `api_delete_page_as_person`, `api_delete_with_stale_held_count_is_409`, `api_delete_needs_cookie_header_and_origin`, `api_delete_logs_ids_and_discard_count`; extend `unknown_api_route_is_404_after_auth` so `DELETE /api/pages` (no id) is still 404 `not_found`. Run `cargo test -p agent-office --test browser_api` and expect FAIL
-- [ ] 3.2 Add `DELETE /api/pages/{id}` and its success log line to `crates/agent-office/src/service/browser_api.rs` per `design.md` D4 and Global Constraints; verify `cargo test -p agent-office --test browser_api` passes
-- [ ] 3.3 Run clippy and fmt as in 1.3; expect PASS
-- [ ] 3.4 Commit "Add the browser delete route"
+- [x] 3.1 Write the failing tests in `crates/agent-office/tests/browser_api.rs`: `api_delete_page_as_person`, `api_delete_with_stale_held_count_is_409`, `api_delete_needs_cookie_header_and_origin`, `api_delete_logs_ids_and_discard_count`; extend `unknown_api_route_is_404_after_auth` so `DELETE /api/pages` (no id) is still 404 `not_found`. Run `cargo test -p agent-office --test browser_api` and expect FAIL
+- [x] 3.2 Add `DELETE /api/pages/{id}` and its success log line to `crates/agent-office/src/service/browser_api.rs` per `design.md` D4 and Global Constraints; verify `cargo test -p agent-office --test browser_api` passes
+- [x] 3.3 Run clippy and fmt as in 1.3; expect PASS
+- [x] 3.4 Commit "Add the browser delete route"
 
 ## 4. Delete in the Browser
 
