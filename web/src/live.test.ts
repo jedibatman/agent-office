@@ -249,6 +249,30 @@ describe('live catch-up', () => {
     expect(h.count('/api/pages/p1')).toBe(0)
   })
 
+  it('failed_read_keeps_buffered_change', async () => {
+    const h = harness()
+    const view = h.scope.run(() => h.live.usePage(ref('p1')))!
+    await flush()
+    // The page is published while the first read is in flight, and that read
+    // was taken just before: 404. The change it missed is read at once.
+    h.send({ boot: 'b1', seq: 1, event: changed('p1', 1) })
+    h.fail('/api/pages/p1', new ApiError(404, 'not_found', 'gone'))
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(1)
+    h.answer('/api/pages/p1', page('p1', 1, 1))
+    await flush()
+    expect(view.page.value?.version).toBe(1)
+    expect(view.error.value).toBeUndefined()
+    // Another page's change, buffered the same way, reads nothing.
+    h.send({ boot: 'b1', seq: 2, event: changed('p1', 2) })
+    await flush()
+    h.send({ boot: 'b1', seq: 3, event: changed('p2', 1) })
+    h.fail('/api/pages/p1', new ApiError(403, 'forbidden', 'no'))
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(0)
+    h.scope.stop()
+  })
+
   it('pairing_rereads_every_view', async () => {
     const h = harness()
     h.scope.run(() => {

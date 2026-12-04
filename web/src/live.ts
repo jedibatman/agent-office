@@ -99,7 +99,10 @@ class Tracker<T extends Positioned> implements Tracked {
           if (this.closed) return
           const err = asApiError(error)
           this.opts.onError(err)
-          again = this.again
+          // A change that came in during the failed read is still unread, so
+          // it reads again (a 404 just before the page was published, say).
+          const known = this.value
+          again = this.again || this.buffered.some((e) => (known ? this.newer(e, known) : this.opts.relevant(e.event)))
           // The service was unreachable or failed: what changed is still unread.
           if (!again && (err.status === 0 || err.status >= 500)) this.scheduleRetry()
         }
