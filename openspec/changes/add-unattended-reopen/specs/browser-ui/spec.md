@@ -21,7 +21,7 @@ A page whose current version requested unattended reopen SHALL show "Unattended 
 - **THEN** the mark shows with the hint, then without it, with no reload
 
 ### Requirement: Run Banner and Stop
-While the page's owner session has an open run, the page SHALL show "Running unattended since <time>" and a Stop button. Stop SHALL ask for confirmation ("Stop this run? The answers it was given, and any still waiting for this session, are set aside.") and then show "Stopped. <n> answers set aside." The banner SHALL appear and disappear live.
+While the page's owner session has an open run, the page SHALL show "Running unattended since <time>" and a Stop button. Stop SHALL ask for confirmation ("Stop this run? The answers it was given, and any still waiting for this session, are set aside.") and then show "Stopped. <n> answers set aside." ("answer" when <n> is 1). Once a Stop lands, that run's banner SHALL not show again. The banner SHALL appear and disappear live.
 
 #### Scenario: Stop from the page (`run_banner_stop_ends_run`)
 - **WHEN** a fake `claude` run is open for the page's session and you press Stop, then Stop Run

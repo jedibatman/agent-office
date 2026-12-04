@@ -3,18 +3,20 @@ import { nextTick, ref } from 'vue'
 import { clockTime } from '../text/format'
 import type { RunBrief } from '../types'
 
-// Shown while the page's owner session has an open unattended run. Stop
-// asks first; confirming hands the request to the page view, which shows
-// the result after the banner has gone. Keyed by run, so a new run starts
-// with the confirm step closed.
+// Shown while the page's owner session has an open unattended run that no
+// Stop has landed on. Stop asks first (the page view clears the last Stop's
+// problem then); confirming hands the request to the page view, which
+// shows the result after the banner has gone. Keyed by run, so a new run
+// starts with the confirm step closed.
 defineProps<{ run: RunBrief; busy: boolean; problem: string }>()
-const emit = defineEmits<{ stop: [] }>()
+const emit = defineEmits<{ stop: []; confirming: [] }>()
 
 const confirming = ref(false)
 const region = ref<HTMLElement>()
 const stopButton = ref<HTMLButtonElement>()
 
 async function open(): Promise<void> {
+  emit('confirming')
   confirming.value = true
   await nextTick()
   region.value?.focus()

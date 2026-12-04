@@ -35,7 +35,9 @@ test.beforeEach(async () => {
         AGENT_OFFICE_RUN_SETTLE_MS: '100',
         AGENT_OFFICE_RUN_GAP_MS: '2000',
         AGENT_OFFICE_RUN_CAP_MS: '60000',
-        AGENT_OFFICE_RUN_GRACE_MS: '500',
+        // Long enough that a run stopped from the page is still open, its
+        // process ignoring SIGTERM, while the page reads again after Stop.
+        AGENT_OFFICE_RUN_GRACE_MS: '3000',
         AGENT_OFFICE_RUN_RENEW_MS: '1000',
         CLAUDE_PROJECT_DIR: '',
       }
@@ -173,6 +175,20 @@ test('settings_view_shows_not_turned_on', async ({ page }) => {
   expect(dialogCount()).toBe(1)
 })
 
+test('settings_view_rereads_on_refocus', async ({ page }) => {
+  // The event stream never opens, so only a refocus can bring the change in.
+  await page.route('**/api/events', () => {
+    // Held: never answered.
+  })
+  await pair(page, svc, '/settings')
+  await expect(settingState(page)).toHaveText('Off')
+  expect((await socket(svc, 'POST', '/test-hooks/set-unattended', { on: true })).status).toBe(200)
+  await page.waitForTimeout(300)
+  await expect(settingState(page)).toHaveText('Off')
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+  await expect(settingState(page)).toHaveText('On')
+})
+
 test('page_shows_unattended_mark_and_off_hint', async ({ page, context }) => {
   const asked = await cli(
     svc,
@@ -239,8 +255,6 @@ async function hookedSession(): Promise<void> {
   })
   expect(hook.status).toBe(204)
   expect((await socket(svc, 'POST', '/test-hooks/set-unattended', { on: true })).status).toBe(200)
-  // Answers count only when made after the setting's on time.
-  await new Promise((r) => setTimeout(r, 5))
   const published = await socket(svc, 'POST', '/pages', {
     id: 'run-page',
     page_type: 'checks',
@@ -256,7 +270,8 @@ async function hookedSession(): Promise<void> {
 
 test('run_banner_stop_ends_run', async ({ page }) => {
   await hookedSession()
-  writeFileSync(join(svc.tmp, 'fake/mode'), 'sleep 60')
+  // The run ignores SIGTERM: it closes only at the SIGKILL after the grace.
+  writeFileSync(join(svc.tmp, 'fake/mode'), 'stubborn 60')
   await pair(page, svc, '/pages/run-page')
   await expect(pageHead(page)).toContainText(MARK)
   await expect(banner(page)).toHaveCount(0)
@@ -288,10 +303,32 @@ test('run_banner_stop_ends_run', async ({ page }) => {
   await expect(stopStep(page)).toHaveCount(0)
   await expect(banner(page)).toBeVisible()
 
+  // Notes any moment the banner shows alongside the Stop's result.
+  await page.evaluate(() => {
+    const w = window as unknown as { __aoBannerAfterStop: boolean }
+    w.__aoBannerAfterStop = false
+    new MutationObserver(() => {
+      if (document.querySelector('.stop-result') && document.querySelector('.run-banner')) w.__aoBannerAfterStop = true
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  const bannerAfterStop = () =>
+    page.evaluate(() => (window as unknown as { __aoBannerAfterStop: boolean }).__aoBannerAfterStop)
+
   await button(page, 'Stop').click()
   await stopStep(page).getByRole('button', { name: 'Stop Run', exact: true }).click()
-  await expect(page.locator('.stop-result')).toHaveText('Stopped. 1 answer set aside.')
-  await expect(banner(page)).toHaveCount(0)
+  const result = page.locator('.stop-result')
+  await expect(result).toHaveText('Stopped. 1 answer set aside.')
+  // The run is still open (its group waits for the SIGKILL), yet its banner
+  // and Stop button are gone and never come back.
+  expect(groupAlive(pgid)).toBe(true)
+  expect(await bannerAfterStop()).toBe(false)
+  expect(await banner(page).count()).toBe(0)
+  await expect(result).toBeFocused()
   await expect(page.getByText('Set Aside: stopped')).toBeVisible()
-  await expect.poll(() => groupAlive(pgid), { timeout: 6_000 }).toBe(false)
+  await expect.poll(() => groupAlive(pgid), { timeout: 8_000 }).toBe(false)
+  await page.waitForTimeout(500)
+  await expect(button(page, 'Stop')).toHaveCount(0)
+  await expect(banner(page)).toHaveCount(0)
+  expect(await bannerAfterStop()).toBe(false)
+  await expect(result).toHaveText('Stopped. 1 answer set aside.')
 })

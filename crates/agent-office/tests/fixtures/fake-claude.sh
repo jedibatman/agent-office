@@ -7,6 +7,8 @@
 #   exit0        exit 0
 #   exit1        exit 1
 #   sleep <s>    sleep <s> seconds, then exit 0
+#   stubborn <s> as sleep, but the group ignores SIGTERM, so only the
+#                SIGKILL after the grace ends it
 #   hooks <s>    every 10 s for <s> seconds, run `agent-office hook
 #                user-prompt-submit` and `agent-office hook stop` with the
 #                session's stdin JSON, saving their stdout; then exit 0
@@ -35,6 +37,12 @@ case "$mode" in
     exit1) exit 1 ;;
     "sleep "*)
         sleep "${mode#sleep }"
+        exit 0
+        ;;
+    "stubborn "*)
+        # An ignored signal stays ignored in the child `sleep` too.
+        trap '' TERM
+        sleep "${mode#stubborn }"
         exit 0
         ;;
     "hooks "*)

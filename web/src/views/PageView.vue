@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ulid } from 'ulid'
-import { type Component, computed, onScopeDispose, ref, toRaw, watch } from 'vue'
+import { type Component, computed, nextTick, onScopeDispose, ref, toRaw, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AnswerList from '../answer/AnswerList.vue'
 import MessageBox from '../answer/MessageBox.vue'
@@ -82,6 +82,12 @@ const stopping = ref(false)
 const stopProblem = ref('')
 /** What the last Stop did; shown after the run banner has gone. */
 const stopResult = ref('')
+const stopResultLine = ref<HTMLElement>()
+/**
+ * The run a Stop has landed on. It stays open until its process exits (up
+ * to the kill grace later), but its banner is done: no second Stop.
+ */
+const stoppedRun = ref<string>()
 
 /**
  * The client id of another tab's answer for this page and version, on its
@@ -117,6 +123,7 @@ watch(
     deleteProblem.value = ''
     stopProblem.value = ''
     stopResult.value = ''
+    stoppedRun.value = undefined
     for (const item of outbox.value) follow(item)
   },
   { immediate: true },
@@ -352,16 +359,22 @@ async function stopPageRun(): Promise<void> {
   const p = page.value
   if (!p || stopping.value) return
   const pageId = p.id
+  const runId = p.unattended.run?.id
   stopping.value = true
   stopProblem.value = ''
   try {
     const reply = await stopRun(pageId)
     if (disposed || id.value !== pageId) return
     const n = reply.set_aside
+    if (reply.stopped) stoppedRun.value = runId
     stopResult.value = reply.stopped
       ? `Stopped. ${n} ${n === 1 ? 'answer' : 'answers'} set aside.`
       : 'The run had already ended.'
     await reload()
+    if (disposed || id.value !== pageId) return
+    // The banner, and the button that had focus, are gone: focus the result.
+    await nextTick()
+    stopResultLine.value?.focus()
   } catch (e) {
     if (disposed || id.value !== pageId) return
     stopProblem.value = `The run wasn't stopped (${e instanceof ApiError ? e.code : 'network'}).`
@@ -415,14 +428,15 @@ async function deletePage(heldShown: number): Promise<void> {
   <article v-else class="page">
     <PageHeader :page="page" :mark="marks[HEADER]" @delete="openDelete" />
     <RunBanner
-      v-if="page.unattended.run"
+      v-if="page.unattended.run && page.unattended.run.id !== stoppedRun"
       :key="page.unattended.run.id"
       :run="page.unattended.run"
       :busy="stopping"
       :problem="stopProblem"
+      @confirming="stopProblem = ''"
       @stop="stopPageRun"
     />
-    <p v-if="stopResult" class="banner stop-result" role="status">{{ stopResult }}</p>
+    <p v-if="stopResult" ref="stopResultLine" class="banner stop-result" role="status" tabindex="-1">{{ stopResult }}</p>
     <DeleteConfirm
       v-if="confirming"
       :page="page"

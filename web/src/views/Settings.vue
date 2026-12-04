@@ -35,7 +35,8 @@ async function turnOn(): Promise<void> {
   result.value = undefined
   try {
     const reply = await setUnattended(true)
-    result.value = reply.on && reply.confirmed ? { text: 'On', on: true } : { text: 'Not turned on', on: reply.on }
+    // On is On, however it got there (another tab's dialog, say).
+    result.value = reply.on ? { text: 'On', on: true } : { text: 'Not turned on', on: false }
   } catch (e) {
     problem.value = `The setting couldn't be changed (${codeOf(e)}).`
   } finally {
@@ -60,17 +61,12 @@ async function turnOff(): Promise<void> {
   }
 }
 
+// Coming back to this tab reads the setting again.
 function onVisible(): void {
   if (document.visibilityState === 'visible') void reload()
 }
-onMounted(() => {
-  window.addEventListener('focus', onVisible)
-  document.addEventListener('visibilitychange', onVisible)
-})
-onBeforeUnmount(() => {
-  window.removeEventListener('focus', onVisible)
-  document.removeEventListener('visibilitychange', onVisible)
-})
+onMounted(() => document.addEventListener('visibilitychange', onVisible))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible))
 </script>
 
 <template>
