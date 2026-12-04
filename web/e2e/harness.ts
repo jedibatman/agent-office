@@ -214,9 +214,9 @@ function jsonFile(svc: Service, name: string, value: unknown): string {
 }
 
 /**
- * Publishes a page as `SESSION` and returns its version; throws if the CLI
- * fails. `state` seeds the live state, which the service uses only when the
- * page is created.
+ * Publishes a page as `session` (`SESSION` unless given) and returns its
+ * version; throws if the CLI fails. `state` seeds the live state, which the
+ * service uses only when the page is created.
  */
 export async function publish(
   svc: Service,
@@ -225,10 +225,11 @@ export async function publish(
   title: string,
   data: unknown = {},
   state?: unknown,
+  session = SESSION,
 ): Promise<number> {
   const args = ['publish', '--id', id, '--type', type, '--title', title, '--data', jsonFile(svc, id, data)]
   if (state !== undefined) args.push('--state', jsonFile(svc, `${id}-state`, state))
-  const out = await cli(svc, ...args, '--session', SESSION)
+  const out = await cli(svc, ...args, '--session', session)
   if (out.code !== 0) throw new Error(`publish ${id} exited ${out.code}`)
   return (JSON.parse(out.stdout) as { version: number }).version
 }

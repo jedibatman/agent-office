@@ -84,6 +84,7 @@ const stopProblem = ref('')
 /** What the last Stop did; shown after the run banner has gone. */
 const stopResult = ref('')
 const stopResultLine = ref<HTMLElement>()
+const messageBox = ref<InstanceType<typeof MessageBox>>()
 /**
  * The run a Stop has landed on. It stays open until its process exits (up
  * to the kill grace later), but its banner is done: no second Stop.
@@ -384,6 +385,15 @@ async function stopPageRun(): Promise<void> {
   }
 }
 
+/** Message was pressed: bring the message box into view and focus it. Only that click calls this. */
+function focusMessage(): void {
+  const box = messageBox.value
+  if (!box) return
+  const el = box.$el as HTMLElement
+  el.scrollIntoView({ block: 'center' })
+  box.focus()
+}
+
 function openDelete(): void {
   deleteProblem.value = ''
   confirming.value = true
@@ -423,10 +433,13 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <p class="muted">This page was deleted, or never existed.</p>
     <p><RouterLink :to="{ name: 'list' }">Back to pages</RouterLink></p>
   </div>
-  <p v-else-if="error && !page" class="muted">The page couldn't be read ({{ error.code }}).</p>
+  <div v-else-if="error && !page" class="read-error">
+    <p class="muted">The page couldn't be read ({{ error.code }}).</p>
+    <button type="button" @click="reload">Try Again</button>
+  </div>
   <p v-else-if="!page" class="muted">Loading…</p>
   <article v-else class="page">
-    <PageHeader :page="page" :mark="marks[HEADER]" @delete="openDelete" />
+    <PageHeader :page="page" :mark="marks[HEADER]" @delete="openDelete" @message="focusMessage" />
     <RunBanner
       v-if="page.unattended.run && !page.unattended.run.stopped && page.unattended.run.id !== stoppedRun"
       :key="page.unattended.run.id"
@@ -466,6 +479,6 @@ async function confirmDelete(heldShown: number): Promise<void> {
     </div>
     <AnswerList :answers="page.answers" :version="page.version" />
     <!-- Keyed by creation too: text typed on a deleted page doesn't carry onto one published again under its id. -->
-    <MessageBox :key="`${page.id}:${page.created_ms}`" :page="page" />
+    <MessageBox ref="messageBox" :key="`${page.id}:${page.created_ms}`" :page="page" />
   </article>
 </template>

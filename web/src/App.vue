@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView } from 'vue-router'
 import Finder from './find/Finder.vue'
 import { useListing } from './live'
+import Toasts from './toast/Toasts.vue'
 import NotPaired from './views/NotPaired.vue'
 
 const { listing, connected, unpaired } = useListing()
@@ -36,6 +37,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
     <main class="main">
       <RouterView />
     </main>
+    <Toasts :listing="listing" />
     <Finder ref="finder" :listing="listing" />
   </template>
 </template>

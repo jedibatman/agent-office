@@ -15,6 +15,7 @@ const props = defineProps<{ page: PageWithAnswers }>()
 const LIMIT = 4_000
 
 const text = ref('')
+const box = ref<HTMLTextAreaElement>()
 const trimmed = computed(() => text.value.trim())
 const count = computed(() => Array.from(trimmed.value).length)
 const over = computed(() => count.value > LIMIT)
@@ -28,6 +29,12 @@ function messageText(data: unknown): string {
   const t = (data as { text?: unknown } | null)?.text
   return typeof t === 'string' ? t : ''
 }
+
+/** Puts focus in the text box, leaving the scroll where the caller put it. */
+function focus(): void {
+  box.value?.focus({ preventScroll: true })
+}
+defineExpose({ focus })
 
 function sendMessage(): void {
   if (!canSend.value) return
@@ -44,7 +51,7 @@ function sendMessage(): void {
 <template>
   <section class="message-box" aria-label="Message the Agent">
     <h2>Message the Agent</h2>
-    <textarea v-model="text" aria-label="Message" rows="3" placeholder="Anything else the agent should know?"></textarea>
+    <textarea ref="box" v-model="text" aria-label="Message" rows="3" placeholder="Anything else the agent should know?"></textarea>
     <div class="message-tools">
       <span class="counter" :class="{ over }">{{ count.toLocaleString() }} / {{ LIMIT.toLocaleString() }}</span>
       <button type="button" :disabled="!canSend" @click="sendMessage">Send Message</button>

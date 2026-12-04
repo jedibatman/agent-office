@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
+import AgentDot from '../agent/AgentDot.vue'
 import { useNow } from '../agent/indicator'
 import { ApiError, api } from '../api'
 import { ageText } from '../text/age'
@@ -55,8 +56,7 @@ async function togglePin(): Promise<void> {
     <span v-if="waiting" class="tag waiting">Waiting</span>
     <span v-else-if="page.closed" class="tag closed">Closed</span>
     <span class="row-owner" :title="page.session.slice(0, 8)">{{ label }}</span>
-    <!-- The agent indicator for `owner` goes here. -->
-    <span class="row-agent"><slot name="agent" :owner="owner" /></span>
+    <span class="row-agent"><AgentDot v-if="owner" :owner="owner" /></span>
     <span class="row-age">{{ age }}</span>
     <span v-if="pinned" class="tag pinned">Pinned</span>
     <span v-if="problem" class="problem row-problem" role="alert">{{ problem }}</span>

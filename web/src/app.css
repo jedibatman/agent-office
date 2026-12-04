@@ -851,3 +851,88 @@ button:disabled {
 .finder-hint {
   margin: 0.5rem 0 0;
 }
+
+/* The agent indicator: a dot and its word. */
+.agent-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.agent-dot .dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.agent-dot.working .dot {
+  background: #2e7d32;
+}
+
+.agent-dot.running .dot {
+  background: var(--accent);
+}
+
+.made-by {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.read-error {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+/* Toasts: fixed below the header at the top right, clear of the Submit bar. */
+.toasts {
+  position: fixed;
+  top: 3.5rem;
+  right: 1rem;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: min(22rem, calc(100vw - 2rem));
+  pointer-events: none;
+}
+
+.toast {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--accent);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  box-shadow: 0 2px 8px rgb(0 0 0 / 15%);
+  pointer-events: auto;
+}
+
+.toast p {
+  margin: 0;
+}
+
+.toast-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.toast-kind {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.toast-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toast .toast-actions {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin-top: 0.35rem;
+}
