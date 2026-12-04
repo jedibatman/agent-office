@@ -8,7 +8,8 @@
 // means the service restarted). Events don't carry enough to patch a view,
 // so a relevant event means "read again": at most one read is in flight per
 // view, and changes that arrive meanwhile make one more read afterwards
-// only if the read in flight didn't already include them.
+// only if the read in flight didn't already include them. A read that fails
+// for a network error or a 5xx is tried again after 1 s, doubling to 5 s.
 
 import { type Ref, getCurrentScope, onScopeDispose, ref, watch } from 'vue'
 import { ApiError, api, unpaired } from './api'
@@ -24,7 +25,14 @@ export interface Listing {
   waiting: string[]
 }
 
-type Source = (onEnvelope: (e: Envelope) => void, onState: (s: StreamState) => void) => () => void
+type Source = (
+  onEnvelope: (e: Envelope) => void,
+  onState: (s: StreamState) => void,
+  onPaired: () => void,
+) => () => void
+
+const FIRST_RETRY_MS = 1_000
+const LONGEST_RETRY_MS = 5_000
 type Request = <T>(method: 'GET' | 'POST', path: string, body?: unknown) => Promise<T>
 
 interface Positioned {
@@ -37,7 +45,7 @@ interface TrackerOptions<T> {
   /** Whether an event changes what this view shows. */
   relevant: (e: Event) => boolean
   onValue: (value: T) => void
-  onError: (error: unknown) => void
+  onError: (error: ApiError) => void
   /** Sees every envelope first, before the catch-up rule. */
   observe?: (e: Envelope) => void
 }
@@ -57,11 +65,14 @@ class Tracker<T extends Positioned> implements Tracked {
   private again = false
   private buffered: Envelope[] = []
   private closed = false
+  private retryTimer: ReturnType<typeof setTimeout> | undefined
+  private retryWait = FIRST_RETRY_MS
 
   constructor(private readonly opts: TrackerOptions<T>) {}
 
   /** Reads now, or once more after the read in flight. Resolves when the view is current. */
   read(): Promise<void> {
+    this.cancelRetry()
     if (this.inFlight) {
       this.again = true
       return this.cycle ?? Promise.resolve()
@@ -81,12 +92,16 @@ class Tracker<T extends Positioned> implements Tracked {
           const value = await this.opts.load()
           if (this.closed) return
           this.value = value
+          this.retryWait = FIRST_RETRY_MS
           this.opts.onValue(value)
           again = this.again || this.buffered.some((e) => this.newer(e, value))
         } catch (error) {
           if (this.closed) return
-          this.opts.onError(error)
+          const err = asApiError(error)
+          this.opts.onError(err)
           again = this.again
+          // The service was unreachable or failed: what changed is still unread.
+          if (!again && (err.status === 0 || err.status >= 500)) this.scheduleRetry()
         }
       }
     } finally {
@@ -113,6 +128,21 @@ class Tracker<T extends Positioned> implements Tracked {
 
   close(): void {
     this.closed = true
+    this.cancelRetry()
+  }
+
+  private scheduleRetry(): void {
+    const wait = this.retryWait
+    this.retryWait = Math.min(wait * 2, LONGEST_RETRY_MS)
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined
+      void this.read()
+    }, wait)
+  }
+
+  private cancelRetry(): void {
+    if (this.retryTimer !== undefined) clearTimeout(this.retryTimer)
+    this.retryTimer = undefined
   }
 }
 
@@ -151,6 +181,10 @@ export function createLive(source: Source, request: Request) {
         } else {
           unpaired.value = true
         }
+      },
+      () => {
+        // Another tab paired this browser: a Not Paired tab can now read.
+        for (const t of [...trackers]) void t.read()
       },
     )
   }
@@ -227,8 +261,7 @@ export function createLive(source: Source, request: Request) {
           error.value = undefined
           newestVersion.value = Math.max(newestVersion.value, value.version)
         },
-        onError: (e) => {
-          const err = asApiError(e)
+        onError: (err) => {
           error.value = err
           if (err.code === 'not_found') page.value = undefined
         },

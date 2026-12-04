@@ -7,12 +7,16 @@ export type StreamState = 'open' | 'down' | 'unpaired'
 
 const FIRST_WAIT_MS = 250
 const LONGEST_WAIT_MS = 5_000
+/** A stream that lived this long counts as healthy even without an event. */
+const HEALTHY_MS = 5_000
 
 /**
  * Reads `GET /api/events` and calls `onEnvelope` for each event. Reports
  * `open` when the stream is up and `down` when it drops or can't be
- * reached, then tries again after 250 ms, doubling to 5 s (back to 250 ms
- * once a stream has opened). A 401 or 403 reports `unpaired` and stops.
+ * reached, then tries again after 250 ms, doubling to 5 s. The wait goes
+ * back to 250 ms only once a stream has delivered an event or stayed up
+ * for 5 s, so a stream that opens and drops at once still backs off. A 401
+ * or 403 reports `unpaired` and stops.
  * Returns a function that stops it.
  */
 export function openEvents(
@@ -33,13 +37,14 @@ export function openEvents(
 
   async function connect(): Promise<void> {
     timer = undefined
-    controller = new AbortController()
+    const ctl = new AbortController()
+    controller = ctl
     let res: Response
     try {
       res = await fetch('/api/events', {
         headers: { ...HEADERS, Accept: 'text/event-stream' },
         credentials: 'same-origin',
-        signal: controller.signal,
+        signal: ctl.signal,
       })
     } catch {
       retry()
@@ -55,15 +60,21 @@ export function openEvents(
       retry()
       return
     }
-    wait = FIRST_WAIT_MS
     onState('open')
+    const openedAt = Date.now()
+    let healthy = false
     try {
       await readFrames(res.body, (data) => {
-        if (!stopped) onEnvelope(JSON.parse(data) as Envelope)
+        if (stopped) return
+        onEnvelope(JSON.parse(data) as Envelope)
+        healthy = true
       })
     } catch {
-      // A dropped connection or an unreadable frame: start again.
+      // A dropped connection, or a frame that failed: end this response
+      // (it may still be open) and start again.
+      ctl.abort()
     }
+    if (healthy || Date.now() - openedAt >= HEALTHY_MS) wait = FIRST_WAIT_MS
     retry()
   }
 

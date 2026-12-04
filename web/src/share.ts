@@ -4,7 +4,10 @@
 // tab holding it runs `openEvents` and re-sends every envelope and every
 // state to the other tabs on the BroadcastChannel `ao-events`. When it
 // closes, the lock passes to another tab, which opens the stream; its
-// `open` reaches every tab, and each reads again. Chrome allows six
+// `open` reaches every tab, and each reads again. A tab that joins says
+// `hello`, and a leader whose stream is down or unpaired answers with that
+// state, so the new tab shows it at once. When a tab pairs, every other tab
+// hears `paired` and reads again. Chrome allows six
 // HTTP/1.1 connections per host, so one stream per tab would stall a
 // seventh tab.
 
@@ -17,17 +20,20 @@ type Message =
   | { kind: 'envelope'; envelope: Envelope }
   | { kind: 'state'; state: StreamState }
   | { kind: 'paired' }
+  | { kind: 'hello' }
 
 /** This tab's leaders whose stream stopped as unpaired: pairing here restarts them. */
 const waitingForPairing = new Set<() => void>()
 
 /**
  * Like `openEvents`, but only one tab in the browser holds the stream.
- * Every tab, the leader included, gets each envelope and state.
+ * Every tab, the leader included, gets each envelope and state;
+ * `onPaired` runs when another tab has just paired this browser.
  */
 export function shareEvents(
   onEnvelope: (e: Envelope) => void,
   onState: (s: StreamState) => void,
+  onPaired: () => void = () => {},
 ): () => void {
   if (typeof BroadcastChannel === 'undefined' || !navigator.locks) {
     return openEvents(onEnvelope, onState)
@@ -37,6 +43,8 @@ export function shareEvents(
   const lockAbort = new AbortController()
   let release: (() => void) | undefined
   let stopStream: (() => void) | undefined
+  /** The stream's last state, while this tab is the leader. */
+  let leaderState: StreamState | undefined
   let closed = false
 
   const startStream = () => {
@@ -47,6 +55,7 @@ export function shareEvents(
         post({ kind: 'envelope', envelope })
       },
       (state) => {
+        leaderState = state
         onState(state)
         post({ kind: 'state', state })
         // A stopped stream comes back once this browser pairs again.
@@ -59,8 +68,15 @@ export function shareEvents(
     const m = e.data
     if (m.kind === 'envelope') onEnvelope(m.envelope)
     else if (m.kind === 'state') onState(m.state)
-    else if (m.kind === 'paired' && waitingForPairing.has(startStream)) startStream()
+    else if (m.kind === 'hello') {
+      // Only an outage is news: a joining tab assumes the stream is up.
+      if (leaderState === 'down' || leaderState === 'unpaired') post({ kind: 'state', state: leaderState })
+    } else if (m.kind === 'paired') {
+      onPaired()
+      if (waitingForPairing.has(startStream)) startStream()
+    }
   }
+  post({ kind: 'hello' })
 
   navigator.locks
     .request(NAME, { signal: lockAbort.signal }, () => {

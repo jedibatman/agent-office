@@ -22,6 +22,12 @@ vi.mock('./events', () => ({
 
 const { shareEvents, notifyPaired } = await import('./share')
 
+/** A fresh copy of the module: another tab, sharing only the lock and the channel. */
+async function otherTab(): Promise<typeof import('./share')> {
+  vi.resetModules()
+  return import('./share')
+}
+
 /** Web Locks with one exclusive lock per name, granted in request order. */
 class FakeLocks {
   private held = new Set<string>()
@@ -72,11 +78,18 @@ class FakeChannel {
 }
 
 /** One tab: what its callbacks received, and its stop function. */
-function tab() {
+function tab(share: typeof shareEvents = shareEvents) {
   const envelopes: Envelope[] = []
   const states: StreamState[] = []
-  const stop = shareEvents((e) => envelopes.push(e), (s) => states.push(s))
-  return { envelopes, states, stop }
+  let paired = 0
+  const stop = share(
+    (e) => envelopes.push(e),
+    (s) => states.push(s),
+    () => {
+      paired += 1
+    },
+  )
+  return { envelopes, states, stop, paired: () => paired }
 }
 
 const settle = () => new Promise((r) => setTimeout(r, 0))
@@ -151,5 +164,57 @@ describe('shareEvents', () => {
     expect(streams).toHaveLength(2)
     a.stop()
     b.stop()
+  })
+
+  it('pairing_in_another_tab_restarts_the_leader', async () => {
+    const a = tab()
+    await settle()
+    ;(streams[0] as Stream).onState('unpaired')
+    // Tab B has its own copy of the module, so only the channel reaches tab A.
+    const other = await otherTab()
+    const b = tab(other.shareEvents)
+    await settle()
+    other.notifyPaired()
+    await settle()
+    expect(streams).toHaveLength(2)
+    expect(streams[1]?.stopped).toBe(false)
+    a.stop()
+    b.stop()
+  })
+
+  it('paired_message_rereads_every_tab', async () => {
+    const a = tab()
+    const b = tab()
+    await settle()
+    const other = await otherTab()
+    other.notifyPaired()
+    await settle()
+    // The leader's stream never stopped, so only `paired` tells the tabs to read again.
+    expect(streams).toHaveLength(1)
+    expect(a.paired()).toBe(1)
+    expect(b.paired()).toBe(1)
+    a.stop()
+    b.stop()
+  })
+
+  it('joining_tab_hears_the_leaders_outage', async () => {
+    const a = tab()
+    await settle()
+    const leader = streams[0] as Stream
+    leader.onState('open')
+    const b = tab()
+    await settle()
+    // Nothing to tell while the stream is up.
+    expect(b.states).toEqual([])
+    leader.onState('down')
+    await settle()
+    const c = tab()
+    await settle()
+    expect(c.states).toEqual(['down'])
+    // A `down` repeated to the others starts no read anywhere.
+    expect(a.states).toEqual(['open', 'down'])
+    a.stop()
+    b.stop()
+    c.stop()
   })
 })

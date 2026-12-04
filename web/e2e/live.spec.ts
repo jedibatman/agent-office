@@ -39,10 +39,32 @@ function watchStreams(pages: Page[]): Map<Page, number> {
 }
 
 test('pairs_from_fragment_and_wipes_it', async ({ page }) => {
+  // Every request as sent (a fragment never leaves the browser), and the
+  // address bar at the moment the code is posted.
+  const sent: string[] = []
+  page.on('request', (r) => {
+    const url = new URL(r.url())
+    sent.push(url.pathname + url.search)
+  })
+  let code = ''
+  let hashWhenPosted: string | undefined
+  await page.route('**/api/pair', async (route) => {
+    code = (JSON.parse(route.request().postData() ?? '{}') as { code?: string }).code ?? ''
+    hashWhenPosted = await page.evaluate(() => location.hash)
+    await route.continue()
+  })
+
   await pair(page, svc)
   await expect(allPages(page)).toBeVisible()
+  expect(code).toHaveLength(43)
+  expect(hashWhenPosted).toBe('')
   expect(await page.evaluate(() => location.hash)).toBe('')
   expect(page.url()).toBe(`${svc.origin}/`)
+  expect(sent.filter((u) => u.includes(code))).toEqual([])
+  const kept = await page.evaluate(() =>
+    JSON.stringify([history.state, { ...localStorage }, { ...sessionStorage }]),
+  )
+  expect(kept).not.toContain(code)
 })
 
 test('unpaired_browser_sees_pairing_notice', async ({ page }) => {

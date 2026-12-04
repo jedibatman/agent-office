@@ -68,9 +68,9 @@ describe('openEvents', () => {
     let failures = 0
     const fetchMock = vi.fn(async () => {
       times.push(Date.now())
-      // Seven failures, then a stream that opens and drops, then failures again.
+      // Seven failures, then a stream that delivers an event and drops, then failures again.
       failures += 1
-      if (failures === 8) return streamReply([])
+      if (failures === 8) return streamReply([`data: ${JSON.stringify(envelope(1))}\n\n`])
       throw new TypeError('network down')
     })
     vi.stubGlobal('fetch', fetchMock)
@@ -80,7 +80,7 @@ describe('openEvents', () => {
     const stop = openEvents(() => {}, (s) => states.push(s))
     await vi.advanceTimersByTimeAsync(0)
     await vi.advanceTimersByTimeAsync(250 + 500 + 1000 + 2000 + 4000 + 5000 + 5000)
-    // After the open-then-drop, the wait starts again at 250 ms.
+    // After a stream that delivered an event, the wait starts again at 250 ms.
     await vi.advanceTimersByTimeAsync(250)
     stop()
 
@@ -89,6 +89,55 @@ describe('openEvents', () => {
     expect(gaps).toEqual([250, 500, 1000, 2000, 4000, 5000, 5000, 250])
     expect(states.slice(0, 7)).toEqual(['down', 'down', 'down', 'down', 'down', 'down', 'down'])
     expect(states.slice(7, 9)).toEqual(['open', 'down'])
+  })
+
+  it('open_then_drop_keeps_backing_off', async () => {
+    // Streams that open and drop at once, with no event, keep backing off.
+    const times: number[] = []
+    let live: ReadableStreamDefaultController<Uint8Array> | undefined
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        times.push(Date.now())
+        calls += 1
+        if (calls < 5) return streamReply([])
+        // The fifth stream stays up for 5 s, then drops: the wait starts again.
+        return new Response(
+          new ReadableStream<Uint8Array>({
+            start(c) {
+              live = c
+            },
+          }),
+          { status: 200 },
+        )
+      }),
+    )
+    const stop = openEvents(() => {}, () => {})
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(250 + 500 + 1000 + 2000)
+    expect(times).toHaveLength(5)
+    await vi.advanceTimersByTimeAsync(5_000)
+    live?.close()
+    await vi.advanceTimersByTimeAsync(250)
+    stop()
+    const gaps = times.slice(1).map((t, i) => t - (times[i] as number))
+    expect(gaps).toEqual([250, 500, 1000, 2000, 5250])
+  })
+
+  it('aborts_the_response_when_a_frame_fails', async () => {
+    let signal: AbortSignal | undefined
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      signal ??= init.signal ?? undefined
+      return streamReply(['data: {not json\n\n'], { end: false })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const states: StreamState[] = []
+    const stop = openEvents(() => {}, (s) => states.push(s))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(states).toEqual(['open', 'down'])
+    expect(signal?.aborted).toBe(true)
+    stop()
   })
 
   it('stops_and_reports_unpaired_on_401', async () => {

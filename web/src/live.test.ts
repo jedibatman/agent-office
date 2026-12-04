@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { effectScope, ref } from 'vue'
+import { ApiError } from './api'
 import type { StreamState } from './events'
 import { createLive, type Listing } from './live'
 import type { Envelope, Event, PageWithAnswers } from './types'
@@ -8,21 +9,24 @@ import type { Envelope, Event, PageWithAnswers } from './types'
 interface Pending {
   path: string
   resolve: (value: unknown) => void
+  reject: (error: unknown) => void
 }
 
 /** A fake event source and request function, driven by the test. */
 function harness() {
   let onEnvelope: (e: Envelope) => void = () => {}
   let onState: (s: StreamState) => void = () => {}
+  let onPaired: () => void = () => {}
   const reads: Pending[] = []
   const live = createLive(
-    (envelope, state) => {
+    (envelope, state, paired) => {
       onEnvelope = envelope
       onState = state
+      onPaired = paired
       return () => {}
     },
     <T>(_method: 'GET' | 'POST', path: string) =>
-      new Promise<T>((resolve) => reads.push({ path, resolve: resolve as (v: unknown) => void })),
+      new Promise<T>((resolve, reject) => reads.push({ path, resolve: resolve as (v: unknown) => void, reject })),
   )
   const scope = effectScope()
   return {
@@ -31,6 +35,13 @@ function harness() {
     reads,
     send: (e: Envelope) => onEnvelope(e),
     state: (s: StreamState) => onState(s),
+    paired: () => onPaired(),
+    /** Fails the oldest unanswered read of `path`. */
+    fail(path: string, error: unknown) {
+      const i = reads.findIndex((r) => r.path === path)
+      expect(i, `a read of ${path}`).toBeGreaterThanOrEqual(0)
+      reads.splice(i, 1)[0]?.reject(error)
+    },
     /** Answers the oldest unanswered read of `path`. */
     answer(path: string, value: unknown) {
       const i = reads.findIndex((r) => r.path === path)
@@ -85,6 +96,10 @@ function changed(id: string, version: number): Event {
 }
 
 describe('live catch-up', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('applies_only_events_after_snapshot_seq', async () => {
     const h = harness()
     const { listing: view } = h.scope.run(() => h.live.useListing())!
@@ -189,6 +204,65 @@ describe('live catch-up', () => {
     h.answer('/api/pages/p1', page('p1', 3, 12))
     await flush()
     expect(view.page.value?.version).toBe(3)
+    h.scope.stop()
+  })
+
+  it('retries_failed_reread_with_backoff', async () => {
+    vi.useFakeTimers()
+    const h = harness()
+    const id = ref('p1')
+    const view = h.scope.run(() => h.live.usePage(id))!
+    await vi.advanceTimersByTimeAsync(0)
+    h.answer('/api/pages/p1', page('p1', 1, 1))
+    await vi.advanceTimersByTimeAsync(0)
+    // The page changes, and the read for it fails: retried after 1 s, 2 s, 4 s, then 5 s.
+    h.send({ boot: 'b1', seq: 2, event: changed('p1', 2) })
+    for (const wait of [1000, 2000, 4000, 5000]) {
+      await vi.advanceTimersByTimeAsync(0)
+      h.fail('/api/pages/p1', new ApiError(0, 'network', 'down'))
+      await vi.advanceTimersByTimeAsync(wait - 1)
+      expect(h.count('/api/pages/p1'), `before ${wait} ms`).toBe(0)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(h.count('/api/pages/p1'), `at ${wait} ms`).toBe(1)
+    }
+    h.fail('/api/pages/p1', new ApiError(503, 'http_503', 'busy'))
+    await vi.advanceTimersByTimeAsync(5000)
+    h.answer('/api/pages/p1', page('p1', 2, 2))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(view.page.value?.version).toBe(2)
+    expect(view.error.value).toBeUndefined()
+
+    // A refusal (4xx) is not retried.
+    h.send({ boot: 'b1', seq: 3, event: changed('p1', 3) })
+    await vi.advanceTimersByTimeAsync(0)
+    h.fail('/api/pages/p1', new ApiError(404, 'not_found', 'gone'))
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(h.count('/api/pages/p1')).toBe(0)
+
+    // Closing cancels a pending retry.
+    h.send({ boot: 'b1', seq: 4, event: changed('p1', 4) })
+    await vi.advanceTimersByTimeAsync(0)
+    h.fail('/api/pages/p1', new ApiError(0, 'network', 'down'))
+    await vi.advanceTimersByTimeAsync(0)
+    h.scope.stop()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(h.count('/api/pages/p1')).toBe(0)
+  })
+
+  it('pairing_rereads_every_view', async () => {
+    const h = harness()
+    h.scope.run(() => {
+      h.live.useListing()
+      h.live.usePage(ref('p1'))
+    })
+    await flush()
+    h.answer('/api/pages', listing(1))
+    h.answer('/api/pages/p1', page('p1', 1, 1))
+    await flush()
+    h.paired()
+    await flush()
+    expect(h.count('/api/pages')).toBe(1)
+    expect(h.count('/api/pages/p1')).toBe(1)
     h.scope.stop()
   })
 })

@@ -20,6 +20,8 @@ export default defineConfig({
     outDir: 'dist',
     assetsDir: 'assets',
     emptyOutDir: true,
+    // Never inline an asset as a data: URI: the CSP allows files from the site only.
+    assetsInlineLimit: 0,
     // Chrome preloads modules natively; skip Vite's polyfill.
     modulePreload: { polyfill: false },
   },
