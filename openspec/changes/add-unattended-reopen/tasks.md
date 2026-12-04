@@ -18,7 +18,7 @@ Review tier: T0 (throwaway check; the helper's code is reviewed in group 7).
 - [x] 1.1 Write `macos/notifier/main.swift`, `macos/notifier/Info.plist` and `macos/notifier/build.sh` as in `design.md` D6; run `macos/notifier/build.sh` and expect `target/notifier/AgentOfficeNotifier.app` with an ad-hoc signature (`codesign -dv` shows `Signature=adhoc`)
 - [x] 1.2 With the owner present: run `target/notifier/AgentOfficeNotifier.app/Contents/MacOS/agent-office-notifier post <an existing page id> "Spike"` from a terminal, accept the permission prompt, quit the helper, click the notification; expect the browser to open that page through `agent-office open`
 - [x] 1.3 Record what happened (prompt, post, click with the helper not running, time spent) under "Notification Spike" in `design.md`. If it failed or ran past an hour: stop, draft group 7 for browser notifications, and bring that revision to the owner before going on
-- [ ] 1.4 Commit "Add the notifier helper and record the spike"
+- [x] 1.4 Commit "Add the notifier helper and record the spike"
 
 ## 2. Store: Setting, Eligibility, Filter and Runs
 
