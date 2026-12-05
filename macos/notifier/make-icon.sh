@@ -1,7 +1,8 @@
 #!/bin/sh
 # Renders the app icon masters to an iconset and writes macos/notifier/AppIcon.icns
-# (committed; build.sh copies it into the bundle). The small master draws the
-# 16 and 32 px images, the full master the rest. Needs the web dependencies
+# (committed; build.sh copies it into the bundle), on the macOS app icon grid
+# (--mac-grid) at every size. The small master draws the 16 and 32 px images,
+# the full master the rest. Needs the web dependencies
 # installed (pnpm --dir web install) and their Playwright Chromium.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -15,11 +16,11 @@ set="$tmp/AppIcon.iconset"
 mkdir "$set"
 
 # Apple's iconset names: icon_<pt>x<pt>.png at 1x, icon_<pt>x<pt>@2x.png at 2x.
-node "$render" "$assets/app-icon-small.svg" \
+node "$render" --mac-grid "$assets/app-icon-small.svg" \
     "16:$set/icon_16x16.png" \
     "32:$set/icon_16x16@2x.png" \
     "32:$set/icon_32x32.png"
-node "$render" "$assets/app-icon.svg" \
+node "$render" --mac-grid "$assets/app-icon.svg" \
     "64:$set/icon_32x32@2x.png" \
     "128:$set/icon_128x128.png" \
     "256:$set/icon_128x128@2x.png" \

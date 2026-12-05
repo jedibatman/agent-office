@@ -640,6 +640,8 @@ Below 24 px the detail turns to mush, so a simpler small mark takes over: the la
 
 Masters are `web/src/assets/app-icon.svg` (64 × 64) and `app-icon-small.svg`. The browser links both as tab icons from `/assets/` (`sizes="any"` and `sizes="16x16"`). The notifier helper carries the same mark as `macos/notifier/AppIcon.icns`, which `macos/notifier/make-icon.sh` renders from the masters (the small mark for the 16 and 32 px images).
 
+The browser icons fill their canvas edge to edge; the notifier's `.icns` follows the macOS app icon grid instead, at every size: the tile is 824/1024 of the canvas, centred, over a soft shadow, so it sits the same size as system icons.
+
 ## Do's and Don'ts
 
 - Do take every colour from a `--ao-*` property; don't write a hex, `rgb()`, `hsl()` or colour name in `app.css`, `report.css` or a component style.
