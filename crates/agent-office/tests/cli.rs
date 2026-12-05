@@ -1609,3 +1609,51 @@ fn publish_help_says_a_plain_publish_withdraws_the_request() {
         "{help}"
     );
 }
+
+// ---- the plugin skill's examples ----
+
+/// Every page example in the plugin's skill publishes as written, and the
+/// checks and work pages keep the example state.
+#[test]
+fn plugin_skill_examples_publish() {
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin/skills/agent-office/examples");
+    let svc = Service::start();
+    for page_type in ["options", "decisions", "plan", "draft", "checks", "work"] {
+        let id = format!("ex-{page_type}");
+        let data = dir.join(format!("{page_type}.data.json"));
+        let state = dir.join(format!("{page_type}.state.json"));
+        let mut args = vec![
+            "publish".to_owned(),
+            "--id".into(),
+            id.clone(),
+            "--type".into(),
+            page_type.into(),
+            "--title".into(),
+            "Example".into(),
+            "--data".into(),
+            data.to_string_lossy().into(),
+        ];
+        let has_state = matches!(page_type, "checks" | "work");
+        if has_state {
+            args.extend(["--state".into(), state.to_string_lossy().into()]);
+        }
+        let out = cli(&svc)
+            .args(&args)
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        assert_eq!(one_line(&out)["version"], 1, "{page_type}");
+        if has_state {
+            let want: Value =
+                serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+            assert_eq!(
+                svc.get(&format!("/pages/{id}")).body["state"],
+                want,
+                "{page_type}"
+            );
+        }
+    }
+}
