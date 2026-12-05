@@ -266,7 +266,7 @@ async fn page_previews(
             page,
         })
         .collect();
-    tracing::info!(route = ROUTE, ids = asked, "page previews read");
+    tracing::debug!(route = ROUTE, ids = asked, "page previews read");
     Ok(Json(PreviewsReply {
         boot: previews.boot,
         seq: previews.seq,

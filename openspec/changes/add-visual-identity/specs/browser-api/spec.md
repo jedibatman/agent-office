@@ -31,7 +31,7 @@ The page previews reply SHALL carry no answers, claim tokens, client ids, folder
 
 #### Scenario: Count only in the log (`api_page_previews_logs_count_only`)
 - **WHEN** two pages titled with unique markers are previewed
-- **THEN** the log has one INFO line with the route and `ids=2`, and neither marker
+- **THEN** the route logs only at DEBUG (the route and `ids=2`), so the service's INFO log has no line for it, and the log holds neither marker, either id, nor the token
 
 #### Scenario: Read-only (`api_page_previews_changes_nothing`)
 - **WHEN** previews are read while an event stream is open

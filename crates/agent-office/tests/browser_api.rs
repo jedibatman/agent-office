@@ -2545,19 +2545,22 @@ fn api_page_previews_logs_count_only() {
     let reply = previews(port, &token, &json!({"ids": ["first-page", "second-page"]}));
     assert_eq!(reply.status, 200, "{}", reply.text());
 
+    // A preview read logs only its count, at DEBUG: like every other read
+    // route, it leaves no line at the service's INFO level.
     let log = svc.log();
     let lines: Vec<&str> = log
         .lines()
-        .filter(|l| l.contains("api_page_previews"))
+        .filter(|l| l.contains("api_page_previews") || l.contains("page previews"))
         .collect();
-    assert_eq!(lines.len(), 1, "{log}");
-    let line = lines[0];
-    assert!(line.contains("INFO"), "{line}");
-    assert!(line.contains("ids=2"), "{line}");
-    for secret in ["first-page", "second-page"] {
-        assert!(!line.contains(secret), "{secret} in {line}");
-    }
-    for secret in [FIRST, SECOND, "Unique Preview", token.as_str()] {
+    assert!(lines.is_empty(), "{log}");
+    for secret in [
+        "first-page",
+        "second-page",
+        FIRST,
+        SECOND,
+        "Unique Preview",
+        token.as_str(),
+    ] {
         assert!(!log.contains(secret), "{secret} in the log: {log}");
     }
 }
