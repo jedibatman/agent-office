@@ -37,7 +37,7 @@ Asked on the decisions page `add-card-layout-decisions` (version v2, with a sket
 | Hover detail card in the grid | None; details on the card | |
 | How many previews load | Cards on screen plus one screen ahead | "the cache should be replaced with realtime, where there is a sliding window that needs to be rendered but all the underlying data is live / realtime" |
 
-The two notes refine the picks. D5 and D7 hold this design's reading of them. The plan page asks four questions before implementation: Q1 the move animation (D5), Q2 the click guard (D5), Q3 the reading of "live" (D7), and Q4 whether Waiting on You gets its own switch (D2).
+The two notes refine the picks. D5 and D7 hold this design's reading of them. The plan page asks five questions before implementation: Q1 the move animation (D5), Q2 the click guard (D5), Q3 the reading of "live" (D7), Q4 whether Waiting on You gets its own switch (D2), and Q5 whether a mouse click's focus holds the grid (D4).
 
 **Reverses an earlier rule for the grid only.** `DESIGN.md` says "Nothing moves or flashes on its own" and "Motion … never draws attention to what an agent did", and the table holds still under the pointer. In the card layout the owner chose that the grid stays current under a still pointer, with its changes animated. The table keeps today's rule. `DESIGN.md` records the exception (group 1).
 
@@ -50,31 +50,38 @@ The two notes refine the picks. D5 and D7 hold this design's reading of them. Th
 
 ### D3. Grid and Tile
 
-- **Grid:** each section's tiles are a list (`<ul role="list">`, one `<li>` per tile) laid out as `grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr))` with a 16 px (`lg`) gap. At the 64 rem main column that is three across; a narrower window gives two or one. Section headings (Waiting on You, All Pages) and the held line stay as in the table.
+- **Grid:** each section's tiles are a list (`<ul role="list">`, one `<li>` per tile) laid out as `grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr))` with a 16 px (`lg`) gap. At the 64 rem main column (61 rem inside its padding) that is three across, each about 19.7 rem; a narrower window gives two or one. Section headings (Waiting on You, All Pages) and the held line stay as in the table.
 - **Tile** (`web/src/list/PageTile.vue`), top to bottom:
   - **Preview frame:** the full tile width, 12 rem tall, `stripe` ground, clipped, with the bottom fade the page card's frame has. Inside, `PagePreview` at its `tile` size (D7).
-  - **Title:** the title link in `row-title`, at most two lines then an ellipsis, whole in its accessible name. The link's `::after` stretches over the preview and title, so a click there opens the page; the footer's controls sit above it.
-  - **Undelivered line:** "<n> answers not yet delivered" ("answer" for 1), from `held + claimed`, in `body-sm` `waiting`, only when the count is above 0. The line's space is always kept so tiles in a row stay the same height.
-  - **Footer, one line, fixed widths so fields line up across tiles:** type icon (1.5 rem, named "<Type> page", tooltip), repo (the rest, muted, ellipsis), state pill (5.75 rem: Waiting or Closed or nothing), agent dot (1.75 rem, named and with tooltip as in the row), age (4.5 rem, tabular, right-aligned), Pin toggle and Delete icon button (2 rem each, always visible, named "Pin <title>" and "Delete <title>").
+  - **Title:** the title link in `row-title`, at most two lines then an ellipsis, whole in its accessible name. The link's `::after` stretches over the preview and title, so a click there opens the page; the lines below sit above it.
+  - **Undelivered line:** "<n> answers not yet delivered" ("answer" for 1), from `held + claimed`, in `body-sm` `waiting`, only when the count is above 0. Its height is always kept, so tiles in a row stay the same height.
+  - **Meta line:** repo (the rest of the width, muted, ellipsis) and age (4.5 rem, tabular, right-aligned), 8 px apart.
+  - **Footer:** a grid `1.5rem 5.75rem 1.75rem 1fr 2rem 2rem` with 8 px gaps: type icon (named "<Type> page", tooltip), state pill (Waiting or Closed or nothing), agent dot (named and with tooltip as in the row), a spacer, the Pin toggle and the Delete icon button (always visible, named "Pin <title>" and "Delete <title>"). **Fit check** at the narrowest tile (19 rem, 17.5 rem inside 12 px padding): fixed cells 13 rem plus five 0.5 rem gaps is 15.5 rem, leaving the spacer 2 rem; the meta line leaves the repo at least 12.5 rem.
   - **Look:** `surface`, `lg` radius, 1 px `line` edge, Elevation 1, `md` padding around the body; a waiting tile has the 3 px `waiting` left edge; the pointer over a tile turns its edge `control`. A tile whose page is gone greys as a gone row does.
 - **Keyboard:** Tab goes title, Pin, Delete in each tile, tile after tile in reading order. No arrow-key grid navigation. Focus rings as everywhere.
-- **No page card in the grid.** `useRowCard` is not used by tiles: resting, focusing or clicking never opens a popover. The finder keeps its preview pane.
-- **Skeleton:** until the first listing, the grid view shows six skeleton tiles (frame block, title block, footer blocks) and the visually hidden "Loading pages" status, as the table's skeleton does (`TileSkeleton.vue`).
-- Pin, Delete (with `RowDelete`'s modal confirm), acts and focus after a successful delete (the view's `h1`) work exactly as from a row; `PageTile` emits the same `delete` and `acted` events as `PageRow`.
+- **No page card in the grid.** Tiles don't use `useRowCard`: resting, focusing or clicking never opens a popover. The finder keeps its preview pane.
+- **Skeleton:** until the first listing, the Cards layout shows six skeleton tiles (frame, title, meta and footer blocks) and the visually hidden "Loading pages" status (`TileSkeleton.vue`), in place of the table's six rows.
+- Pin, Delete (with `RowDelete`'s modal confirm), acts and focus after a successful delete (the view's `h1`) work as from a row; `PageTile` emits the same `delete` and `acted` events as `PageRow`.
 
 ### D4. Held List in Two Layouts
 
 - `HeldList.vue` takes `layout: 'list' | 'cards'` and draws each section as today's table or as D3's grid; sections, the held line, Show Now, acts, `RowDelete` and the focus-restore logic are shared. `data-row` and `data-role` stay on each tile and its controls, so a release puts focus back on the same control of the same tile.
-- It also takes `holdOnPointer: boolean` (true for the list, false for cards). With it false, `holding` is `focusIn || cardOpenIn(…)` (no card can open in the grid, so in practice focus alone), and pointer enter and leave neither hold nor release.
+- It also takes `holdOnPointer: boolean` (true for the list, false for cards). With it false, pointer enter and leave neither hold nor release, and `holding` is `keyboardFocusIn || dialogOpenIn || cardOpenIn(…)`:
+  - **`keyboardFocusIn` (Q5, this plan's reading of "hold only on focus"):** focus is inside the grid and the focused element matched `:focus-visible` when it got focus. A mouse click on a tile's Pin focuses it in Chromium without `:focus-visible`, so it doesn't freeze the grid; Tab does. Safari, which doesn't focus buttons on click, behaves the same.
+  - **`dialogOpenIn`:** a confirm dialog opened from the grid (row Delete) is open; nothing moves behind a confirm, however it was opened.
+  - `cardOpenIn` stays for the list; no card opens in the grid.
+- The list layout keeps today's rule exactly (`holdOnPointer: true`, any focus holds); every table hold test passes unchanged.
 
 ### D5. The Grid Follows Changes, Animated (Owner Note 1)
 
-- **When the grid applies a listing:** at once while focus is outside it (whatever the pointer does); while focus is inside, held exactly as the table is (rows stay, a gone tile greys, "n changes waiting" with Show Now), released by focus leaving, Show Now, or the first listing that shows a pin or delete made from it.
-- **Animation (this design's reading of the note):** each section's `<ul>` is a `TransitionGroup`. Tiles that change place slide there (FLIP via `move-class`) over `--ao-motion-move` (200 ms, `cubic-bezier(0.2, 0, 0, 1)`: fast start, soft landing); new tiles fade and scale in from 96% over `--ao-motion-fast`; removed tiles fade out over `--ao-motion-fast`, held at their last box (absolutely placed in the section, which is `position: relative`) so their neighbours slide into the gap rather than jump. Plan question Q1.
-- **Under reduced motion** every one of these is off: tiles appear, move and vanish at once (the existing `prefers-reduced-motion` block gains the tile classes).
-- **Click guard (Q2):** a `pointerdown` on a tile that is moving or entering, or whose move ended less than `TILE_CLICK_GUARD_MS` (300 ms) before, is cancelled (`preventDefault` on `pointerdown` and the `click` that follows), so a click lands only on the tile that was under the pointer when you aimed. Keyboard activation is never guarded (focus holds the grid, so its tiles don't move).
-- **Scroll:** the UI never scrolls on a listing. The browser's own scroll anchoring (`overflow-anchor: auto`, the default; nothing in `app.css` turns it off) keeps the tiles you are looking at where they are when tiles arrive above.
-- Focus: a release made while focus is outside the grid never touches focus (today's `release(false)`).
+- **When the grid applies a listing:** at once while the grid isn't held (D4), whatever the pointer does. While held it behaves as the table does: tiles stay, a gone tile greys in place, "n changes waiting" with Show Now; released by keyboard focus leaving, the dialog closing, Show Now, or the first listing that shows a pin or delete made from it. Focus after a release follows today's rule: the same control of the same tile when that page is still shown, else the list; a release while the grid isn't held never touches focus (`release(false)`).
+- **Animation (this design's reading of the note; Q1):** each section's `<ul>` is a `TransitionGroup`, kept mounted while the section shows (the section's empty message is drawn beside it, once the last leave ends). Tiles that change place slide there (FLIP via `move-class`) over `--ao-motion-move` (200 ms, `cubic-bezier(0.2, 0, 0, 1)`: fast start, soft landing); new tiles fade and scale in from 96% over `--ao-motion-fast`; removed tiles fade out over `--ao-motion-fast`, held at their last box (absolutely placed in their section, which is `position: relative`, through the CSSOM in `onBeforeLeave`) so their neighbours slide into the gap.
+- **Sections slide too.** When the Waiting on You section appears (the first waiting page) or goes (the last one answered), the section fades in or out over `--ao-motion-fast` and the All Pages section below slides to its new place over `--ao-motion-move` (FLIP on the section element, measured around the release), so it doesn't jump by the section's height.
+- **A leaving tile is out of reach.** `onBeforeLeave` sets `inert` on the leaving `<li>` and removes its `data-row`, so a release's focus restore can't land on it and nothing in it takes a click.
+- **Reduced motion:** the existing `prefers-reduced-motion` block in `app.css` (every element, `!important`) already zeroes these transitions and animations; tiles and sections appear, move and vanish at once. FLIP code reads the media query and skips its own `animate()` calls.
+- **Click guard (Q2):** after a release, `HeldList` compares each tile's index in its section (and the section's top) before and after, and marks every tile that moved or arrived with `movedUntil = now + move duration (0 under reduced motion) + TILE_CLICK_GUARD_MS` (300 ms). A capture-phase `click` listener on the tile (as `PageRow`'s `blockIfGone`) calls `preventDefault()` and `stopPropagation()` while `now < movedUntil`, so neither the title link nor Pin nor Delete acts. Keyboard activation (Enter or Space, `event.detail === 0`) is never guarded. Hover transitions inside the tile don't arm it.
+- **Tooltips:** a `Tip` starts its rest only on a real pointer move (`pointermove` at a new screen position), as `rowCard` does since visual identity's branch review, so a tile sliding under a still pointer opens no tooltip. Applied to `Tip.vue` for every use; rows don't move under a held pointer, so the table is unaffected.
+- **Scroll:** the UI makes no programmatic scroll on a listing (no `scrollTo`, `scrollBy`, `scrollIntoView` or `scrollTop` write). Tiles arriving above the window push the content below them down; the browser may or may not anchor, and this plan doesn't rely on it.
 
 ### D6. Details on the Tile, Not a Popover
 
@@ -82,25 +89,25 @@ The tile shows what the page card adds beyond the row that a glance needs: the u
 
 ### D7. Previews: Every Page Live, Rendered Near the Screen (Owner Note 2)
 
-- **Data live for every listed page (this design's reading of the note, Q3):** in the cards layout `HeldList` watches the preview of every page any of its sections shows, through `usePagePreviews(ids)` (new, in `web/src/data/usePagePreview.ts`): it calls `store.watch` for each id it gains and `release` for each it loses, and releases all on unmount, giving a reactive `Map<id, PreviewEntry>`. Watched entries are never evicted and are re-read on every event that names them (D10 of visual identity), so a tile's data is current whether or not it is drawn. The first show reads every listed page in `ceil(n / 50)` batch requests.
-- **The store's cache rule is unchanged.** It never serves stale data: an event that names an unwatched entry drops it. Its 60 s keep for unwatched entries is what makes the table's page card and the finder pane fast; the grid's entries are all watched, so it never applies to them.
-- **Rendering window:** `web/src/list/nearScreen.ts` exports `useNearScreen(el)`, a `Ref<boolean>` that follows one shared `IntersectionObserver` (root: the viewport; `rootMargin: '100% 0px'`, so one screen above and one below count as near). A tile draws `PagePreview` only while near; otherwise its frame shows the still preview skeleton (no shimmer). A tile leaving the window unmounts its preview, freeing its components; coming near, it draws at once from the store's current entry.
+- **Data live for every listed page (this design's reading of the note; Q3):** `HeldList` calls `usePagePreviews(ids)` (new, in `web/src/data/usePagePreview.ts`; `ids: Ref<readonly string[]>`, returns `ComputedRef<ReadonlyMap<string, PreviewEntry>>`) with `layout === 'cards' ? shownIds : []`, where `shownIds` is every id any section shows, deduplicated. It calls `store.watch` for each id it gains and `release` for each it loses, and releases all on unmount or on switching to List. Watched entries are never evicted and are re-read on every event that names them (visual identity D10), so a tile's data is current whether or not it is drawn. The first show reads `ceil(n / 50)` batch requests.
+- **The store's rules are unchanged.** It never serves stale data: an event that names an unwatched entry drops it. Its 60 s keep for unwatched entries serves the table's page card and the finder pane. With 100 or more tiles watched, the 100-entry cap leaves no room for unwatched entries, so in Cards the finder pane reads each highlighted page afresh; the cap's wording becomes "at most 100 unwatched entries" (MODIFIED Shared Page Store), which is what the code already does.
+- **Rendering window:** `web/src/list/nearScreen.ts` exports `useNearScreen(el: Ref<HTMLElement | undefined>): Ref<boolean>`, following one shared `IntersectionObserver` (root: the viewport; `rootMargin: '100% 0px'`). That counts one screen below as near, as the owner asked, and one screen above too, so scrolling back up draws at once; this is this plan's reading. A tile draws `PagePreview` only while near; otherwise its frame shows the still preview skeleton. A tile leaving the window unmounts its preview; coming near, it draws at once from the store's current entry.
 - **`PagePreview` sizes:** a `size: 'card' | 'tile'` prop, default `card` (today's 24 × 15 rem at 50%). `tile`: canvas 48 rem wide at `TILE_PREVIEW_SCALE = 0.4` (19.2 rem drawn), frame 12 rem tall and as wide as the tile, clipped. Both keep the inert, `aria-hidden` frame, the id scope, the report body, and "Preview unavailable" on a failed read.
-- **Cost check:** the store batches the reads a listing causes into one request per 16 ms window; tiles drawn are bounded by the window (about 18 at three across on a laptop screen); a session's turn change re-reads that session's listed pages in one batch (the preview carries `owner`), which is accepted (Risks).
+- **Cost check:** reads a listing causes are batched by the store (one request per 16 ms window); tiles drawn are bounded by the window (about 18 at three across on a laptop screen); a session's turn change re-reads that session's listed pages in one batch (the preview carries `owner`), which is accepted (Risks).
 
 ### D8. Docs
 
-- `DESIGN.md`: Overview (the grid exception to "nothing moves"), Layout (the card grid), Motion (`--ao-motion-move`, the grid's slide, fade and click guard), Components (Layout Switch; Card Grid and Tiles), Icons (`List`, `LayoutGrid`), Voice ("List", "Cards", "Layout"), Do's and Don'ts (motion only for the grid's moves). Front matter gains `page-tile` and `page-tile-dark` (surface, ink, `body-sm`, `lg` radius, 12 px padding, `width: 19rem`).
+- `DESIGN.md`: Overview (the grid exception to "nothing moves"), Layout (the card grid and the tile's lines), Motion (`--ao-motion-move`, the grid's slide and fade, sections, the click guard), Components (Layout Switch; Card Grid and Tiles; the Tooltips rest rule), Icons (`List`, `LayoutGrid`), Voice ("List", "Cards", "Layout"), Do's and Don'ts (motion only for the grid's moves). Front matter gains `page-tile` and `page-tile-dark` (surface, ink, `body-sm`, `lg` radius, 12 px padding, `width: 19rem`).
 - `README.md`: the page list section names the two layouts and the switch.
 - `docs/roadmap.md`: the Card layout row links this change and says Planned, then Done when archived.
 
 ## Global Constraints
 
-- Every colour from a `--ao-*` property (`css_uses_only_theme_properties`); no inline `style` attribute or `<style>` in markup (CSP unchanged); positions and sizes set at run time go through Vue's `:style` (CSSOM), as the page card's do.
+- Every colour from a `--ao-*` property (`css_uses_only_theme_properties`); no inline `style` attribute or `<style>` in markup (CSP unchanged); positions and sizes set at run time go through Vue's `:style` or element `.style` (CSSOM), as the page card's do.
 - Constants: `TILE_MIN_REM = 19`, `TILE_GAP = 16px`, `TILE_PREVIEW_SCALE = 0.4`, `TILE_CANVAS_REM = 48`, `TILE_FRAME_REM = 12`, `NEAR_SCREEN_MARGIN = '100% 0px'`, `TILE_CLICK_GUARD_MS = 300`, `LAYOUT_KEY = 'ao-layout'`; CSS `--ao-motion-move: 200ms cubic-bezier(0.2, 0, 0, 1)`.
 - UI copy (our own words): group "Layout", buttons "List" and "Cards"; "<n> answers not yet delivered" ("answer" for 1); every other word as in the row and the table.
-- The hard rule: no listing, event, store read or animation changes the route, moves focus, scrolls the view, or opens a dialog, finder or page card.
-- Previews go only through `POST /api/page-previews` (`previews_read_only_through_the_batch_route` keeps passing; the grid adds its own check).
+- The hard rule: no listing, event, store read or animation changes the route, moves focus (beyond today's release rule for focus already inside), scrolls the view, or opens a dialog, finder, page card or tooltip.
+- Previews go only through `POST /api/page-previews`.
 
 ## Interfaces per Task Group
 
@@ -110,7 +117,7 @@ The tile shows what the page card adds beyond the row that a glance needs: the u
 | 2 Many previews and the window | D7, the page store | `usePagePreviews(ids)`, `useNearScreen(el)`, `PagePreview` `size="tile"` |
 | 3 Layout switch | D2, group 1 | `layout.ts`, `LayoutSwitch.vue` in both views |
 | 4 Card grid | D3, D4 (layout only), D6, groups 1–3 | `PageTile.vue`, `TileSkeleton.vue`, `HeldList` `layout` prop, windowed previews in tiles |
-| 5 Hold and motion | D4 (`holdOnPointer`), D5, group 4 | focus-only hold in cards, `TransitionGroup` moves, click guard, reduced motion |
+| 5 Hold and motion | D4 (`holdOnPointer`, `keyboardFocusIn`, `dialogOpenIn`), D5, group 4 | keyboard-focus hold in cards, `TransitionGroup` tile and section moves, inert leaving tiles, click guard, the `Tip` real-move rule |
 | 6 Accessibility, docs, roadmap | all | axe and keyboard checks over the grid, README, roadmap |
 
 ## Review Focus
@@ -119,18 +126,20 @@ The tile shows what the page card adds beyond the row that a glance needs: the u
 - `HeldList` shared by two layouts: the table's hold tests must still pass unchanged; `holdOnPointer: false` must not leak into the list layout.
 - Store use: every handle released (switching layouts, sections changing, unmount); no request per tile; no duplicate watch; first show reads in batches.
 - Windowing: tiles far from the screen draw no preview; a tile coming near draws from current data without a new request.
+- Motion paths: the guard arms from position changes, not CSS transitions; leaving tiles are inert and unaddressable; sections slide; reduced motion still arms the guard.
 - Accessibility: list semantics, names and tooltips as in rows, the stretched link not swallowing Pin and Delete, focus rings, the guard never blocking the keyboard.
 
 ## Risks / Trade-offs
 
 - **A still pointer no longer holds the grid** (owner choice). A tile can slide away just before a click; the click guard covers the moment it moves and 300 ms after. Keyboard users are held by focus.
+- **`:focus-visible` as the hold test** follows the browser's own heuristic for keyboard focus; a programmatic focus after a keyboard action counts as keyboard focus, which is what a release's focus restore needs.
 - **Every listed page is watched in cards.** A session's turn change re-reads all of its listed pages (their preview's `owner` changes) in one batched request, though the tile draws the owner from the listing. Accepted for a one-person local tool; if it shows up, a later change can let a watch ignore owner events.
 - **FLIP in a CSS grid with leaving items** needs the leaving tile taken out of flow at its last box; the tests check neighbours slide and nothing jumps.
 - **Two places now animate on an agent's change**, against `DESIGN.md`'s old principle; recorded as the owner's exception for the grid.
 
 ## Assumptions
 
-- The owner's answers and notes in D1 stand as recorded, and Q1–Q4 confirm or redirect D2, D5 and D7 before implementation.
+- The owner's answers and notes in D1 stand as recorded, and Q1–Q5 confirm or redirect D2, D4, D5 and D7 before implementation.
 - `IntersectionObserver` and `TransitionGroup` move transitions behave in Chromium (the e2e browser) as specified; the post-merge check looks at them in the owner's own browser.
 - A listing holds at most a few hundred pages.
 
@@ -138,3 +147,4 @@ The tile shows what the page card adds beyond the row that a glance needs: the u
 
 | Round | Reviewer | Material findings | Changes |
 |---|---|---|---|
+| 1 (12/5/2026) | Fresh general-purpose subagent, adversarial plan review | 9: the tile footer could not fit the repo at three across; List Table Layout, Loading States and What Releases the Hold contradicted the grid but were not modified; `grid_holds_while_focus_inside` expected 1 change and focus on Pin after Show Now (it is 2, and focus goes to the list); the click guard armed on hover transitions, never under reduced motion, and could not stop Pin's and Delete's handlers; a mouse click on Pin froze the grid (focus), undecided with the owner; a release could focus a leaving tile; the Waiting on You section appearing or going made All Pages jump; `offscreen_preview_data_stays_live` moved its page on screen under the default sort; groups 2 and 3 tiered T1 though they add exported interfaces | Repo and age on their own meta line with a fit check (D3); MODIFIED List Table Layout, Loading States, What Releases the Hold and Shared Page Store; scenario fixed (2 changes, focus to the list) plus `card_gone_page_greys_and_keeps_focus` as a scenario; guard armed by `HeldList` from index changes, capture-phase click stop, keyboard never guarded, armed under reduced motion (D5); keyboard focus only holds, dialogs hold, as Q5 (D4); leaving tiles inert without `data-row` (`leaving_card_never_takes_focus`); sections slide (`waiting_section_comes_and_goes_without_a_jump`); the off-screen test sorts Newest; groups 2 and 3 are T2. Minor: store cap wording and the Cards finder effect in D7 and Q3; `usePagePreviews` gating, types and `switching_to_list_releases_every_preview_watch`; `Tip` real-move rule (`tooltip_never_opens_from_a_card_sliding_under_the_pointer`); scroll rule stated as no programmatic scroll with a spy; tile tokens tested by a new test name; group 4 extends the layout test; reduced motion covered by the existing block; the clock test steps with `runFor`; one screen behind recorded as a reading |
