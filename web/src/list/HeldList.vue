@@ -24,6 +24,7 @@ import {
   computed,
   h,
   nextTick,
+  onBeforeUpdate,
   onScopeDispose,
   reactive,
   ref,
@@ -128,10 +129,12 @@ function seen(listing: Listing, act: Act): boolean {
 
 /**
  * Applies the latest listing; see the note at the top for focus. `ownMove`
- * is false only for a listing applied while nothing holds the list, which
- * never touches focus.
+ * is false only for a listing applied while nothing holds the list: it
+ * leaves focus alone unless the update dropped focus that was inside, which
+ * it puts back without scrolling. `focusOptions` go to the focus a release
+ * puts back otherwise.
  */
-function release(ownMove = true): void {
+function release(ownMove = true, focusOptions?: FocusOptions): void {
   const el = container.value
   const active = document.activeElement
   // Focus in the open confirm step, or in an open page card, stays there.
@@ -165,7 +168,7 @@ function release(ownMove = true): void {
     restoring = false
     const host = container.value
     if (!host) return
-    putFocusBack(row, role)
+    putFocusBack(row, role, focusOptions)
     focusIn.value = host.contains(document.activeElement)
   })
 }
@@ -216,6 +219,32 @@ function guardMoved(before: Map<string, string>): void {
 /** Tiles still fading out, by section: its empty message waits for them. */
 const leaving = reactive<Record<string, number>>({})
 
+interface Box {
+  top: number
+  left: number
+  width: number
+  height: number
+}
+
+const boxOf = (el: HTMLElement): Box => ({
+  top: el.offsetTop,
+  left: el.offsetLeft,
+  width: el.offsetWidth,
+  height: el.offsetHeight,
+})
+
+/**
+ * Every tile's and section's box before the update that may take some out:
+ * read as each leaves, a later one would see the room the earlier ones left.
+ */
+let lastBoxes = new WeakMap<Element, Box>()
+onBeforeUpdate(() => {
+  if (props.layout !== 'cards' || !container.value) return
+  const boxes = new WeakMap<Element, Box>()
+  for (const el of container.value.querySelectorAll<HTMLElement>('.page-tile, .section')) boxes.set(el, boxOf(el))
+  lastBoxes = boxes
+})
+
 /**
  * Takes a leaving tile or section out of flow at its last box (its
  * neighbours slide into the gap), and out of reach: inert, so nothing in it
@@ -224,12 +253,12 @@ const leaving = reactive<Record<string, number>>({})
  */
 function leaveInPlace(el: Element): void {
   const box = el as HTMLElement
-  const { offsetTop, offsetLeft, offsetWidth, offsetHeight } = box
+  const { top, left, width, height } = lastBoxes.get(box) ?? boxOf(box)
   box.style.position = 'absolute'
-  box.style.top = `${offsetTop}px`
-  box.style.left = `${offsetLeft}px`
-  box.style.width = `${offsetWidth}px`
-  box.style.height = `${offsetHeight}px`
+  box.style.top = `${top}px`
+  box.style.left = `${left}px`
+  box.style.width = `${width}px`
+  box.style.height = `${height}px`
   box.inert = true
   delete box.dataset.row
 }
@@ -268,7 +297,9 @@ watch(holding, (held) => {
   if (held) return
   // Once the hold ends, a pin or delete never seen can't release a later one.
   acts = []
-  release()
+  // In Cards the hold ends on focus moving (a mouse click inside, too); the
+  // changes it lets through never scroll the view to the control put back.
+  release(true, props.layout === 'cards' ? { preventScroll: true } : undefined)
 })
 // Search, filter and sort apply at once, over the listing last applied.
 watch(

@@ -776,6 +776,12 @@ test('click_focus_survives_a_card_moving_or_leaving', async ({ page }) => {
   await page.waitForTimeout(300)
   await expect(heldList(page)).toBeFocused()
   expect(await bodyFrames(page)).toBe(0)
+
+  // Focus put back on the grid after a mouse action doesn't hold it: the next change applies at once.
+  await publish(svc, 'fe', 'checks', 'Focus E')
+  await expect(allTileTitles(page)).toHaveText(['Focus E', 'Focus C', 'Focus A'])
+  await page.waitForTimeout(300)
+  await expect(changesLine(page)).toHaveCount(0)
 })
 
 test('grid_holds_while_focus_inside', async ({ page }) => {
@@ -1113,4 +1119,81 @@ test('keyboard_focus_leaving_the_grid_releases_it', async ({ page }) => {
   expect(await heldList(page).evaluate((el) => el.contains(document.activeElement))).toBe(false)
   await expect(allTileTitles(page)).toHaveText(['Key C', 'Key B', 'Key A'])
   await expect(changesLine(page)).toHaveCount(0)
+})
+
+test('leaving_cards_stay_at_their_own_last_box', async ({ page }) => {
+  await publishChecks(6)
+  await startInCards(page)
+  await pair(page, svc)
+  await expect(allTileTitles(page)).toHaveText(['Page 06', 'Page 05', 'Page 04', 'Page 03', 'Page 02', 'Page 01'])
+  await away(page)
+
+  // Keyboard focus holds the grid while two cards apart are deleted: both grey in place.
+  await layoutButton(page, 'Cards').focus()
+  await tabTo(page, 'Pin Page 06')
+  expect((await cli(svc, 'delete', 'p05', '--session', SESSION)).code).toBe(0)
+  expect((await cli(svc, 'delete', 'p02', '--session', SESSION)).code).toBe(0)
+  await expect(heldList(page).getByText('2 changes waiting', { exact: true })).toBeVisible()
+  const last = Object.fromEntries(
+    await allTiles(page).evaluateAll((els) =>
+      els.map((el) => {
+        const r = el.getBoundingClientRect()
+        return [el.querySelector('.tile-title')?.textContent ?? '', `${Math.round(r.left + window.scrollX)},${Math.round(r.top + window.scrollY)}`] as const
+      }),
+    ),
+  )
+
+  // Every frame of their fade, each leaving card sits at its own last box (page coordinates).
+  await page.evaluate(() => {
+    const w = window as unknown as { __aoLeaving: string[] }
+    w.__aoLeaving = []
+    const tick = () => {
+      for (const el of Array.from(document.querySelectorAll('.page-tile.tile-leave-active'))) {
+        const r = el.getBoundingClientRect()
+        w.__aoLeaving.push(`${el.querySelector('.tile-title')?.textContent ?? ''} ${Math.round(r.left + window.scrollX)},${Math.round(r.top + window.scrollY)}`)
+      }
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+  await showNow(page).click()
+  await expect(allTileTitles(page)).toHaveText(['Page 06', 'Page 04', 'Page 03', 'Page 01'])
+  await page.waitForTimeout(300)
+  const seen = await page.evaluate(() => (window as unknown as { __aoLeaving: string[] }).__aoLeaving)
+  for (const title of ['Page 05', 'Page 02']) expect(seen.filter((s) => s.startsWith(`${title} `)).length).toBeGreaterThan(0)
+  expect(seen.filter((s) => s !== `${s.slice(0, 7)} ${last[s.slice(0, 7)]}`)).toEqual([])
+})
+
+test('releasing_a_keyboard_hold_by_mouse_never_scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 })
+  // No slide: the moved card is drawn at its new place at once, where focus would scroll to.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await publishChecks(24)
+  await startInCards(page)
+  await pair(page, svc)
+  await expect(allTileTitles(page).first()).toHaveText('Page 24')
+  await away(page)
+
+  // Keyboard focus on the first card holds the grid; Page 20's agent publishes it again.
+  await layoutButton(page, 'Cards').focus()
+  await tabTo(page, 'Pin Page 24')
+  await publish(svc, 'p20', 'checks', 'Page 20')
+  await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
+
+  // Scrolled down so Page 20's Pin shows and the top row doesn't.
+  const pin20 = tileOf(page, 'Page 20').getByRole('button', { name: 'Pin Page 20', exact: true })
+  const docY = await pin20.evaluate((el) => el.getBoundingClientRect().top + window.scrollY)
+  await page.mouse.move(640, 300)
+  await page.mouse.wheel(0, docY - 200)
+  await expect.poll(() => scrollY(page)).toBeGreaterThan(300)
+  await page.waitForTimeout(300)
+  const y = await scrollY(page)
+  const box = await pin20.boundingBox()
+  expect(box && box.y > 0 && box.y < 500).toBeTruthy()
+
+  // A mouse click on that Pin ends the hold: its card moves to the top, the view stays put.
+  await page.mouse.click(box!.x + box!.width / 2, box!.y + box!.height / 2)
+  await expect(allTileTitles(page).first()).toHaveText('Page 20')
+  await page.waitForTimeout(400)
+  expect(await scrollY(page)).toBe(y)
 })
