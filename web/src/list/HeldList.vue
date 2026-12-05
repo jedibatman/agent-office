@@ -15,11 +15,6 @@ export interface HeldSection {
 
 /** A pin or delete made from one of the list's rows. */
 type Act = { id: string; pinned: boolean } | { id: string; deleted: true }
-
-/** A tile that moved or arrived ignores pointer clicks this long after its move ends (design.md D5). */
-export const TILE_CLICK_GUARD_MS = 300
-/** How long a tile's slide lasts: `--ao-motion-move` in theme.css. */
-export const TILE_MOVE_MS = 200
 </script>
 
 <script setup lang="ts">
@@ -47,6 +42,7 @@ import PageRow from './PageRow.vue'
 import PageTile from './PageTile.vue'
 import RowDelete from './RowDelete.vue'
 import { heldView, visibleRows } from './model'
+import { TILE_CLICK_GUARD_MS, TILE_MOVE_MS } from './motion'
 
 // Rows that hold still under the pointer. While the pointer or keyboard
 // focus is inside, a new listing only updates the rows shown in place (a
@@ -154,10 +150,13 @@ function release(ownMove = true): void {
   if (!ownMove) {
     // Nothing held the list, yet focus is inside (a mouse click's): leave
     // it alone unless the update dropped it (a moved tile put back in
-    // place, or a leaving one turned inert).
+    // place, or a leaving one turned inert). An agent's change never
+    // scrolls the view, so neither does putting focus back after it.
     void nextTick(() => {
       const now = document.activeElement
-      if (now === null || now === document.body || now.closest('[inert]')) putFocusBack(row, role)
+      if (now === null || now === document.body || now.closest('[inert]')) {
+        putFocusBack(row, role, { preventScroll: true })
+      }
     })
     return
   }
@@ -172,7 +171,7 @@ function release(ownMove = true): void {
 }
 
 /** Focus goes to control `role` of row `row` while it is shown and usable, else to the list itself. */
-function putFocusBack(row: string | undefined, role: string | undefined): void {
+function putFocusBack(row: string | undefined, role: string | undefined, options?: FocusOptions): void {
   const host = container.value
   if (!host) return
   const control =
@@ -181,12 +180,12 @@ function putFocusBack(row: string | undefined, role: string | undefined): void {
       : null
   if (control && !control.closest('[inert]')) {
     // Put back by the UI, not the person: a title link doesn't open its card for it.
-    if (document.activeElement !== control) focusQuietly(control)
+    if (document.activeElement !== control) focusQuietly(control, options)
   } else {
     // Focusable only while it holds focus, so a click on the list's
     // background never takes focus and holds the list.
     host.tabIndex = -1
-    host.focus()
+    host.focus(options)
   }
 }
 

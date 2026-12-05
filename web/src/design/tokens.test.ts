@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
+import { TILE_MOVE_MS } from '../list/motion'
 
 const DESIGN_MD = fileURLToPath(new URL('../../../DESIGN.md', import.meta.url))
 const THEME_CSS = fileURLToPath(new URL('../theme.css', import.meta.url))
@@ -215,6 +216,12 @@ describe('design tokens', () => {
   it('theme_css_has_move_motion', () => {
     // The card grid's slide (add-card-layout D5): fast start, soft landing.
     expect(normal(themePalette('light')['motion-move'])).toBe('200ms cubic-bezier(0.2, 0, 0, 1)')
+  })
+
+  it('tile_move_constant_matches_motion_move', () => {
+    // The click guard counts the slide's length by hand (HeldList.vue); it must follow the token.
+    const duration = /^(\d+)ms\b/.exec(normal(themePalette('light')['motion-move']))?.[1]
+    expect(Number(duration)).toBe(TILE_MOVE_MS)
   })
 
   it('design_md_has_page_tile_tokens', () => {

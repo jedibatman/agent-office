@@ -1035,3 +1035,82 @@ test('grid_changes_never_open_or_focus', async ({ page, context }) => {
   expect(await scrollCalls(page)).toBe(0)
   expect(page.url()).toBe(`${svc.origin}/?q=Never`)
 })
+
+test('click_focus_repair_never_scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 500 })
+  await publishChecks(24)
+  await startInCards(page)
+  await pair(page, svc)
+  await pin(page, 'p20', true)
+  await expect(allTileTitles(page).first()).toHaveText('Page 20')
+  await settle(page)
+
+  // A mouse click on its Pin unpins it: it goes back to the fifth place, focus on its Pin.
+  const pin20 = tileOf(page, 'Page 20').getByRole('button', { name: 'Pin Page 20', exact: true })
+  await pin20.click()
+  await expect(allTileTitles(page).nth(4)).toHaveText('Page 20')
+  await expect(pin20).toBeFocused()
+  await settle(page)
+
+  // Scrolled down by the wheel, past its row: the cards in view sit after it, so none of them moves.
+  await page.mouse.move(640, 300)
+  await page.mouse.wheel(0, 1300)
+  await expect.poll(() => scrollY(page)).toBeGreaterThan(1000)
+  await page.waitForTimeout(300)
+  const y = await scrollY(page)
+
+  // Its agent publishes it again: the card moves to the top, the view stays put, focus stays on its Pin.
+  await publish(svc, 'p20', 'checks', 'Page 20')
+  await expect(allTileTitles(page).first()).toHaveText('Page 20')
+  await page.waitForTimeout(400)
+  expect(await scrollY(page)).toBe(y)
+  await expect(pin20).toBeFocused()
+})
+
+test('mouse_opened_confirm_holds_the_grid', async ({ page }) => {
+  await publish(svc, 'da', 'checks', 'Dialog A')
+  await publish(svc, 'db', 'checks', 'Dialog B')
+  await publish(svc, 'dc', 'checks', 'Dialog C')
+  await startInCards(page)
+  await pair(page, svc)
+  await expect(allTileTitles(page)).toHaveText(['Dialog C', 'Dialog B', 'Dialog A'])
+
+  // A mouse click on a card's Delete opens the confirm: the grid holds behind it.
+  await tileOf(page, 'Dialog B').getByRole('button', { name: 'Delete Dialog B', exact: true }).click()
+  await expect(deleteStep(page)).toBeVisible()
+  const before = await tilePlaces(page)
+  await publish(svc, 'dd', 'checks', 'Dialog D')
+  await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
+  await page.waitForTimeout(300)
+  expect(await tilePlaces(page)).toEqual(before)
+
+  // Cancel: the confirm closes and the change applies.
+  await deleteStep(page).getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(deleteStep(page)).toHaveCount(0)
+  await expect(allTileTitles(page)).toHaveText(['Dialog D', 'Dialog C', 'Dialog B', 'Dialog A'])
+  await expect(changesLine(page)).toHaveCount(0)
+})
+
+test('keyboard_focus_leaving_the_grid_releases_it', async ({ page }) => {
+  await publish(svc, 'ka', 'checks', 'Key A')
+  await publish(svc, 'kb', 'checks', 'Key B')
+  await startInCards(page)
+  await pair(page, svc)
+  await expect(allTileTitles(page)).toHaveText(['Key B', 'Key A'])
+  await away(page)
+
+  // Keyboard focus on the first card's Pin holds the grid.
+  await layoutButton(page, 'Cards').focus()
+  await tabTo(page, 'Pin Key B')
+  await publish(svc, 'kc', 'checks', 'Key C')
+  await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
+  await expect(allTileTitles(page)).toHaveText(['Key B', 'Key A'])
+
+  // Shift+Tab back out of the grid to the toolbar: the change applies.
+  for (let i = 0; i < 10 && (await heldList(page).evaluate((el) => el.contains(document.activeElement))); i += 1) {
+    await page.keyboard.press('Shift+Tab')
+  }
+  expect(await heldList(page).evaluate((el) => el.contains(document.activeElement))).toBe(false)
+  await expect(allTileTitles(page)).toHaveText(['Key C', 'Key B', 'Key A'])
+  await expect(changesLine(page)).toHaveCount(0)
+})
