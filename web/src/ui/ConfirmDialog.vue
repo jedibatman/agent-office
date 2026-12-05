@@ -43,7 +43,12 @@ function open(): void {
   opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
   dialog.showModal()
   isOpen.value = true
+  document.addEventListener('keydown', onTab)
   cancelButton.value?.focus()
+}
+
+function stopTabbing(): void {
+  document.removeEventListener('keydown', onTab)
 }
 
 /**
@@ -55,6 +60,7 @@ function close(focus = true): void {
   if (!dialog || !isOpen.value) return
   const focusWasIn = focusInOrLost(dialog)
   isOpen.value = false
+  stopTabbing()
   dialog.close()
   const target = [props.restoreTo, opener].find((t) => t?.isConnected)
   opener = undefined
@@ -75,25 +81,32 @@ function tabStops(dialog: HTMLDialogElement): HTMLElement[] {
 }
 
 function onKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'Escape') return
+  // Taken here, so the browser's own close and any page-wide Escape
+  // handler (a tooltip's) leave it alone.
+  e.preventDefault()
+  dismiss()
+}
+
+/**
+ * Tab while open, heard on the document: focus may be on the body (a
+ * button disabled while busy drops it there). The browser lets Tab leave
+ * a modal for its own toolbar; keep it inside, wrapping at either end and
+ * coming back in from outside.
+ */
+function onTab(e: KeyboardEvent): void {
   const dialog = el.value
-  if (!dialog) return
-  if (e.key === 'Escape') {
-    // Taken here, so the browser's own close and any page-wide Escape
-    // handler (a tooltip's) leave it alone.
-    e.preventDefault()
-    dismiss()
-    return
-  }
-  if (e.key !== 'Tab') return
-  // The browser lets Tab leave a modal for its own toolbar; keep it inside.
+  if (e.key !== 'Tab' || !dialog) return
   const stops = tabStops(dialog)
   const first = stops[0]
   const last = stops[stops.length - 1]
   if (!first || !last) return
-  if (!e.shiftKey && document.activeElement === last) {
+  const active = document.activeElement
+  const outside = !(active instanceof Node && dialog.contains(active))
+  if (!e.shiftKey && (active === last || outside)) {
     e.preventDefault()
     first.focus()
-  } else if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+  } else if (e.shiftKey && (active === first || active === dialog || outside)) {
     e.preventDefault()
     last.focus()
   }
@@ -108,6 +121,7 @@ function onCancel(e: Event): void {
 /** Closed by the browser without `close()`: keep the state in step. */
 function onNativeClose(): void {
   if (!isOpen.value) return
+  stopTabbing()
   isOpen.value = false
   opener = undefined
   emit('close')
@@ -119,6 +133,7 @@ function onMousedown(e: MouseEvent): void {
 }
 
 onBeforeUnmount(() => {
+  stopTabbing()
   isOpen.value = false
   opener = undefined
 })

@@ -28,7 +28,7 @@ import { DEFAULT_QUERY, visibleRows } from './model'
 // are kept and named. A page that has gained an answer since is refused by
 // the service; the refusal is reported, never retried with a new count.
 const props = defineProps<{ listing: Listing }>()
-const emit = defineEmits<{ done: [result: ClearResult] }>()
+const emit = defineEmits<{ done: [result: ClearResult]; sending: [on: boolean] }>()
 
 const NOT_REACHED = "an answer hasn't reached its session yet"
 const CHANGED = 'it changed after this step opened'
@@ -74,6 +74,8 @@ async function confirm(): Promise<void> {
   if (sending || pages.length === 0) return
   sending = true
   dialog.value?.close()
+  // Clear Closed Pages is disabled until the deletes are done.
+  emit('sending', true)
   const result: ClearResult = { deleted: 0, refused: [], focusResult: false }
   try {
     for (const page of pages) {
@@ -88,6 +90,7 @@ async function confirm(): Promise<void> {
     }
   } finally {
     sending = false
+    emit('sending', false)
   }
   // You may have moved on while the deletes went out: then focus stays there.
   result.focusResult = focusInOrLost(undefined) || document.activeElement === opener

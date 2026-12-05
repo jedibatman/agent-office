@@ -28,6 +28,8 @@ const sections = computed<HeldSection[]>(() => [
 const canClear = computed(() => listing.value?.pages.some((p) => p.closed && p.pinned_ms === null) ?? false)
 const clear = ref<InstanceType<typeof ClearClosed>>()
 const clearResult = ref<ClearResult>()
+/** A clear's deletes are going out. */
+const clearSending = ref(false)
 const resultLine = ref<HTMLElement>()
 const heading = ref<HTMLElement>()
 const toolbar = ref<InstanceType<typeof ListToolbar>>()
@@ -55,8 +57,8 @@ function clearSearch(): void {
   <h1 ref="heading" class="sr-only" tabindex="-1">Pages</h1>
   <p v-if="!listing" class="muted">Loading…</p>
   <template v-else>
-    <ListToolbar ref="toolbar" :query="query" :can-clear="canClear" @clear="openClear" />
-    <ClearClosed ref="clear" :listing="listing" @done="cleared" />
+    <ListToolbar ref="toolbar" :query="query" :can-clear="canClear && !clearSending" @clear="openClear" />
+    <ClearClosed ref="clear" :listing="listing" @done="cleared" @sending="clearSending = $event" />
     <div v-if="clearResult" ref="resultLine" class="banner clear-result" role="status" tabindex="-1">
       <p>Deleted {{ clearResult.deleted }} {{ clearResult.deleted === 1 ? 'page' : 'pages' }}.</p>
       <p v-for="r in clearResult.refused" :key="r.id">{{ r.title }}: not deleted ({{ r.reason }})</p>

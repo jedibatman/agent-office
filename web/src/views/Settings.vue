@@ -96,8 +96,11 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible
         <button v-if="on" type="button" :disabled="busy" @click="turnOff">Turn Off</button>
         <button v-else type="button" class="primary" :disabled="busy" @click="turnOn">Turn On</button>
       </div>
-      <p v-if="asking || result" ref="resultLine" class="setting-result" role="status" tabindex="-1">{{ asking ? CONFIRMING : result?.text }}</p>
-      <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+      <!-- One element through asking, result and problem: the waiting modal's close puts focus here. -->
+      <div v-if="asking || result || problem" ref="resultLine" class="setting-outcome" tabindex="-1">
+        <p v-if="asking || result" class="setting-result" role="status">{{ asking ? CONFIRMING : result?.text }}</p>
+        <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
+      </div>
     </section>
     <ConfirmDialog ref="waitDialog" role="dialog" title="Confirm on your Mac" cancel-label="Close" :restore-to="resultLine">
       <p>Confirm in the dialog on your Mac. This closes once you answer there.</p>
