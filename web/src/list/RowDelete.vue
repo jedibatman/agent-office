@@ -18,6 +18,8 @@ const emit = defineEmits<{
 
 const dialog = ref<InstanceType<typeof DeleteConfirm>>()
 const id = ref<string>()
+/** The page's title as its row showed it. */
+const name = ref<string>()
 const shown = shallowRef<PageWithAnswers>()
 const gone = ref(false)
 const busy = ref(false)
@@ -35,10 +37,14 @@ function stopReading(): void {
 }
 onScopeDispose(stopReading)
 
-/** Opens the step for page `pageId`. Only a row's Delete click or key press calls this. */
-function open(pageId: string): void {
+/**
+ * Opens the step for page `pageId`, named `title` as its row showed it.
+ * Only a row's Delete click or key press calls this.
+ */
+function open(pageId: string, title: string): void {
   stopReading()
   id.value = pageId
+  name.value = title
   shown.value = undefined
   gone.value = false
   busy.value = false
@@ -96,5 +102,14 @@ defineExpose({ open })
 </script>
 
 <template>
-  <DeleteConfirm ref="dialog" :page="shown" :gone="gone" :busy="busy" :problem="problem" @confirm="confirm" @close="onClose" />
+  <DeleteConfirm
+    ref="dialog"
+    :page="shown"
+    :name="name"
+    :gone="gone"
+    :busy="busy"
+    :problem="problem"
+    @confirm="confirm"
+    @close="onClose"
+  />
 </template>

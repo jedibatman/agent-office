@@ -819,6 +819,12 @@ fieldset:disabled .choice {
   margin: var(--ao-spacing-xs) 0;
 }
 
+/* The page a row's Delete is about, named in plain text above the warning. */
+.confirm-subject {
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+
 .confirm-actions {
   display: flex;
   justify-content: flex-end;

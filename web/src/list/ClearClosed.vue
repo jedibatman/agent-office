@@ -9,7 +9,7 @@ export interface ClearResult {
 </script>
 
 <script setup lang="ts">
-import { ref, shallowRef } from 'vue'
+import { ref, shallowRef, useId } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { Listing } from '../live'
 import type { PageSummary } from '../types'
@@ -34,6 +34,8 @@ const NOT_REACHED = "an answer hasn't reached its session yet"
 const CHANGED = 'it changed after this step opened'
 
 const dialog = ref<InstanceType<typeof ConfirmDialog>>()
+/** The body, which describes the dialog: its warning and the kept pages are read with its name. */
+const bodyId = useId()
 const doomed = shallowRef<PageSummary[]>([])
 const kept = shallowRef<PageSummary[]>([])
 /** The deletes are going out. */
@@ -102,22 +104,24 @@ defineExpose({ open })
 </script>
 
 <template>
-  <ConfirmDialog ref="dialog" class="delete-confirm clear-confirm" title="Clear closed pages?">
-    <template v-if="doomed.length > 0">
-      <p id="clear-closed-doomed">{{ doomedLine() }}</p>
-      <ul class="clear-list" aria-labelledby="clear-closed-doomed">
-        <li v-for="p in doomed" :key="p.id">{{ p.title }}</li>
-      </ul>
-    </template>
-    <p v-else>None can be deleted now.</p>
-    <template v-if="kept.length > 0">
-      <p id="clear-closed-kept">Kept, because an answer hasn't reached its session yet:</p>
-      <ul class="clear-list" aria-labelledby="clear-closed-kept">
-        <li v-for="p in kept" :key="p.id">
-          <RouterLink :to="{ name: 'page', params: { id: p.id } }">{{ p.title }}</RouterLink>
-        </li>
-      </ul>
-    </template>
+  <ConfirmDialog ref="dialog" class="delete-confirm clear-confirm" title="Clear closed pages?" :described-by="bodyId">
+    <div :id="bodyId">
+      <template v-if="doomed.length > 0">
+        <p id="clear-closed-doomed">{{ doomedLine() }}</p>
+        <ul class="clear-list" aria-labelledby="clear-closed-doomed">
+          <li v-for="p in doomed" :key="p.id">{{ p.title }}</li>
+        </ul>
+      </template>
+      <p v-else>None can be deleted now.</p>
+      <template v-if="kept.length > 0">
+        <p id="clear-closed-kept">Kept, because an answer hasn't reached its session yet:</p>
+        <ul class="clear-list" aria-labelledby="clear-closed-kept">
+          <li v-for="p in kept" :key="p.id">
+            <RouterLink :to="{ name: 'page', params: { id: p.id } }">{{ p.title }}</RouterLink>
+          </li>
+        </ul>
+      </template>
+    </div>
     <template #actions>
       <button type="button" class="danger" :disabled="doomed.length === 0" @click="confirm">Delete Pages</button>
     </template>

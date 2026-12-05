@@ -20,12 +20,10 @@ const props = withDefaults(
     describedBy?: string
     role?: 'alertdialog' | 'dialog'
     cancelLabel?: string
-    /** Cancel and Escape do nothing (a request is on its way). */
-    cancelDisabled?: boolean
     /** Takes focus on close instead of the opener. */
     restoreTo?: HTMLElement
   }>(),
-  { role: 'alertdialog', cancelLabel: 'Cancel', cancelDisabled: false },
+  { role: 'alertdialog', cancelLabel: 'Cancel' },
 )
 const emit = defineEmits<{ close: [] }>()
 
@@ -68,10 +66,6 @@ function close(focus = true): void {
   emit('close')
 }
 
-function dismiss(): void {
-  if (!props.cancelDisabled) close()
-}
-
 /** The controls Tab moves between, in order. */
 function tabStops(dialog: HTMLDialogElement): HTMLElement[] {
   const all = dialog.querySelectorAll<HTMLElement>('a, button, input, select, textarea, summary, [tabindex]')
@@ -85,7 +79,7 @@ function onKeydown(e: KeyboardEvent): void {
   // Taken here, so the browser's own close and any page-wide Escape
   // handler (a tooltip's) leave it alone.
   e.preventDefault()
-  dismiss()
+  close()
 }
 
 /**
@@ -115,7 +109,7 @@ function onTab(e: KeyboardEvent): void {
 /** A close request the keydown didn't catch (another platform's back gesture, say). */
 function onCancel(e: Event): void {
   e.preventDefault()
-  dismiss()
+  close()
 }
 
 /** Closed by the browser without `close()`: keep the state in step. */
@@ -161,7 +155,7 @@ defineExpose({ open, close, isOpen })
       <slot />
     </template>
     <div class="confirm-actions">
-      <button ref="cancelButton" type="button" :disabled="cancelDisabled" @click="dismiss">{{ cancelLabel }}</button>
+      <button ref="cancelButton" type="button" @click="close()">{{ cancelLabel }}</button>
       <slot v-if="isOpen" name="actions" />
     </div>
   </dialog>

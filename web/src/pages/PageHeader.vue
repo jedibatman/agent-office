@@ -32,7 +32,8 @@ const age = computed(() => ageText(props.page.updated_ms, now.value))
 <template>
   <header class="page-head">
     <div class="head-row">
-      <h1>{{ page.title }}</h1>
+      <!-- Focusable by script only: focus lands here when a confirm step closes with its opener gone. -->
+      <h1 tabindex="-1">{{ page.title }}</h1>
       <button type="button" class="message" @click="emit('message')"><Icon name="message" />Message</button>
       <button type="button" class="delete" @click="emit('delete')"><Icon name="delete" />Delete</button>
     </div>

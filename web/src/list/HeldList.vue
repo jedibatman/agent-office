@@ -218,7 +218,7 @@ const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
               :owner="listing.sessions[row.page.session]"
               :waiting="!row.gone && waiting.has(row.id)"
               :gone="row.gone"
-              @delete="rowDelete?.open(row.id)"
+              @delete="rowDelete?.open(row.id, row.page.title)"
               @acted="acted"
             />
           </div>

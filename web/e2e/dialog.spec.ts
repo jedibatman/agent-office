@@ -112,6 +112,30 @@ async function expectModal(step: Locator): Promise<void> {
   await expect(cancelIn(step)).toBeFocused()
 }
 
+/** The text the dialog's `aria-describedby` points at, or '' when it points nowhere. */
+const description = (step: Locator) =>
+  step.evaluate((el) =>
+    (el.getAttribute('aria-describedby') ?? '')
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => document.getElementById(id)?.textContent ?? '')
+      .join(' '),
+  )
+
+/** Sends the run page's first message from the browser, which opens a run. */
+async function startRun(page: Page): Promise<void> {
+  const sent = await page.evaluate(async () => {
+    const res = await fetch('/api/pages/run-page/answers', {
+      method: 'POST',
+      headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ version: 1, kind: 'message', client_id: 'e2e-dialog-run', data: { text: 'Do the thing' } }),
+    })
+    return res.status
+  })
+  expect(sent).toBe(200)
+}
+
 /** Deletes `id` as `SESSION`'s agent would. */
 async function agentDelete(id: string): Promise<void> {
   expect((await cli(svc, 'delete', id, '--session', SESSION)).code).toBe(0)
@@ -395,3 +419,108 @@ async function hookedSession(): Promise<void> {
   })
   expect(published.status).toBe(200)
 }
+
+test('confirm_dialogs_describe_their_warning', async ({ page }) => {
+  const version = await publish(svc, 'doomed', 'options', 'Doomed Page', OPTIONS)
+  const held = await socket(svc, 'POST', '/answers', {
+    page: 'doomed',
+    version,
+    kind: 'message',
+    client_id: 'e2e-dialog-held',
+    data: { text: 'Held' },
+  })
+  expect(held.status).toBeLessThan(300)
+  await publish(svc, 'old', 'options', 'Old Page', OPTIONS)
+  await patchState(svc, 'old', { closed: true })
+
+  // The page's own Delete: the warning and the discarded answer are its description.
+  await pair(page, svc, '/pages/doomed')
+  await headerDelete(page).click()
+  await expect(cancelIn(deleteStep(page))).toBeFocused()
+  await expect(deleteStep(page)).toContainText("It'll be discarded.")
+  let text = await description(deleteStep(page))
+  expect(text).toContain("This can't be undone.")
+  expect(text).toContain("It'll be discarded.")
+  await page.keyboard.press('Escape')
+
+  // A row's Delete names its page, in its description too.
+  await page.goto(`${svc.origin}/`)
+  await allSection(page).getByRole('button', { name: 'Delete Doomed Page', exact: true }).click()
+  await expect(cancelIn(deleteStep(page))).toBeFocused()
+  await expect(deleteStep(page).locator('.confirm-subject')).toHaveText('Doomed Page')
+  await expect(deleteStep(page)).toContainText("This can't be undone.")
+  text = await description(deleteStep(page))
+  expect(text).toContain('Doomed Page')
+  expect(text).toContain("This can't be undone.")
+  expect(text).toContain("It'll be discarded.")
+  await page.keyboard.press('Escape')
+
+  // Clear Closed Pages.
+  await main(page).getByRole('button', { name: 'Clear Closed Pages' }).click()
+  await expect(cancelIn(clearStep(page))).toBeFocused()
+  expect(await description(clearStep(page))).toContain("This page will be deleted. This can't be undone.")
+})
+
+test('stop_confirm_says_when_the_run_ends_under_it', async ({ page }) => {
+  await hookedSession()
+  writeFileSync(join(svc.tmp, 'fake/mode'), 'sleep 60')
+  await pair(page, svc, '/pages/run-page')
+  await startRun(page)
+  const banner = page.locator('.run-banner')
+  await expect(banner).toBeVisible({ timeout: 20_000 })
+  await expect.poll(() => fakeGroups().length, { timeout: 20_000 }).toBeGreaterThan(0)
+
+  await banner.getByRole('button', { name: 'Stop', exact: true }).click()
+  const step = stopStep(page)
+  await expectModal(step)
+
+  // The run ends by itself while the step is open: it stays, and says so, with one Close.
+  for (const pgid of fakeGroups()) {
+    try {
+      process.kill(-pgid, 'SIGKILL')
+    } catch {
+      // Already gone.
+    }
+  }
+  await expect(banner).toHaveCount(0, { timeout: 10_000 })
+  await expect(step).toBeVisible()
+  expect(await isModal(step)).toBe(true)
+  await expect(step).toContainText('This run has already ended.')
+  await expect(step.getByRole('button')).toHaveText(['Close'])
+  await expect(step.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(step).toHaveCount(0)
+  // Stop is gone: focus goes to the page's heading.
+  await expect(page.getByRole('heading', { level: 1, name: 'Run Page' })).toBeFocused()
+})
+
+test('delete_confirm_says_when_the_page_is_replaced', async ({ page }) => {
+  await publish(svc, 'doomed', 'options', 'Doomed Page', OPTIONS)
+  await pair(page, svc, '/pages/doomed')
+  await headerDelete(page).click()
+  const step = deleteStep(page)
+  await expect(cancelIn(step)).toBeFocused()
+  await expect(step.getByRole('button', { name: 'Delete', exact: true })).toBeEnabled()
+
+  // The agent deletes the page and publishes the id again; the view reads only the new one.
+  let open!: () => void
+  const gate = new Promise<void>((resolve) => (open = resolve))
+  await page.route('**/api/pages/doomed', async (route) => {
+    await gate
+    await route.continue()
+  })
+  await agentDelete('doomed')
+  await publish(svc, 'doomed', 'options', 'New Page Same Id', OPTIONS)
+  open()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('New Page Same Id')
+
+  // The step stays, says so, and offers only Close; focus stays in it.
+  await expect(step).toBeVisible()
+  await expect(step).toContainText('This page was replaced')
+  await expect(step.getByRole('button')).toHaveText(['Close'])
+  await expect(step.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+  await step.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(step).toHaveCount(0)
+  await expect(headerDelete(page)).toBeFocused()
+  expect((await socket(svc, 'GET', '/pages/doomed')).status).toBe(200)
+})

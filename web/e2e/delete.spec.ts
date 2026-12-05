@@ -220,7 +220,7 @@ test('open_tab_does_not_carry_staged_work_onto_recreated_page', async ({ page })
   await radio(page, 'MySQL').check()
   await expect.poll(() => stored(page, 'again')).not.toBeNull()
   await mark(page)
-  // A confirm step left open on the old page closes with it.
+  // A confirm step left open on the old page stays, and says the page was replaced.
   await headerDelete(page).click()
   await expect(confirmStep(page)).toBeVisible()
 
@@ -238,7 +238,8 @@ test('open_tab_does_not_carry_staged_work_onto_recreated_page', async ({ page })
   await expect(page.getByRole('heading', { name: 'Again Page' })).toBeVisible()
   await expect(radio(page, 'MySQL')).not.toBeChecked()
   await expect(radio(page, 'Postgres')).not.toBeChecked()
-  await expect(confirmStep(page)).toHaveCount(0)
+  await expect(confirmStep(page)).toContainText('This page was replaced')
+  await expect(confirmStep(page).getByRole('button')).toHaveText(['Close'])
   const kept = await stored(page, 'again')
   if (kept !== null) expect((JSON.parse(kept) as { values: Record<string, string> }).values).toEqual({})
   expect(await stillMarked(page)).toBe(true)
