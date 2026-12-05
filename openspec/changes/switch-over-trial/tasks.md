@@ -18,7 +18,7 @@ Review tier: none until the PR (records only); fixes are their own changes.
 
 - [ ] 2.1 Keep the Trial Log (D2): each incident as it is reported, with its fix change if any; commit as entries land
 - [ ] 2.2 The daily It snapshot (D2); record it each day
-- [ ] 2.3 After any fix merges that changes the service or `plugin/`: with the owner's yes, D1 step 0, build, a service backup (Global Constraints), `service install` with D1 step 2's read-backs, refresh the plugin (`switch-over` D4), D1 step 4; log the read-backs (undo: the service undo; for the plugin, uninstall it at user scope (`switch-over` D4) until a fix or revert merges, then install again)
+- [ ] 2.3 After any fix merges that changes the service or `plugin/`: with the owner's yes, D1 step 0, build, a service backup (Global Constraints), `service install` with D1 step 2's read-backs, refresh the plugin (`switch-over` D4), D1 step 4; log the read-backs (undo as in D2)
 - [ ] 2.4 The `sessions/` folder check (D3), run by the owner; record it
 - [ ] 2.5 The clock-across-a-sleep check, both cases (D3), putting the unattended-reopen setting back afterwards; record it
 - [ ] 2.6 Case 8 (D3), if `switch-over` D1.8 holds, putting the unattended-reopen setting back afterwards; record it, or record that the owner dropped it
@@ -37,7 +37,7 @@ Review tier: T1 (records, status lines and the archive).
 
 - [ ] 4.1 `docs/roadmap.md` (M5 row and section only): Done for Retire It, or "Stopped: owner kept It" for Keep It, linking both archived changes and the decision; `README.md` status line names M5. Commit "Mark M5 done"
 - [ ] 4.2 Archive: `openspec archive switch-over-trial --yes --skip-specs`, then `openspec validate --all --strict`; confirmation pass over the archive commit
-- [ ] 4.3 PR 2 per the workflow (draft page `switch-over-trial-pr`, then push, open, merge, read back)
+- [ ] 4.3 PR 2 per the workflow (draft page `switch-over-trial-pr`, where Global Constraints says; then push, open, merge, read back)
 - [ ] 4.4 Delete every page this change made that still exists (`switch-over-*`; in It only if It is still installed); set the Work Status row to Closed on the board in use (agent-office's, or It's after Keep It)
 
 ## Acceptance
