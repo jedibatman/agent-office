@@ -8,8 +8,8 @@ Work each group test-first: write the failing tests, run them and expect FAIL, i
 
 Review tier: T0 (no behaviour).
 
-- [ ] 0.1 Fetch and confirm `feat/add-visual-identity` is on current `origin/main`; if `main` moved, merge it with one merge commit. Check no open PR or active OpenSpec change touches `web/src/app.css`, `web/src/list/`, `web/src/find/`, `browser_api.rs` or `macos/notifier/`
-- [ ] 0.2 Run the Acceptance Commands; record any failure that also fails on `origin/main` as pre-existing in `design.md`
+- [x] 0.1 Fetch and confirm `feat/add-visual-identity` is on current `origin/main`; if `main` moved, merge it with one merge commit. Check no open PR or active OpenSpec change touches `web/src/app.css`, `web/src/list/`, `web/src/find/`, `browser_api.rs` or `macos/notifier/`
+- [x] 0.2 Run the Acceptance Commands; record any failure that also fails on `origin/main` as pre-existing in `design.md`
 
 ## 1. Design Document and Tokens
 

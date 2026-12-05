@@ -213,6 +213,10 @@ Answered on the plan page (12/5/2026, plan approved at version p1): **Q1 Mac dia
 - `lucide` keeps exporting icon nodes as `[tag, attrs][]` arrays (true of its current releases).
 - Chromium from `@playwright/test` can render the SVG masters for `make-icon.sh`; `iconutil` is present on macOS.
 
+## Baseline (12/5/2026)
+
+On the branch at the plan commit (code identical to `origin/main` 89a1456): `cargo test --workspace`, clippy, fmt, build, typecheck and 127 unit tests pass; the e2e suite passed 72 of 73. `listing_ignores_sessions_that_own_no_listed_page` failed once in the full run and passed three times alone: a pre-existing timing flake, not caused by this change. It also reads the row's `.agent-dot` word, so group 5 updates it with `agent_indicator_follows_turn_live`.
+
 ## Review Record
 
 | Round | Reviewer | Material findings | Changes |
