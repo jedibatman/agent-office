@@ -20,9 +20,10 @@ import {
 } from './harness'
 
 // Axe over the main screens, in light and in dark, and keyboard walks
-// through a row's actions and the finder, and through the card grid. Axe injects its own script, so
-// the axe test's contexts bypass the CSP; the CSP itself is checked
-// exactly in live.spec.ts (`csp_header_is_exact_on_the_shell`). The
+// through a row's actions and the finder, and through the card grid.
+// Axe injects its own script, so the axe test's contexts bypass the CSP;
+// the CSP itself is checked exactly in live.spec.ts
+// (`csp_header_is_exact_on_the_shell`). The
 // service runs the fake Mac dialog and the fake `claude`, for the Stop
 // and Turn On modals: nothing real shows or starts.
 
