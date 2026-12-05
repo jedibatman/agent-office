@@ -134,7 +134,9 @@ test('read_error_shows_try_again_that_reads_again', async ({ page }) => {
   const stream = page.waitForResponse(`${svc.origin}/api/events`)
   await pair(page, svc, '/pages/flaky')
   await firstRead
-  await page.clock.pauseAt(Date.now() + 10)
+  // Pause a second ahead of the page's own clock: Node's clock and the time the
+  // command takes to reach a busy page can eat a smaller margin.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000)
   release()
   await stream
 

@@ -133,6 +133,14 @@ Every confirm step (page Delete, row Delete, Clear Closed, Stop) SHALL be a moda
 - **WHEN** you press Delete in a page header
 - **THEN** a modal dialog with a backdrop opens with focus on Cancel and the page behind it inert
 
+#### Scenario: Stop stays open when the run ends (`stop_confirm_says_when_the_run_ends_under_it`)
+- **WHEN** the Stop dialog is open and the run ends by itself
+- **THEN** the dialog stays open, says the run has already ended, offers only Close, and focus moves to the page's heading only after you close it
+
+#### Scenario: Delete stays open when the page is replaced (`delete_confirm_says_when_the_page_is_replaced`)
+- **WHEN** the page Delete dialog is open and the page is republished under the same id
+- **THEN** the dialog stays open, says the page was replaced, offers only Close, and does not move focus
+
 #### Scenario: Focus kept and returned (`confirm_traps_focus_and_returns_it`)
 - **WHEN** you Tab past the dialog's last control, then press Escape
 - **THEN** focus wraps to its first control, and after Escape it is back on the Delete that opened it
