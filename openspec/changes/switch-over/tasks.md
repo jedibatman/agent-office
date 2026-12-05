@@ -17,10 +17,10 @@ Review tier: T1 (merge and spec re-sync, no new behaviour).
 
 Review tier: T2 (the output of a shipped CLI command).
 
-- [ ] 1.1 Write the failing tests in `crates/agent-office/tests/cli.rs`: `publish_prints_page_url` (asserts `url` equals `http://127.0.0.1:<port>/pages/p1` with the port from the test service's `service.json`, and has no `#pair=`) and `publish_url_is_null_without_service_json` (removes `service.json` from the running service's home, publishes, expects exit 0, `url: null`, and the page readable over the socket). Update the exact-output asserts in `publish_prints_version` and any other test that compares the whole `publish` line to include `url`. Run `cargo test -p agent-office --test cli publish` and expect FAIL
-- [ ] 1.2 In `crates/agent-office/src/cli/publish.rs`, after the reply, read the port with the same `service.json` reader `crates/agent-office/src/cli/open.rs` uses (move `service_port` to `crates/agent-office/src/cli/mod.rs` as `pub(crate)` and call it from both; `publish::run` gains the home, passed as `&home` from `dispatch`), and emit `url` per `design.md` D3; an `Err` gives `null`. Verify `cargo test -p agent-office` passes
-- [ ] 1.3 Run `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; expect PASS
-- [ ] 1.4 Commit "Print the page link from publish"
+- [x] 1.1 Write the failing tests in `crates/agent-office/tests/cli.rs`: `publish_prints_page_url` (asserts `url` equals `http://127.0.0.1:<port>/pages/p1` with the port from the test service's `service.json`, and has no `#pair=`) and `publish_url_is_null_without_service_json` (removes `service.json` from the running service's home, publishes, expects exit 0, `url: null`, and the page readable over the socket). Update the exact-output asserts in `publish_prints_version` and any other test that compares the whole `publish` line to include `url`. Run `cargo test -p agent-office --test cli publish` and expect FAIL
+- [x] 1.2 In `crates/agent-office/src/cli/publish.rs`, after the reply, read the port with the same `service.json` reader `crates/agent-office/src/cli/open.rs` uses (move `service_port` to `crates/agent-office/src/cli/mod.rs` as `pub(crate)` and call it from both; `publish::run` gains the home, passed as `&home` from `dispatch`), and emit `url` per `design.md` D3; an `Err` gives `null`. Verify `cargo test -p agent-office` passes
+- [x] 1.3 Run `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; expect PASS
+- [x] 1.4 Commit "Print the page link from publish"
 
 ## 2. Page Patterns in the agent-office Skill
 

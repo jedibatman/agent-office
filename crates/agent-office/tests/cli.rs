@@ -128,9 +128,15 @@ fn publish_prints_version() {
         .get_output()
         .stdout
         .clone();
+    let port = port(&svc);
     assert_eq!(
         one_line(&out),
-        json!({"id": "p1", "version": 1, "took_over_from": null})
+        json!({
+            "id": "p1",
+            "version": 1,
+            "took_over_from": null,
+            "url": format!("http://127.0.0.1:{port}/pages/p1"),
+        })
     );
     let page = svc.get("/pages/p1").body;
     assert_eq!(page["session"], SESSION);
@@ -149,6 +155,61 @@ fn publish_prints_version() {
         svc.tmp().canonicalize().unwrap()
     );
     assert_eq!(Path::new(&config_dir), svc.tmp().join("config"));
+}
+
+#[test]
+fn publish_prints_page_url() {
+    let svc = Service::start();
+    let out = cli(&svc)
+        .args([
+            "publish", "--id", "p1", "--type", "options", "--title", "Pick", "--data", "-",
+        ])
+        .write_stdin(options_data().to_string())
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let url = one_line(&out)["url"].as_str().unwrap().to_owned();
+    assert_eq!(url, format!("http://127.0.0.1:{}/pages/p1", port(&svc)));
+    assert!(!url.contains("#pair="), "{url}");
+}
+
+#[test]
+fn publish_url_is_null_without_service_json() {
+    let svc = Service::start();
+    std::fs::remove_file(agent_office::paths::service_json_path(&svc.home)).unwrap();
+    let out = cli(&svc)
+        .args([
+            "publish", "--id", "p1", "--type", "options", "--title", "Pick", "--data", "-",
+        ])
+        .write_stdin(options_data().to_string())
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(
+        one_line(&out),
+        json!({"id": "p1", "version": 1, "took_over_from": null, "url": null})
+    );
+    let page = svc.get("/pages/p1");
+    assert_eq!(page.status, 200);
+    assert_eq!(page.body["title"], "Pick");
+    // A malformed file is the same.
+    std::fs::write(agent_office::paths::service_json_path(&svc.home), "{").unwrap();
+    let out = cli(&svc)
+        .args([
+            "publish", "--id", "p2", "--type", "options", "--title", "Pick", "--data", "-",
+        ])
+        .write_stdin(options_data().to_string())
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(one_line(&out)["url"], Value::Null);
+    assert_eq!(svc.get("/pages/p2").status, 200);
 }
 
 #[test]
