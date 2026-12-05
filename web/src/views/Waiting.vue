@@ -3,6 +3,7 @@ import { ref } from 'vue'
 import HeldList, { type HeldSection } from '../list/HeldList.vue'
 import LayoutSwitch from '../list/LayoutSwitch.vue'
 import ListSkeleton from '../list/ListSkeleton.vue'
+import TileSkeleton from '../list/TileSkeleton.vue'
 import { layout } from '../list/layout'
 import { DEFAULT_QUERY } from '../list/model'
 import { useListing } from '../live'
@@ -21,7 +22,8 @@ const heading = ref<HTMLElement>()
   <div class="list-toolbar list-toolbar-slim">
     <LayoutSwitch />
   </div>
-  <ListSkeleton v-if="!listing" />
+  <TileSkeleton v-if="!listing && layout === 'cards'" />
+  <ListSkeleton v-else-if="!listing" />
   <HeldList v-else :listing="listing" :sections="SECTIONS" :layout="layout" @focus-heading="heading?.focus()">
     <template #empty>
       <p class="muted">Nothing is waiting on you.</p>

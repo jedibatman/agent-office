@@ -19,6 +19,7 @@ type Act = { id: string; pinned: boolean } | { id: string; deleted: true }
 
 <script setup lang="ts">
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import { usePagePreviews } from '../data/usePagePreview'
 import type { Listing } from '../live'
 import Icon from '../icons/Icon.vue'
 import { cardMoved, cardOpenIn, focusQuietly } from '../preview/rowCard'
@@ -27,6 +28,7 @@ import { focusInOrLost } from '../text/focus'
 import type { Layout } from './layout'
 import ListHead from './ListHead.vue'
 import PageRow from './PageRow.vue'
+import PageTile from './PageTile.vue'
 import RowDelete from './RowDelete.vue'
 import { heldView, visibleRows } from './model'
 
@@ -39,8 +41,11 @@ import { heldView, visibleRows } from './model'
 // that moment: it stays on the same control of the same row, or goes to
 // the list when that row is gone. A row's Delete opens one modal confirm
 // step, kept outside the rows; when it closes with its page gone, the
-// view's heading takes focus (`focusHeading`). `layout` names the layout
-// in use on the list (`data-layout`); both draw the table for now.
+// view's heading takes focus (`focusHeading`). `layout` picks how each
+// section is drawn (design.md D4): a table of rows, or a list of tiles in
+// the card grid; the hold, acts, the confirm step and focus restore are
+// the same for both. In Cards every page shown has its preview watched, so
+// its data stays live whether or not its tile draws it (D7).
 const props = defineProps<{ listing: Listing; sections: HeldSection[]; layout: Layout }>()
 const emit = defineEmits<{ focusHeading: [] }>()
 defineSlots<{ empty(props: { section: string }): unknown }>()
@@ -76,6 +81,12 @@ const views = computed(() =>
 /** Pages a release would change, each counted once though it shows in several sections. */
 const pending = computed(() => new Set(views.value.flatMap((v) => v.changed)).size)
 const waiting = computed(() => new Set(props.listing.waiting))
+
+/** Every page any section shows, each once, in Cards; none in List, which lets every watch go. */
+const previewIds = computed<readonly string[]>(() =>
+  props.layout === 'cards' ? [...new Set(views.value.flatMap((v) => v.rows.map((r) => r.id)))] : [],
+)
+const previews = usePagePreviews(previewIds)
 
 function seen(listing: Listing, act: Act): boolean {
   const page = listing.pages.find((p) => p.id === act.id)
@@ -210,7 +221,26 @@ const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
         :aria-labelledby="`held-${view.section.key}`"
       >
         <h2 :id="`held-${view.section.key}`"><Icon :name="view.section.icon" />{{ view.section.heading }}</h2>
-        <div v-if="view.rows.length > 0" class="list-table" role="table" :aria-labelledby="`held-${view.section.key}`">
+        <ul
+          v-if="view.rows.length > 0 && layout === 'cards'"
+          class="tile-grid"
+          role="list"
+          :aria-labelledby="`held-${view.section.key}`"
+        >
+          <PageTile
+            v-for="row in view.rows"
+            :key="row.id"
+            :data-row="`${view.section.key}:${row.id}`"
+            :page="row.page"
+            :owner="listing.sessions[row.page.session]"
+            :waiting="!row.gone && waiting.has(row.id)"
+            :gone="row.gone"
+            :preview="previews.get(row.id)"
+            @delete="rowDelete?.open(row.id, row.page.title)"
+            @acted="acted"
+          />
+        </ul>
+        <div v-else-if="view.rows.length > 0" class="list-table" role="table" :aria-labelledby="`held-${view.section.key}`">
           <ListHead />
           <div role="rowgroup" class="list-body">
             <PageRow
