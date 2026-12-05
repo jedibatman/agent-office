@@ -634,7 +634,11 @@ Until data arrives, every view shows its own shape in grey blocks rather than a 
 
 ### App Icon
 
-A desk with a monitor and a desk lamp, drawn in Blueprint colours on a `bar` navy tile: the monitor outlined in `mark`, the lamp and desk in `on-bar`, an amber `bar-waiting` dot for the lamp's light and a badge on the screen's corner. Masters are `web/src/assets/app-icon.svg` (64 × 64) and `app-icon-small.svg`, a simplified mark for sizes under 24 px. The browser links both as tab icons from `/assets/`; the notifier helper carries the same mark as `AppIcon.icns`.
+The mark is "With a Desk Lamp": a small office desk seen from the front, on a rounded `bar` navy tile with a thin lighter-navy edge. A long `on-bar` desktop stands on two splayed legs. On it, to the right, sits a monitor drawn as a thick `mark` periwinkle outline around a darker screen, on a short stand and foot; to the left, an `on-bar` desk lamp on a jointed arm leans toward the monitor, its shade lit from beneath by an amber `bar-waiting` bulb. A second amber dot sits on the monitor's top-right corner like a notification badge, cut out from the frame by a navy ring: something is waiting for you.
+
+Below 24 px the detail turns to mush, so a simpler small mark takes over: the lamp goes, the monitor becomes a solid `mark` block on a stand, the desk a thick bar on two short legs, and the amber badge stays, larger.
+
+Masters are `web/src/assets/app-icon.svg` (64 × 64) and `app-icon-small.svg`. The browser links both as tab icons from `/assets/` (`sizes="any"` and `sizes="16x16"`). The notifier helper carries the same mark as `macos/notifier/AppIcon.icns`, which `macos/notifier/make-icon.sh` renders from the masters (the small mark for the 16 and 32 px images).
 
 ## Do's and Don'ts
 

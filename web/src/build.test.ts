@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from 'node:fs'
 import type { Plugin } from 'vite'
 import { compileTemplate } from 'vue/compiler-sfc'
 import { describe, expect, it } from 'vitest'
@@ -27,5 +28,16 @@ describe('build settings', () => {
   it('build_inlines_no_assets', () => {
     // A data: URI is blocked by the CSP, so every asset stays a file.
     expect(config.build?.assetsInlineLimit).toBe(0)
+  })
+
+  it('build_links_svg_icons_from_assets', () => {
+    // Reads the built shell, so `pnpm build` runs first.
+    const html = readFileSync(new URL('../dist/index.html', import.meta.url), 'utf8')
+    const icons = [...html.matchAll(/<link\b[^>]*\brel="icon"[^>]*>/g)].map((m) => m[0])
+    const linked = (sizes: string) =>
+      icons.some((tag) => tag.includes(`sizes="${sizes}"`) && /\bhref="\/assets\/[^"/]+\.svg"/.test(tag))
+    // The full mark at any size, the small mark for 16 px, both files under /assets/.
+    expect(linked('any')).toBe(true)
+    expect(linked('16x16')).toBe(true)
   })
 })
