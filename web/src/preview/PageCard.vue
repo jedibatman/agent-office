@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import Icon from '../icons/Icon.vue'
 import type { OwnerStatus, PageSummary } from '../types'
 import CardDetails from './CardDetails.vue'
@@ -20,6 +20,8 @@ const props = defineProps<{
   pinned: boolean
   /** The title cell it is placed from. */
   anchor: HTMLElement
+  /** Its id, which the title link names in `aria-details`. */
+  id: string
 }>()
 const emit = defineEmits<{ close: [] }>()
 
@@ -65,10 +67,22 @@ onMounted(() => {
   el.showPopover()
   position(el)
 })
+
+/** Set once Vue takes the card away: the hiding that follows is ours. */
+let leaving = false
+onBeforeUnmount(() => {
+  leaving = true
+})
+
+/** The browser hid it (its node moved, say): the row hears it closed, so its state never drifts. */
+function onToggle(e: Event): void {
+  if (!leaving && (e as ToggleEvent).newState === 'closed') emit('close')
+}
 </script>
 
 <template>
   <div
+    :id="id"
     ref="card"
     class="page-card"
     popover="manual"
@@ -76,6 +90,7 @@ onMounted(() => {
     :aria-label="`${page.title}: details`"
     tabindex="-1"
     :style="place"
+    @toggle="onToggle"
   >
     <CardDetails :page="page" :owner="owner" :waiting="waiting" :gone="gone">
       <template v-if="pinned" #actions>

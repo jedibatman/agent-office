@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, useId } from 'vue'
 import { RouterLink } from 'vue-router'
 import AgentDot from '../agent/AgentDot.vue'
 import { useNow } from '../agent/indicator'
@@ -45,6 +45,8 @@ const titleLink = ref<{ $el: HTMLElement }>()
 const card = useRowCard(rowEl, () => titleLink.value?.$el)
 const cardOpen = card.open
 const cardPinned = card.pinned
+/** The card's id, unique on the page: the title link names it while it shows. */
+const cardId = `page-card-${useId()}`
 
 function onFocusOut(e: FocusEvent): void {
   const row = e.currentTarget as HTMLElement
@@ -100,6 +102,7 @@ async function togglePin(): Promise<void> {
         :to="{ name: 'page', params: { id: page.id } }"
         :aria-label="page.title"
         :aria-disabled="gone ? 'true' : undefined"
+        :aria-details="cardOpen ? cardId : undefined"
         @focus="card.onTitleFocus"
       >{{ page.title }}</RouterLink>
       <span v-if="problem" class="problem row-problem" role="alert">{{ problem }}</span>
@@ -110,6 +113,7 @@ async function togglePin(): Promise<void> {
         :waiting="waiting"
         :gone="gone"
         :pinned="cardPinned"
+        :id="cardId"
         :anchor="titleCell"
         @close="card.dismiss"
       />

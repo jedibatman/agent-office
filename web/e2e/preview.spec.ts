@@ -1,5 +1,5 @@
 import { type Locator, type Page, type Request, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, hook, pair, pin, publish, socket, startService, stopService } from './harness'
+import { SESSION, type Service, cli, hook, pair, patchState, pin, publish, socket, startService, stopService } from './harness'
 
 // Page cards in the list and the finder's preview pane (design.md D7-D9).
 
@@ -120,9 +120,25 @@ test('card_opens_on_title_focus_and_escape_returns_focus', async ({ page }) => {
   await link.focus()
   const c = card(page, 'Pick a Database')
   await expect(c).toBeVisible()
+  // The title names its card for assistive technology while it shows.
+  const cardId = await c.getAttribute('id')
+  expect(cardId).toBeTruthy()
+  await expect(link).toHaveAttribute('aria-details', cardId ?? '')
   await page.keyboard.press('Escape')
   await expect(c).toHaveCount(0)
   await expect(link).toBeFocused()
+  await expect(link).not.toHaveAttribute('aria-details')
+
+  // The finder putting focus back on the title, as it closes, opens no card.
+  await link.blur()
+  await link.focus()
+  await page.keyboard.press('Control+K')
+  await expect(finder(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(finder(page)).toBeHidden()
+  await expect(link).toBeFocused()
+  await page.waitForTimeout(800)
+  await expect(anyCard(page)).toHaveCount(0)
 
   // From inside a card (its close button), Escape puts focus back on the title, and the card stays shut.
   await row(page, 'Pick a Database').locator('.row-type').click()
@@ -448,4 +464,35 @@ test('previews_read_only_through_the_batch_route', async ({ page }) => {
 
   expect(previewReads(sent).length).toBeGreaterThanOrEqual(1)
   expect(pageReads(sent).map((r) => r.url())).toEqual([])
+})
+
+test('pinned_card_holds_list_and_survives_agent_change', async ({ page }) => {
+  await publish(svc, 'mover', 'checks', 'Mover Page')
+  await publish(svc, 'b', 'checks', 'Page B')
+  await publish(svc, 'c', 'checks', 'Page C')
+  await pair(page, svc)
+  const titles = allSection(page).locator('.row-title')
+  await expect(titles).toHaveText(['Page C', 'Page B', 'Mover Page'])
+
+  // Pinned by a click (focus goes nowhere), then the pointer leaves the list.
+  await row(page, 'Mover Page').locator('.row-type').click()
+  const c = card(page, 'Mover Page')
+  await expect(c).toBeVisible()
+  await away(page)
+
+  // The agent changes that page: the list holds, the card stays and still answers.
+  await patchState(svc, 'mover', { status: 'Changed by the agent.' })
+  await expect(main(page).getByText('1 change waiting')).toBeVisible()
+  await page.waitForTimeout(300)
+  await expect(c).toBeVisible()
+  expect(await c.evaluate((el) => el.matches(':popover-open'))).toBe(true)
+  await expect(titles).toHaveText(['Page C', 'Page B', 'Mover Page'])
+
+  // Once it closes, the list applies the change.
+  await page.keyboard.press('Escape')
+  await expect(c).toHaveCount(0)
+  await expect(titles).toHaveText(['Mover Page', 'Page C', 'Page B'])
+  // And the row's card opens again.
+  await row(page, 'Mover Page').locator('.row-type').click()
+  await expect(c).toBeVisible()
 })

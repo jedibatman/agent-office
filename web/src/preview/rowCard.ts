@@ -15,8 +15,14 @@ export const CARD_DELAY_MS = 500
 /** Grace after the pointer leaves before an unkept card closes. */
 export const CARD_CLOSE_GRACE_MS = 250
 
-/** The open card, if any: its row's key, and whether a click keeps it open. */
-const openCard = shallowRef<{ key: string; pinned: boolean }>()
+/** The open card, if any: its row's key and element, and whether a click keeps it open. */
+const openCard = shallowRef<{ key: string; pinned: boolean; row: HTMLElement | undefined }>()
+
+/** Whether the open card belongs to a row inside `el` (a list holds still while it does). */
+export function cardOpenIn(el: HTMLElement | undefined): boolean {
+  const row = openCard.value?.row
+  return !!el && !!row && el.contains(row)
+}
 
 /** Set while the UI itself moves focus: a title link that gets it then doesn't open its card. */
 let quiet = false
@@ -27,12 +33,28 @@ let quiet = false
  * count it as the person resting there.
  */
 export function focusQuietly(el: HTMLElement, options?: FocusOptions): void {
+  quietly(() => el.focus(options))
+}
+
+/** Runs `fn`, during which focus moves are the UI's own (closing a dialog puts focus back). */
+export function quietly(fn: () => void): void {
   quiet = true
   try {
-    el.focus(options)
+    fn()
   } finally {
     quiet = false
   }
+}
+
+/**
+ * Counts focus moves as the UI's own until the current task ends: for the
+ * browser putting focus back as a dialog closes itself after `cancel`.
+ */
+export function quietUntilTaskEnds(): void {
+  quiet = true
+  setTimeout(() => {
+    quiet = false
+  })
 }
 
 /** The cells a click on which opens the card and keeps it open. */
@@ -62,7 +84,7 @@ export function useRowCard(row: Ref<HTMLElement | undefined>, title: () => HTMLE
     pointerTimer = stop(pointerTimer)
     focusTimer = stop(focusTimer)
     closeTimer = stop(closeTimer)
-    openCard.value = { key, pinned: pin || pinned.value }
+    openCard.value = { key, pinned: pin || pinned.value, row: row.value }
   }
 
   function close(): void {

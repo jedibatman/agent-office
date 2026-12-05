@@ -21,7 +21,7 @@ type Act = { id: string; pinned: boolean } | { id: string; deleted: true }
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { Listing } from '../live'
 import Icon from '../icons/Icon.vue'
-import { focusQuietly } from '../preview/rowCard'
+import { cardOpenIn, focusQuietly } from '../preview/rowCard'
 import type { PageSummary } from '../types'
 import { focusInOrLost } from '../text/focus'
 import ListHead from './ListHead.vue'
@@ -46,7 +46,8 @@ defineSlots<{ empty(props: { section: string }): unknown }>()
 const container = ref<HTMLElement>()
 const pointerIn = ref(false)
 const focusIn = ref(false)
-const holding = computed(() => pointerIn.value || focusIn.value)
+// An open page card in this list holds it too: a row moved under a showing card would hide it.
+const holding = computed(() => pointerIn.value || focusIn.value || cardOpenIn(container.value))
 
 function snapshot(listing: Listing): Record<string, PageSummary[]> {
   return Object.fromEntries(props.sections.map((s) => [s.key, s.query ? visibleRows(listing, s.query) : []]))

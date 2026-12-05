@@ -1565,6 +1565,7 @@ fieldset:disabled .choice {
   position: relative;
   box-sizing: border-box;
   width: 24rem;
+  max-width: 100%;
   height: 15rem;
   margin-top: var(--ao-spacing-xs);
   overflow: hidden;

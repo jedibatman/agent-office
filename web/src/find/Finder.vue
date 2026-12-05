@@ -13,7 +13,7 @@ import Icon from '../icons/Icon.vue'
 import { PAGE_TYPE_ICONS, pageTypeName } from '../icons/map'
 import type { Listing } from '../live'
 import CardDetails from '../preview/CardDetails.vue'
-import { focusQuietly } from '../preview/rowCard'
+import { focusQuietly, quietUntilTaskEnds, quietly } from '../preview/rowCard'
 import { ageText } from '../text/age'
 import Skeleton from '../ui/Skeleton.vue'
 import { focusInOrLost } from '../text/focus'
@@ -128,8 +128,9 @@ function open(): void {
   box.value?.focus()
 }
 
+/** Closes it; the browser's own focus return doesn't count as the person resting on a list title. */
 function close(): void {
-  dialog.value?.close()
+  quietly(() => dialog.value?.close())
 }
 
 /** On any close (Escape, Enter, a click): focus goes back where it was, if nothing else took it. */
@@ -196,6 +197,7 @@ defineExpose({ open })
     ref="dialog"
     class="finder"
     aria-label="Find a page"
+    @cancel="quietUntilTaskEnds"
     @close="onClose"
     @pointerdown="onDialogPointerdown"
     @click="onDialogClick"
