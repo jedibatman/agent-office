@@ -1,22 +1,137 @@
+import { mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
 import { type Browser, type Locator, type Page, expect, test } from '@playwright/test'
-import { SESSION, type Service, fixture, hook, pair, patchState, pin, publish, publishFixture, startService, stopService } from './harness'
+import {
+  FAKE_CLAUDE,
+  FAKE_OSASCRIPT,
+  SESSION,
+  type Service,
+  fixture,
+  hook,
+  pair,
+  patchState,
+  pin,
+  publish,
+  publishFixture,
+  socket,
+  startService,
+  stopService,
+} from './harness'
 
 // Axe over the main screens, in light and in dark, and a keyboard walk
 // through a row's actions and the finder. Axe injects its own script, so
 // the axe test's contexts bypass the CSP; the CSP itself is checked
-// exactly in live.spec.ts (`csp_header_is_exact_on_the_shell`).
+// exactly in live.spec.ts (`csp_header_is_exact_on_the_shell`). The
+// service runs the fake Mac dialog and the fake `claude`, for the Stop
+// and Turn On modals: nothing real shows or starts.
 
 let svc: Service
 
 test.beforeEach(async () => {
-  svc = await startService()
+  svc = await startService({
+    hooks: true,
+    env: (tmp) => {
+      mkdirSync(join(tmp, 'fake'), { recursive: true })
+      return {
+        AGENT_OFFICE_OSASCRIPT: FAKE_OSASCRIPT,
+        AO_DIALOG_LOG: join(tmp, 'dialog.log'),
+        AO_DIALOG_MODE: join(tmp, 'dialog.mode'),
+        AGENT_OFFICE_CLAUDE: FAKE_CLAUDE,
+        AO_FAKE_DIR: join(tmp, 'fake'),
+        AGENT_OFFICE_RUN_QUIET_MS: '300',
+        AGENT_OFFICE_RUN_SETTLE_MS: '100',
+        AGENT_OFFICE_RUN_GAP_MS: '2000',
+        AGENT_OFFICE_RUN_CAP_MS: '60000',
+        AGENT_OFFICE_RUN_GRACE_MS: '1000',
+        AGENT_OFFICE_RUN_RENEW_MS: '1000',
+        CLAUDE_PROJECT_DIR: '',
+      }
+    },
+  })
   await hook(svc, SESSION, 'session_start')
 })
 
 test.afterEach(async () => {
+  // A fake run the test started and that is still going: end its group.
+  for (const pgid of fakeGroups()) {
+    try {
+      process.kill(-pgid, 'SIGKILL')
+    } catch {
+      // Already gone.
+    }
+  }
   await stopService(svc)
 })
+
+/** The process groups the fake `claude` recorded. */
+function fakeGroups(): number[] {
+  const dir = join(svc.tmp, 'fake')
+  let names: string[] = []
+  try {
+    names = readdirSync(dir).filter((n) => n.endsWith('.pgids'))
+  } catch {
+    return []
+  }
+  return names.flatMap((n) =>
+    readFileSync(join(dir, n), 'utf8')
+      .split('\n')
+      .map((l) => Number(l.trim()))
+      .filter((pid) => Number.isInteger(pid) && pid > 1),
+  )
+}
+
+/**
+ * Makes `SESSION` a session the runner may reopen (hook-recorded folder,
+ * config dir and PATH, a transcript older than the quiet time), turns the
+ * setting on, and publishes `run-page` asking for unattended reopen. Its
+ * runs ignore SIGTERM, so a run stays open for the whole test.
+ */
+async function hookedSession(): Promise<void> {
+  const project = join(svc.tmp, 'proj')
+  const config = join(svc.tmp, 'config')
+  mkdirSync(project, { recursive: true })
+  mkdirSync(join(config, 'projects/p'), { recursive: true })
+  const transcript = join(config, `projects/p/${SESSION}.jsonl`)
+  writeFileSync(transcript, '{}\n')
+  const old = new Date(Date.now() - 60_000)
+  utimesSync(transcript, old, old)
+  const hooked = await socket(svc, 'POST', '/sessions/hook', {
+    session: SESSION,
+    folder: project,
+    config_dir: config,
+    event: 'stop_idle',
+    path: '/usr/bin:/bin',
+  })
+  expect(hooked.status).toBe(204)
+  expect((await socket(svc, 'POST', '/test-hooks/set-unattended', { on: true })).status).toBe(200)
+  const published = await socket(svc, 'POST', '/pages', {
+    id: 'run-page',
+    page_type: 'checks',
+    title: 'Run Page',
+    data: {},
+    unattended_requested: true,
+    session: SESSION,
+    folder: project,
+    config_dir: config,
+  })
+  expect(published.status).toBe(200)
+  writeFileSync(join(svc.tmp, 'fake/mode'), 'stubborn 60')
+}
+
+/** Sends a message to `run-page` from the paired `page`, which starts its run. */
+async function startRun(page: Page): Promise<void> {
+  const sent = await page.evaluate(async () => {
+    const res = await fetch('/api/pages/run-page/answers', {
+      method: 'POST',
+      headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ version: 1, kind: 'message', client_id: 'e2e-a11y-run', data: { text: 'Do the thing' } }),
+    })
+    return res.status
+  })
+  expect(sent).toBe(200)
+}
 
 const OPTIONS = {
   questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'Postgres' }, { id: 'my', name: 'MySQL' }] }],
@@ -26,6 +141,10 @@ const main = (page: Page) => page.getByRole('main')
 const allSection = (page: Page) => main(page).getByRole('region', { name: 'All Pages' })
 const toastFor = (page: Page, title: string) => page.getByRole('status', { name: 'Notifications' }).locator('.toast', { hasText: title })
 const finderBox = (page: Page) => page.getByRole('combobox', { name: 'Find a page' })
+const finderPane = (page: Page) => page.getByRole('dialog', { name: 'Find a page' }).getByRole('region', { name: 'Preview' })
+const card = (page: Page, name: string) => page.getByRole('dialog', { name: `${name}: details`, exact: true })
+const row = (page: Page, name: string) =>
+  allSection(page).locator('.row').filter({ has: page.getByRole('link', { name, exact: true }) })
 
 /** Rules the list screens must pass too, though axe rates them below serious. */
 const LIST_RULES = ['page-has-heading-one']
@@ -51,12 +170,22 @@ async function check(page: Page, screen: string, rules: string[] = []): Promise<
   expect(found, `axe findings on ${screen}`).toEqual([])
 }
 
-/** A paired tab in its own context, bypassing the CSP for axe, in `scheme`. */
-async function openTab(browser: Browser, scheme: 'light' | 'dark'): Promise<Page> {
+/**
+ * A paired tab in its own context, bypassing the CSP for axe, in `scheme`.
+ * Its first listing is held until `listed` is called, so the list's
+ * skeleton shows until then.
+ */
+async function openTab(browser: Browser, scheme: 'light' | 'dark'): Promise<{ page: Page; listed: () => void }> {
   const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
   const page = await context.newPage()
+  let open!: () => void
+  const gate = new Promise<void>((resolve) => (open = resolve))
+  await page.route(`${svc.origin}/api/pages`, async (route) => {
+    if (route.request().method() === 'GET') await gate
+    await route.continue()
+  })
   await pair(page, svc, '/')
-  return page
+  return { page, listed: open }
 }
 
 test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
@@ -66,10 +195,20 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
   await patchState(svc, 'shut', { closed: true })
   await publish(svc, 'kept', 'checks', 'Kept Checks')
 
+  await hookedSession()
+  test.setTimeout(120_000)
+
   for (const scheme of ['light', 'dark'] as const) {
-    const page = await openTab(browser, scheme)
-    await pin(page, 'kept', true)
+    const { page, listed } = await openTab(browser, scheme)
     const at = (screen: string) => `${screen} (${scheme})`
+
+    // The list's loading skeleton, while the first listing is held.
+    await expect(main(page).locator('.list-skeleton .skeleton-row')).toHaveCount(6)
+    await check(page, at('the list skeleton'), LIST_RULES)
+    listed()
+    // The run behind the Stop confirm, started early so it is open by then.
+    if (scheme === 'light') await startRun(page)
+    await pin(page, 'kept', true)
 
     // The list with rows: waiting, closed and pinned.
     for (const t of ['Pick A Database', 'Build Checks', 'Old Question', 'Kept Checks']) {
@@ -77,6 +216,22 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
     }
     await expect(allSection(page).getByRole('button', { name: 'Pin Kept Checks', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await check(page, at('the page list'), LIST_RULES)
+
+    // A tooltip: the Pin cell's, shown on pointer rest (a button, so no card opens).
+    await row(page, 'Build Checks').locator('.row-pin').hover()
+    await expect(row(page, 'Build Checks').locator('.tip')).toHaveText('Pin')
+    await check(page, at('a tooltip'), LIST_RULES)
+    await page.mouse.move(5, 5)
+    await expect(page.locator('.tip')).toHaveCount(0)
+
+    // An open page card, its preview drawn.
+    await row(page, 'Pick A Database').locator('.row-age').hover()
+    const opened = card(page, 'Pick A Database')
+    await expect(opened).toBeVisible()
+    await expect(opened.locator('.preview-canvas')).toBeVisible()
+    await check(page, at('an open page card'), LIST_RULES)
+    await page.mouse.move(5, 5)
+    await expect(opened).toHaveCount(0)
 
     // A toast, held by the pointer while axe reads it.
     const title = `Question ${scheme}`
@@ -104,10 +259,12 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
     await confirm.getByRole('button', { name: 'Cancel' }).click()
     await expect(confirm).toHaveCount(0)
 
-    // The finder, open.
+    // The finder, open, with the highlighted page's preview in its pane.
     await page.keyboard.press('ControlOrMeta+K')
     await expect(finderBox(page)).toBeFocused()
-    await check(page, at('the finder'), LIST_RULES)
+    await expect(finderPane(page).locator('.card-title')).toBeVisible()
+    await expect(finderPane(page).locator('.preview-canvas')).toBeVisible()
+    await check(page, at('the finder with its preview'), LIST_RULES)
     await page.keyboard.press('Escape')
     await expect(finderBox(page)).toBeHidden()
 
@@ -120,6 +277,39 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
     await page.goto(`${svc.origin}/pages/opts`)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pick A Database')
     await check(page, at('an options page'))
+
+    // The page's own Delete confirm.
+    const headerDelete = page.locator('.page-head').getByRole('button', { name: 'Delete', exact: true })
+    await headerDelete.click()
+    const pageDelete = page.getByRole('alertdialog', { name: 'Delete this page?' })
+    await expect(pageDelete).toBeVisible()
+    await check(page, at('the page Delete confirm'))
+    await page.keyboard.press('Escape')
+    await expect(pageDelete).toHaveCount(0)
+
+    // The run banner's Stop confirm.
+    await page.goto(`${svc.origin}/pages/run-page`)
+    const banner = page.locator('.run-banner')
+    await expect(banner).toBeVisible({ timeout: 20_000 })
+    await banner.getByRole('button', { name: 'Stop', exact: true }).click()
+    const stop = page.getByRole('alertdialog', { name: 'Stop this run?' })
+    await expect(stop).toBeVisible()
+    await check(page, at('the Stop confirm'))
+    await page.keyboard.press('Escape')
+    await expect(stop).toHaveCount(0)
+
+    // The Turn On waiting modal, while the fake Mac dialog is up.
+    expect((await socket(svc, 'POST', '/test-hooks/set-unattended', { on: false })).status).toBe(200)
+    await page.goto(`${svc.origin}/settings`)
+    await expect(page.locator('.setting-state')).toHaveText('Off')
+    writeFileSync(join(svc.tmp, 'dialog.mode'), 'slow 5')
+    await page.getByRole('button', { name: 'Turn On', exact: true }).click()
+    const waiting = page.getByRole('dialog', { name: 'Confirm on your Mac' })
+    await expect(waiting).toBeVisible()
+    await check(page, at('the Turn On waiting modal'))
+    await waiting.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(waiting).toHaveCount(0)
+    await expect(page.locator('.setting-state')).toHaveText('On', { timeout: 10_000 })
 
     await page.context().close()
   }
@@ -168,7 +358,19 @@ test('row_actions_and_finder_work_from_keyboard', async ({ page }) => {
   await expect(clear).toHaveCount(0)
   await expect(clearButton).toBeFocused()
 
-  // Tab to the row's Pin and press Enter: the page is pinned, focus stays on the button.
+  // Tab to the row's title and rest there: its card opens; Escape closes it, focus stays on the title.
+  const titleLink = row.getByRole('link', { name: 'First Checks', exact: true })
+  await tabTo(page, titleLink)
+  const titleCard = page.getByRole('dialog', { name: 'First Checks: details', exact: true })
+  await expect(titleCard).toBeVisible()
+  await expect(titleCard.locator('.preview-canvas')).toBeVisible()
+  await expect(titleLink).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(titleCard).toHaveCount(0)
+  await expect(titleLink).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+
+  // Tab on to the row's Pin and press Enter: the page is pinned, focus stays on the button.
   const pinButton = row.getByRole('button', { name: 'Pin First Checks', exact: true })
   await tabTo(page, pinButton)
   await expect(pinButton).toHaveAttribute('aria-pressed', 'false')

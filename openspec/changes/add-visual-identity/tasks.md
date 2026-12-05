@@ -88,8 +88,8 @@ Review tier: T1 (assets and a build script; no service code).
 
 Review tier: T1 (tests and documents).
 
-- [ ] 10.1 Extend `web/e2e/a11y.spec.ts` `a11y_no_serious_violations_light_and_dark` to cover the list table, a list skeleton, each modal confirm, an open page card with its preview, the finder with its pane, and a tooltip, in light and in dark; extend `row_actions_and_finder_work_from_keyboard` to Tab through a row (title, pin, delete), open the card from the title and close it with Escape. Run and fix until both pass
-- [ ] 10.2 Update `README.md` (DESIGN.md, `design:lint`, `make-icon.sh`) and `docs/roadmap.md` (a row for this change and a "Not yet proposed" row for `add-card-layout`); in `docs/reference/it-ux.md`'s gap table mark live previews and modal confirms as had. Commit "Check the new look for accessibility and document it"
+- [x] 10.1 Extend `web/e2e/a11y.spec.ts` `a11y_no_serious_violations_light_and_dark` to cover the list table, a list skeleton, each modal confirm, an open page card with its preview, the finder with its pane, and a tooltip, in light and in dark; extend `row_actions_and_finder_work_from_keyboard` to Tab through a row (title, pin, delete), open the card from the title and close it with Escape. Run and fix until both pass
+- [x] 10.2 Update `README.md` (DESIGN.md, `design:lint`, `make-icon.sh`) and `docs/roadmap.md` (a row for this change and a "Not yet proposed" row for `add-card-layout`); in `docs/reference/it-ux.md`'s gap table mark live previews and modal confirms as had. Commit "Check the new look for accessibility and document it"
 
 ## Acceptance
 
