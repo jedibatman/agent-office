@@ -1,9 +1,21 @@
+<script lang="ts">
+/** Rest on a highlighted row before the pane previews it (design.md Global Constraints). */
+export const FINDER_PREVIEW_DELAY_MS = 120
+/** Below this viewport width the preview pane is hidden (design.md D9). */
+const PANE_MEDIA = '(min-width: 52rem)'
+</script>
+
 <script setup lang="ts">
-import { computed, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useNow } from '../agent/indicator'
+import Icon from '../icons/Icon.vue'
+import { PAGE_TYPE_ICONS, pageTypeName } from '../icons/map'
 import type { Listing } from '../live'
+import CardDetails from '../preview/CardDetails.vue'
+import { focusQuietly, quietUntilTaskEnds, quietly } from '../preview/rowCard'
 import { ageText } from '../text/age'
+import Skeleton from '../ui/Skeleton.vue'
 import { focusInOrLost } from '../text/focus'
 import type { PageSummary } from '../types'
 import { finderRows } from './match'
@@ -14,6 +26,9 @@ import { finderRows } from './match'
 // it. The highlight is kept as a page id, so live changes never move it to
 // another page; while the pointer rests on the results, their order holds
 // (a deleted page's row greys in place) and applies when the pointer leaves.
+// Beside the results, on a wide enough window, a pane shows the highlighted
+// page's card once the highlight has rested a moment, so a held arrow key
+// doesn't read every page it passes. The pane is not a live region.
 const props = defineProps<{ listing: Listing | undefined }>()
 
 const router = useRouter()
@@ -27,6 +42,22 @@ const pointerIn = ref(false)
 const applied = shallowRef(props.listing)
 /** What had focus when the finder opened. */
 let returnTo: Element | null = null
+/** The finder is open. */
+const isOpen = ref(false)
+/** The page the preview pane shows: the highlight, once it has rested. */
+const previewed = ref<string>()
+let previewTimer: ReturnType<typeof setTimeout> | undefined
+/** The window is wide enough for the preview pane. */
+const media = window.matchMedia(PANE_MEDIA)
+const wide = ref(media.matches)
+const onMedia = (e: MediaQueryListEvent) => {
+  wide.value = e.matches
+}
+media.addEventListener('change', onMedia)
+onScopeDispose(() => {
+  media.removeEventListener('change', onMedia)
+  if (previewTimer !== undefined) clearTimeout(previewTimer)
+})
 
 interface Row {
   id: string
@@ -45,6 +76,7 @@ const rows = computed<Row[]>(() => {
   })
 })
 const usable = computed(() => rows.value.filter((r) => !r.gone))
+const emptyLine = computed(() => (!props.listing ? 'Loading pages' : rows.value.length === 0 ? 'No pages match.' : ''))
 
 watch(
   () => props.listing,
@@ -64,6 +96,20 @@ watch(query, () => {
   highlight.value = usable.value[0]?.id
 })
 
+/** The pane follows the highlight once it rests; only while the finder is open. */
+function follow(id: string | undefined): void {
+  if (previewTimer !== undefined) clearTimeout(previewTimer)
+  previewTimer = undefined
+  if (!isOpen.value) return
+  previewTimer = setTimeout(() => {
+    previewTimer = undefined
+    previewed.value = id
+  }, FINDER_PREVIEW_DELAY_MS)
+}
+watch(highlight, follow)
+/** The previewed page's row: the latest listing's summary, or the one shown if it has gone. */
+const previewRow = computed(() => rows.value.find((r) => r.id === previewed.value))
+
 const optionId = (id: string) => `finder-option-${encodeURIComponent(id)}`
 const label = (page: PageSummary) => props.listing?.sessions[page.session]?.label ?? page.session.slice(0, 8)
 
@@ -76,21 +122,28 @@ function open(): void {
   applied.value = props.listing
   query.value = ''
   highlight.value = usable.value[0]?.id
+  isOpen.value = true
+  follow(highlight.value)
   el.showModal()
   box.value?.focus()
 }
 
+/** Closes it; the browser's own focus return doesn't count as the person resting on a list title. */
 function close(): void {
-  dialog.value?.close()
+  quietly(() => dialog.value?.close())
 }
 
 /** On any close (Escape, Enter, a click): focus goes back where it was, if nothing else took it. */
 function onClose(): void {
   pointerIn.value = false
+  isOpen.value = false
+  follow(undefined)
+  previewed.value = undefined
   const back = returnTo
   returnTo = null
   if (back instanceof HTMLElement && back.isConnected && focusInOrLost(dialog.value) && document.activeElement !== back) {
-    back.focus({ preventScroll: true })
+    // Put back, not chosen: a list title that gets it doesn't open its card.
+    focusQuietly(back, { preventScroll: true })
   }
 }
 
@@ -144,6 +197,7 @@ defineExpose({ open })
     ref="dialog"
     class="finder"
     aria-label="Find a page"
+    @cancel="quietUntilTaskEnds"
     @close="onClose"
     @pointerdown="onDialogPointerdown"
     @click="onDialogClick"
@@ -166,33 +220,52 @@ defineExpose({ open })
         spellcheck="false"
         @keydown="onKeydown"
       />
-      <ul
-        id="finder-results"
-        class="finder-results"
-        role="listbox"
-        aria-label="Pages"
-        @pointerenter="pointerIn = true"
-        @pointerleave="pointerIn = false"
-        @mousedown.prevent
-      >
-        <li
-          v-for="row in rows"
-          :id="optionId(row.id)"
-          :key="row.id"
-          role="option"
-          class="finder-row"
-          :class="{ highlighted: row.id === highlight, gone: row.gone }"
-          :aria-selected="row.id === highlight"
-          :aria-disabled="row.gone || undefined"
-          @click="row.gone || choose(row.id)"
-        >
-          <span class="finder-title">{{ row.page.title }}</span>
-          <span v-if="row.waiting" class="tag waiting">Waiting</span>
-          <span class="finder-owner">{{ label(row.page) }}</span>
-          <span class="finder-age">{{ ageText(row.page.updated_ms, now) }}</span>
-        </li>
-      </ul>
-      <p class="finder-empty" role="status">{{ rows.length === 0 ? 'No pages match.' : '' }}</p>
+      <div class="finder-panes">
+        <div class="finder-list">
+          <ul
+            id="finder-results"
+            class="finder-results"
+            role="listbox"
+            aria-label="Pages"
+            @pointerenter="pointerIn = true"
+            @pointerleave="pointerIn = false"
+            @mousedown.prevent
+          >
+            <li
+              v-for="row in rows"
+              :id="optionId(row.id)"
+              :key="row.id"
+              role="option"
+              class="finder-row"
+              :class="{ highlighted: row.id === highlight, gone: row.gone }"
+              :aria-selected="row.id === highlight"
+              :aria-disabled="row.gone || undefined"
+              @click="row.gone || choose(row.id)"
+            >
+              <span class="finder-type"><Icon :name="PAGE_TYPE_ICONS[row.page.page_type]" :label="pageTypeName(row.page.page_type)" /></span>
+              <span class="finder-title">{{ row.page.title }}</span>
+              <span class="finder-state">
+                <span v-if="row.waiting" class="tag waiting">Waiting</span>
+                <span v-else-if="row.page.closed" class="tag closed">Closed</span>
+              </span>
+              <span class="finder-owner">{{ label(row.page) }}</span>
+              <span class="finder-age">{{ ageText(row.page.updated_ms, now) }}</span>
+            </li>
+          </ul>
+          <!-- Until the first listing: five skeleton rows, and the status line says so to assistive technology only. -->
+          <Skeleton v-if="!listing" kind="finder" />
+          <p class="finder-empty" :class="{ 'sr-only': !listing }" role="status">{{ emptyLine }}</p>
+        </div>
+        <section v-if="wide" class="finder-pane" aria-label="Preview" aria-live="off">
+          <CardDetails
+            v-if="previewRow"
+            :page="previewRow.page"
+            :owner="listing?.sessions[previewRow.page.session]"
+            :waiting="previewRow.waiting"
+            :gone="previewRow.gone"
+          />
+        </section>
+      </div>
       <p id="finder-hint" class="finder-hint">Up and Down to move, Enter to open, Esc to close</p>
     </div>
   </dialog>

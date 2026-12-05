@@ -21,6 +21,16 @@ macos/notifier/build.sh
 
 The last step builds the notifier helper into `${CARGO_TARGET_DIR:-target}/notifier/AgentOfficeNotifier.app`, signed ad hoc. Build it before `service install`, which copies it from there.
 
+### Design and the App Icon
+
+The visual design system is [`DESIGN.md`](DESIGN.md), in the Google Labs DESIGN.md format: design tokens (colours for light and dark, type, spacing, radii, components) in its YAML front matter, and how to use them in its prose. `web/src/theme.css` mirrors the tokens; the web tests fail if the two drift apart or a text colour pair falls below WCAG AA. Change both together, then check `DESIGN.md` against the format:
+
+```sh
+pnpm --dir web design:lint
+```
+
+The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doesn't need to make it. Re-run `macos/notifier/make-icon.sh` whenever an icon master in `web/src/assets/` changes, and commit the new file. It needs macOS's `iconutil` and the web dependencies installed with their Playwright Chromium (`pnpm --dir web exec playwright install chromium`).
+
 ## Use
 
 ```sh
@@ -34,16 +44,17 @@ Upgrading from an earlier build? Back up first (see [Going Back Before the UX Po
 
 ### The Page List
 
-Each row is one line: the title, the page type, Waiting or Closed, the session that made it, what that session's agent is doing, how long ago the page last changed, and Pinned, with Pin (or Unpin) and Delete at the end. Waiting on You sits above All Pages. Search matches every word you type against a page's title, id and session name; the filter shows All, Waiting, Open or Closed pages; the sort is Recently Changed, Newest, Oldest or A to Z. All three live in the address, so Back undoes them.
+The list is a table with column headings, one line per page, every field in its own column: the page type as an icon, the title, the repo of the session that made it, its state (a Waiting or Closed pill, or nothing while it's open), the agent as a dot (working, running unattended or idle; the word is in its tooltip and its name), how long ago the page last changed, a Pin toggle (pressed while pinned) and Delete. Icons show their name in a tooltip when you rest on them or tab to them. Waiting rows have a bar in the waiting colour on their left edge, and every second row is striped. Waiting on You sits above All Pages. Search matches every word you type against a page's title, id and session name; the filter shows All, Waiting, Open or Closed pages; the sort is Recently Changed, Newest, Oldest or A to Z. All three live in the address, so Back undoes them.
 
 The list holds still while the pointer or keyboard focus is on it: changes are counted on the line above the rows instead of moving them, and apply when you leave or press Show Now. A page deleted meanwhile is greyed in place.
 
-- **Finder.** Command-K (or Control-K) opens it from any screen. Type to narrow, Up and Down to move, Enter to open, Escape to close; focus goes back where it was.
-- **Pins.** A pinned page stays at the top of All Pages and Waiting on You until you unpin it, in every open tab.
-- **Delete from a row.** Opens the same confirm step as the page's own Delete, under the row.
+- **Page cards.** Rest the pointer on a row for half a second, or keep keyboard focus on its title as long, and a card beside or below the row shows the page's type, title, state, owner, what its agent is doing, when it changed, answers not yet delivered, whether it's pinned, and a small live drawing of the page. It closes when the pointer or focus leaves, on Escape, on a click elsewhere or when the list scrolls. A click on the type, state or agent cell opens it at once and keeps it open until you close it. Only you open a card: a row that moves under a still pointer opens nothing.
+- **Finder.** Command-K (or Control-K) opens it from any screen. Type to narrow, Up and Down to move, Enter to open, Escape to close; focus goes back where it was. On a wide enough window a Preview pane beside the results shows the highlighted page's card.
+- **Pins.** A pinned page stays at the top of All Pages and Waiting on You until you press its Pin toggle again, in every open tab.
+- **Delete from a row.** Opens the same confirm step as the page's own Delete, as a dialog over the list, naming the page.
 - **Clear Closed Pages.** Lists the closed, unpinned pages it will delete, and apart from them the ones it keeps because an answer hasn't reached their session yet. The lists don't change while it's open. Confirming deletes only the pages listed; one an agent reopened, republished or you pinned since is kept, and one that gained an answer since is refused; both are named, and nothing is retried.
 - **Toasts.** When a page starts waiting on you, a short note shows at the bottom right for 10 seconds, with Open and Dismiss. It never takes focus or changes the page you're on; the pointer or focus on it keeps it showing. Pages already waiting when the tab loads, and the page you're looking at, get none.
-- **Agent indicator.** Working while the session's turn is going, Running Unattended while an unattended run is open, else Idle (a turn with no hook for 30 minutes reads Idle). It shows in rows and in each page's made-by line, which also names the session and when the page last changed.
+- **Agent indicator.** Working while the session's turn is going, Running Unattended while an unattended run is open, else Idle (a turn with no hook for 30 minutes reads Idle). It shows as a dot in rows and as a dot and a word in each page's made-by line, which also names the session and when the page last changed.
 - **Message.** The button in a page's header brings the message box into view and puts focus in it.
 - **Try Again.** If a page can't be read, its error line has Try Again, which reads it again.
 

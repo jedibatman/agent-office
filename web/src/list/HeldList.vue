@@ -1,10 +1,13 @@
 <script lang="ts">
+import type { IconName } from '../icons/map'
 import type { ListQuery } from './model'
 
 /** One run of rows in a held list, with its own query; a null query shows no rows. */
 export interface HeldSection {
   key: string
   heading: string
+  /** Drawn beside the heading. */
+  icon: IconName
   query: ListQuery | null
   /** Leave the whole section out while it has no rows. */
   hideWhenEmpty?: boolean
@@ -17,7 +20,11 @@ type Act = { id: string; pinned: boolean } | { id: string; deleted: true }
 <script setup lang="ts">
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { Listing } from '../live'
+import Icon from '../icons/Icon.vue'
+import { cardMoved, cardOpenIn, focusQuietly } from '../preview/rowCard'
 import type { PageSummary } from '../types'
+import { focusInOrLost } from '../text/focus'
+import ListHead from './ListHead.vue'
 import PageRow from './PageRow.vue'
 import RowDelete from './RowDelete.vue'
 import { heldView, visibleRows } from './model'
@@ -29,14 +36,18 @@ import { heldView, visibleRows } from './model'
 // Show Now, or a listing that shows a pin or delete made from these rows
 // applies the latest listing. Focus is touched only when it was inside at
 // that moment: it stays on the same control of the same row, or goes to
-// the list when that row is gone.
+// the list when that row is gone. A row's Delete opens one modal confirm
+// step, kept outside the rows; when it closes with its page gone, the
+// view's heading takes focus (`focusHeading`).
 const props = defineProps<{ listing: Listing; sections: HeldSection[] }>()
+const emit = defineEmits<{ focusHeading: [] }>()
 defineSlots<{ empty(props: { section: string }): unknown }>()
 
 const container = ref<HTMLElement>()
 const pointerIn = ref(false)
 const focusIn = ref(false)
-const holding = computed(() => pointerIn.value || focusIn.value)
+// An open page card in this list holds it too: a row moved under a showing card would hide it.
+const holding = computed(() => pointerIn.value || focusIn.value || cardOpenIn(container.value))
 
 function snapshot(listing: Listing): Record<string, PageSummary[]> {
   return Object.fromEntries(props.sections.map((s) => [s.key, s.query ? visibleRows(listing, s.query) : []]))
@@ -50,8 +61,7 @@ const shown = shallowRef(snapshot(applied))
 let acts: Act[] = []
 /** A release is putting focus back: the focus moves it causes are its own. */
 let restoring = false
-/** The row whose confirm step is open. */
-const deleting = ref<{ section: string; id: string }>()
+const rowDelete = ref<InstanceType<typeof RowDelete>>()
 
 const views = computed(() =>
   props.sections.map((section) => {
@@ -78,14 +88,20 @@ function seen(listing: Listing, act: Act): boolean {
 function release(ownMove = true): void {
   const el = container.value
   const active = document.activeElement
-  const focusWasIn = ownMove && !!el && active instanceof HTMLElement && el.contains(active)
+  // Focus in the open confirm step, or in an open page card, stays there.
+  const focusWasIn =
+    ownMove &&
+    !!el &&
+    active instanceof HTMLElement &&
+    el.contains(active) &&
+    !active.closest('dialog, .page-card')
   const row = focusWasIn ? active.closest<HTMLElement>('[data-row]')?.dataset.row : undefined
   const role = focusWasIn ? active.closest<HTMLElement>('[data-role]')?.dataset.role : undefined
   applied = props.listing
   shown.value = snapshot(applied)
   acts = acts.filter((a) => !seen(applied, a))
-  const open = deleting.value
-  if (open && !shown.value[open.section]?.some((p) => p.id === open.id)) deleting.value = undefined
+  // Rows may have moved under an open card: it is placed again from its row.
+  void nextTick(cardMoved)
   if (!focusWasIn) return
   restoring = true
   void nextTick(() => {
@@ -97,7 +113,8 @@ function release(ownMove = true): void {
         ? host.querySelector<HTMLElement>(`[data-row="${CSS.escape(row)}"] [data-role="${CSS.escape(role)}"]`)
         : null
     if (control && !control.closest('[inert]')) {
-      if (document.activeElement !== control) control.focus()
+      // Put back by the UI, not the person: a title link doesn't open its card for it.
+      if (document.activeElement !== control) focusQuietly(control)
     } else {
       // Focusable only while it holds focus, so a click on the list's
       // background never takes focus and holds the list.
@@ -132,6 +149,15 @@ watch(
 function acted(act: Act): void {
   acts.push(act)
   if (seen(props.listing, act)) release()
+}
+
+/**
+ * The confirm step closed. With its page gone (deleted there or
+ * elsewhere), or focus lost, the list view's heading takes focus: the
+ * row's Delete may be greyed in place or gone.
+ */
+function rowDeleteClosed(pageGone: boolean): void {
+  if (pageGone || focusInOrLost(undefined)) emit('focusHeading')
 }
 
 function onFocusOut(e: FocusEvent): void {
@@ -177,27 +203,29 @@ const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
       <section
         v-if="!view.section.hideWhenEmpty || view.rows.length > 0"
         class="section"
+        :class="`section-${view.section.key}`"
         :aria-labelledby="`held-${view.section.key}`"
       >
-        <h2 :id="`held-${view.section.key}`">{{ view.section.heading }}</h2>
-        <ul v-if="view.rows.length > 0" class="rows">
-          <template v-for="row in view.rows" :key="row.id">
+        <h2 :id="`held-${view.section.key}`"><Icon :name="view.section.icon" />{{ view.section.heading }}</h2>
+        <div v-if="view.rows.length > 0" class="list-table" role="table" :aria-labelledby="`held-${view.section.key}`">
+          <ListHead />
+          <div role="rowgroup" class="list-body">
             <PageRow
+              v-for="row in view.rows"
+              :key="row.id"
               :data-row="`${view.section.key}:${row.id}`"
               :page="row.page"
               :owner="listing.sessions[row.page.session]"
               :waiting="!row.gone && waiting.has(row.id)"
               :gone="row.gone"
-              @delete="deleting = { section: view.section.key, id: row.id }"
+              @delete="rowDelete?.open(row.id, row.page.title)"
               @acted="acted"
             />
-            <li v-if="deleting?.section === view.section.key && deleting.id === row.id" class="row-confirm">
-              <RowDelete :id="row.id" @close="deleting = undefined" @acted="acted" />
-            </li>
-          </template>
-        </ul>
+          </div>
+        </div>
         <slot v-else name="empty" :section="view.section.key" />
       </section>
     </template>
+    <RowDelete ref="rowDelete" @acted="acted" @closed="rowDeleteClosed" />
   </div>
 </template>

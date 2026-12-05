@@ -2286,3 +2286,314 @@ fn stop_before_spawn_never_starts_the_process() {
     assert!(stops.iter().all(|(_, ms)| ms.is_some()), "{stops:?}");
     assert_eq!(rig.runs().len(), 1);
 }
+
+// ---- Page previews ----
+
+/// `POST /api/page-previews` with the session cookie and `body`.
+fn previews(port: u16, token: &str, body: &Value) -> Raw {
+    send(
+        port,
+        "POST",
+        "/api/page-previews",
+        &Opts::new(port).cookie(token).json(body),
+    )
+}
+
+/// The fields every preview carries; a report adds `report_html`.
+const PREVIEW_FIELDS: [&str; 15] = [
+    "claimed",
+    "closed",
+    "created_ms",
+    "data",
+    "held",
+    "id",
+    "owner",
+    "page_type",
+    "pinned_ms",
+    "revision",
+    "session",
+    "state",
+    "title",
+    "updated_ms",
+    "version",
+];
+
+#[test]
+fn api_page_previews_reads_many_in_one_reply() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "a", "checks", json!({}));
+    publish(&svc, "b", "options", fixture("options"));
+    publish(&svc, "c", "work", fixture("work"));
+    let token = pair(&svc);
+    let sent = submit(port, &token, "b", &answer(1, "c1", options_answer()));
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    assert_eq!(pin(port, &token, "c", &json!({"pinned": true})).status, 200);
+
+    let reply = previews(
+        port,
+        &token,
+        &json!({"ids": ["b", "a", "no-such-page", "b", "c"]}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    assert_eq!(keys(&body), ["boot", "missing", "pages", "seq"]);
+    let pages = body["pages"].as_array().unwrap();
+    let order: Vec<&str> = pages.iter().map(|p| p["id"].as_str().unwrap()).collect();
+    assert_eq!(order, ["b", "a", "c"]);
+    assert_eq!(body["missing"], json!(["no-such-page"]));
+    // One position, the same the listing reports.
+    let listing = get(port, &token, "/api/pages").json();
+    assert_eq!(body["boot"], listing["boot"]);
+    assert_eq!(body["seq"], listing["seq"]);
+    for preview in pages {
+        let page = preview["id"].as_str().unwrap();
+        assert_eq!(keys(preview), PREVIEW_FIELDS, "{page}");
+        let view = get(port, &token, &format!("/api/pages/{page}")).json();
+        for key in [
+            "id",
+            "page_type",
+            "title",
+            "session",
+            "version",
+            "data",
+            "state",
+            "revision",
+            "created_ms",
+            "updated_ms",
+            "owner",
+        ] {
+            assert_eq!(preview[key], view[key], "{page}: {key}");
+        }
+        let listed = summary(&listing, page);
+        for key in ["closed", "pinned_ms", "held", "claimed"] {
+            assert_eq!(preview[key], listed[key], "{page}: {key}");
+        }
+    }
+    assert_eq!(pages[0]["held"], 1);
+    assert!(pages[2]["pinned_ms"].is_i64());
+}
+
+#[test]
+fn api_page_previews_render_report_like_get_page() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let mut data = fixture("report");
+    data["body"] = json!(
+        "## Findings\n\n| Lab | Rate |\n|---|---|\n| lab-02 | 10% |\n\n~~old~~ new\n\n- [x] done\n<b>raw</b>\n"
+    );
+    publish(&svc, "r", "report", data.clone());
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+
+    let reply = previews(port, &token, &json!({"ids": ["r", "p"]}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    let report = &body["pages"][0];
+    let view = get(port, &token, "/api/pages/r").json();
+    let html = report["report_html"].as_str().unwrap();
+    assert!(html.contains("<table>"), "{html}");
+    assert_eq!(report["report_html"], view["report_html"]);
+    assert_eq!(report["data"], data);
+    // Only reports carry it.
+    assert!(body["pages"][1].get("report_html").is_none());
+}
+
+#[test]
+fn api_page_previews_has_no_answers_tokens_or_folders() {
+    const FOLDER: &str = "/u/repos/alpha";
+    const CONFIG: &str = "/u/alpha-config-dir";
+    const TEXT: &str = "secret-answer-text";
+    let svc = Service::start();
+    let port = port(&svc);
+    publish_from(&svc, "p", SESSION, FOLDER, CONFIG);
+    hook(&svc, SESSION, "post_tool_use", FOLDER, CONFIG);
+    let token = pair(&svc);
+    for client in ["client-id-one", "client-id-two", "client-id-three"] {
+        let sent = submit(port, &token, "p", &message(client, TEXT));
+        assert_eq!(sent.status, 200, "{}", sent.text());
+    }
+    let claimed = svc.post("/answers/claim", &json!({"session": SESSION, "max": 1}));
+    let claim_token = claimed.body["answers"][0]["token"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let reply = previews(port, &token, &json!({"ids": ["p"]}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    let page = &body["pages"][0];
+    assert_eq!(
+        (page["held"].as_u64(), page["claimed"].as_u64()),
+        (Some(2), Some(1))
+    );
+    assert_eq!(page["owner"]["label"], "alpha");
+    assert_eq!(page["owner"]["turn"], "busy");
+    let mut owner_keys: Vec<&str> = page["owner"]
+        .as_object()
+        .expect("owner is an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    owner_keys.sort_unstable();
+    assert_eq!(owner_keys, ["label", "last_hook_ms", "run_open", "turn"]);
+    for key in [
+        "answers",
+        "token",
+        "claim_token",
+        "client_id",
+        "folder",
+        "config_dir",
+    ] {
+        assert!(page.get(key).is_none(), "{key} in {page}");
+        assert!(page["owner"].get(key).is_none(), "{key} in the owner");
+    }
+    let text = reply.text();
+    for secret in [
+        claim_token.as_str(),
+        token.as_str(),
+        TEXT,
+        "client-id-",
+        FOLDER,
+        CONFIG,
+        "/u/",
+        "path_env",
+        "unattended",
+    ] {
+        assert!(!text.contains(secret), "{secret} in the reply: {text}");
+    }
+}
+
+#[test]
+fn api_page_previews_refuses_bad_bodies() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let fifty: Vec<String> = (0..50).map(|i| format!("page-{i}")).collect();
+    let mut fifty_one = fifty.clone();
+    fifty_one.push("page-50".into());
+    for (body, detail) in [
+        (json!({"ids": []}), "invalid_data: ids"),
+        (json!({"ids": fifty_one}), "invalid_data: ids"),
+        (json!({"ids": ["p", "Bad_Id"]}), "invalid_data: ids"),
+        (json!({"ids": ["p", ""]}), "invalid_data: ids"),
+        (json!({"ids": ["p"], "x": 1}), "invalid_data: x"),
+        (json!({}), "invalid_data: body"),
+        (json!({"ids": "p"}), "invalid_data: ids"),
+    ] {
+        let reply = previews(port, &token, &body);
+        assert_eq!(reply.status, 422, "{body}: {}", reply.text());
+        assert_eq!(
+            reply.json(),
+            json!({"code": "invalid_data", "detail": detail}),
+            "{body}"
+        );
+    }
+    // Fifty is allowed.
+    let reply = previews(port, &token, &json!({"ids": fifty}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["missing"].as_array().unwrap().len(), 50);
+}
+
+#[test]
+fn api_page_previews_needs_cookie_header_and_origin() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let body = json!({"ids": ["p"]});
+    let good = Opts::new(port).cookie(&token).json(&body);
+    let no_cookie = Opts::new(port).json(&body);
+    let mut no_header = good.clone();
+    no_header.custom = None;
+    let mut foreign = good.clone();
+    foreign.origin = Some("http://evil.example".into());
+    let mut no_origin = good.clone();
+    no_origin.origin = None;
+    for (what, opts, status) in [
+        ("no cookie", &no_cookie, 401),
+        ("no header", &no_header, 403),
+        ("foreign origin", &foreign, 403),
+        ("no origin", &no_origin, 403),
+    ] {
+        let reply = send(port, "POST", "/api/page-previews", opts);
+        assert_eq!(reply.status, status, "{what}: {}", reply.text());
+        assert!(!reply.text().contains("\"pages\""), "{what}");
+    }
+    // The same request with every guard met goes through.
+    let reply = send(port, "POST", "/api/page-previews", &good);
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["pages"][0]["id"], "p");
+}
+
+#[test]
+fn api_page_previews_logs_count_only() {
+    const FIRST: &str = "Unique Preview Marker One";
+    const SECOND: &str = "Unique Preview Marker Two";
+    let svc = Service::start();
+    let port = port(&svc);
+    for (id, title) in [("first-page", FIRST), ("second-page", SECOND)] {
+        let reply = svc.post(
+            "/pages",
+            &json!({"id": id, "page_type": "checks", "title": title, "data": {},
+                    "session": SESSION, "folder": "/f", "config_dir": "/c"}),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    }
+    let token = pair(&svc);
+    let reply = previews(port, &token, &json!({"ids": ["first-page", "second-page"]}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+
+    // A preview read logs only its count, at DEBUG: like every other read
+    // route, it leaves no line at the service's INFO level.
+    let log = svc.log();
+    let lines: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("api_page_previews") || l.contains("page previews"))
+        .collect();
+    assert!(lines.is_empty(), "{log}");
+    for secret in [
+        "first-page",
+        "second-page",
+        FIRST,
+        SECOND,
+        "Unique Preview",
+        token.as_str(),
+    ] {
+        assert!(!log.contains(secret), "{secret} in the log: {log}");
+    }
+}
+
+#[test]
+fn api_page_previews_changes_nothing() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "options", fixture("options"));
+    publish(&svc, "q", "checks", json!({}));
+    let token = pair(&svc);
+    let sent = submit(port, &token, "p", &answer(1, "c1", options_answer()));
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    let mut events = Events::open_tcp(port, &token);
+    let before = get(port, &token, "/api/pages").json();
+    let seq = before["seq"].as_u64().unwrap();
+    let answers = count(&svc, "answers");
+
+    for _ in 0..3 {
+        let reply = previews(port, &token, &json!({"ids": ["p", "q", "gone"]}));
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        assert_eq!(reply.json()["seq"], seq);
+    }
+
+    assert_eq!(get(port, &token, "/api/pages").json(), before);
+    assert_eq!(count(&svc, "answers"), answers);
+    assert_eq!(pinned_count(&svc), 0);
+    // The reads sent nothing: the next event is this pin, one after the last.
+    assert_eq!(pin(port, &token, "q", &json!({"pinned": true})).status, 200);
+    let frame = events.next();
+    assert_eq!(frame.data["seq"], seq + 1);
+    assert_eq!(
+        frame.data["event"],
+        json!({"type": "page_pinned", "page": "q", "pinned": true})
+    );
+}

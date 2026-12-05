@@ -163,6 +163,19 @@ fn skill_covers_unattended_reopen() {
 }
 
 #[test]
+fn skill_says_no_background_wait_in_print_mode() {
+    let text = skill();
+    for phrase in [
+        "claude -p",
+        "CLAUDE_CODE_SESSION_ATTENDED",
+        "keeps the process from exiting",
+        "with or without `--timeout`",
+    ] {
+        assert!(text.contains(phrase), "the skill says `{phrase}`");
+    }
+}
+
+#[test]
 fn readme_gives_project_scope_install() {
     let readme = repo_file("README.md");
     for phrase in [

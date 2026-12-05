@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import { useScopedId } from '../preview/scope'
 import type { PageWithAnswers } from '../types'
 import QuestionCard from './QuestionCard.vue'
 import { optionsData } from './defaults'
@@ -10,6 +11,7 @@ const props = defineProps<{ page: PageWithAnswers; staged: Staged; marks: Marks;
 const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const data = computed(() => optionsData(props.page.data))
+const noteId = useScopedId()('page-note')
 
 function typeNote(e: Event): void {
   emit('stage', setNote(props.staged, PAGE, (e.target as HTMLTextAreaElement).value))
@@ -27,7 +29,7 @@ function typeNote(e: Event): void {
     @stage="emit('stage', $event)"
   />
   <div v-if="data.allowNote" class="card note">
-    <label for="page-note" class="field-label">Note</label>
-    <textarea id="page-note" :value="staged.notes[PAGE] ?? ''" :disabled="closed" rows="3" @input="typeNote"></textarea>
+    <label :for="noteId" class="field-label">Note</label>
+    <textarea :id="noteId" :value="staged.notes[PAGE] ?? ''" :disabled="closed" rows="3" @input="typeNote"></textarea>
   </div>
 </template>

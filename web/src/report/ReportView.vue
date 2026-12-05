@@ -4,14 +4,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { forget, send, useOutbox } from '../answer/outbox'
 import { outboxWord } from '../answer/status'
 import type { PageWithAnswers } from '../types'
+import ReportBody from './ReportBody.vue'
 import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, readAnchor } from './anchor'
-import css from './report.css?inline'
-import { sanitizeReport } from './sanitize'
 
-// A report: the service's `report_html`, sanitised into an open shadow root
-// with its own stylesheet, and comments on what you select in it. Comments on
-// the version shown are highlighted with the CSS Custom Highlight API, which
-// leaves the report's DOM alone.
+// A report: the service's `report_html`, drawn by `ReportBody` (sanitised
+// into an open shadow root with its own stylesheet), and comments on what
+// you select in it. Comments on the version shown are highlighted with the
+// CSS Custom Highlight API, which leaves the report's DOM alone.
 const props = defineProps<{ page: PageWithAnswers }>()
 
 /** The registered highlight for comments. report.css styles `::highlight(ao-comment)`. */
@@ -19,22 +18,7 @@ const HIGHLIGHT = 'ao-comment'
 /** M1's limit on comment text, counted as the service counts it: Unicode scalar values. */
 const LIMIT = 4_000
 
-let sheet: CSSStyleSheet | undefined
-/**
- * The report stylesheet as a constructed sheet, shared by every report. The
- * CSP's style rule ('self' only) governs style elements, style attributes
- * and fetched sheets; a constructed sheet is CSSOM, like `el.style`, so it
- * needs no `<style>` element, no request and no change to the CSP.
- */
-function reportSheet(): CSSStyleSheet {
-  if (!sheet) {
-    sheet = new CSSStyleSheet()
-    sheet.replaceSync(css)
-  }
-  return sheet
-}
-
-const host = ref<HTMLElement>()
+/** The shadow root `ReportBody` draws the report in, once it has. */
 let root: ShadowRoot | undefined
 
 /** The anchor of the current selection, when it is inside the report and short enough to quote. */
@@ -77,10 +61,9 @@ function paint(): void {
   else CSS.highlights.delete(HIGHLIGHT)
 }
 
-/** Replaces the report's content with the sanitised fragment: never an HTML string. */
-function fill(): void {
-  if (!root) return
-  root.replaceChildren(sanitizeReport(props.page.report_html ?? ''))
+/** `ReportBody` has written the report (again): the old selection is gone, and the comments are drawn anew. */
+function filled(body: ShadowRoot): void {
+  root = body
   selected.value = undefined
   tooLong.value = false
   paint()
@@ -130,10 +113,6 @@ function sendComment(): void {
 }
 
 onMounted(() => {
-  if (!host.value) return
-  root = host.value.attachShadow({ mode: 'open' })
-  root.adoptedStyleSheets = [reportSheet()]
-  fill()
   document.addEventListener('selectionchange', onSelection)
 })
 
@@ -143,13 +122,12 @@ onBeforeUnmount(() => {
   root = undefined
 })
 
-watch(() => props.page.report_html, fill)
 watch([() => props.page.answers, () => props.page.version], paint)
 </script>
 
 <template>
   <section class="report" aria-label="Report">
-    <div ref="host" class="report-host"></div>
+    <ReportBody class="report-host" :html="page.report_html ?? ''" @filled="filled" />
     <div v-if="selected || tooLong" class="comment-bar">
       <p v-if="tooLong" class="problem">Comments can quote at most {{ QUOTE_LIMIT }} characters.</p>
       <button v-else type="button" class="primary" @mousedown.prevent @click="startComment">Comment</button>

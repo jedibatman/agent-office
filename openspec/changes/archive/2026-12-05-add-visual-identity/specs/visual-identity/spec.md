@@ -1,0 +1,62 @@
+## ADDED Requirements
+
+### Requirement: Design Document
+The repo SHALL keep its design in `DESIGN.md` at its root, in the Google Labs DESIGN.md format (`version: alpha`): design tokens in YAML front matter, with colours in `light` and `dark` groups, and prose sections in the format's order. `pnpm --dir web design:lint` SHALL report no errors for it.
+
+#### Scenario: Both modes defined (`design_md_front_matter_parses_with_both_modes`)
+- **WHEN** the front matter of `DESIGN.md` is parsed
+- **THEN** `colors.light` and `colors.dark` hold the same token names, including every Blueprint token
+
+### Requirement: Stylesheet Mirrors the Tokens
+Every colour the web UI uses SHALL come from a `--ao-*` custom property in `web/src/theme.css`, whose light and dark values SHALL equal the tokens in `DESIGN.md`. No other stylesheet or component style SHALL name a raw colour.
+
+#### Scenario: Values match (`theme_css_matches_design_md`)
+- **WHEN** each colour token in `DESIGN.md` is compared with its `--ao-*` property for the same mode
+- **THEN** they are equal
+
+#### Scenario: No raw colours (`css_uses_only_theme_properties`)
+- **WHEN** `app.css`, `report.css` and every component style are scanned
+- **THEN** none holds a hex, `rgb(`, `hsl(` or named colour
+
+### Requirement: Contrast
+In light and in dark, body, secondary, link and danger text SHALL have a contrast ratio of at least 4.5:1 on the page background, on surfaces, on striped rows and on hovered rows; text on primary, waiting, danger, working, highlights and the top bar at least 4.5:1; control borders, the working dot and the waiting colour at least 3:1 on the same backgrounds, and the focus ring inside the top bar at least 3:1 on it.
+
+#### Scenario: Pairs pass (`design_tokens_meet_contrast`)
+- **WHEN** every listed pair is computed from the tokens in both modes
+- **THEN** each meets its minimum
+
+### Requirement: Icons
+The UI SHALL draw its icons from Lucide as SVG elements built from icon nodes, never from HTML strings. An icon beside a word SHALL be hidden from assistive technology; an icon alone SHALL be named by its control or cell and SHALL show a tooltip on pointer rest, and on keyboard focus when it is a control, that can be dismissed with Escape and stays while the pointer is on it.
+
+#### Scenario: Elements, not markup (`icon_renders_svg_elements_from_lucide_nodes`)
+- **WHEN** an icon is rendered without a label
+- **THEN** it is an `<svg>` of `path` and shape elements with `stroke="currentColor"` and `aria-hidden="true"`
+
+#### Scenario: Tooltip rules (`tip_hides_on_leave_blur_and_escape`)
+- **WHEN** a tooltip is shown by rest and then the pointer leaves, and again by focus and then Escape is pressed
+- **THEN** it hides each time
+
+### Requirement: Pros and Cons Markers
+Each pro on an option card SHALL start with a plus in the working colour and each con with a minus in the danger colour, in place of list bullets, hidden from assistive technology.
+
+#### Scenario: Coloured markers (`pros_and_cons_have_coloured_markers`)
+- **WHEN** an options page with pros and cons is shown, in light and in dark
+- **THEN** each pro's marker is a plus in `working`, each con's a minus in `danger`, with empty alternative text and no list bullet
+
+### Requirement: App Icon
+The browser UI SHALL link the app icon as SVG files served from `/assets/`, a full mark and a small mark for 16 px. The notifier helper bundle SHALL carry the same mark as `Contents/Resources/AppIcon.icns`, named by `CFBundleIconFile`.
+
+#### Scenario: Favicon links (`build_links_svg_icons_from_assets`)
+- **WHEN** the web UI is built
+- **THEN** `index.html` links an `/assets/*.svg` icon with `sizes="any"` and one with `sizes="16x16"`
+
+#### Scenario: Notifier icon (`notifier_plist_names_app_icon_and_icns_exists`)
+- **WHEN** the notifier's `Info.plist` and `macos/notifier/AppIcon.icns` are checked
+- **THEN** the plist names `AppIcon` and the file is an `icns` file
+
+### Requirement: Reduced Motion
+Under `prefers-reduced-motion: reduce` the UI SHALL run no transitions or animations, skeletons included.
+
+#### Scenario: Motion off (`reduced_motion_turns_transitions_off`)
+- **WHEN** the list, a page card and a dialog are shown with reduced motion emulated
+- **THEN** their computed transition and animation durations are zero

@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ClearClosed, { type ClearResult } from '../list/ClearClosed.vue'
 import HeldList, { type HeldSection } from '../list/HeldList.vue'
+import ListSkeleton from '../list/ListSkeleton.vue'
 import ListToolbar from '../list/ListToolbar.vue'
 import { parseQuery, toQuery } from '../list/model'
 import { useListing } from '../live'
@@ -18,26 +19,29 @@ const sections = computed<HeldSection[]>(() => [
   {
     key: 'waiting',
     heading: 'Waiting on You',
+    icon: 'waitingOnYou',
     query: query.value.show === 'closed' ? null : { ...query.value, show: 'waiting' },
     hideWhenEmpty: true,
   },
-  { key: 'all', heading: 'All Pages', query: query.value },
+  { key: 'all', heading: 'All Pages', icon: 'allPages', query: query.value },
 ])
 
 const canClear = computed(() => listing.value?.pages.some((p) => p.closed && p.pinned_ms === null) ?? false)
-const clearing = ref(false)
+const clear = ref<InstanceType<typeof ClearClosed>>()
 const clearResult = ref<ClearResult>()
+/** A clear's deletes are going out. */
+const clearSending = ref(false)
 const resultLine = ref<HTMLElement>()
+const heading = ref<HTMLElement>()
 const toolbar = ref<InstanceType<typeof ListToolbar>>()
 
+/** Clear Closed Pages was pressed: its confirm step opens (not while a clear is still going). */
 function openClear(): void {
-  clearResult.value = undefined
-  clearing.value = true
+  if (clear.value?.open()) clearResult.value = undefined
 }
 
 /** The clear is done: say what happened, and focus it unless you moved on meanwhile. */
 async function cleared(result: ClearResult): Promise<void> {
-  clearing.value = false
   clearResult.value = result
   if (!result.focusResult) return
   await nextTick()
@@ -51,16 +55,16 @@ function clearSearch(): void {
 </script>
 
 <template>
-  <h1 class="sr-only">Pages</h1>
-  <p v-if="!listing" class="muted">Loading…</p>
+  <h1 ref="heading" class="sr-only" tabindex="-1">Pages</h1>
+  <ListSkeleton v-if="!listing" />
   <template v-else>
-    <ListToolbar ref="toolbar" :query="query" :can-clear="canClear" @clear="openClear" />
-    <ClearClosed v-if="clearing" :listing="listing" @done="cleared" @cancel="clearing = false" />
+    <ListToolbar ref="toolbar" :query="query" :can-clear="canClear && !clearSending" @clear="openClear" />
+    <ClearClosed ref="clear" :listing="listing" @done="cleared" @sending="clearSending = $event" />
     <div v-if="clearResult" ref="resultLine" class="banner clear-result" role="status" tabindex="-1">
       <p>Deleted {{ clearResult.deleted }} {{ clearResult.deleted === 1 ? 'page' : 'pages' }}.</p>
       <p v-for="r in clearResult.refused" :key="r.id">{{ r.title }}: not deleted ({{ r.reason }})</p>
     </div>
-    <HeldList :listing="listing" :sections="sections">
+    <HeldList :listing="listing" :sections="sections" @focus-heading="heading?.focus()">
       <template #empty>
         <p v-if="listing.pages.length === 0" class="muted">No pages yet.</p>
         <p v-else class="muted">

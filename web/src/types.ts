@@ -102,6 +102,42 @@ export interface PageWithAnswers extends PageView {
   report_html?: string
 }
 
+/**
+ * One page as `POST /api/page-previews` gives it: the page view's fields,
+ * its owner and `closed` as `GET /api/pages/{id}` gives them, and its pin
+ * and undelivered counts as the listing gives them. `report_html` is
+ * present on report pages only. No answers.
+ */
+export interface PagePreview {
+  id: string
+  page_type: PageType
+  title: string
+  session: string
+  version: number
+  data: Record<string, unknown>
+  state: Record<string, unknown>
+  revision: number
+  created_ms: number
+  /** The last publish or state change. */
+  updated_ms: number
+  closed: boolean
+  owner: OwnerStatus
+  /** When it was pinned; null when it isn't. */
+  pinned_ms: number | null
+  /** Answers the session hasn't received yet: Held, and Claimed. */
+  held: number
+  claimed: number
+  report_html?: string
+}
+
+/** `POST /api/page-previews`: the pages found, in the order asked, the ids not found, and the position read at. */
+export interface PreviewsReply {
+  boot: string
+  seq: number
+  pages: PagePreview[]
+  missing: string[]
+}
+
 /** `GET /api/settings`. `on_ms` is when the setting was last turned on. */
 export interface Settings {
   unattended: { on: boolean; on_ms: number | null }

@@ -30,11 +30,13 @@ import PageHeader from '../pages/PageHeader.vue'
 import Plan from '../pages/Plan.vue'
 import ResultBox from '../pages/ResultBox.vue'
 import RunBanner from '../pages/RunBanner.vue'
+import StopConfirm from '../pages/StopConfirm.vue'
 import Work from '../pages/Work.vue'
 import { deleteFailureLine, deletePage } from '../pages/deletePage'
 import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
 import { HEADER } from '../pages/stage'
 import ReportView from '../report/ReportView.vue'
+import Skeleton from '../ui/Skeleton.vue'
 import type { PageType } from '../types'
 
 const route = useRoute()
@@ -71,8 +73,12 @@ const stagedFor = ref<string>()
 const problem = ref('')
 /** What happened to the last answer you sent. */
 const banner = ref('')
-/** The Delete confirm step is open. */
-const confirming = ref(false)
+/** The Delete confirm step. */
+const deleteDialog = ref<InstanceType<typeof DeleteConfirm>>()
+/** The page went while the Delete confirm step was open: it says so. */
+const deleteGone = ref(false)
+/** Another page took this id while the Delete confirm step was open: it says so. */
+const deleteReplaced = ref(false)
 /** A delete request is on its way. */
 const deleting = ref(false)
 /** Why the last delete failed, other than a count that changed. */
@@ -84,6 +90,11 @@ const stopProblem = ref('')
 /** What the last Stop did; shown after the run banner has gone. */
 const stopResult = ref('')
 const stopResultLine = ref<HTMLElement>()
+/** The Stop confirm step. */
+const stopDialog = ref<InstanceType<typeof StopConfirm>>()
+/** The run the Stop confirm step was opened for, while it is open. */
+const stopFor = ref<string>()
+const article = ref<HTMLElement>()
 const messageBox = ref<InstanceType<typeof MessageBox>>()
 /**
  * The run a Stop has landed on. It stays open until its process exits (up
@@ -121,7 +132,8 @@ watch(
     editedDuringNote = false
     problem.value = ''
     banner.value = ''
-    confirming.value = false
+    deleteDialog.value?.close()
+    stopDialog.value?.close()
     deleteProblem.value = ''
     stopProblem.value = ''
     stopResult.value = ''
@@ -180,13 +192,14 @@ watch(
 let fromStorage: Staged | undefined
 
 // A confirm step belongs to the page it was opened on. Another page under
-// this id (deleted and published again between two reads) closes it, for
-// every page type.
+// this id (deleted and published again between two reads) doesn't close
+// it, which would move focus under the person: it stays and says so, with
+// only Close, for every page type.
 watch(
   () => (page.value ? `${page.value.id}:${page.value.created_ms}` : undefined),
   (now, before) => {
     if (now === undefined || before === undefined || now === before) return
-    confirming.value = false
+    deleteReplaced.value = true
     deleteProblem.value = ''
   },
 )
@@ -210,7 +223,8 @@ watch(error, (err) => {
   earlierEdits.value = {}
   othersSending.value = undefined
   editedDuringNote = false
-  confirming.value = false
+  // An open Delete confirm step stays, and says the page is gone.
+  deleteGone.value = true
 })
 
 /** An answer for this page that is being sent or waits to be tried again. */
@@ -263,6 +277,25 @@ watch(
     stopProblem.value = ''
   },
 )
+
+/** The page owner's open run that no Stop of this view has landed on: its banner shows. */
+const openRun = computed(() => {
+  const run = page.value?.unattended.run
+  return run && !run.stopped && run.id !== stoppedRun.value ? run : undefined
+})
+/** The run the open Stop confirm step asks about has ended (or the page went). */
+const stopEnded = computed(() => stopFor.value !== undefined && openRun.value?.id !== stopFor.value)
+/** Once Stop has gone with its banner, closing the step puts focus on the page's heading. */
+const stopRestore = computed(() =>
+  stopEnded.value ? (article.value?.querySelector<HTMLElement>('.page-head h1') ?? undefined) : undefined,
+)
+
+/** Stop was pressed: only its click or key press opens the confirm step. */
+function askStop(): void {
+  stopProblem.value = ''
+  stopFor.value = openRun.value?.id
+  stopDialog.value?.open()
+}
 
 /** A newer version is known but not yet drawn. */
 const behind = computed(() => !!page.value && page.value.version < newestVersion.value)
@@ -369,6 +402,8 @@ async function stopPageRun(): Promise<void> {
     if (disposed || id.value !== pageId) return
     const n = reply.set_aside
     if (reply.stopped) stoppedRun.value = reply.run ?? runId
+    // Focus goes to the result line below, not back to Stop.
+    stopDialog.value?.close(false)
     stopResult.value = reply.stopped
       ? `Stopped. ${n} ${n === 1 ? 'answer' : 'answers'} set aside.`
       : 'The run had already ended.'
@@ -394,9 +429,12 @@ function focusMessage(): void {
   box.focus()
 }
 
+/** The header's Delete was pressed: only its click or key press opens the confirm step. */
 function openDelete(): void {
   deleteProblem.value = ''
-  confirming.value = true
+  deleteGone.value = false
+  deleteReplaced.value = false
+  deleteDialog.value?.open()
 }
 
 /**
@@ -414,7 +452,10 @@ async function confirmDelete(heldShown: number): Promise<void> {
   try {
     const out = await deletePage(pageId, heldShown)
     if (out.ok) {
-      if (!disposed && id.value === pageId) await router.push({ name: 'list' })
+      if (!disposed && id.value === pageId) {
+        deleteDialog.value?.close(false)
+        await router.push({ name: 'list' })
+      }
       return
     }
     if (disposed || id.value !== pageId) return
@@ -437,27 +478,11 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <p class="muted">The page couldn't be read ({{ error.code }}).</p>
     <button type="button" @click="reload">Try Again</button>
   </div>
-  <p v-else-if="!page" class="muted">Loading…</p>
-  <article v-else class="page">
+  <Skeleton v-else-if="!page" kind="page" label="Loading page" />
+  <article v-else ref="article" class="page">
     <PageHeader :page="page" :mark="marks[HEADER]" @delete="openDelete" @message="focusMessage" />
-    <RunBanner
-      v-if="page.unattended.run && !page.unattended.run.stopped && page.unattended.run.id !== stoppedRun"
-      :key="page.unattended.run.id"
-      :run="page.unattended.run"
-      :busy="stopping"
-      :problem="stopProblem"
-      @confirming="stopProblem = ''"
-      @stop="stopPageRun"
-    />
+    <RunBanner v-if="openRun" :key="openRun.id" :run="openRun" @ask="askStop" />
     <p v-if="stopResult" ref="stopResultLine" class="banner stop-result" role="status" tabindex="-1">{{ stopResult }}</p>
-    <DeleteConfirm
-      v-if="confirming"
-      :page="page"
-      :busy="deleting"
-      :problem="deleteProblem"
-      @confirm="confirmDelete"
-      @cancel="confirming = false"
-    />
     <ResultBox v-if="result" :result="result" />
     <p v-if="banner" class="banner" role="status">{{ banner }}</p>
     <component
@@ -481,4 +506,23 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <!-- Keyed by creation too: text typed on a deleted page doesn't carry onto one published again under its id. -->
     <MessageBox ref="messageBox" :key="`${page.id}:${page.created_ms}`" :page="page" />
   </article>
+  <!-- Outside the page, so they stay open, and say so, if the page goes or is replaced, or the run ends, meanwhile. -->
+  <DeleteConfirm
+    ref="deleteDialog"
+    :page="page"
+    :gone="deleteGone"
+    :replaced="deleteReplaced"
+    :busy="deleting"
+    :problem="deleteProblem"
+    @confirm="confirmDelete"
+  />
+  <StopConfirm
+    ref="stopDialog"
+    :busy="stopping"
+    :problem="stopProblem"
+    :ended="stopEnded"
+    :restore-to="stopRestore"
+    @stop="stopPageRun"
+    @close="stopFor = undefined"
+  />
 </template>

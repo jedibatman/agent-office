@@ -1,15 +1,17 @@
 //! Publishing pages, reading them, and patching their live state.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::Error;
 use crate::events::Event;
 use crate::model::{
-    AnswerStatus, DeleteBy, Deleted, PageId, PageSummary, PageType, PageView, SessionId,
+    AnswerStatus, DeleteBy, Deleted, PageId, PagePreview, PageSummary, PageType, PageView,
+    Previews, SessionId,
 };
 use crate::shapes::{self, MAX_TITLE_CHARS};
 use crate::store::{Store, WriteTx, now_ms, stored_json};
@@ -348,13 +350,80 @@ impl Store {
 
     /// Every page, oldest first.
     pub fn pages(&self) -> Result<Vec<PageSummary>, Error> {
-        self.page_summaries("1")
+        self.page_summaries("1", [])
+    }
+
+    /// The pages `ids` name, in the order asked with each id once at its
+    /// first position, plus the ids with no page, read in one transaction
+    /// that writes nothing and sends no event. Each preview is the page
+    /// view plus its summary's closed, pin and answer counts and its
+    /// owner's status.
+    pub fn previews(&self, ids: &[PageId]) -> Result<Previews, Error> {
+        let mut seen = BTreeSet::new();
+        let wanted: Vec<&PageId> = ids.iter().filter(|id| seen.insert(*id)).collect();
+        let list: Vec<&str> = wanted.iter().map(|id| id.as_str()).collect();
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Deferred)?;
+        let mut summaries: BTreeMap<PageId, PageSummary> = self
+            .page_summaries(
+                "p.id IN (SELECT value FROM json_each(?1))",
+                [Value::from(list).to_string()],
+            )?
+            .into_iter()
+            .map(|s| (s.id.clone(), s))
+            .collect();
+        let mut found = Vec::new();
+        let mut missing = Vec::new();
+        for id in wanted {
+            match summaries.remove(id) {
+                Some(summary) => found.push((self.page(id)?, summary)),
+                None => missing.push(id.clone()),
+            }
+        }
+        let sessions: Vec<SessionId> = found.iter().map(|(v, _)| v.session.clone()).collect();
+        let owners = self.owner_statuses(&sessions, now_ms())?;
+        let (boot, seq) = self.position();
+        // A read: there is nothing to keep.
+        tx.rollback()?;
+        let pages = found
+            .into_iter()
+            .map(|(view, summary)| {
+                // `owner_statuses` has an entry for every id it is given.
+                let owner = owners.get(&view.session).cloned().ok_or(Error::NotFound)?;
+                Ok(PagePreview {
+                    id: view.id,
+                    page_type: view.page_type,
+                    title: view.title,
+                    session: view.session,
+                    version: view.version,
+                    data: view.data,
+                    state: view.state,
+                    revision: view.revision,
+                    created_ms: view.created_ms,
+                    updated_ms: view.updated_ms,
+                    closed: summary.closed,
+                    pinned_ms: summary.pinned_ms,
+                    held: summary.held,
+                    claimed: summary.claimed,
+                    owner,
+                })
+            })
+            .collect::<Result<_, Error>>()?;
+        Ok(Previews {
+            boot,
+            seq,
+            pages,
+            missing,
+        })
     }
 
     /// Page summaries, oldest first, for the pages matching `filter`: a
     /// fixed SQL condition over `pages p` and `page_state s`, never built
-    /// from input.
-    pub(crate) fn page_summaries(&self, filter: &str) -> Result<Vec<PageSummary>, Error> {
+    /// from input; any input goes in `params`.
+    pub(crate) fn page_summaries(
+        &self,
+        filter: &str,
+        params: impl rusqlite::Params,
+    ) -> Result<Vec<PageSummary>, Error> {
         let mut stmt = self.conn.prepare(&format!(
             "SELECT p.id, p.type, p.title, p.session_id, p.current_version, s.revision,
                     json_type(s.state_json, '$.closed') = 'true', p.created_ms,
@@ -367,7 +436,7 @@ impl Store {
               WHERE {filter}
               ORDER BY p.created_ms, p.id"
         ))?;
-        let rows = stmt.query_map([], |r| {
+        let rows = stmt.query_map(params, |r| {
             Ok(SummaryRow {
                 id: r.get(0)?,
                 page_type: r.get(1)?,

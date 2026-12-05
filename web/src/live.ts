@@ -29,6 +29,16 @@ export interface Listing {
   sessions: Record<string, OwnerStatus>
 }
 
+/**
+ * What the page store hears of the event stream: every envelope, and each
+ * time the stream opens or reopens (or another tab pairs this browser),
+ * when anything read before may have missed a change.
+ */
+export interface StreamFeed {
+  envelope(e: Envelope): void
+  opened(): void
+}
+
 type Source = (
   onEnvelope: (e: Envelope) => void,
   onState: (s: StreamState) => void,
@@ -179,6 +189,7 @@ export function createLive(source: Source, request: Request) {
   const connected = ref(true)
   const trackers = new Set<Tracked>()
   const openListeners = new Set<() => void>()
+  const feeds = new Set<StreamFeed>()
   let started = false
 
   function start(): void {
@@ -187,11 +198,13 @@ export function createLive(source: Source, request: Request) {
     source(
       (e) => {
         for (const t of [...trackers]) t.envelope(e)
+        for (const f of [...feeds]) f.envelope(e)
       },
       (state) => {
         if (state === 'open') {
           connected.value = true
           for (const t of [...trackers]) void t.read()
+          for (const f of [...feeds]) f.opened()
           for (const fn of [...openListeners]) fn()
         } else if (state === 'down') {
           connected.value = false
@@ -202,6 +215,7 @@ export function createLive(source: Source, request: Request) {
       () => {
         // Another tab paired this browser: a Not Paired tab can now read.
         for (const t of [...trackers]) void t.read()
+        for (const f of [...feeds]) f.opened()
       },
     )
   }
@@ -346,7 +360,14 @@ export function createLive(source: Source, request: Request) {
     return () => openListeners.delete(fn)
   }
 
-  return { useListing, usePage, useSettings, onStreamOpen }
+  /** Hands `feed` the stream (opening it if need be). Returns a function that stops it. */
+  function subscribe(feed: StreamFeed): () => void {
+    start()
+    feeds.add(feed)
+    return () => feeds.delete(feed)
+  }
+
+  return { useListing, usePage, useSettings, onStreamOpen, subscribe }
 }
 
 const live = createLive(shareEvents, api)
@@ -359,3 +380,5 @@ export const usePage = live.usePage
 export const useSettings = live.useSettings
 /** Runs a callback each time the event stream opens: the outbox retries then. */
 export const onStreamOpen = live.onStreamOpen
+/** The event stream for the page store: every envelope, and each (re)open. */
+export const subscribe = live.subscribe
