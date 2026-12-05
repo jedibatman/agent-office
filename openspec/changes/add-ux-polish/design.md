@@ -184,7 +184,7 @@ Interfaces: **Consumes** D4. **Produces** nothing for later groups but `PageRow`
 
 ### D7. Toasts, Indicator, Header, Retry (Task Group 6)
 
-- `Toasts.vue` in `App.vue`, fed by `ToastQueue` from the listing and the current route's page id; `role="status"` container with `aria-live="polite"`; fixed at the bottom right of the window, clear of the header's buttons (moved from the top right by the owner's pick, D1 item 14). Open is a `RouterLink`.
+- `Toasts.vue` in `App.vue`, fed by `ToastQueue` from the listing and the current route's page id; `role="status"` container with `aria-live="polite"`; fixed at the bottom right of the window, newest on top so an arriving toast never moves one under the pointer, clear of the header's buttons (moved from the top right by the owner's pick, D1 item 14). Open is a `RouterLink`.
 - `AgentDot.vue`: a coloured dot plus its word (never colour alone), reading `useNow()`; the indicator uses `owner.run_open` everywhere, in rows and header.
 - `PageHeader.vue`: made-by line from `page.owner` and `page.updated_ms`, and a Message button emitting `message`. The page view already re-reads on M4's `RunChanged` for its session, so `owner.run_open` follows the run.
 - `MessageBox.vue` exposes `focus()`; `PageView.vue` handles `message` with `scrollIntoView({block: 'center'})` and `focus()`, started only by the click.
@@ -213,7 +213,7 @@ A hands-on check against the installed service with the owner's yes for machine 
 - [Two sessions in one repo share a label] → owner's pick; the row's tooltip carries the short session id.
 - [Sibling worktrees keep their own folder name] → a worktree made beside the repo (such as `agent-office-add-unattended-reopen`) is labelled with that name, not the repo's; only `.claude/worktrees/<name>` folders map to their repo. Accepted: the name still reads as the repo plus the change.
 - [The browser can read Idle up to 5 minutes early] → with the 5-minute refresh, a busy session's `last_hook_ms` in the browser can trail its real last hook by up to 5 minutes, so an agent that goes quiet near the 30-minute mark reads Idle in the browser a little before the service does. Accepted; not a bug.
-- [A toast can cover the comment bar] → at the bottom right, in a window narrower than about 1700 pixels, a toast can sit over the right end of a report page's sticky comment bar until it goes (10 s) or is dismissed. Owner's pick over covering the header's buttons (D1 item 14).
+- [A toast can cover buttons at the bottom right] → in a window narrower than about 1700 pixels, a toast can sit over a report page's sticky Comment button, and, with a page scrolled to its end, over Send Message or a confirm step there, until it goes (10 s) or is dismissed. Owner's pick over covering the header's buttons (D1 item 14).
 - [Toast order] → toasts that start in one listing read are ordered by `updated_ms`, then id.
 - [axe needs `bypassCSP`] → only in the a11y spec's own context; the CSP test still checks the real header.
 - [A held list lags reality] → only while you point at it, and it says how many changes wait.

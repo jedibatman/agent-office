@@ -56,9 +56,16 @@ test('toast_appears_when_page_starts_waiting_without_moving_focus', async ({ pag
   expect(at.x + at.width).toBeGreaterThan(width - 40)
   expect(at.x).toBeGreaterThan(width / 2)
 
-  // A second one, dismissed, goes; the first stays.
+  // A second one, dismissed, goes; the first stays. The new one stacks
+  // above, so the toast under the pointer doesn't move.
+  await toast.hover()
+  const held = await toast.boundingBox()
   await publish(svc, 'c', 'options', 'Question C', OPTIONS)
   await expect(toasts(page)).toHaveCount(2)
+  expect(await toast.boundingBox()).toEqual(held)
+  const newer = await toastFor(page, 'Question C').boundingBox()
+  if (!newer || !held) throw new Error('no box')
+  expect(newer.y + newer.height).toBeLessThanOrEqual(held.y)
   await toastFor(page, 'Question C').getByRole('button', { name: 'Dismiss Question C' }).click()
   await expect(toasts(page)).toHaveCount(1)
   await expect(toastFor(page, 'Question B')).toBeVisible()

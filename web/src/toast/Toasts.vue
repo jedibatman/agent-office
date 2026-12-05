@@ -4,8 +4,9 @@ import { RouterLink, useRoute } from 'vue-router'
 import type { Listing } from '../live'
 import { type Toast, ToastQueue, browserTimers } from './toasts'
 
-// Toasts for pages that start waiting on you, below the header at the top
-// right. They never take focus or change the route: Open is a link the
+// Toasts for pages that start waiting on you, at the bottom right of the
+// window, newest on top so a new one never moves those already showing.
+// They never take focus or change the route: Open is a link the
 // person follows, and Dismiss a button the person presses. The pointer and
 // focus each hold a toast's countdown while they are on it.
 const props = defineProps<{ listing: Listing | undefined }>()
@@ -13,6 +14,8 @@ const props = defineProps<{ listing: Listing | undefined }>()
 const route = useRoute()
 const openPageId = computed(() => (route.name === 'page' ? String(route.params.id ?? '') : null))
 const shown = shallowRef<readonly Toast[]>([])
+/** Newest first: the stack grows upward from the bottom edge. */
+const stacked = computed(() => [...shown.value].reverse())
 const queue = new ToastQueue(browserTimers, (toasts) => {
   shown.value = toasts
   // A toast that went drops whatever held it.
@@ -56,7 +59,7 @@ function onFocusOut(id: string, e: FocusEvent): void {
 <template>
   <div class="toasts" role="status" aria-live="polite" aria-label="Notifications">
     <div
-      v-for="toast in shown"
+      v-for="toast in stacked"
       :key="toast.id"
       class="toast"
       @pointerenter="hold(pointerOn, toast.id)"
