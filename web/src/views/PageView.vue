@@ -35,6 +35,7 @@ import { deleteFailureLine, deletePage } from '../pages/deletePage'
 import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
 import { HEADER } from '../pages/stage'
 import ReportView from '../report/ReportView.vue'
+import Skeleton from '../ui/Skeleton.vue'
 import type { PageType } from '../types'
 
 const route = useRoute()
@@ -445,7 +446,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <p class="muted">The page couldn't be read ({{ error.code }}).</p>
     <button type="button" @click="reload">Try Again</button>
   </div>
-  <p v-else-if="!page" class="muted">Loading…</p>
+  <Skeleton v-else-if="!page" kind="page" label="Loading page" />
   <article v-else class="page">
     <PageHeader :page="page" :mark="marks[HEADER]" @delete="openDelete" @message="focusMessage" />
     <RunBanner

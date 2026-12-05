@@ -1221,6 +1221,85 @@ fieldset:disabled .choice {
   }
 }
 
+/* The other skeletons (Skeleton.vue): the page view, the finder and one line, in the same blocks. */
+.skeleton-head,
+.skeleton-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ao-spacing-sm);
+}
+
+/* The header sits on the page background, not a surface: its blocks take `line`, as on striped rows. */
+.skeleton-head .skeleton-block {
+  background: var(--ao-line);
+}
+
+.skeleton-heading {
+  width: 55%;
+  height: 28px;
+  margin: 3px 0 var(--ao-spacing-xs);
+}
+
+.skeleton-subheading {
+  width: 35%;
+  height: 16px;
+  margin-bottom: var(--ao-spacing-xs);
+}
+
+.skeleton-text {
+  width: 80%;
+}
+
+.skeleton-short {
+  width: 40%;
+}
+
+.skeleton-head .skeleton-short {
+  width: 30%;
+}
+
+.skeleton-card:nth-of-type(2) .skeleton-subheading {
+  width: 25%;
+}
+
+.skeleton-card:nth-of-type(3) .skeleton-text:not(.skeleton-short) {
+  width: 65%;
+}
+
+/* The finder's columns: type, title, state, owner, age. */
+.skeleton-finder-row {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) 5.75rem 7rem 4.5rem;
+  align-items: center;
+  column-gap: var(--ao-spacing-sm);
+  min-height: 22px;
+  padding: var(--ao-spacing-sm);
+  border-left: 3px solid transparent;
+}
+
+.skeleton-finder-row:nth-child(even) .skeleton-title {
+  width: 45%;
+}
+
+.skeleton-owner {
+  width: 4rem;
+}
+
+.skeleton-finder-row .skeleton-age {
+  grid-column: auto;
+}
+
+/* As tall as the setting row it stands in for. */
+.skeleton-line-row {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+
+.skeleton-line-row .skeleton-text {
+  width: 12rem;
+}
+
 .clear-list {
   margin: var(--ao-spacing-xs) 0 var(--ao-spacing-md);
   padding-left: 1.2rem;

@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiError, setUnattended } from '../api'
 import { useSettings } from '../live'
 import ConfirmDialog from '../ui/ConfirmDialog.vue'
+import Skeleton from '../ui/Skeleton.vue'
 
 // The unattended setting. Turning it on asks the native dialog on the Mac,
 // so the view waits for that reply, with a modal pointing there (design.md
@@ -90,7 +91,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', onVisible
         but only on pages that ask for it. Runs never stop to ask you anything, and end after 15 minutes.
       </p>
       <p v-if="!settings && error" class="problem" role="alert">The setting couldn't be read ({{ error.code }}).</p>
-      <p v-else-if="!settings" class="muted">Loading…</p>
+      <Skeleton v-else-if="!settings" kind="line" label="Loading the setting" />
       <div v-else class="setting-row">
         <span>Status: <strong class="setting-state">{{ on ? 'On' : 'Off' }}</strong></span>
         <button v-if="on" type="button" :disabled="busy" @click="turnOff">Turn Off</button>

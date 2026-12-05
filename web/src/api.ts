@@ -1,7 +1,7 @@
 // The one way the UI calls the service's `/api`.
 
 import { ref } from 'vue'
-import type { ErrorBody, Settings, StopReply, UnattendedReply } from './types'
+import type { ErrorBody, PreviewsReply, Settings, StopReply, UnattendedReply } from './types'
 
 /** A refusal or failure: the HTTP status (0 for a network error) and the service's code. */
 export class ApiError extends Error {
@@ -61,6 +61,11 @@ export async function api<T>(method: Method, path: string, body?: unknown): Prom
 /** `GET /api/settings`. */
 export function readSettings(): Promise<Settings> {
   return api<Settings>('GET', '/api/settings')
+}
+
+/** `POST /api/page-previews`: up to 50 pages without their answers, in one read. */
+export function readPreviews(ids: string[]): Promise<PreviewsReply> {
+  return api<PreviewsReply>('POST', '/api/page-previews', { ids })
 }
 
 /**

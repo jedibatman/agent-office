@@ -2,8 +2,9 @@ import './theme.css'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { retryNow } from './answer/outbox'
-import { api } from './api'
-import { onStreamOpen } from './live'
+import { api, readPreviews } from './api'
+import { PAGE_STORE, createPageStore } from './data/pageStore'
+import { onStreamOpen, subscribe } from './live'
 import { makeRouter } from './router'
 import { notifyPaired } from './share'
 
@@ -28,4 +29,6 @@ async function pairFromFragment(): Promise<void> {
 await pairFromFragment()
 // Unsent answers go at once when the event stream comes back.
 onStreamOpen(retryNow)
-createApp(App).use(makeRouter()).mount('#app')
+// One page store for the app: previews read in batches, kept current from the stream.
+const pageStore = createPageStore({ request: readPreviews, subscribe })
+createApp(App).use(makeRouter()).provide(PAGE_STORE, pageStore).mount('#app')

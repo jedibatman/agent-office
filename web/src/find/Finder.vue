@@ -6,6 +6,7 @@ import Icon from '../icons/Icon.vue'
 import { PAGE_TYPE_ICONS, pageTypeName } from '../icons/map'
 import type { Listing } from '../live'
 import { ageText } from '../text/age'
+import Skeleton from '../ui/Skeleton.vue'
 import { focusInOrLost } from '../text/focus'
 import type { PageSummary } from '../types'
 import { finderRows } from './match'
@@ -47,6 +48,7 @@ const rows = computed<Row[]>(() => {
   })
 })
 const usable = computed(() => rows.value.filter((r) => !r.gone))
+const emptyLine = computed(() => (!props.listing ? 'Loading pages' : rows.value.length === 0 ? 'No pages match.' : ''))
 
 watch(
   () => props.listing,
@@ -198,7 +200,9 @@ defineExpose({ open })
           <span class="finder-age">{{ ageText(row.page.updated_ms, now) }}</span>
         </li>
       </ul>
-      <p class="finder-empty" role="status">{{ rows.length === 0 ? 'No pages match.' : '' }}</p>
+      <!-- Until the first listing: five skeleton rows, and the status line says so to assistive technology only. -->
+      <Skeleton v-if="!listing" kind="finder" />
+      <p class="finder-empty" :class="{ 'sr-only': !listing }" role="status">{{ emptyLine }}</p>
       <p id="finder-hint" class="finder-hint">Up and Down to move, Enter to open, Esc to close</p>
     </div>
   </dialog>
