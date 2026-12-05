@@ -7,7 +7,7 @@
 ## ADDED Requirements
 
 ### Requirement: User-Scope Install
-From M5 the plugin SHALL be installed at user scope from the main checkout. The README SHALL say to remove a project-scope copy (`claude plugin uninstall agent-office@agent-office --scope project`), give `claude plugin marketplace add <path to the main checkout> --scope user` and `claude plugin install agent-office@agent-office --scope user`, and give the refresh after a merge that changes `plugin/` (`claude plugin marketplace update agent-office`, then `claude plugin update agent-office@agent-office --scope user`).
+From M5 the plugin SHALL be installed at user scope from the main checkout. The README SHALL say to remove a project-scope copy first, give the user-scope marketplace and install commands, and give the refresh after a merge that changes `plugin/` (a marketplace update, then a plugin update); the scenario names the exact commands.
 
 #### Scenario: README install steps (`readme_gives_user_scope_install`)
 - **WHEN** a test reads `README.md`
