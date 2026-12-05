@@ -394,9 +394,13 @@ test('report_preview_is_sanitised', async ({ page }) => {
     await f.locator('.preview-report').evaluate((host) => [host.shadowRoot?.mode, host.shadowRoot?.adoptedStyleSheets.length]),
   ).toEqual(['open', 1])
 
-  // A click on it does nothing: the frame is inert.
-  const link = await box(f.locator('.preview-report a', { hasText: 'js link' }))
+  // A click on its kept link does nothing: the frame is inert, so no tab opens and the page stays.
+  let opened = 0
+  page.context().on('page', () => (opened += 1))
+  const link = await box(f.locator('.preview-report a[href="https://example.com/ok"]'))
   await page.mouse.click(link.x + 2, link.y + 2)
+  await page.waitForTimeout(500)
+  expect(opened).toBe(0)
   await expect(page).toHaveURL(`${svc.origin}/`)
   expect(await page.evaluate(() => (window as unknown as { __pwned?: unknown }).__pwned)).toBeUndefined()
   expect(problems).toEqual([])
@@ -495,4 +499,105 @@ test('pinned_card_holds_list_and_survives_agent_change', async ({ page }) => {
   // And the row's card opens again.
   await row(page, 'Mover Page').locator('.row-type').click()
   await expect(c).toBeVisible()
+})
+
+test('rows_arriving_under_a_still_pointer_open_no_card', async ({ page }) => {
+  await publish(svc, 'first', 'checks', 'First Page')
+  await pair(page, svc)
+  await expect(title(page, 'First Page')).toBeVisible()
+  // The pointer rests on empty space below the only row, where new rows will arrive.
+  const first = await box(row(page, 'First Page'))
+  const x = first.x + first.width / 2
+  const y = first.y + first.height * 2.5
+  await page.mouse.move(x, y, { steps: 2 })
+  const under = (selector: string) =>
+    page.evaluate(({ px, py, sel }) => !!document.elementFromPoint(px, py)?.closest(sel), { px: x, py: y, sel: selector })
+  expect(await under('.held-list')).toBe(false)
+  const sent = watchRequests(page)
+
+  // An agent publishes pages: rows grow under the still pointer.
+  for (let i = 1; i <= 4; i++) await publish(svc, `new-${i}`, 'checks', `New Page ${i}`)
+  await expect.poll(() => under('.row')).toBe(true)
+  await page.waitForTimeout(1200)
+  await expect(anyCard(page)).toHaveCount(0)
+  expect(previewReads(sent)).toEqual([])
+
+  // A real move then rests as usual.
+  await page.mouse.move(x + 20, y, { steps: 2 })
+  await expect(anyCard(page)).toHaveCount(1)
+})
+
+test('kept_card_of_a_deleted_page_still_answers', async ({ page }) => {
+  await publish(svc, 'doomed', 'checks', 'Doomed Page')
+  await publish(svc, 'other', 'checks', 'Other Page')
+  await pair(page, svc)
+  await expect(title(page, 'Doomed Page')).toBeVisible()
+  // Kept open by a click on the type cell: focus is not in the row.
+  await row(page, 'Doomed Page').locator('.row-type').click()
+  const c = card(page, 'Doomed Page')
+  await expect(c).toBeVisible()
+  await away(page)
+  expect(await row(page, 'Doomed Page').evaluate((el) => el.contains(document.activeElement))).toBe(false)
+
+  expect((await cli(svc, 'delete', 'doomed', '--session', SESSION)).code).toBe(0)
+  await expect(page.locator('.page-card')).toContainText('This page was deleted')
+  // Not inert, so still read out and still answering: its Close (not a click
+  // falling through to what lies beneath) closes it.
+  await expect(c).toBeVisible()
+  await expect(c).toContainText('This page was deleted')
+  expect(await c.evaluate((el) => !!el.closest('[inert]'))).toBe(false)
+  await c.getByRole('button', { name: 'Close' }).click({ timeout: 2_000 })
+  await expect(page.locator('.page-card')).toHaveCount(0)
+  await expect(page).toHaveURL(`${svc.origin}/`)
+})
+
+test('kept_card_follows_its_row_when_the_row_moves', async ({ page }) => {
+  await publish(svc, 'a', 'checks', 'Page A')
+  await publish(svc, 'b', 'checks', 'Page B')
+  await publish(svc, 'c', 'checks', 'Page C')
+  await pair(page, svc)
+  const titles = allSection(page).locator('.row-title')
+  await expect(titles).toHaveText(['Page C', 'Page B', 'Page A'])
+  await row(page, 'Page B').locator('.row-type').click()
+  const c = card(page, 'Page B')
+  await expect(c).toBeVisible()
+  await away(page)
+  /** The card's place relative to its row, once its opening animation is over. */
+  const offset = async () => {
+    await c.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+    const [cb, rb] = [await box(c), await box(row(page, 'Page B'))]
+    return [Math.round(cb.x - rb.x), Math.round(cb.y - rb.y)]
+  }
+  const before = await offset()
+
+  // Page A is pinned from its row by keyboard: it moves first and Page B moves down.
+  await row(page, 'Page A').getByRole('button', { name: 'Pin Page A' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(titles).toHaveText(['Page A', 'Page C', 'Page B'])
+  await expect(c).toBeVisible()
+  await expect.poll(offset).toEqual(before)
+  expect(overlaps(await box(c), await box(row(page, 'Page B')))).toBe(false)
+
+  // A window resize places it again too.
+  await page.setViewportSize({ width: 1100, height: 700 })
+  await expect.poll(offset).toEqual(before)
+  expect(overlaps(await box(c), await box(row(page, 'Page B')))).toBe(false)
+})
+
+test('one_escape_closes_the_finder_not_the_card_behind_it', async ({ page }) => {
+  await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
+  await pair(page, svc)
+  // Kept open by a click, so the finder opening over it doesn't close it.
+  await row(page, 'Pick a Database').locator('.row-type').click()
+  const c = card(page, 'Pick a Database')
+  await expect(c).toBeVisible()
+
+  await page.keyboard.press('Control+K')
+  await expect(finder(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(finder(page)).toBeHidden()
+  await page.waitForTimeout(200)
+  await expect(page.locator('.page-card')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.page-card')).toHaveCount(0)
 })

@@ -19,10 +19,11 @@ import type { OwnerStatus, PageSummary, PinReply } from '../types'
 // icon cell is its tooltip's anchor, so the whole cell answers the pointer
 // and no clipping cell sits around the tip. A `gone` row's page was
 // deleted while the list was held: it is greyed and can't be used. It
-// turns inert only once focus is outside it, since making a focused row
-// inert would drop focus to the page body. The row's page card opens on
-// the person's rest, focus or click (`rowCard.ts`) and lives in the
-// title cell.
+// turns inert only once focus is outside it and its page card is shut,
+// since making a focused row inert would drop focus to the page body, and
+// the card, drawn inside the row, must still say the page was deleted and
+// close. The row's page card opens on the person's rest, focus or click
+// (`rowCard.ts`) and lives in the title cell.
 const props = defineProps<{ page: PageSummary; owner?: OwnerStatus; waiting: boolean; gone: boolean }>()
 const emit = defineEmits<{
   /** Delete was pressed: the list opens the confirm step for this page. */
@@ -54,9 +55,11 @@ function onFocusOut(e: FocusEvent): void {
   card.onFocusOut(e)
 }
 
-/** A gone row's link and buttons do nothing while focus keeps it from being inert. */
+/** A gone row's link and buttons do nothing while focus or its card keeps it from being inert. */
 function blockIfGone(e: Event): void {
   if (!props.gone) return
+  // The card's own controls (its Close) still work.
+  if (e.target instanceof Element && e.target.closest('.page-card')) return
   e.preventDefault()
   e.stopPropagation()
 }
@@ -85,12 +88,13 @@ async function togglePin(): Promise<void> {
     class="row"
     role="row"
     :class="{ gone, waiting }"
-    :inert="gone && !focused"
+    :inert="gone && !focused && !cardOpen"
     @focusin="focused = true"
     @focusout="onFocusOut"
     @click.capture="blockIfGone"
     @click="card.onClick"
     @pointerover="card.onPointerOver"
+    @pointermove="card.onPointerMove"
     @pointerleave="card.onPointerLeave"
   >
     <Tip role="cell" class="row-type" :text="typeName"><Icon :name="PAGE_TYPE_ICONS[page.page_type]" :label="typeName" /></Tip>

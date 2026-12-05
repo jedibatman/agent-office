@@ -21,7 +21,7 @@ type Act = { id: string; pinned: boolean } | { id: string; deleted: true }
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { Listing } from '../live'
 import Icon from '../icons/Icon.vue'
-import { cardOpenIn, focusQuietly } from '../preview/rowCard'
+import { cardMoved, cardOpenIn, focusQuietly } from '../preview/rowCard'
 import type { PageSummary } from '../types'
 import { focusInOrLost } from '../text/focus'
 import ListHead from './ListHead.vue'
@@ -88,14 +88,20 @@ function seen(listing: Listing, act: Act): boolean {
 function release(ownMove = true): void {
   const el = container.value
   const active = document.activeElement
-  // Focus in the open confirm step stays there.
+  // Focus in the open confirm step, or in an open page card, stays there.
   const focusWasIn =
-    ownMove && !!el && active instanceof HTMLElement && el.contains(active) && !active.closest('dialog')
+    ownMove &&
+    !!el &&
+    active instanceof HTMLElement &&
+    el.contains(active) &&
+    !active.closest('dialog, .page-card')
   const row = focusWasIn ? active.closest<HTMLElement>('[data-row]')?.dataset.row : undefined
   const role = focusWasIn ? active.closest<HTMLElement>('[data-role]')?.dataset.role : undefined
   applied = props.listing
   shown.value = snapshot(applied)
   acts = acts.filter((a) => !seen(applied, a))
+  // Rows may have moved under an open card: it is placed again from its row.
+  void nextTick(cardMoved)
   if (!focusWasIn) return
   restoring = true
   void nextTick(() => {

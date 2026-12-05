@@ -1,7 +1,9 @@
 // When a list row's page card opens and closes (design.md D7). Only the
 // person opens one: their pointer resting on the row (not on its Pin or
 // Delete), their focus resting on its title link, or their click on its
-// type, state or agent cell, which also keeps it open. It closes when the
+// type, state or agent cell, which also keeps it open. Only a real move of
+// the pointer starts the rest: a row that arrives under a still pointer
+// (an agent published a page) opens nothing. It closes when the
 // pointer has left the row and the card for a moment (unless kept open),
 // when focus leaves both, on Escape, on a click outside, when the list
 // scrolls, and from its close button. One card is open at a time, app-wide.
@@ -17,6 +19,14 @@ export const CARD_CLOSE_GRACE_MS = 250
 
 /** The open card, if any: its row's key and element, and whether a click keeps it open. */
 const openCard = shallowRef<{ key: string; pinned: boolean; row: HTMLElement | undefined }>()
+
+/** Bumped when rows may have moved under the open card, which then places itself again. */
+export const cardPlace = shallowRef(0)
+
+/** Rows were redrawn (a held list released): the open card follows its row. */
+export function cardMoved(): void {
+  if (openCard.value) cardPlace.value += 1
+}
 
 /** Whether the open card belongs to a row inside `el` (a list holds still while it does). */
 export function cardOpenIn(el: HTMLElement | undefined): boolean {
@@ -57,6 +67,22 @@ export function quietUntilTaskEnds(): void {
   })
 }
 
+/**
+ * Where the pointer last moved, anywhere, in screen pixels. Heard on the
+ * document as the move bubbles up, so a row's own handler still sees the
+ * place before this move.
+ */
+let lastMove: { x: number; y: number } | undefined
+let tracking = false
+
+function trackPointer(): void {
+  if (tracking) return
+  tracking = true
+  document.addEventListener('pointermove', (e) => {
+    lastMove = { x: e.screenX, y: e.screenY }
+  })
+}
+
 /** The cells a click on which opens the card and keeps it open. */
 const PIN_CELLS = '.row-type, .row-state, .row-agent'
 /** The cells resting on which opens nothing. */
@@ -68,6 +94,7 @@ const ACTION_CELLS = '.row-pin, .row-delete'
  */
 export function useRowCard(row: Ref<HTMLElement | undefined>, title: () => HTMLElement | undefined) {
   const key = useId()
+  trackPointer()
   const open = computed(() => openCard.value?.key === key)
   const pinned = computed(() => open.value && !!openCard.value?.pinned)
 
@@ -109,11 +136,18 @@ export function useRowCard(row: Ref<HTMLElement | undefined>, title: () => HTMLE
 
   function onPointerOver(e: PointerEvent): void {
     closeTimer = stop(closeTimer)
-    if (within(e.target, ACTION_CELLS)) {
-      pointerTimer = stop(pointerTimer)
-      return
-    }
-    if (open.value || pointerTimer !== undefined) return
+    if (within(e.target, ACTION_CELLS)) pointerTimer = stop(pointerTimer)
+  }
+
+  /**
+   * Starts the rest over on each real move. The browser also sends a move
+   * when the layout shifts under a still pointer; one at the last place
+   * seen is not the person's.
+   */
+  function onPointerMove(e: PointerEvent): void {
+    if (lastMove?.x === e.screenX && lastMove.y === e.screenY) return
+    pointerTimer = stop(pointerTimer)
+    if (open.value || within(e.target, ACTION_CELLS)) return
     pointerTimer = setTimeout(() => {
       pointerTimer = undefined
       show(false)
@@ -149,7 +183,8 @@ export function useRowCard(row: Ref<HTMLElement | undefined>, title: () => HTMLE
 
   // While the card is open: Escape, a press outside the row and its card, and scrolling close it.
   function onKey(e: KeyboardEvent): void {
-    if (e.key === 'Escape' && !e.defaultPrevented) dismiss()
+    // A modal dialog over the card (the finder, a confirm step) takes this Escape.
+    if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog:modal')) dismiss()
   }
   function onPress(e: PointerEvent): void {
     if (!inside(e.target)) close()
@@ -176,5 +211,5 @@ export function useRowCard(row: Ref<HTMLElement | undefined>, title: () => HTMLE
     listen(false)
   })
 
-  return { open, pinned, dismiss, onPointerOver, onPointerLeave, onClick, onTitleFocus, onFocusOut }
+  return { open, pinned, dismiss, onPointerOver, onPointerMove, onPointerLeave, onClick, onTitleFocus, onFocusOut }
 }

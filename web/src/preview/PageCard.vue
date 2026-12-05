@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Icon from '../icons/Icon.vue'
+import Tip from '../icons/Tip.vue'
 import type { OwnerStatus, PageSummary } from '../types'
 import CardDetails from './CardDetails.vue'
+import { cardPlace } from './rowCard'
 
 // A list row's page card (design.md D7): a popover in the top layer that
 // lives inside the row's title cell, so the table stays whole. It is drawn
-// only while open, and placed once, as it opens, from the title cell's
-// box: beside the row when the window has room, else below it (or above,
-// if there is more room there), never over the row it describes. Live
-// changes change its text, never its place. The row decides when it opens
-// and closes (`rowCard.ts`); a card kept open by a click has a close button.
+// only while open, and placed from the title cell's box as it opens:
+// beside the row when the window has room, else below it (or above, if
+// there is more room there), never over the row it describes. Live
+// changes to its page change its text, never its place; it is placed again
+// only when its row may have moved (a held list released, `cardMoved`) or
+// the window is resized. The row decides when it opens and closes
+// (`rowCard.ts`); a card kept open by a click has a close button.
 const props = defineProps<{
   page: PageSummary
   owner?: OwnerStatus
@@ -61,17 +65,24 @@ function position(el: HTMLElement): void {
   }
 }
 
+function placeAgain(): void {
+  if (card.value && props.anchor.isConnected) position(card.value)
+}
+
 onMounted(() => {
   const el = card.value
   if (!el) return
   el.showPopover()
   position(el)
+  window.addEventListener('resize', placeAgain)
 })
+watch(cardPlace, placeAgain, { flush: 'post' })
 
 /** Set once Vue takes the card away: the hiding that follows is ours. */
 let leaving = false
 onBeforeUnmount(() => {
   leaving = true
+  window.removeEventListener('resize', placeAgain)
 })
 
 /** The browser hid it (its node moved, say): the row hears it closed, so its state never drifts. */
@@ -94,9 +105,11 @@ function onToggle(e: Event): void {
   >
     <CardDetails :page="page" :owner="owner" :waiting="waiting" :gone="gone">
       <template v-if="pinned" #actions>
-        <button type="button" class="icon-button card-close" aria-label="Close" @click="emit('close')">
-          <Icon name="dismiss" />
-        </button>
+        <Tip text="Close">
+          <button type="button" class="icon-button card-close" aria-label="Close" @click="emit('close')">
+            <Icon name="dismiss" />
+          </button>
+        </Tip>
       </template>
     </CardDetails>
   </div>
