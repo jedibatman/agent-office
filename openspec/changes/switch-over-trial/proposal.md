@@ -4,13 +4,13 @@
 
 `switch-over` lands the page link, the owner's page patterns in the plugin's `agent-office` skill and the user-scope install, and is archived with its PR, so its requirements are in `openspec/specs/` while the week runs and a fix change can modify them. What it can't do in a PR is the switch itself: change the owner's machine, use agent-office for real for a week beside It, and end with the owner's call on retiring It ([approved design](../../../docs/specs/2026-12-03-agent-office-design.md), M5). This change holds that work and its record.
 
-**Goal:** every new page goes to agent-office for a week, each page lives in exactly one tool, and the week leaves the owner a recorded basis to retire It, extend the trial or keep It.
+**Goal:** every new page goes to agent-office for a week, each page lives in exactly one tool, and the week ends with It retired, or the trial extended while gaps are fixed forward (owner, 12/5/2026: no going back).
 
 ## What Changes
 
-- **Cut-over (machine changes, each with the owner's yes).** Update the main checkout to `origin/main`; back up the database, the service binary and the owner's files; reinstall the service; install the plugin user-wide; point the owner's workflow skills (personal-dev-workflow, work-dev-workflow) at the `agent-office` skill; add a trial line to the owner's global instructions; narrow it-pages' description (if the owner agrees); start an agent-office Work Status board.
+- **Cut-over (machine changes, each with the owner's yes).** Update the main checkout to `origin/main`; back up the database and the owner's files as a record; reinstall the service; install the plugin user-wide; point the owner's workflow skills (personal-dev-workflow, work-dev-workflow) at the `agent-office` skill; add a trial line to the owner's global instructions; narrow it-pages' description (if the owner agrees); start an agent-office Work Status board.
 - **A one-week trial.** New pages go to agent-office; pages already open in It finish there. Incidents, a daily It page snapshot, the M4 hardware checks (the `sessions/` folder with nothing open, clocks across a sleep), case 8 of the M4 hands-on check and a visual parity note are recorded in a Trial Log.
-- **The owner's decision.** At the end, a decision page with the Trial Log and the criteria: retire It, extend a week, or keep It. Each outcome has its steps written here, including the rollback.
+- **The owner's decision.** At the end, a decision page with the Trial Log and the criteria: retire It, or extend a week and fix the gaps forward. Nothing is rolled back.
 
 ## Capabilities
 

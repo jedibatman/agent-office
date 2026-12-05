@@ -7,11 +7,11 @@
 ## ADDED Requirements
 
 ### Requirement: User-Scope Install
-From M5 the plugin SHALL be installed at user scope from the main checkout. The README SHALL say to remove a project-scope copy first (`claude plugin uninstall agent-office@agent-office --scope project`), give `claude plugin marketplace add <path to the main checkout> --scope user` and `claude plugin install agent-office@agent-office --scope user`, and give the uninstall command for going back.
+From M5 the plugin SHALL be installed at user scope from the main checkout. The README SHALL give, in order: remove a project-scope copy (`claude plugin uninstall agent-office@agent-office --scope project`); `claude plugin marketplace add <path to the main checkout> --scope user`; `claude plugin install agent-office@agent-office --scope user`; and, after a merge that changes `plugin/`, the refresh (`claude plugin update agent-office@agent-office --scope user`).
 
 #### Scenario: README install steps (`readme_gives_user_scope_install`)
 - **WHEN** a test reads `README.md`
-- **THEN** it contains `claude plugin uninstall agent-office@agent-office --scope project`, `claude plugin marketplace add`, `claude plugin install agent-office@agent-office --scope user` and `claude plugin uninstall agent-office@agent-office --scope user`, and doesn't contain `claude plugin install agent-office@agent-office --scope project`
+- **THEN** it contains `claude plugin uninstall agent-office@agent-office --scope project`, `claude plugin marketplace add`, `claude plugin install agent-office@agent-office --scope user` and `claude plugin update agent-office@agent-office --scope user`, and doesn't contain `claude plugin install agent-office@agent-office --scope project`
 
 ### Requirement: Skill Has Page Examples
 The plugin's skill folder SHALL hold `examples/` with one `<type>.data.json` for each of `options`, `decisions`, `plan`, `draft`, `checks` and `work`, plus `checks.state.json` and `work.state.json`, and the service SHALL accept each as written: `<type>.data.json` as the `--data` of a page of that type, with `<type>.state.json` as its `--state` where one exists.

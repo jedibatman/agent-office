@@ -4,7 +4,7 @@
 
 M0–M4 and the UX polish are merged: agent-office can publish every page type the owner's it-pages skill uses, deliver answers to open, idle and closed sessions, and tidy its pages. Agents still publish to It, because the owner's it-pages skill and the workflow skills built on it tell them to, and the agent-office plugin is installed only in one test folder. M5 moves the owner's real work onto agent-office for a week, beside It, and ends with the owner's call on retiring It ([approved design](../../../docs/specs/2026-12-03-agent-office-design.md), "Living Alongside It During the Switch" and M5).
 
-**Goal (M5, with `switch-over-trial`):** every new page goes to agent-office for a week, each page lives in exactly one tool, and the week leaves the owner a recorded basis to retire It, extend the trial or keep It.
+**Goal (M5, with `switch-over-trial`):** every new page goes to agent-office for a week, each page lives in exactly one tool, and the week ends with It retired, or the trial extended while gaps are fixed forward.
 
 ## What Changes
 

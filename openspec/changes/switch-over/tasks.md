@@ -36,7 +36,7 @@ Review tier: T2 (the skill decides when agents make outside writes).
 Review tier: T1 (docs and their tests).
 
 - [ ] 3.1 In `crates/agent-office/tests/plugin_files.rs`, replace `readme_gives_project_scope_install` with `readme_gives_user_scope_install` (phrases in `openspec/changes/switch-over/specs/claude-code-plugin/spec.md`). Run `cargo test -p agent-office --test plugin_files` and expect FAIL
-- [ ] 3.2 In `README.md`, rewrite "Install the Claude Code Plugin (Test Folder)" as "Install the Claude Code Plugin" per `design.md` D4 (remove a project-scope copy first; user-scope commands from the main checkout; `/reload-plugins` for open sessions; going back with the uninstall command). Leave the README's other sections alone. Verify `cargo test -p agent-office --test plugin_files` passes
+- [ ] 3.2 In `README.md`, rewrite "Install the Claude Code Plugin (Test Folder)" as "Install the Claude Code Plugin" per `design.md` D4 (remove a project-scope copy first; user-scope commands from the main checkout; `/reload-plugins` for open sessions; the refresh after a merge that changes `plugin/`). Leave the README's other sections alone. Verify `cargo test -p agent-office --test plugin_files` passes
 - [ ] 3.3 Run the acceptance commands; expect PASS
 - [ ] 3.4 Commit "Install the plugin user-wide"
 

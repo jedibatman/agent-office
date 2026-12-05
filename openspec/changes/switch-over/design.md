@@ -16,7 +16,7 @@ The approved design says a page lives in exactly one tool, the it-pages skill is
 **Goals:**
 - One rule for agents: new pages go to agent-office; never the same question in two tools.
 - The owner's page habits carry over unchanged: the same six patterns, the same approval and provenance rules, the same Work Status board and lifecycle.
-- A week of real use, with a written log, ending in the owner's decision, and a rollback ready if the answer is to keep It.
+- A week of real use, with a written log, ending in It retired, or the trial extended while gaps are fixed forward (D1.12).
 
 **Non-Goals:**
 - Moving pages already open in It. They finish there.
@@ -48,7 +48,7 @@ The approved design says a page lives in exactly one tool, the it-pages skill is
 | `plugin/skills/agent-office/SKILL.md` | 2 | Page sections and a wider description |
 | `plugin/skills/agent-office/examples/*.json` | 2 | New |
 | `crates/agent-office/tests/plugin_files.rs` | 2, 3 | Page-section and example tests; `readme_gives_user_scope_install` |
-| `README.md` | 3 | User-scope plugin; going back |
+| `README.md` | 3 | User-scope plugin; refresh after a merge |
 | `docs/roadmap.md` | 0, 4 | M5 row and section only |
 | `openspec/changes/switch-over-trial/` | 4 | New active change (written with this plan), merged with PR 1 |
 
@@ -72,11 +72,12 @@ The owner approved every recommended pick except the skill's name ("the skill sh
 7. **Plugin source:** the main checkout, kept on `main`. Rejected: the private GitHub repo (credentials for Claude Code, untested). Correction found in review: Claude Code installs a cached copy, so updates don't arrive with each merge on their own; D4 adds the refresh step.
 8. **M4 case 8:** run during the trial. Rejected: drop it.
 
-Raised by plan review round 1, recommended here, and put to the owner with the plan approval:
+Raised by plan review round 1 and approved as recommended with the plan (owner, 12/5/2026, in chat):
 
 9. **It's add-on during the trial:** keep it enabled, since it may be what delivers answers on pages already open in It; the trial line outranks its instructions. Alternative: disable it at cut-over (pages left open in It would then need a manual check).
 10. **Retire criteria:** the four in `switch-over-trial` D2. Alternative: the owner's judgement alone, with the Trial Log as input.
-11. **it-pages during the trial:** back it up and narrow only its `description` to "Only for pages already open in It; never for a new question. New pages use the agent-office skill.", as a cut-over step with an undo, so sessions outside a workflow don't pick it for new pages. Alternative: leave it untouched and rely on the trial line. The `it` skill is left alone either way: it is It's own file, which It's updates may rewrite; the `agent-office` skill's wider description says it is the page tool to use instead of It.
+11. **it-pages during the trial:** back it up and narrow only its `description` to "Only for pages already open in It; never for a new question. New pages use the agent-office skill.", as a cut-over step, so sessions outside a workflow don't pick it for new pages. Alternative: leave it untouched and rely on the trial line. The `it` skill is left alone either way: it is It's own file, which It's updates may rewrite; the `agent-office` skill's wider description says it is the page tool to use instead of It.
+12. **Fail forward** (owner, 12/5/2026, with the plan approval: "there is no going back, we will just fail forward"): no rollback paths, no undo steps and no Keep It outcome. Backups stay as a record and for read-backs; a failure is fixed forward.
 
 ### D2. Pattern Mapping (Group 2)
 
@@ -104,7 +105,7 @@ The rules that don't depend on the tool (when to use a page, one decision per pa
 
 ### D4. User-Scope Plugin (Group 3; `switch-over-trial` D1 step 3)
 
-The README's install section moves to user scope. The requirement "Project-Scope Install During M3" is removed and "User-Scope Install" added. Going back: `claude plugin uninstall agent-office@agent-office --scope user`, then `claude plugin marketplace remove agent-office --scope user` (both checked with `--help` on 12/5/2026). **Refresh** after any merge that changes `plugin/`: first update the main checkout (`switch-over-trial` Global Constraints, "Main checkout first"), then `claude plugin marketplace update agent-office`, then `claude plugin update agent-office@agent-office --scope user`, then compare the installed skill with `git show origin/main:plugin/skills/agent-office/SKILL.md`; if it didn't change (the plugin's version stays 0.1.0), uninstall and install again. Sessions pick it up on restart or `/reload-plugins`. The hooks run in every session from then on; they act only for sessions that own pages or have answers held, and since `fix-print-mode-wait` they never keep a `claude -p` session alive.
+The README's install section moves to user scope. The requirement "Project-Scope Install During M3" is removed and "User-Scope Install" added. No going back (D1.12). **Refresh** after any merge that changes `plugin/`: first update the main checkout (`switch-over-trial` Global Constraints, "Main checkout first"), then `claude plugin marketplace update agent-office`, then `claude plugin update agent-office@agent-office --scope user`, then compare the installed skill with `git show origin/main:plugin/skills/agent-office/SKILL.md`; if it didn't change (the plugin's version stays 0.1.0), uninstall and install again. Sessions pick it up on restart or `/reload-plugins`. The hooks run in every session from then on; they act only for sessions that own pages or have answers held, and since `fix-print-mode-wait` they never keep a `claude -p` session alive.
 
 ### D5. The Cut-Over, Trial and Decision Are Their Own Change
 
