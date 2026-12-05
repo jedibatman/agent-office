@@ -51,6 +51,7 @@ describe('Icon', () => {
         'allPages', 'waitingOnYou', 'settings', 'find', 'filter', 'sort', 'back',
         'pin', 'unpin', 'delete', 'message', 'open', 'clearClosed', 'dismiss', 'stop',
         'waiting', 'closed', 'unattended', 'stale',
+        'layoutList', 'layoutCards',
       ].sort(),
     )
     for (const [name, node] of Object.entries(ICONS)) {
@@ -65,5 +66,11 @@ describe('Icon', () => {
     for (const type of ['options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report'] as const) {
       expect(ICONS[PAGE_TYPE_ICONS[type]]).toBeDefined()
     }
+  })
+
+  it('layout_icons_are_mapped', () => {
+    // The Layout switch's two buttons (add-card-layout D2).
+    expect(ICONS.layoutList).toBe(lucide.List)
+    expect(ICONS.layoutCards).toBe(lucide.LayoutGrid)
   })
 })

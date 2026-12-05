@@ -17,9 +17,9 @@ Review tier: T0 (no behaviour).
 
 Review tier: T1 (a document, tokens, two icons).
 
-- [ ] 1.1 Write the failing tests: in `web/src/icons/Icon.test.ts`, `layout_icons_are_mapped` (`ICONS.layoutList` and `ICONS.layoutCards` resolve to Lucide `List` and `LayoutGrid`); in `web/src/design/tokens.test.ts`, `theme_css_has_move_motion` (`theme.css` defines `--ao-motion-move: 200ms cubic-bezier(0.2, 0, 0, 1)`) and `design_md_has_page_tile_tokens` (front matter components `page-tile` and `page-tile-dark` with `width: 19rem`). Run `pnpm --dir web test` and expect FAIL
-- [ ] 1.2 Edit `DESIGN.md` per `design.md` D8 (Overview exception, Layout, Motion, Components: Layout Switch and Card Grid and Tiles, Icons, Voice, Do's and Don'ts; front matter `page-tile` and `page-tile-dark`); add `--ao-motion-move` to `web/src/theme.css`; add `layoutList` and `layoutCards` to `web/src/icons/map.ts`. Verify `pnpm --dir web test`, `pnpm --dir web design:lint` (no errors or warnings) and `pnpm --dir web typecheck` pass
-- [ ] 1.3 Commit "Describe the card layout in DESIGN.md"
+- [x] 1.1 Write the failing tests: in `web/src/icons/Icon.test.ts`, `layout_icons_are_mapped` (`ICONS.layoutList` and `ICONS.layoutCards` resolve to Lucide `List` and `LayoutGrid`); in `web/src/design/tokens.test.ts`, `theme_css_has_move_motion` (`theme.css` defines `--ao-motion-move: 200ms cubic-bezier(0.2, 0, 0, 1)`) and `design_md_has_page_tile_tokens` (front matter components `page-tile` and `page-tile-dark` with `width: 19rem`). Run `pnpm --dir web test` and expect FAIL
+- [x] 1.2 Edit `DESIGN.md` per `design.md` D8 (Overview exception, Layout, Motion, Components: Layout Switch and Card Grid and Tiles, Icons, Voice, Do's and Don'ts; front matter `page-tile` and `page-tile-dark`); add `--ao-motion-move` to `web/src/theme.css`; add `layoutList` and `layoutCards` to `web/src/icons/map.ts`. Verify `pnpm --dir web test`, `pnpm --dir web design:lint` (no errors or warnings) and `pnpm --dir web typecheck` pass
+- [x] 1.3 Commit "Describe the card layout in DESIGN.md"
 
 ## 2. Many Previews and the Window
 

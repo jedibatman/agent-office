@@ -111,11 +111,11 @@ const PAIRS: [string, string, number][] = [
   ['mark', 'bar', 3],
 ]
 
-function frontMatter(): { version?: unknown; colors?: Record<string, unknown> } {
+function frontMatter(): { version?: unknown; colors?: Record<string, unknown>; components?: Record<string, unknown> } {
   const text = readFileSync(DESIGN_MD, 'utf8')
   const match = /^---\n([\s\S]*?)\n---\n/.exec(text)
   if (!match) throw new Error('DESIGN.md has no front matter')
-  return parse(match[1] ?? '') as { version?: unknown; colors?: Record<string, unknown> }
+  return parse(match[1] ?? '') as { version?: unknown; colors?: Record<string, unknown>; components?: Record<string, unknown> }
 }
 
 function designPalette(mode: Mode): Palette {
@@ -210,5 +210,26 @@ describe('design tokens', () => {
     const report = readFileSync(REPORT_CSS, 'utf8')
     expect(rule(report, 'mark')).toMatch(/background(?:-color)?\s*:\s*var\(--ao-highlight\)/)
     expect(rule(report, '::highlight(ao-comment)')).toMatch(/background-color\s*:\s*var\(--ao-highlight\)/)
+  })
+
+  it('theme_css_has_move_motion', () => {
+    // The card grid's slide (add-card-layout D5): fast start, soft landing.
+    expect(normal(themePalette('light')['motion-move'])).toBe('200ms cubic-bezier(0.2, 0, 0, 1)')
+  })
+
+  it('design_md_has_page_tile_tokens', () => {
+    // A card grid tile (add-card-layout D3, D8), in both modes.
+    const components = frontMatter().components ?? {}
+    for (const mode of ['light', 'dark'] as const) {
+      const name = mode === 'light' ? 'page-tile' : 'page-tile-dark'
+      expect(components[name], name).toEqual({
+        backgroundColor: `{colors.${mode}.surface}`,
+        textColor: `{colors.${mode}.ink}`,
+        typography: '{typography.body-sm}',
+        rounded: '{rounded.lg}',
+        padding: '12px',
+        width: '19rem',
+      })
+    }
   })
 })

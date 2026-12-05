@@ -339,6 +339,20 @@ components:
     rounded: "{rounded.lg}"
     padding: 16px
     width: 26rem
+  page-tile:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.ink}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.lg}"
+    padding: 12px
+    width: 19rem
+  page-tile-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.ink}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.lg}"
+    padding: 12px
+    width: 19rem
   dialog:
     backgroundColor: "{colors.light.surface}"
     textColor: "{colors.light.ink}"
@@ -408,7 +422,7 @@ Agent-office is a desk where coding agents leave pages for one person: options t
 
 Blueprint is meant to feel like a drafting table: precise, quiet and well lit. It is a working tool, not a showcase.
 
-- **Calm by default.** Cool blue-grey surfaces and one indigo accent. Nothing moves or flashes on its own.
+- **Calm by default.** Cool blue-grey surfaces and one indigo accent. Nothing moves or flashes on its own, with one exception the owner chose: the Cards layout keeps its grid current while the pointer rests on it, so its tiles slide to their new places instead of jumping (see Motion).
 - **Waiting is the loudest thing.** Amber is reserved for work that needs the person: the Waiting pill, the edge of a waiting row, the count in the top bar.
 - **Definition over decoration.** Firm lines, striped rows and real contrast do the work that shadows and gradients do elsewhere.
 - **Dense but readable.** A laptop screen should show a full list without scrolling much; every field sits in a fixed column so the eye can run down it.
@@ -489,6 +503,18 @@ The page list is a table laid out with CSS grid. Every row shares one column tem
 
 Rows are 2.5 rem tall. Long titles and repos end in an ellipsis on screen but are whole in the accessible name.
 
+The page list can also be drawn as **Cards**, picked with the Layout switch. Each section's pages become a grid of tiles, `repeat(auto-fill, minmax(19rem, 1fr))` with an `lg` (16 px) gap: three across in the 64 rem column (each about 20.7 rem), two or one in a narrower window. Section headings and the held line stay as in the table. A tile, top to bottom:
+
+| Part | Size | Holds |
+|---|---|---|
+| Preview | Full width, 12 rem tall | The page drawn at 40%, clipped, faded at the bottom |
+| Title | Up to two lines | Title link in `row-title`, ellipsis after the second line |
+| Undelivered | One `body-sm` line, always kept | "<n> answers not yet delivered" in `waiting`, only when there are any |
+| Meta | One line | Repo (the rest, muted, ellipsis) and age (4.5 rem, tabular, right-aligned), 8 px apart |
+| Footer | `1.5rem 5.75rem 1.75rem 1fr 2rem 2rem`, 8 px gaps | Type icon, state pill, agent dot, a spacer, Pin, Delete |
+
+The undelivered line keeps its height when empty, so tiles in a row stay level. The footer's fixed cells are the table's widths, so each field sits in the same place on every tile. At the narrowest tile (19 rem, 17.5 rem inside its padding) the footer's spacer keeps 2 rem and the repo keeps at least 12.5 rem.
+
 ## Elevation & Depth
 
 Blueprint is mostly flat: grounds, stripes and lines separate things. Two shadows exist, and only these:
@@ -504,21 +530,29 @@ Soft but not round:
 
 - **Small (`sm`, 4 px):** icon buttons, tooltips, skeleton blocks.
 - **Medium (`md`, 6 px):** inputs, buttons, the list frame, banners.
-- **Large (`lg`, 10 px):** cards, dialogs, toasts, the page card.
+- **Large (`lg`, 10 px):** cards, card grid tiles, dialogs, toasts, the page card.
 - **Full (`full`, 999 px):** pills and dots.
 
 Lines are 1 px; the waiting edge on a row is 3 px; the focus ring is 2 px with a 2 px offset.
 
 ## Motion & Micro-interaction
 
-Motion confirms what the person did; it never draws attention to what an agent did.
+Motion confirms what the person did; it never draws attention to what an agent did. The card grid is the one exception: it follows an agent's changes under a still pointer, so it shows them as short moves rather than jumps. The table keeps the rule.
 
 - **Fast (120 ms, ease-out):** hover changes and tooltips appearing.
 - **Medium (180 ms, ease-out):** the page card and dialogs fading in.
+- **Move (200 ms, `cubic-bezier(0.2, 0, 0, 1)`):** a tile or a section sliding to its new place in the card grid. It starts fast and lands softly.
 - **Delays:** a tooltip shows after 150 ms of pointer rest (at once on keyboard focus); the page card after 500 ms of rest on a row or of focus on its title, and it waits 250 ms after the pointer leaves before closing; the finder's preview follows the highlight after 120 ms of rest, so holding an arrow key does not read every row.
-- **Reduced motion:** under `prefers-reduced-motion: reduce` every transition and animation is off, skeleton shimmer included. Things appear and disappear at once.
+- **Reduced motion:** under `prefers-reduced-motion: reduce` every transition and animation is off, skeleton shimmer and the card grid's moves included. Things appear, move and disappear at once.
 
-These values live in `theme.css` as `--ao-motion-fast` and `--ao-motion-medium`.
+**The card grid's moves:**
+
+- A tile that changes place slides there over Move. A new tile fades in and grows from 96% over Fast. A removed tile fades out over Fast, kept at its last place, so its neighbours slide into the gap; it is inert from the start, so it takes no click and no focus.
+- When the Waiting on You section appears or goes, it fades in or out over Fast and All Pages below it slides over Move, so it doesn't jump by the section's height.
+- **Click guard:** a tile that just moved or arrived ignores pointer clicks for the length of the move plus 300 ms, so a click aimed at one page doesn't land on the page that slid under the pointer. A change of position arms it, never a hover effect; under reduced motion it still lasts 300 ms. Key presses are never ignored.
+- No move scrolls the view, moves focus or opens anything.
+
+These values live in `theme.css` as `--ao-motion-fast`, `--ao-motion-medium` and `--ao-motion-move`.
 
 ## Voice & Content Strategy
 
@@ -529,6 +563,7 @@ Short, plain words, the way a colleague would say them. Title Case for headings 
 - Agent states: Agent working, Running unattended, Agent idle.
 - Card lines: "2 answers not yet delivered" (one answer: "1 answer not yet delivered"), "Working · last hook 2 min ago" (or "Idle · last hook 2 min ago"; no hook part before the session's first hook), "Running unattended", "This page was deleted", "Preview unavailable".
 - Loading: "Loading pages" (read by screen readers; the skeleton shows it to everyone else).
+- Layout switch: the group is "Layout", its buttons "List" and "Cards". The card grid's tiles use the row's words and the card line for undelivered answers.
 - Name a control by what it does to what: "Delete Pick A Database", "Pin Pick A Database", "Dismiss <toast title>".
 - No exclamation marks, no jokes in errors, no blame. Say what happened and what the person can do.
 
@@ -553,6 +588,12 @@ Every focusable control shows a 2 px `primary` focus ring with a 2 px offset (`m
 
 `surface` fill, `ink` text, a 1 px `control` edge, `md` radius. The focus ring replaces the edge colour, never only a colour change.
 
+### Layout Switch
+
+A group named "Layout" holding two icon buttons, "List" (`List`) and "Cards" (`LayoutGrid`), each with `aria-pressed`, a 16 px icon and a tooltip repeating its name. It sits at the right end of the All Pages toolbar and at the right end of a slim toolbar of its own at the top of Waiting on You. Pressing the pressed button does nothing.
+
+The choice is kept in this browser and shared by both views. A first visit, or a stored value it doesn't know, reads as List. Another open tab picks a change up on its next load, never live. Switching keeps the search, filter and sort, leaves focus on the pressed button and doesn't scroll.
+
 ### List Table and Rows
 
 The list is an ARIA table (`table`, `rowgroup`, `row`, `columnheader`, `cell`) on the grid described under Layout.
@@ -567,6 +608,21 @@ The list is an ARIA table (`table`, `rowgroup`, `row`, `columnheader`, `cell`) o
 - **Delete:** an icon button named "Delete <title>" that opens a confirm dialog.
 
 The finder's rows use the same type icon, pill and age columns, without the actions.
+
+### Card Grid and Tiles
+
+The Cards layout of the page list, on the grid described under Layout. Each section's tiles are a list (`role="list"`), one item per tile.
+
+- **Look:** `surface`, `lg` radius, a 1 px `line` edge, Elevation 1, `md` padding around the lines under the preview. A waiting tile has the 3 px `waiting` left edge. The pointer over a tile turns its edge `control`. A tile whose page is gone greys out as a gone row does.
+- **Preview:** the same live preview as the page card, drawn at 40% (a 48 rem canvas shown 19.2 rem wide) on `stripe`, clipped to the tile's width and 12 rem, with the card's bottom fade. It is inert and hidden from assistive technology. Only tiles on screen or within one screen of it draw their preview; the others show the preview skeleton until they come near. Every tile's data stays live either way.
+- **Title:** the title link, whole in its accessible name. Its click area stretches over the preview and the title, so a click on either opens the page. The lines below sit above that area and keep their own controls.
+- **Fields:** type icon, pill, agent dot, repo, age, Pin and Delete are the row's, with the same names, tooltips and behaviour. Delete opens the same confirm. The agent dot's tooltip names its state.
+- **Keyboard:** Tab goes title, Pin, Delete in each tile, tile after tile in reading order. There is no arrow-key navigation.
+- **No page card.** Resting on, focusing or clicking a tile opens no popover; the tile already shows what a glance needs.
+- **Holding still:** the grid applies changes as they arrive, under a still pointer too, and shows them with the moves under Motion. It holds still only while keyboard focus is inside it or a confirm opened from it is up; focus from a mouse click doesn't hold it. While held it behaves as the table does: changes wait, counted beside Show Now.
+- **Loading:** six skeleton tiles (preview, title, meta and footer blocks) with the visually hidden "Loading pages" status.
+
+The table keeps its own rules: it holds still under the pointer or any focus, and nothing in it moves.
 
 ### Pills and Badges
 
@@ -586,6 +642,7 @@ Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="curr
 
 - **Page types:** options `ListChecks`, decisions `SquareCheckBig`, plan `ListOrdered`, draft `PenLine`, checks `CircleCheck`, work `Table2`, report `FileText`.
 - **Navigation:** All Pages `Layers`, Waiting on You `Inbox`, Settings `SlidersHorizontal`, find `Search`, filter `Funnel`, sort `ArrowUpDown`, back `ArrowLeft`.
+- **Layout:** List `List`, Cards `LayoutGrid`.
 - **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open `SquareArrowOutUpRight`, Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`.
 - **States:** waiting `Bell`, closed `Archive`, unattended run `Moon`, stale `Clock`.
 
@@ -595,7 +652,7 @@ An icon beside a word is hidden from assistive technology. An icon alone gets it
 
 ### Tooltips
 
-A small inverted label: `ink` fill with `surface` text, `body-sm`, `sm` radius. It shows after 150 ms of pointer rest, or at once when its control gets keyboard focus. It hides when the pointer leaves (but stays while the pointer is on the tooltip itself), on blur, and on Escape. A tooltip repeats the accessible name; it never holds the only copy of anything.
+A small inverted label: `ink` fill with `surface` text, `body-sm`, `sm` radius. It shows after 150 ms of pointer rest, or at once when its control gets keyboard focus. The rest starts only when the pointer really moves over the control, so a control sliding under a still pointer (a moving tile) opens no tooltip. It hides when the pointer leaves (but stays while the pointer is on the tooltip itself), on blur, and on Escape. A tooltip repeats the accessible name; it never holds the only copy of anything.
 
 ### Page Card and Preview
 
@@ -630,7 +687,7 @@ Full-width notices at the top of a view (offline, unpaired, a run in progress). 
 
 ### Skeletons
 
-Until data arrives, every view shows its own shape in grey blocks rather than a spinner: the list shows its heading row and six striped skeleton rows (title, repo and age blocks) with a visually hidden "Loading pages" status; the page view a header and three card skeletons; the finder five rows; the page card the preview skeleton; Settings one line. Blocks are `stripe` on `surface`, or `line` on striped rows. They shimmer gently, and stand still under reduced motion.
+Until data arrives, every view shows its own shape in grey blocks rather than a spinner: the list shows its heading row and six striped skeleton rows (title, repo and age blocks) with a visually hidden "Loading pages" status, or in Cards six skeleton tiles; the page view a header and three card skeletons; the finder five rows; the page card the preview skeleton; Settings one line. Blocks are `stripe` on `surface`, or `line` on striped rows. They shimmer gently, and stand still under reduced motion.
 
 ### App Icon
 
@@ -651,5 +708,6 @@ The browser icons fill their canvas edge to edge; the notifier's `.icns` follows
 - Do open dialogs, cards and the finder only from the person's own pointer, key or click; don't open, focus, scroll or navigate in response to an agent's event.
 - Do show a skeleton of the view while it loads; don't show a bare spinner or an empty list that looks final.
 - Do turn off every transition and animation under reduced motion.
+- Do animate an agent's changes only in the card grid, and only as its tiles and sections moving, arriving or leaving; don't add motion anywhere else that follows an agent's event.
 - Do check a new colour pair against the contrast rules in both modes before using it.
 - Don't add a second accent colour, gradients or heavy shadows.
