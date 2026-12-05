@@ -42,7 +42,7 @@ test.beforeEach(async () => {
         AGENT_OFFICE_RUN_QUIET_MS: '300',
         AGENT_OFFICE_RUN_SETTLE_MS: '100',
         AGENT_OFFICE_RUN_GAP_MS: '2000',
-        AGENT_OFFICE_RUN_CAP_MS: '60000',
+        AGENT_OFFICE_RUN_CAP_MS: '120000',
         AGENT_OFFICE_RUN_GRACE_MS: '1000',
         AGENT_OFFICE_RUN_RENEW_MS: '1000',
         CLAUDE_PROJECT_DIR: '',
@@ -116,7 +116,7 @@ async function hookedSession(): Promise<void> {
     config_dir: config,
   })
   expect(published.status).toBe(200)
-  writeFileSync(join(svc.tmp, 'fake/mode'), 'stubborn 60')
+  writeFileSync(join(svc.tmp, 'fake/mode'), 'stubborn 120')
 }
 
 /** Sends a message to `run-page` from the paired `page`, which starts its run. */
@@ -200,6 +200,7 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
 
   for (const scheme of ['light', 'dark'] as const) {
     const { page, listed } = await openTab(browser, scheme)
+    expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(scheme === 'dark')
     const at = (screen: string) => `${screen} (${scheme})`
 
     // The list's loading skeleton, while the first listing is held.
@@ -372,7 +373,9 @@ test('row_actions_and_finder_work_from_keyboard', async ({ page }) => {
 
   // Tab on to the row's Pin and press Enter: the page is pinned, focus stays on the button.
   const pinButton = row.getByRole('button', { name: 'Pin First Checks', exact: true })
-  await tabTo(page, pinButton)
+  // The row's controls come in order: title, Pin, Delete.
+  await page.keyboard.press('Tab')
+  await expect(pinButton).toBeFocused()
   await expect(pinButton).toHaveAttribute('aria-pressed', 'false')
   await page.keyboard.press('Enter')
   await expect(pinButton).toHaveAttribute('aria-pressed', 'true')
@@ -381,7 +384,8 @@ test('row_actions_and_finder_work_from_keyboard', async ({ page }) => {
 
   // Tab to its Delete and press Enter: the confirm step opens with focus; Escape closes it, focus back on Delete.
   const del = row.getByRole('button', { name: 'Delete First Checks', exact: true })
-  await tabTo(page, del)
+  await page.keyboard.press('Tab')
+  await expect(del).toBeFocused()
   await page.keyboard.press('Enter')
   const confirm = main(page).getByRole('alertdialog', { name: 'Delete this page?' })
   await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
