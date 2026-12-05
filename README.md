@@ -126,7 +126,7 @@ claude plugin marketplace update agent-office
 claude plugin update agent-office@agent-office --scope user
 ```
 
-Check that the installed skill matches `git show origin/main:plugin/skills/agent-office/SKILL.md`. The plugin's version stays 0.1.0, so the update can leave the old copy in place; if the installed skill didn't change, uninstall and install again:
+Check that the installed copy matches `main`: Claude Code records the copy's folder as `installPath` for `agent-office@agent-office` in `~/.claude/plugins/installed_plugins.json`; compare its `skills/agent-office/` folder with `plugin/skills/agent-office/` on `origin/main`. The plugin's version stays 0.1.0, so the update can leave the old copy in place; if the installed skill didn't change, uninstall and install again:
 
 ```bash
 claude plugin uninstall agent-office@agent-office --scope user

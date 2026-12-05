@@ -51,5 +51,5 @@ Review tier: T2 for the whole branch (the highest group tier).
 
 ## Acceptance
 
-- [ ] The acceptance commands pass at the end of groups 1–3, and `openspec validate --all --strict` after 4.3
+- [ ] The acceptance commands pass after group 3 (recorded in `design.md` Acceptance; groups 1 and 2 ran their own tests, fmt and clippy), and `openspec validate --all --strict` after 4.3
 - [ ] PR 1 merged and read back, with `switch-over` archived and `switch-over-trial` active on `main`

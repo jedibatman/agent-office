@@ -206,6 +206,8 @@ fn skill_says_when_to_use_a_page() {
         "Stay in chat",
         "agent-office service status",
         "starts with `running`",
+        "not It",
+        "never re-ask",
     ]);
 }
 
@@ -255,6 +257,7 @@ fn skill_covers_page_lifecycle_and_rules() {
         "Title Case",
         "m/d/yyyy",
         "material decision",
+        "Closed or Abandoned",
     ]);
 }
 
