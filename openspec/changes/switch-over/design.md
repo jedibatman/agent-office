@@ -28,10 +28,7 @@ The approved design says a page lives in exactly one tool, the it-pages skill is
 - **Skill:** the plugin's existing skill, `plugin/skills/agent-office/SKILL.md` (front matter `name: agent-office`), gains the page sections (D2). Examples in `plugin/skills/agent-office/examples/`: `<type>.data.json` (the `--data` input) for `options`, `decisions`, `plan`, `draft`, `checks`, `work`, and `<type>.state.json` (the `--state` input) for `checks` and `work`. The user-scope plugin delivers it; nothing is copied into the user skills folder.
 - **Page link:** `agent-office publish` prints `{"id", "version", "took_over_from", "url"}`. `url` is `http://127.0.0.1:<port>/pages/<id>` with `<port>` from `service.json`, read after the publish succeeds; if `service.json` can't be read or parsed, `url` is `null` and the command still exits 0. It never carries a pairing code.
 - **Plugin scope:** user scope, marketplace from the main checkout: `claude plugin marketplace add <path to the main checkout> --scope user`, then `claude plugin install agent-office@agent-office --scope user`. Claude Code installs a copy into its plugin cache, recorded with the commit it came from, so a merge that changes `plugin/` reaches sessions only after the refresh in D4. The project-scope install left by the M4 check (Claude Code's plugin records name its folder) and its project-scope marketplace are removed first.
-- **Backups of owner files** before any edit: `~/.claude/backups/switch-over/<yyyy-mm-dd>/`, keeping the same relative paths (`skills/personal-dev-workflow/SKILL.md`, `skills/work-dev-workflow/SKILL.md`, `skills/it-pages/SKILL.md`, `CLAUDE.md`). The database backup follows the README's upgrade step (`sqlite3 ".backup"` to `agent-office.sqlite.pre-m5-backup` in the agent-office home).
-- **Trial line** in `~/.claude/CLAUDE.md`, a new section `## Pages (agent-office Trial)`: "Publish pages with agent-office (the `agent-office` skill), not It, even where It's own instructions say otherwise. Pages already open in It finish there. Never ask the same thing in both tools. If agent-office isn't running, ask in chat; never start a page in It." Replaced or removed by the decision (D9).
-- **Trial length:** 7 days from the cut-over read-back; the trial log records start and end as m/d/yyyy.
-- **Work Status board:** agent-office page id `work-status`, title "Work Status", type `work`, created with `--create-only` and the example `work.state.json` with no rows; data `{"doneDays": 14, "staleHours": 48}`. The session that runs the cut-over creates it and so owns it (see Risks).
+- **Work Status board:** agent-office page id `work-status`, title "Work Status", type `work`, data `{"doneDays": 14, "staleHours": 48}` (the example `work.data.json`), state `{"items": {}}` (the example `work.state.json`). The skill gives the exact create command: write the state to a file first, then `agent-office publish --id work-status --type work --title "Work Status" --create-only --state <file> --data -` with the data on stdin (only one of them can read stdin). Whoever creates it owns it (`switch-over-trial` Risks).
 - Clean room (CLAUDE.md): nothing from It's source, binary or repository. The skill is rewritten from the owner's own it-pages skill and agent-office's specs, in our own words. It's UI is known only through `docs/reference/it-ux.md`.
 - No absolute local paths in the repo, its docs or commits (paths under `~` in this design name the owner's machine layout, as the README does). Commits unsigned. Every machine change needs the owner's yes and a read-back.
 
@@ -40,8 +37,7 @@ The approved design says a page lives in exactly one tool, the it-pages skill is
 1. **One tool per page.** Nothing in the skill, the workflow edits or the trial line lets an agent ask the same thing in It and agent-office, or move a page between them.
 2. **Approval rules carried over exactly.** Every rule in it-pages "Reading What Comes Back" has an agent-office form in the skill, with `by_person` standing in for It's page-sent signal, and agent-office's numeric versions for It's version strings.
 3. **No screen moves.** The skill never tells an agent to run `agent-office open` unless the owner asks for it (the owner's worst annoyance, `docs/reference/it-ux.md` §12).
-4. **Rollback is real.** Every machine change has a backup or an undo command written down before it runs.
-5. **The `url` field is additive** and can't fail a publish that succeeded.
+4. **The `url` field is additive** and can't fail a publish that succeeded.
 
 ## File Structure
 
@@ -53,14 +49,13 @@ The approved design says a page lives in exactly one tool, the it-pages skill is
 | `plugin/skills/agent-office/examples/*.json` | 2 | New |
 | `crates/agent-office/tests/plugin_files.rs` | 2, 3 | Page-section and example tests; `readme_gives_user_scope_install` |
 | `README.md` | 3 | User-scope plugin; going back |
-| `docs/roadmap.md` | 0, 8 | M5 row and section only |
-| `openspec/changes/switch-over/design.md` | 5–8 | Cut-over read-backs, Trial Log, decision |
+| `docs/roadmap.md` | 0, 4 | M5 row and section only |
+| `openspec/changes/switch-over-trial/` | 4 | New active change (written with this plan), merged with PR 1 |
 
 ## Interfaces
 
 - **Group 1 produces** the `url` field (Global Constraints). **Group 2 consumes** it: the skill tells agents to give the owner the `url` from each publish.
-- **Group 2 produces** the skill's page sections and `plugin/skills/agent-office/examples/`. **Group 3 consumes** nothing from it; **group 5 consumes** the plugin as a whole (the user-scope install delivers the skill) and the skill's name for the workflow edits.
-- **Group 5 produces** the trial start date, the backups and the agent-office `work-status` page. **Groups 6 and 7 consume** them.
+- **Group 2 produces** the skill's page sections, its `work-status` create command and `plugin/skills/agent-office/examples/`. **Group 3 consumes** nothing from it. **`switch-over-trial` consumes** the plugin as a whole (the user-scope install delivers the skill), the skill's name for the workflow edits, the create command, D1 and D4.
 
 ## Decisions
 
@@ -80,8 +75,8 @@ The owner approved every recommended pick except the skill's name ("the skill sh
 Raised by plan review round 1, recommended here, and put to the owner with the plan approval:
 
 9. **It's add-on during the trial:** keep it enabled, since it may be what delivers answers on pages already open in It; the trial line outranks its instructions. Alternative: disable it at cut-over (pages left open in It would then need a manual check).
-10. **Retire criteria:** the four in D6. Alternative: the owner's judgement alone, with the Trial Log as input.
-11. **it-pages during the trial:** back it up and narrow only its `description` to "Only for pages already open in It; new pages use the agent-office skill", as a cut-over step with an undo, so sessions outside a workflow don't pick it for new pages. Alternative: leave it untouched and rely on the trial line. The `it` skill is left alone either way.
+10. **Retire criteria:** the four in `switch-over-trial` D2. Alternative: the owner's judgement alone, with the Trial Log as input.
+11. **it-pages during the trial:** back it up and narrow only its `description` to "Only for pages already open in It; never for a new question. New pages use the agent-office skill.", as a cut-over step with an undo, so sessions outside a workflow don't pick it for new pages. Alternative: leave it untouched and rely on the trial line. The `it` skill is left alone either way: it is It's own file, which It's updates may rewrite; the `agent-office` skill's wider description says it is the page tool to use instead of It.
 
 ### D2. Pattern Mapping (Group 2)
 
@@ -109,68 +104,21 @@ The rules that don't depend on the tool (when to use a page, one decision per pa
 
 ### D4. User-Scope Plugin (Groups 3, 5)
 
-The README's install section moves to user scope. The requirement "Project-Scope Install During M3" is removed and "User-Scope Install" added. Going back: `claude plugin uninstall agent-office@agent-office --scope user`, then `claude plugin marketplace remove agent-office --scope user` (both checked with `--help` on 12/5/2026). **Refresh** after any merge that changes `plugin/`: `claude plugin marketplace update agent-office`, then `claude plugin update agent-office@agent-office --scope user`, then compare the installed skill with `main` as in D5 step 4; if it didn't change (the plugin's version stays 0.1.0), uninstall and install again. Sessions pick it up on restart or `/reload-plugins`. The hooks run in every session from then on; they act only for sessions that own pages or have answers held, and since `fix-print-mode-wait` they never keep a `claude -p` session alive.
+The README's install section moves to user scope. The requirement "Project-Scope Install During M3" is removed and "User-Scope Install" added. Going back: `claude plugin uninstall agent-office@agent-office --scope user`, then `claude plugin marketplace remove agent-office --scope user` (both checked with `--help` on 12/5/2026). **Refresh** after any merge that changes `plugin/`: first update the main checkout (`switch-over-trial` Global Constraints, "Main checkout first"), then `claude plugin marketplace update agent-office`, then `claude plugin update agent-office@agent-office --scope user`, then compare the installed skill with `git show origin/main:plugin/skills/agent-office/SKILL.md`; if it didn't change (the plugin's version stays 0.1.0), uninstall and install again. Sessions pick it up on restart or `/reload-plugins`. The hooks run in every session from then on; they act only for sessions that own pages or have answers held, and since `fix-print-mode-wait` they never keep a `claude -p` session alive.
 
-### D5. Cut-Over (Group 5)
+### D5. The Cut-Over, Trial and Decision Are Their Own Change
 
-One `decisions` page (`switch-over-cutover`) lists each machine step as its own ask, with its command and undo. Only approved steps run, in this order, each read back on a `checks` page (`switch-over-checks`). Before the page is shown, one reviewer checks the before and after text of steps 5, 6 and 7 (agent instructions every session reads). `<home>` is the agent-office home; `<day>` is the backup folder.
-
-| Step | Command | Undo |
-|---|---|---|
-| 1. Backups | `sqlite3 <home>/agent-office.sqlite ".backup <home>/agent-office.sqlite.pre-m5-backup"`; copy the two workflow skills, `~/.claude/CLAUDE.md` and it-pages' `SKILL.md` to `<day>` | Delete the backup files |
-| 2. Service | Build from `main` (README build steps), `agent-office service install`; read back `agent-office service status` and the schema version | Stop the service, put the backup database back, install the earlier build (README upgrade and rollback steps) |
-| 3. Plugin | In the M4 check folder: `claude plugin uninstall agent-office@agent-office --scope project`, `claude plugin marketplace remove agent-office --scope project`; then `claude plugin marketplace add <main checkout> --scope user`, `claude plugin install agent-office@agent-office --scope user`; read back `claude plugin list` | `claude plugin uninstall agent-office@agent-office --scope user`, `claude plugin marketplace remove agent-office --scope user`; reinstall at project scope only if the owner asks |
-| 4. Skill check | Compare the installed plugin's `skills/agent-office/SKILL.md` (install path from Claude Code's plugin records) with `main` | None (read only) |
-| 5. Workflow skills | Edit, in personal-dev-workflow and work-dev-workflow: the page bullets (load the `agent-office` skill; ask in chat when `agent-office service status` doesn't report running; Work Status and page removal point at that skill), "new `version`" in their plan steps (publish the same id again), and work-dev-workflow's "on It pages" ("on pages"); read back with `diff` against `<day>` | Copy the backups back |
-| 6. Trial line | Add the Global Constraints section to `~/.claude/CLAUDE.md`; read back | Copy the backup back |
-| 7. it-pages (if D1.11 holds) | Replace only its `description`; read back with `diff` | Copy the backup back |
-| 8. Board | `agent-office publish --id work-status --type work --title "Work Status" --data <file> --state <work.state.json> --create-only`; read back in the page list | `agent-office delete work-status` from the cut-over session, or delete it in the browser |
-| 9. Start | Record the start date, these read-backs, and every page id in `it list` with its session (for D6.2) in the Trial Log | None |
-
-Sessions already open keep the skills they loaded; the trial line and the user-wide plugin reach new sessions and `/reload-plugins`.
-
-### D6. Trial Log and Criteria (Group 6)
-
-A "Trial Log" section in this file, kept on the `docs/switch-over-trial` branch by the session running the trial: start and end dates, the cut-over read-backs, each incident (date, what happened, the answer or page involved by id, the fix change if any), the hardware checks, case 8 and a visual parity note per pattern. Other sessions report incidents to the owner, who passes them on; the trial session records them. A bug found during the week gets its own OpenSpec fix change and doesn't stop the trial unless an answer was lost. When a fix that changes the service or `plugin/` merges, the trial session rebuilds and reinstalls the service, refreshes the plugin (D4) and records the read-back.
-
-**Recommendation to retire needs all four** (D1.10):
-1. No answer lost or delivered twice in agent-office during the week, by the owner's reports and each page's answer list.
-2. No new It page from a session started after trial start: at the end, any page in `it list` that isn't in the start record and whose session isn't either.
-3. The owner's six patterns each used at least once in agent-office, or the owner says the missing ones don't matter.
-4. No open bug that blocks a workflow.
-
-### D7. M4 Leftovers (Group 6)
-
-- **`sessions/` folder:** the owner, with the Claude app quit and no `claude` running, runs `ls -la ~/.claude/sessions` in Terminal before starting any session, and reports whether the folder exists and what it holds (names only). An agent can't run this check: its own session writes a file there. Answers whether Claude Code removes the folder when nothing is open (M4 D3).
-- **Clock across a sleep:** before a sleep of at least an hour, an open session starts a background `agent-office wait`, and a page is published with an unattended request and the setting on; note the time. After waking, the owner answers that page. Record whether the `wait` returned, whether the answer was delivered once, whether a run started only after the quiet gap, and any store or lease errors in the service log since.
-- **Case 8 (if D1.8 holds):** in a test folder, a Code-tab session publishes a requested page and is archived in the app; the owner answers in the browser with unattended reopen on; record whether a run started and, on unarchiving, whether the app shows the run's turn. If the app keeps the process alive after archiving, record that and that no run started (the M4 wording). Note the unattended-reopen setting first and put it back afterwards: with the plugin user-wide, it covers every session.
-
-### D8. Two Pull Requests
-
-PR 1 (`feat/switch-over`): groups 0–4, with this change active, because the trial can't be done before merge. PR 2 (`docs/switch-over-trial`, from `main` after PR 1): the cut-over read-backs, the Trial Log, the decision and its follow-through, the roadmap and README status lines, and the archive. Each PR gets the workflow's review and the owner's approval on a draft page. Because the change stays active for the week, the archive re-syncs its MODIFIED delta against the specs as they stand then (task 8.0), so a fix change archived during the trial isn't overwritten.
-
-### D9. The Decision and Its Outcomes (Group 7)
-
-An `options` page (`switch-over-retire`) at the end of the week, with the Trial Log summary, each criterion marked met or not, and a reminder that It's licence terms don't fit the owner's long-term use, so Keep It is time-limited: **Retire It**, **Extend a Week**, or **Keep It**.
-
-- **Retire It.** First, this change's pages in It are deleted. Then the owner removes It (its app, service and add-on) the way It itself offers; agents don't run It's uninstaller. Then, with the owner's yes on a `decisions` page: check `claude plugin list` shows no `it-bridge`; move `~/.claude/skills/it` and `~/.claude/skills/it-pages` into the backup folder; rewrite the trial line in `~/.claude/CLAUDE.md` as a permanent one ("Publish pages with agent-office, the `agent-office` skill."); read each back. The roadmap marks M5 Done.
-- **Extend a Week.** A new end date in the Trial Log; group 6 repeats; then this decision again.
-- **Keep It (rollback).** With the owner's yes: restore the two workflow skills and `CLAUDE.md` from the backups; leave the user-scope plugin installed (its skill unused for pages) unless the owner asks to remove them (uninstall commands in D4); put it-pages' description back (D1.11); read back. The roadmap marks M5 "Stopped: owner kept It".
+The machine steps, the week of use, the M4 leftovers and the owner's decision are in the change `switch-over-trial` (records only, `skip_specs: true`), planned and approved with this one. This change archives in PR 1 (group 4), so its requirements are in `openspec/specs/` during the trial and a fix change can modify them (plan review round 2). `switch-over-trial` is archived with `--skip-specs` in its own PR at the end.
 
 ## Assumptions
 
-- `add-visual-identity` merges before the trial starts (D1.5). PR 1 doesn't wait for it; if it is abandoned, the owner says when the trial starts.
-- `fix-print-mode-wait` merges before group 0, so the user-wide hooks never keep a `claude -p` session alive.
-- The main checkout stays on `main`; sessions work in worktrees.
-- The owner's It service keeps running during the week for pages already open there.
+- `fix-print-mode-wait` is merged (PR 9, 4af21f3), so the user-wide hooks never keep a `claude -p` session alive once the main checkout is updated.
+- PR 1 doesn't wait for `add-visual-identity`; the trial does (D1.5).
 
 ## Risks / Trade-offs
 
-- **It's add-on keeps pointing agents at It** during the week. Mitigation: the trial line in the owner's global instructions, which outrank a plugin's; the end-of-week check (D6.2) counts any It page a new session made.
-- **Sessions already open** keep their loaded skills and may publish to It until they end. Accepted: those pages live in It only, so no answer is doubled.
-- **The cut-over session owns `work-status`.** Messages typed on the board go to it, and they wait as held answers once it ends. Accepted: the board is patched, not answered; the owner talks to sessions on their own pages.
-- **A user-wide plugin runs hooks in every session.** They exit 0 on any error and do nothing for sessions without pages.
-- **The main checkout as plugin source** changes the plugin if someone switches that checkout's branch. Accepted with the "kept on `main`" rule.
+- **The skill now speaks for the owner's habits** inside a plugin. Accepted: the repo is private and the plugin is the owner's; rules are written as rules, with no names.
+- **Trial risks** (It's add-on, open sessions, board ownership, user-wide hooks) are in `switch-over-trial`.
 
 ## Deferred
 
@@ -179,10 +127,11 @@ An `options` page (`switch-over-retire`) at the end of the week, with the Trial 
 
 ## Acceptance
 
-Filled in as groups land: commands and results for groups 1–3, the cut-over read-backs (group 5), the Trial Log (group 6) and the decision (group 7).
+Filled in as groups land: commands and results for groups 1–3 and the branch review (group 4).
 
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | 1 (8b80719, before the skill-name change) | Fresh plan reviewer | 8: It can still be picked for new pages; "once per version" dropped; spec drift while active for a week; rollback and commands missing for machine steps; hardware checks can't answer their questions; retire criteria not checkable or decided; outcomes don't match the source (Keep It, licence, parity); review tiers missing | D1.9–D1.11 for the owner; trial-line fallback; D2 rows and added facts; D4 exact commands and refresh; D5 table with commands and undo, and a reviewer for instruction edits; D6 criteria sources, start record, incident route, refresh; D7 checks rewritten; D8 and task 8.0 re-sync; D9 licence, Keep It roadmap, It pages deleted first; tier lines; minors applied |
+| 2 (2f57b2d) | Fresh plan reviewer | 6: the main checkout isn't updated before build and install; partial cut-over approval undefined; keeping this change open for the week blocks trial fixes from modifying its new requirements; Retire can drop answers on other sessions' It pages; Keep It overwrites the week's edits; criterion D6.2 can't be checked | Split groups 5–8 into `switch-over-trial` and archive this change in PR 1; trial step 0 fast-forwards the main checkout, step 4 compares with `origin/main`; required and optional steps; patches as undo, fresh backups first; Retire lists every open It page; daily It snapshot with transcript start times. Minors: specific test phrases, publish line in the skill, README test covers all commands, board create command and data, 0.1 reads `origin/main`, page tool per phase, `/reload-plugins`, sleep check split, `it` skill reason, `running` state wording, hook latency risk |
