@@ -458,7 +458,9 @@ test('deleted_row_keeps_keyboard_focus_while_held', async ({ page }) => {
   await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
   const gone = allRows(page).nth(1)
   await expect(gone).toHaveClass(/\bgone\b/)
-  await expect(gone).toHaveAttribute('aria-disabled', 'true')
+  for (const role of ['link', 'pin', 'delete']) {
+    await expect(gone.locator(`[data-role="${role}"]`)).toHaveAttribute('aria-disabled', 'true')
+  }
   // Focus stays where it was, so the hold and the rows stay too.
   await page.waitForTimeout(300)
   expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Pin Key B')

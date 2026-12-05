@@ -64,7 +64,6 @@ async function togglePin(): Promise<void> {
     class="row"
     :class="{ gone }"
     :inert="gone && !focused"
-    :aria-disabled="gone ? 'true' : undefined"
     @focusin="focused = true"
     @focusout="onFocusOut"
     @click.capture="blockIfGone"
@@ -74,6 +73,7 @@ async function togglePin(): Promise<void> {
       data-role="link"
       :to="{ name: 'page', params: { id: page.id } }"
       :aria-label="page.title"
+      :aria-disabled="gone ? 'true' : undefined"
     >{{ page.title }}</RouterLink>
     <span class="tag">{{ page.page_type }}</span>
     <span v-if="waiting" class="tag waiting">Waiting</span>
@@ -84,10 +84,10 @@ async function togglePin(): Promise<void> {
     <span v-if="pinned" class="tag pinned">Pinned</span>
     <span v-if="problem" class="problem row-problem" role="alert">{{ problem }}</span>
     <span class="row-actions">
-      <button type="button" data-role="pin" :aria-label="`${pinned ? 'Unpin' : 'Pin'} ${page.title}`" @click="togglePin">
+      <button type="button" data-role="pin" :aria-disabled="gone ? 'true' : undefined" :aria-label="`${pinned ? 'Unpin' : 'Pin'} ${page.title}`" @click="togglePin">
         {{ pinned ? 'Unpin' : 'Pin' }}
       </button>
-      <button type="button" data-role="delete" :aria-label="`Delete ${page.title}`" @click="emit('delete')">Delete</button>
+      <button type="button" data-role="delete" :aria-disabled="gone ? 'true' : undefined" :aria-label="`Delete ${page.title}`" @click="emit('delete')">Delete</button>
     </span>
   </li>
 </template>
