@@ -142,7 +142,7 @@ Shadows: `elevation-1` `0 1px 2px rgb(13 22 38 / 8%)` for cards; `elevation-3` `
 
 ### D11. The Batch Route
 
-- `POST /api/page-previews` with `{ids: [string]}` (`deny_unknown_fields`), behind the same Host, Origin, header and cookie checks as every `/api` route. 1 to 50 ids, each a valid page id; otherwise 422 `invalid_data: ids`. Duplicate ids are allowed and answered once, at their first position.
+- `POST /api/page-previews` with `{ids: [string]}` (`deny_unknown_fields`), behind the same Host, Origin, header and cookie checks as every `/api` route. 1 to 50 ids, each a valid page id; otherwise 422 `invalid_data: ids` (a body with no `ids` at all is `invalid_data: body`, as for every route's missing field). Duplicate ids are allowed and answered once, at their first position.
 - Reply `{boot, seq, pages: [PagePreview], missing: [id]}` from one store read (one transaction), in the order asked. `PagePreview` is the page view (`id, page_type, title, session, version, data, state, revision, created_ms, updated_ms`) plus `closed` and `owner` (as `GET /api/pages/{id}` gives them), `pinned_ms`, `held` and `claimed` (as the listing summary in `GET /api/pages` gives them), and, for reports, `report_html` rendered by the same function `GET /api/pages/{id}` uses. No answers, tokens, folders or config dirs.
 - Logs one INFO line with the route and the number of ids, nothing else.
 - Read-only: no event, no state change.

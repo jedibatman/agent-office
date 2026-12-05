@@ -2429,6 +2429,14 @@ fn api_page_previews_has_no_answers_tokens_or_folders() {
     );
     assert_eq!(page["owner"]["label"], "alpha");
     assert_eq!(page["owner"]["turn"], "busy");
+    let mut owner_keys: Vec<&str> = page["owner"]
+        .as_object()
+        .expect("owner is an object")
+        .keys()
+        .map(String::as_str)
+        .collect();
+    owner_keys.sort_unstable();
+    assert_eq!(owner_keys, ["label", "last_hook_ms", "run_open", "turn"]);
     for key in [
         "answers",
         "token",
