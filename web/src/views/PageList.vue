@@ -18,10 +18,11 @@ const sections = computed<HeldSection[]>(() => [
   {
     key: 'waiting',
     heading: 'Waiting on You',
+    icon: 'waitingOnYou',
     query: query.value.show === 'closed' ? null : { ...query.value, show: 'waiting' },
     hideWhenEmpty: true,
   },
-  { key: 'all', heading: 'All Pages', query: query.value },
+  { key: 'all', heading: 'All Pages', icon: 'allPages', query: query.value },
 ])
 
 const canClear = computed(() => listing.value?.pages.some((p) => p.closed && p.pinned_ms === null) ?? false)

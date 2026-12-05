@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView } from 'vue-router'
 import Finder from './find/Finder.vue'
+import Icon from './icons/Icon.vue'
 import { useListing } from './live'
 import Toasts from './toast/Toasts.vue'
 import NotPaired from './views/NotPaired.vue'
@@ -26,11 +27,18 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
   <NotPaired v-if="unpaired" />
   <template v-else>
     <header class="top">
-      <RouterLink class="brand" to="/">Agent Office</RouterLink>
+      <RouterLink class="brand" to="/">
+        <!-- The app icon, drawn by app.css as a background: no source attribute in a component. -->
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span>Agent Office</span>
+      </RouterLink>
       <nav class="nav">
-        <RouterLink to="/">All Pages</RouterLink>
-        <RouterLink to="/waiting">Waiting on You ({{ waitingCount }})</RouterLink>
-        <RouterLink to="/settings">Settings</RouterLink>
+        <RouterLink to="/"><Icon name="allPages" :size="18" /><span>All Pages</span></RouterLink>
+        <RouterLink to="/waiting">
+          <!-- The space keeps the name and text "Waiting on You (n)". -->
+          <Icon name="waitingOnYou" :size="18" /><span>Waiting on You</span> <span class="nav-count">({{ waitingCount }})</span>
+        </RouterLink>
+        <RouterLink to="/settings"><Icon name="settings" :size="18" /><span>Settings</span></RouterLink>
       </nav>
       <p v-if="!connected" class="offline" role="status">Reconnecting…</p>
     </header>

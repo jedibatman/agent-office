@@ -193,6 +193,8 @@ Answered on the plan page (12/5/2026, plan approved at version p1): **Q1 Mac dia
 | 9 App icon | D14, the masters already in `web/src/assets/` | `app-icon*.svg`, `AppIcon.icns`, `make-icon.sh`, `build.sh`, `Info.plist` |
 | 10 Accessibility, docs, roadmap | all | axe and keyboard specs, README, roadmap, follow-up row |
 
+**As built (group 3):** the top bar's app mark is drawn by `app.css` as a background image (`url('./assets/app-icon.svg')`, emitted to `/assets/` by Vite), because `web_src_has_no_html_sinks` allows `src` only in `SafeLink.ts` and `Markdown.ts`. The run banner's Stop opener is a secondary button with the stop icon (DESIGN.md: danger only on the confirming button). `agent_html_in_fields_renders_as_text` in `pages.spec.ts` now excludes the page header's own Message and Delete icons (`.page-head .head-row > button > svg.icon`) from its no-SVG check; a selector change only. Until group 5, the list keeps its flex rows: type, owner, agent, age and actions have fixed widths, and the state pill and Pinned sit after the title, so the fixed fields line up.
+
 ## Review Focus
 
 - Contrast and token sync are tested, not eyeballed; check the pairs list covers every text-on-surface use.

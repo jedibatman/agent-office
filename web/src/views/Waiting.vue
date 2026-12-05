@@ -6,7 +6,7 @@ import { useListing } from '../live'
 const { listing } = useListing()
 // Oldest first, as the service lists them (pinned pages first, as everywhere).
 const SECTIONS: HeldSection[] = [
-  { key: 'waiting', heading: 'Waiting on You', query: { ...DEFAULT_QUERY, show: 'waiting', sort: 'oldest' } },
+  { key: 'waiting', heading: 'Waiting on You', icon: 'waitingOnYou', query: { ...DEFAULT_QUERY, show: 'waiting', sort: 'oldest' } },
 ]
 </script>
 

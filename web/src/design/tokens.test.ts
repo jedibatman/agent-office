@@ -1,11 +1,70 @@
 // @vitest-environment node
-import { readFileSync } from 'node:fs'
+import { readFileSync, readdirSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
 
 const DESIGN_MD = fileURLToPath(new URL('../../../DESIGN.md', import.meta.url))
 const THEME_CSS = fileURLToPath(new URL('../theme.css', import.meta.url))
+const SRC = fileURLToPath(new URL('..', import.meta.url))
+const REPORT_CSS = join(SRC, 'report/report.css')
+
+/** The CSS colour names (CSS Color 4), which no stylesheet but theme.css may use. */
+const NAMED_COLOURS = `aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet
+brown burlywood cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan
+darkgoldenrod darkgray darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred
+darksalmon darkseagreen darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue
+dimgray dimgrey dodgerblue firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray
+green greenyellow grey honeydew hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen
+lemonchiffon lightblue lightcoral lightcyan lightgoldenrodyellow lightgray lightgreen lightgrey lightpink
+lightsalmon lightseagreen lightskyblue lightslategray lightslategrey lightsteelblue lightyellow lime limegreen
+linen magenta maroon mediumaquamarine mediumblue mediumorchid mediumpurple mediumseagreen mediumslateblue
+mediumspringgreen mediumturquoise mediumvioletred midnightblue mintcream mistyrose moccasin navajowhite navy
+oldlace olive olivedrab orange orangered orchid palegoldenrod palegreen paleturquoise palevioletred papayawhip
+peachpuff peru pink plum powderblue purple rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown
+seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal
+thistle tomato turquoise violet wheat white whitesmoke yellow yellowgreen`.split(/\s+/)
+
+/** Every `.vue` file under `dir`. */
+function vueFiles(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? vueFiles(join(dir, e.name)) : e.name.endsWith('.vue') ? [join(dir, e.name)] : [],
+  )
+}
+
+/** The stylesheets the UI draws with, other than theme.css: [name, css]. */
+function stylesheets(): [string, string][] {
+  const sheets: [string, string][] = [
+    ['app.css', readFileSync(join(SRC, 'app.css'), 'utf8')],
+    ['report/report.css', readFileSync(REPORT_CSS, 'utf8')],
+  ]
+  for (const file of vueFiles(SRC)) {
+    const text = readFileSync(file, 'utf8')
+    for (const [, style = ''] of text.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/g)) sheets.push([file.slice(SRC.length), style])
+  }
+  return sheets
+}
+
+/** The raw colours in one stylesheet's declaration values. Custom property names are not values. */
+function rawColours(css: string): string[] {
+  const found: string[] = []
+  const plain = css.replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const [, prop = '', value = ''] of plain.matchAll(/([a-z-]+)\s*:\s*([^;{}]+)(?=[;}])/gi)) {
+    const v = value.replace(/var\(\s*--[a-z0-9-]+/gi, 'var(')
+    for (const m of v.matchAll(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/gi)) found.push(`${prop}: ${m[0]}`)
+    for (const word of v.toLowerCase().match(/[a-z]+(?:-[a-z]+)*/g) ?? []) {
+      if (NAMED_COLOURS.includes(word)) found.push(`${prop}: ${word}`)
+    }
+  }
+  return found
+}
+
+/** The declarations of the first rule whose selector is `selector`. */
+function rule(css: string, selector: string): string {
+  const at = css.replace(/\/\*[\s\S]*?\*\//g, '').split('}').find((r) => r.split('{')[0]?.trim() === selector)
+  return at?.split('{')[1] ?? ''
+}
 
 /** Every Blueprint colour token (design.md D3). */
 const TOKENS = [
@@ -135,5 +194,21 @@ describe('design tokens', () => {
       }
     }
     expect(failures).toEqual([])
+  })
+
+  it('css_uses_only_theme_properties', () => {
+    // The check can fail.
+    expect(rawColours('a { color: #fff; background: rgb(0 0 0); border-color: white }')).toHaveLength(3)
+    expect(rawColours('a { color: var(--ao-ink); outline-color: transparent; fill: currentColor }')).toEqual([])
+
+    const sheets = stylesheets()
+    expect(sheets.map(([name]) => name)).toEqual(expect.arrayContaining(['app.css', 'report/report.css', 'icons/Tip.vue']))
+    const failures = sheets.flatMap(([name, css]) => rawColours(css).map((c) => `${name}: ${c}`))
+    expect(failures).toEqual([])
+
+    // Report highlights are the solid `highlight` token.
+    const report = readFileSync(REPORT_CSS, 'utf8')
+    expect(rule(report, 'mark')).toMatch(/background(?:-color)?\s*:\s*var\(--ao-highlight\)/)
+    expect(rule(report, '::highlight(ao-comment)')).toMatch(/background-color\s*:\s*var\(--ao-highlight\)/)
   })
 })

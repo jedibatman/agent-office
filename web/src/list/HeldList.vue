@@ -1,10 +1,13 @@
 <script lang="ts">
+import type { IconName } from '../icons/map'
 import type { ListQuery } from './model'
 
 /** One run of rows in a held list, with its own query; a null query shows no rows. */
 export interface HeldSection {
   key: string
   heading: string
+  /** Drawn beside the heading. */
+  icon: IconName
   query: ListQuery | null
   /** Leave the whole section out while it has no rows. */
   hideWhenEmpty?: boolean
@@ -17,6 +20,7 @@ type Act = { id: string; pinned: boolean } | { id: string; deleted: true }
 <script setup lang="ts">
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { Listing } from '../live'
+import Icon from '../icons/Icon.vue'
 import type { PageSummary } from '../types'
 import PageRow from './PageRow.vue'
 import RowDelete from './RowDelete.vue'
@@ -177,9 +181,10 @@ const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
       <section
         v-if="!view.section.hideWhenEmpty || view.rows.length > 0"
         class="section"
+        :class="`section-${view.section.key}`"
         :aria-labelledby="`held-${view.section.key}`"
       >
-        <h2 :id="`held-${view.section.key}`">{{ view.section.heading }}</h2>
+        <h2 :id="`held-${view.section.key}`"><Icon :name="view.section.icon" />{{ view.section.heading }}</h2>
         <ul v-if="view.rows.length > 0" class="rows">
           <template v-for="row in view.rows" :key="row.id">
             <PageRow

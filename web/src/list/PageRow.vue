@@ -62,7 +62,7 @@ async function togglePin(): Promise<void> {
 <template>
   <li
     class="row"
-    :class="{ gone }"
+    :class="{ gone, waiting }"
     :inert="gone && !focused"
     @focusin="focused = true"
     @focusout="onFocusOut"

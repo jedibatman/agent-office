@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { nextTick, ref } from 'vue'
+import Icon from '../icons/Icon.vue'
 import { clockTime } from '../text/format'
 import type { RunBrief } from '../types'
 
@@ -34,8 +35,8 @@ async function cancel(): Promise<void> {
 <template>
   <section class="card run-banner" aria-label="Unattended run">
     <div class="run-row">
-      <p class="run-line">Running unattended since {{ clockTime(run.started_ms) }}</p>
-      <button v-if="!confirming" ref="stopButton" type="button" class="danger" @click="open">Stop</button>
+      <p class="run-line"><Icon name="unattended" />Running unattended since {{ clockTime(run.started_ms) }}</p>
+      <button v-if="!confirming" ref="stopButton" type="button" @click="open"><Icon name="stop" />Stop</button>
     </div>
     <section
       v-if="confirming"

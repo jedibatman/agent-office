@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onScopeDispose, shallowRef, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
+import Icon from '../icons/Icon.vue'
+import Tip from '../icons/Tip.vue'
 import type { Listing } from '../live'
 import { type Toast, ToastQueue, browserTimers } from './toasts'
 
@@ -67,13 +69,18 @@ function onFocusOut(id: string, e: FocusEvent): void {
       @focusin="hold(focusOn, toast.id)"
       @focusout="onFocusOut(toast.id, $event)"
     >
+      <Icon class="toast-icon" name="waiting" />
       <p class="toast-text">
         <span class="toast-kind">Waiting on you</span>
         <span class="toast-title">{{ toast.title }}</span>
       </p>
+      <Tip class="toast-dismiss" text="Dismiss">
+        <button type="button" class="icon-button" :aria-label="`Dismiss ${toast.title}`" @click="queue.dismiss(toast.id)">
+          <Icon name="dismiss" />
+        </button>
+      </Tip>
       <p class="toast-actions">
         <RouterLink :to="{ name: 'page', params: { id: toast.id } }" :aria-label="`Open ${toast.title}`">Open</RouterLink>
-        <button type="button" :aria-label="`Dismiss ${toast.title}`" @click="queue.dismiss(toast.id)">Dismiss</button>
       </p>
     </div>
   </div>

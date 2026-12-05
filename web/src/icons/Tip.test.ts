@@ -114,4 +114,57 @@ describe('Tip', () => {
     await w.vm.$nextTick()
     expect(tip(w).exists()).toBe(true)
   })
+
+  it('tip_ignores_focus_that_is_not_keyboard_focus', async () => {
+    // Focus from a click: the browser says it is not `:focus-visible`.
+    const matches = Element.prototype.matches
+    const spy = vi.spyOn(Element.prototype, 'matches').mockImplementation(function (this: Element, selector: string) {
+      return selector === ':focus-visible' ? false : matches.call(this, selector)
+    })
+    try {
+      const w = draw()
+      const button = w.find('button').element as HTMLButtonElement
+      button.focus()
+      await w.vm.$nextTick()
+      expect(document.activeElement).toBe(button)
+      expect(tip(w).exists()).toBe(false)
+      await vi.advanceTimersByTimeAsync(TIP_DELAY_MS * 2)
+      expect(tip(w).exists()).toBe(false)
+      expect(spy).toHaveBeenCalledWith(':focus-visible')
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('tip_cleans_up_on_unmount', async () => {
+    // Unmounted while the rest timer is pending: the timer goes with it.
+    const w = draw()
+    await w.find('.tip-anchor').trigger('pointerenter')
+    expect(vi.getTimerCount()).toBe(1)
+    w.unmount()
+    expect(vi.getTimerCount()).toBe(0)
+    await vi.advanceTimersByTimeAsync(TIP_DELAY_MS * 2)
+    expect(document.querySelector('.tip')).toBeNull()
+
+    // Unmounted while the tip shows: its Escape listener on the document goes too.
+    const add = vi.spyOn(document, 'addEventListener')
+    const remove = vi.spyOn(document, 'removeEventListener')
+    try {
+      const v = draw()
+      await v.find('.tip-anchor').trigger('pointerenter')
+      await vi.advanceTimersByTimeAsync(TIP_DELAY_MS)
+      expect(tip(v).exists()).toBe(true)
+      const listener = add.mock.calls.find(([type]) => type === 'keydown')?.[1]
+      expect(listener).toBeDefined()
+      v.unmount()
+      expect(remove).toHaveBeenCalledWith('keydown', listener)
+      expect(vi.getTimerCount()).toBe(0)
+      await vi.advanceTimersByTimeAsync(TIP_DELAY_MS * 2)
+      escape()
+      expect(document.querySelector('.tip')).toBeNull()
+    } finally {
+      add.mockRestore()
+      remove.mockRestore()
+    }
+  })
 })

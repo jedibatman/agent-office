@@ -1,0 +1,178 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { type Browser, type Locator, type Page, expect, test } from '@playwright/test'
+import { parse } from 'yaml'
+import { SESSION, type Service, fixture, hook, pair, publish, publishFixture, startService, stopService } from './harness'
+
+// The Blueprint shell (design.md D3–D5): the top bar, controls and focus
+// rings take their colours from the tokens in DESIGN.md, motion stops under
+// reduced motion, and the app icon is linked from /assets/.
+
+let svc: Service
+
+test.beforeEach(async () => {
+  svc = await startService()
+  await hook(svc, SESSION, 'session_start')
+})
+
+test.afterEach(async () => {
+  await stopService(svc)
+})
+
+type Mode = 'light' | 'dark'
+
+const DESIGN_MD = fileURLToPath(new URL('../../DESIGN.md', import.meta.url))
+
+/** A colour token from DESIGN.md as the browser computes it: `rgb(r, g, b)`. */
+function token(mode: Mode, name: string): string {
+  const text = readFileSync(DESIGN_MD, 'utf8')
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? ''
+  const colors = (parse(front) as { colors: Record<Mode, Record<string, string>> }).colors
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(colors[mode][name] ?? '')
+  if (!hex) throw new Error(`colors.${mode}.${name} is not #RRGGBB`)
+  return `rgb(${hex
+    .slice(1)
+    .map((h) => parseInt(h, 16))
+    .join(', ')})`
+}
+
+/** A paired tab in its own context, in `scheme`. */
+async function openTab(browser: Browser, scheme: Mode, path = '/', reducedMotion: 'reduce' | 'no-preference' = 'no-preference'): Promise<Page> {
+  const context = await browser.newContext({ colorScheme: scheme, reducedMotion })
+  const page = await context.newPage()
+  await pair(page, svc, path)
+  return page
+}
+
+const css = (el: Locator, prop: string) => el.evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop)
+const navLink = (page: Page, name: string | RegExp) => page.locator('header.top nav.nav').getByRole('link', { name })
+
+/** Presses Tab until `target` has focus. */
+async function tabTo(page: Page, target: Locator, max = 30): Promise<void> {
+  for (let i = 0; i < max; i++) {
+    await page.keyboard.press('Tab')
+    if (await target.evaluate((el) => el === document.activeElement)) return
+  }
+  throw new Error(`never reached ${String(target)} in ${max} presses of Tab`)
+}
+
+test('top_bar_uses_bar_colours_and_icons', async ({ browser }) => {
+  await publishFixture(svc, 'opts', fixture('options'), 'Pick A Database')
+  for (const mode of ['light', 'dark'] as const) {
+    const page = await openTab(browser, mode)
+    const header = page.locator('header.top')
+    await expect(navLink(page, /^Waiting on You/)).toContainText('Waiting on You (1)')
+    expect(await css(header, 'background-color'), `bar (${mode})`).toBe(token(mode, 'bar'))
+    expect(await css(header, 'color'), `on-bar (${mode})`).toBe(token(mode, 'on-bar'))
+    // The app mark leads the bar.
+    expect(await css(header.locator('.brand .brand-mark'), 'background-image')).toMatch(/^url\(".+\/assets\/[^/]+\.svg"\)$/)
+
+    for (const [name, word] of [
+      ['All Pages', 'All Pages'],
+      [/^Waiting on You/, 'Waiting on You'],
+      ['Settings', 'Settings'],
+    ] as const) {
+      const link = navLink(page, name)
+      await expect(link.locator('svg[aria-hidden="true"]'), `${word} icon`).toHaveCount(1)
+      await expect(link.getByText(word, { exact: true }), `${word} word`).toBeVisible()
+    }
+    const count = navLink(page, /^Waiting on You/).locator('.nav-count')
+    await expect(count).toHaveText('(1)')
+    expect(await css(count, 'color'), `bar-waiting (${mode})`).toBe(token(mode, 'bar-waiting'))
+    await page.context().close()
+  }
+})
+
+test('buttons_inputs_and_focus_ring_follow_tokens', async ({ browser }) => {
+  await publishFixture(svc, 'opts', fixture('options'), 'Pick A Database')
+  for (const mode of ['light', 'dark'] as const) {
+    // Inputs on the list: surface fill, control edge.
+    const list = await openTab(browser, mode)
+    const search = list.getByRole('searchbox', { name: 'Search pages' })
+    await expect(search).toBeVisible()
+    expect(await css(search, 'background-color'), `input surface (${mode})`).toBe(token(mode, 'surface'))
+    expect(await css(search, 'border-top-color'), `input control (${mode})`).toBe(token(mode, 'control'))
+    await list.context().close()
+
+    // A primary button, and the focus ring on a button.
+    const page = await openTab(browser, mode, '/pages/opts')
+    const primary = page.locator('.submit-row button.primary')
+    await expect(primary).toBeVisible()
+    expect(await css(primary, 'background-color'), `primary (${mode})`).toBe(token(mode, 'primary'))
+    expect(await css(primary, 'color'), `on-primary (${mode})`).toBe(token(mode, 'on-primary'))
+    const message = page.getByRole('button', { name: 'Message', exact: true })
+    await tabTo(page, message)
+    expect(await css(message, 'outline-style'), `outline style (${mode})`).toBe('solid')
+    expect(await css(message, 'outline-width'), `outline width (${mode})`).toBe('2px')
+    expect(await css(message, 'outline-color'), `outline colour (${mode})`).toBe(token(mode, 'primary'))
+    await page.context().close()
+  }
+})
+
+test('top_bar_focus_ring_uses_mark', async ({ browser }) => {
+  for (const mode of ['light', 'dark'] as const) {
+    const page = await openTab(browser, mode)
+    const link = navLink(page, 'All Pages')
+    await tabTo(page, link)
+    expect(await css(link, 'outline-style'), `outline style (${mode})`).toBe('solid')
+    expect(await css(link, 'outline-width'), `outline width (${mode})`).toBe('2px')
+    expect(await css(link, 'outline-color'), `outline colour (${mode})`).toBe(token(mode, 'mark'))
+    await page.context().close()
+  }
+})
+
+/** Every element's transition and animation durations that are not zero, as `<tag.class>: <value>`. */
+function moving(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const found: string[] = []
+    const nonZero = (v: string) => v.split(',').some((d) => parseFloat(d) > 0)
+    for (const el of Array.from(document.querySelectorAll('*'))) {
+      for (const pseudo of [null, '::before', '::after']) {
+        const s = getComputedStyle(el, pseudo)
+        for (const v of [s.transitionDuration, s.animationDuration]) {
+          if (nonZero(v)) found.push(`${el.tagName.toLowerCase()}.${el.className}${pseudo ?? ''}: ${v}`)
+        }
+      }
+    }
+    return found
+  })
+}
+
+test('reduced_motion_turns_transitions_off', async ({ browser }) => {
+  await publish(svc, 'checks', 'checks', 'Plan A')
+
+  // Without the preference rows do move, so the check below can fail.
+  const moved = await openTab(browser, 'light')
+  await expect(moved.getByRole('link', { name: 'Plan A', exact: true })).toBeVisible()
+  expect(await css(moved.locator('li.row').first(), 'transition-duration')).not.toBe('0s')
+  await moved.context().close()
+
+  for (const mode of ['light', 'dark'] as const) {
+    const page = await openTab(browser, mode, '/', 'reduce')
+    await expect(page.getByRole('link', { name: 'Plan A', exact: true })).toBeVisible()
+    // A toast, with its dismiss tooltip showing.
+    const title = `Question ${mode}`
+    await publish(svc, `opts-${mode}`, 'options', title, {
+      questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'Postgres' }] }],
+    })
+    const dismiss = page.getByRole('button', { name: `Dismiss ${title}` })
+    await expect(dismiss).toBeVisible()
+    await dismiss.hover()
+    await expect(page.locator('.toast .tip')).toHaveCount(1)
+    expect(await moving(page), `moving (${mode})`).toEqual([])
+    await page.context().close()
+  }
+})
+
+test('favicon_is_linked_from_assets', async ({ page }) => {
+  await pair(page, svc, '/')
+  const icons = page.locator('link[rel="icon"]')
+  await expect(icons).toHaveCount(2)
+  const hrefs = await icons.evaluateAll((links) => links.map((l) => l.getAttribute('href') ?? ''))
+  for (const href of hrefs) {
+    expect(href).toMatch(/^\/assets\/[^/]+\.svg$/)
+    const res = await page.request.get(`${svc.origin}${href}`)
+    expect(res.status(), href).toBe(200)
+    expect(res.headers()['content-type'], href).toBe('image/svg+xml')
+  }
+})

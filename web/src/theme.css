@@ -47,14 +47,6 @@
 
   --ao-motion-fast: 120ms ease-out;
   --ao-motion-medium: 180ms ease-out;
-
-  /* Temporary: the old names app.css still uses, until it moves onto --ao-* (task group 3). */
-  --fg: var(--ao-ink);
-  --muted: var(--ao-muted);
-  --line: var(--ao-line);
-  --accent: var(--ao-primary);
-  --bg: var(--ao-bg);
-  --tag-bg: var(--ao-stripe);
 }
 
 @media (prefers-color-scheme: dark) {

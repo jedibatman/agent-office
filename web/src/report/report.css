@@ -1,16 +1,18 @@
 /*
  * The report's own stylesheet, adopted by its shadow root only: it styles
  * nothing outside the report, and the site's stylesheet reaches nothing
- * inside. Colours come from the site's custom properties, which inherit
- * through the shadow boundary.
+ * inside. Colours come from the site's `--ao-*` properties (theme.css),
+ * which inherit through the shadow boundary.
  */
 
 :host {
   display: block;
-  margin: 1rem 0;
-  padding: 0.25rem 1rem;
-  border: 1px solid var(--line, #d2d2d7);
-  border-radius: 0.5rem;
+  margin: var(--ao-spacing-lg) 0;
+  padding: var(--ao-spacing-xs) var(--ao-spacing-xl);
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-lg);
+  background: var(--ao-surface);
+  box-shadow: var(--ao-elevation-1);
   overflow-wrap: anywhere;
 }
 
@@ -26,12 +28,13 @@ h6 {
 
 h1 {
   font-size: 1.5rem;
+  font-weight: 700;
 }
 
 h2 {
   font-size: 1.25rem;
   padding-bottom: 0.2rem;
-  border-bottom: 1px solid var(--line, #d2d2d7);
+  border-bottom: 1px solid var(--ao-line);
 }
 
 h3 {
@@ -62,12 +65,12 @@ ol {
 
 blockquote {
   padding: 0 0.9rem;
-  border-left: 3px solid var(--line, #d2d2d7);
-  color: var(--muted, #6e6e73);
+  border-left: 3px solid var(--ao-line);
+  color: var(--ao-muted);
 }
 
 a {
-  color: var(--accent, #0066cc);
+  color: var(--ao-primary);
   text-decoration: underline;
 }
 
@@ -82,17 +85,17 @@ code,
 kbd {
   padding: 0 0.25rem;
   border-radius: 0.25rem;
-  background: var(--tag-bg, #f2f2f5);
+  background: var(--ao-stripe);
 }
 
 kbd {
-  border: 1px solid var(--line, #d2d2d7);
+  border: 1px solid var(--ao-control);
 }
 
 pre {
   padding: 0.6rem 0.8rem;
   border-radius: 0.4rem;
-  background: var(--tag-bg, #f2f2f5);
+  background: var(--ao-stripe);
   overflow-x: auto;
   white-space: pre;
   overflow-wrap: normal;
@@ -113,23 +116,23 @@ table {
 th,
 td {
   padding: 0.3rem 0.6rem;
-  border: 1px solid var(--line, #d2d2d7);
+  border: 1px solid var(--ao-line);
   text-align: left;
   vertical-align: top;
 }
 
 th {
-  background: var(--tag-bg, #f2f2f5);
+  background: var(--ao-stripe);
 }
 
 caption {
   padding: 0.3rem 0;
-  color: var(--muted, #6e6e73);
+  color: var(--ao-muted);
 }
 
 hr {
   border: 0;
-  border-top: 1px solid var(--line, #d2d2d7);
+  border-top: 1px solid var(--ao-line);
   margin: 1rem 0;
 }
 
@@ -146,11 +149,11 @@ summary {
 }
 
 mark {
-  background: #fff3a3;
-  color: #1d1d1f;
+  background: var(--ao-highlight);
+  color: var(--ao-ink);
 }
 
 /* Comments on the version shown, drawn with the CSS Custom Highlight API. */
 ::highlight(ao-comment) {
-  background-color: rgba(255, 196, 0, 0.45);
+  background-color: var(--ao-highlight);
 }
