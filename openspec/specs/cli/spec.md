@@ -104,7 +104,7 @@ Every command SHALL write JSON lines with snake_case fields on stdout and exit 0
 - **THEN** it releases the claimed answers, which are Held again
 
 ### Requirement: Wait Command
-`agent-office wait [--timeout SECS]` SHALL claim nothing. It SHALL subscribe, check the held count, and exit 0 printing `{"held": n}` once n > 0; with no `--timeout` it SHALL wait forever. On timeout it SHALL exit 0 printing `{"held": 0, "timed_out": true}` if the last held read on a live connection returned 0, or `{"timed_out": true}` if no held read has succeeded yet or it is reconnecting. It SHALL never mark anything taken.
+`agent-office wait [--timeout SECS]` SHALL claim nothing. It SHALL subscribe, check the held count, and exit 0 printing `{"held": n}` once n > 0; with no `--timeout` it SHALL wait forever, except as Wait Refuses When Nobody Attends says. On timeout it SHALL exit 0 printing `{"held": 0, "timed_out": true}` if the last held read on a live connection returned 0, or `{"timed_out": true}` if no held read has succeeded yet or it is reconnecting. It SHALL never mark anything taken.
 
 #### Scenario: Already held (`wait_returns_immediately_when_already_held`)
 - **WHEN** answers are already held when `wait` starts
@@ -206,3 +206,14 @@ In debug builds only, `open --print` SHALL launch nothing and print `{"url"}` in
 #### Scenario: Bad id (`delete_bad_page_id_exits_2`)
 - **WHEN** `agent-office delete 'Bad Id'` runs
 - **THEN** it exits 2 and sends nothing
+
+### Requirement: Wait Refuses When Nobody Attends
+When `CLAUDE_CODE_SESSION_ATTENDED` is exactly `0` (a session nobody attends, such as `claude -p`) and no `--timeout` is given, `wait` SHALL exit 3 before connecting, writing `{"code": "unattended", "detail"}` on stderr with a detail that says to take, act and end the turn. With `--timeout`, or with the variable unset or any other value, it SHALL wait as usual.
+
+#### Scenario: Unattended session (`wait_refuses_without_timeout_when_unattended`)
+- **WHEN** `CLAUDE_CODE_SESSION_ATTENDED` is `0` and `wait` runs without `--timeout`
+- **THEN** it exits 3 with code `unattended` on stderr and nothing on stdout, and the session shows no connected wait; with the service stopped it still exits 3, not 4
+
+#### Scenario: A timed wait still runs (`wait_with_timeout_still_waits_when_unattended`)
+- **WHEN** `CLAUDE_CODE_SESSION_ATTENDED` is `0` and `wait --timeout 1` runs
+- **THEN** it times out as usual, printing `{"held": 0, "timed_out": true}`

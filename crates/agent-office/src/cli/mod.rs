@@ -201,6 +201,16 @@ pub fn read_json(source: &str, option: &str) -> Result<Value, CliError> {
     serde_json::from_str(&text).map_err(|e| CliError::Usage(format!("{option}: not JSON: {e}")))
 }
 
+/// Whether Claude Code runs this session with nobody attending it:
+/// `CLAUDE_CODE_SESSION_ATTENDED` is exactly `0`, as in `claude -p`
+/// (including the runs agent-office reopens). There a background task
+/// keeps the process from exiting and wakes the agent again when it ends,
+/// so a background `wait` would keep the session running for good. Unset
+/// or any other value: attended.
+pub fn unattended() -> bool {
+    std::env::var_os("CLAUDE_CODE_SESSION_ATTENDED").is_some_and(|v| v == "0")
+}
+
 /// The folder the agent works in: the current directory.
 pub fn folder() -> Result<PathBuf, CliError> {
     std::env::current_dir()
