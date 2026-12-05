@@ -33,8 +33,8 @@ None.
 
 ## Impact
 
-- **New code:** `crates/ao-core/src/migrations/0005_list_fields.sql`; `web/src/list/` (model, row, toolbar, row delete, Clear Closed), `web/src/find/` (matcher, finder), `web/src/toast/`, `web/src/agent/indicator.ts`, `web/src/text/age.ts`; e2e specs `list`, `finder`, `toast`, `agent` and `a11y`.
-- **Changed code:** `crates/ao-core/src/{db.rs,events.rs,model.rs,pages.rs,sessions.rs}`, `crates/agent-office/src/service/browser_api.rs`, `web/src/{types.ts,api.ts,live.ts,App.vue,app.css}`, `web/src/views/{PageList.vue,Waiting.vue,PageView.vue}`, `web/src/pages/PageHeader.vue`, `web/src/answer/MessageBox.vue`, `web/e2e/harness.ts`, `web/package.json`, `README.md`, `docs/roadmap.md`.
+- **New code:** `crates/ao-core/src/migrations/0005_list_fields.sql`; `web/src/list/` (model, row, toolbar, held list, row delete, Clear Closed), `web/src/find/` (matcher, finder), `web/src/toast/` (`toasts.ts`, `Toasts.vue`), `web/src/agent/` (`indicator.ts`, `AgentDot.vue`), `web/src/pages/deletePage.ts`, `web/src/text/{age.ts,focus.ts}`; e2e specs `list`, `finder`, `toast`, `agent` and `a11y`.
+- **Changed code:** `crates/ao-core/src/{db.rs,events.rs,model.rs,pages.rs,sessions.rs}`, `crates/agent-office/src/service/{browser_api.rs,runner.rs}`, `web/src/{types.ts,api.ts,live.ts,App.vue,app.css}`, `web/src/views/{PageList.vue,Waiting.vue,PageView.vue}`, `web/src/pages/{PageHeader.vue,DeleteConfirm.vue}`, `web/src/answer/MessageBox.vue`, `web/e2e/{harness.ts,delete.spec.ts}`, `web/package.json`, `README.md`, `docs/roadmap.md`.
 - **Schema:** version 5, two columns. One-way, as earlier upgrades (see `design.md`, Migration Plan).
 - **Ordering:** built after `add-unattended-reopen` (M4) merges; it changes the same API, event, model and web files and takes schema version 4. `add-page-delete` is already on `main`.
 - **Dependencies:** one new dev dependency, `@axe-core/playwright`.

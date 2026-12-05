@@ -229,14 +229,15 @@ export function createLive(source: Source, request: Request) {
     listingTracker ??= track<Listing>({
       load: () => request<Listing>('GET', '/api/pages'),
       // Rows show each page, its pin, and its owner's turn and open run;
-      // the setting changes none of them.
+      // the setting changes none of them. A session that owns no listed
+      // page changes no row: its first page arrives as `page_changed`.
       relevant: (e) =>
         e.type === 'page_changed' ||
         e.type === 'answer_changed' ||
         e.type === 'page_deleted' ||
         e.type === 'page_pinned' ||
-        e.type === 'session_changed' ||
-        e.type === 'run_changed',
+        ((e.type === 'session_changed' || e.type === 'run_changed') &&
+          (listing.value === undefined || Object.hasOwn(listing.value.sessions, e.session))),
       onValue: (value) => {
         listing.value = value
       },

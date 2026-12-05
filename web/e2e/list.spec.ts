@@ -440,6 +440,91 @@ test('deleted_row_greys_in_place_while_held', async ({ page }) => {
   await expect(changesLine(page)).toBeHidden()
 })
 
+test('deleted_row_keeps_keyboard_focus_while_held', async ({ page }) => {
+  await publish(svc, 'ka', 'checks', 'Key A')
+  await publish(svc, 'kb', 'checks', 'Key B')
+  await publish(svc, 'kc', 'checks', 'Key C')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Key C', 'Key B', 'Key A'])
+  await leaveList(page)
+  const pins: Request[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'PUT') pins.push(r)
+  })
+
+  // Keyboard only: focus on the second row's Pin, the pointer outside.
+  await rowButton(page, 'Pin Key B').focus()
+  expect((await cli(svc, 'delete', 'kb', '--session', SESSION)).code).toBe(0)
+  await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
+  const gone = allRows(page).nth(1)
+  await expect(gone).toHaveClass(/\bgone\b/)
+  await expect(gone).toHaveAttribute('aria-disabled', 'true')
+  // Focus stays where it was, so the hold and the rows stay too.
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Pin Key B')
+  await expect(allTitles(page)).toHaveText(['Key C', 'Key B', 'Key A'])
+
+  // Its controls do nothing.
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  expect(pins).toHaveLength(0)
+  expect(page.url()).toBe(`${svc.origin}/`)
+
+  // Moving on (past its Delete) makes it inert; focus is on the next row and the hold goes on.
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(gone).toHaveAttribute('inert', '')
+  expect(await page.evaluate(() => document.activeElement?.closest('li.row')?.textContent ?? '')).toContain('Key A')
+  await expect(allTitles(page)).toHaveText(['Key C', 'Key B', 'Key A'])
+})
+
+test('clear_closed_list_holds_and_keeps_changed_pages', async ({ page }) => {
+  await closedPage('cc-a', 'Clear A')
+  await closedPage('cc-b', 'Clear B')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Clear B', 'Clear A'])
+  const deletes = watchDeletes(page)
+
+  await main(page).getByRole('button', { name: 'Clear Closed Pages' }).click()
+  const step = page.getByRole('alertdialog', { name: 'Clear closed pages?' })
+  const doomed = step.getByRole('list', { name: /will be deleted/ }).getByRole('listitem')
+  await expect(doomed).toHaveText(['Clear B', 'Clear A'])
+
+  // An agent reopens one listed page, then closes a new one: the step's
+  // list stays as it was when it opened.
+  await publish(svc, 'cc-a', 'options', 'Clear A', OPTIONS)
+  await closedPage('cc-c', 'Clear C')
+  await leaveList(page)
+  await expect(listed(page, 'Clear C')).toBeVisible()
+  await expect(doomed).toHaveText(['Clear B', 'Clear A'])
+
+  await step.getByRole('button', { name: 'Delete Pages' }).click()
+  await expect(main(page).getByText('Deleted 1 page.')).toBeVisible()
+  await expect(main(page).getByText('Clear A: not deleted (it changed after this step opened)')).toBeVisible()
+  expect(deletes.map(pathOf)).toEqual(['/api/pages/cc-b'])
+  expect((await socket(svc, 'GET', '/pages/cc-a')).status).toBe(200)
+  expect((await socket(svc, 'GET', '/pages/cc-c')).status).toBe(200)
+})
+
+test('listing_ignores_sessions_that_own_no_listed_page', async ({ page }) => {
+  await publish(svc, 'own', 'checks', 'Owned Page')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Owned Page'])
+  let reads = 0
+  page.on('request', (r) => {
+    if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/pages') reads += 1
+  })
+
+  await hook(svc, 'e2e-stranger', 'session_start')
+  await hook(svc, 'e2e-stranger', 'user_prompt_submit')
+  await page.waitForTimeout(500)
+  expect(reads).toBe(0)
+
+  await hook(svc, SESSION, 'user_prompt_submit')
+  await expect.poll(() => reads).toBeGreaterThan(0)
+  await expect(allRows(page).first().locator('.agent-dot')).toHaveText('Working')
+})
+
 test('clear_closed_result_leaves_focus_you_moved', async ({ page }) => {
   await closedPage('slow-one', 'Slow One')
   await closedPage('slow-two', 'Slow Two')

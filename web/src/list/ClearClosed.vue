@@ -9,34 +9,43 @@ export interface ClearResult {
 </script>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { Listing } from '../live'
+import type { PageSummary } from '../types'
 import { deletePage } from '../pages/deletePage'
 import { focusInOrLost } from '../text/focus'
 import { DEFAULT_QUERY, visibleRows } from './model'
 
-// The confirm step for Clear Closed Pages. It lists, live, the closed and
-// unpinned pages it will delete (nothing Held or Claimed) and, apart, the
-// ones it keeps because an answer hasn't reached their session. Confirming
-// deletes exactly the pages listed then, one request each with
-// `held_shown: 0`, so a page that has gained an answer since is refused by
-// the service; the refusal is reported, never retried with a new count.
+// The confirm step for Clear Closed Pages. It lists the closed and unpinned
+// pages it will delete (nothing Held or Claimed) and, apart, the ones it
+// keeps because an answer hasn't reached their session, both as they were
+// when it opened, so nothing an agent does moves it. Confirming deletes the
+// pages listed, one request each with `held_shown: 0`, except any the
+// latest listing shows reopened, republished or pinned since, which are
+// kept and named. A page that has gained an answer since is refused by the
+// service; the refusal is reported, never retried with a new count.
 const props = defineProps<{ listing: Listing }>()
 const emit = defineEmits<{ done: [result: ClearResult]; cancel: [] }>()
 
 const NOT_REACHED = "an answer hasn't reached its session yet"
+const CHANGED = 'it changed after this step opened'
 
-const closedUnpinned = computed(() =>
-  visibleRows(props.listing, { ...DEFAULT_QUERY, show: 'closed' }).filter((p) => p.pinned_ms === null),
+const closedUnpinned = visibleRows(props.listing, { ...DEFAULT_QUERY, show: 'closed' }).filter(
+  (p) => p.pinned_ms === null,
 )
-const doomed = computed(() => closedUnpinned.value.filter((p) => p.held === 0 && p.claimed === 0))
-const kept = computed(() => closedUnpinned.value.filter((p) => p.held > 0 || p.claimed > 0))
-const doomedLine = computed(() =>
-  doomed.value.length === 1
+const doomed = closedUnpinned.filter((p) => p.held === 0 && p.claimed === 0)
+const kept = closedUnpinned.filter((p) => p.held > 0 || p.claimed > 0)
+const doomedLine =
+  doomed.length === 1
     ? "This page will be deleted. This can't be undone."
-    : `These ${doomed.value.length} pages will be deleted. This can't be undone.`,
-)
+    : `These ${doomed.length} pages will be deleted. This can't be undone.`
+
+/** True when the latest listing shows `page` reopened, republished or pinned since the step opened. */
+function changedSince(page: PageSummary): boolean {
+  const now = props.listing.pages.find((p) => p.id === page.id)
+  return now !== undefined && (!now.closed || now.pinned_ms !== null || now.version !== page.version)
+}
 
 const sending = ref(false)
 const region = ref<HTMLElement>()
@@ -54,11 +63,14 @@ function cancel(): void {
 }
 
 async function confirm(): Promise<void> {
-  if (sending.value || doomed.value.length === 0) return
+  if (sending.value || doomed.length === 0) return
   sending.value = true
-  const pages = doomed.value.map((p) => ({ id: p.id, title: p.title }))
   const result: ClearResult = { deleted: 0, refused: [], focusResult: false }
-  for (const page of pages) {
+  for (const page of doomed) {
+    if (changedSince(page)) {
+      result.refused.push({ id: page.id, title: page.title, reason: CHANGED })
+      continue
+    }
     const out = await deletePage(page.id, 0)
     // A page already gone counts as deleted.
     if (out.ok || out.code === 'not_found') result.deleted += 1

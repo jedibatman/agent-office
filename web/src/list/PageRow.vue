@@ -10,7 +10,9 @@ import type { OwnerStatus, PageSummary, PinReply } from '../types'
 // One page in a list, one line high: its title (cut short on screen, whole
 // for assistive technology), type, Waiting or Closed, owner, agent, age and
 // Pinned, with Pin (or Unpin) and Delete. A `gone` row's page was deleted
-// while the list was held: it is greyed and can't be used.
+// while the list was held: it is greyed and can't be used. It turns inert
+// only once focus is outside it, since making a focused row inert would
+// drop focus to the page body.
 const props = defineProps<{ page: PageSummary; owner?: OwnerStatus; waiting: boolean; gone: boolean }>()
 const emit = defineEmits<{
   /** Delete was pressed: the list opens the confirm step for this page. */
@@ -25,6 +27,19 @@ const pinned = computed(() => props.page.pinned_ms !== null)
 const label = computed(() => props.owner?.label ?? props.page.session.slice(0, 8))
 const pinning = ref(false)
 const problem = ref('')
+const focused = ref(false)
+
+function onFocusOut(e: FocusEvent): void {
+  const li = e.currentTarget as HTMLElement
+  if (!(e.relatedTarget instanceof Node && li.contains(e.relatedTarget))) focused.value = false
+}
+
+/** A gone row's link and buttons do nothing while focus keeps it from being inert. */
+function blockIfGone(e: Event): void {
+  if (!props.gone) return
+  e.preventDefault()
+  e.stopPropagation()
+}
 
 /** Pins or unpins the page; every tab follows from the event. */
 async function togglePin(): Promise<void> {
@@ -45,7 +60,15 @@ async function togglePin(): Promise<void> {
 </script>
 
 <template>
-  <li class="row" :class="{ gone }" :inert="gone">
+  <li
+    class="row"
+    :class="{ gone }"
+    :inert="gone && !focused"
+    :aria-disabled="gone ? 'true' : undefined"
+    @focusin="focused = true"
+    @focusout="onFocusOut"
+    @click.capture="blockIfGone"
+  >
     <RouterLink
       class="row-title"
       data-role="link"

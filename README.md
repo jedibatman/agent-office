@@ -41,7 +41,7 @@ The list holds still while the pointer or keyboard focus is on it: changes are c
 - **Finder.** Command-K (or Control-K) opens it from any screen. Type to narrow, Up and Down to move, Enter to open, Escape to close; focus goes back where it was.
 - **Pins.** A pinned page stays at the top of All Pages and Waiting on You until you unpin it, in every open tab.
 - **Delete from a row.** Opens the same confirm step as the page's own Delete, under the row.
-- **Clear Closed Pages.** Lists the closed, unpinned pages it will delete, and apart from them the ones it keeps because an answer hasn't reached their session yet. Confirming deletes only the pages listed; one that gained an answer since is refused and named, not retried.
+- **Clear Closed Pages.** Lists the closed, unpinned pages it will delete, and apart from them the ones it keeps because an answer hasn't reached their session yet. The lists don't change while it's open. Confirming deletes only the pages listed; one an agent reopened, republished or you pinned since is kept, and one that gained an answer since is refused; both are named, and nothing is retried.
 - **Toasts.** When a page starts waiting on you, a short note shows at the top right for 10 seconds, with Open and Dismiss. It never takes focus or changes the page you're on; the pointer or focus on it keeps it showing. Pages already waiting when the tab loads, and the page you're looking at, get none.
 - **Agent indicator.** Working while the session's turn is going, Running Unattended while an unattended run is open, else Idle (a turn with no hook for 30 minutes reads Idle). It shows in rows and in each page's made-by line, which also names the session and when the page last changed.
 - **Message.** The button in a page's header brings the message box into view and puts focus in it.
@@ -124,14 +124,14 @@ cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
 sqlite3 agent-office.sqlite ".restore agent-office.sqlite.pre-ux-backup"
 ```
 
-or undo the schema change and keep your pages (pins are lost):
+or undo the schema change and keep your pages (pins are lost, and when you upgrade again each page's last change falls back to its last publish):
 
 ```sh
 cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
 sqlite3 agent-office.sqlite "ALTER TABLE pages DROP COLUMN pinned_ms; ALTER TABLE pages DROP COLUMN updated_ms; PRAGMA user_version = 4;"
 ```
 
-Then install the M4 build with its own `service install`. Never copy the database file by hand while a `-wal` file is beside it.
+Then install the M4 build with its own `service install`, and reload any open Agent Office tabs. Never copy the database file by hand while a `-wal` file is beside it.
 
 ## Going Back Before M4
 

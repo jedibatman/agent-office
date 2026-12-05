@@ -72,21 +72,25 @@ A row's Delete button SHALL open the same confirm step as the page header, for t
 - **THEN** the confirm step named one undelivered item, the page is gone from the list in every tab, and the URL is still the list
 
 ### Requirement: Clear Closed Pages
-The page list SHALL have a Clear Closed Pages button, enabled while any closed, unpinned page is listed. It SHALL open a confirm step listing by title the pages it will delete (closed, unpinned, with no Held or Claimed answers) and, separately and linked, the closed, unpinned pages it will keep because an answer hasn't reached their session.
+The page list SHALL have a Clear Closed Pages button, enabled while any closed, unpinned page is listed. It SHALL open a confirm step listing by title the pages it will delete (closed, unpinned, with no Held or Claimed answers) and, separately and linked, the closed, unpinned pages it will keep because an answer hasn't reached their session. Both lists SHALL stay as they were when the step opened.
 
 #### Scenario: Only safe pages go (`clear_closed_removes_only_closed_unpinned_delivered_pages`)
 - **WHEN** the list holds a closed page, a closed pinned page, a closed page with a Held answer, and an open page, and you clear closed pages and confirm
 - **THEN** the confirm step listed only the first and named the third as kept, and afterwards only the first is gone
 
 ### Requirement: Sending a Clear
-Confirming a clear SHALL delete exactly the pages listed when you confirmed, one request each with `held_shown: 0`, and then say how many were deleted and name any that were refused, with the reason. A page already gone SHALL count as deleted.
+Confirming a clear SHALL delete the pages listed, one request each with `held_shown: 0`, except any that the latest listing shows reopened, republished or pinned since the step opened, which SHALL be kept. It SHALL then say how many were deleted and name any that were kept or refused, with the reason. A page already gone SHALL count as deleted.
 
 #### Scenario: A new answer refuses one (`clear_closed_reports_page_refused_after_new_answer`)
 - **WHEN** the confirm step lists two closed pages and a message is submitted to one of them over the socket before you confirm
 - **THEN** the other is deleted, the result names the first as not deleted because an answer hasn't reached its session, and it is still listed
 
+#### Scenario: The step holds still and keeps changed pages (`clear_closed_list_holds_and_keeps_changed_pages`)
+- **WHEN** the confirm step lists two closed pages, then an agent republishes one of them and closes a third page, and you confirm
+- **THEN** the step still listed the same two pages, only the unchanged one is deleted, and the result names the republished one as not deleted because it changed after the step opened
+
 ### Requirement: The List Holds Still Under the Pointer
-While the pointer or keyboard focus is inside a page list (on the list view or in Waiting on You), changes from listing reads SHALL NOT add, remove or reorder its rows. The UI SHALL update shown rows in place, grey out and make inert rows whose page was deleted, and show inside the list, in space kept for it, how many changes are waiting with a Show Now button.
+While the pointer or keyboard focus is inside a page list (on the list view or in Waiting on You), changes from listing reads SHALL NOT add, remove or reorder its rows. The UI SHALL update shown rows in place, grey out rows whose page was deleted so that they can't be used (inert once focus is outside them, so focus never moves), and show inside the list, in space kept for it, how many changes are waiting with a Show Now button.
 
 #### Scenario: Order held (`list_holds_order_while_pointer_inside`)
 - **WHEN** the pointer rests on the second row and an agent publishes a new page
@@ -95,6 +99,10 @@ While the pointer or keyboard focus is inside a page list (on the list view or i
 #### Scenario: Deleted row greyed (`deleted_row_greys_in_place_while_held`)
 - **WHEN** the pointer rests on the list and another row's page is deleted
 - **THEN** that row stays in place, greyed and not clickable, until the pointer leaves
+
+#### Scenario: Focus stays on a deleted row (`deleted_row_keeps_keyboard_focus_while_held`)
+- **WHEN** keyboard focus is on a row's Pin button, the pointer is outside the list, and an agent deletes that row's page
+- **THEN** focus stays on that button, the row stays in place greyed, its buttons do nothing, and once focus moves on the row is inert and the list still holds
 
 ### Requirement: What Releases the Hold
 Search, filter and sort changes SHALL apply at once. Leaving the list with pointer and focus, pressing Show Now, or the first listing that shows a pin or delete you made from that list SHALL apply every waiting change. If focus was inside the list, it SHALL stay on the same control of the same row when that page is still listed, else go to the list; otherwise the release SHALL NOT touch focus.

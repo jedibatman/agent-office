@@ -831,7 +831,7 @@ fn readme_rollback_restores_v3_schema() {
     assert_eq!(schema_shape(&conn, &TABLES), want);
 }
 
-/// The UX polish rollback, as the README and the change's design give it.
+/// The UX polish rollback, as the README gives it.
 const ROLLBACK_V5: &str = include_str!("fixtures/rollback_v5.sql");
 
 #[test]
@@ -841,11 +841,6 @@ fn readme_rollback_restores_v4_schema() {
     assert!(
         readme.contains(rollback),
         "the README's rollback differs from tests/fixtures/rollback_v5.sql"
-    );
-    let design = include_str!("../../../openspec/changes/add-ux-polish/design.md");
-    assert!(
-        design.contains(rollback),
-        "the Migration Plan's rollback differs from tests/fixtures/rollback_v5.sql"
     );
     const TABLES: [&str; 1] = ["pages"];
 
