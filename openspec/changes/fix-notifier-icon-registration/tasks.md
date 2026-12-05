@@ -11,4 +11,5 @@ Review tier: T1 (installer change on a local system call, behind the existing fa
 
 - [x] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace` pass.
 - [x] `openspec validate fix-notifier-icon-registration --strict` passes.
-- [ ] After merge (owner's yes): rebuild, `service install`, then the LaunchServices dump lists only the installed helper, with `AppIcon.icns`, registered at the install time.
+
+After merge (owner's yes needed, it changes the machine): rebuild, `service install`, then the LaunchServices dump lists only the installed helper, with `AppIcon.icns`, registered at the install time.
