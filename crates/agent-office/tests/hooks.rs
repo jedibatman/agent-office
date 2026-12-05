@@ -34,9 +34,9 @@ struct Run {
     elapsed: Duration,
 }
 
-/// A hook command for `svc`, run from its temporary folder. The session
-/// and project variables the test runner may have are removed, so each
-/// test sets exactly the ones it means.
+/// A hook command for `svc`, run from its temporary folder. The session,
+/// project and attended variables the test runner may have are removed,
+/// so each test sets exactly the ones it means.
 fn hook_cmd(svc: &Service, event: &str) -> Command {
     let mut cmd = Command::new(BIN);
     cmd.current_dir(svc.tmp())
@@ -44,8 +44,20 @@ fn hook_cmd(svc: &Service, event: &str) -> Command {
         .env("CLAUDE_CONFIG_DIR", svc.tmp().join("config"))
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .env_remove("CLAUDE_PROJECT_DIR")
+        .env_remove(ATTENDED)
         .args(["hook", event]);
     cmd
+}
+
+/// The variable Claude Code sets to `0` when nobody attends the session
+/// (`claude -p`) and to `1` in an interactive one.
+const ATTENDED: &str = "CLAUDE_CODE_SESSION_ATTENDED";
+
+/// Runs the hook with `CLAUDE_CODE_SESSION_ATTENDED` set to `attended`.
+fn run_attended(svc: &Service, event: &str, input: &Value, attended: &str) -> Run {
+    let mut cmd = hook_cmd(svc, event);
+    cmd.env(ATTENDED, attended);
+    run_with(cmd, &input.to_string())
 }
 
 /// Spawns `cmd` with piped stdio and writes `stdin` to it.
@@ -652,6 +664,67 @@ fn stop_is_quiet_for_session_without_pages() {
     let status = session(&svc, SESSION);
     assert_eq!(status["turn"], "idle");
     assert_eq!(status["owns_pages"], false);
+}
+
+#[test]
+fn session_start_is_quiet_in_print_mode() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    let start = input(&svc, "SessionStart", json!({"source": "startup"}));
+    let r = run_attended(&svc, "session-start", &start, "0");
+    assert_quiet(&r);
+    assert_eq!(status_of(&svc, &id), "held");
+    assert!(session(&svc, SESSION)["last_hook_ms"].is_i64());
+
+    // Only an exact `0` means nobody attends.
+    for attended in ["1", ""] {
+        let r = run_attended(&svc, "session-start", &start, attended);
+        let text = context(&r, "SessionStart");
+        assert!(text.contains("agent-office wait"), "{attended:?}: {text}");
+    }
+}
+
+#[test]
+fn stop_in_print_mode_delivers_without_wait_line() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let id = svc.message("p1", "c1");
+    let r = run_attended(
+        &svc,
+        "stop",
+        &input(&svc, "Stop", json!({"stop_hook_active": false})),
+        "0",
+    );
+    let v = printed(&r);
+    assert_eq!(v["decision"], "block", "{v}");
+    let reason = v["reason"].as_str().unwrap();
+    let lines: Vec<&str> = reason.lines().collect();
+    assert_eq!(lines.len(), 2, "{reason}");
+    assert_eq!(lines[0], FIRST_LINE_ONE);
+    assert_eq!(answer_lines(reason)[0]["id"], id.as_str());
+    assert!(!reason.contains("agent-office wait"), "{reason}");
+    assert_eq!(status_of(&svc, &id), "taken");
+    assert_eq!(session(&svc, SESSION)["turn"], "busy");
+}
+
+#[test]
+fn stop_never_nudges_in_print_mode() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    record(&svc, SESSION, "user_prompt_submit");
+    let status = session(&svc, SESSION);
+    assert_eq!(status["owns_pages"], true);
+    assert_eq!(status["waiting"], false);
+    assert_eq!(status["run_open"], false);
+    let r = run_attended(&svc, "stop", &input(&svc, "Stop", json!({})), "0");
+    assert_quiet(&r);
+    assert_eq!(session(&svc, SESSION)["turn"], "idle");
+
+    // An attended session in the same state is still nudged.
+    record(&svc, SESSION, "user_prompt_submit");
+    let r = run_attended(&svc, "stop", &input(&svc, "Stop", json!({})), "1");
+    assert_eq!(printed(&r)["decision"], "block");
 }
 
 /// Delays every socket request (or only those to `path`) by `ms` before

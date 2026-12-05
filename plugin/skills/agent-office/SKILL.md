@@ -58,7 +58,7 @@ Publishing checks and work pages again never touches their state.
 
 Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor", "made_ms", "by_person"}`. They arrive three ways:
 
-- **Hooks.** While you work, after a tool call or with the user's next message, the plugin adds a block that starts `agent-office: <n> answer(s) arrived.` with one line per answer. When you try to end your turn with answers held, the Stop hook keeps the turn going and hands them over the same way (once per stop). Your background wait exited when those answers were held, so start `agent-office wait` again before ending your turn (not in a reopened run; see Unattended Reopen). Answers delivered like this are already taken: act on them, don't take them again. If the last line starts with `More answers are held`, run `agent-office take`.
+- **Hooks.** While you work, after a tool call or with the user's next message, the plugin adds a block that starts `agent-office: <n> answer(s) arrived.` with one line per answer. When you try to end your turn with answers held, the Stop hook keeps the turn going and hands them over the same way (once per stop). Your background wait exited when those answers were held, so start `agent-office wait` again before ending your turn (not in a reopened run or a session nobody attends; see Keep a Wait Running). Answers delivered like this are already taken: act on them, don't take them again. If the last line starts with `More answers are held`, run `agent-office take`.
 - **`agent-office take`** prints up to 8 held answers (`--max N`) and marks them taken. `agent-office answers` shows how many are held, and on which pages, without taking any.
 - **The background wait** (next section) tells you when answers are held while you are idle.
 
@@ -88,7 +88,9 @@ A page is a place to ask one thing, not a record. Once you have acted on a page 
 
 ## Keep a Wait Running
 
-While you own pages, keep `agent-office wait` running in the background: start it with the Bash tool and `run_in_background: true`, never in the foreground. It takes nothing; it exits with `{"held": n}` as soon as answers are held, and that wakes you. When it exits, act on any answers the hooks just delivered, then run `agent-office take` for the rest, act, and start the wait again before ending your turn. Run one wait at a time. If the Stop hook says no wait is running, start one and end your turn. If `wait` exits with code 4, the service can't be reached: tell the user rather than restarting it in a loop. The one exception is a reopened run (next section).
+While you own pages, keep `agent-office wait` running in the background: start it with the Bash tool and `run_in_background: true`, never in the foreground. It takes nothing; it exits with `{"held": n}` as soon as answers are held, and that wakes you. When it exits, act on any answers the hooks just delivered, then run `agent-office take` for the rest, act, and start the wait again before ending your turn. Run one wait at a time. If the Stop hook says no wait is running, start one and end your turn. If `wait` exits with code 4, the service can't be reached: tell the user rather than restarting it in a loop.
+
+Two exceptions: a reopened run (next section), and any session nobody attends, such as `claude -p` (Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED` to `0` there). In those, a background task keeps the process from exiting and wakes you again when it ends, so a background wait would keep the session running for good. Don't start one (`wait` without `--timeout` is refused there with code `unattended`): the hooks hand answers over while the turn runs, and `agent-office take` gets any that are left. Then end your turn.
 
 ## Unattended Reopen
 

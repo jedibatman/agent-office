@@ -23,6 +23,8 @@ fn envs(svc: &Service) -> Vec<(String, String)> {
             svc.home.to_string_lossy().into(),
         ),
         ("CLAUDE_CODE_SESSION_ID".into(), SESSION.into()),
+        // Attended, whatever session runs the tests (`claude -p` sets `0`).
+        ("CLAUDE_CODE_SESSION_ATTENDED".into(), "1".into()),
         (
             "CLAUDE_CONFIG_DIR".into(),
             svc.tmp().join("config").to_string_lossy().into(),
@@ -588,6 +590,46 @@ fn wait_times_out_quietly() {
         json!({"held": 0, "timed_out": true})
     );
     assert!(output.stderr.is_empty());
+}
+
+#[test]
+fn wait_refuses_without_timeout_when_unattended() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let output = cli(&svc)
+        .env("CLAUDE_CODE_SESSION_ATTENDED", "0")
+        .arg("wait")
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .code(3)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "unattended");
+    assert!(
+        err["detail"].as_str().unwrap().contains("end your turn"),
+        "{err}"
+    );
+    // The service never saw a wait.
+    assert_eq!(
+        svc.get(&format!("/sessions/{SESSION}")).body["waiting"],
+        false
+    );
+
+    // With a timeout it waits as usual.
+    let output = cli(&svc)
+        .env("CLAUDE_CODE_SESSION_ATTENDED", "0")
+        .args(["wait", "--timeout", "1"])
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    assert_eq!(
+        one_line(&output.stdout),
+        json!({"held": 0, "timed_out": true})
+    );
 }
 
 #[test]

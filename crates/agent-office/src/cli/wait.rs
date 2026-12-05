@@ -19,7 +19,7 @@ use tokio::time::Instant;
 
 use super::answer::held;
 use super::client::{Client, Events};
-use super::{CliError, SessionArg, emit};
+use super::{CliError, SessionArg, emit, unattended};
 
 /// How long to keep trying to reconnect after the stream drops.
 pub const RECONNECT_WINDOW: Duration = Duration::from_secs(30);
@@ -37,6 +37,16 @@ pub struct WaitArgs {
 
 pub async fn run(args: WaitArgs, client: &Client) -> Result<(), CliError> {
     let session = args.session.resolve()?;
+    // In a session nobody attends, a wait with no end would keep it
+    // running for good; a bounded one is still allowed.
+    if args.timeout.is_none() && unattended() {
+        return Err(CliError::Refused(json!({
+            "code": "unattended",
+            "detail": "nobody attends this session (claude -p), so a background wait would \
+                keep it running for good. Don't wait: run agent-office take for held \
+                answers, act on them, then end your turn.",
+        })));
+    }
     // The held count last read on a live connection; `None` before the
     // first read and while reconnecting, when no count is current.
     let current = Cell::new(None);
