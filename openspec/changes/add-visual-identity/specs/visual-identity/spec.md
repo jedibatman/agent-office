@@ -36,6 +36,13 @@ The UI SHALL draw its icons from Lucide as SVG elements built from icon nodes, n
 - **WHEN** a tooltip is shown by rest and then the pointer leaves, and again by focus and then Escape is pressed
 - **THEN** it hides each time
 
+### Requirement: Pros and Cons Markers
+Each pro on an option card SHALL start with a plus in the working colour and each con with a minus in the danger colour, in place of list bullets, hidden from assistive technology.
+
+#### Scenario: Coloured markers (`pros_and_cons_have_coloured_markers`)
+- **WHEN** an options page with pros and cons is shown, in light and in dark
+- **THEN** each pro's marker is a plus in `working`, each con's a minus in `danger`, with empty alternative text and no list bullet
+
 ### Requirement: App Icon
 The browser UI SHALL link the app icon as SVG files served from `/assets/`, a full mark and a small mark for 16 px. The notifier helper bundle SHALL carry the same mark as `Contents/Resources/AppIcon.icns`, named by `CFBundleIconFile`.
 

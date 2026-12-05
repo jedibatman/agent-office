@@ -576,6 +576,10 @@ The finder's rows use the same type icon, pill and age columns, without the acti
 - **Closed:** outlined in `control` with `muted` text and no fill of its own, so it sits on the row's ground.
 - **Status badges** on check pages: success in `working`/`on-working`, failure in `danger`/`on-danger`, held or closed in `waiting`/`on-waiting`.
 
+### Pros and Cons
+
+Option cards list pros and cons without bullets. Each pro starts with a bold plus in `working` and each con with a bold minus (U+2212) in `danger`, in a fixed 1 ch column so the text lines up. The marks are drawn in CSS with empty alternative text: the Pros and Cons labels already tell a screen reader which list it is.
+
 ### Icons
 
 Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="currentColor"`, 2 px stroke, round caps and joins), never from an HTML string. One map in `web/src/icons/map.ts` names every icon the UI uses. Sizes: 16 px in rows, the toolbar and buttons; 18 px in the top bar; 20 px in page headers.

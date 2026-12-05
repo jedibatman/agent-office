@@ -39,6 +39,7 @@ Recorded from the theme decisions page. The first page's answers were read from 
 | App icon | Desk and Screen with a smaller monitor and a desk lamp ("With a Desk Lamp", round 3, drawn by a design subagent; small mark below 24 px). Masters in `web/src/assets/app-icon.svg` and `app-icon-small.svg` |
 | Confirms | Modal dialogs with a backdrop (owner feedback, relayed 12/5/2026), opened only by the owner's own action |
 | DESIGN.md format | Google Labs DESIGN.md (alpha), as proposed on the page |
+| Pros and cons | A green plus before each pro and a red minus before each con (owner, in chat, 12/5/2026, during implementation) |
 
 ### D2. DESIGN.md
 

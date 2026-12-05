@@ -614,7 +614,32 @@ fieldset:disabled .choice {
 
 .pros-cons ul {
   margin: 0;
-  padding-left: 1.2rem;
+  padding-left: 0;
+  list-style: none;
+}
+
+/* A green plus for each pro and a red minus for each con, silent to screen
+   readers: the Pros and Cons labels already say which list it is. */
+.pros-cons li {
+  display: flex;
+  gap: var(--ao-spacing-sm);
+}
+
+.pros-cons li::before {
+  flex: none;
+  width: 1ch;
+  font-weight: 700;
+  text-align: center;
+}
+
+.pros li::before {
+  content: '+' / '';
+  color: var(--ao-working);
+}
+
+.cons li::before {
+  content: '−' / '';
+  color: var(--ao-danger);
 }
 
 .cost {

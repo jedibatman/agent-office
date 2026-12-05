@@ -207,3 +207,23 @@ test('favicon_is_linked_from_assets', async ({ page }) => {
     expect(res.headers()['content-type'], href).toBe('image/svg+xml')
   }
 })
+
+test('pros_and_cons_have_coloured_markers', async ({ browser }) => {
+  await publishFixture(svc, 'opts', fixture('options'), 'Pick A Database')
+  for (const mode of ['light', 'dark'] as const) {
+    const page = await openTab(browser, mode, '/pages/opts')
+    const pro = page.locator('.pros li').first()
+    const con = page.locator('.cons li').first()
+    await expect(pro).toBeVisible()
+    const marker = (li: Locator, prop: string) =>
+      li.evaluate((e, p) => getComputedStyle(e, '::before').getPropertyValue(p), prop)
+    // A plus in the working green and a minus in the danger red, silent to
+    // screen readers (the Pros and Cons labels already say which list it is).
+    expect(await marker(pro, 'content')).toBe('"+" / ""')
+    expect(await marker(pro, 'color')).toBe(token(mode, 'working'))
+    expect(await marker(con, 'content')).toBe('"−" / ""')
+    expect(await marker(con, 'color')).toBe(token(mode, 'danger'))
+    expect(await css(pro, 'list-style-type')).toBe('none')
+    await page.context().close()
+  }
+})
