@@ -39,6 +39,8 @@ Asked on the decisions page `add-card-layout-decisions` (version v2, with a sket
 
 The two notes refine the picks. D5 and D7 hold this design's reading of them. The plan page asks five questions before implementation: Q1 the move animation (D5), Q2 the click guard (D5), Q3 the reading of "live" (D7), Q4 whether Waiting on You gets its own switch (D2), and Q5 whether a mouse click's focus holds the grid (D4).
 
+**Plan approval (12/5/2026).** The owner approved the plan on the page `add-card-layout-plan` (version v1) with every recommended pick: Q1 slide and fade, 200 ms (D5); Q2 clicks ignored for 300 ms after a move (D5); Q3 every grid page live, the store's rules otherwise unchanged (D7); Q4 the same switch in a slim toolbar on Waiting on You (D2); Q5 only keyboard focus holds the grid, an open confirm dialog too (D4). Approval covers implementing the change and archiving it on the branch once review is clean.
+
 **Reverses an earlier rule for the grid only.** `DESIGN.md` says "Nothing moves or flashes on its own" and "Motion … never draws attention to what an agent did", and the table holds still under the pointer. In the card layout the owner chose that the grid stays current under a still pointer, with its changes animated. The table keeps today's rule. `DESIGN.md` records the exception (group 1).
 
 ### D2. Layout Switch
