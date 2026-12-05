@@ -751,9 +751,15 @@ fn uninstall_removes_notifier_bundle_only() {
     let elsewhere = s.tmp.path().join("elsewhere.app");
     fs::create_dir_all(&elsewhere).unwrap();
     symlink(&elsewhere, t.notifier_bundle()).unwrap();
-    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    let mut lc = FakeLaunchctl::default();
+    let report = launchd::uninstall(t, &mut lc).unwrap();
     assert_eq!(report.left_alone, [t.notifier_bundle()]);
     assert!(elsewhere.is_dir());
+    assert!(
+        !lc.calls.iter().any(|c| c.starts_with("unregister")),
+        "a link is never unregistered: {:?}",
+        lc.calls
+    );
 }
 
 #[test]
