@@ -108,6 +108,7 @@ function stale(slot: Slot, e: Envelope): boolean {
   return e.boot !== slot.at.boot || (e.seq > slot.at.seq && names(slot, e.event))
 }
 
+/** Makes the store. It lives as long as the app; its first watch subscribes it to the event stream. */
 export function createPageStore({ request, subscribe, now = Date.now }: PageStoreOptions): PageStore {
   /** In least recently used order: a watch or release moves an entry to the end. */
   const slots = new Map<string, Slot>()
@@ -140,6 +141,8 @@ export function createPageStore({ request, subscribe, now = Date.now }: PageStor
   }
 
   function enqueue(slot: Slot): void {
+    // Read now: a retry wait under way needn't read it again.
+    retrying.delete(slot.id)
     if (!slot.value.value.loading) set(slot, { ...slot.value.value, loading: true })
     if (inFlight.has(slot.id)) {
       slot.again = true

@@ -373,6 +373,20 @@ describe('pageStore', () => {
     expect(t.calls).toHaveLength(n + 3)
   })
 
+  it('store_reads_once_when_an_event_comes_during_a_retry_wait', async () => {
+    const t = harness()
+    t.store.watch('a')
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    await t.fail(0, new ApiError(0, 'network', 'down'))
+    // A change during the wait reads it at once; the wait's end reads nothing more.
+    t.send(5, changed('a'))
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    expect(t.calls).toHaveLength(2)
+    await t.answer(1, 5)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(t.calls).toHaveLength(2)
+  })
+
   it('use_page_preview_releases_on_unmount', async () => {
     const t = harness()
     const id = ref<string | undefined>('a')

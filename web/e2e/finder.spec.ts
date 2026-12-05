@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test'
-import { SESSION, type Service, fixture, hook, pair, publish, publishFixture, startService, stopService } from './harness'
+import { SESSION, type Service, fixture, hook, pair, patchState, publish, publishFixture, startService, stopService } from './harness'
 
 let svc: Service
 
@@ -181,4 +181,15 @@ test('finder_keeps_highlight_when_list_changes', async ({ page }) => {
   expect(status).toBe(200)
   await expect(titles(page)).toHaveText(['Find Waiting', 'Find C', 'Find A'])
   expect(await highlightedTitle(page)).toBe('Find Waiting')
+})
+
+test('finder_row_shows_type_icon_and_closed_pill', async ({ page }) => {
+  await publish(svc, 'shut', 'options', 'Shut Question', OPTIONS)
+  await patchState(svc, 'shut', { closed: true })
+  await pair(page, svc)
+  await expect(page.getByRole('main').getByRole('link', { name: 'Shut Question', exact: true })).toBeVisible()
+  await page.keyboard.press('Control+K')
+  const option = options(page).filter({ hasText: 'Shut Question' })
+  await expect(option).toContainText('Closed')
+  await expect(option.getByRole('img', { name: 'Options page' })).toHaveCount(1)
 })

@@ -287,7 +287,7 @@ test('icon_cells_have_names_and_tooltips', async ({ page }) => {
 test('list_shows_skeleton_until_first_listing', async ({ page }) => {
   await publish(svc, 'late', 'checks', 'Late Page')
   let open!: () => void
-  const gate = new Promise<void>((resolve) => (open = resolve))
+  let gate = new Promise<void>((resolve) => (open = resolve))
   let held = 0
   await page.route(`${svc.origin}/api/pages`, async (route) => {
     if (route.request().method() === 'GET') {
@@ -310,6 +310,13 @@ test('list_shows_skeleton_until_first_listing', async ({ page }) => {
   await expect(allTitles(page)).toHaveText(['Late Page'])
   await expect(skeleton).toHaveCount(0)
   await expect(main(page).getByRole('status').filter({ hasText: 'Loading pages' })).toHaveCount(0)
+
+  // Waiting on You shows the same skeleton while its first listing is delayed.
+  gate = new Promise<void>((resolve) => (open = resolve))
+  await page.goto(`${svc.origin}/waiting`)
+  await expect(main(page).locator('.list-skeleton .skeleton-row')).toHaveCount(6)
+  open()
+  await expect(main(page).getByText('Nothing is waiting on you.')).toBeVisible()
 })
 
 test('list_filter_sort_and_search_follow_url', async ({ page }) => {
@@ -746,7 +753,7 @@ test('stale_own_pin_never_releases_hold_later', async ({ page, context }) => {
 
   // This tab's reads wait while another tab undoes the pin made here.
   let open!: () => void
-  const gate = new Promise<void>((resolve) => (open = resolve))
+  let gate = new Promise<void>((resolve) => (open = resolve))
   let held = 0
   await page.route(`${svc.origin}/api/pages`, async (route) => {
     held += 1
