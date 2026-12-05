@@ -10,8 +10,8 @@ Branch review tier: T2 (shared held-list logic, a new motion path against the ha
 
 Review tier: T0 (no behaviour).
 
-- [ ] 0.1 Fetch and confirm `feat/add-card-layout` is on current `origin/main`; if `main` moved, merge it with one merge commit. Check no open PR or active OpenSpec change touches `web/src/list/`, `web/src/preview/PagePreview.vue`, `web/src/data/`, `web/src/app.css` or `DESIGN.md` (`switch-over` touches only `docs/roadmap.md` and `README.md` of this change's files: merge, don't overwrite)
-- [ ] 0.2 Run the Acceptance Commands; record any failure that also fails on `origin/main` as pre-existing in `design.md` under a Baseline heading
+- [x] 0.1 Fetch and confirm `feat/add-card-layout` is on current `origin/main`; if `main` moved, merge it with one merge commit. Check no open PR or active OpenSpec change touches `web/src/list/`, `web/src/preview/PagePreview.vue`, `web/src/data/`, `web/src/app.css` or `DESIGN.md` (`switch-over` touches only `docs/roadmap.md` and `README.md` of this change's files: merge, don't overwrite)
+- [x] 0.2 Run the Acceptance Commands; record any failure that also fails on `origin/main` as pre-existing in `design.md` under a Baseline heading
 
 ## 1. Design Document and Tokens
 
