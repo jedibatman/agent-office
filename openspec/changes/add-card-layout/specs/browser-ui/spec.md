@@ -79,6 +79,10 @@ In the Cards layout a listing read SHALL apply to the grid at once unless keyboa
 - **WHEN** keyboard focus is on a card's Pin and an agent publishes a new page and deletes another shown page, then you press Show Now
 - **THEN** until Show Now no card moves, the deleted page's card is greyed in place, and "2 changes waiting" shows; after it the new card is first, the greyed one is gone, and focus is on the grid
 
+#### Scenario: Click focus survives (`click_focus_survives_a_card_moving_or_leaving`)
+- **WHEN** you click a card's Pin with the mouse, then an agent publishes a page that moves that card, then deletes that card's page
+- **THEN** after the move focus is on that Pin, after the delete it is on the grid, and never on the page body
+
 #### Scenario: Focus stays on a gone card (`card_gone_page_greys_and_keeps_focus`)
 - **WHEN** keyboard focus is on a card's Pin and an agent deletes that card's page
 - **THEN** focus stays on that button, the card stays in place greyed, and its buttons do nothing
@@ -99,7 +103,7 @@ When a listing changes the card grid, cards that change place SHALL slide there,
 
 #### Scenario: Slide, not jump (`grid_moves_slide_and_stop_under_reduced_motion`)
 - **WHEN** an agent's change moves a card while focus is outside the grid, first with normal motion and then with reduced motion emulated
-- **THEN** with normal motion the moving card runs a transform transition of 200 ms, and with reduced motion it reaches its new place with no transition
+- **THEN** with normal motion the moving card runs a 200 ms transform transition or animation, and with reduced motion it reaches its new place with neither
 
 #### Scenario: Click guard (`click_on_a_card_that_just_moved_does_nothing`)
 - **WHEN** a card slides under the pointer and you click its title 100 ms after it stopped, then its Pin 100 ms after, then its title 400 ms after; and the same with reduced motion emulated
@@ -107,7 +111,7 @@ When a listing changes the card grid, cards that change place SHALL slide there,
 
 #### Scenario: Sections slide (`waiting_section_comes_and_goes_without_a_jump`)
 - **WHEN** the first page starts waiting, and later the last waiting page stops waiting, with focus outside the grid
-- **THEN** each time the All Pages section runs a transform transition to its new place, and the Waiting on You section fades in and then out
+- **THEN** each time the All Pages section runs a transform animation to its new place, and the Waiting on You section fades in and then out
 
 #### Scenario: No tooltip from motion (`tooltip_never_opens_from_a_card_sliding_under_the_pointer`)
 - **WHEN** the pointer rests still where a card's agent dot slides in under it
@@ -149,7 +153,7 @@ In the List layout the page list and Waiting on You SHALL be tables with a headi
 - **THEN** the second row has the stripe background and the waiting row has the waiting-colour edge
 
 ### Requirement: Shared Page Store
-Previews SHALL read through one page store provided to components. It SHALL batch the ids asked for within 16 ms (or 50 ids) into one `POST /api/page-previews`, fetch each id at most once at a time, re-read watched entries when a newer event names their page or owner session, when the stream reopens or a `resync` arrives, drop stale unwatched entries, keep unwatched entries at most 60 s and at most 100 of them besides those watched, and retry network errors after 1 s doubling to 5 s.
+Previews SHALL read through one page store provided to components. It SHALL batch the ids asked for within 16 ms (or 50 ids) into one `POST /api/page-previews`, fetch each id at most once at a time, re-read watched entries when a newer event names their page or owner session, when the stream reopens or a `resync` arrives, drop stale unwatched entries, keep unwatched entries at most 60 s, hold at most 100 entries but never drop a watched one, and retry network errors after 1 s doubling to 5 s.
 
 #### Scenario: Previews use the batch route (`previews_read_only_through_the_batch_route`)
 - **WHEN** a page card and the finder pane each show a preview
