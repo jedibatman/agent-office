@@ -27,7 +27,7 @@ Review tier: none until the PR (records only); fixes are their own changes.
 
 ## 3. Decision
 
-- [ ] 3.1 Publish the `options` page `switch-over-retire` (D4) with the Trial Log summary and the criteria; record the owner's answer and date in `design.md`
+- [ ] 3.1 Take the week's last It snapshot, then publish the `options` page `switch-over-retire` (D4) with the Trial Log summary and the criteria; record the owner's answer and date in `design.md`
 - [ ] 3.2 Carry out the chosen outcome's steps (D4) on a `decisions` page, each read back; for Retire It, every open It page is finished or dropped before the owner removes It; for Extend a Week, set the new start and end dates and repeat what D4 says (2.1–2.3 and 2.8, plus any M4 check or parity note still open)
 - [ ] 3.3 Commit "Record the switch-over decision"
 
