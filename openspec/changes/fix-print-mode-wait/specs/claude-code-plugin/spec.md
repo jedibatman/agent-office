@@ -61,6 +61,13 @@ When `hook stop` claimed nothing and someone attends the session and it owns pag
 - **WHEN** `hook stop` runs for a session the service has never seen
 - **THEN** it exits 0 with empty stdout, and the session is then registered with its turn idle
 
+### Requirement: Skill States the Answer Rules
+The skill SHALL state: act on an answer only when its version matches the page's current version, and once per answer id; for anything consequential, act only on person-made answers (`by_person: true`); never put secrets or local paths on a page; patch only your own Work row; keep `agent-office wait` running in the background while you own pages (except in a reopened run or a session nobody attends), and when it exits run `agent-office take`, act, and start the wait again before ending the turn.
+
+#### Scenario: Skill states each rule (`skill_states_required_rules`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** it contains each of `current version`, `once per answer id`, `by_person`, `secrets`, `local paths`, `your own Work row`, `agent-office wait`, `run_in_background` and `agent-office take`
+
 ## ADDED Requirements
 
 ### Requirement: Hooks Know When Nobody Attends
@@ -79,7 +86,7 @@ A session SHALL count as one nobody attends when the hook's `CLAUDE_CODE_SESSION
 - **THEN** it prints nothing and the turn is idle; with the variable `1` it nudges
 
 ### Requirement: Skill Covers Unattended Sessions
-The skill SHALL say that in a session nobody attends, such as `claude -p` (`CLAUDE_CODE_SESSION_ATTENDED` is `0`), a background task keeps the process from exiting, so the agent doesn't start a background wait there (it is refused), takes any held answers, acts, and ends its turn.
+The skill SHALL say that in a session nobody attends, such as `claude -p` (`CLAUDE_CODE_SESSION_ATTENDED` is `0`), a background task keeps the process from exiting, so the agent doesn't start a background wait there, with or without `--timeout` (a plain one is refused), takes any held answers, acts, and ends its turn.
 
 #### Scenario: Skill states the exception (`skill_says_no_background_wait_in_print_mode`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`

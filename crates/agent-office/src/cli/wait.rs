@@ -28,7 +28,8 @@ const MAX_PAUSE: Duration = Duration::from_secs(1);
 
 #[derive(Args)]
 pub struct WaitArgs {
-    /// Give up after this many seconds; without it, wait forever.
+    /// Give up after this many seconds; without it, wait forever (refused
+    /// without it when CLAUDE_CODE_SESSION_ATTENDED is 0, as in `claude -p`).
     #[arg(long, value_name = "SECS")]
     timeout: Option<u64>,
     #[command(flatten)]
@@ -43,8 +44,8 @@ pub async fn run(args: WaitArgs, client: &Client) -> Result<(), CliError> {
         return Err(CliError::Refused(json!({
             "code": "unattended",
             "detail": "nobody attends this session (claude -p), so a background wait would \
-                keep it running for good. Don't wait: run agent-office take for held \
-                answers, act on them, then end your turn.",
+                keep it running for good. Don't start one, with or without --timeout: run \
+                agent-office take for held answers, act on them, then end your turn.",
         })));
     }
     // The held count last read on a live connection; `None` before the

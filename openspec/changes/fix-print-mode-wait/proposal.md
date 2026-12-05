@@ -8,7 +8,7 @@ The M4 hands-on check noted that a `claude -p` agent following the skill keeps `
 - The skill tells every session that owns pages to keep a background `wait` running, and the SessionStart and Stop hooks repeat that. Only reopened runs (an open run on the service) are exempt. A plain `claude -p` session has no run, so it gets the advice, starts the wait, and stays alive until an answer arrives, then starts it again.
 - With the plugin and the current build, a `claude -p` agent that published one page started a background `wait` and was still running after 120 s.
 
-Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED` to `0` in `claude -p` sessions (seen in hooks and in Bash commands, including when the parent set it to `1`) and to `1` in the Code tab, so the CLI can tell when nobody attends a session.
+Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED` to `0` in `claude -p` sessions (seen in hooks and in Bash commands, including when the parent set it to `1`) and to `1` in the Code tab and an interactive terminal session, so the CLI can tell when nobody attends a session.
 
 **Goal:** a `claude -p` session that owns pages ends when its turn ends.
 
@@ -33,4 +33,4 @@ None.
 
 ## Impact
 
-`crates/agent-office/src/cli/{mod,wait,hook}.rs`, `plugin/skills/agent-office/SKILL.md`, tests in `crates/agent-office/tests/{cli,hooks,plugin_files}.rs`. No schema, socket or browser change. Interactive sessions (Code tab, terminal) are unchanged: the variable is `1` there, and an unset variable counts as attended.
+`crates/agent-office/src/cli/{mod,wait,hook}.rs`, `plugin/skills/agent-office/SKILL.md`, tests in `crates/agent-office/tests/{cli,hooks,plugin_files}.rs`. No schema, socket or browser change. Interactive sessions (Code tab, terminal) are unchanged: the variable is `1` there (both checked), and an unset variable counts as attended.

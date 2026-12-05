@@ -617,7 +617,25 @@ fn wait_refuses_without_timeout_when_unattended() {
         false
     );
 
-    // With a timeout it waits as usual.
+    // The refusal comes before connecting: with no service it is still a
+    // refusal (3), not unreachable (4).
+    let mut svc = svc;
+    svc.stop();
+    let output = cli(&svc)
+        .env("CLAUDE_CODE_SESSION_ATTENDED", "0")
+        .arg("wait")
+        .timeout(Duration::from_secs(20))
+        .assert()
+        .code(3)
+        .get_output()
+        .clone();
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(err["code"], "unattended");
+}
+
+#[test]
+fn wait_with_timeout_still_waits_when_unattended() {
+    let svc = Service::start();
     let output = cli(&svc)
         .env("CLAUDE_CODE_SESSION_ATTENDED", "0")
         .args(["wait", "--timeout", "1"])

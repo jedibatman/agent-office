@@ -34,4 +34,8 @@ When `CLAUDE_CODE_SESSION_ATTENDED` is exactly `0` (a session nobody attends, su
 
 #### Scenario: Unattended session (`wait_refuses_without_timeout_when_unattended`)
 - **WHEN** `CLAUDE_CODE_SESSION_ATTENDED` is `0` and `wait` runs without `--timeout`
-- **THEN** it exits 3 with code `unattended` on stderr and nothing on stdout, and the session shows no connected wait; with `--timeout 1` it times out as usual
+- **THEN** it exits 3 with code `unattended` on stderr and nothing on stdout, and the session shows no connected wait; with the service stopped it still exits 3, not 4
+
+#### Scenario: A timed wait still runs (`wait_with_timeout_still_waits_when_unattended`)
+- **WHEN** `CLAUDE_CODE_SESSION_ATTENDED` is `0` and `wait --timeout 1` runs
+- **THEN** it times out as usual, printing `{"held": 0, "timed_out": true}`
