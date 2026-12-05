@@ -11,33 +11,44 @@ export const NEAR_SCREEN_MARGIN = '100% 0px'
 
 type Listener = (near: boolean) => void
 
+/** Who listens to an element, and what the observer last said of it. */
+interface Watched {
+  readonly listeners: Set<Listener>
+  near?: boolean
+}
+
 let observer: IntersectionObserver | undefined
-const listeners = new Map<Element, Set<Listener>>()
+const watched = new Map<Element, Watched>()
 
 function start(el: Element, listener: Listener): void {
   observer ??= new IntersectionObserver(
     (entries) => {
       for (const entry of entries) {
-        for (const l of listeners.get(entry.target) ?? []) l(entry.isIntersecting)
+        const w = watched.get(entry.target)
+        if (!w) continue
+        w.near = entry.isIntersecting
+        for (const l of w.listeners) l(entry.isIntersecting)
       }
     },
     { rootMargin: NEAR_SCREEN_MARGIN },
   )
-  const set = listeners.get(el)
-  if (set) {
-    set.add(listener)
+  const w = watched.get(el)
+  if (w) {
+    w.listeners.add(listener)
+    // Already observed: the observer won't report it again until it changes.
+    if (w.near !== undefined) listener(w.near)
     return
   }
-  listeners.set(el, new Set([listener]))
+  watched.set(el, { listeners: new Set([listener]) })
   observer.observe(el)
 }
 
 function stop(el: Element, listener: Listener): void {
-  const set = listeners.get(el)
-  if (!set?.delete(listener) || set.size > 0) return
-  listeners.delete(el)
+  const w = watched.get(el)
+  if (!w?.listeners.delete(listener) || w.listeners.size > 0) return
+  watched.delete(el)
   observer?.unobserve(el)
-  if (listeners.size === 0) {
+  if (watched.size === 0) {
     observer?.disconnect()
     observer = undefined
   }

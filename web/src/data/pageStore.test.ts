@@ -88,25 +88,24 @@ function preview(id: string, session = 's1'): PagePreview {
 const changed = (page: string): Event => ({ type: 'page_changed', page, version: 2, revision: 2, session: 's1' })
 const flush = () => vi.advanceTimersByTimeAsync(0)
 
-/** A store that records every watch and release made through it. */
+/** A store that logs every watch (`+id`) and release (`-id`) made through it, in order. */
 function counting(store: PageStore) {
-  const watched: string[] = []
-  const released: string[] = []
+  const log: string[] = []
   const counted: PageStore = {
     watch(id) {
-      watched.push(id)
+      log.push(`+${id}`)
       const handle = store.watch(id)
       return {
         entry: handle.entry,
         release() {
-          released.push(id)
+          log.push(`-${id}`)
           handle.release()
         },
       }
     },
     peek: (id) => store.peek(id),
   }
-  return { store: counted, watched, released }
+  return { store: counted, log }
 }
 
 /** Mounts a component that holds `usePagePreviews(list)` and exposes the map it returns. */
@@ -510,7 +509,7 @@ describe('pageStore', () => {
     const c = counting(t.store)
     const list = ref<readonly string[]>(['a', 'b'])
     const { w, map } = mountPreviews(c.store, list)
-    expect(c.watched).toEqual(['a', 'b'])
+    expect(c.log).toEqual(['+a', '+b'])
     expect([...map().keys()]).toEqual(['a', 'b'])
     expect(map().get('a')).toMatchObject({ loading: true })
     // The first two are read in one batch.
@@ -519,11 +518,10 @@ describe('pageStore', () => {
     await t.answer(0, 10)
     expect(map().get('a')?.preview?.title).toBe('Title a')
     expect(map().get('b')?.preview?.title).toBe('Title b')
-    // `a` dropped, `c` gained: `b` is kept, not watched again.
+    // `a` dropped, `c` gained: `c` is watched before `a` is let go; `b` is kept, not watched again.
     list.value = ['b', 'c']
     await nextTick()
-    expect(c.watched).toEqual(['a', 'b', 'c'])
-    expect(c.released).toEqual(['a'])
+    expect(c.log).toEqual(['+a', '+b', '+c', '-a'])
     expect([...map().keys()]).toEqual(['b', 'c'])
     expect(w.text()).toBe('b,c')
     await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
@@ -538,8 +536,7 @@ describe('pageStore', () => {
     expect(map().get('b')).toMatchObject({ loading: false, preview: { id: 'b' } })
     // Unmounted: everything let go.
     w.unmount()
-    expect([...c.released].sort()).toEqual(['a', 'b', 'c'])
-    expect(c.watched).toEqual(['a', 'b', 'c'])
+    expect(c.log).toEqual(['+a', '+b', '+c', '-a', '-b', '-c'])
   })
 
   it('use_page_previews_never_watches_an_id_twice', async () => {
@@ -547,20 +544,19 @@ describe('pageStore', () => {
     const c = counting(t.store)
     const list = ref<readonly string[]>(['a', 'b', 'a'])
     const { w, map } = mountPreviews(c.store, list)
-    expect(c.watched).toEqual(['a', 'b'])
+    expect(c.log).toEqual(['+a', '+b'])
     expect([...map().keys()]).toEqual(['a', 'b'])
     list.value = ['a', 'a']
     await nextTick()
-    expect(c.watched).toEqual(['a', 'b'])
-    expect(c.released).toEqual(['b'])
+    expect(c.log).toEqual(['+a', '+b', '-b'])
     expect([...map().keys()]).toEqual(['a'])
     // An empty list lets go of everything.
     list.value = []
     await nextTick()
-    expect(c.released).toEqual(['b', 'a'])
+    expect(c.log).toEqual(['+a', '+b', '-b', '-a'])
     expect(map().size).toBe(0)
     w.unmount()
-    expect(c.released).toEqual(['b', 'a'])
+    expect(c.log).toEqual(['+a', '+b', '-b', '-a'])
   })
 
   it('use_page_store_without_provider_throws_clearly', () => {
