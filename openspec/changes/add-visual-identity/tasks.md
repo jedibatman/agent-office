@@ -23,9 +23,9 @@ Review tier: T1 (a document, a stylesheet of properties, tests).
 
 Review tier: T1 (presentational components, unit-tested).
 
-- [ ] 2.1 Add `lucide` at an exact version to `web/package.json` dependencies. Write the failing tests: new `web/src/icons/Icon.test.ts`: `icon_renders_svg_elements_from_lucide_nodes` (an `<svg>` with `path` children, `stroke="currentColor"`, `aria-hidden="true"` without a label), `icon_with_label_is_named_image` (`role="img"`, `aria-label`), `every_mapped_icon_exists` (each name in `web/src/icons/map.ts` resolves to a Lucide node). New `web/src/icons/Tip.test.ts` (fake timers): `tip_shows_after_rest_and_on_focus`, `tip_hides_on_leave_blur_and_escape`, `tip_stays_while_pointer_is_on_it`. Run `pnpm --dir web test` and expect FAIL
-- [ ] 2.2 Implement `web/src/icons/Icon.vue`, `web/src/icons/map.ts` and `web/src/icons/Tip.vue` per D5; add `web/THIRD-PARTY-NOTICES.md` with Lucide's ISC notice. Record any substituted icon name in `design.md` D5. Verify `pnpm --dir web test`, `pnpm --dir web typecheck` and `web_src_has_no_html_sinks` pass
-- [ ] 2.3 Commit "Add Lucide icons and tooltips"
+- [x] 2.1 Add `lucide` at an exact version to `web/package.json` dependencies. Write the failing tests: new `web/src/icons/Icon.test.ts`: `icon_renders_svg_elements_from_lucide_nodes` (an `<svg>` with `path` children, `stroke="currentColor"`, `aria-hidden="true"` without a label), `icon_with_label_is_named_image` (`role="img"`, `aria-label`), `every_mapped_icon_exists` (each name in `web/src/icons/map.ts` resolves to a Lucide node). New `web/src/icons/Tip.test.ts` (fake timers): `tip_shows_after_rest_and_on_focus`, `tip_hides_on_leave_blur_and_escape`, `tip_stays_while_pointer_is_on_it`. Run `pnpm --dir web test` and expect FAIL
+- [x] 2.2 Implement `web/src/icons/Icon.vue`, `web/src/icons/map.ts` and `web/src/icons/Tip.vue` per D5; add `web/THIRD-PARTY-NOTICES.md` with Lucide's ISC notice. Record any substituted icon name in `design.md` D5. Verify `pnpm --dir web test`, `pnpm --dir web typecheck` and `web_src_has_no_html_sinks` pass
+- [x] 2.3 Commit "Add Lucide icons and tooltips"
 
 ## 3. Theme the Shell
 
