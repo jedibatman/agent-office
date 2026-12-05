@@ -45,7 +45,7 @@ Review tier: T1 (docs and their tests).
 Review tier: T2 for the whole branch (the highest group tier).
 
 - [x] 4.1 Branch review at T2 per the workflow; fix material findings until "No further material findings"; log each round in the Review Record
-- [ ] 4.2 Update `docs/roadmap.md` (M5 row only): status "In progress: code and skill merged; trial next ([`switch-over-trial`](../openspec/changes/switch-over-trial/))". Commit "Mark M5 in progress"
+- [x] 4.2 Update `docs/roadmap.md` (M5 row only): status "In progress: code and skill merged; trial next ([`switch-over-trial`](../openspec/changes/switch-over-trial/))". Commit "Mark M5 in progress"
 - [ ] 4.3 Archive on the branch: `openspec archive switch-over --yes`, then point the M5 row's and M5 section's `switch-over` links in `docs/roadmap.md` at the archive folder; `openspec validate --all --strict` (`switch-over-trial` stays active); commit; confirmation pass over the archive commit
 - [ ] 4.4 Show the PR text on a `draft` page (`switch-over-pr`, on It, or in chat when the owner is away); its summary names the archive and that `switch-over-trial` lands active. On approval: re-run the overlap check, push, open, merge with a merge commit, delete the remote branch, read back; delete `switch-over-pr`
 
