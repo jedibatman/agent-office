@@ -2,11 +2,13 @@
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import Icon from '../icons/Icon.vue'
+import LayoutSwitch from './LayoutSwitch.vue'
 import { type ListQuery, type Show, type Sort, toQuery } from './model'
 
 // Search, filter and sort for the page list, kept in the URL: typing
 // replaces the current entry, a filter or sort pushes one, so Back
-// restores them. Clear Closed Pages opens its confirm step.
+// restores them. Clear Closed Pages opens its confirm step. The Layout
+// switch sits at the right end.
 const props = defineProps<{ query: ListQuery; canClear: boolean }>()
 const emit = defineEmits<{ clear: [] }>()
 const router = useRouter()
@@ -78,5 +80,6 @@ defineExpose({
       </select>
     </span>
     <button type="button" :disabled="!canClear" @click="emit('clear')"><Icon name="clearClosed" />Clear Closed Pages</button>
+    <LayoutSwitch />
   </div>
 </template>

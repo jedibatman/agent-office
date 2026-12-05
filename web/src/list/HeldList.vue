@@ -24,6 +24,7 @@ import Icon from '../icons/Icon.vue'
 import { cardMoved, cardOpenIn, focusQuietly } from '../preview/rowCard'
 import type { PageSummary } from '../types'
 import { focusInOrLost } from '../text/focus'
+import type { Layout } from './layout'
 import ListHead from './ListHead.vue'
 import PageRow from './PageRow.vue'
 import RowDelete from './RowDelete.vue'
@@ -38,8 +39,9 @@ import { heldView, visibleRows } from './model'
 // that moment: it stays on the same control of the same row, or goes to
 // the list when that row is gone. A row's Delete opens one modal confirm
 // step, kept outside the rows; when it closes with its page gone, the
-// view's heading takes focus (`focusHeading`).
-const props = defineProps<{ listing: Listing; sections: HeldSection[] }>()
+// view's heading takes focus (`focusHeading`). `layout` names the layout
+// in use on the list (`data-layout`); both draw the table for now.
+const props = defineProps<{ listing: Listing; sections: HeldSection[]; layout: Layout }>()
 const emit = defineEmits<{ focusHeading: [] }>()
 defineSlots<{ empty(props: { section: string }): unknown }>()
 
@@ -189,6 +191,7 @@ const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
   <div
     ref="container"
     class="held-list"
+    :data-layout="layout"
     role="group"
     aria-label="Pages"
     @pointerenter="pointerIn = true"

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import HeldList, { type HeldSection } from '../list/HeldList.vue'
+import LayoutSwitch from '../list/LayoutSwitch.vue'
 import ListSkeleton from '../list/ListSkeleton.vue'
+import { layout } from '../list/layout'
 import { DEFAULT_QUERY } from '../list/model'
 import { useListing } from '../live'
 
@@ -15,8 +17,12 @@ const heading = ref<HTMLElement>()
 
 <template>
   <h1 ref="heading" class="sr-only" tabindex="-1">Waiting on You</h1>
+  <!-- A slim toolbar of its own: only the Layout switch, at the right end. -->
+  <div class="list-toolbar list-toolbar-slim">
+    <LayoutSwitch />
+  </div>
   <ListSkeleton v-if="!listing" />
-  <HeldList v-else :listing="listing" :sections="SECTIONS" @focus-heading="heading?.focus()">
+  <HeldList v-else :listing="listing" :sections="SECTIONS" :layout="layout" @focus-heading="heading?.focus()">
     <template #empty>
       <p class="muted">Nothing is waiting on you.</p>
     </template>

@@ -1011,6 +1011,24 @@ fieldset:disabled .choice {
   width: 100%;
 }
 
+/* The Layout switch, at the right end of its toolbar; Waiting on You's
+   toolbar holds only it. */
+.layout-switch {
+  display: inline-flex;
+  gap: var(--ao-spacing-xs);
+  margin-left: auto;
+}
+
+/* Pressed, the layout in use shows in `primary`, as a pressed pin does. */
+.layout-switch [aria-pressed='true'] {
+  border-color: var(--ao-primary);
+  color: var(--ao-primary);
+}
+
+.list-toolbar-slim {
+  justify-content: flex-end;
+}
+
 /* Always takes its height, so rows never move when it shows. */
 .held-line {
   display: flex;

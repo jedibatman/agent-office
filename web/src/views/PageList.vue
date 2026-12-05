@@ -5,6 +5,7 @@ import ClearClosed, { type ClearResult } from '../list/ClearClosed.vue'
 import HeldList, { type HeldSection } from '../list/HeldList.vue'
 import ListSkeleton from '../list/ListSkeleton.vue'
 import ListToolbar from '../list/ListToolbar.vue'
+import { layout } from '../list/layout'
 import { parseQuery, toQuery } from '../list/model'
 import { useListing } from '../live'
 
@@ -64,7 +65,7 @@ function clearSearch(): void {
       <p>Deleted {{ clearResult.deleted }} {{ clearResult.deleted === 1 ? 'page' : 'pages' }}.</p>
       <p v-for="r in clearResult.refused" :key="r.id">{{ r.title }}: not deleted ({{ r.reason }})</p>
     </div>
-    <HeldList :listing="listing" :sections="sections" @focus-heading="heading?.focus()">
+    <HeldList :listing="listing" :sections="sections" :layout="layout" @focus-heading="heading?.focus()">
       <template #empty>
         <p v-if="listing.pages.length === 0" class="muted">No pages yet.</p>
         <p v-else class="muted">
