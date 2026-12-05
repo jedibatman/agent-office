@@ -90,4 +90,4 @@ The skill SHALL say that in a session nobody attends, such as `claude -p` (`CLAU
 
 #### Scenario: Skill states the exception (`skill_says_no_background_wait_in_print_mode`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
-- **THEN** it contains each of `claude -p`, `CLAUDE_CODE_SESSION_ATTENDED` and `keeps the process from exiting`
+- **THEN** it contains each of `claude -p`, `CLAUDE_CODE_SESSION_ATTENDED`, `keeps the process from exiting` and "with or without `--timeout`"

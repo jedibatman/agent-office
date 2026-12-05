@@ -169,6 +169,7 @@ fn skill_says_no_background_wait_in_print_mode() {
         "claude -p",
         "CLAUDE_CODE_SESSION_ATTENDED",
         "keeps the process from exiting",
+        "with or without `--timeout`",
     ] {
         assert!(text.contains(phrase), "the skill says `{phrase}`");
     }
