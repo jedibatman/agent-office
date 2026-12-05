@@ -122,8 +122,8 @@ impl From<LaunchctlError> for Error {
     }
 }
 
-/// The `launchctl` calls install and uninstall make, and the waits between
-/// them.
+/// The system calls install and uninstall make (`launchctl`, and
+/// LaunchServices for the notifier helper), and the waits between them.
 pub trait Launchctl {
     /// Stops and unloads the service. Fails when it isn't loaded.
     fn bootout(&mut self) -> Result<(), LaunchctlError>;
@@ -135,7 +135,15 @@ pub trait Launchctl {
     fn sleep(&mut self, wait: Duration) {
         std::thread::sleep(wait);
     }
+    /// Has LaunchServices read the app bundle again, so macOS uses its
+    /// current icon (Notification Center draws it from that record).
+    fn register_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError>;
+    /// Has LaunchServices forget the app bundle.
+    fn unregister_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError>;
 }
+
+/// LaunchServices' registration tool.
+const LSREGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 
 /// The real `launchctl`, in the user's GUI domain. Arguments go on the
 /// command line one by one, never through a shell.
@@ -162,18 +170,32 @@ impl SystemLaunchctl {
 }
 
 impl Launchctl for SystemLaunchctl {
+    /// `lsregister -f <bundle>`
+    fn register_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
+        let mut cmd = Command::new(LSREGISTER);
+        cmd.arg("-f").arg(bundle);
+        run_system(cmd, "lsregister -f")
+    }
+
+    /// `lsregister -u <bundle>`
+    fn unregister_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
+        let mut cmd = Command::new(LSREGISTER);
+        cmd.arg("-u").arg(bundle);
+        run_system(cmd, "lsregister -u")
+    }
+
     /// `launchctl bootout gui/<uid>/local.agent-office`
     fn bootout(&mut self) -> Result<(), LaunchctlError> {
         let mut cmd = Command::new("launchctl");
         cmd.arg("bootout").arg(self.service_target());
-        run_launchctl(cmd, "bootout")
+        run_system(cmd, "launchctl bootout")
     }
 
     /// `launchctl bootstrap gui/<uid> <plist>`
     fn bootstrap(&mut self, plist: &Path) -> Result<(), LaunchctlError> {
         let mut cmd = Command::new("launchctl");
         cmd.arg("bootstrap").arg(&self.domain).arg(plist);
-        run_launchctl(cmd, "bootstrap")
+        run_system(cmd, "launchctl bootstrap")
     }
 
     /// `launchctl print gui/<uid>/local.agent-office`, which exits non-zero
@@ -191,13 +213,14 @@ impl Launchctl for SystemLaunchctl {
     }
 }
 
-fn run_launchctl(mut cmd: Command, verb: &str) -> Result<(), LaunchctlError> {
+/// Runs a system tool, `what` naming it in errors ("launchctl bootout").
+fn run_system(mut cmd: Command, what: &str) -> Result<(), LaunchctlError> {
     let out = cmd
         .stdin(Stdio::null())
         .output()
         .map_err(|e| LaunchctlError {
             exit: None,
-            detail: format!("launchctl {verb} could not be run: {e}"),
+            detail: format!("{what} could not be run: {e}"),
         })?;
     if out.status.success() {
         return Ok(());
@@ -205,7 +228,7 @@ fn run_launchctl(mut cmd: Command, verb: &str) -> Result<(), LaunchctlError> {
     Err(LaunchctlError {
         exit: out.status.code(),
         detail: format!(
-            "launchctl {verb} failed ({}): {}",
+            "{what} failed ({}): {}",
             out.status,
             String::from_utf8_lossy(&out.stderr).trim()
         ),
@@ -345,8 +368,9 @@ pub struct UninstallReport {
 ///    `~/.local/bin` isn't on `path_var`.
 /// 3. Copies the notifier helper `<exe dir>/../notifier/AgentOfficeNotifier.app`,
 ///    when there is one, to a temp name in the home and renames it into
-///    place as `<home>/AgentOfficeNotifier.app`; with none, or when the
-///    copy fails, warns and goes on, leaving any installed helper alone.
+///    place as `<home>/AgentOfficeNotifier.app`, then has LaunchServices
+///    register it again (a failure warns); with none, or when the copy
+///    fails, warns and goes on, leaving any installed helper alone.
 /// 4. Writes the plist (temp file and rename), then boots out any loaded
 ///    service (errors ignored), waits up to 5 s for it to be gone, and
 ///    bootstraps the plist, retrying while launchd is still busy with the
@@ -389,8 +413,17 @@ pub fn install(
         // A helper that can't be copied is a warning, like a missing one,
         // so install never stops halfway over it.
         Some(bundle) => match install_notifier(&bundle, &t.notifier_bundle()) {
-            Ok(None) => {}
-            Ok(Some(warning)) => warnings.push(warning),
+            Ok(removal_warning) => {
+                warnings.extend(removal_warning);
+                // The copy replaced the bundle under the same id, so
+                // LaunchServices would keep its earlier record (and icon).
+                if let Err(e) = launchctl.register_app(&t.notifier_bundle()) {
+                    warnings.push(format!(
+                        "{NOTIFIER_BUNDLE} could not be registered with LaunchServices ({}); notifications may show an earlier icon, and install went on",
+                        e.detail
+                    ));
+                }
+            }
             Err(e) => {
                 let left = if fs::symlink_metadata(t.notifier_bundle()).is_ok() {
                     "the earlier helper was kept"
@@ -432,7 +465,8 @@ pub fn install(
 /// symlink only if it points to `<home>/bin/agent-office`, in
 /// `<home>/bin` only our binary and install's temp files, then the folder
 /// itself if that leaves it empty, and last the notifier helper
-/// `<home>/AgentOfficeNotifier.app` when it is a real folder, with any
+/// `<home>/AgentOfficeNotifier.app` when it is a real folder (after
+/// LaunchServices is told to forget it, errors ignored), with any
 /// copies of it install left behind (real folders named
 /// `.AgentOfficeNotifier.app.<pid>.tmp` or `.old`). Nothing
 /// else, in `<home>/bin` or the rest of the home (the database included),
@@ -464,6 +498,9 @@ pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Uninstall
     let bundle = t.notifier_bundle();
     match fs::symlink_metadata(&bundle) {
         Ok(meta) if meta.is_dir() => {
+            // So no stale record is left behind; it may never have been
+            // registered, so errors are ignored.
+            let _ = launchctl.unregister_app(&bundle);
             fs::remove_dir_all(&bundle)?;
             report.removed.push(bundle);
         }
