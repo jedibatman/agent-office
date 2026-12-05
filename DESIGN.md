@@ -527,7 +527,7 @@ Short, plain words, the way a colleague would say them. Title Case for headings 
 - Column headings: Page, Repo, State, Agent, Age.
 - Pills: Waiting, Closed.
 - Agent states: Agent working, Running unattended, Agent idle.
-- Card lines: "2 answers not yet delivered" (one answer: "1 answer not yet delivered"), "Last hook 2 min ago", "Running unattended", "This page was deleted", "Preview unavailable".
+- Card lines: "2 answers not yet delivered" (one answer: "1 answer not yet delivered"), "Working · last hook 2 min ago" (or "Idle · last hook 2 min ago"; no hook part before the session's first hook), "Running unattended", "This page was deleted", "Preview unavailable".
 - Loading: "Loading pages" (read by screen readers; the skeleton shows it to everyone else).
 - Name a control by what it does to what: "Delete Pick A Database", "Pin Pick A Database", "Dismiss <toast title>".
 - No exclamation marks, no jokes in errors, no blame. Say what happened and what the person can do.
@@ -612,7 +612,7 @@ The **preview** draws the page with the same components as the page view, at hal
 
 ### Finder
 
-The Command-K finder is a dialog `min(64rem, 100vw - 2rem)` wide with two panes: results (24 rem) and, beside them, the highlighted page's card content (without the popover behaviour) in a pane labelled "Preview". The preview follows the highlight after 120 ms of rest. Below 52 rem of viewport width the pane is hidden.
+The Command-K finder is a dialog `min(64rem, 100vw - 2rem)` wide with two panes: results, which take the width left over, and beside them a 26 rem pane (the card's width) labelled "Preview", holding the highlighted page's card content without the popover behaviour. The preview follows the highlight after 120 ms of rest. Below 52 rem of viewport width the pane is hidden.
 
 ### Dialogs
 

@@ -700,12 +700,28 @@ test('clear_closed_list_holds_and_keeps_changed_pages', async ({ page }) => {
 
 test('listing_ignores_sessions_that_own_no_listed_page', async ({ page }) => {
   await publish(svc, 'own', 'checks', 'Owned Page')
+  // The listing is read at start and again once the event stream opens: let
+  // both land before counting, or the second is counted as a new read.
+  let reads = 0
+  let streamOpen = false
+  let readAfterOpen = false
+  const sentAfterOpen = new Set<Request>()
+  const isListing = (r: Request) => r.method() === 'GET' && new URL(r.url()).pathname === '/api/pages'
+  page.on('response', (r) => {
+    if (new URL(r.url()).pathname === '/api/events' && r.ok()) streamOpen = true
+  })
+  page.on('request', (r) => {
+    if (!isListing(r)) return
+    reads += 1
+    if (streamOpen) sentAfterOpen.add(r)
+  })
+  page.on('requestfinished', (r) => {
+    if (sentAfterOpen.has(r)) readAfterOpen = true
+  })
   await pair(page, svc)
   await expect(allTitles(page)).toHaveText(['Owned Page'])
-  let reads = 0
-  page.on('request', (r) => {
-    if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/pages') reads += 1
-  })
+  await expect.poll(() => readAfterOpen).toBe(true)
+  reads = 0
 
   await hook(svc, 'e2e-stranger', 'session_start')
   await hook(svc, 'e2e-stranger', 'user_prompt_submit')
