@@ -29,7 +29,7 @@ use tokio::time::Instant;
 
 use super::client::{Client, segment};
 use super::take::{Rendered, answer_line, claim_write_ack};
-use super::{CliError, warn};
+use super::{CliError, unattended, warn};
 use crate::paths;
 
 /// The limit on each request a hook makes.
@@ -165,6 +165,7 @@ async fn hook(name: HookName) -> Result<(), CliError> {
     .await?;
     let subagent = input.agent_id.as_deref().is_some_and(|a| !a.is_empty());
     let source = input.source.as_deref();
+    let unattended = unattended();
 
     if subagent {
         // Answers go to the main agent: record the event, deliver nothing.
@@ -177,8 +178,9 @@ async fn hook(name: HookName) -> Result<(), CliError> {
                 let status = ctx.status().await?;
                 let held = status["held"].as_u64().unwrap_or(0);
                 let owns_pages = status["owns_pages"].as_bool() == Some(true);
-                // A run agent-office reopened gets no advice to keep a wait.
-                let quiet = run_open(&status) || !(owns_pages || held > 0);
+                // A run agent-office reopened, or any session nobody
+                // attends, gets no advice to keep a wait.
+                let quiet = unattended || run_open(&status) || !(owns_pages || held > 0);
                 Ok((!quiet).then(|| session_start_text(held)))
             })
             .await?;
@@ -196,16 +198,17 @@ async fn hook(name: HookName) -> Result<(), CliError> {
             // The turn already continued once for a Stop hook: end it.
             within(deadline, ctx.record("stop_idle", None)).await
         }
-        HookName::Stop => stop(&ctx, deadline).await,
+        HookName::Stop => stop(&ctx, unattended, deadline).await,
     }
 }
 
 /// Stop: deliver held answers, else nudge a background `wait` if the
 /// session owns pages and has none, else end the turn. Only the final
-/// event is recorded. Inside an unattended run it never nudges, and a
-/// delivery leaves out the line about starting the wait again.
-async fn stop(ctx: &Context, deadline: Instant) -> Result<(), CliError> {
-    let result = stop_or_fail(ctx, deadline).await;
+/// event is recorded. Inside an unattended run, or in a session nobody
+/// attends (`unattended`), it never nudges, and a delivery leaves out the
+/// line about starting the wait again.
+async fn stop(ctx: &Context, unattended: bool, deadline: Instant) -> Result<(), CliError> {
+    let result = stop_or_fail(ctx, unattended, deadline).await;
     if result.is_err() {
         // Nothing was written, so the turn ends here. Record that, best
         // effort, within the 3 s after the pre-write limit (9 s in all), so
@@ -216,7 +219,7 @@ async fn stop(ctx: &Context, deadline: Instant) -> Result<(), CliError> {
     result
 }
 
-async fn stop_or_fail(ctx: &Context, deadline: Instant) -> Result<(), CliError> {
+async fn stop_or_fail(ctx: &Context, unattended: bool, deadline: Instant) -> Result<(), CliError> {
     // Read before claiming, so the delivery knows whether a run is open.
     // If the read fails, deliver anyway, as if a run were open: no wait
     // line and no nudge, which is safe either way.
@@ -224,13 +227,13 @@ async fn stop_or_fail(ctx: &Context, deadline: Instant) -> Result<(), CliError> 
         Ok(status) => (Some(status), None),
         Err(e) => (None, Some(e)),
     };
-    let in_run = status.as_ref().is_none_or(run_open);
+    let no_wait = unattended || status.as_ref().is_none_or(run_open);
     let delivered = async {
         if let Err(e) = ctx.record("stop_delivered", None).await {
             warn(&e.report());
         }
     };
-    let tail = (!in_run).then_some(RESTART_WAIT_LINE);
+    let tail = (!no_wait).then_some(RESTART_WAIT_LINE);
     let delivery = deliver(ctx, HookName::Stop, tail, deadline, delivered).await;
     // Reported only when the hook goes on, so a failing hook still writes
     // one line to stderr.
@@ -242,7 +245,7 @@ async fn stop_or_fail(ctx: &Context, deadline: Instant) -> Result<(), CliError> 
     }
     let nudge = within(deadline, async {
         // The read before the claim is the first check.
-        if !status.as_ref().is_some_and(needs_wait) {
+        if unattended || !status.as_ref().is_some_and(needs_wait) {
             return Ok(false);
         }
         // No test pins this re-read: a `wait` that connects within these

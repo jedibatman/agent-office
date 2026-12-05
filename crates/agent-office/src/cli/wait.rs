@@ -19,7 +19,7 @@ use tokio::time::Instant;
 
 use super::answer::held;
 use super::client::{Client, Events};
-use super::{CliError, SessionArg, emit};
+use super::{CliError, SessionArg, emit, unattended};
 
 /// How long to keep trying to reconnect after the stream drops.
 pub const RECONNECT_WINDOW: Duration = Duration::from_secs(30);
@@ -28,7 +28,8 @@ const MAX_PAUSE: Duration = Duration::from_secs(1);
 
 #[derive(Args)]
 pub struct WaitArgs {
-    /// Give up after this many seconds; without it, wait forever.
+    /// Give up after this many seconds; without it, wait forever (refused
+    /// without it when CLAUDE_CODE_SESSION_ATTENDED is 0, as in `claude -p`).
     #[arg(long, value_name = "SECS")]
     timeout: Option<u64>,
     #[command(flatten)]
@@ -37,6 +38,16 @@ pub struct WaitArgs {
 
 pub async fn run(args: WaitArgs, client: &Client) -> Result<(), CliError> {
     let session = args.session.resolve()?;
+    // In a session nobody attends, a wait with no end would keep it
+    // running for good; a bounded one is still allowed.
+    if args.timeout.is_none() && unattended() {
+        return Err(CliError::Refused(json!({
+            "code": "unattended",
+            "detail": "nobody attends this session (claude -p), so a background wait would \
+                keep it running for good. Don't start one, with or without --timeout: run \
+                agent-office take for held answers, act on them, then end your turn.",
+        })));
+    }
     // The held count last read on a live connection; `None` before the
     // first read and while reconnecting, when no count is current.
     let current = Cell::new(None);
