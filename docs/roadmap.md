@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-Six milestones, M0–M5, plus a UX milestone between M4 and M5. M0 (wake spike), M1 (core service), M2 (browser UI), M3 (Claude Code plugin) and M4 (unattended reopen, as [`add-unattended-reopen`](../openspec/changes/archive/2026-12-04-add-unattended-reopen/), which supersedes the M4 slice notes below where they differ, notably the per-version confirmation) are done and archived, all as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). The UX milestone is [`add-ux-polish`](../openspec/changes/add-ux-polish/). M5 becomes an OpenSpec change when it starts; its slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the changes replace the earlier build plan.
+Six milestones, M0–M5, plus a UX milestone between M4 and M5. M0 (wake spike), M1 (core service), M2 (browser UI), M3 (Claude Code plugin) and M4 (unattended reopen, as [`add-unattended-reopen`](../openspec/changes/archive/2026-12-04-add-unattended-reopen/), which supersedes the M4 slice notes below where they differ, notably the per-version confirmation) are done and archived, all as OpenSpec changes in [`openspec/changes/`](../openspec/changes/). The UX milestone is done and archived as [`add-ux-polish`](../openspec/changes/archive/2026-12-05-add-ux-polish/). M5 becomes an OpenSpec change when it starts; its slice-level content is kept below until then. The vision is in the [approved design](specs/2026-12-03-agent-office-design.md). This roadmap and the changes replace the earlier build plan.
 
 ## Milestones
 
@@ -13,7 +13,7 @@ Six milestones, M0–M5, plus a UX milestone between M4 and M5. M0 (wake spike),
 | M2 Browser UI | [`add-browser-ui`](../openspec/changes/archive/2026-12-04-add-browser-ui/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M1 |
 | M3 Claude Code plugin | [`add-claude-code-plugin`](../openspec/changes/archive/2026-12-04-add-claude-code-plugin/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M0, M1 |
 | M4 Unattended reopen, Stop and notifications | [`add-unattended-reopen`](../openspec/changes/archive/2026-12-04-add-unattended-reopen/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M0 (S0.6: whether resuming an app-owned session clashes with the app); M1; M2 (the unattended setting is in the UI); M3 (the run's own hooks) |
-| UX polish (between M4 and M5) | [`add-ux-polish`](../openspec/changes/add-ux-polish/) | Implemented on the branch; hands-on check and archive pending | M4 (same API, event, model and web files; schema version 4); page deletion (row delete and Clear Closed build on it) |
+| UX polish (between M4 and M5) | [`add-ux-polish`](../openspec/changes/archive/2026-12-05-add-ux-polish/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M4 (same API, event, model and web files; schema version 4); page deletion (row delete and Clear Closed build on it) |
 | M5 Switch over | `switch-over` | Not yet proposed | M1–M4, UX polish |
 | Page deletion | [`add-page-delete`](../openspec/changes/archive/2026-12-04-add-page-delete/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M1, M2, M3 (same CLI, socket and schema files; the skill it edits) |
 
@@ -122,7 +122,7 @@ Not a numbered milestone: the owner asked on 12/4/2026 that every task clean up 
 
 ## UX Polish (Between M4 and M5)
 
-Asked for by the owner on 12/4/2026 so the M5 side-by-side week is a fair trial. Planned from the gap table in the [It UX reference](reference/it-ux.md). The plan, decisions and acceptance are in [`add-ux-polish`](../openspec/changes/add-ux-polish/). In short: search, sort and a Waiting, Open or Closed filter on a list with richer rows; a Command-K finder; pins; delete from list rows and Clear Closed Pages; an agent-working indicator and a made-by line; short in-app toasts when a page starts waiting; Try Again on read errors; an accessibility check. Nothing an agent does moves the screen.
+Asked for by the owner on 12/4/2026 so the M5 side-by-side week is a fair trial. Planned from the gap table in the [It UX reference](reference/it-ux.md). The plan, decisions and acceptance are in [`add-ux-polish`](../openspec/changes/archive/2026-12-05-add-ux-polish/). In short: search, sort and a Waiting, Open or Closed filter on a list with richer rows; a Command-K finder; pins; delete from list rows and Clear Closed Pages; an agent-working indicator and a made-by line; short in-app toasts when a page starts waiting; Try Again on read errors; an accessibility check. Nothing an agent does moves the screen.
 
 ## M5: Switch Over
 

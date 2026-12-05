@@ -2,7 +2,7 @@
 
 A personal, local tool where coding agents put decisions in front of you as pages in your browser, and your answers flow back to the session that asked, even hours later.
 
-Status: M1 (core service), M2 (browser UI), M3 (Claude Code plugin), page deletion and M4 (unattended reopen, Stop and notifications) done; their specs are in [openspec/specs/](openspec/specs/). The UX polish ([`add-ux-polish`](openspec/changes/add-ux-polish/)) is built; its hands-on check and archive are pending. See the [roadmap](docs/roadmap.md).
+Status: M1 (core service), M2 (browser UI), M3 (Claude Code plugin), page deletion, M4 (unattended reopen, Stop and notifications) and the UX polish ([`add-ux-polish`](openspec/changes/archive/2026-12-05-add-ux-polish/)) done; their specs are in [openspec/specs/](openspec/specs/). See the [roadmap](docs/roadmap.md).
 
 - Design: [docs/specs/2026-12-03-agent-office-design.md](docs/specs/2026-12-03-agent-office-design.md)
 - Reference (how It works, in plain language): [docs/reference/](docs/reference/)
