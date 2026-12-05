@@ -16,4 +16,4 @@ Review tier: T2 (reads a new environment variable that changes behaviour).
 - [x] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` pass.
 - [x] `openspec validate fix-print-mode-wait --strict` passes.
 - [x] End-to-end `claude -p` check before and after the fix, recorded in `design.md`.
-- [ ] Archive on the branch: `openspec archive fix-print-mode-wait --yes`, then `openspec validate --all --strict` passes.
+- [x] Archive on the branch: `openspec archive fix-print-mode-wait --yes`, then `openspec validate --all --strict` passes.
