@@ -492,6 +492,7 @@ impl Store {
                               WHERE a.page_id = p.id AND a.version = p.current_version
                                 AND a.kind = 'answer' AND a.made_by_person = 1
                                 AND a.status <> 'set_aside')",
+            [],
         )
     }
 
