@@ -128,9 +128,15 @@ fn publish_prints_version() {
         .get_output()
         .stdout
         .clone();
+    let port = port(&svc);
     assert_eq!(
         one_line(&out),
-        json!({"id": "p1", "version": 1, "took_over_from": null})
+        json!({
+            "id": "p1",
+            "version": 1,
+            "took_over_from": null,
+            "url": format!("http://127.0.0.1:{port}/pages/p1"),
+        })
     );
     let page = svc.get("/pages/p1").body;
     assert_eq!(page["session"], SESSION);
@@ -149,6 +155,61 @@ fn publish_prints_version() {
         svc.tmp().canonicalize().unwrap()
     );
     assert_eq!(Path::new(&config_dir), svc.tmp().join("config"));
+}
+
+#[test]
+fn publish_prints_page_url() {
+    let svc = Service::start();
+    let out = cli(&svc)
+        .args([
+            "publish", "--id", "p1", "--type", "options", "--title", "Pick", "--data", "-",
+        ])
+        .write_stdin(options_data().to_string())
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let url = one_line(&out)["url"].as_str().unwrap().to_owned();
+    assert_eq!(url, format!("http://127.0.0.1:{}/pages/p1", port(&svc)));
+    assert!(!url.contains("#pair="), "{url}");
+}
+
+#[test]
+fn publish_url_is_null_without_service_json() {
+    let svc = Service::start();
+    std::fs::remove_file(agent_office::paths::service_json_path(&svc.home)).unwrap();
+    let out = cli(&svc)
+        .args([
+            "publish", "--id", "p1", "--type", "options", "--title", "Pick", "--data", "-",
+        ])
+        .write_stdin(options_data().to_string())
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(
+        one_line(&out),
+        json!({"id": "p1", "version": 1, "took_over_from": null, "url": null})
+    );
+    let page = svc.get("/pages/p1");
+    assert_eq!(page.status, 200);
+    assert_eq!(page.body["title"], "Pick");
+    // A malformed file is the same.
+    std::fs::write(agent_office::paths::service_json_path(&svc.home), "{").unwrap();
+    let out = cli(&svc)
+        .args([
+            "publish", "--id", "p2", "--type", "options", "--title", "Pick", "--data", "-",
+        ])
+        .write_stdin(options_data().to_string())
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(one_line(&out)["url"], Value::Null);
+    assert_eq!(svc.get("/pages/p2").status, 200);
 }
 
 #[test]
@@ -1547,4 +1608,52 @@ fn publish_help_says_a_plain_publish_withdraws_the_request() {
         help.contains("; a publish without it withdraws the request"),
         "{help}"
     );
+}
+
+// ---- the plugin skill's examples ----
+
+/// Every page example in the plugin's skill publishes as written, and the
+/// checks and work pages keep the example state.
+#[test]
+fn plugin_skill_examples_publish() {
+    let dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin/skills/agent-office/examples");
+    let svc = Service::start();
+    for page_type in ["options", "decisions", "plan", "draft", "checks", "work"] {
+        let id = format!("ex-{page_type}");
+        let data = dir.join(format!("{page_type}.data.json"));
+        let state = dir.join(format!("{page_type}.state.json"));
+        let mut args = vec![
+            "publish".to_owned(),
+            "--id".into(),
+            id.clone(),
+            "--type".into(),
+            page_type.into(),
+            "--title".into(),
+            "Example".into(),
+            "--data".into(),
+            data.to_string_lossy().into(),
+        ];
+        let has_state = matches!(page_type, "checks" | "work");
+        if has_state {
+            args.extend(["--state".into(), state.to_string_lossy().into()]);
+        }
+        let out = cli(&svc)
+            .args(&args)
+            .assert()
+            .code(0)
+            .get_output()
+            .stdout
+            .clone();
+        assert_eq!(one_line(&out)["version"], 1, "{page_type}");
+        if has_state {
+            let want: Value =
+                serde_json::from_str(&std::fs::read_to_string(&state).unwrap()).unwrap();
+            assert_eq!(
+                svc.get(&format!("/pages/{id}")).body["state"],
+                want,
+                "{page_type}"
+            );
+        }
+    }
 }

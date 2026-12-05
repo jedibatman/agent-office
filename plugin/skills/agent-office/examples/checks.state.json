@@ -1,0 +1,11 @@
+{
+  "status": "Running the checks against `main`.",
+  "updated": "2026-12-05T16:10:00Z",
+  "order": ["build", "deploy", "request", "report"],
+  "steps": {
+    "build": { "name": "Build Passed", "state": "pass", "detail": "Built from the merge commit." },
+    "deploy": { "name": "Deployed to Staging", "state": "pass" },
+    "request": { "name": "Export Endpoint Returns 200", "state": "running", "detail": "Waiting for the job's first run." },
+    "report": { "name": "Weekly Report Check", "state": "skipped", "detail": "Waived by the owner." }
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "summary": "Approving the PR description pushes `feat/export-sampling` and opens a pull request into `main`. Approving the chat message approves its wording only; the question below says whether to post it.",
+  "item": { "name": "Export sampling", "url": "https://example.com/issues/39" },
+  "drafts": [
+    {
+      "id": "pr",
+      "target": "PR Description",
+      "name": "Sample One Export in Ten",
+      "limit": 4000,
+      "markdown": true,
+      "text": "## Summary\n\nKeeps one export in ten instead of every export.\n\n## Before Merge\n\n- None\n\n## After Merge\n\n- Read back the job settings in staging"
+    },
+    {
+      "id": "chat",
+      "target": "Team Chat",
+      "name": "Heads-Up to the Team",
+      "text": "Heads up: from today's merge the export job keeps one export in ten. Say if that breaks a report you use.",
+      "why": "Posted only if you pick that below."
+    }
+  ],
+  "questions": [
+    {
+      "id": "pr-mode",
+      "title": "Open the Pull Request As",
+      "options": [
+        { "id": "ready", "name": "Ready for Review", "recommended": true },
+        { "id": "draft", "name": "Draft" }
+      ]
+    },
+    {
+      "id": "chat",
+      "title": "Team Chat Message",
+      "options": [
+        { "id": "post", "name": "Post It for Me" },
+        { "id": "self", "name": "I'll Post It Myself", "recommended": true }
+      ]
+    }
+  ]
+}

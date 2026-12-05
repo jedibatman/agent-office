@@ -1,0 +1,17 @@
+{
+  "summary": "Three steps with two decisions inside them. The plan was reviewed with no further material findings.",
+  "item": { "name": "Sign-in for the admin pages", "url": "https://example.com/issues/40" },
+  "sections": [
+    { "heading": "1. Gate the Admin Pages", "body": "Add the sign-in check in front of the admin pages only.\n\n- Public pages stay open\n- The API is left for later", "questions": ["gate"] },
+    { "heading": "2. Read Back", "body": "Show that a signed-out request gets **302** and a signed-in one gets **200**." },
+    { "heading": "3. Production", "body": "Repeat in production after a quiet period in staging.", "questions": ["soak"] }
+  ],
+  "questions": [
+    { "id": "gate", "title": "Where the Check Runs", "options": [
+      { "id": "proxy", "name": "In the Proxy", "recommended": true, "pros": ["One place"], "cons": ["Health checks need an exception"] },
+      { "id": "app", "name": "In Each Page", "pros": ["Fine-grained"], "cons": ["Six pages to change"] } ] },
+    { "id": "soak", "title": "Time in Staging First", "options": [
+      { "id": "1d", "name": "One Day", "recommended": true },
+      { "id": "3d", "name": "Three Days" } ] }
+  ]
+}

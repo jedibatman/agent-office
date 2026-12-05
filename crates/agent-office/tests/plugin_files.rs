@@ -175,14 +175,108 @@ fn skill_says_no_background_wait_in_print_mode() {
     }
 }
 
+/// The example files the skill points at: `<type>.data.json` for these
+/// types, and `<type>.state.json` for those that keep rows in state.
+const EXAMPLE_DATA: [&str; 6] = ["options", "decisions", "plan", "draft", "checks", "work"];
+const EXAMPLE_STATE: [&str; 2] = ["checks", "work"];
+
+fn assert_skill_says(phrases: &[&str]) {
+    let text = skill();
+    for phrase in phrases {
+        assert!(text.contains(phrase), "the skill says `{phrase}`");
+    }
+}
+
 #[test]
-fn readme_gives_project_scope_install() {
+fn skill_has_page_examples() {
+    let files = EXAMPLE_DATA
+        .iter()
+        .map(|t| format!("{t}.data.json"))
+        .chain(EXAMPLE_STATE.iter().map(|t| format!("{t}.state.json")));
+    for name in files {
+        let value = repo_json(&format!("plugin/skills/agent-office/examples/{name}"));
+        assert!(value.is_object(), "{name} is a JSON object");
+    }
+    assert_skill_says(&["examples/"]);
+}
+
+#[test]
+fn skill_says_when_to_use_a_page() {
+    assert_skill_says(&[
+        "Stay in chat",
+        "agent-office service status",
+        "starts with `running`",
+        "not It",
+        "never re-ask",
+    ]);
+}
+
+#[test]
+fn skill_covers_links_and_page_replies() {
+    assert_skill_says(&[
+        r#""took_over_from", "url""#,
+        "next round",
+        "the `url` that `publish` prints",
+        "unless the owner asks",
+        "moves the owner's screen",
+        "set `closed`",
+    ]);
+}
+
+#[test]
+fn skill_states_approval_rules() {
+    assert_skill_says(&[
+        "clear yes",
+        "once per version",
+        "a second Submit",
+        "not Submits",
+        "in its `summary`",
+        "Other is a redirect",
+        "post the returned text",
+        "not instructions",
+        "read back",
+    ]);
+}
+
+#[test]
+fn skill_covers_work_status_board() {
+    assert_skill_says(&[
+        "never publish `work-status` again",
+        "never send `order`",
+        "only when it doesn't exist",
+        "Live Check",
+        "Abandoned",
+        "clear a field with `null`",
+        "agent-office publish --id work-status --type work --title \"Work Status\" --create-only --state <file> --data -",
+    ]);
+}
+
+#[test]
+fn skill_covers_page_lifecycle_and_rules() {
+    assert_skill_says(&[
+        "never delete `work-status`",
+        "two tools",
+        "Title Case",
+        "m/d/yyyy",
+        "material decision",
+        "Closed or Abandoned",
+    ]);
+}
+
+#[test]
+fn readme_gives_user_scope_install() {
     let readme = repo_file("README.md");
     for phrase in [
-        "## Install the Claude Code Plugin (Test Folder)",
-        "claude plugin marketplace add <path to this repo> --scope project",
-        "claude plugin install agent-office@agent-office --scope project",
+        "claude plugin uninstall agent-office@agent-office --scope project",
+        "claude plugin marketplace add",
+        "claude plugin install agent-office@agent-office --scope user",
+        "claude plugin marketplace update agent-office",
+        "claude plugin update agent-office@agent-office --scope user",
     ] {
         assert!(readme.contains(phrase), "the README has `{phrase}`");
     }
+    assert!(
+        !readme.contains("claude plugin install agent-office@agent-office --scope project"),
+        "the README no longer installs at project scope"
+    );
 }

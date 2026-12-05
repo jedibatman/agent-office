@@ -48,11 +48,11 @@ Every command SHALL write JSON lines with snake_case fields on stdout and exit 0
 - **THEN** it exits 2 and lists the valid types
 
 ### Requirement: Publish Command
-`agent-office publish --id <id> --type <type> --title <t> --data <file|-> [--state <file>] [--create-only] [--request-unattended]` SHALL publish the page and print `{"id", "version", "took_over_from"}`. `--request-unattended` SHALL request unattended reopen for the published version only; a publish without it SHALL clear any earlier request.
+`agent-office publish --id <id> --type <type> --title <t> --data <file|-> [--state <file>] [--create-only] [--request-unattended]` SHALL publish the page and print `{"id", "version", "took_over_from", "url"}` (see Publish Prints the Page Link). `--request-unattended` SHALL request unattended reopen for the published version only; a publish without it SHALL clear any earlier request.
 
 #### Scenario: Prints the version (`publish_prints_version`)
 - **WHEN** an agent publishes a new page
-- **THEN** it prints the id, version 1 and `took_over_from`
+- **THEN** it prints the id, version 1, `took_over_from` and `url`
 
 #### Scenario: Unattended request is recorded (`publish_request_unattended_records_requested_version`)
 - **WHEN** an agent publishes with `--request-unattended`
@@ -217,3 +217,14 @@ When `CLAUDE_CODE_SESSION_ATTENDED` is exactly `0` (a session nobody attends, su
 #### Scenario: A timed wait still runs (`wait_with_timeout_still_waits_when_unattended`)
 - **WHEN** `CLAUDE_CODE_SESSION_ATTENDED` is `0` and `wait --timeout 1` runs
 - **THEN** it times out as usual, printing `{"held": 0, "timed_out": true}`
+
+### Requirement: Publish Prints the Page Link
+`publish`'s `url` SHALL be `http://127.0.0.1:<port>/pages/<id>`, with the port read from `service.json` after the service accepted the publish. If that file can't be read or parsed, `url` SHALL be `null` and the command SHALL still exit 0. It SHALL never hold a pairing code.
+
+#### Scenario: Page link (`publish_prints_page_url`)
+- **WHEN** an agent publishes page `p1` while the service listens on port P
+- **THEN** `url` is `http://127.0.0.1:P/pages/p1` and contains no `#pair=`
+
+#### Scenario: No service file (`publish_url_is_null_without_service_json`)
+- **WHEN** `service.json` is removed while the service runs and an agent publishes
+- **THEN** the page is published, `url` is `null`, and the command exits 0

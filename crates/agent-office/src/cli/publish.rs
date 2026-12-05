@@ -1,4 +1,7 @@
-//! `agent-office publish`: publish a page, or a new version of one.
+//! `agent-office publish`: publish a page, or a new version of one, and
+//! print its link.
+
+use std::path::Path;
 
 use ao_core::model::PageType;
 use clap::Args;
@@ -6,7 +9,7 @@ use clap::builder::{PossibleValuesParser, TypedValueParser};
 use serde_json::json;
 
 use super::client::Client;
-use super::{CliError, SessionArg, config_dir, emit, folder, read_json};
+use super::{CliError, SessionArg, config_dir, emit, folder, read_json, service_port};
 
 #[derive(Args)]
 pub struct PublishArgs {
@@ -41,7 +44,7 @@ pub fn page_type_parser() -> impl TypedValueParser<Value = PageType> {
         .map(|s| s.parse::<PageType>().expect("a listed page type parses"))
 }
 
-pub async fn run(args: PublishArgs, client: &Client) -> Result<(), CliError> {
+pub async fn run(args: PublishArgs, client: &Client, home: &Path) -> Result<(), CliError> {
     let session = args.session.resolve()?;
     let folder = folder()?;
     let config_dir = config_dir()?;
@@ -71,9 +74,16 @@ pub async fn run(args: PublishArgs, client: &Client) -> Result<(), CliError> {
         body["state"] = state;
     }
     let reply = client.post("/pages", &body).await?;
+    // Read only now that the service has answered. The page exists by
+    // then, so an unreadable `service.json` gives no link rather than a
+    // failure that would invite a second publish. Never a pairing code.
+    let url = service_port(home)
+        .ok()
+        .map(|port| format!("http://127.0.0.1:{port}/pages/{}", args.id));
     emit(&json!({
         "id": reply["id"],
         "version": reply["version"],
         "took_over_from": reply["took_over_from"],
+        "url": url,
     }))
 }

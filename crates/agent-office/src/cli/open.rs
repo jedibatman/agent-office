@@ -17,8 +17,7 @@ use clap::Args;
 use serde_json::json;
 
 use super::client::Client;
-use super::{CliError, emit};
-use crate::paths::{self, ServiceInfo};
+use super::{CliError, emit, service_port};
 
 /// The launcher: AppleScript's `open location` opens a URL in the default
 /// browser.
@@ -50,6 +49,7 @@ pub async fn run(args: OpenArgs, client: &Client, home: &Path) -> Result<(), Cli
             "invalid page id: use 1 to 64 of a-z, 0-9 and '-'".into(),
         ));
     }
+    // Without the port the service can't be reached in a browser: exit 4.
     let port = service_port(home)?;
     let reply = client.post("/pair-codes", &json!({})).await?;
     let code = reply["code"]
@@ -82,16 +82,6 @@ fn is_safe_url(url: &str) -> bool {
         && url
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b":/.#=_-".contains(&b))
-}
-
-/// The bound port, from `service.json`. Without it the service can't be
-/// reached in a browser, so a missing or unreadable file is exit 4.
-fn service_port(home: &Path) -> Result<u16, CliError> {
-    let bytes = std::fs::read(paths::service_json_path(home))
-        .map_err(|e| CliError::Unreachable(format!("service.json can't be read: {e}")))?;
-    let info: ServiceInfo = serde_json::from_slice(&bytes)
-        .map_err(|_| CliError::Unreachable("service.json is malformed".into()))?;
-    Ok(info.port)
 }
 
 /// `/usr/bin/osascript`, or in debug builds `AGENT_OFFICE_TEST_OPENER` when

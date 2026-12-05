@@ -1,0 +1,28 @@
+{
+  "summary": "The checks passed. Each of these steps writes outside the repo, so each needs your call.",
+  "item": { "name": "Retire the old export job", "url": "https://example.com/issues/41" },
+  "asks": [
+    {
+      "id": "drop-volume",
+      "name": "Delete the Old Export Volume",
+      "kind": "Live Write",
+      "change": "Delete the `export-data` volume in staging.",
+      "reason": "Nothing has mounted it since the merge.",
+      "risk": "Old exports are lost; none have been read this month."
+    },
+    {
+      "id": "evidence",
+      "name": "Post the Check Results on the Issue",
+      "url": "https://example.com/issues/41",
+      "kind": "Issue Comment",
+      "change": "Post the check results as a comment on the issue."
+    },
+    {
+      "id": "split",
+      "name": "Split the Dashboard Clean-Up Into Its Own Issue",
+      "kind": "Issue Write",
+      "change": "Open a new issue for the leftover dashboard panel.",
+      "reason": "Unrelated to this change."
+    }
+  ]
+}
