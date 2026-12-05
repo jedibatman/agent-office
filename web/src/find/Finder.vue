@@ -2,6 +2,8 @@
 import { computed, nextTick, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useNow } from '../agent/indicator'
+import Icon from '../icons/Icon.vue'
+import { PAGE_TYPE_ICONS, pageTypeName } from '../icons/map'
 import type { Listing } from '../live'
 import { ageText } from '../text/age'
 import { focusInOrLost } from '../text/focus'
@@ -186,8 +188,12 @@ defineExpose({ open })
           :aria-disabled="row.gone || undefined"
           @click="row.gone || choose(row.id)"
         >
+          <span class="finder-type"><Icon :name="PAGE_TYPE_ICONS[row.page.page_type]" :label="pageTypeName(row.page.page_type)" /></span>
           <span class="finder-title">{{ row.page.title }}</span>
-          <span v-if="row.waiting" class="tag waiting">Waiting</span>
+          <span class="finder-state">
+            <span v-if="row.waiting" class="tag waiting">Waiting</span>
+            <span v-else-if="row.page.closed" class="tag closed">Closed</span>
+          </span>
           <span class="finder-owner">{{ label(row.page) }}</span>
           <span class="finder-age">{{ ageText(row.page.updated_ms, now) }}</span>
         </li>

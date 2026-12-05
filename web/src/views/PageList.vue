@@ -3,6 +3,7 @@ import { computed, nextTick, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ClearClosed, { type ClearResult } from '../list/ClearClosed.vue'
 import HeldList, { type HeldSection } from '../list/HeldList.vue'
+import ListSkeleton from '../list/ListSkeleton.vue'
 import ListToolbar from '../list/ListToolbar.vue'
 import { parseQuery, toQuery } from '../list/model'
 import { useListing } from '../live'
@@ -55,7 +56,7 @@ function clearSearch(): void {
 
 <template>
   <h1 ref="heading" class="sr-only" tabindex="-1">Pages</h1>
-  <p v-if="!listing" class="muted">Loading…</p>
+  <ListSkeleton v-if="!listing" />
   <template v-else>
     <ListToolbar ref="toolbar" :query="query" :can-clear="canClear && !clearSending" @clear="openClear" />
     <ClearClosed ref="clear" :listing="listing" @done="cleared" @sending="clearSending = $event" />

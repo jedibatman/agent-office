@@ -140,7 +140,7 @@ test('message_box_sends_message_answer', async ({ page }) => {
   await publish(svc, 'closed', 'options', 'Closed Page', OPTIONS)
   await patchState(svc, 'closed', { closed: true })
   await page.goto(`${svc.origin}/pages/closed`)
-  await expect(page.getByText('Closed', { exact: true })).toBeVisible()
+  await expect(page.getByRole('main').getByText('Closed', { exact: true })).toBeVisible()
   await messageBox(page).fill('One more thing')
   await sendButton(page).click()
   await expect(sent(page).filter({ hasText: 'One more thing' })).toHaveCount(1)

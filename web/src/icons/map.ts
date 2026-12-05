@@ -78,3 +78,8 @@ export const PAGE_TYPE_ICONS: Readonly<Record<PageType, IconName>> = {
   work: 'work',
   report: 'report',
 }
+
+/** A page type's icon name for assistive technology and its tooltip: "Plan page". */
+export function pageTypeName(type: PageType): string {
+  return `${type.charAt(0).toUpperCase()}${type.slice(1)} page`
+}

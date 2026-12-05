@@ -419,7 +419,6 @@ textarea {
   color: var(--ao-on-waiting);
 }
 
-.tag.pinned,
 .tag.unattended {
   border-color: var(--ao-primary);
   color: var(--ao-primary);
@@ -996,54 +995,78 @@ fieldset:disabled .choice {
   min-height: 26px;
 }
 
-.rows {
-  list-style: none;
-  margin: 0;
-  padding: 0;
+/*
+ * The list table (DESIGN.md, List Table and Rows): an ARIA table laid out
+ * with CSS grid. The heading row and every row share one column template
+ * (type, page, repo, state, agent, age, pin, delete), so each field starts
+ * at the same pixel on every row. Nothing here clips with `overflow`
+ * except the title and repo text, so tooltips below a cell show whole.
+ */
+.list-table {
   border: 1px solid var(--ao-line);
   border-radius: var(--ao-rounded-md);
   background: var(--ao-surface);
 }
 
-.rows > li {
-  border-bottom: 1px solid var(--ao-line);
-}
-
-.rows > li:first-child {
-  border-radius: var(--ao-rounded-md) var(--ao-rounded-md) 0 0;
-}
-
-.rows > li:last-child {
-  border-bottom: 0;
-  border-radius: 0 0 var(--ao-rounded-md) var(--ao-rounded-md);
-}
-
-.rows > li:only-child {
-  border-radius: var(--ao-rounded-md);
-}
-
-/*
- * Fixed widths on the right (type, owner, agent, age, actions) keep each
- * field in one column on every row; the title, the state pill and Pinned
- * share the rest.
- */
-.row {
-  display: flex;
+.row-head,
+.row,
+.skeleton-row {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) 9rem 5.75rem 1.75rem 4.5rem 2rem 2rem;
+  column-gap: var(--ao-spacing-md);
   align-items: center;
-  gap: var(--ao-spacing-md);
   box-sizing: border-box;
-  min-width: 0;
-  min-height: 2.5rem;
-  padding: var(--ao-spacing-xs) var(--ao-spacing-sm) var(--ao-spacing-xs) var(--ao-spacing-md);
+  padding: 0 var(--ao-spacing-sm) 0 var(--ao-spacing-md);
+}
+
+.row-head {
+  min-height: 2rem;
+  border-bottom: 1px solid var(--ao-line);
+  color: var(--ao-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
   white-space: nowrap;
+}
+
+/* The word is wider than the dot's column: centred, it spills evenly into the gaps. */
+.row-head .col-agent {
+  display: flex;
+  justify-content: center;
+}
+
+.row-head .col-age {
+  text-align: right;
+}
+
+.row-head .col-actions {
+  grid-column: span 2;
+}
+
+.row,
+.skeleton-row {
+  min-height: 2.5rem;
+  border-bottom: 1px solid var(--ao-line);
+  background: var(--ao-surface);
+  white-space: nowrap;
+}
+
+.row {
   transition: background-color var(--ao-motion-fast);
 }
 
-.row:nth-child(even of .row) {
+.list-body > :last-child {
+  border-bottom: 0;
+  border-radius: 0 0 calc(var(--ao-rounded-md) - 1px) calc(var(--ao-rounded-md) - 1px);
+}
+
+.list-body > :nth-child(even) {
   background: var(--ao-stripe);
 }
 
-.row:hover {
+.list-body > .row:hover {
   background: var(--ao-stripe-hover);
 }
 
@@ -1051,9 +1074,32 @@ fieldset:disabled .choice {
   box-shadow: inset 3px 0 0 var(--ao-waiting);
 }
 
+.row > [role='cell'] {
+  min-width: 0;
+}
+
+/* Icon cells fill the row's height, so the whole cell answers the pointer. */
+.row-type,
+.row-agent,
+.row-pin,
+.row-delete {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+}
+
+.row-type .icon {
+  color: var(--ao-muted);
+}
+
+.row-page {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+}
+
 .row-title {
-  flex: 1 1 auto;
-  order: -3;
   min-width: 0;
   overflow: hidden;
   color: var(--ao-ink);
@@ -1061,65 +1107,38 @@ fieldset:disabled .choice {
   text-overflow: ellipsis;
 }
 
-.row .tag.waiting,
-.row .tag.closed {
-  order: -2;
-}
-
-.row .tag.pinned {
-  order: -1;
-}
-
-.row > :not(.row-title) {
+.row-problem {
   flex: none;
-}
-
-.row > .tag:not(.waiting, .closed, .pinned) {
-  justify-content: center;
-  width: 6rem;
+  font-size: 13px;
 }
 
 .row-owner,
 .row-age {
+  overflow: hidden;
   color: var(--ao-muted);
   font-size: 13px;
   line-height: 18px;
-}
-
-.row-owner {
-  width: 7rem;
-  overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.row-agent {
-  display: inline-flex;
-  align-items: center;
-  min-width: 5.5rem;
-}
-
 .row-age {
-  width: 4.5rem;
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
 
-.row-actions {
+.row-state {
   display: flex;
-  gap: var(--ao-spacing-xs);
+  align-items: center;
 }
 
-.row-actions button {
-  min-height: 26px;
-  padding: 0 var(--ao-spacing-sm);
+/* Pressed, the pin fills with `primary`. */
+.row-pin [aria-pressed='true'] {
+  border-color: var(--ao-primary);
+  color: var(--ao-primary);
 }
 
-.row-actions [data-role='pin'] {
-  min-width: 3.75rem;
-}
-
-.row-problem {
-  font-size: 13px;
+.row-pin [aria-pressed='true'] .icon {
+  fill: var(--ao-primary);
 }
 
 .row.gone {
@@ -1128,6 +1147,53 @@ fieldset:disabled .choice {
 
 .row.gone .row-title {
   text-decoration: line-through;
+}
+
+/* Skeleton rows: blocks in the title, repo and age columns, shimmering gently. */
+.skeleton-block {
+  display: block;
+  height: 10px;
+  border-radius: var(--ao-rounded-sm);
+  background: var(--ao-stripe);
+  animation: ao-shimmer 1.4s ease-in-out infinite;
+}
+
+.list-body > :nth-child(even) .skeleton-block {
+  background: var(--ao-line);
+}
+
+.skeleton-type {
+  width: 16px;
+  height: 16px;
+  justify-self: center;
+}
+
+.skeleton-title {
+  width: 60%;
+}
+
+.skeleton-row:nth-child(3n + 2) .skeleton-title {
+  width: 42%;
+}
+
+.skeleton-row:nth-child(3n) .skeleton-title {
+  width: 74%;
+}
+
+.skeleton-repo {
+  width: 5rem;
+}
+
+.skeleton-age {
+  grid-column: 6;
+  width: 3rem;
+  justify-self: end;
+}
+
+@keyframes ao-shimmer {
+  50% {
+    opacity: 0.55;
+  }
 }
 
 .clear-list {
@@ -1174,10 +1240,12 @@ fieldset:disabled .choice {
   padding: 0;
 }
 
+/* The list's type, title, state and age columns, without the actions. */
 .finder-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) 5.75rem 7rem 4.5rem;
   align-items: center;
-  gap: var(--ao-spacing-sm);
+  column-gap: var(--ao-spacing-sm);
   padding: var(--ao-spacing-sm);
   border-left: 3px solid transparent;
   border-radius: var(--ao-rounded-sm);
@@ -1205,8 +1273,17 @@ fieldset:disabled .choice {
   text-decoration: line-through;
 }
 
+.finder-type {
+  display: flex;
+  justify-content: center;
+  color: var(--ao-muted);
+}
+
+.finder-state {
+  display: flex;
+}
+
 .finder-title {
-  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   font-weight: 560;
@@ -1222,7 +1299,13 @@ fieldset:disabled .choice {
   line-height: 18px;
 }
 
+.finder-owner {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .finder-age {
+  text-align: right;
   font-variant-numeric: tabular-nums;
 }
 

@@ -35,6 +35,15 @@ const LIST_RULES = ['page-has-heading-one']
  * finding, or any finding of a rule in `rules`, naming each one.
  */
 async function check(page: Page, screen: string, rules: string[] = []): Promise<void> {
+  // Let opening animations (a dialog's fade-in) finish first: mid-fade, axe reads faint colours.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  )
   const { violations } = await new AxeBuilder({ page }).analyze()
   const found = violations
     .filter((v) => v.impact === 'serious' || v.impact === 'critical' || rules.includes(v.id))
@@ -66,7 +75,7 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
     for (const t of ['Pick A Database', 'Build Checks', 'Old Question', 'Kept Checks']) {
       await expect(allSection(page).getByRole('link', { name: t, exact: true })).toBeVisible()
     }
-    await expect(allSection(page).getByText('Pinned', { exact: true })).toBeVisible()
+    await expect(allSection(page).getByRole('button', { name: 'Pin Kept Checks', exact: true })).toHaveAttribute('aria-pressed', 'true')
     await check(page, at('the page list'), LIST_RULES)
 
     // A toast, held by the pointer while axe reads it.
@@ -143,7 +152,7 @@ test('row_actions_and_finder_work_from_keyboard', async ({ page }) => {
   await publish(svc, 'shut', 'options', 'Old Question', OPTIONS)
   await patchState(svc, 'shut', { closed: true })
   await pair(page, svc, '/')
-  const rows = allSection(page).locator('li.row')
+  const rows = allSection(page).locator('.row')
   await expect(rows).toHaveCount(3)
   const row = rows.filter({ hasText: 'First Checks' })
 
@@ -160,11 +169,12 @@ test('row_actions_and_finder_work_from_keyboard', async ({ page }) => {
   await expect(clearButton).toBeFocused()
 
   // Tab to the row's Pin and press Enter: the page is pinned, focus stays on the button.
-  await tabTo(page, row.getByRole('button', { name: 'Pin First Checks', exact: true }))
+  const pinButton = row.getByRole('button', { name: 'Pin First Checks', exact: true })
+  await tabTo(page, pinButton)
+  await expect(pinButton).toHaveAttribute('aria-pressed', 'false')
   await page.keyboard.press('Enter')
-  const unpin = row.getByRole('button', { name: 'Unpin First Checks', exact: true })
-  await expect(unpin).toBeFocused()
-  await expect(row.getByText('Pinned', { exact: true })).toBeVisible()
+  await expect(pinButton).toHaveAttribute('aria-pressed', 'true')
+  await expect(pinButton).toBeFocused()
   expect(await focusMark(page)).toBe('ok')
 
   // Tab to its Delete and press Enter: the confirm step opens with focus; Escape closes it, focus back on Delete.

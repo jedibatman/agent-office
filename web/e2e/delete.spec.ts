@@ -156,7 +156,7 @@ test('delete_work_page_confirm_names_shared_rows', async ({ page }) => {
   await expect(page).toHaveURL(`${svc.origin}/`)
   await expect(listed(page, 'Plain Page').first()).toBeVisible()
   // The pointer may rest on the list, which then greys the row in place: no live row is left.
-  await expect(main(page).locator('li.row:not(.gone)').filter({ hasText: 'Shared Work' })).toHaveCount(0)
+  await expect(main(page).locator('.row:not(.gone)').filter({ hasText: 'Shared Work' })).toHaveCount(0)
 })
 
 test('delete_disabled_while_answer_claimed', async ({ page }) => {

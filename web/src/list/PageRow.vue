@@ -4,15 +4,21 @@ import { RouterLink } from 'vue-router'
 import AgentDot from '../agent/AgentDot.vue'
 import { useNow } from '../agent/indicator'
 import { ApiError, api } from '../api'
+import Icon from '../icons/Icon.vue'
+import Tip from '../icons/Tip.vue'
+import { PAGE_TYPE_ICONS, pageTypeName } from '../icons/map'
 import { ageText } from '../text/age'
 import type { OwnerStatus, PageSummary, PinReply } from '../types'
 
-// One page in a list, one line high: its title (cut short on screen, whole
-// for assistive technology), type, Waiting or Closed, owner, agent, age and
-// Pinned, with Pin (or Unpin) and Delete. A `gone` row's page was deleted
-// while the list was held: it is greyed and can't be used. It turns inert
-// only once focus is outside it, since making a focused row inert would
-// drop focus to the page body.
+// One page in a list table, one line high, a cell per column (design.md
+// D6): the type as a named icon, the title (cut short on screen, whole for
+// assistive technology), owner, Waiting or Closed, the agent as a named
+// dot, age, a Pin toggle whose pressed state says pinned, and Delete. Each
+// icon cell is its tooltip's anchor, so the whole cell answers the pointer
+// and no clipping cell sits around the tip. A `gone` row's page was
+// deleted while the list was held: it is greyed and can't be used. It
+// turns inert only once focus is outside it, since making a focused row
+// inert would drop focus to the page body.
 const props = defineProps<{ page: PageSummary; owner?: OwnerStatus; waiting: boolean; gone: boolean }>()
 const emit = defineEmits<{
   /** Delete was pressed: the list opens the confirm step for this page. */
@@ -25,13 +31,14 @@ const now = useNow()
 const age = computed(() => ageText(props.page.updated_ms, now.value))
 const pinned = computed(() => props.page.pinned_ms !== null)
 const label = computed(() => props.owner?.label ?? props.page.session.slice(0, 8))
+const typeName = computed(() => pageTypeName(props.page.page_type))
 const pinning = ref(false)
 const problem = ref('')
 const focused = ref(false)
 
 function onFocusOut(e: FocusEvent): void {
-  const li = e.currentTarget as HTMLElement
-  if (!(e.relatedTarget instanceof Node && li.contains(e.relatedTarget))) focused.value = false
+  const row = e.currentTarget as HTMLElement
+  if (!(e.relatedTarget instanceof Node && row.contains(e.relatedTarget))) focused.value = false
 }
 
 /** A gone row's link and buttons do nothing while focus keeps it from being inert. */
@@ -60,34 +67,58 @@ async function togglePin(): Promise<void> {
 </script>
 
 <template>
-  <li
+  <div
     class="row"
+    role="row"
     :class="{ gone, waiting }"
     :inert="gone && !focused"
     @focusin="focused = true"
     @focusout="onFocusOut"
     @click.capture="blockIfGone"
   >
-    <RouterLink
-      class="row-title"
-      data-role="link"
-      :to="{ name: 'page', params: { id: page.id } }"
-      :aria-label="page.title"
-      :aria-disabled="gone ? 'true' : undefined"
-    >{{ page.title }}</RouterLink>
-    <span class="tag">{{ page.page_type }}</span>
-    <span v-if="waiting" class="tag waiting">Waiting</span>
-    <span v-else-if="page.closed" class="tag closed">Closed</span>
-    <span class="row-owner" :title="page.session.slice(0, 8)">{{ label }}</span>
-    <span class="row-agent"><AgentDot v-if="owner" :owner="owner" /></span>
-    <span class="row-age">{{ age }}</span>
-    <span v-if="pinned" class="tag pinned">Pinned</span>
-    <span v-if="problem" class="problem row-problem" role="alert">{{ problem }}</span>
-    <span class="row-actions">
-      <button type="button" data-role="pin" :aria-disabled="gone ? 'true' : undefined" :aria-label="`${pinned ? 'Unpin' : 'Pin'} ${page.title}`" @click="togglePin">
-        {{ pinned ? 'Unpin' : 'Pin' }}
-      </button>
-      <button type="button" data-role="delete" :aria-disabled="gone ? 'true' : undefined" :aria-label="`Delete ${page.title}`" @click="emit('delete')">Delete</button>
+    <Tip role="cell" class="row-type" :text="typeName"><Icon :name="PAGE_TYPE_ICONS[page.page_type]" :label="typeName" /></Tip>
+    <span role="cell" class="row-page">
+      <RouterLink
+        class="row-title"
+        data-role="link"
+        :to="{ name: 'page', params: { id: page.id } }"
+        :aria-label="page.title"
+        :aria-disabled="gone ? 'true' : undefined"
+      >{{ page.title }}</RouterLink>
+      <span v-if="problem" class="problem row-problem" role="alert">{{ problem }}</span>
     </span>
-  </li>
+    <span role="cell" class="row-owner" :title="page.session.slice(0, 8)">{{ label }}</span>
+    <span role="cell" class="row-state">
+      <span v-if="waiting" class="tag waiting">Waiting</span>
+      <span v-else-if="page.closed" class="tag closed">Closed</span>
+    </span>
+    <AgentDot v-if="owner" role="cell" class="row-agent" :owner="owner" bare />
+    <span v-else role="cell" class="row-agent"></span>
+    <span role="cell" class="row-age">{{ age }}</span>
+    <Tip role="cell" class="row-pin" text="Pin">
+      <button
+        type="button"
+        class="icon-button"
+        data-role="pin"
+        :aria-pressed="pinned ? 'true' : 'false'"
+        :aria-disabled="gone ? 'true' : undefined"
+        :aria-label="`Pin ${page.title}`"
+        @click="togglePin"
+      >
+        <Icon name="pin" />
+      </button>
+    </Tip>
+    <Tip role="cell" class="row-delete" text="Delete">
+      <button
+        type="button"
+        class="icon-button"
+        data-role="delete"
+        :aria-disabled="gone ? 'true' : undefined"
+        :aria-label="`Delete ${page.title}`"
+        @click="emit('delete')"
+      >
+        <Icon name="delete" />
+      </button>
+    </Tip>
+  </div>
 </template>

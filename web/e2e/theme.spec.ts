@@ -165,7 +165,7 @@ test('reduced_motion_turns_transitions_off', async ({ browser }) => {
   // Without the preference rows do move, so the check below can fail.
   const moved = await openTab(browser, 'light')
   await expect(moved.getByRole('link', { name: 'Plan A', exact: true })).toBeVisible()
-  expect(await css(moved.locator('li.row').first(), 'transition-duration')).not.toBe('0s')
+  expect(await css(moved.locator('.row').first(), 'transition-duration')).not.toBe('0s')
   // So do an open confirm dialog and its backdrop.
   await moved.getByRole('button', { name: 'Delete Plan A', exact: true }).first().click()
   const movedStep = moved.getByRole('alertdialog', { name: 'Delete this page?' })

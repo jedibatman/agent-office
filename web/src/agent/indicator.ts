@@ -27,6 +27,13 @@ export const INDICATOR_WORDS: Readonly<Record<Indicator, string>> = {
   idle: 'Idle',
 }
 
+/** Each state's name where the dot stands alone (a list row's agent cell). */
+export const INDICATOR_NAMES: Readonly<Record<Indicator, string>> = {
+  running: 'Running unattended',
+  working: 'Agent working',
+  idle: 'Agent idle',
+}
+
 /** Whether a busy turn has gone stale at `now`, as the service reads it. */
 function stale(lastHookMs: number | null, now: number): boolean {
   return lastHookMs === null || now - lastHookMs > STALE_TURN_MS

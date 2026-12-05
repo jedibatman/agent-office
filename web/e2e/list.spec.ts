@@ -1,4 +1,7 @@
-import { type Page, type Request, expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { type Locator, type Page, type Request, expect, test } from '@playwright/test'
+import { parse } from 'yaml'
 import {
   SESSION,
   type Service,
@@ -36,7 +39,7 @@ const NOT_REACHED = "an answer hasn't reached its session yet"
 
 const main = (page: Page) => page.getByRole('main')
 const allSection = (page: Page) => main(page).getByRole('region', { name: 'All Pages' })
-const allRows = (page: Page) => allSection(page).locator('li.row')
+const allRows = (page: Page) => allSection(page).locator('.row')
 // By class: an inert (greyed) row is left out of the accessibility tree.
 const allTitles = (page: Page) => allRows(page).locator('.row-title')
 const heldList = (page: Page) => main(page).locator('.held-list')
@@ -45,6 +48,8 @@ const search = (page: Page) => main(page).getByRole('searchbox', { name: 'Search
 const filter = (page: Page) => main(page).getByRole('combobox', { name: 'Filter' })
 const sort = (page: Page) => main(page).getByRole('combobox', { name: 'Sort' })
 const rowButton = (page: Page, name: string) => allSection(page).getByRole('button', { name, exact: true })
+/** Pin toggles in All Pages that are pressed (pinned). */
+const pressedPins = (page: Page) => allSection(page).getByRole('button', { name: /^Pin /, pressed: true })
 const listed = (page: Page, title: string) => main(page).getByRole('link', { name: title, exact: true })
 const query = (page: Page) => Object.fromEntries(new URL(page.url()).searchParams)
 /** A point in the header, outside every list. */
@@ -101,7 +106,9 @@ test('list_row_shows_state_owner_and_age', async ({ page }) => {
   await expect(allTitles(page)).toHaveText(['Pick a Database', 'Shut Plan', long])
   const [first, second, third] = [allRows(page).nth(0), allRows(page).nth(1), allRows(page).nth(2)]
   await expect(first).toContainText('Waiting')
-  await expect(first).toContainText('options')
+  await expect(first.getByRole('img', { name: 'Options page', exact: true })).toBeVisible()
+  await expect(second.getByRole('img', { name: 'Plan page', exact: true })).toBeVisible()
+  await expect(third.getByRole('img', { name: 'Checks page', exact: true })).toBeVisible()
   await expect(first).not.toContainText('Closed')
   await expect(first.getByText('alpha', { exact: true })).toHaveAttribute('title', SESSION.slice(0, 8))
   await expect(first).toContainText('just now')
@@ -129,6 +136,180 @@ test('list_row_shows_state_owner_and_age', async ({ page }) => {
   const title = allSection(page).getByRole('link', { name: long, exact: true })
   await expect(title).toBeVisible()
   expect(await title.evaluate((a) => a.scrollWidth > a.clientWidth)).toBe(true)
+})
+
+const DESIGN_MD = fileURLToPath(new URL('../../DESIGN.md', import.meta.url))
+
+/** A light-mode colour token from DESIGN.md as the browser computes it: `rgb(r, g, b)`. */
+function token(name: string): string {
+  const front = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(DESIGN_MD, 'utf8'))?.[1] ?? ''
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(
+    (parse(front) as { colors: { light: Record<string, string> } }).colors.light[name] ?? '',
+  )
+  if (!hex) throw new Error(`colors.light.${name} is not #RRGGBB`)
+  return `rgb(${hex
+    .slice(1)
+    .map((h) => parseInt(h, 16))
+    .join(', ')})`
+}
+
+const css = (el: Locator, prop: string) => el.evaluate((e, p) => getComputedStyle(e).getPropertyValue(p), prop)
+
+/** Whether the point at the middle of `el` hits `el` itself (or inside it): nothing clips or covers it. */
+const unclipped = (el: Locator) =>
+  el.evaluate((e) => {
+    const r = e.getBoundingClientRect()
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
+    return r.width > 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth && !!hit && e.contains(hit)
+  })
+
+test('list_is_a_table_with_fixed_columns', async ({ page }) => {
+  await hook(svc, 'e2e-short-repo', 'session_start', '/u/repos/x')
+  await hook(svc, 'e2e-long-repo', 'session_start', '/u/repos/a-repository-with-a-very-long-name-indeed')
+  const titles = ['Short', 'A title that is forty characters in all.', `${'A long title that keeps going '.repeat(5).slice(0, 119)}.`]
+  expect(titles.map((t) => t.length)).toEqual([5, 40, 120])
+  await publish(svc, 't120', 'checks', titles[2]!, {}, undefined, 'e2e-long-repo')
+  await closedPage('t40', titles[1]!)
+  await publish(svc, 't5', 'options', titles[0]!, OPTIONS, undefined, 'e2e-short-repo')
+  await pair(page, svc)
+
+  const table = allSection(page).getByRole('table')
+  await expect(table).toBeVisible()
+  for (const name of ['Page', 'Repo', 'State', 'Agent', 'Age']) {
+    await expect(table.getByRole('columnheader', { name, exact: true })).toBeVisible()
+  }
+  await expect(allTitles(page)).toHaveText(titles)
+  await expect(table.getByRole('rowgroup')).toHaveCount(2)
+
+  // Each column starts at the same pixel on every row, the heading row too.
+  const lefts = await table.getByRole('row').evaluateAll((rows) =>
+    rows.map((r) =>
+      Array.from(r.querySelectorAll(':scope > [role="cell"], :scope > [role="columnheader"]')).map((c) =>
+        Math.round(c.getBoundingClientRect().left),
+      ),
+    ),
+  )
+  expect(lefts).toHaveLength(4)
+  const [head, ...body] = lefts
+  expect(body[0]).toHaveLength(8)
+  for (const row of body) expect(row).toEqual(body[0])
+  // The heading row has one Actions heading over the pin and delete columns.
+  expect(head).toEqual(body[0]!.slice(0, 7))
+
+  // One line each: the long title and repo end in an ellipsis on screen.
+  const heights = await allRows(page).evaluateAll((rows) => rows.map((r) => Math.round(r.getBoundingClientRect().height)))
+  expect(new Set(heights).size).toBe(1)
+  const long = allSection(page).getByRole('link', { name: titles[2]!, exact: true })
+  expect(await long.evaluate((a) => a.scrollWidth > a.clientWidth)).toBe(true)
+  const repo = allRows(page).nth(2).getByText('a-repository-with-a-very-long-name-indeed', { exact: true })
+  expect(await repo.evaluate((a) => a.scrollWidth > a.clientWidth)).toBe(true)
+})
+
+test('rows_are_striped_and_waiting_rows_have_an_edge', async ({ page }) => {
+  await closedPage('shut', 'Closed Row')
+  await publish(svc, 'plain', 'checks', 'Plain Row')
+  await publish(svc, 'ask', 'options', 'Waiting Row', OPTIONS)
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Waiting Row', 'Plain Row', 'Closed Row'])
+  await leaveList(page)
+  const [first, second, third] = [allRows(page).nth(0), allRows(page).nth(1), allRows(page).nth(2)]
+
+  await expect.poll(() => css(first, 'background-color')).toBe(token('surface'))
+  await expect.poll(() => css(second, 'background-color')).toBe(token('stripe'))
+  await expect.poll(() => css(third, 'background-color')).toBe(token('surface'))
+  // The heading row reads in `muted`.
+  const heading = allSection(page).getByRole('columnheader', { name: 'Page', exact: true })
+  expect(await css(heading, 'color')).toBe(token('muted'))
+
+  // Hover raises a row to `stripe-hover`.
+  await third.hover()
+  await expect.poll(() => css(third, 'background-color')).toBe(token('stripe-hover'))
+  await second.hover()
+  await expect.poll(() => css(second, 'background-color')).toBe(token('stripe-hover'))
+
+  // The waiting row has a 3 px `waiting` bar on its left edge; the others none.
+  expect(await css(first, 'box-shadow')).toBe(`${token('waiting')} 3px 0px 0px 0px inset`)
+  expect(await css(second, 'box-shadow')).toBe('none')
+  expect(await css(third, 'box-shadow')).toBe('none')
+})
+
+test('pin_is_one_toggle_with_pressed_state', async ({ page }) => {
+  await publish(svc, 'other', 'checks', 'Other Page')
+  await publish(svc, 'target', 'checks', 'Target Page')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Target Page', 'Other Page'])
+  const row = allRows(page).first()
+  const toggle = rowButton(page, 'Pin Target Page')
+  await expect(row.getByRole('button', { name: /pin/i })).toHaveCount(1)
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+  await expect(row.getByRole('button', { name: /pin/i })).toHaveCount(1)
+  await expect(allSection(page).getByRole('button', { name: /^Unpin/ })).toHaveCount(0)
+  await expect(allSection(page).getByText('Pinned', { exact: true })).toHaveCount(0)
+  // Pressed, the pin's icon is filled with `primary`.
+  await expect.poll(() => css(toggle.locator('svg'), 'fill')).toBe(token('primary'))
+
+  // Pressed again, it unpins.
+  await toggle.click()
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+  await expect.poll(() => css(toggle.locator('svg'), 'fill')).toBe('none')
+})
+
+test('icon_cells_have_names_and_tooltips', async ({ page }) => {
+  await publishFixture(svc, 'plan', fixture('plan'), 'The Plan')
+  await hook(svc, SESSION, 'user_prompt_submit')
+  await pair(page, svc)
+  const row = allRows(page).first()
+  const type = row.getByRole('cell').filter({ has: page.getByRole('img', { name: 'Plan page', exact: true }) })
+  const agent = row.getByRole('cell').filter({ has: page.getByRole('img', { name: 'Agent working', exact: true }) })
+  await expect(type).toHaveCount(1)
+  await expect(agent).toHaveCount(1)
+  const tips = row.locator('.tip')
+  await expect(tips).toHaveCount(0)
+
+  for (const [cell, text] of [
+    [type, 'Plan page'],
+    [agent, 'Agent working'],
+    [row.getByRole('cell').filter({ has: page.getByRole('button', { name: 'Pin The Plan', exact: true }) }), 'Pin'],
+    [row.getByRole('cell').filter({ has: page.getByRole('button', { name: 'Delete The Plan', exact: true }) }), 'Delete'],
+  ] as const) {
+    await cell.hover()
+    await expect(tips).toHaveText([text])
+    // Shown whole: no cell clips it.
+    expect(await unclipped(tips.first()), `${text} tooltip clipped`).toBe(true)
+  }
+  await leaveList(page)
+  await expect(tips).toHaveCount(0)
+})
+
+test('list_shows_skeleton_until_first_listing', async ({ page }) => {
+  await publish(svc, 'late', 'checks', 'Late Page')
+  let open!: () => void
+  const gate = new Promise<void>((resolve) => (open = resolve))
+  let held = 0
+  await page.route(`${svc.origin}/api/pages`, async (route) => {
+    if (route.request().method() === 'GET') {
+      held += 1
+      await gate
+    }
+    await route.continue()
+  })
+  await pair(page, svc)
+  await expect.poll(() => held).toBeGreaterThan(0)
+
+  const skeleton = main(page).locator('.list-skeleton')
+  await expect(skeleton.locator('.skeleton-row')).toHaveCount(6)
+  await expect(skeleton.locator('.row-head')).toContainText('Page')
+  await expect(main(page).getByRole('status').filter({ hasText: 'Loading pages' })).toHaveCount(1)
+  await expect(main(page).getByText('Loading…')).toHaveCount(0)
+  await expect(allTitles(page)).toHaveCount(0)
+
+  open()
+  await expect(allTitles(page)).toHaveText(['Late Page'])
+  await expect(skeleton).toHaveCount(0)
+  await expect(main(page).getByRole('status').filter({ hasText: 'Loading pages' })).toHaveCount(0)
 })
 
 test('list_filter_sort_and_search_follow_url', async ({ page }) => {
@@ -172,12 +353,12 @@ test('pinned_pages_sort_first', async ({ page }) => {
   await pair(page, svc)
   await sort(page).selectOption({ label: 'Newest' })
   await expect(allTitles(page)).toHaveText(['Newest Page', 'Middle Page', 'Oldest Page'])
-  await expect(allRows(page).filter({ hasText: 'Pinned' })).toHaveCount(0)
+  await expect(pressedPins(page)).toHaveCount(0)
 
   await pin(page, 'old', true)
   await expect(allTitles(page)).toHaveText(['Oldest Page', 'Newest Page', 'Middle Page'])
-  await expect(allRows(page).first()).toContainText('Pinned')
-  await expect(allRows(page).filter({ hasText: 'Pinned' })).toHaveCount(1)
+  await expect(allRows(page).first().getByRole('button', { name: 'Pin Oldest Page', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect(pressedPins(page)).toHaveCount(1)
 
   await sort(page).selectOption({ label: 'A to Z' })
   await expect(allTitles(page)).toHaveText(['Oldest Page', 'Middle Page', 'Newest Page'])
@@ -219,8 +400,7 @@ test('pin_from_row_moves_page_first_in_every_tab', async ({ page, context }) => 
   expect((await sent).postDataJSON()).toEqual({ pinned: true })
   for (const tab of [page, other]) {
     await expect(allTitles(tab)).toHaveText(['First Page', 'Third Page', 'Second Page'])
-    await expect(allRows(tab).first()).toContainText('Pinned')
-    await expect(rowButton(tab, 'Unpin First Page')).toBeVisible()
+    await expect(allRows(tab).first().getByRole('button', { name: 'Pin First Page', exact: true })).toHaveAttribute('aria-pressed', 'true')
     expect(await stillMarked(tab)).toBe(true)
   }
   const stored = (await socket(svc, 'GET', '/pages')).body as { pages: { id: string; pinned_ms: number | null }[] }
@@ -264,7 +444,7 @@ test('clear_closed_removes_only_closed_unpinned_delivered_pages', async ({ page 
   await publish(svc, 'open', 'checks', 'Open Page')
   await pair(page, svc)
   await pin(page, 'kept-pin', true)
-  await expect(allRows(page).first()).toContainText('Pinned')
+  await expect(allRows(page).first().getByRole('button', { name: 'Pin Closed Pinned', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const deletes = watchDeletes(page)
 
   await main(page).getByRole('button', { name: 'Clear Closed Pages' }).click()
@@ -393,7 +573,8 @@ test('own_pin_and_search_apply_while_held', async ({ page }) => {
   // Your own pin applies everything waiting, and focus stays on the row's control.
   await rowButton(page, 'Pin Apple Report').click()
   await expect(allTitles(page)).toHaveText(['Apple Report', 'Delta Notes', 'Cherry Report', 'Berry Report'])
-  await expect(rowButton(page, 'Unpin Apple Report')).toBeFocused()
+  await expect(rowButton(page, 'Pin Apple Report')).toBeFocused()
+  await expect(rowButton(page, 'Pin Apple Report')).toHaveAttribute('aria-pressed', 'true')
   await expect(changesLine(page)).toBeHidden()
 
   // Search applies at once, the pointer still on the list.
@@ -478,7 +659,7 @@ test('deleted_row_keeps_keyboard_focus_while_held', async ({ page }) => {
   await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await expect(gone).toHaveAttribute('inert', '')
-  expect(await page.evaluate(() => document.activeElement?.closest('li.row')?.textContent ?? '')).toContain('Key A')
+  expect(await page.evaluate(() => document.activeElement?.closest('.row')?.textContent ?? '')).toContain('Key A')
   await expect(allTitles(page)).toHaveText(['Key C', 'Key B', 'Key A'])
 })
 
@@ -526,7 +707,7 @@ test('listing_ignores_sessions_that_own_no_listed_page', async ({ page }) => {
 
   await hook(svc, SESSION, 'user_prompt_submit')
   await expect.poll(() => reads).toBeGreaterThan(0)
-  await expect(allRows(page).first().locator('.agent-dot')).toHaveText('Working')
+  await expect(allRows(page).first().locator('.row-agent').getByRole('img')).toHaveAccessibleName('Agent working')
 })
 
 test('clear_closed_result_leaves_focus_you_moved', async ({ page }) => {
@@ -578,7 +759,7 @@ test('stale_own_pin_never_releases_hold_later', async ({ page, context }) => {
   await pin(other, 'sa', false)
   open()
   // The listing never showed the pin: the hold stays, the row in place.
-  await expect(rowButton(page, 'Pin Stale A')).toBeVisible()
+  await expect(rowButton(page, 'Pin Stale A')).toHaveAttribute('aria-pressed', 'false')
   await expect(allTitles(page)).toHaveText(['Stale C', 'Stale B', 'Stale A'])
 
   // The hold ends (focus, on Pin, leaves too); a later hold must not be released by that old pin.
@@ -591,5 +772,5 @@ test('stale_own_pin_never_releases_hold_later', async ({ page, context }) => {
   await pin(other, 'sa', true)
   await expect(heldList(page).getByText('2 changes waiting', { exact: true })).toBeVisible()
   await expect(allTitles(page)).toHaveText(['Stale C', 'Stale B', 'Stale A'])
-  await expect(allRows(page).nth(2)).toContainText('Pinned')
+  await expect(allRows(page).nth(2).getByRole('button', { name: 'Pin Stale A', exact: true })).toHaveAttribute('aria-pressed', 'true')
 })

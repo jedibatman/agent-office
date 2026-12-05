@@ -23,6 +23,7 @@ import type { Listing } from '../live'
 import Icon from '../icons/Icon.vue'
 import type { PageSummary } from '../types'
 import { focusInOrLost } from '../text/focus'
+import ListHead from './ListHead.vue'
 import PageRow from './PageRow.vue'
 import RowDelete from './RowDelete.vue'
 import { heldView, visibleRows } from './model'
@@ -197,19 +198,22 @@ const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
         :aria-labelledby="`held-${view.section.key}`"
       >
         <h2 :id="`held-${view.section.key}`"><Icon :name="view.section.icon" />{{ view.section.heading }}</h2>
-        <ul v-if="view.rows.length > 0" class="rows">
-          <PageRow
-            v-for="row in view.rows"
-            :key="row.id"
-            :data-row="`${view.section.key}:${row.id}`"
-            :page="row.page"
-            :owner="listing.sessions[row.page.session]"
-            :waiting="!row.gone && waiting.has(row.id)"
-            :gone="row.gone"
-            @delete="rowDelete?.open(row.id)"
-            @acted="acted"
-          />
-        </ul>
+        <div v-if="view.rows.length > 0" class="list-table" role="table" :aria-labelledby="`held-${view.section.key}`">
+          <ListHead />
+          <div role="rowgroup" class="list-body">
+            <PageRow
+              v-for="row in view.rows"
+              :key="row.id"
+              :data-row="`${view.section.key}:${row.id}`"
+              :page="row.page"
+              :owner="listing.sessions[row.page.session]"
+              :waiting="!row.gone && waiting.has(row.id)"
+              :gone="row.gone"
+              @delete="rowDelete?.open(row.id)"
+              @acted="acted"
+            />
+          </div>
+        </div>
         <slot v-else name="empty" :section="view.section.key" />
       </section>
     </template>
