@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import Icon from '../icons/Icon.vue'
 import { type ListQuery, type Show, type Sort, toQuery } from './model'
 
 // Search, filter and sort for the page list, kept in the URL: typing
@@ -46,27 +47,36 @@ defineExpose({
 
 <template>
   <div class="list-toolbar">
-    <input
-      ref="search"
-      class="list-search"
-      type="search"
-      aria-label="Search pages"
-      placeholder="Search pages"
-      :value="text"
-      @input="onInput"
-    />
-    <select aria-label="Filter" :value="query.show" @change="onShow">
-      <option value="all">All</option>
-      <option value="waiting">Waiting</option>
-      <option value="open">Open</option>
-      <option value="closed">Closed</option>
-    </select>
-    <select aria-label="Sort" :value="query.sort" @change="onSort">
-      <option value="changed">Recently Changed</option>
-      <option value="newest">Newest</option>
-      <option value="oldest">Oldest</option>
-      <option value="title">A to Z</option>
-    </select>
-    <button type="button" :disabled="!canClear" @click="emit('clear')">Clear Closed Pages</button>
+    <span class="tool tool-search">
+      <Icon name="find" />
+      <input
+        ref="search"
+        class="list-search"
+        type="search"
+        aria-label="Search pages"
+        placeholder="Search pages"
+        :value="text"
+        @input="onInput"
+      />
+    </span>
+    <span class="tool">
+      <Icon name="filter" />
+      <select aria-label="Filter" :value="query.show" @change="onShow">
+        <option value="all">All</option>
+        <option value="waiting">Waiting</option>
+        <option value="open">Open</option>
+        <option value="closed">Closed</option>
+      </select>
+    </span>
+    <span class="tool">
+      <Icon name="sort" />
+      <select aria-label="Sort" :value="query.sort" @change="onSort">
+        <option value="changed">Recently Changed</option>
+        <option value="newest">Newest</option>
+        <option value="oldest">Oldest</option>
+        <option value="title">A to Z</option>
+      </select>
+    </span>
+    <button type="button" :disabled="!canClear" @click="emit('clear')"><Icon name="clearClosed" />Clear Closed Pages</button>
   </div>
 </template>

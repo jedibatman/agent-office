@@ -14,9 +14,11 @@ esac
 work="$target/notifier/build"
 out="$target/notifier/AgentOfficeNotifier.app"
 rm -rf "$work"
-mkdir -p "$work/AgentOfficeNotifier.app/Contents/MacOS"
+mkdir -p "$work/AgentOfficeNotifier.app/Contents/MacOS" "$work/AgentOfficeNotifier.app/Contents/Resources"
 swiftc -O -o "$work/AgentOfficeNotifier.app/Contents/MacOS/agent-office-notifier" "$here/main.swift"
 cp "$here/Info.plist" "$work/AgentOfficeNotifier.app/Contents/Info.plist"
+# The app icon (made by make-icon.sh), copied before signing so the seal covers it.
+cp "$here/AppIcon.icns" "$work/AgentOfficeNotifier.app/Contents/Resources/AppIcon.icns"
 codesign --force --sign - "$work/AgentOfficeNotifier.app"
 rm -rf "$out"
 mv "$work/AgentOfficeNotifier.app" "$out"

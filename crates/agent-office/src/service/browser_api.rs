@@ -10,6 +10,8 @@
 //! - `DELETE /api/pages/{id}`: a delete as the person, discarding the Held
 //!   answers only when the count shown still matches.
 //! - `PUT /api/pages/{id}/pin`: pins or unpins the page.
+//! - `POST /api/page-previews`: up to 50 pages at once for previews, each
+//!   with its owner, counts and pin, and no answers. Read-only.
 //! - `POST /api/pages/{id}/stop`: Stop for the open run of the page's
 //!   owner session.
 //! - `GET /api/settings` and `POST /api/settings/unattended`: the
@@ -26,8 +28,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 
 use ao_core::model::{
-    AnswerKind, AnswerView, DeleteBy, Deleted, OwnerStatus, PageId, PageType, PageView, SessionId,
-    Snapshot,
+    AnswerKind, AnswerView, DeleteBy, Deleted, OwnerStatus, PageId, PagePreview, PageType,
+    PageView, SessionId, Snapshot,
 };
 use ao_core::{Error, RunId, SubmitInput};
 use axum::body::Bytes;
@@ -56,6 +58,7 @@ pub fn router() -> Router<AppState> {
         .route("/pages/{id}/answers", post(submit))
         .route("/pages/{id}/pin", put(pin))
         .route("/pages/{id}/stop", post(stop))
+        .route("/page-previews", post(page_previews))
         .route("/settings", get(get_settings))
         .route("/settings/unattended", post(set_unattended))
         .route("/events", get(events))
@@ -74,6 +77,17 @@ pub fn render_report(format: &str, body: &str) -> String {
     let mut html = String::with_capacity(body.len() + body.len() / 2);
     pulldown_cmark::html::push_html(&mut html, Parser::new_ext(body, options));
     html
+}
+
+/// A page's `report_html`: for a report, its body rendered by
+/// [`render_report`]; `None` for any other page.
+fn report_html(page_type: PageType, data: &Value) -> Option<String> {
+    if page_type != PageType::Report {
+        return None;
+    }
+    let format = data.get("format")?.as_str()?;
+    let body = data.get("body")?.as_str()?;
+    Some(render_report(format, body))
 }
 
 /// `GET /api/pages`: M1's snapshot plus the Waiting on You ids and the
@@ -179,19 +193,85 @@ async fn get_page(
         })
         .await
         .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
-    let report_html = (page.page_type == PageType::Report)
-        .then(|| {
-            let format = page.data.get("format")?.as_str()?;
-            let body = page.data.get("body")?.as_str()?;
-            Some(render_report(format, body))
-        })
-        .flatten();
+    let report_html = report_html(page.page_type, &page.data);
     Ok(Json(PageWithAnswers {
         page,
         answers,
         owner,
         unattended,
         report_html,
+    }))
+}
+
+/// The most ids one `POST /api/page-previews` may ask for.
+pub const MAX_PREVIEW_IDS: usize = 50;
+
+/// The body of `POST /api/page-previews`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PreviewsBody {
+    ids: Vec<String>,
+}
+
+/// `{boot, seq, pages, missing}`: the pages in the order asked, each id
+/// once, and the ids with no page.
+#[derive(Serialize)]
+struct PreviewsReply {
+    boot: ulid::Ulid,
+    seq: u64,
+    pages: Vec<PreviewWithReport>,
+    missing: Vec<PageId>,
+}
+
+/// A preview plus, for a report only, `report_html` as `GET
+/// /api/pages/{id}` renders it; other pages have no such field.
+#[derive(Serialize)]
+struct PreviewWithReport {
+    #[serde(flatten)]
+    page: PagePreview,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    report_html: Option<String>,
+}
+
+/// Reads up to [`MAX_PREVIEW_IDS`] pages in one store call. 1 to 50
+/// valid ids, else `invalid_data: ids`; a repeated id is answered once.
+/// Changes nothing and sends no event. Logs the route and the number of
+/// ids only.
+async fn page_previews(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<PreviewsReply> {
+    const ROUTE: &str = "api_page_previews";
+    let PreviewsBody { ids } = parse_body(ROUTE, body)?;
+    let bad_ids = || ApiError::new(ROUTE, Error::InvalidData { path: "ids".into() });
+    if ids.is_empty() || ids.len() > MAX_PREVIEW_IDS {
+        return Err(bad_ids());
+    }
+    let ids = ids
+        .iter()
+        .map(|id| PageId::parse(id))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| bad_ids())?;
+    let asked = ids.len();
+    let previews = app
+        .store
+        .call(move |s| s.previews(&ids))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e))?;
+    let pages = previews
+        .pages
+        .into_iter()
+        .map(|page| PreviewWithReport {
+            report_html: report_html(page.page_type, &page.data),
+            page,
+        })
+        .collect();
+    tracing::debug!(route = ROUTE, ids = asked, "page previews read");
+    Ok(Json(PreviewsReply {
+        boot: previews.boot,
+        seq: previews.seq,
+        pages,
+        missing: previews.missing,
     }))
 }
 

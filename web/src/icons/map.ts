@@ -1,0 +1,85 @@
+import {
+  Archive,
+  ArrowLeft,
+  ArrowUpDown,
+  Bell,
+  BrushCleaning,
+  CircleCheck,
+  CircleStop,
+  Clock,
+  FileText,
+  Funnel,
+  Inbox,
+  Layers,
+  ListChecks,
+  ListOrdered,
+  MessageSquare,
+  Moon,
+  PenLine,
+  Pin,
+  PinOff,
+  Search,
+  SlidersHorizontal,
+  SquareArrowOutUpRight,
+  SquareCheckBig,
+  Table2,
+  Trash2,
+  X,
+  type IconNode,
+} from 'lucide'
+import type { PageType } from '../types'
+
+/**
+ * Every icon the UI draws, by what it means (design.md D5). Components name
+ * an icon here, never a Lucide export, so a change of picture is one line.
+ */
+export const ICONS = {
+  // Page types.
+  options: ListChecks,
+  decisions: SquareCheckBig,
+  plan: ListOrdered,
+  draft: PenLine,
+  checks: CircleCheck,
+  work: Table2,
+  report: FileText,
+  // Navigation and tools.
+  allPages: Layers,
+  waitingOnYou: Inbox,
+  settings: SlidersHorizontal,
+  find: Search,
+  filter: Funnel,
+  sort: ArrowUpDown,
+  back: ArrowLeft,
+  // Actions.
+  pin: Pin,
+  unpin: PinOff,
+  delete: Trash2,
+  message: MessageSquare,
+  open: SquareArrowOutUpRight,
+  clearClosed: BrushCleaning,
+  dismiss: X,
+  stop: CircleStop,
+  // States.
+  waiting: Bell,
+  closed: Archive,
+  unattended: Moon,
+  stale: Clock,
+} as const satisfies Record<string, IconNode>
+
+export type IconName = keyof typeof ICONS
+
+/** The icon for each page type. */
+export const PAGE_TYPE_ICONS: Readonly<Record<PageType, IconName>> = {
+  options: 'options',
+  decisions: 'decisions',
+  plan: 'plan',
+  draft: 'draft',
+  checks: 'checks',
+  work: 'work',
+  report: 'report',
+}
+
+/** A page type's icon name for assistive technology and its tooltip: "Plan page". */
+export function pageTypeName(type: PageType): string {
+  return `${type.charAt(0).toUpperCase()}${type.slice(1)} page`
+}

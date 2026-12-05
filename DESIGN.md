@@ -1,0 +1,655 @@
+---
+version: alpha
+name: Agent Office
+description: >-
+  Blueprint: a calm, drafting-table look for a local tool where coding agents
+  put decisions in front of you as pages. Cool blue-grey surfaces, indigo for
+  action, amber for anything waiting on you, a deep navy top bar. Light and
+  dark follow the system setting.
+colors:
+  primary: "{colors.light.primary}"
+  light:
+    bg: "#EDF1F7"
+    surface: "#FFFFFF"
+    stripe: "#E3E9F2"
+    stripe-hover: "#D9E1EE"
+    line: "#C9D2E0"
+    control: "#72809B"
+    ink: "#0D1626"
+    muted: "#435069"
+    primary: "#3436C9"
+    on-primary: "#FFFFFF"
+    waiting: "#A84B00"
+    on-waiting: "#FFFFFF"
+    working: "#17803D"
+    on-working: "#FFFFFF"
+    danger: "#B42318"
+    on-danger: "#FFFFFF"
+    highlight: "#FFE08A"
+    bar: "#16204A"
+    on-bar: "#EDF1F7"
+    bar-waiting: "#FBBE4E"
+    mark: "#8C90FF"
+    scrim: "rgb(13 22 38 / 45%)"
+  dark:
+    bg: "#0B111E"
+    surface: "#111A2B"
+    stripe: "#1A263C"
+    stripe-hover: "#22304A"
+    line: "#26324A"
+    control: "#6B7A99"
+    ink: "#E7EDF8"
+    muted: "#A6B3CB"
+    primary: "#A5ADFF"
+    on-primary: "#0B111E"
+    waiting: "#FBBE4E"
+    on-waiting: "#0D1626"
+    working: "#6EE29A"
+    on-working: "#0B111E"
+    danger: "#FF8B80"
+    on-danger: "#0B111E"
+    highlight: "#4A3800"
+    bar: "#070B14"
+    on-bar: "#E7EDF8"
+    bar-waiting: "#FBBE4E"
+    mark: "#8C90FF"
+    scrim: "rgb(0 0 0 / 60%)"
+typography:
+  label-sm:
+    fontFamily: system-ui, -apple-system, sans-serif
+    fontSize: 12px
+    fontWeight: 600
+    lineHeight: 16px
+    letterSpacing: 0.05em
+  body-sm:
+    fontFamily: system-ui, -apple-system, sans-serif
+    fontSize: 13px
+    fontWeight: 400
+    lineHeight: 18px
+  body-md:
+    fontFamily: system-ui, -apple-system, sans-serif
+    fontSize: 15px
+    fontWeight: 400
+    lineHeight: 22px
+  row-title:
+    fontFamily: system-ui, -apple-system, sans-serif
+    fontSize: 15px
+    fontWeight: 560
+    lineHeight: 22px
+  title-sm:
+    fontFamily: system-ui, -apple-system, sans-serif
+    fontSize: 16px
+    fontWeight: 650
+    lineHeight: 22px
+  title-md:
+    fontFamily: system-ui, -apple-system, sans-serif
+    fontSize: 20px
+    fontWeight: 700
+    lineHeight: 28px
+  title-lg:
+    fontFamily: system-ui, -apple-system, sans-serif
+    fontSize: 28px
+    fontWeight: 750
+    lineHeight: 34px
+rounded:
+  sm: 4px
+  md: 6px
+  lg: 10px
+  full: 999px
+spacing:
+  xs: 4px
+  sm: 8px
+  md: 12px
+  lg: 16px
+  xl: 24px
+  2xl: 32px
+  content-max: 64rem
+components:
+  page:
+    backgroundColor: "{colors.light.bg}"
+    textColor: "{colors.light.ink}"
+    typography: "{typography.body-md}"
+  page-dark:
+    backgroundColor: "{colors.dark.bg}"
+    textColor: "{colors.dark.ink}"
+    typography: "{typography.body-md}"
+  page-link:
+    backgroundColor: "{colors.light.bg}"
+    textColor: "{colors.light.primary}"
+  page-link-dark:
+    backgroundColor: "{colors.dark.bg}"
+    textColor: "{colors.dark.primary}"
+  top-bar:
+    backgroundColor: "{colors.light.bar}"
+    textColor: "{colors.light.on-bar}"
+    height: 52px
+  top-bar-dark:
+    backgroundColor: "{colors.dark.bar}"
+    textColor: "{colors.dark.on-bar}"
+    height: 52px
+  top-bar-waiting-count:
+    backgroundColor: "{colors.light.bar}"
+    textColor: "{colors.light.bar-waiting}"
+    typography: "{typography.label-sm}"
+  top-bar-waiting-count-dark:
+    backgroundColor: "{colors.dark.bar}"
+    textColor: "{colors.dark.bar-waiting}"
+    typography: "{typography.label-sm}"
+  top-bar-mark:
+    backgroundColor: "{colors.light.mark}"
+    height: 2px
+  top-bar-mark-dark:
+    backgroundColor: "{colors.dark.mark}"
+    height: 2px
+  focus-ring:
+    backgroundColor: "{colors.light.primary}"
+    width: 2px
+  focus-ring-dark:
+    backgroundColor: "{colors.dark.primary}"
+    width: 2px
+  button-primary:
+    backgroundColor: "{colors.light.primary}"
+    textColor: "{colors.light.on-primary}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.md}"
+    padding: 8px
+  button-primary-dark:
+    backgroundColor: "{colors.dark.primary}"
+    textColor: "{colors.dark.on-primary}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.md}"
+    padding: 8px
+  button-secondary:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.ink}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.md}"
+    padding: 8px
+  button-secondary-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.ink}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.md}"
+    padding: 8px
+  button-danger:
+    backgroundColor: "{colors.light.danger}"
+    textColor: "{colors.light.on-danger}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.md}"
+    padding: 8px
+  button-danger-dark:
+    backgroundColor: "{colors.dark.danger}"
+    textColor: "{colors.dark.on-danger}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.md}"
+    padding: 8px
+  icon-button:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.ink}"
+    rounded: "{rounded.sm}"
+    size: 32px
+  icon-button-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.ink}"
+    rounded: "{rounded.sm}"
+    size: 32px
+  control-edge:
+    backgroundColor: "{colors.light.control}"
+    width: 1px
+  control-edge-dark:
+    backgroundColor: "{colors.dark.control}"
+    width: 1px
+  input:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.ink}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.md}"
+    padding: 8px
+  input-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.ink}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.md}"
+    padding: 8px
+  list-heading:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.muted}"
+    typography: "{typography.label-sm}"
+  list-heading-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.muted}"
+    typography: "{typography.label-sm}"
+  list-row:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.ink}"
+    typography: "{typography.row-title}"
+    height: 2.5rem
+  list-row-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.ink}"
+    typography: "{typography.row-title}"
+    height: 2.5rem
+  list-row-striped:
+    backgroundColor: "{colors.light.stripe}"
+    textColor: "{colors.light.ink}"
+    height: 2.5rem
+  list-row-striped-dark:
+    backgroundColor: "{colors.dark.stripe}"
+    textColor: "{colors.dark.ink}"
+    height: 2.5rem
+  list-row-hover:
+    backgroundColor: "{colors.light.stripe-hover}"
+    textColor: "{colors.light.ink}"
+    height: 2.5rem
+  list-row-hover-dark:
+    backgroundColor: "{colors.dark.stripe-hover}"
+    textColor: "{colors.dark.ink}"
+    height: 2.5rem
+  list-row-meta:
+    backgroundColor: "{colors.light.stripe}"
+    textColor: "{colors.light.muted}"
+    typography: "{typography.body-sm}"
+  list-row-meta-dark:
+    backgroundColor: "{colors.dark.stripe}"
+    textColor: "{colors.dark.muted}"
+    typography: "{typography.body-sm}"
+  list-row-waiting-edge:
+    backgroundColor: "{colors.light.waiting}"
+    width: 3px
+  list-row-waiting-edge-dark:
+    backgroundColor: "{colors.dark.waiting}"
+    width: 3px
+  list-divider:
+    backgroundColor: "{colors.light.line}"
+    height: 1px
+  list-divider-dark:
+    backgroundColor: "{colors.dark.line}"
+    height: 1px
+  pill-waiting:
+    backgroundColor: "{colors.light.waiting}"
+    textColor: "{colors.light.on-waiting}"
+    typography: "{typography.label-sm}"
+    rounded: "{rounded.full}"
+  pill-waiting-dark:
+    backgroundColor: "{colors.dark.waiting}"
+    textColor: "{colors.dark.on-waiting}"
+    typography: "{typography.label-sm}"
+    rounded: "{rounded.full}"
+  pill-closed:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.muted}"
+    typography: "{typography.label-sm}"
+    rounded: "{rounded.full}"
+  pill-closed-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.muted}"
+    typography: "{typography.label-sm}"
+    rounded: "{rounded.full}"
+  badge-success:
+    backgroundColor: "{colors.light.working}"
+    textColor: "{colors.light.on-working}"
+    typography: "{typography.label-sm}"
+    rounded: "{rounded.full}"
+  badge-success-dark:
+    backgroundColor: "{colors.dark.working}"
+    textColor: "{colors.dark.on-working}"
+    typography: "{typography.label-sm}"
+    rounded: "{rounded.full}"
+  badge-failure:
+    backgroundColor: "{colors.light.danger}"
+    textColor: "{colors.light.on-danger}"
+    typography: "{typography.label-sm}"
+    rounded: "{rounded.full}"
+  badge-failure-dark:
+    backgroundColor: "{colors.dark.danger}"
+    textColor: "{colors.dark.on-danger}"
+    typography: "{typography.label-sm}"
+    rounded: "{rounded.full}"
+  agent-dot-working:
+    backgroundColor: "{colors.light.working}"
+    size: 8px
+    rounded: "{rounded.full}"
+  agent-dot-working-dark:
+    backgroundColor: "{colors.dark.working}"
+    size: 8px
+    rounded: "{rounded.full}"
+  tooltip:
+    backgroundColor: "{colors.light.ink}"
+    textColor: "{colors.light.surface}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.sm}"
+    padding: 4px
+  tooltip-dark:
+    backgroundColor: "{colors.dark.ink}"
+    textColor: "{colors.dark.surface}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.sm}"
+    padding: 4px
+  page-card:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.ink}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.lg}"
+    padding: 16px
+    width: 26rem
+  page-card-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.ink}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.lg}"
+    padding: 16px
+    width: 26rem
+  dialog:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.ink}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.lg}"
+    padding: 24px
+  dialog-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.ink}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.lg}"
+    padding: 24px
+  dialog-backdrop:
+    backgroundColor: "{colors.light.scrim}"
+  dialog-backdrop-dark:
+    backgroundColor: "{colors.dark.scrim}"
+  toast:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.ink}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.lg}"
+    padding: 12px
+  toast-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.ink}"
+    typography: "{typography.body-sm}"
+    rounded: "{rounded.lg}"
+    padding: 12px
+  banner-error:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.danger}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.md}"
+    padding: 12px
+  banner-error-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.danger}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.md}"
+    padding: 12px
+  report-highlight:
+    backgroundColor: "{colors.light.highlight}"
+    textColor: "{colors.light.ink}"
+  report-highlight-dark:
+    backgroundColor: "{colors.dark.highlight}"
+    textColor: "{colors.dark.ink}"
+  skeleton-block:
+    backgroundColor: "{colors.light.stripe}"
+    rounded: "{rounded.sm}"
+    height: 12px
+  skeleton-block-dark:
+    backgroundColor: "{colors.dark.stripe}"
+    rounded: "{rounded.sm}"
+    height: 12px
+  app-icon:
+    backgroundColor: "{colors.light.bar}"
+    size: 64px
+---
+
+# Agent Office Design
+
+The visual identity of agent-office, called **Blueprint**. The front matter above holds the tokens; this text says how to use them. `web/src/theme.css` mirrors every colour as a CSS custom property, and `web/src/design/tokens.test.ts` keeps the two equal and checks contrast. Change a token here first, then in `theme.css`, then run `pnpm --dir web test` and `pnpm --dir web design:lint`.
+
+## Overview
+
+Agent-office is a desk where coding agents leave pages for one person: options to pick from, decisions to make, plans and drafts to review, checks to watch, reports to read. The person comes back to it between other work, often hours later, and needs to see at a glance what is waiting on them.
+
+Blueprint is meant to feel like a drafting table: precise, quiet and well lit. It is a working tool, not a showcase.
+
+- **Calm by default.** Cool blue-grey surfaces and one indigo accent. Nothing moves or flashes on its own.
+- **Waiting is the loudest thing.** Amber is reserved for work that needs the person: the Waiting pill, the edge of a waiting row, the count in the top bar.
+- **Definition over decoration.** Firm lines, striped rows and real contrast do the work that shadows and gradients do elsewhere.
+- **Dense but readable.** A laptop screen should show a full list without scrolling much; every field sits in a fixed column so the eye can run down it.
+- **The person drives.** Nothing an agent does opens a dialog, moves focus, scrolls or changes the route. Cards, dialogs and the finder open only from the person's own pointer, key or click.
+
+Light and dark follow the system setting; there is no switch in the app.
+
+## Colors
+
+Every colour comes in a light and a dark value, in `colors.light` and `colors.dark`. The mode-free `primary` at the top names the brand's key colour (Blueprint indigo, the light value) for tools that want a single accent. In CSS each token is `--ao-<name>` (for example `--ao-surface`), with light values on `:root` and dark values under `prefers-color-scheme: dark`. No stylesheet or component style names a raw colour.
+
+**Grounds**
+
+- **Background (`bg`):** a pale blue-grey in light, near-black navy in dark. The page itself.
+- **Surface (`surface`):** white in light, deep navy in dark. Lists, cards, dialogs, inputs.
+- **Stripe (`stripe`) and Stripe Hover (`stripe-hover`):** every second row, and any row under the pointer.
+- **Line (`line`):** row dividers and card edges. Decorative only; never the sole edge of a control.
+- **Control (`control`):** the edge of inputs, selects and icon buttons. It meets 3:1 on every ground so a control is findable without its label.
+
+**Text**
+
+- **Ink (`ink`):** body text and icons.
+- **Muted (`muted`):** secondary text, column headings, ages, repo labels. Still AA on every ground, including striped and hovered rows.
+
+**Roles**
+
+- **Primary (`primary`), with On Primary (`on-primary`):** links, primary buttons, the focus ring, a pressed pin.
+- **Waiting (`waiting`), with On Waiting (`on-waiting`):** the Waiting pill, the waiting row's edge, Held and Closed status badges.
+- **Working (`working`), with On Working (`on-working`):** the agent-working dot and success badges such as Passed.
+- **Danger (`danger`), with On Danger (`on-danger`):** the Delete confirm button, errors and failure badges. In dark, text on danger is dark, because white on the light coral is too faint.
+- **Highlight (`highlight`):** a solid amber wash behind `mark` text and comment highlights in reports.
+
+**Top bar**
+
+- **Bar (`bar`) and On Bar (`on-bar`):** the top bar is deep navy in both modes, with pale text and icons.
+- **Bar Waiting (`bar-waiting`):** the waiting count in the top bar; the ordinary `waiting` amber is too dark on the light-mode bar.
+- **Mark (`mark`):** a soft violet-indigo for the active nav underline, the brand mark and the focus ring inside the top bar, where `primary` would vanish.
+
+**Scrim (`scrim`):** the translucent backdrop behind a modal dialog.
+
+**Contrast rules**, checked in both modes by `design_tokens_meet_contrast`:
+
+- At least 4.5:1: `ink`, `muted`, `primary` and `danger` on `bg`, `surface`, `stripe`, `stripe-hover` and `highlight`; each `on-*` colour on its role; `on-bar` and `bar-waiting` on `bar`.
+- At least 3:1: `control`, `working` and `waiting` on `bg`, `surface`, `stripe` and `stripe-hover`; `mark` on `bar`.
+
+Adding a colour means adding its pairs to the test.
+
+## Typography
+
+One family: the system font (`system-ui, -apple-system, sans-serif`), tuned with weight and size rather than a bundled typeface.
+
+- **Label Small (`label-sm`, 12/16, 600, uppercase, +0.05em):** column headings and section labels. The uppercase is a CSS `text-transform`, not part of the text.
+- **Body Small (`body-sm`, 13/18):** meta lines, tooltips, toasts, card details, buttons.
+- **Body Medium (`body-md`, 15/22):** the default for everything else.
+- **Row Title (`row-title`, 15/22, 560):** page titles in a list row, a touch heavier than body so they lead the row.
+- **Title Small (`title-sm`, 16/22, 650):** card and dialog headings, section headings.
+- **Title Medium (`title-md`, 20/28, 700):** view headings such as Pages and Waiting on You.
+- **Title Large (`title-lg`, 28/34, 750):** a page's own title in the page view.
+
+Ages, counts and anything else that lines up in a column use `font-variant-numeric: tabular-nums`.
+
+## Layout
+
+A 4 px base grid: `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24, `2xl` 32. The main column is at most `content-max` (64 rem) wide, centred, with `xl` side padding; that is enough for the list's columns on a laptop. Phone layouts are out of scope.
+
+The page list is a table laid out with CSS grid. Every row shares one column template, so each field starts at the same pixel on every row:
+
+| Column | Width | Holds |
+|---|---|---|
+| Type | 1.5 rem | Page-type icon |
+| Page | the rest (min 0) | Title link, one line, ellipsis |
+| Repo | 9 rem | Repo label, muted, ellipsis |
+| State | 5.75 rem | Waiting or Closed pill, or nothing |
+| Agent | 1.75 rem | Agent dot |
+| Age | 4.5 rem | Changed age, right-aligned, tabular |
+| Pin | 2 rem | Pin toggle |
+| Delete | 2 rem | Delete icon button |
+
+Rows are 2.5 rem tall. Long titles and repos end in an ellipsis on screen but are whole in the accessible name.
+
+## Elevation & Depth
+
+Blueprint is mostly flat: grounds, stripes and lines separate things. Two shadows exist, and only these:
+
+- **Elevation 1:** `0 1px 2px rgb(13 22 38 / 8%)`, under cards that sit on the page.
+- **Elevation 3:** `0 12px 32px rgb(13 22 38 / 24%)` (dark: `rgb(0 0 0 / 50%)`), under things that float above the page: dialogs, popovers, the page card.
+
+They live in `theme.css` as `--ao-elevation-1` and `--ao-elevation-3`. A modal dialog also dims the page behind it with the `scrim`.
+
+## Shapes
+
+Soft but not round:
+
+- **Small (`sm`, 4 px):** icon buttons, tooltips, skeleton blocks.
+- **Medium (`md`, 6 px):** inputs, buttons, the list frame, banners.
+- **Large (`lg`, 10 px):** cards, dialogs, toasts, the page card.
+- **Full (`full`, 999 px):** pills and dots.
+
+Lines are 1 px; the waiting edge on a row is 3 px; the focus ring is 2 px with a 2 px offset.
+
+## Motion & Micro-interaction
+
+Motion confirms what the person did; it never draws attention to what an agent did.
+
+- **Fast (120 ms, ease-out):** hover changes and tooltips appearing.
+- **Medium (180 ms, ease-out):** the page card and dialogs fading in.
+- **Delays:** a tooltip shows after 150 ms of pointer rest (at once on keyboard focus); the page card after 500 ms of rest on a row or of focus on its title, and it waits 250 ms after the pointer leaves before closing; the finder's preview follows the highlight after 120 ms of rest, so holding an arrow key does not read every row.
+- **Reduced motion:** under `prefers-reduced-motion: reduce` every transition and animation is off, skeleton shimmer included. Things appear and disappear at once.
+
+These values live in `theme.css` as `--ao-motion-fast` and `--ao-motion-medium`.
+
+## Voice & Content Strategy
+
+Short, plain words, the way a colleague would say them. Title Case for headings and buttons; sentence case for everything else.
+
+- Column headings: Page, Repo, State, Agent, Age.
+- Pills: Waiting, Closed.
+- Agent states: Agent working, Running unattended, Agent idle.
+- Card lines: "2 answers not yet delivered" (one answer: "1 answer not yet delivered"), "Working · last hook 2 min ago" (or "Idle · last hook 2 min ago"; no hook part before the session's first hook), "Running unattended", "This page was deleted", "Preview unavailable".
+- Loading: "Loading pages" (read by screen readers; the skeleton shows it to everyone else).
+- Name a control by what it does to what: "Delete Pick A Database", "Pin Pick A Database", "Dismiss <toast title>".
+- No exclamation marks, no jokes in errors, no blame. Say what happened and what the person can do.
+
+## Components
+
+Each colour-bearing component in the front matter has a `-dark` twin with the same shape and the dark colours, so the linter checks both modes.
+
+### Top Bar and Navigation
+
+The top bar is `bar` with `on-bar` text in both modes. It holds the app mark, then All Pages, Waiting on You and Settings, each an icon beside a visible word (18 px icons). The active link has a 2 px `mark` underline. Waiting on You shows its count in `bar-waiting`. Focus rings inside the bar use `mark`, not `primary`.
+
+### Buttons
+
+- **Primary:** `primary` fill, `on-primary` text, `md` radius. One per view, for the action the view is for.
+- **Secondary:** `surface` fill, `ink` text, a 1 px `control` edge.
+- **Danger:** `danger` fill, `on-danger` text. Only the confirming button of a destructive step (Delete, Stop), never the button that opens the step.
+- **Icon button:** 32 px square, `sm` radius, `control` edge, a 16 px icon, an accessible name and a tooltip.
+
+Every focusable control shows a 2 px `primary` focus ring with a 2 px offset (`mark` inside the top bar).
+
+### Inputs
+
+`surface` fill, `ink` text, a 1 px `control` edge, `md` radius. The focus ring replaces the edge colour, never only a colour change.
+
+### List Table and Rows
+
+The list is an ARIA table (`table`, `rowgroup`, `row`, `columnheader`, `cell`) on the grid described under Layout.
+
+- **Heading row:** `label-sm` in `muted`. Type and Actions headings are visually hidden; Agent shows its word over an icon column; Age is right-aligned. Headings do not sort (sorting stays in the toolbar).
+- **Rows:** `surface`, with every second row `stripe` and the row under the pointer `stripe-hover`. Dividers are `line`. A waiting row has a 3 px `waiting` bar on its left edge.
+- **Type cell:** the page-type icon as an image named "<Type> page".
+- **Title cell:** the title link in `row-title`.
+- **Repo and Age:** `muted`; age is tabular and right-aligned.
+- **Agent cell:** a dot named "Agent working", "Running unattended" or "Agent idle". The word lives in the name and the tooltip, not on screen.
+- **Pin:** one toggle button, `aria-pressed`, always named "Pin <title>". Pressed, its icon fills with `primary`. There is no separate Pinned badge and no Unpin name.
+- **Delete:** an icon button named "Delete <title>" that opens a confirm dialog.
+
+The finder's rows use the same type icon, pill and age columns, without the actions.
+
+### Pills and Badges
+
+`full` radius, `label-sm`.
+
+- **Waiting:** `waiting` fill, `on-waiting` text.
+- **Closed:** outlined in `control` with `muted` text and no fill of its own, so it sits on the row's ground.
+- **Status badges** on check pages: success in `working`/`on-working`, failure in `danger`/`on-danger`, held or closed in `waiting`/`on-waiting`.
+
+### Pros and Cons
+
+Option cards list pros and cons without bullets. Each pro starts with a bold plus in `working` and each con with a bold minus (U+2212) in `danger`, in a fixed 1 ch column so the text lines up. The marks are drawn in CSS with empty alternative text: the Pros and Cons labels already tell a screen reader which list it is.
+
+### Icons
+
+Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="currentColor"`, 2 px stroke, round caps and joins), never from an HTML string. One map in `web/src/icons/map.ts` names every icon the UI uses. Sizes: 16 px in rows, the toolbar and buttons; 18 px in the top bar; 20 px in page headers.
+
+- **Page types:** options `ListChecks`, decisions `SquareCheckBig`, plan `ListOrdered`, draft `PenLine`, checks `CircleCheck`, work `Table2`, report `FileText`.
+- **Navigation:** All Pages `Layers`, Waiting on You `Inbox`, Settings `SlidersHorizontal`, find `Search`, filter `Funnel`, sort `ArrowUpDown`, back `ArrowLeft`.
+- **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open `SquareArrowOutUpRight`, Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`.
+- **States:** waiting `Bell`, closed `Archive`, unattended run `Moon`, stale `Clock`.
+
+The working and idle agent marks are not icons: a filled `working` dot with a soft ring, and a hollow `control` ring.
+
+An icon beside a word is hidden from assistive technology. An icon alone gets its meaning from the name of its control or cell, and shows a tooltip.
+
+### Tooltips
+
+A small inverted label: `ink` fill with `surface` text, `body-sm`, `sm` radius. It shows after 150 ms of pointer rest, or at once when its control gets keyboard focus. It hides when the pointer leaves (but stays while the pointer is on the tooltip itself), on blur, and on Escape. A tooltip repeats the accessible name; it never holds the only copy of anything.
+
+### Page Card and Preview
+
+The page card gives the detail of one page without opening it.
+
+- **Content:** type icon and name, title, state (Waiting, Closed or Open), owner, agent state and last activity ("Working · last hook 2 min ago", or "Running unattended"), changed age, undelivered answers, whether it is pinned, and a live preview.
+- **Look:** `surface`, `lg` radius, Elevation 3, about 26 rem wide.
+- **Placement:** to the right of the row's title cell when there is room, else below; never over the row it describes. It is a popover (`role="dialog"`, named "<title>: details") in the top layer.
+- **Opens:** after 500 ms of pointer rest on a row (not on its pin or delete), after 500 ms of keyboard focus on the title link, or at once, pinned open, on a click on the type, state or agent cell.
+- **Closes:** pointer away from row and card for 250 ms (unless pinned), focus leaving both, Escape (focus goes back to the title link), a click outside, the list scrolling, or a pinned card's close button. One card at a time.
+- **Live:** its text follows live changes without moving focus or position. If the page is deleted, the card says "This page was deleted" and closes when the pointer or focus leaves.
+
+The **preview** draws the page with the same components as the page view, at half size, in a frame clipped to 24 × 15 rem with a fade at the bottom. The frame is inert and hidden from assistive technology; the card's text carries the meaning. Reports in a preview are drawn by a body-only component that sanitises the same way as the page view and touches nothing outside its own shadow root. While loading, the frame shows the preview skeleton; if the read fails it says "Preview unavailable".
+
+### Finder
+
+The Command-K finder is a dialog `min(64rem, 100vw - 2rem)` wide with two panes: results, which take the width left over, and beside them a 26 rem pane (the card's width) labelled "Preview", holding the highlighted page's card content without the popover behaviour. The preview follows the highlight after 120 ms of rest. Below 52 rem of viewport width the pane is hidden.
+
+### Dialogs
+
+Confirm steps (page Delete, row Delete, Clear Closed Pages, Stop) are modal dialogs: `surface`, `lg` radius, Elevation 3, `xl` padding, over a `scrim` backdrop with the rest of the page inert. Focus starts on Cancel, the safe action; Tab stays inside; Escape and Cancel close it; focus goes back to the control that opened it (after a successful row delete, to the list view's heading). A click on the backdrop does nothing: a confirm needs a button. A dialog opens only from the person's own click or key press.
+
+While the Mac's own dialog for turning on unattended reopen is up, the browser shows a waiting modal of the same look that says to confirm on the Mac.
+
+### Toasts
+
+Bottom right, stacked with the newest above. `surface`, `lg` radius, Elevation 3, `body-sm`, with a type icon and a dismiss icon button named "Dismiss <title>". A toast never takes focus.
+
+### Banners
+
+Full-width notices at the top of a view (offline, unpaired, a run in progress). `surface` with a `control` edge and `md` radius; an error banner uses `danger` text and a leading icon.
+
+### Skeletons
+
+Until data arrives, every view shows its own shape in grey blocks rather than a spinner: the list shows its heading row and six striped skeleton rows (title, repo and age blocks) with a visually hidden "Loading pages" status; the page view a header and three card skeletons; the finder five rows; the page card the preview skeleton; Settings one line. Blocks are `stripe` on `surface`, or `line` on striped rows. They shimmer gently, and stand still under reduced motion.
+
+### App Icon
+
+The mark is "With a Desk Lamp": a small office desk seen from the front, on a rounded `bar` navy tile with a thin lighter-navy edge. A long `on-bar` desktop stands on two splayed legs. On it, to the right, sits a monitor drawn as a thick `mark` periwinkle outline around a darker screen, on a short stand and foot; to the left, an `on-bar` desk lamp on a jointed arm leans toward the monitor, its shade lit from beneath by an amber `bar-waiting` bulb. A second amber dot sits on the monitor's top-right corner like a notification badge, cut out from the frame by a navy ring: something is waiting for you.
+
+Below 24 px the detail turns to mush, so a simpler small mark takes over: the lamp goes, the monitor becomes a solid `mark` block on a stand, the desk a thick bar on two short legs, and the amber badge stays, larger.
+
+Masters are `web/src/assets/app-icon.svg` (64 × 64) and `app-icon-small.svg`. The browser links both as tab icons from `/assets/` (`sizes="any"` and `sizes="16x16"`). The notifier helper carries the same mark as `macos/notifier/AppIcon.icns`, which `macos/notifier/make-icon.sh` renders from the masters (the small mark for the 16 and 32 px images).
+
+The browser icons fill their canvas edge to edge; the notifier's `.icns` follows the macOS app icon grid instead, at every size: the tile is 824/1024 of the canvas, centred, over a soft shadow, so it sits the same size as system icons.
+
+## Do's and Don'ts
+
+- Do take every colour from a `--ao-*` property; don't write a hex, `rgb()`, `hsl()` or colour name in `app.css`, `report.css` or a component style.
+- Do keep amber for things that wait on the person; don't use it for decoration or warnings that need no action.
+- Do give every icon-only control an accessible name and a tooltip; don't let a tooltip hold the only copy of information.
+- Do keep every row's fields in their fixed columns; don't let a badge's word width push the next field.
+- Do open dialogs, cards and the finder only from the person's own pointer, key or click; don't open, focus, scroll or navigate in response to an agent's event.
+- Do show a skeleton of the view while it loads; don't show a bare spinner or an empty list that looks final.
+- Do turn off every transition and animation under reduced motion.
+- Do check a new colour pair against the contrast rules in both modes before using it.
+- Don't add a second accent colour, gradients or heavy shadows.

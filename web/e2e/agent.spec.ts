@@ -60,22 +60,24 @@ test('agent_indicator_follows_turn_live', async ({ page, context }) => {
   const list = await context.newPage()
   await list.goto(svc.origin)
   const header = page.locator('.page-head .agent-dot')
-  const row = list.getByRole('region', { name: 'All Pages' }).locator('li.row').filter({ hasText: 'Turn Page' }).locator('.agent-dot')
+  // The header shows a dot and its word; the row's agent cell a dot named by the state.
+  const cell = list.getByRole('region', { name: 'All Pages' }).locator('.row').filter({ hasText: 'Turn Page' }).locator('.row-agent')
+  const row = cell.getByRole('img')
   await expect(header).toHaveText('Idle')
-  await expect(row).toHaveText('Idle')
-  // A dot goes with each word.
+  await expect(row).toHaveAccessibleName('Agent idle')
   await expect(header.locator('.dot')).toHaveCount(1)
-  await expect(row.locator('.dot')).toHaveCount(1)
+  await expect(cell.locator('.dot')).toHaveCount(1)
+  await expect(cell).toHaveText('')
   await mark(page)
   await mark(list)
 
   await hook(svc, SESSION, 'user_prompt_submit')
   await expect(header).toHaveText('Working')
-  await expect(row).toHaveText('Working')
+  await expect(row).toHaveAccessibleName('Agent working')
 
   await hook(svc, SESSION, 'stop_idle')
   await expect(header).toHaveText('Idle')
-  await expect(row).toHaveText('Idle')
+  await expect(row).toHaveAccessibleName('Agent idle')
   expect(await stillMarked(page)).toBe(true)
   expect(await stillMarked(list)).toBe(true)
 })
@@ -132,7 +134,9 @@ test('read_error_shows_try_again_that_reads_again', async ({ page }) => {
   const stream = page.waitForResponse(`${svc.origin}/api/events`)
   await pair(page, svc, '/pages/flaky')
   await firstRead
-  await page.clock.pauseAt(Date.now() + 10)
+  // Pause a second ahead of the page's own clock: Node's clock and the time the
+  // command takes to reach a busy page can eat a smaller margin.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000)
   release()
   await stream
 
@@ -205,7 +209,7 @@ test('live_changes_never_move_focus_or_route', async ({ page, context }) => {
     (r) => new URL(r.url()).pathname === '/api/pages' && r.request().method() === 'GET',
   )
   await allPages.getByRole('button', { name: 'Pin Pin Me', exact: true }).click()
-  await expect(allPages.getByRole('button', { name: 'Unpin Pin Me', exact: true })).toBeVisible()
+  await expect(allPages.getByRole('button', { name: 'Pin Pin Me', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await reread
 
   // A third page is deleted.

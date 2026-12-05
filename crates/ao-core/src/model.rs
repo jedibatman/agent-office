@@ -247,6 +247,39 @@ pub struct OwnerStatus {
     pub run_open: bool,
 }
 
+/// A page as a preview shows it: the page view's fields without the
+/// unattended request or a position of its own, plus `closed`,
+/// `pinned_ms`, `held` and `claimed` as the listing gives them, and its
+/// owner status. It carries no answers, tokens, folders or config dirs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PagePreview {
+    pub id: PageId,
+    pub page_type: PageType,
+    pub title: String,
+    pub session: SessionId,
+    pub version: u32,
+    pub data: Value,
+    pub state: Value,
+    pub revision: u64,
+    pub created_ms: i64,
+    pub updated_ms: i64,
+    pub closed: bool,
+    pub pinned_ms: Option<i64>,
+    pub held: u32,
+    pub claimed: u32,
+    pub owner: OwnerStatus,
+}
+
+/// The pages asked for, in the order asked with each id once, the ids with
+/// no page, and the event position they were all read at.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Previews {
+    pub boot: ulid::Ulid,
+    pub seq: u64,
+    pub pages: Vec<PagePreview>,
+    pub missing: Vec<PageId>,
+}
+
 /// One answer as the store reports it, without its claim token.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnswerView {

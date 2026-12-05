@@ -2073,3 +2073,167 @@ fn pin_unknown_page_is_not_found() {
     assert_eq!(home.dump(), before);
     assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
 }
+
+// ---- Previews ----
+
+#[test]
+fn previews_read_pages_in_order_with_missing() {
+    let home = Home::new();
+    publish_versions(&home, "a", 1);
+    home.store
+        .publish(input("b", PageType::Checks, json!({}), None))
+        .unwrap();
+    publish_versions(&home, "c", 2);
+    home.store
+        .patch_state(&id("c"), json!({"status": "Working"}), None)
+        .unwrap();
+    let mut rx = home.store.subscribe();
+    let before = home.dump();
+
+    let asked = [id("c"), id("nope"), id("a"), id("c"), id("nope"), id("b")];
+    let previews = home.store.previews(&asked).unwrap();
+
+    // Each id once, at its first position; unknown ids in `missing`.
+    let order: Vec<&str> = previews.pages.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(order, ["c", "a", "b"]);
+    assert_eq!(previews.missing, [id("nope")]);
+    assert_eq!((previews.boot, previews.seq), home.store.position());
+    for preview in &previews.pages {
+        let view = home.store.page(&preview.id).unwrap();
+        assert_eq!(preview.page_type, view.page_type);
+        assert_eq!(preview.title, view.title);
+        assert_eq!(preview.session, view.session);
+        assert_eq!(preview.version, view.version);
+        assert_eq!(preview.data, view.data);
+        assert_eq!(preview.state, view.state);
+        assert_eq!(preview.revision, view.revision);
+        assert_eq!(preview.created_ms, view.created_ms);
+        assert_eq!(preview.updated_ms, view.updated_ms);
+    }
+    assert_eq!(previews.pages[0].version, 2);
+    assert_eq!(previews.pages[0].state, json!({"status": "Working"}));
+
+    // Nothing asked, nothing found.
+    let none = home.store.previews(&[]).unwrap();
+    assert!(none.pages.is_empty() && none.missing.is_empty());
+    // A read: nothing written, nothing sent.
+    assert_eq!(home.dump(), before);
+    assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)));
+}
+
+#[test]
+fn previews_carry_owner_counts_and_pin() {
+    let home = Home::new();
+    let mut p = input("p", PageType::Options, options_data(), None);
+    p.folder = PathBuf::from("/u/repos/alpha-folder");
+    p.config_dir = PathBuf::from("/u/alpha-config-dir");
+    home.store.publish(p).unwrap();
+    let mut q = input("q", PageType::Options, options_data(), None);
+    q.session = SessionId(SESSION_B.into());
+    home.store.publish(q).unwrap();
+    home.store
+        .record_hook(
+            &SessionId(SESSION_A.into()),
+            Path::new("/u/repos/alpha-folder"),
+            Path::new("/u/alpha-config-dir"),
+            ao_core::HookEvent::UserPromptSubmit,
+            None,
+            None,
+            wall_ms(),
+        )
+        .unwrap();
+    pin(&home, "p", true).unwrap();
+    home.submit("p", 1, AnswerKind::Message).unwrap();
+    home.submit("p", 1, AnswerKind::Message).unwrap();
+    let claimed = home
+        .store
+        .claim(&SessionId(SESSION_A.into()), 1, wall_ms())
+        .unwrap();
+    assert_eq!(claimed.len(), 1);
+    home.store
+        .patch_state(&id("p"), json!({"closed": true}), None)
+        .unwrap();
+
+    let previews = home.store.previews(&[id("p"), id("q")]).unwrap();
+    let owners = home
+        .store
+        .owner_statuses(
+            &[SessionId(SESSION_A.into()), SessionId(SESSION_B.into())],
+            wall_ms(),
+        )
+        .unwrap();
+    for preview in &previews.pages {
+        // Closed, pin and counts as the listing gives them.
+        let listed = summary(&home, preview.id.as_str());
+        assert_eq!(
+            (
+                preview.closed,
+                preview.pinned_ms,
+                preview.held,
+                preview.claimed
+            ),
+            (listed.closed, listed.pinned_ms, listed.held, listed.claimed),
+            "{}",
+            preview.id
+        );
+        assert_eq!(preview.owner, owners[&preview.session], "{}", preview.id);
+    }
+    let p = &previews.pages[0];
+    assert!(p.closed);
+    assert!(p.pinned_ms.is_some());
+    assert_eq!((p.held, p.claimed), (1, 1));
+    assert_eq!(p.owner.label, "alpha-folder");
+    assert_eq!(p.owner.turn, ao_core::Turn::Busy);
+    let q = &previews.pages[1];
+    assert!(!q.closed);
+    assert_eq!((q.pinned_ms, q.held, q.claimed), (None, 0, 0));
+
+    // On the wire: the page view's fields plus these, and nothing private.
+    let wire = serde_json::to_value(&previews).unwrap();
+    let mut top: Vec<&str> = wire
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    top.sort_unstable();
+    assert_eq!(top, ["boot", "missing", "pages", "seq"]);
+    let mut fields: Vec<&str> = wire["pages"][0]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        [
+            "claimed",
+            "closed",
+            "created_ms",
+            "data",
+            "held",
+            "id",
+            "owner",
+            "page_type",
+            "pinned_ms",
+            "revision",
+            "session",
+            "state",
+            "title",
+            "updated_ms",
+            "version",
+        ]
+    );
+    let text = wire.to_string();
+    for secret in [
+        "/u/",
+        "alpha-config-dir",
+        "/work/",
+        "token",
+        "client_id",
+        "hello",
+    ] {
+        assert!(!text.contains(secret), "{secret} in {text}");
+    }
+}

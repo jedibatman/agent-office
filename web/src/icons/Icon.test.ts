@@ -1,0 +1,69 @@
+import { mount } from '@vue/test-utils'
+import * as lucide from 'lucide'
+import { describe, expect, it } from 'vitest'
+import Icon from './Icon.vue'
+import { ICONS, PAGE_TYPE_ICONS } from './map'
+
+/** Every Lucide export that is an icon node. */
+const lucideNodes = new Set(Object.values(lucide).filter((v) => Array.isArray(v)))
+
+describe('Icon', () => {
+  it('icon_renders_svg_elements_from_lucide_nodes', () => {
+    const w = mount(Icon, { props: { name: 'pin' } })
+    const svg = w.find('svg')
+    expect(svg.exists()).toBe(true)
+    expect(svg.element.namespaceURI).toBe('http://www.w3.org/2000/svg')
+    expect(svg.attributes()).toMatchObject({
+      viewBox: '0 0 24 24',
+      fill: 'none',
+      stroke: 'currentColor',
+      'stroke-width': '2',
+      'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
+      width: '16',
+      height: '16',
+      'aria-hidden': 'true',
+    })
+    expect(svg.attributes('role')).toBeUndefined()
+    expect(svg.attributes('aria-label')).toBeUndefined()
+    // One child element per node entry, each an SVG element with the node's attributes.
+    const children = [...svg.element.children]
+    expect(children.map((c) => c.tagName)).toEqual(ICONS.pin.map(([tag]) => tag))
+    expect(children.every((c) => c.namespaceURI === 'http://www.w3.org/2000/svg')).toBe(true)
+    expect(svg.findAll('path').length).toBeGreaterThan(0)
+    expect(children[0]?.getAttribute('d')).toBe(ICONS.pin[0]?.[1].d)
+    // The size prop sets the drawn size.
+    expect(mount(Icon, { props: { name: 'back', size: 20 } }).find('svg').attributes('width')).toBe('20')
+  })
+
+  it('icon_with_label_is_named_image', () => {
+    const svg = mount(Icon, { props: { name: 'report', label: 'Report page' } }).find('svg')
+    expect(svg.attributes('role')).toBe('img')
+    expect(svg.attributes('aria-label')).toBe('Report page')
+    expect(svg.attributes('aria-hidden')).toBeUndefined()
+  })
+
+  it('every_mapped_icon_exists', () => {
+    // The names D5 lists, in one place.
+    expect(Object.keys(ICONS).sort()).toEqual(
+      [
+        'options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report',
+        'allPages', 'waitingOnYou', 'settings', 'find', 'filter', 'sort', 'back',
+        'pin', 'unpin', 'delete', 'message', 'open', 'clearClosed', 'dismiss', 'stop',
+        'waiting', 'closed', 'unattended', 'stale',
+      ].sort(),
+    )
+    for (const [name, node] of Object.entries(ICONS)) {
+      expect(lucideNodes.has(node), `${name} is a Lucide node`).toBe(true)
+      expect(node.length, `${name} has elements`).toBeGreaterThan(0)
+      for (const [tag, attrs] of node) {
+        expect(typeof tag).toBe('string')
+        expect(typeof attrs).toBe('object')
+      }
+    }
+    // Every page type has its icon.
+    for (const type of ['options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report'] as const) {
+      expect(ICONS[PAGE_TYPE_ICONS[type]]).toBeDefined()
+    }
+  })
+})

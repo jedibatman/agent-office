@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import { useScopedId } from '../preview/scope'
 import { Markdown } from '../text/Markdown'
 import type { PageWithAnswers } from '../types'
 import MarkTag from './MarkTag.vue'
@@ -15,6 +16,8 @@ const props = defineProps<{ page: PageWithAnswers; staged: Staged; marks: Marks;
 const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const data = computed(() => planData(props.page.data))
+const scoped = useScopedId()
+const noteId = scoped('page-note')
 const byId = computed(() => new Map(data.value.questions.map((q) => [q.id, q])))
 const inSections = computed(() => new Set(data.value.sections.flatMap((s) => s.questions)))
 const others = computed(() => data.value.questions.filter((q) => !inSections.value.has(q.id)))
@@ -74,16 +77,16 @@ function typeNote(e: Event): void {
       <label v-for="v in VERDICTS" :key="v.value" class="choice" :class="{ picked: staged.verdicts[PAGE] === v.value }">
         <input
           type="radio"
-          name="page-verdict"
+          :name="scoped('page-verdict')"
           :checked="staged.verdicts[PAGE] === v.value"
           @change="emit('stage', setVerdict(staged, PAGE, v.value))"
         />
         {{ v.label }}
       </label>
     </fieldset>
-    <label for="page-note" class="field-label">Note</label>
+    <label :for="noteId" class="field-label">Note</label>
     <textarea
-      id="page-note"
+      :id="noteId"
       placeholder="What should change (optional when approving)"
       :value="staged.notes[PAGE] ?? ''"
       :disabled="closed"
