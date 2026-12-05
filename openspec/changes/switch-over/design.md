@@ -130,6 +130,18 @@ The machine steps, the week of use, the M4 leftovers and the owner's decision ar
 
 Filled in as groups land: commands and results for groups 1–3 and the branch review (group 4).
 
+Groups 1–3 (task 3.3, run from the repo root with group 3's changes on top of 60f7a30, 12/5/2026):
+
+| Command | Result |
+|---|---|
+| `cargo test -p agent-office --test plugin_files` (after 3.1, before the README) | FAIL as expected: `readme_gives_user_scope_install` (no user-scope install command) |
+| `cargo test -p agent-office --test plugin_files` (after 3.2) | PASS, 14 passed |
+| `cargo fmt --check` | PASS |
+| `cargo clippy --all-targets -- -D warnings` | PASS |
+| `cargo test` | PASS, 514 passed, 1 ignored, 0 failed |
+| `openspec validate switch-over --strict` | PASS |
+| `openspec validate switch-over-trial --strict` | PASS |
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |

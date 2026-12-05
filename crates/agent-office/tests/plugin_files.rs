@@ -259,13 +259,19 @@ fn skill_covers_page_lifecycle_and_rules() {
 }
 
 #[test]
-fn readme_gives_project_scope_install() {
+fn readme_gives_user_scope_install() {
     let readme = repo_file("README.md");
     for phrase in [
-        "## Install the Claude Code Plugin (Test Folder)",
-        "claude plugin marketplace add <path to this repo> --scope project",
-        "claude plugin install agent-office@agent-office --scope project",
+        "claude plugin uninstall agent-office@agent-office --scope project",
+        "claude plugin marketplace add",
+        "claude plugin install agent-office@agent-office --scope user",
+        "claude plugin marketplace update agent-office",
+        "claude plugin update agent-office@agent-office --scope user",
     ] {
         assert!(readme.contains(phrase), "the README has `{phrase}`");
     }
+    assert!(
+        !readme.contains("claude plugin install agent-office@agent-office --scope project"),
+        "the README no longer installs at project scope"
+    );
 }

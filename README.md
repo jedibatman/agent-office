@@ -94,29 +94,46 @@ sqlite3 "$db" "DELETE FROM browser_sessions WHERE rowid = <rowid>;"   # or: DELE
 
 The service can stay running while you do this. Clearing the browser's site data for `127.0.0.1` removes its cookie too, but leaves the session in the store until it has been idle for 30 days.
 
-## Install the Claude Code Plugin (Test Folder)
+## Install the Claude Code Plugin
 
-Until M5, install the plugin only at project scope, in one test folder outside this repo. The plugin's hooks run `agent-office hook <event>`, so the `agent-office` CLI must be on your `PATH` (`agent-office service install` links it into `~/.local/bin`).
+From M5 the plugin is installed for your user, from the main checkout of this repo, so it runs in every Claude Code session. Keep the main checkout on `main`: Claude Code installs from whatever it has checked out. The plugin's hooks run `agent-office hook <event>`, so the `agent-office` CLI must be on your `PATH` (`agent-office service install` links it into `~/.local/bin`).
 
-Run these in the test folder:
+Install the service from an M3-or-later build first. The hooks need the `hook` command: an older `agent-office` on `PATH` exits 2, which Claude Code reads as "block", so every prompt and every stop is blocked.
 
-```bash
-claude plugin marketplace add <path to this repo> --scope project
-claude plugin install agent-office@agent-office --scope project
-```
-
-Install the service from an M3-or-later build first. The hooks need the `hook` command: an older `agent-office` on `PATH` exits 2, which Claude Code reads as "block", so every prompt and every stop in that folder is blocked.
-
-Sessions that are already open need `/reload-plugins`. M5 installs the plugin user-wide.
-
-Before going back to an older build, uninstall the plugin in the test folder and check it's gone:
+If an earlier test left a project-scope copy, remove it and its marketplace first. Run these in that test folder:
 
 ```bash
 claude plugin uninstall agent-office@agent-office --scope project
+claude plugin marketplace remove agent-office --scope project
+```
+
+Then install it for your user:
+
+```bash
+claude plugin marketplace add <path to the main checkout> --scope user
+claude plugin install agent-office@agent-office --scope user
 claude plugin list
 ```
 
-An older build also refuses the M3 database (schema version 2); see the rollback steps in [its design](openspec/changes/archive/2026-12-04-add-claude-code-plugin/design.md). Page deletion moves the database to schema version 3; its rollback is in [that change's design](openspec/changes/archive/2026-12-04-add-page-delete/design.md).
+New sessions pick it up; sessions that are already open need `/reload-plugins` or a restart.
+
+### Refresh After a Merge
+
+Claude Code runs its own cached copy of the plugin, so a merge that changes `plugin/` reaches sessions only after a refresh. Update the main checkout first (`git -C <path to the main checkout> pull --ff-only` on `main`), then:
+
+```bash
+claude plugin marketplace update agent-office
+claude plugin update agent-office@agent-office --scope user
+```
+
+Check that the installed skill matches `git show origin/main:plugin/skills/agent-office/SKILL.md`. The plugin's version stays 0.1.0, so the update can leave the old copy in place; if the installed skill didn't change, uninstall and install again:
+
+```bash
+claude plugin uninstall agent-office@agent-office --scope user
+claude plugin install agent-office@agent-office --scope user
+```
+
+Then `/reload-plugins` or restart open sessions.
 
 ## Going Back Before the UX Polish
 
