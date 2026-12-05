@@ -21,6 +21,7 @@ type Act = { id: string; pinned: boolean } | { id: string; deleted: true }
 import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import type { Listing } from '../live'
 import Icon from '../icons/Icon.vue'
+import { focusQuietly } from '../preview/rowCard'
 import type { PageSummary } from '../types'
 import { focusInOrLost } from '../text/focus'
 import ListHead from './ListHead.vue'
@@ -105,7 +106,8 @@ function release(ownMove = true): void {
         ? host.querySelector<HTMLElement>(`[data-row="${CSS.escape(row)}"] [data-role="${CSS.escape(role)}"]`)
         : null
     if (control && !control.closest('[inert]')) {
-      if (document.activeElement !== control) control.focus()
+      // Put back by the UI, not the person: a title link doesn't open its card for it.
+      if (document.activeElement !== control) focusQuietly(control)
     } else {
       // Focusable only while it holds focus, so a click on the list's
       // background never takes focus and holds the list.

@@ -7,6 +7,8 @@ import { ApiError, api } from '../api'
 import Icon from '../icons/Icon.vue'
 import Tip from '../icons/Tip.vue'
 import { PAGE_TYPE_ICONS, pageTypeName } from '../icons/map'
+import PageCard from '../preview/PageCard.vue'
+import { useRowCard } from '../preview/rowCard'
 import { ageText } from '../text/age'
 import type { OwnerStatus, PageSummary, PinReply } from '../types'
 
@@ -18,7 +20,9 @@ import type { OwnerStatus, PageSummary, PinReply } from '../types'
 // and no clipping cell sits around the tip. A `gone` row's page was
 // deleted while the list was held: it is greyed and can't be used. It
 // turns inert only once focus is outside it, since making a focused row
-// inert would drop focus to the page body.
+// inert would drop focus to the page body. The row's page card opens on
+// the person's rest, focus or click (`rowCard.ts`) and lives in the
+// title cell.
 const props = defineProps<{ page: PageSummary; owner?: OwnerStatus; waiting: boolean; gone: boolean }>()
 const emit = defineEmits<{
   /** Delete was pressed: the list opens the confirm step for this page. */
@@ -35,10 +39,17 @@ const typeName = computed(() => pageTypeName(props.page.page_type))
 const pinning = ref(false)
 const problem = ref('')
 const focused = ref(false)
+const rowEl = ref<HTMLElement>()
+const titleCell = ref<HTMLElement>()
+const titleLink = ref<{ $el: HTMLElement }>()
+const card = useRowCard(rowEl, () => titleLink.value?.$el)
+const cardOpen = card.open
+const cardPinned = card.pinned
 
 function onFocusOut(e: FocusEvent): void {
   const row = e.currentTarget as HTMLElement
   if (!(e.relatedTarget instanceof Node && row.contains(e.relatedTarget))) focused.value = false
+  card.onFocusOut(e)
 }
 
 /** A gone row's link and buttons do nothing while focus keeps it from being inert. */
@@ -68,6 +79,7 @@ async function togglePin(): Promise<void> {
 
 <template>
   <div
+    ref="rowEl"
     class="row"
     role="row"
     :class="{ gone, waiting }"
@@ -75,17 +87,32 @@ async function togglePin(): Promise<void> {
     @focusin="focused = true"
     @focusout="onFocusOut"
     @click.capture="blockIfGone"
+    @click="card.onClick"
+    @pointerover="card.onPointerOver"
+    @pointerleave="card.onPointerLeave"
   >
     <Tip role="cell" class="row-type" :text="typeName"><Icon :name="PAGE_TYPE_ICONS[page.page_type]" :label="typeName" /></Tip>
-    <span role="cell" class="row-page">
+    <span ref="titleCell" role="cell" class="row-page">
       <RouterLink
+        ref="titleLink"
         class="row-title"
         data-role="link"
         :to="{ name: 'page', params: { id: page.id } }"
         :aria-label="page.title"
         :aria-disabled="gone ? 'true' : undefined"
+        @focus="card.onTitleFocus"
       >{{ page.title }}</RouterLink>
       <span v-if="problem" class="problem row-problem" role="alert">{{ problem }}</span>
+      <PageCard
+        v-if="cardOpen && titleCell"
+        :page="page"
+        :owner="owner"
+        :waiting="waiting"
+        :gone="gone"
+        :pinned="cardPinned"
+        :anchor="titleCell"
+        @close="card.dismiss"
+      />
     </span>
     <span role="cell" class="row-owner" :title="page.session.slice(0, 8)">{{ label }}</span>
     <span role="cell" class="row-state">

@@ -1153,6 +1153,7 @@ fieldset:disabled .choice {
 
 .row-state {
   display: flex;
+  align-self: stretch;
   align-items: center;
 }
 
@@ -1309,10 +1310,11 @@ fieldset:disabled .choice {
   margin: var(--ao-spacing-xs) 0;
 }
 
-/* The finder: a centred dialog with the box, the results and a hint. */
+/* The finder: a centred dialog with the box, the results beside the preview pane, and a hint. */
 
 .finder {
-  width: min(40rem, calc(100vw - 2rem));
+  box-sizing: border-box;
+  width: min(64rem, calc(100vw - 2rem));
   margin-top: 15vh;
   padding: 0;
   border: 1px solid var(--ao-line);
@@ -1334,6 +1336,31 @@ fieldset:disabled .choice {
   width: 100%;
   min-height: 40px;
   padding: var(--ao-spacing-sm) var(--ao-spacing-md);
+}
+
+.finder-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26rem;
+  column-gap: var(--ao-spacing-md);
+  align-items: start;
+}
+
+/* Hidden on a narrow window: the results take the whole width. */
+@media (width < 52rem) {
+  .finder-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .finder-pane {
+    display: none;
+  }
+}
+
+.finder-pane {
+  min-height: 2rem;
+  margin-top: var(--ao-spacing-sm);
+  padding-left: var(--ao-spacing-md);
+  border-left: 1px solid var(--ao-line);
 }
 
 .finder-results {
@@ -1424,6 +1451,183 @@ fieldset:disabled .choice {
 
 .finder-hint {
   margin: var(--ao-spacing-sm) 0 0;
+}
+
+/*
+ * The page card (DESIGN.md, Page Card and Preview): a popover beside or
+ * below its row, placed by script through the CSSOM, so the UA's centring
+ * is undone here. Its details are shared with the finder's preview pane.
+ */
+.page-card {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  width: 26rem;
+  max-width: calc(100vw - 1rem);
+  margin: 0;
+  padding: var(--ao-spacing-lg);
+  overflow: auto;
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-lg);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  box-shadow: var(--ao-elevation-3);
+  white-space: normal;
+}
+
+.page-card:popover-open {
+  animation: ao-dialog-in var(--ao-motion-medium);
+}
+
+.page-card:focus {
+  outline: none;
+}
+
+.card-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ao-spacing-sm);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 20px;
+}
+
+.card-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ao-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.card-close {
+  width: 28px;
+  height: 28px;
+  margin: -4px -4px -4px 0;
+}
+
+.card-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.card-deleted {
+  margin: 0;
+  color: var(--ao-danger);
+  font-weight: 600;
+}
+
+.card-facts {
+  display: grid;
+  grid-template-columns: 5rem minmax(0, 1fr);
+  row-gap: 2px;
+  margin: 0;
+}
+
+.card-facts > div {
+  display: contents;
+}
+
+.card-facts dt {
+  color: var(--ao-muted);
+}
+
+.card-facts dd {
+  display: flex;
+  align-items: center;
+  min-height: 20px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.card-facts .agent-dot {
+  color: var(--ao-ink);
+}
+
+/*
+ * The live preview: the page's own components at half size (the scale and
+ * the canvas width are set from PREVIEW_SCALE), on the page background, in
+ * a frame clipped to 24 × 15 rem that fades out at the bottom.
+ */
+.preview-frame {
+  position: relative;
+  box-sizing: border-box;
+  width: 24rem;
+  height: 15rem;
+  margin-top: var(--ao-spacing-xs);
+  overflow: hidden;
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-md);
+  background: var(--ao-bg);
+  pointer-events: none;
+  user-select: none;
+}
+
+.preview-frame::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3rem;
+  background: linear-gradient(transparent, var(--ao-bg));
+}
+
+.preview-canvas {
+  box-sizing: border-box;
+  padding: var(--ao-spacing-xl);
+  transform-origin: top left;
+  font-size: 15px;
+  line-height: 22px;
+}
+
+.preview-canvas .card:first-of-type {
+  margin-top: var(--ao-spacing-md);
+}
+
+.preview-heading {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 750;
+  line-height: 34px;
+  overflow-wrap: anywhere;
+}
+
+.preview-report {
+  display: block;
+  margin-top: var(--ao-spacing-md);
+}
+
+.preview-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ao-spacing-sm);
+  padding: var(--ao-spacing-md);
+}
+
+.preview-skeleton .skeleton-heading {
+  background: var(--ao-line);
+}
+
+.preview-skeleton .skeleton-card {
+  margin: 0;
+  padding: var(--ao-spacing-md);
+}
+
+.preview-unavailable {
+  margin: var(--ao-spacing-xs) 0 0;
 }
 
 /* The agent indicator: a dot and its word. Working is filled with a soft ring, idle is hollow. */

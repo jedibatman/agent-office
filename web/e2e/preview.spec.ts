@@ -1,0 +1,451 @@
+import { type Locator, type Page, type Request, expect, test } from '@playwright/test'
+import { SESSION, type Service, cli, hook, pair, pin, publish, socket, startService, stopService } from './harness'
+
+// Page cards in the list and the finder's preview pane (design.md D7-D9).
+
+let svc: Service
+
+test.beforeEach(async () => {
+  svc = await startService()
+  // The session's first hook records its folder: every row reads `alpha`.
+  await hook(svc, SESSION, 'session_start')
+})
+
+test.afterEach(async () => {
+  await stopService(svc)
+})
+
+const OPTIONS = {
+  questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'Postgres' }, { id: 'my', name: 'MySQL' }] }],
+}
+
+const main = (page: Page) => page.getByRole('main')
+const allSection = (page: Page) => main(page).getByRole('region', { name: 'All Pages' })
+const title = (page: Page, name: string) => allSection(page).getByRole('link', { name, exact: true })
+const row = (page: Page, name: string) =>
+  allSection(page).locator('.row').filter({ has: page.getByRole('link', { name, exact: true }) })
+const card = (page: Page, name: string) => page.getByRole('dialog', { name: `${name}: details`, exact: true })
+const anyCard = (page: Page) => page.getByRole('dialog', { name: /: details$/ })
+const frame = (c: Locator) => c.locator('.preview-frame')
+const finder = (page: Page) => page.getByRole('dialog', { name: 'Find a page' })
+const pane = (page: Page) => finder(page).getByRole('region', { name: 'Preview' })
+/** A point in the top bar, outside every list and card. */
+const away = (page: Page) => page.mouse.move(5, 5)
+
+let made = 0
+
+/** An agent-made message on `id`, sent over the socket: Held until taken. */
+async function agentMessage(id: string, version: number, text: string): Promise<void> {
+  const reply = await socket(svc, 'POST', '/answers', {
+    page: id,
+    version,
+    kind: 'message',
+    client_id: `e2e-preview-${Date.now()}-${made++}`,
+    data: { text },
+  })
+  expect(reply.status).toBeLessThan(300)
+}
+
+/** Whether two boxes overlap. */
+function overlaps(a: { x: number; y: number; width: number; height: number }, b: typeof a): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+async function box(el: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  const b = await el.boundingBox()
+  if (!b) throw new Error(`no box for ${String(el)}`)
+  return b
+}
+
+/** Every request the page sends from now on. */
+function watchRequests(page: Page): Request[] {
+  const sent: Request[] = []
+  page.on('request', (r) => sent.push(r))
+  return sent
+}
+
+const previewReads = (sent: Request[]) =>
+  sent.filter((r) => r.method() === 'POST' && new URL(r.url()).pathname === '/api/page-previews')
+const pageReads = (sent: Request[]) =>
+  sent.filter((r) => r.method() === 'GET' && /^\/api\/pages\/[^/]+$/.test(new URL(r.url()).pathname))
+
+test('card_opens_after_rest_on_row_and_closes_on_leave', async ({ page }) => {
+  await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
+  await publish(svc, 'other', 'checks', 'Other Page')
+  await pair(page, svc)
+  await expect(title(page, 'Other Page')).toBeVisible()
+
+  // Resting on a row's Pin or Delete opens nothing.
+  await row(page, 'Other Page').locator('.row-pin').hover()
+  await page.waitForTimeout(800)
+  await row(page, 'Other Page').locator('.row-delete').hover()
+  await page.waitForTimeout(800)
+  await expect(anyCard(page)).toHaveCount(0)
+
+  // Resting on the row opens its card, after the delay and not before.
+  await row(page, 'Pick a Database').locator('.row-age').hover()
+  await page.waitForTimeout(250)
+  await expect(anyCard(page)).toHaveCount(0)
+  const c = card(page, 'Pick a Database')
+  await expect(c).toBeVisible()
+  expect(await c.evaluate((el) => el.matches(':popover-open'))).toBe(true)
+  // It never covers the row it describes.
+  expect(overlaps(await box(c), await box(row(page, 'Pick a Database')))).toBe(false)
+
+  // The pointer can move onto the card: it stays.
+  const at = await box(c)
+  await page.mouse.move(at.x + at.width / 2, at.y + 20, { steps: 4 })
+  await page.waitForTimeout(500)
+  await expect(c).toBeVisible()
+
+  // Resting on another row moves the card there: one at a time.
+  await row(page, 'Other Page').locator('.row-age').hover()
+  await expect(card(page, 'Other Page')).toBeVisible()
+  await expect(anyCard(page)).toHaveCount(1)
+
+  // Leaving the row and the card closes it, after a short grace.
+  await away(page)
+  await page.waitForTimeout(80)
+  await expect(card(page, 'Other Page')).toBeVisible()
+  await expect(anyCard(page)).toHaveCount(0)
+})
+
+test('card_opens_on_title_focus_and_escape_returns_focus', async ({ page }) => {
+  await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
+  await pair(page, svc)
+  const link = title(page, 'Pick a Database')
+  await expect(link).toBeVisible()
+  await away(page)
+
+  await link.focus()
+  const c = card(page, 'Pick a Database')
+  await expect(c).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(c).toHaveCount(0)
+  await expect(link).toBeFocused()
+
+  // From inside a card (its close button), Escape puts focus back on the title, and the card stays shut.
+  await row(page, 'Pick a Database').locator('.row-type').click()
+  await expect(c).toBeVisible()
+  await c.getByRole('button', { name: 'Close' }).focus()
+  await page.keyboard.press('Escape')
+  await expect(c).toHaveCount(0)
+  await expect(link).toBeFocused()
+  await page.waitForTimeout(800)
+  await expect(anyCard(page)).toHaveCount(0)
+
+  // Focus leaving the row and the card closes it.
+  await link.blur()
+  await link.focus()
+  await expect(c).toBeVisible()
+  await page.keyboard.press('Shift+Tab')
+  await expect(link).not.toBeFocused()
+  await expect(c).toHaveCount(0)
+})
+
+test('click_on_type_icon_pins_card_until_closed', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 420 })
+  for (let i = 1; i <= 8; i++) await publish(svc, `p${i}`, 'checks', `Page ${i}`)
+  await pair(page, svc)
+  const name = 'Page 8'
+  await expect(title(page, name)).toBeVisible()
+  const c = card(page, name)
+
+  // A click on the type icon opens it at once, and it stays after the pointer leaves.
+  await row(page, name).locator('.row-type').click()
+  await expect(c).toBeVisible({ timeout: 300 })
+  await away(page)
+  await page.waitForTimeout(700)
+  await expect(c).toBeVisible()
+  // Its close button closes it.
+  await c.getByRole('button', { name: 'Close' }).click()
+  await expect(c).toHaveCount(0)
+
+  // The state cell does the same; Escape closes it.
+  await row(page, name).locator('.row-state').click()
+  await expect(c).toBeVisible({ timeout: 300 })
+  await page.keyboard.press('Escape')
+  await expect(c).toHaveCount(0)
+
+  // The agent cell too; a click outside closes it.
+  await row(page, name).locator('.row-agent').click()
+  await expect(c).toBeVisible({ timeout: 300 })
+  await main(page).getByRole('heading', { name: 'All Pages' }).click()
+  await expect(c).toHaveCount(0)
+
+  // The list scrolling closes it.
+  await row(page, name).locator('.row-type').click()
+  await expect(c).toBeVisible({ timeout: 300 })
+  await page.evaluate(() => window.scrollBy(0, 120))
+  await expect(c).toHaveCount(0)
+})
+
+test('card_shows_state_owner_agent_and_undelivered', async ({ page }) => {
+  const version = await publish(svc, 'ask', 'options', 'Pick a Database', OPTIONS)
+  await hook(svc, SESSION, 'user_prompt_submit')
+  await agentMessage('ask', version, 'First')
+  await agentMessage('ask', version, 'Second')
+  await pair(page, svc)
+  await pin(page, 'ask', true)
+  await expect(row(page, 'Pick a Database').getByRole('button', { name: 'Pin Pick a Database' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+
+  await row(page, 'Pick a Database').locator('.row-age').hover()
+  const c = card(page, 'Pick a Database')
+  await expect(c).toBeVisible()
+  await expect(c.locator('.card-type')).toHaveText('Options')
+  await expect(c.locator('.card-title')).toHaveText('Pick a Database')
+  await expect(c.locator('.card-facts')).toContainText('Waiting')
+  await expect(c.locator('.card-facts')).toContainText('alpha')
+  await expect(c.locator('.card-facts')).toContainText('Working · last hook just now')
+  await expect(c.locator('.card-facts')).toContainText('2 answers not yet delivered')
+  await expect(c.locator('.card-facts')).toContainText('Pinned')
+  await expect(c.locator('.card-facts')).toContainText('just now')
+})
+
+test('card_preview_draws_the_page_inert_and_hidden', async ({ page }) => {
+  await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
+  await pair(page, svc)
+  await row(page, 'Pick a Database').locator('.row-age').hover()
+  const c = card(page, 'Pick a Database')
+  await expect(c).toBeVisible()
+  const f = frame(c)
+  await expect(f).toContainText('Database')
+  await expect(f).toContainText('Postgres')
+  await expect(f).toHaveAttribute('inert', '')
+  await expect(f).toHaveAttribute('aria-hidden', 'true')
+  // Drawn at half size by the page's own components, its controls disabled.
+  expect(await f.locator('.preview-canvas').evaluate((el) => getComputedStyle(el).transform)).toBe('matrix(0.5, 0, 0, 0.5, 0, 0)')
+  await expect(f.locator('.card.question')).toHaveCount(1)
+  await expect(f.locator('input[type="radio"]').first()).toBeDisabled()
+  // Nothing in it takes focus, by script or by Tab.
+  const focusable = await f.evaluate((el) =>
+    [...el.querySelectorAll<HTMLElement>('*')].filter((e) => {
+      e.focus()
+      return document.activeElement === e
+    }).length,
+  )
+  expect(focusable).toBe(0)
+  // Tab from the title goes past the card to the row's Pin.
+  await title(page, 'Pick a Database').focus()
+  await page.keyboard.press('Tab')
+  await expect(row(page, 'Pick a Database').getByRole('button', { name: 'Pin Pick a Database' })).toBeFocused()
+  await expect(c).toBeVisible()
+  // Nothing in it is read out: the card's text carries the meaning.
+  await expect(c.getByRole('radio')).toHaveCount(0)
+})
+
+test('card_follows_live_change_without_moving_focus', async ({ page }) => {
+  const version = await publish(svc, 'live', 'checks', 'Live Page')
+  await pair(page, svc)
+  const link = title(page, 'Live Page')
+  await expect(link).toBeVisible()
+  await away(page)
+  await link.focus()
+  const c = card(page, 'Live Page')
+  await expect(c).toBeVisible()
+  await expect(frame(c).locator('.preview-canvas')).toBeVisible()
+  const before = await box(c)
+
+  await agentMessage('live', version, 'One')
+  await expect(c.locator('.card-facts')).toContainText('1 answer not yet delivered')
+  await agentMessage('live', version, 'Two')
+  await expect(c.locator('.card-facts')).toContainText('2 answers not yet delivered')
+  await hook(svc, SESSION, 'user_prompt_submit')
+  await expect(c.locator('.card-facts')).toContainText('Working')
+
+  await expect(link).toBeFocused()
+  const after = await box(c)
+  expect([after.x, after.y]).toEqual([before.x, before.y])
+  await expect(page).toHaveURL(`${svc.origin}/`)
+})
+
+test('card_says_deleted_when_page_goes', async ({ page }) => {
+  await publish(svc, 'doomed', 'checks', 'Doomed Page')
+  await publish(svc, 'other', 'checks', 'Other Page')
+  await pair(page, svc)
+  const link = title(page, 'Doomed Page')
+  await expect(link).toBeVisible()
+  await away(page)
+  await link.focus()
+  const c = card(page, 'Doomed Page')
+  await expect(c).toBeVisible()
+  await expect(frame(c).locator('.preview-canvas')).toBeVisible()
+
+  expect((await cli(svc, 'delete', 'doomed', '--session', SESSION)).code).toBe(0)
+  await expect(c).toContainText('This page was deleted')
+  expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.textContent)).toBe('Doomed Page')
+  await expect(page).toHaveURL(`${svc.origin}/`)
+
+  // Focus leaving closes it.
+  await main(page).getByRole('searchbox', { name: 'Search pages' }).focus()
+  await expect(anyCard(page)).toHaveCount(0)
+})
+
+test('finder_shows_preview_of_highlight', async ({ page }) => {
+  for (let i = 1; i <= 12; i++) await publish(svc, `p${i}`, 'checks', `Page ${String(i).padStart(2, '0')}`)
+  await pair(page, svc, '/settings')
+  await expect(page.locator('nav.nav')).toContainText('Waiting on You (0)')
+  const sent = watchRequests(page)
+
+  await page.keyboard.press('Control+K')
+  await expect(finder(page)).toBeVisible()
+  // As wide as the design says, with the pane beside the results.
+  expect(Math.round((await box(finder(page))).width)).toBe(1024)
+  await expect(pane(page)).toHaveAttribute('aria-live', 'off')
+  await expect(pane(page).locator('.card-title')).toHaveText('Page 12')
+  await expect(frame(pane(page)).locator('.preview-canvas')).toBeVisible()
+  expect(previewReads(sent)).toHaveLength(1)
+
+  // Held down across ten rows, it reads only where it rests.
+  for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowDown')
+  await expect(finder(page).getByRole('option', { selected: true }).locator('.finder-title')).toHaveText('Page 02')
+  await expect(pane(page).locator('.card-title')).toHaveText('Page 02')
+  await expect(frame(pane(page)).locator('.preview-canvas')).toBeVisible()
+  await page.waitForTimeout(300)
+  expect(previewReads(sent).length).toBeLessThanOrEqual(2)
+  // The combobox still points at the highlighted option.
+  await expect(finder(page).getByRole('combobox', { name: 'Find a page' })).toBeFocused()
+
+  // On a narrow window the pane is hidden.
+  await page.setViewportSize({ width: 800, height: 720 })
+  await expect(pane(page)).toBeHidden()
+})
+
+test('no_duplicate_ids_with_preview_over_page', async ({ page }) => {
+  await publish(svc, 'first', 'options', 'First Question', OPTIONS)
+  await publish(svc, 'second', 'options', 'Second Question', OPTIONS)
+  await pair(page, svc, '/pages/first')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('First Question')
+  await expect(page.locator('#page-note')).toHaveCount(1)
+
+  await page.keyboard.press('Control+K')
+  await page.keyboard.type('Second')
+  await expect(pane(page).locator('.card-title')).toHaveText('Second Question')
+  await expect(frame(pane(page))).toContainText('Postgres')
+  const dupes = await page.evaluate(() => {
+    const seen = new Map<string, number>()
+    for (const el of Array.from(document.querySelectorAll('[id]'))) seen.set(el.id, (seen.get(el.id) ?? 0) + 1)
+    return [...seen].filter(([, n]) => n > 1).map(([id]) => id)
+  })
+  expect(dupes).toEqual([])
+  // The page's own note keeps its id, and its label still names it.
+  await expect(page.getByRole('main').getByRole('textbox', { name: 'Note' })).toHaveAttribute('id', 'page-note')
+})
+
+const HOSTILE = [
+  '<p id="first">Hostile report body.</p>',
+  '<script>window.__pwned = "script"</script>',
+  '<img src="x" onerror="window.__pwned = \'img\'" alt="chart">',
+  '<a href="javascript:window.__pwned=\'link\'">js link</a>',
+  '<svg onload="window.__pwned = \'svg\'"><circle r="5"></circle></svg>',
+  '<form action="/api/pair" method="post"><input name="code"><button>Pair</button></form>',
+  '<iframe srcdoc="<script>parent.__pwned = \'srcdoc\'</script>"></iframe>',
+  '<style>body { display: none }</style>',
+  '<p style="color: red" class="tag" onclick="window.__pwned = \'click\'">Click me</p>',
+  '<a href="https://example.com/ok">external link</a>',
+].join('\n')
+
+const BANNED = 'script, img, svg, math, form, input, button, iframe, style, link, meta, base, object, embed'
+
+test('report_preview_is_sanitised', async ({ page }) => {
+  const problems: string[] = []
+  page.on('dialog', (d) => {
+    problems.push(`dialog: ${d.message()}`)
+    void d.dismiss()
+  })
+  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`))
+  await publish(svc, 'hostile', 'report', 'Hostile Report', { format: 'html', body: HOSTILE })
+  await pair(page, svc)
+
+  await row(page, 'Hostile Report').locator('.row-type').click()
+  const c = card(page, 'Hostile Report')
+  await expect(c).toBeVisible()
+  const f = frame(c)
+  await expect(f.locator('.preview-report')).toContainText('Hostile report body.')
+  await expect(f.locator('.preview-report')).toContainText('chart')
+  expect(await f.locator('.preview-report').locator(BANNED).count()).toBe(0)
+  expect(
+    await f.locator('.preview-report').locator('[onclick], [onerror], [onload], [style], [class], [id]').count(),
+  ).toBe(0)
+  await expect(f.locator('.preview-report a[href]')).toHaveCount(1)
+  await expect(f.locator('.preview-report a[href]')).toHaveAttribute('href', 'https://example.com/ok')
+  // In its own open shadow root: none of it is in the page's tree, and it has the report sheet.
+  expect(await page.evaluate(() => document.getElementById('first'))).toBeNull()
+  expect(
+    await f.locator('.preview-report').evaluate((host) => [host.shadowRoot?.mode, host.shadowRoot?.adoptedStyleSheets.length]),
+  ).toEqual(['open', 1])
+
+  // A click on it does nothing: the frame is inert.
+  const link = await box(f.locator('.preview-report a', { hasText: 'js link' }))
+  await page.mouse.click(link.x + 2, link.y + 2)
+  await expect(page).toHaveURL(`${svc.origin}/`)
+  expect(await page.evaluate(() => (window as unknown as { __pwned?: unknown }).__pwned)).toBeUndefined()
+  expect(problems).toEqual([])
+})
+
+test('report_preview_keeps_open_report_highlights', async ({ page }) => {
+  const sentence = 'The collector drops to 10% head sampling.'
+  await publish(svc, 'open', 'report', 'Open Report', { format: 'markdown', body: `First note. ${sentence} Last note.\n` })
+  await publish(svc, 'other', 'report', 'Other Report', { format: 'markdown', body: 'Other body text.\n' })
+  await pair(page, svc, '/pages/open')
+  await expect(page.locator('.report-host').getByText(sentence)).toBeVisible()
+
+  // A comment on the sentence, made as the UI makes one.
+  const status = await page.evaluate(async (quote) => {
+    const root = document.querySelector('.report-host')?.shadowRoot
+    if (!root) throw new Error('no shadow root')
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    let text = ''
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) text += node.nodeValue ?? ''
+    const start = text.indexOf(quote)
+    const res = await fetch('/api/pages/open/answers', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        kind: 'comment',
+        version: 1,
+        client_id: '01JD0000000000000000000000',
+        data: { text: 'Say which.' },
+        anchor: { start, end: start + quote.length, quote },
+      }),
+    })
+    return res.status
+  }, sentence)
+  expect(status).toBeLessThan(300)
+  const highlights = () => page.evaluate(() => [...(CSS.highlights.get('ao-comment') ?? [])].map((r) => r.toString()))
+  await expect.poll(highlights).toEqual([sentence])
+
+  await page.keyboard.press('Control+K')
+  await page.keyboard.type('Other Report')
+  await expect(pane(page).locator('.card-title')).toHaveText('Other Report')
+  await expect(frame(pane(page)).locator('.preview-report')).toContainText('Other body text.')
+  expect(await highlights()).toEqual([sentence])
+  await page.keyboard.press('Escape')
+  await expect(finder(page)).toBeHidden()
+  expect(await highlights()).toEqual([sentence])
+})
+
+test('previews_read_only_through_the_batch_route', async ({ page }) => {
+  await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
+  await publish(svc, 'other', 'checks', 'Other Page')
+  await pair(page, svc)
+  await expect(title(page, 'Other Page')).toBeVisible()
+  const sent = watchRequests(page)
+
+  await row(page, 'Pick a Database').locator('.row-age').hover()
+  await expect(frame(card(page, 'Pick a Database'))).toContainText('Postgres')
+  await away(page)
+  await expect(anyCard(page)).toHaveCount(0)
+
+  await page.keyboard.press('Control+K')
+  await page.keyboard.type('Other')
+  await expect(pane(page).locator('.card-title')).toHaveText('Other Page')
+  await expect(frame(pane(page)).locator('.preview-canvas')).toBeVisible()
+
+  expect(previewReads(sent).length).toBeGreaterThanOrEqual(1)
+  expect(pageReads(sent).map((r) => r.url())).toEqual([])
+})

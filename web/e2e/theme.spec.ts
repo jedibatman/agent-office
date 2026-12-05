@@ -172,6 +172,13 @@ test('reduced_motion_turns_transitions_off', async ({ browser }) => {
   await expect(movedStep).toBeVisible()
   expect(await css(movedStep, 'animation-duration')).not.toBe('0s')
   expect(await movedStep.evaluate((el) => getComputedStyle(el, '::backdrop').animationDuration)).not.toBe('0s')
+  await moved.keyboard.press('Escape')
+  await expect(movedStep).toBeHidden()
+  // And an open page card.
+  await moved.locator('.row').first().locator('.row-age').hover()
+  const movedCard = moved.getByRole('dialog', { name: 'Plan A: details' })
+  await expect(movedCard).toBeVisible()
+  expect(await css(movedCard, 'animation-duration')).not.toBe('0s')
   await moved.context().close()
 
   for (const mode of ['light', 'dark'] as const) {
@@ -187,6 +194,14 @@ test('reduced_motion_turns_transitions_off', async ({ browser }) => {
     await dismiss.hover()
     await expect(page.locator('.toast .tip')).toHaveCount(1)
     expect(await moving(page), `moving (${mode})`).toEqual([])
+    // An open page card, its preview drawn.
+    await page.getByRole('main').getByRole('region', { name: 'All Pages' }).locator('.row').filter({ hasText: 'Plan A' }).locator('.row-age').hover()
+    const card = page.getByRole('dialog', { name: 'Plan A: details' })
+    await expect(card).toBeVisible()
+    await expect(card.locator('.preview-canvas')).toBeVisible()
+    expect(await moving(page), `moving with a card (${mode})`).toEqual([])
+    await page.mouse.move(5, 5)
+    await expect(card).toBeHidden()
     // An open confirm dialog, with its backdrop.
     await page.getByRole('button', { name: 'Delete Plan A', exact: true }).first().click()
     await expect(page.getByRole('alertdialog', { name: 'Delete this page?' })).toBeVisible()

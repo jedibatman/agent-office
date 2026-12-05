@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import { useScopedId } from '../preview/scope'
 import { Markdown } from '../text/Markdown'
 import { SafeLink } from '../text/SafeLink'
 import type { PageWithAnswers } from '../types'
@@ -27,6 +28,7 @@ const props = defineProps<{
 const emit = defineEmits<{ stage: [s: Staged]; restored: [key: string] }>()
 
 const data = computed(() => draftData(props.page.data))
+const scoped = useScopedId()
 
 /** Editable Markdown drafts showing their text box: this tab's view only, never staged. */
 const editing = reactive(new Set<string>())
@@ -125,7 +127,7 @@ function typeNote(d: Draft, e: Event): void {
       >
         <input
           type="radio"
-          :name="`${draftKey(d.id)}:verdict`"
+          :name="scoped(`${draftKey(d.id)}:verdict`)"
           :checked="staged.verdicts[draftKey(d.id)] === v.value"
           @change="emit('stage', setVerdict(staged, draftKey(d.id), v.value))"
         />

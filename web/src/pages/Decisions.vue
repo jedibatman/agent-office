@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import { useScopedId } from '../preview/scope'
 import { Markdown } from '../text/Markdown'
 import { SafeLink } from '../text/SafeLink'
 import type { PageWithAnswers } from '../types'
@@ -13,6 +14,7 @@ const props = defineProps<{ page: PageWithAnswers; staged: Staged; marks: Marks;
 const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const data = computed(() => decisionsData(props.page.data))
+const scoped = useScopedId()
 
 function typeNote(key: string, e: Event): void {
   emit('stage', setNote(props.staged, key, (e.target as HTMLTextAreaElement).value))
@@ -49,7 +51,7 @@ function typeNote(key: string, e: Event): void {
       <label v-for="(c, i) in a.choices" :key="i" class="choice" :class="{ picked: staged.values[askKey(a.id)] === c }">
         <input
           type="radio"
-          :name="askKey(a.id)"
+          :name="scoped(askKey(a.id))"
           :checked="staged.values[askKey(a.id)] === c"
           @change="emit('stage', pick(staged, askKey(a.id), c))"
         />

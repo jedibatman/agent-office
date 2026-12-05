@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Staged } from '../answer/types'
+import { useScopedId } from '../preview/scope'
 import { Markdown } from '../text/Markdown'
 import MarkTag from './MarkTag.vue'
 import type { Question } from './shapes'
@@ -11,6 +12,7 @@ const props = defineProps<{ question: Question; staged: Staged; mark?: 'new' | '
 const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const key = computed(() => questionKey(props.question.id))
+const scoped = useScopedId()
 const otherPicked = computed(() => Object.hasOwn(props.staged.other, key.value))
 
 function choose(optionId: string): void {
@@ -44,7 +46,7 @@ function typeOther(e: Event): void {
       >
         <div class="option-head">
           <label class="option-label">
-            <input type="radio" :name="key" :checked="staged.values[key] === o.id" @change="choose(o.id)" />
+            <input type="radio" :name="scoped(key)" :checked="staged.values[key] === o.id" @change="choose(o.id)" />
             <span class="option-name">{{ o.name }}</span>
           </label>
           <span v-if="o.recommended" class="tag recommended">Recommended</span>
@@ -68,7 +70,7 @@ function typeOther(e: Event): void {
       </div>
       <div v-if="question.other" class="option other" :class="{ picked: otherPicked }">
         <label class="option-label">
-          <input type="radio" :name="key" :checked="otherPicked" @change="chooseOther" />
+          <input type="radio" :name="scoped(key)" :checked="otherPicked" @change="chooseOther" />
           <span class="option-name">Other</span>
         </label>
         <textarea
