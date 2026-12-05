@@ -109,6 +109,27 @@ test('buttons_inputs_and_focus_ring_follow_tokens', async ({ browser }) => {
   }
 })
 
+test('radios_and_checkboxes_follow_tokens', async ({ browser }) => {
+  await publishFixture(svc, 'opts', fixture('options'), 'Pick A Database')
+  for (const mode of ['light', 'dark'] as const) {
+    const page = await openTab(browser, mode, '/pages/opts')
+    const radios = page.getByRole('radio')
+    await expect(radios.first()).toBeVisible()
+    const unchecked = radios.nth(1)
+    const checked = radios.first()
+    await checked.check()
+    await expect(checked).toBeChecked()
+    await expect(unchecked).not.toBeChecked()
+    expect(await css(unchecked, 'appearance'), `appearance (${mode})`).toBe('none')
+    expect(await css(unchecked, 'border-top-color'), `unchecked edge (${mode})`).toBe(token(mode, 'control'))
+    expect(await css(unchecked, 'background-color'), `unchecked fill (${mode})`).toBe(token(mode, 'surface'))
+    // Wait out the fast transition before reading the checked colours.
+    await expect.poll(() => css(checked, 'border-top-color'), { message: `checked edge (${mode})` }).toBe(token(mode, 'primary'))
+    expect(await css(checked, 'background-color'), `checked fill (${mode})`).toBe(token(mode, 'primary'))
+    await page.context().close()
+  }
+})
+
 test('top_bar_focus_ring_uses_mark', async ({ browser }) => {
   for (const mode of ['light', 'dark'] as const) {
     const page = await openTab(browser, mode)

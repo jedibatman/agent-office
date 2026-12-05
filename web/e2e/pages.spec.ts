@@ -289,12 +289,14 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
   // name, its summary, pro, con and cost all show the text as typed.
   expect(await occurrences(page, hostile)).toBe(11)
   await expect(main(page).locator(FOREIGN)).toHaveCount(0)
+  await expect(page.locator('.page-head .head-row > button > svg.icon')).toHaveCount(2)
 
   await page.goto(`${svc.origin}/pages/hostile-checks`)
   await expect(page.getByRole('heading', { level: 1, name: 'Hostile Checks' })).toBeVisible()
   // Summary, status, step name and detail.
   expect(await occurrences(page, hostile)).toBe(4)
   await expect(main(page).locator(FOREIGN)).toHaveCount(0)
+  await expect(page.locator('.page-head .head-row > button > svg.icon')).toHaveCount(2)
 
   // Every other drawn field, at least once each (fieldset legends repeat some).
   const atLeast: [string, string, number][] = [
@@ -310,6 +312,7 @@ test('agent_html_in_fields_renders_as_text', async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
     expect(await occurrences(page, hostile)).toBeGreaterThanOrEqual(fields)
     await expect(main(page).locator(`${FOREIGN}, [onerror]`)).toHaveCount(0)
+    await expect(page.locator('.page-head .head-row > button > svg.icon')).toHaveCount(2)
   }
   await page.goto(`${svc.origin}/pages/hostile-draft`)
   await expect(page.getByRole('textbox', { name: `Text of ${hostile}` }).first()).toHaveValue(hostile)

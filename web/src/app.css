@@ -311,6 +311,72 @@ textarea:focus-visible {
   outline-offset: -1px;
 }
 
+/* Radios and checkboxes, drawn from the tokens: a control edge, filled with
+   `primary` when checked, with an `on-primary` dot or tick. */
+input[type='radio'],
+input[type='checkbox'] {
+  appearance: none;
+  display: inline-grid;
+  place-content: center;
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 0 var(--ao-spacing-xs) 0 0;
+  border: 1.5px solid var(--ao-control);
+  background: var(--ao-surface);
+  vertical-align: -2px;
+  cursor: pointer;
+  transition:
+    background-color var(--ao-motion-fast),
+    border-color var(--ao-motion-fast);
+}
+
+input[type='radio'] {
+  border-radius: var(--ao-rounded-full);
+}
+
+input[type='checkbox'] {
+  border-radius: var(--ao-rounded-sm);
+}
+
+input[type='radio']:checked,
+input[type='checkbox']:checked {
+  border-color: var(--ao-primary);
+  background: var(--ao-primary);
+}
+
+input[type='radio']:checked::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: var(--ao-rounded-full);
+  background: var(--ao-on-primary);
+}
+
+/* The tick: two edges of a rotated box. */
+input[type='checkbox']:checked::before {
+  content: '';
+  box-sizing: border-box;
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid var(--ao-on-primary);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+input[type='radio']:disabled,
+input[type='checkbox']:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+input[type='radio']:focus-visible,
+input[type='checkbox']:focus-visible {
+  outline-offset: 2px;
+}
+
 ::placeholder {
   color: var(--ao-muted);
   opacity: 1;
@@ -917,16 +983,16 @@ fieldset:disabled .choice {
 }
 
 .rows > li:first-child {
-  border-radius: 5px 5px 0 0;
+  border-radius: var(--ao-rounded-md) var(--ao-rounded-md) 0 0;
 }
 
 .rows > li:last-child {
   border-bottom: 0;
-  border-radius: 0 0 5px 5px;
+  border-radius: 0 0 var(--ao-rounded-md) var(--ao-rounded-md);
 }
 
 .rows > li:only-child {
-  border-radius: 5px;
+  border-radius: var(--ao-rounded-md);
 }
 
 /*
