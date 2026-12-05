@@ -18,7 +18,7 @@ Review tier: none until the PR (records only); fixes are their own changes.
 
 - [ ] 2.1 Keep the Trial Log (D2): each incident as it is reported, with its fix change if any; commit as entries land
 - [ ] 2.2 The daily It snapshot (D2); record it each day
-- [ ] 2.3 After any fix merges that changes the service or `plugin/`: with the owner's yes, D1 step 0, build, a service backup (Global Constraints), `service install` with D1 step 2's read-backs, refresh the plugin (`switch-over` D4), D1 step 4; log the read-backs
+- [ ] 2.3 After any fix merges that changes the service or `plugin/`, and only when no agent-office page is waiting (D2): with the owner's yes, D1 step 0, build, a service backup (Global Constraints), `service install` with D1 step 2's read-backs, refresh the plugin (`switch-over` D4), D1 step 4; log the read-backs
 - [ ] 2.4 The `sessions/` folder check (D3), run by the owner; record it
 - [ ] 2.5 The clock-across-a-sleep check, both cases (D3), putting the unattended-reopen setting back afterwards; record it
 - [ ] 2.6 Case 8 (D3), if `switch-over` D1.8 holds, putting the unattended-reopen setting back afterwards; record it, or record that the owner dropped it
