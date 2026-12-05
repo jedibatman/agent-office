@@ -14,7 +14,7 @@ See `proposal.md` for why. Sources: `DESIGN.md` (Blueprint), the archived change
 - Switch the list between the table and a card grid from the toolbar; remember it in this browser.
 - See many pages' content at once, every card's data live, at a cost that follows the screen.
 - Keep every row's field and action on the card, with the same names, so nothing is lost by switching.
-- Keep the hard rule: nothing an agent does changes the route, moves focus, scrolls the view, or opens a dialog, finder or card.
+- Keep the hard rule: nothing an agent does changes the route, moves focus (beyond putting back focus a change dropped), scrolls the view, or opens a dialog, finder or card.
 
 **Non-Goals:**
 - Changing the table layout, the page card over rows, or the finder.

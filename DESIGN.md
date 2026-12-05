@@ -426,7 +426,7 @@ Blueprint is meant to feel like a drafting table: precise, quiet and well lit. I
 - **Waiting is the loudest thing.** Amber is reserved for work that needs the person: the Waiting pill, the edge of a waiting row, the count in the top bar.
 - **Definition over decoration.** Firm lines, striped rows and real contrast do the work that shadows and gradients do elsewhere.
 - **Dense but readable.** A laptop screen should show a full list without scrolling much; every field sits in a fixed column so the eye can run down it.
-- **The person drives.** Nothing an agent does opens a dialog, moves focus, scrolls or changes the route. Cards, dialogs and the finder open only from the person's own pointer, key or click.
+- **The person drives.** Nothing an agent does opens a dialog, moves focus (beyond putting back focus a change dropped), scrolls or changes the route. Cards, dialogs and the finder open only from the person's own pointer, key or click.
 
 Light and dark follow the system setting; there is no switch in the app.
 
