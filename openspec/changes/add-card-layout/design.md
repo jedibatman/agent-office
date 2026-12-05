@@ -145,6 +145,10 @@ The tile shows what the page card adds beyond the row that a glance needs: the u
 - `IntersectionObserver` and `TransitionGroup` move transitions behave in Chromium (the e2e browser) as specified; the post-merge check looks at them in the owner's own browser.
 - A listing holds at most a few hundred pages.
 
+## As-built Notes
+
+- **Group 5 (hold and motion).** `HeldList` takes `holdOnPointer` (the views pass `layout === 'list'`); `PageTile` takes `movedUntil?: number` on the `performance.now()` clock; `TILE_CLICK_GUARD_MS` and `TILE_MOVE_MS` (200, matching `--ao-motion-move`) are exported from `HeldList.vue`. In Cards a small functional wrapper puts the sections in a `TransitionGroup` named `held-section`; in List it returns the sections as they are. Tiles use the group name `tile`. A leaving section, like a leaving tile, is placed at its last box, inert; `.section + .section h2` skips a leaving section so the one below doesn't jump by the margin when it goes. The section `<ul>` is `hidden` while it has no tiles and none leaving. The real-move check moved from `rowCard.ts` to `web/src/ui/pointer.ts`, shared by `rowCard` and `Tip`; the `:focus-visible` check moved from `Tip.vue` to `keyboardFocus` in `web/src/text/focus.ts`, shared by `Tip` and `HeldList`. A user's own pin or delete also arms the guard on the tiles it moves, so `card_pin_and_delete_work_like_rows` waits the guard out before its Delete click. `grid_holds_while_focus_inside` and `leaving_card_never_takes_focus` passed before group 5 (the old keyboard hold and instant removal already met them); they guard the new paths.
+
 ## Review Record
 
 | Round | Reviewer | Material findings | Changes |

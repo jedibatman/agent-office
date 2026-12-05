@@ -24,7 +24,7 @@ const heading = ref<HTMLElement>()
   </div>
   <TileSkeleton v-if="!listing && layout === 'cards'" />
   <ListSkeleton v-else-if="!listing" />
-  <HeldList v-else :listing="listing" :sections="SECTIONS" :layout="layout" @focus-heading="heading?.focus()">
+  <HeldList v-else :listing="listing" :sections="SECTIONS" :layout="layout" :hold-on-pointer="layout === 'list'" @focus-heading="heading?.focus()">
     <template #empty>
       <p class="muted">Nothing is waiting on you.</p>
     </template>

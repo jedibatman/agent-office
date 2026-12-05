@@ -69,7 +69,7 @@ function clearSearch(): void {
       <p>Deleted {{ clearResult.deleted }} {{ clearResult.deleted === 1 ? 'page' : 'pages' }}.</p>
       <p v-for="r in clearResult.refused" :key="r.id">{{ r.title }}: not deleted ({{ r.reason }})</p>
     </div>
-    <HeldList :listing="listing" :sections="sections" :layout="layout" @focus-heading="heading?.focus()">
+    <HeldList :listing="listing" :sections="sections" :layout="layout" :hold-on-pointer="layout === 'list'" @focus-heading="heading?.focus()">
       <template #empty>
         <p v-if="listing.pages.length === 0" class="muted">No pages yet.</p>
         <p v-else class="muted">

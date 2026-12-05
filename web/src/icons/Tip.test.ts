@@ -14,6 +14,10 @@ function draw() {
 const tip = (w: ReturnType<typeof draw>) => w.find('.tip')
 const escape = () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
 
+/** Each real move lands somewhere new, as a person's pointer does. */
+let at = 0
+const moved = () => ({ screenX: (at += 7), screenY: at })
+
 describe('Tip', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => {
@@ -27,6 +31,7 @@ describe('Tip', () => {
     expect(tip(w).exists()).toBe(false)
     // Pointer rest: nothing before the delay, the tip after it.
     await w.find('.tip-anchor').trigger('pointerenter')
+    await w.find('.tip-anchor').trigger('pointermove', moved())
     await vi.advanceTimersByTimeAsync(TIP_DELAY_MS - 1)
     expect(tip(w).exists()).toBe(false)
     await vi.advanceTimersByTimeAsync(1)
@@ -43,6 +48,26 @@ describe('Tip', () => {
     expect(tip(v).exists()).toBe(true)
   })
 
+  it('tip_ignores_enter_without_a_move', async () => {
+    const w = draw()
+    const anchor = w.find('.tip-anchor')
+    // The pointer last moved somewhere else, then stayed still.
+    const still = moved()
+    document.dispatchEvent(new MouseEvent('pointermove', { ...still, bubbles: true }))
+    // The control slides in under it: the browser says the pointer entered
+    // and moved, at the place it already was.
+    await anchor.trigger('pointerenter')
+    await anchor.trigger('pointermove', still)
+    await vi.advanceTimersByTimeAsync(TIP_DELAY_MS * 3)
+    expect(tip(w).exists()).toBe(false)
+    // The person moves the pointer: the rest starts then.
+    await anchor.trigger('pointermove', moved())
+    await vi.advanceTimersByTimeAsync(TIP_DELAY_MS - 1)
+    expect(tip(w).exists()).toBe(false)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(tip(w).exists()).toBe(true)
+  })
+
   it('tip_hides_on_leave_blur_and_escape', async () => {
     const w = draw()
     const anchor = w.find('.tip-anchor')
@@ -50,6 +75,7 @@ describe('Tip', () => {
 
     // Rest, then leave.
     await anchor.trigger('pointerenter')
+    await anchor.trigger('pointermove', moved())
     await vi.advanceTimersByTimeAsync(TIP_DELAY_MS)
     expect(tip(w).exists()).toBe(true)
     await anchor.trigger('pointerleave')
@@ -57,6 +83,7 @@ describe('Tip', () => {
 
     // A leave before the delay: it never shows.
     await anchor.trigger('pointerenter')
+    await anchor.trigger('pointermove', moved())
     await anchor.trigger('pointerleave')
     await vi.advanceTimersByTimeAsync(TIP_DELAY_MS * 2)
     expect(tip(w).exists()).toBe(false)
@@ -81,6 +108,7 @@ describe('Tip', () => {
     // Rest, then Escape without moving the pointer.
     button.blur()
     await anchor.trigger('pointerenter')
+    await anchor.trigger('pointermove', moved())
     await vi.advanceTimersByTimeAsync(TIP_DELAY_MS)
     expect(tip(w).exists()).toBe(true)
     escape()
@@ -91,6 +119,7 @@ describe('Tip', () => {
     expect(tip(w).exists()).toBe(false)
     await anchor.trigger('pointerleave')
     await anchor.trigger('pointerenter')
+    await anchor.trigger('pointermove', moved())
     await vi.advanceTimersByTimeAsync(TIP_DELAY_MS)
     expect(tip(w).exists()).toBe(true)
   })
@@ -98,6 +127,7 @@ describe('Tip', () => {
   it('tip_leaves_an_escape_a_dialog_took', async () => {
     const w = draw()
     await w.find('.tip-anchor').trigger('pointerenter')
+    await w.find('.tip-anchor').trigger('pointermove', moved())
     await vi.advanceTimersByTimeAsync(TIP_DELAY_MS)
     expect(tip(w).exists()).toBe(true)
     // An open confirm dialog closes itself on this Escape and says so: the tip stays.
@@ -116,6 +146,7 @@ describe('Tip', () => {
     const w = draw()
     const anchor = w.find('.tip-anchor')
     await anchor.trigger('pointerenter')
+    await anchor.trigger('pointermove', moved())
     await vi.advanceTimersByTimeAsync(TIP_DELAY_MS)
     expect(tip(w).exists()).toBe(true)
     // The tip is inside the anchor, so moving onto it is not a leave.
@@ -157,6 +188,7 @@ describe('Tip', () => {
     // Unmounted while the rest timer is pending: the timer goes with it.
     const w = draw()
     await w.find('.tip-anchor').trigger('pointerenter')
+    await w.find('.tip-anchor').trigger('pointermove', moved())
     expect(vi.getTimerCount()).toBe(1)
     w.unmount()
     expect(vi.getTimerCount()).toBe(0)
@@ -169,6 +201,7 @@ describe('Tip', () => {
     try {
       const v = draw()
       await v.find('.tip-anchor').trigger('pointerenter')
+      await v.find('.tip-anchor').trigger('pointermove', moved())
       await vi.advanceTimersByTimeAsync(TIP_DELAY_MS)
       expect(tip(v).exists()).toBe(true)
       const listener = add.mock.calls.find(([type]) => type === 'keydown')?.[1]

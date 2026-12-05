@@ -22,13 +22,17 @@ import { useNearScreen } from './nearScreen'
 // greys and stays usable for focus exactly as a gone row does. `preview`
 // is the store's entry, watched by the list for every tile shown; the tile
 // draws it only while near the screen (`useNearScreen`), else a still
-// placeholder.
+// placeholder. Until `movedUntil` (on the `performance.now()` clock), set by
+// the list when the tile moved or arrived, a pointer click on it does
+// nothing, so a click aimed at another page can't land on one that slid
+// under the pointer; keys always work (design.md D5).
 const props = defineProps<{
   page: PageSummary
   owner?: OwnerStatus
   waiting: boolean
   gone: boolean
   preview?: PreviewEntry
+  movedUntil?: number
 }>()
 const emit = defineEmits<{
   /** Delete was pressed: the list opens the confirm step for this page. */
@@ -41,6 +45,16 @@ const { age, pinned, label, typeName, problem, focused, onFocusIn, onFocusOut, b
   props,
   (act) => emit('acted', act),
 )
+/** Stops a pointer click (`detail` above 0) on a tile that just moved, then a gone page's. */
+function onClickCapture(e: MouseEvent): void {
+  if (e.detail > 0 && props.movedUntil !== undefined && performance.now() < props.movedUntil) {
+    e.preventDefault()
+    e.stopPropagation()
+    return
+  }
+  blockIfGone(e)
+}
+
 const tileEl = ref<HTMLElement>()
 const near = useNearScreen(tileEl)
 const undelivered = computed(() => {
@@ -57,7 +71,7 @@ const undelivered = computed(() => {
     :inert="gone && !focused"
     @focusin="onFocusIn"
     @focusout="onFocusOut"
-    @click.capture="blockIfGone"
+    @click.capture="onClickCapture"
   >
     <div class="tile-face">
       <PagePreview v-if="near" size="tile" :preview="preview?.preview" :failed="!!preview?.error" />

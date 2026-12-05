@@ -1,5 +1,5 @@
 import { type Locator, type Page, type Request, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, hook, pair, publish, socket, startService, stopService } from './harness'
+import { SESSION, type Service, cli, hook, pair, patchState, pin, publish, socket, startService, stopService } from './harness'
 
 // The Cards layout: the Layout switch, the card grid, its previews, hold and motion.
 
@@ -39,6 +39,8 @@ const anyCard = (page: Page) => page.getByRole('dialog', { name: /: details$/ })
 const viewHeading = (page: Page, name: string) => main(page).getByRole('heading', { level: 1, name, exact: true })
 /** A point in the top bar, outside every list. */
 const away = (page: Page) => page.mouse.move(5, 5)
+/** Waits out the click guard a release armed on the cards it moved (the move, then 300 ms). */
+const settle = (page: Page) => page.waitForTimeout(600)
 
 /** Every request the page sends from now on. */
 function watchRequests(page: Page): Request[] {
@@ -324,6 +326,8 @@ test('card_pin_and_delete_work_like_rows', async ({ page }) => {
   await expect(allTileTitles(page)).toHaveText(['Pin A', 'Pin C', 'Pin B'])
   // The release puts focus back on the same control of the same card.
   await expect(pinA).toBeFocused()
+  // Pin B just moved: it takes clicks once the guard runs out.
+  await settle(page)
 
   // Delete: the same modal confirm, focus on Cancel; after it the card is gone and the heading has focus.
   await tileOf(page, 'Pin B').getByRole('button', { name: 'Delete Pin B', exact: true }).click()
@@ -585,4 +589,449 @@ test('card_gone_page_greys_and_keeps_focus', async ({ page }) => {
   await expect(gone).toHaveAttribute('inert', '')
   await expect(allTileTitles(page)).toHaveText(['Key C', 'Key B', 'Key A'])
   await expect(changesLine(page)).toBeVisible()
+})
+
+// Hold and motion (design.md D4, D5): the grid follows changes under a still
+// pointer and from a mouse click's focus, holds only for keyboard focus or an
+// open confirm, and shows its changes as short slides.
+
+const CLOSED = { closed: true }
+const showNow = (page: Page) => heldList(page).getByRole('button', { name: 'Show Now', exact: true })
+const waitingSection = (page: Page) => main(page).getByRole('region', { name: 'Waiting on You' })
+const focusedName = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '')
+const bodyHasFocus = (page: Page) =>
+  page.evaluate(() => document.activeElement === null || document.activeElement === document.body)
+
+/** Counts the UI's own scroll calls on every later load: `window.__aoScrolls`. */
+async function countScrollCalls(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __aoScrolls: number }
+    w.__aoScrolls = 0
+    const count = (target: object, name: string) => {
+      const real = (target as Record<string, unknown>)[name] as (...args: unknown[]) => unknown
+      ;(target as Record<string, unknown>)[name] = function (this: unknown, ...args: unknown[]) {
+        w.__aoScrolls += 1
+        return real.apply(this, args)
+      }
+    }
+    count(window, 'scrollTo')
+    count(window, 'scrollBy')
+    count(Element.prototype, 'scrollIntoView')
+    count(Element.prototype, 'scrollTo')
+    const top = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+    if (top?.set) {
+      const set = top.set
+      Object.defineProperty(Element.prototype, 'scrollTop', {
+        ...top,
+        set(this: Element, v: number) {
+          w.__aoScrolls += 1
+          set.call(this, v)
+        },
+      })
+    }
+  })
+}
+const scrollCalls = (page: Page) => page.evaluate(() => (window as unknown as { __aoScrolls: number }).__aoScrolls)
+const resetScrollCalls = (page: Page) =>
+  page.evaluate(() => {
+    ;(window as unknown as { __aoScrolls: number }).__aoScrolls = 0
+  })
+
+/** One look at a tile (by title) or section (by heading id) while the grid changed. */
+interface Seen {
+  who: string
+  /** Running transitions and animations: `<property or name> <ms>`. */
+  anims: string[]
+  /** Its computed `transition-duration`. */
+  duration: string
+}
+
+/**
+ * From now on, every change inside the held list records the motion on each
+ * tile and section at that moment (`window.__aoMotion`, emptied by each call).
+ */
+async function recordMotion(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __aoMotion: Seen[]; __aoMotionOn?: boolean }
+    w.__aoMotion = []
+    if (w.__aoMotionOn) return
+    w.__aoMotionOn = true
+    const list = document.querySelector('.held-list')!
+    const look = () => {
+      for (const el of Array.from(list.querySelectorAll<HTMLElement>('section, .page-tile'))) {
+        const who =
+          el.tagName === 'SECTION' ? (el.getAttribute('aria-labelledby') ?? '') : (el.querySelector('.tile-title')?.textContent ?? '')
+        const anims = el.getAnimations().map((a) => {
+          const ms = Number(a.effect?.getTiming().duration ?? 0)
+          if (a instanceof CSSTransition) return `${a.transitionProperty} ${ms}`
+          if (a instanceof CSSAnimation) return `${a.animationName} ${ms}`
+          return `other ${ms}`
+        })
+        w.__aoMotion.push({ who, anims, duration: getComputedStyle(el).transitionDuration })
+      }
+    }
+    new MutationObserver(look).observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] })
+  })
+}
+const motion = (page: Page) => page.evaluate(() => (window as unknown as { __aoMotion: Seen[] }).__aoMotion)
+const motionOf = async (page: Page, who: string) => (await motion(page)).filter((s) => s.who === who)
+const ran = async (page: Page, who: string, anim: string) => (await motionOf(page, who)).some((s) => s.anims.includes(anim))
+
+/** Counts, at every frame from now on, a frame where focus is on the page body: `window.__aoBodyFrames`. */
+async function watchBodyFocus(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __aoBodyFrames: number }
+    w.__aoBodyFrames = 0
+    const tick = () => {
+      if (document.activeElement === null || document.activeElement === document.body) w.__aoBodyFrames += 1
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  })
+}
+const bodyFrames = (page: Page) => page.evaluate(() => (window as unknown as { __aoBodyFrames: number }).__aoBodyFrames)
+
+/** Each tile's place on screen, by title. */
+const tilePlaces = (page: Page) =>
+  allTiles(page).evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect()
+      return `${el.querySelector('.tile-title')?.textContent ?? ''} ${Math.round(r.left)},${Math.round(r.top)}`
+    }),
+  )
+
+test('grid_applies_changes_under_a_still_pointer', async ({ page }) => {
+  await publish(svc, 'sa', 'checks', 'Still A')
+  await publish(svc, 'sb', 'checks', 'Still B')
+  await publish(svc, 'sc', 'checks', 'Still C')
+  await countScrollCalls(page)
+  await startInCards(page)
+  await pair(page, svc)
+  await expect(allTileTitles(page)).toHaveText(['Still C', 'Still B', 'Still A'])
+
+  // The pointer rests on the second card; focus is outside the grid.
+  await allTiles(page).nth(1).locator('.tile-meta').hover()
+  expect(await bodyHasFocus(page)).toBe(true)
+  await resetScrollCalls(page)
+  await publish(svc, 'sd', 'checks', 'Still D')
+
+  // The new card comes first and the others move one place on, at once.
+  await expect(allTileTitles(page)).toHaveText(['Still D', 'Still C', 'Still B', 'Still A'])
+  await page.waitForTimeout(300)
+  await expect(changesLine(page)).toHaveCount(0)
+  expect(await bodyHasFocus(page)).toBe(true)
+  expect(await scrollCalls(page)).toBe(0)
+})
+
+test('grid_click_focus_does_not_hold', async ({ page }) => {
+  await publish(svc, 'ca', 'checks', 'Click A')
+  await publish(svc, 'cb', 'checks', 'Click B')
+  await publish(svc, 'cc', 'checks', 'Click C')
+  await startInCards(page)
+  await pair(page, svc)
+  await pin(page, 'ca', true)
+  await expect(allTileTitles(page)).toHaveText(['Click A', 'Click C', 'Click B'])
+  await settle(page)
+
+  // A mouse click on a card's Pin (here unpinning it) focuses it, but not from the keyboard.
+  const pinA = tileOf(page, 'Click A').getByRole('button', { name: 'Pin Click A', exact: true })
+  await pinA.click()
+  await expect(pinA).toHaveAttribute('aria-pressed', 'false')
+  await expect(allTileTitles(page)).toHaveText(['Click C', 'Click B', 'Click A'])
+  await expect(pinA).toBeFocused()
+
+  // The pointer still on that Pin, an agent publishes: the grid takes it at once.
+  await publish(svc, 'cd', 'checks', 'Click D')
+  await expect(allTileTitles(page)).toHaveText(['Click D', 'Click C', 'Click B', 'Click A'])
+  await page.waitForTimeout(300)
+  await expect(changesLine(page)).toHaveCount(0)
+})
+
+test('click_focus_survives_a_card_moving_or_leaving', async ({ page }) => {
+  await publish(svc, 'fa', 'checks', 'Focus A')
+  await publish(svc, 'fb', 'checks', 'Focus B')
+  await publish(svc, 'fc', 'checks', 'Focus C')
+  await startInCards(page)
+  await pair(page, svc)
+  await pin(page, 'fb', true)
+  await expect(allTileTitles(page)).toHaveText(['Focus B', 'Focus C', 'Focus A'])
+  await settle(page)
+  const pinB = tileOf(page, 'Focus B').getByRole('button', { name: 'Pin Focus B', exact: true })
+  await pinB.click()
+  await expect(allTileTitles(page)).toHaveText(['Focus C', 'Focus B', 'Focus A'])
+  await expect(pinB).toBeFocused()
+  await watchBodyFocus(page)
+
+  // Its agent publishes it again: the card itself moves first, and focus stays on its Pin.
+  await publish(svc, 'fb', 'checks', 'Focus B')
+  await expect(allTileTitles(page)).toHaveText(['Focus B', 'Focus C', 'Focus A'])
+  await page.waitForTimeout(300)
+  await expect(pinB).toBeFocused()
+  await expect(changesLine(page)).toHaveCount(0)
+
+  // Its page is deleted: the card leaves and focus goes to the grid.
+  expect((await cli(svc, 'delete', 'fb', '--session', SESSION)).code).toBe(0)
+  await expect(allTileTitles(page)).toHaveText(['Focus C', 'Focus A'])
+  await expect(heldList(page)).toBeFocused()
+  await page.waitForTimeout(300)
+  await expect(heldList(page)).toBeFocused()
+  expect(await bodyFrames(page)).toBe(0)
+})
+
+test('grid_holds_while_focus_inside', async ({ page }) => {
+  await publish(svc, 'ha', 'checks', 'Hold A')
+  await publish(svc, 'hb', 'checks', 'Hold B')
+  await publish(svc, 'hc', 'checks', 'Hold C')
+  await startInCards(page)
+  await pair(page, svc)
+  await expect(allTileTitles(page)).toHaveText(['Hold C', 'Hold B', 'Hold A'])
+  await away(page)
+
+  // Keyboard focus on a card's Pin, by Tab.
+  await layoutButton(page, 'Cards').focus()
+  await tabTo(page, 'Pin Hold B')
+  const before = await tilePlaces(page)
+  await publish(svc, 'hd', 'checks', 'Hold D')
+  expect((await cli(svc, 'delete', 'ha', '--session', SESSION)).code).toBe(0)
+
+  // Nothing moves until Show Now; the deleted page's card greys in place.
+  await expect(heldList(page).getByText('2 changes waiting', { exact: true })).toBeVisible()
+  await expect(allTiles(page).nth(2)).toHaveClass(/\bgone\b/)
+  await page.waitForTimeout(300)
+  expect(await tilePlaces(page)).toEqual(before)
+  expect(await focusedName(page)).toBe('Pin Hold B')
+
+  await showNow(page).click()
+  await expect(allTileTitles(page)).toHaveText(['Hold D', 'Hold C', 'Hold B'])
+  await expect(changesLine(page)).toHaveCount(0)
+  await expect(heldList(page)).toBeFocused()
+})
+
+test('leaving_card_never_takes_focus', async ({ page }) => {
+  await publish(svc, 'la', 'checks', 'Leave A')
+  await publish(svc, 'lb', 'options', 'Leave B', OPTIONS)
+  await publish(svc, 'lc', 'checks', 'Leave C')
+  await startInCards(page)
+  await pair(page, svc, '/?show=open')
+  await expect(allTileTitles(page)).toHaveText(['Leave C', 'Leave B', 'Leave A'])
+  await expect(waitingSection(page).locator('.tile-title')).toHaveText(['Leave B'])
+  await away(page)
+
+  // Keyboard focus on its Pin (the first, in Waiting on You); its agent closes it.
+  await layoutButton(page, 'Cards').focus()
+  await tabTo(page, 'Pin Leave B')
+  await patchState(svc, 'lb', CLOSED)
+  await expect(changesLine(page)).toBeVisible()
+  expect(await focusedName(page)).toBe('Pin Leave B')
+
+  // Pressing that Pin releases the grid: the card leaves, and focus never lands on it or the body.
+  await watchBodyFocus(page)
+  await page.evaluate(() => {
+    const w = window as unknown as { __aoFocused: string[] }
+    w.__aoFocused = []
+    document.addEventListener('focusin', (e) => {
+      const t = e.target as Element
+      w.__aoFocused.push(t.closest('.page-tile')?.querySelector('.tile-title')?.textContent ?? t.className)
+    })
+  })
+  await page.keyboard.press('Enter')
+  await expect(main(page).getByRole('link', { name: 'Leave B', exact: true })).toHaveCount(0)
+  await expect(main(page).locator('.page-tile').filter({ hasText: 'Leave B' })).toHaveCount(0)
+  await expect(heldList(page)).toBeFocused()
+  expect(await page.evaluate(() => (window as unknown as { __aoFocused: string[] }).__aoFocused)).not.toContain('Leave B')
+  expect(await bodyFrames(page)).toBe(0)
+})
+
+test('grid_moves_slide_and_stop_under_reduced_motion', async ({ page }) => {
+  await publish(svc, 'ma', 'checks', 'Move A')
+  await publish(svc, 'mb', 'checks', 'Move B')
+  await startInCards(page)
+  await pair(page, svc)
+  await expect(allTileTitles(page)).toHaveText(['Move B', 'Move A'])
+  await away(page)
+
+  // Normal motion: the card that moves runs a 200 ms transform transition.
+  await recordMotion(page)
+  await publish(svc, 'mc', 'checks', 'Move C')
+  await expect(allTileTitles(page)).toHaveText(['Move C', 'Move B', 'Move A'])
+  await expect.poll(() => ran(page, 'Move B', 'transform 200')).toBe(true)
+  const sliding = (await motionOf(page, 'Move B')).find((s) => s.anims.includes('transform 200'))
+  expect(sliding?.duration.split(', ')).toContain('0.2s')
+
+  // Reduced motion: it reaches its new place with neither.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await recordMotion(page)
+  await publish(svc, 'md', 'checks', 'Move D')
+  await expect(allTileTitles(page)).toHaveText(['Move D', 'Move C', 'Move B', 'Move A'])
+  await page.waitForTimeout(400)
+  const seen = await motion(page)
+  expect(seen.filter((s) => s.who === 'Move B').length).toBeGreaterThan(0)
+  expect(seen.filter((s) => s.anims.length > 0)).toEqual([])
+  expect(seen.filter((s) => s.duration.split(', ').some((d) => parseFloat(d) > 0))).toEqual([])
+})
+
+test('waiting_section_comes_and_goes_without_a_jump', async ({ page }) => {
+  await publish(svc, 'wa', 'checks', 'Plain A')
+  await publish(svc, 'wb', 'checks', 'Plain B')
+  await startInCards(page)
+  await pair(page, svc)
+  await expect(allTileTitles(page)).toHaveText(['Plain B', 'Plain A'])
+  await expect(waitingSection(page)).toHaveCount(0)
+  await away(page)
+
+  // The first page starts waiting: Waiting on You fades in, All Pages slides down.
+  await recordMotion(page)
+  await publish(svc, 'wq', 'options', 'Asks Now', OPTIONS)
+  await expect(waitingSection(page).locator('.tile-title')).toHaveText(['Asks Now'])
+  await expect.poll(() => ran(page, 'held-all', 'transform 200')).toBe(true)
+  await expect.poll(() => ran(page, 'held-waiting', 'opacity 120')).toBe(true)
+
+  // The last waiting page stops waiting: Waiting on You fades out, All Pages slides up.
+  await recordMotion(page)
+  await patchState(svc, 'wq', CLOSED)
+  await expect(waitingSection(page)).toHaveCount(0)
+  await expect.poll(() => ran(page, 'held-all', 'transform 200')).toBe(true)
+  expect(await ran(page, 'held-waiting', 'opacity 120')).toBe(true)
+  await expect(allTileTitles(page)).toHaveText(['Asks Now', 'Plain B', 'Plain A'])
+})
+
+/**
+ * A card slides under a still pointer over its title; clicks then land 100,
+ * 200 and 400 ms after it stopped (the move lasts 200 ms, none under reduced
+ * motion). `tag` names this round's pages.
+ */
+async function clickAfterMove(page: Page, tag: string, moveMs: number, puts: Request[]): Promise<void> {
+  const title = (c: string) => `Guard ${tag} ${c}`
+  await expect(allTileTitles(page).nth(0)).toHaveText(title('B'))
+  await expect(allTileTitles(page).nth(1)).toHaveText(title('A'))
+  const box = await allTiles(page).nth(1).locator('.tile-title').boundingBox()
+  expect(box).not.toBeNull()
+  const at = { x: box!.x + 12, y: box!.y + box!.height / 2 }
+  await page.mouse.move(at.x, at.y)
+  // From here the page's clock moves only when the test says.
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000)
+
+  await publish(svc, `${tag}c`, 'checks', title('C'))
+  await expect(allTileTitles(page).nth(0)).toHaveText(title('C'))
+  const moved = allTiles(page).nth(1)
+  await expect(moved.locator('.tile-title')).toHaveText(title('B'))
+  // Let the slide itself finish on screen; the page's clock stands still meanwhile.
+  await expect.poll(() => moved.evaluate((el) => el.getAnimations().length)).toBe(0)
+  const under = () =>
+    page.evaluate(([x, y]) => document.elementFromPoint(x!, y!)?.closest('.page-tile')?.querySelector('.tile-title')?.textContent, [
+      at.x,
+      at.y,
+    ])
+  expect(await under()).toBe(title('B'))
+
+  // 100 ms after it stopped: a click on its title does nothing.
+  await page.clock.runFor(moveMs + 100)
+  await page.mouse.click(at.x, at.y)
+  await page.waitForTimeout(200)
+  expect(page.url()).toBe(`${svc.origin}/`)
+  // 200 ms after: nor does its Pin.
+  await page.clock.runFor(100)
+  const pinBox = await moved.getByRole('button', { name: `Pin ${title('B')}`, exact: true }).boundingBox()
+  expect(pinBox).not.toBeNull()
+  await page.mouse.click(pinBox!.x + pinBox!.width / 2, pinBox!.y + pinBox!.height / 2)
+  await page.waitForTimeout(200)
+  expect(puts).toHaveLength(0)
+  await expect(moved.getByRole('button', { name: `Pin ${title('B')}`, exact: true })).toHaveAttribute('aria-pressed', 'false')
+  expect(page.url()).toBe(`${svc.origin}/`)
+  // 400 ms after: its title opens the page.
+  await page.clock.runFor(200)
+  await page.mouse.click(at.x, at.y)
+  await expect(page).toHaveURL(`${svc.origin}/pages/${tag}b`)
+  await page.clock.resume()
+}
+
+test('click_on_a_card_that_just_moved_does_nothing', async ({ page }) => {
+  const puts: Request[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'PUT') puts.push(r)
+  })
+  await startInCards(page)
+  await page.clock.install()
+  await publish(svc, 'na', 'checks', 'Guard n A')
+  await publish(svc, 'nb', 'checks', 'Guard n B')
+  await pair(page, svc)
+  await clickAfterMove(page, 'n', 200, puts)
+
+  // The same with reduced motion: the guard still lasts 300 ms.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await publish(svc, 'ra', 'checks', 'Guard r A')
+  await publish(svc, 'rb', 'checks', 'Guard r B')
+  await page.goto(`${svc.origin}/`)
+  await clickAfterMove(page, 'r', 0, puts)
+})
+
+test('tooltip_never_opens_from_a_card_sliding_under_the_pointer', async ({ page }) => {
+  await publish(svc, 'ta', 'checks', 'Tip A')
+  await startInCards(page)
+  await pair(page, svc)
+  await expect(allTileTitles(page)).toHaveText(['Tip A'])
+
+  // The pointer rests where the second card's agent dot will be: one card and the gap to the right.
+  const first = allTiles(page).first()
+  const tile = await first.boundingBox()
+  const dot = await first.locator('.tile-agent').boundingBox()
+  const gap = await allSection(page).getByRole('list').evaluate((el) => parseFloat(getComputedStyle(el).columnGap))
+  expect(tile && dot && gap > 0).toBeTruthy()
+  const at = { x: dot!.x + dot!.width / 2 + tile!.width + gap, y: dot!.y + dot!.height / 2 }
+  await page.mouse.move(at.x, at.y)
+  await page.waitForTimeout(400)
+  await expect(page.locator('.tip')).toHaveCount(0)
+
+  // A new card comes first: Tip A's card slides in under the pointer.
+  await publish(svc, 'tb', 'checks', 'Tip B')
+  await expect(allTileTitles(page)).toHaveText(['Tip B', 'Tip A'])
+  await expect.poll(() => page.evaluate(([x, y]) => !!document.elementFromPoint(x!, y!)?.closest('.tile-agent'), [at.x, at.y])).toBe(true)
+  await page.waitForTimeout(800)
+  await expect(page.locator('.tip')).toHaveCount(0)
+
+  // The pointer moves: now the rest starts, and the tooltip shows.
+  await page.mouse.move(at.x + 2, at.y + 1)
+  await expect(allTiles(page).nth(1).locator('.tile-agent .tip')).toBeVisible()
+})
+
+test('grid_changes_never_open_or_focus', async ({ page, context }) => {
+  await publish(svc, 'na', 'checks', 'Never A')
+  await publish(svc, 'nb', 'checks', 'Never B')
+  await publish(svc, 'nc', 'checks', 'Never C')
+  await publish(svc, 'nd', 'checks', 'Never D')
+  await countScrollCalls(page)
+  await startInCards(page)
+  await pair(page, svc)
+  await expect(allTileTitles(page)).toHaveText(['Never D', 'Never C', 'Never B', 'Never A'])
+  const other = await context.newPage()
+  await other.goto(`${svc.origin}/`)
+  await expect(allTiles(other)).toHaveCount(4)
+
+  // Focus and caret in the search box, the pointer on the grid.
+  const box = main(page).getByRole('searchbox', { name: 'Search pages' })
+  await box.focus()
+  await box.pressSequentially('Never')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  await allTiles(page).nth(1).locator('.tile-meta').hover()
+  await resetScrollCalls(page)
+
+  // An agent publishes a page, another is deleted, and a third is pinned in a second tab.
+  await publish(svc, 'ne', 'checks', 'Never E')
+  expect((await cli(svc, 'delete', 'nb', '--session', SESSION)).code).toBe(0)
+  await pin(other, 'na', true)
+  await expect(allTileTitles(page)).toHaveText(['Never A', 'Never E', 'Never D', 'Never C'])
+  await page.waitForTimeout(500)
+
+  // The finder is a dialog: open, it would match too.
+  await expect(page.locator('dialog[open], .page-card, .tip')).toHaveCount(0)
+  await expect(box).toBeFocused()
+  expect(
+    await box.evaluate((el) => {
+      const input = el as HTMLInputElement
+      return [input.selectionStart, input.selectionEnd]
+    }),
+  ).toEqual([3, 3])
+  expect(await scrollCalls(page)).toBe(0)
+  expect(page.url()).toBe(`${svc.origin}/?q=Never`)
 })

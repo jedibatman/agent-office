@@ -11,6 +11,7 @@
 // Escape or the close button shuts a card that held it.
 
 import { type Ref, computed, onScopeDispose, shallowRef, useId, watch } from 'vue'
+import { realMove, trackPointer } from '../ui/pointer'
 
 /** Rest before a card opens (design.md Global Constraints). */
 export const CARD_DELAY_MS = 500
@@ -64,22 +65,6 @@ export function quietUntilTaskEnds(): void {
   quiet = true
   setTimeout(() => {
     quiet = false
-  })
-}
-
-/**
- * Where the pointer last moved, anywhere, in screen pixels. Heard on the
- * document as the move bubbles up, so a row's own handler still sees the
- * place before this move.
- */
-let lastMove: { x: number; y: number } | undefined
-let tracking = false
-
-function trackPointer(): void {
-  if (tracking) return
-  tracking = true
-  document.addEventListener('pointermove', (e) => {
-    lastMove = { x: e.screenX, y: e.screenY }
   })
 }
 
@@ -145,7 +130,7 @@ export function useRowCard(row: Ref<HTMLElement | undefined>, title: () => HTMLE
    * seen is not the person's.
    */
   function onPointerMove(e: PointerEvent): void {
-    if (lastMove?.x === e.screenX && lastMove.y === e.screenY) return
+    if (!realMove(e)) return
     pointerTimer = stop(pointerTimer)
     if (open.value || within(e.target, ACTION_CELLS)) return
     pointerTimer = setTimeout(() => {

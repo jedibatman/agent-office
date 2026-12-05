@@ -142,6 +142,38 @@ test('top_bar_focus_ring_uses_mark', async ({ browser }) => {
   }
 })
 
+/** Switches the page list to Cards and waits for its tiles; the pointer goes to the top bar. */
+async function showCards(page: Page): Promise<void> {
+  await page.getByRole('main').getByRole('group', { name: 'Layout', exact: true }).getByRole('button', { name: 'Cards', exact: true }).click()
+  await expect(page.locator('.page-tile').first()).toBeVisible()
+  await page.mouse.move(5, 5)
+}
+
+/**
+ * Publishes a page `id` while the card grid shows and returns the motion seen
+ * on its tiles and sections as the change landed: each running transition or
+ * animation, and each non-zero transition duration, as `<what>: <value>`.
+ */
+async function gridChangeMotion(page: Page, id: string): Promise<string[]> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __aoGridMotion: string[] }
+    w.__aoGridMotion = []
+    const list = document.querySelector('.held-list')!
+    new MutationObserver(() => {
+      for (const el of Array.from(list.querySelectorAll<HTMLElement>('section, .page-tile'))) {
+        const what = `${el.tagName.toLowerCase()}.${el.className}`
+        for (const a of el.getAnimations()) w.__aoGridMotion.push(`${what}: ${a.constructor.name}`)
+        const d = getComputedStyle(el).transitionDuration
+        if (d.split(',').some((v) => parseFloat(v) > 0)) w.__aoGridMotion.push(`${what}: ${d}`)
+      }
+    }).observe(list, { subtree: true, childList: true, attributes: true, attributeFilter: ['class', 'style'] })
+  })
+  await publish(svc, id, 'checks', `Grid ${id}`)
+  await expect(page.getByRole('link', { name: `Grid ${id}`, exact: true }).first()).toBeVisible()
+  await page.waitForTimeout(300)
+  return page.evaluate(() => (window as unknown as { __aoGridMotion: string[] }).__aoGridMotion)
+}
+
 /** Every element's transition and animation durations that are not zero, as `<tag.class>: <value>`. */
 function moving(page: Page): Promise<string[]> {
   return page.evaluate(() => {
@@ -179,6 +211,11 @@ test('reduced_motion_turns_transitions_off', async ({ browser }) => {
   const movedCard = moved.getByRole('dialog', { name: 'Plan A: details' })
   await expect(movedCard).toBeVisible()
   expect(await css(movedCard, 'animation-duration')).not.toBe('0s')
+  await moved.mouse.move(5, 5)
+  await expect(movedCard).toBeHidden()
+  // And the card grid's moves as a change arrives.
+  await showCards(moved)
+  expect((await gridChangeMotion(moved, 'grid-moved')).some((m) => m.endsWith(': CSSTransition'))).toBe(true)
   await moved.context().close()
 
   for (const mode of ['light', 'dark'] as const) {
@@ -202,6 +239,10 @@ test('reduced_motion_turns_transitions_off', async ({ browser }) => {
     expect(await moving(page), `moving with a card (${mode})`).toEqual([])
     await page.mouse.move(5, 5)
     await expect(card).toBeHidden()
+    // The card grid, as a change arrives: no tile or section moves, fades or slides.
+    await showCards(page)
+    expect(await gridChangeMotion(page, `grid-${mode}`), `grid moving (${mode})`).toEqual([])
+    expect(await moving(page), `moving with the grid (${mode})`).toEqual([])
     // An open confirm dialog, with its backdrop.
     await page.getByRole('button', { name: 'Delete Plan A', exact: true }).first().click()
     await expect(page.getByRole('alertdialog', { name: 'Delete this page?' })).toBeVisible()

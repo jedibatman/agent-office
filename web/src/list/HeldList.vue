@@ -15,16 +15,32 @@ export interface HeldSection {
 
 /** A pin or delete made from one of the list's rows. */
 type Act = { id: string; pinned: boolean } | { id: string; deleted: true }
+
+/** A tile that moved or arrived ignores pointer clicks this long after its move ends (design.md D5). */
+export const TILE_CLICK_GUARD_MS = 300
+/** How long a tile's slide lasts: `--ao-motion-move` in theme.css. */
+export const TILE_MOVE_MS = 200
 </script>
 
 <script setup lang="ts">
-import { computed, nextTick, onScopeDispose, ref, shallowRef, watch } from 'vue'
+import {
+  type FunctionalComponent,
+  TransitionGroup,
+  computed,
+  h,
+  nextTick,
+  onScopeDispose,
+  reactive,
+  ref,
+  shallowRef,
+  watch,
+} from 'vue'
 import { usePagePreviews } from '../data/usePagePreview'
 import type { Listing } from '../live'
 import Icon from '../icons/Icon.vue'
 import { cardMoved, cardOpenIn, focusQuietly } from '../preview/rowCard'
 import type { PageSummary } from '../types'
-import { focusInOrLost } from '../text/focus'
+import { focusInOrLost, keyboardFocus } from '../text/focus'
 import type { Layout } from './layout'
 import ListHead from './ListHead.vue'
 import PageRow from './PageRow.vue'
@@ -46,15 +62,34 @@ import { heldView, visibleRows } from './model'
 // the card grid; the hold, acts, the confirm step and focus restore are
 // the same for both. In Cards every page shown has its preview watched, so
 // its data stays live whether or not its tile draws it (D7).
-const props = defineProps<{ listing: Listing; sections: HeldSection[]; layout: Layout }>()
+//
+// `holdOnPointer` (the table) keeps the rule above. Without it (the card
+// grid, D4 and D5) only keyboard focus inside (`:focus-visible` when it
+// arrived) or the open confirm step holds; the pointer and a mouse click's
+// focus don't, so listings apply as they come. Focus a mouse click left
+// inside is put back quietly if an unheld update drops it. In Cards the
+// tiles and sections slide, fade in and fade out (`TransitionGroup`); a
+// leaving one is taken out of flow at its last box, inert and without its
+// `data-row`, so neither a focus restore nor a click reaches it; and a tile
+// that moved or arrived ignores pointer clicks for its move plus
+// `TILE_CLICK_GUARD_MS`. Nothing here scrolls.
+const props = defineProps<{ listing: Listing; sections: HeldSection[]; layout: Layout; holdOnPointer: boolean }>()
 const emit = defineEmits<{ focusHeading: [] }>()
 defineSlots<{ empty(props: { section: string }): unknown }>()
 
 const container = ref<HTMLElement>()
 const pointerIn = ref(false)
 const focusIn = ref(false)
+/** Focus inside came from the keyboard: it matched `:focus-visible` as it arrived. */
+const keyboardFocusIn = ref(false)
+/** The confirm step opened from these rows is open. */
+const dialogOpen = ref(false)
 // An open page card in this list holds it too: a row moved under a showing card would hide it.
-const holding = computed(() => pointerIn.value || focusIn.value || cardOpenIn(container.value))
+const holding = computed(() =>
+  props.holdOnPointer
+    ? pointerIn.value || focusIn.value || cardOpenIn(container.value)
+    : keyboardFocusIn.value || dialogOpen.value,
+)
 
 function snapshot(listing: Listing): Record<string, PageSummary[]> {
   return Object.fromEntries(props.sections.map((s) => [s.key, s.query ? visibleRows(listing, s.query) : []]))
@@ -78,6 +113,8 @@ const views = computed(() =>
     return { section, ...view }
   }),
 )
+/** The sections drawn: one that asks is left out while it has no rows. */
+const drawn = computed(() => views.value.filter((v) => !v.section.hideWhenEmpty || v.rows.length > 0))
 /** Pages a release would change, each counted once though it shows in several sections. */
 const pending = computed(() => new Set(views.value.flatMap((v) => v.changed)).size)
 const waiting = computed(() => new Set(props.listing.waiting))
@@ -103,40 +140,123 @@ function release(ownMove = true): void {
   const active = document.activeElement
   // Focus in the open confirm step, or in an open page card, stays there.
   const focusWasIn =
-    ownMove &&
-    !!el &&
-    active instanceof HTMLElement &&
-    el.contains(active) &&
-    !active.closest('dialog, .page-card')
+    !!el && active instanceof HTMLElement && el.contains(active) && !active.closest('dialog, .page-card')
   const row = focusWasIn ? active.closest<HTMLElement>('[data-row]')?.dataset.row : undefined
   const role = focusWasIn ? active.closest<HTMLElement>('[data-role]')?.dataset.role : undefined
+  const before = props.layout === 'cards' ? tilePlaces() : undefined
   applied = props.listing
   shown.value = snapshot(applied)
   acts = acts.filter((a) => !seen(applied, a))
   // Rows may have moved under an open card: it is placed again from its row.
   void nextTick(cardMoved)
+  if (before) void nextTick(() => guardMoved(before))
   if (!focusWasIn) return
+  if (!ownMove) {
+    // Nothing held the list, yet focus is inside (a mouse click's): leave
+    // it alone unless the update dropped it (a moved tile put back in
+    // place, or a leaving one turned inert).
+    void nextTick(() => {
+      const now = document.activeElement
+      if (now === null || now === document.body || now.closest('[inert]')) putFocusBack(row, role)
+    })
+    return
+  }
   restoring = true
   void nextTick(() => {
     restoring = false
     const host = container.value
     if (!host) return
-    const control =
-      row && role
-        ? host.querySelector<HTMLElement>(`[data-row="${CSS.escape(row)}"] [data-role="${CSS.escape(role)}"]`)
-        : null
-    if (control && !control.closest('[inert]')) {
-      // Put back by the UI, not the person: a title link doesn't open its card for it.
-      if (document.activeElement !== control) focusQuietly(control)
-    } else {
-      // Focusable only while it holds focus, so a click on the list's
-      // background never takes focus and holds the list.
-      host.tabIndex = -1
-      host.focus()
-    }
+    putFocusBack(row, role)
     focusIn.value = host.contains(document.activeElement)
   })
 }
+
+/** Focus goes to control `role` of row `row` while it is shown and usable, else to the list itself. */
+function putFocusBack(row: string | undefined, role: string | undefined): void {
+  const host = container.value
+  if (!host) return
+  const control =
+    row && role
+      ? host.querySelector<HTMLElement>(`[data-row="${CSS.escape(row)}"] [data-role="${CSS.escape(role)}"]`)
+      : null
+  if (control && !control.closest('[inert]')) {
+    // Put back by the UI, not the person: a title link doesn't open its card for it.
+    if (document.activeElement !== control) focusQuietly(control)
+  } else {
+    // Focusable only while it holds focus, so a click on the list's
+    // background never takes focus and holds the list.
+    host.tabIndex = -1
+    host.focus()
+  }
+}
+
+/** When each tile (by its `data-row`) takes pointer clicks again, on the `performance.now()` clock. */
+const movedUntil = shallowRef<ReadonlyMap<string, number>>(new Map())
+
+/** Each tile's place, by its `data-row`: its section's top and its index there. */
+function tilePlaces(): Map<string, string> {
+  const places = new Map<string, string>()
+  for (const view of drawn.value) {
+    const key = view.section.key
+    const top = container.value?.querySelector<HTMLElement>(`.section-${key}:not([inert])`)?.offsetTop ?? 0
+    view.rows.forEach((r, i) => places.set(`${key}:${r.id}`, `${top} ${i}`))
+  }
+  return places
+}
+
+/** After a release, every tile that moved or arrived ignores pointer clicks for its move and the guard. */
+function guardMoved(before: Map<string, string>): void {
+  const now = performance.now()
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  const until = now + (still ? 0 : TILE_MOVE_MS) + TILE_CLICK_GUARD_MS
+  const next = new Map([...movedUntil.value].filter(([, t]) => t > now))
+  for (const [row, place] of tilePlaces()) if (before.get(row) !== place) next.set(row, until)
+  movedUntil.value = next
+}
+
+/** Tiles still fading out, by section: its empty message waits for them. */
+const leaving = reactive<Record<string, number>>({})
+
+/**
+ * Takes a leaving tile or section out of flow at its last box (its
+ * neighbours slide into the gap), and out of reach: inert, so nothing in it
+ * takes focus or a click, and without `data-row`, so no focus restore
+ * finds it.
+ */
+function leaveInPlace(el: Element): void {
+  const box = el as HTMLElement
+  const { offsetTop, offsetLeft, offsetWidth, offsetHeight } = box
+  box.style.position = 'absolute'
+  box.style.top = `${offsetTop}px`
+  box.style.left = `${offsetLeft}px`
+  box.style.width = `${offsetWidth}px`
+  box.style.height = `${offsetHeight}px`
+  box.inert = true
+  delete box.dataset.row
+}
+
+function tileLeaving(key: string, el: Element): void {
+  leaving[key] = (leaving[key] ?? 0) + 1
+  leaveInPlace(el)
+}
+
+function tileLeft(key: string): void {
+  leaving[key] = Math.max(0, (leaving[key] ?? 0) - 1)
+}
+
+// A section no longer drawn, or a layout switched, ends its tiles' leaves unheard.
+watch([() => props.layout, () => drawn.value.map((v) => v.section.key)], ([layout, keys]) => {
+  for (const key of Object.keys(leaving)) if (layout !== 'cards' || !keys.includes(key)) delete leaving[key]
+})
+
+/**
+ * The sections: in Cards a group whose members fade in and out while the
+ * ones below slide to their new place; in List drawn as they are.
+ */
+const Sections: FunctionalComponent<{ animate: boolean }> = (p, { slots }) =>
+  p.animate
+    ? h(TransitionGroup, { name: 'held-section', onBeforeLeave: leaveInPlace }, { default: slots.default })
+    : slots.default?.()
 
 watch(
   () => props.listing,
@@ -171,6 +291,13 @@ function acted(act: Act): void {
  */
 function rowDeleteClosed(pageGone: boolean): void {
   if (pageGone || focusInOrLost(undefined)) emit('focusHeading')
+  dialogOpen.value = false
+}
+
+/** A row's or tile's Delete: the confirm step opens, and holds the grid while open. */
+function openDelete(id: string, title: string): void {
+  dialogOpen.value = true
+  rowDelete.value?.open(id, title)
 }
 
 function onFocusOut(e: FocusEvent): void {
@@ -179,6 +306,7 @@ function onFocusOut(e: FocusEvent): void {
   const next = e.relatedTarget
   if (next instanceof Node && container.value?.contains(next)) return
   focusIn.value = false
+  keyboardFocusIn.value = false
 }
 
 function onPointerLeave(): void {
@@ -191,6 +319,7 @@ function onPointerLeave(): void {
 function onDocumentFocus(e: FocusEvent): void {
   if (restoring) return
   focusIn.value = e.target instanceof Node && !!container.value?.contains(e.target)
+  keyboardFocusIn.value = focusIn.value && keyboardFocus(e.target)
 }
 document.addEventListener('focusin', onDocumentFocus)
 onScopeDispose(() => document.removeEventListener('focusin', onDocumentFocus))
@@ -213,19 +342,27 @@ const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
       <span aria-live="polite">{{ pending > 0 ? plural(pending) : '' }}</span>
       <button v-if="pending > 0" type="button" @click="release()">Show Now</button>
     </p>
-    <template v-for="view in views" :key="view.section.key">
+    <Sections :animate="layout === 'cards'">
       <section
-        v-if="!view.section.hideWhenEmpty || view.rows.length > 0"
+        v-for="view in drawn"
+        :key="view.section.key"
         class="section"
         :class="`section-${view.section.key}`"
         :aria-labelledby="`held-${view.section.key}`"
       >
         <h2 :id="`held-${view.section.key}`"><Icon :name="view.section.icon" />{{ view.section.heading }}</h2>
-        <ul
-          v-if="view.rows.length > 0 && layout === 'cards'"
+        <!-- Kept while the section shows, so its tiles can leave; hidden once it has none. -->
+        <TransitionGroup
+          v-if="layout === 'cards'"
+          tag="ul"
+          name="tile"
           class="tile-grid"
           role="list"
           :aria-labelledby="`held-${view.section.key}`"
+          :hidden="view.rows.length === 0 && !leaving[view.section.key]"
+          @before-leave="(el: Element) => tileLeaving(view.section.key, el)"
+          @after-leave="tileLeft(view.section.key)"
+          @leave-cancelled="tileLeft(view.section.key)"
         >
           <PageTile
             v-for="row in view.rows"
@@ -236,10 +373,11 @@ const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
             :waiting="!row.gone && waiting.has(row.id)"
             :gone="row.gone"
             :preview="previews.get(row.id)"
-            @delete="rowDelete?.open(row.id, row.page.title)"
+            :moved-until="movedUntil.get(`${view.section.key}:${row.id}`)"
+            @delete="openDelete(row.id, row.page.title)"
             @acted="acted"
           />
-        </ul>
+        </TransitionGroup>
         <div v-else-if="view.rows.length > 0" class="list-table" role="table" :aria-labelledby="`held-${view.section.key}`">
           <ListHead />
           <div role="rowgroup" class="list-body">
@@ -251,14 +389,14 @@ const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
               :owner="listing.sessions[row.page.session]"
               :waiting="!row.gone && waiting.has(row.id)"
               :gone="row.gone"
-              @delete="rowDelete?.open(row.id, row.page.title)"
+              @delete="openDelete(row.id, row.page.title)"
               @acted="acted"
             />
           </div>
         </div>
-        <slot v-else name="empty" :section="view.section.key" />
+        <slot v-if="view.rows.length === 0 && !leaving[view.section.key]" name="empty" :section="view.section.key" />
       </section>
-    </template>
+    </Sections>
     <RowDelete ref="rowDelete" @acted="acted" @closed="rowDeleteClosed" />
   </div>
 </template>

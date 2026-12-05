@@ -196,7 +196,8 @@ a:hover {
   margin: var(--ao-spacing-xs) 0 var(--ao-spacing-sm);
 }
 
-.section + .section h2 {
+/* A section fading out of the card grid no longer spaces the one after it. */
+.section:not(.held-section-leave-active) + .section h2 {
   margin-top: var(--ao-spacing-xl);
 }
 
@@ -1373,6 +1374,51 @@ fieldset:disabled .choice {
 
 .page-tile.gone .tile-title {
   text-decoration: line-through;
+}
+
+/*
+ * The card grid's moves (DESIGN.md, Motion): a tile or section that changes
+ * place slides there over Move; a new tile fades in and grows from 96%, a
+ * removed one fades out, and a section fades in or out, over Fast. A
+ * leaving tile or section is placed at its last box (HeldList.vue, through
+ * the CSSOM) inside its positioned section or list, so the rest slide into
+ * the gap. The reduced motion block below turns all of it off.
+ */
+.held-list[data-layout='cards'],
+.held-list[data-layout='cards'] .section {
+  position: relative;
+}
+
+.tile-grid[hidden] {
+  display: none;
+}
+
+.page-tile.tile-move,
+.section.held-section-move {
+  transition: transform var(--ao-motion-move);
+}
+
+.page-tile.tile-enter-active {
+  transition:
+    opacity var(--ao-motion-fast),
+    transform var(--ao-motion-fast);
+}
+
+.page-tile.tile-enter-from {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+.page-tile.tile-leave-active,
+.section.held-section-enter-active,
+.section.held-section-leave-active {
+  transition: opacity var(--ao-motion-fast);
+}
+
+.page-tile.tile-leave-to,
+.section.held-section-enter-from,
+.section.held-section-leave-to {
+  opacity: 0;
 }
 
 /* Skeleton rows: blocks in the title, repo and age columns, shimmering gently. */
