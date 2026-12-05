@@ -8,10 +8,10 @@ Groups 0–3 are code and docs, worked test-first: write the failing tests, run 
 
 Review tier: T1 (merge and spec re-sync, no new behaviour).
 
-- [ ] 0.1 Confirm `fix-print-mode-wait` is archived on `origin/main` (`git ls-tree origin/main openspec/changes/archive/` lists `2026-12-05-fix-print-mode-wait`); if not, stop. Merge `origin/main` into `feat/switch-over` with one merge commit, keeping both sides' rows in `docs/roadmap.md` (if `add-visual-identity` has merged, this brings it in; if not, groups 1–4 go ahead and `switch-over-trial` waits for it, D1.5)
-- [ ] 0.2 Compare the MODIFIED `openspec/changes/switch-over/specs/cli/spec.md` "Publish Command" word for word with the merged `openspec/specs/cli/spec.md`: it must equal the merged text plus only the `url` field, the pointer to "Publish Prints the Page Link" and the `url` in the `publish_prints_version` scenario. Check that "Project-Scope Install During M3" still exists in `openspec/specs/claude-code-plugin/spec.md` for the REMOVED delta. Fix any drift; run `openspec validate switch-over --strict` and expect PASS
-- [ ] 0.3 Baseline: run the acceptance commands; record any failure that also fails on `origin/main` as pre-existing under Acceptance in `design.md`
-- [ ] 0.4 Commit "Bring in main and re-sync the switch-over deltas"
+- [x] 0.1 Confirm `fix-print-mode-wait` is archived on `origin/main` (`git ls-tree origin/main openspec/changes/archive/` lists `2026-12-05-fix-print-mode-wait`); if not, stop. Merge `origin/main` into `feat/switch-over` with one merge commit, keeping both sides' rows in `docs/roadmap.md` (if `add-visual-identity` has merged, this brings it in; if not, groups 1–4 go ahead and `switch-over-trial` waits for it, D1.5)
+- [x] 0.2 Compare the MODIFIED `openspec/changes/switch-over/specs/cli/spec.md` "Publish Command" word for word with the merged `openspec/specs/cli/spec.md`: it must equal the merged text plus only the `url` field, the pointer to "Publish Prints the Page Link" and the `url` in the `publish_prints_version` scenario. Check that "Project-Scope Install During M3" still exists in `openspec/specs/claude-code-plugin/spec.md` for the REMOVED delta. Fix any drift; run `openspec validate switch-over --strict` and expect PASS
+- [x] 0.3 Baseline: run the acceptance commands; record any failure that also fails on `origin/main` as pre-existing under Acceptance in `design.md`
+- [x] 0.4 Commit "Bring in main and re-sync the switch-over deltas"
 
 ## 1. Page Link From publish
 
