@@ -387,6 +387,52 @@ describe('pageStore', () => {
     expect(t.calls).toHaveLength(2)
   })
 
+  it('store_marks_invalid_ids_gone_without_asking', async () => {
+    const t = harness()
+    const longest = 'a'.repeat(64)
+    const bad = ['', 'Upper', 'with space', 'under_score', 'a'.repeat(65), 'café', '../x'].map((id) => t.store.watch(id))
+    const good = ['ok-1', longest].map((id) => t.store.watch(id))
+    for (const h of bad) expect(h.entry.value).toEqual({ loading: false, gone: true })
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    // Only the valid ids are asked for, so one bad id can't fail the batch.
+    expect(t.calls.map((c) => c.ids)).toEqual([['ok-1', longest]])
+    await t.answer(0, 3)
+    for (const h of good) expect(h.entry.value).toMatchObject({ loading: false, gone: false })
+    // An event naming a bad id, or a reopen, never asks for it either.
+    t.send(4, changed('Upper'))
+    t.reopen()
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    for (const call of t.calls.slice(1)) expect(call.ids).toEqual(['ok-1', longest])
+    expect(bad[1]!.entry.value).toEqual({ loading: false, gone: true })
+  })
+
+  it('store_reads_a_failed_entry_again_when_watched_again', async () => {
+    const t = harness()
+    const a = t.store.watch('a')
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    await t.fail(0, new ApiError(422, 'invalid_data', 'ids'))
+    expect(a.entry.value).toMatchObject({ loading: false, error: { code: 'invalid_data' } })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(t.calls).toHaveLength(1)
+    // A second watcher of the failed entry asks for a fresh read.
+    const b = t.store.watch('a')
+    expect(b.entry.value.loading).toBe(true)
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    expect(t.calls.map((c) => c.ids)).toEqual([['a'], ['a']])
+    await t.answer(1, 5)
+    expect(a.entry.value).toMatchObject({ loading: false, gone: false, preview: { id: 'a' } })
+    expect(a.entry.value.error).toBeUndefined()
+    // With a retry already waiting, a new watcher doesn't jump the wait.
+    t.send(6, changed('a'))
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    await t.fail(2, new ApiError(503, 'unavailable', 'later'))
+    t.store.watch('a')
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    expect(t.calls).toHaveLength(3)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(t.calls).toHaveLength(4)
+  })
+
   it('use_page_preview_releases_on_unmount', async () => {
     const t = harness()
     const id = ref<string | undefined>('a')

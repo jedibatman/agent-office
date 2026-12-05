@@ -13,7 +13,9 @@
 // nobody watches stay 60 s, and at most 100 entries are kept (least recently
 // used out first; a watched entry is never dropped). A network error or a
 // 5xx tries again after 1 s, doubling to 5 s; a 401 marks the browser
-// unpaired and waits for the stream to reopen.
+// unpaired and waits for the stream to reopen; any other refusal is read
+// again when someone watches the entry anew. An id that can't be a page id
+// is never asked for (one would fail the whole batch): it is gone at once.
 
 import { type InjectionKey, type Ref, shallowRef } from 'vue'
 import { ApiError, unpaired } from '../api'
@@ -59,6 +61,14 @@ export interface PageStoreOptions {
   /** The event stream (`live.ts`'s `subscribe`). Called on the first watch. */
   subscribe: (feed: StreamFeed) => () => void
   now?: () => number
+}
+
+/** The service's page id rule (`PageId::parse`): 1 to 64 of a-z, 0-9 and '-'. */
+const PAGE_ID = /^[a-z0-9-]{1,64}$/
+
+/** Whether `id` can name a page; the service refuses a batch holding any id that can't. */
+export function validPageId(id: string): boolean {
+  return PAGE_ID.test(id)
 }
 
 /** The store components get with `usePageStore()`; `main.ts` provides it. */
@@ -141,6 +151,8 @@ export function createPageStore({ request, subscribe, now = Date.now }: PageStor
   }
 
   function enqueue(slot: Slot): void {
+    // Never asked for: it stays gone, whatever event or reopen names it.
+    if (!validPageId(slot.id)) return
     // Read now: a retry wait under way needn't read it again.
     retrying.delete(slot.id)
     if (!slot.value.value.loading) set(slot, { ...slot.value.value, loading: true })
@@ -313,10 +325,12 @@ export function createPageStore({ request, subscribe, now = Date.now }: PageStor
       touch(slot)
       slot.watchers += 1
       slot.releasedAt = undefined
+      // Its last read was refused and no retry is waiting: this watcher asks again.
+      if (slot.value.value.error && !retrying.has(id)) enqueue(slot)
     } else {
       const fresh: Slot = {
         id,
-        value: shallowRef<PreviewEntry>({ loading: false, gone: false }),
+        value: shallowRef<PreviewEntry>({ loading: false, gone: !validPageId(id) }),
         watchers: 1,
         queued: false,
         again: false,
