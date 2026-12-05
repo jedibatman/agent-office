@@ -243,6 +243,7 @@ fn skill_covers_work_status_board() {
         "Live Check",
         "Abandoned",
         "clear a field with `null`",
+        "agent-office publish --id work-status --type work --title \"Work Status\" --create-only --state <file> --data -",
     ]);
 }
 

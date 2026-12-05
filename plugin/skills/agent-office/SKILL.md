@@ -22,7 +22,7 @@ agent-office publish --id <id> --type <type> --title "<title>" --data - <<'JSON'
 JSON
 ```
 
-- `--id`: 1 to 64 of `a-z`, `0-9` and `-`. Publishing the same id again makes the next version. Publishing an id that another session owns takes the page over, with its held answers, so only do that on purpose. It is refused (exit 3, `run_open`) while the owning session has an unattended run open.
+- `--id`: 1 to 64 of `a-z`, `0-9` and `-`. Name ids `<item>-<purpose>` (such as `export-sampling-plan`), or a short slug when there is no item, and reuse the id for the next round. Publishing the same id again makes the next version. Publishing an id that another session owns takes the page over, with its held answers, so only do that on purpose. It is refused (exit 3, `run_open`) while the owning session has an unattended run open.
 - `--title`: at most 200 characters. `--data` and `--state` take a file or `-` for stdin, but only one of them can read stdin. `--state` seeds live state only when the page is created. `--create-only` refuses if the id exists.
 - It prints `{"id", "version", "took_over_from", "url"}`. Remember the version: it is the page's current version until you publish again. Give the owner the `url` every time (see Rounds, Links and Replies).
 - Every type takes the optional fields `summary` (light Markdown), `item` (`{"name", "url"}`), `expires` (`YYYY-MM-DD`) and `submitLabel`. Links must be `http`, `https` or `mailto`. Unknown fields are refused.
@@ -66,7 +66,7 @@ Each pattern has a worked example in `examples/` beside this file: `<type>.data.
 
 `agent-office state <id> --patch <file|-> [--if-revision N]` applies a JSON merge patch (`null` deletes a key, arrays are replaced whole) and prints the new `revision`. It doesn't make a new version.
 
-- **options, decisions, plan, draft:** `status` (a line of text), `result` `{"heading", "text", "rows": [{"name", "outcome", "url"?, "note"?}]}`, `closed`, `updated`. Publishing a new version of these, or of a report, clears `status`, `result` and `closed`.
+- **options, decisions, plan, draft:** `status` (a line of text), `result` `{"heading", "text", "rows": [{"name", "outcome", "url"?, "note"?}]}`, `closed` (`true` once acted on), `updated`. Publishing a new version of these, or of a report, clears `status`, `result` and `closed`.
 - **checks:** `status`, `updated`, `order` (step ids), `steps` keyed by id: `{"name", "state", "detail"?, "url"?}`, with `state` one of `pending`, `running`, `pass`, `fail`, `skipped`.
 - **work:** `items` keyed by row id: `{"name", "stage", "updated", "repo"?, "url"?, "pr"?: {"name", "url"}, "waitingOn"?, "next"?, "pageUrl"?}`. Patch it as `{"items": {"<your row>": {...}}}` so the other rows are left alone.
 - **report:** `status`, `closed`.
@@ -78,7 +78,7 @@ Publishing checks and work pages again never touches their state.
 - **Links.** Give the owner the `url` that `publish` prints, in one short line, every time you publish. If it is `null`, name the page id instead. Never run `agent-office open` unless the owner asks, so nothing an agent does moves the owner's screen; when the owner asks to see a page on this machine, run `agent-office open <id>`.
 - **Takeovers.** After a publish, `took_over_from` should be `null`. Anything else means you took over another session's page: say so in chat.
 - **Rounds.** Publish the same id again for the next round on the same thing; the service numbers the versions. For a checks page, also patch the steps you dropped to `null`, since publishing never touches its state.
-- **Replies.** Set `status` as soon as you start on an answer ("Applying 3 approved changes…"), so the owner sees you heard. When you have acted, put the outcome in `result` and set `closed` in the same patch. The page colours these `result` outcome words: Passed, Done, Applied, Approved, Posted, Merged, Created, Closed; Failed, Error, Rejected, Blocked, Not Applied, Not Posted; Skipped, Deferred, Held, Pending, Waiting, Undecided.
+- **Replies.** Set `status` as soon as you start on an answer ("Applying 3 approved changes…"), so the owner sees you heard. When you have acted, put the outcome in `result` and set `closed` to `true` in the same patch. The page colours these `result` outcome words: Passed, Done, Applied, Approved, Posted, Merged, Created, Closed; Failed, Error, Rejected, Blocked, Not Applied, Not Posted; Skipped, Deferred, Held, Pending, Waiting, Undecided.
 
 ## How Answers Reach You
 
@@ -101,7 +101,7 @@ Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor
 - Act on an answer only when its `version` is the page's current version. An answer to an older version is stale: don't act on it; say so on the page and wait for an answer to the current one.
 - Act once per answer id. Ids you have already acted on can come again after a crash; skip them.
 - For anything consequential (pushing, merging, posting, deleting, live or paid changes), act only on answers with `by_person: true`. `agent-office answer` never makes person-made answers.
-- When you have acted, reply on the page: `status`, `result` and `closed` for question pages (see Rounds, Links and Replies), or update the steps or your row.
+- When you have acted, reply on the page: `status`, `result` and `closed: true` for question pages (see Rounds, Links and Replies), or update the steps or your row.
 
 ## Approval Rules
 
