@@ -112,7 +112,7 @@ Search, filter and sort changes SHALL apply at once. Leaving the list with point
 - **THEN** the pinned page moves first, the new page appears, focus is on that row's Unpin, and typing in the search box filters the rows at once; and when you then type in the search box with the pointer back on the list, moving the pointer away keeps focus in the search box
 
 ### Requirement: Toast When a Page Starts Waiting
-When a page enters `waiting` in a listing read that follows an earlier one in the same tab, the UI SHALL show a toast naming it, with Open and Dismiss, below the header at the top right, in a polite live region. It SHALL NOT toast for pages already waiting at the tab's first read, nor for the page the tab shows.
+When a page enters `waiting` in a listing read that follows an earlier one in the same tab, the UI SHALL show a toast naming it, with Open and Dismiss, at the bottom right of the window, in a polite live region. It SHALL NOT toast for pages already waiting at the tab's first read, nor for the page the tab shows.
 
 #### Scenario: Toast without moving focus (`toast_appears_when_page_starts_waiting_without_moving_focus`)
 - **WHEN** you are typing in a message box on page A and an agent publishes question page B

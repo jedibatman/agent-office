@@ -45,12 +45,14 @@ test('toast_appears_when_page_starts_waiting_without_moving_focus', async ({ pag
   await page.keyboard.type('.')
   await expect(box).toHaveValue('Half a thought.')
 
-  // Below the header, at the top right.
+  // At the bottom right, clear of the header.
   const head = await page.locator('header.top').boundingBox()
   const at = await toast.boundingBox()
-  const width = page.viewportSize()?.width ?? 0
+  const { width, height } = page.viewportSize() ?? { width: 0, height: 0 }
   if (!head || !at) throw new Error('no box')
   expect(at.y).toBeGreaterThanOrEqual(head.y + head.height)
+  expect(at.y + at.height).toBeGreaterThan(height - 40)
+  expect(at.y + at.height).toBeLessThanOrEqual(height)
   expect(at.x + at.width).toBeGreaterThan(width - 40)
   expect(at.x).toBeGreaterThan(width / 2)
 

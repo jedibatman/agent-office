@@ -888,10 +888,10 @@ button:disabled {
   gap: 0.75rem;
 }
 
-/* Toasts: fixed below the header at the top right, clear of the Submit bar. */
+/* Toasts: fixed at the bottom right, clear of the header's buttons. */
 .toasts {
   position: fixed;
-  top: 3.5rem;
+  bottom: 1rem;
   right: 1rem;
   z-index: 10;
   display: flex;

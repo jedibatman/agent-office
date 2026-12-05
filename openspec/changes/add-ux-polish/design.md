@@ -118,6 +118,10 @@ Two more, asked on the plan page (12/4/2026), both recommended picks:
 12. **Waiting on You on the list page:** keep the section above All Pages, with the new rows; waiting pages show in both.
 13. **Toast and M4's macOS notification:** both appear, with no extra wiring.
 
+One more, asked after the hands-on check (12/5/2026), the recommended pick:
+
+14. **Toast placement:** the bottom right of the window. At the top right a toast covered the page header's Delete button in a 1680-pixel window, and more of the header and list toolbar in narrower ones.
+
 ### D2. Store (Task Group 1)
 
 ```rust
@@ -180,7 +184,7 @@ Interfaces: **Consumes** D4. **Produces** nothing for later groups but `PageRow`
 
 ### D7. Toasts, Indicator, Header, Retry (Task Group 6)
 
-- `Toasts.vue` in `App.vue`, fed by `ToastQueue` from the listing and the current route's page id; `role="status"` container with `aria-live="polite"`; fixed below the header at the top right, clear of the page's Submit bar. Open is a `RouterLink`.
+- `Toasts.vue` in `App.vue`, fed by `ToastQueue` from the listing and the current route's page id; `role="status"` container with `aria-live="polite"`; fixed at the bottom right of the window, clear of the header's buttons (moved from the top right by the owner's pick, D1 item 14). Open is a `RouterLink`.
 - `AgentDot.vue`: a coloured dot plus its word (never colour alone), reading `useNow()`; the indicator uses `owner.run_open` everywhere, in rows and header.
 - `PageHeader.vue`: made-by line from `page.owner` and `page.updated_ms`, and a Message button emitting `message`. The page view already re-reads on M4's `RunChanged` for its session, so `owner.run_open` follows the run.
 - `MessageBox.vue` exposes `focus()`; `PageView.vue` handles `message` with `scrollIntoView({block: 'center'})` and `focus()`, started only by the click.
@@ -209,6 +213,7 @@ A hands-on check against the installed service with the owner's yes for machine 
 - [Two sessions in one repo share a label] → owner's pick; the row's tooltip carries the short session id.
 - [Sibling worktrees keep their own folder name] → a worktree made beside the repo (such as `agent-office-add-unattended-reopen`) is labelled with that name, not the repo's; only `.claude/worktrees/<name>` folders map to their repo. Accepted: the name still reads as the repo plus the change.
 - [The browser can read Idle up to 5 minutes early] → with the 5-minute refresh, a busy session's `last_hook_ms` in the browser can trail its real last hook by up to 5 minutes, so an agent that goes quiet near the 30-minute mark reads Idle in the browser a little before the service does. Accepted; not a bug.
+- [A toast can cover the comment bar] → at the bottom right, in a window narrower than about 1700 pixels, a toast can sit over the right end of a report page's sticky comment bar until it goes (10 s) or is dismissed. Owner's pick over covering the header's buttons (D1 item 14).
 - [Toast order] → toasts that start in one listing read are ordered by `updated_ms`, then id.
 - [axe needs `bypassCSP`] → only in the a11y spec's own context; the CSP test still checks the real header.
 - [A held list lags reality] → only while you point at it, and it says how many changes wait.
@@ -233,9 +238,24 @@ A hands-on check against the installed service with the owner's yes for machine 
 
 ## Open Questions
 
-None. The thirteen decisions were answered on 12/4/2026 (D1).
+None. The thirteen decisions were answered on 12/4/2026, and the fourteenth on 12/5/2026 (D1).
 
 **Plan approval:** the owner approved version p1 of the plan page on 12/4/2026, with no note. That approval covers implementing this change after M4 merges and archiving it on the branch once the branch review is clean. Pushing, opening or merging a PR, and reinstalling the service each need their own yes.
+
+## Acceptance
+
+Hands-on check, 12/4/2026 to 12/5/2026, on the installed service in the owner's browser, with test pages titled "UX Check Test …" published under session `ao-ux-check` and deleted afterwards.
+
+- **Install (8.2):** service stopped, database backed up through SQLite to `agent-office.sqlite.pre-ux-backup` (integrity ok, version 4), release build installed from this branch with its notifier helper; the service runs, `PRAGMA user_version` is 5, and the existing page is listed.
+- **Search, filter and sort:** search narrows both sections and goes into the URL; Closed with A to Z survives a reload; Back restores the previous view.
+- **Pin:** the pinned page moves first, focus stays on its Unpin, and the list doesn't hold.
+- **Row delete:** the confirm step opens under the row; after confirming, the URL stays on the list and focus goes to the list. Your own delete releases the hold, so your own deleted page never shows greyed.
+- **Clear Closed Pages:** the step names two closed pages; a page closed while it was open doesn't join it; confirming deletes the two and keeps the third.
+- **Toast:** shows while typing on another page, without taking focus, changing the text or moving the route, and goes after 10 seconds. At the top right it covered the header's Delete button by 8 pixels in a 1680-pixel window, so the owner moved toasts to the bottom right (D1 item 14).
+- **Indicator:** a busy hook turns the made-by line and every row of that session to Working, live.
+- **Finder:** Command-K over a page finds and opens another; Escape returns focus to the message box with its text kept.
+- **Keyboard:** the list, a page and the finder are reachable by keyboard, with a visible focus ring on every control.
+- **Review fix, live:** deleting the page whose Pin had keyboard focus keeps focus on that button, greys the row and holds the list; once focus leaves, the gone rows turn inert, and leaving the list applies the change.
 
 ## Review Record
 
