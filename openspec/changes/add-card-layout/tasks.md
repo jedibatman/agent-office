@@ -57,9 +57,9 @@ Review tier: T2 (changes when the grid holds; animation against the hard rule).
 
 Review tier: T1 (checks and docs).
 
-- [ ] 6.1 Extend `a11y_no_serious_violations_light_and_dark` in `web/e2e/a11y.spec.ts` to the card grid with cards and its skeleton, in light and dark, and add `card_grid_works_from_keyboard`. Fix any serious or critical finding in the grid's code. Verify the e2e steps pass
-- [ ] 6.2 Update `README.md` (the page list section: the two layouts and the switch) and `docs/roadmap.md` (the Card layout row links this change, Status "Done; archived, specs in `openspec/specs/`" at archive time; the TL;DR mentions it). Verify `openspec validate add-card-layout --strict` passes
-- [ ] 6.3 Commit "Check the card grid with axe and document it"
+- [x] 6.1 Extend `a11y_no_serious_violations_light_and_dark` in `web/e2e/a11y.spec.ts` to the card grid with cards and its skeleton, in light and dark, and add `card_grid_works_from_keyboard`. Fix any serious or critical finding in the grid's code. Verify the e2e steps pass
+- [x] 6.2 Update `README.md` (the page list section: the two layouts and the switch) and `docs/roadmap.md` (the Card layout row links this change, Status "Done; archived, specs in `openspec/specs/`" at archive time; the TL;DR mentions it). Verify `openspec validate add-card-layout --strict` passes
+- [x] 6.3 Commit "Check the card grid with axe and document it"
 
 ## Acceptance
 

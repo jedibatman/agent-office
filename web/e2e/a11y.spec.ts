@@ -19,8 +19,8 @@ import {
   stopService,
 } from './harness'
 
-// Axe over the main screens, in light and in dark, and a keyboard walk
-// through a row's actions and the finder. Axe injects its own script, so
+// Axe over the main screens, in light and in dark, and keyboard walks
+// through a row's actions and the finder, and through the card grid. Axe injects its own script, so
 // the axe test's contexts bypass the CSP; the CSP itself is checked
 // exactly in live.spec.ts (`csp_header_is_exact_on_the_shell`). The
 // service runs the fake Mac dialog and the fake `claude`, for the Stop
@@ -145,6 +145,10 @@ const finderPane = (page: Page) => page.getByRole('dialog', { name: 'Find a page
 const card = (page: Page, name: string) => page.getByRole('dialog', { name: `${name}: details`, exact: true })
 const row = (page: Page, name: string) =>
   allSection(page).locator('.row').filter({ has: page.getByRole('link', { name, exact: true }) })
+const tile = (page: Page, name: string) =>
+  allSection(page).locator('.page-tile').filter({ has: page.getByRole('link', { name, exact: true }) })
+const layoutButton = (page: Page, name: 'List' | 'Cards') =>
+  main(page).getByRole('group', { name: 'Layout', exact: true }).getByRole('button', { name, exact: true })
 
 /** Rules the list screens must pass too, though axe rates them below serious. */
 const LIST_RULES = ['page-has-heading-one']
@@ -172,20 +176,27 @@ async function check(page: Page, screen: string, rules: string[] = []): Promise<
 
 /**
  * A paired tab in its own context, bypassing the CSP for axe, in `scheme`.
- * Its first listing is held until `listed` is called, so the list's
- * skeleton shows until then.
+ * Its listings are held until `listed` is called, so the list's skeleton
+ * shows until then; `hold` holds the next ones again.
  */
-async function openTab(browser: Browser, scheme: 'light' | 'dark'): Promise<{ page: Page; listed: () => void }> {
+async function openTab(
+  browser: Browser,
+  scheme: 'light' | 'dark',
+): Promise<{ page: Page; listed: () => void; hold: () => void }> {
   const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
   const page = await context.newPage()
   let open!: () => void
-  const gate = new Promise<void>((resolve) => (open = resolve))
+  let gate!: Promise<void>
+  const hold = () => {
+    gate = new Promise<void>((resolve) => (open = resolve))
+  }
+  hold()
   await page.route(`${svc.origin}/api/pages`, async (route) => {
     if (route.request().method() === 'GET') await gate
     await route.continue()
   })
   await pair(page, svc, '/')
-  return { page, listed: open }
+  return { page, listed: () => open(), hold }
 }
 
 test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
@@ -199,7 +210,7 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
   test.setTimeout(120_000)
 
   for (const scheme of ['light', 'dark'] as const) {
-    const { page, listed } = await openTab(browser, scheme)
+    const { page, listed, hold } = await openTab(browser, scheme)
     expect(await page.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches)).toBe(scheme === 'dark')
     const at = (screen: string) => `${screen} (${scheme})`
 
@@ -259,6 +270,29 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
     await check(page, at('the delete confirm step'), LIST_RULES)
     await confirm.getByRole('button', { name: 'Cancel' }).click()
     await expect(confirm).toHaveCount(0)
+
+    // The card grid's loading skeleton, while a fresh listing is held.
+    hold()
+    await page.evaluate(() => localStorage.setItem('ao-layout', 'cards'))
+    await page.goto(`${svc.origin}/`)
+    await expect(main(page).locator('.tile-skeleton .skeleton-tile')).toHaveCount(6)
+    await check(page, at('the card grid skeleton'), LIST_RULES)
+    listed()
+
+    // The card grid with cards: waiting, closed and pinned, their previews drawn.
+    for (const t of ['Pick A Database', 'Build Checks', 'Old Question', 'Kept Checks']) {
+      await expect(tile(page, t)).toBeVisible()
+    }
+    await expect(tile(page, 'Kept Checks').getByRole('button', { name: 'Pin Kept Checks', exact: true })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(tile(page, 'Pick A Database').locator('.preview-canvas')).toContainText('Secret Source')
+    await expect(main(page).locator('.page-tile .skeleton-block')).toHaveCount(0)
+    await check(page, at('the card grid'), LIST_RULES)
+    // Back to the table for the rest.
+    await layoutButton(page, 'List').click()
+    await expect(allSection(page).getByRole('table')).toBeVisible()
 
     // The finder, open, with the highlighted page's preview in its pane.
     await page.keyboard.press('ControlOrMeta+K')
@@ -418,4 +452,63 @@ test('row_actions_and_finder_work_from_keyboard', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expect(finderBox(page)).toBeHidden()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(picked)
+})
+
+test('card_grid_works_from_keyboard', async ({ page }) => {
+  await publish(svc, 'first', 'checks', 'First Checks')
+  await publish(svc, 'second', 'checks', 'Second Checks')
+  await pair(page, svc, '/')
+  await expect(allSection(page).locator('.row')).toHaveCount(2)
+
+  // Tab to the Layout switch's Cards and press Space: the grid shows, focus stays on Cards.
+  const cards = layoutButton(page, 'Cards')
+  await tabTo(page, cards)
+  await page.keyboard.press('Space')
+  await expect(cards).toHaveAttribute('aria-pressed', 'true')
+  await expect(cards).toBeFocused()
+  const tiles = allSection(page).locator('.page-tile')
+  await expect(tiles.locator('.tile-title')).toHaveText(['Second Checks', 'First Checks'])
+  const first = tiles.first()
+
+  // The next Tab is the first card's title; resting there opens no page card.
+  await page.keyboard.press('Tab')
+  await expect(first.getByRole('link', { name: 'Second Checks', exact: true })).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  await page.waitForTimeout(800)
+  await expect(page.getByRole('dialog', { name: /: details$/ })).toHaveCount(0)
+
+  // Then its Pin: Space pins the page, focus stays on the button.
+  const pinButton = first.getByRole('button', { name: 'Pin Second Checks', exact: true })
+  await page.keyboard.press('Tab')
+  await expect(pinButton).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  await expect(pinButton).toHaveAttribute('aria-pressed', 'false')
+  await page.keyboard.press('Space')
+  await expect(pinButton).toHaveAttribute('aria-pressed', 'true')
+  await expect(pinButton).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+
+  // Then its Delete: Enter opens the confirm step; Escape closes it, focus back on Delete.
+  const del = first.getByRole('button', { name: 'Delete Second Checks', exact: true })
+  await page.keyboard.press('Tab')
+  await expect(del).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  await page.keyboard.press('Enter')
+  const confirm = main(page).getByRole('alertdialog', { name: 'Delete this page?' })
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(confirm).toHaveCount(0)
+  await expect(del).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+
+  // The next Tab is the second card's title, and Enter opens its page.
+  const second = tiles.nth(1).getByRole('link', { name: 'First Checks', exact: true })
+  await page.keyboard.press('Tab')
+  await expect(second).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  await expect(page.getByRole('dialog', { name: /: details$/ })).toHaveCount(0)
+  await expect(page).toHaveURL(`${svc.origin}/`)
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(`${svc.origin}/pages/first`)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('First Checks')
 })
