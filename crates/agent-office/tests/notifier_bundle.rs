@@ -24,4 +24,10 @@ fn notifier_plist_names_app_icon_and_icns_exists() {
     let icns = std::fs::read(notifier_file("AppIcon.icns"))
         .unwrap_or_else(|e| panic!("can't read AppIcon.icns: {e}"));
     assert!(icns.starts_with(b"icns"), "AppIcon.icns is an icns file");
+    let declared = u32::from_be_bytes(icns[4..8].try_into().expect("icns header has a length"));
+    assert_eq!(
+        usize::try_from(declared).expect("length fits"),
+        icns.len(),
+        "AppIcon.icns is whole: its header length matches the file"
+    );
 }
