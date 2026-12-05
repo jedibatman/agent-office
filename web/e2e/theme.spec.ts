@@ -148,7 +148,7 @@ function moving(page: Page): Promise<string[]> {
     const found: string[] = []
     const nonZero = (v: string) => v.split(',').some((d) => parseFloat(d) > 0)
     for (const el of Array.from(document.querySelectorAll('*'))) {
-      for (const pseudo of [null, '::before', '::after']) {
+      for (const pseudo of [null, '::before', '::after', ...(el instanceof HTMLDialogElement ? ['::backdrop'] : [])]) {
         const s = getComputedStyle(el, pseudo)
         for (const v of [s.transitionDuration, s.animationDuration]) {
           if (nonZero(v)) found.push(`${el.tagName.toLowerCase()}.${el.className}${pseudo ?? ''}: ${v}`)
@@ -166,6 +166,12 @@ test('reduced_motion_turns_transitions_off', async ({ browser }) => {
   const moved = await openTab(browser, 'light')
   await expect(moved.getByRole('link', { name: 'Plan A', exact: true })).toBeVisible()
   expect(await css(moved.locator('li.row').first(), 'transition-duration')).not.toBe('0s')
+  // So do an open confirm dialog and its backdrop.
+  await moved.getByRole('button', { name: 'Delete Plan A', exact: true }).first().click()
+  const movedStep = moved.getByRole('alertdialog', { name: 'Delete this page?' })
+  await expect(movedStep).toBeVisible()
+  expect(await css(movedStep, 'animation-duration')).not.toBe('0s')
+  expect(await movedStep.evaluate((el) => getComputedStyle(el, '::backdrop').animationDuration)).not.toBe('0s')
   await moved.context().close()
 
   for (const mode of ['light', 'dark'] as const) {
@@ -181,6 +187,10 @@ test('reduced_motion_turns_transitions_off', async ({ browser }) => {
     await dismiss.hover()
     await expect(page.locator('.toast .tip')).toHaveCount(1)
     expect(await moving(page), `moving (${mode})`).toEqual([])
+    // An open confirm dialog, with its backdrop.
+    await page.getByRole('button', { name: 'Delete Plan A', exact: true }).first().click()
+    await expect(page.getByRole('alertdialog', { name: 'Delete this page?' })).toBeVisible()
+    expect(await moving(page), `moving with a dialog (${mode})`).toEqual([])
     await page.context().close()
   }
 })

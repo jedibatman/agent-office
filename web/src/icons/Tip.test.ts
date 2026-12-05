@@ -95,6 +95,23 @@ describe('Tip', () => {
     expect(tip(w).exists()).toBe(true)
   })
 
+  it('tip_leaves_an_escape_a_dialog_took', async () => {
+    const w = draw()
+    await w.find('.tip-anchor').trigger('pointerenter')
+    await vi.advanceTimersByTimeAsync(TIP_DELAY_MS)
+    expect(tip(w).exists()).toBe(true)
+    // An open confirm dialog closes itself on this Escape and says so: the tip stays.
+    const taken = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    taken.preventDefault()
+    document.dispatchEvent(taken)
+    await w.vm.$nextTick()
+    expect(tip(w).exists()).toBe(true)
+    // The next Escape is the tip's.
+    escape()
+    await w.vm.$nextTick()
+    expect(tip(w).exists()).toBe(false)
+  })
+
   it('tip_stays_while_pointer_is_on_it', async () => {
     const w = draw()
     const anchor = w.find('.tip-anchor')

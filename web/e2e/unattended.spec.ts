@@ -297,7 +297,7 @@ test('run_banner_stop_ends_run', async ({ page }) => {
 
   // Stop asks first; Cancel leaves the run going.
   await button(page, 'Stop').click()
-  await expect(stopStep(page)).toBeFocused()
+  await expect(stopStep(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
   await expect(stopStep(page)).toContainText(STOP_ASK)
   await stopStep(page).getByRole('button', { name: 'Cancel', exact: true }).click()
   await expect(stopStep(page)).toHaveCount(0)

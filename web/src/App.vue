@@ -12,11 +12,13 @@ const waitingCount = computed(() => listing.value?.waiting.length ?? 0)
 const finder = ref<InstanceType<typeof Finder>>()
 
 // Command-K or Ctrl-K opens the finder from any screen; nothing else does.
-// Pressed again while it is open, it does nothing.
+// Pressed again while it is open, or while a confirm dialog waits for a
+// button, it does nothing.
 function onKeydown(e: KeyboardEvent): void {
   if (e.key.toLowerCase() !== 'k' || !(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return
   if (!finder.value) return
   e.preventDefault()
+  if (document.querySelector('dialog.confirm-dialog[open]')) return
   finder.value.open()
 }
 onMounted(() => window.addEventListener('keydown', onKeydown))

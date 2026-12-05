@@ -71,8 +71,10 @@ const stagedFor = ref<string>()
 const problem = ref('')
 /** What happened to the last answer you sent. */
 const banner = ref('')
-/** The Delete confirm step is open. */
-const confirming = ref(false)
+/** The Delete confirm step. */
+const deleteDialog = ref<InstanceType<typeof DeleteConfirm>>()
+/** The page went while the Delete confirm step was open: it says so. */
+const deleteGone = ref(false)
 /** A delete request is on its way. */
 const deleting = ref(false)
 /** Why the last delete failed, other than a count that changed. */
@@ -121,7 +123,7 @@ watch(
     editedDuringNote = false
     problem.value = ''
     banner.value = ''
-    confirming.value = false
+    deleteDialog.value?.close()
     deleteProblem.value = ''
     stopProblem.value = ''
     stopResult.value = ''
@@ -186,7 +188,7 @@ watch(
   () => (page.value ? `${page.value.id}:${page.value.created_ms}` : undefined),
   (now, before) => {
     if (now === undefined || before === undefined || now === before) return
-    confirming.value = false
+    deleteDialog.value?.close()
     deleteProblem.value = ''
   },
 )
@@ -210,7 +212,8 @@ watch(error, (err) => {
   earlierEdits.value = {}
   othersSending.value = undefined
   editedDuringNote = false
-  confirming.value = false
+  // An open Delete confirm step stays, and says the page is gone.
+  deleteGone.value = true
 })
 
 /** An answer for this page that is being sent or waits to be tried again. */
@@ -394,9 +397,11 @@ function focusMessage(): void {
   box.focus()
 }
 
+/** The header's Delete was pressed: only its click or key press opens the confirm step. */
 function openDelete(): void {
   deleteProblem.value = ''
-  confirming.value = true
+  deleteGone.value = false
+  deleteDialog.value?.open()
 }
 
 /**
@@ -414,7 +419,10 @@ async function confirmDelete(heldShown: number): Promise<void> {
   try {
     const out = await deletePage(pageId, heldShown)
     if (out.ok) {
-      if (!disposed && id.value === pageId) await router.push({ name: 'list' })
+      if (!disposed && id.value === pageId) {
+        deleteDialog.value?.close(false)
+        await router.push({ name: 'list' })
+      }
       return
     }
     if (disposed || id.value !== pageId) return
@@ -450,14 +458,6 @@ async function confirmDelete(heldShown: number): Promise<void> {
       @stop="stopPageRun"
     />
     <p v-if="stopResult" ref="stopResultLine" class="banner stop-result" role="status" tabindex="-1">{{ stopResult }}</p>
-    <DeleteConfirm
-      v-if="confirming"
-      :page="page"
-      :busy="deleting"
-      :problem="deleteProblem"
-      @confirm="confirmDelete"
-      @cancel="confirming = false"
-    />
     <ResultBox v-if="result" :result="result" />
     <p v-if="banner" class="banner" role="status">{{ banner }}</p>
     <component
@@ -481,4 +481,13 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <!-- Keyed by creation too: text typed on a deleted page doesn't carry onto one published again under its id. -->
     <MessageBox ref="messageBox" :key="`${page.id}:${page.created_ms}`" :page="page" />
   </article>
+  <!-- Outside the page, so it stays open, and says so, if the page goes meanwhile. -->
+  <DeleteConfirm
+    ref="deleteDialog"
+    :page="page"
+    :gone="deleteGone"
+    :busy="deleting"
+    :problem="deleteProblem"
+    @confirm="confirmDelete"
+  />
 </template>

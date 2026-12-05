@@ -238,7 +238,7 @@ test('delete_from_row_uses_confirm_step_and_stays_on_list', async ({ page, conte
 
   const confirmStep = page.getByRole('alertdialog', { name: 'Delete this page?' })
   await rowButton(page, 'Delete Doomed Page').click()
-  await expect(confirmStep).toBeFocused()
+  await expect(confirmStep.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
   await expect(confirmStep).toContainText(ONE_HELD)
 
   const sent = page.waitForRequest((r) => r.method() === 'DELETE' && r.url().endsWith('/api/pages/doomed'))
@@ -250,8 +250,8 @@ test('delete_from_row_uses_confirm_step_and_stays_on_list', async ({ page, conte
   }
   await expect(confirmStep).toHaveCount(0)
   expect(page.url()).toBe(`${svc.origin}/`)
-  // Focus went back to the list.
-  await expect(heldList(page)).toBeFocused()
+  // Focus went to the list view's heading.
+  await expect(main(page).getByRole('heading', { level: 1, name: 'Pages', exact: true })).toBeFocused()
   expect((await socket(svc, 'GET', '/pages/doomed')).status).toBe(404)
 })
 
@@ -269,7 +269,7 @@ test('clear_closed_removes_only_closed_unpinned_delivered_pages', async ({ page 
 
   await main(page).getByRole('button', { name: 'Clear Closed Pages' }).click()
   const step = page.getByRole('alertdialog', { name: 'Clear closed pages?' })
-  await expect(step).toBeFocused()
+  await expect(step.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
   await expect(step.getByRole('list', { name: /will be deleted/ }).getByRole('listitem')).toHaveText(['Closed Done'])
   const kept = step.getByRole('list', { name: /^Kept, because an answer hasn't reached its session yet/ })
   await expect(kept.getByRole('listitem')).toHaveText(['Closed Held'])

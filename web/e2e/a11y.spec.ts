@@ -152,7 +152,7 @@ test('row_actions_and_finder_work_from_keyboard', async ({ page }) => {
   await tabTo(page, clearButton)
   await page.keyboard.press('Enter')
   const clear = main(page).getByRole('alertdialog', { name: 'Clear closed pages?' })
-  await expect(clear).toBeFocused()
+  await expect(clear.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await tabTo(page, clear.getByRole('button', { name: 'Cancel' }))
   await tabTo(page, clear.getByRole('button', { name: 'Delete Pages' }))
   await page.keyboard.press('Escape')
@@ -172,7 +172,7 @@ test('row_actions_and_finder_work_from_keyboard', async ({ page }) => {
   await tabTo(page, del)
   await page.keyboard.press('Enter')
   const confirm = main(page).getByRole('alertdialog', { name: 'Delete this page?' })
-  await expect(confirm).toBeFocused()
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused()
   // Its buttons are reachable from the keyboard too.
   await tabTo(page, confirm.getByRole('button', { name: 'Cancel' }))
   await tabTo(page, confirm.getByRole('button', { name: 'Delete', exact: true }))

@@ -65,8 +65,10 @@ function keyboardFocus(target: EventTarget | null): boolean {
   }
 }
 
+// An Escape something else already took (an open confirm dialog closing
+// itself) is not for the tip: one press does one thing.
 function onKey(e: KeyboardEvent): void {
-  if (e.key === 'Escape') dismissed.value = true
+  if (e.key === 'Escape' && !e.defaultPrevented) dismissed.value = true
 }
 
 // Escape works wherever focus is, while the tip shows.

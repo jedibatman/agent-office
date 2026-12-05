@@ -84,7 +84,7 @@ test('delete_page_from_header_with_confirm', async ({ page, context }) => {
   await expect(listed(other, 'Doomed Page').first()).toBeVisible()
 
   await headerDelete(page).click()
-  await expect(confirmStep(page)).toBeFocused()
+  await expect(confirmStep(page).getByRole('button', { name: 'Cancel', exact: true })).toBeFocused()
   await expect(confirmStep(page)).toContainText(CANT_UNDO)
   await expect(confirmStep(page)).toContainText(ONE_HELD)
   await expect(confirmStep(page)).not.toContainText(SHARED_ROWS)

@@ -182,7 +182,7 @@ a:hover {
 .answers h2,
 .message-box h2,
 .setting h2,
-.delete-confirm h2,
+.confirm-dialog h2,
 .work-group summary {
   font-size: 16px;
   font-weight: 650;
@@ -764,24 +764,55 @@ fieldset:disabled .choice {
   margin: var(--ao-spacing-xs) 0;
 }
 
-/* Confirm steps */
+/* Confirm steps: modal dialogs over a scrim (DESIGN.md, Dialogs) */
 
-.delete-confirm {
-  border-color: var(--ao-danger);
+.confirm-dialog {
+  width: min(30rem, calc(100vw - 2rem));
+  padding: var(--ao-spacing-xl);
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-lg);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  box-shadow: var(--ao-elevation-3);
+  font-size: 15px;
+  line-height: 22px;
 }
 
-.delete-confirm h2 {
+.confirm-dialog[open] {
+  animation: ao-dialog-in var(--ao-motion-medium);
+}
+
+.confirm-dialog::backdrop {
+  background: var(--ao-scrim);
+  animation: ao-fade-in var(--ao-motion-medium);
+}
+
+.confirm-dialog h2 {
   margin: 0 0 var(--ao-spacing-sm);
 }
 
-.delete-confirm p {
+.confirm-dialog p {
   margin: var(--ao-spacing-xs) 0;
 }
 
 .confirm-actions {
   display: flex;
+  justify-content: flex-end;
   gap: var(--ao-spacing-sm);
-  margin-top: var(--ao-spacing-md);
+  margin-top: var(--ao-spacing-xl);
+}
+
+@keyframes ao-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(var(--ao-spacing-sm)) scale(0.98);
+  }
+}
+
+@keyframes ao-fade-in {
+  from {
+    opacity: 0;
+  }
 }
 
 /* Markdown fields */
@@ -907,10 +938,6 @@ fieldset:disabled .choice {
 
 .run-line .icon {
   color: var(--ao-primary);
-}
-
-.stop-confirm {
-  margin-top: var(--ao-spacing-md);
 }
 
 .setting h2 {
@@ -1101,10 +1128,6 @@ fieldset:disabled .choice {
 
 .row.gone .row-title {
   text-decoration: line-through;
-}
-
-.row-confirm .delete-confirm {
-  margin: var(--ao-spacing-sm);
 }
 
 .clear-list {
@@ -1333,7 +1356,8 @@ fieldset:disabled .choice {
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  *::backdrop {
     transition: none !important;
     animation: none !important;
   }
