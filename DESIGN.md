@@ -592,7 +592,7 @@ Every focusable control shows a 2 px `primary` focus ring with a 2 px offset (`m
 
 A group named "Layout" holding two icon buttons, "List" (`List`) and "Cards" (`LayoutGrid`), each with `aria-pressed`, a 16 px icon and a tooltip repeating its name. It sits at the right end of the All Pages toolbar and at the right end of a slim toolbar of its own at the top of Waiting on You. Pressing the pressed button does nothing.
 
-The choice is kept in this browser and shared by both views. A first visit, or a stored value it doesn't know, reads as List. Another open tab picks a change up on its next load, never live. Switching keeps the search, filter and sort, leaves focus on the pressed button and doesn't scroll.
+The choice is kept in this browser and shared by both views. A first visit, or a stored value it doesn't know, reads as List. If the browser won't store it, the choice lasts until the tab closes. Another open tab picks a change up on its next load, never live. Switching keeps the search, filter and sort, leaves focus on the pressed button and doesn't scroll.
 
 ### List Table and Rows
 

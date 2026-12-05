@@ -44,7 +44,7 @@ describe('Icon', () => {
   })
 
   it('every_mapped_icon_exists', () => {
-    // The names D5 lists, in one place.
+    // The names visual identity D5 and add-card-layout D2 list, in one place.
     expect(Object.keys(ICONS).sort()).toEqual(
       [
         'options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report',
