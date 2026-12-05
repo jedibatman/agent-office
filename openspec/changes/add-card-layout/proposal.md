@@ -23,7 +23,7 @@ The visual identity change gave every page a live preview, but only one at a tim
 
 ## Impact
 
-- **New code:** `web/src/list/layout.ts`, `web/src/list/LayoutSwitch.vue`, `web/src/list/PageTile.vue`, `web/src/list/nearScreen.ts`, `web/src/list/TileSkeleton.vue`, `usePagePreviews` in `web/src/data/usePagePreview.ts`; new e2e spec `web/e2e/grid.spec.ts`.
-- **Changed code:** `web/src/list/HeldList.vue` (a cards layout and a pointer-hold switch), `web/src/list/ListToolbar.vue`, `web/src/views/{PageList,Waiting}.vue`, `web/src/preview/PagePreview.vue` (a tile size), `web/src/icons/map.ts`, `web/src/app.css`, `web/src/theme.css` (one motion property), `DESIGN.md`, `web/e2e/{a11y,theme}.spec.ts`, `README.md`, `docs/roadmap.md`.
+- **New code:** `web/src/list/layout.ts`, `web/src/list/LayoutSwitch.vue`, `web/src/list/PageTile.vue`, `web/src/list/nearScreen.ts`, `web/src/list/TileSkeleton.vue`, `web/src/list/listedPage.ts` (what a row and a tile share, moved out of `PageRow.vue`), `web/src/list/motion.ts`, `web/src/ui/pointer.ts`, `usePagePreviews` in `web/src/data/usePagePreview.ts`; new e2e spec `web/e2e/grid.spec.ts`.
+- **Changed code:** `web/src/list/HeldList.vue` (a cards layout and a pointer-hold switch), `web/src/list/ListToolbar.vue`, `web/src/views/{PageList,Waiting}.vue`, `web/src/preview/PagePreview.vue` (a tile size), `web/src/icons/map.ts`, `web/src/app.css`, `web/src/theme.css` (one motion property), `web/src/list/PageRow.vue` (its shared parts moved out, behaviour unchanged), `web/src/preview/rowCard.ts` (the real-move check moved out), `web/src/icons/Tip.vue` (the rest starts on a real move, for every tooltip), `web/src/text/focus.ts` (`keyboardFocus`), `DESIGN.md`, `web/e2e/{a11y,theme}.spec.ts`, `README.md`, `docs/roadmap.md`.
 - **No service, API or schema change.** Previews keep going through `POST /api/page-previews`.
 - **No new dependencies.**

@@ -65,7 +65,7 @@ In the Cards layout the UI SHALL keep the preview data of every page the grid sh
 - **THEN** no `POST /api/page-previews` request is made for it
 
 ### Requirement: Card Grid Holds Only While Keyboard Focus Is Inside
-In the Cards layout a listing read SHALL apply to the grid at once unless keyboard focus (focus the browser shows as from the keyboard) is inside it or a confirm dialog opened from it is open; the pointer and focus from a mouse click SHALL NOT hold it. While held, the grid SHALL hold as the table does (no card appears, vanishes or moves; a deleted page's card greys in place; waiting changes show with Show Now). Applying a listing SHALL NOT scroll the view or move focus.
+In Cards a listing read SHALL apply to the grid at once unless keyboard focus (shown as from the keyboard) is inside it or a confirm opened from it is open; the pointer and a mouse click's focus SHALL NOT hold it. While held, the grid SHALL hold as the table does: no card appears, vanishes or moves, and a deleted page's card greys in place. Applying a listing SHALL NOT scroll the view or open anything, and SHALL move focus only to put back focus it dropped (same control, else the grid).
 
 #### Scenario: Pointer does not hold (`grid_applies_changes_under_a_still_pointer`)
 - **WHEN** the pointer rests on the second card, focus is outside the grid, and an agent publishes a new page

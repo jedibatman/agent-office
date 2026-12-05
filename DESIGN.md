@@ -550,7 +550,7 @@ Motion confirms what the person did; it never draws attention to what an agent d
 - A tile that changes place slides there over Move. A new tile fades in and grows from 96% over Fast. A removed tile fades out over Fast, kept at its last place, so its neighbours slide into the gap; it is inert from the start, so it takes no click and no focus.
 - When the Waiting on You section appears or goes, it fades in or out over Fast and All Pages below it slides over Move, so it doesn't jump by the section's height.
 - **Click guard:** a tile that just moved or arrived ignores pointer clicks for the length of the move plus 300 ms, so a click aimed at one page doesn't land on the page that slid under the pointer. A change of position arms it, never a hover effect; under reduced motion it still lasts 300 ms. Key presses are never ignored.
-- No move scrolls the view, moves focus or opens anything.
+- No move scrolls the view or opens anything. It moves focus only to put back focus a change dropped: on the same control, else on the grid.
 
 These values live in `theme.css` as `--ao-motion-fast`, `--ao-motion-medium` and `--ao-motion-move`.
 
