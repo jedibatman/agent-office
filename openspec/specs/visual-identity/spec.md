@@ -61,8 +61,8 @@ The browser UI SHALL link the app icon as SVG files served from `/assets/`, a fu
 - **THEN** the plist names `AppIcon` and the file is an `icns` file
 
 ### Requirement: Reduced Motion
-Under `prefers-reduced-motion: reduce` the UI SHALL run no transitions or animations, skeletons included.
+Under `prefers-reduced-motion: reduce` the UI SHALL run no transitions or animations, skeletons and the card grid's moves included.
 
 #### Scenario: Motion off (`reduced_motion_turns_transitions_off`)
-- **WHEN** the list, a page card and a dialog are shown with reduced motion emulated
+- **WHEN** the list, a page card, a dialog and the card grid are shown with reduced motion emulated
 - **THEN** their computed transition and animation durations are zero
