@@ -1,0 +1,87 @@
+/*
+ * Blueprint tokens from DESIGN.md at the repo root, as custom properties.
+ * Colours are `--ao-<name>`; `tokens.test.ts` keeps them equal to DESIGN.md.
+ * Change DESIGN.md first, then this file.
+ */
+:root {
+  --ao-bg: #EDF1F7;
+  --ao-surface: #FFFFFF;
+  --ao-stripe: #E3E9F2;
+  --ao-stripe-hover: #D9E1EE;
+  --ao-line: #C9D2E0;
+  --ao-control: #72809B;
+  --ao-ink: #0D1626;
+  --ao-muted: #435069;
+  --ao-primary: #3436C9;
+  --ao-on-primary: #FFFFFF;
+  --ao-waiting: #A84B00;
+  --ao-on-waiting: #FFFFFF;
+  --ao-working: #17803D;
+  --ao-on-working: #FFFFFF;
+  --ao-danger: #B42318;
+  --ao-on-danger: #FFFFFF;
+  --ao-highlight: #FFE08A;
+  --ao-bar: #16204A;
+  --ao-on-bar: #EDF1F7;
+  --ao-bar-waiting: #FBBE4E;
+  --ao-mark: #8C90FF;
+  --ao-scrim: rgb(13 22 38 / 45%);
+
+  --ao-elevation-1: 0 1px 2px rgb(13 22 38 / 8%);
+  --ao-elevation-3: 0 12px 32px rgb(13 22 38 / 24%);
+
+  --ao-font-family: system-ui, -apple-system, sans-serif;
+
+  --ao-rounded-sm: 4px;
+  --ao-rounded-md: 6px;
+  --ao-rounded-lg: 10px;
+  --ao-rounded-full: 999px;
+
+  --ao-spacing-xs: 4px;
+  --ao-spacing-sm: 8px;
+  --ao-spacing-md: 12px;
+  --ao-spacing-lg: 16px;
+  --ao-spacing-xl: 24px;
+  --ao-spacing-2xl: 32px;
+  --ao-content-max: 64rem;
+
+  --ao-motion-fast: 120ms ease-out;
+  --ao-motion-medium: 180ms ease-out;
+
+  /* Temporary: the old names app.css still uses, until it moves onto --ao-* (task group 3). */
+  --fg: var(--ao-ink);
+  --muted: var(--ao-muted);
+  --line: var(--ao-line);
+  --accent: var(--ao-primary);
+  --bg: var(--ao-bg);
+  --tag-bg: var(--ao-stripe);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ao-bg: #0B111E;
+    --ao-surface: #111A2B;
+    --ao-stripe: #1A263C;
+    --ao-stripe-hover: #22304A;
+    --ao-line: #26324A;
+    --ao-control: #6B7A99;
+    --ao-ink: #E7EDF8;
+    --ao-muted: #A6B3CB;
+    --ao-primary: #A5ADFF;
+    --ao-on-primary: #0B111E;
+    --ao-waiting: #FBBE4E;
+    --ao-on-waiting: #0D1626;
+    --ao-working: #6EE29A;
+    --ao-on-working: #0B111E;
+    --ao-danger: #FF8B80;
+    --ao-on-danger: #0B111E;
+    --ao-highlight: #4A3800;
+    --ao-bar: #070B14;
+    --ao-on-bar: #E7EDF8;
+    --ao-bar-waiting: #FBBE4E;
+    --ao-mark: #8C90FF;
+    --ao-scrim: rgb(0 0 0 / 60%);
+
+    --ao-elevation-3: 0 12px 32px rgb(0 0 0 / 50%);
+  }
+}
