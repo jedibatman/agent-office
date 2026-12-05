@@ -19,7 +19,7 @@ import {
   stagedKey,
 } from '../answer/staged'
 import type { Marks, Staged } from '../answer/types'
-import { ApiError, api, stopRun } from '../api'
+import { ApiError, stopRun } from '../api'
 import { usePage } from '../live'
 import Checks from '../pages/Checks.vue'
 import Decisions from '../pages/Decisions.vue'
@@ -31,10 +31,11 @@ import Plan from '../pages/Plan.vue'
 import ResultBox from '../pages/ResultBox.vue'
 import RunBanner from '../pages/RunBanner.vue'
 import Work from '../pages/Work.vue'
+import { deleteFailureLine, deletePage } from '../pages/deletePage'
 import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
 import { HEADER } from '../pages/stage'
 import ReportView from '../report/ReportView.vue'
-import type { DeletedPage, PageType } from '../types'
+import type { PageType } from '../types'
 
 const route = useRoute()
 const router = useRouter()
@@ -83,6 +84,7 @@ const stopProblem = ref('')
 /** What the last Stop did; shown after the run banner has gone. */
 const stopResult = ref('')
 const stopResultLine = ref<HTMLElement>()
+const messageBox = ref<InstanceType<typeof MessageBox>>()
 /**
  * The run a Stop has landed on. It stays open until its process exits (up
  * to the kill grace later), but its banner is done: no second Stop.
@@ -383,6 +385,15 @@ async function stopPageRun(): Promise<void> {
   }
 }
 
+/** Message was pressed: bring the message box into view and focus it. Only that click calls this. */
+function focusMessage(): void {
+  const box = messageBox.value
+  if (!box) return
+  const el = box.$el as HTMLElement
+  el.scrollIntoView({ block: 'center' })
+  box.focus()
+}
+
 function openDelete(): void {
   deleteProblem.value = ''
   confirming.value = true
@@ -394,24 +405,23 @@ function openDelete(): void {
  * meanwhile is refused: the page is read again, and the confirm step shows
  * the new count.
  */
-async function deletePage(heldShown: number): Promise<void> {
+async function confirmDelete(heldShown: number): Promise<void> {
   const p = page.value
   if (!p || deleting.value) return
   const pageId = p.id
   deleting.value = true
   deleteProblem.value = ''
   try {
-    await api<DeletedPage>('DELETE', `/api/pages/${encodeURIComponent(pageId)}`, { held_shown: heldShown })
-    clearStaged(pageId)
-    if (!disposed && id.value === pageId) await router.push({ name: 'list' })
-  } catch (e) {
+    const out = await deletePage(pageId, heldShown)
+    if (out.ok) {
+      if (!disposed && id.value === pageId) await router.push({ name: 'list' })
+      return
+    }
     if (disposed || id.value !== pageId) return
-    const code = e instanceof ApiError ? e.code : 'network'
+    const line = deleteFailureLine(out.code)
     // A changed count, or a page already gone: reading it again shows which.
-    if (code === 'answers_pending' || code === 'not_found') await reload()
-    // With no reply, the delete may have happened; a later read shows which.
-    else if (code === 'network') deleteProblem.value = "The delete may not have gone through. Try again in a moment."
-    else deleteProblem.value = `The page wasn't deleted (${code}).`
+    if (line === undefined) await reload()
+    else deleteProblem.value = line
   } finally {
     deleting.value = false
   }
@@ -423,10 +433,13 @@ async function deletePage(heldShown: number): Promise<void> {
     <p class="muted">This page was deleted, or never existed.</p>
     <p><RouterLink :to="{ name: 'list' }">Back to pages</RouterLink></p>
   </div>
-  <p v-else-if="error && !page" class="muted">The page couldn't be read ({{ error.code }}).</p>
+  <div v-else-if="error && !page" class="read-error">
+    <p class="muted">The page couldn't be read ({{ error.code }}).</p>
+    <button type="button" @click="reload">Try Again</button>
+  </div>
   <p v-else-if="!page" class="muted">Loading…</p>
   <article v-else class="page">
-    <PageHeader :page="page" :mark="marks[HEADER]" @delete="openDelete" />
+    <PageHeader :page="page" :mark="marks[HEADER]" @delete="openDelete" @message="focusMessage" />
     <RunBanner
       v-if="page.unattended.run && !page.unattended.run.stopped && page.unattended.run.id !== stoppedRun"
       :key="page.unattended.run.id"
@@ -442,7 +455,7 @@ async function deletePage(heldShown: number): Promise<void> {
       :page="page"
       :busy="deleting"
       :problem="deleteProblem"
-      @confirm="deletePage"
+      @confirm="confirmDelete"
       @cancel="confirming = false"
     />
     <ResultBox v-if="result" :result="result" />
@@ -466,6 +479,6 @@ async function deletePage(heldShown: number): Promise<void> {
     </div>
     <AnswerList :answers="page.answers" :version="page.version" />
     <!-- Keyed by creation too: text typed on a deleted page doesn't carry onto one published again under its id. -->
-    <MessageBox :key="`${page.id}:${page.created_ms}`" :page="page" />
+    <MessageBox ref="messageBox" :key="`${page.id}:${page.created_ms}`" :page="page" />
   </article>
 </template>

@@ -14,6 +14,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0002_session_turns.sql"),
     include_str!("migrations/0003_deleted_pages.sql"),
     include_str!("migrations/0004_unattended.sql"),
+    include_str!("migrations/0005_list_fields.sql"),
 ];
 
 /// The schema version this build creates and expects.

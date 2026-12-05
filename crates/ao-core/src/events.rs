@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
 use crate::model::{AnswerId, AnswerStatus, PageId, SessionId};
+use crate::sessions::Turn;
 
 /// How many envelopes a subscriber may fall behind before it lags.
 pub const EVENT_BUFFER: usize = 1024;
@@ -51,6 +52,11 @@ pub enum Event {
     },
     /// The unattended setting was turned on or off.
     SettingChanged { unattended: bool },
+    /// A hook changed the session's turn, or refreshed a long busy turn.
+    /// `turn` is the turn after the hook.
+    SessionChanged { session: SessionId, turn: Turn },
+    /// A person pinned or unpinned the page.
+    PagePinned { page: PageId, pinned: bool },
     /// Sent only to a subscriber that fell behind: read a fresh snapshot.
     Resync,
 }

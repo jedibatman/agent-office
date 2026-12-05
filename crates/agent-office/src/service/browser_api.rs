@@ -1,13 +1,15 @@
 //! The browser API under `/api` on loopback TCP, behind the guard and the
 //! cookie check (see `browser_auth`):
 //!
-//! - `GET /api/pages`: every page summary and the Waiting on You ids, with
-//!   the position they were read at.
-//! - `GET /api/pages/{id}`: the page view, its answers, its unattended
-//!   status and, for a report, `report_html`.
+//! - `GET /api/pages`: every page summary, the Waiting on You ids and the
+//!   owner status of each listed page's session, with the position they
+//!   were read at.
+//! - `GET /api/pages/{id}`: the page view, its answers, its owner status,
+//!   its unattended status and, for a report, `report_html`.
 //! - `POST /api/pages/{id}/answers`: a submit, always person-made.
 //! - `DELETE /api/pages/{id}`: a delete as the person, discarding the Held
 //!   answers only when the count shown still matches.
+//! - `PUT /api/pages/{id}/pin`: pins or unpins the page.
 //! - `POST /api/pages/{id}/stop`: Stop for the open run of the page's
 //!   owner session.
 //! - `GET /api/settings` and `POST /api/settings/unattended`: the
@@ -17,18 +19,22 @@
 //!
 //! Errors and logs follow the socket's rules: `{code, detail}` and M1's
 //! status table, and logs carry the route, the page id and the code only.
+//! An owner status carries the label made from the session's folder, never
+//! the folder or the config dir.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;
 
 use ao_core::model::{
-    AnswerKind, AnswerView, DeleteBy, Deleted, PageId, PageType, PageView, Snapshot,
+    AnswerKind, AnswerView, DeleteBy, Deleted, OwnerStatus, PageId, PageType, PageView, SessionId,
+    Snapshot,
 };
 use ao_core::{Error, RunId, SubmitInput};
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{Path, State};
 use axum::response::sse::{Event as SseEvent, Sse};
-use axum::routing::{get, post};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use futures_util::Stream;
 use pulldown_cmark::{Options, Parser};
@@ -48,6 +54,7 @@ pub fn router() -> Router<AppState> {
         .route("/pages", get(list_pages))
         .route("/pages/{id}", get(get_page).delete(delete_page))
         .route("/pages/{id}/answers", post(submit))
+        .route("/pages/{id}/pin", put(pin))
         .route("/pages/{id}/stop", post(stop))
         .route("/settings", get(get_settings))
         .route("/settings/unattended", post(set_unattended))
@@ -69,22 +76,36 @@ pub fn render_report(format: &str, body: &str) -> String {
     html
 }
 
-/// `GET /api/pages`: M1's snapshot plus the Waiting on You ids.
+/// `GET /api/pages`: M1's snapshot plus the Waiting on You ids and the
+/// owner status of every session that owns a listed page.
 #[derive(Serialize)]
 struct Listing {
     #[serde(flatten)]
     snapshot: Snapshot,
     waiting: Vec<PageId>,
+    sessions: BTreeMap<SessionId, OwnerStatus>,
 }
 
-/// The snapshot and Waiting on You, read in one store call so both match
-/// one position.
+/// The snapshot, Waiting on You and the owners, read in one store call so
+/// all match one position.
 async fn list_pages(State(app): State<AppState>) -> ApiResult<Listing> {
     app.store
         .call(|s| {
             let snapshot = s.snapshot()?;
             let waiting = s.waiting_on_you()?.into_iter().map(|p| p.id).collect();
-            Ok(Listing { snapshot, waiting })
+            let owners: Vec<SessionId> = snapshot
+                .pages
+                .iter()
+                .map(|p| p.session.clone())
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .collect();
+            let sessions = s.owner_statuses(&owners, now_ms())?;
+            Ok(Listing {
+                snapshot,
+                waiting,
+                sessions,
+            })
         })
         .await
         .map(Json)
@@ -92,13 +113,14 @@ async fn list_pages(State(app): State<AppState>) -> ApiResult<Listing> {
 }
 
 /// `GET /api/pages/{id}`: M1's page view plus its answers (as M1's answer
-/// view, which has no claim token or client id), its unattended status
-/// and, for a report, the body as HTML.
+/// view, which has no claim token or client id), its owner status, its
+/// unattended status and, for a report, the body as HTML.
 #[derive(Serialize)]
 struct PageWithAnswers {
     #[serde(flatten)]
     page: PageView,
     answers: Vec<AnswerView>,
+    owner: OwnerStatus,
     unattended: PageUnattended,
     #[serde(skip_serializing_if = "Option::is_none")]
     report_html: Option<String>,
@@ -123,10 +145,10 @@ struct RunBrief {
     stopped: bool,
 }
 
-/// The page, its answers, the setting and the owner's open run are read in
-/// one store call, so all match the page's position. A report is rendered
-/// afterwards, on this task rather than the store thread, and nothing
-/// rendered is stored.
+/// The page, its answers, its owner, the setting and the owner's open run
+/// are read in one store call, so all match the page's position. A report
+/// is rendered afterwards, on this task rather than the store thread, and
+/// nothing rendered is stored.
 async fn get_page(
     State(app): State<AppState>,
     path: Result<Path<String>, PathRejection>,
@@ -134,11 +156,16 @@ async fn get_page(
     const ROUTE: &str = "api_page";
     let id = path_page_id(ROUTE, path)?;
     let key = id.clone();
-    let (page, answers, unattended) = app
+    let (page, answers, owner, unattended) = app
         .store
         .call(move |s| {
             let page = s.page(&key)?;
             let answers = s.answers_for_page(&key)?;
+            // `owner_statuses` has an entry for every id it is given.
+            let owner = s
+                .owner_statuses(std::slice::from_ref(&page.session), now_ms())?
+                .remove(&page.session)
+                .ok_or(Error::NotFound)?;
             let unattended = PageUnattended {
                 requested: page.unattended_requested,
                 setting_on: s.unattended_setting()?.on,
@@ -148,7 +175,7 @@ async fn get_page(
                     stopped: run.stopped,
                 }),
             };
-            Ok((page, answers, unattended))
+            Ok((page, answers, owner, unattended))
         })
         .await
         .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
@@ -162,6 +189,7 @@ async fn get_page(
     Ok(Json(PageWithAnswers {
         page,
         answers,
+        owner,
         unattended,
         report_html,
     }))
@@ -244,6 +272,40 @@ async fn delete_page(
         "page deleted"
     );
     Ok(Json(deleted))
+}
+
+/// The body of `PUT /api/pages/{id}/pin`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PinBody {
+    pinned: bool,
+}
+
+/// `{id, pinned_ms}`: the page and when it was pinned, null when it isn't.
+#[derive(Serialize)]
+struct PinReply {
+    id: PageId,
+    pinned_ms: Option<i64>,
+}
+
+/// Pins or unpins the page. Pinning a pinned page keeps its first pin
+/// time; either way the reply has the pin as it now stands.
+async fn pin(
+    State(app): State<AppState>,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<PinReply> {
+    const ROUTE: &str = "api_pin_page";
+    let id = path_page_id(ROUTE, path)?;
+    let PinBody { pinned } = parse_body(ROUTE, body).map_err(|e| e.on(&id))?;
+    let key = id.clone();
+    let pinned_ms = app
+        .store
+        .call(move |s| s.set_pinned(&key, pinned))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
+    tracing::info!(route = ROUTE, page = id.as_str(), pinned, "page pin set");
+    Ok(Json(PinReply { id, pinned_ms }))
 }
 
 /// The body of `POST /api/pages/{id}/stop`: an empty object.

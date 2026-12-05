@@ -742,3 +742,185 @@ fn run_and_setting_changes_emit_events() {
         json!({"type": "setting_changed", "unattended": true})
     );
 }
+
+// ---------------------------------------------------------------------------
+// Session and pin events
+
+fn hook(home: &Home, event: ao_core::HookEvent, source: Option<&str>, now_ms: i64) {
+    home.store
+        .record_hook(
+            &sid(SESSION_A),
+            std::path::Path::new("/work/project"),
+            std::path::Path::new("/work/config"),
+            event,
+            source,
+            None,
+            now_ms,
+        )
+        .unwrap();
+}
+
+/// The start of a 5-minute refresh window (a multiple of 300 000 ms).
+const WINDOW_START: i64 = 1_000_200_000;
+
+fn session_changed(turn: ao_core::Turn) -> Event {
+    Event::SessionChanged {
+        session: sid(SESSION_A),
+        turn,
+    }
+}
+
+#[test]
+fn turn_change_emits_session_changed_once() {
+    use ao_core::{HookEvent, Turn};
+
+    let home = Home::new();
+    let mut rx = home.store.subscribe();
+    // Each watcher reads, on another connection, whether the turn its event
+    // reports is already committed.
+    let (event, committed) = event_then_read(
+        &home,
+        "SELECT count(*) FROM sessions WHERE id = 'session-a' AND turn = 'busy'",
+        || hook(&home, HookEvent::UserPromptSubmit, None, NOW),
+    );
+    assert_eq!((event, committed), (session_changed(Turn::Busy), 1));
+    for n in 1..=3 {
+        hook(&home, HookEvent::PostToolUse, None, NOW + n);
+    }
+    let (event, committed) = event_then_read(
+        &home,
+        "SELECT count(*) FROM sessions
+          WHERE id = 'session-a' AND turn = 'idle' AND last_hook_ms = 1000000004",
+        || hook(&home, HookEvent::StopIdle, None, NOW + 4),
+    );
+    assert_eq!((event, committed), (session_changed(Turn::Idle), 1));
+
+    assert_eq!(
+        events(&mut rx),
+        [session_changed(Turn::Busy), session_changed(Turn::Idle)]
+    );
+    assert_eq!(
+        serde_json::to_value(session_changed(Turn::Busy)).unwrap(),
+        json!({"type": "session_changed", "session": SESSION_A, "turn": "busy"})
+    );
+}
+
+#[test]
+fn busy_hook_refreshes_after_five_minutes() {
+    use ao_core::{HookEvent, Turn};
+
+    const MIN: i64 = 60_000;
+    let home = Home::new();
+    // The turn starts at the start of a 5-minute window.
+    let t0 = WINDOW_START;
+    hook(&home, HookEvent::UserPromptSubmit, None, t0);
+    let mut rx = home.store.subscribe();
+
+    hook(&home, HookEvent::PostToolUse, None, t0 + 4 * MIN);
+    assert_eq!(events(&mut rx), []);
+    hook(&home, HookEvent::PostToolUse, None, t0 + 10 * MIN);
+    assert_eq!(events(&mut rx), [session_changed(Turn::Busy)]);
+
+    // Still in the window of the refresh just sent.
+    hook(&home, HookEvent::PostToolUse, None, t0 + 11 * MIN);
+    assert_eq!(events(&mut rx), []);
+    // A session_start from compaction keeps the turn and only refreshes.
+    hook(
+        &home,
+        HookEvent::SessionStart,
+        Some("compact"),
+        t0 + 12 * MIN,
+    );
+    assert_eq!(events(&mut rx), []);
+    hook(
+        &home,
+        HookEvent::SessionStart,
+        Some("compact"),
+        t0 + 16 * MIN,
+    );
+    assert_eq!(events(&mut rx), [session_changed(Turn::Busy)]);
+    // An idle session refreshes nothing.
+    hook(&home, HookEvent::StopIdle, None, t0 + 17 * MIN);
+    assert_eq!(events(&mut rx), [session_changed(Turn::Idle)]);
+    hook(&home, HookEvent::StopIdle, None, t0 + 40 * MIN);
+    assert_eq!(events(&mut rx), []);
+}
+
+#[test]
+fn busy_hooks_seconds_apart_refresh_each_window() {
+    use ao_core::sessions::TURN_REFRESH_MS;
+    use ao_core::{HookEvent, Turn};
+
+    let home = Home::new();
+    let t0 = WINDOW_START;
+    let mut rx = home.store.subscribe();
+    hook(&home, HookEvent::UserPromptSubmit, None, t0);
+    assert_eq!(events(&mut rx), [session_changed(Turn::Busy)]);
+
+    // A tool call every 30 s for 12 minutes: a refresh at the first hook of
+    // each window crossed (5 and 10 minutes in), and nothing else.
+    let mut refreshed_at = Vec::new();
+    for n in 1..=24 {
+        let at = t0 + n * 30_000;
+        hook(&home, HookEvent::PostToolUse, None, at);
+        let sent = events(&mut rx);
+        match sent.as_slice() {
+            [] => {}
+            [event] if *event == session_changed(Turn::Busy) => refreshed_at.push(at - t0),
+            other => panic!("{other:?} at {at}"),
+        }
+    }
+    assert_eq!(refreshed_at, [TURN_REFRESH_MS, 2 * TURN_REFRESH_MS]);
+}
+
+#[test]
+fn busy_hook_after_stale_turn_emits_session_changed() {
+    use ao_core::sessions::STALE_TURN_MS;
+    use ao_core::{HookEvent, Turn};
+
+    let home = Home::new();
+    hook(&home, HookEvent::PostToolUse, None, NOW);
+    let mut rx = home.store.subscribe();
+    hook(&home, HookEvent::PostToolUse, None, NOW + STALE_TURN_MS + 1);
+    assert_eq!(events(&mut rx), [session_changed(Turn::Busy)]);
+}
+
+#[test]
+fn idle_hook_after_stale_turn_sends_nothing() {
+    use ao_core::HookEvent;
+    use ao_core::sessions::STALE_TURN_MS;
+
+    // The stale turn already read idle, so a stop changes nothing.
+    let home = Home::new();
+    hook(&home, HookEvent::PostToolUse, None, NOW);
+    let mut rx = home.store.subscribe();
+    hook(&home, HookEvent::StopIdle, None, NOW + STALE_TURN_MS + 1);
+    assert_eq!(events(&mut rx), []);
+}
+
+#[test]
+fn pin_change_emits_page_pinned() {
+    let home = Home::new();
+    home.publish("p", SESSION_A).unwrap();
+    let mut rx = home.store.subscribe();
+    let sql = "SELECT pinned_ms IS NOT NULL FROM pages WHERE id = 'p'";
+    let pinned = |on: bool| Event::PagePinned {
+        page: pid("p"),
+        pinned: on,
+    };
+
+    let (event, committed) = event_then_read(&home, sql, || {
+        home.store.set_pinned(&pid("p"), true).unwrap();
+    });
+    assert_eq!((event, committed), (pinned(true), 1));
+    let (event, committed) = event_then_read(&home, sql, || {
+        home.store.set_pinned(&pid("p"), false).unwrap();
+    });
+    assert_eq!((event, committed), (pinned(false), 0));
+
+    assert_eq!(events(&mut rx), [pinned(true), pinned(false)]);
+    assert_eq!(
+        serde_json::to_value(pinned(true)).unwrap(),
+        json!({"type": "page_pinned", "page": "p", "pinned": true})
+    );
+}

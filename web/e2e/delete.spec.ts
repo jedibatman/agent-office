@@ -155,7 +155,8 @@ test('delete_work_page_confirm_names_shared_rows', async ({ page }) => {
   await confirmDelete(page).click()
   await expect(page).toHaveURL(`${svc.origin}/`)
   await expect(listed(page, 'Plain Page').first()).toBeVisible()
-  await expect(listed(page, 'Shared Work')).toHaveCount(0)
+  // The pointer may rest on the list, which then greys the row in place: no live row is left.
+  await expect(main(page).locator('li.row:not(.gone)').filter({ hasText: 'Shared Work' })).toHaveCount(0)
 })
 
 test('delete_disabled_while_answer_claimed', async ({ page }) => {
@@ -193,9 +194,14 @@ test('open_tab_shows_deleted_notice', async ({ page, context }) => {
   await expect(listed(list, 'Watched Page').first()).toBeVisible()
   await mark(page)
   await mark(list)
+  // Focus on the answer you were choosing.
+  await radio(page, 'MySQL').focus()
 
   await agentDelete('watched')
   await expect(main(page).getByText(GONE)).toBeVisible()
+  // The app moved neither the route nor focus: the focused control went with the page.
+  await expect(page).toHaveURL(`${svc.origin}/pages/watched`)
+  expect(await page.evaluate(() => document.activeElement === null || document.activeElement === document.body)).toBe(true)
   await expect(page.getByRole('heading', { name: 'Watched Page' })).toHaveCount(0)
   await expect(radio(page, 'MySQL')).toHaveCount(0)
   expect(await stored(page, 'watched')).toBeNull()

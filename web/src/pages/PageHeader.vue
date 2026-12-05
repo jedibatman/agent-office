@@ -1,29 +1,41 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
+import AgentDot from '../agent/AgentDot.vue'
+import { useNow } from '../agent/indicator'
 import { Markdown } from '../text/Markdown'
 import { SafeLink } from '../text/SafeLink'
+import { ageText } from '../text/age'
 import { shortDate } from '../text/format'
 import type { PageWithAnswers } from '../types'
 import MarkTag from './MarkTag.vue'
 import { commonData, questionState } from './defaults'
 
-// Title, the item it's for, Answer by, closed, the unattended request,
-// status and summary: what every page shows, with its Delete control.
-// `mark` is how a new version changed a plan's header.
+// Title, who made it (owner label, agent indicator, age), the item it's
+// for, Answer by, closed, the unattended request, status and summary: what
+// every page shows, with its Message and Delete controls. `mark` is how a
+// new version changed a plan's header.
 const props = defineProps<{ page: PageWithAnswers; mark?: 'new' | 'changed' }>()
-const emit = defineEmits<{ delete: [] }>()
+const emit = defineEmits<{
+  delete: []
+  /** Message was pressed: the view brings its message box into view and focuses it. */
+  message: []
+}>()
 
 const data = computed(() => commonData(props.page.data))
 const state = computed(() => questionState(props.page.state))
+const now = useNow()
+const age = computed(() => ageText(props.page.updated_ms, now.value))
 </script>
 
 <template>
   <header class="page-head">
     <div class="head-row">
       <h1>{{ page.title }}</h1>
+      <button type="button" class="message" @click="emit('message')">Message</button>
       <button type="button" class="delete" @click="emit('delete')">Delete</button>
     </div>
+    <p class="made-by">By {{ page.owner.label }} · <AgentDot :owner="page.owner" /> · changed {{ age }}</p>
     <p v-if="data.item || data.expires || state.closed || mark || page.unattended.requested" class="meta">
       <span v-if="state.closed" class="tag closed">Closed</span>
       <span v-if="page.unattended.requested" class="unattended-mark">

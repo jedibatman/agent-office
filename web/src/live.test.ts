@@ -67,8 +67,13 @@ function listing(seq: number, boot = 'b1', titles: string[] = []): Listing {
       revision: 1,
       closed: false,
       created_ms: i,
+      updated_ms: i,
+      pinned_ms: null,
+      held: 0,
+      claimed: 0,
     })),
     waiting: [],
+    sessions: { s: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false } },
   }
 }
 
@@ -83,9 +88,11 @@ function page(id: string, version: number, seq: number, boot = 'b1'): PageWithAn
     state: {},
     revision: 1,
     created_ms: 0,
+    updated_ms: 0,
     unattended_requested_version: null,
     unattended_requested: false,
     unattended: { requested: false, setting_on: false, run: null },
+    owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false },
     boot,
     seq,
     answers: [],
@@ -354,6 +361,67 @@ describe('live catch-up', () => {
     h.scope.stop()
   })
 
+  it('session_changed_for_page_session_rereads_page', async () => {
+    const h = harness()
+    const view = h.scope.run(() => h.live.usePage(ref('p1')))!
+    await flush()
+    h.answer('/api/pages/p1', page('p1', 1, 1))
+    await flush()
+    expect(view.page.value?.owner.turn).toBe('idle')
+    // Another session's turn is not this page's.
+    h.send({ boot: 'b1', seq: 2, event: { type: 'session_changed', session: 'other', turn: 'busy' } })
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(0)
+    // The owner's turn changes what the page shows: read again.
+    h.send({ boot: 'b1', seq: 3, event: { type: 'session_changed', session: 's', turn: 'busy' } })
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(1)
+    h.answer('/api/pages/p1', { ...page('p1', 1, 3), owner: { label: 'alpha', turn: 'busy', last_hook_ms: 9, run_open: false } })
+    await flush()
+    expect(view.page.value?.owner.turn).toBe('busy')
+    h.scope.stop()
+  })
+
+  it('page_pinned_does_not_reread_open_page', async () => {
+    const h = harness()
+    h.scope.run(() => {
+      h.live.useListing()
+      h.live.usePage(ref('p1'))
+    })
+    await flush()
+    h.answer('/api/pages', listing(1))
+    h.answer('/api/pages/p1', page('p1', 1, 1))
+    await flush()
+    // A pin shows only in the list: the list reads again, the open page doesn't.
+    h.send({ boot: 'b1', seq: 2, event: { type: 'page_pinned', page: 'p1', pinned: true } })
+    await flush()
+    expect(h.count('/api/pages')).toBe(1)
+    expect(h.count('/api/pages/p1')).toBe(0)
+    h.scope.stop()
+  })
+
+  it('listing_rereads_on_owner_and_pin_events', async () => {
+    const h = harness()
+    h.scope.run(() => h.live.useListing())
+    await flush()
+    h.answer('/api/pages', listing(1))
+    await flush()
+    // Rows show each owner's turn and open run, and each page's pin.
+    const events: Event[] = [
+      { type: 'session_changed', session: 's', turn: 'busy' },
+      { type: 'run_changed', session: 's', run: 'r1', open: true },
+      { type: 'page_pinned', page: 'p0', pinned: false },
+    ]
+    for (const [i, event] of events.entries()) {
+      h.send({ boot: 'b1', seq: 2 + i, event })
+      await flush()
+      expect(h.count('/api/pages'), event.type).toBe(1)
+      h.answer('/api/pages', listing(2 + i))
+      await flush()
+    }
+    h.scope.stop()
+  })
+
   it('setting_changed_rereads_page_and_settings', async () => {
     const h = harness()
     const view = h.scope.run(() => {
@@ -370,7 +438,7 @@ describe('live catch-up', () => {
     await flush()
     expect(h.count('/api/pages/p1')).toBe(1)
     expect(h.count('/api/settings')).toBe(1)
-    // The page list shows neither runs nor the setting.
+    // The page list doesn't show the setting.
     expect(h.count('/api/pages')).toBe(0)
     h.answer('/api/settings', { unattended: { on: true, on_ms: 5 } })
     await flush()

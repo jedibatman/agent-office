@@ -849,7 +849,7 @@ fn api_pages_lists_summaries_and_waiting_in_one_read() {
         .map(String::as_str)
         .collect();
     keys.sort_unstable();
-    assert_eq!(keys, ["boot", "pages", "seq", "waiting"]);
+    assert_eq!(keys, ["boot", "pages", "seq", "sessions", "waiting"]);
 }
 
 #[test]
@@ -1288,6 +1288,276 @@ fn api_delete_logs_ids_and_discard_count() {
     assert!(line.contains("gone-page"), "{line}");
     assert!(line.contains("discarded=1"), "{line}");
     for secret in [TITLE, TEXT, "Secret", token.as_str()] {
+        assert!(!log.contains(secret), "{secret} in the log: {log}");
+    }
+}
+
+// ---- Page owners and pins ----
+
+/// Posts a hook event for `session` over the socket, as the plugin does.
+fn hook(svc: &Service, session: &str, event: &str, folder: &str, config_dir: &str) {
+    let reply = svc.post(
+        "/sessions/hook",
+        &json!({"session": session, "folder": folder, "config_dir": config_dir,
+                "event": event}),
+    );
+    assert_eq!(reply.status, 204, "{}", reply.body);
+}
+
+/// Publishes an empty checks page for `session` from `folder`.
+fn publish_from(svc: &Service, id: &str, session: &str, folder: &str, config_dir: &str) {
+    let reply = svc.post(
+        "/pages",
+        &json!({"id": id, "page_type": "checks", "title": "A Page", "data": {},
+                "session": session, "folder": folder, "config_dir": config_dir}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+}
+
+/// `PUT /api/pages/<page>/pin` with the session cookie and `body`.
+fn pin(port: u16, token: &str, page: &str, body: &Value) -> Raw {
+    send(
+        port,
+        "PUT",
+        &format!("/api/pages/{page}/pin"),
+        &Opts::new(port).cookie(token).json(body),
+    )
+}
+
+/// How many pages have a pin, read from the database.
+fn pinned_count(svc: &Service) -> i64 {
+    db(&svc.home)
+        .query_row(
+            "SELECT COUNT(*) FROM pages WHERE pinned_ms IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+/// The sorted keys of a JSON object.
+fn keys(value: &Value) -> Vec<&str> {
+    let mut keys: Vec<&str> = value
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    keys
+}
+
+/// The listed summary of `page`.
+fn summary<'a>(listing: &'a Value, page: &str) -> &'a Value {
+    listing["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == page)
+        .unwrap_or_else(|| panic!("{page} not listed: {listing}"))
+}
+
+#[test]
+fn api_pages_includes_owner_sessions() {
+    const ALPHA: &str = "/u/repos/alpha";
+    const BETA: &str = "/u/repos/beta-folder";
+    const ALPHA_CONFIG: &str = "/u/alpha-config-dir";
+    const BETA_CONFIG: &str = "/u/beta-config-dir";
+    let svc = Service::start();
+    let port = port(&svc);
+    publish_from(&svc, "a-page", "session-a", ALPHA, ALPHA_CONFIG);
+    publish_from(&svc, "b-page", "session-b", BETA, BETA_CONFIG);
+    let before = now_ms();
+    hook(&svc, "session-a", "user_prompt_submit", ALPHA, ALPHA_CONFIG);
+    let after = now_ms();
+    // A session that owns no page isn't listed.
+    hook(
+        &svc,
+        "session-c",
+        "user_prompt_submit",
+        "/u/repos/gamma",
+        "/u/c",
+    );
+    let token = pair(&svc);
+
+    let reply = get(port, &token, "/api/pages");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    let sessions = &body["sessions"];
+    assert_eq!(keys(sessions), ["session-a", "session-b"], "{body}");
+    let a = &sessions["session-a"];
+    assert_eq!(keys(a), ["label", "last_hook_ms", "run_open", "turn"]);
+    assert_eq!(a["label"], "alpha");
+    assert_eq!(a["turn"], "busy");
+    assert_eq!(a["run_open"], false);
+    let hooked = a["last_hook_ms"].as_i64().unwrap();
+    assert!((before..=after).contains(&hooked), "{hooked}");
+    assert_eq!(
+        sessions["session-b"],
+        json!({"label": "beta-folder", "turn": "idle", "last_hook_ms": null, "run_open": false})
+    );
+    let text = reply.text();
+    for secret in [ALPHA, BETA, ALPHA_CONFIG, BETA_CONFIG, "/u/", "path_env"] {
+        assert!(!text.contains(secret), "{secret} in the reply: {text}");
+    }
+}
+
+#[test]
+fn api_page_includes_owner() {
+    const FOLDER: &str = "/u/repos/alpha";
+    const CONFIG: &str = "/u/alpha-config-dir";
+    let svc = Service::start();
+    let port = port(&svc);
+    publish_from(&svc, "p", SESSION, FOLDER, CONFIG);
+    let before = now_ms();
+    hook(&svc, SESSION, "post_tool_use", FOLDER, CONFIG);
+    let after = now_ms();
+    let token = pair(&svc);
+
+    let reply = get(port, &token, "/api/pages/p");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    let owner = &body["owner"];
+    assert_eq!(keys(owner), ["label", "last_hook_ms", "run_open", "turn"]);
+    assert_eq!(owner["label"], "alpha");
+    assert_eq!(owner["turn"], "busy");
+    assert_eq!(owner["run_open"], false);
+    let hooked = owner["last_hook_ms"].as_i64().unwrap();
+    assert!((before..=after).contains(&hooked), "{hooked}");
+    let text = reply.text();
+    for secret in [FOLDER, CONFIG, "/u/", "path_env"] {
+        assert!(!text.contains(secret), "{secret} in the reply: {text}");
+    }
+}
+
+#[test]
+fn api_pin_and_unpin_page() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    publish(&svc, "other", "checks", json!({}));
+    let token = pair(&svc);
+    let mut events = Events::open_tcp(port, &token);
+
+    let before = now_ms();
+    let reply = pin(port, &token, "p", &json!({"pinned": true}));
+    let after = now_ms();
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    assert_eq!(keys(&body), ["id", "pinned_ms"]);
+    assert_eq!(body["id"], "p");
+    let pinned_ms = body["pinned_ms"].as_i64().unwrap();
+    assert!((before..=after).contains(&pinned_ms), "{pinned_ms}");
+    assert_eq!(
+        events.next().data["event"],
+        json!({"type": "page_pinned", "page": "p", "pinned": true})
+    );
+    let listing = get(port, &token, "/api/pages").json();
+    assert_eq!(summary(&listing, "p")["pinned_ms"], pinned_ms);
+    assert_eq!(summary(&listing, "other")["pinned_ms"], Value::Null);
+    // Pinning again changes nothing and keeps the first time.
+    let again = pin(port, &token, "p", &json!({"pinned": true}));
+    assert_eq!(again.status, 200, "{}", again.text());
+    assert_eq!(again.json(), json!({"id": "p", "pinned_ms": pinned_ms}));
+
+    let reply = pin(port, &token, "p", &json!({"pinned": false}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json(), json!({"id": "p", "pinned_ms": null}));
+    // The repeated pin sent no event, so the next is the unpin.
+    assert_eq!(
+        events.next().data["event"],
+        json!({"type": "page_pinned", "page": "p", "pinned": false})
+    );
+    let listing = get(port, &token, "/api/pages").json();
+    assert_eq!(summary(&listing, "p")["pinned_ms"], Value::Null);
+    assert_eq!(pinned_count(&svc), 0);
+}
+
+#[test]
+fn api_pin_refuses_bad_body_and_unknown_page() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    for (body, detail) in [
+        (json!({}), "invalid_data: body"),
+        (json!({"pinned": true, "x": 1}), "invalid_data: x"),
+        (json!({"pinned": "yes"}), "invalid_data: pinned"),
+    ] {
+        let reply = pin(port, &token, "p", &body);
+        assert_eq!(reply.status, 422, "{body}: {}", reply.text());
+        assert_eq!(
+            reply.json(),
+            json!({"code": "invalid_data", "detail": detail}),
+            "{body}"
+        );
+    }
+    let gone = pin(port, &token, "no-such-page", &json!({"pinned": true}));
+    assert_eq!(gone.status, 404, "{}", gone.text());
+    assert_eq!(gone.json()["code"], "not_found");
+    let bad = pin(port, &token, "Bad_Id", &json!({"pinned": true}));
+    assert_eq!(bad.status, 422, "{}", bad.text());
+    assert_eq!(bad.json()["code"], "invalid_data");
+    assert_eq!(pinned_count(&svc), 0);
+    let listing = get(port, &token, "/api/pages").json();
+    assert_eq!(summary(&listing, "p")["pinned_ms"], Value::Null);
+}
+
+#[test]
+fn api_pin_needs_cookie_header_and_origin() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let body = json!({"pinned": true});
+    let good = Opts::new(port).cookie(&token).json(&body);
+    let no_cookie = Opts::new(port).json(&body);
+    let mut no_header = good.clone();
+    no_header.custom = None;
+    let mut foreign = good.clone();
+    foreign.origin = Some("http://evil.example".into());
+    let mut no_origin = good.clone();
+    no_origin.origin = None;
+    for (what, opts, status) in [
+        ("no cookie", &no_cookie, 401),
+        ("no header", &no_header, 403),
+        ("foreign origin", &foreign, 403),
+        ("no origin", &no_origin, 403),
+    ] {
+        let reply = send(port, "PUT", "/api/pages/p/pin", opts);
+        assert_eq!(reply.status, status, "{what}: {}", reply.text());
+        assert_eq!(pinned_count(&svc), 0, "{what}");
+    }
+    // The same request with every guard met goes through.
+    let reply = send(port, "PUT", "/api/pages/p/pin", &good);
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(pinned_count(&svc), 1);
+}
+
+#[test]
+fn api_pin_logs_route_and_page_only() {
+    const TITLE: &str = "Secret Pin Title Nobody Logs";
+    let svc = Service::start();
+    let port = port(&svc);
+    let reply = svc.post(
+        "/pages",
+        &json!({"id": "pinned-page", "page_type": "checks", "title": TITLE, "data": {},
+                "session": SESSION, "folder": "/f", "config_dir": "/c"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let token = pair(&svc);
+    let reply = pin(port, &token, "pinned-page", &json!({"pinned": true}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+
+    let log = svc.log();
+    let lines: Vec<&str> = log.lines().filter(|l| l.contains("page pin set")).collect();
+    assert_eq!(lines.len(), 1, "{log}");
+    let line = lines[0];
+    assert!(line.contains("INFO"), "{line}");
+    assert!(line.contains("api_pin_page"), "{line}");
+    assert!(line.contains("pinned-page"), "{line}");
+    assert!(line.contains("pinned=true"), "{line}");
+    for secret in [TITLE, "Secret", token.as_str()] {
         assert!(!log.contains(secret), "{secret} in the log: {log}");
     }
 }
