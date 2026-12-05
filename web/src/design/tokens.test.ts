@@ -124,6 +124,8 @@ describe('design tokens', () => {
   })
 
   it('design_tokens_meet_contrast', () => {
+    // Every pair in design.md D3. A new colour adds its pairs here and raises this count.
+    expect(PAIRS).toHaveLength(39)
     const failures: string[] = []
     for (const mode of MODES) {
       const palette = designPalette(mode)
