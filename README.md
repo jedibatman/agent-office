@@ -38,7 +38,7 @@ target/release/agent-office service install
 agent-office open
 ```
 
-`service install` copies the binary into Agent Office's home (`~/Library/Application Support/agent-office`), links `agent-office` into `~/.local/bin`, copies the notifier helper into the home, and starts the service as a LaunchAgent; it is safe to repeat after a rebuild. Without a built helper it warns and goes on, keeping any helper installed earlier. `agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs; pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
+`service install` copies the binary into Agent Office's home (`~/Library/Application Support/agent-office`), links `agent-office` into `~/.local/bin`, copies the notifier helper into the home and registers it with macOS (so notifications show its icon), and starts the service as a LaunchAgent; it is safe to repeat after a rebuild. Without a built helper it warns and goes on, keeping any helper installed earlier. `agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs; pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
 
 Upgrading from an earlier build? Back up first (see [Going Back Before the UX Polish](#going-back-before-the-ux-polish)).
 

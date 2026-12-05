@@ -91,6 +91,8 @@ struct FakeLaunchctl {
     bootstrap_failures: VecDeque<i32>,
     /// How many `is_loaded` checks say the job is still there.
     loaded_checks: usize,
+    /// Whether `register_app` fails.
+    fail_register: bool,
 }
 
 impl Launchctl for FakeLaunchctl {
@@ -128,6 +130,32 @@ impl Launchctl for FakeLaunchctl {
     fn sleep(&mut self, wait: Duration) {
         self.sleeps.push(wait);
     }
+
+    /// Records the bundle and whether it was in place at the time.
+    fn register_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
+        self.calls
+            .push(format!("register {} {}", bundle.display(), present(bundle)));
+        if self.fail_register {
+            return Err(LaunchctlError {
+                exit: Some(1),
+                detail: "lsregister failed".into(),
+            });
+        }
+        Ok(())
+    }
+
+    fn unregister_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
+        self.calls.push(format!(
+            "unregister {} {}",
+            bundle.display(),
+            present(bundle)
+        ));
+        Ok(())
+    }
+}
+
+fn present(path: &Path) -> &'static str {
+    if path.is_dir() { "present" } else { "absent" }
 }
 
 impl FakeLaunchctl {
@@ -228,6 +256,7 @@ fn install_copies_binary_links_writes_plist_and_bootstraps() {
     assert_eq!(
         lc.calls,
         [
+            format!("register {} present", t.notifier_bundle().display()),
             "bootout".to_owned(),
             "is_loaded".to_owned(),
             format!("bootstrap {}", t.plist().display())
@@ -400,7 +429,13 @@ fn uninstall_removes_plist_link_and_bin_but_never_the_database() {
     };
     let report = launchd::uninstall(t, &mut lc).unwrap();
 
-    assert_eq!(lc.calls, ["bootout"]);
+    assert_eq!(
+        lc.calls,
+        [
+            "bootout".to_owned(),
+            format!("unregister {} present", t.notifier_bundle().display())
+        ]
+    );
     assert!(lc.sleeps.is_empty());
     assert!(!t.plist().exists());
     assert!(fs::symlink_metadata(t.link()).is_err());
@@ -719,6 +754,89 @@ fn uninstall_removes_notifier_bundle_only() {
     let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
     assert_eq!(report.left_alone, [t.notifier_bundle()]);
     assert!(elsewhere.is_dir());
+}
+
+#[test]
+fn install_registers_the_new_notifier_with_launchservices() {
+    let s = Setup::new();
+    let t = &s.targets;
+    let mut lc = FakeLaunchctl::default();
+    s.install(&mut lc);
+    let register = format!("register {} present", t.notifier_bundle().display());
+    let at = lc.calls.iter().position(|c| *c == register);
+    let bootstrap = lc.calls.iter().position(|c| c.starts_with("bootstrap"));
+    assert!(
+        matches!((at, bootstrap), (Some(r), Some(b)) if r < b),
+        "registered once the copy is in place, before the bootstrap: {:?}",
+        lc.calls
+    );
+    assert_eq!(
+        lc.calls
+            .iter()
+            .filter(|c| c.starts_with("register"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn install_warns_and_goes_on_when_registration_fails() {
+    let s = Setup::new();
+    let t = &s.targets;
+    let mut lc = FakeLaunchctl {
+        fail_register: true,
+        ..Default::default()
+    };
+    let report = s.install(&mut lc);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("LaunchServices"),
+        "{:?}",
+        report.warnings
+    );
+    assert!(t.notifier_bundle().is_dir(), "the new helper is kept");
+    assert_eq!(lc.bootstraps(), 1, "install goes on");
+}
+
+#[test]
+fn install_without_a_notifier_registers_nothing() {
+    let s = Setup::new();
+    fs::remove_dir_all(s.notifier_source()).unwrap();
+    let mut lc = FakeLaunchctl::default();
+    s.install(&mut lc);
+    assert!(
+        !lc.calls.iter().any(|c| c.starts_with("register")),
+        "{:?}",
+        lc.calls
+    );
+    assert_eq!(lc.bootstraps(), 1);
+}
+
+#[test]
+fn uninstall_unregisters_the_notifier_before_removing_it() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    let mut lc = FakeLaunchctl::default();
+    launchd::uninstall(t, &mut lc).unwrap();
+    assert!(
+        lc.calls.contains(&format!(
+            "unregister {} present",
+            t.notifier_bundle().display()
+        )),
+        "{:?}",
+        lc.calls
+    );
+    assert!(fs::symlink_metadata(t.notifier_bundle()).is_err());
+
+    // Nothing installed: nothing to unregister.
+    let mut lc = FakeLaunchctl::default();
+    launchd::uninstall(t, &mut lc).unwrap();
+    assert!(
+        !lc.calls.iter().any(|c| c.starts_with("unregister")),
+        "{:?}",
+        lc.calls
+    );
 }
 
 #[test]
