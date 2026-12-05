@@ -1288,14 +1288,14 @@ fieldset:disabled .choice {
   color: var(--ao-ink);
   font-size: 15px;
   font-weight: 560;
-  line-height: 20px;
+  line-height: 22px;
   overflow-wrap: anywhere;
 }
 
 .tile-title::after {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: 0 calc(-1 * var(--ao-spacing-md));
 }
 
 /* Always takes its line, so the lines below stay level across a row. */

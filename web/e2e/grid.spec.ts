@@ -322,6 +322,8 @@ test('card_pin_and_delete_work_like_rows', async ({ page }) => {
   await pinA.click()
   await expect(pinA).toHaveAttribute('aria-pressed', 'true')
   await expect(allTileTitles(page)).toHaveText(['Pin A', 'Pin C', 'Pin B'])
+  // The release puts focus back on the same control of the same card.
+  await expect(pinA).toBeFocused()
 
   // Delete: the same modal confirm, focus on Cancel; after it the card is gone and the heading has focus.
   await tileOf(page, 'Pin B').getByRole('button', { name: 'Delete Pin B', exact: true }).click()
@@ -348,6 +350,15 @@ test('card_click_on_preview_opens_page', async ({ page }) => {
   const b = await frame.boundingBox()
   expect(b).not.toBeNull()
   await page.mouse.click(b!.x + b!.width / 2, b!.y + b!.height / 2)
+  await expect(page).toHaveURL(`${svc.origin}/pages/open`)
+
+  // Near the frame's left edge too: the link's area spans the whole frame.
+  await page.goBack()
+  await expect(frame.locator('.preview-canvas')).toContainText('Postgres')
+  await frame.scrollIntoViewIfNeeded()
+  const edge = await frame.boundingBox()
+  expect(edge).not.toBeNull()
+  await page.mouse.click(edge!.x + 4, edge!.y + edge!.height / 2)
   await expect(page).toHaveURL(`${svc.origin}/pages/open`)
 })
 
