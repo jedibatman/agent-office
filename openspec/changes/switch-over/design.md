@@ -25,11 +25,11 @@ The approved design says a page lives in exactly one tool, the it-pages skill is
 
 ## Global Constraints
 
-- **Skill name and source:** `office-pages`, source `skills/office-pages/SKILL.md` in this repo, with one example per page type in `skills/office-pages/examples/`: `<type>.data.json` (the `--data` input) for `options`, `decisions`, `plan`, `draft`, `checks`, `work`, and `<type>.state.json` (the `--state` input) for `checks` and `work`. Installed copy: `~/.claude/skills/office-pages/`, replaced whole by `rsync -a --delete skills/office-pages/ ~/.claude/skills/office-pages/` run from the main checkout.
+- **Skill:** the plugin's existing skill, `plugin/skills/agent-office/SKILL.md` (front matter `name: agent-office`), gains the page sections (D2). Examples in `plugin/skills/agent-office/examples/`: `<type>.data.json` (the `--data` input) for `options`, `decisions`, `plan`, `draft`, `checks`, `work`, and `<type>.state.json` (the `--state` input) for `checks` and `work`. The user-scope plugin delivers it; nothing is copied into the user skills folder.
 - **Page link:** `agent-office publish` prints `{"id", "version", "took_over_from", "url"}`. `url` is `http://127.0.0.1:<port>/pages/<id>` with `<port>` from `service.json`, read after the publish succeeds; if `service.json` can't be read or parsed, `url` is `null` and the command still exits 0. It never carries a pairing code.
 - **Plugin scope:** user scope, marketplace from the main checkout: `claude plugin marketplace add <path to the main checkout> --scope user`, then `claude plugin install agent-office@agent-office --scope user`. The project-scope install in the M3 test folder is removed first.
 - **Backups of owner files** before any edit: `~/.claude/backups/switch-over/<yyyy-mm-dd>/`, keeping the same relative paths (`skills/personal-dev-workflow/SKILL.md`, `skills/work-dev-workflow/SKILL.md`, `CLAUDE.md`). The database backup follows the README's upgrade step (`sqlite3 ".backup"` to `agent-office.sqlite.pre-m5-backup` in the agent-office home).
-- **Trial line** in `~/.claude/CLAUDE.md`, a new section `## Pages (agent-office Trial)`: "Publish pages with agent-office (the `office-pages` skill), not It, even where It's own instructions say otherwise. Pages already open in It finish there. Never ask the same thing in both tools." Replaced or removed by the decision (D9).
+- **Trial line** in `~/.claude/CLAUDE.md`, a new section `## Pages (agent-office Trial)`: "Publish pages with agent-office (the `agent-office` skill), not It, even where It's own instructions say otherwise. Pages already open in It finish there. Never ask the same thing in both tools." Replaced or removed by the decision (D9).
 - **Trial length:** 7 days from the cut-over read-back; the trial log records start and end as m/d/yyyy.
 - **Work Status board:** agent-office page id `work-status`, type `work`, created with `--create-only` and the example `work.state.json` with no rows; data `{"doneDays": 14, "staleHours": 48}`.
 - Clean room (CLAUDE.md): nothing from It's source, binary or repository. The skill is rewritten from the owner's own it-pages skill and agent-office's specs, in our own words. It's UI is known only through `docs/reference/it-ux.md`.
@@ -38,8 +38,8 @@ The approved design says a page lives in exactly one tool, the it-pages skill is
 ## Review Focus
 
 1. **One tool per page.** Nothing in the skill, the workflow edits or the trial line lets an agent ask the same thing in It and agent-office, or move a page between them.
-2. **Approval rules carried over exactly.** Every rule in it-pages "Reading What Comes Back" has an agent-office form in office-pages, with `by_person` standing in for It's page-sent signal, and agent-office's numeric versions for It's version strings.
-3. **No screen moves.** office-pages never tells an agent to run `agent-office open` unless the owner asks for it (the owner's worst annoyance, `docs/reference/it-ux.md` §12).
+2. **Approval rules carried over exactly.** Every rule in it-pages "Reading What Comes Back" has an agent-office form in the skill, with `by_person` standing in for It's page-sent signal, and agent-office's numeric versions for It's version strings.
+3. **No screen moves.** The skill never tells an agent to run `agent-office open` unless the owner asks for it (the owner's worst annoyance, `docs/reference/it-ux.md` §12).
 4. **Rollback is real.** Every machine change has a backup or an undo command written down before it runs.
 5. **The `url` field is additive** and can't fail a publish that succeeded.
 
@@ -49,39 +49,39 @@ The approved design says a page lives in exactly one tool, the it-pages skill is
 |---|---|---|
 | `crates/agent-office/src/cli/publish.rs` | 1 | `url` in the output |
 | `crates/agent-office/tests/cli.rs` | 1 | `publish_prints_page_url`, `publish_url_is_null_without_service_json`; update exact-output asserts |
-| `skills/office-pages/SKILL.md`, `skills/office-pages/examples/*.json` | 2 | New |
-| `crates/agent-office/tests/pages_skill.rs` | 2 | New: skill files, examples, rules |
-| `README.md` | 3 | User-scope plugin; installing office-pages; going back |
-| `crates/agent-office/tests/plugin_files.rs` | 3 | `readme_gives_user_scope_install` replaces `readme_gives_project_scope_install` |
+| `plugin/skills/agent-office/SKILL.md` | 2 | Page sections and a wider description |
+| `plugin/skills/agent-office/examples/*.json` | 2 | New |
+| `crates/agent-office/tests/plugin_files.rs` | 2, 3 | Page-section and example tests; `readme_gives_user_scope_install` |
+| `README.md` | 3 | User-scope plugin; going back |
 | `docs/roadmap.md` | 0, 8 | M5 row and section only |
 | `openspec/changes/switch-over/design.md` | 5–8 | Cut-over read-backs, Trial Log, decision |
 
 ## Interfaces
 
 - **Group 1 produces** the `url` field (Global Constraints). **Group 2 consumes** it: the skill tells agents to give the owner the `url` from each publish.
-- **Group 2 produces** `skills/office-pages/` (paths in Global Constraints). **Group 3 consumes** the path for the README's install command; **group 5 consumes** both for the cut-over.
+- **Group 2 produces** the skill's page sections and `plugin/skills/agent-office/examples/`. **Group 3 consumes** nothing from it; **group 5 consumes** the plugin as a whole (the user-scope install delivers the skill) and the skill's name for the workflow edits.
 - **Group 5 produces** the trial start date, the backups and the agent-office `work-status` page. **Groups 6 and 7 consume** them.
 
 ## Decisions
 
-### D1. Owner Decisions (Decisions Page `switch-over-decisions`, 12/5/2026)
+### D1. Owner Decisions (12/5/2026, in chat; the decisions page was not reachable remotely)
 
-Pending the owner's answers on the page. Until then this plan uses the recommended pick of each, marked "(recommended, pending)":
+The owner approved every recommended pick except the skill's name ("the skill should just be called agent-office"):
 
-1. **Trial split:** new pages go to agent-office from trial start; pages already open in It finish there; It stays installed as the fallback for those (recommended, pending). Rejected: split by repo (half the trial data, a rule agents can get wrong).
-2. **Skill name:** a new skill `office-pages` beside `it-pages`; the workflow skills point at it; it-pages stays untouched and is removed if It retires (recommended, pending). Rejected: rewriting it-pages in place (the name points at the retired tool; going back means restoring a backup).
-3. **Skill source:** in this repo, copied into the user skills folder (recommended, pending). Rejected: only in the skills folder (no review or history).
-4. **Work Status board:** a fresh agent-office board for sessions started after trial start; running sessions finish on It's board (recommended, pending). Rejected: a one-off copy (running sessions keep patching It's board anyway).
-5. **Trial start:** after `add-visual-identity` and this change's first PR merge and the service is reinstalled (recommended, pending). Rejected: start on today's look (a mid-week reinstall).
-6. **Page link:** `publish` prints `url` (recommended, pending). Rejected: the skill hard-codes port 4790.
-7. **Plugin source:** the main checkout, kept on `main` (recommended, pending). Rejected: the private GitHub repo (credentials for Claude Code, untested).
-8. **M4 case 8:** run during the trial (recommended, pending). Rejected: drop it.
+1. **Trial split:** new pages go to agent-office from trial start; pages already open in It finish there; It stays installed as the fallback for those. Rejected: split by repo (half the trial data, a rule agents can get wrong).
+2. **Skill name: `agent-office`.** Recommended was a new `office-pages` skill; the owner chose the name `agent-office`. The plugin already ships a skill of that name, so the page patterns and rules are folded into it rather than adding a second skill with the same name. The workflow skills point at it; it-pages stays untouched for It's open pages and is removed if It retires.
+3. **Skill source: in this repo.** It is the plugin's skill, reviewed in PRs; the user-scope plugin delivers it, so the copy step the recommended pick named is not needed.
+4. **Work Status board:** a fresh agent-office board for sessions started after trial start; running sessions finish on It's board. Rejected: a one-off copy (running sessions keep patching It's board anyway).
+5. **Trial start:** after `add-visual-identity` and this change's first PR merge and the service is reinstalled. Rejected: start on today's look (a mid-week reinstall).
+6. **Page link:** `publish` prints `url`. Rejected: the skill hard-codes port 4790.
+7. **Plugin source:** the main checkout, kept on `main`. Rejected: the private GitHub repo (credentials for Claude Code, untested).
+8. **M4 case 8:** run during the trial. Rejected: drop it.
 
 ### D2. Pattern Mapping (Group 2)
 
-office-pages keeps it-pages' six patterns and their content fields, which agent-office's shapes were built from. What changes for the agent:
+The skill keeps it-pages' six patterns and their content fields, which agent-office's shapes were built from. What changes for the agent:
 
-| it-pages | office-pages |
+| it-pages | agent-office skill |
 |---|---|
 | `it create … --file kit.html --state-file s.json`, `pattern` in the state | `agent-office publish --id <id> --type <pattern> --title … --data <file>` (plus `--state` for checks and work) |
 | A `version` string the agent sets | The service numbers versions; each publish of the same id is the next version, and every answer carries the version it was made on |
@@ -110,13 +110,13 @@ One `decisions` page (`switch-over-cutover`) lists each machine step as its own 
 1. Back up the database (README upgrade step) and the three owner files (Global Constraints).
 2. Rebuild from `main` and run `service install`; read back `agent-office service status` and the schema version.
 3. Remove the project-scope plugin from the M3 test folder; install user-wide; read back `claude plugin list` (agent-office at user scope, enabled).
-4. Install office-pages (`rsync`, Global Constraints); read back that `~/.claude/skills/office-pages/SKILL.md` matches the repo file.
-5. Edit personal-dev-workflow (the three page bullets) and work-dev-workflow (the three page bullets): load `office-pages`; fall back to chat when `agent-office service status` doesn't report running; the Work Status row and page removal point at office-pages. Show the exact before and after text on the cut-over page. Read back with a diff against the backups.
+4. Read back that the installed plugin's `agent-office` skill is the one on `main` (the plugin's install folder from `claude plugin list`, compared with `plugin/skills/agent-office/SKILL.md`).
+5. Edit personal-dev-workflow (the three page bullets) and work-dev-workflow (the three page bullets): load the `agent-office` skill; fall back to chat when `agent-office service status` doesn't report running; the Work Status row and page removal point at that skill. Show the exact before and after text on the cut-over page. Read back with a diff against the backups.
 6. Add the trial line to `~/.claude/CLAUDE.md`; read back.
 7. Create the agent-office `work-status` page; read back with `agent-office service status` and the page in the browser list.
 8. Record the start date and these read-backs in the Trial Log.
 
-Sessions already open keep the skills they loaded; the trial line and office-pages reach new sessions and `/reload-plugins`.
+Sessions already open keep the skills they loaded; the trial line and the user-wide plugin reach new sessions and `/reload-plugins`.
 
 ### D6. Trial Log and Criteria (Group 6)
 
@@ -142,9 +142,9 @@ PR 1 (`feat/switch-over`): groups 0–4, with this change active, because the tr
 
 An `options` page (`switch-over-retire`) at the end of the week, with the Trial Log summary and each criterion marked met or not: **Retire It**, **Extend a Week**, or **Keep It**.
 
-- **Retire It.** The owner removes It (its app, service and add-on) the way It itself offers; agents don't run It's uninstaller. Then, with the owner's yes on a `decisions` page: check `claude plugin list` shows no `it-bridge`; move `~/.claude/skills/it` and `~/.claude/skills/it-pages` into the backup folder; rewrite the trial line in `~/.claude/CLAUDE.md` as a permanent one ("Publish pages with agent-office, the `office-pages` skill."); read each back.
+- **Retire It.** The owner removes It (its app, service and add-on) the way It itself offers; agents don't run It's uninstaller. Then, with the owner's yes on a `decisions` page: check `claude plugin list` shows no `it-bridge`; move `~/.claude/skills/it` and `~/.claude/skills/it-pages` into the backup folder; rewrite the trial line in `~/.claude/CLAUDE.md` as a permanent one ("Publish pages with agent-office, the `agent-office` skill."); read each back.
 - **Extend a Week.** A new end date in the Trial Log; group 6 repeats; then this decision again.
-- **Keep It (rollback).** With the owner's yes: restore the two workflow skills and `CLAUDE.md` from the backups; leave office-pages and the user-scope plugin installed but unused unless the owner asks to remove them (uninstall commands in D4); read back.
+- **Keep It (rollback).** With the owner's yes: restore the two workflow skills and `CLAUDE.md` from the backups; leave the user-scope plugin installed (its skill unused for pages) unless the owner asks to remove them (uninstall commands in D4); read back.
 
 ## Assumptions
 

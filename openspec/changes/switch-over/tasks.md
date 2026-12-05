@@ -22,23 +22,23 @@ Review tier: T2 (the output of a shipped CLI command).
 - [ ] 1.3 Run `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check`; expect PASS
 - [ ] 1.4 Commit "Print the page link from publish"
 
-## 2. The office-pages Skill
+## 2. Page Patterns in the agent-office Skill
 
-Review tier: T1 (a new skill file and examples; tests only).
+Review tier: T1 (skill text and examples; tests only).
 
-- [ ] 2.1 Write the failing tests in new `crates/agent-office/tests/pages_skill.rs`: `office_pages_skill_has_front_matter_and_examples`, `office_pages_examples_publish` (starts a service on a temporary home with `tests/common`, runs `agent-office publish --id ex-<type> --type <type> --title "Example" --data <file>` for each type, with `--state <type>.state.json` for checks and work; expects exit 0 and version 1; reads the checks and work pages' state back over the socket and compares it with the example), `office_pages_skill_says_when_to_use_a_page`, `office_pages_skill_covers_publishing`, `office_pages_skill_states_answer_rules`, `office_pages_skill_states_approval_rules`, `office_pages_skill_covers_work_status`, `office_pages_skill_covers_lifecycle_and_rules`, each with the phrases in `openspec/changes/switch-over/specs/pages-skill/spec.md`. The README check in the first test waits for group 3; mark only that assert to be added in 3.1. Run `cargo test -p agent-office --test pages_skill` and expect FAIL
-- [ ] 2.2 Write `skills/office-pages/SKILL.md` from the owner's it-pages skill (`~/.claude/skills/it-pages/SKILL.md`, the owner's own work) and `design.md` D2, in our own words: front matter; When to Use a Page; Patterns (a table of the six types, what each is for and what its answer data holds, pointing at the plugin's agent-office skill for full shapes); Publishing (command, ids, rounds, `url`, never `agent-office open` unless asked, answering on the page); Reading What Comes Back (answer and approval rules); Work Status Board; Page Lifecycle; Page Rules. No It commands, no kit page
-- [ ] 2.3 Write `skills/office-pages/examples/{options,decisions,plan,draft,checks,work}.data.json` and `{checks,work}.state.json`, adapted from the it-pages examples to agent-office's shapes (no `pattern` or `version` fields; checks steps and work rows in state); `work.state.json` has `{"items": {}}`. Verify `cargo test -p agent-office --test pages_skill` passes
-- [ ] 2.4 Commit "Add the office-pages skill"
+- [ ] 2.1 Write the failing tests. In `crates/agent-office/tests/plugin_files.rs`: `skill_has_page_examples`, `skill_says_when_to_use_a_page`, `skill_covers_links_and_page_replies`, `skill_states_approval_rules`, `skill_covers_work_status_board`, `skill_covers_page_lifecycle_and_rules`, each with the phrases in `openspec/changes/switch-over/specs/claude-code-plugin/spec.md`; keep every existing skill test passing. In `crates/agent-office/tests/cli.rs`: `plugin_skill_examples_publish` (for each type, `agent-office publish --id ex-<type> --type <type> --title "Example" --data <file>`, with `--state <type>.state.json` for checks and work; expects exit 0 and version 1; reads the checks and work pages' state back over the socket and compares it with the example). Run `cargo test -p agent-office --test plugin_files --test cli skill` and expect FAIL
+- [ ] 2.2 In `plugin/skills/agent-office/SKILL.md`, widen the `description` to cover what it-pages triggered on (comparing options, approving changes, plan reviews, drafts before posting, watching checks, the Work Status board), and add, in our own words from the owner's it-pages skill (`~/.claude/skills/it-pages/SKILL.md`, the owner's own work) and `design.md` D2: When to Use a Page; Page Patterns (the six types, what each is for, pointing at `examples/`); Rounds, Links and Replies; Approval Rules (beside the existing Answer Rules, not repeating them); Work Status Board; the lifecycle and page rules not already in Remove Pages When Done and Page Rules. No It commands, no kit page
+- [ ] 2.3 Write `plugin/skills/agent-office/examples/{options,decisions,plan,draft,checks,work}.data.json` and `{checks,work}.state.json`, adapted from the it-pages examples to agent-office's shapes (no `pattern` or `version` fields; checks steps and work rows in state); `work.state.json` has `{"items": {}}`. Verify `cargo test -p agent-office --test plugin_files --test cli` passes
+- [ ] 2.4 Commit "Add the owner's page patterns to the agent-office skill"
 
-## 3. User-Wide Plugin and Skill Install in the README
+## 3. User-Wide Plugin in the README
 
 Review tier: T1 (docs and their tests).
 
-- [ ] 3.1 In `crates/agent-office/tests/plugin_files.rs`, replace `readme_gives_project_scope_install` with `readme_gives_user_scope_install` (phrases in `openspec/changes/switch-over/specs/claude-code-plugin/spec.md`); add the `skills/office-pages/` README assert to `office_pages_skill_has_front_matter_and_examples`. Run `cargo test -p agent-office --test plugin_files --test pages_skill` and expect FAIL
-- [ ] 3.2 In `README.md`, rewrite "Install the Claude Code Plugin (Test Folder)" as "Install the Claude Code Plugin" per `design.md` D4 (remove a project-scope copy first; user-scope commands from the main checkout; `/reload-plugins` for open sessions; going back with the uninstall command), and add "Install the Pages Skill" with the `rsync` command from Global Constraints. Leave the README's other sections alone. Verify the two test files pass
+- [ ] 3.1 In `crates/agent-office/tests/plugin_files.rs`, replace `readme_gives_project_scope_install` with `readme_gives_user_scope_install` (phrases in `openspec/changes/switch-over/specs/claude-code-plugin/spec.md`). Run `cargo test -p agent-office --test plugin_files` and expect FAIL
+- [ ] 3.2 In `README.md`, rewrite "Install the Claude Code Plugin (Test Folder)" as "Install the Claude Code Plugin" per `design.md` D4 (remove a project-scope copy first; user-scope commands from the main checkout; `/reload-plugins` for open sessions; going back with the uninstall command). Leave the README's other sections alone. Verify `cargo test -p agent-office --test plugin_files` passes
 - [ ] 3.3 Run the acceptance commands; expect PASS
-- [ ] 3.4 Commit "Install the plugin user-wide and document the pages skill"
+- [ ] 3.4 Commit "Install the plugin user-wide"
 
 ## 4. First Pull Request
 
@@ -53,7 +53,7 @@ Each step runs only after the owner approves it on the `decisions` page `switch-
 - [ ] 5.1 Back up the database and the three owner files (Global Constraints); read back the backup files' sizes and `PRAGMA integrity_check`
 - [ ] 5.2 Rebuild from `main` (README build steps) and `service install`; read back `agent-office service status` and the schema version
 - [ ] 5.3 Remove the project-scope plugin from the M3 test folder; install user-wide from the main checkout; read back `claude plugin list`
-- [ ] 5.4 Install `skills/office-pages/` into `~/.claude/skills/office-pages/`; read back with `diff -r`
+- [ ] 5.4 Read back that the installed plugin's `agent-office` skill matches `plugin/skills/agent-office/SKILL.md` on `main` (`design.md` D5 step 4)
 - [ ] 5.5 Edit the page bullets in `~/.claude/skills/personal-dev-workflow/SKILL.md` and `~/.claude/skills/work-dev-workflow/SKILL.md` exactly as the cut-over page showed; read back with `diff` against the backups
 - [ ] 5.6 Add the trial line to `~/.claude/CLAUDE.md`; read back
 - [ ] 5.7 Create the agent-office `work-status` page (Global Constraints); read back
