@@ -20,14 +20,14 @@ pub mod take;
 pub mod wait;
 
 use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use ao_core::model::SessionId;
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
-use crate::paths;
+use crate::paths::{self, ServiceInfo};
 use client::Client;
 
 /// The commands agents and hooks run.
@@ -170,7 +170,7 @@ async fn dispatch(command: AgentCommand) -> Result<(), CliError> {
     })?;
     let client = Client::new(&home)?;
     match command {
-        AgentCommand::Publish(args) => publish::run(args, &client).await,
+        AgentCommand::Publish(args) => publish::run(args, &client, &home).await,
         AgentCommand::State(args) => state::run(args, &client).await,
         AgentCommand::Delete(args) => delete::run(args, &client).await,
         AgentCommand::Answer(args) => answer::run(args, &client).await,
@@ -180,6 +180,17 @@ async fn dispatch(command: AgentCommand) -> Result<(), CliError> {
         AgentCommand::Hook(_) => unreachable!("`run` sends hooks to `hook::run`"),
         AgentCommand::Open(args) => open::run(args, &client, &home).await,
     }
+}
+
+/// The service's bound port, from `service.json`. A missing or malformed
+/// file is [`CliError::Unreachable`]; `open` fails with it, `publish`
+/// prints a null `url` instead.
+pub(crate) fn service_port(home: &Path) -> Result<u16, CliError> {
+    let bytes = std::fs::read(paths::service_json_path(home))
+        .map_err(|e| CliError::Unreachable(format!("service.json can't be read: {e}")))?;
+    let info: ServiceInfo = serde_json::from_slice(&bytes)
+        .map_err(|_| CliError::Unreachable("service.json is malformed".into()))?;
+    Ok(info.port)
 }
 
 /// Reads JSON from a file, or from stdin for `-`.

@@ -1,0 +1,24 @@
+{
+  "summary": "Two choices hold up the build work. The recommended pick for each is marked.",
+  "item": { "name": "Nightly report export", "url": "https://example.com/issues/42" },
+  "expires": "2026-12-09",
+  "questions": [
+    {
+      "id": "storage",
+      "title": "Where the Exports Live",
+      "why": "The other jobs keep their output in the shared bucket. This one could follow, or write to its own database table.",
+      "options": [
+        { "id": "bucket", "name": "Shared Bucket", "recommended": true, "summary": "Same place as the other jobs.", "pros": ["No new permissions", "One clean-up rule"], "cons": ["Files need a naming scheme"], "cost": "About 2 h" },
+        { "id": "table", "name": "Own Table", "summary": "Rows in a new table.", "pros": ["Easy to query"], "cons": ["A migration", "Differs from the other jobs"], "cost": "About 1 day" }
+      ]
+    },
+    {
+      "id": "rollout",
+      "title": "Rollout Order",
+      "options": [
+        { "id": "staging-first", "name": "Staging First", "recommended": true, "summary": "Staging runs it for a day before production." },
+        { "id": "together", "name": "Both at Once", "summary": "One release for both." }
+      ]
+    }
+  ]
+}
