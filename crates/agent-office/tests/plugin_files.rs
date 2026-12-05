@@ -228,6 +228,8 @@ fn skill_states_approval_rules() {
     assert_skill_says(&[
         "clear yes",
         "once per version",
+        "a second Submit",
+        "not Submits",
         "in its `summary`",
         "Other is a redirect",
         "post the returned text",

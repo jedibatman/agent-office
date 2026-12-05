@@ -12,7 +12,7 @@ agent-office is a small local service. You publish a page with its CLI; the owne
 - **Use a page** when the owner has to compare, review or decide more than one thing, or read something long before saying yes.
 - **Stay in chat** for a single yes or no, a short factual question, or news that needs no answer.
 - **One tool per page.** New pages go to agent-office, not It. Never ask the same thing in two tools, and never move a page between them: a page already open in It finishes there.
-- **When agent-office is down, ask in chat, but never re-ask a question already on an open page.** Before a task's first page, check that `agent-office service status` prints a `state` that starts with `running`. If it doesn't, or a command exits 4 before the question is on a page, say in one line that agent-office can't be reached and ask in chat instead. If the question is already on an open page, tell the owner agent-office can't be reached and wait: the answer is held until it is back.
+- **When agent-office is down, ask in chat, but never re-ask a question already on an open page.** Before a task's first page, check that `agent-office service status` prints a `state` that starts with `running`. If it doesn't, or a command exits 4 before the question is on a page, say in one line that agent-office can't be reached and ask in chat instead. If the question is already on an open page (including when publishing its next round fails), tell the owner agent-office can't be reached and wait until it is back; the page and any answers made before it went down are kept.
 
 ## Publish a Page
 
@@ -101,7 +101,7 @@ Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor
 - Act on an answer only when its `version` is the page's current version. An answer to an older version is stale: don't act on it; say so on the page and wait for an answer to the current one.
 - Act once per answer id. Ids you have already acted on can come again after a crash; skip them.
 - For anything consequential (pushing, merging, posting, deleting, live or paid changes), act only on answers with `by_person: true`. `agent-office answer` never makes person-made answers.
-- When you have acted, reply on the page: `status`, `result` and `closed: true` for question pages (see Rounds, Links and Replies), or update the steps or your row.
+- When you have acted, reply on the page: `status`, `result` and `closed: true` for question pages, `status` and `closed` for a report (see Rounds, Links and Replies), or update the steps or your row.
 
 ## Approval Rules
 
