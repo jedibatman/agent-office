@@ -1,6 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, h, nextTick, ref } from 'vue'
+import { type ComputedRef, type Ref, defineComponent, h, nextTick, ref } from 'vue'
 import { ApiError, unpaired } from '../api'
 import type { StreamFeed } from '../live'
 import type { Envelope, Event, PagePreview, PreviewsReply } from '../types'
@@ -12,8 +12,9 @@ import {
   STORE_TTL_MS,
   createPageStore,
   type PageStore,
+  type PreviewEntry,
 } from './pageStore'
-import { usePagePreview, usePageStore } from './usePagePreview'
+import { usePagePreview, usePagePreviews, usePageStore } from './usePagePreview'
 
 /** A batch read the test answers by hand. */
 interface Call {
@@ -86,6 +87,40 @@ function preview(id: string, session = 's1'): PagePreview {
 
 const changed = (page: string): Event => ({ type: 'page_changed', page, version: 2, revision: 2, session: 's1' })
 const flush = () => vi.advanceTimersByTimeAsync(0)
+
+/** A store that records every watch and release made through it. */
+function counting(store: PageStore) {
+  const watched: string[] = []
+  const released: string[] = []
+  const counted: PageStore = {
+    watch(id) {
+      watched.push(id)
+      const handle = store.watch(id)
+      return {
+        entry: handle.entry,
+        release() {
+          released.push(id)
+          handle.release()
+        },
+      }
+    },
+    peek: (id) => store.peek(id),
+  }
+  return { store: counted, watched, released }
+}
+
+/** Mounts a component that holds `usePagePreviews(list)` and exposes the map it returns. */
+function mountPreviews(store: PageStore, list: Ref<readonly string[]>) {
+  let map: ComputedRef<ReadonlyMap<string, PreviewEntry>> | undefined
+  const Probe = defineComponent({
+    setup() {
+      map = usePagePreviews(list)
+      return () => h('p', [...map!.value.keys()].join(','))
+    },
+  })
+  const w = mount(Probe, { global: { provide: { [PAGE_STORE as symbol]: store } } })
+  return { w, map: () => map!.value }
+}
 const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i}`)
 
 describe('pageStore', () => {
@@ -468,6 +503,64 @@ describe('pageStore', () => {
     expect(t.store.peek('b')).toBeUndefined()
     await vi.advanceTimersByTimeAsync(1_000)
     expect(t.calls).toHaveLength(2)
+  })
+
+  it('use_page_previews_watches_and_releases_as_ids_change', async () => {
+    const t = harness()
+    const c = counting(t.store)
+    const list = ref<readonly string[]>(['a', 'b'])
+    const { w, map } = mountPreviews(c.store, list)
+    expect(c.watched).toEqual(['a', 'b'])
+    expect([...map().keys()]).toEqual(['a', 'b'])
+    expect(map().get('a')).toMatchObject({ loading: true })
+    // The first two are read in one batch.
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    expect(t.calls.map((x) => x.ids)).toEqual([['a', 'b']])
+    await t.answer(0, 10)
+    expect(map().get('a')?.preview?.title).toBe('Title a')
+    expect(map().get('b')?.preview?.title).toBe('Title b')
+    // `a` dropped, `c` gained: `b` is kept, not watched again.
+    list.value = ['b', 'c']
+    await nextTick()
+    expect(c.watched).toEqual(['a', 'b', 'c'])
+    expect(c.released).toEqual(['a'])
+    expect([...map().keys()]).toEqual(['b', 'c'])
+    expect(w.text()).toBe('b,c')
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    expect(t.calls.map((x) => x.ids)).toEqual([['a', 'b'], ['c']])
+    await t.answer(1, 11)
+    expect(map().get('c')?.preview?.title).toBe('Title c')
+    // A change to a watched page shows in the map.
+    t.send(12, changed('b'))
+    await vi.advanceTimersByTimeAsync(STORE_FLUSH_MS)
+    expect(map().get('b')?.loading).toBe(true)
+    await t.answer(2, 12)
+    expect(map().get('b')).toMatchObject({ loading: false, preview: { id: 'b' } })
+    // Unmounted: everything let go.
+    w.unmount()
+    expect([...c.released].sort()).toEqual(['a', 'b', 'c'])
+    expect(c.watched).toEqual(['a', 'b', 'c'])
+  })
+
+  it('use_page_previews_never_watches_an_id_twice', async () => {
+    const t = harness()
+    const c = counting(t.store)
+    const list = ref<readonly string[]>(['a', 'b', 'a'])
+    const { w, map } = mountPreviews(c.store, list)
+    expect(c.watched).toEqual(['a', 'b'])
+    expect([...map().keys()]).toEqual(['a', 'b'])
+    list.value = ['a', 'a']
+    await nextTick()
+    expect(c.watched).toEqual(['a', 'b'])
+    expect(c.released).toEqual(['b'])
+    expect([...map().keys()]).toEqual(['a'])
+    // An empty list lets go of everything.
+    list.value = []
+    await nextTick()
+    expect(c.released).toEqual(['b', 'a'])
+    expect(map().size).toBe(0)
+    w.unmount()
+    expect(c.released).toEqual(['b', 'a'])
   })
 
   it('use_page_store_without_provider_throws_clearly', () => {
