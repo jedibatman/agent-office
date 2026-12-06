@@ -18,7 +18,8 @@ import {
   saveStaged,
   stagedKey,
 } from '../answer/staged'
-import type { Marks, Staged } from '../answer/types'
+import { readAnswer, sameAsAnswer, yourAnswer } from '../answer/submitted'
+import type { Marks, PageData, Staged } from '../answer/types'
 import { ApiError, stopRun } from '../api'
 import { usePage } from '../live'
 import Checks from '../pages/Checks.vue'
@@ -37,7 +38,7 @@ import { answerData, commonData, questionState, submitLabel } from '../pages/def
 import { HEADER } from '../pages/stage'
 import ReportView from '../report/ReportView.vue'
 import Skeleton from '../ui/Skeleton.vue'
-import type { PageType } from '../types'
+import type { AnswerView, PageType, PageWithAnswers } from '../types'
 
 const route = useRoute()
 const router = useRouter()
@@ -62,6 +63,43 @@ const closed = computed(() => state.value.closed)
 const result = computed(() => (data.value ? state.value.result : undefined))
 const label = computed(() => (page.value ? submitLabel(page.value.page_type, commonData(page.value.data)) : ''))
 
+/** Whether the stand-in answer is held for `p`: the page it was sent on, and not listed yet. */
+function holdsStandIn(p: PageWithAnswers): boolean {
+  const s = standIn.value
+  return !!s && s.pageId === p.id && s.created === p.created_ms && !p.answers.some((a) => a.id === s.answer.id)
+}
+/** The page's answers, with the stand-in while it is held. */
+function answersOf(p: PageWithAnswers): Answered[] {
+  return holdsStandIn(p) ? [...p.answers, standIn.value!.answer] : p.answers
+}
+/** Your standing answer (not set aside) to `version` of `p`, if any. */
+function standingOn(p: PageWithAnswers, version: number): Answered | undefined {
+  const a = yourAnswer(answersOf(p), version)
+  return a?.status === 'set_aside' ? undefined : a
+}
+/** Whether `work`, on a version with `d`, would send exactly your standing answer to that version. */
+function unchangedOn(p: PageWithAnswers, d: PageData, work: Staged): boolean {
+  const a = standingOn(p, work.version)
+  return a !== undefined && sameAsAnswer(p.page_type, d, work, a.data)
+}
+
+/** Your answer to the version on screen (the latest person-made one, whatever its status). */
+const mine = computed(() => (page.value ? yourAnswer(answersOf(page.value), page.value.version) : undefined))
+/** Your answer as form state on the version shown, if it can be read. */
+const readBack = computed(() => {
+  const p = page.value
+  const d = data.value
+  const a = mine.value
+  return p && d && a ? readAnswer(p.page_type, d, a.data, p.version, p.title, p.created_ms) : undefined
+})
+/** The work on the form: staged work while changing or with no answer, else your answer read back, else empty. */
+const shown = computed<Staged>(() => {
+  const p = page.value
+  const d = data.value
+  if (changing.value || !mine.value || !p || !d) return staged.value
+  return readBack.value ?? fresh(d, p.version, p.title, p.created_ms)
+})
+
 const nothingStaged = (): Staged => ({ version: 0, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} })
 const staged = ref<Staged>(nothingStaged())
 const marks = ref<Marks>({})
@@ -69,6 +107,23 @@ const marks = ref<Marks>({})
 const earlierEdits = ref<Record<string, string>>({})
 /** The page `staged` belongs to. */
 const stagedFor = ref<string>()
+/**
+ * You are changing your answer: the form shows `staged`, not your answer
+ * read back. Turned on by a change you make, by work carried or restored
+ * that differs from your answer, by work adopted from another tab, and by
+ * Submit; off once that work is saved, on a new version with nothing
+ * carried, when the page closes, and for another page under the same id.
+ */
+const changing = ref(false)
+
+/** What picking your answer out of a page's answers needs of each. */
+type Answered = Pick<AnswerView, 'id' | 'kind' | 'version' | 'data' | 'made_by_person' | 'status' | 'made_ms'>
+/**
+ * Your answer between its successful reply and the page read that lists it,
+ * with the page (id and creation time) it was sent on, so the form never
+ * shows empty in between.
+ */
+const standIn = ref<{ answer: Answered; pageId: string; created: number }>()
 /** What Submit found missing, or why the service refused. */
 const problem = ref('')
 /** What happened to the last answer you sent. */
@@ -150,7 +205,7 @@ watch(
 // two reads): it starts afresh.
 watch(
   page,
-  (p) => {
+  (p, old) => {
     const d = data.value
     if (!p || !d) return
     const created = staged.value.created
@@ -159,13 +214,17 @@ watch(
       const kept = loadStaged(p.id, p.created_ms)
       // Work saved before staged work knew its page is this page's from now on.
       staged.value = kept ? { ...kept, created: p.created_ms } : fresh(d, p.version, p.title, p.created_ms)
+      changing.value = kept !== undefined && hasChoices(kept)
       marks.value = {}
       earlierEdits.value = {}
       othersSending.value = undefined
       editedDuringNote = false
     }
+    // The stand-in is for the page it was sent on, until the page lists it.
+    if (standIn.value && !holdsStandIn(p)) standIn.value = undefined
     if (closed.value) {
       staged.value = fresh(d, p.version, p.title, p.created_ms)
+      changing.value = false
       clearStaged(p.id)
       return
     }
@@ -173,13 +232,28 @@ watch(
       // Another tab's answer was for the version you were shown.
       othersSending.value = undefined
       editedDuringNote = false
-      const carried = carryOver(staged.value, d, p.version, p.title)
+      let from = staged.value
+      // Work that is just your answer to its own version is no change of yours to carry.
+      const oldData =
+        old && old.id === p.id && old.created_ms === p.created_ms && old.version === from.version
+          ? answerData(old.page_type, old.data)
+          : undefined
+      if (oldData && unchangedOn(p, oldData, from)) from = { ...nothingStaged(), version: from.version, prints: from.prints }
+      const carried = carryOver(from, d, p.version, p.title)
       staged.value = carried.staged
+      changing.value = hasChoices(carried.staged) && !unchangedOn(p, d, carried.staged)
       // Marks and earlier edits from before stay while their item does, until you answer.
       const stillThere = <T,>(map: Record<string, T>) =>
         Object.fromEntries(Object.entries(map).filter(([key]) => Object.hasOwn(carried.staged.prints, key)))
       marks.value = { ...stillThere(marks.value), ...carried.marks }
       earlierEdits.value = { ...stillThere(earlierEdits.value), ...carried.earlierEdits }
+    }
+    // A copy on its way that the page now lists as your answer was saved, here or in another tab.
+    const yours = standingOn(p, p.version)
+    if (staged.value.sending !== undefined && yours && sameAsAnswer(p.page_type, d, staged.value, yours.data)) {
+      clearStaged(p.id)
+      staged.value = fresh(d, p.version, p.title, p.created_ms)
+      changing.value = false
     }
   },
   { immediate: true },
@@ -219,6 +293,8 @@ watch(error, (err) => {
   clearStaged(id.value)
   stagedFor.value = undefined
   staged.value = nothingStaged()
+  changing.value = false
+  standIn.value = undefined
   marks.value = {}
   earlierEdits.value = {}
   othersSending.value = undefined
@@ -305,6 +381,7 @@ function stage(s: Staged): void {
   // Changed work is not the work on its way, so it gets its own client id,
   // and is no longer the other tab's work: its save must not wipe it.
   staged.value = notSending(s)
+  changing.value = true
   if (othersSending.value !== undefined) editedDuringNote = true
   othersSending.value = undefined
   problem.value = ''
@@ -322,7 +399,7 @@ function follow(item: OutItem): void {
   const result = whenSettled(item.clientId)
   if (!result) return
   following.add(item.clientId)
-  void result.then((reply) => handleReply(item.pageId, item.body.version, item.clientId, reply))
+  void result.then((reply) => handleReply(item.pageId, item.body.version, item.clientId, item.body.data, reply))
 }
 
 /**
@@ -331,7 +408,13 @@ function follow(item: OutItem): void {
  * to review; any other refusal names its code. Whichever view shows the page
  * when the reply comes deals with it.
  */
-async function handleReply(pageId: string, version: number, clientId: string, reply: { id: string } | ApiError) {
+async function handleReply(
+  pageId: string,
+  version: number,
+  clientId: string,
+  sent: unknown,
+  reply: { id: string } | ApiError,
+) {
   following.delete(clientId)
   // Storage is per page, not per view: a saved answer clears it wherever you
   // are, and a refused one lets go of its client id.
@@ -353,7 +436,22 @@ async function handleReply(pageId: string, version: number, clientId: string, re
   }
   const p = page.value
   const d = data.value
-  if (p && d && stagedFor.value === pageId) staged.value = fresh(d, p.version, p.title, p.created_ms)
+  if (p && d && stagedFor.value === pageId) {
+    staged.value = fresh(d, p.version, p.title, p.created_ms)
+    changing.value = false
+    // Your answer stays on the form until the page read that lists it.
+    const answer: Answered = {
+      id: reply.id,
+      kind: 'answer',
+      version,
+      data: sent,
+      made_by_person: true,
+      status: 'held',
+      made_ms: Date.now(),
+    }
+    standIn.value = { answer, pageId: p.id, created: p.created_ms }
+    if (!holdsStandIn(p)) standIn.value = undefined
+  }
   earlierEdits.value = {}
   // Marks for the version you answered are done with; a newer version's stay.
   if (newestVersion.value <= version) marks.value = {}
@@ -369,6 +467,9 @@ function submit(): void {
   if (!p || !d || !canSubmit.value) return
   problem.value = ''
   banner.value = ''
+  // What is sent is the work on the form, staged as yours.
+  staged.value = shown.value
+  changing.value = true
   const built = buildAnswer(p.page_type, d, staged.value)
   if (!built.ok) {
     problem.value = built.problem
@@ -489,7 +590,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
       :is="body"
       v-if="body"
       :page="page"
-      :staged="staged"
+      :staged="shown"
       :marks="marks"
       :closed="closed || answerPending"
       v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"

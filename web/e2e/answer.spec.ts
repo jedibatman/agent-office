@@ -209,6 +209,10 @@ test('race_banner_names_saved_version', async ({ page }) => {
   })
   await page.getByRole('button', { name: 'Submit Decisions' }).click()
   await expect(main(page).getByRole('status')).toHaveText('Your answer was saved for version 1; version 2 has just arrived.')
+  // Version 2 isn't the version you answered: it is open, with no Submitted tags.
+  await expect(radio(page, 'Postgres')).toBeEnabled()
+  await expect(main(page).locator('.tag.submitted')).toHaveCount(0)
+  await expect(main(page).getByText('Read Only', { exact: true })).toHaveCount(0)
   const taken = await take()
   expect(taken.map((t) => t.version)).toEqual([1])
 })
@@ -386,9 +390,9 @@ test('answer_sent_after_leaving_and_returning_is_handled_once', async ({ page })
   await page.getByRole('link', { name: 'Away Page' }).first().click()
   await restart(svc)
 
-  // The view you came back to hears the reply: saved, staged work gone, and no second answer possible.
+  // The view you came back to hears the reply: saved, your answer on the form, staged work gone, and no second answer possible.
   await expect(saved(page)).toBeVisible({ timeout: 15_000 })
-  await expect(radio(page, 'MySQL')).not.toBeChecked()
+  await expect(radio(page, 'MySQL')).toBeChecked()
   expect(await staged(page, 'away')).toBeNull()
   const taken = await take()
   expect(taken).toHaveLength(1)
@@ -434,7 +438,8 @@ test('two_tabs_store_one_answer', async ({ page, context }) => {
 
   await context.unroute(answers)
   for (const tab of [page, late, open]) await expect(saved(tab)).toBeVisible({ timeout: 15_000 })
-  await expect(radio(open, 'MySQL')).not.toBeChecked()
+  // Each tab shows the one answer stored.
+  await expect(radio(open, 'MySQL')).toBeChecked()
   await expect(main(open).getByText('Submitted in another tab')).toHaveCount(0)
   expect(await staged(page, 'tabs')).toBeNull()
   expect(clientIds.length).toBeGreaterThanOrEqual(2)
@@ -463,4 +468,120 @@ test('reload_keeps_staged_choices_and_draft_edits', async ({ page }) => {
   await page.getByRole('button', { name: 'Submit Review' }).click()
   await expect(saved(page)).toBeVisible()
   expect(await staged(page, 'keep')).toBeNull()
+})
+
+/** The answer rows listed on the page. */
+const answerRows = (page: Page) =>
+  page.getByRole('region', { name: 'Answers and Messages' }).getByRole('listitem').filter({ hasText: 'Answer' })
+
+/** Counts, in the page, the fewest radios ever checked at once from now on. */
+async function watchChecked(page: Page): Promise<() => Promise<number>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __fewest: number }
+    w.__fewest = Infinity
+    const look = () => {
+      w.__fewest = Math.min(w.__fewest, document.querySelectorAll('main input[type=radio]:checked').length)
+      requestAnimationFrame(look)
+    }
+    look()
+  })
+  return () => page.evaluate(() => (window as unknown as { __fewest: number }).__fewest)
+}
+
+test('submitted_picks_stay_on_the_form', async ({ page }) => {
+  await publish(svc, 'stay', 'options', 'Stay', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/stay')
+  await pickBoth(page)
+  const fewest = await watchChecked(page)
+  // The page read that lists the answer is held until the reply is in.
+  let release: () => void = () => {}
+  const gate = new Promise<void>((r) => (release = r))
+  await page.route(`${svc.origin}/api/pages/stay`, async (route) => {
+    await gate
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  expect(await staged(page, 'stay')).toBeNull()
+
+  release()
+  await expect(answerRows(page)).toHaveCount(1)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  expect(await fewest()).toBe(2)
+  await page.unroute(`${svc.origin}/api/pages/stay`)
+
+  await page.reload()
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  expect(await staged(page, 'stay')).toBeNull()
+})
+
+test('each_type_shows_its_submitted_answer', async ({ page }) => {
+  for (const name of ['decisions', 'plan', 'draft']) await publishFixture(svc, `back-${name}`, fixture(name))
+  await pair(page, svc, '/pages/back-decisions')
+  const evidence = page.getByRole('textbox', { name: 'Note on Post the Evidence Comment' })
+  await inGroup(page, 'Decision on Delete CloudConsole Volume on Lab-01', 'Approve').check()
+  await inGroup(page, 'Decision on Post the Evidence Comment', 'Reject').check()
+  await evidence.fill('Wait for Monday')
+  await inGroup(page, 'Decision on Split Metrics Clean-up Into Its Own Item', 'Defer').check()
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+  await page.reload()
+  await expect(inGroup(page, 'Decision on Delete CloudConsole Volume on Lab-01', 'Approve')).toBeChecked()
+  await expect(inGroup(page, 'Decision on Post the Evidence Comment', 'Reject')).toBeChecked()
+  await expect(evidence).toHaveValue('Wait for Monday')
+  await expect(inGroup(page, 'Decision on Split Metrics Clean-up Into Its Own Item', 'Defer')).toBeChecked()
+
+  await page.goto(`${svc.origin}/pages/back-plan`)
+  const otherText = page.getByRole('textbox', { name: 'Other answer for Gate Placement' })
+  await inGroup(page, 'Gate Placement', 'Other').check()
+  await otherText.fill('Per namespace')
+  await radio(page, 'One Day').check()
+  await radio(page, 'Request Changes').check()
+  await page.getByRole('textbox', { name: 'Note' }).fill('Soak longer')
+  await page.getByRole('button', { name: 'Submit Review' }).click()
+  await expect(saved(page)).toBeVisible()
+  await page.reload()
+  await expect(inGroup(page, 'Gate Placement', 'Other')).toBeChecked()
+  await expect(otherText).toHaveValue('Per namespace')
+  await expect(radio(page, 'One Day')).toBeChecked()
+  await expect(radio(page, 'Request Changes')).toBeChecked()
+  await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('Soak longer')
+
+  await page.goto(`${svc.origin}/pages/back-draft`)
+  const editor = page.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' })
+  await radio(page, 'Ready').check()
+  await radio(page, 'Create It for Me').check()
+  await editor.fill('Short PR text')
+  await inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve').check()
+  await inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip').check()
+  await page.getByRole('button', { name: 'Submit Review' }).click()
+  await expect(saved(page)).toBeVisible()
+  await page.reload()
+  await expect(radio(page, 'Ready')).toBeChecked()
+  await expect(radio(page, 'Create It for Me')).toBeChecked()
+  await expect(editor).toHaveValue('Short PR text')
+  await expect(inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve')).toBeChecked()
+  await expect(inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip')).toBeChecked()
+})
+
+test('closed_page_shows_your_submitted_answer', async ({ page }) => {
+  await publish(svc, 'done', 'options', 'Done', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/done')
+  await pickBoth(page)
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+  await patchState(svc, 'done', { closed: true, result: { heading: 'What Happened', text: 'Went with MySQL.', rows: [] } })
+  await expect(main(page).getByRole('heading', { name: 'What Happened' })).toBeVisible()
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(radio(page, 'MySQL')).toBeDisabled()
+  await expect(main(page).getByText('Read Only', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Change Answer' })).toHaveCount(0)
+  await page.reload()
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeDisabled()
 })

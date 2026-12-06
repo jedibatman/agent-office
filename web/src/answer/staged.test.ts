@@ -195,14 +195,16 @@ describe('kept staged work', () => {
     expect(request).toHaveBeenCalledWith('POST', '/api/pages/p1/answers', expect.objectContaining({ kind: 'answer', version: 1 }))
     expect(localStorage.getItem(KEY)).toBeNull()
 
-    // Closed by the agent.
+    // Closed by the agent (on the next version: the answer to version 1 stays on its form).
+    page.value = optionsPage(2)
+    await flushPromises()
     await stagePick()
-    page.value = optionsPage(1, { closed: true })
+    page.value = optionsPage(2, { closed: true })
     await flushPromises()
     expect(localStorage.getItem(KEY)).toBeNull()
 
     // Gone from the service.
-    page.value = optionsPage(2)
+    page.value = optionsPage(3)
     await flushPromises()
     await stagePick()
     error.value = new ApiError(404, 'not_found', 'not_found')
