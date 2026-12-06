@@ -588,6 +588,8 @@ Every focusable control shows a 2 px `primary` focus ring with a 2 px offset (`m
 
 `surface` fill, `ink` text, a 1 px `control` edge, `md` radius. The focus ring replaces the edge colour, never only a colour change.
 
+A toolbar select draws its own caret: a 16 px `muted` `ChevronDown`, 10 px in from the end edge, centred on the control's height, the mirror of the icon at its start. The browser's own arrow is hidden.
+
 ### Layout Switch
 
 A group named "Layout" holding two icon buttons, "List" (`List`) and "Cards" (`LayoutGrid`), each with `aria-pressed`, a 16 px icon and a tooltip repeating its name. It sits at the right end of the All Pages toolbar and at the right end of a slim toolbar of its own at the top of Waiting on You. Pressing the pressed button does nothing.
@@ -641,7 +643,7 @@ Option cards list pros and cons without bullets. Each pro starts with a bold plu
 Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="currentColor"`, 2 px stroke, round caps and joins), never from an HTML string. One map in `web/src/icons/map.ts` names every icon the UI uses. Sizes: 16 px in rows, the toolbar and buttons; 18 px in the top bar; 20 px in page headers.
 
 - **Page types:** options `ListChecks`, decisions `SquareCheckBig`, plan `ListOrdered`, draft `PenLine`, checks `CircleCheck`, work `Table2`, report `FileText`.
-- **Navigation:** All Pages `Layers`, Waiting on You `Inbox`, Settings `SlidersHorizontal`, find `Search`, filter `Funnel`, sort `ArrowUpDown`, back `ArrowLeft`.
+- **Navigation:** All Pages `Layers`, Waiting on You `Inbox`, Settings `SlidersHorizontal`, find `Search`, filter `Funnel`, sort `ArrowUpDown`, select caret `ChevronDown`, back `ArrowLeft`.
 - **Layout:** List `List`, Cards `LayoutGrid`.
 - **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open `SquareArrowOutUpRight`, Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`.
 - **States:** waiting `Bell`, closed `Archive`, unattended run `Moon`, stale `Clock`.
