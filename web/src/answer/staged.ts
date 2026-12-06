@@ -1,17 +1,21 @@
 // What you have staged on a page, kept in local storage until it is sent,
 // and the fingerprints that let a later version say what changed.
 
+import { blockItems, blockOutline } from '../blocks/items'
+import type { BlockValue } from '../pages/shapes'
 import { HEADER, askKey, draftKey, questionKey, sectionKey } from '../pages/stage'
-import type { PageData, Staged } from './types'
+import type { OutlineEntry, PageData, Staged } from './types'
 
 /**
  * Every item of a page by key: questions `q:`, asks `a:`, drafts `d:`, plan
  * sections `s:`, and a plan's header `p:summary` (`title`, the page's title,
  * with the data's `item` and `summary`), since a plan's verdict covers the
  * whole plan. Other types' headers are no item: no pick there covers the
- * whole page.
+ * whole page. A blocks page's items are its inputs `i:` and content `c:`
+ * (`blocks/items.ts`).
  */
 export function itemsOf(data: PageData, title?: string): Map<string, unknown> {
+  if ('blocks' in data) return blockItems(data.blocks)
   const items = new Map<string, unknown>()
   if ('sections' in data) items.set(HEADER, { title, item: data.item, summary: data.summary })
   if ('questions' in data) for (const q of data.questions) items.set(questionKey(q.id), q)
@@ -51,21 +55,42 @@ export function fingerprints(data: PageData, title?: string): Record<string, str
   return prints
 }
 
-/** Nothing staged yet, on `version` of a page with `data` and `title`, created at `created`. */
+/**
+ * Nothing staged yet, on `version` of a page with `data` and `title`,
+ * created at `created`. A blocks page's inputs start empty (defaults are
+ * read in, never stored) with the page's outline.
+ */
 export function fresh(data: PageData, version: number, title?: string, created?: number): Staged {
   const s: Staged = { version, prints: fingerprints(data, title), values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
+  if ('blocks' in data) {
+    s.inputs = {}
+    s.outline = blockOutline(data.blocks)
+  }
   if (created !== undefined) s.created = created
   return s
 }
 
-/** Whether anything is staged: a pick, Other, a note, a verdict or an edit. */
+/**
+ * Whether anything is staged: a pick, Other, a note, a verdict, an edit or
+ * a block value. A block input you cleared (`null`) counts: leaving a
+ * default blank is a choice of yours, kept across a reload.
+ */
 export function hasChoices(s: Staged): boolean {
-  return [s.values, s.other, s.notes, s.verdicts, s.drafts].some((m) => Object.keys(m).length > 0)
+  return [s.values, s.other, s.notes, s.verdicts, s.drafts, s.inputs ?? {}].some((m) => Object.keys(m).length > 0)
 }
 
 /** What a person staged, without the bookkeeping: equal work gives equal text. */
 const workOf = (s: Staged) =>
-  sortedJson({ version: s.version, values: s.values, other: s.other, notes: s.notes, verdicts: s.verdicts, drafts: s.drafts })
+  sortedJson({
+    version: s.version,
+    values: s.values,
+    other: s.other,
+    notes: s.notes,
+    verdicts: s.verdicts,
+    drafts: s.drafts,
+    // No block values and none staged are the same work.
+    inputs: s.inputs !== undefined && Object.keys(s.inputs).length > 0 ? s.inputs : undefined,
+  })
 
 /**
  * The client id to submit `s` with. When `kept` (the page's stored staged
@@ -102,6 +127,30 @@ const isStrings = (v: unknown): v is Record<string, string> =>
 const isEdits = (v: unknown): v is Record<string, { text: string; base: string }> =>
   isObject(v) && Object.values(v).every((e) => isObject(e) && typeof e.text === 'string' && typeof e.base === 'string')
 
+/** A row's pick: `choice` text and an optional `note`, nothing else. */
+const isRowPick = (v: unknown) =>
+  isObject(v) &&
+  typeof v.choice === 'string' &&
+  (v.note === undefined || typeof v.note === 'string') &&
+  Object.keys(v).every((k) => k === 'choice' || k === 'note')
+
+/** One of the shapes a block input's value takes (`BlockValue`). */
+export function isBlockValue(v: unknown): v is BlockValue {
+  if (v === null || typeof v === 'string' || typeof v === 'boolean') return true
+  if (typeof v === 'number') return Number.isFinite(v)
+  if (Array.isArray(v)) return v.every((x) => typeof x === 'string')
+  return isObject(v) && Object.values(v).every(isRowPick)
+}
+
+/** The entries of `v` that are block values; undefined when `v` is no map at all. */
+function blockValues(v: unknown): Record<string, BlockValue> | undefined {
+  if (!isObject(v)) return undefined
+  return Object.fromEntries(Object.entries(v).filter((e): e is [string, BlockValue] => isBlockValue(e[1])))
+}
+
+const isOutline = (v: unknown): v is OutlineEntry[] =>
+  Array.isArray(v) && v.every((e) => isObject(e) && typeof e.key === 'string' && typeof e.parent === 'string')
+
 /** What is stored for a page, if anything readable, whichever page it was made on. */
 function readStaged(pageId: string): Staged | undefined {
   let saved: unknown
@@ -121,6 +170,10 @@ function readStaged(pageId: string): Staged | undefined {
   if (typeof saved.created === 'number') kept.created = saved.created
   if (typeof saved.sending === 'string') kept.sending = saved.sending
   if (typeof saved.prefilledFrom === 'number') kept.prefilledFrom = saved.prefilledFrom
+  // A value of another shape drops from the inputs, never the whole record.
+  const inputs = blockValues(saved.inputs)
+  if (inputs !== undefined) kept.inputs = inputs
+  if (isOutline(saved.outline)) kept.outline = saved.outline.map(({ key, parent }) => ({ key, parent }))
   return kept
 }
 

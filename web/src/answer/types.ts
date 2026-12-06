@@ -1,8 +1,8 @@
 // What you have staged on a page before Submit, and which items a new
 // version marked. Item keys: `q:<question id>`, `a:<ask id>`, `d:<draft id>`,
-// `s:<section index>`, `p:summary` (a plan's header) and `i:<input id>` (a
-// block page's input); `page` is the page as a whole (its note, a plan's
-// verdict).
+// `s:<section index>`, `p:summary` (a plan's header), and on a blocks page
+// `i:<input id>` for an input and `c:<id>` or `c:<parent key>/<index>` for
+// content; `page` is the page as a whole (its note, a plan's verdict).
 
 import type { BlockValue, BlocksData, DecisionsData, DraftData, OptionsData, PlanData } from '../pages/shapes'
 
@@ -24,6 +24,12 @@ export interface Staged {
    * you cleared. Defaults are never stored here (`blocks/values.ts`).
    */
   inputs?: Record<string, BlockValue>
+  /**
+   * A blocks page's structure as shown: every block's item key and its
+   * parent group's key (`root` at the top), in reading order. Carry-over
+   * reads it to clear what followed changed or removed content.
+   */
+  outline?: OutlineEntry[]
   /** `q:` (or a block choice's `i:`) key to Other text. A key here means Other is picked, even with empty text. */
   other: Record<string, string>
   /** `page`, `a:` or `d:` key to a note. */
@@ -44,6 +50,12 @@ export interface Staged {
    * again from your answer rather than carrying it.
    */
   prefilledFrom?: number
+}
+
+/** One block of a blocks page's outline: its item key and its parent group's key. */
+export interface OutlineEntry {
+  key: string
+  parent: string
 }
 
 /** Item key to how a new version changed it. */

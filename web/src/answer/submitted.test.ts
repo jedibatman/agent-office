@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { decisionsData, draftData, optionsData, planData, questionState } from '../pages/defaults'
-import { pick, pickOther, setDraftText, setNote, setOther, setVerdict } from '../pages/stage'
+import { blocksData, decisionsData, draftData, optionsData, planData, questionState } from '../pages/defaults'
+import { clearInput, pick, pickOther, setDraftText, setInput, setNote, setOther, setVerdict } from '../pages/stage'
 import type { AnswerView } from '../types'
 import { buildAnswer } from './payloads'
 import { fresh } from './staged'
@@ -389,5 +389,217 @@ describe('comparing and summarising an answer', () => {
     // Data that isn't an answer of the type has no lines.
     expect(answerLines('options', OPTIONS, { text: 'A message' })).toEqual([])
     expect(answerLines('report', OPTIONS, { answers: {} })).toEqual([])
+  })
+})
+
+/** A blocks page: a choice with Other, a toggle that shows a slider, and optional inputs. */
+const blocksRaw = () => ({
+  blocks: [
+    {
+      type: 'choice',
+      id: 'keep',
+      label: 'Which run do we keep?',
+      options: [
+        { id: 'a', name: 'Run A' },
+        { id: 'b', name: 'Run B' },
+      ],
+      other: true,
+    },
+    { type: 'callout', id: 'warn', tone: 'warning', body: 'Training costs money.' },
+    { type: 'toggle', id: 'more', label: 'Train it further?', default: false },
+    {
+      type: 'number',
+      id: 'epochs',
+      label: 'Extra epochs',
+      control: 'slider',
+      min: 1,
+      max: 50,
+      step: 1,
+      default: 10,
+      unit: 'epochs',
+      showIf: { input: 'more', equals: true },
+    },
+    { type: 'multi', id: 'tags', label: 'Tags', options: [{ id: 'x', name: 'X' }, { id: 'y', name: 'Y' }], optional: true },
+    { type: 'number', id: 'budget', label: 'Budget', default: 100, optional: true },
+    {
+      type: 'rows',
+      id: 'checkpoints',
+      label: 'Checkpoints',
+      columns: ['Step'],
+      rows: [
+        { id: 's1000', cells: [1000] },
+        { id: 's2000', cells: [2000] },
+      ],
+      choices: ['Keep', 'Delete'],
+      note: true,
+      optional: true,
+    },
+    { type: 'field', id: 'why', label: 'Why?', optional: true },
+    { type: 'date', id: 'when', label: 'When?', optional: true },
+  ],
+})
+const BLOCKS = blocksData(blocksRaw())
+
+describe('block answers', () => {
+  it('reads_back_block_answer', () => {
+    const sent = {
+      values: {
+        keep: 'a',
+        more: true,
+        epochs: 12,
+        tags: ['x', 'y'],
+        checkpoints: { s1000: { choice: 'Keep', note: 'best' } },
+        when: '2026-12-24',
+      },
+      note: 'Thanks',
+    }
+    const back = readAnswer('blocks', BLOCKS, sent, 2, 'Title', 7)!
+    // Values as staged inputs; a shown input with a default that the answer left blank is staged
+    // cleared, so its default doesn't come back.
+    expect(back.inputs).toEqual({
+      'i:keep': 'a',
+      'i:more': true,
+      'i:epochs': 12,
+      'i:tags': ['x', 'y'],
+      'i:budget': null,
+      'i:checkpoints': { s1000: { choice: 'Keep', note: 'best' } },
+      'i:when': '2026-12-24',
+    })
+    expect([back.other, back.notes, back.version, back.created]).toEqual([{}, { page: 'Thanks' }, 2, 7])
+    expect(back.outline).toEqual(fresh(BLOCKS, 2).outline)
+    // Read back, it builds the answer it came from.
+    expect(payloadOf('blocks', BLOCKS, back)).toEqual(sent)
+
+    // Other text goes to `other`; a hidden input's default stays unstaged (it is never sent).
+    const other = readAnswer('blocks', BLOCKS, { values: { more: false, budget: 100 }, other: { keep: 'Neither' } }, 1)!
+    expect(other.inputs).toEqual({ 'i:more': false, 'i:budget': 100 })
+    expect(other.other).toEqual({ 'i:keep': 'Neither' })
+    expect(payloadOf('blocks', BLOCKS, other)).toEqual({ values: { more: false, budget: 100 }, other: { keep: 'Neither' } })
+
+    // Inputs and values this version doesn't take are left off; the rest still reads.
+    const stray = readAnswer('blocks', BLOCKS, { values: { keep: 'zzz', gone: 1, epochs: 'ten', more: true } }, 1)!
+    expect(stray.inputs).toEqual({ 'i:more': true, 'i:budget': null })
+    // Other text only on a choice that offers it.
+    expect(readAnswer('blocks', BLOCKS, { values: { more: false }, other: { why: 'x' } }, 1)!.other).toEqual({})
+    // A page note on a page that takes none has no box to show it in.
+    const noNote = blocksData({ ...blocksRaw(), allowNote: false })
+    expect(readAnswer('blocks', noNote, { values: {}, note: 'Hi' }, 1)!.notes).toEqual({})
+    // Not a blocks answer: nothing to show.
+    for (const raw of [null, [], {}, { values: [] }, { values: {}, other: { keep: 1 } }, { values: {}, note: 3 }, { answers: {} }]) {
+      expect(readAnswer('blocks', BLOCKS, raw, 1), JSON.stringify(raw)).toBeUndefined()
+    }
+  })
+
+  it('same_as_block_answer', () => {
+    let s = fresh(BLOCKS, 1)
+    s = setInput(s, 'i:keep', 'b')
+    s = setInput(s, 'i:more', true)
+    s = clearInput(s, 'i:budget')
+    s = setInput(s, 'i:checkpoints', { s2000: { choice: 'Delete', note: ' later ' } })
+    s = setNote(s, 'page', 'Thanks')
+    const sent = payloadOf('blocks', BLOCKS, s)
+    // Defaults count as set (epochs 10), a cleared input is left out, row notes are sent trimmed.
+    expect(sent).toEqual({
+      values: { keep: 'b', more: true, epochs: 10, checkpoints: { s2000: { choice: 'Delete', note: 'later' } } },
+      note: 'Thanks',
+    })
+    expect(sameAsAnswer('blocks', BLOCKS, s, sent)).toBe(true)
+    expect(sameAsAnswer('blocks', BLOCKS, s, JSON.parse(JSON.stringify(sent)))).toBe(true)
+    // Numbers compare by value: 10.0 as stored is 10.
+    const stored = JSON.parse(
+      '{"note":"Thanks","values":{"checkpoints":{"s2000":{"choice":"Delete","note":"later"}},"epochs":10.0,"more":true,"keep":"b"}}',
+    )
+    expect(sameAsAnswer('blocks', BLOCKS, s, stored)).toBe(true)
+    expect(sameAsAnswer('blocks', BLOCKS, setInput(s, 'i:epochs', 10.0), sent)).toBe(true)
+    // Read back, the answer equals itself, a blank defaulted input included.
+    expect(sameAsAnswer('blocks', BLOCKS, readAnswer('blocks', BLOCKS, sent, 1)!, sent)).toBe(true)
+    // Any value that differs is a change: a value, the default given back, a hidden input shown.
+    expect(sameAsAnswer('blocks', BLOCKS, setInput(s, 'i:epochs', 11), sent)).toBe(false)
+    expect(sameAsAnswer('blocks', BLOCKS, setInput(s, 'i:budget', 100), sent)).toBe(false)
+    expect(sameAsAnswer('blocks', BLOCKS, setInput(s, 'i:more', false), sent)).toBe(false)
+    expect(sameAsAnswer('blocks', BLOCKS, setOther(s, 'i:keep', 'Both'), sent)).toBe(false)
+  })
+
+  it('block_prefill_applies_the_note_rule', () => {
+    const sent = {
+      values: { keep: 'a', more: false, checkpoints: { s1000: { choice: 'Keep', note: 'best' } } },
+      note: 'Thanks',
+    }
+    // An unchanged page: every value carries, the row note inside its rows value, and the page note.
+    const same = prefill('blocks', BLOCKS, { version: 1, data: sent }, BLOCKS, 2, 'Title', 7)!
+    expect(same.staged.inputs).toEqual({
+      'i:keep': 'a',
+      'i:more': false,
+      'i:budget': null,
+      'i:checkpoints': { s1000: { choice: 'Keep', note: 'best' } },
+    })
+    expect(same.staged.notes).toEqual({ page: 'Thanks' })
+    expect(same.marks).toEqual({})
+    expect([same.staged.version, same.staged.created]).toEqual([2, 7])
+    expect(same.staged.outline).toEqual(fresh(BLOCKS, 2).outline)
+
+    // The outline comes from the earlier version's data: a callout removed in version 2 clears
+    // the inputs that followed it there, and the note stays with the value that carried.
+    const noCallout = blocksRaw()
+    noCallout.blocks.splice(1, 1)
+    const v2 = blocksData(noCallout)
+    const cut = prefill('blocks', BLOCKS, { version: 1, data: sent }, v2, 2)!
+    expect(cut.staged.inputs).toEqual({ 'i:keep': 'a' })
+    expect(cut.staged.notes).toEqual({ page: 'Thanks' })
+    expect(cut.staged.outline).toEqual(fresh(v2, 2).outline)
+
+    // Nothing with a value carries (a changed choice, then the callout gone): the page note
+    // stays behind, even though a cleared input before them carried.
+    const budgetFirst = blocksRaw()
+    budgetFirst.blocks.unshift(budgetFirst.blocks.splice(5, 1)[0]!)
+    const v1b = blocksData(budgetFirst)
+    const kept = budgetFirst.blocks.filter((b) => b.id !== 'warn')
+    const v2b = blocksData({ blocks: kept.map((b) => (b.id === 'keep' ? { ...b, label: 'Which run stays?' } : b)) })
+    const none = prefill('blocks', v1b, { version: 1, data: sent }, v2b, 2)!
+    expect(none.staged.inputs).toEqual({ 'i:budget': null })
+    expect(none.staged.notes).toEqual({})
+    expect(none.marks).toEqual({ 'i:keep': 'changed' })
+  })
+
+  it('block_answer_lines', () => {
+    const sent = {
+      values: {
+        gone: 'v',
+        when: '2026-12-24',
+        keep: 'a',
+        more: true,
+        epochs: 12,
+        tags: ['x', 'zz'],
+        checkpoints: { s2000: { choice: 'Delete' }, s1000: { choice: 'Keep', note: 'best' } },
+        why: 'Because\nit is',
+      },
+      note: 'Thanks',
+    }
+    // Label first, option names, Yes or No, a line per row with its note, an unknown input by its id, the note last.
+    expect(answerLines('blocks', BLOCKS, sent)).toEqual([
+      'Which run do we keep?: Run A',
+      'Train it further?: Yes',
+      'Extra epochs: 12 epochs',
+      'Tags: X, zz',
+      'Checkpoints, s1000: Keep · best',
+      'Checkpoints, s2000: Delete',
+      'Why?: Because it is',
+      'When?: 2026-12-24',
+      'gone: v',
+      'Note: Thanks',
+    ])
+    // Other text, and No.
+    expect(answerLines('blocks', BLOCKS, { values: { more: false }, other: { keep: 'Neither' } })).toEqual([
+      'Which run do we keep?: Other, "Neither"',
+      'Train it further?: No',
+    ])
+    // With no version data, every input and option is named by its id.
+    expect(answerLines('blocks', undefined, { values: { keep: 'a', more: true, checkpoints: { s1: { choice: 'Keep' } } } })).toEqual([
+      'keep: a',
+      'more: Yes',
+      'checkpoints, s1: Keep',
+    ])
+    // Data that isn't a blocks answer has no lines.
+    expect(answerLines('blocks', BLOCKS, { answers: {} })).toEqual([])
   })
 })

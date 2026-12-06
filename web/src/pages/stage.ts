@@ -2,6 +2,7 @@
 // leaving the one it was given unchanged.
 
 import type { Staged } from '../answer/types'
+import type { BlockValue } from './shapes'
 
 /** The note and verdict key for the page as a whole. */
 export const PAGE = 'page'
@@ -55,4 +56,14 @@ export function setDraftText(s: Staged, key: string, text: string, agentText: st
 /** Drops the edit: the draft is the agent's text again. */
 export function resetDraft(s: Staged, key: string): Staged {
   return { ...s, drafts: without(s.drafts, key) }
+}
+
+/** Stages a block input's value; for a choice, drops any Other answer. */
+export function setInput(s: Staged, key: string, value: BlockValue): Staged {
+  return { ...s, inputs: { ...s.inputs, [key]: value }, other: without(s.other, key) }
+}
+
+/** Leaves a block input blank: staged as `null`, so its default doesn't come back. */
+export function clearInput(s: Staged, key: string): Staged {
+  return setInput(s, key, null)
 }

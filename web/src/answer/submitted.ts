@@ -2,12 +2,15 @@
 // the form, the form state it stands for, how it starts a new version, and
 // the lines that say what it sent.
 
-import type { DecisionsData, DraftData, OptionsData, QuestionState } from '../pages/shapes'
-import { PAGE, askKey, draftKey, questionKey } from '../pages/stage'
+import { isBlank, visibleInputs } from '../blocks/showIf'
+import { checkValue } from '../blocks/validate'
+import { blockInputs } from '../blocks/values'
+import type { BlockInput, BlockValue, BlocksData, DecisionsData, DraftData, OptionsData, QuestionState } from '../pages/shapes'
+import { PAGE, askKey, draftKey, inputKey, questionKey } from '../pages/stage'
 import type { AnswerView, PageType } from '../types'
 import { type Carried, carryOver } from './carry'
 import { buildAnswer } from './payloads'
-import { fresh, sortedJson } from './staged'
+import { fresh, isBlockValue, sortedJson } from './staged'
 import type { PageData, Staged } from './types'
 
 /** What picking your answer out of a page's answers needs to know of each. */
@@ -62,6 +65,8 @@ interface Sent {
   verdict?: string
   /** Draft id to review. */
   drafts: Record<string, { verdict: string; edited: boolean; text?: string; note?: string }>
+  /** A blocks page's input id to value, as sent (each still to be checked against its input). */
+  values: Record<string, unknown>
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
@@ -82,7 +87,7 @@ function readPicks(o: Record<string, unknown>, required: boolean): Pick<Sent, 'a
 /** `raw` as an answer payload of `type`, or undefined when it isn't one. */
 function readSent(type: PageType, raw: unknown): Sent | undefined {
   if (!isObject(raw)) return undefined
-  const none: Sent = { answers: {}, other: {}, decisions: {}, drafts: {} }
+  const none: Sent = { answers: {}, other: {}, decisions: {}, drafts: {}, values: {} }
   switch (type) {
     case 'options': {
       const picks = readPicks(raw, true)
@@ -116,9 +121,47 @@ function readSent(type: PageType, raw: unknown): Sent | undefined {
       }
       return { ...none, ...picks, drafts }
     }
+    case 'blocks': {
+      if (!isObject(raw.values) || !optional(raw.other, isStrings) || !optional(raw.note, isString)) return undefined
+      const other = (raw.other as Record<string, string> | undefined) ?? {}
+      return { ...none, values: raw.values, other, note: raw.note as string | undefined }
+    }
     default:
       return undefined
   }
+}
+
+const hasDefault = (input: BlockInput) =>
+  (input.type === 'number' || input.type === 'date' || input.type === 'toggle') && input.default !== undefined
+
+/**
+ * A blocks answer `sent` as staged inputs and Other text on `s`, for a page
+ * with `data`: values its inputs take, and Other text where a choice offers
+ * it. A shown input with a default that the answer has no key for was left
+ * blank, so it is staged cleared (`null`) and its default stays away.
+ */
+function readBlocks(s: Staged, data: BlocksData, sent: Sent): void {
+  const inputs: Record<string, BlockValue> = {}
+  const values: Record<string, BlockValue> = {}
+  const other: Record<string, string> = {}
+  for (const input of blockInputs(data.blocks)) {
+    const key = inputKey(input.id)
+    if (input.type === 'choice' && input.other && Object.hasOwn(sent.other, input.id)) {
+      s.other[key] = other[input.id] = sent.other[input.id] ?? ''
+      continue
+    }
+    const value = Object.hasOwn(sent.values, input.id) ? sent.values[input.id] : undefined
+    if (isBlockValue(value) && !isBlank(value) && checkValue(input, value) === undefined) inputs[key] = values[input.id] = value
+  }
+  // What was shown when it was sent, worked out from the answer as the service does.
+  const shown = visibleInputs(data.blocks, values, other)
+  for (const input of blockInputs(data.blocks)) {
+    const key = inputKey(input.id)
+    if (shown.has(input.id) && hasDefault(input) && !Object.hasOwn(sent.values, input.id) && !Object.hasOwn(inputs, key)) {
+      inputs[key] = null
+    }
+  }
+  s.inputs = inputs
 }
 
 /**
@@ -145,9 +188,12 @@ export function readAnswer(
     if (q.other && Object.hasOwn(sent.other, q.id)) s.other[key] = sent.other[q.id] ?? ''
     else if (value !== undefined && q.options.some((o) => o.id === value)) s.values[key] = value
   }
-  if (sent.note !== undefined && (type === 'plan' || (type === 'options' && (data as OptionsData).allowNote))) {
-    s.notes[PAGE] = sent.note
-  }
+  const takesNote =
+    type === 'plan' ||
+    (type === 'options' && (data as OptionsData).allowNote) ||
+    (type === 'blocks' && (data as BlocksData).allowNote)
+  if (sent.note !== undefined && takesNote) s.notes[PAGE] = sent.note
+  if (type === 'blocks' && 'blocks' in data) readBlocks(s, data, sent)
   if (sent.verdict !== undefined) s.verdicts[PAGE] = sent.verdict
   if (type === 'decisions') {
     for (const a of (data as DecisionsData).asks) {
@@ -176,7 +222,9 @@ export function readAnswer(
  * `created`: read back, then carried over, so only picks on unchanged items
  * that still offer them carry. Notes are stricter than for unsent work: an
  * item's note carries only while the item is unchanged, and the page note
- * only when some pick carried. Undefined when the answer can't be read.
+ * only when some pick carried (on a blocks page, a value or Other text; an
+ * input left blank is no pick, and row notes travel inside their `rows`
+ * value). Undefined when the answer can't be read.
  */
 export function prefill(
   type: PageType,
@@ -191,7 +239,9 @@ export function prefill(
   if (!read) return undefined
   const carried = carryOver(read, toData, toVersion, title)
   const { staged, marks } = carried
-  const picked = [staged.values, staged.other, staged.verdicts].some((m) => Object.keys(m).length > 0)
+  const picked =
+    [staged.values, staged.other, staged.verdicts].some((m) => Object.keys(m).length > 0) ||
+    Object.values(staged.inputs ?? {}).some((v) => !isBlank(v))
   const notes: Record<string, string> = {}
   for (const [key, text] of Object.entries(staged.notes)) {
     const keep = key === PAGE ? picked : Object.hasOwn(staged.prints, key) && marks[key] === undefined
@@ -203,7 +253,9 @@ export function prefill(
 /**
  * Whether `work` would send exactly your answer's payload `answerData`:
  * its built payload and the answer are equal as JSON with sorted keys.
- * Work that can't be sent is never the same.
+ * Work that can't be sent is never the same. A blocks page's payload reads
+ * values with defaults applied (`blockAnswerMaps`), and numbers compare by
+ * value: `10.0` as stored reads as `10`.
  */
 export function sameAsAnswer(type: PageType, data: PageData, work: Staged, answerData: unknown): boolean {
   const built = buildAnswer(type, data, work)
@@ -243,9 +295,45 @@ function questionLines(data: PageData | undefined, sent: Sent): string[] {
 const withNote = (line: string, note: string | undefined) => (note === undefined ? line : `${line} · ${note}`)
 
 /**
+ * The lines for one block value: `label: value`, with option ids by their
+ * names in `input` (when known), a number with its unit, Yes or No, and a
+ * line per row picked, with its note.
+ */
+function valueLines(label: string, input: BlockInput | undefined, value: unknown): string[] {
+  const name = (id: unknown) => {
+    const options = input?.type === 'choice' || input?.type === 'multi' ? input.options : []
+    return options.find((o) => o.id === id)?.name ?? String(id)
+  }
+  if (typeof value === 'boolean') return [`${label}: ${value ? 'Yes' : 'No'}`]
+  if (typeof value === 'number') return [`${label}: ${value}${input?.type === 'number' && input.unit ? ` ${input.unit}` : ''}`]
+  if (typeof value === 'string') return [`${label}: ${name(value)}`]
+  if (Array.isArray(value)) return [`${label}: ${value.map(name).join(', ')}`]
+  if (!isObject(value)) return []
+  const rows = input?.type === 'rows' ? input.rows.map((r) => r.id) : []
+  return inOrder(Object.keys(value), rows).flatMap((row) => {
+    const pick = value[row]
+    if (!isObject(pick) || !isString(pick.choice)) return []
+    return [withNote(`${label}, ${row}: ${pick.choice}`, isString(pick.note) ? pick.note : undefined)]
+  })
+}
+
+/** The lines of a blocks answer, in the reading order of `data`'s inputs; inputs it lacks after them, by id. */
+function blockLines(data: PageData | undefined, sent: Sent): string[] {
+  const inputs = data && 'blocks' in data ? blockInputs(data.blocks) : []
+  const ids = [...new Set([...Object.keys(sent.values), ...Object.keys(sent.other)])]
+  return inOrder(ids, inputs.map((i) => i.id)).flatMap((id) => {
+    const input = inputs.find((i) => i.id === id)
+    const label = input?.label ?? id
+    if (Object.hasOwn(sent.other, id)) return [`${label}: Other, "${sent.other[id]}"`]
+    return valueLines(label, input, sent.values[id])
+  })
+}
+
+/**
  * What your answer's payload `answerData` sent, one plain-text line per
  * item, named from `data`, the version on screen: question picks, decisions,
- * a plan's verdict, each draft's verdict, and the page note last. An item
+ * a plan's verdict, each draft's verdict, a block page's values (label
+ * first; a line per row picked), and the page note last. An item
  * that version lacks, or every item when there is no version data, is named
  * by its id. Text written over several lines is joined with spaces, and
  * each line is at most 200 characters as seen. No lines for data
@@ -254,7 +342,7 @@ const withNote = (line: string, note: string | undefined) => (note === undefined
 export function answerLines(type: PageType, data: PageData | undefined, answerData: unknown): string[] {
   const sent = readSent(type, answerData)
   if (!sent) return []
-  const lines = questionLines(data, sent)
+  const lines = type === 'blocks' ? blockLines(data, sent) : questionLines(data, sent)
   if (type === 'decisions') {
     const asks = data && 'asks' in data ? data.asks : []
     for (const id of inOrder(Object.keys(sent.decisions), asks.map((a) => a.id))) {
