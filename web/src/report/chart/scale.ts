@@ -21,11 +21,13 @@ export function logScale(d0: number, d1: number, r0: number, r1: number): (v: nu
 }
 
 /** Decimal digits a step needs: 0.25 → 2, 0.5 → 1, 1000 → 0. */
-function decimalsOf(step: number): number {
+function decimalsOf(step: number, unitPower = 0): number {
   if (!Number.isFinite(step) || step === 0) return 0
   const [mantissa = '', exponent = '0'] = Math.abs(step).toExponential().split('e')
   const fraction = mantissa.split('.')[1]?.length ?? 0
-  return Math.min(100, Math.max(0, fraction - Number(exponent)))
+  // Counted from the digits, not by dividing, so a step in thousands or
+  // millions carries no floating-point dust.
+  return Math.min(100, Math.max(0, fraction - Number(exponent) + unitPower))
 }
 
 /** `n` rounded to `decimals` places, without floating-point dust or -0. */
@@ -86,7 +88,9 @@ export function logTicks(lo: number, hi: number): number[] {
   const ticks: number[] = []
   let e = from
   for (; e < to; e += every) for (const lead of leads) ticks.push(Number(`${lead}e${e}`))
-  ticks.push(Number(`1e${e}`))
+  // The last decade may overshoot `hi` when decades are skipped; never past
+  // the largest finite power.
+  ticks.push(Number(`1e${Math.min(e, 308)}`))
   return ticks
 }
 
@@ -100,8 +104,9 @@ export function formatTick(value: number, step: number, locale?: string): string
   const v = tidy(value, decimals)
   if (Math.abs(v) >= 10_000) {
     // Compact units are thousands; the decimals are what the step needs in those units.
-    const unit = 10 ** (3 * Math.floor(Math.log10(Math.abs(v)) / 3))
-    const digits = decimalsOf(step / unit)
+    // Trillions are the largest compact unit.
+    const unitPower = Math.min(12, 3 * Math.floor(Math.log10(Math.abs(v)) / 3))
+    const digits = decimalsOf(step, unitPower)
     const compact = new Intl.NumberFormat(locale, {
       notation: 'compact',
       minimumFractionDigits: digits,

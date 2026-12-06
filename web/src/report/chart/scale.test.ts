@@ -68,6 +68,7 @@ describe('chart scales', () => {
     expect(wide[0]).toBe(1e-300)
     expect(wide[wide.length - 1]).toBeGreaterThanOrEqual(1e300)
     expect(logTicks(1, 1e10)).toHaveLength(11)
+    expect(logTicks(1, 1e305).every(Number.isFinite)).toBe(true)
     const thirteen = logTicks(1, 1e13)
     expect(thirteen).toEqual([1, 1e2, 1e4, 1e6, 1e8, 1e10, 1e12, 1e14])
   })
@@ -101,6 +102,8 @@ describe('chart scales', () => {
     // Every compact label on an axis keeps the step's decimals.
     expect(formatTick(10000, 500, 'en-US')).toBe('10.0K')
     expect(formatTick(2_500_000, 500_000, 'en-US')).toBe('2.5M')
+    expect(formatTick(1e6 + 2e-5, 2e-5, 'en-US')).toBe('1.00000000002M')
+    expect(formatTick(2e15, 1e15, 'en-US')).toBe('2000T')
     expect(formatTick(-12000, 2000, 'en-US')).toBe('-12K')
     // Below 10,000, plain with grouping.
     expect(formatTick(5000, 1000, 'en-US')).toBe('5,000')
