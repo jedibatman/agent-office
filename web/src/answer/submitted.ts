@@ -6,7 +6,8 @@ import type { DecisionsData, DraftData, OptionsData, QuestionState } from '../pa
 import { PAGE, askKey, draftKey, questionKey } from '../pages/stage'
 import type { AnswerView, PageType } from '../types'
 import { type Carried, carryOver } from './carry'
-import { fresh } from './staged'
+import { buildAnswer } from './payloads'
+import { fresh, sortedJson } from './staged'
 import type { PageData, Staged } from './types'
 
 /** What picking your answer out of a page's answers needs to know of each. */
@@ -197,4 +198,79 @@ export function prefill(
     if (keep) notes[key] = text
   }
   return { ...carried, staged: { ...staged, notes } }
+}
+
+/**
+ * Whether `work` would send exactly your answer's payload `answerData`:
+ * its built payload and the answer are equal as JSON with sorted keys.
+ * Work that can't be sent is never the same.
+ */
+export function sameAsAnswer(type: PageType, data: PageData, work: Staged, answerData: unknown): boolean {
+  const built = buildAnswer(type, data, work)
+  return built.ok && sortedJson(built.payload) === sortedJson(answerData)
+}
+
+/** The longest summary line, in characters. */
+const MAX_LINE = 200
+
+/** `line` cut to `MAX_LINE` characters with an ellipsis, never inside a character. */
+function cut(line: string): string {
+  const chars = Array.from(line)
+  return chars.length > MAX_LINE ? `${chars.slice(0, MAX_LINE - 1).join('')}…` : line
+}
+
+/** `ids` in the order of `known`; ids it lacks after them, as they were. */
+function inOrder(ids: string[], known: string[]): string[] {
+  const at = (id: string) => (known.includes(id) ? known.indexOf(id) : known.length)
+  return [...ids].sort((a, b) => at(a) - at(b))
+}
+
+/** A line per question picked: its title and option name, or its Other text. */
+function questionLines(data: PageData, sent: Sent): string[] {
+  const questions = 'questions' in data ? data.questions : []
+  const ids = [...new Set([...Object.keys(sent.answers), ...Object.keys(sent.other)])]
+  return inOrder(ids, questions.map((q) => q.id)).map((id) => {
+    const q = questions.find((x) => x.id === id)
+    const title = q?.title ?? id
+    if (Object.hasOwn(sent.other, id)) return `${title}: Other, "${sent.other[id]}"`
+    const option = sent.answers[id] ?? ''
+    return `${title}: ${q?.options.find((o) => o.id === option)?.name ?? option}`
+  })
+}
+
+const withNote = (line: string, note: string | undefined) => (note === undefined ? line : `${line} · ${note}`)
+
+/**
+ * What your answer's payload `answerData` sent, one plain-text line per
+ * item, named from `data`, the version on screen: question picks, decisions,
+ * a plan's verdict, each draft's verdict, and the page note last. An item
+ * that version lacks is named by its id. Each line is at most 200
+ * characters. No lines for data that isn't an answer of `type`.
+ */
+export function answerLines(type: PageType, data: PageData, answerData: unknown): string[] {
+  const sent = readSent(type, answerData)
+  if (!sent) return []
+  const lines = questionLines(data, sent)
+  if (type === 'decisions') {
+    const asks = 'asks' in data ? data.asks : []
+    for (const id of inOrder(Object.keys(sent.decisions), asks.map((a) => a.id))) {
+      const d = sent.decisions[id]!
+      lines.push(withNote(`${asks.find((a) => a.id === id)?.name ?? id}: ${d.choice}`, d.note))
+    }
+  }
+  if (sent.verdict !== undefined) {
+    lines.push(`Verdict: ${sent.verdict === 'approve' ? 'Approve Plan' : 'Request Changes'}`)
+  }
+  if (type === 'draft') {
+    const drafts = 'drafts' in data ? data.drafts : []
+    for (const id of inOrder(Object.keys(sent.drafts), drafts.map((d) => d.id))) {
+      const r = sent.drafts[id]!
+      const name = drafts.find((d) => d.id === id)?.name ?? id
+      if (r.verdict === 'approve') lines.push(`${name}: Approve${r.edited ? ', edited' : ''}`)
+      else if (r.verdict === 'change') lines.push(withNote(`${name}: Change`, r.note))
+      else lines.push(`${name}: Skip`)
+    }
+  }
+  if (sent.note !== undefined) lines.push(`Note: ${sent.note}`)
+  return lines.map(cut)
 }

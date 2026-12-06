@@ -4,7 +4,7 @@ import { pick, pickOther, setDraftText, setNote, setOther, setVerdict } from '..
 import type { AnswerView } from '../types'
 import { buildAnswer } from './payloads'
 import { fresh } from './staged'
-import { earlierAnswer, isLocked, prefill, readAnswer, yourAnswer } from './submitted'
+import { answerLines, earlierAnswer, isLocked, prefill, readAnswer, sameAsAnswer, yourAnswer } from './submitted'
 import type { PageData, Staged } from './types'
 
 const q = (id: string, title: string, options: string[], extra: Record<string, unknown> = {}) => ({
@@ -289,5 +289,84 @@ describe('starting a new version from your answer', () => {
     expect(prefill('options', o1, { version: 1, data: { text: 'A message' } }, o1, 2)).toBeUndefined()
     expect(prefill('options', o1, { version: 1, data: null }, o1, 2)).toBeUndefined()
     expect(prefill('checks', o1, { version: 1, data: { answers: {} } }, o1, 2)).toBeUndefined()
+  })
+})
+
+describe('comparing and summarising an answer', () => {
+  it('same_as_answer_compares_payloads', () => {
+    const staged = setNote(pick(pick(fresh(OPTIONS, 1), 'q:db', 'my'), 'q:host', 'aws'), 'page', 'Thanks')
+    const sent = payloadOf('options', OPTIONS, staged)
+    expect(sameAsAnswer('options', OPTIONS, staged, sent)).toBe(true)
+    // Key order and a stored copy's round trip through JSON make no difference.
+    expect(sameAsAnswer('options', OPTIONS, staged, { note: 'Thanks', answers: { host: 'aws', db: 'my' } })).toBe(true)
+    expect(sameAsAnswer('options', OPTIONS, staged, JSON.parse(JSON.stringify(sent)))).toBe(true)
+    // What the payload trims or leaves out is no change: blank space round a note, an unsent note box.
+    expect(sameAsAnswer('options', OPTIONS, setNote(staged, 'page', ' Thanks  '), sent)).toBe(true)
+    // Any change to what would be sent is.
+    expect(sameAsAnswer('options', OPTIONS, pick(staged, 'q:db', 'pg'), sent)).toBe(false)
+    expect(sameAsAnswer('options', OPTIONS, setNote(staged, 'page', 'Thank you'), sent)).toBe(false)
+    expect(sameAsAnswer('options', OPTIONS, pickOther(staged, 'q:cache'), sent)).toBe(false)
+    // Work that can't be sent never equals an answer.
+    expect(sameAsAnswer('options', OPTIONS, fresh(OPTIONS, 1), { answers: {} })).toBe(false)
+    // Read back, an answer equals itself, for every type.
+    const plan = setVerdict(pick(fresh(PLAN, 1), 'q:gate', 'app'), 'page', 'approve')
+    const planSent = payloadOf('plan', PLAN, plan)
+    expect(sameAsAnswer('plan', PLAN, readAnswer('plan', PLAN, planSent, 1)!, planSent)).toBe(true)
+    expect(sameAsAnswer('plan', PLAN, setVerdict(plan, 'page', 'changes'), planSent)).toBe(false)
+  })
+
+  it('answer_lines_name_items_and_cut_long_text', () => {
+    // Options: question and option names from the version shown, Other text, then the note.
+    expect(answerLines('options', OPTIONS, { answers: { db: 'my' }, other: { host: 'eu' }, note: 'Thanks' })).toEqual([
+      'Database: MY',
+      'Host: Other, "eu"',
+      'Note: Thanks',
+    ])
+    // An item or option the version shown doesn't have is named by its id, after the ones it has.
+    expect(answerLines('options', OPTIONS, { answers: { gone: 'a', cache: 'lite', db: 'pg' } })).toEqual([
+      'Database: PG',
+      'Cache: lite',
+      'gone: a',
+    ])
+    // Decisions, with a note when there is one.
+    const decided = { decisions: { y: { choice: 'Go', note: 'Now' }, x: { choice: 'Reject' } } }
+    expect(answerLines('decisions', DECISIONS, decided)).toEqual(['Delete X: Reject', 'Post Y: Go · Now'])
+    // Plan: questions, the verdict, then the note.
+    expect(answerLines('plan', PLAN, { answers: { gate: 'app' }, verdict: 'approve' })).toEqual(['Gate: APP', 'Verdict: Approve Plan'])
+    expect(answerLines('plan', PLAN, { answers: {}, other: { gate: 'Both' }, verdict: 'changes', note: 'Split it' })).toEqual([
+      'Gate: Other, "Both"',
+      'Verdict: Request Changes',
+      'Note: Split it',
+    ])
+    // Draft: questions, then each draft's verdict.
+    const reviewed = {
+      answers: { mode: 'ready' },
+      drafts: {
+        pr: { verdict: 'approve', edited: true, text: 'Mine' },
+        sl: { verdict: 'change', edited: false, note: 'Shorter' },
+        fx: { verdict: 'skip', edited: false },
+        old: { verdict: 'approve', edited: false },
+      },
+    }
+    expect(answerLines('draft', DRAFT, reviewed)).toEqual([
+      'Mode: READY',
+      'PR Text: Approve, edited',
+      'Slack Text: Change · Shorter',
+      'Fixed: Skip',
+      'old: Approve',
+    ])
+
+    // Each line is cut to 200 characters with an ellipsis, never splitting a character.
+    const long = 'é'.repeat(100) + '😀'.repeat(150)
+    const [cut] = answerLines('options', OPTIONS, { answers: {}, note: long })
+    expect(Array.from(cut!)).toHaveLength(200)
+    expect(cut!.endsWith('😀…')).toBe(true)
+    expect(answerLines('options', OPTIONS, { answers: {}, note: 'x'.repeat(194) })[0]).toHaveLength(200)
+    // Text stays as written: never read as markup.
+    expect(answerLines('options', OPTIONS, { answers: {}, other: { host: '<b>*hi*</b>' } })).toEqual(['Host: Other, "<b>*hi*</b>"'])
+
+    // Data that isn't an answer of the type has no lines.
+    expect(answerLines('options', OPTIONS, { text: 'A message' })).toEqual([])
+    expect(answerLines('report', OPTIONS, { answers: {} })).toEqual([])
   })
 })
