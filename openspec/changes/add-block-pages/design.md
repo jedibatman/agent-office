@@ -1,0 +1,238 @@
+# Design: Add Block Pages
+
+## Context
+
+See `proposal.md` for why. Sources: the owner's answers on the design page `open-ended-pages` (version 1, 12/6/2026; D1), the owner's note on approving `add-report-charts` (its design D1), `DESIGN.md`, the main specs in `openspec/specs/` (`page-store`, `answers`, `browser-ui`, `visual-identity`), `crates/ao-core/src/shapes.rs`, the CSP in `crates/agent-office/src/service/shell.rs`, the report sanitiser in `web/src/report/`, and two independent read-only investigations run before the question was put to the owner (D1). The clean-room rule holds: nothing here comes from It's code. The behaviour reference `docs/reference/it-browser-and-security.md` was read only to understand the sandboxed-frame approach the owner did not pick.
+
+**Shape of the change.** A new page type, `blocks`, whose version data is an ordered tree of blocks from a fixed catalogue. The service checks the tree at publish and checks each answer against it, including which inputs are visible. The UI draws every block with its own Vue components. No CSP, sanitiser, route, event or dependency change; one migration widens the page type check.
+
+**Names.** A **block** is one entry in `blocks`. An **input** is a block whose value goes into the answer (`choice`, `multi`, `field`, `number`, `date`, `toggle`, `rows`); every other block is **content**. **Visible** means a block's own `showIf` holds and every group around it is visible. The **catalogue** is the set of block types this change defines; later changes add to it.
+
+## Goals / Non-Goals
+
+**Goals:**
+- An agent publishes one page that mixes text, tables and typed inputs, and gets back one answer holding every value, keyed by input id.
+- Inputs cover what fixed types can't: several picks, free text per field, numbers (box or slider), dates, yes or no, a pick per table row, and fields that appear only when an earlier answer calls for them.
+- The service refuses a malformed page or answer with `InvalidData` naming the path, as for every other type, so an agent can fix and republish without looking at the page.
+- Block pages behave like options pages everywhere else: state, result, close, carry-over, stale refusal, Submit waiting for the current version, unattended requests, previews, deletion, messages.
+- The catalogue can grow block by block in later changes without touching the answer shape or the security model.
+
+**Non-Goals:**
+- Layout beyond groups (columns, tabs), charts as blocks, stats, diagrams and sketches, values computed from inputs, blocks fed from live state. These are the next changes in the Open-Ended Pages group (D12).
+- Agent-written HTML, CSS or JavaScript of any kind (the owner picked Building Blocks over both; D1).
+- Replacing options, decisions, plan or draft pages. They keep their own shapes and approval meanings (D11).
+- Answers that stream to the agent while the owner types. A Submit is still the only answer.
+- Images. `img-src 'self'` stays; an image block would need the service to store and serve agent images, a later decision.
+
+**Anti-goals** (failures even if the feature works):
+- A Submit that answers something the owner couldn't see. Hidden inputs are never answered; required inputs inside a folded group are called out before Submit (D6).
+- A page that can pass for agent-office's own controls or for another page. Agents choose no colours, sizes or positions; every string is text or Markdown through the existing renderer.
+- An answer the agent has to guess how to read. One shape, every value typed by its input.
+- A catalogue that grows a new answer shape per block. New inputs add a value type to `values`, nothing else.
+
+## Approaches
+
+Put to the owner on `open-ended-pages` (D1), after two independent read-only investigations.
+
+| Approach | What agents write | Security cost | Trade-off |
+|---|---|---|---|
+| **Building Blocks** (picked) | JSON blocks from a catalogue our UI draws | None: no CSP or sanitiser change | Checked at publish with fixable paths; still a vocabulary, so something new needs a new block |
+| Richer Agent HTML | Report HTML with our class names, sanitised SVG, agent CSS limited to safe properties in a clipped box, input tags turned into controls | A CSS parser and property allow-list; a clipped wrapper (shadow DOM scopes selectors, not layout, so `position: fixed` could cover the app); SVG sanitising; the service would dig inputs out of HTML | Freer look, but defects show on screen rather than at publish |
+| Sandboxed Agent Code | A whole HTML, CSS and JavaScript page in a sandboxed frame served from a second local address, sending values to our Submit through a checked message channel | One added `frame-src` rule, a second listener with its own tokens; what the owner types in the frame can leave the machine (a frame can navigate itself) | Anything goes, at the largest build and test cost |
+
+Both investigators ranked Building Blocks safest; they differed on whether agent JavaScript is possible under the current CSP (it is, from a second origin, with the costs above). `srcdoc` and `blob:` frames were ruled out: they inherit the page's CSP and `srcdoc` is a Trusted Types sink.
+
+## Decisions
+
+### D1. Owner Choices (12/6/2026)
+
+Asked on the options page `open-ended-pages`, version 1:
+
+| Question | Pick | Recommended |
+|---|---|---|
+| How should agents build pages? | Building Blocks | Building Blocks |
+| What should agents be able to build first? | Richer Inputs | None (left to the owner) |
+
+The other first-slice choices offered were Mixed Pages, Visual Mock-Ups and Interactive Tools; they order the later changes (D12).
+
+### D2. The Page Type and Its Data
+
+- `--type blocks`. Version data: the common fields (`summary`, `item`, `expires`, `submitLabel`), `blocks` (required, 1 or more), and `allowNote` (default `true`, as on options pages).
+- **A block** is an object with `type` (required) and that type's fields; unknown fields are refused, as everywhere. Every block may carry `id` and `showIf` (D4). Inputs require `id`.
+- **Ids.** 1–64 characters of `a-z`, `0-9`, `-` and `_`. Block ids are unique across the whole page, groups included. Option ids are unique within their input; row ids within their `rows` block.
+- **Content blocks:**
+  - `text`: `body` (light Markdown).
+  - `callout`: `tone` (`info`, `warning` or `risk`), `body` (light Markdown). `DESIGN.md` gives each tone its colours; `warning` must not reuse the amber that means "waiting on you".
+  - `table`: `columns` (1–20 strings), `rows` (0–500 arrays, each as long as `columns`, cells strings, finite numbers or `null`), `caption` (optional). Cells are plain text; numbers are right-aligned and formatted by the UI.
+  - `group`: `title`, `blocks` (1 or more), `folded` (default `false`: starts open). Groups nest at most 3 deep.
+- **Inputs.** Every input has `id`, `label` (1–200 characters), `help` (optional light Markdown) and `optional` (default `false`). Then:
+  - `choice`: `options` (1–50, the options page's option shape: `id`, `name`, `summary`, `pros`, `cons`, `cost`, `recommended`), `other` (default `false`; free text instead of a listed option). Value: an option id. Other text goes in the answer's `other` map instead.
+  - `multi`: `options` as above, `min` (default 1), `max` (default the option count); `optional` only means the key may be absent. Value: an array of distinct option ids.
+  - `field`: `multiline` (default `false`), `maxLength` (1–4,000, default 4,000), `placeholder` (optional). Value: a string of 1 to `maxLength` characters.
+  - `number`: `min`, `max`, `step` (all optional; `step` above 0), `unit` (at most 24 characters), `control` (`box`, the default, or `slider`, which needs `min` and `max`), `default` (optional). Value: a number within `min` and `max` and on a step: `|(value − base) / step − round((value − base) / step)| ≤ 1e-9`, where `base` is `min`, or 0 without `min`.
+  - `date`: `min`, `max`, `default` (optional). Value: a real calendar date `YYYY-MM-DD` (so `2026-02-31` is refused) within bounds.
+  - `toggle`: `default` (optional boolean). Value: `true` or `false`. A required toggle with no default must be set before Submit; it never counts as `false` unseen.
+  - `rows`: `columns` (1–20 strings), `rows` (1–200 of `{"id", "cells"}`, cells as in `table`), `choices` (1–8 distinct strings, such as Keep and Drop), `note` (default `false`: a note box per row, independent of the page's `allowNote`). Value: an object keyed by row id, each `{"choice", "note"?}`; a note is 1–4,000 characters (a blank note is left out, as D3's blank rule says). When required, every row needs a choice; when `optional`, any subset (there is no per-row required flag).
+- **Numbers.** Every number on a block page (bounds, steps, defaults, values, table cells) is finite and within ±1e15. Both sides compare numbers by value as 64-bit floats, so `10` and `10.0` are equal, and so are `0` and `-0`.
+- **Publish checks beyond shape** (each `InvalidData` with its path): `min ≤ max` on `number` and `date`; on `multi`, `1 ≤ min ≤ max ≤` the option count; a `default` within bounds and, for `number`, on a step; a slider without `min` or `max`; duplicate option ids, row ids or `rows.choices`; a `default` on an input inside a `folded` group (D6); dates that aren't calendar dates. A page that publishes can always be answered.
+- **Defaults pre-fill; recommendations don't.** `number`, `date` and `toggle` start at their `default`, and that value is staged as if the owner set it (and counts for show-if). `choice` and `multi` never start picked; `recommended` options are marked, as on options pages, so a pick is always the owner's own.
+- **Limits.** At most 300 blocks and 100 inputs per page, counted across groups. The page's existing 512 KiB, depth 32 and 20,000-node limits still apply (one full 500 × 20 table uses about half the node limit); the 3-deep group rule keeps a page well inside depth 32.
+- **Text length** (`label`, `field` values, `maxLength`) counts Unicode code points on both sides: Rust `chars()`, TypeScript `[...text].length`.
+- **Errors** name the path through the tree: `blocks[3].blocks[0].options[2].id`, `blocks[5].showIf.input`, `blocks[1].max`.
+
+Example:
+
+```json
+{"summary": "Two runs finished. Pick what to keep and how to continue.",
+ "blocks": [
+  {"type": "table", "columns": ["Run", "Loss", "Hours"], "rows": [["a", 1.10, 3.5], ["b", 1.42, 2.0]]},
+  {"type": "choice", "id": "keep", "label": "Which run do we keep?",
+   "options": [{"id": "a", "name": "Run A", "recommended": true}, {"id": "b", "name": "Run B"}]},
+  {"type": "toggle", "id": "more", "label": "Train it further?", "default": false},
+  {"type": "number", "id": "epochs", "label": "Extra epochs", "control": "slider",
+   "min": 1, "max": 50, "step": 1, "default": 10, "showIf": {"input": "more", "equals": true}},
+  {"type": "rows", "id": "checkpoints", "label": "Checkpoints", "columns": ["Step", "Loss"],
+   "rows": [{"id": "s1000", "cells": [1000, 1.31]}, {"id": "s2000", "cells": [2000, 1.10]}],
+   "choices": ["Keep", "Delete"], "optional": true}]}
+```
+
+### D3. The Answer
+
+- `{"values": {inputId: value}, "other"?: {inputId: text}, "note"?: text}` on an `Answer`-kind submit. Answers stay within 32 KiB, as for every type.
+- **Blank is absent.** An input the owner left blank has no key. A blank value (`""`, `[]`, `{}`) is never sent and is refused at its key. So an optional `multi` is either absent or holds `min` to `max` picks; an optional `rows` is absent or holds at least one row.
+- **Checks, in order** (each failure is `InvalidData` naming the path):
+  1. The payload has this shape (`data`, `values`, `other`, `note`).
+  2. Every key in `values` and `other` is an input on the answered version: `values["x"]`. Other text is only for a `choice` with `other` on: `other["x"]`. A key in both maps fails at `other["x"]`.
+  3. Each value has its input's type and bounds, and Other text is 1–4,000 characters: `values["epochs"]`, `values["checkpoints"]["s1000"].choice`. Types come before visibility, so a badly typed value is named for what it is and never decides what else is shown.
+  4. Visibility is worked out from the submitted values (D4). A hidden input with a value or Other text fails at its key.
+  5. Every visible required input has a value (or, for a `choice` with `other`, Other text instead): `values["keep"]`.
+  6. `note` is present only when `allowNote` is on.
+- The agent gets the answer as today: `{"id", "page", "version", "kind": "answer", "data": {"values", "other"?, "note"?}, ...}`.
+
+### D4. Show-If
+
+- `showIf` is one condition on one input that comes **earlier** in the page, in reading order (a depth-first walk of the tree). Forms:
+  - `{"input": "more", "equals": true}`: the value equals a JSON literal (string, number or boolean).
+  - `{"input": "keep", "in": ["a", "b"]}`: the value is one of the listed literals.
+  - `{"input": "tags", "includes": "gpu"}`: a `multi` value contains the option id.
+  - `{"input": "notes", "answered": true}` (or `false`): the input has a value (Other text counts).
+- **Which forms fit which input** (anything else is refused at publish, at `blocks[i].showIf`; literals must fit the input: an existing option id, a calendar date, a number for a number input):
+
+  | Input | `equals`, `in` | `includes` | `answered` |
+  |---|---|---|---|
+  | `choice` | option id | No | Yes (Other text counts) |
+  | `multi` | No | option id | Yes |
+  | `field` | No | No | Yes |
+  | `number` | number | No | Yes |
+  | `date` | date | No | Yes |
+  | `toggle` | boolean | No | Yes |
+  | `rows` | No | No | Yes |
+
+- **Absent values.** When the input has no value (blank or hidden), `equals`, `in` and `includes` are false and `answered: false` is true. A `choice` answered with Other text has no option id, so `equals` and `in` are false, but it is answered: `answered: true` holds. Numbers compare as 64-bit floats (D2).
+- **Visibility.** A block is visible when every group around it is visible and its own condition holds. A condition on a hidden input sees no value. Because conditions only look back, one pass in reading order settles every block; no cycles are possible. Visibility is worked out from the values at the moment: in the browser from what is staged, in the service from the answer. It is not fixed per version.
+- **The UI and the service must agree.** Both implement the same rule from the same table of cases: `crates/ao-core/tests/fixtures/show_if_cases.json`, run by a Rust test and a Vitest test.
+- **The shared cases** cover at least: each form against each input type it fits; absent, blank and Other values (Other: `equals` false, `answered` true); `10` against `10.0` and `0` against `-0`; a condition on an input inside a hidden group; a default that triggers a condition.
+- **Hidden values in the browser.** A value staged for an input that becomes hidden stays staged in the browser (so showing it again restores it) but is never sent. A hidden input's default is not sent either.
+- Conditions are not combined with and/or in this change. A group with its own `showIf` gives an and; an or waits for a real need.
+
+### D5. State and Page Rules
+
+- Block pages take the question-page state: `status`, `result`, `closed`, `updated`. Publishing a new version clears `status`, `result` and `closed`, as it does for options pages.
+- `Answer`, `Message` and stale refusal follow the options-page rules. Unattended requests are allowed, with the skill's existing rule about outside writes.
+- **Waiting on You.** The Waiting on You query (`crates/ao-core/src/answers.rs`, today limited to options, decisions, plan and draft) and its requirement in `answers` include `blocks`, so a block page that waits on the owner is listed, counted and notified like any question page.
+- **Other views.** The page list's type label and icon (`web/src/icons/map.ts`), the finder, card previews and the answer list all learn the `blocks` type; `visual-identity` names its icon.
+- The answer list on the page shows a block-page answer as one line per value. When the answer is to the version on screen, a line reads label first (`Which run do we keep?: Run A`); for an older version the page doesn't hold that version's data, so lines use input and option ids. (`keep-submitted-answers` adds a route for earlier versions; if it lands first, use it for labels.)
+
+### D6. Drawing (Browser UI)
+
+- `web/src/blocks/`: `BlocksPage.vue` draws `blocks` in order through one component per block type; groups recurse. The `choice` card reuses the options page's option card. The other inputs are native controls (`input type="number"`, `"range"`, `"date"`, `"checkbox"` drawn as a switch, `textarea`), each with a visible label, `help` under it, and `aria-describedby`, `aria-required` and `aria-invalid` set.
+- A slider shows its value and unit beside it, and its `min` and `max` at the ends.
+- **Submit** follows the existing page pattern (browser-ui Staging and One Submit): it stays enabled, and pressing it with a visible required input unanswered or a value out of bounds sends nothing, names the first such input by label, and scrolls to it. A folded group holding unanswered required inputs shows how many in its header.
+- **No unseen defaults.** Inputs inside a `folded` group can't carry a `default` (refused at publish, D2), so every value a Submit sends was either set by the owner or shown on screen with its default.
+- **Values the UI rejects before sending** follow D3's bounds, with a message under the control; the service is still the judge.
+- **Previews** draw the same components inert: controls disabled, no listeners, as card previews do today.
+- **Look.** All styling is in `app.css` from `--ao-*` properties; no style attributes, no `:style`. Agents choose no colours or sizes. Callouts sit inside the page body with a style unlike the app's own banners (race, run, Submitted in another tab), so a callout can't pass for one.
+- **Element ids** are built by our code from a page-scoped prefix and the block's position, never from the agent's id alone, so no block id can clash with an id the app uses.
+
+### D7. Staging and Carry-Over
+
+- Staged work for a block page is a map of input id to value, plus Other text and the note, kept in the existing staged store and the outbox like other answers. Values are JSON (numbers, booleans, arrays, objects), so the staged store's reload check, which today keeps only string values, learns the block value types; otherwise a reload would drop them and break Staged Choices Kept Until Sent.
+- **Items for carry-over:** each input is an item keyed `i:<id>`, its fingerprint the input's own definition including `showIf`. Each content block is an item too, keyed `c:<id>` when it has an id and otherwise by its parent's key and its index among its parent's blocks (as plan sections are keyed by position). A `group` is fingerprinted by its own fields only (`title`, `folded`, `showIf`), never its children, so an edit inside a group marks only what changed.
+- **A changed context clears what follows it.** When a content block is new or changed, it is marked, and every staged value of an input that follows it in its own group (nested groups included) is cleared, so you answer again against what is on screen (browser-ui Carry-Over on a New Version). For a removed block, the inputs cleared are those that followed it in the old version and are still in the same group. Inputs before it, and in other groups, keep their values; a group's own change (title, folded, condition) clears nothing.
+- Otherwise a staged value carries to a new version when its input is there, unchanged, and the value is still valid for it; if not, it is cleared and the input is marked Changed. New inputs are marked New. A `rows` value carries whole or not at all. An input whose value was cleared, or that is new, starts at its `default` again.
+- Hidden staged values (D4) carry by the same rule.
+- If `keep-submitted-answers` lands first, block pages follow its rules (the submitted answer shown on the form, the read-only lock, Change Answer, the pre-fill of the next round), with D7's carry rule deciding what pre-fills. If this change lands first, that change extends to block pages. Either way the second to land covers both (see Overlap).
+
+### D8. Service
+
+- `PageType::Blocks` in `crates/ao-core/src/model.rs`; `BlocksData`, a `Block` enum tagged by `type`, the input shapes and `BlocksAnswer` in `shapes.rs`; `PageData::Blocks` with its checks; `check_answer` gains the blocks arm and allows `Answer` on blocks pages.
+- Show-if evaluation is one function, `visible_inputs(blocks, values) -> HashSet<&str>`, used by the answer check and the shared case test.
+- **Migration `0006`** rebuilds `pages` with `blocks` added to its type check (SQLite can't alter a check), and sets the schema version to 6. Older builds refuse a newer schema as they do today.
+  - **The runner changes.** Today `db.rs` turns foreign keys on and runs every pending script inside one immediate transaction, where `PRAGMA foreign_keys = OFF` has no effect; with keys on, dropping `pages` fails, and renaming it rewrites the child tables' references (both checked against SQLite during review). A migration marked as a table rebuild runs with foreign keys turned off before its transaction begins: create `pages_new`, copy with an explicit column list (0005 added columns), drop `pages`, rename `pages_new` to `pages`, recreate `pages_by_session`, run `PRAGMA foreign_key_check` and abort on any row, commit, turn foreign keys back on (also when the rebuild fails). Migrations before a rebuild commit first in their own transaction; each transaction reads `user_version` again before it applies anything.
+  - **Backup.** Before applying `0006`, the database opener (`ao-core`'s `db::open`, used by the service and the tests) writes a consistent copy with `VACUUM INTO 'agent-office.sqlite.pre-v6'` beside the database, outside the migration's transaction, so a failed rebuild can be undone by hand. Only the opener that will apply `0006` (having read `user_version` again under its lock) writes it, and an existing `.pre-v6` file is kept and the backup skipped, so a leftover copy from a failed attempt never blocks startup. Installing the build on the owner's machine stays an owner-approved step.
+  - Tested on a database holding pages of every type, versions, state, answers and deleted pages: every row survives, every reference holds, and `blocks` publishes afterwards.
+- The CLI accepts `--type blocks`; nothing else changes there.
+
+### D9. Skill
+
+`SKILL.md` gains **Block Pages**: when to use one (D11), the catalogue (D2) in a compact table, the answer (D3), show-if (D4), defaults versus recommendations, limits, and one worked example (`examples/blocks.data.json`, published by the existing skill-example test). The type table gains a `blocks` row; How Answers Reach You gains the blocks answer. Approval rules stay as written: a Submit approves exactly what the version showed, so an input that authorises an outward write says so in its label.
+
+### D10. Docs
+
+- `DESIGN.md`: the new controls (multi-pick, text field, number box, slider, date, switch, row picks), the callout tones, the folded group, invalid and required states, all from existing tokens.
+- `README.md`: block pages in the page type list.
+- `docs/roadmap.md`: the Open-Ended Pages group (D12).
+
+### D11. Fixed Types Stay
+
+Options, decisions, plan and draft pages keep their shapes. Their meanings are richer than their inputs (a plan's verdict covers its header; a draft approval means "post this text"; Other is a redirect), and the skill's approval rules lean on them. The skill tells agents: use a fixed type when it fits exactly; use a block page when the owner has to give anything other than one pick per question, a per-item verdict or a draft review. Rebuilding fixed types on blocks is not planned; it can be weighed once the catalogue has layout.
+
+### D12. Where the Catalogue Goes Next
+
+Recorded in the roadmap as planned changes, each its own proposal when it starts; none is designed here.
+
+1. **Mixed pages:** `columns`, `tabs`, `chart` (the `add-report-charts` component as a block, points inline or from state), `stat`, `code`.
+2. **Visual mock-ups:** a diagram or sketch block drawn by our code (a declarative shape list, or sanitised SVG with no styling of its own; decided in that change, with the Mermaid spike from `add-report-charts`).
+3. **Interactive pages:** content that reads input values (a chart or number computed from a slider), and blocks fed from live state.
+4. **Sandboxed agent code:** only if a real need appears that blocks can't meet; it would add one CSP rule and a second listener (Approaches).
+
+## Global Constraints
+
+- CSP, Trusted Types policies, the report sanitiser and its allow-list unchanged; `no-html-sinks.test.ts` passes unchanged in what it allows. No new runtime dependency in `web/` or the service.
+- Agent strings are text; `body`, `help` and option `summary` are light Markdown through the existing renderer.
+- Nothing an agent publishes moves the owner's screen.
+- Constants (Rust in `shapes.rs`, mirrored in `web/src/blocks/constants.ts`): `MAX_BLOCKS = 300`, `MAX_INPUTS = 100`, `MAX_GROUP_DEPTH = 3`, `MAX_OPTIONS = 50`, `MAX_TABLE_COLUMNS = 20`, `MAX_TABLE_ROWS = 500`, `MAX_INPUT_ROWS = 200`, `MAX_ROW_CHOICES = 8`, `MAX_FIELD_CHARS = 4_000`, `MAX_LABEL_CHARS = 200`, `MAX_UNIT_CHARS = 24`, `BLOCK_ID` `^[a-z0-9_-]{1,64}$`, `STEP_TOLERANCE = 1e-9`.
+
+## Risks / Trade-offs
+
+- **Still a vocabulary.** Agents can only build what the catalogue has. Accepted: the owner chose this over agent markup; each later change grows it, and a new block is much smaller than a new page type.
+- **Two show-if implementations.** Rust and TypeScript could drift. The shared case table (D4) is the guard.
+- **Answer size.** 100 `field` inputs at 4,000 characters can't all fit in 32 KiB. Accepted: the service refuses with `TooLarge`; the skill says to split long write-in pages.
+- **Defaults are staged.** A `number`, `date` or `toggle` default is submitted unless the owner changes it. Defaults are always on screen (none inside folded groups; hidden ones aren't sent), and the skill says defaults are for sensible starting points, never consequential choices; those use `choice` with `recommended`.
+- **Migration rebuilds a table** and changes the runner (D8). A small table on one machine, a file backup first, and a test over a full database.
+- **Clearing after changed content** (D7) can clear more than strictly needed when an agent fixes a typo in a table. Accepted: answering again is cheaper than a pick that silently outlived what it was about.
+- **Existing date check.** `shapes.rs`'s `is_date` accepts impossible dates such as `2026-02-31` for `expires`; block dates use a real calendar check. Fixing `expires` is a separate small change.
+
+## Left to the Builder
+
+- Component structure inside `web/src/blocks/`, and how `staged.ts` and `carry.ts` generalise (a new branch or a shared item model).
+- Exact error-path spelling for nested maps, following the existing `ANSWER_MAPS` bracket rule.
+- Visual details within `DESIGN.md`'s tokens (the switch, the slider track, the row-pick table on narrow screens).
+- How a migration is marked as a table rebuild for the runner (D8).
+
+## Overlap
+
+Checked 12/6/2026 against `main` at `9977d98`:
+- `feat/add-report-charts` (`add-report-charts`, approved, being built): edits `shapes.rs`, `page-store`, `browser-ui`, `visual-identity`, the skill, `DESIGN.md`, README and roadmap. No shared requirement; text conflicts likely in `shapes.rs` and the skill. No ordering dependency, but D12's chart block builds on it.
+- `feat/keep-submitted-answers` (`keep-submitted-answers`, planned): changes how question pages show submitted answers and pre-fill the next round. Shares `browser-ui` and `web/src/answer/`. Whichever lands second extends the other to block pages (D7).
+- `feat/add-release-builds` (`add-release-builds`, `add-self-update`): no migration of its own (last is `0005`), so `0006` is free; no shared requirement.
+
+## Review Record
+
+| Round | Reviewer | Material findings | Changes |
+|---|---|---|---|
+| Discovery (12/6/2026) | Two fresh subagents, read-only: rendering routes under the CSP and their threats; agent needs and public prior art (A2UI, Adaptive Cards, Block Kit, json-render, JSON Forms, MCP Apps, OpenAI Apps SDK, Claude artifacts) | Not a design review. Agreed: a catalogue is safest and fits the service's strict shapes and path errors; agent CSS needs a property allow-list and a clipped box. Differed on agent JavaScript under the CSP; reconciled as possible from a second origin at a stated cost | Approaches and D1 written from them |
+| Builder check (12/6/2026) | Fresh general-purpose subagent reading the design as its builder | 0 for the owner; 9 the design now settles: show-if on absent values, defaults counting for show-if and re-applying on a new version, Other against `equals`, hidden staged values carrying, no per-row required flag and row notes apart from `allowNote`, optional `multi` with a `min`, the views that learn the type, a backup before the migration, number bounds | D2, D4, D5, D7, D8 |
+| 1 (12/6/2026) | Fresh general-purpose subagent, adversarial design review against the code | 7: the migration can't run in the current runner (foreign keys inside one transaction; checked on SQLite); blocks pages missing from Waiting on You; Rust and JavaScript compare `10` and `10.0` differently; "answered" and the operators per input type undefined; defaults in folded groups answered unseen; carry-over kept picks after the content they depended on changed; publish accepted unanswerable pages | D8 runner change, `foreign_key_check` and backup; D5 Waiting on You; numbers as 64-bit floats with shared cases; blank-is-absent rule and the operator table; no defaults in folded groups; content blocks are items and a change clears the inputs after them; publish checks for bounds, steps and duplicates. Minor (9): Submit stays enabled and names the problem; answer rows use ids for older versions; types checked before visibility; `rows` wording; JSON values in the staged store; scoped element ids; callouts unlike app banners; code-point lengths; the icon and other views |
+| 2 (12/6/2026) | Same reviewer, confirmation pass | All round 1 findings fixed. 3 new: optional `multi`'s `min` default contradicted the publish check; a group's fingerprint covered its children, so one edit cleared most of a page, and a removed block had no clearing point; Other on a `choice` was both answered and not. Minor: pending migrations before a rebuild, a torn file backup, blank and over-long row notes | `min` defaults to 1; groups fingerprinted by their own fields, blocks keyed within their parent, removed blocks clear what followed them; Other is answered but matches no option; earlier migrations commit first, `VACUUM INTO` backup in the opener, row notes 1–4,000 characters |
+| 3 (12/6/2026) | Same reviewer, confirmation pass | 0. All round 2 findings confirmed fixed. Minor: a leftover or racing `.pre-v6` backup could block startup | Only the opener applying `0006` writes the backup; an existing copy is kept. The reviewer stated no further material findings |
