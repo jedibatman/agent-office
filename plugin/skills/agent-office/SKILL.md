@@ -68,7 +68,7 @@ Each pattern has a worked example in `examples/` beside this file: `<type>.data.
 
 Use a fixed type when it fits exactly: one pick per question, a verdict per change, a plan, a draft. Use `blocks` when the owner has to give anything else: several picks, free text, numbers, dates, yes or no, a pick per table row, or fields that show only when an earlier answer calls for them. Blocks take the question-page state and answer rules.
 
-Every block has `type`, and may have `id` and `showIf`. Inputs need `id` and `label` (1 to 200 characters, not blank), and take `help` (light Markdown) and `optional` (default off).
+Every block has `type`, and may have `id` and `showIf`. Labels, group titles, text and callout bodies, option names and `rows` choices must not be blank. Inputs need `id` and `label` (1 to 200 characters), and take `help` (light Markdown) and `optional` (default off).
 
 | Block | Fields | Value in `values` |
 |---|---|---|
@@ -82,7 +82,7 @@ Every block has `type`, and may have `id` and `showIf`. Inputs need `id` and `la
 | `number` | `min`, `max`, `step` (counted from `min`, or 0), `unit` (at most 24 characters), `control` (`box`, or `slider`, which needs `min` and `max`), `default` | a number |
 | `date` | `min`, `max`, `default`, all `YYYY-MM-DD` | a date |
 | `toggle` | `default` | `true` or `false` |
-| `rows` | `columns`, `rows` (1–200 of `{"id", "cells"}`), `choices` (1–8, such as Keep and Drop), `note` (a note box per row, default off) | `{row: {"choice": one of `choices`, "note"?}}` (the choice's text, not its position); when required, every row |
+| `rows` | `columns`, `rows` (1–200 of `{"id", "cells"}`), `choices` (1–8, such as Keep and Drop), `note` (a note box per row, default off) | `{row: {"choice", "note"?}}`, where `choice` is the text of one of `choices`, not its position; when required, every row |
 
 - **Ids:** 1 to 64 of `a-z`, `0-9`, `-` and `_`. Block ids are unique across the page, groups included; option ids inside their input; row ids inside their `rows`. A content block without an `id` matches by its position among its group's blocks, so give text, callout and table blocks an `id` if a later round may add blocks before them; otherwise the answers after them are cleared.
 - **`showIf`** shows a block (a group: everything in it) only while one earlier input matches: `{"input": "<id>", "equals": <value>}` or `"in": [<values>]` on a `choice` (option ids), `number`, `date` or `toggle`; `"includes": "<option>"` on a `multi`; `"answered": true` or `false` on any input (Other text counts). One condition per block; put a `showIf` on a group too for an and. Hidden inputs are never answered, and a required one is needed only while shown.
