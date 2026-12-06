@@ -26,9 +26,9 @@ Review tier: T2 (a stored shape and an agent-facing error surface).
 
 Review tier: T1 (tokens and a document).
 
-- [ ] 2.1 Write the failing tests in `web/src/design/tokens.test.ts`: `design_md_has_series_colours` (as its scenario), and extend `design_tokens_meet_contrast` with every `series-*` at 3:1 on `surface` in both modes. Run `pnpm --dir web test` and expect FAIL
-- [ ] 2.2 Edit `DESIGN.md` per `design.md` D8 and D10 (front matter `series-1` … `series-8` in `light` and `dark` with D8's values, a `chart` component; Colors, Components → Charts, Do's and Don'ts); add `--ao-series-1` … `--ao-series-8` to both modes in `web/src/theme.css`. Verify `pnpm --dir web test`, `pnpm --dir web design:lint` (no errors) and `pnpm --dir web typecheck` pass
-- [ ] 2.3 Commit "Add series colours to DESIGN.md"
+- [x] 2.1 Write the failing tests in `web/src/design/tokens.test.ts`: `design_md_has_series_colours` (as its scenario), and extend `design_tokens_meet_contrast` with every `series-*` at 3:1 on `surface` in both modes. Run `pnpm --dir web test` and expect FAIL
+- [x] 2.2 Edit `DESIGN.md` per `design.md` D8 and D10 (front matter `series-1` … `series-8` in `light` and `dark` with D8's values, a `chart` component; Colors, Components → Charts, Do's and Don'ts); add `--ao-series-1` … `--ao-series-8` to both modes in `web/src/theme.css`. Verify `pnpm --dir web test`, `pnpm --dir web design:lint` (no errors) and `pnpm --dir web typecheck` pass
+- [x] 2.3 Commit "Add series colours to DESIGN.md"
 
 ## 3. Chart Model
 
