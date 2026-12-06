@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Charts in Reports
-In a Markdown report, the UI SHALL draw each chart block in place of its code block as a figure: the title as caption, an SVG plot with one y axis, nice ticks, axis titles with units and gridlines. Charts SHALL be drawn by the UI after sanitising, with no style attribute, `<style>` element or HTML sink. HTML-format reports SHALL draw chart markup as code.
+In a Markdown report, the UI SHALL draw each chart block in place of its code block as a figure: the title as caption, an SVG plot with one y axis, nice ticks, axis titles with units and gridlines. Charts SHALL be drawn by the UI after sanitising, with no `<style>` element or HTML sink, and no style attribute in the markup a chart first draws; a run-time position SHALL be set only through CSSOM. HTML-format reports SHALL draw chart markup as code.
 
 #### Scenario: Chart blocks drawn (`report_draws_chart_blocks`)
 - **WHEN** a Markdown report with a two-series line chart, a bar chart and a single-series scatter chart is opened
@@ -20,14 +20,14 @@ Series SHALL take `--ao-series-1` onward in order. A chart with two or more seri
 
 #### Scenario: Legend and end labels (`chart_has_legend_and_end_labels`)
 - **WHEN** a two-series line chart and a single-series scatter chart are drawn
-- **THEN** the line chart has a legend naming both series and two end labels that don't overlap, its series use `--ao-series-1` and `--ao-series-2`, and the scatter chart has no legend
+- **THEN** the line chart has a legend naming both series and two end labels that don't overlap, its series use `--ao-series-1` and `--ao-series-2`, a `null` in its second series breaks that line into two pieces, a bar chart's bars start at the zero baseline, and the scatter chart has no legend and 8 px points
 
 ### Requirement: Thinning Long Lines
 A line series with more than twice as many points as the plot is wide SHALL be drawn thinned, keeping each pixel column's first, lowest, highest and last point and the series' own first and last point, with gaps kept. Hover and the table SHALL use every point.
 
 #### Scenario: Thinning keeps extremes (`thin_line_keeps_extremes_and_ends`)
 - **WHEN** a 20,000-point series with one spike and one dip is thinned for a 500 px plot
-- **THEN** at most 2,000 points remain, the spike, the dip, the first and the last point are among them, and a `null` gap stays a gap
+- **THEN** at most 2,000 non-null points remain, the spike, the dip, the first and the last point are among them, and a `null` gap stays a gap
 
 ### Requirement: Chart Points From Live State
 For each chart block, the UI SHALL draw `state.charts[<id>].series` when that key exists, else the block's own `series`, else "Waiting for data". A state change SHALL redraw only the charts, without changing the report text, the selection, comment highlights, focus or scroll position.
@@ -94,3 +94,12 @@ A page card's or card tile's preview of a report SHALL draw its charts from the 
 #### Scenario: Preview draws charts still (`report_preview_draws_charts_still`)
 - **WHEN** the finder previews a report with a chart whose state has series
 - **THEN** the preview shows the chart's plot, has no Show Table button, and moving the pointer over it shows no read-out
+
+## MODIFIED Requirements
+
+### Requirement: Reports Are Sanitised Into a Shadow Root
+The UI SHALL sanitise `report_html` with DOMPurify, using the allow-list below, returning a DOM fragment (never re-serialised HTML), and insert it into a shadow root with its own report stylesheet. From agent markup, scripts, event handlers, forms, frames, SVG, MathML, `style`, `link`, `meta`, `base`, style attributes and id, name and class attributes SHALL be removed. Chart hosts and the charts the UI draws into them after sanitising are not agent markup.
+
+#### Scenario: Hostile report runs nothing (`report_with_script_onerror_and_javascript_link_runs_nothing`)
+- **WHEN** a report holds `<script>`, `<img src=x onerror=…>`, `<a href="javascript:…">`, `<svg onload=…>`, `<form>`, `<iframe>`, `<style>` and a relative link
+- **THEN** no script runs, no dialog opens, no CSP violation is reported, and none of those elements or the relative link is in the shadow root

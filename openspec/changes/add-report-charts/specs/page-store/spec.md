@@ -8,7 +8,7 @@ Publishing a report whose `format` is `markdown` SHALL check every fenced code b
 - **THEN** the publish succeeds and the body is stored as published
 
 #### Scenario: Bad chart names its path (`rejects_chart_block_naming_its_path`)
-- **WHEN** a Markdown report's second chart block has a first series whose `y` holds a string
+- **WHEN** a Markdown report's second chart block has a first series whose `y` is the string `"1,2"`
 - **THEN** the publish fails with `InvalidData{path:"body.charts[1].series[0].y"}` and nothing is written
 
 #### Scenario: Not JSON (`rejects_chart_block_that_is_not_json`)
@@ -23,7 +23,7 @@ Publishing a report whose `format` is `markdown` SHALL check every fenced code b
 A chart spec SHALL hold `id` (1–64 of `[a-z0-9-]`, unique among the report's chart blocks), `type` (`line`, `bar` or `scatter`) and `title` (1–200 characters), and MAY hold `x` and `y` axes (`label` at most 80 characters, `unit` at most 24, `scale` `linear` or `log`, finite `min` below `max`; a bar chart's `x` takes only `label` and `unit`) and `series`.
 
 #### Scenario: Spec fields checked (`rejects_bad_chart_spec_fields`)
-- **WHEN** a chart block has two blocks sharing an id, or an upper-case id, or type `pie`, or an empty title, or `y.min` above `y.max`, or a bar chart with `x.scale`
+- **WHEN** two chart blocks share an id, or a block has an upper-case id, type `pie`, an empty title, `y.min` above `y.max`, a bar chart with `x.scale`, or an unknown field
 - **THEN** each publish fails with `InvalidData` naming the offending field's path
 
 ### Requirement: Chart Series Rules
@@ -41,8 +41,8 @@ A report's state MAY hold `charts`: an object keyed by chart id (1–64 of `[a-z
 - **THEN** both patches succeed, the stored series is the second one whole, and the revision goes up by one each time
 
 #### Scenario: Bad chart state names its path (`rejects_bad_chart_state_naming_its_path`)
-- **WHEN** a patch sets `charts["loss"].series[0].x` to a list one shorter than its `y`, or uses a chart key with an upper-case letter
-- **THEN** the patch fails with `InvalidData` naming that path, and neither the state nor its revision changes
+- **WHEN** a patch sets `charts["loss"].series[0].x` to a list one shorter than its `y`, or `charts["loss"].series[0].y` to a string, or uses a chart key with an upper-case letter
+- **THEN** the patch fails with `InvalidData` naming that path (bracketed, as `charts["loss"]`), and neither the state nor its revision changes
 
 #### Scenario: Chart state survives a new version (`republish_report_keeps_chart_state`)
 - **WHEN** a report with `charts` in its state and `closed: true` is published again
