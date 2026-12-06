@@ -23,6 +23,17 @@ function chooseOther(): void {
   emit('stage', pickOther(props.staged, key.value))
 }
 
+// A click anywhere on an option card picks it, as its radio would. Clicks on
+// the card's own controls and links, and drags that select text, are left alone.
+function pickCard(e: MouseEvent): void {
+  if ((e.target as Element).closest('a, button, input, textarea, select, label')) return
+  if (!(window.getSelection()?.isCollapsed ?? true)) return
+  const radio = (e.currentTarget as HTMLElement).querySelector<HTMLInputElement>('input[type="radio"]')
+  if (!radio || radio.matches(':disabled')) return
+  radio.focus({ preventScroll: true, focusVisible: false })
+  if (!radio.checked) radio.click()
+}
+
 function typeOther(e: Event): void {
   emit('stage', setOther(props.staged, key.value, (e.target as HTMLTextAreaElement).value))
 }
@@ -43,6 +54,7 @@ function typeOther(e: Event): void {
         :key="o.id"
         class="option"
         :class="{ picked: staged.values[key] === o.id }"
+        @click="pickCard"
       >
         <div class="option-head">
           <label class="option-label">
@@ -68,7 +80,7 @@ function typeOther(e: Event): void {
         </div>
         <p v-if="o.cost" class="cost"><span class="field-label">Cost</span> {{ o.cost }}</p>
       </div>
-      <div v-if="question.other" class="option other" :class="{ picked: otherPicked }">
+      <div v-if="question.other" class="option other" :class="{ picked: otherPicked }" @click="pickCard">
         <label class="option-label">
           <input type="radio" :name="scoped(key)" :checked="otherPicked" @change="chooseOther" />
           <span class="option-name">Other</span>
