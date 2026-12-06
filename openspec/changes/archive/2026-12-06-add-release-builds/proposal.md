@@ -4,7 +4,7 @@
 
 Every install of agent-office today rebuilds from the git checkout: the web UI, the Rust binary and the Swift notifier, then `service install`. The plugin installs from the main checkout and stays at version 0.1.0, so `claude plugin update` often keeps the old copy. There is no CI, no release and no version a person or a program can compare.
 
-The owner wants to install and update from official GitHub releases instead, and, as the next step ([`add-self-update`](../add-self-update/)), have the installed app notice and install updates itself (owner, 12/6/2026). This change is the first half of milestone M6: it makes the releases.
+The owner wants to install and update from official GitHub releases instead, and, as the next step ([`add-self-update`](../../add-self-update/)), have the installed app notice and install updates itself (owner, 12/6/2026). This change is the first half of milestone M6: it makes the releases.
 
 ## What Changes
 

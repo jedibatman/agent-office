@@ -4,7 +4,7 @@
 
 See `proposal.md` for why. Sources: the approved design (`docs/specs/2026-12-03-agent-office-design.md`), the main specs in `openspec/specs/cli/`, `openspec/specs/claude-code-plugin/` and `openspec/specs/service-lifecycle/`, the install code in `crates/agent-office/src/launchd.rs` and `cli/service.rs`, `macos/notifier/build.sh`, the README's install and plugin sections, and the owner's answers on the page `release-updates-direction` (D1). Nothing here comes from It.
 
-**Shape of the change.** A version stamped at build time; a GitHub Actions workflow that builds, signs, smoke-tests and publishes; the plugin written by `service install` from inside the binary; three small CLI additions. No schema change and no browser change. The companion change [`add-self-update`](../add-self-update/) builds the update checker and installer on top.
+**Shape of the change.** A version stamped at build time; a GitHub Actions workflow that builds, signs, smoke-tests and publishes; the plugin written by `service install` from inside the binary; three small CLI additions. No schema change and no browser change. The companion change [`add-self-update`](../../add-self-update/) builds the update checker and installer on top.
 
 ## Goals / Non-Goals
 
