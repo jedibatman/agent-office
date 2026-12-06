@@ -7,11 +7,14 @@
 #   GITHUB_REPOSITORY  owner/name
 #   GITHUB_OUTPUT      (optional) where `publish=true|false` is written
 #   GH_TOKEN           for `gh`
-# Exits 1 (publishing nothing) when a tag's version differs from VERSION, or
-# when a release v$VERSION exists on another commit. Exits 0 with
-# publish=false when there is nothing to do: a main push whose version is
-# stable (the tag's own run publishes it), or a re-run of a release that is
-# already out. Needs the tags fetched, so `git rev-list` can find v$VERSION.
+# Exits 1 (publishing nothing) when: a tag's version differs from VERSION; a
+# tag's commit is not on origin/main; a main push's version is stable but the
+# commit carries no tag for it (a config drift, not a push to defer); a draft
+# release v$VERSION is left over from a failed run; or v$VERSION (a release or
+# a bare tag) belongs to another commit. Exits 0 with publish=false when
+# there is nothing to do: a main push whose version is stable and tagged (the
+# tag's own run publishes it), or a re-run of a release that is already out.
+# Needs the full history and the tags, so git can answer from local refs.
 set -eu
 
 : "${VERSION:?VERSION is not set}"
@@ -32,14 +35,30 @@ if [ "$GITHUB_REF_TYPE" = tag ]; then
         echo "the tag $GITHUB_REF_NAME does not match the version $VERSION GitVersion worked out for this commit" >&2
         exit 1
     fi
+    if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+        echo "the tag $GITHUB_REF_NAME is on $GITHUB_SHA, which is not on main" >&2
+        exit 1
+    fi
 else
     case "$VERSION" in
         *-pre.*) ;;
         *)
-            decide false "$VERSION is a stable version; the run for its tag publishes it"
-            exit 0
+            if git tag --points-at "$GITHUB_SHA" | grep -x -q -F "v$VERSION"; then
+                decide false "$VERSION is a stable version; the run for its tag publishes it"
+                exit 0
+            fi
+            echo "the version is $VERSION, which is not a prerelease, but $GITHUB_SHA has no tag v$VERSION; check GitVersion.yml" >&2
+            exit 1
             ;;
     esac
+fi
+
+# A draft is invisible to `gh release view` by tag, so look in the list. One
+# left by a failed upload would make a re-run end green with nothing public.
+if gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,isDraft |
+    jq -e --arg tag "v$VERSION" 'any(.[]; .tagName == $tag and .isDraft)' > /dev/null; then
+    echo "a draft v$VERSION exists; delete it, then re-run" >&2
+    exit 1
 fi
 
 if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
@@ -53,6 +72,12 @@ if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; the
         exit 0
     fi
     echo "a release v$VERSION already exists on commit $tagged, not $GITHUB_SHA" >&2
+    exit 1
+fi
+
+tagged=$(git rev-list -n1 "v$VERSION" 2> /dev/null || true)
+if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
+    echo "the tag v$VERSION already points at $tagged, not $GITHUB_SHA, though it has no release" >&2
     exit 1
 fi
 

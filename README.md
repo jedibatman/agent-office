@@ -10,7 +10,7 @@ Status: M1 (core service), M2 (browser UI), M3 (Claude Code plugin), page deleti
 
 ## Releases
 
-Every merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`, built and signed by [`.github/workflows/release.yml`](.github/workflows/release.yml). Pushing a `vX.Y.Z` tag on a commit of `main` publishes a stable release with exactly that number; the tag is the only way to make one. Versions come from git through GitVersion ([`GitVersion.yml`](GitVersion.yml)): prereleases count toward the next patch after the last stable tag. The workflow keeps the newest 20 prereleases and never deletes a stable release. If a release run fails while uploading, delete the draft release it left, then re-run the workflow.
+A merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`, for the newest merge of a burst (a run still waiting is replaced by a newer push), built and signed by [`.github/workflows/release.yml`](.github/workflows/release.yml). Pushing a `vX.Y.Z` tag on a commit of `main` publishes a stable release with exactly that number; the tag is the only way to make one. Versions come from git through GitVersion ([`GitVersion.yml`](GitVersion.yml)): prereleases count toward the next patch after the last stable tag. The workflow keeps the newest 20 prereleases and never deletes a stable release. If a release run fails while uploading, delete the draft release it left, then re-run the workflow.
 
 ```bash
 git tag v0.1.0 origin/main
@@ -21,14 +21,14 @@ Each release holds `agent-office-<version>-aarch64-apple-darwin.tar.gz` (the bin
 
 ### Install From a Release
 
-The repo is private, so downloads go through your `gh` login. Name a tag for a prerelease; leave it out for the latest stable release.
+The repo is private, so downloads go through your `gh` login. Find a version with `gh release list --repo jedibatman/agent-office`. The commands below use `0.1.0-pre.3` as the example version: put the version you downloaded in the file names, and use a fresh folder for each download.
 
 ```bash
-gh release download v0.1.0-pre.3 --repo jedibatman/agent-office --pattern 'agent-office-*-aarch64-apple-darwin.tar.gz*' --dir <folder>
+gh release download v0.1.0-pre.3 --repo jedibatman/agent-office --pattern 'agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz*' --dir <folder>
 ```
 
 ```bash
-cd <folder> && shasum -a 256 -c agent-office-*.tar.gz.sha256 && tar -xzf agent-office-*.tar.gz
+cd <folder> && shasum -a 256 -c agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz.sha256 && tar -xzf agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz
 ```
 
 ```bash
@@ -154,7 +154,7 @@ New sessions pick it up; sessions that are already open need `/reload-plugins` o
 
 ### Moving the Plugin Marketplace
 
-Once, after installing a build that carries the plugin, register the marketplace from the service home instead of the checkout:
+Once, after installing a build that carries the plugin, register the marketplace from the service home (`~/Library/Application Support/agent-office`, or `$AGENT_OFFICE_HOME` when you set it) instead of the checkout:
 
 ```bash
 claude plugin marketplace remove agent-office --scope user

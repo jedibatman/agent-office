@@ -15,8 +15,10 @@ on:
       - 'plugin/**'
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
-# One group per ref: a tag's run is never cancelled in favour of a later
-# main run (or the reverse), and runs of one ref queue in order.
+# One group per ref, never cancelling a run in progress. At most one run
+# waits per ref: a newer push to main replaces a waiting main run (so in a
+# burst of merges the newest gets a prerelease). A tag is its own ref, so a
+# tag's run is never replaced by a main run.
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -30,6 +32,7 @@ env:
 jobs:
   release:
     runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -118,7 +121,7 @@ jobs:
           security unlock-keychain -p "$KCPW" "$KC"
           security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
           printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/signing.p12"
-          security import "$RUNNER_TEMP/signing.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security import "$RUNNER_TEMP/signing.p12" -k "$KC" -P "$P12_PASSWORD" -x -T /usr/bin/codesign
           rm -f "$RUNNER_TEMP/signing.p12"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" > /dev/null
 
@@ -133,7 +136,8 @@ jobs:
             --identifier local.agent-office --timestamp=none target/release/agent-office
           macos/notifier/build.sh
 
-      - name: Smoke test
+      - name: Smoke test (release_satisfies_committed_requirements)
+        id: release_satisfies_committed_requirements
         if: steps.guard.outputs.publish == 'true'
         run: |
           app=target/notifier/AgentOfficeNotifier.app

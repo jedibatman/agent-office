@@ -11,6 +11,7 @@ root=$(cd "$here/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 mkdir -p "$work/bin"
+echo '[]' > "$work/none.json"
 
 cat > "$work/bin/gh" <<'FAKE'
 #!/bin/sh
@@ -32,6 +33,8 @@ for a in "$@"; do printf '|%s' "$a" >> "$FAKE_LOG"; done
 printf '\n' >> "$FAKE_LOG"
 case "$1" in
     rev-list) [ -n "${FAKE_TAG_SHA:-}" ] && echo "$FAKE_TAG_SHA" ;;
+    merge-base) [ "${FAKE_NOT_ANCESTOR:-no}" != yes ] ;;
+    tag) printf '%s\n' ${FAKE_TAGS_AT:-} ;;
     *) : ;;
 esac
 FAKE
@@ -53,6 +56,7 @@ run() {
     : > "$work/gh_output"
     env -i PATH="$work/bin:$jq_dir:/usr/bin:/bin" HOME="$work" \
         FAKE_LOG="$work/log" GITHUB_OUTPUT="$work/gh_output" \
+        FAKE_RELEASES="$work/none.json" \
         GITHUB_REPOSITORY=owner/repo GITHUB_SHA=aaaa1111 \
         "$@" sh "$here/$script" > "$work/run_out" 2>&1
     rc=$?
@@ -111,10 +115,54 @@ workflow_fails_on_repeated_version() {
 }
 
 workflow_main_push_of_stable_version_defers_to_tag() {
-    run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main VERSION=0.2.0
+    run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main VERSION=0.2.0 \
+        FAKE_TAGS_AT="v0.1.9 v0.2.0"
     [ "$rc" -eq 0 ] || return 1
     output_is publish=false || return 1
-    ! logged '|release|' || return 1
+    ! logged '|release|create' || return 1
+}
+
+workflow_main_push_of_stable_version_without_tag_fails() {
+    # A stable-looking version with no tag on the commit is a config drift,
+    # not a push to defer.
+    run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main VERSION=0.2.0 \
+        FAKE_TAGS_AT="v0.1.9"
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'no tag v0.2.0' "$work/run_out" || return 1
+    ! output_is publish=false || return 1
+}
+
+workflow_fails_on_leftover_draft() {
+    echo '[{"tagName":"v0.2.0","isDraft":true,"isPrerelease":false,"createdAt":"2026-12-01T10:00:00Z"}]' > "$work/draft.json"
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
+        FAKE_RELEASES="$work/draft.json" FAKE_TAG_SHA=aaaa1111
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'a draft v0.2.0 exists; delete it, then re-run' "$work/run_out" || return 1
+    ! output_is publish=true || return 1
+    ! output_is publish=false || return 1
+}
+
+workflow_tag_must_be_on_main() {
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
+        FAKE_NOT_ANCESTOR=yes
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'not on main' "$work/run_out" || return 1
+    logged 'git|merge-base|--is-ancestor|aaaa1111|origin/main' || return 1
+    ! output_is publish=true || return 1
+}
+
+workflow_fails_on_unreleased_tag_elsewhere() {
+    # No release, but the tag is already on another commit.
+    run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main VERSION=0.1.1-pre.2 \
+        FAKE_TAG_SHA=bbbb2222
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'tag v0.1.1-pre.2 already points at' "$work/run_out" || return 1
+    ! output_is publish=true || return 1
+    # The same commit is fine.
+    run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main VERSION=0.1.1-pre.2 \
+        FAKE_TAG_SHA=aaaa1111
+    [ "$rc" -eq 0 ] || return 1
+    output_is publish=true || return 1
 }
 
 guard_lets_a_new_version_through() {
@@ -238,6 +286,10 @@ for t in \
     workflow_skips_rerun_of_existing_release \
     workflow_fails_on_repeated_version \
     workflow_main_push_of_stable_version_defers_to_tag \
+    workflow_main_push_of_stable_version_without_tag_fails \
+    workflow_fails_on_leftover_draft \
+    workflow_tag_must_be_on_main \
+    workflow_fails_on_unreleased_tag_elsewhere \
     guard_lets_a_new_version_through \
     workflow_keeps_newest_twenty_prereleases \
     workflow_main_push_publishes_prerelease \
