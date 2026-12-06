@@ -212,9 +212,38 @@ impl Setup {
         fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
     }
 
-    /// A `PATH` value that includes `~/.local/bin`.
+    /// A `PATH` value that includes `~/.local/bin` and a fake `claude`.
     fn path_var(&self) -> OsString {
-        std::env::join_paths([Path::new("/usr/bin"), &self.targets.local_bin]).unwrap()
+        let fake = self.fake_claude(0);
+        std::env::join_paths([Path::new("/usr/bin"), &self.targets.local_bin, &fake]).unwrap()
+    }
+
+    /// A folder holding a `claude` script that logs its arguments to
+    /// `claude.log` beside the setup and exits with `code`.
+    fn fake_claude(&self, code: i32) -> PathBuf {
+        let dir = self.tmp.path().join("fakebin");
+        fs::create_dir_all(&dir).unwrap();
+        let script = dir.join("claude");
+        let log = self.tmp.path().join("claude.log");
+        fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\necho \"$@\" >> '{}'\nexit {code}\n",
+                log.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        dir
+    }
+
+    /// The arguments the fake `claude` was run with, one line per run.
+    fn claude_calls(&self) -> Vec<String> {
+        fs::read_to_string(self.tmp.path().join("claude.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
     }
 
     fn install(&self, lc: &mut FakeLaunchctl) -> launchd::InstallReport {
@@ -396,10 +425,13 @@ fn install_leaves_someone_elses_link_alone_and_warns() {
 #[test]
 fn install_warns_when_local_bin_is_not_on_path() {
     let s = Setup::new();
+    // The fake `claude` is on PATH, so the only warning is the missing
+    // `~/.local/bin`.
+    let path = std::env::join_paths([Path::new("/usr/bin"), &s.fake_claude(0)]).unwrap();
     let report = launchd::install(
         &s.targets,
         &s.source,
-        Some(&OsString::from("/usr/bin:/bin")),
+        Some(&path),
         &mut FakeLaunchctl::default(),
     )
     .unwrap();
@@ -1016,4 +1048,76 @@ fn status_reports_the_version_the_ping_answers() {
         reply,
         json!({"state": "running", "pid": 4242, "version": "9.9.9-fake"})
     );
+}
+
+// ---------------------------------------------------------------------------
+// The plugin
+
+#[test]
+fn install_warns_when_plugin_refresh_fails() {
+    // A `claude` that exits 1.
+    let s = Setup::new();
+    let path = std::env::join_paths([
+        Path::new("/usr/bin"),
+        &s.targets.local_bin,
+        &s.fake_claude(1),
+    ])
+    .unwrap();
+    let mut lc = FakeLaunchctl::default();
+    let report = launchd::install(&s.targets, &s.source, Some(&path), &mut lc).unwrap();
+    assert_eq!(lc.bootstraps(), 1, "install went on");
+    assert!(s.targets.home.join("claude-plugin/plugin").is_dir());
+    let text = report.warnings.join("\n");
+    assert!(text.contains("marketplace update"), "{text}");
+    assert!(text.contains("plugin update"), "{text}");
+    assert_eq!(s.claude_calls().len(), 2, "both steps ran");
+
+    // No `claude` at all.
+    let s = Setup::new();
+    let path = std::env::join_paths([Path::new("/usr/bin"), &s.targets.local_bin]).unwrap();
+    let mut lc = FakeLaunchctl::default();
+    let report = launchd::install(&s.targets, &s.source, Some(&path), &mut lc).unwrap();
+    assert_eq!(lc.bootstraps(), 1);
+    assert!(s.targets.home.join("claude-plugin/plugin").is_dir());
+    let text = report.warnings.join("\n");
+    assert!(text.contains("claude"), "{text}");
+    assert!(text.contains("marketplace update"), "{text}");
+}
+
+#[test]
+fn install_refreshes_the_plugin_through_claude() {
+    let s = Setup::new();
+    let report = s.install(&mut FakeLaunchctl::default());
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(
+        s.claude_calls(),
+        [
+            "plugin marketplace update agent-office",
+            "plugin update agent-office@agent-office --scope user",
+        ]
+    );
+}
+
+#[test]
+fn install_from_release_layout() {
+    // The tarball's layout: <tmp>/bin/agent-office, <tmp>/notifier/...
+    let s = Setup::new();
+    let root = s.tmp.path().join("agent-office-9.9.9");
+    fs::create_dir_all(root.join("bin")).unwrap();
+    fs::rename(s.tmp.path().join("notifier"), root.join("notifier")).unwrap();
+    let source = root.join("bin/agent-office");
+    fs::write(&source, b"release binary").unwrap();
+
+    let mut lc = FakeLaunchctl::default();
+    let report = launchd::install(&s.targets, &source, Some(&s.path_var()), &mut lc).unwrap();
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(fs::read(s.targets.binary()).unwrap(), b"release binary");
+    assert!(s.targets.notifier_bundle().is_dir());
+    assert!(
+        s.targets
+            .home
+            .join("claude-plugin/plugin/hooks/hooks.json")
+            .is_file()
+    );
+    assert_eq!(lc.bootstraps(), 1, "the service started");
 }

@@ -3,5 +3,6 @@
 pub mod cli;
 pub mod launchd;
 pub mod paths;
+pub mod plugin_install;
 pub mod service;
 pub mod version;

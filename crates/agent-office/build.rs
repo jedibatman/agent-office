@@ -46,6 +46,8 @@ fn short_commit() -> Option<String> {
 
 fn main() {
     println!("cargo:rerun-if-env-changed=AGENT_OFFICE_VERSION");
+    // The plugin is embedded, so a change to it must rebuild the crate.
+    println!("cargo:rerun-if-changed=../../plugin");
     println!("cargo:rustc-env=AO_VERSION={}", version());
     println!("cargo:rustc-check-cfg=cfg(ao_ui)");
     println!("cargo:rerun-if-changed=../../web/dist");
