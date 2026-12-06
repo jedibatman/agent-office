@@ -302,6 +302,7 @@ fn invalid_type_exits_2_with_choices() {
         "checks",
         "work",
         "report",
+        "blocks",
     ] {
         assert!(err.contains(t), "{t} missing from: {err}");
     }

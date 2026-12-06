@@ -10,12 +10,12 @@
 //! Defaults are applied here, in the typed shape, and never written back
 //! into the stored JSON.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
 use serde::Deserialize;
 use serde::de::value::MapAccessDeserializer;
-use serde::de::{self, Deserializer, MapAccess, Visitor};
+use serde::de::{self, DeserializeOwned, Deserializer, MapAccess, Visitor};
 use serde_json::{Map, Value};
 
 use crate::error::Error;
@@ -346,6 +346,7 @@ pub enum PageData {
     Checks(ChecksData),
     Work(WorkData),
     Report(ReportData),
+    Blocks(BlocksPage),
 }
 
 /// Parses and checks version data for `page_type`. Depth and node count are
@@ -360,6 +361,11 @@ pub fn parse_data(page_type: PageType, value: &Value) -> Result<PageData, Error>
         PageType::Checks => PageData::Checks(typed(value, "data", &[])?),
         PageType::Work => PageData::Work(typed(value, "data", &[])?),
         PageType::Report => PageData::Report(typed(value, "data", &[])?),
+        PageType::Blocks => {
+            let data: BlocksData = typed(value, "data", &[])?;
+            let blocks = parse_blocks(&data.blocks, "blocks")?;
+            PageData::Blocks(BlocksPage { data, blocks })
+        }
     };
     data.check()?;
     Ok(data)
@@ -402,6 +408,10 @@ impl PageData {
             PageData::Checks(d) => (&d.item, &d.expires),
             PageData::Work(d) => (&d.item, &d.expires),
             PageData::Report(d) => (&d.item, &d.expires),
+            PageData::Blocks(page) => {
+                check_blocks(&page.blocks)?;
+                (&page.data.item, &page.data.expires)
+            }
         };
         if let Some(item) = item {
             check_url("item.url".into(), &item.url)?;
@@ -413,6 +423,785 @@ impl PageData {
         }
         Ok(())
     }
+}
+
+// ---------------------------------------------------------------------------
+// Block pages
+
+/// Most blocks on one page, counted across groups.
+pub const MAX_BLOCKS: usize = 300;
+/// Most inputs on one page, counted across groups.
+pub const MAX_INPUTS: usize = 100;
+/// Deepest nesting of groups: a group in a group in a group.
+pub const MAX_GROUP_DEPTH: usize = 3;
+/// Most options on one `choice` or `multi`.
+pub const MAX_OPTIONS: usize = 50;
+/// Most columns on a `table` or a `rows` input.
+pub const MAX_TABLE_COLUMNS: usize = 20;
+/// Most rows on a `table`.
+pub const MAX_TABLE_ROWS: usize = 500;
+/// Most rows on a `rows` input.
+pub const MAX_INPUT_ROWS: usize = 200;
+/// Most choices a `rows` input offers per row.
+pub const MAX_ROW_CHOICES: usize = 8;
+/// Longest `field` value, row note or Other text, in code points.
+pub const MAX_FIELD_CHARS: usize = 4_000;
+/// Longest input label, in code points.
+pub const MAX_LABEL_CHARS: usize = 200;
+/// Longest `number` unit, in code points.
+pub const MAX_UNIT_CHARS: usize = 24;
+/// Longest block, option or row id. Ids use `a-z`, `0-9`, `-` and `_`.
+pub const MAX_ID_CHARS: usize = 64;
+/// How far a number may sit from a step, measured in steps.
+pub const STEP_TOLERANCE: f64 = 1e-9;
+/// Largest magnitude of any number on a block page.
+pub const MAX_NUMBER: f64 = 1e15;
+
+string_choice!(CalloutTone {
+    Info => "info",
+    Warning => "warning",
+    Risk => "risk",
+});
+
+string_choice!(NumberControl {
+    Box => "box",
+    Slider => "slider",
+});
+
+/// A table cell: text, a number, or empty (`null`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum Cell {
+    Text(String),
+    Number(f64),
+    Empty,
+}
+
+impl<'de> Deserialize<'de> for Cell {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        match Value::deserialize(d)? {
+            Value::String(text) => Ok(Cell::Text(text)),
+            Value::Number(n) => n
+                .as_f64()
+                .map(Cell::Number)
+                .ok_or_else(|| de::Error::custom("a number out of range")),
+            Value::Null => Ok(Cell::Empty),
+            _ => Err(de::Error::custom("a cell is text, a number or null")),
+        }
+    }
+}
+
+/// A value a show-if condition compares against. Numbers are 64-bit floats,
+/// so `10` and `10.0` are the same literal.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Literal {
+    Text(String),
+    Number(f64),
+    Bool(bool),
+}
+
+impl<'de> Deserialize<'de> for Literal {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        match Value::deserialize(d)? {
+            Value::String(text) => Ok(Literal::Text(text)),
+            Value::Number(n) => n
+                .as_f64()
+                .map(Literal::Number)
+                .ok_or_else(|| de::Error::custom("a number out of range")),
+            Value::Bool(b) => Ok(Literal::Bool(b)),
+            _ => Err(de::Error::custom(
+                "a literal is a string, number or boolean",
+            )),
+        }
+    }
+}
+
+/// When a block is shown: one test on one earlier input.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShowIf {
+    /// The id of an input earlier in reading order.
+    pub input: String,
+    pub test: ShowIfTest,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ShowIfTest {
+    /// `equals`: the value is this literal.
+    Equals(Literal),
+    /// `in`: the value is one of these literals.
+    In(Vec<Literal>),
+    /// `includes`: a `multi` value holds this option id.
+    Includes(String),
+    /// `answered`: whether the input has a value (Other text counts).
+    Answered(bool),
+}
+
+/// `showIf` as written: the input and exactly one of the tests.
+#[derive(Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+struct ShowIfFields {
+    input: String,
+    equals: Option<Literal>,
+    #[serde(rename = "in")]
+    one_of: Option<Vec<Literal>>,
+    includes: Option<String>,
+    answered: Option<bool>,
+}
+
+impl<'de> Deserialize<'de> for ShowIf {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let fields = <ShowIfFields as Deserialize>::deserialize(d)?;
+        let mut tests = [
+            fields.equals.map(ShowIfTest::Equals),
+            fields.one_of.map(ShowIfTest::In),
+            fields.includes.map(ShowIfTest::Includes),
+            fields.answered.map(ShowIfTest::Answered),
+        ]
+        .into_iter()
+        .flatten();
+        match (tests.next(), tests.next()) {
+            (Some(test), None) => Ok(ShowIf {
+                input: fields.input,
+                test,
+            }),
+            _ => Err(de::Error::custom("showIf takes exactly one test")),
+        }
+    }
+}
+
+/// Declares a content block's struct: an optional `id` and `showIf`, then
+/// its own fields. Parsed from the block without its `type`.
+macro_rules! content_block {
+    ($(#[$meta:meta])* $name:ident { $($(#[$fmeta:meta])* $field:ident: $ty:ty,)* }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq, Deserialize)]
+        #[serde(remote = "Self", deny_unknown_fields, rename_all = "camelCase")]
+        pub struct $name {
+            pub id: Option<String>,
+            pub show_if: Option<ShowIf>,
+            $($(#[$fmeta])* pub $field: $ty,)*
+        }
+    };
+}
+
+/// Declares an input's struct: `id`, `label`, `help`, `optional` and
+/// `showIf`, then its own fields. Parsed from the block without its `type`.
+macro_rules! input_block {
+    ($(#[$meta:meta])* $name:ident { $($(#[$fmeta:meta])* $field:ident: $ty:ty,)* }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, PartialEq, Deserialize)]
+        #[serde(remote = "Self", deny_unknown_fields, rename_all = "camelCase")]
+        pub struct $name {
+            pub id: String,
+            pub label: String,
+            /// Light Markdown.
+            pub help: Option<String>,
+            #[serde(default)]
+            pub optional: bool,
+            pub show_if: Option<ShowIf>,
+            $($(#[$fmeta])* pub $field: $ty,)*
+        }
+    };
+}
+
+content_block!(
+    /// `text`: light Markdown.
+    TextBlock { body: String, }
+);
+
+content_block!(
+    /// `callout`: light Markdown in one of three tones.
+    CalloutBlock {
+        tone: CalloutTone,
+        body: String,
+    }
+);
+
+content_block!(
+    /// `table`: plain cells under column headings.
+    TableBlock {
+        columns: Vec<String>,
+        rows: Vec<Vec<Cell>>,
+        caption: Option<String>,
+    }
+);
+
+/// `group` as written: its `blocks` are walked by hand, like the page's.
+#[derive(Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields, rename_all = "camelCase")]
+struct GroupFields {
+    id: Option<String>,
+    show_if: Option<ShowIf>,
+    title: String,
+    blocks: Vec<Value>,
+    #[serde(default)]
+    folded: bool,
+}
+
+/// `group`: a titled run of blocks, open unless `folded`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroupBlock {
+    pub id: Option<String>,
+    pub show_if: Option<ShowIf>,
+    pub title: String,
+    pub folded: bool,
+    pub blocks: Vec<Block>,
+}
+
+input_block!(
+    /// `choice`: one option, or Other text when `other` is on.
+    ChoiceInput {
+        options: Vec<QuestionOption>,
+        #[serde(default)]
+        other: bool,
+    }
+);
+
+input_block!(
+    /// `multi`: `min` to `max` distinct options.
+    MultiInput {
+        options: Vec<QuestionOption>,
+        #[serde(default = "one")]
+        min: u32,
+        max: Option<u32>,
+    }
+);
+
+impl MultiInput {
+    /// `max`, or the option count when it is left out.
+    pub fn max_picks(&self) -> usize {
+        self.max.map_or(self.options.len(), |max| max as usize)
+    }
+}
+
+input_block!(
+    /// `field`: free text of 1 to `maxLength` code points.
+    FieldInput {
+        #[serde(default)]
+        multiline: bool,
+        #[serde(default = "max_field_chars")]
+        max_length: u32,
+        placeholder: Option<String>,
+    }
+);
+
+input_block!(
+    /// `number`: within `min` and `max`, and on a `step` from `min` (or 0).
+    NumberInput {
+        min: Option<f64>,
+        max: Option<f64>,
+        step: Option<f64>,
+        unit: Option<String>,
+        #[serde(default = "box_control")]
+        control: NumberControl,
+        default: Option<f64>,
+    }
+);
+
+input_block!(
+    /// `date`: a calendar date within `min` and `max`.
+    DateInput {
+        min: Option<String>,
+        max: Option<String>,
+        default: Option<String>,
+    }
+);
+
+input_block!(
+    /// `toggle`: yes or no.
+    ToggleInput { default: Option<bool>, }
+);
+
+input_block!(
+    /// `rows`: one of `choices` per row, and a note per row when `note` is on.
+    RowsInput {
+        columns: Vec<String>,
+        rows: Vec<InputRow>,
+        choices: Vec<String>,
+        #[serde(default)]
+        note: bool,
+    }
+);
+
+/// One row of a `rows` input.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct InputRow {
+    pub id: String,
+    pub cells: Vec<Cell>,
+}
+
+objects_only!(
+    ShowIfFields,
+    TextBlock,
+    CalloutBlock,
+    TableBlock,
+    GroupFields,
+    ChoiceInput,
+    MultiInput,
+    FieldInput,
+    NumberInput,
+    DateInput,
+    ToggleInput,
+    RowsInput,
+    InputRow,
+);
+
+/// One block of a blocks page, parsed by its `type`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Block {
+    Text(TextBlock),
+    Callout(CalloutBlock),
+    Table(TableBlock),
+    Group(GroupBlock),
+    Choice(ChoiceInput),
+    Multi(MultiInput),
+    Field(FieldInput),
+    Number(NumberInput),
+    Date(DateInput),
+    Toggle(ToggleInput),
+    Rows(RowsInput),
+}
+
+impl Block {
+    /// The block's id: always there on an input, optional on content.
+    pub fn id(&self) -> Option<&str> {
+        match self {
+            Block::Text(b) => b.id.as_deref(),
+            Block::Callout(b) => b.id.as_deref(),
+            Block::Table(b) => b.id.as_deref(),
+            Block::Group(b) => b.id.as_deref(),
+            Block::Choice(b) => Some(&b.id),
+            Block::Multi(b) => Some(&b.id),
+            Block::Field(b) => Some(&b.id),
+            Block::Number(b) => Some(&b.id),
+            Block::Date(b) => Some(&b.id),
+            Block::Toggle(b) => Some(&b.id),
+            Block::Rows(b) => Some(&b.id),
+        }
+    }
+
+    pub fn show_if(&self) -> Option<&ShowIf> {
+        match self {
+            Block::Text(b) => b.show_if.as_ref(),
+            Block::Callout(b) => b.show_if.as_ref(),
+            Block::Table(b) => b.show_if.as_ref(),
+            Block::Group(b) => b.show_if.as_ref(),
+            Block::Choice(b) => b.show_if.as_ref(),
+            Block::Multi(b) => b.show_if.as_ref(),
+            Block::Field(b) => b.show_if.as_ref(),
+            Block::Number(b) => b.show_if.as_ref(),
+            Block::Date(b) => b.show_if.as_ref(),
+            Block::Toggle(b) => b.show_if.as_ref(),
+            Block::Rows(b) => b.show_if.as_ref(),
+        }
+    }
+
+    /// Whether the block's value goes into the answer.
+    pub fn is_input(&self) -> bool {
+        !matches!(
+            self,
+            Block::Text(_) | Block::Callout(_) | Block::Table(_) | Block::Group(_)
+        )
+    }
+}
+
+data_shape!(BlocksData {
+    /// Read as plain JSON and walked by hand, so an error inside a block
+    /// keeps its path; [`BlocksPage::blocks`] holds them parsed.
+    blocks: Vec<Value>,
+    #[serde(default = "yes")]
+    allow_note: bool,
+});
+
+objects_only!(BlocksData);
+
+/// A blocks page's version data and its parsed block tree.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BlocksPage {
+    pub data: BlocksData,
+    pub blocks: Vec<Block>,
+}
+
+fn parse_blocks(list: &[Value], path: &str) -> Result<Vec<Block>, Error> {
+    list.iter()
+        .enumerate()
+        .map(|(i, value)| parse_block(value, &format!("{path}[{i}]")))
+        .collect()
+}
+
+/// Reads `type`, then parses the rest of the block as that type's struct,
+/// so every error names its path through the tree.
+fn parse_block(value: &Value, path: &str) -> Result<Block, Error> {
+    let Value::Object(fields) = value else {
+        return Err(invalid(path.to_owned()));
+    };
+    let kind = fields
+        .get("type")
+        .and_then(Value::as_str)
+        .ok_or_else(|| invalid(format!("{path}.type")))?;
+    let mut rest = fields.clone();
+    rest.remove("type");
+    let rest = Value::Object(rest);
+    Ok(match kind {
+        "text" => Block::Text(typed_at(&rest, path)?),
+        "callout" => Block::Callout(typed_at(&rest, path)?),
+        "table" => Block::Table(typed_at(&rest, path)?),
+        "group" => {
+            let group: GroupFields = typed_at(&rest, path)?;
+            Block::Group(GroupBlock {
+                blocks: parse_blocks(&group.blocks, &format!("{path}.blocks"))?,
+                id: group.id,
+                show_if: group.show_if,
+                title: group.title,
+                folded: group.folded,
+            })
+        }
+        "choice" => Block::Choice(typed_at(&rest, path)?),
+        "multi" => Block::Multi(typed_at(&rest, path)?),
+        "field" => Block::Field(typed_at(&rest, path)?),
+        "number" => Block::Number(typed_at(&rest, path)?),
+        "date" => Block::Date(typed_at(&rest, path)?),
+        "toggle" => Block::Toggle(typed_at(&rest, path)?),
+        "rows" => Block::Rows(typed_at(&rest, path)?),
+        _ => return Err(invalid(format!("{path}.type"))),
+    })
+}
+
+/// The publish checks beyond shape: one walk in reading order.
+fn check_blocks(blocks: &[Block]) -> Result<(), Error> {
+    if blocks.is_empty() {
+        return Err(invalid("blocks".into()));
+    }
+    BlockWalk::default().list(blocks, "blocks", 0, false)
+}
+
+#[derive(Default)]
+struct BlockWalk<'a> {
+    blocks: usize,
+    inputs: usize,
+    ids: HashSet<&'a str>,
+    /// The inputs passed so far, by id: what a `showIf` may name.
+    earlier: HashMap<&'a str, &'a Block>,
+}
+
+impl<'a> BlockWalk<'a> {
+    fn list(
+        &mut self,
+        blocks: &'a [Block],
+        path: &str,
+        depth: usize,
+        folded: bool,
+    ) -> Result<(), Error> {
+        for (i, block) in blocks.iter().enumerate() {
+            self.block(block, &format!("{path}[{i}]"), depth, folded)?;
+        }
+        Ok(())
+    }
+
+    /// `depth` counts the groups around the block; `folded` is whether any
+    /// of them starts folded.
+    fn block(
+        &mut self,
+        block: &'a Block,
+        at: &str,
+        depth: usize,
+        folded: bool,
+    ) -> Result<(), Error> {
+        self.blocks += 1;
+        if block.is_input() {
+            self.inputs += 1;
+        }
+        if self.blocks > MAX_BLOCKS || self.inputs > MAX_INPUTS {
+            return Err(invalid("blocks".into()));
+        }
+        if let Some(id) = block.id()
+            && (!is_block_id(id) || !self.ids.insert(id))
+        {
+            return Err(invalid(format!("{at}.id")));
+        }
+        if let Some(show_if) = block.show_if() {
+            self.show_if(show_if, &format!("{at}.showIf"))?;
+        }
+        let field = |name: &str| invalid(format!("{at}.{name}"));
+        let label = |text: &str| {
+            let n = text.chars().count();
+            if (1..=MAX_LABEL_CHARS).contains(&n) {
+                Ok(())
+            } else {
+                Err(field("label"))
+            }
+        };
+        match block {
+            Block::Text(_) | Block::Callout(_) => {}
+            Block::Table(t) => {
+                check_columns(at, &t.columns)?;
+                if t.rows.len() > MAX_TABLE_ROWS {
+                    return Err(field("rows"));
+                }
+                for (r, row) in t.rows.iter().enumerate() {
+                    let path = format!("{at}.rows[{r}]");
+                    if row.len() != t.columns.len() {
+                        return Err(invalid(path));
+                    }
+                    check_cells(&path, row)?;
+                }
+            }
+            Block::Group(g) => {
+                if depth >= MAX_GROUP_DEPTH {
+                    return Err(invalid(at.to_owned()));
+                }
+                if g.blocks.is_empty() {
+                    return Err(field("blocks"));
+                }
+                self.list(
+                    &g.blocks,
+                    &format!("{at}.blocks"),
+                    depth + 1,
+                    folded || g.folded,
+                )?;
+            }
+            Block::Choice(c) => {
+                label(&c.label)?;
+                check_options(at, &c.options)?;
+            }
+            Block::Multi(m) => {
+                label(&m.label)?;
+                check_options(at, &m.options)?;
+                if m.max.is_some_and(|max| max as usize > m.options.len()) {
+                    return Err(field("max"));
+                }
+                if m.min < 1 || m.min as usize > m.max_picks() {
+                    return Err(field("min"));
+                }
+            }
+            Block::Field(f) => {
+                label(&f.label)?;
+                if !(1..=MAX_FIELD_CHARS).contains(&(f.max_length as usize)) {
+                    return Err(field("maxLength"));
+                }
+            }
+            Block::Number(n) => {
+                label(&n.label)?;
+                for (name, v) in [
+                    ("min", n.min),
+                    ("max", n.max),
+                    ("step", n.step),
+                    ("default", n.default),
+                ] {
+                    if v.is_some_and(|v| !in_number_range(v)) {
+                        return Err(field(name));
+                    }
+                }
+                if n.step.is_some_and(|step| step <= 0.0) {
+                    return Err(field("step"));
+                }
+                if let (Some(lo), Some(hi)) = (n.min, n.max)
+                    && lo > hi
+                {
+                    return Err(field("max"));
+                }
+                if n.control == NumberControl::Slider {
+                    if n.min.is_none() {
+                        return Err(field("min"));
+                    }
+                    if n.max.is_none() {
+                        return Err(field("max"));
+                    }
+                }
+                if n.unit
+                    .as_ref()
+                    .is_some_and(|u| u.chars().count() > MAX_UNIT_CHARS)
+                {
+                    return Err(field("unit"));
+                }
+                if let Some(v) = n.default
+                    && (folded || !number_fits(n, v))
+                {
+                    return Err(field("default"));
+                }
+            }
+            Block::Date(d) => {
+                label(&d.label)?;
+                for (name, v) in [("min", &d.min), ("max", &d.max), ("default", &d.default)] {
+                    if v.as_deref().is_some_and(|v| !is_calendar_date(v)) {
+                        return Err(field(name));
+                    }
+                }
+                if let (Some(lo), Some(hi)) = (&d.min, &d.max)
+                    && lo > hi
+                {
+                    return Err(field("max"));
+                }
+                if let Some(v) = &d.default
+                    && (folded || !date_fits(d, v))
+                {
+                    return Err(field("default"));
+                }
+            }
+            Block::Toggle(t) => {
+                label(&t.label)?;
+                if t.default.is_some() && folded {
+                    return Err(field("default"));
+                }
+            }
+            Block::Rows(r) => {
+                label(&r.label)?;
+                check_columns(at, &r.columns)?;
+                if !(1..=MAX_INPUT_ROWS).contains(&r.rows.len()) {
+                    return Err(field("rows"));
+                }
+                check_ids(
+                    &format!("{at}.rows"),
+                    r.rows.iter().map(|row| row.id.as_str()),
+                )?;
+                for (k, row) in r.rows.iter().enumerate() {
+                    let path = format!("{at}.rows[{k}].cells");
+                    if row.cells.len() != r.columns.len() {
+                        return Err(invalid(path));
+                    }
+                    check_cells(&path, &row.cells)?;
+                }
+                if !(1..=MAX_ROW_CHOICES).contains(&r.choices.len()) {
+                    return Err(field("choices"));
+                }
+                let mut seen = HashSet::new();
+                if let Some(k) = r.choices.iter().position(|c| !seen.insert(c)) {
+                    return Err(invalid(format!("{at}.choices[{k}]")));
+                }
+            }
+        }
+        if block.is_input()
+            && let Some(id) = block.id()
+        {
+            self.earlier.insert(id, block);
+        }
+        Ok(())
+    }
+
+    /// The condition names an earlier input, and its test fits that input
+    /// (design D4's table).
+    fn show_if(&self, show_if: &ShowIf, at: &str) -> Result<(), Error> {
+        let Some(input) = self.earlier.get(show_if.input.as_str()) else {
+            return Err(invalid(format!("{at}.input")));
+        };
+        let takes_literals = matches!(
+            input,
+            Block::Choice(_) | Block::Number(_) | Block::Date(_) | Block::Toggle(_)
+        );
+        match &show_if.test {
+            ShowIfTest::Answered(_) => {}
+            ShowIfTest::Equals(literal) => {
+                if !takes_literals || !literal_fits(input, literal) {
+                    return Err(invalid(format!("{at}.equals")));
+                }
+            }
+            ShowIfTest::In(literals) => {
+                if !takes_literals {
+                    return Err(invalid(format!("{at}.in")));
+                }
+                if let Some(k) = literals.iter().position(|l| !literal_fits(input, l)) {
+                    return Err(invalid(format!("{at}.in[{k}]")));
+                }
+            }
+            ShowIfTest::Includes(option) => match input {
+                Block::Multi(m) if m.options.iter().any(|o| &o.id == option) => {}
+                _ => return Err(invalid(format!("{at}.includes"))),
+            },
+        }
+        Ok(())
+    }
+}
+
+/// Whether `literal` is a value `input` can hold: an option id of a choice,
+/// a number for a number, a calendar date for a date, a boolean for a
+/// toggle.
+fn literal_fits(input: &Block, literal: &Literal) -> bool {
+    match (input, literal) {
+        (Block::Choice(c), Literal::Text(id)) => c.options.iter().any(|o| &o.id == id),
+        (Block::Number(_), Literal::Number(v)) => in_number_range(*v),
+        (Block::Date(_), Literal::Text(date)) => is_calendar_date(date),
+        (Block::Toggle(_), Literal::Bool(_)) => true,
+        _ => false,
+    }
+}
+
+/// Within `min` and `max`, and on a step from `min` (or 0).
+fn number_fits(input: &NumberInput, v: f64) -> bool {
+    let within = input.min.is_none_or(|lo| v >= lo) && input.max.is_none_or(|hi| v <= hi);
+    let on_step = input.step.is_none_or(|step| {
+        let steps = (v - input.min.unwrap_or(0.0)) / step;
+        (steps - steps.round()).abs() <= STEP_TOLERANCE
+    });
+    within && on_step
+}
+
+/// Within `min` and `max`; `YYYY-MM-DD` text sorts as the dates do.
+fn date_fits(input: &DateInput, v: &str) -> bool {
+    input.min.as_deref().is_none_or(|lo| v >= lo) && input.max.as_deref().is_none_or(|hi| v <= hi)
+}
+
+fn in_number_range(v: f64) -> bool {
+    v.is_finite() && v.abs() <= MAX_NUMBER
+}
+
+/// 1 to [`MAX_ID_CHARS`] characters of `a-z`, `0-9`, `-` and `_`.
+pub fn is_block_id(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= MAX_ID_CHARS
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_')
+}
+
+/// Option and row ids: block-id characters, unique within their list.
+fn check_ids<'a>(list: &str, ids: impl Iterator<Item = &'a str>) -> Result<(), Error> {
+    let mut seen = HashSet::new();
+    for (i, id) in ids.enumerate() {
+        if !is_block_id(id) || !seen.insert(id) {
+            return Err(invalid(format!("{list}[{i}].id")));
+        }
+    }
+    Ok(())
+}
+
+fn check_options(at: &str, options: &[QuestionOption]) -> Result<(), Error> {
+    if !(1..=MAX_OPTIONS).contains(&options.len()) {
+        return Err(invalid(format!("{at}.options")));
+    }
+    check_ids(
+        &format!("{at}.options"),
+        options.iter().map(|o| o.id.as_str()),
+    )
+}
+
+fn check_columns(at: &str, columns: &[String]) -> Result<(), Error> {
+    if (1..=MAX_TABLE_COLUMNS).contains(&columns.len()) {
+        Ok(())
+    } else {
+        Err(invalid(format!("{at}.columns")))
+    }
+}
+
+fn check_cells(path: &str, cells: &[Cell]) -> Result<(), Error> {
+    match cells
+        .iter()
+        .position(|c| matches!(c, Cell::Number(v) if !in_number_range(*v)))
+    {
+        Some(c) => Err(invalid(format!("{path}[{c}]"))),
+        None => Ok(()),
+    }
+}
+
+fn one() -> u32 {
+    1
+}
+
+fn max_field_chars() -> u32 {
+    MAX_FIELD_CHARS as u32
+}
+
+fn box_control() -> NumberControl {
+    NumberControl::Box
 }
 
 // ---------------------------------------------------------------------------
@@ -436,7 +1225,7 @@ pub struct ResultRow {
     pub note: Option<String>,
 }
 
-/// State of options, decisions, plan and draft pages.
+/// State of options, decisions, plan, draft and blocks pages.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct QuestionState {
@@ -519,7 +1308,7 @@ objects_only!(
 /// Live state parsed into its type's shape.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PageState {
-    /// Options, decisions, plan and draft pages.
+    /// Options, decisions, plan, draft and blocks pages.
     Question(QuestionState),
     Checks(ChecksState),
     Work(WorkState),
@@ -531,9 +1320,11 @@ pub enum PageState {
 pub fn parse_state(page_type: PageType, value: &Value) -> Result<PageState, Error> {
     check_structure(value)?;
     let state = match page_type {
-        PageType::Options | PageType::Decisions | PageType::Plan | PageType::Draft => {
-            PageState::Question(typed(value, "state", STATE_MAPS)?)
-        }
+        PageType::Options
+        | PageType::Decisions
+        | PageType::Plan
+        | PageType::Draft
+        | PageType::Blocks => PageState::Question(typed(value, "state", STATE_MAPS)?),
         PageType::Checks => PageState::Checks(typed(value, "state", STATE_MAPS)?),
         PageType::Work => PageState::Work(typed(value, "state", STATE_MAPS)?),
         PageType::Report => PageState::Report(typed(value, "state", STATE_MAPS)?),
@@ -774,7 +1565,7 @@ pub fn check_answer(
                 check_picks(&page.questions, &a.answers, &a.other)?;
             }
             // Refused by the kind check above.
-            PageData::Checks(_) | PageData::Work(_) | PageData::Report(_) => {
+            PageData::Checks(_) | PageData::Work(_) | PageData::Report(_) | PageData::Blocks(_) => {
                 return Err(invalid("kind".into()));
             }
         },
@@ -918,6 +1709,18 @@ fn push_key(path: &mut String, key: &str) {
     path.push_str(key);
 }
 
+/// [`typed`] for a value that sits at `prefix` inside the page data: error
+/// paths are joined onto the prefix, and an error at the value itself is
+/// reported at the prefix.
+fn typed_at<T: DeserializeOwned>(value: &Value, prefix: &str) -> Result<T, Error> {
+    typed(value, "", &[]).map_err(|e| match e {
+        Error::InvalidData { path } if path.is_empty() => invalid(prefix.to_owned()),
+        Error::InvalidData { path } if path.starts_with('[') => invalid(format!("{prefix}{path}")),
+        Error::InvalidData { path } => invalid(format!("{prefix}.{path}")),
+        other => other,
+    })
+}
+
 /// Pulls the field name out of serde's "missing field `x`" message. The
 /// message itself is never kept.
 fn missing_field(message: &str) -> Option<String> {
@@ -973,6 +1776,24 @@ fn check_url(path: String, url: &str) -> Result<(), Error> {
             .any(|ok| scheme.eq_ignore_ascii_case(ok))
     });
     if allowed { Ok(()) } else { Err(invalid(path)) }
+}
+
+/// `YYYY-MM-DD` naming a day that exists: `2026-02-31` is refused, and
+/// `2028-02-29` is a leap day.
+pub fn is_calendar_date(s: &str) -> bool {
+    if !is_date(s) {
+        return false;
+    }
+    let number = |r: std::ops::Range<usize>| s[r].parse::<u32>().unwrap_or(0);
+    let (year, month, day) = (number(0..4), number(5..7), number(8..10));
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        _ => 31,
+    };
+    day <= days
 }
 
 /// `YYYY-MM-DD` with a month of 01–12 and a day of 01–31.

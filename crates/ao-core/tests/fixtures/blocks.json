@@ -1,0 +1,140 @@
+{
+  "type": "blocks",
+  "title": "Which Training Run Do We Keep?",
+  "data": {
+    "item": {
+      "name": "Model refresh",
+      "url": "https://example.com/runs"
+    },
+    "summary": "Two runs finished. Pick what to keep and how to continue.",
+    "expires": "2026-12-20",
+    "submitLabel": "Send choices",
+    "blocks": [
+      {
+        "type": "text",
+        "body": "Both runs used the **same** data and seed."
+      },
+      {
+        "type": "callout",
+        "id": "early-stop",
+        "tone": "warning",
+        "body": "Run B stopped early after a disk alert."
+      },
+      {
+        "type": "table",
+        "caption": "Final numbers",
+        "columns": ["Run", "Loss", "Hours"],
+        "rows": [
+          ["a", 1.1, 3.5],
+          ["b", 1.42, null]
+        ]
+      },
+      {
+        "type": "choice",
+        "id": "keep",
+        "label": "Which run do we keep?",
+        "help": "The other one is deleted.",
+        "other": true,
+        "options": [
+          {
+            "id": "a",
+            "name": "Run A",
+            "summary": "Lower loss.",
+            "pros": ["Lower loss"],
+            "cons": ["Took longer"],
+            "cost": "3.5 h",
+            "recommended": true
+          },
+          {
+            "id": "b",
+            "name": "Run B"
+          }
+        ]
+      },
+      {
+        "type": "multi",
+        "id": "tags",
+        "label": "Tags for the kept run",
+        "optional": true,
+        "min": 1,
+        "max": 2,
+        "options": [
+          {"id": "gpu", "name": "GPU"},
+          {"id": "baseline", "name": "Baseline"},
+          {"id": "shared", "name": "Shared"}
+        ]
+      },
+      {
+        "type": "toggle",
+        "id": "more",
+        "label": "Train it further?",
+        "default": false
+      },
+      {
+        "type": "group",
+        "id": "training",
+        "title": "Further training",
+        "showIf": {"input": "more", "equals": true},
+        "blocks": [
+          {
+            "type": "number",
+            "id": "epochs",
+            "label": "Extra epochs",
+            "control": "slider",
+            "min": 1,
+            "max": 50,
+            "step": 1,
+            "unit": "epochs",
+            "default": 10
+          },
+          {
+            "type": "date",
+            "id": "start",
+            "label": "Start on",
+            "min": "2026-12-07",
+            "max": "2026-12-31",
+            "default": "2026-12-08"
+          },
+          {
+            "type": "group",
+            "title": "Details",
+            "folded": true,
+            "blocks": [
+              {
+                "type": "field",
+                "id": "why",
+                "label": "Why train further?",
+                "multiline": true,
+                "maxLength": 500,
+                "placeholder": "A sentence or two",
+                "optional": true,
+                "showIf": {"input": "keep", "in": ["a", "b"]}
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "rows",
+        "id": "checkpoints",
+        "label": "Checkpoints",
+        "columns": ["Step", "Loss"],
+        "rows": [
+          {"id": "s1000", "cells": [1000, 1.31]},
+          {"id": "s2000", "cells": [2000, 1.1]}
+        ],
+        "choices": ["Keep", "Delete"],
+        "note": true,
+        "optional": true,
+        "showIf": {"input": "tags", "includes": "gpu"}
+      },
+      {
+        "type": "field",
+        "id": "comment",
+        "label": "Anything else?",
+        "optional": true,
+        "showIf": {"input": "keep", "answered": true}
+      }
+    ]
+  }
+}

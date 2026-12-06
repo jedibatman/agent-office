@@ -38,6 +38,7 @@ A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}`
 | checks | show checks while they run | `--type checks` | the common fields only; the steps live in state |
 | work | keep a shared status board | `--type work` | `doneDays` (default 14), `staleHours` (default 48); the rows live in state |
 | report | share a write-up the owner can comment on | `--type report` | `format` (`markdown` or `html`), `body` |
+| blocks | mix text, tables and typed inputs on one page | `--type blocks` | `blocks` (required, 1 or more): text, callout, table, group, choice, multi, field, number, date, toggle and rows blocks; `allowNote` (default on) |
 
 Example:
 
