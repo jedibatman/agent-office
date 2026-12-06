@@ -37,7 +37,7 @@ Owner's pick on the plan page (12/6/2026): the plain field. The lookup route and
 
 ### D2. One Used-Up Rule, by Client Id
 
-`usedUp(p, work)` becomes: `work.sending` is set and the page's answers (with the stand-in, D3) include one whose `client_id` equals it, whatever its status or kind. Both call sites apply it only to work on the version shown; work restored from an earlier version keeps the payload path through `finishRestore` and `moveToVersion`, where carry-over drops `sending` (a Non-Goal). It replaces both the saved check and the payload `usedUp`:
+`usedUp(p, work)` becomes: `work.sending` is set and the page's answers (with the stand-in, D3) include one whose `client_id` equals it, whatever its status or kind. Both call sites apply it only to work on the version shown; work restored from an earlier version keeps the payload path through `finishRestore` and `moveToVersion`, where carry-over drops `sending` (a Non-Goal). It replaces the payload `usedUp`; the saved check survives only as the payload "just your answer" clause below (`unchangedOn`):
 
 - **Page watcher:** when the work on the version shown is used up, or carries `sending` and is just your standing answer (`unchangedOn`, the payload "just your answer" rule, as "Staged Choices Kept Until Sent" asks; added after branch review), start over (clearing storage only while it still holds that send, as now) and drop the other-tab note. The untouched pre-fill branch is unchanged. A standing answer is never set aside, so this can't clear an identical resend after a set-aside.
 - **Restore:** a restored copy for the version shown that is used up, or is just your standing answer (`unchangedOn`, unchanged), is nothing staged, as now.
@@ -68,7 +68,7 @@ The stand-in answer held between a successful reply and the page read that lists
 | Group | Consumes | Produces |
 |---|---|---|
 | 1 Service | `answers` table, `AnswerView`, `answers_for_page`, `GET /api/pages/{id}` | `AnswerView.client_id: String` (serialized as `client_id`), filled by `answers_for_page` |
-| 2 Browser | group 1's field; `PageView.vue` page watcher, restore path, `handleReply` | `AnswerView.client_id: string` in `web/src/types.ts`; `Answered` with `client_id`; `usedUp(p: PageWithAnswers, work: Staged): boolean` by client id; the saved check removed |
+| 2 Browser | group 1's field; `PageView.vue` page watcher, restore path, `handleReply` | `AnswerView.client_id: string` in `web/src/types.ts`; `Answered` with `client_id`; `usedUp(p: PageWithAnswers, work: Staged): boolean` by client id; the saved check reduced to `unchangedOn` on sent work |
 | 3 Docs and acceptance | groups 1–2 | roadmap row; validation |
 
 ## Review Focus
@@ -99,3 +99,4 @@ The stand-in answer held between a successful reply and the page read that lists
 | 2 | Fresh plan reviewer (confirmation) | None. 1 minor (Goals wording, fixed) | Goals in design and proposal say "for the version shown". Reviewer: no further material findings |
 | 3 | Owner, plan page | Approved; client ids as a plain field (recommended) | D1 recorded as decided |
 | 4 | Branch review, T2 (4 reviewers; no verifier: no Important findings) | 0 material; 11 minor (tasks 1.2 wording raised by 4; D2's rollback wording by 3; the PR text by 3) | Fixed: tasks 1.2 wording; D2 names the rollback exception; the watcher also clears a sent copy that is just your standing answer (`unchangedOn`), with a component test; the `answers` spec delta for the store's listing; 2.4 names the pre-existing e2e flake; PR text. Deferred: `handleReply` clears storage on any successful reply, even when it holds a newer send (pre-existing, narrow window) |
+| 5 | Fresh reviewer (confirmation of round 4) | None. 1 minor (D2 and tasks 2.2 still said the saved check was removed; fixed) | Reviewer: no further material findings |
