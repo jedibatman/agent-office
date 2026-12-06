@@ -117,7 +117,7 @@ export function checkValue(input: BlockInput, value: BlockValue | undefined): st
 }
 
 /** What an unanswered required input asks for. */
-function unanswered(input: BlockInput): string {
+export function unanswered(input: BlockInput): string {
   switch (input.type) {
     case 'choice':
       return input.other ? 'Pick one, or say what you want.' : 'Pick one.'

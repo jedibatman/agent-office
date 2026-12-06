@@ -1,0 +1,138 @@
+<script setup lang="ts">
+import { computed, nextTick, provide, reactive, watch } from 'vue'
+import type { Marks, Staged } from '../answer/types'
+import { blocksData } from '../pages/defaults'
+import type { Block, BlockInput } from '../pages/shapes'
+import { PAGE, setNote } from '../pages/stage'
+import { useScopedId } from '../preview/scope'
+import type { PageWithAnswers } from '../types'
+import BlockList from './BlockList.vue'
+import { fits } from './carry'
+import { MAX_FIELD_CHARS } from './constants'
+import { BLOCKS, type BlocksContext, numberText } from './context'
+import { ROOT } from './items'
+import { isBlank, visibleInputs } from './showIf'
+import { blockWork, checkValue, unanswered } from './validate'
+
+// A blocks page's body (design D6): its blocks in order, each through its
+// own component, shown as the staged values (defaults applied) say; then
+// the page note. `interactive: false` (a preview) draws the same controls
+// disabled with no listeners. `problem` is what the view's last Submit
+// found first: from then on every shown input says what it still needs,
+// and that input is brought into view (its folded groups opened).
+const props = withDefaults(
+  defineProps<{
+    page: PageWithAnswers
+    staged: Staged
+    marks: Marks
+    closed: boolean
+    submitted?: Staged
+    interactive?: boolean
+    problem?: { input: string; seq: number }
+  }>(),
+  { submitted: undefined, interactive: true, problem: undefined },
+)
+const emit = defineEmits<{ stage: [s: Staged] }>()
+
+const data = computed(() => blocksData(props.page.data))
+const work = computed(() => blockWork(data.value.blocks, props.staged))
+const visible = computed(() => visibleInputs(data.value.blocks, work.value.values, work.value.other))
+const scoped = useScopedId()
+const noteId = scoped('page-note')
+
+/** Folded groups you opened, and open ones you closed, by path. */
+const opened = reactive(new Map<string, boolean>())
+
+/**
+ * The message under `input`'s control. A value its input refuses shows at
+ * once, unless it is only unfinished (a `multi` under its `min`, a
+ * `rows` missing rows); after a Submit that found a problem, every shown
+ * input also says what it still needs.
+ */
+function messageFor(input: BlockInput): string | undefined {
+  if (!visible.value.has(input.id)) return undefined
+  const after = props.problem !== undefined
+  const { values, other } = work.value
+  if (Object.hasOwn(other, input.id)) {
+    const text = (other[input.id] ?? '').trim()
+    if (text === '') return after ? 'Say what you want.' : undefined
+    return [...text].length > MAX_FIELD_CHARS ? `Keep it to ${numberText(MAX_FIELD_CHARS)} characters.` : undefined
+  }
+  const value = Object.hasOwn(values, input.id) ? values[input.id] : undefined
+  if (value === undefined || isBlank(value)) return after && !input.optional ? unanswered(input) : undefined
+  const message = checkValue(input, value)
+  return message !== undefined && (after || !fits(input, value)) ? message : undefined
+}
+
+const ctx: BlocksContext = {
+  staged: computed(() => props.staged),
+  work,
+  visible,
+  marks: computed(() => props.marks),
+  submitted: computed(() => props.submitted),
+  disabled: computed(() => props.closed || !props.interactive),
+  interactive: props.interactive,
+  messageFor,
+  isOpen: (path, folded) => opened.get(path) ?? !folded,
+  toggle: (path, folded) => opened.set(path, !(opened.get(path) ?? !folded)),
+  id: (path, part) => scoped(part === undefined ? `blk-${path}` : `blk-${path}-${part}`),
+  stage: (s) => emit('stage', s),
+}
+provide(BLOCKS, ctx)
+
+/** The path of the input with id `id`, and of each group around it. */
+function pathTo(blocks: readonly Block[], id: string, at = ''): string[] | undefined {
+  for (const [i, block] of blocks.entries()) {
+    const path = at === '' ? `${i}` : `${at}-${i}`
+    if (block.type === 'group') {
+      const inner = pathTo(block.blocks, id, path)
+      if (inner) return [path, ...inner]
+    } else if (block.type !== 'text' && block.type !== 'callout' && block.type !== 'table' && block.id === id) {
+      return [path]
+    }
+  }
+  return undefined
+}
+
+/** Opens the groups around input `id`, scrolls it into view (smoothly unless motion is reduced) and focuses its control. */
+async function reveal(id: string): Promise<void> {
+  const paths = pathTo(data.value.blocks, id)
+  if (!paths) return
+  for (const group of paths.slice(0, -1)) opened.set(group, true)
+  await nextTick()
+  const el = document.getElementById(ctx.id(paths.at(-1)!))
+  if (!el) return
+  const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? true
+  el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
+  el.querySelector<HTMLElement>('input:not(:disabled), textarea:not(:disabled)')?.focus({ preventScroll: true })
+}
+
+watch(
+  () => props.problem?.seq,
+  (seq) => {
+    if (seq !== undefined && props.problem && props.interactive) void reveal(props.problem.input)
+  },
+)
+
+function typeNote(e: Event): void {
+  emit('stage', setNote(props.staged, PAGE, (e.target as HTMLTextAreaElement).value))
+}
+</script>
+
+<template>
+  <div class="blocks-page">
+    <div class="card blocks-body">
+      <BlockList :blocks="data.blocks" path="" :parent-key="ROOT" :depth="0" />
+    </div>
+    <div v-if="data.allowNote" class="card note">
+      <label :for="noteId" class="field-label">Note</label>
+      <textarea
+        :id="noteId"
+        :value="staged.notes[PAGE] ?? ''"
+        :disabled="closed || !interactive"
+        rows="3"
+        v-on="interactive ? { input: typeNote } : {}"
+      ></textarea>
+    </div>
+  </div>
+</template>

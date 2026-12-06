@@ -6,12 +6,15 @@ import {
   Blocks,
   BrushCleaning,
   ChevronDown,
+  ChevronRight,
+  CircleAlert,
   CircleCheck,
   CircleStop,
   Clock,
   FileText,
   Funnel,
   Inbox,
+  Info,
   Layers,
   LayoutGrid,
   List,
@@ -19,6 +22,7 @@ import {
   ListOrdered,
   MessageSquare,
   Moon,
+  OctagonAlert,
   PenLine,
   Pin,
   PinOff,
@@ -28,6 +32,7 @@ import {
   SquareCheckBig,
   Table2,
   Trash2,
+  TriangleAlert,
   X,
   type IconNode,
 } from 'lucide'
@@ -73,6 +78,12 @@ export const ICONS = {
   closed: Archive,
   unattended: Moon,
   stale: Clock,
+  // Block pages: callout tones, an invalid value, a folded group.
+  calloutInfo: Info,
+  calloutWarning: TriangleAlert,
+  calloutRisk: OctagonAlert,
+  invalid: CircleAlert,
+  expand: ChevronRight,
 } as const satisfies Record<string, IconNode>
 
 export type IconName = keyof typeof ICONS

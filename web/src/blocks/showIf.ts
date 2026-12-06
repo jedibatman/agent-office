@@ -18,7 +18,17 @@ export function isBlank(value: BlockValue | undefined): boolean {
 /** Equal by JSON type; numbers by value, so `10` is `10.0` and `0` is `-0`. */
 const matches = (literal: Literal, value: BlockValue): boolean => typeof literal === typeof value && literal === value
 
-function holds(c: ShowIf, values: Values, other: Readonly<Record<string, string>>, shown: Set<string>): boolean {
+/**
+ * Whether condition `c` holds for `values` and Other text `other`, where
+ * `shown` holds the inputs shown before it (or every shown input: a
+ * condition only looks back, so the later ones change nothing).
+ */
+export function showIfHolds(
+  c: ShowIf,
+  values: Values,
+  other: Readonly<Record<string, string>>,
+  shown: ReadonlySet<string>,
+): boolean {
   const seen = shown.has(c.input)
   const raw = Object.hasOwn(values, c.input) ? values[c.input] : undefined
   const value = seen && !isBlank(raw) ? (raw as BlockValue) : undefined
@@ -46,7 +56,7 @@ export function visibleInputs(
   const shown = new Set<string>()
   const walk = (list: readonly Block[]) => {
     for (const block of list) {
-      if (block.showIf && !holds(block.showIf, values, other, shown)) continue
+      if (block.showIf && !showIfHolds(block.showIf, values, other, shown)) continue
       if (block.type === 'group') walk(block.blocks)
       else if (block.type !== 'text' && block.type !== 'callout' && block.type !== 'table') shown.add(block.id)
     }

@@ -52,6 +52,8 @@ describe('Icon', () => {
         'pin', 'unpin', 'delete', 'message', 'open', 'clearClosed', 'dismiss', 'stop',
         'waiting', 'closed', 'unattended', 'stale',
         'layoutList', 'layoutCards',
+        // add-block-pages: callout tones, an invalid value, a folded group.
+        'calloutInfo', 'calloutWarning', 'calloutRisk', 'invalid', 'expand',
       ].sort(),
     )
     for (const [name, node] of Object.entries(ICONS)) {

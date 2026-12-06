@@ -30,7 +30,7 @@ export interface CarriedBlocks {
  * complete (a `multi` under its `min`, a required `rows` missing rows), so
  * work in progress on an unchanged input carries.
  */
-function fits(input: BlockInput, value: BlockValue): boolean {
+export function fits(input: BlockInput, value: BlockValue): boolean {
   if (input.type === 'multi') return checkValue({ ...input, min: 0 }, value) === undefined
   if (input.type === 'rows') return checkValue({ ...input, optional: true }, value) === undefined
   return checkValue(input, value) === undefined

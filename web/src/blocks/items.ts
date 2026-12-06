@@ -14,7 +14,7 @@ const isContent = (b: Block): b is ContentBlock =>
   b.type === 'text' || b.type === 'callout' || b.type === 'table' || b.type === 'group'
 
 /** The item key of `block`, at `index` among the blocks of the group keyed `parent`. */
-function keyOf(block: Block, parent: string, index: number): string {
+export function blockKey(block: Block, parent: string, index: number): string {
   if (!isContent(block)) return inputKey(block.id)
   return block.id === undefined ? `c:${parent}/${index}` : `c:${block.id}`
 }
@@ -28,7 +28,7 @@ function itemOf(block: Block): unknown {
 /** Every block of `blocks` in reading order, with its key, its parent's key and the item it stands for. */
 function walk(blocks: readonly Block[], parent: string, out: (OutlineEntry & { item: unknown })[]): void {
   blocks.forEach((block, index) => {
-    const key = keyOf(block, parent, index)
+    const key = blockKey(block, parent, index)
     out.push({ key, parent, item: itemOf(block) })
     if (block.type === 'group') walk(block.blocks, key, out)
   })

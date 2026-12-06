@@ -2,7 +2,7 @@
 // leaving the one it was given unchanged.
 
 import type { Staged } from '../answer/types'
-import type { BlockValue } from './shapes'
+import type { BlockValue, RowPick } from './shapes'
 
 /** The note and verdict key for the page as a whole. */
 export const PAGE = 'page'
@@ -66,4 +66,61 @@ export function setInput(s: Staged, key: string, value: BlockValue): Staged {
 /** Leaves a block input blank: staged as `null`, so its default doesn't come back. */
 export function clearInput(s: Staged, key: string): Staged {
   return setInput(s, key, null)
+}
+
+/** Takes a block input's staged value away: an input with no default reads as never touched. */
+export function dropInput(s: Staged, key: string): Staged {
+  return { ...s, inputs: without(s.inputs ?? {}, key) }
+}
+
+/** Picks Other on a block choice, keeping any text already typed; its option goes. */
+export function pickInputOther(s: Staged, key: string): Staged {
+  return { ...s, inputs: without(s.inputs ?? {}, key), other: { ...s.other, [key]: s.other[key] ?? '' } }
+}
+
+/** Stages a block choice's Other text; its option goes. */
+export function setInputOther(s: Staged, key: string, text: string): Staged {
+  return { ...s, inputs: without(s.inputs ?? {}, key), other: { ...s.other, [key]: text } }
+}
+
+/**
+ * Ticks or unticks option `id` of a `multi` whose options are `listed`. The
+ * picks stay in the listed order, so ticking one again gives the same value;
+ * none left takes the value away.
+ */
+export function setMulti(s: Staged, key: string, listed: readonly string[], id: string, on: boolean): Staged {
+  const now = s.inputs?.[key]
+  const picked = new Set(Array.isArray(now) ? now : [])
+  if (on) picked.add(id)
+  else picked.delete(id)
+  const next = listed.filter((o) => picked.has(o))
+  return next.length === 0 ? dropInput(s, key) : setInput(s, key, next)
+}
+
+/** The row picks staged for a `rows` input, as a new object. */
+function rowPicks(s: Staged, key: string): Record<string, RowPick> {
+  const now = s.inputs?.[key]
+  return now !== null && typeof now === 'object' && !Array.isArray(now) ? { ...now } : {}
+}
+
+/** Picks `choice` for `row` of a `rows` input, keeping the row's note. */
+export function setRowChoice(s: Staged, key: string, row: string, choice: string): Staged {
+  const picks = rowPicks(s, key)
+  const note = picks[row]?.note
+  picks[row] = note === undefined ? { choice } : { choice, note }
+  return setInput(s, key, picks)
+}
+
+/**
+ * Stages `note` for `row` of a `rows` input. A blank note is left out (never
+ * `null`); a note on a row not picked yet waits with an empty choice, and a
+ * row left with neither goes, as does the value once no row is left.
+ */
+export function setRowNote(s: Staged, key: string, row: string, note: string): Staged {
+  const picks = rowPicks(s, key)
+  const choice = picks[row]?.choice ?? ''
+  if (note !== '') picks[row] = { choice, note }
+  else if (choice !== '') picks[row] = { choice }
+  else delete picks[row]
+  return Object.keys(picks).length === 0 ? dropInput(s, key) : setInput(s, key, picks)
 }

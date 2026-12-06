@@ -33,7 +33,7 @@ const heading = (page: Page, name: string) => main(page).getByRole('heading', { 
 test('each_page_type_renders_from_fixture', async ({ page }) => {
   // The work fixture's rows are dated 11/29–12/2/2026; fix the clock so Stale and Done hold.
   await page.clock.setFixedTime(new Date('2026-12-03T12:00:00Z'))
-  for (const name of ['options', 'decisions', 'plan', 'draft', 'checks']) {
+  for (const name of ['options', 'decisions', 'plan', 'draft', 'checks', 'blocks']) {
     await publishFixture(svc, `fx-${name}`, fixture(name))
   }
   // The work fixture plus rows for the Done rule and an unreadable time.
@@ -176,6 +176,21 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   await expect(main(page).locator('.step-state')).toHaveText(['Pass', 'Pass', 'Running', 'Skipped'])
   await expect(main(page).getByText('Waived by the owner.')).toBeVisible()
   await expect(page.getByRole('button', { name: /^Submit/ })).toHaveCount(0)
+
+  // Blocks: text, the callout, the table and the inputs, the toggle at its default.
+  await page.goto(`${svc.origin}/pages/fx-blocks`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Which Training Run Do We Keep?' })).toBeVisible()
+  await expect(main(page).getByRole('link', { name: 'Model refresh' })).toHaveAttribute('href', 'https://example.com/runs')
+  await expect(main(page).getByText('Answer by 12/20/2026')).toBeVisible()
+  await expect(main(page).locator('.blocks-page strong', { hasText: 'same' })).toBeVisible()
+  await expect(main(page).locator('.callout')).toContainText('Run B stopped early after a disk alert.')
+  await expect(main(page).locator('table.block-table caption')).toHaveText('Final numbers')
+  await expect(page.getByRole('radio', { name: 'Run A' })).toBeEnabled()
+  await expect(page.getByRole('radio', { name: 'Other' })).toBeEnabled()
+  await expect(page.getByRole('checkbox', { name: 'GPU' })).toBeEnabled()
+  await expect(page.getByRole('checkbox', { name: 'Train it further?' })).not.toBeChecked()
+  await expect(page.getByRole('textbox', { name: 'Note' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Send choices' })).toBeVisible()
 
   // Work: Waiting on You, In Progress and Done, with the Stale tag (staleHours 48).
   await page.goto(`${svc.origin}/pages/fx-work`)
