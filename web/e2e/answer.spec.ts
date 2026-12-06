@@ -1000,23 +1000,38 @@ test('unchanged_answer_keeps_submit_off', async ({ page }) => {
   ])
 })
 
+/**
+ * Lets the answer for page `id` reach the service but holds its reply, and
+ * holds every later read of the page, until `open` (requests already held
+ * stay held, and end with the tab's document).
+ */
+async function cutOffAfterSubmit(page: Page, id: string): Promise<{ reached: () => boolean; open: () => void }> {
+  let reached = false
+  let cut = true
+  await page.route(`**/api/pages/${id}/answers`, async (route) => {
+    if (!cut) return route.continue()
+    await route.fetch()
+    reached = true
+  })
+  await page.route(`${svc.origin}/api/pages/${id}`, async (route) => {
+    if (!cut) await route.continue()
+  })
+  return { reached: () => reached, open: () => (cut = false) }
+}
+
 test('reload_during_send_restores_the_lock', async ({ page }) => {
   await publish(svc, 'midway', 'options', 'Midway', TWO_QUESTIONS)
   await pair(page, svc, '/pages/midway')
   await pickBoth(page)
   // The answer is saved, but neither its reply nor the page read that lists it reaches the tab.
-  let reached = false
-  await page.route('**/api/pages/midway/answers', async (route) => {
-    await route.fetch()
-    reached = true
-  })
-  await page.route(`${svc.origin}/api/pages/midway`, () => {})
+  const cut = await cutOffAfterSubmit(page, 'midway')
   await page.getByRole('button', { name: 'Submit Decisions' }).click()
-  await expect.poll(() => reached).toBe(true)
+  await expect.poll(() => cut.reached()).toBe(true)
   const kept = JSON.parse((await staged(page, 'midway')) ?? 'null') as { sending?: string } | null
   expect(kept?.sending).toBeDefined()
 
-  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  // Held requests die with the tab's document; the reloaded tab's go through.
+  cut.open()
   await page.reload()
   await expect(lockLine(page)).toHaveText(WAITING)
   await expect(radio(page, 'MySQL')).toBeChecked()
@@ -1084,4 +1099,30 @@ test('other_tab_answer_shows_over_your_locked_answer', async ({ page, context })
     { answers: { db: 'mysql', host: 'gcp' } },
   ])
   await other.close()
+})
+
+test('reload_during_send_then_new_version_pre_picks', async ({ page }) => {
+  await publish(svc, 'midway-two', 'options', 'Midway Two', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/midway-two')
+  await pickBoth(page)
+  // The answer is saved, but neither its reply nor any later page read reaches the tab.
+  const cut = await cutOffAfterSubmit(page, 'midway-two')
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect.poll(() => cut.reached()).toBe(true)
+  // Version 2, with the same questions, arrives before the reload.
+  await publish(svc, 'midway-two', 'options', 'Midway Two', { ...TWO_QUESTIONS, summary: 'Second version.' })
+  expect((JSON.parse((await staged(page, 'midway-two')) ?? 'null') as { sending?: string } | null)?.sending).toBeDefined()
+
+  cut.open()
+  await page.reload()
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  // The copy on its way was your saved answer: version 2 is pre-picked from it, not carried as unsent work.
+  await expect(prefillLine(page)).toHaveText(PREFILLED_FROM_1)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect
+    .poll(async () => JSON.parse((await staged(page, 'midway-two')) ?? 'null') as unknown)
+    .toMatchObject({ version: 2, prefilledFrom: 1 })
+  expect(JSON.parse((await staged(page, 'midway-two')) ?? '{}')).not.toHaveProperty('sending')
+  expect(await take()).toHaveLength(1)
 })

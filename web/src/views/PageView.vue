@@ -141,6 +141,13 @@ const stagedFor = ref<string>()
  * carried, when the page closes, and for another page under the same id.
  */
 const changing = ref(false)
+/** The version (page id, creation time, version) restored work was sent on, while it is read. */
+const restoring = ref<string>()
+/** The versions (page id, creation time, version) a pre-fill has been tried on: once each. */
+const prefillTried = new Set<string>()
+/** Earlier versions' data read for a pre-fill or a restore, by page id, creation time and version. */
+const earlierData = new Map<string, PageData>()
+const versionKey = (p: PageWithAnswers, version: number) => `${p.id}:${p.created_ms}:${version}`
 
 /** What picking your answer out of a page's answers needs of each. */
 type Answered = Pick<AnswerView, 'id' | 'kind' | 'version' | 'data' | 'made_by_person' | 'status' | 'made_ms'>
@@ -237,6 +244,7 @@ watch(
     const created = staged.value.created
     if (stagedFor.value !== p.id || (created !== undefined && created !== p.created_ms)) {
       stagedFor.value = p.id
+      restoring.value = undefined
       const kept = loadStaged(p.id, p.created_ms)
       // Work saved before staged work knew its page is this page's from now on.
       let restored = kept ? { ...kept, created: p.created_ms } : fresh(d, p.version, p.title, p.created_ms)
@@ -251,37 +259,28 @@ watch(
       earlierEdits.value = {}
       othersSending.value = undefined
       editedDuringNote = false
+      // A copy sent on an earlier version you have answered: whether it is just that answer needs
+      // that version's data, read before it moves on (the form waits, read-only).
+      if (restored.version < p.version && restored.sending !== undefined && standingOn(p, restored.version)) {
+        void finishRestore(p, restored.version)
+      }
     }
     // The stand-in is for the page it was sent on, until the page lists it.
     if (standIn.value && !holdsStandIn(p)) standIn.value = undefined
     if (closed.value) {
       staged.value = fresh(d, p.version, p.title, p.created_ms)
       changing.value = false
+      restoring.value = undefined
       clearStaged(p.id)
       return
     }
-    if (staged.value.version !== p.version) {
-      // Another tab's answer was for the version you were shown.
-      othersSending.value = undefined
-      editedDuringNote = false
-      let from = staged.value
-      // Work that is just your answer to its own version is no change of yours to carry.
+    if (staged.value.version !== p.version && restoring.value === undefined) {
+      const from = staged.value
       const oldData =
         old && old.id === p.id && old.created_ms === p.created_ms && old.version === from.version
           ? answerData(old.page_type, old.data)
           : undefined
-      // So is a pre-fill you never touched: the new version is pre-picked from your answer instead.
-      if (from.prefilledFrom !== undefined || (oldData && unchangedOn(p, oldData, from))) {
-        from = { ...nothingStaged(), version: from.version, prints: from.prints }
-      }
-      const carried = carryOver(from, d, p.version, p.title)
-      staged.value = carried.staged
-      changing.value = hasChoices(carried.staged) && !unchangedOn(p, d, carried.staged)
-      // Marks and earlier edits from before stay while their item does, until you answer.
-      const stillThere = <T,>(map: Record<string, T>) =>
-        Object.fromEntries(Object.entries(map).filter(([key]) => Object.hasOwn(carried.staged.prints, key)))
-      marks.value = { ...stillThere(marks.value), ...carried.marks }
-      earlierEdits.value = { ...stillThere(earlierEdits.value), ...carried.earlierEdits }
+      moveToVersion(p, d, oldData)
     }
     // A copy on its way that the page now lists as your answer was saved, here or in another tab.
     const yours = standingOn(p, p.version)
@@ -295,6 +294,56 @@ watch(
   },
   { immediate: true },
 )
+
+/**
+ * Moves the staged work to the version `p` shows (with data `d`): carried
+ * over, with its marks and earlier edits. Work that is just your answer to
+ * its own version (with data `fromData`, when known) is no change of yours
+ * to carry, and nor is a pre-fill you never touched: the new version is
+ * pre-picked from your answer instead.
+ */
+function moveToVersion(p: PageWithAnswers, d: PageData, fromData: PageData | undefined): void {
+  // Another tab's answer was for the version you were shown.
+  othersSending.value = undefined
+  editedDuringNote = false
+  let from = staged.value
+  if (from.prefilledFrom !== undefined || (fromData && unchangedOn(p, fromData, from))) {
+    from = { ...nothingStaged(), version: from.version, prints: from.prints }
+  }
+  const carried = carryOver(from, d, p.version, p.title)
+  staged.value = carried.staged
+  changing.value = hasChoices(carried.staged) && !unchangedOn(p, d, carried.staged)
+  // Marks and earlier edits from before stay while their item does, until you answer.
+  const stillThere = <T,>(map: Record<string, T>) =>
+    Object.fromEntries(Object.entries(map).filter(([key]) => Object.hasOwn(carried.staged.prints, key)))
+  marks.value = { ...stillThere(marks.value), ...carried.marks }
+  earlierEdits.value = { ...stillThere(earlierEdits.value), ...carried.earlierEdits }
+}
+
+/**
+ * Reads `version` of `p` (the version restored work was sent on), then
+ * moves that work to the version shown, dropping it if it is just your
+ * answer. A read that fails carries it over as unsent work.
+ */
+async function finishRestore(p: PageWithAnswers, version: number): Promise<void> {
+  const key = versionKey(p, version)
+  restoring.value = key
+  let fromData = earlierData.get(key)
+  if (!fromData) {
+    try {
+      fromData = answerData(p.page_type, (await fetchVersion(p.id, version)).data)
+    } catch {
+      fromData = undefined
+    }
+    if (fromData) earlierData.set(key, fromData)
+  }
+  // Another page, a close or a 404 meanwhile let go of it.
+  if (disposed || restoring.value !== key) return
+  restoring.value = undefined
+  const now = page.value
+  const d = data.value
+  if (now && d && stagedFor.value === now.id && staged.value.version !== now.version) moveToVersion(now, d, fromData)
+}
 
 /**
  * Staged work just taken from another tab's write. It is in storage already,
@@ -334,6 +383,7 @@ watch(error, (err) => {
   staged.value = nothingStaged()
   changing.value = false
   standIn.value = undefined
+  restoring.value = undefined
   marks.value = {}
   earlierEdits.value = {}
   othersSending.value = undefined
@@ -347,11 +397,6 @@ const answerPending = computed(() =>
   outbox.value.some((i) => i.body.kind === 'answer' && (i.state === 'sending' || i.state === 'waiting')),
 )
 
-/** The versions (page id, creation time, version) a pre-fill has been tried on: once each. */
-const prefillTried = new Set<string>()
-/** Earlier versions' data read for a pre-fill, by page id, creation time and version. */
-const earlierData = new Map<string, PageData>()
-const versionKey = (p: PageWithAnswers, version: number) => `${p.id}:${p.created_ms}:${version}`
 
 /**
  * Your answer to an earlier version, when the version shown may be
@@ -483,7 +528,14 @@ const unchanged = computed(() => {
   return !!p && !!d && unchangedOn(p, d, shown.value)
 })
 const canSubmit = computed(
-  () => !!page.value && !closed.value && !behind.value && !answerPending.value && !locked.value && !unchanged.value,
+  () =>
+    !!page.value &&
+    !closed.value &&
+    !behind.value &&
+    !answerPending.value &&
+    !locked.value &&
+    !unchanged.value &&
+    restoring.value === undefined,
 )
 /** Why Submit is off, when the form is open but holds your answer as sent. */
 const submitReason = computed(() =>
@@ -726,7 +778,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
         :staged="shown"
         :marks="marks"
         :submitted="readBack"
-        :closed="closed || answerPending || locked"
+        :closed="closed || answerPending || locked || restoring !== undefined"
         v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"
         @stage="stage"
       />
