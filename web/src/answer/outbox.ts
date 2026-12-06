@@ -21,6 +21,8 @@ export interface OutItem {
   clientId: string
   pageId: string
   body: SubmitBody
+  /** The page's `created_ms` when an answer was sent: its reply is for that page, not another under the same id. */
+  pageCreated?: number
   /** `sending` on the first try; `waiting` once a try has failed and another is due; `failed` after a 4xx. */
   state: 'sending' | 'waiting' | 'failed'
   /** The refusal's code, when `failed`. */

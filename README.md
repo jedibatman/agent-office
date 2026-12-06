@@ -91,6 +91,13 @@ The table holds still while the pointer or keyboard focus is on it, and the grid
 - **Message.** The button in a page's header brings the message box into view and puts focus in it.
 - **Try Again.** If a page can't be read, its error line has Try Again, which reads it again.
 
+### Answering a Page
+
+- **After Submit.** Your picks, Other text, notes and draft edits stay on the form, each pick tagged Submitted, and the answer's row in Answers and Messages lists what it sent. They stay after a reload, and on a closed page they show greyed.
+- **Read only while the agent works.** Until the agent replies (a result, a close or a new version) or sets the answer aside, the form is read only and says whether the agent has taken it. Change Answer unlocks it; Submit stays off until you change something.
+- **A new version.** It starts from your last answer: picks on items the agent kept unchanged are filled in, with a line saying which version they came from, and everything else starts empty and marked New or Changed. Work you hadn't sent yet wins over this.
+- **Item ids.** Agents keep an item's id in the next round only while it asks the same thing, so a pick carries only where it still answers.
+
 ### Deleting Pages
 
 An agent deletes a page its session owns with `agent-office delete <id>` (`--force` for a work page). It is refused with `answers_pending` while answers for the page are still waiting to be taken. In the browser, every page has a Delete button: its confirm step says how many answers haven't reached the session yet, and those are discarded with the page. A deleted page can't be restored; publishing the same id again starts a new page that continues the old page's version numbers.

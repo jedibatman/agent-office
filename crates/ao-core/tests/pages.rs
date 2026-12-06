@@ -638,6 +638,48 @@ fn keeps_last_10_versions() {
 }
 
 #[test]
+fn version_data_reads_kept_versions_only() {
+    let home = Home::new();
+    let total = ao_core::pages::VERSIONS_KEPT + 2;
+    for n in 1..=total {
+        home.store
+            .publish(input(
+                "p",
+                PageType::Checks,
+                json!({"summary": format!("round {n}")}),
+                None,
+            ))
+            .unwrap();
+    }
+    let before = home.dump();
+    let oldest_kept = total - ao_core::pages::VERSIONS_KEPT + 1;
+    assert_eq!(
+        home.store.version_data(&id("p"), oldest_kept).unwrap(),
+        json!({"summary": format!("round {oldest_kept}")})
+    );
+    assert_eq!(
+        home.store.version_data(&id("p"), total).unwrap(),
+        json!({"summary": format!("round {total}")})
+    );
+    // Pruned, never published, and no version 0.
+    for gone in [1, oldest_kept - 1, total + 1, 0] {
+        assert!(
+            matches!(
+                home.store.version_data(&id("p"), gone),
+                Err(Error::VersionGone)
+            ),
+            "version {gone}"
+        );
+    }
+    assert!(matches!(
+        home.store.version_data(&id("nope"), 1),
+        Err(Error::NotFound)
+    ));
+    // Read-only: nothing changed.
+    assert_eq!(home.dump(), before);
+}
+
+#[test]
 fn rejects_data_over_512_kib_without_partial_write() {
     let home = Home::new();
     let data = json!({"summary": "x".repeat(512 * 1024)});

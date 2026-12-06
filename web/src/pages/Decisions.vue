@@ -10,7 +10,7 @@ import { decisionsData } from './defaults'
 import { askKey, pick, setNote } from './stage'
 
 // Decision cards: each proposed change with its choices and its own note.
-const props = defineProps<{ page: PageWithAnswers; staged: Staged; marks: Marks; closed: boolean }>()
+const props = defineProps<{ page: PageWithAnswers; staged: Staged; marks: Marks; closed: boolean; submitted?: Staged }>()
 const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const data = computed(() => decisionsData(props.page.data))
@@ -48,15 +48,23 @@ function typeNote(key: string, e: Event): void {
     </div>
     <fieldset class="choices inline" :disabled="closed">
       <legend class="sr-only">Decision on {{ a.name }}</legend>
-      <label v-for="(c, i) in a.choices" :key="i" class="choice" :class="{ picked: staged.values[askKey(a.id)] === c }">
-        <input
-          type="radio"
-          :name="scoped(askKey(a.id))"
-          :checked="staged.values[askKey(a.id)] === c"
-          @change="emit('stage', pick(staged, askKey(a.id), c))"
-        />
-        {{ c }}
-      </label>
+      <template v-for="(c, i) in a.choices" :key="i">
+        <label class="choice" :class="{ picked: staged.values[askKey(a.id)] === c }">
+          <input
+            type="radio"
+            :name="scoped(askKey(a.id))"
+            :checked="staged.values[askKey(a.id)] === c"
+            :aria-describedby="submitted?.values[askKey(a.id)] === c ? scoped(`${askKey(a.id)}:submitted`) : undefined"
+            @change="emit('stage', pick(staged, askKey(a.id), c))"
+          />
+          {{ c }}
+        </label>
+        <span
+          v-if="submitted?.values[askKey(a.id)] === c"
+          :id="scoped(`${askKey(a.id)}:submitted`)"
+          class="tag submitted"
+        >Submitted</span>
+      </template>
     </fieldset>
     <textarea
       :aria-label="`Note on ${a.name}`"

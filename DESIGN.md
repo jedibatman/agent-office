@@ -581,6 +581,7 @@ The top bar is `bar` with `on-bar` text in both modes. It holds the app mark, th
 - **Secondary:** `surface` fill, `ink` text, a 1 px `control` edge.
 - **Danger:** `danger` fill, `on-danger` text. Only the confirming button of a destructive step (Delete, Stop), never the button that opens the step.
 - **Icon button:** 32 px square, `sm` radius, `control` edge, a 16 px icon, an accessible name and a tooltip.
+- **Unavailable:** a button that must keep focus when it stops working (Change Answer) is marked `aria-disabled="true"`, never `disabled`, with an `aria-describedby` reason, and ignores clicks. It looks like a disabled button: 50% opacity, a plain cursor and no hover fill.
 
 Every focusable control shows a 2 px `primary` focus ring with a 2 px offset (`mark` inside the top bar).
 
@@ -633,6 +634,14 @@ The table keeps its own rules: it holds still under the pointer or any focus, an
 - **Waiting:** `waiting` fill, `on-waiting` text.
 - **Closed:** outlined in `control` with `muted` text and no fill of its own, so it sits on the row's ground.
 - **Status badges** on check pages: success in `working`/`on-working`, failure in `danger`/`on-danger`, held or closed in `waiting`/`on-waiting`.
+- **Submitted:** the success badge's `working`/`on-working`, the same shape as Recommended, right after the option, choice or verdict your answer picked. It stays while you change your answer, so you can see what you are changing from.
+- **Read Only:** a plain tag, `line` edge and `muted` text with no fill, at the start of the read-only form's line.
+
+### Read-Only Answer Form
+
+After Submit the form keeps your answer. While the agent works on it, the form is read-only: its choices are disabled at 60% opacity, Submit is off, and Change Answer sits beside it. Under the buttons, a full-width `muted` line starts with the Read Only tag and says when you submitted and whether the agent has taken it yet. The line is a polite live region, so the change from waiting to taken is announced without moving focus.
+
+Change Answer shows on every open question page that has your answer on any version, and is unavailable (see Buttons) unless the form is read-only. Pressing it unlocks the form and moves focus to its first control. While your work still equals what you sent, Submit stays off with "Nothing changed since you submitted" in `muted` beside it. On a closed page your answer shows greyed with its Submitted tags, with no Read Only tag and no Change Answer.
 
 ### Pros and Cons
 
@@ -686,6 +695,8 @@ Bottom right, stacked with the newest above. `surface`, `lg` radius, Elevation 3
 ### Banners
 
 Full-width notices at the top of a view (offline, unpaired, a run in progress). `surface` with a `control` edge and `md` radius; an error banner uses `danger` text and a leading icon.
+
+When a new version is picked from your last answer, a banner above the form says which version the picks came from and asks you to check each item before you submit. While that earlier answer is read, a `muted` banner says it is being checked.
 
 ### Skeletons
 
