@@ -751,9 +751,11 @@ test('prefill_never_overwrites_your_picks', async ({ page }) => {
   await expect(main(page).getByText('Second version.')).toBeVisible()
   await expect.poll(() => asked).toBe(true)
   await radio(page, 'Postgres').check()
-  const read = page.waitForResponse((r) => r.url().endsWith('/api/pages/slow/versions/1'))
+  const read = page.waitForEvent('requestfinished', (r) => r.url().endsWith('/api/pages/slow/versions/1'))
   release()
   await read
+  // Give the page time to deal with the read before looking.
+  await page.evaluate(() => new Promise((done) => setTimeout(done, 250)))
   await expect(radio(page, 'Postgres')).toBeChecked()
   await expect(radio(page, 'AWS')).not.toBeChecked()
   await expect(radio(page, 'GCP')).not.toBeChecked()
