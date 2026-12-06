@@ -130,7 +130,7 @@ async fn list_pages(State(app): State<AppState>) -> ApiResult<Listing> {
 }
 
 /// `GET /api/pages/{id}`: M1's page view plus its answers (as M1's answer
-/// view, which has no claim token or client id), its owner status, its
+/// view, with each answer's client id and no claim token), its owner status, its
 /// unattended status and, for a report, the body as HTML.
 #[derive(Serialize)]
 struct PageWithAnswers {
