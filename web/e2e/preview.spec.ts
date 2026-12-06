@@ -1,5 +1,18 @@
 import { type Locator, type Page, type Request, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, hook, pair, patchState, pin, publish, socket, startService, stopService } from './harness'
+import {
+  SESSION,
+  type Service,
+  cli,
+  hook,
+  pair,
+  patchState,
+  pin,
+  publish,
+  socket,
+  startService,
+  stopService,
+  watchForScript,
+} from './harness'
 
 // Page cards in the list and the finder's preview pane (design.md D7-D9).
 
@@ -447,6 +460,51 @@ test('report_preview_keeps_open_report_highlights', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(finder(page)).toBeHidden()
   expect(await highlights()).toEqual([sentence])
+})
+
+test('report_preview_draws_charts_still', async ({ page }) => {
+  const problems = await watchForScript(page)
+  const spec = { id: 'loss', type: 'line', title: 'Training Loss', x: { label: 'Step' }, y: { label: 'Loss' } }
+  await publish(
+    svc,
+    'charted',
+    'report',
+    'Charted Report',
+    { format: 'markdown', body: `Before the chart.\n\n\`\`\`chart\n${JSON.stringify(spec)}\n\`\`\`\n\nAfter the chart.\n` },
+    { charts: { loss: { series: [{ name: 'train', y: [3, 2, 1.5, 1.25] }] } } },
+  )
+  await pair(page, svc)
+
+  await row(page, 'Charted Report').locator('.row-type').click()
+  const c = card(page, 'Charted Report')
+  await expect(c).toBeVisible()
+  const body = frame(c).locator('.preview-report')
+  await expect(body).toContainText('After the chart.')
+  // The chart's plot, drawn from the preview's state.
+  const plot = body.locator('figure.ao-chart svg.ao-chart-plot')
+  await expect(plot).toHaveCount(1)
+  await expect(plot).toHaveAttribute('aria-label', /^Line chart, Training Loss: 1 series, 4 points/)
+  await expect(body.locator('.ao-chart-message')).toHaveCount(0)
+  // Measured once, in place: as wide as its host in the shadow root, not the 640 px it falls back to unmeasured.
+  const widths = await body.evaluate((el) => {
+    const host = el.shadowRoot?.querySelector('[data-ao-chart]')
+    const svg = host?.querySelector('svg.ao-chart-plot')
+    return { host: host?.clientWidth, svg: Number(svg?.getAttribute('width')) }
+  })
+  expect(widths.host).toBeGreaterThan(0)
+  expect(widths.host).not.toBe(640)
+  expect(widths.svg).toBe(widths.host)
+  // Still: no table toggle, no table and no read-out.
+  await expect(body.locator('button, .ao-chart-toggle, .ao-chart-table-box, .ao-chart-readout')).toHaveCount(0)
+  // Moving the pointer over it shows nothing.
+  const at = await box(plot)
+  await page.mouse.move(at.x + at.width * 0.3, at.y + at.height / 2)
+  await page.mouse.move(at.x + at.width * 0.6, at.y + at.height / 2, { steps: 4 })
+  await page.waitForTimeout(200)
+  await expect(body.locator('.ao-chart-readout, line.ao-chart-guide, circle.ao-chart-hover-ring')).toHaveCount(0)
+  await expect(frame(c)).toHaveAttribute('inert', '')
+  await expect(frame(c)).toHaveAttribute('aria-hidden', 'true')
+  expect(await problems()).toEqual([])
 })
 
 test('previews_read_only_through_the_batch_route', async ({ page }) => {

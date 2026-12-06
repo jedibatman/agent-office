@@ -41,7 +41,7 @@ use axum::response::sse::{Event as SseEvent, Sse};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use futures_util::Stream;
-use pulldown_cmark::{Options, Parser};
+use pulldown_cmark::Parser;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -68,17 +68,20 @@ pub fn router() -> Router<AppState> {
 }
 
 /// A report body as HTML. `markdown` is rendered by pulldown-cmark with
-/// tables and strikethrough on and task lists off (the UI's sanitiser
-/// allows no `input`, so `[x]` stays text); `html` (the only other format
+/// `ao_core::shapes::REPORT_MARKDOWN_OPTIONS`, the options the chart block
+/// check parses with: tables and strikethrough on and task lists off (the
+/// UI's sanitiser allows no `input`, so `[x]` stays text); `html` (the only other format
 /// the store accepts) is returned unchanged. Nothing is sanitised here:
 /// the UI sanitises every report before drawing it.
 pub fn render_report(format: &str, body: &str) -> String {
     if format != "markdown" {
         return body.to_owned();
     }
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
     let mut html = String::with_capacity(body.len() + body.len() / 2);
-    pulldown_cmark::html::push_html(&mut html, Parser::new_ext(body, options));
+    pulldown_cmark::html::push_html(
+        &mut html,
+        Parser::new_ext(body, ao_core::shapes::REPORT_MARKDOWN_OPTIONS),
+    );
     html
 }
 

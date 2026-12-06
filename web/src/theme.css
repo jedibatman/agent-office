@@ -26,6 +26,14 @@
   --ao-bar-waiting: #FBBE4E;
   --ao-mark: #8C90FF;
   --ao-scrim: rgb(13 22 38 / 45%);
+  --ao-series-1: #257DE0;
+  --ao-series-2: #D9581A;
+  --ao-series-3: #00967A;
+  --ao-series-4: #B98200;
+  --ao-series-5: #D6508C;
+  --ao-series-6: #008A17;
+  --ao-series-7: #6A4CE2;
+  --ao-series-8: #E03A3B;
 
   --ao-elevation-1: 0 1px 2px rgb(13 22 38 / 8%);
   --ao-elevation-3: 0 12px 32px rgb(13 22 38 / 24%);
@@ -74,6 +82,14 @@
     --ao-bar-waiting: #FBBE4E;
     --ao-mark: #8C90FF;
     --ao-scrim: rgb(0 0 0 / 60%);
+    --ao-series-1: #338CED;
+    --ao-series-2: #E76624;
+    --ao-series-3: #00A888;
+    --ao-series-4: #D28E05;
+    --ao-series-5: #E24D8B;
+    --ao-series-6: #0AAC23;
+    --ao-series-7: #9887EF;
+    --ao-series-8: #EB6263;
 
     --ao-elevation-3: 0 12px 32px rgb(0 0 0 / 50%);
   }

@@ -266,6 +266,8 @@ Settled while writing the task plan, from the items the design left to the build
 
 Re-checked 12/6/2026 for the task plan: `keep-submitted-answers` merged (PR 18, `be00779`) and is merged into this branch; D5 and D7 now follow it. `add-report-charts` is still open on `feat/add-report-charts`; when it lands, merge `main` once and keep its rows and text (task 0.1, then the Acceptance re-run).
 
+After group 3 (12/6/2026): `add-report-charts` merged (PR 20, `630cfd1`) and was merged into this branch with one merge commit. Its rows and text are kept; the two `MAX_UNIT_CHARS` constants (both 24) became one. Its spec edits (`Per-Type State Shapes`, `Skill Has Page Examples`, `Reports Are Sanitised Into a Shadow Root`, `Contrast`) don't overlap this change's deltas; `openspec validate add-block-pages --strict` passes.
+
 Task 0.1 (12/6/2026): `main` at `5e5d238` (the keep-submitted-answers hands-on note) merged with one merge commit; `add-report-charts` not yet landed.
 
 First checked 12/6/2026 against `main` at `9977d98`:

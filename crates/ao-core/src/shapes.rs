@@ -13,9 +13,10 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use serde::Deserialize;
 use serde::de::value::MapAccessDeserializer;
-use serde::de::{self, DeserializeOwned, Deserializer, MapAccess, Visitor};
+use serde::de::{self, DeserializeOwned, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
 use crate::error::Error;
@@ -407,7 +408,12 @@ impl PageData {
             }
             PageData::Checks(d) => (&d.item, &d.expires),
             PageData::Work(d) => (&d.item, &d.expires),
-            PageData::Report(d) => (&d.item, &d.expires),
+            PageData::Report(d) => {
+                if d.format == ReportFormat::Markdown {
+                    check_chart_blocks(&d.body)?;
+                }
+                (&d.item, &d.expires)
+            }
             PageData::Blocks(page) => {
                 check_blocks(&page.blocks)?;
                 (&page.data.item, &page.data.expires)
@@ -448,7 +454,7 @@ pub const MAX_ROW_CHOICES: usize = 8;
 pub const MAX_FIELD_CHARS: usize = 4_000;
 /// Longest input label, in code points.
 pub const MAX_LABEL_CHARS: usize = 200;
-/// Longest `number` unit, in code points.
+/// Longest `number` unit or chart axis unit, in code points.
 pub const MAX_UNIT_CHARS: usize = 24;
 /// Longest block, option or row id. Ids use `a-z`, `0-9`, `-` and `_`.
 pub const MAX_ID_CHARS: usize = 64;
@@ -1198,6 +1204,209 @@ fn check_ids<'a>(list: &str, ids: impl Iterator<Item = &'a str>) -> Result<(), E
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Report charts
+
+/// Most series in a line or bar chart, and in one chart's state.
+pub const MAX_SERIES: usize = 8;
+/// Most series in a scatter chart.
+pub const MAX_SCATTER_SERIES: usize = 3;
+/// Most categories in a bar chart.
+pub const MAX_BAR_CATEGORIES: usize = 100;
+/// Most points in one series.
+pub const MAX_POINTS_PER_SERIES: usize = 50_000;
+/// Longest chart id. An id is 1 to this many of `[a-z0-9-]`.
+pub const MAX_CHART_ID_CHARS: usize = 64;
+/// Longest chart title, in characters.
+pub const MAX_CHART_TITLE_CHARS: usize = 200;
+/// Longest axis label, in characters.
+pub const MAX_AXIS_LABEL_CHARS: usize = 80;
+/// Longest series name, in characters.
+pub const MAX_SERIES_NAME_CHARS: usize = 80;
+/// Longest bar category, in characters.
+pub const MAX_CATEGORY_CHARS: usize = 80;
+
+string_choice!(ChartType {
+    Line => "line",
+    Bar => "bar",
+    Scatter => "scatter",
+});
+
+string_choice!(AxisScale {
+    Linear => "linear",
+    Log => "log",
+});
+
+/// The JSON object in a Markdown report's chart block.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields, rename_all = "camelCase")]
+pub struct ChartSpec {
+    /// Keys the chart's live state, `state.charts[id]`.
+    pub id: String,
+    #[serde(rename = "type")]
+    pub chart_type: ChartType,
+    pub title: String,
+    pub x: Option<Axis>,
+    pub y: Option<Axis>,
+    /// Empty or left out, the chart waits for its state.
+    #[serde(default)]
+    pub series: Vec<Series>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields, rename_all = "camelCase")]
+pub struct Axis {
+    pub label: Option<String>,
+    pub unit: Option<String>,
+    /// Linear when left out.
+    pub scale: Option<AxisScale>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
+/// One named run of points. `null` in `y` is a gap.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields, rename_all = "camelCase")]
+pub struct Series {
+    pub name: String,
+    /// Left out, the points sit at positions 1, 2, 3 ….
+    pub x: Option<SeriesX>,
+    pub y: Vec<Option<f64>>,
+}
+
+/// A series' `x`: all numbers or all strings (bar categories). An empty
+/// list reads as numbers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SeriesX {
+    Numbers(Vec<f64>),
+    Categories(Vec<String>),
+}
+
+/// `state.charts[id]`: series that replace the chart block's own.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields, rename_all = "camelCase")]
+pub struct ChartState {
+    pub series: Vec<Series>,
+}
+
+objects_only!(ChartSpec, Axis, Series, ChartState);
+
+impl<'de> Deserialize<'de> for SeriesX {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        /// One `x` value, before the list's kind is known.
+        enum Point {
+            Number(f64),
+            Category(String),
+        }
+
+        impl<'de> Deserialize<'de> for Point {
+            fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+                struct PointVisitor;
+                impl Visitor<'_> for PointVisitor {
+                    type Value = Point;
+                    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                        f.write_str("a number or a string")
+                    }
+                    fn visit_i64<E: de::Error>(self, v: i64) -> Result<Point, E> {
+                        Ok(Point::Number(v as f64))
+                    }
+                    fn visit_u64<E: de::Error>(self, v: u64) -> Result<Point, E> {
+                        Ok(Point::Number(v as f64))
+                    }
+                    fn visit_f64<E: de::Error>(self, v: f64) -> Result<Point, E> {
+                        Ok(Point::Number(v))
+                    }
+                    fn visit_str<E: de::Error>(self, v: &str) -> Result<Point, E> {
+                        Ok(Point::Category(v.to_owned()))
+                    }
+                }
+                d.deserialize_any(PointVisitor)
+            }
+        }
+
+        struct ListVisitor;
+        impl<'de> Visitor<'de> for ListVisitor {
+            type Value = SeriesX;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a list of numbers or a list of strings")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<SeriesX, A::Error> {
+                let mut numbers = Vec::new();
+                let mut categories = Vec::new();
+                while let Some(point) = seq.next_element::<Point>()? {
+                    match point {
+                        Point::Number(n) => numbers.push(n),
+                        Point::Category(c) => categories.push(c),
+                    }
+                }
+                match (numbers.is_empty(), categories.is_empty()) {
+                    (_, true) => Ok(SeriesX::Numbers(numbers)),
+                    (true, false) => Ok(SeriesX::Categories(categories)),
+                    (false, false) => Err(de::Error::custom("numbers and strings mixed")),
+                }
+            }
+        }
+        d.deserialize_seq(ListVisitor)
+    }
+}
+
+/// How a Markdown report body is parsed, by the renderer and by the chart
+/// block check alike: tables and strikethrough on, task lists off.
+pub const REPORT_MARKDOWN_OPTIONS: Options =
+    Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH);
+
+/// The chart blocks of a Markdown body, in body order, each with its chart
+/// index and its text. A chart block is a fenced code block whose info
+/// string's first word (up to the first space, as the report renderer
+/// splits it for its `language-` class) is exactly `chart`. The body is
+/// parsed with [`REPORT_MARKDOWN_OPTIONS`].
+pub fn chart_blocks(body: &str) -> Vec<(usize, String)> {
+    let mut blocks = Vec::new();
+    let mut open: Option<String> = None;
+    for event in Parser::new_ext(body, REPORT_MARKDOWN_OPTIONS) {
+        match event {
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info)))
+                if info.split(' ').next() == Some("chart") =>
+            {
+                open = Some(String::new());
+            }
+            Event::Text(text) => {
+                if let Some(block) = open.as_mut() {
+                    block.push_str(&text);
+                }
+            }
+            Event::End(TagEnd::CodeBlock) => {
+                if let Some(block) = open.take() {
+                    blocks.push(block);
+                }
+            }
+            _ => {}
+        }
+    }
+    blocks.into_iter().enumerate().collect()
+}
+
+/// Checks every chart block of a Markdown report body. Errors name the
+/// block as `body.charts[<i>]`.
+fn check_chart_blocks(body: &str) -> Result<(), Error> {
+    let mut ids = HashSet::new();
+    for (i, text) in chart_blocks(body) {
+        let at = format!("body.charts[{i}]");
+        check_text_depth(text.as_bytes(), MAX_DEPTH).map_err(|_| invalid(at.clone()))?;
+        let value: Value = serde_json::from_str(&text).map_err(|_| invalid(at.clone()))?;
+        let spec: ChartSpec = typed(&value, "", &[]).map_err(|e| match e {
+            Error::InvalidData { path } if path.is_empty() => invalid(at.clone()),
+            Error::InvalidData { path } => invalid(format!("{at}.{path}")),
+            other => other,
+        })?;
+        spec.check(&at)?;
+        if !ids.insert(spec.id) {
+            return Err(invalid(format!("{at}.id")));
+        }
+    }
+    Ok(())
+}
+
 fn check_options(at: &str, options: &[QuestionOption]) -> Result<(), Error> {
     if !(1..=MAX_OPTIONS).contains(&options.len()) {
         return Err(invalid(format!("{at}.options")));
@@ -1236,6 +1445,147 @@ fn max_field_chars() -> u32 {
 
 fn box_control() -> NumberControl {
     NumberControl::Box
+}
+
+impl ChartSpec {
+    /// The field and series rules a spec's type sets. `at` is the spec's
+    /// path.
+    fn check(&self, at: &str) -> Result<(), Error> {
+        if !is_chart_id(&self.id) {
+            return Err(invalid(format!("{at}.id")));
+        }
+        if !chars_within(&self.title, 1, MAX_CHART_TITLE_CHARS) {
+            return Err(invalid(format!("{at}.title")));
+        }
+        for (name, axis) in [("x", &self.x), ("y", &self.y)] {
+            if let Some(axis) = axis {
+                axis.check(&format!("{at}.{name}"))?;
+            }
+        }
+        let bar = self.chart_type == ChartType::Bar;
+        if bar && let Some(x) = &self.x {
+            for (field, given) in [
+                ("scale", x.scale.is_some()),
+                ("min", x.min.is_some()),
+                ("max", x.max.is_some()),
+            ] {
+                if given {
+                    return Err(invalid(format!("{at}.x.{field}")));
+                }
+            }
+        }
+
+        let most = match self.chart_type {
+            ChartType::Scatter => MAX_SCATTER_SERIES,
+            ChartType::Line | ChartType::Bar => MAX_SERIES,
+        };
+        if self.series.len() > most {
+            return Err(invalid(format!("{at}.series")));
+        }
+        check_series(&format!("{at}.series"), &self.series)?;
+
+        let first = self.series.first();
+        for (j, s) in self.series.iter().enumerate() {
+            let at = format!("{at}.series[{j}]");
+            match (self.chart_type, &s.x) {
+                (ChartType::Bar, Some(SeriesX::Numbers(n))) if !n.is_empty() => {
+                    return Err(invalid(format!("{at}.x")));
+                }
+                (ChartType::Line | ChartType::Scatter, Some(SeriesX::Categories(_))) => {
+                    return Err(invalid(format!("{at}.x")));
+                }
+                (ChartType::Line, Some(SeriesX::Numbers(xs))) => {
+                    if let Some(k) = (1..xs.len()).find(|&k| xs[k] < xs[k - 1]) {
+                        return Err(invalid(format!("{at}.x[{k}]")));
+                    }
+                }
+                _ => {}
+            }
+            if bar {
+                if s.y.len() > MAX_BAR_CATEGORIES {
+                    return Err(invalid(format!("{at}.y")));
+                }
+                if let Some(first) = first {
+                    if s.y.len() != first.y.len() {
+                        return Err(invalid(format!("{at}.y")));
+                    }
+                    if s.x != first.x {
+                        return Err(invalid(format!("{at}.x")));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Axis {
+    fn check(&self, at: &str) -> Result<(), Error> {
+        let within =
+            |text: &Option<String>, max| text.as_deref().is_none_or(|t| chars_within(t, 0, max));
+        if !within(&self.label, MAX_AXIS_LABEL_CHARS) {
+            return Err(invalid(format!("{at}.label")));
+        }
+        if !within(&self.unit, MAX_UNIT_CHARS) {
+            return Err(invalid(format!("{at}.unit")));
+        }
+        for (field, bound) in [("min", self.min), ("max", self.max)] {
+            if bound.is_some_and(|b| !b.is_finite()) {
+                return Err(invalid(format!("{at}.{field}")));
+            }
+        }
+        if let (Some(min), Some(max)) = (self.min, self.max)
+            && min >= max
+        {
+            return Err(invalid(format!("{at}.min")));
+        }
+        Ok(())
+    }
+}
+
+/// The rules every series list meets, in a chart block or in state: names
+/// of 1–80 characters unique in the list, at most 50,000 points, and an
+/// `x` as long as `y` whose categories are 1–80 characters. `at` is the
+/// list's path.
+fn check_series(at: &str, series: &[Series]) -> Result<(), Error> {
+    let mut names = HashSet::new();
+    for (j, s) in series.iter().enumerate() {
+        let at = format!("{at}[{j}]");
+        if !chars_within(&s.name, 1, MAX_SERIES_NAME_CHARS) || !names.insert(s.name.as_str()) {
+            return Err(invalid(format!("{at}.name")));
+        }
+        if s.y.len() > MAX_POINTS_PER_SERIES {
+            return Err(invalid(format!("{at}.y")));
+        }
+        let x_len = match &s.x {
+            None => s.y.len(),
+            Some(SeriesX::Numbers(n)) => n.len(),
+            Some(SeriesX::Categories(c)) => c.len(),
+        };
+        if x_len != s.y.len() {
+            return Err(invalid(format!("{at}.x")));
+        }
+        if let Some(SeriesX::Categories(c)) = &s.x
+            && let Some(k) = c
+                .iter()
+                .position(|c| !chars_within(c, 1, MAX_CATEGORY_CHARS))
+        {
+            return Err(invalid(format!("{at}.x[{k}]")));
+        }
+    }
+    Ok(())
+}
+
+/// 1–64 of `[a-z0-9-]`.
+fn is_chart_id(id: &str) -> bool {
+    (1..=MAX_CHART_ID_CHARS).contains(&id.len())
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+fn chars_within(text: &str, min: usize, max: usize) -> bool {
+    (min..=max).contains(&text.chars().count())
 }
 
 // ---------------------------------------------------------------------------
@@ -1326,6 +1676,9 @@ pub struct ReportState {
     pub status: Option<String>,
     #[serde(default, deserialize_with = "null_as_default")]
     pub closed: bool,
+    /// Live series by chart id. Kept by a new version.
+    #[serde(default, deserialize_with = "null_as_default")]
+    pub charts: BTreeMap<String, ChartState>,
 }
 
 objects_only!(
@@ -1387,7 +1740,18 @@ pub fn parse_state(page_type: PageType, value: &Value) -> Result<PageState, Erro
                 }
             }
         }
-        PageState::Report(_) => {}
+        PageState::Report(s) => {
+            for (key, chart) in &s.charts {
+                let at = key_path("charts", key);
+                if !is_chart_id(key) {
+                    return Err(invalid(at));
+                }
+                if chart.series.len() > MAX_SERIES {
+                    return Err(invalid(format!("{at}.series")));
+                }
+                check_series(&format!("{at}.series"), &chart.series)?;
+            }
+        }
     }
     Ok(state)
 }
@@ -1968,7 +2332,7 @@ fn default_stale_hours() -> u32 {
 /// State fields whose values are maps keyed by agent-chosen ids. Error paths
 /// show those keys in brackets, `items["a.b"].url`, so a key can't be
 /// mistaken for a field.
-const STATE_MAPS: &[&str] = &["steps", "items"];
+const STATE_MAPS: &[&str] = &["steps", "items", "charts"];
 
 /// A map key as a path segment: `["key"]`, quoted as a JSON string.
 fn key_path(map: &str, key: &str) -> String {

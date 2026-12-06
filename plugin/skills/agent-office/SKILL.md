@@ -37,7 +37,7 @@ A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}`
 | draft | get text approved before you post it | `--type draft` | `drafts`: `{"id", "target", "name", "text", "limit"?, "editable"?, "markdown"?, "why"?, "url"?}`; `questions` (optional) |
 | checks | show checks while they run | `--type checks` | the common fields only; the steps live in state |
 | work | keep a shared status board | `--type work` | `doneDays` (default 14), `staleHours` (default 48); the rows live in state |
-| report | share a write-up the owner can comment on | `--type report` | `format` (`markdown` or `html`), `body` |
+| report | share a write-up the owner can comment on, with charts | `--type report` | `format` (`markdown` or `html`), `body`; Markdown bodies can hold chart blocks (see Charts in Reports) |
 | blocks | mix text, tables and typed inputs on one page | `--type blocks` | `blocks` (required, 1 or more): text, callout, table, group, choice, multi, field, number, date, toggle and rows blocks; `allowNote` (default on) |
 
 Example:
@@ -53,7 +53,7 @@ JSON
 
 ## Page Patterns
 
-Each pattern has a worked example in `examples/` beside this file: `<type>.data.json` is the `--data`, and `checks.state.json` and `work.state.json` are the `--state` that page types with live rows start from.
+Each pattern has a worked example in `examples/` beside this file: `<type>.data.json` is the `--data`, and `checks.state.json`, `work.state.json` and `report.state.json` are `--state` to start from (live rows, or a report's live chart series).
 
 - **options:** one or more choices side by side, with trade-offs and a recommended pick. Never mark a material question `optional`; an optional question left blank is undecided, never the recommended pick.
 - **decisions:** a set of proposed changes, each with its own Approve, Reject or Defer. With `allowPartial`, asks the owner left undecided are missing from the answer: treat them as not approved.
@@ -61,7 +61,7 @@ Each pattern has a worked example in `examples/` beside this file: `<type>.data.
 - **draft:** text to be posted, shown as it will look, with a character `limit` where the target has one. A `change` verdict means redraft that card and ask again; it is not an approval. `skip` means don't post it. Answer data is at most 32 KiB, so split long drafts across pages.
 - **checks:** one task's checks or read-back steps, filling in as they finish. Nothing to answer.
 - **work:** the shared Work Status board (see Work Status Board).
-- **report:** a write-up the owner can comment on.
+- **report:** a write-up the owner can comment on. Put numbers the owner should see as a trend or a comparison in a chart (see Charts in Reports).
 
 ## Update Live State
 
@@ -70,16 +70,69 @@ Each pattern has a worked example in `examples/` beside this file: `<type>.data.
 - **options, decisions, plan, draft:** `status` (a line of text), `result` `{"heading", "text", "rows": [{"name", "outcome", "url"?, "note"?}]}`, `closed` (`true` once acted on), `updated`. Publishing a new version of these, or of a report, clears `status`, `result` and `closed`.
 - **checks:** `status`, `updated`, `order` (step ids), `steps` keyed by id: `{"name", "state", "detail"?, "url"?}`, with `state` one of `pending`, `running`, `pass`, `fail`, `skipped`.
 - **work:** `items` keyed by row id: `{"name", "stage", "updated", "repo"?, "url"?, "pr"?: {"name", "url"}, "waitingOn"?, "next"?, "pageUrl"?}`. Patch it as `{"items": {"<your row>": {...}}}` so the other rows are left alone.
-- **report:** `status`, `closed`.
+- **report:** `status`, `closed`, `charts` (live chart series keyed by chart id; see Charts in Reports). A new version keeps `charts`.
 
 Publishing checks and work pages again never touches their state.
+
+## Charts in Reports
+
+When the owner should see how numbers move over a run, or how they compare across categories, put a chart in a Markdown report (`"format": "markdown"`). Don't draw it with another charting tool or paste an image. Use a Markdown table for a few exact values, and plain text when one number says it.
+
+A chart is a fenced code block (backticks or tildes) whose info string's first word is exactly `chart`, holding one JSON object. Any other word, such as `charts`, makes a plain code block with no warning:
+
+````markdown
+```chart
+{"id": "loss", "type": "line", "title": "Training Loss",
+ "x": {"label": "Step"}, "y": {"label": "Loss", "unit": "nats"},
+ "series": [{"name": "train", "x": [0, 100, 200], "y": [2.31, 1.42, 1.10]},
+            {"name": "validation", "x": [0, 100, 200], "y": [2.35, 1.61, null]}]}
+```
+````
+
+- `id` (required): 1 to 64 of `a-z`, `0-9` and `-`, unique in the report. It keys the chart's live state.
+- `type` (required): `line`, `bar` or `scatter`.
+- `title` (required): 1 to 200 characters; the chart's caption.
+- `x`, `y` (optional): `label` (at most 80 characters), `unit` (at most 24), `scale` (`linear`, the default, or `log`), `min` and `max` (`min` below `max`). A bar chart's `x` takes only `label` and `unit`.
+- `series` (optional): each `{"name", "x"?, "y"}`. `name` is 1 to 80 characters, unique in the chart. `y` is numbers, with `null` for a gap, at most 50,000 points. `x` is as long as `y`; left out, the points sit at 1, 2, 3 …. With no series in the block or in state, the chart shows "Waiting for data".
+- Unknown fields are refused. A bad chart fails the publish with a path such as `body.charts[1].series[0].y`, counting chart blocks from 0 in body order.
+
+Pick the type by what the reader compares:
+
+- **line** for a value over steps or time: at most 8 series, numbers in `x` that never go down.
+- **bar** for categories side by side: at most 8 series and 100 categories. `x` holds the category names (strings of 1 to 80 characters), and every series has the same length and the same `x`.
+- **scatter** for how two measures relate: at most 3 series, numbers in `x` in any order.
+
+Rules:
+
+- **One y axis per chart, never two scales.** Two measures in different units are two charts.
+- **Series colours go in a fixed order** (first series, first colour) and never repeat. Keep series in the same order in every chart and every update, so a name keeps its colour.
+- A log scale skips values at or below zero, and the chart says how many.
+- **Only Markdown reports draw charts.** An HTML report shows a chart block as plain code.
+
+### Live Charts
+
+Keep a chart current during a run by patching its series into state under `charts`, keyed by the chart's `id`:
+
+```bash
+agent-office state run-report --patch - <<'JSON'
+{"charts": {"loss": {"series": [
+  {"name": "train", "x": [0, 100, 200, 300], "y": [2.31, 1.42, 1.10, 0.94]},
+  {"name": "validation", "x": [0, 100, 200, 300], "y": [2.35, 1.61, 1.31, 1.27]}]}}}
+JSON
+```
+
+- **State series replace the block's series whole,** and a merge patch replaces arrays rather than appending to them, so every patch sends each series in full. A bad patch fails with a path such as `charts["loss"].series[0].x`. `{"charts": {"loss": null}}` removes the chart's state, and the block's own series show again.
+- State takes at most 8 series per chart, with the same name, `x` and `y` rules, but isn't checked against the chart's type: strings in a line chart's `x`, or a fourth scatter series, show on the page as a chart that can't be drawn or a series left out. Check the type's rules yourself.
+- **Chart state survives a new version.** When a new version drops or renames a chart, set its key to `null`.
+- **Patch at most every few seconds.** Each patch makes every open copy of the report read the page again.
+- **Stay small.** A page's whole state is at most 20,000 JSON values and 512 KiB, about 9,900 points with `x` and `y` across all its charts. Thin a long run to about 2,000 points per series (fewer when a page keeps more than 4 series in state), keeping the first, last, highest and lowest, and leave out `x` when the points sit at 1, 2, 3 …. Points written in the report body cost only bytes (512 KiB for the whole version). The table under each chart lists every point you send.
 
 ## Rounds, Links and Replies
 
 - **Links.** Give the owner the `url` that `publish` prints, in one short line, every time you publish. If it is `null`, name the page id instead. Never run `agent-office open` unless the owner asks, so nothing an agent does moves the owner's screen; when the owner asks to see a page on this machine, run `agent-office open <id>`.
 - **Takeovers.** After a publish, `took_over_from` should be `null`. Anything else means you took over another session's page: say so in chat.
 - **Rounds.** Publish the same id again for the next round on the same thing; the service numbers the versions. Item ids carry across rounds: keep a question's, decision ask's or draft's id only when it still asks the same thing, so the owner's earlier pick carries over as unsent work; give it a new id when its meaning changes, even if its words don't. For a checks page, also patch the steps you dropped to `null`, since publishing never touches its state.
-- **Replies.** Set `status` as soon as you start on an answer ("Applying 3 approved changes…"), so the owner sees you heard. When you have acted on a question page (options, decisions, plan, draft), put the outcome in `result` and set `closed` to `true` in the same patch; a report takes only `status` and `closed`. The page colours these `result` outcome words: Passed, Done, Applied, Approved, Posted, Merged, Created, Closed; Failed, Error, Rejected, Blocked, Not Applied, Not Posted; Skipped, Deferred, Held, Pending, Waiting, Undecided.
+- **Replies.** Set `status` as soon as you start on an answer ("Applying 3 approved changes…"), so the owner sees you heard. When you have acted on a question page (options, decisions, plan, draft), put the outcome in `result` and set `closed` to `true` in the same patch; a report has no `result`, so set its `status` and `closed`. The page colours these `result` outcome words: Passed, Done, Applied, Approved, Posted, Merged, Created, Closed; Failed, Error, Rejected, Blocked, Not Applied, Not Posted; Skipped, Deferred, Held, Pending, Waiting, Undecided.
 
 ## How Answers Reach You
 
