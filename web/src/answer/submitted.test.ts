@@ -4,7 +4,7 @@ import { pick, pickOther, setDraftText, setNote, setOther, setVerdict } from '..
 import type { AnswerView } from '../types'
 import { buildAnswer } from './payloads'
 import { fresh } from './staged'
-import { earlierAnswer, isLocked, readAnswer, yourAnswer } from './submitted'
+import { earlierAnswer, isLocked, prefill, readAnswer, yourAnswer } from './submitted'
 import type { PageData, Staged } from './types'
 
 const q = (id: string, title: string, options: string[], extra: Record<string, unknown> = {}) => ({
@@ -213,5 +213,81 @@ describe('reading an answer back', () => {
     const fixed = readAnswer('draft', DRAFT, noEdits, 1)!
     expect(fixed.drafts).toEqual({})
     expect(fixed.verdicts).toEqual({ 'd:fx': 'approve', 'd:sl': 'approve' })
+  })
+})
+
+describe('starting a new version from your answer', () => {
+  it('prefill_carries_only_compatible_items', () => {
+    // Options: an unchanged pick and the page note carry; a question whose options changed doesn't.
+    const o1 = optionsData({ questions: [q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws', 'gcp']), q('ci', 'CI', ['gh', 'gl'])] })
+    const o2 = optionsData({ questions: [q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws', 'gcp', 'az']), q('ci', 'CI', ['gh'])] })
+    const sent = { answers: { db: 'my', host: 'gcp', ci: 'gl' }, note: 'Thanks' }
+    const out = prefill('options', o1, { version: 1, data: sent }, o2, 3, 'Title', 7)!
+    expect(out.staged.values).toEqual({ 'q:db': 'my' })
+    expect(out.staged.notes).toEqual({ page: 'Thanks' })
+    expect(out.marks).toEqual({ 'q:host': 'changed', 'q:ci': 'changed' })
+    // The work is on the version shown, of the same page, with that version's prints.
+    expect([out.staged.version, out.staged.created]).toEqual([3, 7])
+    expect(out.staged.prints).toEqual(fresh(o2, 3, 'Title').prints)
+    // A removed option leaves its question changed, so nothing carries, and the page note goes with the picks.
+    const none = prefill('options', o1, { version: 1, data: { answers: { host: 'gcp', ci: 'gl' }, note: 'Thanks' } }, o2, 2)!
+    expect(none.staged.values).toEqual({})
+    expect(none.staged.notes).toEqual({})
+    expect(none.marks).toEqual({ 'q:host': 'changed', 'q:ci': 'changed' })
+
+    // Decisions: a note stays only with its unchanged ask.
+    const d1 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c' }, { id: 'y', name: 'Y', change: 'c' }] })
+    const d2 = decisionsData({ asks: [{ id: 'x', name: 'X', change: 'c' }, { id: 'y', name: 'Y', change: 'c, and more' }] })
+    const decided = { decisions: { x: { choice: 'Reject', note: 'Not now' }, y: { choice: 'Defer', note: 'Later' } } }
+    const asks = prefill('decisions', d1, { version: 1, data: decided }, d2, 2)!
+    expect(asks.staged.values).toEqual({ 'a:x': 'Reject' })
+    expect(asks.staged.notes).toEqual({ 'a:x': 'Not now' })
+
+    // Plan: a changed section clears the verdict; an unchanged question's pick carries, and the page note with it.
+    const p1 = planData({ sections: [{ heading: 'One', body: 'a' }], questions: [q('gate', 'Gate', ['ing', 'app'])] })
+    const p2 = planData({ sections: [{ heading: 'One', body: 'b' }], questions: [q('gate', 'Gate', ['ing', 'app'])] })
+    const reviewed = { answers: { gate: 'app' }, verdict: 'changes', note: 'Split it' }
+    const plan = prefill('plan', p1, { version: 1, data: reviewed }, p2, 2, 'Plan')!
+    expect(plan.staged.verdicts).toEqual({})
+    expect(plan.staged.values).toEqual({ 'q:gate': 'app' })
+    expect(plan.staged.notes).toEqual({ page: 'Split it' })
+    expect(plan.marks).toEqual({ 's:0': 'changed' })
+    // The same plan: the verdict carries too.
+    expect(prefill('plan', p1, { version: 1, data: reviewed }, p1, 2, 'Plan')!.staged.verdicts).toEqual({ page: 'changes' })
+
+    // Draft: changed agent text clears its verdict and note, and your edit is offered back; an unchanged draft carries.
+    const r1 = draftData({
+      drafts: [
+        { id: 'pr', target: 'PR', name: 'PR', text: 'Agent v1' },
+        { id: 'sl', target: 'Slack', name: 'Slack', text: 'Hi' },
+      ],
+    })
+    const r2 = draftData({
+      drafts: [
+        { id: 'pr', target: 'PR', name: 'PR', text: 'Agent v2' },
+        { id: 'sl', target: 'Slack', name: 'Slack', text: 'Hi' },
+      ],
+    })
+    const drafts = {
+      drafts: {
+        pr: { verdict: 'change', edited: true, text: 'My edit', note: 'Tighter' },
+        sl: { verdict: 'change', edited: false, note: 'Warmer' },
+      },
+    }
+    const draft = prefill('draft', r1, { version: 1, data: drafts }, r2, 2)!
+    expect(draft.staged.verdicts).toEqual({ 'd:sl': 'change' })
+    expect(draft.staged.notes).toEqual({ 'd:sl': 'Warmer' })
+    expect(draft.staged.drafts).toEqual({})
+    expect(draft.earlierEdits).toEqual({ 'd:pr': 'My edit' })
+    // The same agent text: the edit carries as staged work.
+    const same = prefill('draft', r1, { version: 1, data: drafts }, r1, 2)!
+    expect(same.staged.drafts).toEqual({ 'd:pr': { text: 'My edit', base: 'Agent v1' } })
+  })
+
+  it('prefill_of_unreadable_answer_is_undefined', () => {
+    const o1 = optionsData({ questions: [q('db', 'Database', ['pg'])] })
+    expect(prefill('options', o1, { version: 1, data: { text: 'A message' } }, o1, 2)).toBeUndefined()
+    expect(prefill('options', o1, { version: 1, data: null }, o1, 2)).toBeUndefined()
+    expect(prefill('checks', o1, { version: 1, data: { answers: {} } }, o1, 2)).toBeUndefined()
   })
 })

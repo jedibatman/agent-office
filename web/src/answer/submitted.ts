@@ -5,6 +5,7 @@
 import type { DecisionsData, DraftData, OptionsData, QuestionState } from '../pages/shapes'
 import { PAGE, askKey, draftKey, questionKey } from '../pages/stage'
 import type { AnswerView, PageType } from '../types'
+import { type Carried, carryOver } from './carry'
 import { fresh } from './staged'
 import type { PageData, Staged } from './types'
 
@@ -166,4 +167,34 @@ export function readAnswer(
     }
   }
   return s
+}
+
+/**
+ * Your `answer` to an earlier version (with data `fromData`) as unsent work
+ * on `toVersion` (with data `toData`) of the page with `title`, created at
+ * `created`: read back, then carried over, so only picks on unchanged items
+ * that still offer them carry. Notes are stricter than for unsent work: an
+ * item's note carries only while the item is unchanged, and the page note
+ * only when some pick carried. Undefined when the answer can't be read.
+ */
+export function prefill(
+  type: PageType,
+  fromData: PageData,
+  answer: Pick<AnswerView, 'version' | 'data'>,
+  toData: PageData,
+  toVersion: number,
+  title?: string,
+  created?: number,
+): Carried | undefined {
+  const read = readAnswer(type, fromData, answer.data, answer.version, title, created)
+  if (!read) return undefined
+  const carried = carryOver(read, toData, toVersion, title)
+  const { staged, marks } = carried
+  const picked = [staged.values, staged.other, staged.verdicts].some((m) => Object.keys(m).length > 0)
+  const notes: Record<string, string> = {}
+  for (const [key, text] of Object.entries(staged.notes)) {
+    const keep = key === PAGE ? picked : Object.hasOwn(staged.prints, key) && marks[key] === undefined
+    if (keep) notes[key] = text
+  }
+  return { ...carried, staged: { ...staged, notes } }
 }
