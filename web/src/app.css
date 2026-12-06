@@ -313,12 +313,14 @@ textarea:focus-visible {
 }
 
 /* Radios and checkboxes, drawn from the tokens: a control edge, filled with
-   `primary` when checked, with an `on-primary` dot or tick. */
+   `primary` when checked, with an `on-primary` dot or tick. The dot and tick
+   are positioned absolutely so they never become content that would move the
+   box's baseline, and with it the box, when it is checked. */
 input[type='radio'],
 input[type='checkbox'] {
   appearance: none;
-  display: inline-grid;
-  place-content: center;
+  position: relative;
+  display: inline-block;
   flex: none;
   box-sizing: border-box;
   width: 16px;
@@ -347,8 +349,16 @@ input[type='checkbox']:checked {
   background: var(--ao-primary);
 }
 
-input[type='radio']:checked::before {
+input[type='radio']:checked::before,
+input[type='checkbox']:checked::before {
   content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+}
+
+input[type='radio']:checked::before {
+  translate: -50% -50%;
   width: 6px;
   height: 6px;
   border-radius: var(--ao-rounded-full);
@@ -357,11 +367,10 @@ input[type='radio']:checked::before {
 
 /* The tick: two edges of a rotated box. */
 input[type='checkbox']:checked::before {
-  content: '';
+  translate: -50% calc(-50% - 1px);
   box-sizing: border-box;
   width: 5px;
   height: 9px;
-  margin-top: -2px;
   border: solid var(--ao-on-primary);
   border-width: 0 2px 2px 0;
   transform: rotate(45deg);

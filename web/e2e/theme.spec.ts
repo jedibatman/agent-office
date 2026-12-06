@@ -130,6 +130,52 @@ test('radios_and_checkboxes_follow_tokens', async ({ browser }) => {
   }
 })
 
+/** Each radio's centre minus its label text's centre, and its top, in `labels`. */
+const radioOffsets = (labels: Locator) =>
+  labels.evaluateAll((all) =>
+    all.map((label) => {
+      const input = label.querySelector('input')!
+      const dot = input.getBoundingClientRect()
+      const words = document.createRange()
+      words.selectNodeContents(label)
+      words.setStartAfter(input)
+      const text = words.getBoundingClientRect()
+      return { top: dot.top, off: dot.top + dot.height / 2 - (text.top + text.height / 2) }
+    }),
+  )
+
+const top = (el: Locator) => el.evaluate((e) => e.getBoundingClientRect().top)
+
+test('checking_a_radio_moves_nothing', async ({ page }) => {
+  // The checked dot once moved the radio's baseline, which dropped the radio
+  // below its label's text and moved what sat beside it.
+  await publish(svc, 'verdict-row', 'draft', 'Verdict Row', { drafts: [{ id: 'pr', target: 'PR', name: 'The PR', text: 'Some text.' }] })
+  await publishFixture(svc, 'opts', fixture('options'), 'Pick A Database')
+  await pair(page, svc, '/pages/verdict-row')
+  const row = page.getByRole('group', { name: 'Verdict on The PR', exact: true })
+  const chips = row.locator('label.choice')
+  await expect(chips).toHaveCount(3)
+  const before = await radioOffsets(chips)
+  await row.getByRole('radio', { name: 'Approve', exact: true }).check()
+  const after = await radioOffsets(chips)
+  expect(after).toHaveLength(3)
+  expect(after, 'chip radios after a pick').toEqual(before)
+  for (const { off } of after) expect(Math.abs(off), 'chip radio centre to text centre').toBeLessThanOrEqual(1.5)
+
+  await page.goto(`${svc.origin}/pages/opts`)
+  const card = page.locator('.option').filter({ has: page.locator('.tag.recommended') }).first()
+  const tag = card.locator('.tag.recommended')
+  const labels = page.locator('label.option-label')
+  const was = { tag: await top(tag), height: (await card.boundingBox())!.height, radios: await radioOffsets(labels) }
+  await card.getByRole('radio').check()
+  await expect(card.getByRole('radio')).toBeChecked()
+  expect(await top(tag), 'Recommended tag after a pick').toBe(was.tag)
+  expect((await card.boundingBox())!.height, 'card height after a pick').toBe(was.height)
+  const radios = await radioOffsets(labels)
+  expect(radios, 'option radios after a pick').toEqual(was.radios)
+  for (const { off } of radios) expect(Math.abs(off), 'option radio centre to text centre').toBeLessThanOrEqual(1.5)
+})
+
 test('top_bar_focus_ring_uses_mark', async ({ browser }) => {
   for (const mode of ['light', 'dark'] as const) {
     const page = await openTab(browser, mode)
