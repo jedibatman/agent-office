@@ -129,16 +129,20 @@ guard_lets_a_new_version_through() {
 # --- prune ---------------------------------------------------------------
 
 workflow_keeps_newest_twenty_prereleases() {
-    # 21 prereleases (day 1 oldest) listed newest first, and two stable
-    # releases, one older than every prerelease.
+    # 21 prereleases (day 1 oldest) and two stable releases, written in no
+    # date order, so only sorting by date finds the oldest.
     {
         echo '['
+        echo '{"tagName":"v0.1.1-pre.7","isPrerelease":true,"createdAt":"2026-11-07T10:00:00Z"},'
+        echo '{"tagName":"v0.2.0","isPrerelease":false,"createdAt":"2026-12-01T10:00:00Z"},'
+        echo '{"tagName":"v0.1.1-pre.1","isPrerelease":true,"createdAt":"2026-11-01T10:00:00Z"},'
         d=21
-        while [ "$d" -ge 1 ]; do
-            printf '{"tagName":"v0.1.1-pre.%d","isPrerelease":true,"createdAt":"2026-11-%02dT10:00:00Z"},\n' "$d" "$d"
+        while [ "$d" -ge 2 ]; do
+            if [ "$d" -ne 7 ]; then
+                printf '{"tagName":"v0.1.1-pre.%d","isPrerelease":true,"createdAt":"2026-11-%02dT10:00:00Z"},\n' "$d" "$d"
+            fi
             d=$((d - 1))
         done
-        echo '{"tagName":"v0.2.0","isPrerelease":false,"createdAt":"2026-12-01T10:00:00Z"},'
         echo '{"tagName":"v0.1.0","isPrerelease":false,"createdAt":"2026-10-01T10:00:00Z"}'
         echo ']'
     } > "$work/releases.json"

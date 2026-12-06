@@ -15,8 +15,10 @@ on:
       - 'plugin/**'
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
+# One group per ref: a tag's run is never cancelled in favour of a later
+# main run (or the reverse), and runs of one ref queue in order.
 concurrency:
-  group: release
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -32,10 +34,12 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # All history and every tag, so GitVersion and the guard's
+          # `git rev-list` work from local refs. The write token is not left
+          # in the checkout while the build's own scripts run; `gh` gets it
+          # from GH_TOKEN in the steps that need it.
           fetch-depth: 0
-
-      - name: Fetch all tags
-        run: git fetch --tags --force
+          persist-credentials: false
 
       - name: Install GitVersion
         uses: GitTools/actions/gitversion/setup@389fe43e6b0189b98c40c43553070ac029304635 # v5.0.0
@@ -103,6 +107,7 @@ jobs:
           P12_BASE64: ${{ secrets.MACOS_CODESIGN_P12_BASE64 }}
           P12_PASSWORD: ${{ secrets.MACOS_CODESIGN_P12_PASSWORD }}
         run: |
+          # Fixed paths, so the cleanup step finds them whatever failed here.
           KC="$RUNNER_TEMP/agent-office-signing.keychain-db"
           KCPW=$(openssl rand -hex 24)
           echo "::add-mask::$KCPW"
@@ -116,13 +121,12 @@ jobs:
           security import "$RUNNER_TEMP/signing.p12" -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
           rm -f "$RUNNER_TEMP/signing.p12"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" > /dev/null
-          echo "KC=$KC" >> "$GITHUB_ENV"
 
       - name: Sign the binary and build the signed notifier
         if: steps.guard.outputs.publish == 'true'
         env:
           CODESIGN_IDENTITY: Agent Office Code Signing
-          CODESIGN_KEYCHAIN: ${{ env.KC }}
+          CODESIGN_KEYCHAIN: ${{ runner.temp }}/agent-office-signing.keychain-db
           AGENT_OFFICE_VERSION: ${{ env.VERSION }}
         run: |
           codesign --force --sign "$CODESIGN_IDENTITY" --keychain "$CODESIGN_KEYCHAIN" \
@@ -179,10 +183,11 @@ jobs:
       - name: Remove the signing keychain
         if: always()
         run: |
-          if [ -n "${KC:-}" ]; then
-            if [ -s "$RUNNER_TEMP/keychains.list" ]; then
-              security list-keychains -d user -s $(cat "$RUNNER_TEMP/keychains.list") || true
-            fi
+          KC="$RUNNER_TEMP/agent-office-signing.keychain-db"
+          if [ -s "$RUNNER_TEMP/keychains.list" ]; then
+            security list-keychains -d user -s $(cat "$RUNNER_TEMP/keychains.list") || true
+          fi
+          if [ -e "$KC" ]; then
             security delete-keychain "$KC" || true
           fi
-          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/keychains.list"
+          rm -f "$KC" "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/keychains.list"

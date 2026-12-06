@@ -10,7 +10,7 @@ Status: M1 (core service), M2 (browser UI), M3 (Claude Code plugin), page deleti
 
 ## Releases
 
-Every merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`, built and signed by [`.github/workflows/release.yml`](.github/workflows/release.yml). Pushing a `vX.Y.Z` tag on a commit of `main` publishes a stable release with exactly that number; the tag is the only way to make one. Versions come from git through GitVersion ([`GitVersion.yml`](GitVersion.yml)): prereleases count toward the next patch after the last stable tag. The workflow keeps the newest 20 prereleases and never deletes a stable release.
+Every merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`, built and signed by [`.github/workflows/release.yml`](.github/workflows/release.yml). Pushing a `vX.Y.Z` tag on a commit of `main` publishes a stable release with exactly that number; the tag is the only way to make one. Versions come from git through GitVersion ([`GitVersion.yml`](GitVersion.yml)): prereleases count toward the next patch after the last stable tag. The workflow keeps the newest 20 prereleases and never deletes a stable release. If a release run fails while uploading, delete the draft release it left, then re-run the workflow.
 
 ```bash
 git tag v0.1.0 origin/main

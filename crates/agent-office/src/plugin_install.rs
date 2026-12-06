@@ -417,8 +417,9 @@ mod tests {
     #[test]
     fn find_skips_empty_and_relative_path_entries() {
         let dir = relative_claude_dir();
-        // The same folder by a relative name, and an empty entry (which a
-        // shell reads as the current folder), are both skipped.
+        // The same folder by a relative name is skipped. The `name:.` and
+        // empty-entry cases below only guard against a crash: nothing
+        // named `claude` sits in the current folder to be wrongly found.
         let relative = dir.path().file_name().unwrap().to_owned();
         assert!(SystemClaude::find(Some(&relative)).is_none());
         let with_dot = std::ffi::OsString::from(format!("{}:.", relative.to_string_lossy()));
