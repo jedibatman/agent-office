@@ -1,4 +1,5 @@
 // @vitest-environment-options { "url": "https://ui.example/pages/r" }
+import DOMPurify from 'dompurify'
 import { describe, expect, it } from 'vitest'
 import { chartSpecText, sanitizeReport } from './sanitize'
 
@@ -199,5 +200,8 @@ describe('sanitizeReport', () => {
     const nested = sanitizeReport(`<blockquote><pre><code class="language-chart">{}</code></pre></blockquote>`, { charts: true })
     expect(nested.querySelector('blockquote > [data-ao-chart]')).not.toBeNull()
     expect(sanitizeReport(`<pre><code class="language-chart">{}</code></pre>`).querySelectorAll('[data-ao-chart]')).toHaveLength(0)
+    // No chart hook is left on the shared DOMPurify: removing one finds none (the report's own hook is a different entry point).
+    sanitizeReport(`<pre><code class="language-chart">{}</code></pre>`, { charts: true })
+    expect(DOMPurify.removeHook('beforeSanitizeAttributes')).toBeUndefined()
   })
 })

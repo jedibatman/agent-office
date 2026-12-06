@@ -158,6 +158,12 @@ mark {
   background-color: var(--ao-highlight);
 }
 
+/* A comment's range may run across a chart; only the report text around it is painted (D7). */
+[data-ao-chart]::highlight(ao-comment),
+[data-ao-chart] *::highlight(ao-comment) {
+  background-color: transparent;
+}
+
 /*
  * Charts (add-report-charts D3). The chart component draws into the report's
  * shadow root, so these rules live here: the app's stylesheet doesn't reach

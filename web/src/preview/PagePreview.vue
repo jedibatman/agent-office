@@ -34,9 +34,9 @@ import { provideIdScope } from './scope'
 // A report's charts are drawn from the preview's state, still: no read-out,
 // no table and no listeners. Until the read lands the frame shows a
 // skeleton; a failed read with no earlier preview says so in place of the
-// frame. `size` picks the page
-// card's frame (the default) or a card grid tile's: the tile's frame is as
-// wide as the tile and 12 rem tall, and draws the page at 40%.
+// frame. `size` picks the page card's frame (the default) or a card grid
+// tile's: the tile's frame is as wide as the tile and 12 rem tall, and
+// draws the page at 40%.
 const props = withDefaults(defineProps<{ preview?: PagePreview; failed: boolean; size?: 'card' | 'tile' }>(), {
   size: 'card',
 })

@@ -485,6 +485,15 @@ test('report_preview_draws_charts_still', async ({ page }) => {
   await expect(plot).toHaveCount(1)
   await expect(plot).toHaveAttribute('aria-label', /^Line chart, Training Loss: 1 series, 4 points/)
   await expect(body.locator('.ao-chart-message')).toHaveCount(0)
+  // Measured once, in place: as wide as its host in the shadow root, not the 640 px it falls back to unmeasured.
+  const widths = await body.evaluate((el) => {
+    const host = el.shadowRoot?.querySelector('[data-ao-chart]')
+    const svg = host?.querySelector('svg.ao-chart-plot')
+    return { host: host?.clientWidth, svg: Number(svg?.getAttribute('width')) }
+  })
+  expect(widths.host).toBeGreaterThan(0)
+  expect(widths.host).not.toBe(640)
+  expect(widths.svg).toBe(widths.host)
   // Still: no table toggle, no table and no read-out.
   await expect(body.locator('button, .ao-chart-toggle, .ao-chart-table-box, .ao-chart-readout')).toHaveCount(0)
   // Moving the pointer over it shows nothing.

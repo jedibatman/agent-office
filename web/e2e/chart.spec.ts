@@ -515,3 +515,73 @@ test('chart_table_works_from_keyboard', async ({ page }) => {
   expect(await deepFocus(page)).toBe(target)
   expect(await problems()).toEqual([])
 })
+
+test('comment_across_chart_leaves_chart_unhighlighted', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'across', 'report', 'Across Report', {
+    format: 'markdown',
+    body: ['Words before the chart.', '', block(LINE), '', 'Words after the chart.'].join('\n'),
+  })
+  await pair(page, svc, '/pages/across')
+  const chart = figure(page, 'Training Loss')
+  await chart.getByRole('button', { name: 'Show Table' }).click()
+  await expect(chart.locator('table td').first()).toBeVisible()
+
+  // A comment whose quote runs from before the chart to after it: one range across the chart's host.
+  await page.evaluate(() => {
+    const root = document.querySelector('.report-host')?.shadowRoot
+    const paragraphs = [...(root?.querySelectorAll('p') ?? [])]
+    const first = paragraphs[0]?.firstChild
+    const last = paragraphs[paragraphs.length - 1]?.firstChild
+    if (!first || !last) throw new Error('no text')
+    document.getSelection()?.setBaseAndExtent(first, 6, last, 5)
+  })
+  await page.getByRole('button', { name: 'Comment', exact: true }).click()
+  const form = page.getByRole('form', { name: 'Comment on the Report' })
+  // The quote is the report text on both sides (and the line breaks between blocks), never the chart's.
+  await expect(form.locator('blockquote')).toHaveText(/^before the chart\.\s+Words$/)
+  await form.getByRole('textbox', { name: 'Comment' }).fill('Across the chart.')
+  await form.getByRole('button', { name: 'Send Comment' }).click()
+  await expect(form).toHaveCount(0)
+  // Highlighted as one range from the first paragraph to the last, across the chart's host.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        [...(CSS.highlights.get('ao-comment') ?? [])].map((r) => [
+          r.startContainer.textContent,
+          r.startOffset,
+          r.endContainer.textContent,
+          r.endOffset,
+        ]),
+      ),
+    )
+    .toEqual([['Words before the chart.', 6, 'Words after the chart.', 5]])
+
+  // The chart looks the same with the highlight as without it: the highlight paints report text only.
+  await page.evaluate(() => document.getSelection()?.removeAllRanges())
+  await page.mouse.move(5, 5)
+  await expect(report(page).locator('p').first()).toBeVisible()
+  const lit = await chart.screenshot({ animations: 'disabled' })
+  const highlight = await page.evaluate(() => {
+    const h = CSS.highlights.get('ao-comment')
+    CSS.highlights.delete('ao-comment')
+    return h
+  })
+  expect(highlight).toBeTruthy()
+  const plain = await chart.screenshot({ animations: 'disabled' })
+  expect(lit.equals(plain)).toBe(true)
+  // The text around it is painted: the same check sees a highlight there.
+  const words = report(page).locator('p').first()
+  const wordsPlain = await words.screenshot()
+  await page.evaluate(() => {
+    const root = document.querySelector('.report-host')?.shadowRoot
+    const p = root?.querySelector('p')?.firstChild
+    if (!p) throw new Error('no text')
+    const range = document.createRange()
+    range.setStart(p, 6)
+    range.setEnd(p, 12)
+    CSS.highlights.set('ao-comment', new Highlight(range))
+  })
+  expect((await words.screenshot()).equals(wordsPlain)).toBe(false)
+  expect(await problems()).toEqual([])
+})

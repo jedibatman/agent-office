@@ -75,10 +75,10 @@ For a Markdown report only, while sanitising, a `pre` whose child `code` has exa
 
 #### Scenario: Only chart blocks are marked (`sanitiser_marks_only_markdown_chart_blocks`)
 - **WHEN** `<pre><code class="language-chart">{…}</code></pre>`, a `language-json` block, a `language-chart x` block and a `language-chart` code outside a `pre` are sanitised with charts on, and the first again with charts off
-- **THEN** with charts on only the first becomes an empty chart host and `chartSpecText` returns its text; with charts off nothing is marked; and no `class` or `title="ao-chart"` remains
+- **THEN** with charts on only the first becomes an empty chart host and `chartSpecText` returns its text; with charts off nothing is marked; no `class` and no marker attribute remain, and a forged `title="ao-chart"` or `data-ao-chart` makes no host
 
 ### Requirement: Comment Offsets Skip Charts
-Comment anchor offsets SHALL not count text inside a chart host, and a selection that starts or ends inside a chart SHALL offer no Comment button.
+Comment anchor offsets SHALL not count text inside a chart host, a selection that starts or ends inside a chart SHALL offer no Comment button, and a comment highlight SHALL not paint anything inside a chart host.
 
 #### Scenario: Offsets skip charts (`anchor_offsets_skip_chart_text`)
 - **WHEN** a report has a paragraph, a chart with tick labels and an open table, then another paragraph, and the second paragraph's first word is anchored
@@ -87,6 +87,10 @@ Comment anchor offsets SHALL not count text inside a chart host, and a selection
 #### Scenario: No comment on a chart (`selection_in_chart_offers_no_comment`)
 - **WHEN** a selection ends inside a chart's table
 - **THEN** no Comment button is offered
+
+#### Scenario: Highlight skips charts (`comment_across_chart_leaves_chart_unhighlighted`)
+- **WHEN** a comment quotes text before and after a chart with its table open
+- **THEN** the chart looks the same with the comment highlight as without it
 
 ### Requirement: Charts in Previews
 A page card's or card tile's preview of a report SHALL draw its charts from the preview's state, still: no read-out, no table toggle, no listeners, inside the inert, hidden frame.
