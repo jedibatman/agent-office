@@ -22,9 +22,9 @@ export interface BlocksContext {
   interactive: boolean
   /** The message under `input`'s control, if any. */
   messageFor: (input: BlockInput) => string | undefined
-  /** Whether the group at `path` is open. */
-  isOpen: (path: string, folded: boolean) => boolean
-  toggle: (path: string, folded: boolean) => void
+  /** Whether the group with item key `key` is open; keyed by item, so a block added before it moves no state. */
+  isOpen: (key: string, folded: boolean) => boolean
+  toggle: (key: string, folded: boolean) => void
   /** An element id for the block at `path` (and a part of it): page-scoped, never the agent's id alone. */
   id: (path: string, part?: string) => string
   stage: (s: Staged) => void

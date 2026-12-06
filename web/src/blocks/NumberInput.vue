@@ -38,6 +38,12 @@ function slid(e: Event): void {
 function clicked(e: Event): void {
   if (value.value === undefined) slid(e)
 }
+
+/** Keys that move a slider: one pressed on a slider with no value yet takes the thumb's value first, so `min` can be picked. */
+const MOVES = new Set(['Home', 'End', 'PageUp', 'PageDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'])
+function keyed(e: Event): void {
+  if (MOVES.has((e as KeyboardEvent).key)) clicked(e)
+}
 </script>
 
 <template>
@@ -55,7 +61,7 @@ function clicked(e: Event): void {
         :aria-valuetext="readout"
         :aria-describedby="controlDescribedBy(sentValue !== undefined)"
         v-bind="aria"
-        v-on="on({ input: slid, click: clicked })"
+        v-on="on({ input: slid, click: clicked, keydown: keyed })"
       />
       <span class="slider-end">{{ numberText(input.max ?? 0) }}</span>
       <span class="slider-value" aria-hidden="true">{{ readout }}</span>
@@ -71,11 +77,11 @@ function clicked(e: Event): void {
         :max="input.max"
         :step="step"
         :disabled="ctx.disabled.value"
-        :aria-describedby="controlDescribedBy(sentValue !== undefined)"
+        :aria-describedby="controlDescribedBy(sentValue !== undefined, !!input.unit)"
         v-bind="aria"
         v-on="on({ input: typed })"
       />
-      <span v-if="input.unit" class="number-unit">{{ input.unit }}</span>
+      <span v-if="input.unit" :id="ids.unit" class="number-unit">{{ input.unit }}</span>
       <span v-if="sentValue !== undefined" :id="ids.sent" class="tag submitted">Submitted</span>
     </div>
   </InputFrame>

@@ -632,7 +632,7 @@ test('block_inputs_are_labelled_and_described', async ({ browser }) => {
     const controls: [Locator, string, boolean][] = [
       [page.getByRole('textbox', { name: 'Name' }), 'Any name.', true],
       [page.getByRole('textbox', { name: 'Story' }), 'A few lines.', false],
-      [page.getByRole('spinbutton', { name: 'Count' }), 'Up to ten.', true],
+      [page.getByRole('spinbutton', { name: 'Count' }), 'Up to ten. items', true],
       [page.getByRole('slider', { name: 'Level' }), 'Slide it.', true],
       [page.getByLabel('When', { exact: true }), 'In December.', true],
       [page.getByRole('checkbox', { name: 'Go ahead?' }), 'Yes or no.', true],

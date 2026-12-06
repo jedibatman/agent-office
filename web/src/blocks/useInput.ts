@@ -18,6 +18,7 @@ export function useInput(props: { input: BlockInput; path: string }) {
     hint: ctx.id(props.path, 'hint'),
     message: ctx.id(props.path, 'message'),
     sent: ctx.id(props.path, 'sent'),
+    unit: ctx.id(props.path, 'unit'),
   }))
   const message = computed(() => ctx.messageFor(props.input))
   /** Your submitted answer's value for this input, if it holds one. */
@@ -31,9 +32,11 @@ export function useInput(props: { input: BlockInput; path: string }) {
     const list = [props.input.help ? ids.value.help : '', hint ? ids.value.hint : '', message.value ? ids.value.message : '']
     return list.filter((id) => id !== '').join(' ') || undefined
   }
-  /** `describedBy` plus the Submitted tag when it shows: for a single control. */
-  const controlDescribedBy = (sent: boolean) =>
-    [describedBy(), sent ? ids.value.sent : undefined].filter((id) => id !== undefined).join(' ') || undefined
+  /** `describedBy`, then a unit shown after the control (`unit`), then the Submitted tag when it shows: for a single control. */
+  const controlDescribedBy = (sent: boolean, unit = false) =>
+    [describedBy(), unit ? ids.value.unit : undefined, sent ? ids.value.sent : undefined]
+      .filter((id) => id !== undefined)
+      .join(' ') || undefined
   /** `aria-*` for a control (or a group) that holds the value. */
   const aria = computed(() => ({
     'aria-required': props.input.optional ? undefined : ('true' as const),

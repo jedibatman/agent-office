@@ -45,6 +45,9 @@ describe('staging block inputs', () => {
     const early = setRowNote(blank, 'i:rows', 'r2', 'Later')
     expect(early.inputs?.['i:rows']).toEqual({ r2: { choice: '', note: 'Later' } })
     expect(setRowNote(early, 'i:rows', 'r2', '').inputs).toEqual({})
+    // A note of spaces only is blank too.
+    expect(setRowNote(blank, 'i:rows', 'r3', '   ').inputs).toEqual({})
+    expect(setRowNote(noted, 'i:rows', 'r1', ' \n ').inputs?.['i:rows']).toEqual({ r1: { choice: 'Keep' } })
     const all = [picked, noted, early, setRowNote(noted, 'i:rows', 'r1', '')]
     for (const s of all) expect(JSON.stringify(s.inputs)).not.toContain('null')
   })

@@ -104,6 +104,8 @@ describe('block checks', () => {
     // Required: a missing row is a value problem.
     expect(checkValue(rows, { s1: { choice: 'Keep' } })).toBe('Pick for every row.')
     expect(checkValue(input({ ...rowsDef, optional: true }), { s1: { choice: 'Keep' } })).toBeUndefined()
+    // A note waiting for its row's pick is refused by name, optional or not.
+    expect(checkValue(input({ ...rowsDef, optional: true }), { s1: { choice: '', note: 'later' } })).toBe('Pick for each row you noted.')
     expect(checkValue(rows, { ...both, s3: { choice: 'Keep' } })).toBe('Pick only for the rows listed.')
     expect(checkValue(rows, { ...both, s2: { choice: 'Maybe' } })).toBe('Pick one of the listed choices for each row.')
     expect(checkValue(rows, ['Keep'])).toBe('Pick for each row.')

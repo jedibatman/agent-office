@@ -70,6 +70,8 @@ function checkRows(input: RowsInput, v: unknown): string | undefined {
       return 'Pick for every row.'
     }
     const pick = v[row.id]
+    // A note waiting for its row's pick: unfinished, like a missing row, but never sent.
+    if (isObject(pick) && pick.choice === '') return 'Pick for each row you noted.'
     const fieldsOk = isObject(pick) && Object.keys(pick).every((k) => k === 'choice' || k === 'note')
     if (!fieldsOk || typeof pick.choice !== 'string' || !input.choices.includes(pick.choice)) {
       return 'Pick one of the listed choices for each row.'
@@ -114,6 +116,19 @@ export function checkValue(input: BlockInput, value: BlockValue | undefined): st
     case 'rows':
       return checkRows(input, value)
   }
+}
+
+/** A `rows` row pick with no choice yet: a note typed first waits for it (`setRowNote`). */
+export const isPendingRow = (pick: unknown) => isObject(pick) && pick.choice === ''
+
+/**
+ * Whether `value` answers `input`: not blank, and for `rows` at least one
+ * row picked (rows holding only a note waiting for its pick answer nothing).
+ */
+export function isAnswered(input: BlockInput, value: BlockValue | undefined): boolean {
+  if (isBlank(value)) return false
+  if (input.type === 'rows' && isObject(value)) return Object.values(value).some((pick) => !isPendingRow(pick))
+  return true
 }
 
 /** What an unanswered required input asks for. */

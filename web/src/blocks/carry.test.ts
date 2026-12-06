@@ -4,7 +4,7 @@ import { fresh } from '../answer/staged'
 import type { Staged } from '../answer/types'
 import { blocksData } from '../pages/defaults'
 import type { BlocksData } from '../pages/shapes'
-import { clearInput, pickOther, setInput, setNote, setOther } from '../pages/stage'
+import { clearInput, pickOther, setInput, setNote, setOther, setRowNote } from '../pages/stage'
 import { effectiveValues } from './values'
 
 const OPTS = [
@@ -86,6 +86,15 @@ function staged(): Staged {
 }
 
 describe('block carry-over', () => {
+  it('pending_row_note_carries_with_its_rows_value', () => {
+    // A note typed before its row's pick waits in the value; an unchanged version keeps both rows, unmarked.
+    let s = setInput(fresh(V1, 1), 'i:rows', { r1: { choice: 'Keep' } })
+    s = setRowNote(s, 'i:rows', 'r2', 'later')
+    const carried = carryOver(s, blocksData(base()), 2)
+    expect(carried.staged.inputs?.['i:rows']).toEqual({ r1: { choice: 'Keep' }, r2: { choice: '', note: 'later' } })
+    expect(carried.marks).toEqual({})
+  })
+
   it('carry_blocks_follows_the_rule', () => {
     const s = staged()
     // Nothing changed: every value carries, hidden ones too (`hidden` is hidden: `more` is unset),

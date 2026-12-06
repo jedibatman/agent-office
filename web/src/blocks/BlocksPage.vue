@@ -10,7 +10,7 @@ import BlockList from './BlockList.vue'
 import { fits } from './carry'
 import { MAX_FIELD_CHARS } from './constants'
 import { BLOCKS, type BlocksContext, numberText } from './context'
-import { ROOT } from './items'
+import { ROOT, blockKey } from './items'
 import { isBlank, visibleInputs } from './showIf'
 import { blockWork, checkValue, unanswered } from './validate'
 
@@ -40,7 +40,7 @@ const visible = computed(() => visibleInputs(data.value.blocks, work.value.value
 const scoped = useScopedId()
 const noteId = scoped('page-note')
 
-/** Folded groups you opened, and open ones you closed, by path. */
+/** Folded groups you opened, and open ones you closed, by item key. */
 const opened = reactive(new Map<string, boolean>())
 
 /**
@@ -73,22 +73,28 @@ const ctx: BlocksContext = {
   disabled: computed(() => props.closed || !props.interactive),
   interactive: props.interactive,
   messageFor,
-  isOpen: (path, folded) => opened.get(path) ?? !folded,
-  toggle: (path, folded) => opened.set(path, !(opened.get(path) ?? !folded)),
+  isOpen: (key, folded) => opened.get(key) ?? !folded,
+  toggle: (key, folded) => opened.set(key, !(opened.get(key) ?? !folded)),
   id: (path, part) => scoped(part === undefined ? `blk-${path}` : `blk-${path}-${part}`),
   stage: (s) => emit('stage', s),
 }
 provide(BLOCKS, ctx)
 
-/** The path of the input with id `id`, and of each group around it. */
-function pathTo(blocks: readonly Block[], id: string, at = ''): string[] | undefined {
+/** The path of the input with id `id`, and the item keys of the groups around it. */
+function pathTo(
+  blocks: readonly Block[],
+  id: string,
+  at = '',
+  parent = ROOT,
+): { path: string; groups: string[] } | undefined {
   for (const [i, block] of blocks.entries()) {
     const path = at === '' ? `${i}` : `${at}-${i}`
     if (block.type === 'group') {
-      const inner = pathTo(block.blocks, id, path)
-      if (inner) return [path, ...inner]
+      const key = blockKey(block, parent, i)
+      const inner = pathTo(block.blocks, id, path, key)
+      if (inner) return { path: inner.path, groups: [key, ...inner.groups] }
     } else if (block.type !== 'text' && block.type !== 'callout' && block.type !== 'table' && block.id === id) {
-      return [path]
+      return { path, groups: [] }
     }
   }
   return undefined
@@ -96,11 +102,11 @@ function pathTo(blocks: readonly Block[], id: string, at = ''): string[] | undef
 
 /** Opens the groups around input `id`, scrolls it into view (smoothly unless motion is reduced) and focuses its control. */
 async function reveal(id: string): Promise<void> {
-  const paths = pathTo(data.value.blocks, id)
-  if (!paths) return
-  for (const group of paths.slice(0, -1)) opened.set(group, true)
+  const at = pathTo(data.value.blocks, id)
+  if (!at) return
+  for (const group of at.groups) opened.set(group, true)
   await nextTick()
-  const el = document.getElementById(ctx.id(paths.at(-1)!))
+  const el = document.getElementById(ctx.id(at.path))
   if (!el) return
   const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? true
   el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })

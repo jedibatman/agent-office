@@ -403,7 +403,7 @@ test('block_answer_stays_on_the_form', async ({ page }) => {
   await expect(body(page).locator('.tag.submitted')).toHaveCount(9)
   await expect(blockWith(page, 'Left blank').locator('.tag.submitted')).toHaveCount(0)
   await expect(page.getByRole('radio', { name: 'Beta' })).toHaveAccessibleDescription('Submitted')
-  await expect(page.getByRole('spinbutton', { name: 'Count' })).toHaveAccessibleDescription('Up to ten. Submitted')
+  await expect(page.getByRole('spinbutton', { name: 'Count' })).toHaveAccessibleDescription('Up to ten. items Submitted')
   // Read-only until the agent replies.
   await expect(main(page).getByText('Read Only', { exact: true })).toBeVisible()
   for (const control of await body(page).locator('input, textarea').all()) await expect(control).toBeDisabled()

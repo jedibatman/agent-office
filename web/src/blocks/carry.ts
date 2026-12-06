@@ -11,7 +11,7 @@ import type { Marks, OutlineEntry, Staged } from '../answer/types'
 import type { BlockInput, BlockValue, BlocksData } from '../pages/shapes'
 import { inputKey } from '../pages/stage'
 import { ROOT, blockOutline } from './items'
-import { checkValue } from './validate'
+import { checkValue, isPendingRow } from './validate'
 import { blockInputs } from './values'
 
 export interface CarriedBlocks {
@@ -27,12 +27,19 @@ export interface CarriedBlocks {
 
 /**
  * Whether `value` still fits `input`: it passes `checkValue`, short of being
- * complete (a `multi` under its `min`, a required `rows` missing rows), so
- * work in progress on an unchanged input carries.
+ * complete (a `multi` under its `min`, a required `rows` missing rows or
+ * holding notes still waiting for their row's pick), so work in progress on
+ * an unchanged input carries, pending notes with it.
  */
 export function fits(input: BlockInput, value: BlockValue): boolean {
   if (input.type === 'multi') return checkValue({ ...input, min: 0 }, value) === undefined
-  if (input.type === 'rows') return checkValue({ ...input, optional: true }, value) === undefined
+  if (input.type === 'rows') {
+    const picked =
+      value !== null && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).filter(([, pick]) => !isPendingRow(pick)))
+        : value
+    return checkValue({ ...input, optional: true }, picked) === undefined
+  }
   return checkValue(input, value) === undefined
 }
 

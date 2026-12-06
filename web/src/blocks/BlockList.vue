@@ -29,7 +29,7 @@ const markOf = (block: Block, index: number) => ctx.marks.value[blockKey(block, 
 </script>
 
 <template>
-  <template v-for="(block, i) in blocks" :key="i">
+  <template v-for="(block, i) in blocks" :key="blockKey(block, parentKey, i)">
     <div v-if="shown(block)" :id="ctx.id(pathOf(i))" class="block" :data-type="block.type">
       <GroupBlock
         v-if="block.type === 'group'"

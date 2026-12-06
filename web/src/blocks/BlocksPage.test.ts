@@ -10,7 +10,7 @@ import { provideIdScope } from '../preview/scope'
 import type { PageWithAnswers } from '../types'
 import BlocksPage from './BlocksPage.vue'
 
-// Vitest runs in `web/`; jsdom gives no file URL to resolve from.
+// Vitest runs in `web/`. Under jsdom `import.meta.url` is not a file URL (`fileURLToPath` throws), so the path is built from the working folder.
 const FIXTURE = join(process.cwd(), '../crates/ao-core/tests/fixtures/blocks.json')
 const fixtureData = (JSON.parse(readFileSync(FIXTURE, 'utf8')) as { data: Record<string, unknown> }).data
 
@@ -153,6 +153,61 @@ describe('BlocksPage', () => {
     expect(button.attributes('aria-expanded')).toBe('true')
     expect(groupBody.attributes('hidden')).toBeUndefined()
     expect(button.attributes('aria-controls')).toBe(groupBody.attributes('id'))
+  })
+
+  it('pending_row_note_waits_for_submit', async () => {
+    const data = {
+      blocks: [
+        {
+          type: 'group',
+          id: 'g',
+          title: 'Rows',
+          folded: true,
+          blocks: [
+            { type: 'rows', id: 'r', label: 'Runs', columns: ['Run'], rows: [{ id: 'a', cells: ['A'] }, { id: 'b', cells: ['B'] }], choices: ['Keep'], note: true },
+          ],
+        },
+      ],
+    }
+    const pending = stagedOn(data, { 'i:r': { b: { choice: '', note: 'later' } } })
+    const w = draw(data, { staged: pending })
+    // No message and nothing invalid yet; the folded group still counts the rows as unanswered.
+    expect(w.find('.block-message').exists()).toBe(false)
+    expect(w.find('[role="radiogroup"]').attributes('aria-invalid')).toBe('false')
+    expect(w.find('.group-count').text()).toBe('1 unanswered')
+    // With a row picked the rows count as answered, the note still waiting.
+    await w.setProps({ staged: stagedOn(data, { 'i:r': { a: { choice: 'Keep' }, b: { choice: '', note: 'later' } } }) })
+    expect(w.find('.group-count').exists()).toBe(false)
+    expect(w.find('.block-message').exists()).toBe(false)
+    // After a Submit, the noted row is named (and brought into view: jsdom has no scrolling).
+    const scrolled = vi.fn()
+    Element.prototype.scrollIntoView = scrolled
+    await w.setProps({ problem: { input: 'r', seq: 1 } })
+    expect(w.find('.block-message').text()).toBe('Pick for each row you noted.')
+    await vi.waitFor(() => expect(scrolled).toHaveBeenCalled())
+    expect(w.find('.block-group-head button').attributes('aria-expanded')).toBe('true')
+  })
+
+  it('unset_slider_takes_min_from_the_keyboard', async () => {
+    const data = { blocks: [{ type: 'number', id: 'level', label: 'Level', control: 'slider', min: 2, max: 9, unit: 'steps' }] }
+    const w = draw(data)
+    const slider = w.find<HTMLInputElement>('input[type="range"]')
+    expect(slider.attributes('aria-valuetext')).toBe('Not set')
+    // Home on a thumb already at `min` moves nothing, so no input event comes: the key itself picks it.
+    await slider.trigger('keydown', { key: 'Home' })
+    expect(w.emitted<[Staged]>('stage')?.at(-1)?.[0].inputs?.['i:level']).toBe(2)
+    // Other keys don't.
+    const before = w.emitted('stage')?.length
+    await slider.trigger('keydown', { key: 'Tab' })
+    expect(w.emitted('stage')?.length).toBe(before)
+  })
+
+  it('number_unit_describes_the_box', () => {
+    const data = { blocks: [{ type: 'number', id: 'count', label: 'Count', help: 'Up to ten.', unit: 'items' }] }
+    const w = draw(data)
+    const box = w.find('input[type="number"]')
+    const ids = (box.attributes('aria-describedby') ?? '').split(' ')
+    expect(ids.map((id) => document.getElementById(id)?.textContent)).toEqual(['Up to ten.', 'items'])
   })
 
   it('still_blocks_page_is_inert', async () => {

@@ -5,7 +5,7 @@ import MarkTag from '../pages/MarkTag.vue'
 import type { GroupBlock } from '../pages/shapes'
 import BlockList from './BlockList.vue'
 import { useBlocks } from './context'
-import { isBlank } from './showIf'
+import { isAnswered } from './validate'
 import { blockInputs } from './values'
 
 // A titled box around its blocks. A folded one is a disclosure, closed at
@@ -14,7 +14,7 @@ import { blockInputs } from './values'
 const props = defineProps<{ block: GroupBlock; path: string; itemKey: string; depth: number; mark?: 'new' | 'changed' }>()
 const ctx = useBlocks()
 
-const open = computed(() => ctx.isOpen(props.path, props.block.folded))
+const open = computed(() => ctx.isOpen(props.itemKey, props.block.folded))
 const heading = computed(() => `h${Math.min(3 + props.depth, 6)}`)
 const unanswered = computed(() => {
   const { values, other } = ctx.work.value
@@ -23,7 +23,7 @@ const unanswered = computed(() => {
       !input.optional &&
       ctx.visible.value.has(input.id) &&
       !Object.hasOwn(other, input.id) &&
-      isBlank(Object.hasOwn(values, input.id) ? values[input.id] : undefined),
+      !isAnswered(input, Object.hasOwn(values, input.id) ? values[input.id] : undefined),
   ).length
 })
 </script>
@@ -40,7 +40,7 @@ const unanswered = computed(() => {
           :aria-expanded="open ? 'true' : 'false'"
           :aria-controls="ctx.id(path, 'body')"
           :disabled="!ctx.interactive || undefined"
-          v-on="ctx.interactive ? { click: () => ctx.toggle(path, block.folded) } : {}"
+          v-on="ctx.interactive ? { click: () => ctx.toggle(itemKey, block.folded) } : {}"
         >
           <Icon name="expand" />
           {{ block.title }}

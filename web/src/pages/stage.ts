@@ -112,14 +112,14 @@ export function setRowChoice(s: Staged, key: string, row: string, choice: string
 }
 
 /**
- * Stages `note` for `row` of a `rows` input. A blank note is left out (never
- * `null`); a note on a row not picked yet waits with an empty choice, and a
+ * Stages `note` for `row` of a `rows` input. A blank note (spaces only
+ * too) is left out, never `null`; a note on a row not picked yet waits with an empty choice, and a
  * row left with neither goes, as does the value once no row is left.
  */
 export function setRowNote(s: Staged, key: string, row: string, note: string): Staged {
   const picks = rowPicks(s, key)
   const choice = picks[row]?.choice ?? ''
-  if (note !== '') picks[row] = { choice, note }
+  if (note.trim() !== '') picks[row] = { choice, note }
   else if (choice !== '') picks[row] = { choice }
   else delete picks[row]
   return Object.keys(picks).length === 0 ? dropInput(s, key) : setInput(s, key, picks)
