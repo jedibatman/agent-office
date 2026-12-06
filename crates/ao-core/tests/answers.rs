@@ -2473,6 +2473,18 @@ fn rejects_blank_block_values() {
     let mut blank_other = every_input_answer();
     blank_other["other"]["size"] = json!("");
     assert_invalid(answer(blank_other), "other[\"size\"]");
+    // `null` is blank too: refused at its key, never read as absent.
+    assert_invalid(answer(json!({"values": {"why": null}})), "values[\"why\"]");
+    assert_invalid(
+        answer(with_value(
+            "checkpoints",
+            json!({"s1000": {"choice": "Keep", "note": null}, "s2000": {"choice": "Keep"}}),
+        )),
+        "values[\"checkpoints\"][\"s1000\"].note",
+    );
+    let mut null_note = every_input_answer();
+    null_note["note"] = Value::Null;
+    assert_invalid(answer(null_note), "note");
     assert_eq!(h.answer_count(), 0);
 }
 
@@ -2501,6 +2513,30 @@ fn rejects_unknown_or_doubled_block_keys() {
     let mut both = with_value("epochs", json!(99));
     both["values"]["nope"] = json!(1);
     assert_invalid(answer(both), "values[\"nope\"]");
+
+    // Content blocks and groups have ids but take no value.
+    h.publish(
+        "c",
+        PageType::Blocks,
+        json!({"blocks": [
+            {"type": "text", "id": "intro", "body": "Hello."},
+            {"type": "group", "id": "details", "title": "Details", "blocks": [
+                {"type": "toggle", "id": "t", "label": "T", "optional": true}
+            ]}
+        ]}),
+    );
+    for key in ["intro", "details"] {
+        assert_invalid(
+            h.submit(
+                "c",
+                1,
+                AnswerKind::Answer,
+                json!({"values": {key: "x"}}),
+                None,
+            ),
+            &format!("values[\"{key}\"]"),
+        );
+    }
     assert_eq!(h.answer_count(), 0);
 }
 
@@ -2763,10 +2799,15 @@ fn waiting_on_you_lists_block_pages() {
 #[test]
 fn show_if_cases_match_fixture() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/show_if_cases.json");
-    let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert!(
+        fixture["about"].is_string(),
+        "the fixture says what it holds"
+    );
+    let cases = fixture["cases"].as_array().unwrap();
     assert!(cases.len() >= 40, "the fixture covers the scenario list");
     let mut names = std::collections::HashSet::new();
-    for case in &cases {
+    for case in cases {
         let name = case["name"].as_str().unwrap();
         assert!(names.insert(name), "case names are unique: {name}");
         // The blocks go through the same parse and publish checks as a page.

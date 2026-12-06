@@ -1849,6 +1849,8 @@ pub struct BlocksAnswer {
     pub values: BTreeMap<String, BlockValue>,
     #[serde(default)]
     pub other: Picks,
+    /// Absent when blank; an explicit `null` is refused.
+    #[serde(default, deserialize_with = "present_text")]
     pub note: Option<String>,
 }
 
@@ -1857,6 +1859,8 @@ pub struct BlocksAnswer {
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct RowPick {
     pub choice: String,
+    /// Absent when blank; an explicit `null` is refused.
+    #[serde(default, deserialize_with = "present_text")]
     pub note: Option<String>,
 }
 
@@ -2311,6 +2315,12 @@ where
     T: Deserialize<'de> + Default,
 {
     Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+}
+
+/// An optional text field that, when present, must be text: `null` is
+/// refused rather than read as absent. Use with `#[serde(default)]`.
+fn present_text<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(d).map(Some)
 }
 
 fn yes() -> bool {

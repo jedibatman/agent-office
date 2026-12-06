@@ -233,6 +233,7 @@ Settled while writing the task plan, from the items the design left to the build
 - **Path prefix for block errors** (group 2, 12/6/2026). `typed` is unchanged; a wrapper, `typed_at(value, prefix)`, joins its error paths onto the block's path, so the existing types keep their error paths as they are.
 - **Show-if literals** (group 2). `equals` and `in` literals parse into a `Literal` enum (text, a number as `f64`, or a boolean) rather than staying `serde_json::Value`, so anything else is refused at parse and numbers compare as 64-bit floats.
 - **Error paths the design left open** (group 2). `min` above `max` on `number` or `date` fails at `.max`; a slider fails at the bound it lacks (`.min` or `.max`); a group nested too deep fails at that group's own path; a `showIf` with no test or two tests fails at `.showIf`; an empty `in` fails at `.showIf.in`; a blank `rows` choice fails at `.choices[k]`; a `number` with `step` and `max` but no `min`, whose highest step at or under `max` is below `-MAX_NUMBER`, fails at `.max`.
+- **A required `rows` value missing a row** (group 3) is a value problem (D3 check 3, at `values["x"]["<row>"]`), not an unanswered input, so the browser's `checkValue` reports it as a value problem too.
 - **Spec deltas avoid add-report-charts' text.** Block rules are added as new requirements rather than edits to requirements `add-report-charts` also modifies (`Per-Type State Shapes`, `Skill Has Page Examples`), so the two changes archive without overlapping edits.
 
 ## Interfaces
