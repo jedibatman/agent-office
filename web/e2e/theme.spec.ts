@@ -197,6 +197,49 @@ test('option_head_is_centred_and_spaced_from_the_body', async ({ page }) => {
   expect(Math.abs(centre(await box('.tag.recommended')) - firstLine), 'tag on the first line').toBeLessThanOrEqual(1)
 })
 
+test('result_rows_line_up_in_columns', async ({ page }) => {
+  const rows = [
+    { name: 'Approach', outcome: 'Applied', note: 'Own updater on GitHub Releases' },
+    { name: 'Release trigger', outcome: 'Applied', note: 'Every merge to main is a prerelease' },
+    { name: 'Extras', outcome: 'Deferred', note: 'Intel build and Homebrew tap' },
+    { name: 'Docs', outcome: 'Applied in a follow-up pull request later' },
+  ]
+  await publish(svc, 'outcome', 'options', 'Outcome', { questions: [] }, { closed: true, result: { heading: 'Direction Taken', text: 'Done.', rows } })
+  // A half-width window, where a wide badge column would squeeze the notes.
+  await page.setViewportSize({ width: 700, height: 800 })
+  await pair(page, svc, '/pages/outcome')
+  const items = page.locator('.result-rows > li')
+  await expect(items).toHaveCount(4)
+  type Box = { left: number; right: number; top: number; width: number; height: number }
+  const all = await items.evaluateAll((lis) =>
+    lis.map((li) => {
+      const at = (sel: string) => (li.querySelector(sel)?.getBoundingClientRect().toJSON() ?? null) as Box | null
+      return { name: at(':scope > :first-child')!, tag: at('.outcome')!, note: at('.muted') }
+    }),
+  )
+  expect(all).toHaveLength(4)
+  // The last row has no note, and an outcome too long for its column.
+  const cells = all.slice(0, 3).map((c) => ({ ...c, note: c.note! }))
+  const [first, second] = cells as [(typeof cells)[number], (typeof cells)[number]]
+  const doc = all[3]!
+  expect(doc.note, 'the last row has no note').toBeNull()
+  expect(doc.tag.left - doc.name.right, 'space after a name with no note').toBeGreaterThanOrEqual(8)
+  expect(doc.tag.width, 'a long outcome is cut short').toBeLessThanOrEqual(161)
+  expect(Math.round(doc.tag.left), 'a long outcome stays in its column').toBe(Math.round(first.tag.left))
+  await expect(items.nth(3).locator('.outcome')).toHaveAttribute('title', 'Applied in a follow-up pull request later')
+  // Names take only their own width, so the space beside one isn't a link.
+  expect(first.name.width, 'a short name keeps its own width').toBeLessThan(second.name.width)
+  for (const { name, tag, note } of cells) {
+    expect(note.width, 'a usable note column').toBeGreaterThanOrEqual(160)
+    expect(tag.left - name.right, 'space after the name').toBeGreaterThanOrEqual(8)
+    expect(note.left - tag.right, 'space after the outcome').toBeGreaterThanOrEqual(8)
+    expect(Math.abs(tag.top + tag.height / 2 - (name.top + 11)), 'badge on the first line').toBeLessThanOrEqual(1)
+  }
+  expect(new Set(cells.map((c) => Math.round(c.tag.left))).size, 'badges line up').toBe(1)
+  expect(new Set(cells.map((c) => Math.round(c.note.left))).size, 'notes line up').toBe(1)
+  expect(new Set(all.map((c) => Math.round(c.tag.width))).size, 'outcome badges share a width').toBe(1)
+})
+
 test('top_bar_focus_ring_uses_mark', async ({ browser }) => {
   for (const mode of ['light', 'dark'] as const) {
     const page = await openTab(browser, mode)

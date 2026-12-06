@@ -730,8 +730,37 @@ fieldset:disabled .choice {
   font-weight: 600;
 }
 
+/* Name, outcome and note as three columns shared by every row (the rows are
+   subgrids), so names, badges and notes line up and every badge has one width. */
 .result-rows {
-  padding-left: 1.2rem;
+  display: grid;
+  grid-template-columns: fit-content(40%) fit-content(10rem) minmax(10rem, 1fr);
+  gap: var(--ao-spacing-xs) var(--ao-spacing-md);
+  align-items: start;
+  margin: var(--ao-spacing-md) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result-rows > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: start;
+  justify-items: start;
+}
+
+/* Centred on the first line (22px); a word too long for the column is cut
+   short, with the whole word in its tooltip. */
+.result-rows .outcome {
+  display: block;
+  justify-self: stretch;
+  min-width: 0;
+  margin-top: 1px;
+  overflow: hidden;
+  line-height: 18px;
+  text-align: center;
+  text-overflow: ellipsis;
 }
 
 .submit-row {
