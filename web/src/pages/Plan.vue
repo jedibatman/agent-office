@@ -12,7 +12,7 @@ import { PAGE, questionKey, sectionKey, setNote, setVerdict } from './stage'
 
 // Plan sections with their questions inline, any other questions under
 // "Other Decisions", then the verdict: Approve Plan or Request Changes.
-const props = defineProps<{ page: PageWithAnswers; staged: Staged; marks: Marks; closed: boolean }>()
+const props = defineProps<{ page: PageWithAnswers; staged: Staged; marks: Marks; closed: boolean; submitted?: Staged }>()
 const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const data = computed(() => planData(props.page.data))
@@ -55,6 +55,7 @@ function typeNote(e: Event): void {
       :staged="staged"
       :mark="marks[questionKey(q.id)]"
       :closed="closed"
+      :submitted="submitted"
       @stage="emit('stage', $event)"
     />
   </section>
@@ -67,6 +68,7 @@ function typeNote(e: Event): void {
       :staged="staged"
       :mark="marks[questionKey(q.id)]"
       :closed="closed"
+      :submitted="submitted"
       @stage="emit('stage', $event)"
     />
   </section>
@@ -74,15 +76,23 @@ function typeNote(e: Event): void {
     <h2>Your Verdict</h2>
     <fieldset class="choices inline" :disabled="closed">
       <legend class="sr-only">Verdict</legend>
-      <label v-for="v in VERDICTS" :key="v.value" class="choice" :class="{ picked: staged.verdicts[PAGE] === v.value }">
-        <input
-          type="radio"
-          :name="scoped('page-verdict')"
-          :checked="staged.verdicts[PAGE] === v.value"
-          @change="emit('stage', setVerdict(staged, PAGE, v.value))"
-        />
-        {{ v.label }}
-      </label>
+      <template v-for="v in VERDICTS" :key="v.value">
+        <label class="choice" :class="{ picked: staged.verdicts[PAGE] === v.value }">
+          <input
+            type="radio"
+            :name="scoped('page-verdict')"
+            :checked="staged.verdicts[PAGE] === v.value"
+            :aria-describedby="submitted?.verdicts[PAGE] === v.value ? scoped('page-verdict:submitted') : undefined"
+            @change="emit('stage', setVerdict(staged, PAGE, v.value))"
+          />
+          {{ v.label }}
+        </label>
+        <span
+          v-if="submitted?.verdicts[PAGE] === v.value"
+          :id="scoped('page-verdict:submitted')"
+          class="tag submitted"
+        >Submitted</span>
+      </template>
     </fieldset>
     <label :for="noteId" class="field-label">Note</label>
     <textarea

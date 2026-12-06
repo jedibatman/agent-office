@@ -13,13 +13,15 @@ import {
   fresh,
   hasChoices,
   loadStaged,
+  notPrefilled,
   notSending,
   releaseClientId,
   saveStaged,
   stagedKey,
 } from '../answer/staged'
-import type { Marks, Staged } from '../answer/types'
-import { ApiError, stopRun } from '../api'
+import { earlierAnswer, isLocked, prefill, readAnswer, sameAsAnswer, yourAnswer } from '../answer/submitted'
+import type { Marks, PageData, Staged } from '../answer/types'
+import { ApiError, fetchVersion, stopRun } from '../api'
 import { usePage } from '../live'
 import Checks from '../pages/Checks.vue'
 import Decisions from '../pages/Decisions.vue'
@@ -36,8 +38,9 @@ import { deleteFailureLine, deletePage } from '../pages/deletePage'
 import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
 import { HEADER } from '../pages/stage'
 import ReportView from '../report/ReportView.vue'
+import { clockTime } from '../text/format'
 import Skeleton from '../ui/Skeleton.vue'
-import type { PageType } from '../types'
+import type { AnswerView, PageType, PageWithAnswers } from '../types'
 
 const route = useRoute()
 const router = useRouter()
@@ -62,6 +65,86 @@ const closed = computed(() => state.value.closed)
 const result = computed(() => (data.value ? state.value.result : undefined))
 const label = computed(() => (page.value ? submitLabel(page.value.page_type, commonData(page.value.data)) : ''))
 
+/** Whether the stand-in answer is held for `p`: the page it was sent on, and not listed yet. */
+function holdsStandIn(p: PageWithAnswers): boolean {
+  const s = standIn.value
+  return !!s && s.pageId === p.id && s.created === p.created_ms && !p.answers.some((a) => a.id === s.answer.id)
+}
+/** The page's answers, with the stand-in while it is held. */
+function answersOf(p: PageWithAnswers): Answered[] {
+  return holdsStandIn(p) ? [...p.answers, standIn.value!.answer] : p.answers
+}
+/** Your standing answer (not set aside) to `version` of `p`, if any. */
+function standingOn(p: PageWithAnswers, version: number): Answered | undefined {
+  const a = yourAnswer(answersOf(p), version)
+  return a?.status === 'set_aside' ? undefined : a
+}
+/** Whether `work`, on a version with `d`, would send exactly your standing answer to that version. */
+function unchangedOn(p: PageWithAnswers, d: PageData, work: Staged): boolean {
+  const a = standingOn(p, work.version)
+  return a !== undefined && sameAsAnswer(p.page_type, d, work, a.data)
+}
+/**
+ * Whether `work`, on a version with `d`, is a copy sent from elsewhere (not
+ * one of this tab's sends, which end in their reply) that the page lists as
+ * an answer of yours to that version, whatever its status: its client id is
+ * used up.
+ */
+function usedUp(p: PageWithAnswers, d: PageData, work: Staged): boolean {
+  const sent = work.sending
+  if (sent === undefined || outbox.value.some((i) => i.clientId === sent)) return false
+  return answersOf(p).some(
+    (a) =>
+      a.kind === 'answer' &&
+      a.made_by_person &&
+      a.version === work.version &&
+      sameAsAnswer(p.page_type, d, work, a.data),
+  )
+}
+
+/** Your answer to the version on screen (the latest person-made one, whatever its status). */
+const mine = computed(() => (page.value ? yourAnswer(answersOf(page.value), page.value.version) : undefined))
+/** Your answer as form state on the version shown, if it can be read. */
+const readBack = computed(() => {
+  const p = page.value
+  const d = data.value
+  const a = mine.value
+  return p && d && a ? readAnswer(p.page_type, d, a.data, p.version, p.title, p.created_ms) : undefined
+})
+/** Read-only while the agent works on your standing answer: until a result, a close, a new version or Change Answer. */
+const locked = computed(() =>
+  isLocked({ answer: mine.value, changing: changing.value, closed: closed.value, state: state.value }),
+)
+/** What the read-only form says: when you submitted, and whether the agent has it yet. */
+const lockLine = computed(() => {
+  const a = mine.value
+  if (!locked.value || !a) return ''
+  const where = a.status === 'held' ? 'Waiting for the agent to take it.' : 'The agent has your answer and is working on it.'
+  return `Submitted at ${clockTime(a.made_ms)}. ${where}`
+})
+/**
+ * Change Answer is in the page on an open page you have answered (any
+ * version), so nothing an agent does takes it away while it has focus.
+ */
+const offersChange = computed(() => {
+  const p = page.value
+  return !!p && !!data.value && !closed.value && answersOf(p).some((a) => a.kind === 'answer' && a.made_by_person)
+})
+
+/** The version your answer was pre-picked from, while the form shows that untouched pre-fill. */
+const prefilledFrom = computed(() =>
+  changing.value && staged.value.version === page.value?.version ? staged.value.prefilledFrom : undefined,
+)
+/** The work on the form: staged work while changing or with no answer, else your answer read back, else empty. */
+const shown = computed<Staged>(() => {
+  const p = page.value
+  const d = data.value
+  // While restored work waits to be checked, the version shown starts empty.
+  if (restoring.value !== undefined && p && d) return fresh(d, p.version, p.title, p.created_ms)
+  if (changing.value || !mine.value || !p || !d) return staged.value
+  return readBack.value ?? fresh(d, p.version, p.title, p.created_ms)
+})
+
 const nothingStaged = (): Staged => ({ version: 0, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} })
 const staged = ref<Staged>(nothingStaged())
 const marks = ref<Marks>({})
@@ -69,6 +152,30 @@ const marks = ref<Marks>({})
 const earlierEdits = ref<Record<string, string>>({})
 /** The page `staged` belongs to. */
 const stagedFor = ref<string>()
+/**
+ * You are changing your answer: the form shows `staged`, not your answer
+ * read back. Turned on by a change you make, by work carried or restored
+ * that differs from your answer, by work adopted from another tab, and by
+ * Submit; off once that work is saved, on a new version with nothing
+ * carried, when the page closes, and for another page under the same id.
+ */
+const changing = ref(false)
+/** The version (page id, creation time, version) restored work was sent on, while it is read. */
+const restoring = ref<string>()
+/** The versions (page id, creation time, version) a pre-fill has been tried on: once each. */
+const prefillTried = new Set<string>()
+/** Earlier versions' data read for a pre-fill or a restore, by page id, creation time and version. */
+const earlierData = new Map<string, PageData>()
+const versionKey = (p: PageWithAnswers, version: number) => `${p.id}:${p.created_ms}:${version}`
+
+/** What picking your answer out of a page's answers needs of each. */
+type Answered = Pick<AnswerView, 'id' | 'kind' | 'version' | 'data' | 'made_by_person' | 'status' | 'made_ms'>
+/**
+ * Your answer between its successful reply and the page read that lists it,
+ * with the page (id and creation time) it was sent on, so the form never
+ * shows empty in between.
+ */
+const standIn = ref<{ answer: Answered; pageId: string; created: number }>()
 /** What Submit found missing, or why the service refused. */
 const problem = ref('')
 /** What happened to the last answer you sent. */
@@ -111,6 +218,12 @@ const stoppedRun = ref<string>()
 const othersSending = ref<string>()
 /** You changed the staged work while another tab's answer was noted: that work is yours to keep. */
 let editedDuringNote = false
+/**
+ * Staged work that is not this tab's to save or clear: work just taken from
+ * another tab's write (in storage already, and writing it back could undo a
+ * clear that came in meanwhile), or a reset made while storage holds other work.
+ */
+let leaveStorage: Staged | undefined
 
 /** Set once this view is gone: a reply that arrives later is left to the view showing its page. */
 let disposed = false
@@ -150,46 +263,141 @@ watch(
 // two reads): it starts afresh.
 watch(
   page,
-  (p) => {
+  (p, old) => {
     const d = data.value
     if (!p || !d) return
     const created = staged.value.created
     if (stagedFor.value !== p.id || (created !== undefined && created !== p.created_ms)) {
       stagedFor.value = p.id
+      restoring.value = undefined
       const kept = loadStaged(p.id, p.created_ms)
       // Work saved before staged work knew its page is this page's from now on.
-      staged.value = kept ? { ...kept, created: p.created_ms } : fresh(d, p.version, p.title, p.created_ms)
+      let restored = kept ? { ...kept, created: p.created_ms } : fresh(d, p.version, p.title, p.created_ms)
+      // Work that is just your answer, or a copy whose answer is listed (saved by a tab that
+      // reloaded or closed before its reply), is nothing staged.
+      if (restored.version === p.version && (unchangedOn(p, d, restored) || usedUp(p, d, restored))) {
+        clearStaged(p.id)
+        restored = fresh(d, p.version, p.title, p.created_ms)
+      }
+      staged.value = restored
+      changing.value = hasChoices(restored)
       marks.value = {}
       earlierEdits.value = {}
       othersSending.value = undefined
       editedDuringNote = false
+      // A copy sent on an earlier version you have answered: whether it is just that answer needs
+      // that version's data, read before it moves on (the form waits, read-only).
+      if (restored.version < p.version && restored.sending !== undefined && standingOn(p, restored.version)) {
+        void finishRestore(p, restored.version)
+      }
     }
+    // The stand-in is for the page it was sent on, until the page lists it.
+    if (standIn.value && !holdsStandIn(p)) standIn.value = undefined
     if (closed.value) {
       staged.value = fresh(d, p.version, p.title, p.created_ms)
+      changing.value = false
+      restoring.value = undefined
       clearStaged(p.id)
       return
     }
-    if (staged.value.version !== p.version) {
-      // Another tab's answer was for the version you were shown.
+    if (staged.value.version !== p.version && restoring.value === undefined) {
+      const from = staged.value
+      const oldData =
+        old && old.id === p.id && old.created_ms === p.created_ms && old.version === from.version
+          ? answerData(old.page_type, old.data)
+          : undefined
+      moveToVersion(p, d, oldData)
+    }
+    const work = staged.value
+    if (work.version !== p.version) return
+    const stored = () => loadStaged(p.id, p.created_ms)
+    // A copy on its way that the page now lists as your answer was saved, here or in another tab;
+    // one from elsewhere whose answer is listed set aside has used up its id too.
+    const yours = standingOn(p, p.version)
+    const saved = work.sending !== undefined && yours !== undefined && sameAsAnswer(p.page_type, d, work, yours.data)
+    if (saved || usedUp(p, d, work)) {
+      // Storage is cleared only while it still holds that send.
+      startOver(p, d, stored()?.sending === work.sending)
       othersSending.value = undefined
       editedDuringNote = false
-      const carried = carryOver(staged.value, d, p.version, p.title)
-      staged.value = carried.staged
-      // Marks and earlier edits from before stay while their item does, until you answer.
-      const stillThere = <T,>(map: Record<string, T>) =>
-        Object.fromEntries(Object.entries(map).filter(([key]) => Object.hasOwn(carried.staged.prints, key)))
-      marks.value = { ...stillThere(marks.value), ...carried.marks }
-      earlierEdits.value = { ...stillThere(earlierEdits.value), ...carried.earlierEdits }
+    } else if (work.prefilledFrom !== undefined && yours) {
+      // An untouched pre-fill gives way to an answer to this version (from another browser, say).
+      startOver(p, d, stored()?.prefilledFrom !== undefined)
     }
   },
   { immediate: true },
 )
 
+/** Nothing staged on the version `p` shows (with data `d`); storage is cleared when `clear`, else left alone. */
+function startOver(p: PageWithAnswers, d: PageData, clear: boolean): void {
+  const reset = fresh(d, p.version, p.title, p.created_ms)
+  if (clear) clearStaged(p.id)
+  leaveStorage = reset
+  staged.value = reset
+  changing.value = false
+}
+
 /**
- * Staged work just taken from another tab's write. It is in storage already,
- * and writing it back could undo a clear that came in meanwhile.
+ * Moves the staged work to the version `p` shows (with data `d`): carried
+ * over, with its marks and earlier edits. Work that is just your answer to
+ * its own version (with data `fromData`, when known) is no change of yours
+ * to carry, and nor is a pre-fill you never touched: the new version is
+ * pre-picked from your answer instead.
  */
-let fromStorage: Staged | undefined
+function moveToVersion(p: PageWithAnswers, d: PageData, fromData: PageData | undefined): void {
+  // Another tab's answer was for the version you were shown.
+  othersSending.value = undefined
+  editedDuringNote = false
+  let from = staged.value
+  const isAnswer = fromData !== undefined && unchangedOn(p, fromData, from)
+  // The pre-fill that follows reads your answer with this data: no need to read it again.
+  if (isAnswer) earlierData.set(versionKey(p, from.version), fromData)
+  if (from.prefilledFrom !== undefined || isAnswer) {
+    from = { ...nothingStaged(), version: from.version, prints: from.prints }
+  }
+  const carried = carryOver(from, d, p.version, p.title)
+  staged.value = carried.staged
+  changing.value = hasChoices(carried.staged) && !unchangedOn(p, d, carried.staged)
+  // Marks and earlier edits from before stay while their item does, until you answer.
+  const stillThere = <T,>(map: Record<string, T>) =>
+    Object.fromEntries(Object.entries(map).filter(([key]) => Object.hasOwn(carried.staged.prints, key)))
+  marks.value = { ...stillThere(marks.value), ...carried.marks }
+  earlierEdits.value = { ...stillThere(earlierEdits.value), ...carried.earlierEdits }
+}
+
+/** How long restored work waits for the read of the version it was sent on. */
+const RESTORE_WAIT_MS = 10_000
+
+/**
+ * Reads `version` of `p` (the version restored work was sent on), then
+ * moves that work to the version shown, dropping it if it is just your
+ * answer. A read that fails, or hasn't settled within `RESTORE_WAIT_MS`,
+ * carries it over as unsent work.
+ */
+async function finishRestore(p: PageWithAnswers, version: number): Promise<void> {
+  const key = versionKey(p, version)
+  restoring.value = key
+  let fromData = earlierData.get(key)
+  if (!fromData) {
+    // A read that hasn't settled in time counts as failed.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error('late')), RESTORE_WAIT_MS)))
+    try {
+      fromData = answerData(p.page_type, (await Promise.race([fetchVersion(p.id, version), late])).data)
+    } catch {
+      fromData = undefined
+    } finally {
+      clearTimeout(timer)
+    }
+    if (fromData) earlierData.set(key, fromData)
+  }
+  // Another page, a close or a 404 meanwhile let go of it.
+  if (disposed || restoring.value !== key) return
+  restoring.value = undefined
+  const now = page.value
+  const d = data.value
+  if (now && d && stagedFor.value === now.id && staged.value.version !== now.version) moveToVersion(now, d, fromData)
+}
 
 // A confirm step belongs to the page it was opened on. Another page under
 // this id (deleted and published again between two reads) doesn't close
@@ -204,11 +412,13 @@ watch(
   },
 )
 
-// Saved on every change, so a reload or a crash keeps it.
+// Saved on every change, so a reload or a crash keeps it; work that is just your answer is not kept.
 watch(staged, (s) => {
   const pageId = stagedFor.value
-  if (!pageId || pageId !== page.value?.id || closed.value || toRaw(s) === fromStorage) return
-  if (hasChoices(s)) saveStaged(pageId, s)
+  const p = page.value
+  const d = data.value
+  if (!pageId || !p || !d || pageId !== p.id || closed.value || toRaw(s) === leaveStorage) return
+  if (hasChoices(s) && !(s.version === p.version && unchangedOn(p, d, s))) saveStaged(pageId, s)
   else clearStaged(pageId)
 })
 
@@ -219,6 +429,9 @@ watch(error, (err) => {
   clearStaged(id.value)
   stagedFor.value = undefined
   staged.value = nothingStaged()
+  changing.value = false
+  standIn.value = undefined
+  restoring.value = undefined
   marks.value = {}
   earlierEdits.value = {}
   othersSending.value = undefined
@@ -233,13 +446,72 @@ const answerPending = computed(() =>
 )
 
 /**
+ * Your answer to an earlier version, when the version shown may be
+ * pre-picked from it: the page is open, you haven't answered this version,
+ * you aren't changing anything, nothing is staged, and no answer of this
+ * view is on its way or waiting for the page read that lists it.
+ */
+function prefillSource(p: PageWithAnswers): Answered | undefined {
+  if (closed.value || mine.value || changing.value || hasChoices(staged.value) || staged.value.version !== p.version) {
+    return undefined
+  }
+  if (answerPending.value || holdsStandIn(p)) return undefined
+  return earlierAnswer(p.answers, p.version)
+}
+
+/**
+ * Pre-picks the version shown from your last answer to an earlier version
+ * (read with that version's data), once per version, and only if nothing
+ * has changed by the time the read comes back. An earlier version that is
+ * gone, or a read that fails, leaves the form empty.
+ */
+async function tryPrefill(): Promise<void> {
+  const p = page.value
+  if (!p || !data.value) return
+  const key = versionKey(p, p.version)
+  const from = prefillTried.has(key) ? undefined : prefillSource(p)
+  if (!from) return
+  prefillTried.add(key)
+  const fromKey = versionKey(p, from.version)
+  let fromData = earlierData.get(fromKey)
+  if (!fromData) {
+    try {
+      fromData = answerData(p.page_type, (await fetchVersion(p.id, from.version)).data)
+    } catch {
+      return
+    }
+    if (!fromData) return
+    earlierData.set(fromKey, fromData)
+  }
+  const now = page.value
+  const d = data.value
+  if (disposed || !now || !d || versionKey(now, now.version) !== key || prefillSource(now) === undefined) return
+  const carried = prefill(now.page_type, fromData, from, d, now.version, now.title, now.created_ms)
+  if (!carried) return
+  marks.value = carried.marks
+  earlierEdits.value = carried.earlierEdits
+  if (!hasChoices(carried.staged)) return
+  staged.value = { ...carried.staged, created: now.created_ms, prefilledFrom: from.version }
+  changing.value = true
+}
+
+// After every change the pre-fill might wait on: a version shown, your
+// answers, staged work, an answer of this view settling.
+watch(
+  () => [page.value, staged.value, changing.value, answerPending.value, standIn.value],
+  () => void tryPrefill(),
+  { flush: 'post', immediate: true },
+)
+
+/**
  * Another tab changed this page's staged work. When it has just submitted
  * work for the version shown, this tab shows that work and says it was
- * submitted in another tab. When the stored work is gone while this tab
- * holds work that was being sent, the answer was saved (or the page
- * closed): it is done with here too. Work you changed here while that
- * answer was noted is your own, and is kept, in storage too; otherwise a
- * clear made in another tab stands.
+ * submitted in another tab, until the page lists that answer (the
+ * saved-copy rule in the page watcher). A cleared record resets nothing
+ * here: this tab's own sends end in their reply, and work taken from
+ * another tab ends when its answer is listed. Work you changed here while
+ * that answer was noted is your own, and is kept, in storage too;
+ * otherwise a clear made in another tab stands.
  */
 function onStorage(e: StorageEvent): void {
   const p = page.value
@@ -249,17 +521,14 @@ function onStorage(e: StorageEvent): void {
   const kept = loadStaged(p.id, p.created_ms)
   const sending = kept?.sending
   if (kept && sending !== undefined && kept.version === p.version && !outbox.value.some((i) => i.clientId === sending)) {
-    staged.value = fromStorage = kept
+    staged.value = leaveStorage = kept
+    changing.value = true
     othersSending.value = sending
     editedDuringNote = false
     problem.value = ''
     return
   }
-  if (!kept && (othersSending.value !== undefined || staged.value.sending !== undefined)) {
-    staged.value = fromStorage = fresh(d, p.version, p.title, p.created_ms)
-    marks.value = {}
-    earlierEdits.value = {}
-  } else if (!kept && editedDuringNote && hasChoices(staged.value)) {
+  if (!kept && editedDuringNote && hasChoices(staged.value) && !unchangedOn(p, d, staged.value)) {
     // The other tab's save cleared work you changed here meanwhile: keep it in storage.
     saveStaged(p.id, staged.value)
   }
@@ -299,15 +568,52 @@ function askStop(): void {
 
 /** A newer version is known but not yet drawn. */
 const behind = computed(() => !!page.value && page.value.version < newestVersion.value)
-const canSubmit = computed(() => !!page.value && !closed.value && !behind.value && !answerPending.value)
+/** The form holds exactly your standing answer: nothing to send. */
+const unchanged = computed(() => {
+  const p = page.value
+  const d = data.value
+  return !!p && !!d && unchangedOn(p, d, shown.value)
+})
+const canSubmit = computed(
+  () =>
+    !!page.value &&
+    !closed.value &&
+    !behind.value &&
+    !answerPending.value &&
+    !locked.value &&
+    !unchanged.value &&
+    restoring.value === undefined,
+)
+/** Why Submit is off, when the form is open but holds your answer as sent. */
+const submitReason = computed(() =>
+  unchanged.value && !locked.value && !closed.value && !answerPending.value ? 'Nothing changed since you submitted' : '',
+)
 
 function stage(s: Staged): void {
   // Changed work is not the work on its way, so it gets its own client id,
   // and is no longer the other tab's work: its save must not wipe it.
-  staged.value = notSending(s)
+  staged.value = notPrefilled(notSending(s))
+  changing.value = true
   if (othersSending.value !== undefined) editedDuringNote = true
   othersSending.value = undefined
   problem.value = ''
+}
+
+/** The answer form: Change Answer moves focus to its first control. */
+const form = ref<HTMLElement>()
+
+/**
+ * Change Answer was pressed on the read-only form: your answer becomes
+ * staged work to change, and focus goes to the form's first control. Only
+ * its click or key press calls this; while it is unavailable it does nothing.
+ */
+async function changeAnswer(): Promise<void> {
+  if (!locked.value) return
+  staged.value = notPrefilled(shown.value)
+  changing.value = true
+  problem.value = ''
+  await nextTick()
+  form.value?.querySelector<HTMLElement>('input:not(:disabled), textarea:not(:disabled), button:not(:disabled)')?.focus()
 }
 
 function restored(key: string): void {
@@ -322,7 +628,7 @@ function follow(item: OutItem): void {
   const result = whenSettled(item.clientId)
   if (!result) return
   following.add(item.clientId)
-  void result.then((reply) => handleReply(item.pageId, item.body.version, item.clientId, reply))
+  void result.then((reply) => handleReply(item, reply))
 }
 
 /**
@@ -331,15 +637,21 @@ function follow(item: OutItem): void {
  * to review; any other refusal names its code. Whichever view shows the page
  * when the reply comes deals with it.
  */
-async function handleReply(pageId: string, version: number, clientId: string, reply: { id: string } | ApiError) {
+async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
+  const { pageId, clientId, pageCreated } = item
+  const { version, data: sent } = item.body
   following.delete(clientId)
   // Storage is per page, not per view: a saved answer clears it wherever you
-  // are, and a refused one lets go of its client id.
-  if (!(reply instanceof ApiError)) clearStaged(pageId)
-  else releaseClientId(pageId, clientId)
+  // are (unless it holds work for another page published under the id since),
+  // and a refused one lets go of its client id.
+  if (!(reply instanceof ApiError)) {
+    if (pageCreated === undefined || loadStaged(pageId, pageCreated) !== undefined) clearStaged(pageId)
+  } else releaseClientId(pageId, clientId)
   // This view moved on (a view of the page you come back to follows it then).
   if (disposed || pageId !== id.value) return
   forget(clientId)
+  // Sent on a page since deleted and published again under the id: nothing here to tell or reset.
+  if (pageCreated !== undefined && pageCreated !== page.value?.created_ms) return
   if (reply instanceof ApiError) {
     if (staged.value.sending === clientId) staged.value = notSending(staged.value)
     if (reply.code === 'stale_version') {
@@ -353,7 +665,25 @@ async function handleReply(pageId: string, version: number, clientId: string, re
   }
   const p = page.value
   const d = data.value
-  if (p && d && stagedFor.value === pageId) staged.value = fresh(d, p.version, p.title, p.created_ms)
+  if (p && d && stagedFor.value === pageId) {
+    // Unless you have since pressed Change Answer (the page listed it before this reply).
+    if (staged.value.sending === clientId || !hasChoices(staged.value)) {
+      staged.value = fresh(d, p.version, p.title, p.created_ms)
+      changing.value = false
+    }
+    // Your answer stays on the form until the page read that lists it.
+    const answer: Answered = {
+      id: reply.id,
+      kind: 'answer',
+      version,
+      data: sent,
+      made_by_person: true,
+      status: 'held',
+      made_ms: Date.now(),
+    }
+    standIn.value = { answer, pageId: p.id, created: p.created_ms }
+    if (!holdsStandIn(p)) standIn.value = undefined
+  }
   earlierEdits.value = {}
   // Marks for the version you answered are done with; a newer version's stay.
   if (newestVersion.value <= version) marks.value = {}
@@ -369,18 +699,22 @@ function submit(): void {
   if (!p || !d || !canSubmit.value) return
   problem.value = ''
   banner.value = ''
+  // What is sent is the work on the form, staged as yours.
+  staged.value = notPrefilled(shown.value)
+  changing.value = true
   const built = buildAnswer(p.page_type, d, staged.value)
   if (!built.ok) {
     problem.value = built.problem
     return
   }
-  // Kept with the staged work, so another tab submitting the same work sends the same id.
-  const clientId = clientIdFor(loadStaged(p.id, p.created_ms), staged.value, ulid)
+  // Kept with the staged work, so another tab submitting the same work sends the same id. Work
+  // still marked as sent (any change drops the mark) is exactly that answer, even once its record is gone.
+  const clientId = staged.value.sending ?? clientIdFor(loadStaged(p.id, p.created_ms), staged.value, ulid)
   staged.value = { ...staged.value, sending: clientId }
   saveStaged(p.id, staged.value)
   othersSending.value = undefined
   editedDuringNote = false
-  const item = { clientId, pageId: p.id, body: { kind: 'answer' as const, version: p.version, client_id: clientId, data: built.payload } }
+  const item = { clientId, pageId: p.id, pageCreated: p.created_ms, body: { kind: 'answer' as const, version: p.version, client_id: clientId, data: built.payload } }
   void send(item)
   follow({ ...item, state: 'sending' })
 }
@@ -485,24 +819,54 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <p v-if="stopResult" ref="stopResultLine" class="banner stop-result" role="status" tabindex="-1">{{ stopResult }}</p>
     <ResultBox v-if="result" :result="result" />
     <p v-if="banner" class="banner" role="status">{{ banner }}</p>
-    <component
-      :is="body"
-      v-if="body"
-      :page="page"
-      :staged="staged"
-      :marks="marks"
-      :closed="closed || answerPending"
-      v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"
-      @stage="stage"
-    />
+    <p v-if="restoring !== undefined" class="banner muted restoring-line">Checking your last answer…</p>
+    <p v-if="prefilledFrom !== undefined" class="banner prefill-line">
+      Picked from your answer to version {{ prefilledFrom }}. Check each item before you submit.
+    </p>
+    <div v-if="body" ref="form" class="answer-form">
+      <component
+        :is="body"
+        :page="page"
+        :staged="shown"
+        :marks="marks"
+        :submitted="readBack"
+        :closed="closed || answerPending || locked || restoring !== undefined"
+        v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"
+        @stage="stage"
+      />
+    </div>
     <ReportView v-if="page.page_type === 'report'" :key="`${page.id}:${page.created_ms}`" :page="page" />
     <div v-if="data" class="submit-row">
-      <button type="button" class="primary" :disabled="!canSubmit" @click="submit">{{ label }}</button>
+      <button
+        type="button"
+        class="primary"
+        :disabled="!canSubmit"
+        :aria-describedby="submitReason ? 'submit-reason' : undefined"
+        @click="submit"
+      >
+        {{ label }}
+      </button>
+      <template v-if="offersChange">
+        <!-- Never `disabled`: a focused control that is disabled loses focus when an agent ends the lock. -->
+        <button
+          type="button"
+          class="change-answer"
+          :aria-disabled="locked ? undefined : 'true'"
+          :aria-describedby="locked ? undefined : 'change-answer-reason'"
+          @click="changeAnswer"
+        >
+          Change Answer
+        </button>
+        <span id="change-answer-reason" hidden>Available while your answer waits for the agent</span>
+      </template>
+      <span v-if="submitReason" id="submit-reason" class="muted">{{ submitReason }}</span>
       <span v-if="notSentYet" class="muted outbox-state">Not sent yet</span>
       <span v-else-if="othersSending && !answerPending" class="muted outbox-state elsewhere">Submitted in another tab</span>
+      <!-- A polite live region: Held to Taken is announced without moving focus. -->
+      <p v-if="lockLine" class="lock-line" aria-live="polite"><span class="tag">Read Only</span> {{ lockLine }}</p>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </div>
-    <AnswerList :answers="page.answers" :version="page.version" />
+    <AnswerList :answers="page.answers" :version="page.version" :type="page.page_type" :data="data" />
     <!-- Keyed by creation too: text typed on a deleted page doesn't carry onto one published again under its id. -->
     <MessageBox ref="messageBox" :key="`${page.id}:${page.created_ms}`" :page="page" />
   </article>
