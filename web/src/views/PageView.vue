@@ -445,7 +445,6 @@ const answerPending = computed(() =>
   outbox.value.some((i) => i.body.kind === 'answer' && (i.state === 'sending' || i.state === 'waiting')),
 )
 
-
 /**
  * Your answer to an earlier version, when the version shown may be
  * pre-picked from it: the page is open, you haven't answered this version,

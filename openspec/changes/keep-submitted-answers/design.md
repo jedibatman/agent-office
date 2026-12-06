@@ -16,9 +16,9 @@ The page read already carries everything needed: `page.answers` holds every answ
 - A new version starts from your last answer where it still fits (D3).
 
 **Non-Goals**
-- No schema, store or CLI change (D2). The one service change is a read-only browser route (D3a).
+- No schema change, store write or CLI change (D2). The service gains one read-only browser route (D3a) and the read-only store method behind it (`version_data`).
 - No change to messages, comments or reports.
-- No change to the agent-office skill: it already tells agents to reply with `result` and `closed`, which is what unlocks the form.
+- The agent-office skill gains only the item-id contract (D3b); it already tells agents to reply with `result` and `closed`, which is what unlocks the form.
 - Answers made by agents (`made_by_person: false`) are not shown on the form; they keep their row in the list.
 
 ## Decisions
@@ -184,6 +184,7 @@ An id the version on screen doesn't have (an older version's item) shows as the 
 | 9 | Fresh plan reviewer (D3b delta) | 2: plan sections have no id; "start empty" overstated what carries for unsent work. 4 minor | D3b and the requirement name ids for questions, asks and drafts only, sections by position, picks cleared on changed items; the agent side becomes a claude-code-plugin requirement with a plugin_files test; tasks moved; proposal updated |
 | 10 | Owner, plan page round 3 | Approved; contract: item ids (recommended) | D3b recorded as decided; alternatives marked not chosen |
 | 11 | Drift check after merging main (add-release-builds) | None: the plugin now installs at the binary's version | The `plugin.json` bump is dropped from D3b, the proposal and task 5.1 |
+| 12 | Branch review, T2 (4 reviewers; no verifier: no Important findings) | 0 material; 13 minor (5 convergent) | A–J fixed; answer rows for earlier versions stay named from the version on screen (D8 as written) |
 
 ## Hands-On Check
 

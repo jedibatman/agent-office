@@ -27,7 +27,7 @@ A successful Submit clears the form, and a closed page shows no picks, so the ow
 ## Impact
 
 - **New code:** `web/src/answer/submitted.ts` (an answer read back into form state, the comparison with what is staged, the summary lines, the lock rule) and its unit tests; e2e tests in `web/e2e/answer.spec.ts`.
-- **Changed code:** `web/src/views/PageView.vue` (which work the form shows, the lock, Change Answer, the Submit reason), `web/src/pages/{QuestionCard,Decisions,Plan,Draft,Options}.vue` (Submitted tags), `web/src/answer/AnswerList.vue` (summaries), `web/src/answer/staged.ts` (no stored copy of a sent answer), `web/src/app.css`, `DESIGN.md`, `README.md`, `docs/roadmap.md`.
+- **Changed code:** `web/src/views/PageView.vue` (which work the form shows, the lock, Change Answer, the Submit reason), `web/src/pages/{QuestionCard,Decisions,Plan,Draft,Options}.vue` (Submitted tags), `web/src/answer/AnswerList.vue` (summaries), `web/src/answer/staged.ts` (no stored copy of a sent answer), `web/src/api.ts` (`fetchVersion`), `web/src/app.css`, `DESIGN.md`, `README.md`, `docs/roadmap.md`.
 - **Plugin:** `plugin/skills/agent-office/SKILL.md` gains the item-id contract; the installed plugin takes the binary's version (add-release-builds), so `plugin.json` is unchanged.
-- **Service:** one read-only browser route, `GET /api/pages/{id}/versions/{v}` in `crates/agent-office/src/service/browser_api.rs` (D3a). No schema, store or CLI change (D2).
+- **Service:** one read-only browser route, `GET /api/pages/{id}/versions/{v}` in `crates/agent-office/src/service/browser_api.rs` (D3a), and the read-only store method it uses, `version_data` in `crates/ao-core/src/pages.rs`. No schema change, store write or CLI change (D2).
 - **No new dependencies.**
