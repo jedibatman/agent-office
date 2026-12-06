@@ -247,7 +247,8 @@ const withNote = (line: string, note: string | undefined) => (note === undefined
  * item, named from `data`, the version on screen: question picks, decisions,
  * a plan's verdict, each draft's verdict, and the page note last. An item
  * that version lacks, or every item when there is no version data, is named
- * by its id. Each line is at most 200 characters as seen. No lines for data
+ * by its id. Text written over several lines is joined with spaces, and
+ * each line is at most 200 characters as seen. No lines for data
  * that isn't an answer of `type`.
  */
 export function answerLines(type: PageType, data: PageData | undefined, answerData: unknown): string[] {
@@ -275,5 +276,5 @@ export function answerLines(type: PageType, data: PageData | undefined, answerDa
     }
   }
   if (sent.note !== undefined) lines.push(`Note: ${sent.note}`)
-  return lines.map(cut)
+  return lines.map((line) => cut(line.replace(/\s*\n\s*/g, ' ')))
 }

@@ -372,6 +372,9 @@ describe('comparing and summarising an answer', () => {
     const family = '👨‍👩‍👧'
     const [whole] = answerLines('options', OPTIONS, { answers: {}, note: 'x'.repeat(192) + family + 'tail' })
     expect(whole).toBe(`Note: ${'x'.repeat(192)}${family}…`)
+    // A note or Other text written over several lines reads as one line, so each item keeps its own line.
+    const multi = { answers: {}, other: { host: 'eu\n  west' }, note: 'First line  \n\n  second\r\nthird' }
+    expect(answerLines('options', OPTIONS, multi)).toEqual(['Host: Other, "eu west"', 'Note: First line second third'])
     // Text stays as written: never read as markup.
     expect(answerLines('options', OPTIONS, { answers: {}, other: { host: '<b>*hi*</b>' } })).toEqual(['Host: Other, "<b>*hi*</b>"'])
 
