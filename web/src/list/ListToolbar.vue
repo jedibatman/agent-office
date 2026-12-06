@@ -69,6 +69,7 @@ defineExpose({
         <option value="open">Open</option>
         <option value="closed">Closed</option>
       </select>
+      <Icon name="dropdown" class="tool-caret" />
     </span>
     <span class="tool">
       <Icon name="sort" />
@@ -78,6 +79,7 @@ defineExpose({
         <option value="oldest">Oldest</option>
         <option value="title">A to Z</option>
       </select>
+      <Icon name="dropdown" class="tool-caret" />
     </span>
     <button type="button" :disabled="!canClear" @click="emit('clear')"><Icon name="clearClosed" />Clear Closed Pages</button>
     <LayoutSwitch />

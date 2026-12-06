@@ -109,6 +109,45 @@ test('buttons_inputs_and_focus_ring_follow_tokens', async ({ browser }) => {
   }
 })
 
+test('toolbar_selects_draw_a_centred_caret', async ({ browser }) => {
+  for (const mode of ['light', 'dark'] as const) {
+    const page = await openTab(browser, mode)
+    const toolbar = page.locator('main .list-toolbar')
+    const rect = (el: Locator) => el.evaluate((e) => e.getBoundingClientRect().toJSON() as DOMRect)
+    const search = await rect(toolbar.getByRole('searchbox', { name: 'Search pages' }))
+    const clear = toolbar.getByRole('button', { name: 'Clear Closed Pages' })
+    for (const name of ['Filter', 'Sort']) {
+      const select = toolbar.getByRole('combobox', { name })
+      await expect(select).toBeVisible()
+      // The browser's arrow is hidden; the caret is drawn beside the select.
+      expect(await css(select, 'appearance'), `${name} appearance (${mode})`).toBe('none')
+      const caret = select.locator('xpath=following-sibling::*[contains(@class, "tool-caret")]')
+      await expect(caret).toHaveAttribute('aria-hidden', 'true')
+      expect(await css(caret, 'color'), `${name} caret colour (${mode})`).toBe(token(mode, 'muted'))
+      const [box, c] = await select.evaluate((e) => {
+        const caretEl = e.parentElement?.querySelector('.tool-caret')
+        if (!caretEl) throw new Error('no caret')
+        return [e.getBoundingClientRect().toJSON() as DOMRect, caretEl.getBoundingClientRect().toJSON() as DOMRect]
+      })
+      // A click on the caret reaches the select.
+      expect(
+        await select.evaluate((e, p) => document.elementFromPoint(p.x, p.y) === e, { x: c.left + c.width / 2, y: c.top + c.height / 2 }),
+        `${name} caret passes clicks to the select`,
+      ).toBe(true)
+      expect(c.width, `${name} caret size`).toBe(16)
+      expect(Math.abs(c.top + c.height / 2 - (box.top + box.height / 2)), `${name} caret centred`).toBeLessThanOrEqual(0.5)
+      expect(Math.abs(box.right - c.right - 10), `${name} caret 10 px from the end`).toBeLessThanOrEqual(0.5)
+      // The text stops short of the caret.
+      expect(parseFloat(await css(select, 'padding-right')), `${name} end padding`).toBeGreaterThanOrEqual(c.width + 10)
+      // Same height and radius as the search box and the buttons beside it.
+      expect(box.height, `${name} height matches search`).toBe(search.height)
+      expect(box.height, `${name} height matches button`).toBe((await rect(clear)).height)
+      expect(await css(select, 'border-top-left-radius'), `${name} radius`).toBe(await css(clear, 'border-top-left-radius'))
+    }
+    await page.context().close()
+  }
+})
+
 test('radios_and_checkboxes_follow_tokens', async ({ browser }) => {
   await publishFixture(svc, 'opts', fixture('options'), 'Pick A Database')
   for (const mode of ['light', 'dark'] as const) {
