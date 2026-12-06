@@ -1,9 +1,10 @@
 // What you have staged on a page before Submit, and which items a new
 // version marked. Item keys: `q:<question id>`, `a:<ask id>`, `d:<draft id>`,
-// `s:<section index>` and `p:summary` (a plan's header); `page` is the page as
-// a whole (its note, a plan's verdict).
+// `s:<section index>`, `p:summary` (a plan's header) and `i:<input id>` (a
+// block page's input); `page` is the page as a whole (its note, a plan's
+// verdict).
 
-import type { DecisionsData, DraftData, OptionsData, PlanData } from '../pages/shapes'
+import type { BlockValue, BlocksData, DecisionsData, DraftData, OptionsData, PlanData } from '../pages/shapes'
 
 export interface Staged {
   /** The version the choices were made on. */
@@ -18,7 +19,12 @@ export interface Staged {
   prints: Record<string, string>
   /** `q:` key to the picked option id; `a:` key to the picked choice. */
   values: Record<string, string>
-  /** `q:` key to Other text. A key here means Other is picked, even with empty text. */
+  /**
+   * A blocks page's input values, keyed `i:<input id>`; `null` is an input
+   * you cleared. Defaults are never stored here (`blocks/values.ts`).
+   */
+  inputs?: Record<string, BlockValue>
+  /** `q:` (or a block choice's `i:`) key to Other text. A key here means Other is picked, even with empty text. */
   other: Record<string, string>
   /** `page`, `a:` or `d:` key to a note. */
   notes: Record<string, string>
@@ -44,4 +50,4 @@ export interface Staged {
 export type Marks = Record<string, 'new' | 'changed'>
 
 /** The data of a page you answer, as `pages/defaults.ts` reads it. */
-export type PageData = OptionsData | DecisionsData | PlanData | DraftData
+export type PageData = OptionsData | DecisionsData | PlanData | DraftData | BlocksData

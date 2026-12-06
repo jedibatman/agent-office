@@ -3,6 +3,7 @@ import {
   ArrowLeft,
   ArrowUpDown,
   Bell,
+  Blocks,
   BrushCleaning,
   ChevronDown,
   CircleCheck,
@@ -45,6 +46,7 @@ export const ICONS = {
   checks: CircleCheck,
   work: Table2,
   report: FileText,
+  blocks: Blocks,
   // Navigation and tools.
   allPages: Layers,
   waitingOnYou: Inbox,
@@ -84,6 +86,7 @@ export const PAGE_TYPE_ICONS: Readonly<Record<PageType, IconName>> = {
   checks: 'checks',
   work: 'work',
   report: 'report',
+  blocks: 'blocks',
 }
 
 /** A page type's icon name for assistive technology and its tooltip: "Plan page". */

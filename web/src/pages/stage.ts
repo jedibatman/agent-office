@@ -13,6 +13,7 @@ export const questionKey = (id: string) => `q:${id}`
 export const askKey = (id: string) => `a:${id}`
 export const draftKey = (id: string) => `d:${id}`
 export const sectionKey = (index: number) => `s:${index}`
+export const inputKey = (id: string) => `i:${id}`
 
 function without<T>(map: Record<string, T>, key: string): Record<string, T> {
   const next = { ...map }

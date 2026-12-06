@@ -2,7 +2,7 @@ import { mount } from '@vue/test-utils'
 import * as lucide from 'lucide'
 import { describe, expect, it } from 'vitest'
 import Icon from './Icon.vue'
-import { ICONS, PAGE_TYPE_ICONS } from './map'
+import { ICONS, PAGE_TYPE_ICONS, pageTypeName } from './map'
 
 /** Every Lucide export that is an icon node. */
 const lucideNodes = new Set(Object.values(lucide).filter((v) => Array.isArray(v)))
@@ -47,7 +47,7 @@ describe('Icon', () => {
     // The names visual identity D5 and add-card-layout D2 list, in one place.
     expect(Object.keys(ICONS).sort()).toEqual(
       [
-        'options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report',
+        'options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report', 'blocks',
         'allPages', 'waitingOnYou', 'settings', 'find', 'filter', 'sort', 'dropdown', 'back',
         'pin', 'unpin', 'delete', 'message', 'open', 'clearClosed', 'dismiss', 'stop',
         'waiting', 'closed', 'unattended', 'stale',
@@ -63,7 +63,7 @@ describe('Icon', () => {
       }
     }
     // Every page type has its icon.
-    for (const type of ['options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report'] as const) {
+    for (const type of ['options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report', 'blocks'] as const) {
       expect(ICONS[PAGE_TYPE_ICONS[type]]).toBeDefined()
     }
   })
@@ -72,5 +72,14 @@ describe('Icon', () => {
     // The Layout switch's two buttons (add-card-layout D2).
     expect(ICONS.layoutList).toBe(lucide.List)
     expect(ICONS.layoutCards).toBe(lucide.LayoutGrid)
+  })
+
+  it('blocks_type_has_its_icon', () => {
+    expect(lucideNodes.has(ICONS[PAGE_TYPE_ICONS.blocks])).toBe(true)
+    // Its own picture, not another type's or the card layout's.
+    const others = Object.entries(PAGE_TYPE_ICONS).filter(([type]) => type !== 'blocks')
+    for (const [, name] of others) expect(ICONS[name]).not.toBe(ICONS[PAGE_TYPE_ICONS.blocks])
+    expect(ICONS[PAGE_TYPE_ICONS.blocks]).not.toBe(ICONS.layoutCards)
+    expect(pageTypeName('blocks')).toBe('Blocks page')
   })
 })

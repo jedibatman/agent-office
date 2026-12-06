@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { decisionsData, draftData, optionsData, planData } from '../pages/defaults'
+import { blocksData, decisionsData, draftData, optionsData, planData } from '../pages/defaults'
 import { pick, pickOther, setDraftText, setNote, setOther, setVerdict } from '../pages/stage'
 import { buildAnswer } from './payloads'
 import { fresh } from './staged'
+import type { Staged } from './types'
 
 const q = (id: string, title: string, options: string[], extra: Record<string, unknown> = {}) => ({
   id,
@@ -172,6 +173,85 @@ describe('answer payloads', () => {
     expect(buildAnswer('draft', fixed, s)).toEqual({
       ok: true,
       payload: { drafts: { pr: { verdict: 'approve', edited: false } } },
+    })
+  })
+
+  it('builds_block_answer_with_visible_values_only', () => {
+    const opts = [
+      { id: 'a', name: 'Run A' },
+      { id: 'b', name: 'Run B' },
+    ]
+    const BLOCKS = blocksData({
+      blocks: [
+        { type: 'text', body: 'Pick.' },
+        { type: 'choice', id: 'keep', label: 'Keep', options: opts, other: true },
+        { type: 'toggle', id: 'more', label: 'More?', default: false },
+        { type: 'number', id: 'epochs', label: 'Epochs', min: 1, max: 50, default: 10, showIf: { input: 'more', equals: true } },
+        { type: 'field', id: 'why', label: 'Why', optional: true },
+        { type: 'multi', id: 'tags', label: 'Tags', options: opts, optional: true },
+        { type: 'number', id: 'budget', label: 'Budget', default: 5, optional: true },
+        {
+          type: 'rows',
+          id: 'rows',
+          label: 'Rows',
+          columns: ['Step'],
+          rows: [
+            { id: 's1', cells: [1] },
+            { id: 's2', cells: [2] },
+          ],
+          choices: ['Keep', 'Drop'],
+          note: true,
+          optional: true,
+        },
+      ],
+    })
+    const with_ = (inputs: Staged['inputs'], other: Record<string, string> = {}, note?: string): Staged => ({
+      ...fresh(BLOCKS, 2),
+      inputs,
+      other,
+      notes: note === undefined ? {} : { page: note },
+    })
+
+    // Hidden values and hidden defaults left out; visible defaults sent; blank left out.
+    let s = with_({ 'i:keep': 'a', 'i:epochs': 30, 'i:why': '', 'i:tags': [] })
+    expect(buildAnswer('blocks', BLOCKS, s)).toEqual({ ok: true, payload: { values: { keep: 'a', more: false, budget: 5 } } })
+
+    // Revealed: the staged value is sent; a cleared optional default (null) is left out.
+    s = with_({ 'i:keep': 'a', 'i:more': true, 'i:epochs': 30, 'i:budget': null, 'i:tags': ['b'] }, {}, '  Thanks  ')
+    expect(buildAnswer('blocks', BLOCKS, s)).toEqual({
+      ok: true,
+      payload: { values: { keep: 'a', more: true, epochs: 30, tags: ['b'] }, note: 'Thanks' },
+    })
+
+    // A revealed default is sent as if you set it.
+    s = with_({ 'i:keep': 'b', 'i:more': true })
+    expect(buildAnswer('blocks', BLOCKS, s)).toEqual({ ok: true, payload: { values: { keep: 'b', more: true, epochs: 10, budget: 5 } } })
+
+    // Other text goes in `other`, trimmed, never beside a value; row notes trimmed, blank ones left out.
+    s = with_(
+      { 'i:keep': 'a', 'i:rows': { s1: { choice: 'Keep', note: ' because ' }, s2: { choice: 'Drop', note: ' ' } } },
+      { 'i:keep': '  Run C  ' },
+    )
+    expect(buildAnswer('blocks', BLOCKS, s)).toEqual({
+      ok: true,
+      payload: {
+        values: { more: false, budget: 5, rows: { s1: { choice: 'Keep', note: 'because' }, s2: { choice: 'Drop' } } },
+        other: { keep: 'Run C' },
+      },
+    })
+
+    // The note only with allowNote.
+    const noNote = blocksData({ ...BLOCKS, allowNote: false })
+    expect(buildAnswer('blocks', noNote, with_({ 'i:keep': 'a' }, {}, 'left over'))).toEqual({
+      ok: true,
+      payload: { values: { keep: 'a', more: false, budget: 5 } },
+    })
+
+    // A problem names the first input by its label, and nothing is built.
+    expect(buildAnswer('blocks', BLOCKS, with_({}))).toEqual({ ok: false, problem: '“Keep”: Pick one, or say what you want.' })
+    expect(buildAnswer('blocks', BLOCKS, with_({ 'i:keep': 'a', 'i:more': true, 'i:epochs': 60 }))).toEqual({
+      ok: false,
+      problem: '“Epochs”: Use a number from 1 to 50.',
     })
   })
 })

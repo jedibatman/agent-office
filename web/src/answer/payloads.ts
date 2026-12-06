@@ -1,10 +1,12 @@
 // Turns what is staged into M1's answer payload for the page type, after the
-// checks M1 makes (required questions answered, Other text present) and the
+// checks M1 makes (required questions answered, Other text present, block
+// values in bounds; `blocks/validate.ts`) and the
 // it-pages kit's own (a verdict, a note on Request Changes and on a draft's
 // Change, no Approve over a draft's limit).
 
+import { blockAnswerMaps, firstProblem } from '../blocks/validate'
 import { draftLength } from '../pages/defaults'
-import type { DecisionsData, DraftData, OptionsData, PlanData, Question } from '../pages/shapes'
+import type { BlocksData, DecisionsData, DraftData, OptionsData, PlanData, Question } from '../pages/shapes'
 import { PAGE, askKey, draftKey, questionKey } from '../pages/stage'
 import type { PageType } from '../types'
 import type { PageData, Staged } from './types'
@@ -110,6 +112,18 @@ function draft(data: DraftData, s: Staged): unknown {
   }
 }
 
+/**
+ * A blocks page's `{values, other?, note?}`: visible inputs with a value
+ * only (defaults applied, hidden ones and blanks left out), after the first
+ * problem in reading order, named by its input's label.
+ */
+function blocks(data: BlocksData, s: Staged): unknown {
+  const problem = firstProblem(data.blocks, s)
+  if (problem) throw new Problem(`“${problem.input.label}”: ${problem.message}`)
+  const { values, other } = blockAnswerMaps(data.blocks, s)
+  return { values, ...withOther(other), ...withNote(data.allowNote ? noteOf(s.notes[PAGE]) : undefined) }
+}
+
 /** The answer payload for a page of `type` with `data`, or the first thing missing. */
 export function buildAnswer(type: PageType, data: PageData, s: Staged): Built {
   let payload: unknown
@@ -126,6 +140,9 @@ export function buildAnswer(type: PageType, data: PageData, s: Staged): Built {
         break
       case 'draft':
         payload = draft(data as DraftData, s)
+        break
+      case 'blocks':
+        payload = blocks(data as BlocksData, s)
         break
       default:
         return { ok: false, problem: 'This page takes no answer.' }
