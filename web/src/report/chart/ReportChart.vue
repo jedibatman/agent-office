@@ -30,6 +30,7 @@ if (props.interactive) trackPointer()
 
 const tableId = computed(() => `ao-chart-${props.index}-table`)
 const descId = computed(() => `ao-chart-${props.index}-desc`)
+const titleId = computed(() => `ao-chart-${props.index}-title`)
 
 const spec = computed(() => (isChartProblem(props.spec) ? null : props.spec))
 const check = computed(() => (spec.value ? checkForType(spec.value, props.series) : null))
@@ -64,13 +65,26 @@ const notes = computed(() => {
 const figure = ref<HTMLElement>()
 const svg = ref<SVGSVGElement>()
 const readout = ref<HTMLElement>()
+const toggle = ref<HTMLButtonElement>()
+const tableBox = ref<HTMLElement>()
+
+/** Whether the person opened the table; it shows only while there is a plot. */
+const open = ref(false)
+const expanded = computed(() => open.value && plot.value !== null)
 
 /** Where the pointer is over the plot, in SVG units; null when it isn't. */
 const pointer = ref<{ x: number; y: number } | null>(null)
 const hover = computed(() => (plot.value && pointer.value ? plot.value.hover(pointer.value.x, pointer.value.y) : null))
-/** A read-out never outlives its plot: new data shows one only after a real move. */
+// Runs before the DOM changes. A read-out never outlives its plot: once the
+// plot goes, a new one shows a read-out only after a real move (a redraw
+// under a pointer that stays updates the read-out in place). Focus in the
+// table moves to the toggle before the table hides, never to the page.
 watch(plot, (now) => {
-  if (!now) pointer.value = null
+  if (now) return
+  pointer.value = null
+  const box = tableBox.value
+  const root = box?.getRootNode() as Document | ShadowRoot | undefined
+  if (box && root?.activeElement && box.contains(root.activeElement)) toggle.value?.focus({ preventScroll: true })
 })
 
 const markClip = computed(() => (plot.value ? clipBox(plot.value, MARK_CLIP_PAD) : null))
@@ -107,7 +121,10 @@ function onLeave(): void {
 /** A still chart has no listeners at all. */
 const listeners = computed(() => (props.interactive ? { pointermove: onMove, pointerleave: onLeave } : {}))
 
-const open = ref(false)
+/** Without a plot the toggle stays in place (so focus on it stays) but does nothing. */
+function onToggle(): void {
+  if (plot.value) open.value = !open.value
+}
 
 let observer: ResizeObserver | undefined
 
@@ -134,7 +151,7 @@ onBeforeUnmount(() => {
 
 <template>
   <figure ref="figure" class="ao-chart">
-    <figcaption v-if="spec" class="ao-chart-title">{{ spec.title }}</figcaption>
+    <figcaption v-if="spec" :id="titleId" class="ao-chart-title">{{ spec.title }}</figcaption>
     <ul v-if="plot && drawnSeries.length >= 2" class="ao-chart-legend">
       <li v-for="(s, i) in drawnSeries" :key="i">
         <span :class="['ao-chart-swatch', seriesClass(i)]" aria-hidden="true"></span>{{ s.name }}
@@ -281,7 +298,8 @@ onBeforeUnmount(() => {
     <div v-if="interactive && plot" ref="readout" class="ao-chart-readout" aria-hidden="true" :hidden="!hover">
       <template v-if="hover">
         <div class="ao-chart-readout-heading">
-          <span v-if="hover.headingCls" :class="['ao-chart-swatch', hover.headingCls]"></span>{{ hover.heading }}
+          <span v-if="hover.headingCls" :class="['ao-chart-swatch', hover.headingCls]"></span>
+          <span class="ao-chart-readout-text">{{ hover.heading }}</span>
         </div>
         <div v-for="(row, i) in hover.rows" :key="i" class="ao-chart-readout-row">
           <span v-if="row.cls" :class="['ao-chart-swatch', row.cls]"></span>
@@ -291,29 +309,33 @@ onBeforeUnmount(() => {
       </template>
     </div>
     <p :id="descId" class="ao-chart-notes">{{ notes }}</p>
+    <!-- The toggle and the table box stay mounted while the data comes and goes, so a redraw never drops focus. -->
     <div v-if="interactive" class="ao-chart-actions">
       <button
-        v-if="plot"
+        ref="toggle"
         type="button"
         class="ao-chart-toggle"
-        :aria-expanded="open ? 'true' : 'false'"
+        :aria-expanded="expanded ? 'true' : 'false'"
         :aria-controls="tableId"
-        @click="open = !open"
+        :aria-describedby="spec ? titleId : undefined"
+        :aria-disabled="plot ? undefined : 'true'"
+        @click="onToggle"
       >
-        {{ open ? 'Hide Table' : 'Show Table' }}
+        {{ expanded ? 'Hide Table' : 'Show Table' }}
       </button>
     </div>
     <div
-      v-if="interactive && plot && spec"
+      v-if="interactive"
       :id="tableId"
+      ref="tableBox"
       class="ao-chart-table-box"
       role="region"
-      :aria-label="`${spec.title}: table`"
-      :tabindex="open ? 0 : undefined"
-      :hidden="!open"
+      :aria-label="spec ? `${spec.title}: table` : undefined"
+      :tabindex="expanded ? 0 : undefined"
+      :hidden="!expanded"
     >
       <!-- Every series, drawn or not: the table is the accessible copy of the data (D5). -->
-      <ChartTable v-if="open" :spec="spec" :series="series" />
+      <ChartTable v-if="expanded && spec" :spec="spec" :series="series" />
     </div>
   </figure>
 </template>

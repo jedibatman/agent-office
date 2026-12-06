@@ -294,6 +294,57 @@ test('chart_redraws_from_state_patch_without_touching_report', async ({ page }) 
   expect(await problems()).toEqual([])
 })
 
+test('chart_state_change_keeps_focus', async ({ page }) => {
+  const problems = await watchForScript(page)
+  const own = { id: 'loss', type: 'line', title: 'Training Loss' }
+  const good = { charts: { loss: { series: [{ name: 'train', x: [0, 10, 20], y: [2.5, 1.5, 1.25] }] } } }
+  await publish(
+    svc,
+    'focus',
+    'report',
+    'Focus Report',
+    { format: 'markdown', body: ['Words before the chart.', '', block(own), '', 'Words after the chart.'].join('\n') },
+    good,
+  )
+  await pair(page, svc, '/pages/focus')
+  const chart = figure(page, 'Training Loss')
+  const toggle = chart.locator('button.ao-chart-toggle')
+  const plot = chart.locator('svg.ao-chart-plot')
+  await expect(plot).toHaveCount(1)
+  await toggle.focus()
+  const onToggle = 'button.ao-chart-toggle'
+  expect(await deepFocus(page)).toMatch(new RegExp(`^${onToggle}`))
+
+  // The chart's state goes (no inline series: waiting), then comes back unreadable.
+  await patchState(svc, 'focus', { charts: { loss: null } })
+  await expect(chart.locator('.ao-chart-message')).toHaveText('Waiting for data')
+  await expect(toggle).toHaveAttribute('aria-disabled', 'true')
+  expect(await deepFocus(page)).toMatch(new RegExp(`^${onToggle}`))
+  await patchState(svc, 'focus', { charts: { loss: { series: [{ name: 'steps', x: ['a', 'b'], y: [1, 2] }] } } })
+  await expect(chart.locator('.ao-chart-message')).toHaveText(/^This chart can't be drawn: /)
+  expect(await deepFocus(page)).toMatch(new RegExp(`^${onToggle}`))
+  // Pressing it then does nothing.
+  await page.keyboard.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+
+  // Drawn again, the table opened and focused: the data going moves focus to the toggle, not the page.
+  await patchState(svc, 'focus', good)
+  await expect(plot).toHaveCount(1)
+  await expect(toggle).not.toHaveAttribute('aria-disabled')
+  await page.keyboard.press('Enter')
+  const box = chart.locator('.ao-chart-table-box')
+  await expect(box.locator('table')).toBeVisible()
+  await box.focus()
+  expect(await deepFocus(page)).toMatch(/^div\.ao-chart-table-box/)
+  const scroll = await page.evaluate(() => window.scrollY)
+  await patchState(svc, 'focus', { charts: { loss: null } })
+  await expect(chart.locator('.ao-chart-message')).toHaveText('Waiting for data')
+  await expect(box).toBeHidden()
+  expect(await deepFocus(page)).toMatch(new RegExp(`^${onToggle}`))
+  expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
+  expect(await problems()).toEqual([])
+})
+
 test('chart_waits_then_state_replaces_inline_series', async ({ page }) => {
   const problems = await watchForScript(page)
   const waiting = { id: 'wait', type: 'line', title: 'Waiting Chart' }
@@ -427,11 +478,16 @@ test('selection_in_chart_offers_no_comment', async ({ page }) => {
   const chart = figure(page, 'Training Loss')
   await chart.getByRole('button', { name: 'Show Table' }).click()
   await expect(chart.locator('table td').first()).toBeVisible()
-  // The chart can't be selected by hand.
+  // The chart can't be selected by hand …
   expect(await page.evaluate(() => {
     const host = document.querySelector('.report-host')?.shadowRoot?.querySelector('[data-ao-chart]')
     return host ? getComputedStyle(host).userSelect : null
   })).toBe('none')
+  // Its open table can, so its values can be copied; a comment still can't start or end there.
+  expect(await page.evaluate(() => {
+    const box = document.querySelector('.report-host')?.shadowRoot?.querySelector('[data-ao-chart] .ao-chart-table-box')
+    return box ? getComputedStyle(box).userSelect : null
+  })).toBe('text')
 
   // Report text offers a Comment.
   const commentButton = page.getByRole('button', { name: 'Comment', exact: true })

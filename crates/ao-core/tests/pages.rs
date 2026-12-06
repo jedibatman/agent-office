@@ -2384,7 +2384,7 @@ fn html_report_chart_markup_is_not_checked() {
         .publish(input(
             "h",
             PageType::Report,
-            json!({"format": "html", "body": "<pre><code class=\"language-chart\">not json</code></pre>"}),
+            json!({"format": "html", "body": "<pre><code class=\"language-chart\">not json</code></pre>\n\n```chart\nnot json\n```\n"}),
             None,
         ))
         .unwrap();
@@ -2395,6 +2395,26 @@ fn html_report_chart_markup_is_not_checked() {
         .publish(markdown_report("m", body, None))
         .unwrap();
     assert!(shapes::chart_blocks(body).is_empty());
+}
+
+#[test]
+fn chart_numbers_parse_like_the_browser() {
+    // Long decimals round to the nearest double, as the browser's
+    // `JSON.parse` does: the second x is the same double as
+    // 0.5438068417439497, one below the first, so the line runs backwards.
+    let home = Home::new();
+    let line = "```chart\n{\"id\": \"c\", \"type\": \"line\", \"title\": \"L\", \"series\": [{\"name\": \"a\", \"x\": [0.5438068417439498, 0.5438068417439496957385246], \"y\": [1, 2]}]}\n```\n";
+    assert_invalid(
+        home.store.publish(markdown_report("r", line, None)),
+        "body.charts[0].series[0].x[1]",
+    );
+    // The same two spellings as axis bounds are equal, so min isn't below max.
+    let axis = "```chart\n{\"id\": \"c\", \"type\": \"line\", \"title\": \"L\", \"x\": {\"min\": 0.5438068417439497, \"max\": 0.5438068417439496957385246}, \"series\": [{\"name\": \"a\", \"y\": [1, 2]}]}\n```\n";
+    assert_invalid(
+        home.store.publish(markdown_report("s", axis, None)),
+        "body.charts[0].x.min",
+    );
+    home.assert_empty();
 }
 
 #[test]
@@ -2532,6 +2552,10 @@ fn rejects_chart_series_breaking_type_rules() {
         ),
         (
             chart("bar", vec![series("a", json!([1, 2]), json!([1, 2]))]),
+            "body.charts[0].series[0].x",
+        ),
+        (
+            chart("bar", vec![series("a", json!([1]), json!([1]))]),
             "body.charts[0].series[0].x",
         ),
         (

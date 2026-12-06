@@ -61,4 +61,12 @@ describe('layoutChart', () => {
     // Short labels and no title: the 56 px minimum.
     expect(lay(chart('line', [{ name: 'a', x: [0, 1], y: [0, 5] }])).left).toBe(MARGIN.left)
   })
+  it('axis_with_near_equal_bounds_still_lays_out', () => {
+    // Bounds one ULP apart: the axis pads them like a flat range instead of stepping between them.
+    const p = lay(chart('line', [{ name: 'a', x: [0, 1], y: [0.3, 0.3] }], { y: { scale: 'linear', min: 0.3, max: 0.30000000000000004 } }))
+    expect(p.yTicks.length).toBeGreaterThanOrEqual(1)
+    for (const t of p.yTicks) expect(Number.isFinite(t.at)).toBe(true)
+    const ns = lay(chart('scatter', [{ name: 'a', x: [1733500000000000000, 1733500000000000256], y: [1, 2] }]))
+    expect(ns.xTicks.length).toBeGreaterThanOrEqual(1)
+  })
 })

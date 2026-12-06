@@ -179,6 +179,14 @@ describe('ReportChart', () => {
     expect(name).toContain('Loss from 1.1 to 2.35 nats')
     // The caption is the title.
     expect(w.find('figcaption').text()).toBe('Training Loss')
+    // Plot internals and the read-out aren't announced; the notes describe the plot when they say something.
+    expect(svg.find('g').attributes('aria-hidden')).toBe('true')
+    expect(w.find('.ao-chart-readout').attributes('aria-hidden')).toBe('true')
+    expect(svg.attributes('aria-describedby')).toBeUndefined()
+    const noted = draw({ spec: chart('line', [{ name: 'a', y: [0, 1] }], { y: { scale: 'log' } }), index: 3 })
+    const desc = noted.find('svg').attributes('aria-describedby')!
+    expect(desc).toBe('ao-chart-3-desc')
+    expect(noted.find(`[id="${desc}"]`).text()).toBe("1 point at or below zero isn't shown on the log scale")
   })
 
   it('chart_table_lists_every_point', async () => {
@@ -206,12 +214,19 @@ describe('ReportChart', () => {
     expect(w.findAll('table thead th').map((th) => th.text())).toEqual(['x', 'a', 'b'])
     const box = w.find(`#${button.attributes('aria-controls')}`)
     expect(box.attributes('hidden')).toBeUndefined()
+    // The open box takes focus, so a keyboard can scroll it; each row is headed by its x.
+    expect(box.attributes('tabindex')).toBe('0')
+    expect(box.attributes('role')).toBe('region')
+    const rowHead = w.find('table tbody tr th')
+    expect(rowHead.attributes('scope')).toBe('row')
+    expect(rowHead.text()).toBe('0')
 
     await button.trigger('click')
     expect(button.text()).toBe('Show Table')
     expect(button.attributes('aria-expanded')).toBe('false')
     expect(w.find('table').exists()).toBe(false)
     expect(box.attributes('hidden')).toBeDefined()
+    expect(box.attributes('tabindex')).toBeUndefined()
   })
 
   it('still_chart_has_no_table_or_listeners', async () => {
@@ -263,7 +278,8 @@ describe('ReportChart', () => {
     const fatal = draw({ spec: chart('line', []), series: [{ name: 's', x: ['a', 'b'], y: [1, 2] }] })
     expect(fatal.find('.ao-chart-message').text()).toMatch(/^This chart can't be drawn: series “s” has text x values/)
     expect(fatal.find('svg').exists()).toBe(false)
-    expect(fatal.find('button').exists()).toBe(false)
+    // The toggle stays in place, marked unavailable, so a redraw never takes it from under focus.
+    expect(fatal.find('button').attributes('aria-disabled')).toBe('true')
 
     // Notes, while the chart draws: hidden scatter series and log-scale zeros.
     const five = Array.from({ length: 5 }, (_, i) => ({ name: `s${i}`, x: [1, 2], y: [i, i + 1] }))
@@ -360,7 +376,59 @@ describe('ReportChart', () => {
       return controls
     })
     expect(ids).toEqual(['ao-chart-0-table', 'ao-chart-1-table'])
+    // Every toggle reads "Show Table"; each is described by its own chart's title.
+    for (const [i, w] of [first, second].entries()) {
+      const toggle = w.find('button.ao-chart-toggle')
+      expect(toggle.text()).toBe('Show Table')
+      expect(toggle.attributes('aria-describedby')).toBe(`ao-chart-${i}-title`)
+      expect(w.find(`[id="ao-chart-${i}-title"]`).element.localName).toBe('figcaption')
+    }
     expect(document.querySelectorAll('#ao-chart-0-table')).toHaveLength(1)
     expect(document.querySelectorAll('#ao-chart-1-table')).toHaveLength(1)
+  })
+  it('state_change_keeps_focus_on_the_table_toggle', async () => {
+    const w = draw({ spec: twoLines() })
+    const toggle = () => w.find('button.ao-chart-toggle')
+    const focused = () => document.activeElement
+    const button = toggle().element as HTMLButtonElement
+    button.focus()
+    expect(focused()).toBe(button)
+
+    // Data goes away, then comes back unreadable: the toggle stays, unavailable, with focus.
+    for (const series of [[], [{ name: 's', x: ['a', 'b'], y: [1, 2] }]]) {
+      await w.setProps({ series })
+      expect(w.find('.ao-chart-message').exists()).toBe(true)
+      expect(toggle().element).toBe(button)
+      expect(focused()).toBe(button)
+      expect(toggle().attributes('aria-disabled')).toBe('true')
+      expect(toggle().attributes('disabled')).toBeUndefined()
+      // Pressing it does nothing.
+      await toggle().trigger('click')
+      expect(toggle().text()).toBe('Show Table')
+      expect(toggle().attributes('aria-expanded')).toBe('false')
+      expect(w.find('table').exists()).toBe(false)
+    }
+
+    // Drawable again: the toggle works.
+    await w.setProps({ series: twoLines().series })
+    expect(toggle().attributes('aria-disabled')).toBeUndefined()
+    await toggle().trigger('click')
+    expect(toggle().attributes('aria-expanded')).toBe('true')
+    const box = w.find('.ao-chart-table-box').element as HTMLElement
+    box.focus()
+    expect(focused()).toBe(box)
+
+    // Focus in the open table when the data goes: it moves to the toggle, never to the page.
+    await w.setProps({ series: [] })
+    expect(w.find('.ao-chart-table-box').element).toBe(box)
+    expect(box.hidden).toBe(true)
+    expect(focused()).toBe(button)
+    expect(toggle().text()).toBe('Show Table')
+    expect(toggle().attributes('aria-expanded')).toBe('false')
+    // The table the person opened shows again with the next data.
+    await w.setProps({ series: twoLines().series })
+    expect(toggle().attributes('aria-expanded')).toBe('true')
+    expect(w.find('table').exists()).toBe(true)
+    expect(focused()).toBe(button)
   })
 })

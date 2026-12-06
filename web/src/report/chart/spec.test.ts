@@ -212,6 +212,7 @@ describe('chart specs', () => {
     expect(fatal(spec({}), words)).toMatch(/text/)
     expect(fatal(spec({ type: 'scatter', series: undefined }), words)).toMatch(/text/)
     expect(fatal(spec({}), [{ name: 'a', x: [1, 3, 2], y: [1, 2, 3] }])).toMatch(/goes down/)
+    expect(fatal(spec({}), [{ name: 'a', x: [2, 1, 3], y: [1, 2, 3] }])).toMatch(/goes down/)
 
     const barSpec = read(BAR) as ChartSpec
     expect(checkForType(barSpec, barSpec.series)).toEqual(clean)

@@ -46,6 +46,10 @@ describe('chart scales', () => {
       [1e-22, 1e-22],
       [0, 1e-25],
       [-1.7e308, 1.7e308],
+      // A range tiny beside its values: one ULP apart, or nanosecond timestamps.
+      [0.3, 0.30000000000000004],
+      [1733500000000000000, 1733500000000000256],
+      [-1733500000000000256, -1733500000000000000],
     ] as const) {
       const { ticks } = niceTicks(lo, hi, 5)
       expect(ticks.length).toBeGreaterThanOrEqual(2)

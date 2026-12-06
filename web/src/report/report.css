@@ -314,10 +314,16 @@ mark {
   color: var(--ao-muted);
 }
 
-/* Placed by the chart through the CSSOM on a real pointer move. */
+/*
+ * Placed by the chart through the CSSOM on a real pointer move, on the side
+ * of the pointer with more room: at most half the figure wide, so it stays
+ * inside it; long names end in an ellipsis.
+ */
 .ao-chart-readout {
   position: absolute;
   z-index: 1;
+  box-sizing: border-box;
+  max-width: calc(50% - 12px);
   padding: var(--ao-spacing-xs) var(--ao-spacing-sm);
   border: 1px solid var(--ao-line);
   border-radius: var(--ao-rounded-sm);
@@ -345,7 +351,15 @@ mark {
   font-weight: 600;
 }
 
+.ao-chart-readout-text,
+.ao-chart-readout-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .ao-chart-readout-value {
+  flex: none;
   margin-left: auto;
   padding-left: var(--ao-spacing-sm);
   font-variant-numeric: tabular-nums;
@@ -376,13 +390,22 @@ mark {
   background: var(--ao-stripe-hover);
 }
 
+/* No plot to tabulate: still focusable, so a redraw never drops focus, but it does nothing. */
+.ao-chart-toggle[aria-disabled='true'] {
+  color: var(--ao-muted);
+  background: var(--ao-surface);
+  cursor: default;
+}
+
 .ao-chart-toggle:focus-visible,
 .ao-chart-table-box:focus-visible {
   outline: 2px solid var(--ao-primary);
   outline-offset: 2px;
 }
 
+/* The table's values can be selected and copied; a comment still can't start or end there (D7). */
 .ao-chart-table-box {
+  user-select: text;
   max-height: 20rem;
   overflow: auto;
   margin-top: var(--ao-spacing-xs);

@@ -421,7 +421,7 @@ export function layoutChart(spec: ChartSpec, drawn: readonly Series[], width: nu
   const ends: { j: number; x: number; y: number }[] = []
   drawn.forEach((s, j) => {
     const xs = s.y.map((_, i) => xAt(s, i) as number)
-    const kept = thinLine(xs, s.y, plotW, (x) => xAxis.scale(x) - left)
+    const kept = thinLine(xs, s.y, plotW, (x) => xAxis.scale(x) - left, spec.y.scale === 'log' ? (y) => y > 0 : undefined)
     let d = ''
     let run = 0
     let last: [number, number] | null = null

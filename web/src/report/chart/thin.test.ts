@@ -91,4 +91,44 @@ describe('thinning long lines', () => {
     expect(thinLine(gx, gappy, 500, (x) => x / 3)).toEqual(gx)
     expect(thinLine([], [], 500, (x) => x)).toEqual([])
   })
+  it('thin_line_skips_points_off_the_plot_and_off_a_log_axis', () => {
+    // x from 0 to 9,999 on a 100 px plot whose explicit bounds show 2,000 to 8,000.
+    const n = 10_000
+    const width = 100
+    const xs = Array.from({ length: n }, (_, i) => i)
+    const ys = noisy(n).map((y) => (y as number) + 2)
+    const toPixel = (x: number) => ((x - 2_000) / 6_000) * width
+    const OFF_LEFT = 100
+    const OFF_RIGHT = 9_000
+    ys[OFF_LEFT] = 99
+    ys[OFF_RIGHT] = 0.001
+    // In column 50, two values a log axis can't show.
+    const BELOW = 5_000
+    ys[BELOW] = -5
+    ys[BELOW + 1] = 0
+    const kept = thinLine(xs, ys, width, toPixel, (y) => y > 0)
+
+    // Points past a bound never take an edge column's extreme slots …
+    expect(kept).not.toContain(OFF_LEFT)
+    expect(kept).not.toContain(OFF_RIGHT)
+    const onPlot = (i: number) => toPixel(xs[i]!) >= -0.5 && toPixel(xs[i]!) <= width + 0.5
+    const columnOf = (x: number) => Math.min(width - 1, Math.max(0, Math.floor(toPixel(x))))
+    const column = (col: number) => xs.flatMap((x, i) => (onPlot(i) && columnOf(x) === col && (ys[i] as number) > 0 ? [i] : []))
+    const extremes = (list: number[]) => {
+      const values = list.map((i) => ys[i] as number)
+      return [list[values.indexOf(Math.min(...values))]!, list[values.indexOf(Math.max(...values))]!]
+    }
+    // … so the edge columns keep their own lowest and highest, and so does
+    // the column holding values a log axis skips.
+    for (const col of [0, width - 1, 50]) for (const i of extremes(column(col))) expect(kept).toContain(i)
+    // A value the axis can't show stays a gap, once per run, like a null.
+    expect(kept).toContain(BELOW)
+    expect(kept).not.toContain(BELOW + 1)
+    // The line still runs to each edge: the point just past each bound is kept, and the series' ends.
+    const lastBefore = xs.findLastIndex((_, i) => toPixel(xs[i]!) < -0.5)
+    const firstAfter = xs.findIndex((_, i) => toPixel(xs[i]!) > width + 0.5)
+    expect(kept).toEqual(expect.arrayContaining([0, lastBefore, firstAfter, n - 1]))
+    // Nothing else off the plot is kept.
+    expect(kept.filter((i) => !onPlot(i)).sort((a, b) => a - b)).toEqual([0, lastBefore, firstAfter, n - 1])
+  })
 })

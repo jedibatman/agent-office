@@ -35,17 +35,25 @@ function tidy(n: number, decimals: number): number {
   return Number(n.toFixed(decimals)) + 0
 }
 
+/** A range at most this share of its largest value is too thin to step through. */
+const FLAT_SHARE = 1e-12
+/** The most ticks `niceTicks` gives; past this it gives the ends alone. */
+const MAX_TICKS = 1000
+
 /**
  * "Nice" ticks covering `lo..hi`: the step is 1, 2 or 5 × 10ⁿ, picked so the
- * tick count is nearest `count`. Reversed, flat or unusable ranges still give
+ * tick count is nearest `count`. Reversed, flat, too thin or unusable ranges give
  * at least two ticks.
  */
 export function niceTicks(lo: number, hi: number, count: number): Ticks {
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) [lo, hi] = [0, 1]
   if (lo > hi) [lo, hi] = [hi, lo]
-  if (lo === hi) {
-    const pad = lo === 0 ? 1 : Math.abs(lo) / 2
-    ;[lo, hi] = [lo - pad, hi + pad]
+  // A range too thin beside its values to step through (0.3 to
+  // 0.30000000000000004, or nanosecond timestamps) is treated as flat.
+  if (hi - lo <= Math.max(Math.abs(lo), Math.abs(hi)) * FLAT_SHARE) {
+    const mid = lo + (hi - lo) / 2
+    const pad = mid === 0 ? 1 : Math.abs(mid) / 2
+    ;[lo, hi] = [mid - pad, mid + pad]
   }
   const target = Math.max(2, Math.round(Number.isFinite(count) ? count : 2))
   const power = 10 ** Math.floor(Math.log10((hi - lo) / (target - 1)))
@@ -61,7 +69,11 @@ export function niceTicks(lo: number, hi: number, count: number): Ticks {
     // On a tie the smaller step (more ticks) wins: it was tried first.
     if (miss < bestMiss) [best, bestMiss] = [{ step, first, last }, miss]
   }
-  if (!best) return { ticks: [lo, hi], step: hi - lo }
+  // Tick indices a double can't count through, or far more ticks than asked
+  // for: the ends alone. Never loop on numbers `i++` can't move.
+  if (!best || !Number.isSafeInteger(best.first) || !Number.isSafeInteger(best.last) || best.last - best.first > MAX_TICKS) {
+    return { ticks: [lo, hi], step: hi - lo }
+  }
   const { step, first, last } = best
   const decimals = decimalsOf(step)
   const ticks: number[] = []

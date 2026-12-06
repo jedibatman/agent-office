@@ -18,7 +18,7 @@ function reportSheet(): CSSStyleSheet {
 </script>
 
 <script setup lang="ts">
-import { h, onBeforeUnmount, onMounted, ref, render, watch } from 'vue'
+import { h, onBeforeUnmount, onMounted, ref, render, toRaw, watch } from 'vue'
 import ReportChart from './chart/ReportChart.vue'
 import { type ChartProblem, type ChartSpec, isChartProblem, readSpec, resolveSeries } from './chart/spec'
 import { chartSpecText, sanitizeReport } from './sanitize'
@@ -58,8 +58,10 @@ function chartState(state: unknown): string {
 /** Draws (or redraws in place) every chart from the current state. */
 function drawCharts(): void {
   drawnState = chartState(props.state)
+  // Plain data, not Vue's deep proxies: a chart reads every point.
+  const state = toRaw(props.state)
   charts.forEach(({ host: el, spec }, index) => {
-    const series = isChartProblem(spec) ? [] : resolveSeries(spec, props.state)
+    const series = isChartProblem(spec) ? [] : resolveSeries(spec, state)
     render(h(ReportChart, { spec, series, interactive: props.interactive, index }), el)
   })
 }
@@ -80,9 +82,11 @@ function fill(): void {
     if (text !== undefined) found.push({ host: el, spec: readSpec(text) })
   }
   root.replaceChildren(fragment)
-  // Only now, in the shadow root, does a host have the column's width to measure.
-  // Keep this order: on a refill from a watcher, render() runs each chart's
-  // onMounted (where it measures) straight away, inside drawCharts().
+  // Only now, in the shadow root, does a host have the column's width to
+  // measure. Keep this order: render() queues each chart's mounted hook
+  // (where it measures) rather than running it inline, and on a refill from
+  // the `html` watcher that queue can flush before fill() returns, so the
+  // hosts must already be in the root.
   charts = found
   drawCharts()
   emit('filled', root)

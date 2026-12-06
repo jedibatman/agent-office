@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Chart Blocks in Markdown Reports
-Publishing a report whose `format` is `markdown` SHALL check every fenced code block whose info string's first word is `chart`: its text SHALL be one JSON object matching the chart spec, with unknown fields refused. A failure SHALL be `InvalidData` with a path starting `body.charts[<i>]`, where `<i>` counts chart blocks in body order. HTML-format reports and other fenced blocks SHALL not be checked.
+Publishing a report whose `format` is `markdown` SHALL check every fenced code block whose info string's first word is `chart`: its text SHALL be one JSON object matching the chart spec, with unknown fields refused and each number read as the nearest double, as a browser reads it. A failure SHALL be `InvalidData` with a path starting `body.charts[<i>]`, where `<i>` counts chart blocks in body order. HTML-format reports and other fenced blocks SHALL not be checked.
 
 #### Scenario: Valid charts publish (`publishes_markdown_report_with_chart_blocks`)
 - **WHEN** a Markdown report holds a line chart block with two series, a bar chart block with categories and a scatter chart block with no series
@@ -15,8 +15,12 @@ Publishing a report whose `format` is `markdown` SHALL check every fenced code b
 - **WHEN** a Markdown report's only chart block holds text that is not a JSON object
 - **THEN** the publish fails with `InvalidData{path:"body.charts[0]"}`
 
+#### Scenario: Numbers read as the browser reads them (`chart_numbers_parse_like_the_browser`)
+- **WHEN** a line chart's `x` is `[0.5438068417439498, 0.5438068417439496957385246]`, or an axis has `min` 0.5438068417439497 and `max` 0.5438068417439496957385246
+- **THEN** the publish fails at `body.charts[0].series[0].x[1]`, or at `body.charts[0].x.min`
+
 #### Scenario: HTML reports and other blocks are not checked (`html_report_chart_markup_is_not_checked`)
-- **WHEN** an HTML report holds `<pre><code class="language-chart">not json</code></pre>`, and a Markdown report holds a fenced `json` block that is not valid JSON
+- **WHEN** an HTML report holds `<pre><code class="language-chart">not json</code></pre>` and a fenced `chart` block that is not JSON, and a Markdown report holds a fenced `json` block that is not valid JSON
 - **THEN** both publishes succeed
 
 ### Requirement: Chart Spec Fields
@@ -30,7 +34,7 @@ A chart spec SHALL hold `id` (1–64 of `[a-z0-9-]`, unique among the report's c
 A chart's `series` SHALL hold at most 8 series (3 for scatter), each `{name, x?, y}` with a name of 1–80 characters unique in the chart, `y` numbers or `null` with at most 50,000 points, and `x` the same length as `y`: numbers for line and scatter, strings of 1–80 characters for bar. A line's `x` SHALL never go down. A bar chart's series SHALL share one length and one `x`, with at most 100 categories.
 
 #### Scenario: Series rules checked (`rejects_chart_series_breaking_type_rules`)
-- **WHEN** a scatter block has 4 series, or a line block's `x` goes down, or a bar block's series differ in length, or a series' `x` is shorter than its `y`
+- **WHEN** a scatter block has 4 series, or a line block's `x` goes down, or a bar block's series differ in length, or a bar series' `x` is one number, or a series' `x` is shorter than its `y`
 - **THEN** each publish fails with `InvalidData` naming the offending path
 
 ### Requirement: Report Chart State
