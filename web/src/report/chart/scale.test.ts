@@ -24,6 +24,13 @@ describe('chart scales', () => {
   })
 
   it('nice_ticks_handle_edges', () => {
+    // Nanosecond timestamps: a small step's tick index passes 2^54, where i++ can't
+    // move; that step must be skipped, never looped through.
+    const ns = 1733500000000000000
+    const wide = niceTicks(ns, ns + 1800, 40)
+    expect(wide.ticks.every(Number.isFinite)).toBe(true)
+    expect(wide.ticks[0]).toBeLessThanOrEqual(ns)
+    expect(wide.ticks[wide.ticks.length - 1]).toBeGreaterThanOrEqual(ns + 1800)
     // About width / 96 on x: a wider plot gets more ticks.
     expect(niceTicks(0, 100, 10).ticks.length).toBeGreaterThan(niceTicks(0, 100, 3).ticks.length)
     // Negative ranges and zero, with no -0.
