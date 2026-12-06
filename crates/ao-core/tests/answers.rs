@@ -1914,15 +1914,28 @@ fn held_summary_lists_pages_with_held_answers() {
 fn answers_for_page_lists_every_status() {
     let h = Home::new();
     h.publish("p", PageType::Options, options_data());
-    let claimed = h.message("p", 1, false);
+    let hello = || json!({"text": "hello"});
+    let message = |client: &str, person: bool| {
+        h.submit_with("p", 1, AnswerKind::Message, client, hello(), None, person)
+            .unwrap()
+    };
+    let claimed = message("c-claimed", false);
     let taken = h
-        .submit("p", 1, AnswerKind::Answer, options_answer(), None)
+        .submit_with(
+            "p",
+            1,
+            AnswerKind::Answer,
+            "c-taken",
+            options_answer(),
+            None,
+            true,
+        )
         .unwrap();
-    let aside = h.message("p", 1, true);
+    let aside = message("c-aside", true);
     let claims = h.claim_tokens(SESSION_A, NOW);
     h.store.ack(&claims[1..2]).unwrap();
     h.store.set_aside(&[aside], "not needed", NOW + 7).unwrap();
-    let held = h.message("p", 1, true);
+    let held = message("c-held", true);
 
     let views = h.store.answers_for_page(&pid("p")).unwrap();
     let got: Vec<(AnswerId, AnswerStatus)> = views.iter().map(|v| (v.id, v.status)).collect();
@@ -1942,6 +1955,9 @@ fn answers_for_page_lists_every_status() {
     assert_eq!(views[2].set_aside_ms, Some(NOW + 7));
     assert_eq!(views[2].set_aside_reason.as_deref(), Some("not needed"));
     assert_eq!(views[3].anchor, None);
+    // Each view carries the client id it was submitted with.
+    let clients: Vec<&str> = views.iter().map(|v| v.client_id.as_str()).collect();
+    assert_eq!(clients, ["c-claimed", "c-taken", "c-aside", "c-held"]);
 
     // No claim token ever leaves the store in a view.
     let text = serde_json::to_string(&views).unwrap();

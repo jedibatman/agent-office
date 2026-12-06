@@ -897,8 +897,13 @@ fn api_page_includes_answers_without_tokens() {
     assert_eq!(statuses, ["taken", "claimed", "held"]);
     let listed: Vec<&str> = answers.iter().map(|a| a["id"].as_str().unwrap()).collect();
     assert_eq!(listed, ids);
+    let clients: Vec<&str> = answers
+        .iter()
+        .map(|a| a["client_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(clients, ["c1", "c2", "c3"]);
     for a in answers {
-        for key in ["token", "claim_token", "client_id"] {
+        for key in ["token", "claim_token"] {
             assert!(a.get(key).is_none(), "{key} in {a}");
         }
         assert_eq!(a["made_by_person"], true);
@@ -906,8 +911,9 @@ fn api_page_includes_answers_without_tokens() {
     let text = reply.text();
     assert!(!text.contains(&claim_token), "the claim token leaked");
     for client in ["\"c1\"", "\"c2\"", "\"c3\""] {
-        // Each answer's text is its client id, so it appears once, as data.
-        assert_eq!(text.matches(client).count(), 1, "{client}");
+        // Each answer's text is its client id, so it appears twice: once as
+        // data and once as `client_id`.
+        assert_eq!(text.matches(client).count(), 2, "{client}");
     }
 }
 

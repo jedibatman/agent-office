@@ -427,8 +427,8 @@ impl Store {
         Ok(summary)
     }
 
-    /// Every answer of the page in delivery order, in any status, without
-    /// claim tokens.
+    /// Every answer of the page in delivery order, in any status, with its
+    /// client id and without claim tokens.
     pub fn answers_for_page(&self, page: &PageId) -> Result<Vec<AnswerView>, Error> {
         let exists = self
             .conn
@@ -440,30 +440,44 @@ impl Store {
             return Err(Error::NotFound);
         }
         let mut stmt = self.conn.prepare(
-            "SELECT id, version, kind, data_json, anchor_json, made_ms, made_by_person, status,
-                    taken_ms, set_aside_ms, set_aside_reason
+            "SELECT id, client_id, version, kind, data_json, anchor_json, made_ms, made_by_person,
+                    status, taken_ms, set_aside_ms, set_aside_reason
                FROM answers WHERE page_id = ?1 ORDER BY seq",
         )?;
         let rows = stmt.query_map([page.as_str()], |r| {
             Ok((
                 r.get::<_, String>(0)?,
-                r.get::<_, u32>(1)?,
-                r.get::<_, String>(2)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, u32>(2)?,
                 r.get::<_, String>(3)?,
-                r.get::<_, Option<String>>(4)?,
-                r.get::<_, i64>(5)?,
-                r.get::<_, bool>(6)?,
-                r.get::<_, String>(7)?,
-                r.get::<_, Option<i64>>(8)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, i64>(6)?,
+                r.get::<_, bool>(7)?,
+                r.get::<_, String>(8)?,
                 r.get::<_, Option<i64>>(9)?,
-                r.get::<_, Option<String>>(10)?,
+                r.get::<_, Option<i64>>(10)?,
+                r.get::<_, Option<String>>(11)?,
             ))
         })?;
         rows.map(|row| {
-            let (id, version, kind, data, anchor, made_ms, person, status, taken, aside, reason) =
-                row?;
+            let (
+                id,
+                client_id,
+                version,
+                kind,
+                data,
+                anchor,
+                made_ms,
+                person,
+                status,
+                taken,
+                aside,
+                reason,
+            ) = row?;
             Ok(AnswerView {
                 id: answer_id(&id)?,
+                client_id,
                 page: page.clone(),
                 version,
                 kind: stored(&kind)?,

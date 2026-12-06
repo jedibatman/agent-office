@@ -2,9 +2,9 @@
 
 ## 1. Service: Client Ids in the Page Read (Tier T2)
 
-- [ ] 1.1 `crates/ao-core/src/model.rs`, `crates/ao-core/src/answers.rs`: `AnswerView` gains `client_id: String`; `answers_for_page` selects `client_id` and fills it (D1). Test: `crates/ao-core/tests/answers.rs` `answers_for_page_lists_every_status` submits its answers through `submit_with` with fixed client ids and asserts each view carries the one it was submitted with.
-- [ ] 1.2 `crates/agent-office/tests/browser_api.rs`: `api_page_includes_answers_without_tokens` asserts the listed client ids are `c1`, `c2`, `c3` in order and that no `token` or `claim_token` appears; its text check counts each client id twice (once as data, once as `client_id`). Existing `answer_then_take_prints_and_acks` (`crates/agent-office/tests/cli.rs`), `post_tool_use_delivers_held_as_context` (`crates/agent-office/tests/hooks.rs`) and `api_page_previews_has_no_answers_tokens_or_folders` pass unchanged.
-- [ ] 1.3 Group gate: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace` pass.
+- [x] 1.1 `crates/ao-core/src/model.rs`, `crates/ao-core/src/answers.rs`: `AnswerView` gains `client_id: String`; `answers_for_page` selects `client_id` and fills it (D1). Test: `crates/ao-core/tests/answers.rs` `answers_for_page_lists_every_status` submits its answers through `submit_with` with fixed client ids and asserts each view carries the one it was submitted with.
+- [x] 1.2 `crates/agent-office/tests/browser_api.rs`: `api_page_includes_answers_without_tokens` asserts the listed client ids are `c1`, `c2`, `c3` in order and that no `token` or `claim_token` appears; its text check counts each client id twice (once as data, once as `client_id`). Existing `answer_then_take_prints_and_acks` (`crates/agent-office/tests/cli.rs`), `post_tool_use_delivers_held_as_context` (`crates/agent-office/tests/hooks.rs`) and `api_page_previews_has_no_answers_tokens_or_folders` pass unchanged.
+- [x] 1.3 Group gate: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace` pass.
 
 ## 2. Browser: One Used-Up Rule (Tier T2)
 
