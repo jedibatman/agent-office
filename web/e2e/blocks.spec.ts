@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { type Page, expect, test } from '@playwright/test'
 import {
   SESSION,
@@ -198,7 +200,35 @@ test('block_page_draws_every_block_type', async ({ page }) => {
   expect(order).toEqual(['text', 'callout', 'table', 'choice', 'multi', 'toggle', 'group', 'number', 'date', 'group', 'field', 'rows', 'field'])
   expect(await body(page).locator('[style]').count()).toBe(0)
   await expect(page.getByRole('button', { name: 'Send choices' })).toBeVisible()
+
+  // The skill's worked example draws every block it holds, its group shown
+  // once its toggle is on.
+  const example = JSON.parse(
+    readFileSync(fileURLToPath(new URL('../../plugin/skills/agent-office/examples/blocks.data.json', import.meta.url)), 'utf8'),
+  ) as { blocks: ExampleBlock[] }
+  await publish(svc, 'ex-blocks', 'blocks', 'Benchmark Run', example)
+  await pair(page, svc, '/pages/ex-blocks')
+  await expect(page.getByRole('heading', { level: 1, name: 'Benchmark Run' })).toBeVisible()
+  await expect(page.getByRole('slider', { name: 'Samples per second' })).toHaveCount(0)
+  await page.getByRole('checkbox', { name: 'Record a CPU profile?' }).check()
+  await expect(page.getByRole('slider', { name: 'Samples per second' })).toHaveValue('500')
+  const drawn = await body(page).locator('.block').evaluateAll((els) => els.map((e) => e.getAttribute('data-type')))
+  expect(drawn).toEqual(readingOrder(example.blocks))
+  expect(new Set(drawn)).toEqual(
+    new Set(['text', 'callout', 'table', 'group', 'choice', 'multi', 'field', 'number', 'date', 'toggle', 'rows']),
+  )
+  expect(await body(page).locator('[style]').count()).toBe(0)
 })
+
+interface ExampleBlock {
+  type: string
+  blocks?: ExampleBlock[]
+}
+
+/** Block types in reading order, groups before what they hold. */
+function readingOrder(blocks: ExampleBlock[]): string[] {
+  return blocks.flatMap((b) => [b.type, ...readingOrder(b.blocks ?? [])])
+}
 
 const HOSTILE = '<img src=x onerror=alert(1)>'
 

@@ -91,6 +91,12 @@ The table holds still while the pointer or keyboard focus is on it, and the grid
 - **Message.** The button in a page's header brings the message box into view and puts focus in it.
 - **Try Again.** If a page can't be read, its error line has Try Again, which reads it again.
 
+### Page Types
+
+Agents publish eight types of page: options (pick per question), decisions (approve, reject or defer per change), plan (approve a plan with choices inside it), draft (approve text before it is posted), checks (steps filling in as they run), work (the shared Work Status board), report (a write-up you can comment on) and blocks.
+
+A block page mixes text, callouts, tables and folded groups with typed inputs: one or several picks, text fields, numbers (a box or a slider), dates, yes or no switches, and a pick per table row. A field can show only when an earlier answer calls for it; hidden fields are never sent. Inputs with a default start at it, and Submit names the first input that still needs an answer. The plugin's skill gives agents the block catalogue.
+
 ### Reports and Charts
 
 A report page shows an agent's write-up, in Markdown or HTML, and you can comment on any passage. A Markdown report can hold line, bar and scatter charts, which agents write as `chart` code blocks (the plugin's skill gives the format). An agent can keep a chart current during a run by patching its points into the page's live state: the chart redraws in place without a new version, and without moving your scroll, focus, selection or comment highlights. Each chart has a legend when it has two or more series, a hover read-out and Show Table, which lists every point. HTML reports don't draw charts.

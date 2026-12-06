@@ -74,9 +74,9 @@ Review tier: T2 (new drawing of agent data; accessibility; the page view's submi
 
 Review tier: T1 (docs and examples).
 
-- [ ] 8.1 Write the failing tests: in `crates/agent-office/tests/plugin_files.rs`, `skill_covers_block_pages` (as its scenario); in `crates/agent-office/tests/cli.rs`, `plugin_skill_block_example_publishes` (as its scenario). Run `cargo test -p agent-office --test plugin_files --test cli` and expect FAIL
-- [ ] 8.2 Edit `plugin/skills/agent-office/SKILL.md` per D9 and D11 (Block Pages section; `blocks` row in the type table; the blocks answer under How Answers Reach You; the item-id contract covers input, option and row ids); add `plugin/skills/agent-office/examples/blocks.data.json` (content, every input type, a group, a `showIf`); add the example to `block_page_draws_every_block_type`; add block pages to `README.md`'s page type list; in `docs/roadmap.md`, set the block pages row to "In progress on `feat/add-block-pages`". Run `cargo test --workspace` and `pnpm --dir web e2e --grep each_page_type` and expect PASS
-- [ ] 8.3 Commit "Teach agents to build block pages"
+- [x] 8.1 Write the failing tests: in `crates/agent-office/tests/plugin_files.rs`, `skill_covers_block_pages` (as its scenario); in `crates/agent-office/tests/cli.rs`, `plugin_skill_block_example_publishes` (as its scenario). Run `cargo test -p agent-office --test plugin_files --test cli` and expect FAIL
+- [x] 8.2 Edit `plugin/skills/agent-office/SKILL.md` per D9 and D11 (Block Pages section; `blocks` row in the type table; the blocks answer under How Answers Reach You; the item-id contract covers input, option and row ids); add `plugin/skills/agent-office/examples/blocks.data.json` (content, every input type, a group, a `showIf`); add the example to `block_page_draws_every_block_type`; add block pages to `README.md`'s page type list; in `docs/roadmap.md`, set the block pages row to "In progress on `feat/add-block-pages`". Run `cargo test --workspace` and `pnpm --dir web e2e --grep each_page_type` and expect PASS
+- [x] 8.3 Commit "Teach agents to build block pages"
 
 ## Acceptance
 

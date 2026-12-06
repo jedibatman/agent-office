@@ -248,6 +248,57 @@ fn skill_covers_charts() {
     assert_skill_says(&["2,000 points"]);
 }
 
+/// The skill's `## <heading>` section, up to the next `## ` heading.
+fn skill_section(heading: &str) -> String {
+    let text = skill();
+    let start = text
+        .find(&format!("\n## {heading}\n"))
+        .unwrap_or_else(|| panic!("the skill has a `## {heading}` heading"))
+        + 1;
+    let rest = &text[start..];
+    let end = rest[3..].find("\n## ").map_or(rest.len(), |i| i + 3);
+    rest[..end].to_owned()
+}
+
+#[test]
+fn skill_covers_block_pages() {
+    let section = skill_section("Block Pages");
+    assert!(
+        skill()
+            .lines()
+            .any(|l| l.starts_with("| blocks |") && l.contains("`--type blocks`")),
+        "the type table has a `blocks` row"
+    );
+    for block in [
+        "text", "callout", "table", "group", "choice", "multi", "field", "number", "date",
+        "toggle", "rows",
+    ] {
+        assert!(
+            section.contains(&format!("| `{block}` |")),
+            "Block Pages lists the `{block}` block"
+        );
+    }
+    for form in [
+        r#""equals":"#,
+        r#""in":"#,
+        r#""includes":"#,
+        r#""answered":"#,
+    ] {
+        assert!(
+            section.contains(form),
+            "Block Pages shows the `{form}` show-if form"
+        );
+    }
+    assert!(
+        skill_section("How Answers Reach You").contains(r#"`answer` on blocks: `{"values": {"#),
+        "How Answers Reach You gives the blocks answer"
+    );
+    assert!(
+        section.contains("outward write says so in its label"),
+        "Block Pages states the outward-write label rule"
+    );
+}
+
 #[test]
 fn skill_says_when_to_use_a_page() {
     assert_skill_says(&[
