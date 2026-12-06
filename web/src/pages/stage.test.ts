@@ -60,5 +60,7 @@ describe('staging block inputs', () => {
     expect(setInputOther(other, 'i:keep', 'Neither').other).toEqual({ 'i:keep': 'Neither' })
     expect(setInput(other, 'i:keep', 'b').other).toEqual({})
     expect(dropInput(picked, 'i:keep').inputs).toEqual({})
+    // Dropped, Other text goes too.
+    expect(dropInput(other, 'i:keep').other).toEqual({})
   })
 })

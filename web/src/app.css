@@ -2234,6 +2234,13 @@ fieldset:disabled .choice {
   margin: 0;
 }
 
+.rows-table .row-pick-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+}
+
 .rows-table .rows-note input {
   width: 100%;
 }
@@ -2305,6 +2312,21 @@ fieldset:disabled .choice {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--ao-spacing-sm);
+}
+
+/* Clear: a text button, link-like, for an optional input holding a value. */
+button.block-clear {
+  min-height: 24px;
+  padding: 0 var(--ao-spacing-xs);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ao-primary);
+}
+
+button.block-clear:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .block-label {
@@ -2454,10 +2476,13 @@ input[type='checkbox'].switch:indeterminate::before {
   min-width: 4rem;
 }
 
-/* Invalid: the edge turns `danger`, and the message line says what is wrong. */
-.block-input.invalid :is(input[type='text'], input[type='number'], input[type='date'], textarea),
+/* Invalid: the edge turns `danger`, and the message line says what is wrong.
+   In `rows` only the rows at fault turn: their choices and note box. The
+   slider has no edge of its own; its message carries it. */
+.block-input.invalid :is(input[type='text'], input[type='number'], input[type='date'], textarea):not(.rows-note input),
 .block-input.invalid .option,
-.block-input.invalid .choice {
+.block-input.invalid input[type='checkbox'].switch,
+.rows-table .row-invalid :is(.choice, .rows-note input) {
   border-color: var(--ao-danger);
 }
 

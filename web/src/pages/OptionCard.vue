@@ -19,12 +19,10 @@ const props = withDefaults(
     sentId?: string
     /** More ids describing the control, before the Submitted tag. */
     describedBy?: string
-    /** `aria-required` on the control. */
-    required?: boolean
     disabled?: boolean
     interactive?: boolean
   }>(),
-  { name: undefined, sent: false, sentId: undefined, describedBy: undefined, required: false, disabled: false, interactive: true },
+  { name: undefined, sent: false, sentId: undefined, describedBy: undefined, disabled: false, interactive: true },
 )
 const emit = defineEmits<{ pick: [id: string, on: boolean] }>()
 
@@ -58,7 +56,6 @@ function changed(e: Event): void {
           :checked="checked"
           :disabled="disabled || !interactive || undefined"
           :aria-describedby="describedBy()"
-          :aria-required="required ? 'true' : undefined"
           v-on="interactive ? { change: changed } : {}"
         />
         <span class="option-name">{{ option.name }}</span>

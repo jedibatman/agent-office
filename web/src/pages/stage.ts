@@ -68,9 +68,12 @@ export function clearInput(s: Staged, key: string): Staged {
   return setInput(s, key, null)
 }
 
-/** Takes a block input's staged value away: an input with no default reads as never touched. */
+/**
+ * Takes a block input's staged value and Other text away: an input with no
+ * default reads as never touched.
+ */
 export function dropInput(s: Staged, key: string): Staged {
-  return { ...s, inputs: without(s.inputs ?? {}, key) }
+  return { ...s, inputs: without(s.inputs ?? {}, key), other: without(s.other, key) }
 }
 
 /** Picks Other on a block choice, keeping any text already typed; its option goes. */
@@ -97,18 +100,32 @@ export function setMulti(s: Staged, key: string, listed: readonly string[], id: 
   return next.length === 0 ? dropInput(s, key) : setInput(s, key, next)
 }
 
-/** The row picks staged for a `rows` input, as a new object. */
-function rowPicks(s: Staged, key: string): Record<string, RowPick> {
+/**
+ * The row picks staged for a `rows` input, as entries. Row ids are the
+ * agent's own, so picks are never set by bracket assignment: a row named
+ * `__proto__` would set the object's prototype instead of a key.
+ */
+function rowPicks(s: Staged, key: string): [string, RowPick][] {
   const now = s.inputs?.[key]
-  return now !== null && typeof now === 'object' && !Array.isArray(now) ? { ...now } : {}
+  return now !== null && typeof now === 'object' && !Array.isArray(now) ? Object.entries(now) : []
 }
+
+/** `picks` with `row` set to `pick` in place (or added last), or taken out when `pick` is undefined, staged on `key`. */
+function withRow(s: Staged, key: string, picks: [string, RowPick][], row: string, pick: RowPick | undefined): Staged {
+  const at = picks.findIndex(([id]) => id === row)
+  const next = picks.filter(([id]) => id !== row)
+  if (pick !== undefined) next.splice(at === -1 ? next.length : at, 0, [row, pick])
+  // fromEntries defines own keys, so any row id is just a key.
+  return next.length === 0 ? dropInput(s, key) : setInput(s, key, Object.fromEntries(next))
+}
+
+const pickOf = (picks: [string, RowPick][], row: string) => picks.find(([id]) => id === row)?.[1]
 
 /** Picks `choice` for `row` of a `rows` input, keeping the row's note. */
 export function setRowChoice(s: Staged, key: string, row: string, choice: string): Staged {
   const picks = rowPicks(s, key)
-  const note = picks[row]?.note
-  picks[row] = note === undefined ? { choice } : { choice, note }
-  return setInput(s, key, picks)
+  const note = pickOf(picks, row)?.note
+  return withRow(s, key, picks, row, note === undefined ? { choice } : { choice, note })
 }
 
 /**
@@ -118,9 +135,12 @@ export function setRowChoice(s: Staged, key: string, row: string, choice: string
  */
 export function setRowNote(s: Staged, key: string, row: string, note: string): Staged {
   const picks = rowPicks(s, key)
-  const choice = picks[row]?.choice ?? ''
-  if (note.trim() !== '') picks[row] = { choice, note }
-  else if (choice !== '') picks[row] = { choice }
-  else delete picks[row]
-  return Object.keys(picks).length === 0 ? dropInput(s, key) : setInput(s, key, picks)
+  const choice = pickOf(picks, row)?.choice ?? ''
+  const pick = note.trim() !== '' ? { choice, note } : choice !== '' ? { choice } : undefined
+  return withRow(s, key, picks, row, pick)
+}
+
+/** Takes `row`'s pick and note away from a `rows` input; the value goes once no row is left. */
+export function clearRow(s: Staged, key: string, row: string): Staged {
+  return withRow(s, key, rowPicks(s, key), row, undefined)
 }

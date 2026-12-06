@@ -233,4 +233,117 @@ describe('BlocksPage', () => {
     // A folded group stays closed.
     expect(w.find('.block-group-head button').attributes('aria-expanded')).toBe('false')
   })
+
+  it('optional_inputs_clear_back_to_blank', async () => {
+    const data = {
+      blocks: [
+        { type: 'choice', id: 'c', label: 'Pick', optional: true, other: true, options: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }] },
+        { type: 'field', id: 'why', label: 'Why none?', showIf: { input: 'c', answered: false } },
+        { type: 'choice', id: 'must', label: 'Must', options: [{ id: 'a', name: 'A' }] },
+        { type: 'toggle', id: 't', label: 'Flag', optional: true },
+        { type: 'toggle', id: 'd', label: 'Defaulted', optional: true, default: true },
+        { type: 'rows', id: 'r', label: 'Runs', optional: true, columns: ['Run'], rows: [{ id: 'x', cells: ['X'] }, { id: 'y', cells: ['Y'] }], choices: ['Keep'], note: true },
+      ],
+    }
+    const last = (w: ReturnType<typeof draw>) => w.emitted<[Staged]>('stage')?.at(-1)?.[0]
+    const clear = (w: ReturnType<typeof draw>, name: string) => w.find(`button[aria-label="Clear ${name}"]`)
+    // Nothing staged: only the defaulted toggle holds a value, so only it can be cleared.
+    const w = draw(data)
+    expect(w.findAll('button.block-clear').map((b) => b.attributes('aria-label'))).toEqual(['Clear Defaulted'])
+    await clear(w, 'Defaulted').trigger('click')
+    expect(last(w)?.inputs).toEqual({ 'i:d': null })
+
+    // A pick hides the `answered: false` field; Clear takes it away and the field shows again.
+    await w.setProps({ staged: stagedOn(data, { 'i:c': 'a', 'i:must': 'a', 'i:t': false, 'i:r': { x: { choice: 'Keep' }, y: { choice: '', note: 'later' } } }) })
+    expect(w.text()).not.toContain('Why none?')
+    expect(clear(w, 'Must').exists()).toBe(false)
+    await clear(w, 'Pick').trigger('click')
+    const cleared = last(w)!
+    expect(Object.hasOwn(cleared.inputs ?? {}, 'i:c')).toBe(false)
+    await w.setProps({ staged: cleared })
+    expect(w.text()).toContain('Why none?')
+    await vi.waitFor(() => expect(document.activeElement).toBe(w.find('input[type="radio"]').element))
+
+    // Other picked clears too, its text with it.
+    await w.setProps({ staged: { ...cleared, other: { 'i:c': 'Neither' } } })
+    await clear(w, 'Pick').trigger('click')
+    expect(last(w)?.other).toEqual({})
+
+    // A toggle with no default goes back to unset.
+    await clear(w, 'Flag').trigger('click')
+    expect(Object.hasOwn(last(w)?.inputs ?? {}, 'i:t')).toBe(false)
+
+    // Each row clears on its own, a waiting note too.
+    await clear(w, 'Runs: Y').trigger('click')
+    expect(last(w)?.inputs?.['i:r']).toEqual({ x: { choice: 'Keep' } })
+    await clear(w, 'Runs: X').trigger('click')
+    expect(last(w)?.inputs?.['i:r']).toEqual({ y: { choice: '', note: 'later' } })
+  })
+
+  it('no_clear_on_a_still_or_closed_form', () => {
+    const data = { blocks: [{ type: 'toggle', id: 't', label: 'Flag', optional: true }] }
+    const staged = stagedOn(data, { 'i:t': true })
+    expect(draw(data, { staged, closed: true }).find('button.block-clear').exists()).toBe(false)
+    expect(draw(data, { staged, interactive: false }).find('button.block-clear').exists()).toBe(false)
+    expect(draw(data, { staged }).find('button.block-clear').exists()).toBe(true)
+  })
+
+  it('submit_problem_focuses_the_right_control', async () => {
+    Element.prototype.scrollIntoView = vi.fn()
+    const data = {
+      blocks: [
+        { type: 'choice', id: 'c', label: 'Pick', other: true, options: [{ id: 'a', name: 'A' }] },
+        { type: 'rows', id: 'r', label: 'Runs', columns: ['Run'], rows: [{ id: 'x', cells: ['X'] }, { id: 'y', cells: ['Y'] }, { id: 'z', cells: ['Z'] }], choices: ['Keep', 'Drop'], note: true },
+      ],
+    }
+    // Other picked with no text: its text box, not the first option.
+    const staged = { ...stagedOn(data, { 'i:r': { x: { choice: 'Keep' }, z: { choice: '', note: 'later' } } }), other: { 'i:c': '' } }
+    const w = draw(data, { staged })
+    await w.setProps({ problem: { input: 'c', seq: 1 } })
+    await vi.waitFor(() => expect(document.activeElement).toBe(w.find('textarea').element))
+    // Rows: the first choice of the first row with no pick.
+    const bodies = w.findAll('.rows-table tbody')
+    await w.setProps({ problem: { input: 'r', seq: 2 } })
+    await vi.waitFor(() => expect(document.activeElement).toBe(bodies[1]!.find('input[type="radio"]').element))
+    // Only the rows at fault are invalid and described by the message.
+    const groups = w.findAll('.rows-table [role="radiogroup"]')
+    const message = w.findAll('.block-message').at(-1)!
+    expect(message.text()).toBe('Pick for every row.')
+    expect(groups.map((g) => g.attributes('aria-invalid'))).toEqual(['false', 'true', 'true'])
+    expect(groups.map((g) => g.attributes('aria-describedby'))).toEqual([undefined, message.attributes('id'), message.attributes('id')])
+    expect(bodies.map((b) => b.classes('row-invalid'))).toEqual([false, true, true])
+    // A pending note alone (y picked): that row.
+    await w.setProps({ staged: { ...staged, inputs: { 'i:r': { x: { choice: 'Keep' }, y: { choice: 'Drop' }, z: { choice: '', note: 'later' } } } } })
+    await w.setProps({ problem: { input: 'r', seq: 3 } })
+    await vi.waitFor(() => expect(document.activeElement).toBe(bodies[2]!.find('input[type="radio"]').element))
+    expect(groups.map((g) => g.attributes('aria-invalid'))).toEqual(['false', 'false', 'true'])
+  })
+
+  it('group_count_describes_its_button', async () => {
+    const data = { blocks: [{ type: 'group', id: 'g', title: 'More', folded: true, blocks: [{ type: 'field', id: 'one', label: 'One' }] }] }
+    const w = draw(data)
+    const count = w.find('.group-count')
+    expect(count.text()).toBe('1 unanswered')
+    expect(w.find('.block-group-head button').attributes('aria-describedby')).toBe(count.attributes('id'))
+    await w.setProps({ staged: stagedOn(data, { 'i:one': 'Yes' }) })
+    expect(w.find('.block-group-head button').attributes('aria-describedby')).toBeUndefined()
+  })
+
+  it('required_multi_says_so_in_its_description', () => {
+    const options = [{ id: 'x', name: 'Ex' }, { id: 'y', name: 'Why' }, { id: 'z', name: 'Zed' }]
+    const data = {
+      blocks: [
+        { type: 'multi', id: 'a', label: 'A', max: 2, options },
+        { type: 'multi', id: 'b', label: 'B', options },
+        { type: 'multi', id: 'c', label: 'C', min: 2, options },
+        { type: 'multi', id: 'd', label: 'D', optional: true, options },
+      ],
+    }
+    const w = draw(data)
+    const described = w.findAll('fieldset').map((f) =>
+      (f.attributes('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id)?.textContent?.replace(/\s+/g, ' ').trim()),
+    )
+    expect(described).toEqual([['Pick up to 2. Required. Pick at least 1.'], ['Required. Pick at least 1.'], ['Pick at least 2. Required.'], [undefined]])
+    expect(w.findAll('input[type="checkbox"][aria-required]')).toHaveLength(0)
+  })
 })

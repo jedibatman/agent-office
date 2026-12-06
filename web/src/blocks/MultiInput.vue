@@ -7,7 +7,8 @@ import InputFrame from './InputFrame.vue'
 import { valueOf } from './context'
 import { useInput } from './useInput'
 
-// Several picks from option cards, each with a checkbox; a line says how many when limited.
+// Several picks from option cards, each with a checkbox; a line says how many when limited,
+// and for a required one a hidden line says so.
 const props = defineProps<{ input: MultiInput; path: string; mark?: 'new' | 'changed' }>()
 const { ctx, key, ids, message, sentValue, describedBy, aria } = useInput(props)
 
@@ -26,6 +27,17 @@ const hint = computed(() => {
   return max >= count ? `Pick at least ${min}.` : `Pick ${min} to ${max}.`
 })
 
+/**
+ * Said to assistive technology for a required multi, after the hint: the
+ * group itself can't carry `aria-required`, and each checkbox on its own
+ * isn't required. The hint states a `min` above one already.
+ */
+const required = computed(() => {
+  const { optional, min } = props.input
+  if (optional) return undefined
+  return min > 1 ? 'Required.' : 'Required. Pick at least 1.'
+})
+
 function toggle(id: string, on: boolean): void {
   const listed = props.input.options.map((o) => o.id)
   ctx.stage(setMulti(ctx.staged.value, key.value, listed, id, on))
@@ -35,12 +47,15 @@ function toggle(id: string, on: boolean): void {
 <template>
   <InputFrame :input="input" :mark="mark" :ids="ids" :message="message">
     <template #hint>
-      <p v-if="hint" :id="ids.hint" class="block-hint">{{ hint }}</p>
+      <p v-if="hint" :id="ids.hint" class="block-hint">
+        {{ hint }}<span v-if="required" class="sr-only">{{ ` ${required}` }}</span>
+      </p>
+      <span v-else-if="required" :id="ids.hint" class="sr-only">{{ required }}</span>
     </template>
     <fieldset
       class="choices"
       :aria-labelledby="ids.label"
-      :aria-describedby="describedBy(!!hint)"
+      :aria-describedby="describedBy(!!hint || !!required)"
       :aria-invalid="aria['aria-invalid']"
       :disabled="ctx.disabled.value"
     >
@@ -52,7 +67,6 @@ function toggle(id: string, on: boolean): void {
         :checked="picked.includes(o.id)"
         :sent="sent.includes(o.id)"
         :sent-id="ctx.id(path, `sent-${i}`)"
-        :required="!input.optional"
         :interactive="ctx.interactive"
         @pick="toggle"
       />

@@ -39,6 +39,7 @@ const unanswered = computed(() => {
           :class="{ open }"
           :aria-expanded="open ? 'true' : 'false'"
           :aria-controls="ctx.id(path, 'body')"
+          :aria-describedby="unanswered > 0 ? ctx.id(path, 'count') : undefined"
           :disabled="!ctx.interactive || undefined"
           v-on="ctx.interactive ? { click: () => ctx.toggle(itemKey, block.folded) } : {}"
         >
@@ -47,7 +48,7 @@ const unanswered = computed(() => {
         </button>
         <template v-else>{{ block.title }}</template>
       </component>
-      <span v-if="block.folded && unanswered > 0" class="group-count">{{ unanswered }} unanswered</span>
+      <span v-if="block.folded && unanswered > 0" :id="ctx.id(path, 'count')" class="group-count">{{ unanswered }} unanswered</span>
       <MarkTag :mark="mark" />
     </div>
     <div :id="ctx.id(path, 'body')" class="block-group-body" :hidden="!open">

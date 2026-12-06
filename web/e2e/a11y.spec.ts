@@ -627,8 +627,9 @@ test('block_inputs_are_labelled_and_described', async ({ browser }) => {
     await expect(pick).toHaveAccessibleDescription('Choose a run.')
     await expect(pick).toHaveAttribute('aria-required', 'true')
     const tags = page.getByRole('group', { name: 'Tags' })
-    await expect(tags).toHaveAccessibleDescription('Two at most. Pick up to 2.')
-    for (const box of await tags.getByRole('checkbox').all()) await expect(box).toHaveAttribute('aria-required', 'true')
+    // A group can't be required, nor is any one checkbox: the description says so.
+    await expect(tags).toHaveAccessibleDescription('Two at most. Pick up to 2. Required. Pick at least 1.')
+    for (const box of await tags.getByRole('checkbox').all()) await expect(box).not.toHaveAttribute('aria-required')
     const controls: [Locator, string, boolean][] = [
       [page.getByRole('textbox', { name: 'Name' }), 'Any name.', true],
       [page.getByRole('textbox', { name: 'Story' }), 'A few lines.', false],

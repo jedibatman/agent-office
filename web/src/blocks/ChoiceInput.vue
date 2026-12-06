@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import OptionCard from '../pages/OptionCard.vue'
 import type { ChoiceInput, QuestionOption } from '../pages/shapes'
-import { pickInputOther, setInput, setInputOther } from '../pages/stage'
+import { dropInput, pickInputOther, setInput, setInputOther } from '../pages/stage'
 import InputFrame from './InputFrame.vue'
 import { valueOf } from './context'
 import { useInput } from './useInput'
@@ -14,10 +14,17 @@ const { ctx, key, ids, message, sentValue, describedBy, aria, on } = useInput(pr
 const OTHER: QuestionOption = { id: '', name: 'Other', pros: [], cons: [], recommended: false }
 const otherPicked = computed(() => Object.hasOwn(ctx.work.value.other, props.input.id))
 const picked = computed(() => (otherPicked.value ? undefined : valueOf(ctx, props.input)))
+/** An optional choice holding a pick or Other can be cleared back to blank. */
+const clearable = computed(
+  () => ctx.interactive && !ctx.disabled.value && props.input.optional && (otherPicked.value || picked.value !== undefined),
+)
 const sentOther = computed(() => !!ctx.submitted.value && Object.hasOwn(ctx.submitted.value.other, key.value))
 
 function choose(id: string): void {
   ctx.stage(setInput(ctx.staged.value, key.value, id))
+}
+function clear(): void {
+  ctx.stage(dropInput(ctx.staged.value, key.value))
 }
 function chooseOther(): void {
   ctx.stage(pickInputOther(ctx.staged.value, key.value))
@@ -28,7 +35,7 @@ function typeOther(e: Event): void {
 </script>
 
 <template>
-  <InputFrame :input="input" :mark="mark" :ids="ids" :message="message">
+  <InputFrame :input="input" :mark="mark" :ids="ids" :message="message" :clearable="clearable" @clear="clear">
     <fieldset
       class="choices"
       role="radiogroup"

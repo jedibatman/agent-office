@@ -12,7 +12,8 @@ import { MAX_FIELD_CHARS } from './constants'
 import { BLOCKS, type BlocksContext, numberText } from './context'
 import { ROOT, blockKey } from './items'
 import { isBlank, visibleInputs } from './showIf'
-import { blockWork, checkValue, unanswered } from './validate'
+import { blockWork, checkValue, rowsAtFault, unanswered } from './validate'
+import { blockInputs } from './values'
 
 // A blocks page's body (design D6): its blocks in order, each through its
 // own component, shown as the staged values (defaults applied) say; then
@@ -100,17 +101,36 @@ function pathTo(
   return undefined
 }
 
+/**
+ * The control to focus for a problem with `input`, inside its block `el`:
+ * Other's text box when Other is picked, the first choice of the first row
+ * at fault for `rows`, else the first control there.
+ */
+function problemControl(el: HTMLElement, input: BlockInput): HTMLElement | null {
+  const first = (within: ParentNode) => within.querySelector<HTMLElement>('input:not(:disabled), textarea:not(:disabled)')
+  if (Object.hasOwn(work.value.other, input.id)) return el.querySelector<HTMLElement>('textarea:not(:disabled)') ?? first(el)
+  if (input.type === 'rows') {
+    const values = work.value.values
+    const atFault = rowsAtFault(input, Object.hasOwn(values, input.id) ? values[input.id] : undefined)
+    const r = input.rows.findIndex((row) => atFault.has(row.id))
+    const body = el.querySelectorAll('.rows-table tbody')[r]
+    if (body) return body.querySelector<HTMLElement>('input[type="radio"]:not(:disabled)') ?? first(el)
+  }
+  return first(el)
+}
+
 /** Opens the groups around input `id`, scrolls it into view (smoothly unless motion is reduced) and focuses its control. */
 async function reveal(id: string): Promise<void> {
   const at = pathTo(data.value.blocks, id)
-  if (!at) return
+  const input = blockInputs(data.value.blocks).find((i) => i.id === id)
+  if (!at || !input) return
   for (const group of at.groups) opened.set(group, true)
   await nextTick()
   const el = document.getElementById(ctx.id(at.path))
   if (!el) return
   const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? true
   el.scrollIntoView({ block: 'center', behavior: still ? 'auto' : 'smooth' })
-  el.querySelector<HTMLElement>('input:not(:disabled), textarea:not(:disabled)')?.focus({ preventScroll: true })
+  problemControl(el, input)?.focus({ preventScroll: true })
 }
 
 watch(

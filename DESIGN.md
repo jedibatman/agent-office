@@ -646,6 +646,7 @@ The top bar is `bar` with `on-bar` text in both modes. It holds the app mark, th
 - **Primary:** `primary` fill, `on-primary` text, `md` radius. One per view, for the action the view is for.
 - **Secondary:** `surface` fill, `ink` text, a 1 px `control` edge.
 - **Danger:** `danger` fill, `on-danger` text. Only the confirming button of a destructive step (Delete, Stop), never the button that opens the step.
+- **Text:** no edge or fill, `primary` text like a link, underlined under the pointer, at least 24 px tall. For a small step beside a control, such as Clear on a block input.
 - **Icon button:** 32 px square, `sm` radius, `control` edge, a 16 px icon, an accessible name and a tooltip.
 - **Unavailable:** a button that must keep focus when it stops working (Change Answer) is marked `aria-disabled="true"`, never `disabled`, with an `aria-describedby` reason, and ignores clicks. It looks like a disabled button: 50% opacity, a plain cursor and no hover fill.
 
@@ -664,19 +665,20 @@ A blocks page draws its blocks in order, each input from the existing `input`, b
 Every input has a visible label in `row-title`, its `help` under it in `muted` `body-sm`, then the control, then one message line. States:
 
 - **Required** is the default and is not marked on screen; the control carries `aria-required="true"`. An optional input says "Optional" after its label in `muted`.
-- **Invalid:** a value out of bounds, or a required input still unanswered when Submit is pressed. The control's edge turns `danger`, it carries `aria-invalid="true"`, and the message line shows a 16 px `CircleAlert` and the problem in `danger` `body-sm`, tied to the control by `aria-describedby`. The colour is never the only sign: the message says what is wrong. It clears as soon as the value is fixed.
+- **Invalid:** a value out of bounds, or a required input still unanswered when Submit is pressed. The control carries `aria-invalid="true"`, and the message line shows a 16 px `CircleAlert` and the problem in `danger` `body-sm`, tied to the control by `aria-describedby`. The edge turns `danger` on text, number and date boxes, text areas, option cards and the toggle's switch track. In `rows` only the rows at fault (no pick on a required input, a note waiting for its pick, a pick refused) turn: their choices and note box take the edge, and only their radio groups carry `aria-invalid` and the message. The slider has no edge of its own, so its message carries it. The colour is never the only sign: the message says what is wrong. It clears as soon as the value is fixed.
+- **Clear:** an optional `choice` or `toggle` holding a value shows a Clear text button after its label, and an optional `rows` input one after each row holding a pick or a note. It takes the value (and Other text, or the row's pick and note) away, so the input is blank again, and moves focus to the control. Not shown in a preview or on a form you can't change.
 - **Preview:** the same controls, disabled and inert, as card previews are.
 
 The controls, by block type:
 
 - **`choice`:** the options page's option cards, one pick, with Recommended marks as there. With `other`, a last card holds a text field.
-- **`multi`:** the same cards, each with a checkbox. When `min` or `max` limits the picks, a `muted` line under the label says how many.
-- **`field`:** an `input`; `multiline` makes it a text area at least four lines tall that grows downwards.
+- **`multi`:** the same cards, each with a checkbox. When `min` or `max` limits the picks, a `muted` line under the label says how many. The group can't carry `aria-required` and no single checkbox is required, so a required `multi` says so in its description instead, in visually hidden text after that line.
+- **`field`:** an `input`; `multiline` makes it a text area four lines tall with a resize handle. It doesn't grow on its own.
 - **`number`:** a box 10 rem wide with tabular figures and its `unit` after it in `muted`. As a slider, the browser's own range control tinted `primary` (`accent-color`), which fills the part up to the thumb without a per-value style; the value and unit sit beside it in `ink`, `min` and `max` at the ends in `muted` `body-sm`.
 - **`date`:** the browser's date box in `input` style, 12 rem wide.
 - **`toggle`:** a checkbox drawn as a switch, a 36 × 20 px `full` track. Off: `surface` with a `control` edge and knob. On: `primary` with an `on-primary` knob. A toggle with no default starts unset, required or not: the checkbox's `indeterminate` property (read out as mixed; never `aria-checked` on the input, no `switch` role, no `required` attribute, which would refuse No), drawn as a `stripe` track with a `control` edge and the knob centred. The word beside it, Yes, No or Not set, says which; it is hidden from assistive technology, which reads the state.
-- **`rows`:** a table with the list's stripes and dividers; each row ends in its `choices` as a segmented group of radio buttons (`control` edges, the picked one `primary` with `on-primary` text) and, with `note`, a text field under the row. Below 40 rem of width a row stacks: its cells, then its choices.
-- **A folded `group`:** a disclosure button with the title in `title-sm` and a 16 px `ChevronRight` that turns down when open, `aria-expanded` set. Folded with unanswered required inputs inside, its header says how many in `muted`.
+- **`rows`:** a table with the list's stripes and dividers; each row ends in its `choices` as a group of radio buttons drawn as the existing choice pills (a `line` edge, the picked one ringed in `primary`, as a draft's verdicts are) and, with `note`, a text field under the row. Below 40 rem of width a row stacks: its cells, then its choices.
+- **A folded `group`:** a disclosure button with the title in `title-sm` and a 16 px `ChevronRight` that turns down when open, `aria-expanded` set. Folded with unanswered required inputs inside, its header says how many in `muted`, and that count describes the button.
 
 ### Callouts
 

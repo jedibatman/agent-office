@@ -665,7 +665,7 @@ const BLOCKS = (label: string) => ({
   blocks: [
     { type: 'table', caption: `${label} table`, columns: ['Run', 'Loss'], rows: [['a', 1.1]] },
     { type: 'field', id: 'name', label: `${label} name` },
-    { type: 'toggle', id: 'on', label: `${label} on?`, default: false },
+    { type: 'toggle', id: 'on', label: `${label} on?`, default: true },
   ],
 })
 
@@ -676,7 +676,7 @@ test('block_preview_draws_inert', async ({ page }) => {
   await pair(page, svc, '/pages/first')
   const name = page.getByRole('main').getByRole('textbox', { name: 'First name' })
   await name.fill('Staged here')
-  await page.getByRole('main').getByRole('checkbox', { name: 'First on?' }).check()
+  await page.getByRole('main').getByRole('checkbox', { name: 'First on?' }).uncheck()
 
   await page.keyboard.press('Control+K')
   await page.keyboard.type('Second')
@@ -688,7 +688,7 @@ test('block_preview_draws_inert', async ({ page }) => {
   await expect(f).toHaveAttribute('inert', '')
   // Its controls are disabled and take no focus; defaults show.
   await expect(f.locator('input[type="text"]')).toBeDisabled()
-  await expect(f.locator('input[type="checkbox"]')).not.toBeChecked()
+  await expect(f.locator('input[type="checkbox"]')).toBeChecked()
   const focusable = await f.evaluate((el) =>
     [...el.querySelectorAll<HTMLElement>('*')].filter((e) => {
       e.focus()
@@ -707,8 +707,8 @@ test('block_preview_draws_inert', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(finder(page)).toHaveCount(0)
   await expect(name).toHaveValue('Staged here')
-  await expect(page.getByRole('main').getByRole('checkbox', { name: 'First on?' })).toBeChecked()
+  await expect(page.getByRole('main').getByRole('checkbox', { name: 'First on?' })).not.toBeChecked()
   const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('ao:staged:first') ?? '{}').inputs)
-  expect(kept).toEqual({ 'i:name': 'Staged here', 'i:on': true })
+  expect(kept).toEqual({ 'i:name': 'Staged here', 'i:on': false })
   expect(await problems()).toEqual([])
 })

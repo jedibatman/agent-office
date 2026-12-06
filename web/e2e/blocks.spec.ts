@@ -285,6 +285,35 @@ test('show_if_reveals_and_hides_inputs', async ({ page }) => {
   await expect(slider).toHaveCount(0)
 })
 
+test('clearing_an_optional_choice_reveals_answered_false', async ({ page }) => {
+  await publish(svc, 'clear', 'blocks', 'Clear', {
+    blocks: [
+      { type: 'choice', id: 'plan', label: 'Which plan?', optional: true, options: [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }] },
+      { type: 'field', id: 'why', label: 'Why none?', optional: true, showIf: { input: 'plan', answered: false } },
+    ],
+  })
+  await pair(page, svc, '/pages/clear')
+  const why = page.getByRole('textbox', { name: 'Why none?' })
+  const clear = page.getByRole('button', { name: 'Clear Which plan?' })
+  await expect(why).toBeVisible()
+  await expect(clear).toHaveCount(0)
+  await page.getByRole('radio', { name: /Alpha/ }).check()
+  await expect(why).toHaveCount(0)
+  await clear.click()
+  // Blank again: the field shows, Clear goes, and focus is on the first option.
+  await expect(why).toBeVisible()
+  await expect(clear).toHaveCount(0)
+  await expect(page.getByRole('radio', { name: /Alpha/ })).not.toBeChecked()
+  await expect(page.getByRole('radio', { name: /Alpha/ })).toBeFocused()
+  // Nothing is staged any more (an empty record may not be kept at all).
+  const kept = JSON.parse((await staged(page, 'clear')) ?? 'null') as { inputs?: unknown } | null
+  expect(kept?.inputs ?? {}).toEqual({})
+  await why.fill('Neither fits')
+  await submit(page).click()
+  await expect(saved(page)).toBeVisible()
+  expect((await take())[0]?.data).toEqual({ values: { why: 'Neither fits' } })
+})
+
 test('answers_block_page_end_to_end', async ({ page }) => {
   await publish(svc, 'every', 'blocks', 'Every Input', EVERY_INPUT)
   await pair(page, svc, '/pages/every')

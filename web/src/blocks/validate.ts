@@ -61,28 +61,42 @@ function checkDate(input: DateInput, v: unknown): string | undefined {
 /** A row note as sent: trimmed, or undefined when blank. */
 const rowNote = (note: unknown) => (typeof note === 'string' && note.trim() !== '' ? note.trim() : undefined)
 
+/** What is wrong with `row`'s pick in rows value `v`, if anything. */
+function checkRow(input: RowsInput, row: string, v: Record<string, unknown>): string | undefined {
+  if (!Object.hasOwn(v, row)) return input.optional ? undefined : 'Pick for every row.'
+  const pick = v[row]
+  // A note waiting for its row's pick: unfinished, like a missing row, but never sent.
+  if (isObject(pick) && pick.choice === '') return 'Pick for each row you noted.'
+  const fieldsOk = isObject(pick) && Object.keys(pick).every((k) => k === 'choice' || k === 'note')
+  if (!fieldsOk || typeof pick.choice !== 'string' || !input.choices.includes(pick.choice)) {
+    return 'Pick one of the listed choices for each row.'
+  }
+  if (pick.note !== undefined && pick.note !== null && typeof pick.note !== 'string') return 'Write each row note as text.'
+  const note = rowNote(pick.note)
+  if (note === undefined) return undefined
+  if (!input.note) return 'This takes no row notes.'
+  if (codePoints(note) > MAX_FIELD_CHARS) return `Keep each row note to ${thousands(MAX_FIELD_CHARS)} characters.`
+  return undefined
+}
+
 function checkRows(input: RowsInput, v: unknown): string | undefined {
   if (!isObject(v)) return 'Pick for each row.'
   if (Object.keys(v).some((row) => !input.rows.some((r) => r.id === row))) return 'Pick only for the rows listed.'
   for (const row of input.rows) {
-    if (!Object.hasOwn(v, row.id)) {
-      if (input.optional) continue
-      return 'Pick for every row.'
-    }
-    const pick = v[row.id]
-    // A note waiting for its row's pick: unfinished, like a missing row, but never sent.
-    if (isObject(pick) && pick.choice === '') return 'Pick for each row you noted.'
-    const fieldsOk = isObject(pick) && Object.keys(pick).every((k) => k === 'choice' || k === 'note')
-    if (!fieldsOk || typeof pick.choice !== 'string' || !input.choices.includes(pick.choice)) {
-      return 'Pick one of the listed choices for each row.'
-    }
-    if (pick.note !== undefined && pick.note !== null && typeof pick.note !== 'string') return 'Write each row note as text.'
-    const note = rowNote(pick.note)
-    if (note === undefined) continue
-    if (!input.note) return 'This takes no row notes.'
-    if (codePoints(note) > MAX_FIELD_CHARS) return `Keep each row note to ${thousands(MAX_FIELD_CHARS)} characters.`
+    const message = checkRow(input, row.id, v)
+    if (message !== undefined) return message
   }
   return undefined
+}
+
+/**
+ * The ids of the rows of `input` at fault in `value`: a required row with
+ * no pick, a note waiting for its pick, or a pick the input refuses. A blank
+ * value leaves every row of a required input unpicked.
+ */
+export function rowsAtFault(input: RowsInput, value: BlockValue | undefined): Set<string> {
+  const v = isObject(value) ? value : {}
+  return new Set(input.rows.filter((r) => checkRow(input, r.id, v) !== undefined).map((r) => r.id))
 }
 
 /**
