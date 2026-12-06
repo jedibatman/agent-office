@@ -42,6 +42,8 @@ Asked on the options page `charts-where`, four rounds:
 
 The plan page asks Q1–Q3 before implementation (D4, D6, D5).
 
+**Plan approval (12/6/2026).** The owner approved the plan on `add-report-charts-plan` (version v1) with every recommended pick: Q1 keep chart state on a new version (D4), Q2 legend and line-end labels (D6), Q3 the table lists every point (D5). Approval covers implementing the change and archiving it on the branch once review is clean. The owner's note: "these sorts of decisions are what ultimately constrain the agent.. we should be striving for enabling them to use the tool by giving them more open ended capabilities to customize the experience.. I approve for now, but my intuition tells me this will likely not be good enough over time." This change stays as approved; more open-ended, agent-customisable pages are a direction for later changes, recorded in the roadmap row (group 6).
+
 ### D2. Chart Blocks
 
 - **Syntax.** In a report whose `format` is `markdown`, a fenced code block (backticks or tildes) whose info string's first word is exactly `chart` holds one JSON object, the chart spec. "First word" is the info string up to its first space, as pulldown-cmark's HTML renderer splits it for the `language-` class (so `chart x` is a chart block and `chart\tx` is not, on both sides). Any other fenced block is untouched. Indented code blocks never hold charts.

@@ -12,7 +12,7 @@ Review tier: T0 (no behaviour).
 
 - [ ] 0.1 Fetch and confirm `feat/add-report-charts` is on current `origin/main`; if `main` moved, merge it with one merge commit. Re-run the overlap check in `design.md` (Overlap): `keep-submitted-answers` and `add-self-update` may have landed; merge, don't overwrite their `DESIGN.md`, `README.md`, `docs/roadmap.md` or `browser-ui` text
 - [ ] 0.2 Run the Acceptance Commands; record any failure that also fails on `origin/main` as pre-existing in `design.md` under a Baseline heading
-- [ ] 0.3 Confirm the plan page's answers to Q1–Q3 are recorded in `design.md` D1. If any answer differs from the recommendation, update D4, D5 or D6, the spec deltas and the named tests first, and re-run `openspec validate add-report-charts --strict`
+- [x] 0.3 Confirm the plan page's answers to Q1–Q3 are recorded in `design.md` D1. If any answer differs from the recommendation, update D4, D5 or D6, the spec deltas and the named tests first, and re-run `openspec validate add-report-charts --strict`
 
 ## 1. Service Checks
 
@@ -59,7 +59,7 @@ Review tier: T3 (the sanitiser; comment offsets; live redraw against the hard ru
 Review tier: T1 (docs and examples).
 
 - [ ] 6.1 Write the failing tests: in `crates/agent-office/tests/plugin_files.rs`, `skill_covers_charts` and `skill_has_page_examples` extended to `report.data.json` and `report.state.json`; in `crates/agent-office/tests/cli.rs`, `plugin_skill_examples_publish` extended to publish the report example with its state and read the state back. Run `cargo test -p agent-office --test plugin_files --test cli` and expect FAIL
-- [ ] 6.2 Edit `plugin/skills/agent-office/SKILL.md` per D9 (Charts in Reports section; the report row and the Page Patterns list mention charts; Update Live State lists `charts` for reports); add `plugin/skills/agent-office/examples/report.data.json` and `report.state.json`; update `README.md`'s report notes; in `docs/roadmap.md` add the Report charts row (linking this change, "In progress on `feat/add-report-charts`") and a Report diagrams (Mermaid) row, "Planned: follow-up change starting with a spike under the real CSP". Run `cargo test --workspace` and expect PASS
+- [ ] 6.2 Edit `plugin/skills/agent-office/SKILL.md` per D9 (Charts in Reports section; the report row and the Page Patterns list mention charts; Update Live State lists `charts` for reports); add `plugin/skills/agent-office/examples/report.data.json` and `report.state.json`; update `README.md`'s report notes; in `docs/roadmap.md` add the Report charts row (linking this change, "In progress on `feat/add-report-charts`") and a Report diagrams (Mermaid) row, "Planned: follow-up change starting with a spike under the real CSP", and note under the table the owner's direction from plan approval (12/6/2026): give agents more open-ended ways to customise pages. Run `cargo test --workspace` and expect PASS
 - [ ] 6.3 Commit "Teach agents to chart in reports"
 
 ## Acceptance
