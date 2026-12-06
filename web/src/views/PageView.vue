@@ -664,8 +664,11 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   const p = page.value
   const d = data.value
   if (p && d && stagedFor.value === pageId) {
-    staged.value = fresh(d, p.version, p.title, p.created_ms)
-    changing.value = false
+    // Unless you have since pressed Change Answer (the page listed it before this reply).
+    if (staged.value.sending === clientId || !hasChoices(staged.value)) {
+      staged.value = fresh(d, p.version, p.title, p.created_ms)
+      changing.value = false
+    }
     // Your answer stays on the form until the page read that lists it.
     const answer: Answered = {
       id: reply.id,

@@ -540,6 +540,35 @@ describe('kept staged work', () => {
     expect(loadStaged('p1', 0)?.notes).toEqual({ page: 'Next' })
     view.unmount()
   })
+
+  it('late_reply_keeps_change_answer', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    const choices = () => view.get('fieldset.choices').element as HTMLFieldSetElement
+    const change = () => view.get('button.change-answer')
+    await view.get('input[type=radio]').setValue(true)
+    await flushPromises()
+    let reply: (value: unknown) => void = () => {}
+    request.mockReturnValueOnce(new Promise((done) => (reply = done)))
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    // The page read lists the answer before its reply arrives, and you press Change Answer.
+    page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } })] }
+    await flushPromises()
+    expect(change().attributes('aria-disabled')).toBeUndefined()
+    await change().trigger('click')
+    await flushPromises()
+    expect(change().attributes('aria-disabled')).toBe('true')
+    reply({ id: 'a1' })
+    await flushPromises()
+    // The reply doesn't lock the form again: you are still changing your answer.
+    expect(change().attributes('aria-disabled')).toBe('true')
+    expect(choices().disabled).toBe(false)
+    expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
+    view.unmount()
+  })
 })
 
 describe('pre-fill', () => {
