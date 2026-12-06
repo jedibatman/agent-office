@@ -332,6 +332,24 @@ describe('ReportChart', () => {
     expect(readout().attributes('hidden')).toBeUndefined()
   })
 
+  it('hover_marks_stay_inside_the_plot', async () => {
+    // Data runs past an explicit x.max; the pointer in the right margin picks a point that isn't drawn.
+    const xs = Array.from({ length: 101 }, (_, i) => i)
+    const line = draw({
+      spec: chart('line', [{ name: 'a', x: xs, y: xs }], { x: { scale: 'linear', max: 50 } }),
+    })
+    await line.find('svg').trigger('pointermove', moved(635, 100))
+    expect(line.find('.ao-chart-guide').exists()).toBe(false)
+    await line.find('svg').trigger('pointermove', moved(200, 100))
+    expect(line.find('.ao-chart-guide').exists()).toBe(true)
+
+    const scatter = draw({
+      spec: chart('scatter', [{ name: 'a', x: xs, y: xs }], { x: { scale: 'linear', max: 50 } }),
+    })
+    await scatter.find('svg').trigger('pointermove', moved(635, 120))
+    expect(scatter.find('.ao-chart-hover-ring').exists()).toBe(false)
+  })
+
   it('chart_ids_follow_index', () => {
     const first = draw({ spec: twoLines(), index: 0 })
     const second = draw({ spec: twoLines(), index: 1 })

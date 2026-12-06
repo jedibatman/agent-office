@@ -705,7 +705,7 @@ A report's Markdown can hold line, bar and scatter charts. A chart is drawn as S
 - **End labels:** a line chart with one to four series also names each line at its last point, pushed apart so labels never overlap. Longer names end in an ellipsis; the legend has them whole.
 - **Hover:** over a line or bar chart the pointer snaps to the nearest x (or category), draws a thin `control` guide, and shows a small box with the x value and each series' swatch, name and value. In a scatter chart the nearest point is ringed and the box names its series, x and y. The box appears only on a real pointer move and goes when the pointer leaves. It is not read aloud; the table is.
 - **Show Table:** a button under the plot opens a table of every point, one row per x and one column per series, in a box about 20 rem tall that scrolls. It reads "Hide Table" while open. Previews have neither hover nor the button.
-- **Waiting:** a chart with no data yet shows "Waiting for data" in a box the height of a plot, so data arriving moves nothing below it.
+- **Waiting:** a chart with no data yet shows "Waiting for data" in a box the height of a plot, so data arriving moves nothing below it, except the legend row that appears with two or more series.
 - **Can't be drawn:** a chart that breaks a rule shows "This chart can't be drawn:" and the reason, in the same box.
 - **Notes:** one line under the plot, always there and empty when there is nothing to say. It says when scatter series beyond the third aren't drawn, and how many points at or below zero a log axis left out.
 - **Motion:** none. A chart that gets new data redraws at once.

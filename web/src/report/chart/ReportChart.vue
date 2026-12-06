@@ -75,6 +75,8 @@ watch(plot, (now) => {
 
 const markClip = computed(() => (plot.value ? clipBox(plot.value, MARK_CLIP_PAD) : null))
 const pointClip = computed(() => (plot.value ? clipBox(plot.value, POINT_CLIP_PAD) : null))
+/** Whether `v` lies in `start..start + size`: the guide and ring never draw past their marks' clip. */
+const inside = (v: number, start: number, size: number) => v >= start && v <= start + size
 
 function onMove(e: PointerEvent): void {
   if (!realMove(e) || !svg.value || !figure.value) return
@@ -242,7 +244,7 @@ onBeforeUnmount(() => {
           </template>
         </svg>
         <line
-          v-if="hover?.guide !== undefined"
+          v-if="hover?.guide !== undefined && markClip && inside(hover.guide, markClip.x, markClip.width)"
           class="ao-chart-guide"
           :x1="hover.guide"
           :x2="hover.guide"
@@ -251,7 +253,12 @@ onBeforeUnmount(() => {
           stroke-width="1"
         />
         <circle
-          v-if="hover?.ring"
+          v-if="
+            hover?.ring &&
+            pointClip &&
+            inside(hover.ring.x, pointClip.x, pointClip.width) &&
+            inside(hover.ring.y, pointClip.y, pointClip.height)
+          "
           class="ao-chart-hover-ring"
           :cx="hover.ring.x"
           :cy="hover.ring.y"
