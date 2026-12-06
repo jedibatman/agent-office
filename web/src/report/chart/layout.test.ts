@@ -69,4 +69,18 @@ describe('layoutChart', () => {
     const ns = lay(chart('scatter', [{ name: 'a', x: [1733500000000000000, 1733500000000000256], y: [1, 2] }]))
     expect(ns.xTicks.length).toBeGreaterThanOrEqual(1)
   })
+  it('timestamp_ranges_keep_distinct_positions', () => {
+    // 11 nanosecond (then microsecond) timestamps 100 µs apart: a 1 ms window, drawn across the plot.
+    for (const [base, apart] of [
+      [1733500000000000000, 100_000],
+      [1733500000000000, 100],
+    ] as const) {
+      const x = Array.from({ length: 11 }, (_, k) => base + k * apart)
+      const p = lay(chart('scatter', [{ name: 'a', x, y: x.map((_, k) => k) }]))
+      const xs = [...p.points[0]!.d.matchAll(/M(-?[\d.]+) /g)].map((m) => Number(m[1]))
+      expect(new Set(xs).size).toBe(11)
+      expect(xs[10]! - xs[0]!).toBeGreaterThan((p.right - p.left) / 2)
+      expect(p.xTicks.length).toBeGreaterThanOrEqual(2)
+    }
+  })
 })

@@ -131,4 +131,12 @@ describe('thinning long lines', () => {
     // Nothing else off the plot is kept.
     expect(kept.filter((i) => !onPlot(i)).sort((a, b) => a - b)).toEqual([0, lastBefore, firstAfter, n - 1])
   })
+  it('thin_line_keeps_a_segment_crossing_the_plot', () => {
+    // Explicit bounds between two samples: the plot shows only the segment from 5,000 to 5,001.
+    const n = 10_000
+    const xs = Array.from({ length: n }, (_, i) => i)
+    const ys = noisy(n)
+    const kept = thinLine(xs, ys, 100, (x) => ((x - 5_000.2) / 0.2) * 100)
+    expect(kept).toEqual([0, 5_000, 5_001, n - 1])
+  })
 })

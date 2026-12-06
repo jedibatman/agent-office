@@ -14,8 +14,9 @@ import { THIN_FACTOR } from './constants'
  * breaks there, and a gap is never a column's extreme. `toPixel` gives a
  * point's position across the plot, from 0 to `pixelsWide`. A point it can't
  * place (`NaN`) or places past the plot (an explicit bound) never takes a
- * column's slot; one past the plot is kept only beside a point on it, so the
- * line still runs to the edge.
+ * column's slot; one past the plot is kept only beside a point on it, or
+ * beside one past the other edge, so the line still runs to the edge and a
+ * segment crossing the whole plot stays.
  */
 export function thinLine(
   xs: readonly number[],
@@ -38,6 +39,9 @@ export function thinLine(
   // Half a pixel past either edge still draws at the edge.
   const px = all.map((i) => (gap(i) ? Number.NaN : toPixel(xs[i]!)))
   const onPlot = (i: number) => i >= 0 && i < n && px[i]! >= -0.5 && px[i]! <= pixelsWide + 0.5
+  // Points `a` and `b` on opposite sides of the plot: the segment between them crosses it.
+  const crosses = (a: number, b: number) =>
+    a >= 0 && b < n && ((px[a]! < -0.5 && px[b]! > pixelsWide + 0.5) || (px[a]! > pixelsWide + 0.5 && px[b]! < -0.5))
   // Per column: first, lowest, highest and last index.
   const kept = new Map<number, [number, number, number, number]>()
   const keep = new Set<number>([0, n - 1])
@@ -49,7 +53,7 @@ export function thinLine(
     const p = px[i]!
     if (Number.isNaN(p)) continue
     if (!onPlot(i)) {
-      if (onPlot(i - 1) || onPlot(i + 1)) keep.add(i)
+      if (onPlot(i - 1) || onPlot(i + 1) || crosses(i - 1, i) || crosses(i, i + 1)) keep.add(i)
       continue
     }
     const y = ys[i] as number

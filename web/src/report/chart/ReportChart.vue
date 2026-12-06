@@ -31,6 +31,7 @@ if (props.interactive) trackPointer()
 const tableId = computed(() => `ao-chart-${props.index}-table`)
 const descId = computed(() => `ao-chart-${props.index}-desc`)
 const titleId = computed(() => `ao-chart-${props.index}-title`)
+const messageId = computed(() => `ao-chart-${props.index}-message`)
 
 const spec = computed(() => (isChartProblem(props.spec) ? null : props.spec))
 const check = computed(() => (spec.value ? checkForType(spec.value, props.series) : null))
@@ -157,7 +158,7 @@ onBeforeUnmount(() => {
         <span :class="['ao-chart-swatch', seriesClass(i)]" aria-hidden="true"></span>{{ s.name }}
       </li>
     </ul>
-    <div v-if="message" class="ao-chart-message">{{ message }}</div>
+    <div v-if="message" :id="messageId" class="ao-chart-message">{{ message }}</div>
     <svg
       v-else-if="plot"
       ref="svg"
@@ -309,15 +310,19 @@ onBeforeUnmount(() => {
       </template>
     </div>
     <p :id="descId" class="ao-chart-notes">{{ notes }}</p>
-    <!-- The toggle and the table box stay mounted while the data comes and goes, so a redraw never drops focus. -->
+    <!--
+      The toggle and the table box stay mounted while the data comes and goes, so a redraw never drops focus.
+      A spec that can't be read changes only with a new body, so it gets neither: no dead tab stop.
+    -->
     <div v-if="interactive" class="ao-chart-actions">
       <button
+        v-if="spec"
         ref="toggle"
         type="button"
         class="ao-chart-toggle"
         :aria-expanded="expanded ? 'true' : 'false'"
         :aria-controls="tableId"
-        :aria-describedby="spec ? titleId : undefined"
+        :aria-describedby="message ? `${titleId} ${messageId}` : titleId"
         :aria-disabled="plot ? undefined : 'true'"
         @click="onToggle"
       >
@@ -325,17 +330,17 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div
-      v-if="interactive"
+      v-if="interactive && spec"
       :id="tableId"
       ref="tableBox"
       class="ao-chart-table-box"
       role="region"
-      :aria-label="spec ? `${spec.title}: table` : undefined"
+      :aria-label="`${spec.title}: table`"
       :tabindex="expanded ? 0 : undefined"
       :hidden="!expanded"
     >
       <!-- Every series, drawn or not: the table is the accessible copy of the data (D5). -->
-      <ChartTable v-if="expanded && spec" :spec="spec" :series="series" />
+      <ChartTable v-if="expanded" :spec="spec" :series="series" />
     </div>
   </figure>
 </template>

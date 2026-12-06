@@ -16,8 +16,8 @@ In a Markdown report, the UI SHALL draw each chart block in place of its code bl
 - **THEN** the linear ticks step by 1, 2 or 5 × 10ⁿ and cover the data, and the log ticks are powers of ten from 0.01 to 1,000
 
 #### Scenario: Thin ranges (`nice_ticks_handle_edges`)
-- **WHEN** ticks are made from 0.3 to 0.30000000000000004, or between two nanosecond timestamps 256 apart
-- **THEN** they return at once, finite, covering the range
+- **WHEN** ticks are made from 0.3 to 0.30000000000000004, between two nanosecond timestamps 256 apart, at 1.7e308 or 5e-324 alone, and over a millisecond of nanosecond timestamps
+- **THEN** they return at once, finite, covering the range with a non-zero width, and the millisecond keeps steps inside it
 
 ### Requirement: Chart Marks and Identity
 Series SHALL take `--ao-series-1` onward in order. A chart with two or more series SHALL have a legend, and a line chart with 1–4 series SHALL label each line at its end without overlap. Lines SHALL break at `null`; bars SHALL group by category from a zero baseline; scatter points SHALL be 8 px marks.
@@ -64,7 +64,7 @@ In a report view, a real pointer move over a line or bar chart SHALL show a vert
 - **THEN** the first read-out names that x and both series' values, and the second names the point's series, x and y
 
 ### Requirement: Chart Table and Name
-Each chart in a report view SHALL have a Show Table toggle, described by the chart's title and kept in place (marked unavailable) while there is no plot, revealing a table of every point (one row per x position, one column per series), and an SVG with `role="img"` and an accessible name summarising its type, title, series, points and ranges.
+Each chart in a report view SHALL have a Show Table toggle, described by the chart's title and, for a readable spec, kept in place (marked unavailable) while there is no plot, revealing a table of every point (one row per x position, one column per series), and an SVG with `role="img"` and an accessible name summarising its type, title, series, points and ranges.
 
 #### Scenario: Table every point (`chart_table_lists_every_point`)
 - **WHEN** Show Table is pressed on a line chart drawn thinned from 5,000 points

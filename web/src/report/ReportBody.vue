@@ -83,10 +83,11 @@ function fill(): void {
   }
   root.replaceChildren(fragment)
   // Only now, in the shadow root, does a host have the column's width to
-  // measure. Keep this order: render() queues each chart's mounted hook
-  // (where it measures) rather than running it inline, and on a refill from
-  // the `html` watcher that queue can flush before fill() returns, so the
-  // hosts must already be in the root.
+  // measure. Keep this order: render() runs each chart's mounted hook (where
+  // it measures) inline when nothing is flushing, as on the first fill, so
+  // the hosts must already be in the root. On a refill from the `html`
+  // watcher a flush is already running and the hooks run after fill()
+  // returns.
   charts = found
   drawCharts()
   emit('filled', root)

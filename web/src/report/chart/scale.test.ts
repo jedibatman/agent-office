@@ -50,12 +50,31 @@ describe('chart scales', () => {
       [0.3, 0.30000000000000004],
       [1733500000000000000, 1733500000000000256],
       [-1733500000000000256, -1733500000000000000],
+      // One value at either end of the doubles.
+      [1.7e308, 1.7e308],
+      [-1.7e308, -1.7e308],
+      [5e-324, 5e-324],
     ] as const) {
       const { ticks } = niceTicks(lo, hi, 5)
       expect(ticks.length).toBeGreaterThanOrEqual(2)
       expect(ticks.every(Number.isFinite)).toBe(true)
       expect(ticks[0]).toBeLessThanOrEqual(lo)
       expect(ticks[ticks.length - 1]).toBeGreaterThanOrEqual(hi)
+      // Never a zero-width axis.
+      expect(ticks[ticks.length - 1]!).toBeGreaterThan(ticks[0]!)
+    }
+    // A real range over its values, however large they are, keeps its own nice ticks.
+    for (const [lo, hi] of [
+      [1733500000000000000, 1733500000001000000],
+      [1733500000000000, 1733500000001000],
+    ] as const) {
+      const { ticks, step } = niceTicks(lo, hi, 6)
+      expect(ticks.length).toBeGreaterThanOrEqual(3)
+      expect(step).toBeLessThan(hi - lo)
+      expect(ticks[0]).toBeLessThanOrEqual(lo)
+      expect(ticks[0]).toBeGreaterThan(lo - (hi - lo))
+      expect(ticks[ticks.length - 1]).toBeGreaterThanOrEqual(hi)
+      expect(ticks[ticks.length - 1]).toBeLessThan(hi + (hi - lo))
     }
   })
 

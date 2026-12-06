@@ -35,8 +35,14 @@ function tidy(n: number, decimals: number): number {
   return Number(n.toFixed(decimals)) + 0
 }
 
-/** A range at most this share of its largest value is too thin to step through. */
-const FLAT_SHARE = 1e-12
+/**
+ * A range at most this share of its largest value is too thin to step
+ * through: its ends are only a few doubles apart (one step of a double is
+ * 1.1–2.2e-16 of its value), so ticks at multiples of a step can't land
+ * between them. Real ranges far thinner than their values, such as a
+ * millisecond of nanosecond timestamps (about 6e-13), stay above it.
+ */
+const FLAT_SHARE = 1e-15
 /** The most ticks `niceTicks` gives; past this it gives the ends alone. */
 const MAX_TICKS = 1000
 
@@ -49,11 +55,13 @@ export function niceTicks(lo: number, hi: number, count: number): Ticks {
   if (!Number.isFinite(lo) || !Number.isFinite(hi)) [lo, hi] = [0, 1]
   if (lo > hi) [lo, hi] = [hi, lo]
   // A range too thin beside its values to step through (0.3 to
-  // 0.30000000000000004, or nanosecond timestamps) is treated as flat.
+  // 0.30000000000000004, or two nanosecond timestamps 256 apart) is treated
+  // as flat: padded by half its value, at least the smallest double, and
+  // never past the largest.
   if (hi - lo <= Math.max(Math.abs(lo), Math.abs(hi)) * FLAT_SHARE) {
     const mid = lo + (hi - lo) / 2
-    const pad = mid === 0 ? 1 : Math.abs(mid) / 2
-    ;[lo, hi] = [mid - pad, mid + pad]
+    const pad = mid === 0 ? 1 : Math.max(Math.abs(mid) / 2, Number.MIN_VALUE)
+    ;[lo, hi] = [Math.max(mid - pad, -Number.MAX_VALUE), Math.min(mid + pad, Number.MAX_VALUE)]
   }
   const target = Math.max(2, Math.round(Number.isFinite(count) ? count : 2))
   const power = 10 ** Math.floor(Math.log10((hi - lo) / (target - 1)))
@@ -65,15 +73,17 @@ export function niceTicks(lo: number, hi: number, count: number): Ticks {
     if (!(step > 0) || !Number.isFinite(step)) continue
     const first = Math.floor(lo / step)
     const last = Math.ceil(hi / step)
+    // Tick indices a double can't count through (`i++` wouldn't move), far
+    // more ticks than asked for, or end ticks past the largest double: not
+    // this step.
+    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) || last - first > MAX_TICKS) continue
+    if (!Number.isFinite(first * step) || !Number.isFinite(last * step)) continue
     const miss = Math.abs(last - first + 1 - target)
     // On a tie the smaller step (more ticks) wins: it was tried first.
     if (miss < bestMiss) [best, bestMiss] = [{ step, first, last }, miss]
   }
-  // Tick indices a double can't count through, or far more ticks than asked
-  // for: the ends alone. Never loop on numbers `i++` can't move.
-  if (!best || !Number.isSafeInteger(best.first) || !Number.isSafeInteger(best.last) || best.last - best.first > MAX_TICKS) {
-    return { ticks: [lo, hi], step: hi - lo }
-  }
+  // No step works: the ends alone.
+  if (!best) return { ticks: [lo, hi], step: hi - lo }
   const { step, first, last } = best
   const decimals = decimalsOf(step)
   const ticks: number[] = []

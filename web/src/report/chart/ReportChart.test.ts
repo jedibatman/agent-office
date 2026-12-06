@@ -274,12 +274,18 @@ describe('ReportChart', () => {
     const problem = draw({ spec: { problem: "the chart's spec isn't valid JSON" } })
     expect(problem.find('.ao-chart-message').text()).toBe("This chart can't be drawn: the chart's spec isn't valid JSON")
     expect(problem.find('svg').exists()).toBe(false)
+    // A spec that can't be read only changes with a new body: no toggle, no dead tab stop.
+    expect(problem.find('button').exists()).toBe(false)
+    expect(problem.find('.ao-chart-table-box').exists()).toBe(false)
 
     const fatal = draw({ spec: chart('line', []), series: [{ name: 's', x: ['a', 'b'], y: [1, 2] }] })
     expect(fatal.find('.ao-chart-message').text()).toMatch(/^This chart can't be drawn: series “s” has text x values/)
     expect(fatal.find('svg').exists()).toBe(false)
     // The toggle stays in place, marked unavailable, so a redraw never takes it from under focus.
     expect(fatal.find('button').attributes('aria-disabled')).toBe('true')
+    // It says why it does nothing: the chart's title, then its message.
+    const said = fatal.find('button').attributes('aria-describedby')!.split(' ')
+    expect(said.map((id) => fatal.find(`[id="${id}"]`).text())).toEqual(['T', fatal.find('.ao-chart-message').text()])
 
     // Notes, while the chart draws: hidden scatter series and log-scale zeros.
     const five = Array.from({ length: 5 }, (_, i) => ({ name: `s${i}`, x: [1, 2], y: [i, i + 1] }))
@@ -395,23 +401,25 @@ describe('ReportChart', () => {
     expect(focused()).toBe(button)
 
     // Data goes away, then comes back unreadable: the toggle stays, unavailable, with focus.
-    for (const series of [[], [{ name: 's', x: ['a', 'b'], y: [1, 2] }]]) {
+    for (const [k, series] of [[], [{ name: 's', x: ['a', 'b'], y: [1, 2] }]].entries()) {
       await w.setProps({ series })
       expect(w.find('.ao-chart-message').exists()).toBe(true)
       expect(toggle().element).toBe(button)
       expect(focused()).toBe(button)
       expect(toggle().attributes('aria-disabled')).toBe('true')
       expect(toggle().attributes('disabled')).toBeUndefined()
-      // Pressing it does nothing.
-      await toggle().trigger('click')
+      // Pressing it (once) does nothing.
+      if (k === 0) await toggle().trigger('click')
       expect(toggle().text()).toBe('Show Table')
       expect(toggle().attributes('aria-expanded')).toBe('false')
       expect(w.find('table').exists()).toBe(false)
     }
 
-    // Drawable again: the toggle works.
+    // Drawable again: the press while unavailable left the table shut, and the toggle works.
     await w.setProps({ series: twoLines().series })
     expect(toggle().attributes('aria-disabled')).toBeUndefined()
+    expect(toggle().attributes('aria-expanded')).toBe('false')
+    expect(w.find('table').exists()).toBe(false)
     await toggle().trigger('click')
     expect(toggle().attributes('aria-expanded')).toBe('true')
     const box = w.find('.ao-chart-table-box').element as HTMLElement
