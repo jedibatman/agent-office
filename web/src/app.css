@@ -1055,6 +1055,19 @@ fieldset:disabled .choice {
   padding-left: 32px;
 }
 
+/* A select draws its own caret, at the end, as its icon sits at the start:
+   the browser's arrow hugs the edge and sits off centre. */
+.tool > select {
+  appearance: none;
+  padding-right: 32px;
+  cursor: pointer;
+}
+
+.tool > .tool-caret {
+  left: auto;
+  right: 10px;
+}
+
 .tool-search {
   flex: 1;
   min-width: 12rem;

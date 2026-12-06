@@ -48,7 +48,7 @@ describe('Icon', () => {
     expect(Object.keys(ICONS).sort()).toEqual(
       [
         'options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report',
-        'allPages', 'waitingOnYou', 'settings', 'find', 'filter', 'sort', 'back',
+        'allPages', 'waitingOnYou', 'settings', 'find', 'filter', 'sort', 'dropdown', 'back',
         'pin', 'unpin', 'delete', 'message', 'open', 'clearClosed', 'dismiss', 'stop',
         'waiting', 'closed', 'unattended', 'stale',
         'layoutList', 'layoutCards',

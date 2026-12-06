@@ -4,6 +4,7 @@ import {
   ArrowUpDown,
   Bell,
   BrushCleaning,
+  ChevronDown,
   CircleCheck,
   CircleStop,
   Clock,
@@ -51,6 +52,7 @@ export const ICONS = {
   find: Search,
   filter: Funnel,
   sort: ArrowUpDown,
+  dropdown: ChevronDown,
   back: ArrowLeft,
   // Layout switch.
   layoutList: List,
