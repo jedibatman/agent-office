@@ -8,6 +8,35 @@ Status: M1 (core service), M2 (browser UI), M3 (Claude Code plugin), page deleti
 - Reference (how It works, in plain language): [docs/reference/](docs/reference/)
 - Plans: OpenSpec changes in [openspec/changes/](openspec/changes/), mapped to milestones in [docs/roadmap.md](docs/roadmap.md)
 
+## Releases
+
+A merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`, for the newest merge of a burst (a run still waiting is replaced by a newer push), built and signed by [`.github/workflows/release.yml`](.github/workflows/release.yml). Pushing a `vX.Y.Z` tag on a commit of `main` publishes a stable release with exactly that number; the tag is the only way to make one. Versions come from git through GitVersion ([`GitVersion.yml`](GitVersion.yml)): prereleases count toward the next patch after the last stable tag. The workflow keeps the newest 20 prereleases and never deletes a stable release. If a release run fails while uploading, delete the draft release it left, then re-run the workflow.
+
+```bash
+git tag v0.1.0 origin/main
+git push origin v0.1.0
+```
+
+Each release holds `agent-office-<version>-aarch64-apple-darwin.tar.gz` (the binary, with the web UI and the plugin inside, and the notifier app, both signed with the project's certificate in [`macos/signing/`](macos/signing/)) and its `.sha256`. A build from source without a stamped version reports `0.0.0-dev+<commit>`.
+
+### Install From a Release
+
+The repo is private, so downloads go through your `gh` login. Find a version with `gh release list --repo jedibatman/agent-office`. The commands below use `0.1.0-pre.3` as the example version: put the version you downloaded in the file names, and use a fresh folder for each download.
+
+```bash
+gh release download v0.1.0-pre.3 --repo jedibatman/agent-office --pattern 'agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz*' --dir <folder>
+```
+
+```bash
+cd <folder> && shasum -a 256 -c agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz.sha256 && tar -xzf agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz
+```
+
+```bash
+<folder>/agent-office-<version>/bin/agent-office service install
+```
+
+`service install` works the same as from a source build: it installs the binary, the notifier and the plugin (below). Check what is running with `agent-office --version` and `agent-office service status`, which reports the running service's `version`. Back up the database first if the release may move its schema (see the Going Back sections: there is no going back, but the backup is a record).
+
 ## Build
 
 Needs Rust, Node 24, pnpm and the Xcode command line tools (for `swiftc` and `codesign`). The UI is built first, because the release binary embeds `web/dist`:
@@ -100,7 +129,9 @@ The service can stay running while you do this. Clearing the browser's site data
 
 ## Install the Claude Code Plugin
 
-From M5 the plugin is installed for your user, from the main checkout of this repo, so it runs in every Claude Code session. Keep the main checkout on `main`: Claude Code installs from whatever it has checked out. The plugin's hooks run `agent-office hook <event>`, so the `agent-office` CLI must be on your `PATH` (`agent-office service install` links it into `~/.local/bin`).
+The binary carries the plugin. Every `service install` writes it, with a one-plugin marketplace named `agent-office`, into `<home>/claude-plugin/` at the binary's own version, and then runs `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user` (a missing `claude` or a failure is only a warning). Once the marketplace is registered from that folder (Moving the Plugin Marketplace, below), the plugin Claude Code runs always matches the binary on `PATH`.
+
+From M5 to M6 the plugin was installed for your user from the main checkout of this repo, so it runs in every Claude Code session. Keep the main checkout on `main`: Claude Code installs from whatever it has checked out. The plugin's hooks run `agent-office hook <event>`, so the `agent-office` CLI must be on your `PATH` (`agent-office service install` links it into `~/.local/bin`).
 
 Install the service from an M3-or-later build first. The hooks need the `hook` command: an older `agent-office` on `PATH` exits 2, which Claude Code reads as "block", so every prompt and every stop is blocked.
 
@@ -120,6 +151,24 @@ claude plugin list
 ```
 
 New sessions pick it up; sessions that are already open need `/reload-plugins` or a restart.
+
+### Moving the Plugin Marketplace
+
+Once, after installing a build that carries the plugin, register the marketplace from the service home (`~/Library/Application Support/agent-office`, or `$AGENT_OFFICE_HOME` when you set it) instead of the checkout:
+
+```bash
+claude plugin marketplace remove agent-office --scope user
+```
+
+```bash
+claude plugin marketplace add ~/"Library/Application Support/agent-office/claude-plugin" --scope user
+```
+
+```bash
+claude plugin install agent-office@agent-office --scope user
+```
+
+Then check `claude plugin list` and `/reload-plugins` in open sessions. From then on each `service install` keeps it current; the Refresh After a Merge steps below are only for a marketplace still on the checkout.
 
 ### Refresh After a Merge
 

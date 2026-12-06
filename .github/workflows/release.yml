@@ -1,0 +1,197 @@
+# Builds, signs, smoke-tests and publishes a release. A merge to main that
+# changes more than docs is a prerelease; a pushed vX.Y.Z tag is stable.
+# The decisions (version checks, the "already published" checks, publishing,
+# pruning) live in scripts/release/, which scripts/release/test.sh tests.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '**'
+      - '!docs/**'
+      - '!openspec/**'
+      - '!**/*.md'
+      - 'plugin/**'
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+# One group per ref, never cancelling a run in progress. At most one run
+# waits per ref: a newer push to main replaces a waiting main run (so in a
+# burst of merges the newest gets a prerelease). A tag is its own ref, so a
+# tag's run is never replaced by a main run.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  DO_NOT_TRACK: '1'
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # All history and every tag, so GitVersion and the guard's
+          # `git rev-list` work from local refs. The write token is not left
+          # in the checkout while the build's own scripts run; `gh` gets it
+          # from GH_TOKEN in the steps that need it.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install GitVersion
+        uses: GitTools/actions/gitversion/setup@389fe43e6b0189b98c40c43553070ac029304635 # v5.0.0
+        with:
+          versionSpec: '7.0.x'
+
+      - name: Work out the version
+        id: gitversion
+        uses: GitTools/actions/gitversion/execute@389fe43e6b0189b98c40c43553070ac029304635 # v5.0.0
+
+      - name: Record the version
+        env:
+          SEMVER: ${{ steps.gitversion.outputs.semVer }}
+        run: |
+          if [ -z "$SEMVER" ]; then
+            echo "GitVersion gave no version" >&2
+            exit 1
+          fi
+          echo "VERSION=$SEMVER" >> "$GITHUB_ENV"
+          echo "Version: $SEMVER"
+
+      - name: Decide whether to publish
+        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/release/guard.sh
+
+      - name: Install the Rust toolchain
+        if: steps.guard.outputs.publish == 'true'
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Cache Rust builds
+        if: steps.guard.outputs.publish == 'true'
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Install pnpm
+        if: steps.guard.outputs.publish == 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+          cache: true
+          cache_dependency_path: web/pnpm-lock.yaml
+
+      - name: Install Node
+        if: steps.guard.outputs.publish == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Build the web UI
+        if: steps.guard.outputs.publish == 'true'
+        run: |
+          pnpm --dir web install --frozen-lockfile
+          pnpm --dir web build
+
+      - name: Build the binary
+        if: steps.guard.outputs.publish == 'true'
+        run: cargo build --release --locked
+        env:
+          AGENT_OFFICE_VERSION: ${{ env.VERSION }}
+
+      - name: Set up a temporary signing keychain
+        if: steps.guard.outputs.publish == 'true'
+        env:
+          P12_BASE64: ${{ secrets.MACOS_CODESIGN_P12_BASE64 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CODESIGN_P12_PASSWORD }}
+        run: |
+          # Fixed paths, so the cleanup step finds them whatever failed here.
+          KC="$RUNNER_TEMP/agent-office-signing.keychain-db"
+          KCPW=$(openssl rand -hex 24)
+          echo "::add-mask::$KCPW"
+          # Remember the search list, to put it back at the end.
+          security list-keychains -d user | tr -d '"' > "$RUNNER_TEMP/keychains.list"
+          security create-keychain -p "$KCPW" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KCPW" "$KC"
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          printf '%s' "$P12_BASE64" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$KC" -P "$P12_PASSWORD" -x -T /usr/bin/codesign
+          rm -f "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" > /dev/null
+
+      - name: Sign the binary and build the signed notifier
+        if: steps.guard.outputs.publish == 'true'
+        env:
+          CODESIGN_IDENTITY: Agent Office Code Signing
+          CODESIGN_KEYCHAIN: ${{ runner.temp }}/agent-office-signing.keychain-db
+          AGENT_OFFICE_VERSION: ${{ env.VERSION }}
+        run: |
+          codesign --force --sign "$CODESIGN_IDENTITY" --keychain "$CODESIGN_KEYCHAIN" \
+            --identifier local.agent-office --timestamp=none target/release/agent-office
+          macos/notifier/build.sh
+
+      - name: Smoke test (release_satisfies_committed_requirements)
+        id: release_satisfies_committed_requirements
+        if: steps.guard.outputs.publish == 'true'
+        run: |
+          app=target/notifier/AgentOfficeNotifier.app
+          test "$(target/release/agent-office --version)" = "agent-office $VERSION"
+          codesign --verify --strict -R="$(cat macos/signing/agent-office.req)" target/release/agent-office
+          codesign --verify --strict -R="$(cat macos/signing/notifier.req)" "$app"
+          checked=$(target/release/agent-office service check --home "$(mktemp -d)")
+          echo "$checked"
+          newest=$(ls crates/ao-core/src/migrations/*.sql | wc -l | tr -d ' ')
+          test "$(echo "$checked" | jq -r '.schema')" = "$newest"
+          test "$(echo "$checked" | jq -r '.integrity')" = ok
+
+      - name: Pack the release
+        if: steps.guard.outputs.publish == 'true'
+        run: |
+          name="agent-office-$VERSION"
+          tarball="agent-office-$VERSION-aarch64-apple-darwin.tar.gz"
+          stage="$RUNNER_TEMP/stage"
+          dist="$RUNNER_TEMP/dist"
+          rm -rf "$stage" "$dist"
+          mkdir -p "$stage/$name/bin" "$stage/$name/notifier" "$dist"
+          cp target/release/agent-office "$stage/$name/bin/agent-office"
+          cp -R target/notifier/AgentOfficeNotifier.app "$stage/$name/notifier/"
+          COPYFILE_DISABLE=1 tar -czf "$dist/$tarball" -C "$stage" "$name"
+          (cd "$dist" && shasum -a 256 "$tarball" > "$tarball.sha256")
+          # The unpacked copy must still satisfy the pinned requirements.
+          check="$RUNNER_TEMP/unpacked"
+          rm -rf "$check"
+          mkdir "$check"
+          tar -xzf "$dist/$tarball" -C "$check"
+          codesign --verify --strict -R="$(cat macos/signing/agent-office.req)" "$check/$name/bin/agent-office"
+          codesign --verify --strict -R="$(cat macos/signing/notifier.req)" "$check/$name/notifier/AgentOfficeNotifier.app"
+          echo "TARBALL=$dist/$tarball" >> "$GITHUB_ENV"
+
+      - name: Publish the release
+        if: steps.guard.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/release/publish.sh
+
+      - name: Prune old prereleases
+        if: steps.guard.outputs.publish == 'true' && github.ref_type == 'branch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/release/prune.sh
+
+      - name: Remove the signing keychain
+        if: always()
+        run: |
+          KC="$RUNNER_TEMP/agent-office-signing.keychain-db"
+          if [ -s "$RUNNER_TEMP/keychains.list" ]; then
+            security list-keychains -d user -s $(cat "$RUNNER_TEMP/keychains.list") || true
+          fi
+          if [ -e "$KC" ]; then
+            security delete-keychain "$KC" || true
+          fi
+          rm -f "$KC" "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/keychains.list"
