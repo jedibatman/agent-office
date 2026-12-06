@@ -107,7 +107,7 @@ The timing overrides `AGENT_OFFICE_SWEEP_MS` (the lease sweep), `AGENT_OFFICE_PI
 - **THEN** the new binary is written to a temp file in `<home>/bin/` and renamed into place, never overwritten in place
 
 ### Requirement: Launchd Uninstall
-`agent-office service uninstall` SHALL boot out the service and remove the plist, the `~/.local/bin/agent-office` symlink only if it points to `<home>/bin/agent-office`, and from `<home>/bin` only `agent-office` and install's temp files, then `<home>/bin` itself if that leaves it empty. It SHALL never delete the database or anything else that isn't its own.
+`agent-office service uninstall` SHALL boot out the service and remove the plist, the `~/.local/bin/agent-office` symlink only if it points to `<home>/bin/agent-office`, and from `<home>/bin` only `agent-office` and install's temp files, then `<home>/bin` itself if that leaves it empty, and any work folders a cut-short plugin write left (`claude-plugin.tmp-<pid>`); `<home>/claude-plugin/` itself is kept. It SHALL never delete the database or anything else that isn't its own.
 
 #### Scenario: Uninstall keeps your data (manual check, task 7.6)
 - **WHEN** `service uninstall` runs after an install with published pages
@@ -132,7 +132,7 @@ Automated tests SHALL NOT call `launchctl` and SHALL NOT write under the real `~
 - **THEN** the service runs until stopped, holding the lock
 
 ### Requirement: Lock-Based Status
-`service status` SHALL print `{"state", "pid"}`. The service is alive if `fcntl(F_GETLK)` for a write lock over the whole of `service.lock` reports a conflicting lock (on macOS this sees the service's `flock`); the check takes no lock itself. If alive, `/ping` gets 10 s: an answer means "running", a timeout "running (slow)". Status SHALL never say "not running" while the lock is held. The pid is for display only.
+`service status` SHALL print `{"state", "pid"}`, plus `"version"` when `/ping` answered. The service is alive if a write-lock probe (`fcntl(F_GETLK)`) over the whole of `service.lock` reports a conflict; the probe takes no lock. If alive, `/ping` gets 10 s: an answer is "running", a timeout "running (slow)"; never "not running" while the lock is held. The pid is for display only.
 
 #### Scenario: No lock holder (`status_without_lock_holder_is_not_running`)
 - **WHEN** no process holds the lock, even with a stale `service.json` whose pid has been reused
@@ -169,7 +169,7 @@ These overrides SHALL be test hooks (debug builds with `AGENT_OFFICE_TEST_HOOKS=
 - **THEN** it has the 300,000 ms gap and no `claude` override, while the same variables with test hooks on give a 1 ms gap and the override
 
 ### Requirement: Notifier Bundle Install
-`service install` SHALL copy `AgentOfficeNotifier.app` from `<exe dir>/../notifier/`, when present, to a temp name in `<home>` and rename it into place as `<home>/AgentOfficeNotifier.app`; with none present, or when the copy fails, it SHALL warn once and go on. `service uninstall` SHALL remove `<home>/AgentOfficeNotifier.app` and any leftover `.AgentOfficeNotifier.app.<pid>.tmp` and `.old` copies, and nothing else of the home.
+`service install` SHALL copy `AgentOfficeNotifier.app` from `<exe dir>/../notifier/`, when present, to a temp name in `<home>` and rename it into place; with none present, or when the copy fails, it SHALL warn once and go on. `service uninstall` SHALL remove `<home>/AgentOfficeNotifier.app` and its leftover `.AgentOfficeNotifier.app.<pid>.tmp` and `.old` copies, and nothing else of the home besides the plugin work folders (Launchd Uninstall).
 
 #### Scenario: Notifier placed (`install_places_notifier_bundle_by_rename`)
 - **WHEN** install's file step runs against test targets with a notifier bundle beside the binary, and again with none
