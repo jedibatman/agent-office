@@ -22,7 +22,7 @@ export function itemsOf(data: PageData, title?: string): Map<string, unknown> {
 }
 
 /** JSON with every object's keys sorted, so equal items give equal text. */
-function sortedJson(value: unknown): string {
+export function sortedJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((v) => (v === undefined ? 'null' : sortedJson(v))).join(',')}]`
   if (value !== null && typeof value === 'object') {
     const fields = Object.keys(value)
