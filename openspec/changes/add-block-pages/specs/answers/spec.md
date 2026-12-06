@@ -46,6 +46,17 @@ Visibility SHALL be worked out by one function, `visible_inputs`: a block is vis
 
 ## MODIFIED Requirements
 
+### Requirement: Answer Kinds and Payloads
+An answer SHALL have a kind: `Answer`, `Message` or `Comment`. An `Answer` payload SHALL match its page type: options `{answers, other?, note?}`, decisions `{decisions{askId: {choice, note?}}}`, plan `{answers, other?, verdict, note?}`, draft `{answers?, other?, drafts{draftId: {verdict, edited, text?, note?}}}`, blocks `{values, other?, note?}`, or fail with `InvalidData{path}`.
+
+#### Scenario: Payload that does not match the type (`rejects_payload_that_does_not_match_type`)
+- **WHEN** an `Answer` is submitted to a decisions page with a payload missing `decisions`
+- **THEN** the submit fails with `InvalidData` naming the path and nothing is stored
+
+#### Scenario: Plan and draft verdicts are limited (`rejects_verdict_outside_allowed_values`)
+- **WHEN** a plan answer's verdict is not `approve` or `changes`, or a draft's verdict is not `approve`, `change` or `skip`
+- **THEN** the submit fails with `InvalidData` naming the path
+
 ### Requirement: Waiting on You
 Waiting on You SHALL list pages of type options, decisions, plan, draft or blocks whose state is not closed and whose current version has no person-made `Answer`-kind answer that is Held, Claimed or Taken. Messages, comments, agent-made answers and set-aside answers SHALL NOT count (set-aside: owner decision 12/3/2026).
 
@@ -71,3 +82,7 @@ An `Answer`-kind submit to a checks, work or report page SHALL be refused with `
 #### Scenario: Comment outside a report (`comment_kind_only_on_report_pages`)
 - **WHEN** a `Comment`-kind submit targets an options page
 - **THEN** it fails with `InvalidData{path:"kind"}`, while the same comment on a report page is accepted
+#### Scenario: Answer on a blocks page (`answer_kind_accepted_on_block_pages`)
+- **WHEN** an `Answer`-kind submit with a valid blocks payload targets a blocks page
+- **THEN** it is accepted
+
