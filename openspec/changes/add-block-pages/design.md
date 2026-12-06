@@ -57,6 +57,8 @@ The other first-slice choices offered were Mixed Pages, Visual Mock-Ups and Inte
 
 **Design approval (12/6/2026).** The owner approved this design on the plan page `add-block-pages-design` (version 1), which listed the calls made here for checking. Approval covers the design; the task plan comes next, through the `personal-dev-workflow` skill, and nothing is built before it is approved.
 
+**Plan approval (12/6/2026).** The owner approved the task plan (spec deltas and `tasks.md`) on the plan page `add-block-pages-plan`, version 1, with no changes. That approval covers implementing on `feat/add-block-pages` and archiving the change on the branch once review is clean.
+
 ### D2. The Page Type and Its Data
 
 - `--type blocks`. Version data: the common fields (`summary`, `item`, `expires`, `submitLabel`), `blocks` (required, 1 or more), and `allowNote` (default `true`, as on options pages).
