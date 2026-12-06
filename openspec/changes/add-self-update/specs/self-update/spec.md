@@ -100,6 +100,10 @@ In `auto` mode the service SHALL install an available release only when the runn
 ### Requirement: Update Command
 `agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest` and `available`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, and SHALL refuse any version at or below the installed one. The CLI SHALL NOT change the update mode, which only the browser sets.
 
+#### Scenario: Agents can't set the mode (`agent_settings_route_refuses_mode`)
+- **WHEN** a request on the agent socket's `/update/settings` carries `mode`
+- **THEN** it is refused and the mode is unchanged
+
 #### Scenario: Check only (`update_check_prints_without_installing`)
 - **WHEN** `agent-office update --check` runs with a newer release out
 - **THEN** it prints `available: true` and installs nothing
