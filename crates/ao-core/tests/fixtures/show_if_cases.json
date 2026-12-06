@@ -1,0 +1,559 @@
+[
+  {
+    "name": "no conditions: every input is visible, folded groups included",
+    "blocks": [
+      {"type": "text", "body": "Intro."},
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "group", "title": "G", "folded": true, "blocks": [
+        {"type": "field", "id": "f", "label": "F"}
+      ]}
+    ],
+    "values": {},
+    "visible": ["t", "f"]
+  },
+  {
+    "name": "content blocks are never listed, shown or not",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "text", "id": "note", "body": "Shown when on.", "showIf": {"input": "t", "equals": true}},
+      {"type": "callout", "tone": "info", "body": "Shown when off.", "showIf": {"input": "t", "equals": false}}
+    ],
+    "values": {"t": true},
+    "visible": ["t"]
+  },
+
+  {
+    "name": "choice equals: the matching option shows",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "equals": "a"}}
+    ],
+    "values": {"k": "a"},
+    "visible": ["k", "x"]
+  },
+  {
+    "name": "choice equals: another option hides",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "equals": "a"}}
+    ],
+    "values": {"k": "b"},
+    "visible": ["k"]
+  },
+  {
+    "name": "choice equals: absent hides",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "equals": "a"}}
+    ],
+    "values": {},
+    "visible": ["k"]
+  },
+  {
+    "name": "choice equals: Other text matches no option, even one spelled like the option id",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "other": true, "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "equals": "a"}}
+    ],
+    "values": {},
+    "other": {"k": "a"},
+    "visible": ["k"]
+  },
+  {
+    "name": "choice in: a listed option shows",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}, {"id": "c", "name": "C"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "in": ["a", "b"]}}
+    ],
+    "values": {"k": "b"},
+    "visible": ["k", "x"]
+  },
+  {
+    "name": "choice in: an unlisted option hides",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}, {"id": "c", "name": "C"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "in": ["a", "b"]}}
+    ],
+    "values": {"k": "c"},
+    "visible": ["k"]
+  },
+  {
+    "name": "choice in: Other text matches no option",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "other": true, "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "in": ["a", "b"]}}
+    ],
+    "values": {},
+    "other": {"k": "b"},
+    "visible": ["k"]
+  },
+  {
+    "name": "choice answered true: a pick shows",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "options": [{"id": "a", "name": "A"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "answered": true}}
+    ],
+    "values": {"k": "a"},
+    "visible": ["k", "x"]
+  },
+  {
+    "name": "choice answered true: Other text counts as answered",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "other": true, "options": [{"id": "a", "name": "A"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "answered": true}}
+    ],
+    "values": {},
+    "other": {"k": "Something else"},
+    "visible": ["k", "x"]
+  },
+  {
+    "name": "choice answered true: absent hides",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "other": true, "options": [{"id": "a", "name": "A"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "answered": true}}
+    ],
+    "values": {},
+    "visible": ["k"]
+  },
+  {
+    "name": "choice answered false: absent shows",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "other": true, "options": [{"id": "a", "name": "A"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "answered": false}}
+    ],
+    "values": {},
+    "visible": ["k", "x"]
+  },
+  {
+    "name": "choice answered false: Other text hides",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "other": true, "options": [{"id": "a", "name": "A"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "answered": false}}
+    ],
+    "values": {},
+    "other": {"k": "Something else"},
+    "visible": ["k"]
+  },
+  {
+    "name": "choice answered: blank Other text is no answer",
+    "blocks": [
+      {"type": "choice", "id": "k", "label": "K", "other": true, "options": [{"id": "a", "name": "A"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "k", "answered": false}}
+    ],
+    "values": {},
+    "other": {"k": ""},
+    "visible": ["k", "y"]
+  },
+
+  {
+    "name": "multi includes: a picked option shows",
+    "blocks": [
+      {"type": "multi", "id": "m", "label": "M", "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "m", "includes": "b"}}
+    ],
+    "values": {"m": ["a", "b"]},
+    "visible": ["m", "x"]
+  },
+  {
+    "name": "multi includes: an unpicked option hides",
+    "blocks": [
+      {"type": "multi", "id": "m", "label": "M", "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "m", "includes": "b"}}
+    ],
+    "values": {"m": ["a"]},
+    "visible": ["m"]
+  },
+  {
+    "name": "multi includes: absent hides",
+    "blocks": [
+      {"type": "multi", "id": "m", "label": "M", "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "m", "includes": "b"}}
+    ],
+    "values": {},
+    "visible": ["m"]
+  },
+  {
+    "name": "multi answered: a pick is answered",
+    "blocks": [
+      {"type": "multi", "id": "m", "label": "M", "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "m", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "m", "answered": false}}
+    ],
+    "values": {"m": ["a"]},
+    "visible": ["m", "x"]
+  },
+  {
+    "name": "multi answered: a blank list is no answer",
+    "blocks": [
+      {"type": "multi", "id": "m", "label": "M", "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "m", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "m", "answered": false}},
+      {"type": "field", "id": "z", "label": "Z", "showIf": {"input": "m", "includes": "a"}}
+    ],
+    "values": {"m": []},
+    "visible": ["m", "y"]
+  },
+
+  {
+    "name": "field answered: text is answered",
+    "blocks": [
+      {"type": "field", "id": "f", "label": "F"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "f", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "f", "answered": false}}
+    ],
+    "values": {"f": "words"},
+    "visible": ["f", "x"]
+  },
+  {
+    "name": "field answered: blank text is no answer",
+    "blocks": [
+      {"type": "field", "id": "f", "label": "F"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "f", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "f", "answered": false}}
+    ],
+    "values": {"f": ""},
+    "visible": ["f", "y"]
+  },
+  {
+    "name": "field answered: absent is no answer",
+    "blocks": [
+      {"type": "field", "id": "f", "label": "F"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "f", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "f", "answered": false}}
+    ],
+    "values": {},
+    "visible": ["f", "y"]
+  },
+  {
+    "name": "field answered: a value cleared to null is no answer",
+    "blocks": [
+      {"type": "field", "id": "f", "label": "F"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "f", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "f", "answered": false}}
+    ],
+    "values": {"f": null},
+    "visible": ["f", "y"]
+  },
+
+  {
+    "name": "number equals: 10 matches a condition on 10.0",
+    "blocks": [
+      {"type": "number", "id": "n", "label": "N"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "n", "equals": 10.0}}
+    ],
+    "values": {"n": 10},
+    "visible": ["n", "x"]
+  },
+  {
+    "name": "number equals: 10.0 matches a condition on 10",
+    "blocks": [
+      {"type": "number", "id": "n", "label": "N"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "n", "equals": 10}}
+    ],
+    "values": {"n": 10.0},
+    "visible": ["n", "x"]
+  },
+  {
+    "name": "number equals: -0 matches a condition on 0",
+    "blocks": [
+      {"type": "number", "id": "n", "label": "N"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "n", "equals": 0}}
+    ],
+    "values": {"n": -0},
+    "visible": ["n", "x"]
+  },
+  {
+    "name": "number equals: 0 matches a condition on -0",
+    "blocks": [
+      {"type": "number", "id": "n", "label": "N"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "n", "equals": -0}}
+    ],
+    "values": {"n": 0},
+    "visible": ["n", "x"]
+  },
+  {
+    "name": "number equals: another number hides",
+    "blocks": [
+      {"type": "number", "id": "n", "label": "N"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "n", "equals": 10}}
+    ],
+    "values": {"n": 10.5},
+    "visible": ["n"]
+  },
+  {
+    "name": "number equals: absent hides, even for a condition on 0",
+    "blocks": [
+      {"type": "number", "id": "n", "label": "N"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "n", "equals": 0}}
+    ],
+    "values": {},
+    "visible": ["n"]
+  },
+  {
+    "name": "number in: a listed number shows",
+    "blocks": [
+      {"type": "number", "id": "n", "label": "N"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "n", "in": [1, 2.5]}}
+    ],
+    "values": {"n": 2.5},
+    "visible": ["n", "x"]
+  },
+  {
+    "name": "number in: an unlisted number hides",
+    "blocks": [
+      {"type": "number", "id": "n", "label": "N"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "n", "in": [1, 2.5]}}
+    ],
+    "values": {"n": 2},
+    "visible": ["n"]
+  },
+  {
+    "name": "number answered: 0 is answered",
+    "blocks": [
+      {"type": "number", "id": "n", "label": "N"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "n", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "n", "answered": false}}
+    ],
+    "values": {"n": 0},
+    "visible": ["n", "x"]
+  },
+
+  {
+    "name": "date equals: the same date shows",
+    "blocks": [
+      {"type": "date", "id": "d", "label": "D"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "d", "equals": "2026-12-08"}}
+    ],
+    "values": {"d": "2026-12-08"},
+    "visible": ["d", "x"]
+  },
+  {
+    "name": "date equals: another date hides",
+    "blocks": [
+      {"type": "date", "id": "d", "label": "D"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "d", "equals": "2026-12-08"}}
+    ],
+    "values": {"d": "2026-12-09"},
+    "visible": ["d"]
+  },
+  {
+    "name": "date in: a listed date shows",
+    "blocks": [
+      {"type": "date", "id": "d", "label": "D"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "d", "in": ["2026-12-08", "2026-12-24"]}}
+    ],
+    "values": {"d": "2026-12-24"},
+    "visible": ["d", "x"]
+  },
+  {
+    "name": "date answered: absent is no answer",
+    "blocks": [
+      {"type": "date", "id": "d", "label": "D"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "d", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "d", "answered": false}}
+    ],
+    "values": {},
+    "visible": ["d", "y"]
+  },
+
+  {
+    "name": "toggle equals true: true shows",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "t", "equals": true}}
+    ],
+    "values": {"t": true},
+    "visible": ["t", "x"]
+  },
+  {
+    "name": "toggle equals true: false hides",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "t", "equals": true}}
+    ],
+    "values": {"t": false},
+    "visible": ["t"]
+  },
+  {
+    "name": "toggle equals false: false shows",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "t", "equals": false}}
+    ],
+    "values": {"t": false},
+    "visible": ["t", "x"]
+  },
+  {
+    "name": "toggle equals false: absent is not false",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "t", "equals": false}}
+    ],
+    "values": {},
+    "visible": ["t"]
+  },
+  {
+    "name": "toggle in: a listed boolean shows",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "t", "in": [true]}}
+    ],
+    "values": {"t": true},
+    "visible": ["t", "x"]
+  },
+  {
+    "name": "toggle answered: false is answered",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "t", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "t", "answered": false}}
+    ],
+    "values": {"t": false},
+    "visible": ["t", "x"]
+  },
+  {
+    "name": "toggle default: the default, staged as the browser sends it, triggers a condition",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T", "default": true},
+      {"type": "number", "id": "n", "label": "N", "showIf": {"input": "t", "equals": true}}
+    ],
+    "values": {"t": true},
+    "visible": ["t", "n"]
+  },
+  {
+    "name": "toggle default: a defaulted toggle you cleared (null) matches nothing",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T", "default": true, "optional": true},
+      {"type": "number", "id": "n", "label": "N", "showIf": {"input": "t", "equals": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "t", "answered": false}}
+    ],
+    "values": {"t": null},
+    "visible": ["t", "y"]
+  },
+
+  {
+    "name": "rows answered: a row pick is answered",
+    "blocks": [
+      {"type": "rows", "id": "r", "label": "R", "columns": ["Step"], "rows": [{"id": "s1", "cells": [1]}, {"id": "s2", "cells": [2]}], "choices": ["Keep", "Drop"], "optional": true},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "r", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "r", "answered": false}}
+    ],
+    "values": {"r": {"s1": {"choice": "Keep"}}},
+    "visible": ["r", "x"]
+  },
+  {
+    "name": "rows answered: a blank object is no answer",
+    "blocks": [
+      {"type": "rows", "id": "r", "label": "R", "columns": ["Step"], "rows": [{"id": "s1", "cells": [1]}], "choices": ["Keep", "Drop"], "optional": true},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "r", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "r", "answered": false}}
+    ],
+    "values": {"r": {}},
+    "visible": ["r", "y"]
+  },
+
+  {
+    "name": "groups: a hidden group hides its inputs and ignores their values",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "group", "title": "G", "showIf": {"input": "t", "equals": true}, "blocks": [
+        {"type": "field", "id": "a", "label": "A"},
+        {"type": "number", "id": "b", "label": "B"}
+      ]}
+    ],
+    "values": {"t": false, "a": "kept in the browser", "b": 3},
+    "visible": ["t"]
+  },
+  {
+    "name": "groups: a shown group shows its inputs",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "group", "title": "G", "showIf": {"input": "t", "equals": true}, "blocks": [
+        {"type": "field", "id": "a", "label": "A"},
+        {"type": "number", "id": "b", "label": "B"}
+      ]}
+    ],
+    "values": {"t": true},
+    "visible": ["t", "a", "b"]
+  },
+  {
+    "name": "groups: a condition on an input inside a hidden group sees no value",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "group", "title": "G", "showIf": {"input": "t", "equals": true}, "blocks": [
+        {"type": "choice", "id": "k", "label": "K", "options": [{"id": "a", "name": "A"}]}
+      ]},
+      {"type": "field", "id": "x", "label": "X", "showIf": {"input": "k", "answered": true}},
+      {"type": "field", "id": "y", "label": "Y", "showIf": {"input": "k", "answered": false}},
+      {"type": "field", "id": "z", "label": "Z", "showIf": {"input": "k", "equals": "a"}}
+    ],
+    "values": {"t": false, "k": "a"},
+    "visible": ["t", "y"]
+  },
+  {
+    "name": "groups: a hidden outer group hides an inner group without a condition",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "group", "title": "Outer", "showIf": {"input": "t", "equals": true}, "blocks": [
+        {"type": "group", "title": "Inner", "blocks": [
+          {"type": "field", "id": "f", "label": "F"}
+        ]}
+      ]}
+    ],
+    "values": {"t": false},
+    "visible": ["t"]
+  },
+  {
+    "name": "groups: an inner group's condition and the outer one's must both hold",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "choice", "id": "k", "label": "K", "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]},
+      {"type": "group", "title": "Outer", "showIf": {"input": "t", "equals": true}, "blocks": [
+        {"type": "field", "id": "o", "label": "O"},
+        {"type": "group", "title": "Inner", "showIf": {"input": "k", "equals": "a"}, "blocks": [
+          {"type": "field", "id": "i", "label": "I"}
+        ]}
+      ]}
+    ],
+    "values": {"t": true, "k": "b"},
+    "visible": ["t", "k", "o"]
+  },
+  {
+    "name": "groups: both conditions holding shows the inner input",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "choice", "id": "k", "label": "K", "options": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]},
+      {"type": "group", "title": "Outer", "showIf": {"input": "t", "equals": true}, "blocks": [
+        {"type": "field", "id": "o", "label": "O"},
+        {"type": "group", "title": "Inner", "showIf": {"input": "k", "equals": "a"}, "blocks": [
+          {"type": "field", "id": "i", "label": "I"}
+        ]}
+      ]}
+    ],
+    "values": {"t": true, "k": "a"},
+    "visible": ["t", "k", "o", "i"]
+  },
+  {
+    "name": "chains: hiding an input hides what depends on it, whatever its value",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "field", "id": "a", "label": "A", "showIf": {"input": "t", "equals": true}},
+      {"type": "field", "id": "b", "label": "B", "showIf": {"input": "a", "answered": true}},
+      {"type": "field", "id": "c", "label": "C", "showIf": {"input": "b", "answered": false}}
+    ],
+    "values": {"t": false, "a": "x", "b": "y"},
+    "visible": ["t", "c"]
+  },
+  {
+    "name": "chains: a shown chain stays shown",
+    "blocks": [
+      {"type": "toggle", "id": "t", "label": "T"},
+      {"type": "field", "id": "a", "label": "A", "showIf": {"input": "t", "equals": true}},
+      {"type": "field", "id": "b", "label": "B", "showIf": {"input": "a", "answered": true}},
+      {"type": "field", "id": "c", "label": "C", "showIf": {"input": "b", "answered": false}}
+    ],
+    "values": {"t": true, "a": "x", "b": "y"},
+    "visible": ["t", "a", "b"]
+  }
+]

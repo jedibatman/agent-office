@@ -2451,6 +2451,35 @@ fn block_defaults_apply_in_validation_not_storage() {
         .publish(input("b", PageType::Blocks, data.clone(), None))
         .unwrap();
     assert_eq!(home.store.page(&id("b")).unwrap().data, data);
+
+    // The defaults apply when answering: every option fits the multi's
+    // default `max`, any length fits `maxLength`'s default, and a note is
+    // allowed.
+    let answer = |values: Value| {
+        home.store.submit_answer(SubmitInput {
+            page: id("b"),
+            version: 1,
+            kind: AnswerKind::Answer,
+            client_id: ulid::Ulid::generate().to_string(),
+            data: json!({"values": values, "note": "n"}),
+            anchor: None,
+            made_by_person: true,
+        })
+    };
+    let mut values = json!({
+        "m": ["a", "b", "c"],
+        "f": "x".repeat(4_000),
+        "n": 12.5,
+        "c": "a",
+        "r": {"x": {"choice": "Keep"}},
+    });
+    answer(values.clone()).unwrap();
+    // ... and `min` defaults to 1, while a blank multi is still refused.
+    values["m"] = json!(["b"]);
+    answer(values.clone()).unwrap();
+    values["m"] = json!([]);
+    assert_invalid(answer(values), "values[\"m\"]");
+    assert_eq!(home.store.page(&id("b")).unwrap().data, data);
 }
 
 #[test]

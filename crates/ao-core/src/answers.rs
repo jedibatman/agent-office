@@ -480,13 +480,13 @@ impl Store {
         .collect()
     }
 
-    /// Question pages (options, decisions, plan, draft) that aren't closed
-    /// and whose current version has no person-made `Answer`-kind answer
-    /// that is Held, Claimed or Taken. Set-aside answers, messages, comments
+    /// Question pages (options, decisions, plan, draft, blocks) that aren't
+    /// closed and whose current version has no person-made `Answer`-kind
+    /// answer that is Held, Claimed or Taken. Set-aside answers, messages, comments
     /// and agent-made answers don't count (owner decision 12/3/2026).
     pub fn waiting_on_you(&self) -> Result<Vec<PageSummary>, Error> {
         self.page_summaries(
-            "p.type IN ('options', 'decisions', 'plan', 'draft')
+            "p.type IN ('options', 'decisions', 'plan', 'draft', 'blocks')
              AND json_type(s.state_json, '$.closed') IS NOT 'true'
              AND NOT EXISTS (SELECT 1 FROM answers a
                               WHERE a.page_id = p.id AND a.version = p.current_version

@@ -2334,3 +2334,459 @@ fn person_delete_with_stale_held_count_is_refused() {
     assert_eq!(h.answer_count(), 2);
     assert!(h.store.page(&pid("p")).is_ok());
 }
+
+// ---------------------------------------------------------------------------
+// Block pages
+
+fn opts(ids: &[&str]) -> Value {
+    Value::Array(
+        ids.iter()
+            .map(|id| json!({"id": id, "name": id.to_uppercase()}))
+            .collect(),
+    )
+}
+
+/// One input of each type: `keep` takes no Other text, `size` does.
+fn every_input_page() -> Value {
+    json!({"blocks": [
+        {"type": "text", "body": "Pick what to keep."},
+        {"type": "choice", "id": "keep", "label": "Keep", "options": opts(&["a", "b"])},
+        {"type": "choice", "id": "size", "label": "Size", "other": true, "options": opts(&["s", "m"])},
+        {"type": "multi", "id": "tags", "label": "Tags", "min": 2, "max": 3,
+         "options": opts(&["gpu", "cpu", "tpu", "npu"])},
+        {"type": "field", "id": "why", "label": "Why", "maxLength": 10},
+        {"type": "number", "id": "epochs", "label": "Epochs", "min": 1, "max": 50, "step": 0.5},
+        {"type": "date", "id": "start", "label": "Start", "min": "2026-01-01", "max": "2026-12-31"},
+        {"type": "toggle", "id": "more", "label": "More"},
+        {"type": "group", "title": "Checkpoints", "blocks": [
+            {"type": "rows", "id": "checkpoints", "label": "Checkpoints", "columns": ["Step"],
+             "rows": [{"id": "s1000", "cells": [1000]}, {"id": "s2000", "cells": [2000]}],
+             "choices": ["Keep", "Delete"], "note": true}
+        ]}
+    ]})
+}
+
+/// A valid answer to [`every_input_page`]: a value for every input, and
+/// Other text for `size`.
+fn every_input_answer() -> Value {
+    json!({
+        "values": {
+            "keep": "a",
+            "tags": ["gpu", "tpu"],
+            "why": "éééééééééé",
+            "epochs": 2.5,
+            "start": "2026-02-28",
+            "more": false,
+            "checkpoints": {
+                "s1000": {"choice": "Keep", "note": "best so far"},
+                "s2000": {"choice": "Delete"}
+            }
+        },
+        "other": {"size": "Extra large"},
+        "note": "Thanks."
+    })
+}
+
+/// [`every_input_answer`] with `values[key]` replaced (or removed, for
+/// `null`).
+fn with_value(key: &str, value: Value) -> Value {
+    let mut answer = every_input_answer();
+    let values = answer["values"].as_object_mut().unwrap();
+    if value.is_null() {
+        values.remove(key);
+    } else {
+        values.insert(key.into(), value);
+    }
+    answer
+}
+
+/// `more` decides whether `extra` (required), the `why` choice and the
+/// group holding `later` are shown.
+fn show_if_page() -> Value {
+    json!({"blocks": [
+        {"type": "toggle", "id": "more", "label": "More"},
+        {"type": "field", "id": "extra", "label": "Extra",
+         "showIf": {"input": "more", "equals": true}},
+        {"type": "choice", "id": "why", "label": "Why", "other": true, "optional": true,
+         "options": opts(&["a"]), "showIf": {"input": "more", "equals": true}},
+        {"type": "group", "title": "Later", "showIf": {"input": "more", "equals": true},
+         "blocks": [{"type": "number", "id": "later", "label": "Later", "optional": true}]}
+    ]})
+}
+
+#[test]
+fn accepts_block_answer_for_every_input_type() {
+    let h = Home::new();
+    h.publish("b", PageType::Blocks, every_input_page());
+    let answer = every_input_answer();
+    let id = h
+        .submit("b", 1, AnswerKind::Answer, answer.clone(), None)
+        .unwrap();
+    let claimed = h.store.claim(&session(SESSION_A), 10, NOW).unwrap();
+    assert_eq!(claimed.len(), 1);
+    assert_eq!(claimed[0].id, id);
+    assert_eq!(claimed[0].data, answer);
+
+    // Optional inputs may be left out; a number on a step counted from
+    // `min`, and `max` itself, are accepted.
+    h.publish(
+        "o",
+        PageType::Blocks,
+        json!({"blocks": [
+            {"type": "choice", "id": "c", "label": "C", "optional": true, "options": opts(&["a"])},
+            {"type": "number", "id": "n", "label": "N", "optional": true,
+             "min": 0.1, "max": 1.1, "step": 0.2},
+        ]}),
+    );
+    h.submit("o", 1, AnswerKind::Answer, json!({"values": {}}), None)
+        .unwrap();
+    for n in [0.1, 0.7, 1.1] {
+        h.submit(
+            "o",
+            1,
+            AnswerKind::Answer,
+            json!({"values": {"n": n}}),
+            None,
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn rejects_blank_block_values() {
+    let h = Home::new();
+    h.publish("b", PageType::Blocks, every_input_page());
+    let answer = |data: Value| h.submit("b", 1, AnswerKind::Answer, data, None);
+    assert_invalid(answer(with_value("why", json!(""))), "values[\"why\"]");
+    assert_invalid(answer(with_value("tags", json!([]))), "values[\"tags\"]");
+    assert_invalid(
+        answer(with_value("checkpoints", json!({}))),
+        "values[\"checkpoints\"]",
+    );
+    assert_invalid(
+        answer(with_value(
+            "checkpoints",
+            json!({"s1000": {"choice": "Keep", "note": ""}, "s2000": {"choice": "Keep"}}),
+        )),
+        "values[\"checkpoints\"][\"s1000\"].note",
+    );
+    let mut blank_other = every_input_answer();
+    blank_other["other"]["size"] = json!("");
+    assert_invalid(answer(blank_other), "other[\"size\"]");
+    assert_eq!(h.answer_count(), 0);
+}
+
+#[test]
+fn rejects_unknown_or_doubled_block_keys() {
+    let h = Home::new();
+    h.publish("b", PageType::Blocks, every_input_page());
+    let answer = |data: Value| h.submit("b", 1, AnswerKind::Answer, data, None);
+    assert_invalid(answer(with_value("nope", json!("a"))), "values[\"nope\"]");
+
+    let mut other = every_input_answer();
+    other["other"]["keep"] = json!("No Other on this choice");
+    assert_invalid(answer(other), "other[\"keep\"]");
+    let mut other = every_input_answer();
+    other["other"]["tags"] = json!("Not a choice");
+    assert_invalid(answer(other), "other[\"tags\"]");
+    let mut other = every_input_answer();
+    other["other"]["nope"] = json!("Unknown");
+    assert_invalid(answer(other), "other[\"nope\"]");
+
+    // A value and Other text for the same choice.
+    assert_invalid(answer(with_value("size", json!("s"))), "other[\"size\"]");
+
+    // Keys are checked before values: a bad value elsewhere doesn't mask an
+    // unknown key.
+    let mut both = with_value("epochs", json!(99));
+    both["values"]["nope"] = json!(1);
+    assert_invalid(answer(both), "values[\"nope\"]");
+    assert_eq!(h.answer_count(), 0);
+}
+
+#[test]
+fn rejects_block_values_out_of_bounds() {
+    let h = Home::new();
+    h.publish("b", PageType::Blocks, every_input_page());
+    let answer = |data: Value| h.submit("b", 1, AnswerKind::Answer, data, None);
+    let rows = |v: Value| with_value("checkpoints", v);
+    let cases = [
+        (with_value("keep", json!("z")), "values[\"keep\"]"),
+        (with_value("keep", json!(["a"])), "values[\"keep\"]"),
+        (with_value("epochs", json!(51)), "values[\"epochs\"]"),
+        (with_value("epochs", json!(0.5)), "values[\"epochs\"]"),
+        (with_value("epochs", json!(2.3)), "values[\"epochs\"]"),
+        (with_value("epochs", json!("2")), "values[\"epochs\"]"),
+        (with_value("why", json!("ééééééééééé")), "values[\"why\"]"),
+        (with_value("why", json!(5)), "values[\"why\"]"),
+        (with_value("tags", json!(["gpu"])), "values[\"tags\"]"),
+        (
+            with_value("tags", json!(["gpu", "cpu", "tpu", "npu"])),
+            "values[\"tags\"]",
+        ),
+        (
+            with_value("tags", json!(["gpu", "gpu"])),
+            "values[\"tags\"][1]",
+        ),
+        (
+            with_value("tags", json!(["gpu", "x"])),
+            "values[\"tags\"][1]",
+        ),
+        (with_value("tags", json!("gpu")), "values[\"tags\"]"),
+        (
+            with_value("start", json!("2026-02-31")),
+            "values[\"start\"]",
+        ),
+        (
+            with_value("start", json!("2027-01-01")),
+            "values[\"start\"]",
+        ),
+        (with_value("start", json!("2026-1-01")), "values[\"start\"]"),
+        (with_value("more", json!("yes")), "values[\"more\"]"),
+        (
+            rows(json!({"s1000": {"choice": "Maybe"}, "s2000": {"choice": "Keep"}})),
+            "values[\"checkpoints\"][\"s1000\"].choice",
+        ),
+        (
+            rows(
+                json!({"s1000": {"choice": "Keep"}, "s2000": {"choice": "Keep"}, "s9": {"choice": "Keep"}}),
+            ),
+            "values[\"checkpoints\"][\"s9\"]",
+        ),
+        (
+            rows(json!({"s1000": {"choice": "Keep"}})),
+            "values[\"checkpoints\"][\"s2000\"]",
+        ),
+        (
+            rows(json!({"s1000": "Keep", "s2000": {"choice": "Keep"}})),
+            "values[\"checkpoints\"][\"s1000\"]",
+        ),
+        (
+            rows(
+                json!({"s1000": {"choice": "Keep", "colour": "red"}, "s2000": {"choice": "Keep"}}),
+            ),
+            "values[\"checkpoints\"][\"s1000\"].colour",
+        ),
+        (
+            rows(json!({"s1000": {"note": "n"}, "s2000": {"choice": "Keep"}})),
+            "values[\"checkpoints\"][\"s1000\"].choice",
+        ),
+        (
+            rows(
+                json!({"s1000": {"choice": "Keep", "note": "x".repeat(4_001)}, "s2000": {"choice": "Keep"}}),
+            ),
+            "values[\"checkpoints\"][\"s1000\"].note",
+        ),
+        (rows(json!([])), "values[\"checkpoints\"]"),
+    ];
+    for (data, path) in cases {
+        assert_invalid(answer(data), path);
+    }
+    let mut long_other = every_input_answer();
+    long_other["other"]["size"] = json!("é".repeat(4_001));
+    assert_invalid(answer(long_other), "other[\"size\"]");
+    assert_eq!(h.answer_count(), 0);
+
+    // At the limits: 4,000 code points of Other text and of a row note.
+    let mut at_limit = rows(json!({
+        "s1000": {"choice": "Keep", "note": "é".repeat(4_000)},
+        "s2000": {"choice": "Keep"}
+    }));
+    at_limit["other"]["size"] = json!("é".repeat(4_000));
+    answer(at_limit).unwrap();
+
+    // A row note needs `note` on its rows input.
+    h.publish(
+        "n",
+        PageType::Blocks,
+        json!({"blocks": [
+            {"type": "rows", "id": "r", "label": "R", "columns": ["A"], "optional": true,
+             "rows": [{"id": "x", "cells": ["1"]}, {"id": "y", "cells": ["2"]}], "choices": ["Keep"]}
+        ]}),
+    );
+    assert_invalid(
+        h.submit(
+            "n",
+            1,
+            AnswerKind::Answer,
+            json!({"values": {"r": {"x": {"choice": "Keep", "note": "n"}}}}),
+            None,
+        ),
+        "values[\"r\"][\"x\"].note",
+    );
+    // An optional rows input takes any subset of its rows.
+    h.submit(
+        "n",
+        1,
+        AnswerKind::Answer,
+        json!({"values": {"r": {"y": {"choice": "Keep"}}}}),
+        None,
+    )
+    .unwrap();
+}
+
+#[test]
+fn block_answer_respects_show_if() {
+    let h = Home::new();
+    h.publish("b", PageType::Blocks, show_if_page());
+    let answer = |data: Value| h.submit("b", 1, AnswerKind::Answer, data, None);
+    // Hidden inputs take no value and no Other text.
+    assert_invalid(
+        answer(json!({"values": {"more": false, "extra": "x"}})),
+        "values[\"extra\"]",
+    );
+    assert_invalid(
+        answer(json!({"values": {"more": false}, "other": {"why": "Because"}})),
+        "other[\"why\"]",
+    );
+    assert_invalid(
+        answer(json!({"values": {"more": false, "later": 3}})),
+        "values[\"later\"]",
+    );
+    // An unset toggle is not false: everything it guards stays hidden, and
+    // the toggle itself is required.
+    assert_invalid(
+        answer(json!({"values": {"extra": "x"}})),
+        "values[\"extra\"]",
+    );
+    assert_invalid(answer(json!({"values": {}})), "values[\"more\"]");
+    // Shown and required, but left out.
+    assert_invalid(
+        answer(json!({"values": {"more": true}})),
+        "values[\"extra\"]",
+    );
+    assert_eq!(h.answer_count(), 0);
+
+    answer(json!({"values": {"more": false}})).unwrap();
+    answer(json!({"values": {"more": true, "extra": "x"}})).unwrap();
+    answer(
+        json!({"values": {"more": true, "extra": "x", "later": 3}, "other": {"why": "Because"}}),
+    )
+    .unwrap();
+}
+
+#[test]
+fn block_answer_checks_types_before_visibility() {
+    let h = Home::new();
+    h.publish("b", PageType::Blocks, show_if_page());
+    assert_invalid(
+        h.submit(
+            "b",
+            1,
+            AnswerKind::Answer,
+            json!({"values": {"more": "yes", "extra": "x"}}),
+            None,
+        ),
+        "values[\"more\"]",
+    );
+    // A bad value on a hidden input is named for its type, too.
+    assert_invalid(
+        h.submit(
+            "b",
+            1,
+            AnswerKind::Answer,
+            json!({"values": {"more": false, "later": "three"}}),
+            None,
+        ),
+        "values[\"later\"]",
+    );
+    assert_eq!(h.answer_count(), 0);
+}
+
+#[test]
+fn block_note_refused_when_page_disallows_it() {
+    let h = Home::new();
+    let mut data = every_input_page();
+    data["allowNote"] = json!(false);
+    h.publish("b", PageType::Blocks, data);
+    assert_invalid(
+        h.submit("b", 1, AnswerKind::Answer, every_input_answer(), None),
+        "note",
+    );
+    assert_eq!(h.answer_count(), 0);
+    let mut answer = every_input_answer();
+    answer.as_object_mut().unwrap().remove("note");
+    h.submit("b", 1, AnswerKind::Answer, answer, None).unwrap();
+}
+
+#[test]
+fn answer_kind_accepted_on_block_pages() {
+    let h = Home::new();
+    h.publish("b", PageType::Blocks, every_input_page());
+    h.submit("b", 1, AnswerKind::Answer, every_input_answer(), None)
+        .unwrap();
+    // A payload of another type's shape is refused at its fields.
+    assert_invalid(
+        h.submit("b", 1, AnswerKind::Answer, options_answer(), None),
+        "answers",
+    );
+    assert_invalid(
+        h.submit("b", 1, AnswerKind::Answer, json!({"other": {}}), None),
+        "values",
+    );
+    assert_invalid(
+        h.submit("b", 1, AnswerKind::Answer, json!({"values": []}), None),
+        "values",
+    );
+    assert_invalid(
+        h.submit(
+            "b",
+            1,
+            AnswerKind::Answer,
+            json!({"values": {}, "other": {"size": 1}}),
+            None,
+        ),
+        "other[\"size\"]",
+    );
+    assert_eq!(h.answer_count(), 1);
+}
+
+#[test]
+fn waiting_on_you_lists_block_pages() {
+    let h = Home::new();
+    h.publish("b", PageType::Blocks, every_input_page());
+    let waiting = |h: &Home| {
+        h.store
+            .waiting_on_you()
+            .unwrap()
+            .iter()
+            .any(|p| p.id == pid("b"))
+    };
+    assert!(waiting(&h));
+    h.message("b", 1, true);
+    assert!(waiting(&h), "a message doesn't count");
+    h.submit("b", 1, AnswerKind::Answer, every_input_answer(), None)
+        .unwrap();
+    assert!(!waiting(&h));
+}
+
+#[test]
+fn show_if_cases_match_fixture() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/show_if_cases.json");
+    let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert!(cases.len() >= 40, "the fixture covers the scenario list");
+    let mut names = std::collections::HashSet::new();
+    for case in &cases {
+        let name = case["name"].as_str().unwrap();
+        assert!(names.insert(name), "case names are unique: {name}");
+        // The blocks go through the same parse and publish checks as a page.
+        let page =
+            match ao_core::shapes::parse_data(PageType::Blocks, &json!({"blocks": case["blocks"]}))
+            {
+                Ok(ao_core::shapes::PageData::Blocks(page)) => page,
+                other => panic!("{name}: {other:?}"),
+            };
+        let values: std::collections::BTreeMap<String, Value> =
+            serde_json::from_value(case["values"].clone()).unwrap();
+        let other: ao_core::shapes::Picks =
+            serde_json::from_value(case.get("other").cloned().unwrap_or(json!({}))).unwrap();
+        let visible = ao_core::shapes::visible_inputs(&page.blocks, &values, &other);
+        let want: std::collections::HashSet<&str> = case["visible"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(visible, want, "{name}");
+    }
+}

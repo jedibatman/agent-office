@@ -796,6 +796,21 @@ impl Block {
         }
     }
 
+    /// Whether an input may be left blank. Content blocks are never
+    /// required.
+    pub fn is_optional(&self) -> bool {
+        match self {
+            Block::Choice(b) => b.optional,
+            Block::Multi(b) => b.optional,
+            Block::Field(b) => b.optional,
+            Block::Number(b) => b.optional,
+            Block::Date(b) => b.optional,
+            Block::Toggle(b) => b.optional,
+            Block::Rows(b) => b.optional,
+            Block::Text(_) | Block::Callout(_) | Block::Table(_) | Block::Group(_) => true,
+        }
+    }
+
     /// Whether the block's value goes into the answer.
     pub fn is_input(&self) -> bool {
         !matches!(
@@ -1387,9 +1402,10 @@ pub const MAX_TEXT_CHARS: usize = 4_000;
 /// Longest quote in a comment's anchor, in characters.
 pub const MAX_QUOTE_CHARS: usize = 500;
 
-/// Answer-payload fields whose keys are question, ask or draft ids. Error
-/// paths bracket those keys: `answers["q1"]`, `decisions["a"].choice`.
-const ANSWER_MAPS: &[&str] = &["answers", "other", "decisions", "drafts"];
+/// Answer-payload fields whose keys are question, ask, draft or input ids.
+/// Error paths bracket those keys: `answers["q1"]`, `decisions["a"].choice`,
+/// `values["checkpoints"]["s1000"].choice`.
+const ANSWER_MAPS: &[&str] = &["answers", "other", "decisions", "drafts", "values"];
 
 /// Question id to option id, or question id to Other text.
 pub type Picks = BTreeMap<String, String>;
@@ -1456,6 +1472,30 @@ pub struct DraftAnswer {
     pub drafts: BTreeMap<String, DraftReview>,
 }
 
+/// A value in a blocks answer, typed by its input: an option id, a list of
+/// option ids, text, a number, a date, a boolean, or row picks. Kept as
+/// JSON and checked against the input it answers.
+pub type BlockValue = Value;
+
+/// A blocks page's answer: values keyed by input id, Other text keyed by
+/// `choice` id, and the page note. A blank input has no key.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct BlocksAnswer {
+    pub values: BTreeMap<String, BlockValue>,
+    #[serde(default)]
+    pub other: Picks,
+    pub note: Option<String>,
+}
+
+/// One row's pick in a `rows` value.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct RowPick {
+    pub choice: String,
+    pub note: Option<String>,
+}
+
 /// The payload of a message or a comment.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
@@ -1480,6 +1520,8 @@ objects_only!(
     PlanAnswer,
     DraftReview,
     DraftAnswer,
+    BlocksAnswer,
+    RowPick,
     TextAnswer,
     Anchor,
 );
@@ -1515,8 +1557,8 @@ pub fn encode_answer(
 /// (and a comment's anchor) has the kind's shape. An `Answer` is also
 /// checked against `version_data`, the version it answers: its ids exist
 /// there, a decision's choice is offered, Other text and an options note are
-/// allowed, and every
-/// required question (and ask, unless `allowPartial`) is answered.
+/// allowed, and every required question (and ask, unless `allowPartial`) is
+/// answered. A blocks answer is checked as [`check_block_answer`] says.
 pub fn check_answer(
     page_type: PageType,
     version_data: &Value,
@@ -1527,7 +1569,11 @@ pub fn check_answer(
     let allowed = match kind {
         AnswerKind::Answer => matches!(
             page_type,
-            PageType::Options | PageType::Decisions | PageType::Plan | PageType::Draft
+            PageType::Options
+                | PageType::Decisions
+                | PageType::Plan
+                | PageType::Draft
+                | PageType::Blocks
         ),
         AnswerKind::Message => true,
         AnswerKind::Comment => page_type == PageType::Report,
@@ -1583,8 +1629,12 @@ pub fn check_answer(
                 }
                 check_picks(&page.questions, &a.answers, &a.other)?;
             }
+            PageData::Blocks(page) => {
+                let a: BlocksAnswer = typed(data, "data", ANSWER_MAPS)?;
+                check_block_answer(&page, &a)?;
+            }
             // Refused by the kind check above.
-            PageData::Checks(_) | PageData::Work(_) | PageData::Report(_) | PageData::Blocks(_) => {
+            PageData::Checks(_) | PageData::Work(_) | PageData::Report(_) => {
                 return Err(invalid("kind".into()));
             }
         },
@@ -1638,6 +1688,252 @@ fn check_decisions(page: &DecisionsData, answer: &DecisionsAnswer) -> Result<(),
         return Err(invalid(key_path("decisions", &ask.id)));
     }
     Ok(())
+}
+
+/// A blocks answer, after its shape, in design D3's order: (2) every key is
+/// an input on the version, Other text only for a `choice` with `other` on
+/// and never beside a value; (3) each value fits its input, and Other text
+/// is 1 to 4,000 code points; (4) no hidden input has a value or Other text;
+/// (5) every visible required input has one; (6) a note only when the page
+/// allows it. Types come before visibility, so a badly typed value is named
+/// for itself and never decides what else is shown.
+fn check_block_answer(page: &BlocksPage, answer: &BlocksAnswer) -> Result<(), Error> {
+    let inputs = block_inputs(&page.blocks);
+    let by_id: HashMap<&str, &Block> = inputs.iter().map(|(id, b)| (*id, *b)).collect();
+    if let Some(id) = answer
+        .values
+        .keys()
+        .find(|id| !by_id.contains_key(id.as_str()))
+    {
+        return Err(invalid(key_path("values", id)));
+    }
+    for id in answer.other.keys() {
+        match by_id.get(id.as_str()) {
+            Some(Block::Choice(c)) if c.other && !answer.values.contains_key(id) => {}
+            _ => return Err(invalid(key_path("other", id))),
+        }
+    }
+
+    for (id, input) in &inputs {
+        if let Some(value) = answer.values.get(*id) {
+            check_block_value(input, value, &key_path("values", id))?;
+        }
+        if let Some(text) = answer.other.get(*id)
+            && !is_text_within(text, MAX_FIELD_CHARS)
+        {
+            return Err(invalid(key_path("other", id)));
+        }
+    }
+
+    let visible = visible_inputs(&page.blocks, &answer.values, &answer.other);
+    for (id, _) in inputs.iter().filter(|(id, _)| !visible.contains(id)) {
+        if answer.values.contains_key(*id) {
+            return Err(invalid(key_path("values", id)));
+        }
+        if answer.other.contains_key(*id) {
+            return Err(invalid(key_path("other", id)));
+        }
+    }
+    if let Some((id, _)) = inputs.iter().find(|(id, input)| {
+        visible.contains(id)
+            && !input.is_optional()
+            && !answer.values.contains_key(*id)
+            && !answer.other.contains_key(*id)
+    }) {
+        return Err(invalid(key_path("values", id)));
+    }
+
+    if answer.note.is_some() && !page.data.allow_note {
+        return Err(invalid("note".into()));
+    }
+    Ok(())
+}
+
+/// Every input on the page with its id, in reading order, groups included.
+fn block_inputs(blocks: &[Block]) -> Vec<(&str, &Block)> {
+    fn walk<'a>(blocks: &'a [Block], out: &mut Vec<(&'a str, &'a Block)>) {
+        for block in blocks {
+            match block {
+                Block::Group(g) => walk(&g.blocks, out),
+                _ => {
+                    if block.is_input()
+                        && let Some(id) = block.id()
+                    {
+                        out.push((id, block));
+                    }
+                }
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(blocks, &mut out);
+    out
+}
+
+/// Design D3's check 3 for one value: its input's type and bounds. `at` is
+/// the value's path, `values["id"]`; a blank value fails there.
+fn check_block_value(input: &Block, value: &Value, at: &str) -> Result<(), Error> {
+    let fits = match input {
+        Block::Choice(c) => value
+            .as_str()
+            .is_some_and(|id| c.options.iter().any(|o| o.id == id)),
+        Block::Multi(m) => {
+            let Some(picks) = value.as_array() else {
+                return Err(invalid(at.to_owned()));
+            };
+            let mut seen = HashSet::new();
+            for (k, pick) in picks.iter().enumerate() {
+                match pick.as_str() {
+                    Some(id) if m.options.iter().any(|o| o.id == id) && seen.insert(id) => {}
+                    _ => return Err(invalid(format!("{at}[{k}]"))),
+                }
+            }
+            (m.min as usize..=m.max_picks()).contains(&picks.len())
+        }
+        Block::Field(f) => value
+            .as_str()
+            .is_some_and(|text| is_text_within(text, f.max_length as usize)),
+        Block::Number(n) => value
+            .as_f64()
+            .is_some_and(|v| in_number_range(v) && number_fits(n, v)),
+        Block::Date(d) => value
+            .as_str()
+            .is_some_and(|v| is_calendar_date(v) && date_fits(d, v)),
+        Block::Toggle(_) => value.is_boolean(),
+        Block::Rows(r) => return check_rows_value(r, value, at),
+        Block::Text(_) | Block::Callout(_) | Block::Table(_) | Block::Group(_) => false,
+    };
+    if fits {
+        Ok(())
+    } else {
+        Err(invalid(at.to_owned()))
+    }
+}
+
+/// A `rows` value: an object of known row ids, each `{choice, note?}` with a
+/// listed choice and, only when the input has `note` on, a note of 1 to
+/// 4,000 code points. A required input needs every row.
+fn check_rows_value(input: &RowsInput, value: &Value, at: &str) -> Result<(), Error> {
+    let picks = match value.as_object() {
+        Some(picks) if !picks.is_empty() => picks,
+        _ => return Err(invalid(at.to_owned())),
+    };
+    let row_at = |row: &str| format!("{at}{}", key_path("", row));
+    if let Some(row) = picks
+        .keys()
+        .find(|row| !input.rows.iter().any(|r| &r.id == *row))
+    {
+        return Err(invalid(row_at(row)));
+    }
+    for row in &input.rows {
+        let path = row_at(&row.id);
+        let Some(pick) = picks.get(&row.id) else {
+            if input.optional {
+                continue;
+            }
+            return Err(invalid(path));
+        };
+        let pick: RowPick = typed_at(pick, &path)?;
+        if !input.choices.contains(&pick.choice) {
+            return Err(invalid(format!("{path}.choice")));
+        }
+        if let Some(note) = &pick.note
+            && !(input.note && is_text_within(note, MAX_FIELD_CHARS))
+        {
+            return Err(invalid(format!("{path}.note")));
+        }
+    }
+    Ok(())
+}
+
+/// 1 to `max` code points.
+fn is_text_within(text: &str, max: usize) -> bool {
+    (1..=max).contains(&text.chars().count())
+}
+
+/// The ids of the inputs shown for these values (design D4). One pass in
+/// reading order: a block is shown when every group around it is shown and
+/// its own `showIf` holds. A condition on an input that is hidden, absent or
+/// blank (`null`, `""`, `[]`, `{}`) sees no value, so `equals`, `in` and
+/// `includes` fail and `answered: false` holds. Other text answers a choice
+/// but matches none of its options. Numbers compare as 64-bit floats.
+pub fn visible_inputs<'a>(
+    blocks: &'a [Block],
+    values: &BTreeMap<String, BlockValue>,
+    other: &Picks,
+) -> HashSet<&'a str> {
+    fn walk<'a>(
+        blocks: &'a [Block],
+        values: &BTreeMap<String, BlockValue>,
+        other: &Picks,
+        shown: &mut HashSet<&'a str>,
+    ) {
+        for block in blocks {
+            if block
+                .show_if()
+                .is_some_and(|c| !holds(c, values, other, shown))
+            {
+                continue;
+            }
+            match block {
+                Block::Group(g) => walk(&g.blocks, values, other, shown),
+                _ => {
+                    if block.is_input()
+                        && let Some(id) = block.id()
+                    {
+                        shown.insert(id);
+                    }
+                }
+            }
+        }
+    }
+    let mut shown = HashSet::new();
+    walk(blocks, values, other, &mut shown);
+    shown
+}
+
+fn holds(
+    condition: &ShowIf,
+    values: &BTreeMap<String, BlockValue>,
+    other: &Picks,
+    shown: &HashSet<&str>,
+) -> bool {
+    let id = condition.input.as_str();
+    let seen = shown.contains(id);
+    let value = values.get(id).filter(|v| seen && !is_blank(v));
+    let other_text = other.get(id).filter(|t| seen && !t.is_empty());
+    match &condition.test {
+        ShowIfTest::Answered(want) => (value.is_some() || other_text.is_some()) == *want,
+        ShowIfTest::Equals(literal) => value.is_some_and(|v| literal_matches(literal, v)),
+        ShowIfTest::In(literals) => {
+            value.is_some_and(|v| literals.iter().any(|l| literal_matches(l, v)))
+        }
+        ShowIfTest::Includes(option) => value
+            .and_then(Value::as_array)
+            .is_some_and(|picks| picks.iter().any(|p| p.as_str() == Some(option))),
+    }
+}
+
+/// `null`, `""`, `[]` or `{}`: a value that means "left blank".
+fn is_blank(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(s) => s.is_empty(),
+        Value::Array(a) => a.is_empty(),
+        Value::Object(o) => o.is_empty(),
+        Value::Bool(_) | Value::Number(_) => false,
+    }
+}
+
+/// Strict equality by JSON type; numbers by value as 64-bit floats, so `10`
+/// equals `10.0` and `0` equals `-0`.
+fn literal_matches(literal: &Literal, value: &Value) -> bool {
+    match (literal, value) {
+        (Literal::Text(t), Value::String(s)) => t == s,
+        (Literal::Number(n), Value::Number(v)) => v.as_f64() == Some(*n),
+        (Literal::Bool(b), Value::Bool(v)) => b == v,
+        _ => false,
+    }
 }
 
 // ---------------------------------------------------------------------------
