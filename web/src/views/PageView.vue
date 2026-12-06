@@ -827,7 +827,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
       <p v-if="lockLine" class="lock-line" aria-live="polite"><span class="tag">Read Only</span> {{ lockLine }}</p>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </div>
-    <AnswerList :answers="page.answers" :version="page.version" />
+    <AnswerList :answers="page.answers" :version="page.version" :type="page.page_type" :data="data" />
     <!-- Keyed by creation too: text typed on a deleted page doesn't carry onto one published again under its id. -->
     <MessageBox ref="messageBox" :key="`${page.id}:${page.created_ms}`" :page="page" />
   </article>

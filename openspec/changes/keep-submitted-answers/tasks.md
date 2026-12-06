@@ -26,7 +26,7 @@
 
 ## 4. Answer Summaries (Tier T1)
 
-- [ ] 4.1 `web/src/answer/AnswerList.vue`: new props `type: PageType` and `data: PageData | undefined` (passed from `PageView.vue`); an answer row lists `answerLines` (D8) as plain text. Test: `web/e2e/answer.spec.ts` `answer_row_lists_what_was_sent`; existing `answer_status_goes_held_then_taken` passes.
+- [x] 4.1 `web/src/answer/AnswerList.vue`: new props `type: PageType` and `data: PageData | undefined` (passed from `PageView.vue`); an answer row lists `answerLines` (D8) as plain text. Test: `web/e2e/answer.spec.ts` `answer_row_lists_what_was_sent`; existing `answer_status_goes_held_then_taken` passes.
 - [ ] 4.2 Group gate: `pnpm --dir web test` and `pnpm --dir web e2e` pass.
 
 ## 5. Skill, Docs and Acceptance (Tier T1)

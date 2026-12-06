@@ -1154,3 +1154,22 @@ test('restore_read_that_never_settles_carries_the_work', async ({ page }) => {
   await expect(prefillLine(page)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Submit Decisions' })).toBeEnabled()
 })
+
+test('answer_row_lists_what_was_sent', async ({ page }) => {
+  await publishFixture(svc, 'summary', fixture('options'))
+  await pair(page, svc, '/pages/summary')
+  await radio(page, 'Direct AWS Read').check()
+  await inGroup(page, 'Rollout Order', 'Other').check()
+  await page.getByRole('textbox', { name: 'Other answer for Rollout Order' }).fill('After lab-04')
+  await page.getByRole('textbox', { name: 'Note' }).fill('<b>Thanks</b>')
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+
+  const row = page.getByRole('region', { name: 'Answers and Messages' }).getByRole('listitem')
+  await expect(row).toHaveCount(1)
+  await expect(row.locator('.answer-text')).toHaveText(
+    ['Secret Source: Direct AWS Read', 'Rollout Order: Other, "After lab-04"', 'Note: <b>Thanks</b>'].join('\n'),
+  )
+  // Plain text, never markup.
+  await expect(row.locator('b')).toHaveCount(0)
+})
