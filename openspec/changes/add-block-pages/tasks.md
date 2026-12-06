@@ -10,9 +10,9 @@ Branch review tier: T3 (a migration that rebuilds the `pages` table and changes 
 
 Review tier: T0 (no behaviour).
 
-- [ ] 0.1 Fetch; if `origin/main` moved since `be00779`, merge it with one merge commit, keeping `main`'s rows and text in `docs/roadmap.md`, `DESIGN.md`, `README.md`, the skill and the specs. If `add-report-charts` has landed, re-read its `page-store`, `browser-ui`, `visual-identity` and `claude-code-plugin` deltas (now in `openspec/specs/`) and confirm this change's deltas still apply on top (`openspec validate add-block-pages --strict`); record the check under Overlap in `design.md`
-- [ ] 0.2 Run the Acceptance commands; record any failure that also fails on `origin/main` in a scratch worktree as pre-existing in `design.md` under a Baseline heading
-- [ ] 0.3 Confirm the plan page's answers are recorded in `design.md` (Review Record, plan approval row). If any answer differs from the plan, update the design, the spec deltas and the named tests first, and re-run `openspec validate add-block-pages --strict`
+- [x] 0.1 Fetch; if `origin/main` moved since `be00779`, merge it with one merge commit, keeping `main`'s rows and text in `docs/roadmap.md`, `DESIGN.md`, `README.md`, the skill and the specs. If `add-report-charts` has landed, re-read its `page-store`, `browser-ui`, `visual-identity` and `claude-code-plugin` deltas (now in `openspec/specs/`) and confirm this change's deltas still apply on top (`openspec validate add-block-pages --strict`); record the check under Overlap in `design.md`
+- [x] 0.2 Run the Acceptance commands; record any failure that also fails on `origin/main` in a scratch worktree as pre-existing in `design.md` under a Baseline heading
+- [x] 0.3 Confirm the plan page's answers are recorded in `design.md` (Review Record, plan approval row). If any answer differs from the plan, update the design, the spec deltas and the named tests first, and re-run `openspec validate add-block-pages --strict`
 
 ## 1. Migration 0006 and the Rebuild Runner
 

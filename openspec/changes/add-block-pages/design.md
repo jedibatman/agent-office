@@ -262,10 +262,16 @@ Settled while writing the task plan, from the items the design left to the build
 
 Re-checked 12/6/2026 for the task plan: `keep-submitted-answers` merged (PR 18, `be00779`) and is merged into this branch; D5 and D7 now follow it. `add-report-charts` is still open on `feat/add-report-charts`; when it lands, merge `main` once and keep its rows and text (task 0.1, then the Acceptance re-run).
 
+Task 0.1 (12/6/2026): `main` at `5e5d238` (the keep-submitted-answers hands-on note) merged with one merge commit; `add-report-charts` not yet landed.
+
 First checked 12/6/2026 against `main` at `9977d98`:
 - `feat/add-report-charts` (`add-report-charts`, approved, being built): edits `shapes.rs`, `page-store`, `browser-ui`, `visual-identity`, the skill, `DESIGN.md`, README and roadmap. No shared requirement; text conflicts likely in `shapes.rs` and the skill. No ordering dependency, but D12's chart block builds on it.
 - `feat/keep-submitted-answers` (`keep-submitted-answers`, planned): changes how question pages show submitted answers and pre-fill the next round. Shares `browser-ui` and `web/src/answer/`. Whichever lands second extends the other to block pages (D7).
 - `feat/add-release-builds` (`add-release-builds`, `add-self-update`): no migration of its own (last is `0005`), so `0006` is free; no shared requirement.
+
+## Baseline
+
+Task 0.2 (12/6/2026, branch at `08dc56f`): every Acceptance command passed (cargo test, clippy, fmt, web build, cargo build, typecheck, Vitest 193, Playwright 167, design lint with no errors). No pre-existing failures.
 
 ## Review Record
 
