@@ -232,6 +232,8 @@ fn copy_and_link(conn: &Connection, temp: &Path, backup: &Path) -> Result<(), Er
         ))
     })?;
     conn.execute("VACUUM INTO ?1", [temp_str])?;
+    // Durable before it is linked: a `.pre-v6` that exists holds its bytes.
+    std::fs::File::open(temp)?.sync_all()?;
     match std::fs::hard_link(temp, backup) {
         Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => Err(Error::Io(e)),
         _ => Ok(()),

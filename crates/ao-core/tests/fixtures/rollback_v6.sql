@@ -1,4 +1,5 @@
 PRAGMA foreign_keys = OFF; BEGIN;
+INSERT OR REPLACE INTO deleted_pages (id, last_version, deleted_ms) SELECT id, current_version, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) FROM pages WHERE type = 'blocks';
 DELETE FROM answers WHERE page_id IN (SELECT id FROM pages WHERE type = 'blocks');
 DELETE FROM page_state WHERE page_id IN (SELECT id FROM pages WHERE type = 'blocks');
 DELETE FROM page_versions WHERE page_id IN (SELECT id FROM pages WHERE type = 'blocks');

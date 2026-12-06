@@ -212,12 +212,13 @@ cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
 sqlite3 agent-office.sqlite ".restore agent-office.sqlite.pre-v6"
 ```
 
-or undo the schema change and keep your other pages (block pages are deleted, with their versions, state and answers):
+or undo the schema change and keep your other pages (block pages are deleted, with their versions, state and answers, and their ids keep counting versions if published again):
 
 ```sh
 cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
 sqlite3 agent-office.sqlite <<'SQL'
 PRAGMA foreign_keys = OFF; BEGIN;
+INSERT OR REPLACE INTO deleted_pages (id, last_version, deleted_ms) SELECT id, current_version, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) FROM pages WHERE type = 'blocks';
 DELETE FROM answers WHERE page_id IN (SELECT id FROM pages WHERE type = 'blocks');
 DELETE FROM page_state WHERE page_id IN (SELECT id FROM pages WHERE type = 'blocks');
 DELETE FROM page_versions WHERE page_id IN (SELECT id FROM pages WHERE type = 'blocks');
@@ -255,7 +256,7 @@ Then install the older build with its own `service install`, and reload any open
 
 ## Going Back Before the UX Polish
 
-The UX polish adds when each page was pinned and when it last changed, moving the database to schema version 5, which older builds refuse. From a version-6 database, first go back before block pages (above). Before installing it, stop the service and back the database up through SQLite:
+The UX polish adds when each page was pinned and when it last changed, moving the database to schema version 5, which older builds refuse. From a version-6 database, first go back before block pages (above). Before installing the UX polish build, stop the service and back the database up through SQLite:
 
 ```sh
 agent-office service uninstall

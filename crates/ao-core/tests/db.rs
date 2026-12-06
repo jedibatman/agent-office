@@ -984,6 +984,15 @@ fn insert_page(conn: &Connection, id: &str, kind: &str) -> rusqlite::Result<usiz
     )
 }
 
+/// Opening failed on the rebuild's foreign key check, not on anything else.
+fn assert_foreign_key_failure(opened: Result<Connection, Error>) {
+    match opened {
+        Err(Error::Io(e)) if e.to_string().contains("refer to missing rows") => {}
+        Err(e) => panic!("failed for another reason: {e:?}"),
+        Ok(_) => panic!("opened despite a row referring to a missing page"),
+    }
+}
+
 #[test]
 fn migration_0006_keeps_every_row_and_accepts_blocks() {
     let home = TempDir::new().unwrap();
@@ -1053,7 +1062,7 @@ fn migration_rebuild_aborts_on_foreign_key_violation() {
         dump(&conn)
     };
 
-    assert!(ao_core::open(&path).is_err());
+    assert_foreign_key_failure(ao_core::open(&path));
     let conn = Connection::open(&path).unwrap();
     assert_eq!(user_version(&conn), 5);
     assert_eq!(dump(&conn), before);
@@ -1083,7 +1092,7 @@ fn earlier_migrations_commit_before_rebuild() {
         .unwrap();
     }
 
-    assert!(ao_core::open(&path).is_err());
+    assert_foreign_key_failure(ao_core::open(&path));
     let conn = Connection::open(&path).unwrap();
     assert_eq!(user_version(&conn), 5);
     assert_eq!(list_fields(&conn, "p1"), (None, 7000));
@@ -1140,6 +1149,9 @@ fn new_database_gets_no_backup() {
 
 #[test]
 fn racing_openers_apply_0006_once() {
+    // 0006 would give the same result if it ran twice, so this proves both
+    // openers succeed and one backup exists; the `user_version` re-read is
+    // proved by `skipped_rebuild_turns_foreign_keys_back_on` in `db.rs`.
     let home = TempDir::new().unwrap();
     let path = db_path(&home);
     {
@@ -1279,6 +1291,17 @@ fn readme_rollback_restores_v5_schema() {
         .unwrap();
     assert_eq!(left, 0);
     assert_eq!(fk_check_rows(&conn), 0);
+    // The removed page is recorded as deleted at its last version, so a
+    // schema-5 build publishing the id again keeps counting from there.
+    let deleted: Vec<(String, i64, i64)> = rows(
+        &conn,
+        "SELECT id, last_version, deleted_ms FROM deleted_pages ORDER BY id",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    );
+    assert_eq!(deleted.len(), 1, "{deleted:?}");
+    assert_eq!((deleted[0].0.as_str(), deleted[0].1), ("p-blocks", 2));
+    assert!(deleted[0].2 > 1_700_000_000_000, "{deleted:?}");
     // The schema-5 type check is back.
     assert!(insert_page(&conn, "p-new", "blocks").is_err());
     insert_page(&conn, "p-new", "report").unwrap();
