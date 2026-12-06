@@ -31,6 +31,14 @@ colors:
     bar-waiting: "#FBBE4E"
     mark: "#8C90FF"
     scrim: "rgb(13 22 38 / 45%)"
+    series-1: "#257DE0"
+    series-2: "#D9581A"
+    series-3: "#00967A"
+    series-4: "#B98200"
+    series-5: "#D6508C"
+    series-6: "#008A17"
+    series-7: "#6A4CE2"
+    series-8: "#E03A3B"
   dark:
     bg: "#0B111E"
     surface: "#111A2B"
@@ -54,6 +62,14 @@ colors:
     bar-waiting: "#FBBE4E"
     mark: "#8C90FF"
     scrim: "rgb(0 0 0 / 60%)"
+    series-1: "#338CED"
+    series-2: "#E76624"
+    series-3: "#00A888"
+    series-4: "#D28E05"
+    series-5: "#E24D8B"
+    series-6: "#0AAC23"
+    series-7: "#9887EF"
+    series-8: "#EB6263"
 typography:
   label-sm:
     fontFamily: system-ui, -apple-system, sans-serif
@@ -399,6 +415,14 @@ components:
   report-highlight-dark:
     backgroundColor: "{colors.dark.highlight}"
     textColor: "{colors.dark.ink}"
+  chart:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.muted}"
+    typography: "{typography.label-sm}"
+  chart-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.muted}"
+    typography: "{typography.label-sm}"
   skeleton-block:
     backgroundColor: "{colors.light.stripe}"
     rounded: "{rounded.sm}"
@@ -463,10 +487,12 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 
 **Scrim (`scrim`):** the translucent backdrop behind a modal dialog.
 
+**Series (`series-1` to `series-8`):** the colours of chart marks, in a fixed order: blue, orange, aqua, yellow, magenta, green, violet, red. A chart takes them in that order and never cycles back, so a series keeps its colour as long as it keeps its place. They colour marks, legend swatches and read-out swatches only; text stays in text tokens. Inside a chart, yellow (`series-4`) and red (`series-8`) mean only "series 4" and "series 8"; amber still means waiting and danger still means an error everywhere else.
+
 **Contrast rules**, checked in both modes by `design_tokens_meet_contrast`:
 
 - At least 4.5:1: `ink`, `muted`, `primary` and `danger` on `bg`, `surface`, `stripe`, `stripe-hover` and `highlight`; each `on-*` colour on its role; `on-bar` and `bar-waiting` on `bar`.
-- At least 3:1: `control`, `working` and `waiting` on `bg`, `surface`, `stripe` and `stripe-hover`; `mark` on `bar`.
+- At least 3:1: `control`, `working` and `waiting` on `bg`, `surface`, `stripe` and `stripe-hover`; `mark` on `bar`; every `series-*` on `surface`, where charts sit. (Light `series-4` is a little under 3:1 on `bg`, so charts sit on `surface`, not `bg`.)
 
 Adding a colour means adding its pairs to the test.
 
@@ -669,6 +695,22 @@ The page card gives the detail of one page without opening it.
 
 The **preview** draws the page with the same components as the page view, at half size, in a frame clipped to 24 × 15 rem with a fade at the bottom. The frame is inert and hidden from assistive technology; the card's text carries the meaning. Reports in a preview are drawn by a body-only component that sanitises the same way as the page view and touches nothing outside its own shadow root. While loading, the frame shows the preview skeleton; if the read fails it says "Preview unavailable".
 
+### Charts
+
+A report's Markdown can hold line, bar and scatter charts. A chart is drawn as SVG on `surface`, as wide as the report column and 240 px tall, with `label-sm` text in `muted`.
+
+- **Marks:** lines are 2 px with round joins. Scatter points are 8 px across with a 2 px `surface` ring. Bars are grouped by category with a 2 px gap, rounded 4 px at the top, standing on a zero baseline (the axis bottom when zero is out of range). Gridlines are `line`, 1 px, on the y ticks; the axis baseline is `control`. There is one y axis per chart, always.
+- **Colour:** series take `series-1` to `series-8` in order, never cycled. Colour is never the only way to tell series apart.
+- **Legend:** with two or more series, a list above the plot with a swatch and the name in ink.
+- **End labels:** a line chart with one to four series also names each line at its last point, pushed apart so labels never overlap. Longer names end in an ellipsis; the legend has them whole.
+- **Hover:** over a line or bar chart the pointer snaps to the nearest x (or category), draws a thin `control` guide, and shows a small box with the x value and each series' swatch, name and value. In a scatter chart the nearest point is ringed and the box names its series, x and y. The box appears only on a real pointer move and goes when the pointer leaves. It is not read aloud; the table is.
+- **Show Table:** a button under the plot opens a table of every point, one row per x and one column per series, in a box about 20 rem tall that scrolls. It reads "Hide Table" while open. Previews have neither hover nor the button.
+- **Waiting:** a chart with no data yet shows "Waiting for data" in a box the height of a plot, so data arriving moves nothing below it.
+- **Can't be drawn:** a chart that breaks a rule shows "This chart can't be drawn:" and the reason, in the same box.
+- **Notes:** one line under the plot, always there and empty when there is nothing to say. It says when scatter series beyond the third aren't drawn, and how many points at or below zero a log axis left out.
+- **Motion:** none. A chart that gets new data redraws at once.
+- **Comments:** chart text is not report text. A chart can't be commented on, and drawing or opening one never moves a comment's highlight.
+
 ### Finder
 
 The Command-K finder is a dialog `min(64rem, 100vw - 2rem)` wide with two panes: results, which take the width left over, and beside them a 26 rem pane (the card's width) labelled "Preview", holding the highlighted page's card content without the popover behaviour. The preview follows the highlight after 120 ms of rest. Below 52 rem of viewport width the pane is hidden.
@@ -712,4 +754,8 @@ The browser icons fill their canvas edge to edge; the notifier's `.icns` follows
 - Do turn off every transition and animation under reduced motion.
 - Do animate an agent's changes only in the card grid, and only as its tiles and sections moving, arriving or leaving; don't add motion anywhere else that follows an agent's event.
 - Do check a new colour pair against the contrast rules in both modes before using it.
+- Do keep one y axis per chart; for two measures, draw two charts.
+- Do name every series in the legend, the hover box and the table; don't leave colour as the only way to tell series apart.
+- Do take series colours in order; don't cycle them or pick one by taste.
+- Do use series colours only for chart marks and their swatches; don't use them for text, borders or UI state.
 - Don't add a second accent colour, gradients or heavy shadows.
