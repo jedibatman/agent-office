@@ -224,6 +224,16 @@ fn skill_covers_links_and_page_replies() {
 }
 
 #[test]
+fn skill_states_item_id_contract() {
+    assert_skill_says(&[
+        "same thing",
+        "new id",
+        "inside their question",
+        "by position",
+    ]);
+}
+
+#[test]
 fn skill_states_approval_rules() {
     assert_skill_says(&[
         "clear yes",

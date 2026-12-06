@@ -27,7 +27,7 @@ JSON
 - It prints `{"id", "version", "took_over_from", "url"}`. Remember the version: it is the page's current version until you publish again. Give the owner the `url` every time (see Rounds, Links and Replies).
 - Every type takes the optional fields `summary` (light Markdown), `item` (`{"name", "url"}`), `expires` (`YYYY-MM-DD`) and `submitLabel`. Links must be `http`, `https` or `mailto`. Unknown fields are refused.
 
-A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}` (`other`, a free-text choice, defaults to on). An option is `{"id", "name", "summary"?, "pros"?: [], "cons"?: [], "cost"?, "recommended"?}`.
+A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}` (`other`, a free-text choice, defaults to on). An option is `{"id", "name", "summary"?, "pros"?: [], "cons"?: [], "cost"?, "recommended"?}`. Ids name the same item from round to round (see Rounds): reuse one only for the same thing, and give a changed question a new id. Option ids count inside their question; plan sections have no id and match by position.
 
 | Type | Use it to | Publish with | Version data |
 |---|---|---|---|
@@ -77,7 +77,7 @@ Publishing checks and work pages again never touches their state.
 
 - **Links.** Give the owner the `url` that `publish` prints, in one short line, every time you publish. If it is `null`, name the page id instead. Never run `agent-office open` unless the owner asks, so nothing an agent does moves the owner's screen; when the owner asks to see a page on this machine, run `agent-office open <id>`.
 - **Takeovers.** After a publish, `took_over_from` should be `null`. Anything else means you took over another session's page: say so in chat.
-- **Rounds.** Publish the same id again for the next round on the same thing; the service numbers the versions. For a checks page, also patch the steps you dropped to `null`, since publishing never touches its state.
+- **Rounds.** Publish the same id again for the next round on the same thing; the service numbers the versions. Item ids carry across rounds: keep a question's, decision ask's or draft's id only when it still asks the same thing, so the owner's earlier pick carries over as unsent work; give it a new id when its meaning changes, even if its words don't. For a checks page, also patch the steps you dropped to `null`, since publishing never touches its state.
 - **Replies.** Set `status` as soon as you start on an answer ("Applying 3 approved changes…"), so the owner sees you heard. When you have acted on a question page (options, decisions, plan, draft), put the outcome in `result` and set `closed` to `true` in the same patch; a report takes only `status` and `closed`. The page colours these `result` outcome words: Passed, Done, Applied, Approved, Posted, Merged, Created, Closed; Failed, Error, Rejected, Blocked, Not Applied, Not Posted; Skipped, Deferred, Held, Pending, Waiting, Undecided.
 
 ## How Answers Reach You

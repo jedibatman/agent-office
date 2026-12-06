@@ -31,7 +31,7 @@
 
 ## 5. Skill, Docs and Acceptance (Tier T1)
 
-- [ ] 5.1 `plugin/skills/agent-office/SKILL.md` (Rounds line and question notes): the item-id contract (D3b). Test: `crates/agent-office/tests/plugin_files.rs` `skill_states_item_id_contract`.
+- [x] 5.1 `plugin/skills/agent-office/SKILL.md` (Rounds line and question notes): the item-id contract (D3b). Test: `crates/agent-office/tests/plugin_files.rs` `skill_states_item_id_contract`.
 - [ ] 5.2 `DESIGN.md`: the read-only form state, Change Answer's unavailable state, the pre-fill line and the Submitted tag (D9). Test: `pnpm --dir web design:lint` passes with no errors or warnings.
 - [ ] 5.3 `README.md` page notes (what stays after Submit, the new-version pre-fill) and `docs/roadmap.md` row for this change. Test: `openspec validate keep-submitted-answers --strict` passes.
 - [ ] 5.4 Acceptance: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace`, `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build`, `cargo build`, `pnpm --dir web e2e`, `openspec validate --all --strict` all pass.
