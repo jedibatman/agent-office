@@ -492,7 +492,7 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 **Contrast rules**, checked in both modes by `design_tokens_meet_contrast`:
 
 - At least 4.5:1: `ink`, `muted`, `primary` and `danger` on `bg`, `surface`, `stripe`, `stripe-hover` and `highlight`; each `on-*` colour on its role; `on-bar` and `bar-waiting` on `bar`.
-- At least 3:1: `control`, `working` and `waiting` on `bg`, `surface`, `stripe` and `stripe-hover`; `mark` on `bar`; every `series-*` on `surface`, where charts sit. (Light `series-4` is a little under 3:1 on `bg`, which is why charts never sit directly on it.)
+- At least 3:1: `control`, `working` and `waiting` on `bg`, `surface`, `stripe` and `stripe-hover`; `mark` on `bar`; every `series-*` on `surface`, where charts sit. (Light `series-4` is a little under 3:1 on `bg`, so charts sit on `surface`, not `bg`.)
 
 Adding a colour means adding its pairs to the test.
 
@@ -699,7 +699,7 @@ The **preview** draws the page with the same components as the page view, at hal
 
 A report's Markdown can hold line, bar and scatter charts. A chart is drawn as SVG on `surface`, as wide as the report column and 240 px tall, with `label-sm` text in `muted`.
 
-- **Marks:** lines are 2 px with round joins. Scatter points are 8 px across with a 2 px `surface` ring. Bars are grouped by category with a 2 px gap, rounded 4 px at the top, standing on a zero baseline. Gridlines are `line`, 1 px, on the y ticks; the axis baseline is `control`. There is one y axis per chart, always.
+- **Marks:** lines are 2 px with round joins. Scatter points are 8 px across with a 2 px `surface` ring. Bars are grouped by category with a 2 px gap, rounded 4 px at the top, standing on a zero baseline (the axis bottom when zero is out of range). Gridlines are `line`, 1 px, on the y ticks; the axis baseline is `control`. There is one y axis per chart, always.
 - **Colour:** series take `series-1` to `series-8` in order, never cycled. Colour is never the only way to tell series apart.
 - **Legend:** with two or more series, a list above the plot with a swatch and the name in ink.
 - **End labels:** a line chart with one to four series also names each line at its last point, pushed apart so labels never overlap. Longer names end in an ellipsis; the legend has them whole.

@@ -246,9 +246,15 @@ describe('design tokens', () => {
 
   it('design_md_has_series_colours', () => {
     const hex = /^#[0-9a-f]{6}$/i
+    // The validated palette (add-report-charts design D8), in its fixed order.
+    const expected: Record<string, string[]> = {
+      light: ['#257de0', '#d9581a', '#00967a', '#b98200', '#d6508c', '#008a17', '#6a4ce2', '#e03a3b'],
+      dark: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'],
+    }
     for (const mode of MODES) {
       const design = designPalette(mode)
       const theme = themePalette(mode)
+      expect(SERIES.map((t) => normal(design[t]))).toEqual(expected[mode])
       for (const token of SERIES) {
         expect(design[token], `colors.${mode}.${token}`).toMatch(hex)
         expect(normal(theme[token]), `--ao-${token} (${mode})`).toBe(normal(design[token]))
