@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api, readSettings, setUnattended, stopRun, unpaired } from './api'
+import { ApiError, api, fetchVersion, readSettings, setUnattended, stopRun, unpaired } from './api'
 
 function reply(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -92,5 +92,21 @@ describe('api', () => {
     expect(stopUrl).toBe('/api/pages/a%20b/stop')
     expect(stopInit.method).toBe('POST')
     expect(stopInit.body).toBe('{}')
+  })
+
+  it('fetch_version_reads_the_version_route', async () => {
+    const data = { questions: [{ id: 'q1', title: 'Pick', options: [{ id: 'a', name: 'A' }] }] }
+    const fetchMock = vi.fn().mockResolvedValue(reply(200, { version: 3, data }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    expect(await fetchVersion('a b', 3)).toEqual({ version: 3, data })
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/pages/a%20b/versions/3')
+    expect(init.method).toBe('GET')
+    expect(init.body).toBeUndefined()
+
+    // A pruned version is refused with its code.
+    fetchMock.mockResolvedValue(reply(409, { code: 'version_gone', detail: 'version_gone' }))
+    await expect(fetchVersion('p', 1)).rejects.toMatchObject({ status: 409, code: 'version_gone' })
   })
 })

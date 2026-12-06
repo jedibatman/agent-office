@@ -1,6 +1,7 @@
 // The one way the UI calls the service's `/api`.
 
 import { ref } from 'vue'
+import type { PageData } from './answer/types'
 import type { ErrorBody, PreviewsReply, Settings, StopReply, UnattendedReply } from './types'
 
 /** A refusal or failure: the HTTP status (0 for a network error) and the service's code. */
@@ -74,6 +75,14 @@ export function readPreviews(ids: string[]): Promise<PreviewsReply> {
  */
 export function setUnattended(on: boolean): Promise<UnattendedReply> {
   return api<UnattendedReply>('POST', '/api/settings/unattended', { on })
+}
+
+/**
+ * `GET /api/pages/{id}/versions/{v}`: a version of the page the store still
+ * keeps. A pruned or never-published version rejects with `version_gone`.
+ */
+export function fetchVersion(pageId: string, version: number): Promise<{ version: number; data: PageData }> {
+  return api('GET', `/api/pages/${encodeURIComponent(pageId)}/versions/${version}`)
 }
 
 /** Stops the open unattended run of the page's owner session, if there is one. */

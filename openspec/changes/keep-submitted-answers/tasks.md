@@ -4,7 +4,7 @@
 
 - [x] 1.1 `crates/ao-core/src/pages.rs`: read-only `version_data(id, v)` per D3a. Test: `crates/ao-core/tests/pages.rs` `version_data_reads_kept_versions_only`.
 - [x] 1.2 `crates/agent-office/src/service/browser_api.rs`: `GET /api/pages/{id}/versions/{v}` per design D3a. Test: `crates/agent-office/tests/browser_api.rs` `api_earlier_version_returns_its_data`, `api_pruned_version_is_version_gone`; existing `unknown_api_route_is_404_after_auth` passes.
-- [ ] 1.3 `web/src/api.ts`: `fetchVersion(id, v)`. Test: `web/src/api.test.ts` `fetch_version_reads_the_version_route`.
+- [x] 1.3 `web/src/api.ts`: `fetchVersion(id, v)`. Test: `web/src/api.test.ts` `fetch_version_reads_the_version_route`.
 - [ ] 1.4 Group gate: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace`, `pnpm --dir web typecheck`, `pnpm --dir web test` pass.
 
 ## 2. Reading an Answer Back (Tier T1)
