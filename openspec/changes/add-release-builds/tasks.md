@@ -8,10 +8,10 @@ Branch review tier: T3 (signing secrets and a workflow that publishes releases).
 
 Review tier: T1 (checks and outside setup; no product code).
 
-- [ ] 0.1 Fetch and confirm `feat/add-release-builds` is on current `origin/main`; if `main` moved, merge it with one merge commit. Check no open PR or active change touches `crates/agent-office/build.rs`, `cli/mod.rs`, `cli/service.rs`, `launchd.rs`, `service/agent_api.rs`, `macos/notifier/build.sh` or `.github/`
-- [ ] 0.2 Run the Acceptance Commands; record failures that also fail on `origin/main` as pre-existing under a Baseline heading in `design.md`
-- [ ] 0.3 **(owner's yes)** Run the `gittools/gitversion` Docker image against scratch clones with the D2 `GitVersion.yml`: no tag (expect `0.1.0-pre.N`), a `v0.1.0` tag on HEAD (expect `0.1.0`), one commit after it (expect `0.1.1-pre.N`); a workflow-style `v0.1.1-pre.2` tag on HEAD then one more commit (expect a version above `0.1.1-pre.2`, never one already used). Record the outputs in `design.md`; adjust `GitVersion.yml` (mode name included) until they match D2. Remove the image afterwards
-- [ ] 0.4 **(owner's yes)** Make the certificate per D4 in the scratchpad. Prove it signs: save the user keychain search list (`security list-keychains -d user`), then through a fresh temporary keychain with exactly D3's CI steps, sign a scratch copy of a dev binary with `--identifier local.agent-office --timestamp=none` and pass `codesign --verify --strict -R=` with the requirement worked out from the certificate's SHA-1; delete that keychain, restore the saved search list and read it back. Then set `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` with `gh secret set`, read back `gh secret list`, commit the DER certificate as `macos/signing/agent-office-codesign.cer`, then delete the scratch key files
+- [x] 0.1 Fetch and confirm `feat/add-release-builds` is on current `origin/main`; if `main` moved, merge it with one merge commit. Check no open PR or active change touches `crates/agent-office/build.rs`, `cli/mod.rs`, `cli/service.rs`, `launchd.rs`, `service/agent_api.rs`, `macos/notifier/build.sh` or `.github/`
+- [x] 0.2 Run the Acceptance Commands; record failures that also fail on `origin/main` as pre-existing under a Baseline heading in `design.md`
+- [x] 0.3 **(owner's yes)** Run the `gittools/gitversion` Docker image against scratch clones with the D2 `GitVersion.yml`: no tag (expect `0.1.0-pre.N`), a `v0.1.0` tag on HEAD (expect `0.1.0`), one commit after it (expect `0.1.1-pre.N`); a workflow-style `v0.1.1-pre.2` tag on HEAD then one more commit (expect a version above `0.1.1-pre.2`, never one already used). Record the outputs in `design.md`; adjust `GitVersion.yml` (mode name included) until they match D2. Remove the image afterwards
+- [x] 0.4 **(owner's yes)** Make the certificate per D4 in the scratchpad. Prove it signs: save the user keychain search list (`security list-keychains -d user`), then through a fresh temporary keychain with exactly D3's CI steps, sign a scratch copy of a dev binary with `--identifier local.agent-office --timestamp=none` and pass `codesign --verify --strict -R=` with the requirement worked out from the certificate's SHA-1; delete that keychain, restore the saved search list and read it back. Then set `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` with `gh secret set`, read back `gh secret list`, commit the DER certificate as `macos/signing/agent-office-codesign.cer`, then delete the scratch key files
 - [ ] 0.5 Commit "Add GitVersion config and the code-signing certificate"
 
 ## 1. Version
@@ -26,9 +26,9 @@ Review tier: T1.
 
 Review tier: T1.
 
-- [ ] 2.1 Write the failing tests in `crates/agent-office/tests/service.rs`: `service_check_migrates_empty_home`, `service_check_refuses_locked_home` (hold the lock with the test helper; the database file's bytes are unchanged), `service_check_refuses_newer_schema` (set `user_version` above the newest). Run `cargo test` and expect FAIL
-- [ ] 2.2 Implement `ServiceCommand::Check { home }` in `cli/service.rs` per D7, reusing `ao_core`'s open-and-migrate and `service::lock`. Verify `cargo test` passes
-- [ ] 2.3 Commit "Add service check"
+- [x] 2.1 Write the failing tests in `crates/agent-office/tests/service.rs`: `service_check_migrates_empty_home`, `service_check_refuses_locked_home` (hold the lock with the test helper; the database file's bytes are unchanged), `service_check_refuses_newer_schema` (set `user_version` above the newest). Run `cargo test` and expect FAIL
+- [x] 2.2 Implement `ServiceCommand::Check { home }` in `cli/service.rs` per D7, reusing `ao_core`'s open-and-migrate and `service::lock`. Verify `cargo test` passes
+- [x] 2.3 Commit "Add service check"
 
 ## 3. Plugin From the Binary
 

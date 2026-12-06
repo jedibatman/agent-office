@@ -47,20 +47,23 @@ This design's reading of the two Other answers: every merge to `main` is an auto
 
 ### D2. Versions
 
-- **`GitVersion.yml`** at the repo root, GitVersion 6:
+- **`GitVersion.yml`** at the repo root, GitVersion 7 (its v7 configuration layout; the action pins `versionSpec: 7.0.x`):
 
   ```yaml
+  calculation:
+    branches:
+      main:
+        increment: Patch
+        label: pre
+        mode: ContinuousDelivery
+    next-version: 0.1.0
+    tag-prefix: "[vV]?"
+  output: {}
   workflow: GitHubFlow/v1
-  tag-prefix: '[vV]?'
-  next-version: 0.1.0
-  branches:
-    main:
-      label: pre
-      increment: Patch
-      mode: ContinuousDelivery
   ```
 
-  The goal: on `main` with no stable tag yet, `0.1.0-pre.N`; once the owner tags `v0.1.0`, later merges give `0.1.1-pre.N`; a tagged commit gives exactly its tag's version; and the workflow's own prerelease tags (`v0.1.1-pre.N`) never make a later commit repeat a version. Whether GitVersion 6 calls the needed mode `ContinuousDelivery` or `ContinuousDeployment` is settled by group 0's outputs, not by this text: task 0.3 runs the `gittools/gitversion` Docker image (owner's yes) on scratch clones for each case, and `GitVersion.yml` is adjusted until all match.
+  Checked 12/6/2026 (task 0.3) with the `gittools/gitversion` 7.0.1 image on scratch repos: three commits and no tag give `0.1.0-pre.3`; a `v0.1.0` tag on HEAD gives `0.1.0`; one and two commits after it give `0.1.1-pre.1` and `0.1.1-pre.2`; a workflow-style `v0.1.1-pre.2` tag on HEAD gives `0.1.1-pre.2`, and one and two commits after it give `0.1.1-pre.3` and `0.1.1-pre.4`, so the workflow's own tags never cause a repeat. `ContinuousDeployment` drops the label (`0.1.1` for every commit) and is wrong here. GitVersion 7 reads its config only in this layout (a v6 file is refused) and sends usage telemetry unless `DO_NOT_TRACK=1`, which the workflow sets.
+
 - **Stamping.** `crates/agent-office/build.rs` reads `AGENT_OFFICE_VERSION`. When set, it must parse as semver (`semver` as a build dependency and a dev dependency) or the build fails; when unset, the version is `0.0.0-dev+<short sha>` from `git rev-parse --short HEAD`, or `0.0.0-dev` when git fails. It exports `AO_VERSION`; `crates/agent-office/src/version.rs` holds `pub const VERSION: &str = env!("AO_VERSION");`. `rerun-if-env-changed=AGENT_OFFICE_VERSION`. A dev build's sha can be stale after an incremental build; accepted (dev builds only).
 - **Where it shows.** `agent-office --version` prints `agent-office <VERSION>`; `/ping` answers `{"ok": true, "version": VERSION}`; `service status` adds `version` from the ping when the service answered; the plugin's `plugin.json` and the notifier's `CFBundleShortVersionString` carry it (D5, D6). A dev build sorts below every release, so `add-self-update` always offers a release over it.
 
@@ -83,6 +86,9 @@ This design's reading of the two Other answers: every merge to `main` is an auto
 - **Secrets (owner's yes):** `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` on the repo. The private key lives only there (and in the owner's password manager if they want it); the scratch files are deleted after `gh secret set`.
 - **Committed public parts:** `macos/signing/agent-office-codesign.cer` (DER), and two code requirements: `macos/signing/agent-office.req` = `identifier "local.agent-office" and certificate leaf = H"<sha1 of the DER>"`, `macos/signing/notifier.req` = the same with `identifier "local.agent-office.notifier"`. `crates/agent-office/src/signing.rs` holds both with `include_str!` for `add-self-update` to verify downloads with.
 - `macos/notifier/build.sh` takes `CODESIGN_IDENTITY` (default `-`, ad hoc, as today) and `CODESIGN_KEYCHAIN` (optional), and signs with `--timestamp=none`. Local builds don't change.
+- **`.p12` format:** exported with `-keypbe PBE-SHA1-3DES -certpbe PBE-SHA1-3DES -macalg sha1`; `security import` refuses OpenSSL's newer default (MAC verification fails).
+- **Requirement text:** `codesign --verify -R="<text>"` takes the requirement text as it is, with no leading `=`.
+- **Checked 12/6/2026 (task 0.4):** certificate SHA-1 `d5bdb8d0551ce36a24c43a94c5343ee8da328834`, valid to 12/3/2036. Through a temporary keychain made with D3's steps, a dev binary signed with `--identifier local.agent-office --timestamp=none` got exactly the designated requirement above and passed `codesign --verify --strict -R=`; the same binary signed ad hoc failed it. `security find-identity -p codesigning` lists the self-signed identity as not valid (untrusted root), and `codesign --sign` by name works regardless. The owner's keychain search list was saved and restored. The secrets were set and read back; the private key files were deleted.
 - **Proven before merge:** task 0.4 signs a scratch binary on this Mac from the `.p12`, through a fresh temporary keychain with exactly the CI steps in D3, and checks it with `codesign --verify --strict -R=` and the committed requirement, then deletes that keychain.
 - Why this works without Apple: the updater and `gh` don't quarantine what they download, so Gatekeeper never assesses it; macOS ties the notifier's notification permission to a code requirement, which stays the same across builds signed with this certificate. The cut-over checks the second half for real (group 7).
 - **Rotation:** a new certificate changes the pinned requirement, so the first release signed with it must be installed by hand. Ten years makes that unlikely.
@@ -157,6 +163,10 @@ Decisions this design makes that the owner didn't state; the plan page asks abou
 - `gh release download` and `tar` don't set the quarantine attribute (checked at cut-over with `xattr`).
 - GitHub's `macos-15` runner image is Apple Silicon and has Xcode command line tools (`swiftc`, `codesign`).
 - Claude Code accepts a local folder marketplace and refreshes a plugin whose `version` changed.
+
+## Baseline
+
+At `bfc4176` (`origin/main` 5ee3acd merged) every Rust acceptance command passed (`cargo build`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, `cargo fmt --check`), and so did `pnpm --dir web typecheck` and `pnpm --dir web test`. Nothing is pre-existing.
 
 ## Review Record
 
