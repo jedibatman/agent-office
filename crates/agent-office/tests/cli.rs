@@ -1613,7 +1613,7 @@ fn publish_help_says_a_plain_publish_withdraws_the_request() {
 // ---- the plugin skill's examples ----
 
 /// Every page example in the plugin's skill publishes as written, and the
-/// checks and work pages keep the example state.
+/// checks, work and report pages keep the example state.
 #[test]
 fn plugin_skill_examples_publish() {
     let dir =

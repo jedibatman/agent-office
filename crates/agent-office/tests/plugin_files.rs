@@ -242,7 +242,7 @@ fn skill_covers_charts() {
         "the skill shows a chart block"
     );
     assert!(
-        text.contains("agent-office state") && text.contains("{\"charts\": {"),
+        text.contains("--patch - <<'JSON'\n{\"charts\": {"),
         "the skill shows a state patch under `charts`"
     );
     assert_skill_says(&["2,000 points"]);

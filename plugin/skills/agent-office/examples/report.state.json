@@ -1,5 +1,5 @@
 {
-  "status": "Training: step 600 of 1,000.",
+  "status": "Training: step 600 of 1,000 (live points below).",
   "charts": {
     "loss": {
       "series": [

@@ -77,7 +77,7 @@ Publishing checks and work pages again never touches their state.
 
 When the owner should see how numbers move over a run, or how they compare across categories, put a chart in a Markdown report (`"format": "markdown"`). Don't draw it with another charting tool or paste an image. Use a Markdown table for a few exact values, and plain text when one number says it.
 
-A chart is a fenced code block whose info string starts with `chart`, holding one JSON object:
+A chart is a fenced code block (backticks or tildes) whose info string's first word is exactly `chart`, holding one JSON object. Any other word, such as `charts`, makes a plain code block with no warning:
 
 ````markdown
 ```chart
@@ -120,11 +120,11 @@ agent-office state run-report --patch - <<'JSON'
 JSON
 ```
 
-- **State series replace the block's series whole,** and a merge patch replaces arrays rather than appending to them, so every patch sends each series in full. `{"charts": {"loss": null}}` removes the chart's state, and the block's own series show again.
+- **State series replace the block's series whole,** and a merge patch replaces arrays rather than appending to them, so every patch sends each series in full. A bad patch fails with a path such as `charts["loss"].series[0].x`. `{"charts": {"loss": null}}` removes the chart's state, and the block's own series show again.
 - State takes at most 8 series per chart, with the same name, `x` and `y` rules, but isn't checked against the chart's type: strings in a line chart's `x`, or a fourth scatter series, show on the page as a chart that can't be drawn or a series left out. Check the type's rules yourself.
 - **Chart state survives a new version.** When a new version drops or renames a chart, set its key to `null`.
 - **Patch at most every few seconds.** Each patch makes every open copy of the report read the page again.
-- **Stay small.** A page's whole state is at most 20,000 JSON values and 512 KiB, about 9,900 points with `x` and `y` across all its charts. Thin a long run to about 2,000 points per series, keeping the first, last, highest and lowest, and leave out `x` when the points sit at 1, 2, 3 …. Points written in the report body cost only bytes (512 KiB for the whole version). The table under each chart lists every point you send.
+- **Stay small.** A page's whole state is at most 20,000 JSON values and 512 KiB, about 9,900 points with `x` and `y` across all its charts. Thin a long run to about 2,000 points per series (fewer when a page keeps more than 4 series in state), keeping the first, last, highest and lowest, and leave out `x` when the points sit at 1, 2, 3 …. Points written in the report body cost only bytes (512 KiB for the whole version). The table under each chart lists every point you send.
 
 ## Rounds, Links and Replies
 
