@@ -81,6 +81,8 @@ function fill(): void {
   }
   root.replaceChildren(fragment)
   // Only now, in the shadow root, does a host have the column's width to measure.
+  // Keep this order: on a refill from a watcher, render() runs each chart's
+  // onMounted (where it measures) straight away, inside drawCharts().
   charts = found
   drawCharts()
   emit('filled', root)
