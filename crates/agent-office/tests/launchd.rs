@@ -927,7 +927,14 @@ fn status_without_lock_holder_is_not_running() {
 fn status_with_lock_and_ping_ok_is_running() {
     let svc = Service::start();
     let (reply, _) = status(&svc.home, None);
-    assert_eq!(reply, json!({"state": "running", "pid": svc.pid()}));
+    assert_eq!(
+        reply,
+        json!({
+            "state": "running",
+            "pid": svc.pid(),
+            "version": agent_office::version::VERSION,
+        })
+    );
 }
 
 /// A home whose lock is held by this test and whose socket accepts

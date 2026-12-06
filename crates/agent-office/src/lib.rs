@@ -4,3 +4,4 @@ pub mod cli;
 pub mod launchd;
 pub mod paths;
 pub mod service;
+pub mod version;

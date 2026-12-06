@@ -1545,3 +1545,20 @@ fn test_hooks_are_off_in_release_builds() {
     assert_eq!(svc.get("/pages").status, 200);
     assert!(started.elapsed() < Duration::from_secs(1));
 }
+
+// ---- Version in status ----
+
+#[test]
+fn status_reports_running_version() {
+    let svc = Service::start();
+    let out = Command::new(env!("CARGO_BIN_EXE_agent-office"))
+        .args(["service", "status"])
+        .env("AGENT_OFFICE_HOME", &svc.home)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["state"], "running");
+    assert_eq!(reply["version"], agent_office::version::VERSION);
+    assert_eq!(svc.get("/ping").body["version"], reply["version"]);
+}

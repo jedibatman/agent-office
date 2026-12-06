@@ -9,7 +9,7 @@ use clap::{Parser, Subcommand};
 #[derive(Parser)]
 #[command(
     name = "agent-office",
-    version,
+    version = agent_office::version::VERSION,
     about = "Agent Office: pages and answers for agents"
 )]
 struct Cli {

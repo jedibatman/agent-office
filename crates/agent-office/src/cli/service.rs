@@ -50,6 +50,10 @@ pub struct Status {
     pub state: State,
     /// From `service.json`, for display only; `None` when not running.
     pub pid: Option<u32>,
+    /// The running service's version, from its `/ping`; left out when
+    /// the service didn't answer with one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
 }
 
 /// Runs one `service` subcommand and returns its exit code.
@@ -149,25 +153,36 @@ pub async fn status(home: &Path, ping_timeout: Duration) -> Result<Status, Error
         return Ok(Status {
             state: State::NotRunning,
             pid: None,
+            version: None,
         });
     }
     let pid = std::fs::read(paths::service_json_path(home))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<ServiceInfo>(&bytes).ok())
         .map(|info| info.pid);
-    let answered = match Client::new(home) {
+    let (answered, version) = match Client::new(home) {
         Ok(client) => match client.ping(ping_timeout).await {
-            Ok(_) | Err(CliError::Refused(_) | CliError::Service(_)) => true,
-            Err(_) => false,
+            Ok(body) => (
+                true,
+                body.get("version")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_owned),
+            ),
+            Err(CliError::Refused(_) | CliError::Service(_)) => (true, None),
+            Err(_) => (false, None),
         },
-        Err(_) => false,
+        Err(_) => (false, None),
     };
     let state = if answered {
         State::Running
     } else {
         State::RunningSlow
     };
-    Ok(Status { state, pid })
+    Ok(Status {
+        state,
+        pid,
+        version,
+    })
 }
 
 /// `{code, detail}` for a failed command. These errors never involve page

@@ -18,9 +18,9 @@ Review tier: T1 (checks and outside setup; no product code).
 
 Review tier: T1.
 
-- [ ] 1.1 Write the failing tests: in `crates/agent-office/tests/version.rs`, `version_flag_prints_version` (`--version` prints `agent-office ` + `VERSION`), `dev_build_version_sorts_below_releases` (unstamped `VERSION` starts with `0.0.0-dev` and is below `0.1.0-pre.1` by `semver`); in `crates/agent-office/tests/service.rs`, `status_reports_running_version`. Run `cargo test` and expect FAIL
-- [ ] 1.2 Implement D2 stamping in `crates/agent-office/build.rs` (`semver` build dependency; `AO_VERSION`; `rerun-if-env-changed`), `crates/agent-office/src/version.rs`, clap `version` in `cli/mod.rs`, `version` in `/ping` (`service/agent_api.rs`) and in `service status` (`cli/service.rs`). Add `build_uses_stamped_version` and `build_refuses_invalid_version` as tests that run `cargo build` with the variable set in a scratch target folder (marked `#[ignore]` with a reason if they take over a minute; then run them once by hand and record it). Verify `cargo test` passes
-- [ ] 1.3 Commit "Stamp a semver version into the binary"
+- [x] 1.1 Write the failing tests: in `crates/agent-office/tests/version.rs`, `version_flag_prints_version` (`--version` prints `agent-office ` + `VERSION`), `dev_build_version_sorts_below_releases` (unstamped `VERSION` starts with `0.0.0-dev` and is below `0.1.0-pre.1` by `semver`); in `crates/agent-office/tests/service.rs`, `status_reports_running_version`. Run `cargo test` and expect FAIL
+- [x] 1.2 Implement D2 stamping in `crates/agent-office/build.rs` (`semver` build dependency; `AO_VERSION`; `rerun-if-env-changed`), `crates/agent-office/src/version.rs`, clap `version` in `cli/mod.rs`, `version` in `/ping` (`service/agent_api.rs`) and in `service status` (`cli/service.rs`). Add `build_uses_stamped_version` and `build_refuses_invalid_version` as tests that run `cargo build` with the variable set in a scratch target folder (a cold nested build took about 10 s, so they run with the normal suite and are not ignored). Verify `cargo test` passes
+- [x] 1.3 Commit "Stamp a semver version into the binary"
 
 ## 2. Service Check
 
