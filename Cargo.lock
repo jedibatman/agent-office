@@ -90,6 +90,7 @@ dependencies = [
 name = "ao-core"
 version = "0.1.0"
 dependencies = [
+ "pulldown-cmark",
  "rusqlite",
  "serde",
  "serde_json",

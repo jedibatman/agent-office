@@ -2237,3 +2237,488 @@ fn previews_carry_owner_counts_and_pin() {
         assert!(!text.contains(secret), "{secret} in {text}");
     }
 }
+
+// ---------------------------------------------------------------------------
+// Report charts
+
+/// A Markdown report whose body is `blocks`, each a chart spec in its own
+/// ```` ```chart ```` block, with a line of prose between them.
+fn chart_body(blocks: &[Value]) -> String {
+    let mut body = String::from("# Run\n\nSome text.\n\n");
+    for block in blocks {
+        body.push_str(&format!("```chart\n{block}\n```\n\nMore text.\n\n"));
+    }
+    body
+}
+
+fn markdown_report(page: &str, body: &str, state: Option<Value>) -> PublishInput {
+    input(
+        page,
+        PageType::Report,
+        json!({"format": "markdown", "body": body}),
+        state,
+    )
+}
+
+fn line_chart(chart: &str) -> Value {
+    json!({"id": chart, "type": "line", "title": "Loss",
+           "series": [{"name": "train", "x": [0, 1, 2], "y": [2.3, 1.4, 1.1]}]})
+}
+
+/// Publishes a one-chart report built from `spec` on a fresh store and
+/// expects `InvalidData` at `want`, with nothing written.
+fn assert_chart_invalid(spec: Value, want: &str) {
+    let home = Home::new();
+    let body = chart_body(&[line_chart("first"), spec]);
+    let want = want.replace("charts[0]", "charts[1]");
+    assert_invalid(home.store.publish(markdown_report("r", &body, None)), &want);
+    home.assert_empty();
+}
+
+#[test]
+fn publishes_markdown_report_with_chart_blocks() {
+    let home = Home::new();
+    let line = json!({
+        "id": "loss", "type": "line", "title": "Training Loss",
+        "x": {"label": "Step"},
+        "y": {"label": "Loss", "unit": "nats", "scale": "log", "min": 0.1, "max": 10},
+        "series": [
+            {"name": "train", "x": [0, 100, 200], "y": [2.31, 1.42, 1.10]},
+            {"name": "validation", "x": [0, 100, 200], "y": [2.35, 1.61, null]}
+        ]
+    });
+    let bar = json!({
+        "id": "suites", "type": "bar", "title": "Test Time",
+        "x": {"label": "Suite", "unit": "s"},
+        "series": [
+            {"name": "before", "x": ["unit", "e2e"], "y": [12, 140]},
+            {"name": "after", "x": ["unit", "e2e"], "y": [11, null]}
+        ]
+    });
+    let scatter = json!({"id": "spread", "type": "scatter", "title": "Spread"});
+    // A tilde fence and words after `chart` in the info string count too.
+    let body = format!(
+        "# Run\n\n```chart\n{line}\n```\n\n~~~chart extra words\n{bar}\n~~~\n\n```chart\n{scatter}\n```\n"
+    );
+    home.store
+        .publish(markdown_report("r", &body, None))
+        .unwrap();
+    let page = home.store.page(&id("r")).unwrap();
+    assert_eq!(page.data, json!({"format": "markdown", "body": body}));
+
+    let found = shapes::chart_blocks(&body);
+    assert_eq!(
+        found.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+        vec![0, 1, 2]
+    );
+    assert_eq!(serde_json::from_str::<Value>(&found[1].1).unwrap(), bar);
+}
+
+#[test]
+fn rejects_chart_block_naming_its_path() {
+    let home = Home::new();
+    let bad = json!({"id": "two", "type": "line", "title": "Two",
+                     "series": [{"name": "a", "y": "1,2"}]});
+    let body = chart_body(&[line_chart("one"), bad]);
+    assert_invalid(
+        home.store.publish(markdown_report("r", &body, None)),
+        "body.charts[1].series[0].y",
+    );
+    home.assert_empty();
+}
+
+#[test]
+fn rejects_chart_block_that_is_not_json() {
+    for text in ["not json", "[1, 2]", "\"loss\"", "{\"id\": \"a\""] {
+        let home = Home::new();
+        let body = format!("# Run\n\n```chart\n{text}\n```\n");
+        assert_invalid(
+            home.store.publish(markdown_report("r", &body, None)),
+            "body.charts[0]",
+        );
+        home.assert_empty();
+    }
+    // Deep text is refused by the depth scan before it is parsed.
+    let home = Home::new();
+    let deep = format!("{}1{}", "[".repeat(200), "]".repeat(200));
+    let body = format!("```chart\n{deep}\n```\n");
+    assert_too_large(
+        home.store.publish(markdown_report("r", &body, None)),
+        "depth",
+    );
+    home.assert_empty();
+}
+
+#[test]
+fn html_report_chart_markup_is_not_checked() {
+    let home = Home::new();
+    home.store
+        .publish(input(
+            "h",
+            PageType::Report,
+            json!({"format": "html", "body": "<pre><code class=\"language-chart\">not json</code></pre>"}),
+            None,
+        ))
+        .unwrap();
+    // Other fenced blocks, a tab after `chart`, an indented block and a
+    // `chart-like` word are all left alone.
+    let body = "```json\nnot json\n```\n\n```chart\tx\nnot json\n```\n\n    not json\n\n```charts\nnot json\n```\n";
+    home.store
+        .publish(markdown_report("m", body, None))
+        .unwrap();
+    assert!(shapes::chart_blocks(body).is_empty());
+}
+
+#[test]
+fn rejects_bad_chart_spec_fields() {
+    // Two blocks sharing an id: the second is named.
+    let home = Home::new();
+    let body = chart_body(&[line_chart("loss"), line_chart("loss")]);
+    assert_invalid(
+        home.store.publish(markdown_report("r", &body, None)),
+        "body.charts[1].id",
+    );
+    home.assert_empty();
+
+    let with = |patch: Value| {
+        let mut spec = line_chart("loss");
+        shapes::merge_patch(&mut spec, &patch);
+        spec
+    };
+    let long = |n: usize| "a".repeat(n);
+    let cases = [
+        (with(json!({"id": "Loss"})), "body.charts[0].id"),
+        (with(json!({"id": ""})), "body.charts[0].id"),
+        (with(json!({"id": "loss_1"})), "body.charts[0].id"),
+        (with(json!({"id": long(65)})), "body.charts[0].id"),
+        (with(json!({"id": null})), "body.charts[0].id"),
+        (with(json!({"type": "pie"})), "body.charts[0].type"),
+        (with(json!({"title": ""})), "body.charts[0].title"),
+        (with(json!({"title": long(201)})), "body.charts[0].title"),
+        (with(json!({"title": null})), "body.charts[0].title"),
+        (
+            with(json!({"y": {"min": 5, "max": 1}})),
+            "body.charts[0].y.min",
+        ),
+        (
+            with(json!({"y": {"min": 1, "max": 1}})),
+            "body.charts[0].y.min",
+        ),
+        (
+            with(json!({"x": {"label": long(81)}})),
+            "body.charts[0].x.label",
+        ),
+        (
+            with(json!({"y": {"unit": long(25)}})),
+            "body.charts[0].y.unit",
+        ),
+        (
+            with(json!({"y": {"scale": "squared"}})),
+            "body.charts[0].y.scale",
+        ),
+        (
+            with(json!({"y": {"colour": "red"}})),
+            "body.charts[0].y.colour",
+        ),
+        (
+            json!({"id": "b", "type": "bar", "title": "B", "x": {"scale": "linear"}}),
+            "body.charts[0].x.scale",
+        ),
+        (
+            json!({"id": "b", "type": "bar", "title": "B", "x": {"min": 0}}),
+            "body.charts[0].x.min",
+        ),
+        (with(json!({"colour": "red"})), "body.charts[0].colour"),
+        (
+            with(json!({"series": [{"name": "a", "y": [1], "colour": "red"}]})),
+            "body.charts[0].series[0].colour",
+        ),
+    ];
+    for (spec, want) in cases {
+        assert_chart_invalid(spec, want);
+    }
+
+    // At the limits, every field passes.
+    let home = Home::new();
+    let edge = json!({"id": long(64), "type": "line", "title": long(200),
+                      "x": {"label": long(80), "unit": long(24), "min": -1, "max": 1},
+                      "y": {"scale": "linear"}});
+    home.store
+        .publish(markdown_report("r", &chart_body(&[edge]), None))
+        .unwrap();
+}
+
+#[test]
+fn rejects_chart_series_breaking_type_rules() {
+    let series = |name: &str, x: Value, y: Value| json!({"name": name, "x": x, "y": y});
+    let chart = |kind: &str, list: Vec<Value>| json!({"id": "c", "type": kind, "title": "C", "series": list});
+    let four: Vec<Value> = (0..4)
+        .map(|i| series(&format!("s{i}"), json!([1]), json!([1])))
+        .collect();
+    let nine: Vec<Value> = (0..9)
+        .map(|i| series(&format!("s{i}"), json!([1]), json!([1])))
+        .collect();
+    let categories: Vec<String> = (0..101).map(|i| format!("c{i}")).collect();
+    let cases = [
+        // Too many series for the type.
+        (chart("scatter", four.clone()), "body.charts[0].series"),
+        (chart("line", nine), "body.charts[0].series"),
+        // A line's x going down.
+        (
+            chart(
+                "line",
+                vec![series("a", json!([0, 2, 1]), json!([1, 2, 3]))],
+            ),
+            "body.charts[0].series[0].x[2]",
+        ),
+        // Bar series of different lengths, or different x.
+        (
+            chart(
+                "bar",
+                vec![
+                    json!({"name": "a", "y": [1, 2]}),
+                    json!({"name": "b", "y": [1, 2, 3]}),
+                ],
+            ),
+            "body.charts[0].series[1].y",
+        ),
+        (
+            chart(
+                "bar",
+                vec![
+                    series("a", json!(["p", "q"]), json!([1, 2])),
+                    series("b", json!(["p", "r"]), json!([1, 2])),
+                ],
+            ),
+            "body.charts[0].series[1].x",
+        ),
+        // x shorter than y.
+        (
+            chart("line", vec![series("a", json!([0, 1]), json!([1, 2, 3]))]),
+            "body.charts[0].series[0].x",
+        ),
+        // x of the wrong kind for the type, or mixed.
+        (
+            chart("line", vec![series("a", json!(["p", "q"]), json!([1, 2]))]),
+            "body.charts[0].series[0].x",
+        ),
+        (
+            chart("bar", vec![series("a", json!([1, 2]), json!([1, 2]))]),
+            "body.charts[0].series[0].x",
+        ),
+        (
+            chart("scatter", vec![series("a", json!([1, "q"]), json!([1, 2]))]),
+            "body.charts[0].series[0].x",
+        ),
+        // Categories and names: 1–80 characters; names unique.
+        (
+            chart("bar", vec![series("a", json!(["p", ""]), json!([1, 2]))]),
+            "body.charts[0].series[0].x[1]",
+        ),
+        (
+            chart("line", vec![series("", json!([1]), json!([1]))]),
+            "body.charts[0].series[0].name",
+        ),
+        (
+            chart(
+                "line",
+                vec![
+                    series("a", json!([1]), json!([1])),
+                    series("a", json!([1]), json!([1])),
+                ],
+            ),
+            "body.charts[0].series[1].name",
+        ),
+        // y holds numbers or null only.
+        (
+            chart("line", vec![json!({"name": "a", "y": [1, "2"]})]),
+            "body.charts[0].series[0].y[1]",
+        ),
+        (
+            chart("line", vec![json!({"name": "a"})]),
+            "body.charts[0].series[0].y",
+        ),
+        // More than 100 bar categories.
+        (
+            chart(
+                "bar",
+                vec![series("a", json!(categories), json!(vec![1; 101]))],
+            ),
+            "body.charts[0].series[0].y",
+        ),
+        // More than 50,000 points.
+        (
+            chart("line", vec![json!({"name": "a", "y": vec![1; 50_001]})]),
+            "body.charts[0].series[0].y",
+        ),
+    ];
+    for (spec, want) in cases {
+        assert_chart_invalid(spec, want);
+    }
+
+    // The same shapes inside the limits pass: 3 scatter series, a flat
+    // line x, 100 bar categories, gaps and 50,000 points.
+    let home = Home::new();
+    let ok = [
+        chart("scatter", four[..3].to_vec()),
+        json!({"id": "l", "type": "line", "title": "L", "series": [
+            series("a", json!([0, 1, 1, 2]), json!([1, null, 2, 3])),
+            json!({"name": "b", "y": vec![1; 50_000]})
+        ]}),
+        json!({"id": "b", "type": "bar", "title": "B", "series": [
+            series("a", json!(categories[..100]), json!(vec![1; 100])),
+            series("b", json!(categories[..100]), json!(vec![2; 100]))
+        ]}),
+    ];
+    home.store
+        .publish(markdown_report("r", &chart_body(&ok), None))
+        .unwrap();
+}
+
+#[test]
+fn report_chart_state_patches_and_replaces_series() {
+    let home = Home::new();
+    let spec = json!({"id": "loss", "type": "line", "title": "Loss"});
+    home.store
+        .publish(markdown_report("r", &chart_body(&[spec]), None))
+        .unwrap();
+    let first = json!([{"name": "train", "x": [0, 1], "y": [2.3, 1.4]}]);
+    let second = json!([
+        {"name": "train", "x": [0, 1, 2], "y": [2.3, 1.4, null]},
+        {"name": "tags", "x": ["a", "b"], "y": [1, 2]}
+    ]);
+    let revision = home
+        .store
+        .patch_state(
+            &id("r"),
+            json!({"charts": {"loss": {"series": first}}}),
+            None,
+        )
+        .unwrap();
+    assert_eq!(revision, 2);
+    let revision = home
+        .store
+        .patch_state(
+            &id("r"),
+            json!({"charts": {"loss": {"series": second}}}),
+            Some(2),
+        )
+        .unwrap();
+    assert_eq!(revision, 3);
+    let page = home.store.page(&id("r")).unwrap();
+    assert_eq!(page.state, json!({"charts": {"loss": {"series": second}}}));
+    assert_eq!(page.revision, 3);
+    match shapes::parse_state(PageType::Report, &page.state).unwrap() {
+        shapes::PageState::Report(s) => assert_eq!(s.charts["loss"].series.len(), 2),
+        other => panic!("expected report state, got {other:?}"),
+    }
+    // `null` removes a chart's state.
+    home.store
+        .patch_state(&id("r"), json!({"charts": {"loss": null}}), None)
+        .unwrap();
+    assert_eq!(
+        home.store.page(&id("r")).unwrap().state,
+        json!({"charts": {}})
+    );
+}
+
+#[test]
+fn rejects_bad_chart_state_naming_its_path() {
+    let home = Home::new();
+    let state =
+        json!({"charts": {"loss": {"series": [{"name": "train", "x": [0, 1], "y": [2, 1]}]}}});
+    home.store
+        .publish(markdown_report(
+            "r",
+            &chart_body(&[line_chart("loss")]),
+            Some(state.clone()),
+        ))
+        .unwrap();
+    let series = |s: Value| json!({"charts": {"loss": {"series": [s]}}});
+    let nine: Vec<Value> = (0..9)
+        .map(|i| json!({"name": format!("s{i}"), "y": [1]}))
+        .collect();
+    let cases = [
+        (
+            series(json!({"name": "train", "x": [0], "y": [2, 1]})),
+            r#"charts["loss"].series[0].x"#,
+        ),
+        (
+            series(json!({"name": "train", "y": "2,1"})),
+            r#"charts["loss"].series[0].y"#,
+        ),
+        (
+            json!({"charts": {"Loss": {"series": []}}}),
+            r#"charts["Loss"]"#,
+        ),
+        (json!({"charts": {"": {"series": []}}}), r#"charts[""]"#),
+        (
+            series(json!({"name": "train", "x": [0, "b"], "y": [2, 1]})),
+            r#"charts["loss"].series[0].x"#,
+        ),
+        (
+            series(json!({"name": "train", "x": ["a", ""], "y": [2, 1]})),
+            r#"charts["loss"].series[0].x[1]"#,
+        ),
+        (
+            series(json!({"name": "", "y": [2, 1]})),
+            r#"charts["loss"].series[0].name"#,
+        ),
+        (
+            json!({"charts": {"loss": {"series": [{"name": "a", "y": []}, {"name": "a", "y": []}]}}}),
+            r#"charts["loss"].series[1].name"#,
+        ),
+        (
+            json!({"charts": {"loss": {"series": nine}}}),
+            r#"charts["loss"].series"#,
+        ),
+        (
+            json!({"charts": {"loss": {"series": [], "type": "bar"}}}),
+            r#"charts["loss"].type"#,
+        ),
+        (
+            json!({"charts": {"loss": {"series": null}}}),
+            r#"charts["loss"].series"#,
+        ),
+        (json!({"charts": ["loss"]}), "charts"),
+    ];
+    for (patch, want) in cases {
+        assert_invalid(home.store.patch_state(&id("r"), patch, None), want);
+    }
+    let page = home.store.page(&id("r")).unwrap();
+    assert_eq!(page.state, state);
+    assert_eq!(page.revision, 1);
+
+    // A bad seed is refused at publish too, and nothing is written.
+    let fresh = Home::new();
+    assert_invalid(
+        fresh.store.publish(markdown_report(
+            "r",
+            "# Hi",
+            Some(json!({"charts": {"Loss": {"series": []}}})),
+        )),
+        r#"charts["Loss"]"#,
+    );
+    fresh.assert_empty();
+}
+
+#[test]
+fn republish_report_keeps_chart_state() {
+    let home = Home::new();
+    let charts = json!({"loss": {"series": [{"name": "train", "y": [2, 1]}]}});
+    let body = chart_body(&[line_chart("loss")]);
+    home.store
+        .publish(markdown_report(
+            "r",
+            &body,
+            Some(json!({"status": "Read", "closed": true, "charts": charts})),
+        ))
+        .unwrap();
+    home.store
+        .publish(markdown_report("r", &body, None))
+        .unwrap();
+    let page = home.store.page(&id("r")).unwrap();
+    assert_eq!(page.version, 2);
+    assert_eq!(page.state, json!({"charts": charts}));
+    assert!(!home.store.pages().unwrap()[0].closed);
+}
