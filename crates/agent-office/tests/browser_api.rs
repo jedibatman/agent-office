@@ -1147,6 +1147,93 @@ fn api_refused_submit_logs_no_content() {
     assert!(!log.contains(&token), "{log}");
 }
 
+// ---- Earlier versions ----
+
+/// Publishes `p` as a checks page whose summary names the round.
+fn publish_round(svc: &Service, round: u32) {
+    publish(
+        svc,
+        "p",
+        "checks",
+        json!({"summary": format!("secret round {round} nobody logs")}),
+    );
+}
+
+#[test]
+fn api_earlier_version_returns_its_data() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish_round(&svc, 1);
+    publish_round(&svc, 2);
+    let token = pair(&svc);
+    let before = get(port, &token, "/api/pages/p").json();
+    let listing = get(port, &token, "/api/pages").json();
+
+    for v in [1, 2] {
+        let reply = get(port, &token, &format!("/api/pages/p/versions/{v}"));
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        assert_eq!(
+            reply.json(),
+            json!({"version": v, "data": {"summary": format!("secret round {v} nobody logs")}})
+        );
+    }
+
+    // Read-only: the page, the listing and its position are unchanged.
+    assert_eq!(get(port, &token, "/api/pages/p").json(), before);
+    assert_eq!(get(port, &token, "/api/pages").json(), listing);
+    assert_eq!(count(&svc, "answers"), 0);
+}
+
+#[test]
+fn api_pruned_version_is_version_gone() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let kept = ao_core::pages::VERSIONS_KEPT;
+    for round in 1..=kept + 1 {
+        publish_round(&svc, round);
+    }
+    let token = pair(&svc);
+    let cases = [
+        ("/api/pages/p/versions/1".to_owned(), 409, "version_gone"),
+        (
+            format!("/api/pages/p/versions/{}", kept + 2),
+            409,
+            "version_gone",
+        ),
+        ("/api/pages/p/versions/0".to_owned(), 422, "invalid_data"),
+        ("/api/pages/p/versions/x".to_owned(), 422, "invalid_data"),
+        ("/api/pages/p/versions/-1".to_owned(), 422, "invalid_data"),
+        ("/api/pages/p/versions/1.0".to_owned(), 422, "invalid_data"),
+        (
+            "/api/pages/Bad_Id/versions/2".to_owned(),
+            422,
+            "invalid_data",
+        ),
+        ("/api/pages/nope/versions/1".to_owned(), 404, "not_found"),
+    ];
+    for (path, status, code) in &cases {
+        let reply = get(port, &token, path);
+        assert_eq!(reply.status, *status, "{path}: {}", reply.text());
+        assert_eq!(reply.json()["code"], *code, "{path}");
+    }
+    let without = send(port, "GET", "/api/pages/p/versions/2", &Opts::new(port));
+    assert_eq!(without.status, 401, "{}", without.text());
+    assert_eq!(without.json()["code"], "unauthorized");
+    // The oldest kept version still reads.
+    assert_eq!(get(port, &token, "/api/pages/p/versions/2").status, 200);
+
+    // Logs carry the route, page id and code, never the data.
+    let log = svc.log();
+    let refused: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("api_page_version") && l.contains("version_gone"))
+        .collect();
+    assert_eq!(refused.len(), 2, "{log}");
+    assert!(refused.iter().all(|l| l.contains(r#"page="p""#)), "{log}");
+    assert!(!log.contains("nobody logs"), "{log}");
+    assert!(!log.contains(&token), "{log}");
+}
+
 // ---- Deleting pages ----
 
 /// `DELETE /api/pages/<page>` with the session cookie and `body`.

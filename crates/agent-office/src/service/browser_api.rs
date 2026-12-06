@@ -6,6 +6,8 @@
 //!   were read at.
 //! - `GET /api/pages/{id}`: the page view, its answers, its owner status,
 //!   its unattended status and, for a report, `report_html`.
+//! - `GET /api/pages/{id}/versions/{v}`: `{version, data}` for a version
+//!   the store still keeps. Read-only.
 //! - `POST /api/pages/{id}/answers`: a submit, always person-made.
 //! - `DELETE /api/pages/{id}`: a delete as the person, discarding the Held
 //!   answers only when the count shown still matches.
@@ -55,6 +57,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/pages", get(list_pages))
         .route("/pages/{id}", get(get_page).delete(delete_page))
+        .route("/pages/{id}/versions/{v}", get(get_version))
         .route("/pages/{id}/answers", post(submit))
         .route("/pages/{id}/pin", put(pin))
         .route("/pages/{id}/stop", post(stop))
@@ -201,6 +204,56 @@ async fn get_page(
         unattended,
         report_html,
     }))
+}
+
+/// `GET /api/pages/{id}/versions/{v}`: one version's data, as published.
+#[derive(Serialize)]
+struct VersionReply {
+    version: u32,
+    data: Value,
+}
+
+/// A version number from the path: whole digits only, from 1 up.
+fn path_version(v: &str) -> Option<u32> {
+    if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    v.parse().ok().filter(|&v| v >= 1)
+}
+
+/// Reads a version the store still keeps. A page that doesn't exist is
+/// `not_found`; a version pruned or never published is `version_gone`; a
+/// `v` that isn't a whole number from 1 up is `invalid_data: version`.
+/// Changes nothing and sends no event.
+async fn get_version(
+    State(app): State<AppState>,
+    path: Result<Path<(String, String)>, PathRejection>,
+) -> ApiResult<VersionReply> {
+    const ROUTE: &str = "api_page_version";
+    // A segment axum can't decode is a bad id, as in `path_page_id`.
+    let Ok(Path((id, v))) = path else {
+        return Err(ApiError::new(
+            ROUTE,
+            Error::InvalidData { path: "id".into() },
+        ));
+    };
+    let id = PageId::parse(&id).map_err(|e| ApiError::new(ROUTE, e))?;
+    let version = path_version(&v).ok_or_else(|| {
+        ApiError::new(
+            ROUTE,
+            Error::InvalidData {
+                path: "version".into(),
+            },
+        )
+        .on(&id)
+    })?;
+    let key = id.clone();
+    let data = app
+        .store
+        .call(move |s| s.version_data(&key, version))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
+    Ok(Json(VersionReply { version, data }))
 }
 
 /// The most ids one `POST /api/page-previews` may ask for.
