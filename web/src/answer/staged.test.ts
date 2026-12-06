@@ -421,6 +421,23 @@ describe('kept staged work', () => {
     view.unmount()
   })
 
+  it('sent_copy_is_kept_while_only_an_older_send_is_listed', async () => {
+    // The same picks went again under a new id after the first answer was set aside.
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    saveStaged('p1', { ...work, sending: 'NEW' })
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    const older = { ...answerOf({ answers: { db: 'pg' } }, 'OLD'), status: 'set_aside' as const }
+    page.value = { ...optionsPage(1), answers: [older] }
+    const view = mount(PageView)
+    await flushPromises()
+    expect(loadStaged('p1', 0)?.sending).toBe('NEW')
+    // A later read listing only the older send leaves it too.
+    page.value = { ...optionsPage(1), answers: [{ ...older }] }
+    await flushPromises()
+    expect(loadStaged('p1', 0)?.sending).toBe('NEW')
+    view.unmount()
+  })
+
   it('edit_during_other_tab_note_survives_its_save', async () => {
     const page = live.page as Ref<PageWithAnswers | undefined>
     page.value = optionsPage(1)
