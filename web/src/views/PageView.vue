@@ -13,14 +13,15 @@ import {
   fresh,
   hasChoices,
   loadStaged,
+  notPrefilled,
   notSending,
   releaseClientId,
   saveStaged,
   stagedKey,
 } from '../answer/staged'
-import { readAnswer, sameAsAnswer, yourAnswer } from '../answer/submitted'
+import { earlierAnswer, prefill, readAnswer, sameAsAnswer, yourAnswer } from '../answer/submitted'
 import type { Marks, PageData, Staged } from '../answer/types'
-import { ApiError, stopRun } from '../api'
+import { ApiError, fetchVersion, stopRun } from '../api'
 import { usePage } from '../live'
 import Checks from '../pages/Checks.vue'
 import Decisions from '../pages/Decisions.vue'
@@ -92,6 +93,10 @@ const readBack = computed(() => {
   const a = mine.value
   return p && d && a ? readAnswer(p.page_type, d, a.data, p.version, p.title, p.created_ms) : undefined
 })
+/** The version your answer was pre-picked from, while the form shows that untouched pre-fill. */
+const prefilledFrom = computed(() =>
+  changing.value && staged.value.version === page.value?.version ? staged.value.prefilledFrom : undefined,
+)
 /** The work on the form: staged work while changing or with no answer, else your answer read back, else empty. */
 const shown = computed<Staged>(() => {
   const p = page.value
@@ -238,7 +243,10 @@ watch(
         old && old.id === p.id && old.created_ms === p.created_ms && old.version === from.version
           ? answerData(old.page_type, old.data)
           : undefined
-      if (oldData && unchangedOn(p, oldData, from)) from = { ...nothingStaged(), version: from.version, prints: from.prints }
+      // So is a pre-fill you never touched: the new version is pre-picked from your answer instead.
+      if (from.prefilledFrom !== undefined || (oldData && unchangedOn(p, oldData, from))) {
+        from = { ...nothingStaged(), version: from.version, prints: from.prints }
+      }
       const carried = carryOver(from, d, p.version, p.title)
       staged.value = carried.staged
       changing.value = hasChoices(carried.staged) && !unchangedOn(p, d, carried.staged)
@@ -306,6 +314,70 @@ watch(error, (err) => {
 /** An answer for this page that is being sent or waits to be tried again. */
 const answerPending = computed(() =>
   outbox.value.some((i) => i.body.kind === 'answer' && (i.state === 'sending' || i.state === 'waiting')),
+)
+
+/** The versions (page id, creation time, version) a pre-fill has been tried on: once each. */
+const prefillTried = new Set<string>()
+/** Earlier versions' data read for a pre-fill, by page id, creation time and version. */
+const earlierData = new Map<string, PageData>()
+const versionKey = (p: PageWithAnswers, version: number) => `${p.id}:${p.created_ms}:${version}`
+
+/**
+ * Your answer to an earlier version, when the version shown may be
+ * pre-picked from it: the page is open, you haven't answered this version,
+ * you aren't changing anything, nothing is staged, and no answer of this
+ * view is on its way or waiting for the page read that lists it.
+ */
+function prefillSource(p: PageWithAnswers): Answered | undefined {
+  if (closed.value || mine.value || changing.value || hasChoices(staged.value) || staged.value.version !== p.version) {
+    return undefined
+  }
+  if (answerPending.value || holdsStandIn(p)) return undefined
+  return earlierAnswer(p.answers, p.version)
+}
+
+/**
+ * Pre-picks the version shown from your last answer to an earlier version
+ * (read with that version's data), once per version, and only if nothing
+ * has changed by the time the read comes back. An earlier version that is
+ * gone, or a read that fails, leaves the form empty.
+ */
+async function tryPrefill(): Promise<void> {
+  const p = page.value
+  if (!p || !data.value) return
+  const key = versionKey(p, p.version)
+  const from = prefillTried.has(key) ? undefined : prefillSource(p)
+  if (!from) return
+  prefillTried.add(key)
+  const fromKey = versionKey(p, from.version)
+  let fromData = earlierData.get(fromKey)
+  if (!fromData) {
+    try {
+      fromData = answerData(p.page_type, (await fetchVersion(p.id, from.version)).data)
+    } catch {
+      return
+    }
+    if (!fromData) return
+    earlierData.set(fromKey, fromData)
+  }
+  const now = page.value
+  const d = data.value
+  if (disposed || !now || !d || versionKey(now, now.version) !== key || prefillSource(now) === undefined) return
+  const carried = prefill(now.page_type, fromData, from, d, now.version, now.title, now.created_ms)
+  if (!carried) return
+  marks.value = carried.marks
+  earlierEdits.value = carried.earlierEdits
+  if (!hasChoices(carried.staged)) return
+  staged.value = { ...carried.staged, created: now.created_ms, prefilledFrom: from.version }
+  changing.value = true
+}
+
+// After every change the pre-fill might wait on: a version shown, your
+// answers, staged work, an answer of this view settling.
+watch(
+  () => [page.value, staged.value, changing.value, answerPending.value, standIn.value],
+  () => void tryPrefill(),
+  { flush: 'post', immediate: true },
 )
 
 /**
@@ -380,7 +452,7 @@ const canSubmit = computed(() => !!page.value && !closed.value && !behind.value 
 function stage(s: Staged): void {
   // Changed work is not the work on its way, so it gets its own client id,
   // and is no longer the other tab's work: its save must not wipe it.
-  staged.value = notSending(s)
+  staged.value = notPrefilled(notSending(s))
   changing.value = true
   if (othersSending.value !== undefined) editedDuringNote = true
   othersSending.value = undefined
@@ -468,7 +540,7 @@ function submit(): void {
   problem.value = ''
   banner.value = ''
   // What is sent is the work on the form, staged as yours.
-  staged.value = shown.value
+  staged.value = notPrefilled(shown.value)
   changing.value = true
   const built = buildAnswer(p.page_type, d, staged.value)
   if (!built.ok) {
@@ -586,6 +658,9 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <p v-if="stopResult" ref="stopResultLine" class="banner stop-result" role="status" tabindex="-1">{{ stopResult }}</p>
     <ResultBox v-if="result" :result="result" />
     <p v-if="banner" class="banner" role="status">{{ banner }}</p>
+    <p v-if="prefilledFrom !== undefined" class="banner prefill-line">
+      Picked from your answer to version {{ prefilledFrom }}. Check each item before you submit.
+    </p>
     <component
       :is="body"
       v-if="body"

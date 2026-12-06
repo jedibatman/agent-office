@@ -32,6 +32,12 @@ export interface Staged {
    * submits the same work sends the same id, and the service stores it once.
    */
   sending?: string
+  /**
+   * The version whose answer of yours this work was pre-picked from, while
+   * you haven't changed it: the form says so, and a new version picks it
+   * again from your answer rather than carrying it.
+   */
+  prefilledFrom?: number
 }
 
 /** Item key to how a new version changed it. */

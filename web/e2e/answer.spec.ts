@@ -61,6 +61,10 @@ const TWO_QUESTIONS = {
   questions: [question('db', 'Database', ['Postgres', 'MySQL']), question('host', 'Host', ['AWS', 'GCP'])],
 }
 
+/** The line over a form pre-picked from your last answer. */
+const prefillLine = (page: Page) => main(page).locator('.prefill-line')
+const PREFILLED_FROM_1 = 'Picked from your answer to version 1. Check each item before you submit.'
+
 /** Picks both of `TWO_QUESTIONS`'s questions. */
 async function pickBoth(page: Page): Promise<void> {
   await radio(page, 'MySQL').check()
@@ -213,6 +217,10 @@ test('race_banner_names_saved_version', async ({ page }) => {
   await expect(radio(page, 'Postgres')).toBeEnabled()
   await expect(main(page).locator('.tag.submitted')).toHaveCount(0)
   await expect(main(page).getByText('Read Only', { exact: true })).toHaveCount(0)
+  // It starts from your answer to version 1.
+  await expect(prefillLine(page)).toHaveText(PREFILLED_FROM_1)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
   const taken = await take()
   expect(taken.map((t) => t.version)).toEqual([1])
 })
@@ -584,4 +592,143 @@ test('closed_page_shows_your_submitted_answer', async ({ page }) => {
   await page.reload()
   await expect(radio(page, 'MySQL')).toBeChecked()
   await expect(radio(page, 'GCP')).toBeDisabled()
+})
+
+/** The card of the question or ask titled `title`. */
+const cardOf = (page: Page, title: string) =>
+  main(page).locator('section.card', { has: page.getByRole('heading', { name: title, exact: true }) })
+
+test('new_version_pre_picks_from_your_last_answer', async ({ page }) => {
+  await publish(svc, 'pre', 'options', 'Pre', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/pre')
+  await pickBoth(page)
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+  await expect(answerRows(page)).toHaveCount(1)
+
+  // Version 2 changes Host's options.
+  await publish(svc, 'pre', 'options', 'Pre', {
+    summary: 'Second version.',
+    questions: [question('db', 'Database', ['Postgres', 'MySQL']), question('host', 'Host', ['AWS', 'GCP', 'Azure'])],
+  })
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  await expect(prefillLine(page)).toHaveText(PREFILLED_FROM_1)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  for (const name of ['AWS', 'GCP', 'Azure']) await expect(radio(page, name)).not.toBeChecked()
+  await expect(cardOf(page, 'Host').getByText('Changed', { exact: true })).toBeVisible()
+  await expect(main(page).locator('.tag.submitted')).toHaveCount(0)
+  await expect(radio(page, 'MySQL')).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Submit Decisions' })).toBeEnabled()
+  // The list still has your answer to version 1.
+  await expect(answerRows(page)).toHaveCount(1)
+  await expect(answerRows(page)).toContainText('Version 1')
+  // It survives a reload.
+  await page.reload()
+  await expect(prefillLine(page)).toHaveText(PREFILLED_FROM_1)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  // A change of yours makes it your work: the line goes.
+  await radio(page, 'Azure').check()
+  await expect(prefillLine(page)).toHaveCount(0)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+})
+
+test('untouched_prefill_is_redone_on_the_next_version', async ({ page }) => {
+  const ask = (id: string, name: string, change: string) => ({ id, name, change })
+  const v1 = { asks: [ask('one', 'First Step', 'Do one.'), ask('two', 'Second Step', 'Do two.')] }
+  await publish(svc, 'redo', 'decisions', 'Redo', v1)
+  await pair(page, svc, '/pages/redo')
+  const noteOn = (name: string) => page.getByRole('textbox', { name: `Note on ${name}` })
+  await inGroup(page, 'Decision on First Step', 'Approve').check()
+  await noteOn('First Step').fill('Go')
+  await inGroup(page, 'Decision on Second Step', 'Reject').check()
+  await noteOn('Second Step').fill('Not yet')
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+  await expect(answerRows(page)).toHaveCount(1)
+
+  // Version 2 changes nothing you answered: everything is pre-picked, and left alone.
+  await publish(svc, 'redo', 'decisions', 'Redo', { ...v1, summary: 'Second version.' })
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  await expect(prefillLine(page)).toHaveText(PREFILLED_FROM_1)
+  await expect(noteOn('Second Step')).toHaveValue('Not yet')
+
+  // Version 3 changes the second step: it is pre-picked from version 1 again, so its note goes.
+  await publish(svc, 'redo', 'decisions', 'Redo', {
+    summary: 'Third version.',
+    asks: [ask('one', 'First Step', 'Do one.'), ask('two', 'Second Step', 'Do two, carefully.')],
+  })
+  await expect(main(page).getByText('Third version.')).toBeVisible()
+  await expect(prefillLine(page)).toHaveText(PREFILLED_FROM_1)
+  await expect(inGroup(page, 'Decision on First Step', 'Approve')).toBeChecked()
+  await expect(noteOn('First Step')).toHaveValue('Go')
+  await expect(inGroup(page, 'Decision on Second Step', 'Reject')).not.toBeChecked()
+  await expect(noteOn('Second Step')).toHaveValue('')
+  await expect(cardOf(page, 'Second Step').getByText('Changed', { exact: true })).toBeVisible()
+})
+
+test('pruned_version_pre_picks_nothing', async ({ page }) => {
+  await publish(svc, 'pruned', 'options', 'Pruned', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/pruned')
+  await pickBoth(page)
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+  // Away from the page while 11 more versions are published: the store keeps the last 10.
+  await page.getByRole('link', { name: 'All Pages' }).click()
+  for (let n = 2; n <= 12; n++) await publish(svc, 'pruned', 'options', 'Pruned', { ...TWO_QUESTIONS, summary: `Version ${n}.` })
+  const gone = page.waitForResponse((r) => r.url().endsWith('/api/pages/pruned/versions/1'))
+  await page.goto(`${svc.origin}/pages/pruned`)
+  await expect(main(page).getByText('Version 12.')).toBeVisible()
+  expect((await gone).status()).toBe(409)
+  await expect(main(page).locator('input[type=radio]:checked')).toHaveCount(0)
+  await expect(prefillLine(page)).toHaveCount(0)
+})
+
+test('prefill_never_overwrites_your_picks', async ({ page }) => {
+  await publish(svc, 'slow', 'options', 'Slow', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/slow')
+  await pickBoth(page)
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+  await expect(answerRows(page)).toHaveCount(1)
+
+  // The read of version 1 is held while you pick on version 2.
+  let release: () => void = () => {}
+  const gate = new Promise<void>((r) => (release = r))
+  let asked = false
+  await page.route('**/api/pages/slow/versions/1', async (route) => {
+    asked = true
+    await gate
+    await route.continue()
+  })
+  await publish(svc, 'slow', 'options', 'Slow', { ...TWO_QUESTIONS, summary: 'Second version.' })
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  await expect.poll(() => asked).toBe(true)
+  await radio(page, 'Postgres').check()
+  const read = page.waitForResponse((r) => r.url().endsWith('/api/pages/slow/versions/1'))
+  release()
+  await read
+  await expect(radio(page, 'Postgres')).toBeChecked()
+  await expect(radio(page, 'AWS')).not.toBeChecked()
+  await expect(radio(page, 'GCP')).not.toBeChecked()
+  await expect(prefillLine(page)).toHaveCount(0)
+})
+
+test('new_id_for_same_words_starts_empty', async ({ page }) => {
+  await publish(svc, 'renamed', 'options', 'Renamed', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/renamed')
+  await pickBoth(page)
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(saved(page)).toBeVisible()
+  await expect(answerRows(page)).toHaveCount(1)
+
+  // Version 2 asks Database again word for word, under a new id; Host is unchanged.
+  await publish(svc, 'renamed', 'options', 'Renamed', {
+    summary: 'Second version.',
+    questions: [question('database', 'Database', ['Postgres', 'MySQL']), question('host', 'Host', ['AWS', 'GCP'])],
+  })
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(radio(page, 'MySQL')).not.toBeChecked()
+  await expect(radio(page, 'Postgres')).not.toBeChecked()
+  await expect(cardOf(page, 'Database').getByText('New', { exact: true })).toBeVisible()
 })

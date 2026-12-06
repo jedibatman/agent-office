@@ -93,6 +93,17 @@ describe('kept staged work', () => {
     expect(loadStaged('p1', 0)).toBeUndefined()
   })
 
+  it('read_staged_keeps_prefilled_from', () => {
+    const s = pick(fresh(optionsData(QUESTIONS), 2), 'q:db', 'pg')
+    saveStaged('p1', { ...s, prefilledFrom: 1 })
+    expect(loadStaged('p1', 0)).toEqual({ ...s, prefilledFrom: 1 })
+    // Only a number counts; a record without one loads as before.
+    localStorage.setItem(KEY, JSON.stringify({ ...s, prefilledFrom: 'one' }))
+    expect(loadStaged('p1', 0)).toEqual(s)
+    saveStaged('p1', s)
+    expect(loadStaged('p1', 0)).toEqual(s)
+  })
+
   it('staged_record_from_other_creation_is_not_restored', async () => {
     const data = optionsData(QUESTIONS)
     // Staged on a page created at 100, which was deleted; the id was published again at 200.

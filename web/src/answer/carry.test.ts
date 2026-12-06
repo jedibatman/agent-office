@@ -197,6 +197,21 @@ describe('carry-over', () => {
     expect(out.earlierEdits).toEqual({})
   })
 
+  it('carry_matches_items_by_id_not_words', () => {
+    const v1 = options(q('db', 'Database', ['pg', 'my']), q('host', 'Host', ['aws', 'gcp']))
+    // Database again word for word under a new id, and Host's id kept with new words.
+    const v2 = options(q('database', 'Database', ['pg', 'my']), q('host', 'Where to host?', ['aws', 'gcp']))
+    let s = fresh(v1, 1)
+    s = pick(s, 'q:db', 'my')
+    s = pick(s, 'q:host', 'gcp')
+    const out = carryOver(s, v2, 2)
+    expect(out.staged.values).toEqual({})
+    expect(out.marks).toEqual({ 'q:database': 'new', 'q:host': 'changed' })
+    // The same id and the same content carry, whatever else moved.
+    const v3 = options(q('host', 'Where to host?', ['aws', 'gcp']), q('database', 'Database', ['pg', 'my']))
+    expect(carryOver(pick(out.staged, 'q:database', 'pg'), v3, 3).staged.values).toEqual({ 'q:database': 'pg' })
+  })
+
   it('carry_over_keeps_created', () => {
     const v1 = options(q('db', 'Database', ['pg', 'my']))
     const v2 = options(q('db', 'Database', ['pg', 'my', 'lite']))
