@@ -184,7 +184,8 @@ An id the version on screen doesn't have (an older version's item) shows as the 
 | 9 | Fresh plan reviewer (D3b delta) | 2: plan sections have no id; "start empty" overstated what carries for unsent work. 4 minor | D3b and the requirement name ids for questions, asks and drafts only, sections by position, picks cleared on changed items; the agent side becomes a claude-code-plugin requirement with a plugin_files test; tasks moved; proposal updated |
 | 10 | Owner, plan page round 3 | Approved; contract: item ids (recommended) | D3b recorded as decided; alternatives marked not chosen |
 | 11 | Drift check after merging main (add-release-builds) | None: the plugin now installs at the binary's version | The `plugin.json` bump is dropped from D3b, the proposal and task 5.1 |
-| 12 | Branch review, T2 (4 reviewers; no verifier: no Important findings) | 0 material; 13 minor (5 convergent) | A–J fixed; answer rows for earlier versions stay named from the version on screen (D8 as written) |
+| 12 | Branch review, T2 (4 reviewers; no verifier: no Important findings) | 0 material; 13 minor (5 raised by two or more reviewers) | 12 fixed: set-aside resend gets a new id, one summary line per item, a stronger late pre-fill test, an untouched pre-fill gives way to an answer from elsewhere, storage cleared only by its owner, a late reply keeps Change Answer, the earlier version cached before a drop, skill wording, and doc fixes. 1 accepted: answer rows for earlier versions stay named from the version on screen (D8 as written) |
+| 13 | Fresh reviewer (confirmation of round 12) | None. 1 minor (this row's wording, fixed) | Accepted gap: a used-up copy is judged by payload, so an identical resend under a new id can be cleared by a reload or another tab mid-send (worst case one duplicate answer); closing it fully needs client ids in listed answers |
 
 ## Hands-On Check
 
