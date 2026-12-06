@@ -17,6 +17,7 @@ use ao_core::Error;
 use serde::Serialize;
 
 use crate::paths;
+use crate::plugin_install::{self, SystemClaude};
 
 /// The launchd label.
 pub const LABEL: &str = "local.agent-office";
@@ -371,10 +372,13 @@ pub struct UninstallReport {
 ///    place as `<home>/AgentOfficeNotifier.app`, then has LaunchServices
 ///    register it again (a failure warns); with none, or when the copy
 ///    fails, warns and goes on, leaving any installed helper alone.
-/// 4. Writes the plist (temp file and rename), then boots out any loaded
+/// 4. Writes the plugin to `<home>/claude-plugin/`; a failure warns.
+/// 5. Writes the plist (temp file and rename), then boots out any loaded
 ///    service (errors ignored), waits up to 5 s for it to be gone, and
 ///    bootstraps the plist, retrying while launchd is still busy with the
 ///    old job.
+/// 6. Once the service has started, has `claude` (when on `path_var`)
+///    refresh the plugin; a failure warns.
 pub fn install(
     t: &Targets,
     source: &Path,
@@ -444,6 +448,21 @@ pub fn install(
         )),
     }
 
+    // The plugin Claude Code runs is the one this binary carries. A
+    // failure is a warning, like the notifier's, so install never stops
+    // halfway over it. Claude Code is asked to refresh it only once the
+    // service has started, so a failed start isn't held up by `claude`.
+    let plugin_written = match plugin_install::write(&t.home) {
+        Ok(()) => true,
+        Err(e) => {
+            warnings.push(format!(
+                "the plugin could not be written to {} ({e}); the earlier copy, if any, was kept, and install went on",
+                t.home.join(plugin_install::FOLDER).display()
+            ));
+            false
+        }
+    };
+
     fs::create_dir_all(&t.logs)?;
     fs::create_dir_all(&t.launch_agents)?;
     let plist = t.plist();
@@ -452,6 +471,14 @@ pub fn install(
     let _ = launchctl.bootout();
     wait_until_unloaded(launchctl);
     bootstrap_with_retry(launchctl, &plist)?;
+    if plugin_written {
+        match SystemClaude::find(path_var) {
+            Some(mut claude) => warnings.extend(plugin_install::refresh(&mut claude)),
+            None => warnings.push(
+                "claude was not found on PATH, so Claude Code was not asked to refresh the plugin; run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`".to_owned(),
+            ),
+        }
+    }
     Ok(InstallReport {
         binary,
         plist,
@@ -468,7 +495,9 @@ pub fn install(
 /// `<home>/AgentOfficeNotifier.app` when it is a real folder (after
 /// LaunchServices is told to forget it, errors ignored), with any
 /// copies of it install left behind (real folders named
-/// `.AgentOfficeNotifier.app.<pid>.tmp` or `.old`). Nothing
+/// `.AgentOfficeNotifier.app.<pid>.tmp` or `.old`), and the work folders a
+/// cut-short plugin write left (`claude-plugin.tmp-<pid>`; the plugin
+/// folder `<home>/claude-plugin/` itself is kept). Nothing
 /// else, in `<home>/bin` or the rest of the home (the database included),
 /// is ever removed.
 pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<UninstallReport, Error> {
@@ -529,6 +558,10 @@ pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Uninstall
         fs::remove_dir_all(&copy)?;
         report.removed.push(copy);
     }
+    // Work folders a cut-short plugin write left.
+    report
+        .removed
+        .extend(plugin_install::remove_temps(&t.home)?);
     Ok(report)
 }
 
@@ -550,7 +583,7 @@ fn is_notifier_temp(name: &str) -> bool {
 /// removed after, so a helper that is running keeps its files. Failing to
 /// remove that old copy is a warning, returned, not an error: the new
 /// helper is in place and install goes on.
-fn install_notifier(source: &Path, dest: &Path) -> Result<Option<String>, Error> {
+pub fn install_notifier(source: &Path, dest: &Path) -> Result<Option<String>, Error> {
     let dir = dest
         .parent()
         .ok_or_else(|| io::Error::other("the notifier path has no folder"))?;

@@ -17,6 +17,7 @@ Six milestones, M0–M5, plus a UX milestone between M4 and M5. M0 (wake spike),
 | Visual identity (between M4 and M5) | [`add-visual-identity`](../openspec/changes/archive/2026-12-05-add-visual-identity/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | UX polish (the list, finder, confirm steps and toasts it restyles) |
 | Card layout | [`add-card-layout`](../openspec/changes/archive/2026-12-05-add-card-layout/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | Visual identity (its previews and page store) |
 | M5 Switch over | [`switch-over`](../openspec/changes/archive/2026-12-05-switch-over/), then [`switch-over-trial`](../openspec/changes/switch-over-trial/) | In progress: code and skill merged; trial next ([`switch-over-trial`](../openspec/changes/switch-over-trial/)) | M1–M4, UX polish; `fix-print-mode-wait` (same plugin spec and skill); `add-visual-identity` (same README and roadmap; the trial starts after it) |
+| M6 Release delivery and self-update | [`add-release-builds`](../openspec/changes/archive/2026-12-06-add-release-builds/), then [`add-self-update`](../openspec/changes/add-self-update/) | In progress: `add-release-builds` archived, merging with its PR, then the cut-over; `add-self-update` after it | M5 cut-over (the installed service and user-scope plugin it changes); `add-self-update` needs `add-release-builds` merged and its first releases out |
 | Page deletion | [`add-page-delete`](../openspec/changes/archive/2026-12-04-add-page-delete/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M1, M2, M3 (same CLI, socket and schema files; the skill it edits) |
 | Report charts | [`add-report-charts`](../openspec/changes/add-report-charts/) | In progress on `feat/add-report-charts` | M2 (the report view and sanitiser), visual identity (`DESIGN.md` tokens) |
 | Report diagrams (Mermaid) | None yet | Planned: follow-up change starting with a spike under the real CSP | Report charts (chart blocks in Markdown reports) |
@@ -133,3 +134,14 @@ Asked for by the owner on 12/4/2026 so the M5 side-by-side week is a fair trial.
 ## M5: Switch Over
 
 Planned as two changes. [`switch-over`](../openspec/changes/archive/2026-12-05-switch-over/) (code and docs, archived with its PR): `publish` prints the page link; the owner's page patterns and approval rules, rewritten from the it-pages skill, folded into the plugin's `agent-office` skill; the plugin installed user-wide. [`switch-over-trial`](../openspec/changes/switch-over-trial/) (records only): a cut-over of the owner's machine, one step at a time with the owner's yes; a one-week trial where new pages go to agent-office and pages already open in It finish there; then the owner retires It, or extends the trial and fixes the gaps forward (no going back, owner 12/5/2026). The trial also closes the M4 leftovers: case 8 of the hands-on check and the two hardware checks (the `sessions/` folder with nothing open, clocks across a sleep).
+
+## M6: Release Delivery and Self-Update
+
+Asked for by the owner on 12/6/2026: install and update agent-office from GitHub releases instead of building from the checkout, and let the installed app notice updates and, when the owner switches it on, install them itself. Direction picked on the options page `release-updates-direction` (recorded in `add-release-builds` D1): an updater of our own on GitHub Releases, the private repo read through the owner's `gh` login, GitVersion semver with every merge to `main` a prerelease and a hand-pushed `vX.Y.Z` tag a stable release, a self-signed code-signing certificate, the plugin carried inside the binary, Notify by default with Install Automatically as a setting, this Mac on Prerelease, Apple Silicon only and no Homebrew for now.
+
+Two changes, in order:
+
+1. [`add-release-builds`](../openspec/changes/archive/2026-12-06-add-release-builds/): versions, the release workflow, signing, the plugin from the binary, `service check`, installing from a release, and the cut-over of the owner's machine to release builds.
+2. [`add-self-update`](../openspec/changes/add-self-update/): the update setting and check, the guarded installer (checksum, pinned signature, migration on a database copy, record backup, swap, restart), quiet moments for automatic installs, `agent-office update`, the Settings section, the header notice and notifications.
+
+Fail forward holds: nothing is rolled back, so every guard runs before the swap. The approved design's non-goal "self-update" is lifted by M6.

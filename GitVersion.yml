@@ -1,0 +1,10 @@
+calculation:
+  branches:
+    main:
+      increment: Patch
+      label: pre
+      mode: ContinuousDelivery
+  next-version: 0.1.0
+  tag-prefix: "[vV]?"
+output: {}
+workflow: GitHubFlow/v1
