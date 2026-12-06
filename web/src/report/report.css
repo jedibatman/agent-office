@@ -165,6 +165,12 @@ mark {
  * class; text stays in text tokens. No rule here is set from markup: the
  * markup a chart draws has no style attribute.
  */
+/* A chart host: drawn by the UI, so comments never quote or select it (D7). */
+[data-ao-chart] {
+  display: block;
+  user-select: none;
+}
+
 .ao-chart {
   position: relative;
   margin: 0 0 0.75rem;

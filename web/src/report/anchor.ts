@@ -1,7 +1,9 @@
 // Where a comment sits in a report. The quote, the text you selected, is the
 // anchor the agent relies on; `start` and `end` are hints: offsets in UTF-16
 // code units into the report's text, which is its text nodes in document
-// order, as the shadow root holds them.
+// order, as the shadow root holds them, outside chart hosts: a chart's
+// ticks, labels and table are drawn by the UI, not written by the agent,
+// and change as it redraws (add-report-charts D7).
 
 export interface Anchor {
   start: number
@@ -17,8 +19,23 @@ export function quoteFits(quote: string): boolean {
   return Array.from(quote).length <= QUOTE_LIMIT
 }
 
+/** The attribute that marks a chart host (`sanitize.ts`). */
+const CHART_HOST = 'data-ao-chart'
+
+/** Skips each chart host with everything in it; walks through every other element to its text. */
+function reportText(node: Node): number {
+  if (node.nodeType !== Node.ELEMENT_NODE) return NodeFilter.FILTER_ACCEPT
+  return (node as Element).hasAttribute(CHART_HOST) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP
+}
+
+/** Whether `node` is a chart host or inside one. */
+function inChart(node: Node): boolean {
+  const el = node instanceof Element ? node : node.parentElement
+  return el?.closest(`[${CHART_HOST}]`) != null
+}
+
 function textNodes(root: ShadowRoot): Text[] {
-  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, reportText)
   const out: Text[] = []
   for (let node = walker.nextNode(); node; node = walker.nextNode()) out.push(node as Text)
   return out
@@ -41,11 +58,12 @@ function offsetOf(nodes: Text[], container: Node, offset: number): number {
 
 /**
  * The anchor of a range in the report: its offsets and its text. Null when
- * either end is outside the shadow root, so a selection elsewhere offers
- * nothing.
+ * either end is outside the shadow root or inside a chart, so such a
+ * selection offers nothing.
  */
 export function anchorOf(root: ShadowRoot, range: AbstractRange): Anchor | null {
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null
+  if (inChart(range.startContainer) || inChart(range.endContainer)) return null
   const nodes = textNodes(root)
   const start = offsetOf(nodes, range.startContainer, range.startOffset)
   const end = offsetOf(nodes, range.endContainer, range.endOffset)

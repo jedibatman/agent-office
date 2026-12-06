@@ -17,6 +17,7 @@ import {
   socket,
   startService,
   stopService,
+  watchForScript,
 } from './harness'
 
 // Axe over the main screens, in light and in dark, and keyboard walks
@@ -348,6 +349,71 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
     await expect(page.locator('.setting-state')).toHaveText('On', { timeout: 10_000 })
 
     await page.context().close()
+  }
+})
+
+test('a11y_report_charts_light_and_dark', async ({ page, browser }) => {
+  const block = (spec: unknown) => `\`\`\`chart\n${JSON.stringify(spec)}\n\`\`\``
+  const body = [
+    '## Charts',
+    '',
+    'A line, a bar and a scatter chart.',
+    '',
+    block({
+      id: 'loss',
+      type: 'line',
+      title: 'Training Loss',
+      x: { label: 'Step' },
+      y: { label: 'Loss', unit: 'nats' },
+      series: [
+        { name: 'train', x: [0, 10, 20], y: [2.5, 1.5, 1.25] },
+        { name: 'validation', x: [0, 10, 20], y: [2.75, 1.75, 1.5] },
+      ],
+    }),
+    '',
+    block({
+      id: 'runs',
+      type: 'bar',
+      title: 'Runs per Day',
+      x: { label: 'Day' },
+      series: [
+        { name: 'passed', x: ['Mon', 'Tue', 'Wed'], y: [3, 5, 2] },
+        { name: 'failed', x: ['Mon', 'Tue', 'Wed'], y: [1, 0, 2] },
+      ],
+    }),
+    '',
+    block({
+      id: 'dots',
+      type: 'scatter',
+      title: 'Size and Time',
+      x: { label: 'Size' },
+      y: { label: 'Time' },
+      series: [{ name: 'samples', x: [1, 5, 9], y: [10, 50, 90] }],
+    }),
+    '',
+    'After the charts.',
+  ].join('\n')
+  await publish(svc, 'charts', 'report', 'Chart Report', { format: 'markdown', body })
+  const figures = (p: Page) => p.locator('.report-host figure.ao-chart')
+
+  // First under the real CSP: drawing the charts and opening a table breaks nothing.
+  const problems = await watchForScript(page)
+  await pair(page, svc, '/pages/charts')
+  await expect(figures(page).locator('svg.ao-chart-plot')).toHaveCount(3)
+  await figures(page).first().getByRole('button', { name: 'Show Table' }).click()
+  await expect(figures(page).first().locator('table')).toBeVisible()
+  expect(await problems()).toEqual([])
+
+  // Then axe, in light and in dark, with one table open.
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
+    const tab = await context.newPage()
+    await pair(tab, svc, '/pages/charts')
+    await expect(figures(tab).locator('svg.ao-chart-plot')).toHaveCount(3)
+    await figures(tab).first().getByRole('button', { name: 'Show Table' }).click()
+    await expect(figures(tab).first().locator('table')).toBeVisible()
+    await check(tab, `a report with charts and a table open (${scheme})`)
+    await context.close()
   }
 })
 
