@@ -1604,6 +1604,12 @@ fn service_check_refuses_locked_home() {
     let home = tmp.path().join("h");
     fs::create_dir_all(&home).unwrap();
     drop(ao_core::open(&paths::db_path(&home)).unwrap());
+    // Back to a rollback journal: any open through `ao_core::open` flips
+    // the file to WAL again and changes its bytes, so a touch is caught.
+    rusqlite::Connection::open(paths::db_path(&home))
+        .unwrap()
+        .pragma_update(None, "journal_mode", "delete")
+        .unwrap();
     let before = fs::read(paths::db_path(&home)).unwrap();
     let listing = |dir: &std::path::Path| {
         let mut names: Vec<_> = fs::read_dir(dir)
@@ -1639,7 +1645,7 @@ fn service_check_refuses_newer_schema() {
     assert_eq!(code, Some(1), "{stdout}");
     assert!(stdout.is_empty(), "{stdout}");
     let reply: Value = serde_json::from_str(stderr.trim()).unwrap();
-    assert!(reply["code"].is_string(), "{stderr}");
+    assert_eq!(reply["code"], "io", "{stderr}");
     assert!(
         reply["detail"]
             .as_str()
@@ -1647,4 +1653,19 @@ fn service_check_refuses_newer_schema() {
             .contains("newer than this build"),
         "{stderr}"
     );
+}
+
+#[test]
+fn service_check_refuses_relative_home() {
+    let tmp = short_tmp();
+    let out = Command::new(env!("CARGO_BIN_EXE_agent-office"))
+        .args(["service", "check", "--home", "rel/home"])
+        .current_dir(tmp.path())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let reply: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert!(reply["detail"].as_str().unwrap().contains("absolute"));
+    assert!(!tmp.path().join("rel").exists());
 }

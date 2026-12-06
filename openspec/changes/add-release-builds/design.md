@@ -112,7 +112,7 @@ This design's reading of the two Other answers: every merge to `main` is an auto
 
 ### D7. `service check`
 
-`agent-office service check --home <dir>`: refuses with `already_running` when the service lock in `<dir>` is held (it must never touch a live database); otherwise opens or creates `<dir>/agent-office.sqlite`, applies migrations, runs `PRAGMA integrity_check` and `PRAGMA foreign_key_check`, closes, and prints `{"version": VERSION, "schema": <n>, "integrity": "ok"}`. Any failure prints `{code, detail}` and exits 1; a database newer than the build gives the existing schema error. Used by the smoke test here and by the update preflight in `add-self-update` on a copy of the live database.
+`agent-office service check --home <dir>`: refuses with `already_running` when the service lock in `<dir>` is held (it must never touch a live database); otherwise opens or creates `<dir>/agent-office.sqlite`, applies migrations, runs `PRAGMA integrity_check` and `PRAGMA foreign_key_check`, closes, and prints `{"version": VERSION, "schema": <n>, "integrity": "ok"}`. `--home` must be an absolute path; a missing folder is created with mode 0700. Any failure prints `{code, detail}` and exits 1; a database newer than the build gives the existing schema error. Used by the smoke test here and by the update preflight in `add-self-update` on a copy of the live database.
 
 ## Planner's Calls
 

@@ -23,7 +23,7 @@ fn version_flag_prints_version() {
 fn dev_build_version_sorts_below_releases() {
     // A stamped build (a release build, or a test run with the variable
     // set) has nothing to check here.
-    if std::env::var_os("AGENT_OFFICE_VERSION").is_some() {
+    if option_env!("AGENT_OFFICE_VERSION").is_some() {
         return;
     }
     assert!(VERSION.starts_with("0.0.0-dev"), "{VERSION}");
@@ -69,7 +69,7 @@ fn build_refuses_invalid_version() {
     let (out, _) = nested_build("not-a-version");
     assert!(!out.status.success());
     assert!(
-        String::from_utf8_lossy(&out.stderr).contains("AGENT_OFFICE_VERSION"),
+        String::from_utf8_lossy(&out.stderr).contains("is not valid semver"),
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );

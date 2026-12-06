@@ -986,3 +986,34 @@ fn status_with_lock_but_no_socket_is_never_not_running() {
     let (reply, _) = status(&stalled.home, Some(300));
     assert_eq!(reply, json!({"state": "running (slow)", "pid": 4242}));
 }
+
+/// A home whose lock this test holds and whose socket answers `/ping`
+/// with a version of its own, so `status` can't be reporting its own.
+#[test]
+fn status_reports_the_version_the_ping_answers() {
+    let stalled = StalledService::new(false);
+    fs::write(paths::token_path(&stalled.home), "token").unwrap();
+    let listener = UnixListener::bind(paths::socket_path(&stalled.home).unwrap()).unwrap();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let mut buf = [0u8; 4096];
+            let _ = std::io::Read::read(&mut stream, &mut buf);
+            let body = r#"{"ok":true,"version":"9.9.9-fake"}"#;
+            let _ = std::io::Write::write_all(
+                &mut stream,
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    let (reply, _) = status(&stalled.home, None);
+    assert_eq!(
+        reply,
+        json!({"state": "running", "pid": 4242, "version": "9.9.9-fake"})
+    );
+}

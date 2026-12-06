@@ -12,14 +12,14 @@ Review tier: T1 (checks and outside setup; no product code).
 - [x] 0.2 Run the Acceptance Commands; record failures that also fail on `origin/main` as pre-existing under a Baseline heading in `design.md`
 - [x] 0.3 **(owner's yes)** Run the `gittools/gitversion` Docker image against scratch clones with the D2 `GitVersion.yml`: no tag (expect `0.1.0-pre.N`), a `v0.1.0` tag on HEAD (expect `0.1.0`), one commit after it (expect `0.1.1-pre.N`); a workflow-style `v0.1.1-pre.2` tag on HEAD then one more commit (expect a version above `0.1.1-pre.2`, never one already used). Record the outputs in `design.md`; adjust `GitVersion.yml` (mode name included) until they match D2. Remove the image afterwards
 - [x] 0.4 **(owner's yes)** Make the certificate per D4 in the scratchpad. Prove it signs: save the user keychain search list (`security list-keychains -d user`), then through a fresh temporary keychain with exactly D3's CI steps, sign a scratch copy of a dev binary with `--identifier local.agent-office --timestamp=none` and pass `codesign --verify --strict -R=` with the requirement worked out from the certificate's SHA-1; delete that keychain, restore the saved search list and read it back. Then set `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` with `gh secret set`, read back `gh secret list`, commit the DER certificate as `macos/signing/agent-office-codesign.cer`, then delete the scratch key files
-- [ ] 0.5 Commit "Add GitVersion config and the code-signing certificate"
+- [x] 0.5 Commit "Add GitVersion config and the code-signing certificate"
 
 ## 1. Version
 
 Review tier: T1.
 
 - [x] 1.1 Write the failing tests: in `crates/agent-office/tests/version.rs`, `version_flag_prints_version` (`--version` prints `agent-office ` + `VERSION`), `dev_build_version_sorts_below_releases` (unstamped `VERSION` starts with `0.0.0-dev` and is below `0.1.0-pre.1` by `semver`); in `crates/agent-office/tests/service.rs`, `status_reports_running_version`. Run `cargo test` and expect FAIL
-- [x] 1.2 Implement D2 stamping in `crates/agent-office/build.rs` (`semver` build dependency; `AO_VERSION`; `rerun-if-env-changed`), `crates/agent-office/src/version.rs`, clap `version` in `cli/mod.rs`, `version` in `/ping` (`service/agent_api.rs`) and in `service status` (`cli/service.rs`). Add `build_uses_stamped_version` and `build_refuses_invalid_version` as tests that run `cargo build` with the variable set in a scratch target folder (a cold nested build took about 10 s, so they run with the normal suite and are not ignored). Verify `cargo test` passes
+- [x] 1.2 Implement D2 stamping in `crates/agent-office/build.rs` (`semver` build dependency; `AO_VERSION`; `rerun-if-env-changed`), `crates/agent-office/src/version.rs`, clap `version` in `main.rs` (where the `Parser` lives), `version` in `/ping` (`service/agent_api.rs`) and in `service status` (`cli/service.rs`). Add `build_uses_stamped_version` and `build_refuses_invalid_version` as tests that run `cargo build` with the variable set in a scratch target folder (a cold nested build took about 10 s, so they run with the normal suite and are not ignored). Verify `cargo test` passes
 - [x] 1.3 Commit "Stamp a semver version into the binary"
 
 ## 2. Service Check
