@@ -19,7 +19,7 @@ In a Markdown report, the UI SHALL draw each chart block in place of its code bl
 Series SHALL take `--ao-series-1` onward in order. A chart with two or more series SHALL have a legend, and a line chart with 1–4 series SHALL label each line at its end without overlap. Lines SHALL break at `null`; bars SHALL group by category from a zero baseline; scatter points SHALL be 8 px marks.
 
 #### Scenario: Legend and end labels (`chart_has_legend_and_end_labels`)
-- **WHEN** a two-series line chart and a single-series scatter chart are drawn
+- **WHEN** a two-series line chart, a bar chart and a single-series scatter chart are drawn
 - **THEN** the line chart has a legend naming both series and two end labels that don't overlap, its series use `--ao-series-1` and `--ao-series-2`, a `null` in its second series breaks that line into two pieces, a bar chart's bars start at the zero baseline, and the scatter chart has no legend and 8 px points
 
 ### Requirement: Thinning Long Lines
@@ -71,11 +71,11 @@ Each chart in a report view SHALL have a Show Table toggle revealing a table of 
 - **THEN** axe reports no serious or critical violations
 
 ### Requirement: Chart Blocks Marked While Sanitising
-For a Markdown report only, while sanitising, a `pre` whose child `code` has exactly the class `language-chart` SHALL be marked, and after sanitising each marked `pre` SHALL be replaced by a chart host holding its text. Nothing else from agent markup SHALL reach a chart host, and no marker attribute SHALL remain in the fragment.
+For a Markdown report only, while sanitising, a `pre` whose child `code` has exactly the class `language-chart` SHALL be marked, and after sanitising each marked `pre` SHALL be replaced by an empty chart host whose spec text `chartSpecText(host)` returns. Nothing else from agent markup SHALL reach a chart host, and no marker attribute SHALL remain in the fragment.
 
 #### Scenario: Only chart blocks are marked (`sanitiser_marks_only_markdown_chart_blocks`)
 - **WHEN** `<pre><code class="language-chart">{…}</code></pre>`, a `language-json` block, a `language-chart x` block and a `language-chart` code outside a `pre` are sanitised with charts on, and the first again with charts off
-- **THEN** with charts on only the first becomes a chart host holding its text; with charts off nothing is marked; and no `class` or `title="ao-chart"` remains
+- **THEN** with charts on only the first becomes an empty chart host and `chartSpecText` returns its text; with charts off nothing is marked; and no `class` or `title="ao-chart"` remains
 
 ### Requirement: Comment Offsets Skip Charts
 Comment anchor offsets SHALL not count text inside a chart host, and a selection that starts or ends inside a chart SHALL offer no Comment button.
