@@ -69,7 +69,7 @@ agent-office open
 
 `service install` copies the binary into Agent Office's home (`~/Library/Application Support/agent-office`), links `agent-office` into `~/.local/bin`, copies the notifier helper into the home and registers it with macOS (so notifications show its icon), and starts the service as a LaunchAgent; it is safe to repeat after a rebuild. Without a built helper it warns and goes on, keeping any helper installed earlier. `agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs; pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
 
-Upgrading from an earlier build? Back up first (see [Going Back Before the UX Polish](#going-back-before-the-ux-polish)).
+Upgrading from an earlier build? Back up first (see [Going Back Before Block Pages](#going-back-before-block-pages)).
 
 ### The Page List
 
@@ -195,9 +195,67 @@ claude plugin install agent-office@agent-office --scope user
 
 Then `/reload-plugins` or restart open sessions.
 
+## Going Back Before Block Pages
+
+Block pages move the database to schema version 6, which older builds refuse. The upgrade rebuilds the `pages` table, so just before it, the service copies the database as it was to `agent-office.sqlite.pre-v6` beside it (a copy already there is kept). Still back the database up through SQLite before installing it:
+
+```sh
+agent-office service uninstall
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
+sqlite3 agent-office.sqlite ".backup agent-office.sqlite.pre-blocks-backup"
+```
+
+To go back, run `agent-office service uninstall`, then either restore the copy the upgrade made (or your own backup), which loses everything since:
+
+```sh
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
+sqlite3 agent-office.sqlite ".restore agent-office.sqlite.pre-v6"
+```
+
+or undo the schema change and keep your other pages (block pages are deleted, with their versions, state and answers):
+
+```sh
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
+sqlite3 agent-office.sqlite <<'SQL'
+PRAGMA foreign_keys = OFF; BEGIN;
+DELETE FROM answers WHERE page_id IN (SELECT id FROM pages WHERE type = 'blocks');
+DELETE FROM page_state WHERE page_id IN (SELECT id FROM pages WHERE type = 'blocks');
+DELETE FROM page_versions WHERE page_id IN (SELECT id FROM pages WHERE type = 'blocks');
+DELETE FROM pages WHERE type = 'blocks';
+CREATE TABLE pages_v5 (
+    id                           TEXT    PRIMARY KEY NOT NULL
+                                         CHECK (length(id) BETWEEN 1 AND 64 AND id NOT GLOB '*[^a-z0-9-]*'),
+    type                         TEXT    NOT NULL
+                                         CHECK (type IN ('options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report')),
+    title                        TEXT    NOT NULL,
+    session_id                   TEXT    NOT NULL,
+    current_version              INTEGER NOT NULL CHECK (current_version >= 1),
+    created_ms                   INTEGER NOT NULL,
+    unattended_requested_version INTEGER,
+    last_stop_ms                 INTEGER,
+    pinned_ms                    INTEGER,
+    updated_ms                   INTEGER NOT NULL DEFAULT 0
+) STRICT;
+INSERT INTO pages_v5 (id, type, title, session_id, current_version, created_ms, unattended_requested_version, last_stop_ms, pinned_ms, updated_ms)
+SELECT id, type, title, session_id, current_version, created_ms, unattended_requested_version, last_stop_ms, pinned_ms, updated_ms FROM pages;
+DROP TABLE pages;
+ALTER TABLE pages_v5 RENAME TO pages;
+CREATE INDEX pages_by_session ON pages (session_id);
+PRAGMA user_version = 5; COMMIT;
+SQL
+```
+
+Either way, then rename the copy with today's date, so that a later upgrade writes a fresh one:
+
+```sh
+mv agent-office.sqlite.pre-v6 "agent-office.sqlite.pre-v6-$(date +%Y-%m-%d)"
+```
+
+Then install the older build with its own `service install`, and reload any open Agent Office tabs. Never copy the database file by hand while a `-wal` file is beside it.
+
 ## Going Back Before the UX Polish
 
-The UX polish adds when each page was pinned and when it last changed, moving the database to schema version 5, which older builds refuse. Before installing it, stop the service and back the database up through SQLite:
+The UX polish adds when each page was pinned and when it last changed, moving the database to schema version 5, which older builds refuse. From a version-6 database, first go back before block pages (above). Before installing it, stop the service and back the database up through SQLite:
 
 ```sh
 agent-office service uninstall

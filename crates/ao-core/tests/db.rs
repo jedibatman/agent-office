@@ -59,7 +59,7 @@ fn rows<T, P: rusqlite::Params>(
 fn open_creates_schema_v1() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 5);
+    assert_eq!(user_version(&conn), 6);
 
     const T: &str = "TEXT";
     const I: &str = "INTEGER";
@@ -330,7 +330,7 @@ fn open_is_idempotent() {
     assert!(before.iter().any(|(name, _)| name == "deleted_pages"));
     assert!(before.iter().any(|(name, _)| name == "unattended_setting"));
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 5);
+    assert_eq!(user_version(&conn), 6);
     assert_eq!(schema_sql(&conn), before);
     let n: i64 = conn
         .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
@@ -357,7 +357,7 @@ fn migration_0002_adds_turn_columns() {
     }
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 5);
+    assert_eq!(user_version(&conn), 6);
     let row: (String, String, i64, i64, String, Option<i64>) = conn
         .query_row(
             "SELECT folder, config_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms \
@@ -424,7 +424,7 @@ fn migration_0003_adds_deleted_pages() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 5);
+    assert_eq!(user_version(&conn), 6);
     assert_eq!(read_page(&conn), before);
     assert_eq!(list_fields(&conn, "p1"), (None, 7));
     let n: i64 = conn
@@ -522,7 +522,7 @@ fn migration_0004_adds_unattended_setting() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 5);
+    assert_eq!(user_version(&conn), 6);
     // A request made under M3's rules no longer counts: the person never
     // saw the mark M4 shows.
     let mut page_after = page_before;
@@ -583,6 +583,30 @@ const MIGRATIONS_TO_V4: [&str; 4] = [
     include_str!("../src/migrations/0003_deleted_pages.sql"),
     include_str!("../src/migrations/0004_unattended.sql"),
 ];
+
+/// The first five migrations, as a version-5 database has them.
+const MIGRATIONS_TO_V5: [&str; 5] = [
+    MIGRATIONS_TO_V4[0],
+    MIGRATIONS_TO_V4[1],
+    MIGRATIONS_TO_V4[2],
+    MIGRATIONS_TO_V4[3],
+    include_str!("../src/migrations/0005_list_fields.sql"),
+];
+
+/// A version-5 database at `path` built from its scripts, in WAL mode as the
+/// UX polish build left it, through a plain connection.
+fn v5_database(path: &std::path::Path) -> Connection {
+    let conn = Connection::open(path).unwrap();
+    let mode: String = conn
+        .pragma_update_and_check(None, "journal_mode", "wal", |r| r.get(0))
+        .unwrap();
+    assert_eq!(mode, "wal");
+    for sql in MIGRATIONS_TO_V5 {
+        conn.execute_batch(sql).unwrap();
+    }
+    conn.pragma_update(None, "user_version", 5).unwrap();
+    conn
+}
 
 #[test]
 fn migration_0005_adds_list_fields() {
@@ -645,7 +669,7 @@ fn migration_0005_adds_list_fields() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 5);
+    assert_eq!(user_version(&conn), 6);
     assert_eq!(list_fields(&conn, "p1"), (None, 7000));
     assert_eq!(list_fields(&conn, "p2"), (None, 3000));
     assert_eq!(read(&conn), before);
@@ -853,14 +877,409 @@ fn readme_rollback_restores_v4_schema() {
         schema_shape(&conn, &TABLES)
     };
 
-    // A version-5 database as this build makes it, then the rollback through a plain connection.
+    // A version-5 database built from its scripts, then the rollback through a plain connection.
     let v5 = TempDir::new().unwrap();
-    drop(ao_core::open(&db_path(&v5)).unwrap());
-    let conn = Connection::open(db_path(&v5)).unwrap();
-    assert_eq!(user_version(&conn), 5);
+    let conn = v5_database(&db_path(&v5));
     conn.execute_batch(rollback).unwrap();
     assert_eq!(user_version(&conn), 4);
     let names: Vec<String> = columns(&conn, "pages").into_iter().map(|c| c.0).collect();
     assert!(!names.iter().any(|n| n == "pinned_ms" || n == "updated_ms"));
     assert_eq!(schema_shape(&conn, &TABLES), want);
+}
+
+/// Fills a version-5 database with pages of every type, several versions,
+/// state, answers in every status, a pin, an unattended request, a run, a
+/// deleted page and a row in every other table.
+const FULL_V5_ROWS: &str = "
+    INSERT INTO sessions (id, folder, config_dir, first_seen_ms, last_seen_ms, turn, \
+                          last_hook_ms, path_env) \
+    VALUES ('s1', '/f', '/c', 1, 2, 'busy', 3, '/bin');
+    INSERT INTO pages (id, type, title, session_id, current_version, created_ms, \
+                       unattended_requested_version, last_stop_ms, pinned_ms, updated_ms) \
+    VALUES ('p-options', 'options', 'Options', 's1', 2, 100, 2, 150, 900, 200), \
+           ('p-decisions', 'decisions', 'Decisions', 's1', 1, 101, NULL, NULL, NULL, 101), \
+           ('p-plan', 'plan', 'Plan', 's1', 1, 102, NULL, NULL, NULL, 102), \
+           ('p-draft', 'draft', 'Draft', 's1', 1, 103, NULL, NULL, NULL, 103), \
+           ('p-checks', 'checks', 'Checks', 's1', 1, 104, NULL, NULL, NULL, 104), \
+           ('p-work', 'work', 'Work', 's1', 1, 105, NULL, NULL, NULL, 105), \
+           ('p-report', 'report', 'Report', 's1', 1, 106, NULL, NULL, NULL, 106);
+    INSERT INTO page_versions (page_id, version, data_json, created_ms) \
+    VALUES ('p-options', 1, '{\"v\":1}', 100), ('p-options', 2, '{\"v\":2}', 200), \
+           ('p-decisions', 1, '{}', 101), ('p-plan', 1, '{}', 102), \
+           ('p-draft', 1, '{}', 103), ('p-checks', 1, '{}', 104), \
+           ('p-work', 1, '{}', 105), ('p-report', 1, '{}', 106);
+    INSERT INTO page_state (page_id, state_json, revision) \
+    VALUES ('p-options', '{\"status\":\"open\"}', 2), ('p-decisions', '{}', 1), \
+           ('p-plan', '{}', 1), ('p-draft', '{}', 1), ('p-checks', '{\"checks\":[]}', 3), \
+           ('p-work', '{\"items\":[]}', 4), ('p-report', '{}', 1);
+    INSERT INTO answers (id, page_id, version, kind, client_id, data_json, anchor_json, \
+                         made_ms, made_by_person, status, claim_token, lease_until_ms, \
+                         taken_ms, set_aside_ms, set_aside_reason, on_requested) \
+    VALUES ('a1', 'p-options', 2, 'answer', 'c1', '{}', NULL, 300, 1, 'held', \
+            NULL, NULL, NULL, NULL, NULL, 1), \
+           ('a2', 'p-decisions', 1, 'message', 'c2', '{}', NULL, 301, 1, 'claimed', \
+            'tok', 400, NULL, NULL, NULL, 0), \
+           ('a3', 'p-plan', 1, 'comment', 'c3', '{}', '{\"x\":1}', 302, 0, 'taken', \
+            NULL, NULL, 350, NULL, NULL, 0), \
+           ('a4', 'p-draft', 1, 'answer', 'c4', '{}', NULL, 303, 1, 'set_aside', \
+            NULL, NULL, NULL, 360, 'stopped', 0);
+    INSERT INTO runs (id, session_id, started_ms, ended_ms, exit_code, outcome, \
+                      answer_ids_json, pid, stopped_ms) \
+    VALUES ('r1', 's1', 500, 600, 0, 'done', '[\"a3\"]', 42, 550);
+    INSERT INTO deleted_pages (id, last_version, deleted_ms) VALUES ('p-gone', 3, 700);
+    UPDATE unattended_setting SET is_on = 1, on_ms = 800, changed_ms = 800;
+    INSERT INTO browser_sessions (token_hash, created_ms, last_seen_ms) VALUES ('h', 1, 2);
+    INSERT INTO pair_codes (code_hash, expires_ms, used_ms) VALUES ('c', 9, NULL);
+";
+
+/// Every row of every table, by table name, each row printed and sorted.
+fn dump(conn: &Connection) -> Vec<(String, Vec<String>)> {
+    let tables: Vec<String> = rows(
+        conn,
+        "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
+        [],
+        |r| r.get(0),
+    );
+    tables
+        .into_iter()
+        .map(|table| {
+            let names: Vec<String> = columns(conn, &table).into_iter().map(|c| c.0).collect();
+            let sql = format!(
+                "SELECT {} FROM \"{table}\"",
+                names
+                    .iter()
+                    .map(|n| format!("\"{n}\""))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            let mut all: Vec<String> = rows(conn, &sql, [], |r| {
+                let values = (0..names.len())
+                    .map(|i| r.get::<_, rusqlite::types::Value>(i))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok(format!("{values:?}"))
+            });
+            all.sort();
+            (table, all)
+        })
+        .collect()
+}
+
+fn fk_check_rows(conn: &Connection) -> i64 {
+    conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+        r.get(0)
+    })
+    .unwrap()
+}
+
+fn backup_path(home: &TempDir) -> PathBuf {
+    home.path().join("agent-office.sqlite.pre-v6")
+}
+
+/// Inserts a page row of `kind` with no other rows.
+fn insert_page(conn: &Connection, id: &str, kind: &str) -> rusqlite::Result<usize> {
+    conn.execute(
+        "INSERT INTO pages (id, type, title, session_id, current_version, created_ms) \
+         VALUES (?1, ?2, 'T', 's1', 1, 1)",
+        [id, kind],
+    )
+}
+
+#[test]
+fn migration_0006_keeps_every_row_and_accepts_blocks() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    let (before, pages_cols) = {
+        let conn = v5_database(&path);
+        conn.execute_batch(FULL_V5_ROWS).unwrap();
+        (dump(&conn), columns(&conn, "pages"))
+    };
+
+    let conn = ao_core::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 6);
+    assert_eq!(dump(&conn), before);
+    assert_eq!(columns(&conn, "pages"), pages_cols);
+    let index: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sqlite_master WHERE type = 'index' \
+               AND name = 'pages_by_session' AND tbl_name = 'pages'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(index, 1);
+    assert_eq!(fk_check_rows(&conn), 0);
+    let fks: i64 = conn
+        .query_row("PRAGMA foreign_keys", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(fks, 1);
+
+    // The checks hold as before, with `blocks` added to the types.
+    insert_page(&conn, "p-blocks", "blocks").unwrap();
+    assert!(insert_page(&conn, "p-bad", "sketch").is_err());
+    assert!(insert_page(&conn, "Bad_Id", "options").is_err());
+    assert!(
+        conn.execute(
+            "INSERT INTO pages (id, type, title, session_id, current_version, created_ms) \
+             VALUES ('p-zero', 'options', 'T', 's1', 0, 1)",
+            [],
+        )
+        .is_err()
+    );
+    // References to pages still hold: an answer for a missing page is refused.
+    assert!(
+        conn.execute(
+            "INSERT INTO page_state (page_id, state_json, revision) VALUES ('nope', '{}', 1)",
+            [],
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn migration_rebuild_aborts_on_foreign_key_violation() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    let before = {
+        let conn = v5_database(&path);
+        conn.execute_batch(FULL_V5_ROWS).unwrap();
+        conn.pragma_update(None, "foreign_keys", false).unwrap();
+        conn.execute(
+            "INSERT INTO answers (id, page_id, version, kind, client_id, data_json, made_ms, \
+                                  made_by_person, status) \
+             VALUES ('orphan', 'p-missing', 1, 'answer', 'c9', '{}', 1, 1, 'held')",
+            [],
+        )
+        .unwrap();
+        dump(&conn)
+    };
+
+    assert!(ao_core::open(&path).is_err());
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 5);
+    assert_eq!(dump(&conn), before);
+    assert!(insert_page(&conn, "p-blocks", "blocks").is_err());
+}
+
+#[test]
+fn earlier_migrations_commit_before_rebuild() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    {
+        let conn = Connection::open(&path).unwrap();
+        for sql in MIGRATIONS_TO_V4 {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 4).unwrap();
+        conn.pragma_update(None, "foreign_keys", false).unwrap();
+        conn.execute_batch(
+            "INSERT INTO pages (id, type, title, session_id, current_version, created_ms) \
+             VALUES ('p1', 'options', 'A Page', 's1', 1, 5000); \
+             INSERT INTO page_versions (page_id, version, data_json, created_ms) \
+             VALUES ('p1', 1, '{}', 7000); \
+             INSERT INTO answers (id, page_id, version, kind, client_id, data_json, made_ms, \
+                                  made_by_person, status) \
+             VALUES ('orphan', 'p-missing', 1, 'answer', 'c9', '{}', 1, 1, 'held');",
+        )
+        .unwrap();
+    }
+
+    assert!(ao_core::open(&path).is_err());
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 5);
+    assert_eq!(list_fields(&conn, "p1"), (None, 7000));
+}
+
+#[test]
+fn backup_written_once_before_0006() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    let pages_sql = "SELECT id || '|' || type || '|' || title FROM pages ORDER BY id";
+    let pages = {
+        let conn = v5_database(&path);
+        conn.execute_batch(FULL_V5_ROWS).unwrap();
+        rows(&conn, pages_sql, [], |r| r.get::<_, String>(0))
+    };
+
+    drop(ao_core::open(&path).unwrap());
+    let backup = backup_path(&home);
+    let bytes = std::fs::read(&backup).expect("the backup exists after the first open");
+    drop(ao_core::open(&path).unwrap());
+    assert_eq!(std::fs::read(&backup).unwrap(), bytes);
+
+    let copy = Connection::open(&backup).unwrap();
+    assert_eq!(user_version(&copy), 5);
+    assert_eq!(rows(&copy, pages_sql, [], |r| r.get::<_, String>(0)), pages);
+}
+
+#[test]
+fn existing_backup_is_kept_and_startup_continues() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    let conn = v5_database(&path);
+    conn.execute_batch(FULL_V5_ROWS).unwrap();
+    drop(conn);
+    let backup = backup_path(&home);
+    std::fs::write(&backup, b"an older backup").unwrap();
+
+    let conn = ao_core::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 6);
+    assert_eq!(std::fs::read(&backup).unwrap(), b"an older backup");
+}
+
+#[test]
+fn new_database_gets_no_backup() {
+    let home = TempDir::new().unwrap();
+    let conn = ao_core::open(&db_path(&home)).unwrap();
+    assert_eq!(user_version(&conn), 6);
+    assert!(!backup_path(&home).exists());
+    drop(conn);
+    // Nor does opening it again at version 6.
+    drop(ao_core::open(&db_path(&home)).unwrap());
+    assert!(!backup_path(&home).exists());
+}
+
+#[test]
+fn racing_openers_apply_0006_once() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    {
+        let conn = v5_database(&path);
+        conn.execute_batch(FULL_V5_ROWS).unwrap();
+    }
+
+    let barrier = std::sync::Barrier::new(2);
+    std::thread::scope(|s| {
+        let openers: Vec<_> = (0..2)
+            .map(|_| {
+                s.spawn(|| {
+                    barrier.wait();
+                    ao_core::open(&path).map(drop)
+                })
+            })
+            .collect();
+        for opener in openers {
+            opener.join().unwrap().unwrap();
+        }
+    });
+
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 6);
+    let (all, distinct): (i64, i64) = conn
+        .query_row("SELECT count(*), count(DISTINCT id) FROM pages", [], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .unwrap();
+    assert_eq!((all, distinct), (7, 7));
+    assert!(backup_path(&home).is_file());
+    for entry in std::fs::read_dir(home.path()).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        assert!(
+            [
+                "agent-office.sqlite",
+                "agent-office.sqlite-wal",
+                "agent-office.sqlite-shm",
+                "agent-office.sqlite.pre-v6",
+            ]
+            .contains(&name.as_str()),
+            "unexpected file {name}"
+        );
+    }
+}
+
+/// The block pages rollback, as the README gives it.
+const ROLLBACK_V6: &str = include_str!("fixtures/rollback_v6.sql");
+
+#[test]
+fn readme_rollback_restores_v5_schema() {
+    let rollback = ROLLBACK_V6.trim();
+    let readme = include_str!("../../../README.md");
+    assert!(
+        readme.contains(rollback),
+        "the README's rollback differs from tests/fixtures/rollback_v6.sql"
+    );
+    assert!(rollback.starts_with("PRAGMA foreign_keys = OFF; BEGIN;"));
+    assert!(rollback.ends_with("PRAGMA user_version = 5; COMMIT;"));
+    const TABLES: [&str; 10] = [
+        "pages",
+        "page_versions",
+        "page_state",
+        "answers",
+        "sessions",
+        "runs",
+        "browser_sessions",
+        "pair_codes",
+        "deleted_pages",
+        "unattended_setting",
+    ];
+
+    let fresh = TempDir::new().unwrap();
+    let (want_shape, want_cols) = {
+        let conn = v5_database(&db_path(&fresh));
+        (schema_shape(&conn, &TABLES), columns(&conn, "pages"))
+    };
+
+    // A version-6 database holding an options page and a blocks page, each
+    // with versions, state and answers.
+    let v6 = TempDir::new().unwrap();
+    let path = db_path(&v6);
+    let options_rows = |conn: &Connection| -> Vec<String> {
+        rows(
+            conn,
+            "SELECT 'page|' || id || '|' || type || '|' || title || '|' || current_version \
+               FROM pages WHERE id = 'p-options' \
+             UNION ALL SELECT 'version|' || version || '|' || data_json FROM page_versions \
+               WHERE page_id = 'p-options' \
+             UNION ALL SELECT 'state|' || state_json || '|' || revision FROM page_state \
+               WHERE page_id = 'p-options' \
+             UNION ALL SELECT 'answer|' || id || '|' || status FROM answers \
+               WHERE page_id = 'p-options' \
+             ORDER BY 1",
+            [],
+            |r| r.get(0),
+        )
+    };
+    let options_before = {
+        let conn = ao_core::open(&path).unwrap();
+        conn.execute_batch(
+            "INSERT INTO pages (id, type, title, session_id, current_version, created_ms, \
+                                updated_ms) \
+             VALUES ('p-options', 'options', 'Options', 's1', 2, 100, 200), \
+                    ('p-blocks', 'blocks', 'Blocks', 's1', 2, 101, 201); \
+             INSERT INTO page_versions (page_id, version, data_json, created_ms) \
+             VALUES ('p-options', 1, '{}', 100), ('p-options', 2, '{}', 200), \
+                    ('p-blocks', 1, '{}', 101), ('p-blocks', 2, '{}', 201); \
+             INSERT INTO page_state (page_id, state_json, revision) \
+             VALUES ('p-options', '{}', 1), ('p-blocks', '{}', 2); \
+             INSERT INTO answers (id, page_id, version, kind, client_id, data_json, made_ms, \
+                                  made_by_person, status) \
+             VALUES ('a1', 'p-options', 2, 'answer', 'c1', '{}', 300, 1, 'held'), \
+                    ('a2', 'p-blocks', 2, 'answer', 'c2', '{}', 301, 1, 'taken'), \
+                    ('a3', 'p-blocks', 1, 'message', 'c3', '{}', 302, 1, 'held');",
+        )
+        .unwrap();
+        options_rows(&conn)
+    };
+    assert_eq!(options_before.len(), 5);
+
+    let conn = Connection::open(&path).unwrap();
+    conn.execute_batch(rollback).unwrap();
+    assert_eq!(user_version(&conn), 5);
+    assert_eq!(schema_shape(&conn, &TABLES), want_shape);
+    assert_eq!(columns(&conn, "pages"), want_cols);
+    assert_eq!(options_rows(&conn), options_before);
+    let left: i64 = conn
+        .query_row(
+            "SELECT (SELECT count(*) FROM pages WHERE id = 'p-blocks' OR type = 'blocks') \
+                  + (SELECT count(*) FROM page_versions WHERE page_id = 'p-blocks') \
+                  + (SELECT count(*) FROM page_state WHERE page_id = 'p-blocks') \
+                  + (SELECT count(*) FROM answers WHERE page_id = 'p-blocks')",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, 0);
+    assert_eq!(fk_check_rows(&conn), 0);
+    // The schema-5 type check is back.
+    assert!(insert_page(&conn, "p-new", "blocks").is_err());
+    insert_page(&conn, "p-new", "report").unwrap();
 }
