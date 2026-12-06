@@ -20,7 +20,7 @@
 
 ## Impact
 
-- **Changed code:** `crates/ao-core/src/model.rs` (`AnswerView.client_id`), `crates/ao-core/src/answers.rs` (`answers_for_page` reads the column), `web/src/types.ts`, `web/src/views/PageView.vue` (the used-up rule and the stand-in answer).
+- **Changed code:** `crates/ao-core/src/model.rs` (`AnswerView.client_id`), `crates/ao-core/src/answers.rs` (`answers_for_page` reads the column), `web/src/types.ts`, `web/src/views/PageView.vue` (the used-up rule and the stand-in answer), and the `AnswerView` fixtures in three unit tests under `web/src/answer/`.
 - **Tests:** `crates/ao-core/tests/answers.rs`, `crates/agent-office/tests/browser_api.rs`, `web/e2e/answer.spec.ts`.
 - **No schema change:** `answers.client_id` has been stored, `NOT NULL` and unique per page, since the first migration.
 - **Docs:** `docs/roadmap.md` gains a row.

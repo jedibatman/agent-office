@@ -23,7 +23,7 @@ The service already stores every answer's client id (`answers.client_id`, `NOT N
 
 ## Decisions
 
-### D1. The Page Read Lists Each Answer's Client Id (Open: Plan Question 1)
+### D1. The Page Read Lists Each Answer's Client Id (Open: Plan Question 1, Owner)
 
 `AnswerView` in `ao-core` gains `client_id: String`, filled from `answers.client_id` by `answers_for_page`. `AnswerView` is read only by `GET /api/pages/{id}`, the paired browser's page read; the agent paths use `Claimed` and the `take` line, and the page previews carry no answers, so none of them change. Every answer carries its id, agent-made ones too: the browser compares only against the id it sent, and an agent's id gives it nothing (a browser submit under it is refused as `client_id_reused`, since who made the answer differs).
 
@@ -37,7 +37,7 @@ Recommended: the plain field.
 
 ### D2. One Used-Up Rule, by Client Id
 
-`usedUp(p, work)` becomes: `work.sending` is set and the page's answers (with the stand-in, D3) include one whose `client_id` equals it, whatever its status, version or kind. It replaces both the saved check and the payload `usedUp`:
+`usedUp(p, work)` becomes: `work.sending` is set and the page's answers (with the stand-in, D3) include one whose `client_id` equals it, whatever its status or kind. Both call sites apply it only to work on the version shown; work restored from an earlier version keeps the payload path through `finishRestore` and `moveToVersion`, where carry-over drops `sending` (a Non-Goal). It replaces both the saved check and the payload `usedUp`:
 
 - **Page watcher:** when the work on the version shown is used up, start over (clearing storage only while it still holds that send, as now) and drop the other-tab note. The untouched pre-fill branch is unchanged.
 - **Restore:** a restored copy for the version shown that is used up, or is just your standing answer (`unchangedOn`, unchanged), is nothing staged, as now.
@@ -95,3 +95,4 @@ The stand-in answer held between a successful reply and the page read that lists
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| 1 | Fresh plan reviewer | 1: the new requirement cleared copies on any version, but both call sites check only the version shown. 4 minor (TS fixtures need `client_id`; task 1.1 needs `submit_with`; e2e details: `unroute` after reload, per-tab route, `withHooks`, a `status` patch, `take` is no proof; D1 still open) | Requirement and D2 scoped to the version shown, earlier versions keep carry-over; fixtures added to 2.1; 1.1 names `submit_with`; 2.3 pinned; D1 goes to the plan page |
