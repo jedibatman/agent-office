@@ -60,7 +60,11 @@ A version whose `service check` failed SHALL be set aside, so no automatic insta
 - **THEN** it isn't downloaded again until the next timed check
 
 ### Requirement: Swap and Restart
-After the checks pass, the installer SHALL keep a copy of the database as a record (the newest 3 kept), replace the binary with a rename, replace the notifier and the plugin, and restart the service on the new binary. The new service SHALL record the install's outcome once. Nothing SHALL be rolled back.
+After the checks pass, the installer SHALL keep a copy of the database as a record (the newest 3 kept), replace the binary with a rename, replace the notifier, and restart the service on the new binary. The new service SHALL bring the plugin to its own version at start (rewriting `<home>/claude-plugin/` and asking Claude Code to refresh it when the plugin there carries another version), and SHALL record the install's outcome once. Nothing SHALL be rolled back.
+
+#### Scenario: Start brings the plugin to the binary's version (`start_rewrites_plugin_when_version_differs`)
+- **WHEN** the service starts and `<home>/claude-plugin/` holds a plugin of another version
+- **THEN** the plugin is rewritten at the service's own version and Claude Code is asked to refresh it
 
 #### Scenario: CLI install with the service stopped (`update_cli_installs_and_reports_new_version`)
 - **WHEN** `agent-office update` installs an available release while the service isn't running

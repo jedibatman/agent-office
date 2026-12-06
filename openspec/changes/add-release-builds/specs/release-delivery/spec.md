@@ -16,7 +16,7 @@ Every build SHALL carry one semver version. A build given `AGENT_OFFICE_VERSION`
 - **THEN** the build fails
 
 ### Requirement: Release Workflow
-A push to `main` that changes more than docs (where files under `plugin/` are never docs) SHALL publish a GitHub prerelease `v<version>`, and a pushed `vX.Y.Z` tag SHALL publish a stable release, each built on Apple Silicon from that commit and smoke-tested before it is published.
+A push to `main` that changes more than docs (where files under `plugin/` are never docs) SHALL publish a GitHub prerelease `v<version>` (for the newest push of a burst: a run still waiting is replaced by a newer push), and a pushed `vX.Y.Z` tag SHALL publish a stable release, each built on Apple Silicon from that commit and smoke-tested before it is published.
 
 #### Scenario: Merge publishes a prerelease (`workflow_main_push_publishes_prerelease`)
 - **WHEN** a merge that changes code lands on `main`

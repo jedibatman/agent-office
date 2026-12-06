@@ -9,7 +9,7 @@ See `proposal.md` for why. Sources: the approved design (`docs/specs/2026-12-03-
 ## Goals / Non-Goals
 
 **Goals:**
-- Every merge to `main` publishes a prerelease, and a `vX.Y.Z` tag the owner pushes publishes a stable release, with no other step.
+- Merges to `main` publish prereleases (the newest merge of a burst: a run still waiting is replaced by a newer push),  and a `vX.Y.Z` tag the owner pushes publishes a stable release, with no other step.
 - A release is everything an install needs: the binary (web UI and plugin inside) and the notifier app, signed with one stable identity.
 - Installing from a release uses the same `service install` as a source build.
 - The plugin Claude Code runs always matches the binary on `PATH`.
@@ -39,7 +39,7 @@ Asked on the options page `release-updates-direction`, two rounds, answered 12/6
 | Versioning tool (round 2) | GitVersion | |
 | How a bigger bump is asked for (round 2) | Other | "I have typically just gone with the approach of manually tagging and pushing a git tag when a release needs to be created.. anything else is automatic and a prerelease tag of some kind" |
 
-This design's reading of the two Other answers: every merge to `main` is an automatic prerelease; a stable release happens only when the owner pushes a `vX.Y.Z` tag by hand, and that tag sets the number. Prereleases count up from the last stable tag at the next patch (D2). `+semver:` messages still work (GitVersion reads them) but nothing relies on them. The plan page confirms this reading (Q1).
+This design's reading of the two Other answers: a merge to `main` is an automatic prerelease (the newest of a burst; see D3's concurrency); a stable release happens only when the owner pushes a `vX.Y.Z` tag by hand, and that tag sets the number. Prereleases count up from the last stable tag at the next patch (D2). `+semver:` messages still work (GitVersion reads them) but nothing relies on them. The plan page confirms this reading (Q1).
 
 **Plan approval (12/6/2026).** The owner approved the M6 plan on the page `add-release-builds-plan` (version v1): Q1 prereleases count toward the next patch, as read above; Q2 keep the newest 20 prereleases; Q3 Other: "smoke test only, and then longer term we just move to public and open source this", read as the smoke test only (the recommended pick), with making the repo public and open source noted as a later direction (it would drop the `gh` token need, make Actions minutes free and make a Homebrew tap easy; not part of M6); Q7 the first version is 0.1.0. Approval covers implementing this change and archiving it on its branch once review is clean; every step outside the repo still gets its own yes.
 
@@ -103,8 +103,8 @@ This design's reading of the two Other answers: every merge to `main` is an auto
 
 - `crates/agent-office/src/plugin_install.rs` embeds `plugin/` with `include_dir!` (as `shell.rs` embeds `web/dist`).
 - `service install` writes `<home>/claude-plugin/`: `.claude-plugin/marketplace.json` (name `agent-office`, owner `jedibatman`, one plugin with `source: "./plugin"`) and `plugin/` with every embedded file, `plugin/.claude-plugin/plugin.json`'s `version` set to `VERSION`. It writes into `<home>/claude-plugin.tmp-<pid>`, then swaps the two folders in one step with `renamex_np(…, RENAME_SWAP)` (a plain `rename` when there is no earlier folder) and removes the old copy, so Claude Code never sees a missing or half-written folder. Mode 0700 like the home. Work folders an earlier cut-short write left (`claude-plugin.tmp-<digits>`) are swept at the start of every write and by `service uninstall`. A plugin write failure is a warning in the install report, keeps the earlier copy and skips the refresh (like the notifier step).
-- Then, if `claude` is on the `PATH` the install saw, it runs `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`, each with a 60 s limit. A missing `claude`, a failure or a timeout is a warning in the install report, never an install failure.
-- The marketplace stays registered wherever the owner registered it. Moving it from the checkout to `<home>/claude-plugin` is a one-time owner step (group 7; README). While it still points at the checkout, the refresh refreshes from the checkout, as today.
+- Once the service has started (so a failed start isn't held up by `claude`), and whenever `claude` is on the `PATH` the install saw, it runs `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`, each with a 60 s limit. A missing `claude`, a failure or a timeout is a warning in the install report, never an install failure.
+- The marketplace stays registered wherever the owner registered it, and the refresh runs on every install: it refreshes from wherever the user-scope marketplace is registered. While that is still the checkout, it refreshes from the checkout, as today; once the owner has moved it to `<home>/claude-plugin` (a one-time step, group 7; README) it picks up the plugin the binary just wrote. A failed plugin write is a warning in the install report, keeps the earlier copy and skips the refresh.
 - The repo's own `.claude-plugin/marketplace.json` stays for source installs and tests.
 - The hooks already exit 0 for an event the binary doesn't know (`cli/hook.rs`), pinned by the existing test `hook_unknown_event_exits_0` in `tests/hooks.rs`; an older binary under a newer plugin depends on it.
 - `build.rs` adds `rerun-if-changed=../../plugin`, so a local build never embeds a stale plugin.
@@ -153,10 +153,11 @@ Decisions this design makes that the owner didn't state; the plan page asks abou
 
 ## Risks / Trade-offs
 
-- **CI minutes.** A macOS build per merge; the private allowance runs out with heavy merging. GitHub stops the runs at a zero spending limit rather than billing. Docs-only merges skip; caches help.
+- **CI minutes.** A macOS build per merge; the private allowance runs out with heavy merging. A burst of merges builds only the newest (a waiting run is replaced). GitHub stops the runs at a zero spending limit rather than billing. Docs-only merges skip; caches help.
 - **Self-signed identity unproven for notifications.** If macOS still asks to switch the notifier on after an update, the fallback is an Apple Developer ID (owner's call then).
 - **GitVersion behaviour.** Checked in group 0 before the workflow depends on it.
 - **Plugin refresh from `service install`** now touches Claude Code's user config on every install, as the README asks by hand today.
+- **Signing secrets share a job with dependency code.** The one job builds the web UI and the binary (running dependencies' build scripts) while the signing key is in a keychain. Mitigations: lockfiles (`--locked`, `--frozen-lockfile`), pinned actions, the key imported non-extractable (`-x`), the checkout holding no token. Deferred hardening: build and sign in separate jobs, so dependency code never shares a job with the signing secrets.
 
 ## Assumptions
 
