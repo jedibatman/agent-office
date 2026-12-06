@@ -413,6 +413,8 @@ test('answer_sent_after_leaving_and_returning_is_handled_once', async ({ page })
   // The view you came back to hears the reply: saved, your answer on the form, staged work gone, and no second answer possible.
   await expect(saved(page)).toBeVisible({ timeout: 15_000 })
   await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(readOnly(page)).toBeVisible()
+  await expect(submit).toBeDisabled()
   expect(await staged(page, 'away')).toBeNull()
   const taken = await take()
   expect(taken).toHaveLength(1)
@@ -458,9 +460,13 @@ test('two_tabs_store_one_answer', async ({ page, context }) => {
 
   await context.unroute(answers)
   for (const tab of [page, late, open]) await expect(saved(tab)).toBeVisible({ timeout: 15_000 })
-  // Each tab shows the one answer stored.
+  // Each tab shows the one answer stored, read-only.
   await expect(radio(open, 'MySQL')).toBeChecked()
   await expect(main(open).getByText('Submitted in another tab')).toHaveCount(0)
+  for (const tab of [page, late, open]) {
+    await expect(readOnly(tab)).toBeVisible()
+    await expect(submit(tab)).toBeDisabled()
+  }
   expect(await staged(page, 'tabs')).toBeNull()
   expect(clientIds.length).toBeGreaterThanOrEqual(2)
   expect(new Set(clientIds).size).toBe(1)
@@ -907,6 +913,8 @@ test('set_aside_resend_refused_as_stale_keeps_the_picks', async ({ page }) => {
   await expect(radio(page, 'GCP')).toBeChecked()
   await expect(radio(page, 'MySQL')).toBeEnabled()
   await expect(readOnly(page)).toHaveCount(0)
+  // Your own work, carried: no pre-fill.
+  await expect(prefillLine(page)).toHaveCount(0)
   await expect(submit).toBeEnabled()
   expect(await take()).toEqual([])
 })

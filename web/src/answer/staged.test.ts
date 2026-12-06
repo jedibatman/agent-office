@@ -380,6 +380,20 @@ describe('kept staged work', () => {
     view.unmount()
   })
 
+  it('stored_copy_of_listed_answer_is_cleared_on_load', async () => {
+    // Saved without `sending` (changed back to the answer in a tab that then closed, say).
+    saveStaged('p1', pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg'))
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } })] }
+    const view = mount(PageView)
+    await flushPromises()
+    expect(localStorage.getItem(KEY)).toBeNull()
+    // Your answer, read-only.
+    expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
+    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(true)
+    view.unmount()
+  })
+
   it('edit_during_other_tab_note_survives_its_save', async () => {
     const page = live.page as Ref<PageWithAnswers | undefined>
     page.value = optionsPage(1)
