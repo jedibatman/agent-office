@@ -569,16 +569,20 @@ impl<'de> Deserialize<'de> for SeriesX {
     }
 }
 
+/// How a Markdown report body is parsed, by the renderer and by the chart
+/// block check alike: tables and strikethrough on, task lists off.
+pub const REPORT_MARKDOWN_OPTIONS: Options =
+    Options::ENABLE_TABLES.union(Options::ENABLE_STRIKETHROUGH);
+
 /// The chart blocks of a Markdown body, in body order, each with its chart
 /// index and its text. A chart block is a fenced code block whose info
 /// string's first word (up to the first space, as the report renderer
 /// splits it for its `language-` class) is exactly `chart`. The body is
-/// parsed with the renderer's options: tables and strikethrough.
+/// parsed with [`REPORT_MARKDOWN_OPTIONS`].
 pub fn chart_blocks(body: &str) -> Vec<(usize, String)> {
-    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH;
     let mut blocks = Vec::new();
     let mut open: Option<String> = None;
-    for event in Parser::new_ext(body, options) {
+    for event in Parser::new_ext(body, REPORT_MARKDOWN_OPTIONS) {
         match event {
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info)))
                 if info.split(' ').next() == Some("chart") =>
@@ -607,7 +611,7 @@ fn check_chart_blocks(body: &str) -> Result<(), Error> {
     let mut ids = HashSet::new();
     for (i, text) in chart_blocks(body) {
         let at = format!("body.charts[{i}]");
-        check_text_depth(text.as_bytes(), MAX_DEPTH)?;
+        check_text_depth(text.as_bytes(), MAX_DEPTH).map_err(|_| invalid(at.clone()))?;
         let value: Value = serde_json::from_str(&text).map_err(|_| invalid(at.clone()))?;
         let spec: ChartSpec = typed(&value, "", &[]).map_err(|e| match e {
             Error::InvalidData { path } if path.is_empty() => invalid(at.clone()),

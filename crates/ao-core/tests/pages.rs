@@ -2296,9 +2296,28 @@ fn publishes_markdown_report_with_chart_blocks() {
         ]
     });
     let scatter = json!({"id": "spread", "type": "scatter", "title": "Spread"});
+    // Multi-line JSON inside a list item and inside a blockquote: the
+    // block's text arrives as several events, all of them kept.
+    let listed = json!({"id": "listed", "type": "line", "title": "Listed",
+                        "series": [{"name": "a", "x": [1, 2], "y": [3, 4]}]});
+    let quoted = json!({"id": "quoted", "type": "bar", "title": "Quoted",
+                        "series": [{"name": "a", "x": ["p", "q"], "y": [1, 2]}]});
+    let prefixed = |spec: &Value, first: &str, rest: &str| {
+        let fenced = format!(
+            "```chart\n{}\n```",
+            serde_json::to_string_pretty(spec).unwrap()
+        );
+        fenced
+            .lines()
+            .enumerate()
+            .map(|(n, line)| format!("{}{line}\n", if n == 0 { first } else { rest }))
+            .collect::<String>()
+    };
+    let in_list = prefixed(&listed, "- ", "  ");
+    let in_quote = prefixed(&quoted, "> ", "> ");
     // A tilde fence and words after `chart` in the info string count too.
     let body = format!(
-        "# Run\n\n```chart\n{line}\n```\n\n~~~chart extra words\n{bar}\n~~~\n\n```chart\n{scatter}\n```\n"
+        "# Run\n\n```chart\n{line}\n```\n\n~~~chart extra words\n{bar}\n~~~\n\n```chart\n{scatter}\n```\n\n{in_list}\n{in_quote}"
     );
     home.store
         .publish(markdown_report("r", &body, None))
@@ -2309,9 +2328,11 @@ fn publishes_markdown_report_with_chart_blocks() {
     let found = shapes::chart_blocks(&body);
     assert_eq!(
         found.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
-        vec![0, 1, 2]
+        vec![0, 1, 2, 3, 4]
     );
     assert_eq!(serde_json::from_str::<Value>(&found[1].1).unwrap(), bar);
+    assert_eq!(serde_json::from_str::<Value>(&found[3].1).unwrap(), listed);
+    assert_eq!(serde_json::from_str::<Value>(&found[4].1).unwrap(), quoted);
 }
 
 #[test]
@@ -2338,13 +2359,14 @@ fn rejects_chart_block_that_is_not_json() {
         );
         home.assert_empty();
     }
-    // Deep text is refused by the depth scan before it is parsed.
+    // Deep text is refused by the depth scan before it is parsed, still
+    // naming the block.
     let home = Home::new();
     let deep = format!("{}1{}", "[".repeat(200), "]".repeat(200));
     let body = format!("```chart\n{deep}\n```\n");
-    assert_too_large(
+    assert_invalid(
         home.store.publish(markdown_report("r", &body, None)),
-        "depth",
+        "body.charts[0]",
     );
     home.assert_empty();
 }
@@ -2537,6 +2559,18 @@ fn rejects_chart_series_breaking_type_rules() {
         (
             chart("line", vec![json!({"name": "a"})]),
             "body.charts[0].series[0].y",
+        ),
+        // One bar series leaving `x` out and another listing it, even as
+        // the positions "1", "2", is a different `x`.
+        (
+            chart(
+                "bar",
+                vec![
+                    json!({"name": "a", "y": [1, 2]}),
+                    series("b", json!(["1", "2"]), json!([1, 2])),
+                ],
+            ),
+            "body.charts[0].series[1].x",
         ),
         // More than 100 bar categories.
         (
