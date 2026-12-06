@@ -2360,9 +2360,15 @@ fn rejects_chart_block_that_is_not_json() {
         home.assert_empty();
     }
     // Deep text is refused by the depth scan before it is parsed, still
-    // naming the block.
+    // naming the block. The nesting sits inside an otherwise valid spec and
+    // under serde_json's own limit, so without the scan the error would name
+    // `body.charts[0].series[0].y[0]` instead.
     let home = Home::new();
-    let deep = format!("{}1{}", "[".repeat(200), "]".repeat(200));
+    let deep = format!(
+        r#"{{"id": "a", "type": "line", "title": "T", "series": [{{"name": "s", "y": {}1{}}}]}}"#,
+        "[".repeat(40),
+        "]".repeat(40)
+    );
     let body = format!("```chart\n{deep}\n```\n");
     assert_invalid(
         home.store.publish(markdown_report("r", &body, None)),
