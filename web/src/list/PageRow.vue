@@ -1,16 +1,14 @@
 <script setup lang="ts">
-import { computed, ref, useId } from 'vue'
+import { ref, useId } from 'vue'
 import { RouterLink } from 'vue-router'
 import AgentDot from '../agent/AgentDot.vue'
-import { useNow } from '../agent/indicator'
-import { ApiError, api } from '../api'
 import Icon from '../icons/Icon.vue'
 import Tip from '../icons/Tip.vue'
-import { PAGE_TYPE_ICONS, pageTypeName } from '../icons/map'
+import { PAGE_TYPE_ICONS } from '../icons/map'
 import PageCard from '../preview/PageCard.vue'
 import { useRowCard } from '../preview/rowCard'
-import { ageText } from '../text/age'
-import type { OwnerStatus, PageSummary, PinReply } from '../types'
+import type { OwnerStatus, PageSummary } from '../types'
+import { type PinAct, useListedPage } from './listedPage'
 
 // One page in a list table, one line high, a cell per column (design.md
 // D6): the type as a named icon, the title (cut short on screen, whole for
@@ -23,23 +21,20 @@ import type { OwnerStatus, PageSummary, PinReply } from '../types'
 // since making a focused row inert would drop focus to the page body, and
 // the card, drawn inside the row, must still say the page was deleted and
 // close. The row's page card opens on the person's rest, focus or click
-// (`rowCard.ts`) and lives in the title cell.
+// (`rowCard.ts`) and lives in the title cell. The fields, Pin and the
+// gone guard are shared with the card grid's tile (`listedPage.ts`).
 const props = defineProps<{ page: PageSummary; owner?: OwnerStatus; waiting: boolean; gone: boolean }>()
 const emit = defineEmits<{
   /** Delete was pressed: the list opens the confirm step for this page. */
   delete: []
   /** A pin or unpin was stored. */
-  acted: [act: { id: string; pinned: boolean }]
+  acted: [act: PinAct]
 }>()
 
-const now = useNow()
-const age = computed(() => ageText(props.page.updated_ms, now.value))
-const pinned = computed(() => props.page.pinned_ms !== null)
-const label = computed(() => props.owner?.label ?? props.page.session.slice(0, 8))
-const typeName = computed(() => pageTypeName(props.page.page_type))
-const pinning = ref(false)
-const problem = ref('')
-const focused = ref(false)
+const { age, pinned, label, typeName, problem, focused, onFocusIn, blockIfGone, togglePin, ...listed } = useListedPage(
+  props,
+  (act) => emit('acted', act),
+)
 const rowEl = ref<HTMLElement>()
 const titleCell = ref<HTMLElement>()
 const titleLink = ref<{ $el: HTMLElement }>()
@@ -50,35 +45,8 @@ const cardPinned = card.pinned
 const cardId = `page-card-${useId()}`
 
 function onFocusOut(e: FocusEvent): void {
-  const row = e.currentTarget as HTMLElement
-  if (!(e.relatedTarget instanceof Node && row.contains(e.relatedTarget))) focused.value = false
+  listed.onFocusOut(e)
   card.onFocusOut(e)
-}
-
-/** A gone row's link and buttons do nothing while focus or its card keeps it from being inert. */
-function blockIfGone(e: Event): void {
-  if (!props.gone) return
-  // The card's own controls (its Close) still work.
-  if (e.target instanceof Element && e.target.closest('.page-card')) return
-  e.preventDefault()
-  e.stopPropagation()
-}
-
-/** Pins or unpins the page; every tab follows from the event. */
-async function togglePin(): Promise<void> {
-  if (pinning.value) return
-  const id = props.page.id
-  const on = !pinned.value
-  pinning.value = true
-  problem.value = ''
-  try {
-    await api<PinReply>('PUT', `/api/pages/${encodeURIComponent(id)}/pin`, { pinned: on })
-    emit('acted', { id, pinned: on })
-  } catch (e) {
-    problem.value = `Not ${on ? 'pinned' : 'unpinned'} (${e instanceof ApiError ? e.code : 'network'})`
-  } finally {
-    pinning.value = false
-  }
 }
 </script>
 
@@ -89,7 +57,7 @@ async function togglePin(): Promise<void> {
     role="row"
     :class="{ gone, waiting }"
     :inert="gone && !focused && !cardOpen"
-    @focusin="focused = true"
+    @focusin="onFocusIn"
     @focusout="onFocusOut"
     @click.capture="blockIfGone"
     @click="card.onClick"

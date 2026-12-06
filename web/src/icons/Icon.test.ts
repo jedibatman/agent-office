@@ -44,13 +44,14 @@ describe('Icon', () => {
   })
 
   it('every_mapped_icon_exists', () => {
-    // The names D5 lists, in one place.
+    // The names visual identity D5 and add-card-layout D2 list, in one place.
     expect(Object.keys(ICONS).sort()).toEqual(
       [
         'options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report',
         'allPages', 'waitingOnYou', 'settings', 'find', 'filter', 'sort', 'back',
         'pin', 'unpin', 'delete', 'message', 'open', 'clearClosed', 'dismiss', 'stop',
         'waiting', 'closed', 'unattended', 'stale',
+        'layoutList', 'layoutCards',
       ].sort(),
     )
     for (const [name, node] of Object.entries(ICONS)) {
@@ -65,5 +66,11 @@ describe('Icon', () => {
     for (const type of ['options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report'] as const) {
       expect(ICONS[PAGE_TYPE_ICONS[type]]).toBeDefined()
     }
+  })
+
+  it('layout_icons_are_mapped', () => {
+    // The Layout switch's two buttons (add-card-layout D2).
+    expect(ICONS.layoutList).toBe(lucide.List)
+    expect(ICONS.layoutCards).toBe(lucide.LayoutGrid)
   })
 })

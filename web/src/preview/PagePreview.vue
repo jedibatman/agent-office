@@ -3,6 +3,10 @@
 export const PREVIEW_SCALE = 0.5
 /** The frame's width in rem (DESIGN.md: clipped to 24 × 15 rem). */
 const FRAME_REM = 24
+/** How large a card grid tile's preview draws the page (design.md D7). */
+export const TILE_PREVIEW_SCALE = 0.4
+/** The width a tile's preview lays the page out at, in rem: 19.2 rem drawn. */
+export const TILE_CANVAS_REM = 48
 </script>
 
 <script setup lang="ts">
@@ -28,8 +32,12 @@ import { provideIdScope } from './scope'
 // document's comment highlights, the outbox and selection. Ids inside take
 // this preview's own scope, so none repeats one of the page behind it.
 // Until the read lands the frame shows a skeleton; a failed read with no
-// earlier preview says so in place of the frame.
-const props = defineProps<{ preview?: PagePreview; failed: boolean }>()
+// earlier preview says so in place of the frame. `size` picks the page
+// card's frame (the default) or a card grid tile's: the tile's frame is as
+// wide as the tile and 12 rem tall, and draws the page at 40%.
+const props = withDefaults(defineProps<{ preview?: PagePreview; failed: boolean; size?: 'card' | 'tile' }>(), {
+  size: 'card',
+})
 
 provideIdScope(`preview-${useId()}`)
 
@@ -61,15 +69,16 @@ const page = computed<PageWithAnswers | undefined>(() => {
 const body = computed(() => (page.value ? BODIES[page.value.page_type] : undefined))
 
 /** Set through the CSSOM (Vue's style binding), which the CSP's style rule allows. */
-const canvasStyle = {
-  width: `${FRAME_REM / PREVIEW_SCALE}rem`,
-  transform: `scale(${PREVIEW_SCALE})`,
-}
+const canvasStyle = computed(() =>
+  props.size === 'tile'
+    ? { width: `${TILE_CANVAS_REM}rem`, transform: `scale(${TILE_PREVIEW_SCALE})` }
+    : { width: `${FRAME_REM / PREVIEW_SCALE}rem`, transform: `scale(${PREVIEW_SCALE})` },
+)
 </script>
 
 <template>
   <p v-if="failed && !page" class="preview-unavailable muted">Preview unavailable</p>
-  <div v-else class="preview-frame" inert aria-hidden="true">
+  <div v-else class="preview-frame" :class="{ 'preview-frame-tile': size === 'tile' }" inert aria-hidden="true">
     <PreviewSkeleton v-if="!page" />
     <div v-else class="preview-canvas" :style="canvasStyle">
       <p class="preview-heading">{{ page.title }}</p>

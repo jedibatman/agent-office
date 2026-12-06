@@ -11,6 +11,8 @@ import {
   Funnel,
   Inbox,
   Layers,
+  LayoutGrid,
+  List,
   ListChecks,
   ListOrdered,
   MessageSquare,
@@ -50,6 +52,9 @@ export const ICONS = {
   filter: Funnel,
   sort: ArrowUpDown,
   back: ArrowLeft,
+  // Layout switch.
+  layoutList: List,
+  layoutCards: LayoutGrid,
   // Actions.
   pin: Pin,
   unpin: PinOff,

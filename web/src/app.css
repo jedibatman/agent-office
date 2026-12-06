@@ -196,7 +196,8 @@ a:hover {
   margin: var(--ao-spacing-xs) 0 var(--ao-spacing-sm);
 }
 
-.section + .section h2 {
+/* A section fading out of the card grid no longer spaces the one after it. */
+.section:not(.held-section-leave-active) + .section h2 {
   margin-top: var(--ao-spacing-xl);
 }
 
@@ -1011,6 +1012,24 @@ fieldset:disabled .choice {
   width: 100%;
 }
 
+/* The Layout switch, at the right end of its toolbar; Waiting on You's
+   toolbar holds only it. */
+.layout-switch {
+  display: inline-flex;
+  gap: var(--ao-spacing-xs);
+  margin-left: auto;
+}
+
+/* Pressed, the layout in use shows in `primary`, as a pressed pin does. */
+.layout-switch [aria-pressed='true'] {
+  border-color: var(--ao-primary);
+  color: var(--ao-primary);
+}
+
+.list-toolbar-slim {
+  justify-content: flex-end;
+}
+
 /* Always takes its height, so rows never move when it shows. */
 .held-line {
   display: flex;
@@ -1181,6 +1200,227 @@ fieldset:disabled .choice {
   text-decoration: line-through;
 }
 
+/*
+ * The card grid (DESIGN.md, Card Grid and Tiles): each section's tiles are
+ * a list on a grid of columns at least 19 rem wide, three across in the
+ * main column. A tile, top to bottom: the preview (the tile's full width,
+ * its top corners clipped to the tile's), the title, the undelivered line,
+ * the meta line and the footer. The lower three lines sit at the tile's
+ * foot, so they line up across a row. The footer's fixed cells are the
+ * table's widths, so each field sits in the same place on every tile.
+ * Only the preview and the text clip, so tooltips below a control show
+ * whole.
+ */
+.tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+  gap: var(--ao-spacing-lg);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.page-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ao-spacing-xs);
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 0 var(--ao-spacing-md) var(--ao-spacing-md);
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-lg);
+  background: var(--ao-surface);
+  box-shadow: var(--ao-elevation-1);
+  color: var(--ao-ink);
+  font-size: 13px;
+  line-height: 18px;
+  transition: border-color var(--ao-motion-fast);
+}
+
+.page-tile:hover {
+  border-color: var(--ao-control);
+}
+
+/* The waiting edge, along the tile's rounded left side and over its preview. */
+.page-tile.waiting::after {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-left: 3px solid var(--ao-waiting);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+/* The preview and the title: the title link's click area covers both. */
+.tile-face {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--ao-spacing-sm);
+}
+
+.tile-face > .preview-frame,
+.tile-face > .preview-unavailable {
+  width: auto;
+  max-width: none;
+  margin: 0 calc(-1 * var(--ao-spacing-md));
+  border-radius: calc(var(--ao-rounded-lg) - 1px) calc(var(--ao-rounded-lg) - 1px) 0 0;
+}
+
+.tile-face > .preview-unavailable {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 12rem;
+  background: var(--ao-stripe);
+}
+
+/* Far from the screen the placeholder stands still: nothing is loading. */
+.tile-far .skeleton-block {
+  animation: none;
+}
+
+.tile-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--ao-ink);
+  font-size: 15px;
+  font-weight: 560;
+  line-height: 22px;
+  overflow-wrap: anywhere;
+}
+
+.tile-title::after {
+  content: '';
+  position: absolute;
+  inset: 0 calc(-1 * var(--ao-spacing-md));
+}
+
+/* Always takes its line, so the lines below stay level across a row. */
+.tile-undelivered {
+  min-height: 18px;
+  margin: auto 0 0;
+  color: var(--ao-waiting);
+}
+
+.tile-meta {
+  display: flex;
+  gap: var(--ao-spacing-sm);
+  margin: 0;
+  color: var(--ao-muted);
+  white-space: nowrap;
+}
+
+.tile-owner {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tile-age {
+  flex: none;
+  width: 4.5rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.tile-footer {
+  display: grid;
+  grid-template-columns: 1.5rem 5.75rem 1.75rem minmax(0, 1fr) 2rem 2rem;
+  column-gap: var(--ao-spacing-sm);
+  align-items: center;
+  min-height: 2rem;
+}
+
+.tile-type,
+.tile-agent,
+.tile-pin,
+.tile-delete {
+  display: flex;
+  align-self: stretch;
+  align-items: center;
+  justify-content: center;
+}
+
+.tile-type .icon {
+  color: var(--ao-muted);
+}
+
+.tile-state {
+  display: flex;
+  align-items: center;
+}
+
+.tile-pin [aria-pressed='true'] {
+  border-color: var(--ao-primary);
+  color: var(--ao-primary);
+}
+
+.tile-pin [aria-pressed='true'] .icon {
+  fill: var(--ao-primary);
+}
+
+.tile-problem {
+  margin: 0;
+}
+
+.page-tile.gone {
+  opacity: 0.45;
+}
+
+.page-tile.gone .tile-title {
+  text-decoration: line-through;
+}
+
+/*
+ * The card grid's moves (DESIGN.md, Motion): a tile or section that changes
+ * place slides there over Move; a new tile fades in and grows from 96%, a
+ * removed one fades out, and a section fades in or out, over Fast. A
+ * leaving tile or section is placed at its last box (HeldList.vue, through
+ * the CSSOM) inside its positioned section or list, so the rest slide into
+ * the gap. The reduced motion block below turns all of it off.
+ */
+.held-list[data-layout='cards'],
+.held-list[data-layout='cards'] .section {
+  position: relative;
+}
+
+.tile-grid[hidden] {
+  display: none;
+}
+
+.page-tile.tile-move,
+.section.held-section-move {
+  transition: transform var(--ao-motion-move);
+}
+
+.page-tile.tile-enter-active {
+  transition:
+    opacity var(--ao-motion-fast),
+    transform var(--ao-motion-fast);
+}
+
+.page-tile.tile-enter-from {
+  opacity: 0;
+  transform: scale(0.96);
+}
+
+.page-tile.tile-leave-active,
+.section.held-section-enter-active,
+.section.held-section-leave-active {
+  transition: opacity var(--ao-motion-fast);
+}
+
+.page-tile.tile-leave-to,
+.section.held-section-enter-from,
+.section.held-section-leave-to {
+  opacity: 0;
+}
+
 /* Skeleton rows: blocks in the title, repo and age columns, shimmering gently. */
 .skeleton-block {
   display: block;
@@ -1305,6 +1545,37 @@ fieldset:disabled .choice {
 
 .skeleton-line-row .skeleton-text {
   width: 12rem;
+}
+
+/* Skeleton tiles (TileSkeleton.vue): the frame, title, meta and footer in blocks. */
+.skeleton-frame {
+  height: 12rem;
+  margin: 0 calc(-1 * var(--ao-spacing-md));
+  border-radius: calc(var(--ao-rounded-lg) - 1px) calc(var(--ao-rounded-lg) - 1px) 0 0;
+}
+
+.skeleton-tile .skeleton-title {
+  width: 70%;
+  height: 14px;
+  margin: var(--ao-spacing-sm) 0 3px;
+}
+
+.skeleton-tile:nth-child(3n + 2) .skeleton-title {
+  width: 50%;
+}
+
+.skeleton-tile .tile-meta {
+  align-items: center;
+  justify-content: space-between;
+  min-height: 18px;
+}
+
+.skeleton-tile-age {
+  width: 3rem;
+}
+
+.skeleton-tile .tile-footer .skeleton-type {
+  justify-self: center;
 }
 
 .clear-list {
@@ -1590,6 +1861,20 @@ fieldset:disabled .choice {
   left: 0;
   height: 3rem;
   background: linear-gradient(transparent, var(--ao-bg));
+}
+
+/* A card grid tile's frame: the tile's full width, 12 rem tall, on `stripe`; the tile clips its corners. */
+.preview-frame-tile {
+  width: 100%;
+  height: 12rem;
+  margin-top: 0;
+  border: 0;
+  border-radius: 0;
+  background: var(--ao-stripe);
+}
+
+.preview-frame-tile::after {
+  background: linear-gradient(transparent, var(--ao-stripe));
 }
 
 .preview-canvas {

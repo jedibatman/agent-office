@@ -5,14 +5,19 @@ export const TIP_DELAY_MS = 150
 
 <script setup lang="ts">
 import { computed, onScopeDispose, ref, watch } from 'vue'
+import { keyboardFocus } from '../text/focus'
+import { realMove, trackPointer } from '../ui/pointer'
 
 // A tooltip for the control or cell in the slot (design.md D5). It shows
 // after the pointer rests on it, or at once when the control takes keyboard
 // focus; it hides when the pointer leaves, focus leaves, or Escape is
 // pressed, and it stays while the pointer is on the tip itself (WCAG
-// 1.4.13). It repeats the accessible name the slot already carries, so it
+// 1.4.13). The rest starts only on a real move of the pointer over it, so
+// a control sliding in under a still pointer (a card grid tile) shows
+// nothing. It repeats the accessible name the slot already carries, so it
 // is hidden from assistive technology and never the only copy of anything.
 defineProps<{ text: string }>()
+trackPointer()
 
 /** The pointer has rested on the anchor or the tip. */
 const rested = ref(false)
@@ -29,7 +34,9 @@ function clearTimer(): void {
   timer = undefined
 }
 
-function onEnter(): void {
+/** Each real move over the anchor starts the rest over, until the tip shows. */
+function onMove(e: PointerEvent): void {
+  if (rested.value || !realMove(e)) return
   clearTimer()
   timer = setTimeout(() => {
     timer = undefined
@@ -43,6 +50,7 @@ function onLeave(): void {
   if (!focused.value) dismissed.value = false
 }
 
+// A click's focus doesn't open the tip.
 function onFocusIn(e: FocusEvent): void {
   if (!keyboardFocus(e.target)) return
   focused.value = true
@@ -53,16 +61,6 @@ function onFocusOut(e: FocusEvent): void {
   if (next instanceof Node && (e.currentTarget as HTMLElement).contains(next)) return
   focused.value = false
   if (!rested.value && timer === undefined) dismissed.value = false
-}
-
-/** Focus a person sees as keyboard focus; a click's focus doesn't open the tip. */
-function keyboardFocus(target: EventTarget | null): boolean {
-  if (!(target instanceof Element)) return false
-  try {
-    return target.matches(':focus-visible')
-  } catch {
-    return true
-  }
 }
 
 // An Escape something else already took (an open confirm dialog closing
@@ -83,7 +81,7 @@ onScopeDispose(() => {
 </script>
 
 <template>
-  <span class="tip-anchor" @pointerenter="onEnter" @pointerleave="onLeave" @focusin="onFocusIn" @focusout="onFocusOut">
+  <span class="tip-anchor" @pointermove="onMove" @pointerleave="onLeave" @focusin="onFocusIn" @focusout="onFocusOut">
     <slot />
     <span v-if="shown" class="tip" aria-hidden="true">{{ text }}</span>
   </span>

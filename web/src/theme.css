@@ -47,6 +47,7 @@
 
   --ao-motion-fast: 120ms ease-out;
   --ao-motion-medium: 180ms ease-out;
+  --ao-motion-move: 200ms cubic-bezier(0.2, 0, 0, 1);
 }
 
 @media (prefers-color-scheme: dark) {
