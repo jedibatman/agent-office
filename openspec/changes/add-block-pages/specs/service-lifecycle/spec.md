@@ -1,0 +1,64 @@
+## ADDED Requirements
+
+### Requirement: Table Rebuild Migrations
+A table-rebuild migration SHALL run only after every earlier pending migration has committed, with foreign keys off from before its transaction begins until after it ends, whether it succeeds or fails. Inside it, it SHALL read `user_version` again and apply nothing if another opener did, copy rows with an explicit column list, recreate the table's indexes, and abort if `PRAGMA foreign_key_check` reports a row. Migration `0006` SHALL rebuild `pages` so its type check accepts `blocks`.
+
+#### Scenario: Every row survives (`migration_0006_keeps_every_row_and_accepts_blocks`)
+- **WHEN** a version-5 database holding pages of every type with several versions, state, answers in every status, a pin, an unattended request, a run and a deleted page is opened
+- **THEN** the schema version is 6, every row of every table reads back unchanged, `pages_by_session` exists, `PRAGMA foreign_key_check` is empty, foreign keys are on, and a `blocks` page publishes
+
+#### Scenario: A violation aborts the rebuild (`migration_rebuild_aborts_on_foreign_key_violation`)
+- **WHEN** a version-5 database holding an answer whose page row is missing is opened
+- **THEN** opening fails, the database is still at version 5 with every row as it was, and foreign keys are on in a new connection
+
+#### Scenario: Earlier migrations commit first (`earlier_migrations_commit_before_rebuild`)
+- **WHEN** a version-4 database holding an answer whose page row is missing is opened
+- **THEN** opening fails and the database is at version 5 with migration `0005` applied
+
+### Requirement: Backup Before Schema 6
+Before applying migration `0006` to an existing database (version 1 to 5), `open` SHALL write a consistent copy with `VACUUM INTO` to `agent-office.sqlite.pre-v6` beside the database, outside any migration transaction. An existing `.pre-v6` file SHALL be kept and the backup skipped. A new database and one already at version 6 SHALL get no backup.
+
+#### Scenario: Backup written once (`backup_written_once_before_0006`)
+- **WHEN** a version-5 database is opened, and then opened again
+- **THEN** `agent-office.sqlite.pre-v6` exists after the first open, opens as a version-5 database holding the same pages, and is unchanged by the second open
+
+#### Scenario: Existing backup kept (`existing_backup_is_kept_and_startup_continues`)
+- **WHEN** a `.pre-v6` file is already beside a version-5 database that is opened
+- **THEN** opening succeeds at version 6 and the file's bytes are unchanged
+
+#### Scenario: No backup for a new database (`new_database_gets_no_backup`)
+- **WHEN** a database is created on an empty home
+- **THEN** no `.pre-v6` file exists
+
+## MODIFIED Requirements
+
+### Requirement: Single Writer Store
+The service SHALL own the only SQLite connection, in WAL mode with a busy timeout of 5000 ms, with all store calls on one dedicated thread. Opening SHALL create the schema at version 6, upgrade a version-1 to version-5 database in place, and be idempotent. Times SHALL be stored as integer milliseconds, UTC.
+
+#### Scenario: Schema created (`open_creates_schema_v1`)
+- **WHEN** the database is opened on an empty home
+- **THEN** every table exists, including `deleted_pages` and `unattended_setting`, `sessions` has the `turn`, `last_hook_ms` and `path_env` columns, `runs` has `pid`, `pages` has `pinned_ms` and `updated_ms` and no `confirmed_version` or `confirmed_ms`, and the schema version is 6 (the test keeps its M1 name)
+
+#### Scenario: Upgrade from version 1 (`migration_0002_adds_turn_columns`)
+- **WHEN** a version-1 database holding a session row is opened
+- **THEN** the schema version is 6 and that row reads `turn = 'idle'` with `last_hook_ms` NULL
+
+#### Scenario: Upgrade from version 2 (`migration_0003_adds_deleted_pages`)
+- **WHEN** a version-2 database holding a page is opened
+- **THEN** the schema version is 6, `deleted_pages` exists and is empty, and the page reads back unchanged
+
+#### Scenario: Upgrade from version 3 (`migration_0004_adds_unattended_setting`)
+- **WHEN** a version-3 database holding a page with an unattended request and a closed run is opened
+- **THEN** the schema version is 6, the setting reads off, the page and run read back unchanged apart from the dropped confirmation columns and the page's cleared unattended request, and the run's `pid` is NULL
+
+#### Scenario: Upgrade from version 4 (`migration_0005_adds_list_fields`)
+- **WHEN** a version-4 database holding a page at version 2, whose version 2 was published at 7000, is opened
+- **THEN** the schema version is 6, the page reads `pinned_ms` NULL and `updated_ms` 7000, and it reads back otherwise unchanged
+
+#### Scenario: WAL and busy timeout (`open_uses_wal_and_busy_timeout`)
+- **WHEN** the database is opened
+- **THEN** it is in WAL mode with a 5000 ms busy timeout
+
+#### Scenario: Opening twice (`open_is_idempotent`)
+- **WHEN** the database is opened a second time
+- **THEN** nothing changes and no error occurs

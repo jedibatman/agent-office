@@ -143,7 +143,7 @@ Example:
 - `Answer`, `Message` and stale refusal follow the options-page rules. Unattended requests are allowed, with the skill's existing rule about outside writes.
 - **Waiting on You.** The Waiting on You query (`crates/ao-core/src/answers.rs`, today limited to options, decisions, plan and draft) and its requirement in `answers` include `blocks`, so a block page that waits on the owner is listed, counted and notified like any question page.
 - **Other views.** The page list's type label and icon (`web/src/icons/map.ts`), the finder, card previews and the answer list all learn the `blocks` type; `visual-identity` names its icon.
-- The answer list on the page shows a block-page answer as one line per value. When the answer is to the version on screen, a line reads label first (`Which run do we keep?: Run A`); for an older version the page doesn't hold that version's data, so lines use input and option ids. (`keep-submitted-answers` adds a route for earlier versions; if it lands first, use it for labels.)
+- The answer list on the page shows a block-page answer as one line per value, named from the version on screen as for the other types (`keep-submitted-answers`, merged first): label first (`Which run do we keep?: Run A`), option ids by their names, a `rows` value as one line per row (`Checkpoints, s1000: Keep · note`), a toggle as Yes or No, Other as `Other, "text"`, the page note last. An input or option the shown version lacks shows its id. (Revised in the task plan, 12/6/2026: the earlier draft used ids for every older version.)
 
 ### D6. Drawing (Browser UI)
 
@@ -163,7 +163,7 @@ Example:
 - **A changed context clears what follows it.** When a content block is new or changed, it is marked, and every staged value of an input that follows it in its own group (nested groups included) is cleared, so you answer again against what is on screen (browser-ui Carry-Over on a New Version). For a removed block, the inputs cleared are those that followed it in the old version and are still in the same group. Inputs before it, and in other groups, keep their values; a group's own change (title, folded, condition) clears nothing.
 - Otherwise a staged value carries to a new version when its input is there, unchanged, and the value is still valid for it; if not, it is cleared and the input is marked Changed. New inputs are marked New. A `rows` value carries whole or not at all. An input whose value was cleared, or that is new, starts at its `default` again.
 - Hidden staged values (D4) carry by the same rule.
-- If `keep-submitted-answers` lands first, block pages follow its rules (the submitted answer shown on the form, the read-only lock, Change Answer, the pre-fill of the next round), with D7's carry rule deciding what pre-fills. If this change lands first, that change extends to block pages. Either way the second to land covers both (see Overlap).
+- **`keep-submitted-answers` landed first** (merged 12/6/2026), so block pages follow its rules: the submitted answer read back onto the form with Submitted marks, the read-only lock and what ends it, Change Answer, Submit off for unchanged work, and the pre-fill of a new version from your last answer. D7's carry rule decides what pre-fills, with that change's stricter note rule: the page note carries only when at least one value carried; a row note travels with its `rows` value. The item-id contract (an id names the same item across versions) covers input ids, option ids within their input and row ids within their `rows` block.
 
 ### D8. Service
 
@@ -215,16 +215,49 @@ Recorded in the roadmap as planned changes, each its own proposal when it starts
 - **Clearing after changed content** (D7) can clear more than strictly needed when an agent fixes a typo in a table. Accepted: answering again is cheaper than a pick that silently outlived what it was about.
 - **Existing date check.** `shapes.rs`'s `is_date` accepts impossible dates such as `2026-02-31` for `expires`; block dates use a real calendar check. Fixing `expires` is a separate small change.
 
+## Builder Decisions (Task Plan, 12/6/2026)
+
+Settled while writing the task plan, from the items the design left to the builder:
+
+- **Staged shape.** `Staged` gains `inputs: Record<string, BlockValue>` keyed `i:<id>`, where `BlockValue` is `string | number | boolean | string[] | Record<string, {choice: string, note?: string}>`. Other text goes in `other` under the same `i:` key, the page note in `notes.page`; row notes live inside the `rows` value. `readStaged` keeps `inputs` when it is a plain object whose values are each one of those shapes (anything else is dropped from the record, not the whole record); restored values still pass through D7's carry rule, which drops values no longer valid.
+- **Item keys.** Inputs `i:<id>`; content blocks `c:<id>`, or `c:<parent>/<index>` without an id, where `<parent>` is the enclosing group's key (`root` at the top level). These are the keys `fingerprints`, `Marks` and the New and Changed marks use.
+- **Rebuild marker.** `db.rs` lists migrations as `Migration { sql, rebuild }`; `0006` is the only one with `rebuild: true`. The backup is written by `open` before `migrate` when the database's `user_version` is below 6 and at least 1 (a new database needs none).
+- **Client checks.** `web/src/blocks/validate.ts` checks a staged value against its input as D3 says (types, bounds, step, calendar dates, lengths in code points) and returns the first problem in reading order among visible inputs, so Submit can name it.
+- **CLI.** `--type` already takes `PageType`'s names, so `blocks` comes with the type; the `cli` capability needs no delta (the page-store type list carries the CLI scenario).
+- **Spec deltas avoid add-report-charts' text.** Block rules are added as new requirements rather than edits to requirements `add-report-charts` also modifies (`Per-Type State Shapes`, `Skill Has Page Examples`), so the two changes archive without overlapping edits.
+
+## Interfaces
+
+| Group | Consumes | Produces |
+|---|---|---|
+| 1. Migration | `db::open`, migrations 0001–0005 | `Migration { sql, rebuild }`, `0006_blocks_type.sql`, `SCHEMA_VERSION = 6`, `agent-office.sqlite.pre-v6` backup |
+| 2. Block data | `PageType`, `typed`, `invalid`, `check_structure` | `PageType::Blocks`, `BlocksData`, `Block`, input structs, `PageData::Blocks`, `PageState::Question` for blocks, block constants |
+| 3. Answer check | Group 2's types | `BlocksAnswer`, `BlockValue`, `visible_inputs(blocks, values) -> HashSet<&str>`, `check_answer` blocks arm, Waiting on You with `blocks`, `tests/fixtures/show_if_cases.json` |
+| 4. Web model | Group 3's fixture, `answerData`, `buildAnswer` | `web/src/blocks/constants.ts`, `BlocksData` types in `pages/shapes.ts`, `blocksData()`, `visibleInputs()`, `checkValue()`/`firstProblem()`, `buildAnswer` blocks arm |
+| 5. Staging and carry | Group 4 | `Staged.inputs`, `stage.ts` input setters, `fingerprints`/`itemsOf` for blocks, `carryOver` blocks arm (D7), `readAnswer`, `sameAsAnswer`, `prefill`, `answerLines` blocks arms |
+| 6. Tokens and docs | `DESIGN.md`, `theme.css` | Input control and callout tokens, the `blocks` icon |
+| 7. Drawing | Groups 4–6 | `web/src/blocks/*.vue`, `PageView` and `PagePreview` bodies, list and finder labels |
+| 8. Skill | Groups 2–3 | `SKILL.md` Block Pages, `examples/blocks.data.json`, README and roadmap rows |
+
+## Review Focus
+
+- The migration and runner (group 1): foreign keys off only around the rebuild and always back on, the explicit column list, `foreign_key_check`, the backup rule, and two openers racing.
+- Show-if parity (groups 3 and 4): the shared case table is the only guard; every case runs on both sides.
+- The answer check order (D3) and its paths; no hidden or unknown input ever accepted.
+- Carry-over (group 5): what clears after changed content, and that a pre-fill never brings a value the shown version would refuse.
+- Drawing (group 7): no `style` attributes or `:style`, agent text never markup, element ids from our prefix, previews inert.
+
 ## Left to the Builder
 
-- Component structure inside `web/src/blocks/`, and how `staged.ts` and `carry.ts` generalise (a new branch or a shared item model).
+- Component structure inside `web/src/blocks/`.
 - Exact error-path spelling for nested maps, following the existing `ANSWER_MAPS` bracket rule.
 - Visual details within `DESIGN.md`'s tokens (the switch, the slider track, the row-pick table on narrow screens).
-- How a migration is marked as a table rebuild for the runner (D8).
 
 ## Overlap
 
-Checked 12/6/2026 against `main` at `9977d98`:
+Re-checked 12/6/2026 for the task plan: `keep-submitted-answers` merged (PR 18, `be00779`) and is merged into this branch; D5 and D7 now follow it. `add-report-charts` is still open on `feat/add-report-charts`; when it lands, merge `main` once and keep its rows and text (task 0.1, then the Acceptance re-run).
+
+First checked 12/6/2026 against `main` at `9977d98`:
 - `feat/add-report-charts` (`add-report-charts`, approved, being built): edits `shapes.rs`, `page-store`, `browser-ui`, `visual-identity`, the skill, `DESIGN.md`, README and roadmap. No shared requirement; text conflicts likely in `shapes.rs` and the skill. No ordering dependency, but D12's chart block builds on it.
 - `feat/keep-submitted-answers` (`keep-submitted-answers`, planned): changes how question pages show submitted answers and pre-fill the next round. Shares `browser-ui` and `web/src/answer/`. Whichever lands second extends the other to block pages (D7).
 - `feat/add-release-builds` (`add-release-builds`, `add-self-update`): no migration of its own (last is `0005`), so `0006` is free; no shared requirement.

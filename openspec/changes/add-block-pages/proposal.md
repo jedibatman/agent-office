@@ -26,8 +26,10 @@ None. Block pages are a page type, covered by the existing capabilities.
 
 - `page-store`: the `blocks` type, its data shape and checks, its state (the question-page state).
 - `answers`: the `blocks` answer payload, its checks against the answered version (types, bounds, show-if), `Answer` allowed on blocks pages, and blocks pages in Waiting on You.
-- `browser-ui`: block pages drawn from their shape, input controls, show-if, staging, carry-over and previews for blocks.
-- `cli`: `--type blocks` accepted.
+- `browser-ui`: block pages drawn from their shape, input controls, show-if, staging, carry-over, the submitted answer and previews for blocks.
+
+The CLI's `--type` takes the page type's names, so `blocks` needs no `cli` delta (the page-store type list carries its scenario).
+- `service-lifecycle`: schema version 6, table-rebuild migrations and the backup before them.
 - `claude-code-plugin`: the skill covers block pages; the example publishes.
 - `visual-identity`: the new input controls (multi-pick, text box, number box, slider, date, toggle, row picks).
 
