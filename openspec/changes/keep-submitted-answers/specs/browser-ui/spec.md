@@ -16,7 +16,7 @@ While your answer to the version on screen is Held, Delivering or Taken, you are
 
 #### Scenario: Locked until the agent replies (`form_is_read_only_until_the_agent_replies`)
 - **WHEN** you submit, focus Change Answer, an agent takes the answer and patches a `status`, then patches a `result`, then publishes a new version
-- **THEN** the form is read-only with the waiting line, then the working line after the take, stays read-only after the `status`, unlocks with your picks still shown once the `result` arrives, and shows the new version empty, with focus on Change Answer throughout
+- **THEN** the form is read-only with the waiting line, then the working line after the take, stays read-only after the `status`, unlocks with your picks still shown once the `result` arrives, and shows the new version unlocked with your picks carried, with focus on Change Answer throughout
 
 ### Requirement: What Ends the Read-Only State
 The read-only state SHALL end when the state gains a `result` or `closed: true`, when a newer version is shown, when the answer is set aside, when another tab submits different work, or when you press Change Answer. A second answer on a version whose state already has a `result` is not locked. On an open page you have answered, Change Answer SHALL stay in the page, marked unavailable with its reason, whenever the form isn't locked, so nothing an agent does drops focus from it.
@@ -51,12 +51,24 @@ While the form holds work whose payload equals your latest answer to the version
 - **WHEN** you submit, the service saves the answer, and you reload before the reply reaches the tab
 - **THEN** the form shows your answer read-only, and local storage holds no staged work for the page
 
-### Requirement: New Version Starts Empty
-When the agent publishes a newer version, the form SHALL show that version with no picks from your answer to an earlier version; staged work you had not sent still carries over by the carry-over rule, and your earlier answer stays listed with its summary.
+### Requirement: New Version Starts From Your Last Answer
+When an open version you haven't answered is shown with nothing staged, and you answered an earlier version still kept, the form SHALL pre-pick that answer as unsent work: only picks and notes on unchanged items that still offer your pick carry, with a line naming the version. Unsent work wins, a pre-fill SHALL NOT overwrite picks made while it loads, and a pruned or unreadable version leaves the form empty.
 
-#### Scenario: Earlier answer stays in the list only (`new_version_starts_without_your_earlier_answer`)
-- **WHEN** you submit on version 1, press Change Answer, and the agent publishes version 2 with the same questions
-- **THEN** the form for version 2 has nothing picked and is not read-only, and the answer list still summarises your version 1 answer
+#### Scenario: Compatible picks carry (`new_version_pre_picks_from_your_last_answer`)
+- **WHEN** you submit picks on two questions of version 1, and the agent publishes version 2 changing one question's options
+- **THEN** version 2 shows the unchanged question's pick, the changed question empty and marked Changed, the pre-fill line, no Submitted tags, the form unlocked with Submit on, and the list still summarises your version 1 answer
+
+#### Scenario: An untouched pre-fill is redone on the next version (`untouched_prefill_is_redone_on_the_next_version`)
+- **WHEN** you leave a pre-filled version 2 untouched and the agent publishes version 3 changing an item you had a note on
+- **THEN** version 3 is pre-filled from your version 1 answer with the line, and the note on the changed item is gone
+
+#### Scenario: A pruned version pre-picks nothing (`pruned_version_pre_picks_nothing`)
+- **WHEN** you answered version 1 and the agent publishes 11 more versions
+- **THEN** the latest version shows nothing picked and no pre-fill line
+
+#### Scenario: A slow pre-fill never overwrites your picks (`prefill_never_overwrites_your_picks`)
+- **WHEN** the earlier version's read is held back, you pick an option, and the read is then let through
+- **THEN** your pick stays and nothing else is pre-picked
 
 ## MODIFIED Requirements
 
