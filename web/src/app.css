@@ -578,6 +578,7 @@ textarea {
 .option {
   margin: var(--ao-spacing-sm) 0;
   padding: var(--ao-spacing-sm) var(--ao-spacing-md);
+  cursor: pointer;
 }
 
 .choice {
@@ -597,8 +598,17 @@ textarea {
 
 .option-head {
   display: flex;
-  align-items: baseline;
+  align-items: flex-start;
   gap: var(--ao-spacing-sm);
+}
+
+/* Centred on the name's first line (22px), however many lines it wraps to. */
+.option-head .tag {
+  margin-top: 1px;
+}
+
+.option-head:not(:last-child) {
+  margin-bottom: var(--ao-spacing-sm);
 }
 
 .option-label,
@@ -608,6 +618,10 @@ textarea {
 
 .option-name {
   font-weight: 600;
+}
+
+fieldset:disabled .option {
+  cursor: default;
 }
 
 fieldset:disabled .option-label,

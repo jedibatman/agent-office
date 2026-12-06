@@ -176,6 +176,27 @@ test('checking_a_radio_moves_nothing', async ({ page }) => {
   for (const { off } of radios) expect(Math.abs(off), 'option radio centre to text centre').toBeLessThanOrEqual(1.5)
 })
 
+test('option_head_is_centred_and_spaced_from_the_body', async ({ page }) => {
+  await publishFixture(svc, 'opts', fixture('options'), 'Pick A Database')
+  await pair(page, svc, '/pages/opts')
+  const card = page.locator('.option').filter({ has: page.locator('.tag.recommended') }).first()
+  const box = (sel: string) => card.locator(sel).first().evaluate((e) => e.getBoundingClientRect().toJSON() as DOMRect)
+  const centre = (r: DOMRect) => r.top + r.height / 2
+  const name = await box('.option-name')
+  const tag = await box('.tag.recommended')
+  const head = await box('.option-head')
+  const body = await card.locator('.option-head + *').evaluate((e) => e.getBoundingClientRect().toJSON() as DOMRect)
+  expect(Math.abs(centre(tag) - centre(name)), 'Recommended tag centred on the name').toBeLessThanOrEqual(1)
+  expect(body.top - head.bottom, 'space between the option row and its body').toBeGreaterThanOrEqual(6)
+
+  // A name that wraps keeps the tag on its first line.
+  await card.evaluate((e) => (e.style.width = '200px'))
+  const wrapped = await box('.option-name')
+  expect(wrapped.height, 'the name wraps').toBeGreaterThan(name.height)
+  const firstLine = (await box('.option-label')).top + 11
+  expect(Math.abs(centre(await box('.tag.recommended')) - firstLine), 'tag on the first line').toBeLessThanOrEqual(1)
+})
+
 test('top_bar_focus_ring_uses_mark', async ({ browser }) => {
   for (const mode of ['light', 'dark'] as const) {
     const page = await openTab(browser, mode)

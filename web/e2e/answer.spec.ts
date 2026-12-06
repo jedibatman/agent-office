@@ -154,6 +154,47 @@ test('closed_page_disables_submit', async ({ page }) => {
   await expect.poll(() => staged(page, 'closing')).toBeNull()
 })
 
+test('option_card_picks_from_anywhere_on_it', async ({ page }) => {
+  await publishFixture(svc, 'whole-card', fixture('options'))
+  await pair(page, svc, '/pages/whole-card')
+  const card = (name: string) => main(page).locator('.option').filter({ has: radio(page, name) })
+
+  // The summary, a pro and the card's own padding all pick the option.
+  await card('Direct AWS Read').getByText('Pods read Secrets Manager with IRSA.').click()
+  await expect(radio(page, 'Direct AWS Read')).toBeChecked()
+  await expect(radio(page, 'Direct AWS Read')).toBeFocused()
+  expect(await radio(page, 'Direct AWS Read').evaluate((e) => e.matches(':focus-visible')), 'no keyboard ring on a click').toBe(false)
+  await card('Secrets Library + Hydrate Job').getByText('No new IAM').click()
+  await expect(radio(page, 'Secrets Library + Hydrate Job')).toBeChecked()
+  await card('Direct AWS Read').click({ position: { x: 600, y: 6 } })
+  await expect(radio(page, 'Direct AWS Read')).toBeChecked()
+  await expect(radio(page, 'Direct AWS Read')).toBeFocused()
+
+  // So does the Other card, and typing in its box keeps it picked.
+  const first = main(page).locator('section.question').first()
+  const other = first.getByRole('radio', { name: 'Other', exact: true })
+  await first.locator('.option.other').click({ position: { x: 600, y: 6 } })
+  await expect(other).toBeChecked()
+  await first.getByRole('textbox', { name: /^Other answer for / }).click()
+  await expect(other).toBeChecked()
+  await card('Direct AWS Read').getByText('Pods read Secrets Manager with IRSA.').click()
+
+  // Selecting text in a card doesn't pick it.
+  const summary = card('Secrets Library + Hydrate Job').getByText('Same path as the other labs.')
+  const box = (await summary.boundingBox())!
+  await page.mouse.move(box.x + 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 5 })
+  await page.mouse.up()
+  await expect(radio(page, 'Secrets Library + Hydrate Job')).not.toBeChecked()
+
+  // A closed page's cards pick nothing.
+  await patchState(svc, 'whole-card', { closed: true })
+  await expect(page.getByRole('button', { name: 'Submit Decisions' })).toBeDisabled()
+  await card('Secrets Library + Hydrate Job').getByText('No new IAM').click()
+  await expect(radio(page, 'Secrets Library + Hydrate Job')).not.toBeChecked()
+})
+
 test('race_banner_names_saved_version', async ({ page }) => {
   await publish(svc, 'race', 'options', 'Race', TWO_QUESTIONS)
   await pair(page, svc, '/pages/race')
