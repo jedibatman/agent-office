@@ -1,0 +1,96 @@
+## ADDED Requirements
+
+### Requirement: Charts in Reports
+In a Markdown report, the UI SHALL draw each chart block in place of its code block as a figure: the title as caption, an SVG plot with one y axis, nice ticks, axis titles with units and gridlines. Charts SHALL be drawn by the UI after sanitising, with no style attribute, `<style>` element or HTML sink. HTML-format reports SHALL draw chart markup as code.
+
+#### Scenario: Chart blocks drawn (`report_draws_chart_blocks`)
+- **WHEN** a Markdown report with a two-series line chart, a bar chart and a single-series scatter chart is opened
+- **THEN** three figures are drawn where the blocks were, each with its title, no chart JSON text is shown, and no CSP violation is reported
+
+#### Scenario: HTML report keeps code (`html_report_draws_chart_markup_as_code`)
+- **WHEN** an HTML report holding `<pre><code class="language-chart">{…}</code></pre>` is opened
+- **THEN** it shows the text as code and draws no chart
+
+#### Scenario: Nice ticks (`nice_ticks_cover_the_data`)
+- **WHEN** ticks are made for data from 0.0123 to 2.31 on a linear axis and from 0.01 to 300 on a log axis
+- **THEN** the linear ticks step by 1, 2 or 5 × 10ⁿ and cover the data, and the log ticks are powers of ten from 0.01 to 1,000
+
+### Requirement: Chart Marks and Identity
+Series SHALL take `--ao-series-1` onward in order. A chart with two or more series SHALL have a legend, and a line chart with 1–4 series SHALL label each line at its end without overlap. Lines SHALL break at `null`; bars SHALL group by category from a zero baseline; scatter points SHALL be 8 px marks.
+
+#### Scenario: Legend and end labels (`chart_has_legend_and_end_labels`)
+- **WHEN** a two-series line chart and a single-series scatter chart are drawn
+- **THEN** the line chart has a legend naming both series and two end labels that don't overlap, its series use `--ao-series-1` and `--ao-series-2`, and the scatter chart has no legend
+
+### Requirement: Thinning Long Lines
+A line series with more than twice as many points as the plot is wide SHALL be drawn thinned, keeping each pixel column's first, lowest, highest and last point and the series' own first and last point, with gaps kept. Hover and the table SHALL use every point.
+
+#### Scenario: Thinning keeps extremes (`thin_line_keeps_extremes_and_ends`)
+- **WHEN** a 20,000-point series with one spike and one dip is thinned for a 500 px plot
+- **THEN** at most 2,000 points remain, the spike, the dip, the first and the last point are among them, and a `null` gap stays a gap
+
+### Requirement: Chart Points From Live State
+For each chart block, the UI SHALL draw `state.charts[<id>].series` when that key exists, else the block's own `series`, else "Waiting for data". A state change SHALL redraw only the charts, without changing the report text, the selection, comment highlights, focus or scroll position.
+
+#### Scenario: Live redraw (`chart_redraws_from_state_patch_without_touching_report`)
+- **WHEN** a report with a comment highlight and a chart is open, text is selected outside the chart, and an agent patches `charts.<id>.series` with more points
+- **THEN** the chart draws the new points, the selection and highlight ranges are unchanged, focus and scroll position are unchanged, and the report text nodes outside the chart are the same nodes
+
+#### Scenario: Waiting and state wins (`chart_waits_then_state_replaces_inline_series`)
+- **WHEN** a chart block has no series and its report's state has none, then state gains series for it; and another block has inline series and state gains series for its id
+- **THEN** the first shows "Waiting for data", then the state series; the second shows the state series instead of its own
+
+#### Scenario: Type problems drawn, not thrown (`chart_type_problems_show_a_message`)
+- **WHEN** state gives a scatter chart 5 series, a line chart string `x` values, and a log-scale chart a zero
+- **THEN** the scatter chart draws 3 series and says 2 more aren't drawn, the line chart says it can't be drawn and why, and the log chart says 1 point at or below zero isn't shown
+
+### Requirement: Chart Read-Out
+In a report view, a real pointer move over a line or bar chart SHALL show a vertical guide at the nearest x and a read-out naming the x value and each series' value there; within 24 px of a scatter point it SHALL ring the point and show its series, x and y.
+
+#### Scenario: Hover read-out (`chart_hover_reads_out_nearest_values`)
+- **WHEN** the pointer moves over a two-series line chart at an x position, then over a scatter point
+- **THEN** the first read-out names that x and both series' values, and the second names the point's series, x and y
+
+### Requirement: Chart Table and Name
+Each chart in a report view SHALL have a Show Table toggle revealing a table of every point (one row per x position, one column per series), and an SVG with `role="img"` and an accessible name summarising its type, title, series, points and ranges.
+
+#### Scenario: Table every point (`chart_table_lists_every_point`)
+- **WHEN** Show Table is pressed on a line chart drawn thinned from 5,000 points
+- **THEN** a table with 5,000 data rows and a column per series appears, the button reads Hide Table with `aria-expanded="true"`, and pressing it again folds the table
+
+#### Scenario: Accessible name (`chart_svg_has_summary_name`)
+- **WHEN** a line chart titled "Training Loss" with two series is drawn
+- **THEN** its SVG has `role="img"` and an accessible name starting "Line chart, Training Loss: 2 series"
+
+#### Scenario: Chart table from the keyboard (`chart_table_works_from_keyboard`)
+- **WHEN** in a report you Tab to a chart's Show Table button and press Enter, then Space
+- **THEN** the table opened and folded, focus stayed on the button, and it showed a focus mark
+
+#### Scenario: Axe on charts (`a11y_report_charts_light_and_dark`)
+- **WHEN** a report with a line, a bar and a scatter chart, one table open, is checked with axe in light and in dark
+- **THEN** axe reports no serious or critical violations
+
+### Requirement: Chart Blocks Marked While Sanitising
+For a Markdown report only, while sanitising, a `pre` whose child `code` has exactly the class `language-chart` SHALL be marked, and after sanitising each marked `pre` SHALL be replaced by a chart host holding its text. Nothing else from agent markup SHALL reach a chart host, and no marker attribute SHALL remain in the fragment.
+
+#### Scenario: Only chart blocks are marked (`sanitiser_marks_only_markdown_chart_blocks`)
+- **WHEN** `<pre><code class="language-chart">{…}</code></pre>`, a `language-json` block, a `language-chart x` block and a `language-chart` code outside a `pre` are sanitised with charts on, and the first again with charts off
+- **THEN** with charts on only the first becomes a chart host holding its text; with charts off nothing is marked; and no `class` or `title="ao-chart"` remains
+
+### Requirement: Comment Offsets Skip Charts
+Comment anchor offsets SHALL not count text inside a chart host, and a selection that starts or ends inside a chart SHALL offer no Comment button.
+
+#### Scenario: Offsets skip charts (`anchor_offsets_skip_chart_text`)
+- **WHEN** a report has a paragraph, a chart with tick labels and an open table, then another paragraph, and the second paragraph's first word is anchored
+- **THEN** its `start` equals the length of the first paragraph's text alone, and `rangeOf` of that anchor selects the same word after the chart redraws
+
+#### Scenario: No comment on a chart (`selection_in_chart_offers_no_comment`)
+- **WHEN** a selection ends inside a chart's table
+- **THEN** no Comment button is offered
+
+### Requirement: Charts in Previews
+A page card's or card tile's preview of a report SHALL draw its charts from the preview's state, still: no read-out, no table toggle, no listeners, inside the inert, hidden frame.
+
+#### Scenario: Preview draws charts still (`report_preview_draws_charts_still`)
+- **WHEN** the finder previews a report with a chart whose state has series
+- **THEN** the preview shows the chart's plot, has no Show Table button, and moving the pointer over it shows no read-out
