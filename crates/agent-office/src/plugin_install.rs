@@ -39,8 +39,13 @@ const MANIFEST: &str = ".claude-plugin/plugin.json";
 pub fn write(home: &Path) -> io::Result<()> {
     let dest = home.join(FOLDER);
     let temp = home.join(format!("{FOLDER}.tmp-{}", std::process::id()));
-    // Copies an earlier, cut-short write left behind.
-    remove_temps(home)?;
+    // Our own folder, if an earlier write in this process left one.
+    remove_any(&temp)?;
+    // Folders of writes that died mid-way. Another process may be writing
+    // right now (its folder is named for its pid and left alone), and one
+    // that can't be removed is not worth failing this write: uninstall
+    // sweeps it.
+    sweep_dead(home);
     let built = build(&temp).and_then(|()| swap_in(&temp, &dest));
     if built.is_err() {
         let _ = remove_any(&temp);
@@ -56,8 +61,42 @@ pub fn is_temp(name: &str) -> bool {
         .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// The pid in a work folder's name.
+fn temp_pid(name: &str) -> Option<u32> {
+    if !is_temp(name) {
+        return None;
+    }
+    name.rsplit('-').next()?.parse().ok()
+}
+
+/// Whether a process with this pid exists (one we may not signal still
+/// counts).
+fn pid_alive(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return true;
+    };
+    // SAFETY: signal 0 only checks that the process exists.
+    let rc = unsafe { libc::kill(pid, 0) };
+    rc == 0 || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
+}
+
+/// Best-effort removal of the work folders of processes that are gone.
+fn sweep_dead(home: &Path) {
+    let Ok(entries) = fs::read_dir(home) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let dead = temp_pid(&name.to_string_lossy()).is_some_and(|pid| !pid_alive(pid));
+        if dead {
+            let _ = remove_any(&entry.path());
+        }
+    }
+}
+
 /// Removes every work folder `write` left in `home`; returns what it
-/// removed, sorted. A missing `home` has none.
+/// removed, sorted. A missing `home` has none. For uninstall, when no
+/// service is running; `write` sweeps only the dead ones.
 pub fn remove_temps(home: &Path) -> io::Result<Vec<PathBuf>> {
     let entries = match fs::read_dir(home) {
         Ok(entries) => entries,
@@ -389,11 +428,21 @@ mod tests {
         assert!(!is_temp(".claude-plugin.tmp-1"));
     }
 
+    /// The pid of a process that has exited and been reaped.
+    fn dead_pid() -> u32 {
+        let mut child = std::process::Command::new("true").spawn().unwrap();
+        let pid = child.id();
+        child.wait().unwrap();
+        pid
+    }
+
     #[test]
-    fn write_sweeps_work_folders_an_earlier_write_left() {
+    fn write_sweeps_work_folders_of_dead_processes_only() {
         let home = tempfile::tempdir().unwrap();
-        fs::create_dir_all(home.path().join("claude-plugin.tmp-99999/x")).unwrap();
-        fs::write(home.path().join("claude-plugin.tmp-1"), b"x").unwrap();
+        let dead = format!("claude-plugin.tmp-{}", dead_pid());
+        let live = format!("claude-plugin.tmp-{}", std::os::unix::process::parent_id());
+        fs::create_dir_all(home.path().join(&dead).join("x")).unwrap();
+        fs::create_dir_all(home.path().join(&live)).unwrap();
         fs::create_dir(home.path().join("claude-plugin.tmp-1x")).unwrap();
         write(home.path()).unwrap();
         let mut left: Vec<_> = fs::read_dir(home.path())
@@ -401,7 +450,52 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         left.sort();
-        assert_eq!(left, ["claude-plugin", "claude-plugin.tmp-1x"]);
+        let mut want = vec![
+            "claude-plugin".to_owned(),
+            live,
+            "claude-plugin.tmp-1x".to_owned(),
+        ];
+        want.sort();
+        assert_eq!(
+            left, want,
+            "the dead process's folder is gone, a live one's stays"
+        );
+    }
+
+    #[test]
+    fn write_ignores_a_stale_work_folder_it_cannot_remove() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let stale = home
+            .path()
+            .join(format!("claude-plugin.tmp-{}", dead_pid()));
+        fs::create_dir_all(stale.join("sub")).unwrap();
+        fs::write(stale.join("sub/x"), b"x").unwrap();
+        fs::set_permissions(stale.join("sub"), fs::Permissions::from_mode(0o500)).unwrap();
+        let written = write(home.path());
+        fs::set_permissions(stale.join("sub"), fs::Permissions::from_mode(0o700)).unwrap();
+        written.unwrap();
+        assert!(
+            home.path()
+                .join("claude-plugin/plugin/hooks/hooks.json")
+                .is_file()
+        );
+        assert!(stale.exists(), "it was left for uninstall");
+    }
+
+    #[test]
+    fn remove_temps_removes_every_work_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let live = home.path().join(format!(
+            "claude-plugin.tmp-{}",
+            std::os::unix::process::parent_id()
+        ));
+        fs::create_dir_all(&live).unwrap();
+        assert_eq!(
+            remove_temps(home.path()).unwrap(),
+            std::slice::from_ref(&live)
+        );
+        assert!(!live.exists());
     }
 
     /// A folder under the current directory holding an executable `claude`.

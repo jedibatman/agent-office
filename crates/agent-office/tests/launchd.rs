@@ -1161,3 +1161,18 @@ fn uninstall_sweeps_plugin_work_folders() {
     assert!(report.removed.contains(&work), "{:?}", report.removed);
     assert!(!work.exists());
 }
+
+#[test]
+fn install_refreshes_the_plugin_only_after_the_service_started() {
+    // The plugin is written, but a bootstrap that fails stops install
+    // before any `claude` call can delay it.
+    let s = Setup::new();
+    let mut lc = FakeLaunchctl {
+        bootstrap_failures: VecDeque::from([1]),
+        ..Default::default()
+    };
+    let err = launchd::install(&s.targets, &s.source, Some(&s.path_var()), &mut lc);
+    assert!(err.is_err());
+    assert!(s.targets.home.join("claude-plugin/plugin").is_dir());
+    assert!(s.claude_calls().is_empty(), "{:?}", s.claude_calls());
+}
