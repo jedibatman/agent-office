@@ -2,7 +2,7 @@
 
 ## Why
 
-[`add-release-builds`](../add-release-builds/) publishes signed GitHub releases: a prerelease for every merge to `main` and a stable release for each tag the owner pushes. Installing one is still a set of commands by hand. The owner's goal is that the installed app knows when an update is out and, if the owner has switched it on, installs it on its own (owner, 12/6/2026). This change is the second half of milestone M6.
+[`add-release-builds`](../archive/2026-12-06-add-release-builds/) publishes signed GitHub releases: a prerelease for merges to `main` and a stable release for each tag the owner pushes. Installing one is still a set of commands by hand. The owner's goal is that the installed app knows when an update is out and, if the owner has switched it on, installs it on its own (owner, 12/6/2026). This change is the second half of milestone M6.
 
 ## What Changes
 

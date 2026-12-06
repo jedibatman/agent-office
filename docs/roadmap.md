@@ -17,7 +17,7 @@ Six milestones, M0–M5, plus a UX milestone between M4 and M5. M0 (wake spike),
 | Visual identity (between M4 and M5) | [`add-visual-identity`](../openspec/changes/archive/2026-12-05-add-visual-identity/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | UX polish (the list, finder, confirm steps and toasts it restyles) |
 | Card layout | [`add-card-layout`](../openspec/changes/archive/2026-12-05-add-card-layout/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | Visual identity (its previews and page store) |
 | M5 Switch over | [`switch-over`](../openspec/changes/archive/2026-12-05-switch-over/), then [`switch-over-trial`](../openspec/changes/switch-over-trial/) | In progress: code and skill merged; trial next ([`switch-over-trial`](../openspec/changes/switch-over-trial/)) | M1–M4, UX polish; `fix-print-mode-wait` (same plugin spec and skill); `add-visual-identity` (same README and roadmap; the trial starts after it) |
-| M6 Release delivery and self-update | [`add-release-builds`](../openspec/changes/add-release-builds/), then [`add-self-update`](../openspec/changes/add-self-update/) | In progress: `add-release-builds` built on its branch; `add-self-update` after it | M5 cut-over (the installed service and user-scope plugin it changes); `add-self-update` needs `add-release-builds` merged and its first releases out |
+| M6 Release delivery and self-update | [`add-release-builds`](../openspec/changes/archive/2026-12-06-add-release-builds/), then [`add-self-update`](../openspec/changes/add-self-update/) | In progress: `add-release-builds` archived, merging with its PR, then the cut-over; `add-self-update` after it | M5 cut-over (the installed service and user-scope plugin it changes); `add-self-update` needs `add-release-builds` merged and its first releases out |
 | Page deletion | [`add-page-delete`](../openspec/changes/archive/2026-12-04-add-page-delete/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M1, M2, M3 (same CLI, socket and schema files; the skill it edits) |
 
 Why each dependency: M2 builds on M1's shapes, catch-up rule and Waiting on You query. M3's task plan waits for M0's decision. M4's schema and claim filter are built in M1 (the filter is changed in M4, see below), its runner relies on M0's S0.6 finding about resuming app-owned sessions, its unattended setting is turned on in the M2 UI, and it guards against the run's own M3 hooks. M5 comes last.
@@ -137,7 +137,7 @@ Asked for by the owner on 12/6/2026: install and update agent-office from GitHub
 
 Two changes, in order:
 
-1. [`add-release-builds`](../openspec/changes/add-release-builds/): versions, the release workflow, signing, the plugin from the binary, `service check`, installing from a release, and the cut-over of the owner's machine to release builds.
+1. [`add-release-builds`](../openspec/changes/archive/2026-12-06-add-release-builds/): versions, the release workflow, signing, the plugin from the binary, `service check`, installing from a release, and the cut-over of the owner's machine to release builds.
 2. [`add-self-update`](../openspec/changes/add-self-update/): the update setting and check, the guarded installer (checksum, pinned signature, migration on a database copy, record backup, swap, restart), quiet moments for automatic installs, `agent-office update`, the Settings section, the header notice and notifications.
 
 Fail forward holds: nothing is rolled back, so every guard runs before the swap. The approved design's non-goal "self-update" is lifted by M6.

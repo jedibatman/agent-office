@@ -2,7 +2,7 @@
 
 ## Context
 
-See `proposal.md` for why. Sources: the approved design, [`add-release-builds`](../add-release-builds/) (its D1 owner choices, the version, signing, `service check` and plugin install), the main specs `service-lifecycle`, `browser-api`, `browser-ui`, `notifications` and `unattended-reopen`, the install code in `launchd.rs`, the runner in `service/runner.rs`, and the owner's answers on `release-updates-direction`. Nothing here comes from It.
+See `proposal.md` for why. Sources: the approved design, [`add-release-builds`](../archive/2026-12-06-add-release-builds/) (its D1 owner choices, the version, signing, `service check` and plugin install), the main specs `service-lifecycle`, `browser-api`, `browser-ui`, `notifications` and `unattended-reopen`, the install code in `launchd.rs`, the runner in `service/runner.rs`, and the owner's answers on `release-updates-direction`. Nothing here comes from It.
 
 **Shape of the change.** One installer used three ways (CLI, Install Now, automatic), a checker task in the service, two small tables, four browser routes, one event, a Settings section and a header notice.
 
