@@ -68,7 +68,7 @@ Each pattern has a worked example in `examples/` beside this file: `<type>.data.
 
 Use a fixed type when it fits exactly: one pick per question, a verdict per change, a plan, a draft. Use `blocks` when the owner has to give anything else: several picks, free text, numbers, dates, yes or no, a pick per table row, or fields that show only when an earlier answer calls for them. Blocks take the question-page state and answer rules.
 
-Every block has `type`, and may have `id` and `showIf`. Inputs need `id` and `label` (1 to 200 characters), and take `help` (light Markdown) and `optional` (default off).
+Every block has `type`, and may have `id` and `showIf`. Inputs need `id` and `label` (1 to 200 characters, not blank), and take `help` (light Markdown) and `optional` (default off).
 
 | Block | Fields | Value in `values` |
 |---|---|---|
@@ -82,20 +82,20 @@ Every block has `type`, and may have `id` and `showIf`. Inputs need `id` and `la
 | `number` | `min`, `max`, `step` (counted from `min`, or 0), `unit` (at most 24 characters), `control` (`box`, or `slider`, which needs `min` and `max`), `default` | a number |
 | `date` | `min`, `max`, `default`, all `YYYY-MM-DD` | a date |
 | `toggle` | `default` | `true` or `false` |
-| `rows` | `columns`, `rows` (1–200 of `{"id", "cells"}`), `choices` (1–8, such as Keep and Drop), `note` (a note box per row, default off) | `{row: {"choice", "note"?}}`; when required, every row |
+| `rows` | `columns`, `rows` (1–200 of `{"id", "cells"}`), `choices` (1–8, such as Keep and Drop), `note` (a note box per row, default off) | `{row: {"choice": one of `choices`, "note"?}}` (the choice's text, not its position); when required, every row |
 
-- **Ids:** 1 to 64 of `a-z`, `0-9`, `-` and `_`. Block ids are unique across the page, groups included; option ids inside their input; row ids inside their `rows`.
+- **Ids:** 1 to 64 of `a-z`, `0-9`, `-` and `_`. Block ids are unique across the page, groups included; option ids inside their input; row ids inside their `rows`. A content block without an `id` matches by its position among its group's blocks, so give text, callout and table blocks an `id` if a later round may add blocks before them; otherwise the answers after them are cleared.
 - **`showIf`** shows a block (a group: everything in it) only while one earlier input matches: `{"input": "<id>", "equals": <value>}` or `"in": [<values>]` on a `choice` (option ids), `number`, `date` or `toggle`; `"includes": "<option>"` on a `multi`; `"answered": true` or `false` on any input (Other text counts). One condition per block; put a `showIf` on a group too for an and. Hidden inputs are never answered, and a required one is needed only while shown.
 - **Defaults are not recommendations.** `number`, `date` and `toggle` start at their `default`, which counts for `showIf` and is sent unless the owner changes it, so keep defaults to sensible starting points. A consequential pick is a `choice` with a `recommended` option, which never starts picked. No `default` inside a `folded` group. An input that authorises an outward write says so in its label.
 - **Blank is absent.** An input left blank, including a default the owner cleared, has no key in `values`. In the next round, a new, changed or removed content block clears the owner's earlier answers to the inputs after it in its group.
-- **Limits:** 300 blocks and 100 inputs per page; numbers within ±1e15. The answer is at most 32 KiB, so keep row ids short and split pages with many long text fields or big `rows` inputs.
+- **Limits:** 300 blocks and 100 inputs per page; numbers within ±1e15. The whole page is at most 512 KiB and 20,000 JSON values; one full 500 × 20 table uses about half of those values. The answer is at most 32 KiB, so keep row ids short and split pages with many long text fields or big `rows` inputs.
 - A bad block fails the publish with its path, such as `blocks[6].blocks[0].max`. The worked example is `examples/blocks.data.json`.
 
 ## Update Live State
 
 `agent-office state <id> --patch <file|-> [--if-revision N]` applies a JSON merge patch (`null` deletes a key, arrays are replaced whole) and prints the new `revision`. It doesn't make a new version.
 
-- **options, decisions, plan, draft:** `status` (a line of text), `result` `{"heading", "text", "rows": [{"name", "outcome", "url"?, "note"?}]}`, `closed` (`true` once acted on), `updated`. Publishing a new version of these, or of a report, clears `status`, `result` and `closed`.
+- **options, decisions, plan, draft, blocks:** `status` (a line of text), `result` `{"heading", "text", "rows": [{"name", "outcome", "url"?, "note"?}]}`, `closed` (`true` once acted on), `updated`. Publishing a new version of these, or of a report, clears `status`, `result` and `closed`.
 - **checks:** `status`, `updated`, `order` (step ids), `steps` keyed by id: `{"name", "state", "detail"?, "url"?}`, with `state` one of `pending`, `running`, `pass`, `fail`, `skipped`.
 - **work:** `items` keyed by row id: `{"name", "stage", "updated", "repo"?, "url"?, "pr"?: {"name", "url"}, "waitingOn"?, "next"?, "pageUrl"?}`. Patch it as `{"items": {"<your row>": {...}}}` so the other rows are left alone.
 - **report:** `status`, `closed`, `charts` (live chart series keyed by chart id; see Charts in Reports). A new version keeps `charts`.

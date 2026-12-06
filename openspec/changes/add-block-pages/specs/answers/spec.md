@@ -82,6 +82,7 @@ An `Answer`-kind submit to a checks, work or report page SHALL be refused with `
 #### Scenario: Comment outside a report (`comment_kind_only_on_report_pages`)
 - **WHEN** a `Comment`-kind submit targets an options page
 - **THEN** it fails with `InvalidData{path:"kind"}`, while the same comment on a report page is accepted
+
 #### Scenario: Answer on a blocks page (`answer_kind_accepted_on_block_pages`)
 - **WHEN** an `Answer`-kind submit with a valid blocks payload targets a blocks page
 - **THEN** it is accepted

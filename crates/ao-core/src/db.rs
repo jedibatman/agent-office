@@ -127,9 +127,10 @@ fn rebuild(conn: &Connection, from: u32) -> Result<(), Error> {
         return Err(Error::Io(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             format!(
-                "migration to schema {} stopped: {violations} rows refer to missing rows; \
-                 the database is unchanged",
-                from + 1
+                "migration to schema {to} stopped: {violations} rows refer to missing rows; \
+                 the database is unchanged. Rename the backup ending `.pre-v{to}` before \
+                 trying again, so the next try writes a fresh one",
+                to = from + 1
             ),
         )));
     }

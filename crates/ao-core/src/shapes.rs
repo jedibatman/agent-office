@@ -541,16 +541,26 @@ pub enum ShowIfTest {
     Answered(bool),
 }
 
-/// `showIf` as written: the input and exactly one of the tests.
+/// `showIf` as written: the input and exactly one of the tests. A test
+/// written as `null` is present, and fails at its own key.
 #[derive(Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 struct ShowIfFields {
     input: String,
+    #[serde(default, deserialize_with = "present")]
     equals: Option<Literal>,
-    #[serde(rename = "in")]
+    #[serde(rename = "in", default, deserialize_with = "present")]
     one_of: Option<Vec<Literal>>,
+    #[serde(default, deserialize_with = "present")]
     includes: Option<String>,
+    #[serde(default, deserialize_with = "present")]
     answered: Option<bool>,
+}
+
+/// A key that is there, `null` included: `null` must parse as `T`, so it
+/// is never read as a missing key.
+fn present<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 
 impl<'de> Deserialize<'de> for ShowIf {
@@ -945,15 +955,18 @@ impl<'a> BlockWalk<'a> {
         }
         let field = |name: &str| invalid(format!("{at}.{name}"));
         let label = |text: &str| {
-            let n = text.chars().count();
-            if (1..=MAX_LABEL_CHARS).contains(&n) {
+            if is_display_text(text) && text.chars().count() <= MAX_LABEL_CHARS {
                 Ok(())
             } else {
                 Err(field("label"))
             }
         };
         match block {
-            Block::Text(_) | Block::Callout(_) => {}
+            Block::Text(TextBlock { body, .. }) | Block::Callout(CalloutBlock { body, .. }) => {
+                if !is_display_text(body) {
+                    return Err(field("body"));
+                }
+            }
             Block::Table(t) => {
                 check_columns(at, &t.columns)?;
                 if t.rows.len() > MAX_TABLE_ROWS {
@@ -970,6 +983,9 @@ impl<'a> BlockWalk<'a> {
             Block::Group(g) => {
                 if depth >= MAX_GROUP_DEPTH {
                     return Err(invalid(at.to_owned()));
+                }
+                if !is_display_text(&g.title) {
+                    return Err(field("title"));
                 }
                 if g.blocks.is_empty() {
                     return Err(field("blocks"));
@@ -1104,7 +1120,7 @@ impl<'a> BlockWalk<'a> {
                 if let Some(k) = r
                     .choices
                     .iter()
-                    .position(|c| c.is_empty() || !seen.insert(c))
+                    .position(|c| !is_display_text(c) || !seen.insert(c))
                 {
                     return Err(invalid(format!("{at}.choices[{k}]")));
                 }
@@ -1407,6 +1423,8 @@ fn check_chart_blocks(body: &str) -> Result<(), Error> {
     Ok(())
 }
 
+/// A block input's options: 1 to `MAX_OPTIONS`, ids valid and unique,
+/// names not blank. Options pages don't use this.
 fn check_options(at: &str, options: &[QuestionOption]) -> Result<(), Error> {
     if !(1..=MAX_OPTIONS).contains(&options.len()) {
         return Err(invalid(format!("{at}.options")));
@@ -1414,7 +1432,17 @@ fn check_options(at: &str, options: &[QuestionOption]) -> Result<(), Error> {
     check_ids(
         &format!("{at}.options"),
         options.iter().map(|o| o.id.as_str()),
-    )
+    )?;
+    match options.iter().position(|o| !is_display_text(&o.name)) {
+        Some(k) => Err(invalid(format!("{at}.options[{k}].name"))),
+        None => Ok(()),
+    }
+}
+
+/// Text a block shows as its label, title, body, option name or row
+/// choice: something other than white space.
+fn is_display_text(text: &str) -> bool {
+    !text.trim().is_empty()
 }
 
 fn check_columns(at: &str, columns: &[String]) -> Result<(), Error> {

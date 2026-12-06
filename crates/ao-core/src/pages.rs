@@ -619,7 +619,7 @@ fn emit_repointed(tx: &WriteTx<'_>, page: &PageId, owner: &SessionId) -> Result<
 }
 
 /// Whether a new version starts a new round: true for the types that ask
-/// something (options, decisions, plan, draft) and for reports.
+/// something (options, decisions, plan, draft, blocks) and for reports.
 fn opens_rounds(page_type: PageType) -> bool {
     !matches!(page_type, PageType::Checks | PageType::Work)
 }

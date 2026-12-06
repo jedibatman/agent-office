@@ -26,11 +26,15 @@ Input blocks SHALL be `choice` (`options`, `other` default false), `multi` (`opt
 - **THEN** the publish succeeds, the stored data reads back exactly as published, and the answer is accepted
 
 ### Requirement: Block Ids and Labels
-Every input SHALL have `id`, `label` (1–200 characters), `help?` (light Markdown) and `optional` (default false). Ids SHALL match `^[a-z0-9_-]{1,64}$`; block ids SHALL be unique across the page, groups included, option ids within their input and row ids within their `rows` block.
+Every input SHALL have `id`, `label` (1–200 characters), `help?` (light Markdown) and `optional` (default false). An input's `label`, a group's `title`, a `text` or `callout` block's `body`, an option's `name` and each `rows` choice SHALL hold more than white space. Ids SHALL match `^[a-z0-9_-]{1,64}$`; block ids SHALL be unique across the page, groups included, option ids within their input and row ids within their `rows` block.
 
 #### Scenario: Ids checked (`rejects_bad_block_ids`)
 - **WHEN** an input has no `id`, two blocks share an id (one inside a group), an id holds an upper-case letter, two options of one input share an id, or two rows of one `rows` block share an id
 - **THEN** each publish fails with `InvalidData` naming the offending path
+
+#### Scenario: Blank display text refused (`rejects_blank_block_display_text`)
+- **WHEN** a label is a space, a group's title is empty or spaces, a text or callout body is blank, an option's name is blank, or a `rows` choice is a space
+- **THEN** each publish fails with `InvalidData` naming that field, while text with spaces around its words publishes
 
 ### Requirement: Block Page Limits
 A blocks page SHALL hold at most 300 blocks and 100 inputs, counted across groups, with groups nested at most 3 deep, at most 50 options per input, `table` at most 20 columns and 500 rows, and `rows` at most 20 columns and 200 rows. Text lengths SHALL count Unicode code points. Every number on the page SHALL be within ±1e15. The page's byte, depth and node limits still apply.
@@ -58,8 +62,8 @@ A block's `showIf` SHALL be one of `{input, equals}`, `{input, in}`, `{input, in
 - **THEN** the publish fails with `InvalidData{path:"blocks[<i>].showIf.input"}`
 
 #### Scenario: Form that does not fit (`rejects_show_if_form_that_does_not_fit_input`)
-- **WHEN** a `showIf` uses `equals` on a `multi`, `includes` on a `choice`, `equals` with an option id the choice lacks, `in` with a string on a number input, or `answered` with a string
-- **THEN** each publish fails with `InvalidData` naming the path inside `showIf`
+- **WHEN** a `showIf` uses `equals` on a `multi`, `includes` on a `choice`, `equals` with an option id the choice lacks, `in` with a string on a number input, or `answered` with a string, or a test written as `null` (alone or beside another test)
+- **THEN** each publish fails with `InvalidData` naming the path inside `showIf` (`showIf.equals` for an `equals` of `null`)
 
 ### Requirement: Block Page State
 A blocks page's state SHALL take the question-page shape (`status`, `result`, `closed`, `updated`), and a new version SHALL clear `status`, `result` and `closed` in the same transaction, as for options pages.

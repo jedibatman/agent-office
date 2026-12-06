@@ -987,7 +987,9 @@ fn insert_page(conn: &Connection, id: &str, kind: &str) -> rusqlite::Result<usiz
 /// Opening failed on the rebuild's foreign key check, not on anything else.
 fn assert_foreign_key_failure(opened: Result<Connection, Error>) {
     match opened {
-        Err(Error::Io(e)) if e.to_string().contains("refer to missing rows") => {}
+        Err(Error::Io(e))
+            if e.to_string().contains("refer to missing rows")
+                && e.to_string().contains("`.pre-v6`") => {}
         Err(e) => panic!("failed for another reason: {e:?}"),
         Ok(_) => panic!("opened despite a row referring to a missing page"),
     }

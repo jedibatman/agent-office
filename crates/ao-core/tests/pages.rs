@@ -2448,6 +2448,57 @@ fn rejects_bad_content_blocks() {
 }
 
 #[test]
+fn rejects_blank_block_display_text() {
+    let choice = |name: &str| {
+        json!([{"type": "choice", "id": "c", "label": "C",
+                "options": [{"id": "a", "name": "A"}, {"id": "b", "name": name}]}])
+    };
+    assert_blocks_invalid(vec![
+        (
+            json!([{"type": "toggle", "id": "t", "label": " "}]),
+            "blocks[0].label",
+        ),
+        (
+            json!([{"type": "field", "id": "f", "label": "\t\n"}]),
+            "blocks[0].label",
+        ),
+        (
+            json!([{"type": "group", "title": "", "blocks": [toggle("t")]}]),
+            "blocks[0].title",
+        ),
+        (
+            json!([{"type": "group", "title": "  ", "blocks": [toggle("t")]}]),
+            "blocks[0].title",
+        ),
+        (
+            json!([{"type": "group", "title": "G", "blocks": [{"type": "text", "body": " "}]}]),
+            "blocks[0].blocks[0].body",
+        ),
+        (
+            json!([{"type": "callout", "tone": "info", "body": ""}]),
+            "blocks[0].body",
+        ),
+        (choice(""), "blocks[0].options[1].name"),
+        (choice(" "), "blocks[0].options[1].name"),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"],
+                    "choices": ["Keep", " "], "rows": [{"id": "x", "cells": ["a"]}]}]),
+            "blocks[0].choices[1]",
+        ),
+    ]);
+    // Text around the words is fine.
+    let home = Home::new();
+    publish_blocks(
+        &home,
+        json!([{"type": "group", "title": " G ", "blocks": [
+            {"type": "toggle", "id": "t", "label": " Label "},
+            {"type": "text", "body": " Words. "}
+        ]}]),
+    )
+    .unwrap();
+}
+
+#[test]
 fn block_defaults_apply_in_validation_not_storage() {
     let home = Home::new();
     let data = blocks(json!([
@@ -2896,7 +2947,24 @@ fn rejects_show_if_form_that_does_not_fit_input() {
             page(json!({"input": "t", "equals": {"a": 1}})),
             at("equals"),
         ),
-        (page(json!({"input": "t", "equals": null})), at("")),
+        // A present `null` is a test, and a broken one: never read as absent.
+        (page(json!({"input": "t", "equals": null})), at("equals")),
+        (
+            page(json!({"input": "t", "equals": null, "answered": true})),
+            at("equals"),
+        ),
+        (
+            page(json!({"input": "c", "in": null, "answered": true})),
+            at("in"),
+        ),
+        (
+            page(json!({"input": "m", "includes": null, "answered": true})),
+            at("includes"),
+        ),
+        (
+            page(json!({"input": "t", "equals": true, "answered": null})),
+            at("answered"),
+        ),
         (page(json!({"input": "t"})), at("")),
         (
             page(json!({"input": "t", "equals": true, "answered": true})),

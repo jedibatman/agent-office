@@ -212,21 +212,23 @@ Block pages move the database to schema version 6, which older builds refuse. Th
 ```sh
 agent-office service uninstall
 cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
-sqlite3 agent-office.sqlite ".backup agent-office.sqlite.pre-blocks-backup"
+sqlite3 -bail agent-office.sqlite ".backup agent-office.sqlite.pre-blocks-backup"
 ```
+
+If the upgrade stops with an error saying rows "refer to missing rows", the database is unchanged: rename `agent-office.sqlite.pre-v6` with today's date, as below, before trying again, so a later upgrade writes a fresh backup.
 
 To go back, run `agent-office service uninstall`, then either restore the copy the upgrade made (or your own backup), which loses everything since:
 
 ```sh
 cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
-sqlite3 agent-office.sqlite ".restore agent-office.sqlite.pre-v6"
+sqlite3 -bail agent-office.sqlite ".restore agent-office.sqlite.pre-v6"
 ```
 
 or undo the schema change and keep your other pages (block pages are deleted, with their versions, state and answers, and their ids keep counting versions if published again):
 
 ```sh
 cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
-sqlite3 agent-office.sqlite <<'SQL'
+sqlite3 -bail agent-office.sqlite <<'SQL'
 PRAGMA foreign_keys = OFF; BEGIN;
 INSERT OR REPLACE INTO deleted_pages (id, last_version, deleted_ms) SELECT id, current_version, CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER) FROM pages WHERE type = 'blocks';
 DELETE FROM answers WHERE page_id IN (SELECT id FROM pages WHERE type = 'blocks');
@@ -271,21 +273,21 @@ The UX polish adds when each page was pinned and when it last changed, moving th
 ```sh
 agent-office service uninstall
 cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
-sqlite3 agent-office.sqlite ".backup agent-office.sqlite.pre-ux-backup"
+sqlite3 -bail agent-office.sqlite ".backup agent-office.sqlite.pre-ux-backup"
 ```
 
 To go back, run `agent-office service uninstall`, then either restore the backup, which loses everything since:
 
 ```sh
 cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
-sqlite3 agent-office.sqlite ".restore agent-office.sqlite.pre-ux-backup"
+sqlite3 -bail agent-office.sqlite ".restore agent-office.sqlite.pre-ux-backup"
 ```
 
 or undo the schema change and keep your pages (pins are lost, and when you upgrade again each page's last change falls back to its last publish):
 
 ```sh
 cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
-sqlite3 agent-office.sqlite "ALTER TABLE pages DROP COLUMN pinned_ms; ALTER TABLE pages DROP COLUMN updated_ms; PRAGMA user_version = 4;"
+sqlite3 -bail agent-office.sqlite "ALTER TABLE pages DROP COLUMN pinned_ms; ALTER TABLE pages DROP COLUMN updated_ms; PRAGMA user_version = 4;"
 ```
 
 Then install the M4 build with its own `service install`, and reload any open Agent Office tabs. Never copy the database file by hand while a `-wal` file is beside it.
@@ -297,21 +299,21 @@ M4 (unattended reopen and notifications) moves the database to schema version 4,
 ```sh
 agent-office service uninstall
 cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
-sqlite3 agent-office.sqlite ".backup agent-office.sqlite.pre-m4-backup"
+sqlite3 -bail agent-office.sqlite ".backup agent-office.sqlite.pre-m4-backup"
 ```
 
 To go back, run `agent-office service uninstall` from the M4 build (it also removes the notifier helper from the home), then either restore the backup, which loses everything since:
 
 ```sh
 cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
-sqlite3 agent-office.sqlite ".restore agent-office.sqlite.pre-m4-backup"
+sqlite3 -bail agent-office.sqlite ".restore agent-office.sqlite.pre-m4-backup"
 ```
 
 or undo the schema change and keep your pages:
 
 ```sh
 cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
-sqlite3 agent-office.sqlite "BEGIN; DROP TABLE unattended_setting; ALTER TABLE pages ADD COLUMN confirmed_version INTEGER; ALTER TABLE pages ADD COLUMN confirmed_ms INTEGER; ALTER TABLE sessions DROP COLUMN path_env; DROP INDEX runs_by_session_started; ALTER TABLE runs DROP COLUMN pid; ALTER TABLE runs DROP COLUMN stopped_ms; ALTER TABLE answers DROP COLUMN on_requested; PRAGMA user_version = 3; COMMIT;"
+sqlite3 -bail agent-office.sqlite "BEGIN; DROP TABLE unattended_setting; ALTER TABLE pages ADD COLUMN confirmed_version INTEGER; ALTER TABLE pages ADD COLUMN confirmed_ms INTEGER; ALTER TABLE sessions DROP COLUMN path_env; DROP INDEX runs_by_session_started; ALTER TABLE runs DROP COLUMN pid; ALTER TABLE runs DROP COLUMN stopped_ms; ALTER TABLE answers DROP COLUMN on_requested; PRAGMA user_version = 3; COMMIT;"
 ```
 
 Then install the older build with its own `service install`. If the helper is still there, remove `~/Library/Application Support/agent-office/AgentOfficeNotifier.app`. Never copy the database file by hand while a `-wal` file is beside it.
