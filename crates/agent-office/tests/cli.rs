@@ -1619,7 +1619,15 @@ fn plugin_skill_examples_publish() {
     let dir =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin/skills/agent-office/examples");
     let svc = Service::start();
-    for page_type in ["options", "decisions", "plan", "draft", "checks", "work"] {
+    for page_type in [
+        "options",
+        "decisions",
+        "plan",
+        "draft",
+        "checks",
+        "work",
+        "report",
+    ] {
         let id = format!("ex-{page_type}");
         let data = dir.join(format!("{page_type}.data.json"));
         let state = dir.join(format!("{page_type}.state.json"));
@@ -1634,7 +1642,7 @@ fn plugin_skill_examples_publish() {
             "--data".into(),
             data.to_string_lossy().into(),
         ];
-        let has_state = matches!(page_type, "checks" | "work");
+        let has_state = matches!(page_type, "checks" | "work" | "report");
         if has_state {
             args.extend(["--state".into(), state.to_string_lossy().into()]);
         }

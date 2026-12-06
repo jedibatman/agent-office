@@ -18,6 +18,10 @@ Six milestones, M0–M5, plus a UX milestone between M4 and M5. M0 (wake spike),
 | Card layout | [`add-card-layout`](../openspec/changes/archive/2026-12-05-add-card-layout/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | Visual identity (its previews and page store) |
 | M5 Switch over | [`switch-over`](../openspec/changes/archive/2026-12-05-switch-over/), then [`switch-over-trial`](../openspec/changes/switch-over-trial/) | In progress: code and skill merged; trial next ([`switch-over-trial`](../openspec/changes/switch-over-trial/)) | M1–M4, UX polish; `fix-print-mode-wait` (same plugin spec and skill); `add-visual-identity` (same README and roadmap; the trial starts after it) |
 | Page deletion | [`add-page-delete`](../openspec/changes/archive/2026-12-04-add-page-delete/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M1, M2, M3 (same CLI, socket and schema files; the skill it edits) |
+| Report charts | [`add-report-charts`](../openspec/changes/add-report-charts/) | In progress on `feat/add-report-charts` | M2 (the report view and sanitiser), visual identity (`DESIGN.md` tokens) |
+| Report diagrams (Mermaid) | None yet | Planned: follow-up change starting with a spike under the real CSP | Report charts (chart blocks in Markdown reports) |
+
+**Owner direction (12/6/2026).** On approving the report charts plan, the owner asked that agents get more open-ended ways to customise pages, rather than only fixed shapes chosen for them. Report charts ship as approved; later changes should lean towards capabilities agents can shape themselves.
 
 Why each dependency: M2 builds on M1's shapes, catch-up rule and Waiting on You query. M3's task plan waits for M0's decision. M4's schema and claim filter are built in M1 (the filter is changed in M4, see below), its runner relies on M0's S0.6 finding about resuming app-owned sessions, its unattended setting is turned on in the M2 UI, and it guards against the run's own M3 hooks. M5 comes last.
 

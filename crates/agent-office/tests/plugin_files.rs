@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use ao_core::model::PageType;
+use ao_core::shapes::chart_blocks;
 use serde_json::Value;
 
 /// The four hooks the plugin runs, by Claude Code event name and the
@@ -177,8 +178,16 @@ fn skill_says_no_background_wait_in_print_mode() {
 
 /// The example files the skill points at: `<type>.data.json` for these
 /// types, and `<type>.state.json` for those that keep rows in state.
-const EXAMPLE_DATA: [&str; 6] = ["options", "decisions", "plan", "draft", "checks", "work"];
-const EXAMPLE_STATE: [&str; 2] = ["checks", "work"];
+const EXAMPLE_DATA: [&str; 7] = [
+    "options",
+    "decisions",
+    "plan",
+    "draft",
+    "checks",
+    "work",
+    "report",
+];
+const EXAMPLE_STATE: [&str; 3] = ["checks", "work", "report"];
 
 fn assert_skill_says(phrases: &[&str]) {
     let text = skill();
@@ -197,7 +206,46 @@ fn skill_has_page_examples() {
         let value = repo_json(&format!("plugin/skills/agent-office/examples/{name}"));
         assert!(value.is_object(), "{name} is a JSON object");
     }
+    // The report example is Markdown, and its state keys one of its charts.
+    let report = repo_json("plugin/skills/agent-office/examples/report.data.json");
+    assert_eq!(
+        report["format"], "markdown",
+        "the report example is Markdown"
+    );
+    let ids: Vec<Value> = chart_blocks(report["body"].as_str().expect("a report body"))
+        .into_iter()
+        .map(|(_, text)| serde_json::from_str::<Value>(&text).expect("chart JSON")["id"].clone())
+        .collect();
+    let state = repo_json("plugin/skills/agent-office/examples/report.state.json");
+    let charts = state["charts"]
+        .as_object()
+        .expect("report state has charts");
+    assert!(!charts.is_empty(), "report state keys a chart");
+    for key in charts.keys() {
+        assert!(
+            ids.contains(&Value::from(key.as_str())),
+            "report state's `{key}` is a chart block's id"
+        );
+    }
     assert_skill_says(&["examples/"]);
+}
+
+#[test]
+fn skill_covers_charts() {
+    let text = skill();
+    assert!(
+        text.lines().any(|l| l == "## Charts in Reports"),
+        "the skill has a Charts in Reports heading"
+    );
+    assert!(
+        text.contains("```chart\n{"),
+        "the skill shows a chart block"
+    );
+    assert!(
+        text.contains("agent-office state") && text.contains("{\"charts\": {"),
+        "the skill shows a state patch under `charts`"
+    );
+    assert_skill_says(&["2,000 points"]);
 }
 
 #[test]

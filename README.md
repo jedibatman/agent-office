@@ -62,6 +62,10 @@ The table holds still while the pointer or keyboard focus is on it, and the grid
 - **Message.** The button in a page's header brings the message box into view and puts focus in it.
 - **Try Again.** If a page can't be read, its error line has Try Again, which reads it again.
 
+### Reports and Charts
+
+A report page shows an agent's write-up, in Markdown or HTML, and you can comment on any passage. A Markdown report can hold line, bar and scatter charts, which agents write as `chart` code blocks (the plugin's skill gives the format). An agent can keep a chart current during a run by patching its points into the page's live state: the chart redraws in place without a new version, and without moving your scroll, focus, selection or comment highlights. Each chart has a legend, a hover read-out and Show Table, which lists every point. HTML reports don't draw charts.
+
 ### Deleting Pages
 
 An agent deletes a page its session owns with `agent-office delete <id>` (`--force` for a work page). It is refused with `answers_pending` while answers for the page are still waiting to be taken. In the browser, every page has a Delete button: its confirm step says how many answers haven't reached the session yet, and those are discarded with the page. A deleted page can't be restored; publishing the same id again starts a new page that continues the old page's version numbers.
