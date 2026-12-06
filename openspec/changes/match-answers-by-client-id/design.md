@@ -14,7 +14,7 @@ The service already stores every answer's client id (`answers.client_id`, `NOT N
 ## Goals / Non-Goals
 
 **Goals**
-- A stored copy counts as sent exactly when the page lists an answer with its client id.
+- A stored copy for the version shown counts as sent exactly when the page lists an answer with its client id.
 - Nothing an agent receives changes.
 
 **Non-Goals**
@@ -96,3 +96,4 @@ The stand-in answer held between a successful reply and the page read that lists
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | 1 | Fresh plan reviewer | 1: the new requirement cleared copies on any version, but both call sites check only the version shown. 4 minor (TS fixtures need `client_id`; task 1.1 needs `submit_with`; e2e details: `unroute` after reload, per-tab route, `withHooks`, a `status` patch, `take` is no proof; D1 still open) | Requirement and D2 scoped to the version shown, earlier versions keep carry-over; fixtures added to 2.1; 1.1 names `submit_with`; 2.3 pinned; D1 goes to the plan page |
+| 2 | Fresh plan reviewer (confirmation) | None. 1 minor (Goals wording, fixed) | Goals in design and proposal say "for the version shown". Reviewer: no further material findings |

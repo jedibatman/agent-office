@@ -4,7 +4,7 @@
 
 `keep-submitted-answers` left one known gap (its design's Review Record, rows 12 and 13, and the Known Limit in its PR). The browser decides that a stored copy of an answer is "used up" by comparing its payload with the answers the page lists, because listed answers don't carry the client id the copy was sent with. So when an answer is set aside and you send the same picks again (a new client id), a reload or a second tab mid-send sees the old, set-aside answer, takes the new copy for it, and clears it. If the tab that sent it is gone by then, the next Submit mints another client id, and the service can end up storing the same answer twice.
 
-**Goal:** a stored copy counts as sent only when the page lists an answer with its own client id.
+**Goal:** a stored copy for the version shown counts as sent only when the page lists an answer with its own client id.
 
 ## What Changes
 
