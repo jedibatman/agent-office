@@ -1,0 +1,59 @@
+#!/bin/sh
+# Decides whether this run publishes a release. Inputs (environment):
+#   VERSION            the version GitVersion worked out for this commit
+#   GITHUB_REF_TYPE    "branch" or "tag"
+#   GITHUB_REF_NAME    the branch or tag name
+#   GITHUB_SHA         the commit being built
+#   GITHUB_REPOSITORY  owner/name
+#   GITHUB_OUTPUT      (optional) where `publish=true|false` is written
+#   GH_TOKEN           for `gh`
+# Exits 1 (publishing nothing) when a tag's version differs from VERSION, or
+# when a release v$VERSION exists on another commit. Exits 0 with
+# publish=false when there is nothing to do: a main push whose version is
+# stable (the tag's own run publishes it), or a re-run of a release that is
+# already out. Needs the tags fetched, so `git rev-list` can find v$VERSION.
+set -eu
+
+: "${VERSION:?VERSION is not set}"
+: "${GITHUB_REF_TYPE:?GITHUB_REF_TYPE is not set}"
+: "${GITHUB_REF_NAME:?GITHUB_REF_NAME is not set}"
+: "${GITHUB_SHA:?GITHUB_SHA is not set}"
+: "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
+
+decide() {
+    echo "publish=$1: $2"
+    if [ -n "${GITHUB_OUTPUT:-}" ]; then
+        echo "publish=$1" >> "$GITHUB_OUTPUT"
+    fi
+}
+
+if [ "$GITHUB_REF_TYPE" = tag ]; then
+    if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
+        echo "the tag $GITHUB_REF_NAME does not match the version $VERSION GitVersion worked out for this commit" >&2
+        exit 1
+    fi
+else
+    case "$VERSION" in
+        *-pre.*) ;;
+        *)
+            decide false "$VERSION is a stable version; the run for its tag publishes it"
+            exit 0
+            ;;
+    esac
+fi
+
+if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+    tagged=$(git rev-list -n1 "v$VERSION" 2> /dev/null || true)
+    if [ -z "$tagged" ]; then
+        echo "a release v$VERSION already exists but its tag can't be found here" >&2
+        exit 1
+    fi
+    if [ "$tagged" = "$GITHUB_SHA" ]; then
+        decide false "v$VERSION is already published from this commit"
+        exit 0
+    fi
+    echo "a release v$VERSION already exists on commit $tagged, not $GITHUB_SHA" >&2
+    exit 1
+fi
+
+decide true "v$VERSION is new"
