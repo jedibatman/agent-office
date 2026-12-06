@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test'
+import { type BrowserContext, type Page, expect, test } from '@playwright/test'
 import {
   SESSION,
   type Service,
@@ -956,6 +956,102 @@ test('set_aside_answer_from_a_closed_tab_goes_again_as_new', async ({ page, cont
   await again.getByRole('button', { name: 'Submit Decisions' }).click()
   await expect(answerRows(again)).toHaveCount(2)
   await expect(readOnly(again)).toBeVisible()
+  expect((await take()).map((t) => t.data)).toEqual([{ answers: { db: 'mysql', host: 'gcp' } }])
+})
+
+/** Records, in order, the client id of every answer a tab of `context` sends to page `id`. */
+function clientIdsSent(context: BrowserContext, id: string): string[] {
+  const ids: string[] = []
+  context.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith(`/api/pages/${id}/answers`)) {
+      ids.push((JSON.parse(r.postData() ?? '{}') as { client_id: string }).client_id)
+    }
+  })
+  return ids
+}
+
+/** The client id kept with page `id`'s staged work while it is on its way, if any. */
+const storedSending = async (page: Page, id: string) =>
+  (JSON.parse((await staged(page, id)) ?? 'null') as { sending?: string } | null)?.sending
+
+test('set_aside_resend_survives_a_reload', async ({ page, context }) => {
+  await withHooks()
+  await publish(svc, 'aside-reload', 'options', 'Aside Reload', TWO_QUESTIONS)
+  const sent = clientIdsSent(context, 'aside-reload')
+  await pair(page, svc, '/pages/aside-reload')
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  await pickBoth(page)
+  await submit.click()
+  await expect(saved(page)).toBeVisible()
+  await setAside(page, 'aside-reload')
+  await expect(answerRows(page)).toContainText('Set Aside')
+  await expect(submit).toBeEnabled()
+
+  // The same picks go again, under a new client id, and never reach the service.
+  const answers = '**/api/pages/aside-reload/answers'
+  await page.route(answers, () => {})
+  await submit.click()
+  await expect.poll(() => sent.length).toBe(2)
+  const resend = sent[1]
+  expect(resend).not.toBe(sent[0])
+  await expect.poll(() => storedSending(page, 'aside-reload')).toBe(resend)
+
+  // The held request dies with the tab's document; the page lists only the set-aside answer.
+  await page.reload()
+  await page.unroute(answers)
+  await expect(answerRows(page)).toHaveCount(1)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(radio(page, 'MySQL')).toBeEnabled()
+  await expect(submit).toBeEnabled()
+  // Still on its way as far as anyone knows: kept, with its client id.
+  expect(await storedSending(page, 'aside-reload')).toBe(resend)
+
+  await submit.click()
+  await expect(answerRows(page)).toHaveCount(2)
+  await expect(readOnly(page)).toBeVisible()
+  expect(sent[2]).toBe(resend)
+  expect((await take()).map((t) => t.data)).toEqual([{ answers: { db: 'mysql', host: 'gcp' } }])
+})
+
+test('set_aside_resend_survives_another_tab', async ({ page, context }) => {
+  await withHooks()
+  await publish(svc, 'aside-tabs', 'options', 'Aside Tabs', TWO_QUESTIONS)
+  const sent = clientIdsSent(context, 'aside-tabs')
+  const submit = (p: Page) => p.getByRole('button', { name: 'Submit Decisions' })
+  await pair(page, svc, '/pages/aside-tabs')
+  await pickBoth(page)
+  await submit(page).click()
+  await expect(saved(page)).toBeVisible()
+  await setAside(page, 'aside-tabs')
+  await expect(answerRows(page)).toContainText('Set Aside')
+  const other = await context.newPage()
+  await other.goto(`${svc.origin}/pages/aside-tabs`)
+  await expect(answerRows(other)).toContainText('Set Aside')
+
+  // The first tab sends the same picks again; that send is held on its way.
+  await page.route('**/api/pages/aside-tabs/answers', () => {})
+  await submit(page).click()
+  await expect.poll(() => sent.length).toBe(2)
+  const resend = sent[1]
+  expect(resend).not.toBe(sent[0])
+  await expect(main(other).getByText('Submitted in another tab')).toBeVisible()
+
+  // The second tab reads the page again, then the first tab closes.
+  await patchState(svc, 'aside-tabs', { status: 'Looking at it.' })
+  await expect(main(other).getByText('Looking at it.')).toBeVisible()
+  await page.close()
+  await expect(main(other).getByText('Submitted in another tab')).toBeVisible()
+  await expect(radio(other, 'MySQL')).toBeChecked()
+  await expect(radio(other, 'GCP')).toBeChecked()
+  expect(await storedSending(other, 'aside-tabs')).toBe(resend)
+
+  // Its Submit sends the resend's client id.
+  await expect(submit(other)).toBeEnabled()
+  await submit(other).click()
+  await expect(answerRows(other)).toHaveCount(2)
+  await expect(readOnly(other)).toBeVisible()
+  expect(sent[2]).toBe(resend)
   expect((await take()).map((t) => t.data)).toEqual([{ answers: { db: 'mysql', host: 'gcp' } }])
 })
 

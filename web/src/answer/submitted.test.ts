@@ -51,6 +51,7 @@ function payloadOf(type: Parameters<typeof buildAnswer>[0], data: PageData, s: S
 const answer = (id: string, fields: Partial<AnswerView> = {}): AnswerView => ({
   id,
   page: 'p1',
+  client_id: `c-${id}`,
   version: 1,
   kind: 'answer',
   data: {},
