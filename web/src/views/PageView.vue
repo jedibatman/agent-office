@@ -605,8 +605,9 @@ function submit(): void {
     problem.value = built.problem
     return
   }
-  // Kept with the staged work, so another tab submitting the same work sends the same id.
-  const clientId = clientIdFor(loadStaged(p.id, p.created_ms), staged.value, ulid)
+  // Kept with the staged work, so another tab submitting the same work sends the same id. Work
+  // still marked as sent (any change drops the mark) is exactly that answer, even once its record is gone.
+  const clientId = staged.value.sending ?? clientIdFor(loadStaged(p.id, p.created_ms), staged.value, ulid)
   staged.value = { ...staged.value, sending: clientId }
   saveStaged(p.id, staged.value)
   othersSending.value = undefined

@@ -336,6 +336,23 @@ describe('kept staged work', () => {
     view.unmount()
   })
 
+  it('adopted_work_resent_after_its_record_clears_keeps_its_id', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    // Another tab sends this work, and its reply clears the record before this tab's next page read.
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    await otherTab(null)
+    // Sent from here too, it is the same answer: the service stores it once.
+    request.mockResolvedValueOnce({ id: 'ans-1' })
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    expect(request).toHaveBeenCalledWith('POST', '/api/pages/p1/answers', expect.objectContaining({ client_id: 'FROM-TAB-A' }))
+    view.unmount()
+  })
+
   it('edit_during_other_tab_note_survives_its_save', async () => {
     const page = live.page as Ref<PageWithAnswers | undefined>
     page.value = optionsPage(1)
