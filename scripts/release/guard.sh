@@ -55,7 +55,9 @@ fi
 
 # A draft is invisible to `gh release view` by tag, so look in the list. One
 # left by a failed upload would make a re-run end green with nothing public.
-if gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,isDraft |
+# Captured first, so a failing `gh` stops the run instead of reading as "no draft".
+releases=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --json tagName,isDraft)
+if printf '%s' "$releases" |
     jq -e --arg tag "v$VERSION" 'any(.[]; .tagName == $tag and .isDraft)' > /dev/null; then
     echo "a draft v$VERSION exists; delete it, then re-run" >&2
     exit 1
