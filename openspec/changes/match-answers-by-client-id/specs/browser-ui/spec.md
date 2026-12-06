@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Sent Copies Matched by Client Id
-Staged work for the version shown, kept in local storage with an answer's client id, SHALL count as sent, and be cleared, once the page lists an answer with that client id, whatever its status. An answer with the same payload under another client id SHALL NOT clear it. Work restored from an earlier version still follows the carry-over rules.
+Staged work for the version shown, kept in local storage with an answer's client id, SHALL count as sent, and be cleared, once the page lists an answer with that client id, whatever its status. A set-aside answer with the same payload under another client id SHALL NOT clear it; work equal to your standing answer is still removed, as "Staged Choices Kept Until Sent" says. Work restored from an earlier version still follows the carry-over rules.
 
 #### Scenario: A resend survives a reload (`set_aside_resend_survives_a_reload`)
 - **WHEN** your answer is set aside, you submit the same picks again, and you reload before that send reaches the service

@@ -9,7 +9,7 @@
 ## What Changes
 
 - **Listed answers carry their client id.** `GET /api/pages/{id}` returns each answer's `client_id`. It still never returns a claim token, and nothing an agent receives changes: `take`, the hooks and the page previews keep their shapes.
-- **The browser matches by client id.** A copy staged with a client id is used up, and cleared, once the page lists an answer with that client id, whatever its status. An answer with the same picks but another client id no longer clears it. This one rule replaces the payload "used up" match; a sent copy that is just your standing answer is still cleared by the payload "just your answer" rule.
+- **The browser matches by client id.** A copy staged with a client id is used up, and cleared, once the page lists an answer with that client id, whatever its status. A set-aside answer with the same picks under another client id no longer clears it. This one rule replaces the payload "used up" match; a sent copy that is just your standing answer is still cleared by the payload "just your answer" rule.
 
 ## Capabilities
 
