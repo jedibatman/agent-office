@@ -140,6 +140,16 @@ describe('chart specs', () => {
     const huge = (json: string) => (readSpec(json) as ChartProblem).problem
     expect(huge('{"id":"a","type":"line","title":"T","y":{"max":1e999}}')).toMatch(/^y\.max /)
     expect(huge('{"id":"a","type":"line","title":"T","series":[{"name":"a","y":[1,-1e999]}]}')).toMatch(/^series\[0\]\.y /)
+    // Text the service can't hold: a lone surrogate (JSON can escape one; serde refuses it).
+    const lone = (fields: string) => (readSpec(`{"id":"a","type":"bar",${fields}}`) as ChartProblem).problem ?? ''
+    const S = String.raw`\ud800`
+    expect(lone(`"title":"T${S}"`)).toMatch(/^title /)
+    expect(lone(`"title":"T","x":{"label":"${S}"}`)).toMatch(/^x\.label /)
+    expect(lone(`"title":"T","y":{"unit":"a${S}b"}`)).toMatch(/^y\.unit /)
+    expect(lone(`"title":"T","series":[{"name":"${S}","y":[1]}]`)).toMatch(/^series\[0\]\.name /)
+    expect(lone(`"title":"T","series":[{"name":"a","x":["${S}"],"y":[1]}]`)).toMatch(/^series\[0\]\.x /)
+    // A pair is one character and reads fine.
+    expect(isChartProblem(readSpec(`{"id":"a","type":"bar","title":"${String.raw`\ud83d\ude00`}"}`))).toBe(false)
     for (const [bad, path] of cases) {
       const problem = problemOf(bad)
       expect(problem.startsWith(`${path} `), `${problem} (wanted ${path})`).toBe(true)

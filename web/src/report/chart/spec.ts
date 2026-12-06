@@ -100,8 +100,18 @@ function optional(obj: Json, key: string): unknown {
   return obj[key] ?? undefined
 }
 
+/**
+ * A lone UTF-16 surrogate: JSON can escape one, but the service's parser
+ * refuses it. (`String.prototype.isWellFormed` is past this build's lib.)
+ */
+const LONE_SURROGATE = /\p{Surrogate}/u
+
+function wellFormed(value: string): boolean {
+  return !LONE_SURROGATE.test(value)
+}
+
 function text(value: unknown, path: string, min: number, max: number): string {
-  if (typeof value !== 'string' || chars(value) < min || chars(value) > max) {
+  if (typeof value !== 'string' || !wellFormed(value) || chars(value) < min || chars(value) > max) {
     throw new Refused(path, min > 0 ? `must be text of ${min}–${max} characters` : `must be text of at most ${max} characters`)
   }
   return value
@@ -149,17 +159,18 @@ function readOneSeries(value: unknown, path: string): Series {
   only(value, ['name', 'x', 'y'], path, 'a series')
   const name = text(value.name, `${path}.name`, 1, MAX_SERIES_NAME_CHARS)
   const y = value.y
-  if (!Array.isArray(y) || !y.every((v) => v === null || finite(v))) {
-    throw new Refused(`${path}.y`, 'must be a list of numbers and nulls')
-  }
+  if (!Array.isArray(y)) throw new Refused(`${path}.y`, 'must be a list of numbers and nulls')
+  // Length first, so an oversized list isn't walked.
   if (y.length > MAX_POINTS_PER_SERIES) {
     throw new Refused(`${path}.y`, `must hold at most ${MAX_POINTS_PER_SERIES.toLocaleString()} points`)
   }
+  if (!y.every((v) => v === null || finite(v))) throw new Refused(`${path}.y`, 'must be a list of numbers and nulls')
   const series: Series = { name, y: y as (number | null)[] }
   const x = optional(value, 'x')
   if (x === undefined) return series
   if (!Array.isArray(x) || x.length !== y.length) throw new Refused(`${path}.x`, 'must be a list with one value per y')
-  const categories = (v: unknown) => typeof v === 'string' && chars(v) >= 1 && chars(v) <= MAX_CATEGORY_CHARS
+  const categories = (v: unknown) =>
+    typeof v === 'string' && wellFormed(v) && chars(v) >= 1 && chars(v) <= MAX_CATEGORY_CHARS
   if (!x.every(finite) && !x.every(categories)) {
     throw new Refused(`${path}.x`, `must be all numbers or all categories (text of 1–${MAX_CATEGORY_CHARS} characters)`)
   }

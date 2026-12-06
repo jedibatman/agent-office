@@ -41,6 +41,18 @@ describe('chart scales', () => {
     // Reversed or unusable input never throws.
     expect(niceTicks(10, 0, 5).ticks[0]).toBeLessThanOrEqual(0)
     expect(niceTicks(Number.NaN, Infinity, 0).ticks.length).toBeGreaterThanOrEqual(2)
+    // Tiny and huge ranges still give covering, finite ticks.
+    for (const [lo, hi] of [
+      [1e-22, 1e-22],
+      [0, 1e-25],
+      [-1.7e308, 1.7e308],
+    ] as const) {
+      const { ticks } = niceTicks(lo, hi, 5)
+      expect(ticks.length).toBeGreaterThanOrEqual(2)
+      expect(ticks.every(Number.isFinite)).toBe(true)
+      expect(ticks[0]).toBeLessThanOrEqual(lo)
+      expect(ticks[ticks.length - 1]).toBeGreaterThanOrEqual(hi)
+    }
   })
 
   it('log_ticks_add_twos_and_fives_under_three_decades', () => {
@@ -50,6 +62,14 @@ describe('chart scales', () => {
     // One value, or values that can't sit on a log axis, still give a decade.
     expect(logTicks(10, 10)).toEqual([10, 20, 50, 100])
     expect(logTicks(-1, 0)).toEqual([1, 2, 5, 10])
+    // Past 10 decades, ticks skip decades so there are at most about 11.
+    const wide = logTicks(1e-300, 1e300)
+    expect(wide.length).toBeLessThanOrEqual(12)
+    expect(wide[0]).toBe(1e-300)
+    expect(wide[wide.length - 1]).toBeGreaterThanOrEqual(1e300)
+    expect(logTicks(1, 1e10)).toHaveLength(11)
+    const thirteen = logTicks(1, 1e13)
+    expect(thirteen).toEqual([1, 1e2, 1e4, 1e6, 1e8, 1e10, 1e12, 1e14])
   })
 
   it('scales_map_domain_to_range', () => {
@@ -71,21 +91,25 @@ describe('chart scales', () => {
   })
 
   it('format_tick_uses_step_decimals_and_compact', () => {
-    expect(formatTick(0.25, 0.25)).toBe('0.25')
-    expect(formatTick(0.5, 0.25)).toBe('0.50')
-    expect(formatTick(1, 0.5)).toBe('1.0')
-    expect(formatTick(12000, 2000)).toBe('12K')
-    expect(formatTick(12500, 500)).toBe('12.5K')
-    expect(formatTick(2_500_000, 500_000)).toBe('2.5M')
-    expect(formatTick(-12000, 2000)).toBe('-12K')
+    // The product uses the browser's locale; a locale can be named.
+    expect(formatTick(1234.5, 0.5, 'de-DE')).toBe('1.234,5')
+    expect(formatTick(0.25, 0.25, 'en-US')).toBe('0.25')
+    expect(formatTick(0.5, 0.25, 'en-US')).toBe('0.50')
+    expect(formatTick(1, 0.5, 'en-US')).toBe('1.0')
+    expect(formatTick(12000, 2000, 'en-US')).toBe('12K')
+    expect(formatTick(12500, 500, 'en-US')).toBe('12.5K')
+    // Every compact label on an axis keeps the step's decimals.
+    expect(formatTick(10000, 500, 'en-US')).toBe('10.0K')
+    expect(formatTick(2_500_000, 500_000, 'en-US')).toBe('2.5M')
+    expect(formatTick(-12000, 2000, 'en-US')).toBe('-12K')
     // Below 10,000, plain with grouping.
-    expect(formatTick(5000, 1000)).toBe('5,000')
-    expect(formatTick(0, 0.1)).toBe('0.0')
+    expect(formatTick(5000, 1000, 'en-US')).toBe('5,000')
+    expect(formatTick(0, 0.1, 'en-US')).toBe('0.0')
     // Dust below the step's decimals never shows as -0.
-    expect(formatTick(-1e-17, 0.1)).toBe('0.0')
-    expect(formatTick(-0, 1)).toBe('0')
+    expect(formatTick(-1e-17, 0.1, 'en-US')).toBe('0.0')
+    expect(formatTick(-0, 1, 'en-US')).toBe('0')
     // Log ticks pass their own value as the step.
-    expect(formatTick(0.01, 0.01)).toBe('0.01')
-    expect(formatTick(1000, 1000)).toBe('1,000')
+    expect(formatTick(0.01, 0.01, 'en-US')).toBe('0.01')
+    expect(formatTick(1000, 1000, 'en-US')).toBe('1,000')
   })
 })

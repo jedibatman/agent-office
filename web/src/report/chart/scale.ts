@@ -25,7 +25,7 @@ function decimalsOf(step: number): number {
   if (!Number.isFinite(step) || step === 0) return 0
   const [mantissa = '', exponent = '0'] = Math.abs(step).toExponential().split('e')
   const fraction = mantissa.split('.')[1]?.length ?? 0
-  return Math.min(20, Math.max(0, fraction - Number(exponent)))
+  return Math.min(100, Math.max(0, fraction - Number(exponent)))
 }
 
 /** `n` rounded to `decimals` places, without floating-point dust or -0. */
@@ -51,13 +51,16 @@ export function niceTicks(lo: number, hi: number, count: number): Ticks {
   let bestMiss = Infinity
   for (const lead of [1, 2, 5, 10]) {
     const step = tidy(lead * power, decimalsOf(power))
+    // Past what a double or `toFixed` can step through: fall back below.
+    if (!(step > 0) || !Number.isFinite(step)) continue
     const first = Math.floor(lo / step)
     const last = Math.ceil(hi / step)
     const miss = Math.abs(last - first + 1 - target)
     // On a tie the smaller step (more ticks) wins: it was tried first.
     if (miss < bestMiss) [best, bestMiss] = [{ step, first, last }, miss]
   }
-  const { step, first, last } = best!
+  if (!best) return { ticks: [lo, hi], step: hi - lo }
+  const { step, first, last } = best
   const decimals = decimalsOf(step)
   const ticks: number[] = []
   for (let i = first; i <= last; i++) ticks.push(tidy(i * step, decimals))
@@ -67,8 +70,8 @@ export function niceTicks(lo: number, hi: number, count: number): Ticks {
 /**
  * Log ticks covering `lo..hi`: each power of ten from the one at or below
  * `lo` to the one at or above `hi`, with 2 and 5 between them when that spans
- * fewer than 3 decades. Values at or below zero, or a single power, give one
- * decade.
+ * fewer than 3 decades, and skipping decades past 10 so there are at most
+ * about 11. Values at or below zero, or a single power, give one decade.
  */
 export function logTicks(lo: number, hi: number): number[] {
   if (!(lo > 0) || !Number.isFinite(lo)) lo = hi > 0 && Number.isFinite(hi) ? hi : 1
@@ -77,30 +80,36 @@ export function logTicks(lo: number, hi: number): number[] {
   const from = Math.floor(Math.log10(lo))
   let to = Math.ceil(Math.log10(hi))
   if (to === from) to = from + 1
-  const leads = to - from < 3 ? [1, 2, 5] : [1]
+  const decades = to - from
+  const leads = decades < 3 ? [1, 2, 5] : [1]
+  const every = Math.ceil(decades / 10)
   const ticks: number[] = []
-  for (let e = from; e < to; e++) for (const lead of leads) ticks.push(Number(`${lead}e${e}`))
-  ticks.push(Number(`1e${to}`))
+  let e = from
+  for (; e < to; e += every) for (const lead of leads) ticks.push(Number(`${lead}e${e}`))
+  ticks.push(Number(`1e${e}`))
   return ticks
 }
 
 /**
  * A tick label: as many decimals as the step needs, and compact (12K) from
- * 10,000. Log ticks pass their own value as the step.
+ * 10,000. Log ticks pass their own value as the step. `locale` defaults to
+ * the browser's.
  */
-export function formatTick(value: number, step: number): string {
+export function formatTick(value: number, step: number, locale?: string): string {
   const decimals = decimalsOf(step)
   const v = tidy(value, decimals)
   if (Math.abs(v) >= 10_000) {
     // Compact units are thousands; the decimals are what the step needs in those units.
     const unit = 10 ** (3 * Math.floor(Math.log10(Math.abs(v)) / 3))
-    const compact = new Intl.NumberFormat(undefined, {
+    const digits = decimalsOf(step / unit)
+    const compact = new Intl.NumberFormat(locale, {
       notation: 'compact',
-      maximumFractionDigits: decimalsOf(step / unit),
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
     })
     return compact.format(v)
   }
-  return new Intl.NumberFormat(undefined, {
+  return new Intl.NumberFormat(locale, {
     minimumFractionDigits: decimals,
     maximumFractionDigits: decimals,
   }).format(v)
