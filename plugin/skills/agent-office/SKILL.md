@@ -27,7 +27,7 @@ JSON
 - It prints `{"id", "version", "took_over_from", "url"}`. Remember the version: it is the page's current version until you publish again. Give the owner the `url` every time (see Rounds, Links and Replies).
 - Every type takes the optional fields `summary` (light Markdown), `item` (`{"name", "url"}`), `expires` (`YYYY-MM-DD`) and `submitLabel`. Links must be `http`, `https` or `mailto`. Unknown fields are refused.
 
-A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}` (`other`, a free-text choice, defaults to on). An option is `{"id", "name", "summary"?, "pros"?: [], "cons"?: [], "cost"?, "recommended"?}`. Ids name the same item from round to round (see Rounds): reuse one only for the same thing, and give a changed question a new id. Option ids count inside their question; plan sections have no id and match by position.
+A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}` (`other`, a free-text choice, defaults to on). An option is `{"id", "name", "summary"?, "pros"?: [], "cons"?: [], "cost"?, "recommended"?}`. Ids name the same item from round to round (see Rounds): reuse one only for the same thing, and give a question whose meaning changed a new id. Option ids count inside their question; plan sections have no id and match by position.
 
 | Type | Use it to | Publish with | Version data |
 |---|---|---|---|
