@@ -1,10 +1,11 @@
-//! `agent-office service run | install | uninstall | status`.
+//! `agent-office service run | install | uninstall | status | check`.
 //!
 //! `run` runs the service in the foreground. The others print one JSON line
 //! on stdout and exit 0. Any failure prints `{code, detail}` on stderr and
 //! exits 1.
 
-use std::path::Path;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -32,6 +33,13 @@ pub enum ServiceCommand {
     Uninstall,
     /// Show whether the service is running.
     Status,
+    /// Check a home's database (migrate, integrity, foreign keys) without
+    /// starting the service; refused while a service holds the home.
+    Check {
+        /// The home folder to check; created if missing.
+        #[arg(long)]
+        home: PathBuf,
+    },
 }
 
 /// Whether the service is alive, and if so whether it answers.
@@ -63,6 +71,7 @@ pub fn run(command: ServiceCommand) -> ExitCode {
         ServiceCommand::Install => install(),
         ServiceCommand::Uninstall => uninstall(),
         ServiceCommand::Status => status_command(),
+        ServiceCommand::Check { home } => check(&home),
     };
     match result {
         Ok(line) => match super::emit(&line) {
@@ -128,6 +137,50 @@ fn status_command() -> Result<serde_json::Value, Error> {
         .build()?;
     let status = runtime.block_on(status(&home, ping_timeout()))?;
     Ok(serde_json::to_value(&status).map_err(std::io::Error::other)?)
+}
+
+/// `service check`: opens or creates the database in `home`, applies its
+/// migrations and runs SQLite's integrity and foreign key checks.
+///
+/// The service lock is taken first and kept until the end, so a live
+/// service's database is never opened (`already_running`) and none can
+/// start meanwhile.
+fn check(home: &Path) -> Result<serde_json::Value, Error> {
+    if !home.is_absolute() {
+        return Err(Error::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("--home must be an absolute path, not {}", home.display()),
+        )));
+    }
+    if !home.exists() {
+        std::fs::create_dir_all(home)?;
+        std::fs::set_permissions(home, std::fs::Permissions::from_mode(0o700))?;
+    }
+    let _lock = lock::acquire(&paths::lock_path(home))?;
+    let conn = ao_core::open(&paths::db_path(home))?;
+    let schema: u32 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    let problems: Vec<String> = {
+        let mut stmt = conn.prepare("PRAGMA integrity_check")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    if problems != ["ok"] {
+        return Err(Error::Io(std::io::Error::other(format!(
+            "integrity check failed: {}",
+            problems.join("; ")
+        ))));
+    }
+    let violations: i64 =
+        conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+            r.get(0)
+        })?;
+    if violations > 0 {
+        return Err(Error::Io(std::io::Error::other(format!(
+            "foreign key check failed: {violations} violation(s)"
+        ))));
+    }
+    conn.close().map_err(|(_, e)| e)?;
+    Ok(json!({"version": crate::version::VERSION, "schema": schema, "integrity": "ok"}))
 }
 
 /// `AGENT_OFFICE_PING_TIMEOUT_MS` (a timing override intended for tests, read in

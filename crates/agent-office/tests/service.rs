@@ -1562,3 +1562,89 @@ fn status_reports_running_version() {
     assert_eq!(reply["version"], agent_office::version::VERSION);
     assert_eq!(svc.get("/ping").body["version"], reply["version"]);
 }
+
+/// `agent-office service check --home <home>`: exit code, stdout, stderr.
+fn service_check(home: &std::path::Path) -> (Option<i32>, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_agent-office"))
+        .args(["service", "check", "--home"])
+        .arg(home)
+        .env_remove("AGENT_OFFICE_HOME")
+        .output()
+        .unwrap();
+    (
+        out.status.code(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+// ---- service check ----
+
+#[test]
+fn service_check_migrates_empty_home() {
+    let tmp = short_tmp();
+    let home = tmp.path().join("h");
+    let (code, stdout, stderr) = service_check(&home);
+    assert_eq!(code, Some(0), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(
+        reply,
+        json!({
+            "version": agent_office::version::VERSION,
+            "schema": ao_core::db::SCHEMA_VERSION,
+            "integrity": "ok",
+        })
+    );
+    assert!(paths::db_path(&home).is_file());
+}
+
+#[test]
+fn service_check_refuses_locked_home() {
+    let tmp = short_tmp();
+    let home = tmp.path().join("h");
+    fs::create_dir_all(&home).unwrap();
+    drop(ao_core::open(&paths::db_path(&home)).unwrap());
+    let before = fs::read(paths::db_path(&home)).unwrap();
+    let listing = |dir: &std::path::Path| {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    let _held = agent_office::service::lock::acquire(&paths::lock_path(&home)).unwrap();
+    let names = listing(&home);
+
+    let (code, stdout, stderr) = service_check(&home);
+    assert_eq!(code, Some(1), "{stdout}");
+    let reply: Value = serde_json::from_str(stderr.trim()).unwrap();
+    assert_eq!(reply["code"], "already_running");
+    assert_eq!(fs::read(paths::db_path(&home)).unwrap(), before);
+    assert_eq!(listing(&home), names);
+}
+
+#[test]
+fn service_check_refuses_newer_schema() {
+    let tmp = short_tmp();
+    let home = tmp.path().join("h");
+    fs::create_dir_all(&home).unwrap();
+    drop(ao_core::open(&paths::db_path(&home)).unwrap());
+    let conn = rusqlite::Connection::open(paths::db_path(&home)).unwrap();
+    conn.pragma_update(None, "user_version", ao_core::db::SCHEMA_VERSION + 1)
+        .unwrap();
+    drop(conn);
+
+    let (code, stdout, stderr) = service_check(&home);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(stdout.is_empty(), "{stdout}");
+    let reply: Value = serde_json::from_str(stderr.trim()).unwrap();
+    assert!(reply["code"].is_string(), "{stderr}");
+    assert!(
+        reply["detail"]
+            .as_str()
+            .unwrap()
+            .contains("newer than this build"),
+        "{stderr}"
+    );
+}
