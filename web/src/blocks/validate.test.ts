@@ -63,6 +63,10 @@ describe('block checks', () => {
     // The step tolerance: 0.1 + 0.2 is on a 0.1 step.
     expect(checkValue(input({ type: 'number', step: 0.1 }), 0.1 + 0.2)).toBeUndefined()
     expect(checkValue(input({ type: 'number', step: 0.5 }), 0.75)).toBe('Use steps of 0.5 from 0.')
+    // Steps count from min.
+    const fromMin = input({ type: 'number', min: 1, step: 2 })
+    expect(checkValue(fromMin, 3)).toBeUndefined()
+    expect(checkValue(fromMin, 2)).toBe('Use steps of 2 from 1.')
     // Within ±1e15.
     expect(checkValue(input({ type: 'number' }), 1e15)).toBeUndefined()
     expect(checkValue(input({ type: 'number' }), 2e15)).toBe('That number is too large.')

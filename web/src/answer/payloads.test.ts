@@ -247,6 +247,13 @@ describe('answer payloads', () => {
       payload: { values: { keep: 'a', more: false, budget: 5 } },
     })
 
+    // Other text staged on a choice that offers no Other is ignored: the option is sent, no `other`.
+    const noOther = blocksData({ blocks: [{ type: 'choice', id: 'k', label: 'K', options: opts }] })
+    expect(buildAnswer('blocks', noOther, { ...fresh(noOther, 1), inputs: { 'i:k': 'a' }, other: { 'i:k': 'x' } })).toEqual({
+      ok: true,
+      payload: { values: { k: 'a' } },
+    })
+
     // A problem names the first input by its label, and nothing is built.
     expect(buildAnswer('blocks', BLOCKS, with_({}))).toEqual({ ok: false, problem: '“Keep”: Pick one, or say what you want.' })
     expect(buildAnswer('blocks', BLOCKS, with_({ 'i:keep': 'a', 'i:more': true, 'i:epochs': 60 }))).toEqual({
