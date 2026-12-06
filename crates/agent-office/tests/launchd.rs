@@ -1121,3 +1121,43 @@ fn install_from_release_layout() {
     );
     assert_eq!(lc.bootstraps(), 1, "the service started");
 }
+
+#[test]
+fn install_warns_when_plugin_write_fails() {
+    let s = Setup::new();
+    s.install(&mut FakeLaunchctl::default());
+    let plugin = s.targets.home.join("claude-plugin");
+    let earlier = tree(&plugin);
+    fs::write(s.tmp.path().join("claude.log"), b"").unwrap();
+
+    // A work folder this process would use, in a folder that can't be
+    // emptied: the write can't clear the way.
+    let work = s
+        .targets
+        .home
+        .join(format!("claude-plugin.tmp-{}", std::process::id()));
+    fs::create_dir_all(work.join("sub")).unwrap();
+    fs::write(work.join("sub/x"), b"x").unwrap();
+    fs::set_permissions(work.join("sub"), fs::Permissions::from_mode(0o500)).unwrap();
+
+    let mut lc = FakeLaunchctl::default();
+    let report = launchd::install(&s.targets, &s.source, Some(&s.path_var()), &mut lc).unwrap();
+    fs::set_permissions(work.join("sub"), fs::Permissions::from_mode(0o700)).unwrap();
+
+    assert_eq!(lc.bootstraps(), 1, "install went on");
+    let text = report.warnings.join("\n");
+    assert!(text.contains("plugin could not be written"), "{text}");
+    assert_eq!(tree(&plugin), earlier, "the earlier copy was kept");
+    assert!(s.claude_calls().is_empty(), "refresh was skipped");
+}
+
+#[test]
+fn uninstall_sweeps_plugin_work_folders() {
+    let s = Setup::new();
+    s.install(&mut FakeLaunchctl::default());
+    let work = s.targets.home.join("claude-plugin.tmp-4242");
+    fs::create_dir_all(work.join("sub")).unwrap();
+    let report = launchd::uninstall(&s.targets, &mut FakeLaunchctl::default()).unwrap();
+    assert!(report.removed.contains(&work), "{:?}", report.removed);
+    assert!(!work.exists());
+}

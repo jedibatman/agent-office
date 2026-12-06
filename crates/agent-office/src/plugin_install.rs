@@ -11,6 +11,7 @@ use std::fs;
 use std::io;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -38,12 +39,43 @@ const MANIFEST: &str = ".claude-plugin/plugin.json";
 pub fn write(home: &Path) -> io::Result<()> {
     let dest = home.join(FOLDER);
     let temp = home.join(format!("{FOLDER}.tmp-{}", std::process::id()));
-    remove_any(&temp)?;
+    // Copies an earlier, cut-short write left behind.
+    remove_temps(home)?;
     let built = build(&temp).and_then(|()| swap_in(&temp, &dest));
     if built.is_err() {
         let _ = remove_any(&temp);
     }
     built
+}
+
+/// Whether `name` is one of the names `write` gives its work folder:
+/// `claude-plugin.tmp-<pid>`.
+pub fn is_temp(name: &str) -> bool {
+    name.strip_prefix(FOLDER)
+        .and_then(|rest| rest.strip_prefix(".tmp-"))
+        .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Removes every work folder `write` left in `home`; returns what it
+/// removed, sorted. A missing `home` has none.
+pub fn remove_temps(home: &Path) -> io::Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(home) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut found = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if is_temp(&entry.file_name().to_string_lossy()) {
+            found.push(entry.path());
+        }
+    }
+    found.sort();
+    for path in &found {
+        remove_any(path)?;
+    }
+    Ok(found)
 }
 
 /// Builds the marketplace folder at `root`, which must not exist.
@@ -136,7 +168,8 @@ fn swap_in(temp: &Path, dest: &Path) -> io::Result<()> {
         Ok(_) => {
             swap(temp, dest)?;
             // The new copy is in place; a leftover old one is not worth
-            // failing the install over, and the next write removes it.
+            // failing the install over; the next write or an uninstall
+            // sweeps it.
             let _ = remove_any(temp);
             Ok(())
         }
@@ -186,7 +219,10 @@ impl SystemClaude {
     /// The first executable file named `claude` in `path_var`'s folders.
     pub fn find(path_var: Option<&OsStr>) -> Option<Self> {
         use std::os::unix::fs::PermissionsExt;
+        // Empty and relative entries mean the current folder: skipped, so
+        // a `claude` in whatever folder install runs from is never run.
         std::env::split_paths(path_var?)
+            .filter(|dir| dir.is_absolute())
             .map(|dir| dir.join("claude"))
             .find(|p| {
                 fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
@@ -205,6 +241,9 @@ impl ClaudeRunner for SystemClaude {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
+            // Its own process group, so a timeout can stop whatever it
+            // started too.
+            .process_group(0)
             .spawn()
             .map_err(|e| format!("it could not start: {e}"))?;
         let started = Instant::now();
@@ -213,6 +252,11 @@ impl ClaudeRunner for SystemClaude {
                 Ok(Some(status)) if status.success() => return Ok(()),
                 Ok(Some(status)) => return Err(format!("it exited with {status}")),
                 Ok(None) if started.elapsed() >= self.limit => {
+                    // SAFETY: kill(2) with a pid we spawned and have not
+                    // yet waited on, so it can't belong to anyone else.
+                    unsafe {
+                        libc::killpg(child.id() as libc::pid_t, libc::SIGKILL);
+                    }
                     let _ = child.kill();
                     let _ = child.wait();
                     return Err(format!("it timed out after {} s", self.limit.as_secs()));
@@ -284,6 +328,13 @@ mod tests {
             let rel = file.strip_prefix(&source).unwrap();
             let written = root.join("plugin").join(rel);
             if rel == Path::new(".claude-plugin/plugin.json") {
+                // The source's manifest with only `version` replaced.
+                let mut expected: serde_json::Value =
+                    serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+                expected["version"] = crate::version::VERSION.into();
+                let got: serde_json::Value =
+                    serde_json::from_slice(&fs::read(&written).unwrap()).unwrap();
+                assert_eq!(got, expected);
                 continue;
             }
             assert_eq!(
@@ -314,6 +365,52 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(&root), 0o700);
+        fn walk(dir: &Path, mode: &dyn Fn(&Path) -> u32) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    assert_eq!(mode(&path), 0o700, "{path:?}");
+                    walk(&path, mode);
+                } else {
+                    assert_eq!(mode(&path), 0o600, "{path:?}");
+                }
+            }
+        }
+        walk(&root, &mode);
+    }
+
+    #[test]
+    fn temp_names_match_only_our_pattern() {
+        assert!(is_temp("claude-plugin.tmp-123"));
+        assert!(!is_temp("claude-plugin.tmp-"));
+        assert!(!is_temp("claude-plugin.tmp-12a"));
+        assert!(!is_temp("claude-plugin"));
+        assert!(!is_temp("claude-plugin.tmp-1.keep"));
+        assert!(!is_temp(".claude-plugin.tmp-1"));
+    }
+
+    #[test]
+    fn write_sweeps_work_folders_an_earlier_write_left() {
+        let home = tempfile::tempdir().unwrap();
+        fs::create_dir_all(home.path().join("claude-plugin.tmp-99999/x")).unwrap();
+        fs::write(home.path().join("claude-plugin.tmp-1"), b"x").unwrap();
+        fs::create_dir(home.path().join("claude-plugin.tmp-1x")).unwrap();
+        write(home.path()).unwrap();
+        let mut left: Vec<_> = fs::read_dir(home.path())
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        left.sort();
+        assert_eq!(left, ["claude-plugin", "claude-plugin.tmp-1x"]);
+    }
+
+    #[test]
+    fn find_skips_empty_and_relative_path_entries() {
+        // The test runs from the crate folder, which has no `claude`; a
+        // relative entry naming a folder that does have one still isn't
+        // searched, and empty entries aren't read as the current folder.
+        let path = std::ffi::OsString::from(":.:bin:../../plugin");
+        assert!(SystemClaude::find(Some(&path)).is_none());
     }
 
     #[test]

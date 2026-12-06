@@ -548,6 +548,10 @@ pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Uninstall
         fs::remove_dir_all(&copy)?;
         report.removed.push(copy);
     }
+    // Work folders a cut-short plugin write left.
+    report
+        .removed
+        .extend(plugin_install::remove_temps(&t.home)?);
     Ok(report)
 }
 
