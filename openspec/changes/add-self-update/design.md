@@ -54,7 +54,7 @@ A NULL channel means "not picked yet" and reads as `prerelease` when the running
 2. **Verify:** the checksum matches; the `tar -tvzf` listing holds only regular files and directories, every path relative and under `agent-office-<version>/`, none containing `..`; extract with `tar -xzf`; `codesign --verify --strict -R=<signing::AGENT_OFFICE_REQ>` on the binary and `-R=<signing::NOTIFIER_REQ>` on the notifier; the new binary's `--version` prints the expected version. A failure here holds that version back in memory until the next timed check, so automatic mode doesn't download it again every 5 minutes; it isn't set aside for good.
 3. **Preflight:** remove `<home>/updates/<version>/check/` if present, `VACUUM INTO <home>/updates/<version>/check/agent-office.sqlite` from the live database, then `<new> service check --home <that folder>`. A failure adds the version to `skipped`, records `last_install`, and stops; an automatic install never tries it again (`agent-office update --to <version>` can).
 4. **Record backup:** remove any file of the same name, then `VACUUM INTO <home>/backups/agent-office-pre-<version>.sqlite`; keep the newest 3. A record only; nothing restores it.
-5. **Gate and hold:** set the runner's hold on new runs (today's `shutting_down` flag, given a way to clear it), then check the gate (D5) under it. If the gate fails, clear the hold and stop (`run_open`, or for an automatic install, look again later). From here no unattended run can start.
+5. **Gate and hold:** set a new runner flag, `hold_new_runs`, separate from `shutting_down` (which ends the candidate loop for good, leaves finishing runs open and changes how processes are signalled). `try_start` checks it where it already checks `shutting_down` and returns a hold-back with a recheck; clearing it wakes the candidate loop. Then check the gate (D5) while holding the runs map lock and each slot's lock, as `shutdown()` does, so a run `try_start` has slotted but not yet recorded counts as open. If the gate fails, clear the hold and stop (`run_open`, or for an automatic install, look again later). From here no unattended run can start.
 6. **Swap:** copy the new binary to `<home>/bin/agent-office.new`, then rename it over `<home>/bin/agent-office` (the running process keeps its open copy); swap the notifier with `launchd::install_notifier` and register it again; `plugin_install::write` and `refresh` (warnings only). If a step fails part-way, record `swap_failed` in `last_install`, clear the hold and keep running; the next start runs whatever is on disk (fail forward).
 7. **Restart:** write `<home>/update-state.json` `{from, to, started_ms}`, send `UpdateChanged` with `installing`, and leave through the service's normal shutdown path (the one a signal takes) with exit code 75; launchd's KeepAlive starts the new binary within its 10 s throttle. This path can't re-bootstrap its own job, so it never rewrites the plist (D7).
 8. **After restart:** the new service reads `update-state.json`; if its `VERSION` is `to`, it records success in `last_install` (and, for an automatic install, posts the D8 notification); otherwise it records `not_applied`. Then it deletes the file. `updates/` keeps the newest 2 version folders.
@@ -66,7 +66,7 @@ A crash-looping new build is not rolled back. Recovery is installing a newer rel
 The gate (checked under the hold, D4 step 5):
 
 - **Automatic install:** mode is `auto`; a version is available and not held back; the running build isn't a dev build; no unattended run is open; and no answer has been made in the last 10 minutes. Otherwise it looks again every 5 minutes.
-- **Install Now and `agent-office update`:** only no unattended run open (`run_open` otherwise), since the owner asked (planner's call).
+- **Install Now and `agent-office update`:** only no unattended run open (`run_open` otherwise), since someone asked (planner's call; `agent-office update` can be run by an agent too, plan question Q6).
 
 Open `wait` connections are fine: they reconnect within 30 s, and answers are kept in the database.
 
@@ -90,7 +90,11 @@ Through the existing notifier, clicking opens Settings at Updates:
 
 ### D9. CLI
 
-`agent-office update [--check] [--channel stable|prerelease] [--to <version>]`. With the service running, the CLI sends the request over the agent socket (new agent API routes `POST /update/check`, `POST /update/settings` and `POST /update/install`) and, after an install starts, waits up to 60 s for `/ping` to answer with the new version. With it stopped, the CLI does the work itself (D4). `--check` runs a check and prints `{version, latest, available}`; with no flag it installs the available release; `--to <version>` installs that release even when a failed preflight put it in `skipped`, but never one at or below the installed version (the `/ping` version, or `<home>/bin/agent-office --version` when the service is stopped; not the CLI's own build). Prints one JSON line with the outcome; refusals use the usual `{code, detail}` and exit 3.
+`agent-office update [--check] [--channel stable|prerelease] [--to <version>]`. With the service running, the CLI sends the request over the agent socket (new agent API routes):
+
+- `POST /update/check` runs a check and answers `{version, latest, available}`.
+- `POST /update/settings` takes only `{channel}`; agents can't change the mode, which only the browser sets.
+- `POST /update/install` `{to?}` runs D4 steps 1–5 before it answers, so verify and preflight failures reach the CLI: a refusal or failure as `{code, detail}`, or `{restarting: <to>}`. The CLI allows it 300 s. Only after `restarting` does the CLI wait up to 60 s (`AGENT_OFFICE_TEST_UPDATE_WAIT_MS` under the test hooks) for `/ping` to answer with the new version, then print the outcome. With it stopped, the CLI does the work itself (D4). `--check` runs a check and prints `{version, latest, available}`; with no flag it installs the available release; `--to <version>` installs that release even when a failed preflight put it in `skipped`, but never one at or below the installed version (the `/ping` version, or `<home>/bin/agent-office --version` when the service is stopped; not the CLI's own build). Prints one JSON line with the outcome; refusals use the usual `{code, detail}` and exit 3.
 
 ## Planner's Calls
 
@@ -98,6 +102,7 @@ Decisions this design makes that the owner didn't state; the plan page asks abou
 
 - Q4: automatic installs run at any quiet moment (no open run, no answer for 10 minutes), not only overnight (D5).
 - Q5: turning on Install Automatically needs no native macOS confirmation, unlike unattended reopen (D6).
+- Q6: an agent can start an install with `agent-office update` (signed releases only, same guards); agents can't change the mode (D9).
 - Install Now and `agent-office update` skip the 10-minute answer window, since the owner asked (D5).
 - Timings: first check 2 minutes after start, then every 6 hours; re-look every 5 minutes (D3, D5).
 - Kept as a record: the newest 3 database copies and 2 downloaded versions (D4).
@@ -115,9 +120,9 @@ Decisions this design makes that the owner didn't state; the plan page asks abou
 | Group | Consumes | Produces |
 |---|---|---|
 | 1 Store | migrations | `ao_core::updates`, `Event::UpdateChanged` |
-| 2 Check | `VERSION`, store, `gh` runner trait | `update::check`, `update::choose`, checker task, agent route `POST /update/check` |
+| 2 Check | `VERSION`, store, `gh` runner trait | `update::check`, `update::choose`, checker task |
 | 3 Verify and preflight | `signing`, `service check` | `update::install::{download, verify, preflight, backup}` |
-| 4 Swap and restart | `plugin_install::{write, refresh}`, `launchd::install_notifier`, the runner's hold | `update::install::run`, post-restart record, plist `PATH`, `plistOutdated`, agent routes `POST /update/install` and `/update/settings` |
+| 4 Swap and restart | `plugin_install::{write, refresh}`, `launchd::install_notifier`, the runner's hold | `update::install::run`, post-restart record, plist `PATH`, `plistOutdated`, `hold_new_runs`, agent routes `POST /update/check`, `/update/settings` and `/update/install` |
 | 5 CLI | 2–4 | `agent-office update` |
 | 6 Browser API | 1–4 | `/api/updates*`, `update_changed` |
 | 7 UI | 6 | Settings › Updates, header notice |
@@ -147,3 +152,4 @@ Decisions this design makes that the owner didn't state; the plan page asks abou
 | Round | Reviewer | Material findings | Changes |
 |---|---|---|---|
 | 1 | Fresh plan reviewer (general-purpose subagent) | 7 material, 10 minor across both changes: race between the run gate and the restart; GitVersion repeating versions under its own prerelease tags; docs filter skipping plugin-only merges; CI keychain steps unproven before merge; retries of one version failing; CLI tests not writable as written; planner's calls not marked | All applied: runner hold under the gate, service runs every install (CLI delegates), re-run vs repeated-version guard, paths re-include for plugin/, keychain steps and a local signing proof in 0.4, clean retries, test-hook stand-ins, Planner's Calls sections; minors applied |
+| 2 | Same reviewer, confirmation pass | 2 material (reusing the shutdown flag as the run hold; the agent install route undefined and the CLI wait too short), 5 minor | Separate `hold_new_runs` flag and a locked gate; `/update/install` runs steps 1–5 before answering, CLI 300 s then 60 s; tag re-run compares the tag's commit; agents limited to channel, Q6 added; keychain list saved and restored; test wait override |

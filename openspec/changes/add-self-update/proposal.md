@@ -25,7 +25,7 @@
 
 ## Impact
 
-- **Rust:** new `crates/ao-core/src/updates.rs` and migration `0006_updates.sql`; new `crates/agent-office/src/update/` (check, choose, install); `service/mod.rs` (the checker task and the post-restart record), `service/browser_api.rs` (update routes), `service/notify.rs`, `service/runner.rs` (a hold on new runs that can be cleared), `service/agent_api.rs` (update routes for the CLI), `launchd.rs` (the plist carries the install's `PATH`), `cli/update.rs` (`update`).
+- **Rust:** new `crates/ao-core/src/updates.rs` and migration `0006_updates.sql`; new `crates/agent-office/src/update/` (check, choose, install); `service/mod.rs` (the checker task and the post-restart record), `service/browser_api.rs` (update routes), `service/notify.rs`, `service/runner.rs` (a new `hold_new_runs` flag, apart from shutdown), `service/agent_api.rs` (update routes for the CLI), `launchd.rs` (the plist carries the install's `PATH`), `cli/update.rs` (`update`).
 - **Web:** `web/src/views/Settings.vue`, a header notice component, `api.ts`, `events.ts`, `types.ts`.
 - **Docs:** README (Updates), roadmap (M6).
 - **Outside the repo (owner's yes):** reinstall the service once so its plist carries `PATH`; the owner picks Prerelease and, when ready, Install Automatically.

@@ -66,6 +66,10 @@ After the checks pass, the installer SHALL keep a copy of the database as a reco
 - **WHEN** `agent-office update` installs an available release while the service isn't running
 - **THEN** it runs the release's own `service install`, prints the new version, and a record copy of the database exists
 
+#### Scenario: Service-side failure reaches the CLI (`update_cli_reports_service_verify_failure`)
+- **WHEN** `agent-office update` asks the running service and the download fails its signature check
+- **THEN** the CLI prints `signature_mismatch` and exits 3, and nothing is replaced
+
 #### Scenario: CLI asks the running service (`update_cli_delegates_to_running_service`)
 - **WHEN** `agent-office update` runs while the service is running
 - **THEN** the service runs the install and exits with code 75, and the CLI waits for `/ping` to answer with the new version
@@ -94,7 +98,7 @@ In `auto` mode the service SHALL install an available release only when the runn
 - **THEN** it notifies but never installs on its own
 
 ### Requirement: Update Command
-`agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest` and `available`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, and SHALL refuse any version at or below the installed one.
+`agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest` and `available`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, and SHALL refuse any version at or below the installed one. The CLI SHALL NOT change the update mode, which only the browser sets.
 
 #### Scenario: Check only (`update_check_prints_without_installing`)
 - **WHEN** `agent-office update --check` runs with a newer release out
