@@ -36,6 +36,7 @@ semver = "1.0.28"
 assert_cmd = "2.2.2"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 semver = "1.0.28"
+sha1 = "0.11.0"
 sha2 = "0.11.3"
 tempfile = "3.27.0"
 tower = { version = "0.5.3", default-features = false, features = ["util"] }

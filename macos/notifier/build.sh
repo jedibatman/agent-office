@@ -1,8 +1,10 @@
 #!/bin/sh
 # Builds the notifier helper into <target>/notifier/AgentOfficeNotifier.app,
-# signed ad hoc, where <target> is $CARGO_TARGET_DIR or the repo's target/
+# signed ad hoc (or with $CODESIGN_IDENTITY, in $CODESIGN_KEYCHAIN when set),
+# where <target> is $CARGO_TARGET_DIR or the repo's target/
 # (as for cargo, so `service install` finds it beside the binary). Run from
-# anywhere; `service install` copies the result.
+# anywhere; `service install` copies the result. When $AGENT_OFFICE_VERSION is
+# set it becomes the bundle's version.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -17,9 +19,18 @@ rm -rf "$work"
 mkdir -p "$work/AgentOfficeNotifier.app/Contents/MacOS" "$work/AgentOfficeNotifier.app/Contents/Resources"
 swiftc -O -o "$work/AgentOfficeNotifier.app/Contents/MacOS/agent-office-notifier" "$here/main.swift"
 cp "$here/Info.plist" "$work/AgentOfficeNotifier.app/Contents/Info.plist"
+if [ -n "${AGENT_OFFICE_VERSION:-}" ]; then
+    for key in CFBundleShortVersionString CFBundleVersion; do
+        /usr/libexec/PlistBuddy -c "Set :$key $AGENT_OFFICE_VERSION" "$work/AgentOfficeNotifier.app/Contents/Info.plist"
+    done
+fi
 # The app icon (made by make-icon.sh), copied before signing so the seal covers it.
 cp "$here/AppIcon.icns" "$work/AgentOfficeNotifier.app/Contents/Resources/AppIcon.icns"
-codesign --force --sign - "$work/AgentOfficeNotifier.app"
+if [ -n "${CODESIGN_KEYCHAIN:-}" ]; then
+    codesign --force --sign "${CODESIGN_IDENTITY:--}" --keychain "$CODESIGN_KEYCHAIN" --timestamp=none "$work/AgentOfficeNotifier.app"
+else
+    codesign --force --sign "${CODESIGN_IDENTITY:--}" --timestamp=none "$work/AgentOfficeNotifier.app"
+fi
 rm -rf "$out"
 mv "$work/AgentOfficeNotifier.app" "$out"
 rmdir "$work"

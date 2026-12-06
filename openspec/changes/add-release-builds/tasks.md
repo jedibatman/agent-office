@@ -42,9 +42,9 @@ Review tier: T2 (writes outside the repo's own files, runs another program).
 
 Review tier: T1.
 
-- [ ] 4.1 Write the failing test `signing_requirements_pin_committed_certificate` in `crates/agent-office/src/signing.rs`: both requirement strings name their identifier and the SHA-1 of `macos/signing/agent-office-codesign.cer` (computed in the test with `sha1` as a dev dependency). Run `cargo test` and expect FAIL
-- [ ] 4.2 Add `macos/signing/agent-office.req` and `notifier.req` per D4, `crates/agent-office/src/signing.rs` with `AGENT_OFFICE_REQ` and `NOTIFIER_REQ`; teach `macos/notifier/build.sh` `CODESIGN_IDENTITY`, `CODESIGN_KEYCHAIN`, `--timestamp=none` and the version in `Info.plist` (D5). Check `macos/notifier/build.sh` still builds and signs ad hoc with no variables set (`codesign -dv` shows `Signature=adhoc`). Verify `cargo test` passes
-- [ ] 4.3 Commit "Pin the signing identity and let the notifier build sign with it"
+- [x] 4.1 Write the failing test `signing_requirements_pin_committed_certificate` in `crates/agent-office/src/signing.rs`: both requirement strings name their identifier and the SHA-1 of `macos/signing/agent-office-codesign.cer` (computed in the test with `sha1` as a dev dependency). Run `cargo test` and expect FAIL
+- [x] 4.2 Add `macos/signing/agent-office.req` and `notifier.req` per D4, `crates/agent-office/src/signing.rs` with `AGENT_OFFICE_REQ` and `NOTIFIER_REQ`; teach `macos/notifier/build.sh` `CODESIGN_IDENTITY`, `CODESIGN_KEYCHAIN`, `--timestamp=none` and the version in `Info.plist` (D5). Check `macos/notifier/build.sh` still builds and signs ad hoc with no variables set (`codesign -dv` shows `Signature=adhoc`). Verify `cargo test` passes
+- [x] 4.3 Commit "Pin the signing identity and let the notifier build sign with it"
 
 ## 5. Release Workflow
 
