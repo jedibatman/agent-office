@@ -19,7 +19,7 @@ import {
   saveStaged,
   stagedKey,
 } from '../answer/staged'
-import { earlierAnswer, prefill, readAnswer, sameAsAnswer, yourAnswer } from '../answer/submitted'
+import { earlierAnswer, isLocked, prefill, readAnswer, sameAsAnswer, yourAnswer } from '../answer/submitted'
 import type { Marks, PageData, Staged } from '../answer/types'
 import { ApiError, fetchVersion, stopRun } from '../api'
 import { usePage } from '../live'
@@ -38,6 +38,7 @@ import { deleteFailureLine, deletePage } from '../pages/deletePage'
 import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
 import { HEADER } from '../pages/stage'
 import ReportView from '../report/ReportView.vue'
+import { clockTime } from '../text/format'
 import Skeleton from '../ui/Skeleton.vue'
 import type { AnswerView, PageType, PageWithAnswers } from '../types'
 
@@ -93,6 +94,26 @@ const readBack = computed(() => {
   const a = mine.value
   return p && d && a ? readAnswer(p.page_type, d, a.data, p.version, p.title, p.created_ms) : undefined
 })
+/** Read-only while the agent works on your standing answer: until a result, a close, a new version or Change Answer. */
+const locked = computed(() =>
+  isLocked({ answer: mine.value, changing: changing.value, closed: closed.value, state: state.value }),
+)
+/** What the read-only form says: when you submitted, and whether the agent has it yet. */
+const lockLine = computed(() => {
+  const a = mine.value
+  if (!locked.value || !a) return ''
+  const where = a.status === 'held' ? 'Waiting for the agent to take it.' : 'The agent has your answer and is working on it.'
+  return `Submitted at ${clockTime(a.made_ms)}. ${where}`
+})
+/**
+ * Change Answer is in the page on an open page you have answered (any
+ * version), so nothing an agent does takes it away while it has focus.
+ */
+const offersChange = computed(() => {
+  const p = page.value
+  return !!p && !!data.value && !closed.value && answersOf(p).some((a) => a.kind === 'answer' && a.made_by_person)
+})
+
 /** The version your answer was pre-picked from, while the form shows that untouched pre-fill. */
 const prefilledFrom = computed(() =>
   changing.value && staged.value.version === page.value?.version ? staged.value.prefilledFrom : undefined,
@@ -447,7 +468,9 @@ function askStop(): void {
 
 /** A newer version is known but not yet drawn. */
 const behind = computed(() => !!page.value && page.value.version < newestVersion.value)
-const canSubmit = computed(() => !!page.value && !closed.value && !behind.value && !answerPending.value)
+const canSubmit = computed(
+  () => !!page.value && !closed.value && !behind.value && !answerPending.value && !locked.value,
+)
 
 function stage(s: Staged): void {
   // Changed work is not the work on its way, so it gets its own client id,
@@ -667,15 +690,28 @@ async function confirmDelete(heldShown: number): Promise<void> {
       :page="page"
       :staged="shown"
       :marks="marks"
-      :closed="closed || answerPending"
+      :closed="closed || answerPending || locked"
       v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"
       @stage="stage"
     />
     <ReportView v-if="page.page_type === 'report'" :key="`${page.id}:${page.created_ms}`" :page="page" />
     <div v-if="data" class="submit-row">
       <button type="button" class="primary" :disabled="!canSubmit" @click="submit">{{ label }}</button>
+      <template v-if="offersChange">
+        <!-- Never `disabled`: a focused control that is disabled loses focus when an agent ends the lock. -->
+        <button
+          type="button"
+          class="change-answer"
+          :aria-disabled="locked ? undefined : 'true'"
+          :aria-describedby="locked ? undefined : 'change-answer-reason'"
+        >
+          Change Answer
+        </button>
+        <span id="change-answer-reason" hidden>Available while your answer waits for the agent</span>
+      </template>
       <span v-if="notSentYet" class="muted outbox-state">Not sent yet</span>
       <span v-else-if="othersSending && !answerPending" class="muted outbox-state elsewhere">Submitted in another tab</span>
+      <p v-if="lockLine" class="lock-line"><span class="tag">Read Only</span> {{ lockLine }}</p>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </div>
     <AnswerList :answers="page.answers" :version="page.version" />

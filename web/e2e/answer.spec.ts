@@ -10,6 +10,7 @@ import {
   publish,
   publishFixture,
   restart,
+  socket,
   startService,
   stopService,
 } from './harness'
@@ -731,4 +732,148 @@ test('new_id_for_same_words_starts_empty', async ({ page }) => {
   await expect(radio(page, 'MySQL')).not.toBeChecked()
   await expect(radio(page, 'Postgres')).not.toBeChecked()
   await expect(cardOf(page, 'Database').getByText('New', { exact: true })).toBeVisible()
+})
+
+const readOnly = (page: Page) => main(page).getByText('Read Only', { exact: true })
+const lockLine = (page: Page) => main(page).locator('.lock-line')
+const changeAnswer = (page: Page) => page.getByRole('button', { name: 'Change Answer' })
+const WAITING = /^Read Only Submitted at \d{1,2}:\d{2} (am|pm)\. Waiting for the agent to take it\.$/
+const WORKING = /^Read Only Submitted at \d{1,2}:\d{2} (am|pm)\. The agent has your answer and is working on it\.$/
+
+/** A service with the debug build's test hooks, for setting an answer aside. */
+async function withHooks(): Promise<void> {
+  await stopService(svc)
+  svc = await startService({ hooks: true })
+}
+
+/**
+ * Sets aside `SESSION`'s unfinished answers, as a Stop does: a bare run is
+ * opened for the session, stopped from the paired `page`, then closed.
+ */
+async function setAside(page: Page, id: string): Promise<void> {
+  const opened = await socket(svc, 'POST', '/test-hooks/open-run', { session: SESSION })
+  expect(opened.status).toBe(200)
+  const stopped = await page.evaluate(async (pageId) => {
+    const res = await fetch(`/api/pages/${encodeURIComponent(pageId)}/stop`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+      body: '{}',
+    })
+    return (await res.json()) as { set_aside: number }
+  }, id)
+  expect(stopped.set_aside).toBe(1)
+  expect((await socket(svc, 'POST', '/test-hooks/close-run', { run: (opened.body as { run: string }).run })).status).toBe(200)
+}
+
+test('form_is_read_only_until_the_agent_replies', async ({ page }) => {
+  await publish(svc, 'lock', 'options', 'Lock', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/lock')
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  // Nothing answered yet: no Change Answer.
+  await expect(changeAnswer(page)).toHaveCount(0)
+  await pickBoth(page)
+  await submit.click()
+  await expect(saved(page)).toBeVisible()
+  await changeAnswer(page).focus()
+
+  await expect(readOnly(page)).toBeVisible()
+  await expect(lockLine(page)).toHaveText(WAITING)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'MySQL')).toBeDisabled()
+  await expect(submit).toBeDisabled()
+  await expect(changeAnswer(page)).not.toHaveAttribute('aria-disabled', 'true')
+
+  // Taken: the agent is working on it.
+  expect(await take()).toHaveLength(1)
+  await expect(lockLine(page)).toHaveText(WORKING)
+  await expect(changeAnswer(page)).toBeFocused()
+
+  // A status is no reply.
+  await patchState(svc, 'lock', { status: 'Reading your answer.' })
+  await expect(main(page).getByText('Reading your answer.')).toBeVisible()
+  await expect(readOnly(page)).toBeVisible()
+  await expect(radio(page, 'GCP')).toBeDisabled()
+  await expect(changeAnswer(page)).toBeFocused()
+
+  // A result is: the form unlocks, your picks still on it.
+  await patchState(svc, 'lock', { result: { heading: 'What Happened', text: 'Went with MySQL.', rows: [] } })
+  await expect(main(page).getByRole('heading', { name: 'What Happened' })).toBeVisible()
+  await expect(readOnly(page)).toHaveCount(0)
+  await expect(lockLine(page)).toHaveCount(0)
+  await expect(radio(page, 'MySQL')).toBeEnabled()
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(changeAnswer(page)).toHaveAttribute('aria-disabled', 'true')
+  await expect(changeAnswer(page)).toHaveAccessibleDescription('Available while your answer waits for the agent')
+  await expect(changeAnswer(page)).toBeFocused()
+
+  // So is a new version: open, your picks carried.
+  await publish(svc, 'lock', 'options', 'Lock', { ...TWO_QUESTIONS, summary: 'Second version.' })
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  await expect(readOnly(page)).toHaveCount(0)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(radio(page, 'MySQL')).toBeEnabled()
+  await expect(changeAnswer(page)).toHaveAttribute('aria-disabled', 'true')
+  await expect(changeAnswer(page)).toBeFocused()
+})
+
+test('set_aside_answer_unlocks_the_form', async ({ page }) => {
+  await withHooks()
+  await publish(svc, 'aside', 'options', 'Aside', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/aside')
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  await pickBoth(page)
+  await submit.click()
+  await expect(saved(page)).toBeVisible()
+  await expect(readOnly(page)).toBeVisible()
+
+  await setAside(page, 'aside')
+  await expect(answerRows(page)).toContainText('Set Aside')
+  await expect(readOnly(page)).toHaveCount(0)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(radio(page, 'MySQL')).toBeEnabled()
+  await expect(submit).toBeEnabled()
+
+  // The same picks go again, as a new answer.
+  await submit.click()
+  await expect(answerRows(page)).toHaveCount(2)
+  await expect(readOnly(page)).toBeVisible()
+  const taken = await take()
+  expect(taken.map((t) => t.data)).toEqual([{ answers: { db: 'mysql', host: 'gcp' } }])
+})
+
+test('set_aside_resend_refused_as_stale_keeps_the_picks', async ({ page }) => {
+  await withHooks()
+  await publish(svc, 'aside-stale', 'options', 'Aside Stale', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/aside-stale')
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  await pickBoth(page)
+  await submit.click()
+  await expect(saved(page)).toBeVisible()
+  await setAside(page, 'aside-stale')
+  await expect(answerRows(page)).toContainText('Set Aside')
+  await expect(submit).toBeEnabled()
+
+  // Version 2, with the same questions, is published before the resend reaches the service.
+  let held = true
+  await page.route('**/api/pages/aside-stale/answers', async (route) => {
+    if (held) {
+      held = false
+      await publish(svc, 'aside-stale', 'options', 'Aside Stale', { ...TWO_QUESTIONS, summary: 'Second version.' })
+    }
+    await route.continue()
+  })
+  await submit.click()
+  await expect(main(page).getByRole('status')).toHaveText(
+    'The page changed before your answer was saved. Review the marked changes and submit again.',
+  )
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(radio(page, 'MySQL')).toBeEnabled()
+  await expect(readOnly(page)).toHaveCount(0)
+  await expect(submit).toBeEnabled()
+  expect(await take()).toEqual([])
 })

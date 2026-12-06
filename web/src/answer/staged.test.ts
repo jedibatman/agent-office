@@ -251,7 +251,10 @@ describe('kept staged work', () => {
     expect(request).toHaveBeenCalledWith('POST', '/api/pages/p1/answers', expect.objectContaining({ client_id: 'FROM-TAB-A' }))
     expect(localStorage.getItem(KEY)).toBeNull()
 
-    // A press with no answer on its way keeps its new id with the staged work, for another tab to use.
+    // A press with no answer on its way keeps its new id with the staged work, for another tab to use
+    // (on the next version: the answer to version 1 stays on its form, read-only).
+    page.value = optionsPage(2)
+    await flushPromises()
     await view.get('input[type=radio]').setValue(true)
     await flushPromises()
     let reply: (value: unknown) => void = () => {}
