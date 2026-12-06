@@ -1,6 +1,7 @@
 // @vitest-environment-options { "url": "https://ui.example/pages/r" }
+import DOMPurify from 'dompurify'
 import { describe, expect, it } from 'vitest'
-import { sanitizeReport } from './sanitize'
+import { chartSpecText, sanitizeReport } from './sanitize'
 
 /** Every element in the fragment, by tag name. */
 function tags(f: DocumentFragment): string[] {
@@ -149,5 +150,58 @@ describe('sanitizeReport', () => {
     // Empty and text-only input still give a fragment.
     expect(sanitizeReport('')).toBeInstanceOf(DocumentFragment)
     expect(sanitizeReport('plain text').textContent).toBe('plain text')
+  })
+
+  it('sanitiser_marks_only_markdown_chart_blocks', () => {
+    const spec = '{"id":"loss","type":"line","title":"Loss <b>&amp;</b> more"}'
+    const escaped = spec.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    const html = [
+      `<pre><code class="language-chart">${escaped}</code></pre>`,
+      '<pre><code class="language-json">{"not":"a chart"}</code></pre>',
+      '<pre><code class="language-chart x">{"id":"x"}</code></pre>',
+      '<p><code class="language-chart">{"id":"inline"}</code></p>',
+      // Agent markup can't forge a host: not with a data attribute, and not with the title a marker might use.
+      '<div data-ao-chart="">{"id":"forged-div"}</div>',
+      '<pre title="ao-chart"><code>{"id":"forged-title"}</code></pre>',
+      '<pre data-ao-chart=""><code class="language-json">{"id":"forged-pre"}</code></pre>',
+    ].join('\n')
+
+    const on = sanitizeReport(html, { charts: true })
+    const hosts = [...on.querySelectorAll('[data-ao-chart]')]
+    expect(hosts).toHaveLength(1)
+    const [host] = hosts as [Element]
+    // An empty div of our own, where the first block was: its text is kept out of the DOM.
+    expect(host.localName).toBe('div')
+    expect(host.getAttributeNames()).toEqual(['data-ao-chart'])
+    expect(host.childNodes).toHaveLength(0)
+    expect(host.parentNode).toBe(on)
+    expect(on.firstElementChild).toBe(host)
+    expect(chartSpecText(host)).toBe(spec)
+    expect(on.textContent).not.toContain('"loss"')
+    // The others stay as they were drawn, as code or text, with no host and no spec text.
+    expect(on.querySelectorAll('pre')).toHaveLength(4)
+    expect(on.querySelectorAll('pre code')).toHaveLength(4)
+    for (const id of ['not', 'x', 'inline', 'forged-div', 'forged-title', 'forged-pre']) expect(on.textContent).toContain(`"${id}"`)
+    for (const el of on.querySelectorAll('*')) if (el !== host) expect(chartSpecText(el)).toBeUndefined()
+    // No class and no marker survive anywhere; the forged title stays a plain title on a plain pre.
+    expect(attributes(on).filter((a) => a === 'class' || a.startsWith('data-'))).toEqual(['data-ao-chart'])
+    expect([...on.querySelectorAll('[title="ao-chart"]')].map((e) => e.textContent)).toEqual(['{"id":"forged-title"}'])
+
+    // Off, the default, nothing is marked: the chart block stays code.
+    for (const off of [sanitizeReport(html), sanitizeReport(html, { charts: false })]) {
+      expect(off.querySelectorAll('[data-ao-chart]')).toHaveLength(0)
+      expect(off.querySelectorAll('pre')).toHaveLength(5)
+      expect(off.querySelector('pre')?.textContent).toBe(spec)
+      expect(attributes(off).filter((a) => a === 'class' || a.startsWith('data-'))).toEqual([])
+      for (const el of off.querySelectorAll('*')) expect(chartSpecText(el)).toBeUndefined()
+    }
+
+    // A block inside other markup becomes a host in place; the hook is gone after each call.
+    const nested = sanitizeReport(`<blockquote><pre><code class="language-chart">{}</code></pre></blockquote>`, { charts: true })
+    expect(nested.querySelector('blockquote > [data-ao-chart]')).not.toBeNull()
+    expect(sanitizeReport(`<pre><code class="language-chart">{}</code></pre>`).querySelectorAll('[data-ao-chart]')).toHaveLength(0)
+    // No chart hook is left on the shared DOMPurify: removing one finds none (the report's own hook is a different entry point).
+    sanitizeReport(`<pre><code class="language-chart">{}</code></pre>`, { charts: true })
+    expect(DOMPurify.removeHook('beforeSanitizeAttributes')).toBeUndefined()
   })
 })

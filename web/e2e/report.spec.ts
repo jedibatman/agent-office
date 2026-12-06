@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, pair, publish, startService, stopService } from './harness'
+import { SESSION, type Service, cli, pair, publish, startService, stopService, watchForScript } from './harness'
 
 let svc: Service
 
@@ -10,28 +10,6 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   await stopService(svc)
 })
-
-/** Records dialogs, console errors, page errors and CSP violations from now on. */
-async function watchForScript(page: Page): Promise<() => Promise<string[]>> {
-  await page.addInitScript(() => {
-    const seen: string[] = []
-    ;(window as unknown as { __aoViolations: string[] }).__aoViolations = seen
-    document.addEventListener('securitypolicyviolation', (e) => seen.push(`${e.violatedDirective} ${e.blockedURI}`))
-  })
-  const problems: string[] = []
-  page.on('dialog', (d) => {
-    problems.push(`dialog: ${d.message()}`)
-    void d.dismiss()
-  })
-  page.on('console', (m) => {
-    if (m.type() === 'error') problems.push(`console: ${m.text()}`)
-  })
-  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`))
-  return async () => {
-    const violations = await page.evaluate(() => (window as unknown as { __aoViolations: string[] }).__aoViolations)
-    return [...problems, ...violations.map((v) => `csp: ${v}`)]
-  }
-}
 
 /** The report's host element; CSS locators reach into its open shadow root. */
 const report = (page: Page) => page.locator('.report-host')

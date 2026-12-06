@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { h, nextTick, render } from 'vue'
 import { QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, readAnchor } from './anchor'
+import ReportChart from './chart/ReportChart.vue'
+import type { ChartSpec, Series } from './chart/spec'
 
 type Child = Node | string
 
@@ -136,5 +139,65 @@ describe('report anchors', () => {
     ]) {
       expect(readAnchor(bad), JSON.stringify(bad) ?? 'undefined').toBeUndefined()
     }
+  })
+
+  it('anchor_offsets_skip_chart_text', async () => {
+    // A paragraph, a chart drawn into its host (tick labels, an open table), then another paragraph.
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = host.attachShadow({ mode: 'open' })
+    const first = 'First paragraph.'
+    const p1 = el('p', first)
+    const chart = document.createElement('div')
+    chart.setAttribute('data-ao-chart', '')
+    const p2 = el('p', 'Second paragraph here.')
+    root.append(p1, chart, p2)
+    const spec: ChartSpec = {
+      id: 'loss',
+      type: 'line',
+      title: 'Training Loss',
+      x: { scale: 'linear' },
+      y: { scale: 'linear' },
+      series: [{ name: 'train', y: [3, 2, 1] }],
+    }
+    const draw = (series: Series[]) => render(h(ReportChart, { spec, series, interactive: true, index: 0 }), chart)
+    draw(spec.series)
+    chart.querySelector<HTMLButtonElement>('.ao-chart-toggle')?.click()
+    await nextTick()
+    expect(chart.querySelectorAll('svg text').length).toBeGreaterThan(0)
+    expect(chart.querySelectorAll('table td').length).toBeGreaterThan(0)
+    expect(chart.textContent).toMatch(/\d/)
+
+    // The second paragraph's first word starts where the first paragraph's text ends.
+    const second = p2.firstChild as Text
+    const anchor = anchorOf(root, staticRange(second, 0, second, 6))
+    expect(anchor).toEqual({ start: first.length, end: first.length + 6, quote: 'Second' })
+    if (!anchor) return
+
+    // The chart redraws with more points and a second series: the anchor still selects the word.
+    draw([
+      { name: 'train', y: [3, 2, 1, 0.5, 0.25, 0.125] },
+      { name: 'validation', y: [3.5, 2.5, 1.5, 1, 0.75, 0.5] },
+    ])
+    await nextTick()
+    expect(chart.querySelectorAll('table td').length).toBeGreaterThan(6)
+    expect(rangeOf(root, anchor.start, anchor.end)?.toString()).toBe('Second')
+    expect(locate(root, anchor)?.toString()).toBe('Second')
+
+    // A range across the chart counts only report text; one that starts or ends in the chart has no anchor.
+    const firstText = p1.firstChild as Text
+    expect(anchorOf(root, staticRange(firstText, 6, second, 6))).toEqual({
+      start: 6,
+      end: first.length + 6,
+      quote: 'paragraph.Second',
+    })
+    const cell = chart.querySelector('td')?.firstChild
+    expect(cell).toBeTruthy()
+    if (!cell) return
+    expect(anchorOf(root, staticRange(firstText, 0, cell, 1))).toBeNull()
+    expect(anchorOf(root, staticRange(cell, 0, second, 3))).toBeNull()
+    expect(anchorOf(root, staticRange(chart, 0, second, 3))).toBeNull()
+    expect(anchorOf(root, staticRange(firstText, 0, chart, 0))).toBeNull()
+    render(null, chart)
   })
 })

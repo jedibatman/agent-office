@@ -20,8 +20,12 @@ Six milestones, M0–M5, plus a UX milestone between M4 and M5. M0 (wake spike),
 | M6 Release delivery and self-update | [`add-release-builds`](../openspec/changes/archive/2026-12-06-add-release-builds/), then [`add-self-update`](../openspec/changes/add-self-update/) | In progress: `add-release-builds` archived, merging with its PR, then the cut-over; `add-self-update` after it | M5 cut-over (the installed service and user-scope plugin it changes); `add-self-update` needs `add-release-builds` merged and its first releases out |
 | Page deletion | [`add-page-delete`](../openspec/changes/archive/2026-12-04-add-page-delete/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/) | M1, M2, M3 (same CLI, socket and schema files; the skill it edits) |
 | Keep submitted answers | [`keep-submitted-answers`](../openspec/changes/archive/2026-12-06-keep-submitted-answers/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/); hands-on check passed on v0.1.0-pre.415 | M2 (the page view, staging and carry-over it changes); M3 (the skill it adds the item-id contract to); `add-release-builds` (the plugin installs at the binary's version) |
+| Report charts | [`add-report-charts`](../openspec/changes/archive/2026-12-06-add-report-charts/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/); live check after reinstall | M2 (the report view and sanitiser), visual identity (`DESIGN.md` tokens) |
+| Report diagrams (Mermaid) | None yet | Planned: follow-up change starting with a spike under the real CSP | Report charts (chart blocks in Markdown reports) |
 
 Why each dependency: M2 builds on M1's shapes, catch-up rule and Waiting on You query. M3's task plan waits for M0's decision. M4's schema and claim filter are built in M1 (the filter is changed in M4, see below), its runner relies on M0's S0.6 finding about resuming app-owned sessions, its unattended setting is turned on in the M2 UI, and it guards against the run's own M3 hooks. M5 comes last.
+
+**Owner direction (12/6/2026).** On approving the report charts plan, the owner asked that agents get more open-ended ways to customise pages, rather than only fixed shapes chosen for them. Report charts ship as approved; later changes should lean towards capabilities agents can shape themselves.
 
 M1 already includes the schema, the state machine and the API that M2–M4 need, so later milestones add features without changing M1's core. The one exception is M4's change to the claim filter (owner decision 12/3/2026, below).
 

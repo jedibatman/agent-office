@@ -31,10 +31,12 @@ import { provideIdScope } from './scope'
 // drawn by `ReportBody` alone, never `ReportView`, which would touch the
 // document's comment highlights, the outbox and selection. Ids inside take
 // this preview's own scope, so none repeats one of the page behind it.
-// Until the read lands the frame shows a skeleton; a failed read with no
-// earlier preview says so in place of the frame. `size` picks the page
-// card's frame (the default) or a card grid tile's: the tile's frame is as
-// wide as the tile and 12 rem tall, and draws the page at 40%.
+// A report's charts are drawn from the preview's state, still: no read-out,
+// no table and no listeners. Until the read lands the frame shows a
+// skeleton; a failed read with no earlier preview says so in place of the
+// frame. `size` picks the page card's frame (the default) or a card grid
+// tile's: the tile's frame is as wide as the tile and 12 rem tall, and
+// draws the page at 40%.
 const props = withDefaults(defineProps<{ preview?: PagePreview; failed: boolean; size?: 'card' | 'tile' }>(), {
   size: 'card',
 })
@@ -83,7 +85,14 @@ const canvasStyle = computed(() =>
     <div v-else class="preview-canvas" :style="canvasStyle">
       <p class="preview-heading">{{ page.title }}</p>
       <component :is="body" v-if="body" :page="page" :staged="NOTHING_STAGED" :marks="{}" :closed="true" />
-      <ReportBody v-if="page.page_type === 'report'" class="preview-report" :html="page.report_html ?? ''" />
+      <ReportBody
+        v-if="page.page_type === 'report'"
+        class="preview-report"
+        :html="page.report_html ?? ''"
+        :charts="page.data.format === 'markdown'"
+        :state="page.state"
+        :interactive="false"
+      />
     </div>
   </div>
 </template>

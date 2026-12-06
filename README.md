@@ -91,6 +91,10 @@ The table holds still while the pointer or keyboard focus is on it, and the grid
 - **Message.** The button in a page's header brings the message box into view and puts focus in it.
 - **Try Again.** If a page can't be read, its error line has Try Again, which reads it again.
 
+### Reports and Charts
+
+A report page shows an agent's write-up, in Markdown or HTML, and you can comment on any passage. A Markdown report can hold line, bar and scatter charts, which agents write as `chart` code blocks (the plugin's skill gives the format). An agent can keep a chart current during a run by patching its points into the page's live state: the chart redraws in place without a new version, and without moving your scroll, focus, selection or comment highlights. Each chart has a legend when it has two or more series, a hover read-out and Show Table, which lists every point. HTML reports don't draw charts.
+
 ### Answering a Page
 
 - **After Submit.** Your picks, Other text, notes and draft edits stay on the form, each pick tagged Submitted, and the answer's row in Answers and Messages lists what it sent. They stay after a reload, and on a closed page they show greyed.
