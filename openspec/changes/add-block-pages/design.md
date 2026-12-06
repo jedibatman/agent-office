@@ -205,13 +205,13 @@ Recorded in the roadmap as planned changes, each its own proposal when it starts
 - CSP, Trusted Types policies, the report sanitiser and its allow-list unchanged; `no-html-sinks.test.ts` passes unchanged in what it allows. No new runtime dependency in `web/` or the service.
 - Agent strings are text; `body`, `help` and option `summary` are light Markdown through the existing renderer.
 - Nothing an agent publishes moves the owner's screen.
-- Constants (Rust in `shapes.rs`, mirrored in `web/src/blocks/constants.ts`): `MAX_BLOCKS = 300`, `MAX_INPUTS = 100`, `MAX_GROUP_DEPTH = 3`, `MAX_OPTIONS = 50`, `MAX_TABLE_COLUMNS = 20`, `MAX_TABLE_ROWS = 500`, `MAX_INPUT_ROWS = 200`, `MAX_ROW_CHOICES = 8`, `MAX_FIELD_CHARS = 4_000`, `MAX_LABEL_CHARS = 200`, `MAX_UNIT_CHARS = 24`, `BLOCK_ID` `^[a-z0-9_-]{1,64}$`, `STEP_TOLERANCE = 1e-9`.
+- Constants (Rust in `shapes.rs`, mirrored in `web/src/blocks/constants.ts`): `MAX_BLOCKS = 300`, `MAX_INPUTS = 100`, `MAX_GROUP_DEPTH = 3`, `MAX_OPTIONS = 50`, `MAX_TABLE_COLUMNS = 20`, `MAX_TABLE_ROWS = 500`, `MAX_INPUT_ROWS = 200`, `MAX_ROW_CHOICES = 8`, `MAX_FIELD_CHARS = 4_000`, `MAX_LABEL_CHARS = 200`, `MAX_UNIT_CHARS = 24`, `BLOCK_ID` `^[a-z0-9_-]{1,64}$`, `STEP_TOLERANCE = 1e-9`, `MAX_NUMBER = 1e15`.
 
 ## Risks / Trade-offs
 
 - **Still a vocabulary.** Agents can only build what the catalogue has. Accepted: the owner chose this over agent markup; each later change grows it, and a new block is much smaller than a new page type.
 - **Two show-if implementations.** Rust and TypeScript could drift. The shared case table (D4) is the guard.
-- **Answer size.** 100 `field` inputs at 4,000 characters can't all fit in 32 KiB. Accepted: the service refuses with `TooLarge`; the skill says to split long write-in pages.
+- **Answer size.** 100 `field` inputs at 4,000 characters can't all fit in 32 KiB. Accepted: the service refuses with `TooLarge`; the skill says to split long write-in pages. Large required `rows` inputs can also pass 32 KiB (two of 200 rows with long row ids, for example); the skill will say to keep row ids short and split big pages (group 8 writes that text).
 - **Defaults are staged.** A `number`, `date` or `toggle` default is submitted unless the owner changes it. Defaults are always on screen (none inside folded groups; hidden ones aren't sent), and the skill says defaults are for sensible starting points, never consequential choices; those use `choice` with `recommended`.
 - **Migration rebuilds a table** and changes the runner (D8). A small table on one machine, a file backup first, and a test over a full database.
 - **Clearing after changed content** (D7) can clear more than strictly needed when an agent fixes a typo in a table. Accepted: answering again is cheaper than a pick that silently outlived what it was about.
@@ -230,6 +230,9 @@ Settled while writing the task plan, from the items the design left to the build
 - **Backup per rebuild** (group 1, 12/6/2026). `open` writes a backup before any pending rebuild, named after the version that rebuild reaches (`.pre-v{N}`); today that is only `.pre-v6`. The temporary copy is synced to disk before it is linked, so a linked backup is durable. Three `CHECK`s carry over in `0006` (id, type and `current_version`), not two. The rollback records each removed block page in `deleted_pages` with its `current_version`, as a delete does, so a schema-5 build publishing that id again keeps counting versions.
 - **Client checks.** `web/src/blocks/validate.ts` checks a staged value against its input as D3 says (types, bounds, step, calendar dates, lengths in code points) and returns the first problem in reading order among visible inputs, so Submit can name it.
 - **CLI.** `--type` already takes `PageType`'s names, so `blocks` comes with the type; the `cli` capability needs no delta (the page-store type list carries the CLI scenario).
+- **Path prefix for block errors** (group 2, 12/6/2026). `typed` is unchanged; a wrapper, `typed_at(value, prefix)`, joins its error paths onto the block's path, so the existing types keep their error paths as they are.
+- **Show-if literals** (group 2). `equals` and `in` literals parse into a `Literal` enum (text, a number as `f64`, or a boolean) rather than staying `serde_json::Value`, so anything else is refused at parse and numbers compare as 64-bit floats.
+- **Error paths the design left open** (group 2). `min` above `max` on `number` or `date` fails at `.max`; a slider fails at the bound it lacks (`.min` or `.max`); a group nested too deep fails at that group's own path; a `showIf` with no test or two tests fails at `.showIf`; an empty `in` fails at `.showIf.in`; a blank `rows` choice fails at `.choices[k]`; a `number` with `step` and `max` but no `min`, whose highest step at or under `max` is below `-MAX_NUMBER`, fails at `.max`.
 - **Spec deltas avoid add-report-charts' text.** Block rules are added as new requirements rather than edits to requirements `add-report-charts` also modifies (`Per-Type State Shapes`, `Skill Has Page Examples`), so the two changes archive without overlapping edits.
 
 ## Interfaces

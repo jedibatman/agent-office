@@ -2506,6 +2506,21 @@ fn rejects_block_page_over_limits() {
     assert_blocks_invalid(vec![
         (many(301, &|_| text_block()), "blocks"),
         (many(101, &|i| toggle(&format!("t{i}"))), "blocks"),
+        (
+            {
+                let mut list = many(100, &|i| toggle(&format!("t{i}")));
+                list.as_array_mut()
+                    .unwrap()
+                    .push(json!({"type": "group", "title": "G", "blocks": [toggle("inner")]}));
+                list
+            },
+            "blocks",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep"],
+                    "rows": [{"id": "x", "cells": [2e15]}]}]),
+            "blocks[0].rows[0].cells[0]",
+        ),
         (nested, "blocks[0].blocks[0].blocks[0].blocks[0]"),
         (
             json!([{"type": "choice", "id": "c", "label": "C",
@@ -2638,6 +2653,9 @@ fn rejects_unanswerable_block_inputs() {
             "blocks[0].min",
         ),
         (number(json!({"control": "dial"})), "blocks[0].control"),
+        // Without `min`, steps count from 0: the highest step under `max`
+        // is -1.2e15, past the number limit, so no value can be given.
+        (number(json!({"max": -7e14, "step": 6e14})), "blocks[0].max"),
         (
             json!([{"type": "group", "title": "G", "folded": true, "blocks": [
                 {"type": "toggle", "id": "t", "label": "T", "default": true}
@@ -2651,6 +2669,17 @@ fn rejects_unanswerable_block_inputs() {
                 ]}
             ]}]),
             "blocks[0].blocks[0].blocks[0].default",
+        ),
+        (
+            json!([{"type": "group", "title": "G", "folded": true, "blocks": [
+                {"type": "date", "id": "d", "label": "D", "default": "2026-12-08"}
+            ]}]),
+            "blocks[0].blocks[0].default",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep", ""],
+                    "rows": [{"id": "x", "cells": ["a"]}]}]),
+            "blocks[0].choices[1]",
         ),
         (
             json!([{"type": "date", "id": "d", "label": "D", "min": "2026-02-31"}]),
@@ -2685,6 +2714,8 @@ fn rejects_unanswerable_block_inputs() {
         &home,
         json!([
             {"type": "date", "id": "d", "label": "D", "min": "2028-02-29", "default": "2028-02-29"},
+            {"type": "number", "id": "n", "label": "N", "max": -6e14, "step": 6e14},
+            {"type": "number", "id": "m", "label": "M", "max": -0.3, "step": 0.1},
             {"type": "group", "title": "G", "blocks": [
                 {"type": "toggle", "id": "t", "label": "T", "default": true}
             ]},
@@ -2789,6 +2820,7 @@ fn rejects_show_if_form_that_does_not_fit_input() {
         (page(json!({"input": "t", "equals": "true"})), at("equals")),
         (page(json!({"input": "f", "equals": "x"})), at("equals")),
         (page(json!({"input": "r", "in": ["Keep"]})), at("in")),
+        (page(json!({"input": "c", "in": []})), at("in")),
         (page(json!({"input": "m", "includes": "z"})), at("includes")),
         (
             page(json!({"input": "t", "answered": "yes"})),

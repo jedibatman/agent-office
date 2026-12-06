@@ -1000,6 +1000,21 @@ impl<'a> BlockWalk<'a> {
                 {
                     return Err(field("max"));
                 }
+                // Without `min`, steps count from 0, so the highest step at
+                // or under `max` must still be a number the page allows.
+                // With `min`, `min` itself is on a step and in range; with
+                // neither `min` nor `max`, 0 is.
+                if let (None, Some(hi), Some(step)) = (n.min, n.max, n.step) {
+                    let steps = hi / step;
+                    let steps = if (steps - steps.round()).abs() <= STEP_TOLERANCE {
+                        steps.round()
+                    } else {
+                        steps.floor()
+                    };
+                    if steps * step < -MAX_NUMBER {
+                        return Err(field("max"));
+                    }
+                }
                 if n.control == NumberControl::Slider {
                     if n.min.is_none() {
                         return Err(field("min"));
@@ -1065,7 +1080,11 @@ impl<'a> BlockWalk<'a> {
                     return Err(field("choices"));
                 }
                 let mut seen = HashSet::new();
-                if let Some(k) = r.choices.iter().position(|c| !seen.insert(c)) {
+                if let Some(k) = r
+                    .choices
+                    .iter()
+                    .position(|c| c.is_empty() || !seen.insert(c))
+                {
                     return Err(invalid(format!("{at}.choices[{k}]")));
                 }
             }
@@ -1096,7 +1115,7 @@ impl<'a> BlockWalk<'a> {
                 }
             }
             ShowIfTest::In(literals) => {
-                if !takes_literals {
+                if !takes_literals || literals.is_empty() {
                     return Err(invalid(format!("{at}.in")));
                 }
                 if let Some(k) = literals.iter().position(|l| !literal_fits(input, l)) {
