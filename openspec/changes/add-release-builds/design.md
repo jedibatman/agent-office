@@ -1,0 +1,148 @@
+# Design: Add Release Builds
+
+## Context
+
+See `proposal.md` for why. Sources: the approved design (`docs/specs/2026-12-03-agent-office-design.md`), the main specs in `openspec/specs/cli/`, `openspec/specs/claude-code-plugin/` and `openspec/specs/service-lifecycle/`, the install code in `crates/agent-office/src/launchd.rs` and `cli/service.rs`, `macos/notifier/build.sh`, the README's install and plugin sections, and the owner's answers on the page `release-updates-direction` (D1). Nothing here comes from It.
+
+**Shape of the change.** A version stamped at build time; a GitHub Actions workflow that builds, signs, smoke-tests and publishes; the plugin written by `service install` from inside the binary; three small CLI additions. No schema change and no browser change. The companion change [`add-self-update`](../add-self-update/) builds the update checker and installer on top.
+
+## Goals / Non-Goals
+
+**Goals:**
+- Every merge to `main` publishes a prerelease, and a `vX.Y.Z` tag the owner pushes publishes a stable release, with no other step.
+- A release is everything an install needs: the binary (web UI and plugin inside) and the notifier app, signed with one stable identity.
+- Installing from a release uses the same `service install` as a source build.
+- The plugin Claude Code runs always matches the binary on `PATH`.
+
+**Non-Goals:**
+- Checking for or installing updates (`add-self-update`).
+- Intel or universal builds, a Homebrew tap, notarization or an Apple Developer ID (owner, 12/6/2026: later, if ever).
+- Running the test suites in CI. Tests stay local, before merge, as today; CI runs a smoke test (D3).
+- Changelogs beyond GitHub's generated release notes.
+
+## Decisions
+
+### D1. Owner Choices (12/6/2026)
+
+Asked on the options page `release-updates-direction`, two rounds, answered 12/6/2026:
+
+| Question | Pick | Owner's note |
+|---|---|---|
+| Overall approach | Own updater on GitHub Releases | |
+| Where releases are downloaded from | Keep the repo private; use the owner's `gh` login | |
+| What publishes a release | Other | "the first option and using semver... I am a huge fan of GitVersion" |
+| Default update behaviour | Notify by default, Install Automatically as a setting | |
+| Channel for this Mac | Prerelease | |
+| Code signing | Self-signed certificate | |
+| How the plugin moves with the binary | Carried inside the binary | |
+| Homebrew and Intel Macs | Neither for now | |
+| Versioning tool (round 2) | GitVersion | |
+| How a bigger bump is asked for (round 2) | Other | "I have typically just gone with the approach of manually tagging and pushing a git tag when a release needs to be created.. anything else is automatic and a prerelease tag of some kind" |
+
+This design's reading of the two Other answers: every merge to `main` is an automatic prerelease; a stable release happens only when the owner pushes a `vX.Y.Z` tag by hand, and that tag sets the number. Prereleases count up from the last stable tag at the next patch (D2). `+semver:` messages still work (GitVersion reads them) but nothing relies on them. The plan page confirms this reading (Q1).
+
+**Amends the approved design.** Its non-goals list self-update for the first version. M6 lifts that; group 6 edits the design's non-goals line to say so, with the date.
+
+### D2. Versions
+
+- **`GitVersion.yml`** at the repo root, GitVersion 6:
+
+  ```yaml
+  workflow: GitHubFlow/v1
+  tag-prefix: '[vV]?'
+  next-version: 0.1.0
+  branches:
+    main:
+      label: pre
+      increment: Patch
+      mode: ContinuousDeployment
+  ```
+
+  On `main` with no stable tag yet this gives `0.1.0-pre.N`, N counting commits since the branch point; once the owner tags `v0.1.0`, later merges give `0.1.1-pre.N`; a tagged commit gives exactly its tag's version. Group 0 checks these outputs with the `gittools/gitversion` Docker image (owner's yes) before the workflow relies on them.
+- **Stamping.** `crates/agent-office/build.rs` reads `AGENT_OFFICE_VERSION`. When set, it must parse as semver (`semver` as a build dependency) or the build fails; when unset, the version is `0.0.0-dev+<short sha>` from `git rev-parse --short HEAD`, or `0.0.0-dev` when git fails. It exports `AO_VERSION`; `crates/agent-office/src/version.rs` holds `pub const VERSION: &str = env!("AO_VERSION");`. `rerun-if-env-changed=AGENT_OFFICE_VERSION`. A dev build's sha can be stale after an incremental build; accepted (dev builds only).
+- **Where it shows.** `agent-office --version` prints `agent-office <VERSION>`; `/ping` answers `{"ok": true, "version": VERSION}`; `service status` adds `version` from the ping when the service answered; the plugin's `plugin.json` and the notifier's `CFBundleShortVersionString` carry it (D5, D6). A dev build sorts below every release, so `add-self-update` always offers a release over it.
+
+### D3. Release Workflow
+
+`.github/workflows/release.yml`, one job on `macos-15` (Apple Silicon):
+
+- **Triggers:** `push` to `main` with `paths-ignore: ['docs/**', 'openspec/**', '**/*.md']`, and `push` of tags matching `v[0-9]+.[0-9]+.[0-9]+`. Tags the workflow itself creates (with `GITHUB_TOKEN`) start no run. `concurrency: { group: release, cancel-in-progress: false }`. `permissions: { contents: write }`.
+- **Version:** checkout with `fetch-depth: 0`; GitTools `gitversion/setup` and `gitversion/execute`; `VERSION` is its `SemVer` output. On a tag push, `VERSION` must equal the tag without its `v`, else the job fails. On a `main` push, `VERSION` must contain `-pre.`, and if a release `v$VERSION` already exists the job ends successfully without publishing.
+- **Build:** Node 24 and pnpm (from `packageManager`); `pnpm --dir web install --frozen-lockfile && pnpm --dir web build`; `AGENT_OFFICE_VERSION=$VERSION cargo build --release --locked`; `CODESIGN_IDENTITY=… AGENT_OFFICE_VERSION=$VERSION macos/notifier/build.sh`. Rust and pnpm caches. Third-party actions pinned by commit SHA.
+- **Sign (D4):** import the certificate into a temporary keychain; `codesign --force --sign "$IDENTITY" --keychain "$KC" --identifier local.agent-office --timestamp=none target/release/agent-office`; the notifier is signed by `build.sh` with the same identity. The keychain is deleted at the end (`if: always()`).
+- **Smoke test:** `agent-office --version` prints `agent-office $VERSION`; `codesign --verify --strict -R="$(cat macos/signing/agent-office.req)"` passes on the binary and `-R="$(cat macos/signing/notifier.req)"` on the notifier; `agent-office service check --home "$(mktemp -d)"` exits 0 and reports the newest schema.
+- **Pack:** `agent-office-$VERSION/bin/agent-office` and `agent-office-$VERSION/notifier/AgentOfficeNotifier.app` in `agent-office-$VERSION-aarch64-apple-darwin.tar.gz`, plus `….tar.gz.sha256` in `shasum -a 256` format.
+- **Publish:** `gh release create "v$VERSION" <assets> --title "Agent Office $VERSION" --generate-notes`, with `--target "$GITHUB_SHA" --prerelease` on `main` and `--verify-tag` on a tag.
+- **Prune:** after publishing on `main`, delete prereleases older than the newest 20, with their tags (`gh release delete <tag> --cleanup-tag --yes`). Stable releases are never deleted.
+
+### D4. Signing
+
+- One self-signed code-signing certificate, CN `Agent Office Code Signing`, RSA 2048, 10 years, key usage `digitalSignature`, extended key usage `codeSigning`, made once with `openssl` in the scratchpad and exported as a password-protected `.p12` (`-legacy`, so `security import` reads it).
+- **Secrets (owner's yes):** `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` on the repo. The private key lives only there (and in the owner's password manager if they want it); the scratch files are deleted after `gh secret set`.
+- **Committed public parts:** `macos/signing/agent-office-codesign.cer` (DER), and two code requirements: `macos/signing/agent-office.req` = `identifier "local.agent-office" and certificate leaf = H"<sha1 of the DER>"`, `macos/signing/notifier.req` = the same with `identifier "local.agent-office.notifier"`. `crates/agent-office/src/signing.rs` holds both with `include_str!` for `add-self-update` to verify downloads with.
+- `macos/notifier/build.sh` takes `CODESIGN_IDENTITY` (default `-`, ad hoc, as today) and `CODESIGN_KEYCHAIN` (optional). Local builds don't change.
+- Why this works without Apple: the updater and `gh` don't quarantine what they download, so Gatekeeper never assesses it; macOS ties the notifier's notification permission to a code requirement, which stays the same across builds signed with this certificate. The cut-over checks the second half for real (group 7).
+- **Rotation:** a new certificate changes the pinned requirement, so the first release signed with it must be installed by hand. Ten years makes that unlikely.
+
+### D5. Release Contents and Install
+
+- Layout inside the tarball is the layout `service install` already expects: `bin/agent-office` with `notifier/AgentOfficeNotifier.app` beside `bin/`. No code change in the notifier search.
+- `build.sh` sets the copied `Info.plist`'s `CFBundleShortVersionString` and `CFBundleVersion` to `AGENT_OFFICE_VERSION` (or leaves them when unset) before signing.
+- README "Install From a Release": `gh release download <tag> --repo jedibatman/agent-office --pattern 'agent-office-*-aarch64-apple-darwin.tar.gz*' --dir <folder>`, `shasum -a 256 -c`, `tar -xzf`, then `<folder>/agent-office-<version>/bin/agent-office service install`. No tag means the latest stable release. Building from source stays documented.
+
+### D6. Plugin From the Binary
+
+- `crates/agent-office/src/plugin_install.rs` embeds `plugin/` with `include_dir!` (as `shell.rs` embeds `web/dist`).
+- `service install` writes `<home>/claude-plugin/`: `.claude-plugin/marketplace.json` (name `agent-office`, owner `jedibatman`, one plugin with `source: "./plugin"`) and `plugin/` with every embedded file, `plugin/.claude-plugin/plugin.json`'s `version` set to `VERSION`. It writes into `<home>/claude-plugin.tmp-<pid>`, then swaps it in with renames, so Claude Code never reads a half-written folder. Mode 0700 like the home.
+- Then, if `claude` is on the `PATH` the install saw, it runs `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`, each with a 60 s limit. A missing `claude`, a failure or a timeout is a warning in the install report, never an install failure.
+- The marketplace stays registered wherever the owner registered it. Moving it from the checkout to `<home>/claude-plugin` is a one-time owner step (group 7; README). While it still points at the checkout, the refresh refreshes from the checkout, as today.
+- The repo's own `.claude-plugin/marketplace.json` stays for source installs and tests.
+- The hooks already exit 0 for an event the binary doesn't know (`cli/hook.rs`); a test pins that, since an older binary under a newer plugin depends on it.
+
+### D7. `service check`
+
+`agent-office service check --home <dir>`: refuses with `already_running` when the service lock in `<dir>` is held (it must never touch a live database); otherwise opens or creates `<dir>/agent-office.sqlite`, applies migrations, runs `PRAGMA integrity_check` and `PRAGMA foreign_key_check`, closes, and prints `{"version": VERSION, "schema": <n>, "integrity": "ok"}`. Any failure prints `{code, detail}` and exits 1; a database newer than the build gives the existing schema error. Used by the smoke test here and by the update preflight in `add-self-update` on a copy of the live database.
+
+## Global Constraints
+
+- Version strings: semver 2.0. Prerelease label `pre`. Tag prefix `v`. Dev builds `0.0.0-dev+<sha>`.
+- Bundle ids and labels unchanged: `local.agent-office`, `local.agent-office.notifier`.
+- Asset names: `agent-office-<version>-aarch64-apple-darwin.tar.gz` and `.tar.gz.sha256`.
+- Prereleases kept: 20. Plugin refresh limit: 60 s per command.
+- No secret in the repo, a log or a page. No absolute local paths in code comments, docs or commits. Commits and tags never signed with GPG or SSH keys (code signing of the binary is a different thing and is in scope).
+
+## Interfaces
+
+| Group | Consumes | Produces |
+|---|---|---|
+| 1 Version | — | `version::VERSION`, `--version`, `/ping` version, `service status` version |
+| 2 Service check | `VERSION`, `ao_core` migrations | `agent-office service check --home` |
+| 3 Plugin install | `VERSION`, `launchd::install` report | `plugin_install::write`, `<home>/claude-plugin/` |
+| 4 Signing parts | the certificate (group 0) | `macos/signing/*`, `signing::{AGENT_OFFICE_REQ, NOTIFIER_REQ}`, `build.sh` identity and version |
+| 5 Workflow | groups 1–4, `GitVersion.yml` | `.github/workflows/release.yml` |
+| 6 Docs | all | README, roadmap, design amendment |
+
+## Review Focus
+
+- The workflow can't publish a release whose version doesn't match its tag, or publish twice.
+- `service check` can never open a database a running service holds.
+- The plugin folder swap is atomic and a failed refresh never fails the install.
+- No secret or local path leaks into logs, the repo or the release.
+
+## Risks / Trade-offs
+
+- **CI minutes.** A macOS build per merge; the private allowance runs out with heavy merging. GitHub stops the runs at a zero spending limit rather than billing. Docs-only merges skip; caches help.
+- **Self-signed identity unproven for notifications.** If macOS still asks to switch the notifier on after an update, the fallback is an Apple Developer ID (owner's call then).
+- **GitVersion behaviour.** Checked in group 0 before the workflow depends on it.
+- **Plugin refresh from `service install`** now touches Claude Code's user config on every install, as the README asks by hand today.
+
+## Assumptions
+
+- `gh release download` and `tar` don't set the quarantine attribute (checked at cut-over with `xattr`).
+- GitHub's `macos-15` runner image is Apple Silicon and has Xcode command line tools (`swiftc`, `codesign`).
+- Claude Code accepts a local folder marketplace and refreshes a plugin whose `version` changed.
+
+## Review Record
+
+| Round | Reviewer | Material findings | Changes |
+|---|---|---|---|
