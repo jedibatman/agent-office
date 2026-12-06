@@ -17,7 +17,7 @@ A table-rebuild migration SHALL run only after every earlier pending migration h
 
 #### Scenario: Racing openers (`racing_openers_apply_0006_once`)
 - **WHEN** two threads open the same version-5 database at once
-- **THEN** both succeed, the schema version is 6, `pages` holds each row once, and one `.pre-v6` backup exists
+- **THEN** both succeed, the schema version is 6, `pages` holds each row once, one `.pre-v6` backup exists, and no temporary backup file is left
 
 ### Requirement: Backup Before Schema 6
 Before applying migration `0006` to an existing database (version 1 to 5), `open` SHALL write a consistent copy, outside any migration transaction, with `VACUUM INTO` a uniquely named temporary file beside the database, then hard-link it to `agent-office.sqlite.pre-v6` and remove the temporary file. An existing `.pre-v6` file SHALL be kept, never overwritten. A new database and one already at version 6 SHALL get no backup.
@@ -35,7 +35,7 @@ Before applying migration `0006` to an existing database (version 1 to 5), `open
 - **THEN** no `.pre-v6` file exists
 
 ### Requirement: Going Back Before Block Pages
-The README SHALL say how to go back to a schema-5 build: restore `.pre-v6` (losing everything since), or run its rollback script, which deletes block pages with every row that refers to them and rebuilds `pages` with the schema-5 type check, setting `user_version` to 5. The script SHALL be the README's text word for word in `crates/ao-core/tests/fixtures/rollback_v6.sql`.
+The README SHALL say how to go back to a schema-5 build: restore `.pre-v6` (losing everything since), or run its rollback script, which deletes block pages with every row that refers to them, rebuilds `pages` with the schema-5 type check and sets `user_version` to 5; then rename `.pre-v6` with a date suffix so a later upgrade writes a fresh backup. The script SHALL match `crates/ao-core/tests/fixtures/rollback_v6.sql` word for word.
 
 #### Scenario: Rollback restores schema 5 (`readme_rollback_restores_v5_schema`)
 - **WHEN** a version-6 database holding an options page and a blocks page with versions, state and answers has the README's rollback run on it

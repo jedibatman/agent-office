@@ -89,7 +89,7 @@ Card and finder previews of a blocks page SHALL draw the same block components i
 The UI SHALL draw options, decisions, plan, draft, checks, work and blocks pages from their data and state shapes, laid out as the owner's it-pages kit lays them out, applying the defaults the store keeps unapplied: `other` true, `allowNote` true, `choices` Approve, Reject and Defer, `doneDays` 14, `staleHours` 48 and the block defaults. Every page SHALL show its title, `item` link, `summary`, `expires` as "Answer by m/d/yyyy", `status` and `result`.
 
 #### Scenario: Each type draws (`each_page_type_renders_from_fixture`)
-- **WHEN** each of the adapted M1 fixtures, and the skill's block example, is published and opened
+- **WHEN** each of the adapted fixtures, `blocks.json` included, is published and opened
 - **THEN** its questions, asks, sections, drafts, steps, rows or blocks are on screen, with the defaults applied
 
 ### Requirement: Staging and One Submit
