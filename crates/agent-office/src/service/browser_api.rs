@@ -213,18 +213,21 @@ struct VersionReply {
     data: Value,
 }
 
-/// A version number from the path: whole digits only, from 1 up.
-fn path_version(v: &str) -> Option<u32> {
-    if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
+/// A version number from the path: whole digits only, from 1 up, else
+/// `None`. `Some(None)` is a whole number past `u32::MAX`, which no page
+/// can have.
+fn path_version(v: &str) -> Option<Option<u32>> {
+    if !v.bytes().all(|b| b.is_ascii_digit()) || v.bytes().all(|b| b == b'0') {
         return None;
     }
-    v.parse().ok().filter(|&v| v >= 1)
+    Some(v.parse().ok())
 }
 
 /// Reads a version the store still keeps. A page that doesn't exist is
-/// `not_found`; a version pruned or never published is `version_gone`; a
-/// `v` that isn't a whole number from 1 up is `invalid_data: version`.
-/// Changes nothing and sends no event.
+/// `not_found`; a version pruned, never published or past `u32::MAX` is
+/// `version_gone`; a `v` that isn't a whole number from 1 up is
+/// `invalid_data: version`, checked before the store is read. Changes
+/// nothing and sends no event.
 async fn get_version(
     State(app): State<AppState>,
     path: Result<Path<(String, String)>, PathRejection>,
@@ -248,9 +251,13 @@ async fn get_version(
         .on(&id)
     })?;
     let key = id.clone();
-    let data = app
+    let (version, data) = app
         .store
-        .call(move |s| s.version_data(&key, version))
+        .call(move |s| match version {
+            Some(v) => Ok((v, s.version_data(&key, v)?)),
+            // The page must still exist, so a missing one stays `not_found`.
+            None => s.page(&key).and(Err(Error::VersionGone)),
+        })
         .await
         .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
     Ok(Json(VersionReply { version, data }))

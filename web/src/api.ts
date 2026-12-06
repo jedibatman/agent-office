@@ -82,7 +82,10 @@ export function setUnattended(on: boolean): Promise<UnattendedReply> {
  * keeps. A pruned or never-published version rejects with `version_gone`.
  */
 export function fetchVersion(pageId: string, version: number): Promise<{ version: number; data: PageData }> {
-  return api('GET', `/api/pages/${encodeURIComponent(pageId)}/versions/${version}`)
+  return api<{ version: number; data: PageData }>(
+    'GET',
+    `/api/pages/${encodeURIComponent(pageId)}/versions/${version}`,
+  )
 }
 
 /** Stops the open unattended run of the page's owner session, if there is one. */

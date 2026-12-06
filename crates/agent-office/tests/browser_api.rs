@@ -1193,28 +1193,43 @@ fn api_pruned_version_is_version_gone() {
         publish_round(&svc, round);
     }
     let token = pair(&svc);
+    const GONE: (u16, &str, &str) = (409, "version_gone", "version_gone");
+    const BAD_V: (u16, &str, &str) = (422, "invalid_data", "invalid_data: version");
+    let past_u32 = u64::from(u32::MAX) + 1;
     let cases = [
-        ("/api/pages/p/versions/1".to_owned(), 409, "version_gone"),
+        ("/api/pages/p/versions/1".to_owned(), GONE),
+        (format!("/api/pages/p/versions/{}", kept + 2), GONE),
+        (format!("/api/pages/p/versions/{past_u32}"), GONE),
         (
-            format!("/api/pages/p/versions/{}", kept + 2),
-            409,
-            "version_gone",
+            "/api/pages/p/versions/99999999999999999999999".to_owned(),
+            GONE,
         ),
-        ("/api/pages/p/versions/0".to_owned(), 422, "invalid_data"),
-        ("/api/pages/p/versions/x".to_owned(), 422, "invalid_data"),
-        ("/api/pages/p/versions/-1".to_owned(), 422, "invalid_data"),
-        ("/api/pages/p/versions/1.0".to_owned(), 422, "invalid_data"),
+        ("/api/pages/p/versions/0".to_owned(), BAD_V),
+        ("/api/pages/p/versions/00".to_owned(), BAD_V),
+        ("/api/pages/p/versions/x".to_owned(), BAD_V),
+        ("/api/pages/p/versions/-1".to_owned(), BAD_V),
+        ("/api/pages/p/versions/+1".to_owned(), BAD_V),
+        ("/api/pages/p/versions/1.0".to_owned(), BAD_V),
+        // The version is checked before the store: no page, still 422.
+        ("/api/pages/nope/versions/0".to_owned(), BAD_V),
         (
             "/api/pages/Bad_Id/versions/2".to_owned(),
-            422,
-            "invalid_data",
+            (422, "invalid_data", "invalid_data: id"),
         ),
-        ("/api/pages/nope/versions/1".to_owned(), 404, "not_found"),
+        (
+            "/api/pages/nope/versions/1".to_owned(),
+            (404, "not_found", "not_found"),
+        ),
+        (
+            format!("/api/pages/nope/versions/{past_u32}"),
+            (404, "not_found", "not_found"),
+        ),
     ];
-    for (path, status, code) in &cases {
+    for (path, (status, code, detail)) in &cases {
         let reply = get(port, &token, path);
         assert_eq!(reply.status, *status, "{path}: {}", reply.text());
         assert_eq!(reply.json()["code"], *code, "{path}");
+        assert_eq!(reply.json()["detail"], *detail, "{path}");
     }
     let without = send(port, "GET", "/api/pages/p/versions/2", &Opts::new(port));
     assert_eq!(without.status, 401, "{}", without.text());
@@ -1228,7 +1243,7 @@ fn api_pruned_version_is_version_gone() {
         .lines()
         .filter(|l| l.contains("api_page_version") && l.contains("version_gone"))
         .collect();
-    assert_eq!(refused.len(), 2, "{log}");
+    assert_eq!(refused.len(), 4, "{log}");
     assert!(refused.iter().all(|l| l.contains(r#"page="p""#)), "{log}");
     assert!(!log.contains("nobody logs"), "{log}");
     assert!(!log.contains(&token), "{log}");
