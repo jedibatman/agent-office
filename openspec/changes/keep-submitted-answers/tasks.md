@@ -13,7 +13,7 @@
 - [x] 2.2 `web/src/answer/submitted.ts`: `readAnswer(type, data, answerData, version, title, created)` turning a payload back into form state for options, decisions, plan and draft (Other, notes, partial decisions, edited drafts with `base`), `undefined` for data it can't read. Test: `read_answer_round_trips_every_type` (`buildAnswer` → `readAnswer` → `buildAnswer` equal), `read_answer_ignores_unreadable_data`.
 - [x] 2.3 `web/src/answer/submitted.ts`: `prefill(type, fromData, answer, toData, toVersion, title, created)` (`readAnswer` against the earlier data, `carryOver`, then the stricter note rule) per D3. Test: `prefill_carries_only_compatible_items` (an unchanged pick and its note carry; changed options, a removed option, a changed plan section, changed draft text and a note on a changed item don't; the page note carries only with a pick), `prefill_of_unreadable_answer_is_undefined`.
 - [x] 2.4 `web/src/answer/submitted.ts`: `sameAsAnswer(type, data, work, answerData)` (built payload equals the answer as sorted JSON) and `answerLines(type, data, answerData)` per design D8. Test: `same_as_answer_compares_payloads`, `answer_lines_name_items_and_cut_long_text`.
-- [ ] 2.5 Group gate: `pnpm --dir web test` and `pnpm --dir web typecheck` pass.
+- [x] 2.5 Group gate: `pnpm --dir web test` and `pnpm --dir web typecheck` pass.
 
 ## 3. The Form After Submit (Tier T2)
 
