@@ -82,11 +82,16 @@ function typeNote(e: Event): void {
             type="radio"
             :name="scoped('page-verdict')"
             :checked="staged.verdicts[PAGE] === v.value"
+            :aria-describedby="submitted?.verdicts[PAGE] === v.value ? scoped('page-verdict:submitted') : undefined"
             @change="emit('stage', setVerdict(staged, PAGE, v.value))"
           />
           {{ v.label }}
         </label>
-        <span v-if="submitted?.verdicts[PAGE] === v.value" class="tag submitted">Submitted</span>
+        <span
+          v-if="submitted?.verdicts[PAGE] === v.value"
+          :id="scoped('page-verdict:submitted')"
+          class="tag submitted"
+        >Submitted</span>
       </template>
     </fieldset>
     <label :for="noteId" class="field-label">Note</label>

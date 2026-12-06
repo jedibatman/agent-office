@@ -23,6 +23,8 @@ const scoped = useScopedId()
 const otherPicked = computed(() => Object.hasOwn(props.staged.other, key.value))
 const sentValue = computed(() => props.submitted?.values[key.value])
 const sentOther = computed(() => !!props.submitted && Object.hasOwn(props.submitted.other, key.value))
+/** The Submitted tag's id: it describes the control of the pick you sent. */
+const sentId = computed(() => scoped(`${key.value}:submitted`))
 
 function choose(optionId: string): void {
   emit('stage', pick(props.staged, key.value, optionId))
@@ -67,11 +69,17 @@ function typeOther(e: Event): void {
       >
         <div class="option-head">
           <label class="option-label">
-            <input type="radio" :name="scoped(key)" :checked="staged.values[key] === o.id" @change="choose(o.id)" />
+            <input
+              type="radio"
+              :name="scoped(key)"
+              :checked="staged.values[key] === o.id"
+              :aria-describedby="sentValue === o.id ? sentId : undefined"
+              @change="choose(o.id)"
+            />
             <span class="option-name">{{ o.name }}</span>
           </label>
           <span v-if="o.recommended" class="tag recommended">Recommended</span>
-          <span v-if="sentValue === o.id" class="tag submitted">Submitted</span>
+          <span v-if="sentValue === o.id" :id="sentId" class="tag submitted">Submitted</span>
         </div>
         <Markdown v-if="o.summary" :text="o.summary" />
         <div v-if="o.pros.length > 0 || o.cons.length > 0" class="pros-cons">
@@ -93,10 +101,16 @@ function typeOther(e: Event): void {
       <div v-if="question.other" class="option other" :class="{ picked: otherPicked }" @click="pickCard">
         <div class="option-head">
           <label class="option-label">
-            <input type="radio" :name="scoped(key)" :checked="otherPicked" @change="chooseOther" />
+            <input
+              type="radio"
+              :name="scoped(key)"
+              :checked="otherPicked"
+              :aria-describedby="sentOther ? sentId : undefined"
+              @change="chooseOther"
+            />
             <span class="option-name">Other</span>
           </label>
-          <span v-if="sentOther" class="tag submitted">Submitted</span>
+          <span v-if="sentOther" :id="sentId" class="tag submitted">Submitted</span>
         </div>
         <textarea
           v-if="otherPicked"

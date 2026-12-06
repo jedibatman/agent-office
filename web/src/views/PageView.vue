@@ -758,7 +758,8 @@ async function confirmDelete(heldShown: number): Promise<void> {
       <span v-if="submitReason" id="submit-reason" class="muted">{{ submitReason }}</span>
       <span v-if="notSentYet" class="muted outbox-state">Not sent yet</span>
       <span v-else-if="othersSending && !answerPending" class="muted outbox-state elsewhere">Submitted in another tab</span>
-      <p v-if="lockLine" class="lock-line"><span class="tag">Read Only</span> {{ lockLine }}</p>
+      <!-- A polite live region: Held to Taken is announced without moving focus. -->
+      <p v-if="lockLine" class="lock-line" aria-live="polite"><span class="tag">Read Only</span> {{ lockLine }}</p>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </div>
     <AnswerList :answers="page.answers" :version="page.version" />

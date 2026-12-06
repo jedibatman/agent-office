@@ -54,11 +54,16 @@ function typeNote(key: string, e: Event): void {
             type="radio"
             :name="scoped(askKey(a.id))"
             :checked="staged.values[askKey(a.id)] === c"
+            :aria-describedby="submitted?.values[askKey(a.id)] === c ? scoped(`${askKey(a.id)}:submitted`) : undefined"
             @change="emit('stage', pick(staged, askKey(a.id), c))"
           />
           {{ c }}
         </label>
-        <span v-if="submitted?.values[askKey(a.id)] === c" class="tag submitted">Submitted</span>
+        <span
+          v-if="submitted?.values[askKey(a.id)] === c"
+          :id="scoped(`${askKey(a.id)}:submitted`)"
+          class="tag submitted"
+        >Submitted</span>
       </template>
     </fieldset>
     <textarea

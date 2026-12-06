@@ -540,6 +540,9 @@ test('submitted_picks_stay_on_the_form', async ({ page }) => {
   await expect(tags(page)).toHaveCount(2)
   await expect(optionOf(page, 'MySQL').locator('.tag.submitted')).toHaveText('Submitted')
   await expect(optionOf(page, 'GCP').locator('.tag.submitted')).toHaveText('Submitted')
+  // Each tag describes its control.
+  await expect(radio(page, 'MySQL')).toHaveAccessibleDescription('Submitted')
+  await expect(radio(page, 'Postgres')).toHaveAccessibleDescription('')
   expect(await staged(page, 'stay')).toBeNull()
 
   release()
@@ -575,6 +578,7 @@ test('each_type_shows_its_submitted_answer', async ({ page }) => {
   await expect(inGroup(page, 'Decision on Split Metrics Clean-up Into Its Own Item', 'Defer')).toBeChecked()
   await expect(tags(page)).toHaveCount(3)
   await expect(choiceTag(page, 'Decision on Post the Evidence Comment', 'Reject')).toHaveCount(1)
+  await expect(inGroup(page, 'Decision on Post the Evidence Comment', 'Reject')).toHaveAccessibleDescription('Submitted')
 
   await page.goto(`${svc.origin}/pages/back-plan`)
   const otherText = page.getByRole('textbox', { name: 'Other answer for Gate Placement' })
@@ -594,6 +598,8 @@ test('each_type_shows_its_submitted_answer', async ({ page }) => {
   await expect(tags(page)).toHaveCount(3)
   await expect(optionOf(page, 'Other').locator('.tag.submitted')).toHaveCount(1)
   await expect(choiceTag(page, 'Verdict', 'Request Changes')).toHaveCount(1)
+  await expect(radio(page, 'Request Changes')).toHaveAccessibleDescription('Submitted')
+  await expect(inGroup(page, 'Gate Placement', 'Other')).toHaveAccessibleDescription('Submitted')
 
   await page.goto(`${svc.origin}/pages/back-draft`)
   const editor = page.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' })
@@ -613,6 +619,7 @@ test('each_type_shows_its_submitted_answer', async ({ page }) => {
   await expect(tags(page)).toHaveCount(4)
   await expect(choiceTag(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve')).toHaveCount(1)
   await expect(choiceTag(page, 'Verdict on Heads-Up to Systematic', 'Skip')).toHaveCount(1)
+  await expect(inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip')).toHaveAccessibleDescription('Submitted')
 })
 
 test('closed_page_shows_your_submitted_answer', async ({ page }) => {
@@ -818,6 +825,8 @@ test('form_is_read_only_until_the_agent_replies', async ({ page }) => {
 
   await expect(readOnly(page)).toBeVisible()
   await expect(lockLine(page)).toHaveText(WAITING)
+  // Announced as it changes, without taking focus.
+  await expect(lockLine(page)).toHaveAttribute('aria-live', 'polite')
   await expect(radio(page, 'MySQL')).toBeChecked()
   await expect(radio(page, 'MySQL')).toBeDisabled()
   await expect(submit).toBeDisabled()

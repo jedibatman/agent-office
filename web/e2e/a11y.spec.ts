@@ -324,6 +324,11 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
     await expect(main(page).getByText('Read Only', { exact: true })).toBeVisible()
     await expect(main(page).locator('.tag.submitted')).toHaveCount(1)
     await check(page, at('a page you answered'))
+    // Changing it: Change Answer is unavailable, with its reason.
+    await page.getByRole('button', { name: 'Change Answer' }).click()
+    await expect(page.getByRole('button', { name: 'Change Answer' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(page.getByText('Nothing changed since you submitted')).toBeVisible()
+    await check(page, at('a page you are changing your answer on'))
 
     // The page's own Delete confirm.
     const headerDelete = page.locator('.page-head').getByRole('button', { name: 'Delete', exact: true })
