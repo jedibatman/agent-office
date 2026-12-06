@@ -320,6 +320,9 @@ watch(
       startOver(p, d, stored()?.sending === work.sending)
       othersSending.value = undefined
       editedDuringNote = false
+    } else if (work.prefilledFrom !== undefined && yours) {
+      // An untouched pre-fill gives way to an answer to this version (from another browser, say).
+      startOver(p, d, stored()?.prefilledFrom !== undefined)
     }
   },
   { immediate: true },

@@ -29,7 +29,11 @@ vi.mock('vue-router', async () => {
     RouterLink: defineComponent({ setup: (_, { slots }) => () => h('a', slots.default?.()) }),
   }
 })
-vi.mock('../api', async (importOriginal) => ({ ...(await importOriginal<typeof import('../api')>()), api: request }))
+vi.mock('../api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../api')>()),
+  api: request,
+  fetchVersion: (pageId: string, version: number) => request('GET', `/api/pages/${pageId}/versions/${version}`),
+}))
 
 const QUESTIONS = { questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'PG' }] }] }
 
@@ -535,5 +539,49 @@ describe('kept staged work', () => {
     expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(true)
     expect(loadStaged('p1', 0)?.notes).toEqual({ page: 'Next' })
     view.unmount()
+  })
+})
+
+describe('pre-fill', () => {
+  const versionOne = (_method: string, path: string) =>
+    Promise.resolve(path.endsWith('/versions/1') ? { version: 1, data: QUESTIONS } : undefined)
+
+  beforeEach(() => {
+    localStorage.clear()
+    request.mockReset()
+    ;(live.error as Ref<ApiError | undefined>).value = undefined
+  })
+  afterEach(() => {
+    localStorage.clear()
+  })
+
+  it('untouched_prefill_gives_way_to_an_answer_from_elsewhere', async () => {
+    request.mockImplementation(versionOne)
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    const answered = { ...optionsPage(2), answers: [answerOf({ answers: { db: 'pg' } })] }
+    page.value = answered
+    const view = mount(PageView)
+    await flushPromises()
+    expect(view.find('.prefill-line').exists()).toBe(true)
+    expect(loadStaged('p1', 0)?.prefilledFrom).toBe(1)
+
+    // Version 2 is answered in another browser: its answer shows, and the pre-fill goes.
+    const elsewhere = { ...answerOf({ answers: { db: 'pg' }, note: 'From elsewhere' }), id: 'a2', version: 2 }
+    page.value = { ...answered, answers: [...answered.answers, elsewhere] }
+    await flushPromises()
+    expect(view.find('.prefill-line').exists()).toBe(false)
+    expect((view.get('#page-note').element as HTMLTextAreaElement).value).toBe('From elsewhere')
+    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(true)
+    expect(localStorage.getItem(KEY)).toBeNull()
+    view.unmount()
+
+    // A stored pre-fill on load is dropped the same way.
+    saveStaged('p1', { ...pick(fresh(optionsData(QUESTIONS), 2), 'q:db', 'pg'), prefilledFrom: 1 })
+    const again = mount(PageView)
+    await flushPromises()
+    expect(again.find('.prefill-line').exists()).toBe(false)
+    expect((again.get('#page-note').element as HTMLTextAreaElement).value).toBe('From elsewhere')
+    expect(localStorage.getItem(KEY)).toBeNull()
+    again.unmount()
   })
 })
