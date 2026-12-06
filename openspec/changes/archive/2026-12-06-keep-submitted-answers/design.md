@@ -189,4 +189,12 @@ An id the version on screen doesn't have (an older version's item) shows as the 
 
 ## Hands-On Check
 
-Recorded here after the reinstall (task 5.5).
+Run 12/6/2026 on release v0.1.0-pre.415 (built from main at be00779, installed with the owner's yes), in the in-app browser on a two-question options test page, deleted afterwards. What was seen:
+
+- **Submit:** the picks and the note stayed, each pick tagged Submitted; the form was read only with "Waiting for the agent to take it."; the answer row listed Database, Cloud and the note.
+- **Reload:** the answer came back read only with "The agent has your answer and is working on it.", the choices disabled, Submit off, and nothing staged in local storage.
+- **Agent status:** a `status` patch kept the form locked.
+- **Change Answer:** the form unlocked with the picks still chosen, focus on the first choice, and Submit off with "Nothing changed since you submitted"; nothing was stored.
+- **Agent result:** after a reload re-locked the form, a `result` patch unlocked it live, with the picks and Submitted tags kept and Change Answer unavailable.
+- **Next round:** version 2 changed the Cloud options. It showed MySQL picked, Cloud empty and marked Changed, the note carried, the pre-fill line naming version 1, no Submitted tags, and Submit on. Submitting it locked the form again.
+- **Close:** a `result` with `closed: true` left both answers' picks greyed with Submitted tags, no Read Only tag or Change Answer, and the message box usable.
