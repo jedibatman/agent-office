@@ -438,6 +438,23 @@ describe('kept staged work', () => {
     view.unmount()
   })
 
+  it('sent_copy_equal_to_your_answer_from_elsewhere_is_cleared', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    expect(view.find('.outbox-state.elsewhere').exists()).toBe(true)
+    // The same picks arrive as your answer under another id (another browser, say): the copy is just your answer.
+    page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } }, 'ELSEWHERE')] }
+    await flushPromises()
+    expect(localStorage.getItem(KEY)).toBeNull()
+    expect(view.find('.outbox-state.elsewhere').exists()).toBe(false)
+    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(true)
+    view.unmount()
+  })
+
   it('edit_during_other_tab_note_survives_its_save', async () => {
     const page = live.page as Ref<PageWithAnswers | undefined>
     page.value = optionsPage(1)

@@ -305,9 +305,10 @@ watch(
     if (work.version !== p.version) return
     const stored = () => loadStaged(p.id, p.created_ms)
     // A copy on its way whose client id the page now lists was saved, here or in another tab,
-    // whatever has happened to that answer since.
+    // whatever has happened to that answer since; one that is just your standing answer (sent
+    // under another id, from another browser say) is nothing to keep either.
     const yours = standingOn(p, p.version)
-    if (usedUp(p, work)) {
+    if (usedUp(p, work) || (work.sending !== undefined && unchangedOn(p, d, work))) {
       // Storage is cleared only while it still holds that send.
       startOver(p, d, stored()?.sending === work.sending)
       othersSending.value = undefined
