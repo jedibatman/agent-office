@@ -142,19 +142,25 @@ const hasDefault = (input: BlockInput) =>
  */
 function readBlocks(s: Staged, data: BlocksData, sent: Sent): void {
   const inputs: Record<string, BlockValue> = {}
-  const values: Record<string, BlockValue> = {}
-  const other: Record<string, string> = {}
+  // By input id, built with fromEntries so any id (`__proto__` too) is just a key.
+  const values: [string, BlockValue][] = []
+  const other: [string, string][] = []
   for (const input of blockInputs(data.blocks)) {
     const key = inputKey(input.id)
     if (input.type === 'choice' && input.other && Object.hasOwn(sent.other, input.id)) {
-      s.other[key] = other[input.id] = sent.other[input.id] ?? ''
+      const text = sent.other[input.id] ?? ''
+      s.other[key] = text
+      other.push([input.id, text])
       continue
     }
     const value = Object.hasOwn(sent.values, input.id) ? sent.values[input.id] : undefined
-    if (isBlockValue(value) && !isBlank(value) && checkValue(input, value) === undefined) inputs[key] = values[input.id] = value
+    if (isBlockValue(value) && !isBlank(value) && checkValue(input, value) === undefined) {
+      inputs[key] = value
+      values.push([input.id, value])
+    }
   }
   // What was shown when it was sent, worked out from the answer as the service does.
-  const shown = visibleInputs(data.blocks, values, other)
+  const shown = visibleInputs(data.blocks, Object.fromEntries(values), Object.fromEntries(other))
   for (const input of blockInputs(data.blocks)) {
     const key = inputKey(input.id)
     if (shown.has(input.id) && hasDefault(input) && !Object.hasOwn(sent.values, input.id) && !Object.hasOwn(inputs, key)) {

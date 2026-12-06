@@ -484,6 +484,21 @@ describe('block answers', () => {
     // A page note on a page that takes none has no box to show it in.
     const noNote = blocksData({ ...blocksRaw(), allowNote: false })
     expect(readAnswer('blocks', noNote, { values: {}, note: 'Hi' }, 1)!.notes).toEqual({})
+    // Any block id reads back, `__proto__` included: its value still decides what was shown,
+    // for its value and for Other text.
+    const proto = blocksData({
+      blocks: [
+        { type: 'toggle', id: '__proto__', label: 'Odd id' },
+        { type: 'number', id: 'dep', label: 'Dep', default: 3, optional: true, showIf: { input: '__proto__', equals: true } },
+        { type: 'choice', id: 'constructor', label: 'Pick', options: [{ id: 'a', name: 'A' }], other: true },
+        { type: 'number', id: 'dep2', label: 'Dep 2', default: 4, optional: true, showIf: { input: 'constructor', answered: true } },
+      ],
+    })
+    const protoSent = JSON.parse('{"values":{"__proto__":true},"other":{"constructor":"Mine"}}')
+    const protoBack = readAnswer('blocks', proto, protoSent, 1)!
+    expect(protoBack.inputs).toEqual({ 'i:__proto__': true, 'i:dep': null, 'i:dep2': null })
+    expect(protoBack.other).toEqual({ 'i:constructor': 'Mine' })
+    expect(sameAsAnswer('blocks', proto, protoBack, protoSent)).toBe(true)
     // Not a blocks answer: nothing to show.
     for (const raw of [null, [], {}, { values: [] }, { values: {}, other: { keep: 1 } }, { values: {}, note: 3 }, { answers: {} }]) {
       expect(readAnswer('blocks', BLOCKS, raw, 1), JSON.stringify(raw)).toBeUndefined()
