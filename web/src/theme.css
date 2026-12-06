@@ -21,6 +21,7 @@
   --ao-danger: #B42318;
   --ao-on-danger: #FFFFFF;
   --ao-highlight: #FFE08A;
+  --ao-caution: #725F00;
   --ao-bar: #16204A;
   --ao-on-bar: #EDF1F7;
   --ao-bar-waiting: #FBBE4E;
@@ -77,6 +78,7 @@
     --ao-danger: #FF8B80;
     --ao-on-danger: #0B111E;
     --ao-highlight: #4A3800;
+    --ao-caution: #E3D15A;
     --ao-bar: #070B14;
     --ao-on-bar: #E7EDF8;
     --ao-bar-waiting: #FBBE4E;

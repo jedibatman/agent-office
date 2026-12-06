@@ -26,6 +26,7 @@ colors:
     danger: "#B42318"
     on-danger: "#FFFFFF"
     highlight: "#FFE08A"
+    caution: "#725F00"
     bar: "#16204A"
     on-bar: "#EDF1F7"
     bar-waiting: "#FBBE4E"
@@ -57,6 +58,7 @@ colors:
     danger: "#FF8B80"
     on-danger: "#0B111E"
     highlight: "#4A3800"
+    caution: "#E3D15A"
     bar: "#070B14"
     on-bar: "#E7EDF8"
     bar-waiting: "#FBBE4E"
@@ -409,6 +411,42 @@ components:
     typography: "{typography.body-md}"
     rounded: "{rounded.md}"
     padding: 12px
+  callout-info:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.primary}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.sm}"
+    padding: 12px
+  callout-info-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.primary}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.sm}"
+    padding: 12px
+  callout-warning:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.caution}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.sm}"
+    padding: 12px
+  callout-warning-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.caution}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.sm}"
+    padding: 12px
+  callout-risk:
+    backgroundColor: "{colors.light.surface}"
+    textColor: "{colors.light.danger}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.sm}"
+    padding: 12px
+  callout-risk-dark:
+    backgroundColor: "{colors.dark.surface}"
+    textColor: "{colors.dark.danger}"
+    typography: "{typography.body-md}"
+    rounded: "{rounded.sm}"
+    padding: 12px
   report-highlight:
     backgroundColor: "{colors.light.highlight}"
     textColor: "{colors.light.ink}"
@@ -478,6 +516,7 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 - **Working (`working`), with On Working (`on-working`):** the agent-working dot and success badges such as Passed.
 - **Danger (`danger`), with On Danger (`on-danger`):** the Delete confirm button, errors and failure badges. In dark, text on danger is dark, because white on the light coral is too faint.
 - **Highlight (`highlight`):** a solid amber wash behind `mark` text and comment highlights in reports.
+- **Caution (`caution`):** a dark olive-gold in light, a pale lemon in dark: the `warning` callout only. Its hue sits clear of the waiting amber in both modes, so a warning never reads as "waiting on you".
 
 **Top bar**
 
@@ -491,7 +530,7 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 
 **Contrast rules**, checked in both modes by `design_tokens_meet_contrast`:
 
-- At least 4.5:1: `ink`, `muted`, `primary` and `danger` on `bg`, `surface`, `stripe`, `stripe-hover` and `highlight`; each `on-*` colour on its role; `on-bar` and `bar-waiting` on `bar`.
+- At least 4.5:1: `ink`, `muted`, `primary`, `danger` and `caution` on `bg`, `surface`, `stripe`, `stripe-hover` and `highlight`; each `on-*` colour on its role; `on-bar` and `bar-waiting` on `bar`.
 - At least 3:1: `control`, `working` and `waiting` on `bg`, `surface`, `stripe` and `stripe-hover`; `mark` on `bar`; every `series-*` on `surface`, where charts sit. (Light `series-4` is a little under 3:1 on `bg`, so charts sit on `surface`, not `bg`.)
 
 Adding a colour means adding its pairs to the test.
@@ -590,6 +629,7 @@ Short, plain words, the way a colleague would say them. Title Case for headings 
 - Card lines: "2 answers not yet delivered" (one answer: "1 answer not yet delivered"), "Working · last hook 2 min ago" (or "Idle · last hook 2 min ago"; no hook part before the session's first hook), "Running unattended", "This page was deleted", "Preview unavailable".
 - Loading: "Loading pages" (read by screen readers; the skeleton shows it to everyone else).
 - Layout switch: the group is "Layout", its buttons "List" and "Cards". The card grid's tiles use the row's words and the card line for undelivered answers.
+- Block pages: an optional input says "Optional" after its label; callouts lead with their tone's word, Note, Warning or Risk.
 - Name a control by what it does to what: "Delete Pick A Database", "Pin Pick A Database", "Dismiss <toast title>".
 - No exclamation marks, no jokes in errors, no blame. Say what happened and what the person can do.
 
@@ -616,6 +656,39 @@ Every focusable control shows a 2 px `primary` focus ring with a 2 px offset (`m
 `surface` fill, `ink` text, a 1 px `control` edge, `md` radius. The focus ring replaces the edge colour, never only a colour change.
 
 A toolbar select draws its own caret: a 16 px `muted` `ChevronDown`, 10 px in from the end edge, centred on the control's height, the mirror of the icon at its start. The browser's own arrow is hidden.
+
+### Block Controls
+
+A blocks page draws its blocks in order, each input from the existing `input`, button and card styles. The agent sends content and choices, never looks: no colours, sizes or styles.
+
+Every input has a visible label in `row-title`, its `help` under it in `muted` `body-sm`, then the control, then one message line. States:
+
+- **Required** is the default and is not marked on screen; the control carries `aria-required="true"`. An optional input says "Optional" after its label in `muted`.
+- **Invalid:** a value out of bounds, or a required input still unanswered when Submit is pressed. The control's edge turns `danger`, it carries `aria-invalid="true"`, and the message line shows a 16 px `CircleAlert` and the problem in `danger` `body-sm`, tied to the control by `aria-describedby`. The colour is never the only sign: the message says what is wrong. It clears as soon as the value is fixed.
+- **Preview:** the same controls, disabled and inert, as card previews are.
+
+The controls, by block type:
+
+- **`choice`:** the options page's option cards, one pick, with Recommended marks as there. With `other`, a last card holds a text field.
+- **`multi`:** the same cards, each with a checkbox. When `min` or `max` limits the picks, a `muted` line under the label says how many.
+- **`field`:** an `input`; `multiline` makes it a text area at least four lines tall that grows downwards.
+- **`number`:** a box 10 rem wide with tabular figures and its `unit` after it in `muted`. As a slider, the track is `control`, the filled part and the 16 px round thumb `primary` with a `surface` ring; the value and unit sit beside it in `ink`, `min` and `max` at the ends in `muted` `body-sm`.
+- **`date`:** the browser's date box in `input` style, 12 rem wide.
+- **`toggle`:** a checkbox drawn as a switch, a 36 × 20 px `full` track. Off: `surface` with a `control` edge and knob. On: `primary` with an `on-primary` knob. A required toggle with no default starts unset (`aria-checked="mixed"`): a `stripe` track with the knob centred. The word beside it, Yes, No or Not set, says which.
+- **`rows`:** a table with the list's stripes and dividers; each row ends in its `choices` as a segmented group of radio buttons (`control` edges, the picked one `primary` with `on-primary` text) and, with `note`, a text field under the row. Below 40 rem of width a row stacks: its cells, then its choices.
+- **A folded `group`:** a disclosure button with the title in `title-sm` and a 16 px `ChevronRight` that turns down when open, `aria-expanded` set. Folded with unanswered required inputs inside, its header says how many in `muted`.
+
+### Callouts
+
+A callout is agent text the page sets apart by tone: `info`, `warning` or `risk`.
+
+| Tone | Colour | Icon | Word |
+|---|---|---|---|
+| `info` | `primary` | `Info` | Note |
+| `warning` | `caution` | `TriangleAlert` | Warning |
+| `risk` | `danger` | `OctagonAlert` | Risk |
+
+It sits inside the page body, in reading order with the other blocks: `surface`, a 1 px edge all round in the tone colour, `sm` radius, no shadow. The first line holds the 16 px icon and the word in `label-sm`, both in the tone colour; the body follows in `ink`. It has no dismiss button, is no live region and never moves. Banners and toasts are the app's own voice; a callout must never pass for one, so it never takes their place (the top of the view, the corner), their `control` edge or `md` radius, or their shadow.
 
 ### Layout Switch
 
@@ -677,7 +750,8 @@ Option cards list pros and cons without bullets. Each pro starts with a bold plu
 
 Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="currentColor"`, 2 px stroke, round caps and joins), never from an HTML string. One map in `web/src/icons/map.ts` names every icon the UI uses. Sizes: 16 px in rows, the toolbar and buttons; 18 px in the top bar; 20 px in page headers.
 
-- **Page types:** options `ListChecks`, decisions `SquareCheckBig`, plan `ListOrdered`, draft `PenLine`, checks `CircleCheck`, work `Table2`, report `FileText`.
+- **Page types:** options `ListChecks`, decisions `SquareCheckBig`, plan `ListOrdered`, draft `PenLine`, checks `CircleCheck`, work `Table2`, report `FileText`, blocks `Blocks`.
+- **Block pages:** callouts `Info`, `TriangleAlert`, `OctagonAlert`; invalid `CircleAlert`; folded group `ChevronRight`.
 - **Navigation:** All Pages `Layers`, Waiting on You `Inbox`, Settings `SlidersHorizontal`, find `Search`, filter `Funnel`, sort `ArrowUpDown`, select caret `ChevronDown`, back `ArrowLeft`.
 - **Layout:** List `List`, Cards `LayoutGrid`.
 - **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open `SquareArrowOutUpRight`, Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`.
@@ -769,4 +843,7 @@ The browser icons fill their canvas edge to edge; the notifier's `.icns` follows
 - Do name every series in the legend, the hover box and the table; don't leave colour as the only way to tell series apart.
 - Do take series colours in order; don't cycle them or pick one by taste.
 - Do use series colours only for chart marks and their swatches; don't use them for text, borders or UI state.
+- Do draw block pages only from these tokens and components; agents choose no colours, sizes or styles, and a block page carries none.
+- Do keep callouts inside the page body; don't give one a banner's or toast's place, edge, shadow or dismiss button.
+- Do use `caution` only for the warning callout; don't use amber for it.
 - Don't add a second accent colour, gradients or heavy shadows.

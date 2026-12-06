@@ -91,6 +91,7 @@ const TOKENS = [
   'bar-waiting',
   'mark',
   'scrim',
+  'caution',
 ] as const
 
 /** The eight categorical series colours (add-report-charts D8), in their fixed order. */
@@ -103,7 +104,7 @@ type Palette = Record<string, string>
 /** The pairs design.md D3 lists, as [foreground, background, minimum ratio]. */
 const BACKGROUNDS = ['bg', 'surface', 'stripe', 'stripe-hover']
 const PAIRS: [string, string, number][] = [
-  ...['ink', 'muted', 'primary', 'danger'].flatMap((fg) => BACKGROUNDS.map((bg): [string, string, number] => [fg, bg, 4.5])),
+  ...['ink', 'muted', 'primary', 'danger', 'caution'].flatMap((fg) => BACKGROUNDS.map((bg): [string, string, number] => [fg, bg, 4.5])),
   ['on-primary', 'primary', 4.5],
   ['on-waiting', 'waiting', 4.5],
   ['on-danger', 'danger', 4.5],
@@ -189,7 +190,7 @@ describe('design tokens', () => {
 
   it('design_tokens_meet_contrast', () => {
     // Every pair in design.md D3. A new colour adds its pairs here and raises this count.
-    expect(PAIRS).toHaveLength(47)
+    expect(PAIRS).toHaveLength(51)
     const failures: string[] = []
     for (const mode of MODES) {
       const palette = designPalette(mode)
@@ -261,6 +262,28 @@ describe('design tokens', () => {
       }
       // Fixed order, never cycled: all eight differ.
       expect(new Set(SERIES.map((t) => normal(design[t]))).size).toBe(8)
+    }
+  })
+
+  it('design_md_covers_block_controls', () => {
+    // add-block-pages D6, D10: the Components section names every block control and callout tone.
+    const text = readFileSync(DESIGN_MD, 'utf8')
+    const section = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    const names = ['`choice`', '`multi`', '`field`', '`number`', 'slider', '`date`', '`toggle`', '`rows`', 'folded `group`']
+    for (const name of [...names, '`info`', '`warning`', '`risk`']) expect(section, name).toContain(name)
+    for (const state of ['invalid', 'required']) expect(section.toLowerCase(), state).toContain(state)
+
+    // Each tone has its component in both modes; `warning` never takes the waiting amber.
+    const components = frontMatter().components ?? {}
+    for (const mode of MODES) {
+      const suffix = mode === 'light' ? '' : '-dark'
+      for (const tone of ['info', 'warning', 'risk']) expect(components[`callout-${tone}${suffix}`], `callout-${tone}${suffix}`).toBeDefined()
+      const ref = (components[`callout-warning${suffix}`] as { textColor?: string } | undefined)?.textColor ?? ''
+      const token = new RegExp(`^\\{colors\\.${mode}\\.([a-z0-9-]+)\\}$`).exec(ref)?.[1]
+      expect(token, `callout-warning${suffix} colour`).toBeDefined()
+      expect(token).not.toBe('waiting')
+      const palette = designPalette(mode)
+      expect(normal(palette[token ?? '']), `${mode} warning colour`).not.toBe(normal(palette.waiting))
     }
   })
 

@@ -58,9 +58,9 @@ Review tier: T2 (what carries to a new version and what a reload restores decide
 
 Review tier: T1 (tokens and a document).
 
-- [ ] 6.1 Write the failing tests: in `web/src/design/tokens.test.ts`, `design_md_covers_block_controls` (as its scenario: the Components section names each control and the three tones, and the `warning` tone's colour token differs from the waiting token in both modes), and extend `design_tokens_meet_contrast` with any new callout token pairs. Run `pnpm --dir web test` and expect FAIL
-- [ ] 6.2 Edit `DESIGN.md` per D6 and D10 (callout tones from existing tokens; the controls and their invalid and required states; Do's and Don'ts: agents choose no colours or sizes, callouts never look like app banners); add any new `--ao-*` properties to both modes in `web/src/theme.css`. Verify `pnpm --dir web test`, `pnpm --dir web design:lint` (no errors) and `pnpm --dir web typecheck` pass
-- [ ] 6.3 Commit "Add block controls to DESIGN.md"
+- [x] 6.1 Write the failing tests: in `web/src/design/tokens.test.ts`, `design_md_covers_block_controls` (as its scenario: the Components section names each control and the three tones, and the `warning` tone's colour token differs from the waiting token in both modes), and extend `design_tokens_meet_contrast` with any new callout token pairs. Run `pnpm --dir web test` and expect FAIL
+- [x] 6.2 Edit `DESIGN.md` per D6 and D10 (callout tones from existing tokens; the controls and their invalid and required states; Do's and Don'ts: agents choose no colours or sizes, callouts never look like app banners); add any new `--ao-*` properties to both modes in `web/src/theme.css`. Verify `pnpm --dir web test`, `pnpm --dir web design:lint` (no errors) and `pnpm --dir web typecheck` pass
+- [x] 6.3 Commit "Add block controls to DESIGN.md"
 
 ## 7. Drawing Block Pages
 
