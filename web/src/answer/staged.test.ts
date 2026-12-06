@@ -353,6 +353,33 @@ describe('kept staged work', () => {
     view.unmount()
   })
 
+  it('reply_for_a_replaced_page_leaves_the_new_page_alone', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1, {}, 100)
+    const view = mount(PageView)
+    await flushPromises()
+    const radioInput = () => view.get('input[type=radio]').element as HTMLInputElement
+    const choices = () => view.get('fieldset.choices').element as HTMLFieldSetElement
+    await view.get('input[type=radio]').setValue(true)
+    await flushPromises()
+    let reply: (value: unknown) => void = () => {}
+    request.mockReturnValueOnce(new Promise((done) => (reply = done)))
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    // Deleted and published again under the id before the reply: another page.
+    page.value = optionsPage(1, {}, 200)
+    await flushPromises()
+    expect(radioInput().checked).toBe(false)
+    saveStaged('p1', { ...setNote(fresh(optionsData(QUESTIONS), 1, undefined, 200), 'page', 'New page') })
+    reply({ id: 'ans-1' })
+    await flushPromises()
+    // The answer was the old page's: nothing of it shows or locks here, and the new page's record stays.
+    expect(radioInput().checked).toBe(false)
+    expect(choices().disabled).toBe(false)
+    expect(loadStaged('p1', 200)?.notes).toEqual({ page: 'New page' })
+    view.unmount()
+  })
+
   it('edit_during_other_tab_note_survives_its_save', async () => {
     const page = live.page as Ref<PageWithAnswers | undefined>
     page.value = optionsPage(1)

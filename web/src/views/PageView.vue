@@ -529,7 +529,7 @@ function follow(item: OutItem): void {
   const result = whenSettled(item.clientId)
   if (!result) return
   following.add(item.clientId)
-  void result.then((reply) => handleReply(item.pageId, item.body.version, item.clientId, item.body.data, reply))
+  void result.then((reply) => handleReply(item, reply))
 }
 
 /**
@@ -538,18 +538,16 @@ function follow(item: OutItem): void {
  * to review; any other refusal names its code. Whichever view shows the page
  * when the reply comes deals with it.
  */
-async function handleReply(
-  pageId: string,
-  version: number,
-  clientId: string,
-  sent: unknown,
-  reply: { id: string } | ApiError,
-) {
+async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
+  const { pageId, clientId, pageCreated } = item
+  const { version, data: sent } = item.body
   following.delete(clientId)
   // Storage is per page, not per view: a saved answer clears it wherever you
-  // are, and a refused one lets go of its client id.
-  if (!(reply instanceof ApiError)) clearStaged(pageId)
-  else releaseClientId(pageId, clientId)
+  // are (unless it holds work for another page published under the id since),
+  // and a refused one lets go of its client id.
+  if (!(reply instanceof ApiError)) {
+    if (pageCreated === undefined || loadStaged(pageId, pageCreated) !== undefined) clearStaged(pageId)
+  } else releaseClientId(pageId, clientId)
   // This view moved on (a view of the page you come back to follows it then).
   if (disposed || pageId !== id.value) return
   forget(clientId)
@@ -566,7 +564,8 @@ async function handleReply(
   }
   const p = page.value
   const d = data.value
-  if (p && d && stagedFor.value === pageId) {
+  // Only on the page it was sent on: another page under the id keeps its own work.
+  if (p && d && stagedFor.value === pageId && (pageCreated === undefined || pageCreated === p.created_ms)) {
     staged.value = fresh(d, p.version, p.title, p.created_ms)
     changing.value = false
     // Your answer stays on the form until the page read that lists it.
@@ -612,7 +611,7 @@ function submit(): void {
   saveStaged(p.id, staged.value)
   othersSending.value = undefined
   editedDuringNote = false
-  const item = { clientId, pageId: p.id, body: { kind: 'answer' as const, version: p.version, client_id: clientId, data: built.payload } }
+  const item = { clientId, pageId: p.id, pageCreated: p.created_ms, body: { kind: 'answer' as const, version: p.version, client_id: clientId, data: built.payload } }
   void send(item)
   follow({ ...item, state: 'sending' })
 }
