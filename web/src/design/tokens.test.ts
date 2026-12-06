@@ -109,7 +109,7 @@ const PAIRS: [string, string, number][] = [
   ['on-waiting', 'waiting', 4.5],
   ['on-danger', 'danger', 4.5],
   ['on-working', 'working', 4.5],
-  ...['ink', 'muted', 'primary', 'danger'].map((fg): [string, string, number] => [fg, 'highlight', 4.5]),
+  ...['ink', 'muted', 'primary', 'danger', 'caution'].map((fg): [string, string, number] => [fg, 'highlight', 4.5]),
   ['on-bar', 'bar', 4.5],
   ['bar-waiting', 'bar', 4.5],
   ...['control', 'working', 'waiting'].flatMap((fg) => BACKGROUNDS.map((bg): [string, string, number] => [fg, bg, 3])),
@@ -190,7 +190,7 @@ describe('design tokens', () => {
 
   it('design_tokens_meet_contrast', () => {
     // Every pair in design.md D3. A new colour adds its pairs here and raises this count.
-    expect(PAIRS).toHaveLength(51)
+    expect(PAIRS).toHaveLength(52)
     const failures: string[] = []
     for (const mode of MODES) {
       const palette = designPalette(mode)

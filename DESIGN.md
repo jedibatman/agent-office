@@ -58,7 +58,7 @@ colors:
     danger: "#FF8B80"
     on-danger: "#0B111E"
     highlight: "#4A3800"
-    caution: "#E3D15A"
+    caution: "#F0E68C"
     bar: "#070B14"
     on-bar: "#E7EDF8"
     bar-waiting: "#FBBE4E"
@@ -516,7 +516,7 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 - **Working (`working`), with On Working (`on-working`):** the agent-working dot and success badges such as Passed.
 - **Danger (`danger`), with On Danger (`on-danger`):** the Delete confirm button, errors and failure badges. In dark, text on danger is dark, because white on the light coral is too faint.
 - **Highlight (`highlight`):** a solid amber wash behind `mark` text and comment highlights in reports.
-- **Caution (`caution`):** a dark olive-gold in light, a pale lemon in dark: the `warning` callout only. Its hue sits clear of the waiting amber in both modes, so a warning never reads as "waiting on you".
+- **Caution (`caution`):** a dark olive-gold in light, a pale khaki in dark: the `warning` callout only. Its hue sits clear of the waiting amber in both modes, so a warning never reads as "waiting on you".
 
 **Top bar**
 
@@ -674,7 +674,7 @@ The controls, by block type:
 - **`field`:** an `input`; `multiline` makes it a text area at least four lines tall that grows downwards.
 - **`number`:** a box 10 rem wide with tabular figures and its `unit` after it in `muted`. As a slider, the track is `control`, the filled part and the 16 px round thumb `primary` with a `surface` ring; the value and unit sit beside it in `ink`, `min` and `max` at the ends in `muted` `body-sm`.
 - **`date`:** the browser's date box in `input` style, 12 rem wide.
-- **`toggle`:** a checkbox drawn as a switch, a 36 × 20 px `full` track. Off: `surface` with a `control` edge and knob. On: `primary` with an `on-primary` knob. A required toggle with no default starts unset (`aria-checked="mixed"`): a `stripe` track with the knob centred. The word beside it, Yes, No or Not set, says which.
+- **`toggle`:** a checkbox drawn as a switch, a 36 × 20 px `full` track. Off: `surface` with a `control` edge and knob. On: `primary` with an `on-primary` knob. A toggle with no default starts unset, required or not (`aria-checked="mixed"`): a `stripe` track with the knob centred. The word beside it, Yes, No or Not set, says which.
 - **`rows`:** a table with the list's stripes and dividers; each row ends in its `choices` as a segmented group of radio buttons (`control` edges, the picked one `primary` with `on-primary` text) and, with `note`, a text field under the row. Below 40 rem of width a row stacks: its cells, then its choices.
 - **A folded `group`:** a disclosure button with the title in `title-sm` and a 16 px `ChevronRight` that turns down when open, `aria-expanded` set. Folded with unanswered required inputs inside, its header says how many in `muted`.
 
@@ -688,7 +688,7 @@ A callout is agent text the page sets apart by tone: `info`, `warning` or `risk`
 | `warning` | `caution` | `TriangleAlert` | Warning |
 | `risk` | `danger` | `OctagonAlert` | Risk |
 
-It sits inside the page body, in reading order with the other blocks: `surface`, a 1 px edge all round in the tone colour, `sm` radius, no shadow. The first line holds the 16 px icon and the word in `label-sm`, both in the tone colour; the body follows in `ink`. It has no dismiss button, is no live region and never moves. Banners and toasts are the app's own voice; a callout must never pass for one, so it never takes their place (the top of the view, the corner), their `control` edge or `md` radius, or their shadow.
+It sits inside the page body, in reading order with the other blocks: `surface`, a 1 px edge all round in the tone colour, `sm` radius, no shadow. The first line holds the 16 px icon and the word in `label-sm`, both in the tone colour; the body follows in `ink`. It has no dismiss button, is no live region and never moves. Banners and toasts are the app's own voice, and a callout must never pass for one. What sets it apart is its tone-coloured edge and its icon-and-word first line; it never takes a banner's `control` edge or `md` radius, or a toast's corner, shadow or dismiss button.
 
 ### Layout Switch
 
