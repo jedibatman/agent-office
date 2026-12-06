@@ -1,15 +1,26 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { shortTime } from '../text/format'
-import type { AnswerStatus, AnswerView } from '../types'
+import type { AnswerStatus, AnswerView, PageType } from '../types'
 import { commentQuote, kindWord, madeBy, sentText, statusWord } from './status'
+import { answerLines } from './submitted'
+import type { PageData } from './types'
 
 // Every answer, message and comment on the page, oldest first, with where
 // each one is on its way to the agent. The page view reads its answers again
 // on every change, so the statuses follow live. A comment shows the text it
 // quotes; one made on a version other than `version` (the one shown) says
-// so, since the report highlights only the version shown.
-const props = defineProps<{ answers: AnswerView[]; version?: number }>()
+// so, since the report highlights only the version shown. An answer lists
+// what it sent, one plain-text line per item, named from `data` (the version
+// shown); an item that version lacks shows as its id.
+const props = defineProps<{ answers: AnswerView[]; version?: number; type: PageType; data: PageData | undefined }>()
+
+/** What an answer sent, one item per line; other kinds keep their own text. */
+function textOf(a: AnswerView): string | undefined {
+  if (a.kind !== 'answer') return sentText(a)
+  const lines = answerLines(props.type, props.data, a.data)
+  return lines.length > 0 ? lines.join('\n') : undefined
+}
 
 /** The result tones the pages use: taken is done, set aside is refused, the rest are on their way. */
 const TONES: Record<AnswerStatus, string> = { held: 'warn', claimed: 'warn', taken: 'ok', set_aside: 'bad' }
@@ -25,7 +36,7 @@ const rows = computed(() =>
       by: madeBy(a),
       status: statusWord(a),
       tone: TONES[a.status],
-      text: sentText(a),
+      text: textOf(a),
       quote: commentQuote(a),
       older: a.kind === 'comment' && props.version !== undefined && a.version !== props.version,
     })),

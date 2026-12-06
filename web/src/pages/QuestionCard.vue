@@ -7,13 +7,24 @@ import MarkTag from './MarkTag.vue'
 import type { Question } from './shapes'
 import { pick, pickOther, questionKey, setOther } from './stage'
 
-// One question: option cards (pros, cons, cost, Recommended) and Other with its text box.
-const props = defineProps<{ question: Question; staged: Staged; mark?: 'new' | 'changed'; closed: boolean }>()
+// One question: option cards (pros, cons, cost, Recommended) and Other with its
+// text box. `submitted` is your answer to the version shown: its pick is tagged.
+const props = defineProps<{
+  question: Question
+  staged: Staged
+  mark?: 'new' | 'changed'
+  closed: boolean
+  submitted?: Staged
+}>()
 const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const key = computed(() => questionKey(props.question.id))
 const scoped = useScopedId()
 const otherPicked = computed(() => Object.hasOwn(props.staged.other, key.value))
+const sentValue = computed(() => props.submitted?.values[key.value])
+const sentOther = computed(() => !!props.submitted && Object.hasOwn(props.submitted.other, key.value))
+/** The Submitted tag's id: it describes the control of the pick you sent. */
+const sentId = computed(() => scoped(`${key.value}:submitted`))
 
 function choose(optionId: string): void {
   emit('stage', pick(props.staged, key.value, optionId))
@@ -58,10 +69,17 @@ function typeOther(e: Event): void {
       >
         <div class="option-head">
           <label class="option-label">
-            <input type="radio" :name="scoped(key)" :checked="staged.values[key] === o.id" @change="choose(o.id)" />
+            <input
+              type="radio"
+              :name="scoped(key)"
+              :checked="staged.values[key] === o.id"
+              :aria-describedby="sentValue === o.id ? sentId : undefined"
+              @change="choose(o.id)"
+            />
             <span class="option-name">{{ o.name }}</span>
           </label>
           <span v-if="o.recommended" class="tag recommended">Recommended</span>
+          <span v-if="sentValue === o.id" :id="sentId" class="tag submitted">Submitted</span>
         </div>
         <Markdown v-if="o.summary" :text="o.summary" />
         <div v-if="o.pros.length > 0 || o.cons.length > 0" class="pros-cons">
@@ -81,10 +99,19 @@ function typeOther(e: Event): void {
         <p v-if="o.cost" class="cost"><span class="field-label">Cost</span> {{ o.cost }}</p>
       </div>
       <div v-if="question.other" class="option other" :class="{ picked: otherPicked }" @click="pickCard">
-        <label class="option-label">
-          <input type="radio" :name="scoped(key)" :checked="otherPicked" @change="chooseOther" />
-          <span class="option-name">Other</span>
-        </label>
+        <div class="option-head">
+          <label class="option-label">
+            <input
+              type="radio"
+              :name="scoped(key)"
+              :checked="otherPicked"
+              :aria-describedby="sentOther ? sentId : undefined"
+              @change="chooseOther"
+            />
+            <span class="option-name">Other</span>
+          </label>
+          <span v-if="sentOther" :id="sentId" class="tag submitted">Submitted</span>
+        </div>
         <textarea
           v-if="otherPicked"
           :aria-label="`Other answer for ${question.title}`"

@@ -250,7 +250,7 @@ button {
     border-color var(--ao-motion-fast);
 }
 
-button:hover:not(:disabled) {
+button:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--ao-stripe);
 }
 
@@ -278,7 +278,8 @@ button.danger:hover:not(:disabled) {
   background: color-mix(in srgb, var(--ao-danger) 85%, var(--ao-ink));
 }
 
-button:disabled {
+button:disabled,
+button[aria-disabled='true'] {
   cursor: default;
   opacity: 0.5;
 }
@@ -444,6 +445,7 @@ textarea {
 
 /* Status badges: success, failure, and held or waiting. */
 .tag.ok,
+.tag.submitted,
 .step.state-pass .step-state {
   border-color: var(--ao-working);
   background: var(--ao-working);
@@ -563,6 +565,11 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   gap: var(--ao-spacing-sm);
+}
+
+/* A Submitted tag sits beside the inline choice it marks. */
+.choices.inline .tag {
+  align-self: center;
 }
 
 .option,
@@ -774,6 +781,17 @@ fieldset:disabled .choice {
 .submit-row .problem {
   flex-basis: 100%;
   margin: 0;
+}
+
+/* The read-only form's line, under its buttons so they stay put when it goes. */
+.submit-row .lock-line {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+  margin: 0;
+  color: var(--ao-muted);
 }
 
 .earlier-edit {

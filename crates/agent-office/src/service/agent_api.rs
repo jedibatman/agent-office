@@ -210,7 +210,7 @@ async fn tcp_no_route() -> Response {
 
 /// Answered without the store thread.
 async fn ping() -> Json<Value> {
-    Json(json!({"ok": true}))
+    Json(json!({"ok": true, "version": crate::version::VERSION}))
 }
 
 /// Answered without the store thread.

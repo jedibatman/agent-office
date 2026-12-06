@@ -22,7 +22,7 @@ export function itemsOf(data: PageData, title?: string): Map<string, unknown> {
 }
 
 /** JSON with every object's keys sorted, so equal items give equal text. */
-function sortedJson(value: unknown): string {
+export function sortedJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((v) => (v === undefined ? 'null' : sortedJson(v))).join(',')}]`
   if (value !== null && typeof value === 'object') {
     const fields = Object.keys(value)
@@ -85,6 +85,14 @@ export function notSending(s: Staged): Staged {
   return rest
 }
 
+/** `s` as work of yours: no longer what a pre-fill picked. */
+export function notPrefilled(s: Staged): Staged {
+  if (s.prefilledFrom === undefined) return s
+  const rest = { ...s }
+  delete rest.prefilledFrom
+  return rest
+}
+
 /** The storage key of a page's staged work. */
 export const stagedKey = (pageId: string) => `ao:staged:${pageId}`
 
@@ -112,6 +120,7 @@ function readStaged(pageId: string): Staged | undefined {
   const kept: Staged = { version: saved.version, prints, values, other, notes, verdicts, drafts }
   if (typeof saved.created === 'number') kept.created = saved.created
   if (typeof saved.sending === 'string') kept.sending = saved.sending
+  if (typeof saved.prefilledFrom === 'number') kept.prefilledFrom = saved.prefilledFrom
   return kept
 }
 

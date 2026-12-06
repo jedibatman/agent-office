@@ -7,7 +7,7 @@ import QuestionCard from './QuestionCard.vue'
 import { optionsData } from './defaults'
 import { PAGE, questionKey, setNote } from './stage'
 
-const props = defineProps<{ page: PageWithAnswers; staged: Staged; marks: Marks; closed: boolean }>()
+const props = defineProps<{ page: PageWithAnswers; staged: Staged; marks: Marks; closed: boolean; submitted?: Staged }>()
 const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const data = computed(() => optionsData(props.page.data))
@@ -26,6 +26,7 @@ function typeNote(e: Event): void {
     :staged="staged"
     :mark="marks[questionKey(q.id)]"
     :closed="closed"
+    :submitted="submitted"
     @stage="emit('stage', $event)"
   />
   <div v-if="data.allowNote" class="card note">

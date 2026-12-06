@@ -206,6 +206,7 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
   await publish(svc, 'shut', 'options', 'Old Question', OPTIONS)
   await patchState(svc, 'shut', { closed: true })
   await publish(svc, 'kept', 'checks', 'Kept Checks')
+  await publish(svc, 'locked', 'options', 'Answered Question', OPTIONS)
 
   await hookedSession()
   test.setTimeout(120_000)
@@ -313,6 +314,21 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
     await page.goto(`${svc.origin}/pages/opts`)
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Pick A Database')
     await check(page, at('an options page'))
+
+    // A page you answered: read-only, with its Submitted tag and Change Answer.
+    await page.goto(`${svc.origin}/pages/locked`)
+    if (scheme === 'light') {
+      await page.getByRole('radio', { name: 'MySQL', exact: true }).check()
+      await page.getByRole('button', { name: 'Submit Decisions' }).click()
+    }
+    await expect(main(page).getByText('Read Only', { exact: true })).toBeVisible()
+    await expect(main(page).locator('.tag.submitted')).toHaveCount(1)
+    await check(page, at('a page you answered'))
+    // Changing it: Change Answer is unavailable, with its reason.
+    await page.getByRole('button', { name: 'Change Answer' }).click()
+    await expect(page.getByRole('button', { name: 'Change Answer' })).toHaveAttribute('aria-disabled', 'true')
+    await expect(page.getByText('Nothing changed since you submitted')).toBeVisible()
+    await check(page, at('a page you are changing your answer on'))
 
     // The page's own Delete confirm.
     const headerDelete = page.locator('.page-head').getByRole('button', { name: 'Delete', exact: true })

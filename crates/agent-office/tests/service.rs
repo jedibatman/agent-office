@@ -1545,3 +1545,127 @@ fn test_hooks_are_off_in_release_builds() {
     assert_eq!(svc.get("/pages").status, 200);
     assert!(started.elapsed() < Duration::from_secs(1));
 }
+
+// ---- Version in status ----
+
+#[test]
+fn status_reports_running_version() {
+    let svc = Service::start();
+    let out = Command::new(env!("CARGO_BIN_EXE_agent-office"))
+        .args(["service", "status"])
+        .env("AGENT_OFFICE_HOME", &svc.home)
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let reply: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(reply["state"], "running");
+    assert_eq!(reply["version"], agent_office::version::VERSION);
+    assert_eq!(svc.get("/ping").body["version"], reply["version"]);
+}
+
+/// `agent-office service check --home <home>`: exit code, stdout, stderr.
+fn service_check(home: &std::path::Path) -> (Option<i32>, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_agent-office"))
+        .args(["service", "check", "--home"])
+        .arg(home)
+        .env_remove("AGENT_OFFICE_HOME")
+        .output()
+        .unwrap();
+    (
+        out.status.code(),
+        String::from_utf8(out.stdout).unwrap(),
+        String::from_utf8(out.stderr).unwrap(),
+    )
+}
+
+// ---- service check ----
+
+#[test]
+fn service_check_migrates_empty_home() {
+    let tmp = short_tmp();
+    let home = tmp.path().join("h");
+    let (code, stdout, stderr) = service_check(&home);
+    assert_eq!(code, Some(0), "{stderr}");
+    let reply: Value = serde_json::from_str(stdout.trim()).unwrap();
+    assert_eq!(
+        reply,
+        json!({
+            "version": agent_office::version::VERSION,
+            "schema": ao_core::db::SCHEMA_VERSION,
+            "integrity": "ok",
+        })
+    );
+    assert!(paths::db_path(&home).is_file());
+}
+
+#[test]
+fn service_check_refuses_locked_home() {
+    let tmp = short_tmp();
+    let home = tmp.path().join("h");
+    fs::create_dir_all(&home).unwrap();
+    drop(ao_core::open(&paths::db_path(&home)).unwrap());
+    // Back to a rollback journal: any open through `ao_core::open` flips
+    // the file to WAL again and changes its bytes, so a touch is caught.
+    rusqlite::Connection::open(paths::db_path(&home))
+        .unwrap()
+        .pragma_update(None, "journal_mode", "delete")
+        .unwrap();
+    let before = fs::read(paths::db_path(&home)).unwrap();
+    let listing = |dir: &std::path::Path| {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        names.sort();
+        names
+    };
+    let _held = agent_office::service::lock::acquire(&paths::lock_path(&home)).unwrap();
+    let names = listing(&home);
+
+    let (code, stdout, stderr) = service_check(&home);
+    assert_eq!(code, Some(1), "{stdout}");
+    let reply: Value = serde_json::from_str(stderr.trim()).unwrap();
+    assert_eq!(reply["code"], "already_running");
+    assert_eq!(fs::read(paths::db_path(&home)).unwrap(), before);
+    assert_eq!(listing(&home), names);
+}
+
+#[test]
+fn service_check_refuses_newer_schema() {
+    let tmp = short_tmp();
+    let home = tmp.path().join("h");
+    fs::create_dir_all(&home).unwrap();
+    drop(ao_core::open(&paths::db_path(&home)).unwrap());
+    let conn = rusqlite::Connection::open(paths::db_path(&home)).unwrap();
+    conn.pragma_update(None, "user_version", ao_core::db::SCHEMA_VERSION + 1)
+        .unwrap();
+    drop(conn);
+
+    let (code, stdout, stderr) = service_check(&home);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(stdout.is_empty(), "{stdout}");
+    let reply: Value = serde_json::from_str(stderr.trim()).unwrap();
+    assert_eq!(reply["code"], "io", "{stderr}");
+    assert!(
+        reply["detail"]
+            .as_str()
+            .unwrap()
+            .contains("newer than this build"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn service_check_refuses_relative_home() {
+    let tmp = short_tmp();
+    let out = Command::new(env!("CARGO_BIN_EXE_agent-office"))
+        .args(["service", "check", "--home", "rel/home"])
+        .current_dir(tmp.path())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let reply: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert!(reply["detail"].as_str().unwrap().contains("absolute"));
+    assert!(!tmp.path().join("rel").exists());
+}
