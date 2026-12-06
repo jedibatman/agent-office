@@ -41,6 +41,8 @@ Asked on the options page `release-updates-direction`, two rounds, answered 12/6
 
 This design's reading of the two Other answers: every merge to `main` is an automatic prerelease; a stable release happens only when the owner pushes a `vX.Y.Z` tag by hand, and that tag sets the number. Prereleases count up from the last stable tag at the next patch (D2). `+semver:` messages still work (GitVersion reads them) but nothing relies on them. The plan page confirms this reading (Q1).
 
+**Plan approval (12/6/2026).** The owner approved the M6 plan on the page `add-release-builds-plan` (version v1): Q1 prereleases count toward the next patch, as read above; Q2 keep the newest 20 prereleases; Q3 Other: "smoke test only, and then longer term we just move to public and open source this", read as the smoke test only (the recommended pick), with making the repo public and open source noted as a later direction (it would drop the `gh` token need, make Actions minutes free and make a Homebrew tap easy; not part of M6); Q7 the first version is 0.1.0. Approval covers implementing this change and archiving it on its branch once review is clean; every step outside the repo still gets its own yes.
+
 **Amends the approved design.** Its non-goals list self-update for the first version. M6 lifts that; group 6 edits the design's non-goals line to say so, with the date.
 
 ### D2. Versions

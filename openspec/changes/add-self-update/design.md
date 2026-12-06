@@ -24,6 +24,8 @@ See `proposal.md` for why. Sources: the approved design, [`add-release-builds`](
 
 Recorded in `add-release-builds` D1 (12/6/2026). Those that shape this change: own updater; private repo through the owner's `gh` login; Notify by default with Install Automatically as a setting; this Mac on Prerelease; self-signed certificate; plugin inside the binary.
 
+**Plan approval (12/6/2026).** The owner approved the M6 plan on the page `add-release-builds-plan` (version v1) with: Q4 automatic installs at any quiet moment; Q5 no native dialog to turn on Install Automatically; Q6 agents may install with `agent-office update` (they can't change the mode). Approval covers implementing this change after `add-release-builds`, and archiving it on its branch once review is clean; every step outside the repo still gets its own yes.
+
 ### D2. Settings and State (Schema 6)
 
 Migration `0006_updates.sql`:
