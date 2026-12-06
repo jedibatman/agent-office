@@ -55,6 +55,8 @@ Asked on the options page `open-ended-pages`, version 1:
 
 The other first-slice choices offered were Mixed Pages, Visual Mock-Ups and Interactive Tools; they order the later changes (D12).
 
+**Design approval (12/6/2026).** The owner approved this design on the plan page `add-block-pages-design` (version 1), which listed the calls made here for checking. Approval covers the design; the task plan comes next, through the `personal-dev-workflow` skill, and nothing is built before it is approved.
+
 ### D2. The Page Type and Its Data
 
 - `--type blocks`. Version data: the common fields (`summary`, `item`, `expires`, `submitLabel`), `blocks` (required, 1 or more), and `allowNote` (default `true`, as on options pages).
