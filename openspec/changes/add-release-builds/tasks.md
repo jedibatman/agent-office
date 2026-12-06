@@ -58,8 +58,8 @@ Review tier: T3 (secrets and publishing).
 
 Review tier: T0.
 
-- [ ] 6.1 `README.md`: Install From a Release (D5), the version commands, Moving the Plugin Marketplace (D6, the one-time switch), Releases (merges are prereleases, tag `vX.Y.Z` for stable). `docs/roadmap.md`: M6 row and section. `docs/specs/2026-12-03-agent-office-design.md`: self-update is no longer a non-goal (owner, 12/6/2026, M6)
-- [ ] 6.2 Commit "Document releases and installing from one"
+- [x] 6.1 `README.md`: Install From a Release (D5), the version commands, Moving the Plugin Marketplace (D6, the one-time switch), Releases (merges are prereleases, tag `vX.Y.Z` for stable). `docs/roadmap.md`: M6 row and section. `docs/specs/2026-12-03-agent-office-design.md`: self-update is no longer a non-goal (owner, 12/6/2026, M6)
+- [x] 6.2 Commit "Document releases and installing from one"
 
 ## 7. After the Merge: First Releases and the Cut-Over
 
