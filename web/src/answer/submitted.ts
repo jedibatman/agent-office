@@ -2,8 +2,11 @@
 // the form, the form state it stands for, how it starts a new version, and
 // the lines that say what it sent.
 
-import type { QuestionState } from '../pages/shapes'
-import type { AnswerView } from '../types'
+import type { DecisionsData, DraftData, OptionsData, QuestionState } from '../pages/shapes'
+import { PAGE, askKey, draftKey, questionKey } from '../pages/stage'
+import type { AnswerView, PageType } from '../types'
+import { fresh } from './staged'
+import type { PageData, Staged } from './types'
 
 /** What picking your answer out of a page's answers needs to know of each. */
 type Mine = Pick<AnswerView, 'kind' | 'version' | 'made_by_person' | 'made_ms'>
@@ -41,4 +44,126 @@ export function isLocked(on: {
 }): boolean {
   const { answer, changing, closed, state } = on
   return answer !== undefined && answer.status !== 'set_aside' && !changing && !closed && state.result === undefined
+}
+
+/** An answer payload as sent, its fields checked; the ones a type doesn't send are empty. */
+interface Sent {
+  /** Question id to option id. */
+  answers: Record<string, string>
+  /** Question id to Other text. */
+  other: Record<string, string>
+  /** The page note. */
+  note?: string
+  /** Ask id to choice and note. */
+  decisions: Record<string, { choice: string; note?: string }>
+  /** A plan's verdict. */
+  verdict?: string
+  /** Draft id to review. */
+  drafts: Record<string, { verdict: string; edited: boolean; text?: string; note?: string }>
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v)
+const isStrings = (v: unknown): v is Record<string, string> =>
+  isObject(v) && Object.values(v).every((x) => typeof x === 'string')
+const optional = <T>(v: unknown, is: (v: unknown) => v is T): boolean => v === undefined || is(v)
+const isString = (v: unknown): v is string => typeof v === 'string'
+const isBoolean = (v: unknown): v is boolean => typeof v === 'boolean'
+
+/** The picks of options, plan and draft payloads, if they are readable. */
+function readPicks(o: Record<string, unknown>, required: boolean): Pick<Sent, 'answers' | 'other'> | undefined {
+  if (required ? !isStrings(o.answers) : !optional(o.answers, isStrings)) return undefined
+  if (!optional(o.other, isStrings)) return undefined
+  const strings = (v: unknown) => (v as Record<string, string> | undefined) ?? {}
+  return { answers: strings(o.answers), other: strings(o.other) }
+}
+
+/** `raw` as an answer payload of `type`, or undefined when it isn't one. */
+function readSent(type: PageType, raw: unknown): Sent | undefined {
+  if (!isObject(raw)) return undefined
+  const none: Sent = { answers: {}, other: {}, decisions: {}, drafts: {} }
+  switch (type) {
+    case 'options': {
+      const picks = readPicks(raw, true)
+      if (!picks || !optional(raw.note, isString)) return undefined
+      return { ...none, ...picks, note: raw.note as string | undefined }
+    }
+    case 'decisions': {
+      if (!isObject(raw.decisions)) return undefined
+      const decisions: Sent['decisions'] = {}
+      for (const [id, d] of Object.entries(raw.decisions)) {
+        if (!isObject(d) || !isString(d.choice) || !optional(d.note, isString)) return undefined
+        decisions[id] = { choice: d.choice, note: d.note as string | undefined }
+      }
+      return { ...none, decisions }
+    }
+    case 'plan': {
+      const picks = readPicks(raw, true)
+      const verdict = raw.verdict
+      if (!picks || (verdict !== 'approve' && verdict !== 'changes') || !optional(raw.note, isString)) return undefined
+      return { ...none, ...picks, verdict, note: raw.note as string | undefined }
+    }
+    case 'draft': {
+      const picks = readPicks(raw, false)
+      if (!picks || !isObject(raw.drafts)) return undefined
+      const drafts: Sent['drafts'] = {}
+      for (const [id, r] of Object.entries(raw.drafts)) {
+        if (!isObject(r) || !['approve', 'change', 'skip'].includes(r.verdict as string)) return undefined
+        if (!optional(r.edited, isBoolean) || !optional(r.text, isString) || !optional(r.note, isString)) return undefined
+        const [text, note] = [r.text as string | undefined, r.note as string | undefined]
+        drafts[id] = { verdict: r.verdict as string, edited: r.edited === true, text, note }
+      }
+      return { ...none, ...picks, drafts }
+    }
+    default:
+      return undefined
+  }
+}
+
+/**
+ * Your answer's payload `answerData` as form state on `version` of a page of
+ * `type` with `data` and `title`, created at `created`: what you picked,
+ * your Other text and notes, verdicts, and edited draft text (starting from
+ * the agent's text of that version). Items and picks `data` doesn't offer
+ * are left off. Undefined when the payload isn't one of the type's answers.
+ */
+export function readAnswer(
+  type: PageType,
+  data: PageData,
+  answerData: unknown,
+  version: number,
+  title?: string,
+  created?: number,
+): Staged | undefined {
+  const sent = readSent(type, answerData)
+  if (!sent) return undefined
+  const s = fresh(data, version, title, created)
+  for (const q of 'questions' in data ? data.questions : []) {
+    const key = questionKey(q.id)
+    const value = Object.hasOwn(sent.answers, q.id) ? sent.answers[q.id] : undefined
+    if (q.other && Object.hasOwn(sent.other, q.id)) s.other[key] = sent.other[q.id] ?? ''
+    else if (value !== undefined && q.options.some((o) => o.id === value)) s.values[key] = value
+  }
+  if (sent.note !== undefined && (type === 'plan' || (type === 'options' && (data as OptionsData).allowNote))) {
+    s.notes[PAGE] = sent.note
+  }
+  if (sent.verdict !== undefined) s.verdicts[PAGE] = sent.verdict
+  if (type === 'decisions') {
+    for (const a of (data as DecisionsData).asks) {
+      const d = Object.hasOwn(sent.decisions, a.id) ? sent.decisions[a.id] : undefined
+      if (d === undefined || !a.choices.includes(d.choice)) continue
+      s.values[askKey(a.id)] = d.choice
+      if (d.note !== undefined) s.notes[askKey(a.id)] = d.note
+    }
+  }
+  if (type === 'draft') {
+    for (const d of (data as DraftData).drafts) {
+      const r = Object.hasOwn(sent.drafts, d.id) ? sent.drafts[d.id] : undefined
+      if (r === undefined) continue
+      const key = draftKey(d.id)
+      s.verdicts[key] = r.verdict
+      if (r.note !== undefined) s.notes[key] = r.note
+      if (d.editable && r.text !== undefined && r.text !== d.text) s.drafts[key] = { text: r.text, base: d.text }
+    }
+  }
+  return s
 }

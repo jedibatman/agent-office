@@ -1,7 +1,52 @@
 import { describe, expect, it } from 'vitest'
-import { questionState } from '../pages/defaults'
+import { decisionsData, draftData, optionsData, planData, questionState } from '../pages/defaults'
+import { pick, pickOther, setDraftText, setNote, setOther, setVerdict } from '../pages/stage'
 import type { AnswerView } from '../types'
-import { earlierAnswer, isLocked, yourAnswer } from './submitted'
+import { buildAnswer } from './payloads'
+import { fresh } from './staged'
+import { earlierAnswer, isLocked, readAnswer, yourAnswer } from './submitted'
+import type { PageData, Staged } from './types'
+
+const q = (id: string, title: string, options: string[], extra: Record<string, unknown> = {}) => ({
+  id,
+  title,
+  options: options.map((o) => ({ id: o, name: o.toUpperCase() })),
+  ...extra,
+})
+
+const OPTIONS = optionsData({
+  questions: [
+    q('db', 'Database', ['pg', 'my'], { other: false }),
+    q('host', 'Host', ['aws']),
+    q('cache', 'Cache', ['redis'], { optional: true }),
+  ],
+})
+const DECISIONS = decisionsData({
+  allowPartial: true,
+  asks: [
+    { id: 'x', name: 'Delete X', change: 'c' },
+    { id: 'y', name: 'Post Y', change: 'c', choices: ['Go', 'Stop'] },
+  ],
+})
+const PLAN = planData({
+  sections: [{ heading: 'One', body: 'b', questions: ['gate'] }],
+  questions: [q('gate', 'Gate', ['ing', 'app'])],
+})
+const DRAFT = draftData({
+  drafts: [
+    { id: 'pr', target: 'PR', name: 'PR Text', text: 'Agent text' },
+    { id: 'sl', target: 'Slack', name: 'Slack Text', text: 'Hi' },
+    { id: 'fx', target: 'Mail', name: 'Fixed', text: 'Fixed text', editable: false },
+  ],
+  questions: [q('mode', 'Mode', ['ready', 'draft'])],
+})
+
+/** The payload `s` builds, failing the test if it doesn't build. */
+function payloadOf(type: Parameters<typeof buildAnswer>[0], data: PageData, s: Staged): unknown {
+  const built = buildAnswer(type, data, s)
+  if (!built.ok) throw new Error(built.problem)
+  return built.payload
+}
 
 const answer = (id: string, fields: Partial<AnswerView> = {}): AnswerView => ({
   id,
@@ -70,5 +115,103 @@ describe('your answer', () => {
     expect(isLocked({ ...open, changing: true })).toBe(false)
     expect(isLocked({ ...open, closed: true })).toBe(false)
     expect(isLocked({ ...open, state: questionState({ result: { heading: 'Done' } }) })).toBe(false)
+  })
+})
+
+describe('reading an answer back', () => {
+  it('read_answer_round_trips_every_type', () => {
+    const cases: [Parameters<typeof buildAnswer>[0], PageData, Staged][] = [
+      ['options', OPTIONS, setNote(setOther(pick(fresh(OPTIONS, 2), 'q:db', 'my'), 'q:host', ' eu '), 'page', 'Thanks')],
+      // A partial decision with a note on one ask.
+      ['decisions', DECISIONS, setNote(pick(fresh(DECISIONS, 2), 'a:y', 'Stop'), 'a:y', 'Not yet')],
+      ['plan', PLAN, setNote(setVerdict(setOther(fresh(PLAN, 2), 'q:gate', 'Both'), 'page', 'changes'), 'page', 'Split it')],
+      ['plan', PLAN, setVerdict(pick(fresh(PLAN, 2), 'q:gate', 'app'), 'page', 'approve')],
+      [
+        'draft',
+        DRAFT,
+        [
+          (s: Staged) => setDraftText(s, 'd:pr', 'My edit', 'Agent text'),
+          (s: Staged) => setVerdict(s, 'd:pr', 'approve'),
+          (s: Staged) => setVerdict(s, 'd:sl', 'change'),
+          (s: Staged) => setNote(s, 'd:sl', 'Shorter'),
+          (s: Staged) => setVerdict(s, 'd:fx', 'skip'),
+          (s: Staged) => pickOther(s, 'q:mode'),
+          (s: Staged) => setOther(s, 'q:mode', 'Later'),
+        ].reduce((s, f) => f(s), fresh(DRAFT, 2)),
+      ],
+    ]
+    for (const [type, data, staged] of cases) {
+      const sent = payloadOf(type, data, staged)
+      const back = readAnswer(type, data, sent, 2, 'Title', 7)
+      expect(back, type).toBeDefined()
+      expect(payloadOf(type, data, back!), type).toEqual(sent)
+      // Form state for the version answered, of the page it was made on.
+      expect(back!.version).toBe(2)
+      expect(back!.created).toBe(7)
+      expect(back!.prints).toEqual(fresh(data, 2, 'Title').prints)
+    }
+
+    // What the form shows: the picks, Other text and notes as sent.
+    const options = readAnswer('options', OPTIONS, { answers: { db: 'my' }, other: { host: 'eu' }, note: 'Hi' }, 1)!
+    expect([options.values, options.other, options.notes]).toEqual([{ 'q:db': 'my' }, { 'q:host': 'eu' }, { page: 'Hi' }])
+    const decided = readAnswer('decisions', DECISIONS, { decisions: { y: { choice: 'Go', note: 'Now' } } }, 1)!
+    expect([decided.values, decided.notes]).toEqual([{ 'a:y': 'Go' }, { 'a:y': 'Now' }])
+    const planned = readAnswer('plan', PLAN, { answers: { gate: 'ing' }, verdict: 'approve' }, 1)!
+    expect([planned.values, planned.verdicts, planned.notes]).toEqual([{ 'q:gate': 'ing' }, { page: 'approve' }, {}])
+    // An edited draft starts from the agent's text of the version answered.
+    const drafted = readAnswer('draft', DRAFT, { drafts: { pr: { verdict: 'approve', edited: true, text: 'Mine' } } }, 1)!
+    expect(drafted.drafts).toEqual({ 'd:pr': { text: 'Mine', base: 'Agent text' } })
+    expect(drafted.verdicts).toEqual({ 'd:pr': 'approve' })
+    expect(drafted.created).toBeUndefined()
+  })
+
+  it('read_answer_ignores_unreadable_data', () => {
+    // Not an answer of the type: nothing to show.
+    const notOptions = [null, 'text', 3, [], { text: 'A message' }, { answers: 'db' }, { answers: { db: 1 } }, { answers: {}, note: 4 }]
+    for (const raw of notOptions) {
+      expect(readAnswer('options', OPTIONS, raw, 1), JSON.stringify(raw)).toBeUndefined()
+    }
+    expect(readAnswer('options', OPTIONS, { answers: {}, other: { host: true } }, 1)).toBeUndefined()
+    const notDecisions = [
+      {},
+      { decisions: [] },
+      { decisions: { x: 'Approve' } },
+      { decisions: { x: { note: 'n' } } },
+      { decisions: { x: { choice: 'Approve', note: 1 } } },
+    ]
+    for (const raw of notDecisions) {
+      expect(readAnswer('decisions', DECISIONS, raw, 1), JSON.stringify(raw)).toBeUndefined()
+    }
+    for (const raw of [{ answers: {} }, { answers: {}, verdict: 'maybe' }, { verdict: 'approve' }]) {
+      expect(readAnswer('plan', PLAN, raw, 1), JSON.stringify(raw)).toBeUndefined()
+    }
+    const notDrafts = [
+      {},
+      { drafts: { pr: { verdict: 'ship' } } },
+      { drafts: { pr: { verdict: 'approve', text: 3 } } },
+      { drafts: { pr: { verdict: 'approve', edited: 'yes' } } },
+      { answers: 'x', drafts: {} },
+    ]
+    for (const raw of notDrafts) {
+      expect(readAnswer('draft', DRAFT, raw, 1), JSON.stringify(raw)).toBeUndefined()
+    }
+    // A page that takes no answer has none to read.
+    expect(readAnswer('report', OPTIONS, { answers: {} }, 1)).toBeUndefined()
+
+    // Items and picks this version doesn't offer (here Other on a question without it) are left off
+    // the form; the rest still reads.
+    const strayPicks = { answers: { db: 'lite', gone: 'a', host: 'aws' }, other: { db: 'x', gone: 'y' } }
+    const stray = readAnswer('options', OPTIONS, strayPicks, 1)!
+    expect([stray.values, stray.other]).toEqual([{ 'q:host': 'aws' }, {}])
+    const strayAsks = { decisions: { y: { choice: 'Approve' }, z: { choice: 'Go', note: 'n' } } }
+    const strayAsk = readAnswer('decisions', DECISIONS, strayAsks, 1)!
+    expect([strayAsk.values, strayAsk.notes]).toEqual([{}, {}])
+    // An edit of a draft that can't be edited, or that is the agent's text, is no edit.
+    const noEdits = {
+      drafts: { fx: { verdict: 'approve', edited: true, text: 'x' }, sl: { verdict: 'approve', edited: false, text: 'Hi' } },
+    }
+    const fixed = readAnswer('draft', DRAFT, noEdits, 1)!
+    expect(fixed.drafts).toEqual({})
+    expect(fixed.verdicts).toEqual({ 'd:fx': 'approve', 'd:sl': 'approve' })
   })
 })
