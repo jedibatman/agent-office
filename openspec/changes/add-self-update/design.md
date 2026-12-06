@@ -42,28 +42,37 @@ A NULL channel means "not picked yet" and reads as `prerelease` when the running
 
 ### D4. Installer
 
-`crates/agent-office/src/update/install.rs`, one function used by all three callers, holding `<home>/update.lock` (`fs4`) for its whole run:
+`crates/agent-office/src/update/install.rs`.
 
-1. **Download** the tarball and its `.sha256` with `gh release download <tag> --pattern … --dir <home>/updates/<version>/` (120 s limit).
-2. **Verify:** the checksum matches; `tar -tzf` lists only relative paths under `agent-office-<version>/` with no `..`; extract with `tar -xzf`; `codesign --verify --strict -R=<signing::AGENT_OFFICE_REQ>` on the binary and `-R=<signing::NOTIFIER_REQ>` on the notifier; the new binary's `--version` prints the expected version.
-3. **Preflight:** `VACUUM INTO <home>/updates/<version>/check/agent-office.sqlite` from the live database, then `<new> service check --home <that folder>`. A failure adds the version to `skipped`, records `last_install`, and stops; an automatic install never tries it again (`agent-office update --to <version>` can).
-4. **Record backup:** `VACUUM INTO <home>/backups/agent-office-pre-<version>.sqlite`; keep the newest 3. A record only; nothing restores it.
-5. **Quiet gate (D5)**, checked again just before the swap.
-6. **Swap:** copy the new binary to `<home>/bin/agent-office.new`, then rename it over `<home>/bin/agent-office` (the running process keeps its open copy); swap the notifier the way `service install` does and register it again; write the plugin and refresh Claude Code's copy (`plugin_install`, warnings only). Write `<home>/update-state.json` `{from, to, started_ms}`.
-7. **Restart:**
-   - From the CLI (`agent-office update`): run `<home>/bin/agent-office service install`, which also rewrites the plist; then wait up to 60 s for `/ping` to answer with the new version, and print the outcome.
-   - From the service (Install Now, automatic): exit with code 75 after the event stream sends `UpdateChanged` with `installing`; launchd's KeepAlive starts the new binary within its 10 s throttle. The service can't re-bootstrap its own job, so a plist change waits for the next `service install` (D7).
-8. **After restart:** the new service reads `update-state.json`; if its `VERSION` is `to`, it records success in `last_install` (and, for an automatic install, posts "Updated to <version>"); otherwise it records `not_applied`. Then it deletes the file. `updates/` keeps the newest 2 version folders.
+**One at a time.** `<home>/update.lock` is taken with a try-lock for the whole run; a second installer refuses with `update_running` (409 in the browser, exit 3 on the CLI) rather than waiting.
+
+**Who runs it.** The service, whenever it is running: Install Now, automatic installs and `agent-office update` all end up there (the CLI asks over the agent socket, D9). Only when the service isn't running does the CLI run steps 1–4 itself and then the unpacked release's own `bin/agent-office service install`, which is exactly the manual install and also rewrites the plist. So the only installer that can meet an unattended run is the service's, under the hold in step 5.
+
+**Tools.** Production runs `/usr/bin/codesign` and `/usr/bin/tar` by absolute path and `gh` from `PATH`. Unit tests use traits with fakes. CLI and service tests use stand-in programs named by `AGENT_OFFICE_TEST_GH`, `AGENT_OFFICE_TEST_CODESIGN` and `AGENT_OFFICE_TEST_LAUNCHCTL`, read only with `AGENT_OFFICE_TEST_HOOKS=1` in debug builds, as `notify.rs` reads its test hooks today.
+
+1. **Download:** remove `<home>/updates/<version>/` if present, then `gh release download <tag> --repo <AGENT_OFFICE_REPO> --pattern <asset> --pattern <asset>.sha256 --dir <home>/updates/<version>/` (120 s limit).
+2. **Verify:** the checksum matches; the `tar -tvzf` listing holds only regular files and directories, every path relative and under `agent-office-<version>/`, none containing `..`; extract with `tar -xzf`; `codesign --verify --strict -R=<signing::AGENT_OFFICE_REQ>` on the binary and `-R=<signing::NOTIFIER_REQ>` on the notifier; the new binary's `--version` prints the expected version. A failure here holds that version back in memory until the next timed check, so automatic mode doesn't download it again every 5 minutes; it isn't set aside for good.
+3. **Preflight:** remove `<home>/updates/<version>/check/` if present, `VACUUM INTO <home>/updates/<version>/check/agent-office.sqlite` from the live database, then `<new> service check --home <that folder>`. A failure adds the version to `skipped`, records `last_install`, and stops; an automatic install never tries it again (`agent-office update --to <version>` can).
+4. **Record backup:** remove any file of the same name, then `VACUUM INTO <home>/backups/agent-office-pre-<version>.sqlite`; keep the newest 3. A record only; nothing restores it.
+5. **Gate and hold:** set the runner's hold on new runs (today's `shutting_down` flag, given a way to clear it), then check the gate (D5) under it. If the gate fails, clear the hold and stop (`run_open`, or for an automatic install, look again later). From here no unattended run can start.
+6. **Swap:** copy the new binary to `<home>/bin/agent-office.new`, then rename it over `<home>/bin/agent-office` (the running process keeps its open copy); swap the notifier with `launchd::install_notifier` and register it again; `plugin_install::write` and `refresh` (warnings only). If a step fails part-way, record `swap_failed` in `last_install`, clear the hold and keep running; the next start runs whatever is on disk (fail forward).
+7. **Restart:** write `<home>/update-state.json` `{from, to, started_ms}`, send `UpdateChanged` with `installing`, and leave through the service's normal shutdown path (the one a signal takes) with exit code 75; launchd's KeepAlive starts the new binary within its 10 s throttle. This path can't re-bootstrap its own job, so it never rewrites the plist (D7).
+8. **After restart:** the new service reads `update-state.json`; if its `VERSION` is `to`, it records success in `last_install` (and, for an automatic install, posts the D8 notification); otherwise it records `not_applied`. Then it deletes the file. `updates/` keeps the newest 2 version folders.
 
 A crash-looping new build is not rolled back. Recovery is installing a newer release by hand (README).
 
 ### D5. Quiet Moments
 
-An automatic install starts only when: mode is `auto`; a version is available; the running build isn't a dev build; no unattended run is open; and no answer has been made in the last 10 minutes. Otherwise it looks again every 5 minutes. Install Now and `agent-office update` refuse only while an unattended run is open (`run_open`), since the owner asked. Open `wait` connections are fine: they reconnect within 30 s, and answers are kept in the database.
+The gate (checked under the hold, D4 step 5):
+
+- **Automatic install:** mode is `auto`; a version is available and not held back; the running build isn't a dev build; no unattended run is open; and no answer has been made in the last 10 minutes. Otherwise it looks again every 5 minutes.
+- **Install Now and `agent-office update`:** only no unattended run open (`run_open` otherwise), since the owner asked (planner's call).
+
+Open `wait` connections are fine: they reconnect within 30 s, and answers are kept in the database.
 
 ### D6. Browser
 
-- Routes (the paired session and `X-Agent-Office: 1`, like every other route): `GET /api/updates` → `{version, dev, mode, channel, channelPicked, lastCheckMs, lastError, latest: {version, url} | null, available, installing, lastInstall}`; `POST /api/updates/settings` `{mode?, channel?}`; `POST /api/updates/check`; `POST /api/updates/install` (202, or 409 `run_open`, or 409 `nothing_to_install`).
+- Routes (the paired session and `X-Agent-Office: 1`, like every other route): `GET /api/updates` → `{version, dev, mode, channel, channelPicked, lastCheckMs, lastError, latest: {version, url} | null, available, installing, lastInstall, plistOutdated}`; `POST /api/updates/settings` `{mode?, channel?}`; `POST /api/updates/check`; `POST /api/updates/install` (202, or 409 with `run_open`, `update_running` or `nothing_to_install`).
 - Event `update_changed` over `/api/events`; the UI reloads `/api/updates`.
 - **Settings › Updates** (`web/src/views/Settings.vue`): "Version <v>" (with "development build" for a dev build); Channel, a two-button group Stable / Prerelease; Updates, a three-choice radio group Off / Notify / Install Automatically, with one line of help each; "Last checked <relative time>" or the error; Check Now; when available, "<version> is available", a release link, and Install Now. While installing: "Installing <version>…" and the buttons disabled; the page reconnects on its own when the service comes back.
 - **Header notice:** when `available` and mode isn't Off, a compact "Update <version>" link in the header that opens Settings at Updates. It appears without moving focus or scrolling (the hard rule).
@@ -71,17 +80,29 @@ An automatic install starts only when: mode is `auto`; a version is available; t
 
 ### D7. `PATH` in the Plist
 
-`launchd::render_plist` adds `PATH` to `EnvironmentVariables`: the `PATH` `service install` was run with (already passed in), or `/usr/bin:/bin:/usr/sbin:/sbin` without one. That's how the service finds `gh` and `claude`. At start the service compares the plist on disk with what it would render and, when they differ, sets `last_error` to `plist_outdated` ("run agent-office service install") rather than fixing it.
+`launchd::render_plist` adds `PATH` to `EnvironmentVariables`: the `PATH` `service install` was run with (already passed in), or `/usr/bin:/bin:/usr/sbin:/sbin` without one. That's how the service finds `gh` and `claude`. At start the service compares the plist on disk with what it would render and, when they differ, sets `plistOutdated` (in memory, shown in Settings as "Run agent-office service install to finish updating") rather than fixing it. Unlike `last_error`, no check clears it.
 
 ### D8. Notifications
 
 Through the existing notifier, clicking opens Settings at Updates:
 - Notify mode: "Update available", body "Agent Office <version>", once per version (`notified_version`).
-- Automatic install: "Agent Office updated", body the version, after a successful restart; "Update held back", body "<version> failed its check", when a preflight fails.
+- Automatic install: title "Agent Office updated", body the version, after a successful restart; "Update held back", body "<version> failed its check", when a preflight fails.
 
 ### D9. CLI
 
-`agent-office update [--check] [--channel stable|prerelease] [--to <version>]`: `--check` runs a check and prints `{version, latest, available}`; with no flag it installs the available release; `--to <version>` installs that release even when a failed preflight put it in `skipped`, but never one at or below the running version. Prints one JSON line with the outcome; refusals use the usual `{code, detail}` and exit 3.
+`agent-office update [--check] [--channel stable|prerelease] [--to <version>]`. With the service running, the CLI sends the request over the agent socket (new agent API routes `POST /update/check`, `POST /update/settings` and `POST /update/install`) and, after an install starts, waits up to 60 s for `/ping` to answer with the new version. With it stopped, the CLI does the work itself (D4). `--check` runs a check and prints `{version, latest, available}`; with no flag it installs the available release; `--to <version>` installs that release even when a failed preflight put it in `skipped`, but never one at or below the installed version (the `/ping` version, or `<home>/bin/agent-office --version` when the service is stopped; not the CLI's own build). Prints one JSON line with the outcome; refusals use the usual `{code, detail}` and exit 3.
+
+## Planner's Calls
+
+Decisions this design makes that the owner didn't state; the plan page asks about the ones marked Q.
+
+- Q4: automatic installs run at any quiet moment (no open run, no answer for 10 minutes), not only overnight (D5).
+- Q5: turning on Install Automatically needs no native macOS confirmation, unlike unattended reopen (D6).
+- Install Now and `agent-office update` skip the 10-minute answer window, since the owner asked (D5).
+- Timings: first check 2 minutes after start, then every 6 hours; re-look every 5 minutes (D3, D5).
+- Kept as a record: the newest 3 database copies and 2 downloaded versions (D4).
+- A dev build is never replaced automatically; it gets the notice (D5).
+- A channel not yet picked follows the running build (D2).
 
 ## Global Constraints
 
@@ -94,9 +115,9 @@ Through the existing notifier, clicking opens Settings at Updates:
 | Group | Consumes | Produces |
 |---|---|---|
 | 1 Store | migrations | `ao_core::updates`, `Event::UpdateChanged` |
-| 2 Check | `VERSION`, store, `gh` runner trait | `update::check`, `update::choose`, checker task |
+| 2 Check | `VERSION`, store, `gh` runner trait | `update::check`, `update::choose`, checker task, agent route `POST /update/check` |
 | 3 Verify and preflight | `signing`, `service check` | `update::install::{download, verify, preflight, backup}` |
-| 4 Swap and restart | `plugin_install`, `launchd` | `update::install::run`, post-restart record, plist `PATH` |
+| 4 Swap and restart | `plugin_install::{write, refresh}`, `launchd::install_notifier`, the runner's hold | `update::install::run`, post-restart record, plist `PATH`, `plistOutdated`, agent routes `POST /update/install` and `/update/settings` |
 | 5 CLI | 2–4 | `agent-office update` |
 | 6 Browser API | 1–4 | `/api/updates*`, `update_changed` |
 | 7 UI | 6 | Settings › Updates, header notice |
@@ -105,8 +126,9 @@ Through the existing notifier, clicking opens Settings at Updates:
 ## Review Focus
 
 - No path where an unsigned, mismatched or failed-preflight build is swapped in.
-- The service never exits for an update while an unattended run is open, and the lock stops two installers at once.
-- Tarball extraction can't write outside its folder.
+- No unattended run can open between the gate and the restart; the hold is cleared on every path that doesn't restart.
+- The lock refuses a second installer; a retry of the same version starts clean.
+- Tarball extraction can't write outside its folder (no links, no absolute or `..` paths).
 - Restart: the new service records the outcome exactly once; a missing or garbled `update-state.json` does nothing harmful.
 
 ## Risks / Trade-offs

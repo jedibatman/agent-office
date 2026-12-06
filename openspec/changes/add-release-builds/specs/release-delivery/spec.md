@@ -16,7 +16,7 @@ Every build SHALL carry one semver version. A build given `AGENT_OFFICE_VERSION`
 - **THEN** the build fails
 
 ### Requirement: Release Workflow
-A push to `main` that changes more than docs SHALL publish a GitHub prerelease `v<version>`, and a pushed `vX.Y.Z` tag SHALL publish a stable release, each built on Apple Silicon from that commit and smoke-tested before it is published.
+A push to `main` that changes more than docs (where files under `plugin/` are never docs) SHALL publish a GitHub prerelease `v<version>`, and a pushed `vX.Y.Z` tag SHALL publish a stable release, each built on Apple Silicon from that commit and smoke-tested before it is published.
 
 #### Scenario: Merge publishes a prerelease (`workflow_main_push_publishes_prerelease`)
 - **WHEN** a merge that changes code lands on `main`
@@ -27,8 +27,8 @@ A push to `main` that changes more than docs SHALL publish a GitHub prerelease `
 - **THEN** a release `v0.1.0` not marked prerelease appears
 
 #### Scenario: Docs only (`workflow_skips_docs_only_push`)
-- **WHEN** a merge changes only files under `docs/`, `openspec/` or Markdown files
-- **THEN** no build runs
+- **WHEN** a merge changes only files under `docs/`, `openspec/` or Markdown files outside `plugin/`
+- **THEN** no build runs, while a change to `plugin/skills/agent-office/SKILL.md` still builds
 
 ### Requirement: Release Workflow Guards
 The release workflow SHALL fail without publishing when a tag's version differs from GitVersion's, and SHALL publish nothing when the release already exists. After a prerelease it SHALL delete prereleases older than the newest 20, with their tags, and SHALL never delete a stable release.
@@ -36,6 +36,10 @@ The release workflow SHALL fail without publishing when a tag's version differs 
 #### Scenario: Tag mismatch (`workflow_fails_on_tag_version_mismatch`)
 - **WHEN** a pushed tag's version differs from the version GitVersion works out for that commit
 - **THEN** the job fails and no release is created
+
+#### Scenario: Repeated version (`workflow_fails_on_repeated_version`)
+- **WHEN** a release `v<version>` already exists on a different commit
+- **THEN** the job fails and nothing is published; on the same commit (a re-run) it ends successfully without publishing
 
 #### Scenario: Pruning (`workflow_keeps_newest_twenty_prereleases`)
 - **WHEN** a prerelease is published and 21 prereleases exist

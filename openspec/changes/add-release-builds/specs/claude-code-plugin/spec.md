@@ -17,6 +17,6 @@ After writing the plugin, when `claude` is on the `PATH` the install saw, `servi
 ### Requirement: Hooks Tolerate Unknown Events
 `agent-office hook` SHALL exit 0 with no output on stdout for an event name it doesn't know, so a newer plugin never blocks prompts under an older binary.
 
-#### Scenario: Unknown event (`hook_unknown_event_exits_zero`)
+#### Scenario: Unknown event (`hook_unknown_event_exits_0`)
 - **WHEN** `agent-office hook session-end` runs
 - **THEN** it exits 0 and prints nothing on stdout

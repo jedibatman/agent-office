@@ -1,6 +1,6 @@
 # Tasks: Add Self-Update
 
-Work each code group test-first: write the failing tests, run them and expect FAIL, implement, run them and expect PASS, then commit with the given message (never GPG- or SSH-signed). See `design.md` for constants and decisions. Groups run in order; each ends with its own tests passing. Steps marked **(owner's yes)** change the machine: ask first, then read back. Tests never call the real `gh`, `codesign`, `launchctl` or `claude`: each runs behind a trait with a fake, as `Launchctl` does today; one ignored test per tool runs the real one by hand.
+Work each code group test-first: write the failing tests, run them and expect FAIL, implement, run them and expect PASS, then commit with the given message (never GPG- or SSH-signed). See `design.md` for constants and decisions. Groups run in order; each ends with its own tests passing. Steps marked **(owner's yes)** change the machine: ask first, then read back. Tests never call the real `gh`, `codesign`, `launchctl` or `claude`. Unit tests use traits with fakes, as `Launchctl` does today; CLI and service tests use stand-in scripts named by `AGENT_OFFICE_TEST_GH`, `AGENT_OFFICE_TEST_CODESIGN` and `AGENT_OFFICE_TEST_LAUNCHCTL` under `AGENT_OFFICE_TEST_HOOKS=1` (design D4). Ignored tests run the real `codesign` by hand.
 
 Branch review tier: T3 (downloads and runs new code, replaces the running service). Six reviewers.
 
@@ -31,7 +31,7 @@ Review tier: T2.
 
 Review tier: T3.
 
-- [ ] 3.1 Write the failing tests in `crates/agent-office/src/update/install.rs`, with fake `Gh` and `Codesign` and fixture tarballs built in the test: `install_refuses_checksum_mismatch`, `install_refuses_path_outside_release_folder`, `install_refuses_unpinned_signature`, `install_refuses_wrong_reported_version`, `install_sets_aside_failed_preflight` (a fake new binary whose `service check` exits 1), `backup_keeps_newest_three`. Each failure test also asserts `<home>/bin/agent-office` is byte-identical afterwards. Run `cargo test` and expect FAIL
+- [ ] 3.1 Write the failing tests in `crates/agent-office/src/update/install.rs`, with fake `Gh` and `Codesign` and fixture tarballs built in the test: `install_refuses_checksum_mismatch`, `install_refuses_path_outside_release_folder`, `install_refuses_unpinned_signature`, `install_refuses_wrong_reported_version`, `install_refuses_link_entries` (a symlink entry in the listing), `install_sets_aside_failed_preflight` (a fake new binary whose `service check` exits 1), `failed_verify_holds_until_next_check`, `install_retries_same_version_cleanly`, `backup_keeps_newest_three`. Each failure test also asserts `<home>/bin/agent-office` is byte-identical afterwards. Run `cargo test` and expect FAIL
 - [ ] 3.2 Implement download, verify, preflight (`VACUUM INTO`, then `<new> service check`) and backup per D4 steps 1–4, holding `update.lock`. Add the ignored `real_codesign_rejects_adhoc_binary` test and run it once by hand. Verify `cargo test` passes
 - [ ] 3.3 Commit "Verify and preflight an update before installing it"
 
@@ -39,15 +39,15 @@ Review tier: T3.
 
 Review tier: T3.
 
-- [ ] 4.1 Write the failing tests: `plist_carries_install_path` and `service_flags_outdated_plist` in the launchd tests; in `update/install.rs`, `swap_replaces_binary_notifier_and_plugin` (temp home, fake launchctl and `claude`), `quiet_gate_rechecked_before_swap` (a run opens between preflight and swap: nothing replaced, `run_open`), `second_installer_waits_on_lock`; in the service tests, `restart_records_outcome_once` and `restart_records_not_applied_for_other_version`. Run `cargo test` and expect FAIL
-- [ ] 4.2 Implement D7 (`PATH` in `render_plist`, the start-up plist comparison), D4 steps 5–8 (swap, `update-state.json`, the service's exit 75, the post-restart record, pruning `updates/`), and D5's gate as one function used by every caller. Verify `cargo test` passes
+- [ ] 4.1 Write the failing tests: `plist_carries_install_path` and `service_flags_outdated_plist` in the launchd tests; in `update/install.rs`, `swap_replaces_binary_notifier_and_plugin` (temp home, fake launchctl and `claude`), `quiet_gate_rechecked_before_swap` (a run opens between preflight and the gate: nothing replaced, `run_open`, hold cleared), `second_installer_refuses_update_running`, `swap_failure_clears_hold_and_keeps_running`; in `crates/agent-office/tests/runner.rs`, `no_run_opens_after_gate`; in `crates/agent-office/tests/service.rs`, `restart_records_outcome_once` and `restart_records_not_applied_for_other_version`. Run `cargo test` and expect FAIL
+- [ ] 4.2 Implement D7 (`PATH` in `render_plist`, the start-up comparison setting `plistOutdated`), the runner's clearable hold in `service/runner.rs`, D4 steps 5–8 (gate under the hold, swap, `update-state.json`, exit 75 through the normal shutdown path, the post-restart record, pruning `updates/`), D5's gate as one function used by every caller, and the agent routes `POST /update/check`, `/update/settings` and `/update/install` in `service/agent_api.rs`. Verify `cargo test` passes
 - [ ] 4.3 Commit "Swap in a verified update and restart"
 
 ## 5. CLI
 
 Review tier: T1.
 
-- [ ] 5.1 Write the failing tests in `crates/agent-office/tests/update_cli.rs` (fake `gh` and `codesign` scripts on `PATH`, `AGENT_OFFICE_HOME` in a temp folder, no service running): `update_check_prints_without_installing`, `update_refuses_while_run_open`, `update_to_refuses_older_version`, `update_cli_installs_and_reports_new_version` (fake launchctl through the test hook the install tests use). Run `cargo test` and expect FAIL
+- [ ] 5.1 Write the failing tests in `crates/agent-office/tests/cli.rs`, with the stand-in scripts and `AGENT_OFFICE_HOME` in a temp folder: with no service running, `update_check_prints_without_installing`, `update_to_refuses_older_version` (compared with the installed binary's version) and `update_cli_installs_and_reports_new_version` (the stand-in launchctl records the release's own `service install`); with a test service started the way `tests/service.rs` starts one, `update_refuses_while_run_open` and `update_cli_delegates_to_running_service` (the service exits 75; nothing restarts it in the test, so the CLI reports a timeout naming the version it waited for). Run `cargo test` and expect FAIL
 - [ ] 5.2 Implement `agent-office update` per D9 in `cli/update.rs`. Verify `cargo test` passes
 - [ ] 5.3 Commit "Add agent-office update"
 
@@ -55,8 +55,8 @@ Review tier: T1.
 
 Review tier: T2 (new routes that start an install).
 
-- [ ] 6.1 Write the failing tests in the browser API tests: `updates_get_reports_state`, `updates_settings_sets_mode_and_channel` (bad values refused 400), `updates_install_refuses_while_run_open` (409 `run_open`), `updates_routes_need_paired_session` (401 without the cookie, 403 without the header), `update_changed_event_is_sent`. Run `cargo test` and expect FAIL
-- [ ] 6.2 Implement the four routes and the event per D6 in `service/browser_api.rs` and `service/mod.rs`; `auto_install_waits_for_open_run` and `auto_install_skips_dev_build` as service tests with a paused clock. Verify `cargo test` passes
+- [ ] 6.1 Write the failing tests in the browser API tests: `updates_get_reports_state`, `updates_settings_sets_mode_and_channel` (bad values refused 400), `updates_install_refuses_while_run_open` (409 `run_open`), `updates_install_refuses_update_running`, `updates_routes_need_paired_session` (401 without the cookie, 403 without the header), `update_changed_event_is_sent`; in `crates/agent-office/tests/service.rs`, with a paused clock, `auto_install_waits_for_open_run` and `auto_install_skips_dev_build`. Run `cargo test` and expect FAIL
+- [ ] 6.2 Implement the four routes, the event and the automatic install loop per D5 and D6 in `service/browser_api.rs` and `service/mod.rs`. Verify `cargo test` passes
 - [ ] 6.3 Commit "Add the update routes"
 
 ## 7. UI
@@ -64,7 +64,7 @@ Review tier: T2 (new routes that start an install).
 Review tier: T2.
 
 - [ ] 7.1 Write the failing tests: unit tests for the API client and types in `web/src/api.test.ts`; Playwright `web/e2e/updates.spec.ts` with the harness serving a fake update state: `settings_shows_available_update`, `settings_changes_update_mode` (a second tab sees it live), `update_notice_never_moves_focus`, `settings_shows_check_error`, `install_now_disables_buttons`. Run `pnpm --dir web test` and `pnpm --dir web e2e` and expect FAIL
-- [ ] 7.2 Implement the Updates section in `web/src/views/Settings.vue` and the header notice per D6, using `DESIGN.md` components and tokens (record any new component in `DESIGN.md` and `theme.css` together). Run the accessibility check. Verify the e2e steps pass
+- [ ] 7.2 Implement the Updates section in `web/src/views/Settings.vue` and the header notice per D6, using `DESIGN.md` components and tokens (record any new component in `DESIGN.md` and `theme.css` together). Add Settings › Updates to `web/e2e/a11y.spec.ts`. Verify the e2e steps pass
 - [ ] 7.3 Commit "Show updates in Settings and the header"
 
 ## 8. Notifications

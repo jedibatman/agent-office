@@ -34,7 +34,7 @@ A check SHALL consider only published releases whose tag is `v` followed by semv
 - **THEN** any picked release is available
 
 ### Requirement: Verified Before Install
-Before anything is replaced, the installer SHALL check the tarball's checksum, refuse archive entries outside the release folder, check the binary and the notifier against the pinned code requirements, check that the new binary reports the expected version, and run the new binary's `service check` on a copy of the live database. Any failure SHALL stop the install with nothing replaced; a failed `service check` SHALL also set the version aside so no automatic install tries it again.
+Before anything is replaced, the installer SHALL check the tarball's checksum, refuse archive entries outside the release folder, check the binary and the notifier against the pinned code requirements, check that the new binary reports the expected version, and run the new binary's `service check` on a copy of the live database. Any failure SHALL stop the install with nothing replaced.
 
 #### Scenario: Wrong signature (`install_refuses_unpinned_signature`)
 - **WHEN** the downloaded binary is signed ad hoc
@@ -44,42 +44,69 @@ Before anything is replaced, the installer SHALL check the tarball's checksum, r
 - **WHEN** the tarball lists an entry containing `..`
 - **THEN** the install stops with `bad_archive` before extracting
 
+#### Scenario: Clean retry (`install_retries_same_version_cleanly`)
+- **WHEN** an install of a version stopped after downloading and is run again
+- **THEN** it downloads into an emptied folder, makes fresh database copies, and succeeds
+
+### Requirement: Failed Versions Held Back
+A version whose `service check` failed SHALL be set aside, so no automatic install tries it again. A version that failed any other check SHALL be held back until the next timed check.
+
 #### Scenario: Preflight fails (`install_sets_aside_failed_preflight`)
 - **WHEN** the new binary's `service check` exits 1 on the database copy
 - **THEN** nothing is replaced, the version is set aside, and later automatic installs skip it
 
+#### Scenario: Other failure (`failed_verify_holds_until_next_check`)
+- **WHEN** a version fails its signature check in `auto` mode
+- **THEN** it isn't downloaded again until the next timed check
+
 ### Requirement: Swap and Restart
 After the checks pass, the installer SHALL keep a copy of the database as a record (the newest 3 kept), replace the binary with a rename, replace the notifier and the plugin, and restart the service on the new binary. The new service SHALL record the install's outcome once. Nothing SHALL be rolled back.
 
-#### Scenario: CLI install (`update_cli_installs_and_reports_new_version`)
-- **WHEN** `agent-office update` installs an available release
-- **THEN** it prints the outcome after `/ping` answers with the new version, and a record copy of the database exists
+#### Scenario: CLI install with the service stopped (`update_cli_installs_and_reports_new_version`)
+- **WHEN** `agent-office update` installs an available release while the service isn't running
+- **THEN** it runs the release's own `service install`, prints the new version, and a record copy of the database exists
+
+#### Scenario: CLI asks the running service (`update_cli_delegates_to_running_service`)
+- **WHEN** `agent-office update` runs while the service is running
+- **THEN** the service runs the install and exits with code 75, and the CLI waits for `/ping` to answer with the new version
 
 #### Scenario: Outcome recorded once (`restart_records_outcome_once`)
 - **WHEN** the new service starts with `update-state.json` naming its own version
 - **THEN** it records success and removes the file, and a second start records nothing
 
 ### Requirement: Quiet Moments for Automatic Install
-In `auto` mode the service SHALL install an available release only when the running build isn't a dev build, no unattended run is open, and no answer was made in the last 10 minutes, looking again every 5 minutes otherwise. Install Now and `agent-office update` SHALL refuse with `run_open` while an unattended run is open. Only one install SHALL run at a time.
+In `auto` mode the service SHALL install an available release only when the running build isn't a dev build, no unattended run is open, and no answer was made in the last 10 minutes, looking again every 5 minutes otherwise. Install Now and `agent-office update` SHALL refuse with `run_open` while an unattended run is open. Once an install has passed its gate, no unattended run SHALL start until it restarts the service or stops. A second install SHALL refuse with `update_running` while one runs.
 
 #### Scenario: Waits for a run (`auto_install_waits_for_open_run`)
 - **WHEN** an update is available in `auto` mode while an unattended run is open
 - **THEN** nothing is installed until the run has ended and 10 minutes pass with no answer
+
+#### Scenario: Held after the gate (`no_run_opens_after_gate`)
+- **WHEN** an answer that would start an unattended run arrives after an install has passed its gate
+- **THEN** no run starts before the restart, and if the install stops instead, the run can start
+
+#### Scenario: Second installer (`second_installer_refuses_update_running`)
+- **WHEN** an install is asked for while another holds the lock
+- **THEN** it refuses with `update_running`
 
 #### Scenario: Never over a dev build (`auto_install_skips_dev_build`)
 - **WHEN** the running build is a dev build in `auto` mode
 - **THEN** it notifies but never installs on its own
 
 ### Requirement: Update Command
-`agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest` and `available`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, and SHALL refuse any version at or below the running one.
+`agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest` and `available`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, and SHALL refuse any version at or below the installed one.
 
 #### Scenario: Check only (`update_check_prints_without_installing`)
 - **WHEN** `agent-office update --check` runs with a newer release out
 - **THEN** it prints `available: true` and installs nothing
 
 ### Requirement: Service PATH
-The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with, so the service finds `gh` and `claude`. When the plist on disk differs from what the running build would write, Settings SHALL say to run `agent-office service install`.
+The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with, so the service finds `gh` and `claude`. When the plist on disk differs from what the running build would write, Settings SHALL say to run `agent-office service install` until it matches.
 
 #### Scenario: PATH in the plist (`plist_carries_install_path`)
 - **WHEN** `service install` runs with `PATH=/opt/tools/bin:/usr/bin`
 - **THEN** the plist's `EnvironmentVariables` holds that `PATH`
+
+#### Scenario: Outdated plist (`service_flags_outdated_plist`)
+- **WHEN** the service starts and the plist on disk differs from what it would write
+- **THEN** `/api/updates` reports `plistOutdated: true`, and a later check doesn't clear it
