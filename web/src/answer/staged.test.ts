@@ -613,4 +613,23 @@ describe('pre-fill', () => {
     expect(localStorage.getItem(KEY)).toBeNull()
     again.unmount()
   })
+
+  it('dropped_answer_copy_prefills_without_a_read', async () => {
+    request.mockImplementation(versionOne)
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    const answers = [answerOf({ answers: { db: 'pg' } })]
+    page.value = { ...optionsPage(1), answers }
+    const view = mount(PageView)
+    await flushPromises()
+    // Change Answer, then version 2 arrives with nothing changed: the work is just your answer.
+    await view.get('button.change-answer').trigger('click')
+    await flushPromises()
+    page.value = { ...optionsPage(2), answers }
+    await flushPromises()
+    // Pre-picked from version 1's data already read with the page, not read again.
+    expect(view.find('.prefill-line').exists()).toBe(true)
+    expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
+    expect(request.mock.calls.some((c) => String(c[1]).endsWith('/versions/1'))).toBe(false)
+    view.unmount()
+  })
 })

@@ -349,7 +349,10 @@ function moveToVersion(p: PageWithAnswers, d: PageData, fromData: PageData | und
   othersSending.value = undefined
   editedDuringNote = false
   let from = staged.value
-  if (from.prefilledFrom !== undefined || (fromData && unchangedOn(p, fromData, from))) {
+  const isAnswer = fromData !== undefined && unchangedOn(p, fromData, from)
+  // The pre-fill that follows reads your answer with this data: no need to read it again.
+  if (isAnswer) earlierData.set(versionKey(p, from.version), fromData)
+  if (from.prefilledFrom !== undefined || isAnswer) {
     from = { ...nothingStaged(), version: from.version, prints: from.prints }
   }
   const carried = carryOver(from, d, p.version, p.title)
