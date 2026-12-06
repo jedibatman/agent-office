@@ -10,8 +10,8 @@ Branch review tier: T3 (the report sanitiser, the UI's one HTML parser, gains a 
 
 Review tier: T0 (no behaviour).
 
-- [ ] 0.1 Fetch and confirm `feat/add-report-charts` is on current `origin/main`; if `main` moved, merge it with one merge commit. Re-run the overlap check in `design.md` (Overlap): `keep-submitted-answers` and `add-self-update` may have landed; merge, don't overwrite their `DESIGN.md`, `README.md`, `docs/roadmap.md` or `browser-ui` text
-- [ ] 0.2 Run the Acceptance Commands; record any failure that also fails on `origin/main` as pre-existing in `design.md` under a Baseline heading
+- [x] 0.1 Fetch and confirm `feat/add-report-charts` is on current `origin/main`; if `main` moved, merge it with one merge commit. Re-run the overlap check in `design.md` (Overlap): `keep-submitted-answers` and `add-self-update` may have landed; merge, don't overwrite their `DESIGN.md`, `README.md`, `docs/roadmap.md` or `browser-ui` text
+- [x] 0.2 Run the Acceptance Commands; record any failure that also fails on `origin/main` as pre-existing in `design.md` under a Baseline heading
 - [x] 0.3 Confirm the plan page's answers to Q1–Q3 are recorded in `design.md` D1. If any answer differs from the recommendation, update D4, D5 or D6, the spec deltas and the named tests first, and re-run `openspec validate add-report-charts --strict`
 
 ## 1. Service Checks

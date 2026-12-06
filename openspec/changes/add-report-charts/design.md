@@ -191,6 +191,10 @@ Line charts with 1–4 series label each line at its end (the `dataviz` method: 
 
 Checked 12/6/2026 against `origin/main` at `5ee3acd`: no open PRs. `feat/keep-submitted-answers` (OpenSpec change `keep-submitted-answers`, not yet committed) also edits `browser-ui`, `DESIGN.md`, `README.md` and `docs/roadmap.md` (answer forms, not reports): conflict risk in prose only; whichever lands second merges `main` once. `feat/add-release-builds` (`add-release-builds`, `add-self-update`) adds `browser-ui` and `notifications` deltas about updates: no shared requirement. No ordering dependency.
 
+## Baseline
+
+At `631dfc1` (this branch with `origin/main` at `9977d98` merged) every acceptance command passed: `cargo fmt --check`, clippy, `cargo test --workspace`, the web build, typecheck, 171 unit tests, design lint (0 errors) and 148 e2e tests.
+
 ## Review Record
 
 | Round | Reviewer | Material findings | Changes |
