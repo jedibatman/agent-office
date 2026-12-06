@@ -930,6 +930,35 @@ test('set_aside_resend_refused_as_stale_keeps_the_picks', async ({ page }) => {
   expect(await take()).toEqual([])
 })
 
+test('set_aside_answer_from_a_closed_tab_goes_again_as_new', async ({ page, context }) => {
+  await withHooks()
+  await publish(svc, 'aside-closed', 'options', 'Aside Closed', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/aside-closed')
+  await pickBoth(page)
+  // The answer is saved, but the tab closes before its reply.
+  const cut = await cutOffAfterSubmit(page, 'aside-closed')
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect.poll(() => cut.reached()).toBe(true)
+  await page.close()
+
+  // The answer is set aside before the page is opened again.
+  const again = await context.newPage()
+  await again.goto(`${svc.origin}/`)
+  await setAside(again, 'aside-closed')
+  await again.goto(`${svc.origin}/pages/aside-closed`)
+  await expect(answerRows(again)).toContainText('Set Aside')
+  await expect(readOnly(again)).toHaveCount(0)
+  await expect(radio(again, 'MySQL')).toBeChecked()
+  await expect(radio(again, 'GCP')).toBeChecked()
+  expect(await staged(again, 'aside-closed')).toBeNull()
+
+  // The same picks go again, as a new answer.
+  await again.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(answerRows(again)).toHaveCount(2)
+  await expect(readOnly(again)).toBeVisible()
+  expect((await take()).map((t) => t.data)).toEqual([{ answers: { db: 'mysql', host: 'gcp' } }])
+})
+
 const NOTHING_CHANGED = 'Nothing changed since you submitted'
 
 test('change_answer_unlocks_the_form', async ({ page }) => {

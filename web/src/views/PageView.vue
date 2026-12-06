@@ -84,6 +84,23 @@ function unchangedOn(p: PageWithAnswers, d: PageData, work: Staged): boolean {
   const a = standingOn(p, work.version)
   return a !== undefined && sameAsAnswer(p.page_type, d, work, a.data)
 }
+/**
+ * Whether `work`, on a version with `d`, is a copy sent from elsewhere (not
+ * one of this tab's sends, which end in their reply) that the page lists as
+ * an answer of yours to that version, whatever its status: its client id is
+ * used up.
+ */
+function usedUp(p: PageWithAnswers, d: PageData, work: Staged): boolean {
+  const sent = work.sending
+  if (sent === undefined || outbox.value.some((i) => i.clientId === sent)) return false
+  return answersOf(p).some(
+    (a) =>
+      a.kind === 'answer' &&
+      a.made_by_person &&
+      a.version === work.version &&
+      sameAsAnswer(p.page_type, d, work, a.data),
+  )
+}
 
 /** Your answer to the version on screen (the latest person-made one, whatever its status). */
 const mine = computed(() => (page.value ? yourAnswer(answersOf(page.value), page.value.version) : undefined))
@@ -201,6 +218,12 @@ const stoppedRun = ref<string>()
 const othersSending = ref<string>()
 /** You changed the staged work while another tab's answer was noted: that work is yours to keep. */
 let editedDuringNote = false
+/**
+ * Staged work that is not this tab's to save or clear: work just taken from
+ * another tab's write (in storage already, and writing it back could undo a
+ * clear that came in meanwhile), or a reset made while storage holds other work.
+ */
+let leaveStorage: Staged | undefined
 
 /** Set once this view is gone: a reply that arrives later is left to the view showing its page. */
 let disposed = false
@@ -250,8 +273,9 @@ watch(
       const kept = loadStaged(p.id, p.created_ms)
       // Work saved before staged work knew its page is this page's from now on.
       let restored = kept ? { ...kept, created: p.created_ms } : fresh(d, p.version, p.title, p.created_ms)
-      // Work that is just your answer (a copy saved by a tab that reloaded before its reply) is nothing staged.
-      if (restored.version === p.version && unchangedOn(p, d, restored)) {
+      // Work that is just your answer, or a copy whose answer is listed (saved by a tab that
+      // reloaded or closed before its reply), is nothing staged.
+      if (restored.version === p.version && (unchangedOn(p, d, restored) || usedUp(p, d, restored))) {
         clearStaged(p.id)
         restored = fresh(d, p.version, p.title, p.created_ms)
       }
@@ -284,18 +308,31 @@ watch(
           : undefined
       moveToVersion(p, d, oldData)
     }
-    // A copy on its way that the page now lists as your answer was saved, here or in another tab.
+    const work = staged.value
+    if (work.version !== p.version) return
+    const stored = () => loadStaged(p.id, p.created_ms)
+    // A copy on its way that the page now lists as your answer was saved, here or in another tab;
+    // one from elsewhere whose answer is listed set aside has used up its id too.
     const yours = standingOn(p, p.version)
-    if (staged.value.sending !== undefined && yours && sameAsAnswer(p.page_type, d, staged.value, yours.data)) {
-      clearStaged(p.id)
-      staged.value = fresh(d, p.version, p.title, p.created_ms)
-      changing.value = false
+    const saved = work.sending !== undefined && yours !== undefined && sameAsAnswer(p.page_type, d, work, yours.data)
+    if (saved || usedUp(p, d, work)) {
+      // Storage is cleared only while it still holds that send.
+      startOver(p, d, stored()?.sending === work.sending)
       othersSending.value = undefined
       editedDuringNote = false
     }
   },
   { immediate: true },
 )
+
+/** Nothing staged on the version `p` shows (with data `d`); storage is cleared when `clear`, else left alone. */
+function startOver(p: PageWithAnswers, d: PageData, clear: boolean): void {
+  const reset = fresh(d, p.version, p.title, p.created_ms)
+  if (clear) clearStaged(p.id)
+  leaveStorage = reset
+  staged.value = reset
+  changing.value = false
+}
 
 /**
  * Moves the staged work to the version `p` shows (with data `d`): carried
@@ -356,12 +393,6 @@ async function finishRestore(p: PageWithAnswers, version: number): Promise<void>
   if (now && d && stagedFor.value === now.id && staged.value.version !== now.version) moveToVersion(now, d, fromData)
 }
 
-/**
- * Staged work just taken from another tab's write. It is in storage already,
- * and writing it back could undo a clear that came in meanwhile.
- */
-let fromStorage: Staged | undefined
-
 // A confirm step belongs to the page it was opened on. Another page under
 // this id (deleted and published again between two reads) doesn't close
 // it, which would move focus under the person: it stays and says so, with
@@ -380,7 +411,7 @@ watch(staged, (s) => {
   const pageId = stagedFor.value
   const p = page.value
   const d = data.value
-  if (!pageId || !p || !d || pageId !== p.id || closed.value || toRaw(s) === fromStorage) return
+  if (!pageId || !p || !d || pageId !== p.id || closed.value || toRaw(s) === leaveStorage) return
   if (hasChoices(s) && !(s.version === p.version && unchangedOn(p, d, s))) saveStaged(pageId, s)
   else clearStaged(pageId)
 })
@@ -485,7 +516,7 @@ function onStorage(e: StorageEvent): void {
   const kept = loadStaged(p.id, p.created_ms)
   const sending = kept?.sending
   if (kept && sending !== undefined && kept.version === p.version && !outbox.value.some((i) => i.clientId === sending)) {
-    staged.value = fromStorage = kept
+    staged.value = leaveStorage = kept
     changing.value = true
     othersSending.value = sending
     editedDuringNote = false

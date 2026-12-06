@@ -476,4 +476,64 @@ describe('kept staged work', () => {
     expect(elsewhere()).toBe(false)
     view.unmount()
   })
+
+  it('used_up_copy_of_a_set_aside_answer_is_cleared', async () => {
+    // A tab saved this answer and closed before its reply; the answer was then set aside.
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    saveStaged('p1', { ...work, sending: 'OLD' })
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    const setAside = { ...answerOf({ answers: { db: 'pg' } }), status: 'set_aside' as const }
+    page.value = { ...optionsPage(1), answers: [setAside] }
+    const view = mount(PageView)
+    await flushPromises()
+    // Its id is used up: nothing staged, and the form shows that answer, open.
+    expect(localStorage.getItem(KEY)).toBeNull()
+    expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
+    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(false)
+    request.mockResolvedValueOnce({ id: 'ans-2' })
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    const sent = request.mock.calls.at(-1)?.[2] as { client_id: string }
+    expect(sent.client_id).not.toBe('OLD')
+    view.unmount()
+  })
+
+  it('adopted_work_whose_answer_is_set_aside_is_cleared', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    // Another tab sends this work; its answer is saved and set aside before this tab's next read.
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    await otherTab(null)
+    const setAside = { ...answerOf({ answers: { db: 'pg' } }), status: 'set_aside' as const }
+    page.value = { ...optionsPage(1), answers: [setAside] }
+    await flushPromises()
+    expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
+    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(false)
+    request.mockResolvedValueOnce({ id: 'ans-2' })
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    const sent = request.mock.calls.at(-1)?.[2] as { client_id: string }
+    expect(sent.client_id).not.toBe('FROM-TAB-A')
+    view.unmount()
+  })
+
+  it('saved_copy_clears_only_its_own_record', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    // The other tab's answer is saved, and it stages new work before this tab's next read.
+    await otherTab(setNote(work, 'page', 'Next'))
+    page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } })] }
+    await flushPromises()
+    // This tab shows the answer; the other tab's new work stays in storage.
+    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(true)
+    expect(loadStaged('p1', 0)?.notes).toEqual({ page: 'Next' })
+    view.unmount()
+  })
 })
