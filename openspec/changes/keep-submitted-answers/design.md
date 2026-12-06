@@ -49,8 +49,20 @@ The owner's answer on the plan page: pre-pick from the previous version unless s
 - **What the form says.** A line above the form: "Picked from your answer to version N. Check each item before you submit." No Submitted tags: those belong to the version you answered. The staged record keeps `prefilledFrom: N` (`readStaged` keeps it when it is a number), so the line survives a reload. `stage()` and Submit's copy into `staged` drop it.
 - **When nothing is pre-picked.** The earlier version was pruned (the store keeps the last 10), or its read fails: the form starts empty, with no message.
 - **Once per arrival.** Clearing every pick leaves nothing stored, so a reload pre-fills again; accepted.
-- **Plan question 1, where the earlier version comes from.** Recommended: the read-only route in D3a, so it works on every device. Alternative: no route; on Submit the browser stores the answered version's fingerprints locally and pre-fills only in that browser, so another device starts empty.
-- **Plan question 2, what else signals incompatibility.** Recommended: item changes only, as above. Alternative: agents may also mark a whole version as a fresh start (`"fresh": true` in its data) so nothing carries; that needs a page-store data-shape change and a line in the agent-office skill.
+- **Where the earlier version comes from (owner, plan round 2):** the read-only route in D3a, so it works on every device.
+
+### D3b. Carry-Over Semantics in the Page Contract (Open: Plan Question, Round 3)
+
+The owner's answer in round 2: incompatibility "should be baked into the contract or design", with semantics that account for this behaviour, rather than left to what the browser can infer. So the page contract states what an item id means across versions, and both the pre-fill (D3) and today's carry-over of unsent work follow it.
+
+**Recommended: item ids are the contract.**
+- A question's, decision ask's or draft's `id` names the same item across versions of a page. Keeping an id says "this is the same question, and an earlier pick still answers it"; an item whose meaning changed gets a new id, even if its words didn't. An option's id counts only inside its question; plan sections have no id and match by position, and the plan verdict covers the whole plan.
+- The browser keeps its content check as a safety net: same id but changed content (title, text or options) still clears the pick and marks the item Changed. Notes and draft edits keep today's rules for unsent work (the pre-fill's stricter note rule is D3's).
+- **Where it is written:** both sides of the contract are spec requirements. The browser side is a new browser-ui requirement, "Item Ids Carry Meaning Across Versions". The agent side is a new claude-code-plugin requirement, "Skill States the Item-Id Contract", checked like the other skill requirements by `crates/agent-office/tests/plugin_files.rs`; the skill's Rounds line and question notes say "keep an item's id in the next round only when it still asks the same question; give it a new id when its meaning changes". No data-shape or service change. The plugin version goes up because the skill changes.
+
+**Alternative A: ids plus a version-level field.** The version data gains an optional `carry` field (`"answers"`, the default, or `"none"`) in every question type's shape, so an agent can declare a fresh start. Needs a page-store data-shape change (the store checks shapes), so it breaks D2's no-store-change line, plus the field in the skill.
+
+**Alternative B: ids plus a per-item revision.** Items gain an optional `rev` number. The same id and `rev` carry the pick even when the wording changed; a new `rev` clears it. More precise for rewording, but a data-shape change on every item type, and agents must manage revisions.
 
 ### D3a. The Earlier-Version Route
 
@@ -168,7 +180,9 @@ An id the version on screen doesn't have (an older version's item) shows as the 
 | 5 | Owner, plan page round 1 | Unlock from what the page shows; new version: pre-pick from the previous version unless incompatible (Other, a redraft) | D3 rewritten with a per-item compatibility rule and the earlier-version route (D3a); two new plan questions; groups renumbered with a route group |
 | 6 | Fresh plan reviewer (round 5, on the redraft) | 3: a late pre-fill read could overwrite your picks; the race case never pre-filled; notes carried on changed items. 5 minor | D3: conditions re-checked on every change, once per page, creation time and version, a late read applied only if they still hold; notes carry only on unchanged items; marks replace; `prefilledFrom` keeps the line; D3a: store read, status codes, path fixed |
 | 7 | Fresh plan reviewer (confirmation of round 5) | 2: the reply could wipe the race-case pre-fill; an untouched pre-fill fell back to loose carry-over on the next version. 3 minor. Reviewer: no further material findings once fixed | D3: no pending answer or stand-in before a pre-fill; stand-in dropped at once if already listed; successful reads cached; `prefilledFrom` kept by `readStaged`, dropped by `stage()` and Submit; D6: an untouched pre-fill is dropped before carry-over |
+| 8 | Owner, plan page round 2 | Route chosen for the earlier version; incompatibility (Other): bake the semantics into the contract | D3 records the route; new D3b makes item ids the carry-over contract (spec requirement and skill text), with two data-shape alternatives on the page |
+| 9 | Fresh plan reviewer (D3b delta) | 2: plan sections have no id; "start empty" overstated what carries for unsent work. 4 minor | D3b and the requirement name ids for questions, asks and drafts only, sections by position, picks cleared on changed items; the agent side becomes a claude-code-plugin requirement with a plugin_files test; tasks moved; proposal updated |
 
 ## Hands-On Check
 
-Recorded here after the reinstall (task 4.4).
+Recorded here after the reinstall (task 5.5).

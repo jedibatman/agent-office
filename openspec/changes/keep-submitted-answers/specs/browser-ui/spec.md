@@ -51,6 +51,13 @@ While the form holds work whose payload equals your latest answer to the version
 - **WHEN** you submit, the service saves the answer, and you reload before the reply reaches the tab
 - **THEN** the form shows your answer read-only, and local storage holds no staged work for the page
 
+### Requirement: Item Ids Carry Meaning Across Versions
+A question's, decision ask's or draft's `id` SHALL name the same item across versions of a page. Carry-over, of unsent work and of the pre-fill, SHALL carry a pick only to an item with the same id and unchanged content, and only to an option id that question still offers; a changed item is marked Changed and its pick cleared. Plan sections match by position, and the plan verdict covers the whole plan.
+
+#### Scenario: A new id starts empty (`new_id_for_same_words_starts_empty`)
+- **WHEN** you answered version 1, and version 2 repeats a question word for word under a new id
+- **THEN** that question starts empty and is marked New
+
 ### Requirement: New Version Starts From Your Last Answer
 When an open version you haven't answered is shown with nothing staged, and you answered an earlier version still kept, the form SHALL pre-pick that answer as unsent work: only picks and notes on unchanged items that still offer your pick carry, with a line naming the version. Unsent work wins, a pre-fill SHALL NOT overwrite picks made while it loads, and a pruned or unreadable version leaves the form empty.
 
