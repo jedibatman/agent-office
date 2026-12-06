@@ -164,7 +164,7 @@ export function readAnswer(
       const key = draftKey(d.id)
       s.verdicts[key] = r.verdict
       if (r.note !== undefined) s.notes[key] = r.note
-      if (d.editable && r.text !== undefined && r.text !== d.text) s.drafts[key] = { text: r.text, base: d.text }
+      if (d.editable && r.edited && r.text !== undefined && r.text !== d.text) s.drafts[key] = { text: r.text, base: d.text }
     }
   }
   return s
@@ -213,9 +213,11 @@ export function sameAsAnswer(type: PageType, data: PageData, work: Staged, answe
 /** The longest summary line, in characters. */
 const MAX_LINE = 200
 
-/** `line` cut to `MAX_LINE` characters with an ellipsis, never inside a character. */
+const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+
+/** `line` cut to `MAX_LINE` characters as seen (graphemes) with an ellipsis, never inside one. */
 function cut(line: string): string {
-  const chars = Array.from(line)
+  const chars = Array.from(graphemes.segment(line), (g) => g.segment)
   return chars.length > MAX_LINE ? `${chars.slice(0, MAX_LINE - 1).join('')}…` : line
 }
 
@@ -226,8 +228,8 @@ function inOrder(ids: string[], known: string[]): string[] {
 }
 
 /** A line per question picked: its title and option name, or its Other text. */
-function questionLines(data: PageData, sent: Sent): string[] {
-  const questions = 'questions' in data ? data.questions : []
+function questionLines(data: PageData | undefined, sent: Sent): string[] {
+  const questions = data && 'questions' in data ? data.questions : []
   const ids = [...new Set([...Object.keys(sent.answers), ...Object.keys(sent.other)])]
   return inOrder(ids, questions.map((q) => q.id)).map((id) => {
     const q = questions.find((x) => x.id === id)
@@ -244,15 +246,16 @@ const withNote = (line: string, note: string | undefined) => (note === undefined
  * What your answer's payload `answerData` sent, one plain-text line per
  * item, named from `data`, the version on screen: question picks, decisions,
  * a plan's verdict, each draft's verdict, and the page note last. An item
- * that version lacks is named by its id. Each line is at most 200
- * characters. No lines for data that isn't an answer of `type`.
+ * that version lacks, or every item when there is no version data, is named
+ * by its id. Each line is at most 200 characters as seen. No lines for data
+ * that isn't an answer of `type`.
  */
-export function answerLines(type: PageType, data: PageData, answerData: unknown): string[] {
+export function answerLines(type: PageType, data: PageData | undefined, answerData: unknown): string[] {
   const sent = readSent(type, answerData)
   if (!sent) return []
   const lines = questionLines(data, sent)
   if (type === 'decisions') {
-    const asks = 'asks' in data ? data.asks : []
+    const asks = data && 'asks' in data ? data.asks : []
     for (const id of inOrder(Object.keys(sent.decisions), asks.map((a) => a.id))) {
       const d = sent.decisions[id]!
       lines.push(withNote(`${asks.find((a) => a.id === id)?.name ?? id}: ${d.choice}`, d.note))
@@ -262,7 +265,7 @@ export function answerLines(type: PageType, data: PageData, answerData: unknown)
     lines.push(`Verdict: ${sent.verdict === 'approve' ? 'Approve Plan' : 'Request Changes'}`)
   }
   if (type === 'draft') {
-    const drafts = 'drafts' in data ? data.drafts : []
+    const drafts = data && 'drafts' in data ? data.drafts : []
     for (const id of inOrder(Object.keys(sent.drafts), drafts.map((d) => d.id))) {
       const r = sent.drafts[id]!
       const name = drafts.find((d) => d.id === id)?.name ?? id

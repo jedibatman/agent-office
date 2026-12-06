@@ -163,6 +163,9 @@ describe('reading an answer back', () => {
     expect(drafted.drafts).toEqual({ 'd:pr': { text: 'Mine', base: 'Agent text' } })
     expect(drafted.verdicts).toEqual({ 'd:pr': 'approve' })
     expect(drafted.created).toBeUndefined()
+    // A page note on a page that takes none has no box to show it in.
+    const noNote = optionsData({ allowNote: false, questions: [q('db', 'Database', ['pg'])] })
+    expect(readAnswer('options', noNote, { answers: { db: 'pg' }, note: 'Hi' }, 1)!.notes).toEqual({})
   })
 
   it('read_answer_ignores_unreadable_data', () => {
@@ -213,6 +216,9 @@ describe('reading an answer back', () => {
     const fixed = readAnswer('draft', DRAFT, noEdits, 1)!
     expect(fixed.drafts).toEqual({})
     expect(fixed.verdicts).toEqual({ 'd:fx': 'approve', 'd:sl': 'approve' })
+    // Text the payload doesn't mark as edited is no edit either.
+    const unmarked = { drafts: { pr: { verdict: 'approve', text: 'Mine' }, sl: { verdict: 'approve', edited: false, text: 'Hey' } } }
+    expect(readAnswer('draft', DRAFT, unmarked, 1)!.drafts).toEqual({})
   })
 })
 
@@ -356,15 +362,27 @@ describe('comparing and summarising an answer', () => {
       'old: Approve',
     ])
 
-    // Each line is cut to 200 characters with an ellipsis, never splitting a character.
+    // Each line is cut to 200 characters as seen, with an ellipsis, never splitting a character.
     const long = 'é'.repeat(100) + '😀'.repeat(150)
     const [cut] = answerLines('options', OPTIONS, { answers: {}, note: long })
     expect(Array.from(cut!)).toHaveLength(200)
     expect(cut!.endsWith('😀…')).toBe(true)
     expect(answerLines('options', OPTIONS, { answers: {}, note: 'x'.repeat(194) })[0]).toHaveLength(200)
+    // A character made of several code points counts once and is never split at the cut.
+    const family = '👨‍👩‍👧'
+    const [whole] = answerLines('options', OPTIONS, { answers: {}, note: 'x'.repeat(192) + family + 'tail' })
+    expect(whole).toBe(`Note: ${'x'.repeat(192)}${family}…`)
     // Text stays as written: never read as markup.
     expect(answerLines('options', OPTIONS, { answers: {}, other: { host: '<b>*hi*</b>' } })).toEqual(['Host: Other, "<b>*hi*</b>"'])
 
+    // With no version data to name them from, items are named by their ids.
+    expect(answerLines('options', undefined, { answers: { db: 'my' }, other: { host: 'eu' }, note: 'Thanks' })).toEqual([
+      'db: my',
+      'host: Other, "eu"',
+      'Note: Thanks',
+    ])
+    expect(answerLines('decisions', undefined, decided)).toEqual(['y: Go · Now', 'x: Reject'])
+    expect(answerLines('draft', undefined, { drafts: { pr: { verdict: 'skip' } } })).toEqual(['pr: Skip'])
     // Data that isn't an answer of the type has no lines.
     expect(answerLines('options', OPTIONS, { text: 'A message' })).toEqual([])
     expect(answerLines('report', OPTIONS, { answers: {} })).toEqual([])
