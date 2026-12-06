@@ -23,7 +23,7 @@ The service already stores every answer's client id (`answers.client_id`, `NOT N
 
 ## Decisions
 
-### D1. The Page Read Lists Each Answer's Client Id (Open: Plan Question 1, Owner)
+### D1. The Page Read Lists Each Answer's Client Id (Owner, 12/6/2026)
 
 `AnswerView` in `ao-core` gains `client_id: String`, filled from `answers.client_id` by `answers_for_page`. `AnswerView` is read only by `GET /api/pages/{id}`, the paired browser's page read; the agent paths use `Claimed` and the `take` line, and the page previews carry no answers, so none of them change. Every answer carries its id, agent-made ones too: the browser compares only against the id it sent, and an agent's id gives it nothing (a browser submit under it is refused as `client_id_reused`, since who made the answer differs).
 
@@ -33,7 +33,7 @@ Alternatives for the plan page:
 - **A lookup route**, `GET /api/pages/{id}/answers/by-client/{client_id}`, answering whether that id was used: keeps the page read as it is, but adds a route and a round trip on every reload or storage event that holds a sent copy, and a second read that can race the page read.
 - **A hash of the client id** in the view: hides nothing worth hiding (the browser knows its own ids) and makes both sides compute it.
 
-Recommended: the plain field.
+Owner's pick on the plan page (12/6/2026): the plain field. The lookup route and the hash were not chosen.
 
 ### D2. One Used-Up Rule, by Client Id
 
@@ -97,3 +97,4 @@ The stand-in answer held between a successful reply and the page read that lists
 |---|---|---|---|
 | 1 | Fresh plan reviewer | 1: the new requirement cleared copies on any version, but both call sites check only the version shown. 4 minor (TS fixtures need `client_id`; task 1.1 needs `submit_with`; e2e details: `unroute` after reload, per-tab route, `withHooks`, a `status` patch, `take` is no proof; D1 still open) | Requirement and D2 scoped to the version shown, earlier versions keep carry-over; fixtures added to 2.1; 1.1 names `submit_with`; 2.3 pinned; D1 goes to the plan page |
 | 2 | Fresh plan reviewer (confirmation) | None. 1 minor (Goals wording, fixed) | Goals in design and proposal say "for the version shown". Reviewer: no further material findings |
+| 3 | Owner, plan page | Approved; client ids as a plain field (recommended) | D1 recorded as decided |
