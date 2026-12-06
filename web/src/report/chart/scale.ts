@@ -94,25 +94,46 @@ export function logTicks(lo: number, hi: number): number[] {
   return ticks
 }
 
+/** How an axis writes its numbers: plain, compact (12K) or scientific (2E15). */
+export type TickNotation = 'standard' | 'compact' | 'scientific'
+
+/** The notation for numbers this large: compact from 10,000, scientific from 1e15. */
+export function notationFor(magnitude: number): TickNotation {
+  const m = Math.abs(magnitude)
+  return m >= 1e15 ? 'scientific' : m >= 10_000 ? 'compact' : 'standard'
+}
+
 /**
- * A tick label: as many decimals as the step needs, and compact (12K) from
- * 10,000. Log ticks pass their own value as the step. `locale` defaults to
- * the browser's.
+ * A tick label: as many decimals as the step needs, in `notation`. An axis
+ * passes one notation for all its ticks (`notationFor` its largest), so
+ * "5,000" never sits beside "10K"; left out, each value picks its own. Log
+ * ticks pass their own value as the step. `locale` defaults to the
+ * browser's. Zero is always plain "0" (with the step's decimals).
  */
-export function formatTick(value: number, step: number, locale?: string): string {
+export function formatTick(value: number, step: number, locale?: string, notation?: TickNotation): string {
   const decimals = decimalsOf(step)
   const v = tidy(value, decimals)
-  if (Math.abs(v) >= 10_000) {
+  const how = notation ?? notationFor(v)
+  if (how === 'scientific' && v !== 0) {
+    // The mantissa keeps the digits the step needs at this value's power of ten.
+    const power = Math.floor(Math.log10(Math.abs(v)))
+    const digits = decimalsOf(step, power)
+    return new Intl.NumberFormat(locale, {
+      notation: 'scientific',
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(v)
+  }
+  if (how === 'compact' && v !== 0) {
     // Compact units are thousands; the decimals are what the step needs in those units.
-    // Trillions are the largest compact unit.
-    const unitPower = Math.min(12, 3 * Math.floor(Math.log10(Math.abs(v)) / 3))
+    // Trillions are the largest compact unit, and values under 1,000 have none.
+    const unitPower = Math.min(12, Math.max(0, 3 * Math.floor(Math.log10(Math.abs(v)) / 3)))
     const digits = decimalsOf(step, unitPower)
-    const compact = new Intl.NumberFormat(locale, {
+    return new Intl.NumberFormat(locale, {
       notation: 'compact',
       minimumFractionDigits: digits,
       maximumFractionDigits: digits,
-    })
-    return compact.format(v)
+    }).format(v)
   }
   return new Intl.NumberFormat(locale, {
     minimumFractionDigits: decimals,

@@ -103,7 +103,10 @@ describe('chart scales', () => {
     expect(formatTick(10000, 500, 'en-US')).toBe('10.0K')
     expect(formatTick(2_500_000, 500_000, 'en-US')).toBe('2.5M')
     expect(formatTick(1e6 + 2e-5, 2e-5, 'en-US')).toBe('1.00000000002M')
-    expect(formatTick(2e15, 1e15, 'en-US')).toBe('2000T')
+    // From 1e15, scientific, with the digits the step needs.
+    expect(formatTick(2e15, 1e15, 'en-US')).toBe('2E15')
+    expect(formatTick(2.5e15, 5e14, 'en-US')).toBe('2.5E15')
+    expect(formatTick(-3e20, 1e20, 'en-US')).toBe('-3E20')
     expect(formatTick(-12000, 2000, 'en-US')).toBe('-12K')
     // Below 10,000, plain with grouping.
     expect(formatTick(5000, 1000, 'en-US')).toBe('5,000')
@@ -114,5 +117,16 @@ describe('chart scales', () => {
     // Log ticks pass their own value as the step.
     expect(formatTick(0.01, 0.01, 'en-US')).toBe('0.01')
     expect(formatTick(1000, 1000, 'en-US')).toBe('1,000')
+  })
+
+  it('format_tick_takes_one_notation_per_axis', () => {
+    // An axis passes the notation its ticks share, so 5,000 and 10K never sit together.
+    expect(formatTick(5000, 5000, 'en-US', 'compact')).toBe('5K')
+    expect(formatTick(0, 5000, 'en-US', 'compact')).toBe('0')
+    expect(formatTick(500_000, 100_000, 'en-US', 'compact')).toBe('500K')
+    expect(formatTick(0.01, 0.01, 'en-US', 'compact')).toBe('0.01')
+    expect(formatTick(12_000, 2000, 'en-US', 'standard')).toBe('12,000')
+    expect(formatTick(5e14, 5e14, 'en-US', 'scientific')).toBe('5E14')
+    expect(formatTick(0, 5e14, 'en-US', 'scientific')).toBe('0')
   })
 })

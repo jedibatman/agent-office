@@ -1,13 +1,21 @@
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { fileURLToPath, URL as NodeURL } from 'node:url'
+import { trackPointer } from '../../ui/pointer'
 import { CHART_HEIGHT, END_LABEL_GAP } from './constants'
 import ReportChart from './ReportChart.vue'
 import type { ChartProblem, ChartSpec, ChartType, Series } from './spec'
 
-// Read from disk: under the test runner a CSS import comes back empty.
-const css = readFileSync(join(import.meta.dirname, '..', 'report.css'), 'utf8')
+// Read from disk: under the test runner a CSS import comes back empty. Node's
+// URL, not jsdom's, which `fileURLToPath` doesn't take.
+const css = readFileSync(fileURLToPath(new NodeURL('../report.css', import.meta.url)), 'utf8')
+
+// The shared pointer tracker, passed through, so a test can see who starts it.
+vi.mock('../../ui/pointer', async (original) => {
+  const real = await original<typeof import('../../ui/pointer')>()
+  return { ...real, trackPointer: vi.fn(real.trackPointer) }
+})
 
 /** jsdom has no ResizeObserver: a stub that records what it was asked to watch. */
 class StubObserver {
@@ -118,6 +126,10 @@ describe('ReportChart', () => {
       'ao-series-2',
     ])
     for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) expect(rule(`.ao-series-${n}`)).toContain(`var(--ao-series-${n})`)
+    // Lines are clipped at the plot's edge, past it by at most half their 2 px stroke.
+    const left = Number(line.find('.ao-chart-axis').attributes('x1'))
+    expect(Number(line.find('.ao-chart-clip-marks').attributes('x'))).toBe(left - 1)
+    expect(line.find('.ao-chart-clip-marks .ao-chart-line').exists()).toBe(true)
     // The null in the second series breaks its line into two pieces.
     expect(starts(paths[0]!.attributes('d')!)).toHaveLength(1)
     expect(starts(paths[1]!.attributes('d')!)).toHaveLength(2)
@@ -141,6 +153,10 @@ describe('ReportChart', () => {
     expect(points).toHaveLength(1)
     expect(points[0]!.attributes('stroke-width')).toBe('8')
     expect(starts(points[0]!.attributes('d')!)).toHaveLength(3)
+    // Points keep room past the edge to show whole (4 px radius and the 2 px ring).
+    const plotLeft = Number(scatter.find('.ao-chart-axis').attributes('x1'))
+    expect(Number(scatter.find('.ao-chart-clip-points').attributes('x'))).toBe(plotLeft - 6)
+    expect(scatter.find('.ao-chart-clip-points .ao-chart-point').exists()).toBe(true)
   })
 
   it('chart_svg_has_summary_name', () => {
@@ -199,10 +215,10 @@ describe('ReportChart', () => {
   })
 
   it('still_chart_has_no_table_or_listeners', async () => {
-    const listen = vi.spyOn(EventTarget.prototype, 'addEventListener')
+    vi.mocked(trackPointer).mockClear()
     const still = draw({ spec: twoLines(), interactive: false })
-    // Nothing listens on the document or window (the shared pointer tracker) …
-    expect(listen.mock.contexts.filter((c) => c === document || c === window)).toEqual([])
+    // A still chart never starts the shared pointer tracker (a document listener) …
+    expect(trackPointer).not.toHaveBeenCalled()
     // … and Vue bound no handler on any of the chart's elements.
     expect(handlers(still.element)).toEqual([])
     expect(StubObserver.made).toHaveLength(0)
@@ -215,10 +231,10 @@ describe('ReportChart', () => {
     expect(still.find('.ao-chart-readout').exists()).toBe(false)
     expect(still.find('.ao-chart-guide').exists()).toBe(false)
 
-    // A report view's chart listens for the pointer (so the check can fail),
+    // A report view's chart listens for the pointer (so the checks can fail),
     // watches its width, and lets go when unmounted.
-    listen.mockRestore()
     const live = draw({ spec: twoLines() })
+    expect(trackPointer).toHaveBeenCalled()
     expect(handlers(live.element)).toEqual(expect.arrayContaining(['svg:onPointerleave', 'svg:onPointermove', 'button:onClick']))
     expect(StubObserver.made).toHaveLength(1)
     const observer = StubObserver.made[0]!
@@ -231,7 +247,7 @@ describe('ReportChart', () => {
     expect(observer.disconnected).toBe(true)
   })
 
-  it('chart_draws_waiting_and_problem_messages', () => {
+  it('chart_draws_waiting_and_problem_messages', async () => {
     // Each message box takes plot height, so data arriving moves nothing below.
     expect(rule('.ao-chart-message')).toMatch(new RegExp(`min-height:\\s*${CHART_HEIGHT}px`))
 
@@ -256,6 +272,9 @@ describe('ReportChart', () => {
     expect(notes.find('.ao-chart-notes').text()).toBe(
       "2 more series aren't drawn; scatter charts show at most 3. 1 point at or below zero isn't shown on the log scale",
     )
+    // The table is the accessible copy of the data: it has every series, drawn or not.
+    await notes.find('button.ao-chart-toggle').trigger('click')
+    expect(notes.findAll('table thead th').map((th) => th.text())).toEqual(['x', 's0', 's1', 's2', 's3', 's4'])
   })
 
   it('chart_markup_has_no_style_attribute', async () => {
@@ -288,6 +307,29 @@ describe('ReportChart', () => {
     expect(line.find('.ao-chart-guide').exists()).toBe(true)
     await line.find('svg').trigger('pointerleave')
     expect(readout.attributes('hidden')).toBeDefined()
+  })
+
+  it('chart_read_out_needs_a_real_move', async () => {
+    const w = draw({ spec: twoLines() })
+    const readout = () => w.find('.ao-chart-readout')
+    const here = moved(60, 100)
+    await w.find('svg').trigger('pointermove', here)
+    expect(readout().attributes('hidden')).toBeUndefined()
+    await w.find('svg').trigger('pointerleave')
+    // A move at the same screen place is the layout shifting under a still pointer: nothing shows.
+    await w.find('svg').trigger('pointermove', here)
+    expect(readout().attributes('hidden')).toBeDefined()
+
+    // A read-out showing when the data goes away doesn't come back with new data on its own.
+    await w.find('svg').trigger('pointermove', moved(60, 100))
+    expect(readout().attributes('hidden')).toBeUndefined()
+    await w.setProps({ series: [] })
+    expect(w.find('.ao-chart-message').text()).toBe('Waiting for data')
+    await w.setProps({ series: twoLines().series })
+    expect(readout().attributes('hidden')).toBeDefined()
+    expect(w.find('.ao-chart-guide').exists()).toBe(false)
+    await w.find('svg').trigger('pointermove', moved(60, 100))
+    expect(readout().attributes('hidden')).toBeUndefined()
   })
 
   it('chart_ids_follow_index', () => {

@@ -12,19 +12,40 @@ import {
   X_TICK_SPACING,
   Y_TICKS,
 } from './constants'
-import { formatTick, linearScale, logScale, logTicks, niceTicks } from './scale'
+import { formatTick, linearScale, logScale, logTicks, niceTicks, notationFor } from './scale'
 import type { Axis, ChartSpec, ChartType, Series } from './spec'
 import { thinLine } from './thin'
 
-/** Room around the plot for tick labels and axis titles, in px. */
+/**
+ * Room around the plot for tick labels and axis titles, in px. The left
+ * margin is a minimum: it grows to fit the widest y tick label and the y
+ * axis title beside it.
+ */
 export const MARGIN = { left: 56, bottom: 40, top: 8, right: 16 } as const
+/** Space between a y tick label and the plot, in px. */
+export const Y_TICK_GAP = 8
+/** Room the rotated y axis title takes at the left edge (centred at 12 px, 12 px tall), in px. */
+const Y_TITLE_ROOM = 20
+/** Room at the left edge when there is no y axis title, in px. */
+const LEFT_EDGE = 4
 /** Tick and label text size (`label-sm`'s size), in px. */
 const FONT_PX = 12
 const CHAR_PX = LABEL_CHAR_EM * FONT_PX
 /** Space between a line's last point and its label, in px. */
 const END_LABEL_OFFSET = 6
-/** Marks may spill this far past the plot before they're clipped, so edge points show whole. */
-export const CLIP_PAD = 6
+/** Lines and bars may spill this far past the plot before they're clipped: half a line's stroke. */
+export const MARK_CLIP_PAD = 1
+/** Scatter points may spill this far, so a point on the edge shows whole (4 px radius, 2 px ring). */
+export const POINT_CLIP_PAD = 6
+
+/** A clip box `pad` px past the plot on every side, in the plot's own units, for a nested `<svg>`. */
+export function clipBox(plot: Pick<Plot, 'left' | 'right' | 'top' | 'bottom'>, pad: number) {
+  const x = plot.left - pad
+  const y = plot.top - pad
+  const width = plot.right - plot.left + 2 * pad
+  const height = plot.bottom - plot.top + 2 * pad
+  return { x, y, width, height, viewBox: `${x} ${y} ${width} ${height}` }
+}
 /** Most characters a category label shows under a bar chart. */
 const CATEGORY_LABEL_CHARS = 16
 
@@ -153,14 +174,14 @@ function numericAxis(values: readonly number[], axis: Axis, count: number, inclu
   if (max !== undefined) hi = max
 
   let tickValues: number[]
-  let label: (t: number) => string
+  let stepOf: (t: number) => number
   if (log) {
     tickValues = logTicks(lo, hi)
-    label = (t) => formatTick(t, t)
+    stepOf = (t) => t
   } else {
     const nice = niceTicks(lo, hi, count)
     tickValues = nice.ticks
-    label = (t) => formatTick(t, nice.step)
+    stepOf = () => nice.step
   }
   let d0 = min ?? Math.min(tickValues[0]!, lo)
   let d1 = max ?? Math.max(tickValues[tickValues.length - 1]!, hi)
@@ -172,7 +193,10 @@ function numericAxis(values: readonly number[], axis: Axis, count: number, inclu
   const tolerance = log ? 1e-9 : (d1 - d0) * 1e-9
   const inside = (t: number) => (log ? t >= d0 * (1 - tolerance) && t <= d1 * (1 + tolerance) : t >= d0 - tolerance && t <= d1 + tolerance)
   const scale = log ? logScale(d0, d1, r0, r1) : linearScale(d0, d1, r0, r1)
-  return { scale, ticks: tickValues.filter(inside).map((t) => ({ at: r(scale(t)), label: label(t) })) }
+  const shown = tickValues.filter(inside)
+  // One notation for the whole axis, from the ticks it shows: never "5,000" beside "10K".
+  const notation = notationFor(shown.reduce((m, t) => Math.max(m, Math.abs(t)), 0))
+  return { scale, ticks: shown.map((t) => ({ at: r(scale(t)), label: formatTick(t, stepOf(t), undefined, notation) })) }
 }
 
 /** The labels' y positions pushed apart to at least `END_LABEL_GAP`, kept inside `top..bottom`. */
@@ -203,13 +227,17 @@ function summaryOf(spec: ChartSpec, drawn: readonly Series[], categories: readon
   let xHi = -Infinity
   let yLo = Infinity
   let yHi = -Infinity
+  // Values a log axis can't show (at or below zero) aren't drawn, so they aren't counted.
+  const yLog = spec.y.scale === 'log'
+  const xLog = spec.type !== 'bar' && spec.x.scale === 'log'
   for (const s of drawn) {
     s.y.forEach((y, i) => {
-      if (y === null) return
+      if (y === null || (yLog && y <= 0)) return
+      const x = xAt(s, i)
+      if (xLog && typeof x === 'number' && x <= 0) return
       points++
       if (y < yLo) yLo = y
       if (y > yHi) yHi = y
-      const x = xAt(s, i)
       if (typeof x === 'number') {
         if (x < xLo) xLo = x
         if (x > xHi) xHi = x
@@ -251,7 +279,14 @@ export function layoutChart(spec: ChartSpec, drawn: readonly Series[], width: nu
   const W = Math.max(160, Math.floor(width))
   const top = MARGIN.top
   const bottom = CHART_HEIGHT - MARGIN.bottom
-  const left = MARGIN.left
+
+  const yValues: number[] = []
+  for (const s of drawn) for (const y of s.y) if (y !== null) yValues.push(y)
+  // The y axis is vertical only, so it comes first: its labels set the left margin.
+  const yAxis = numericAxis(yValues, spec.y, Y_TICKS, spec.type === 'bar', bottom, top)
+  const yTitle = axisTitle(spec.y)
+  const yLabelWidth = yAxis.ticks.reduce((w, t) => Math.max(w, chars(t.label) * CHAR_PX), 0)
+  const left = Math.ceil(Math.max(MARGIN.left, (yTitle ? Y_TITLE_ROOM : LEFT_EDGE) + yLabelWidth + Y_TICK_GAP))
 
   // Line-end labels (1–4 line series) widen the right margin, up to a share of the width.
   const labelled = spec.type === 'line' && drawn.length >= 1 && drawn.length <= 4
@@ -265,9 +300,6 @@ export function layoutChart(spec: ChartSpec, drawn: readonly Series[], width: nu
   const rowsAt = (cls: string, name: string, y: number | null | undefined): ReadOutRow[] =>
     y === null || y === undefined ? [] : [{ cls, name, value: formatValue(y, yUnit) }]
 
-  const yValues: number[] = []
-  for (const s of drawn) for (const y of s.y) if (y !== null) yValues.push(y)
-
   const plot = {
     width: W,
     height: CHART_HEIGHT,
@@ -276,7 +308,7 @@ export function layoutChart(spec: ChartSpec, drawn: readonly Series[], width: nu
     top,
     bottom,
     xTitle: axisTitle(spec.x),
-    yTitle: axisTitle(spec.y),
+    yTitle,
     lines: [] as Mark[],
     bars: [] as Mark[],
     points: [] as Mark[],
@@ -286,7 +318,6 @@ export function layoutChart(spec: ChartSpec, drawn: readonly Series[], width: nu
   if (spec.type === 'bar') {
     const first = drawn[0]!
     const categories = first.x ? (first.x as string[]) : first.y.map((_, i) => String(i + 1))
-    const yAxis = numericAxis(yValues, spec.y, Y_TICKS, true, bottom, top)
     const log = spec.y.scale === 'log'
     const zero = log ? Number.NaN : yAxis.scale(0)
     const base = zero >= top && zero <= bottom ? zero : bottom
@@ -339,7 +370,6 @@ export function layoutChart(spec: ChartSpec, drawn: readonly Series[], width: nu
   for (const s of drawn) s.y.forEach((y, i) => y !== null && xValues.push(xAt(s, i) as number))
   const xCount = Math.max(2, Math.round(plotW / X_TICK_SPACING))
   const xAxis = numericAxis(xValues, spec.x, xCount, false, left, right)
-  const yAxis = numericAxis(yValues, spec.y, Y_TICKS, false, bottom, top)
   const place = (s: Series, i: number): [number, number] | null => {
     const y = s.y[i]
     if (y === null || y === undefined) return null
@@ -404,7 +434,8 @@ export function layoutChart(spec: ChartSpec, drawn: readonly Series[], width: nu
       }
       d += `${run === 0 ? 'M' : 'L'}${r(p[0])} ${r(p[1])}`
       run++
-      last = p
+      // The label goes by the last point the plot shows: an explicit bound may clip the rest.
+      if (p[0] >= left - 0.5 && p[0] <= right + 0.5 && p[1] >= top - 0.5 && p[1] <= bottom + 0.5) last = p
     }
     if (run === 1) d += 'h0'
     plot.lines.push({ cls: seriesClass(j), d })

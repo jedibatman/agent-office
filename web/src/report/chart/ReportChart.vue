@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { realMove, trackPointer } from '../../ui/pointer'
 import ChartTable from './ChartTable.vue'
 import { CHART_FALLBACK_WIDTH, MAX_SCATTER_SERIES } from './constants'
-import { CLIP_PAD, layoutChart, seriesClass } from './layout'
+import { clipBox, layoutChart, MARK_CLIP_PAD, POINT_CLIP_PAD, seriesClass, Y_TICK_GAP } from './layout'
 import { checkForType, isChartProblem, type ChartProblem, type ChartSpec, type Series } from './spec'
 
 // One chart in a report (add-report-charts D3): a figure with the title as
@@ -68,6 +68,13 @@ const readout = ref<HTMLElement>()
 /** Where the pointer is over the plot, in SVG units; null when it isn't. */
 const pointer = ref<{ x: number; y: number } | null>(null)
 const hover = computed(() => (plot.value && pointer.value ? plot.value.hover(pointer.value.x, pointer.value.y) : null))
+/** A read-out never outlives its plot: new data shows one only after a real move. */
+watch(plot, (now) => {
+  if (!now) pointer.value = null
+})
+
+const markClip = computed(() => (plot.value ? clipBox(plot.value, MARK_CLIP_PAD) : null))
+const pointClip = computed(() => (plot.value ? clipBox(plot.value, POINT_CLIP_PAD) : null))
 
 function onMove(e: PointerEvent): void {
   if (!realMove(e) || !svg.value || !figure.value) return
@@ -160,7 +167,7 @@ onBeforeUnmount(() => {
           v-for="(t, i) in plot.yTicks"
           :key="`y${i}`"
           class="ao-chart-ytick"
-          :x="plot.left - 8"
+          :x="plot.left - Y_TICK_GAP"
           :y="t.at"
           text-anchor="end"
           dominant-baseline="middle"
@@ -197,13 +204,15 @@ onBeforeUnmount(() => {
         >
           {{ plot.yTitle }}
         </text>
-        <!-- Marks, clipped a little past the plot so edge points show whole. -->
+        <!-- Lines and bars clipped at the plot's edge (half a stroke past it), so an explicit bound cuts them there. -->
         <svg
-          :x="plot.left - CLIP_PAD"
-          :y="plot.top - CLIP_PAD"
-          :width="plot.right - plot.left + 2 * CLIP_PAD"
-          :height="plot.bottom - plot.top + 2 * CLIP_PAD"
-          :viewBox="`${plot.left - CLIP_PAD} ${plot.top - CLIP_PAD} ${plot.right - plot.left + 2 * CLIP_PAD} ${plot.bottom - plot.top + 2 * CLIP_PAD}`"
+          v-if="markClip"
+          class="ao-chart-clip-marks"
+          :x="markClip.x"
+          :y="markClip.y"
+          :width="markClip.width"
+          :height="markClip.height"
+          :viewBox="markClip.viewBox"
         >
           <path v-for="(m, i) in plot.bars" :key="`b${i}`" :class="['ao-chart-bar', m.cls]" :d="m.d" />
           <path
@@ -216,29 +225,40 @@ onBeforeUnmount(() => {
             stroke-linejoin="round"
             stroke-linecap="round"
           />
+        </svg>
+        <!-- Scatter points get room past the edge, so a point on it shows whole. -->
+        <svg
+          v-if="pointClip && plot.points.length > 0"
+          class="ao-chart-clip-points"
+          :x="pointClip.x"
+          :y="pointClip.y"
+          :width="pointClip.width"
+          :height="pointClip.height"
+          :viewBox="pointClip.viewBox"
+        >
           <template v-for="(m, i) in plot.points" :key="`p${i}`">
             <path class="ao-chart-point-ring" :d="m.d" fill="none" stroke-width="12" stroke-linecap="round" />
             <path :class="['ao-chart-point', m.cls]" :d="m.d" fill="none" stroke-width="8" stroke-linecap="round" />
           </template>
-          <line
-            v-if="hover?.guide !== undefined"
-            class="ao-chart-guide"
-            :x1="hover.guide"
-            :x2="hover.guide"
-            :y1="plot.top"
-            :y2="plot.bottom"
-            stroke-width="1"
-          />
-          <circle
-            v-if="hover?.ring"
-            class="ao-chart-hover-ring"
-            :cx="hover.ring.x"
-            :cy="hover.ring.y"
-            r="8"
-            fill="none"
-            stroke-width="2"
-          />
         </svg>
+        <line
+          v-if="hover?.guide !== undefined"
+          class="ao-chart-guide"
+          :x1="hover.guide"
+          :x2="hover.guide"
+          :y1="plot.top"
+          :y2="plot.bottom"
+          stroke-width="1"
+        />
+        <circle
+          v-if="hover?.ring"
+          class="ao-chart-hover-ring"
+          :cx="hover.ring.x"
+          :cy="hover.ring.y"
+          r="8"
+          fill="none"
+          stroke-width="2"
+        />
         <text
           v-for="(l, i) in plot.endLabels"
           :key="`e${i}`"
@@ -285,7 +305,8 @@ onBeforeUnmount(() => {
       :tabindex="open ? 0 : undefined"
       :hidden="!open"
     >
-      <ChartTable v-if="open" :spec="spec" :series="drawnSeries" />
+      <!-- Every series, drawn or not: the table is the accessible copy of the data (D5). -->
+      <ChartTable v-if="open" :spec="spec" :series="series" />
     </div>
   </figure>
 </template>
