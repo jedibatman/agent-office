@@ -23,10 +23,10 @@ function tone(outcome: string): string | undefined {
   <section class="card result">
     <h2>{{ result.heading }}</h2>
     <Markdown :text="result.text" />
-    <ul v-if="result.rows.length > 0" class="result-rows">
+    <ul v-if="result.rows.length > 0" class="result-rows" role="list">
       <li v-for="(row, i) in result.rows" :key="i">
         <SafeLink :href="row.url">{{ row.name }}</SafeLink>
-        <span class="tag outcome" :class="tone(row.outcome)">{{ row.outcome }}</span>
+        <span class="tag outcome" :class="tone(row.outcome)" :title="row.outcome">{{ row.outcome }}</span>
         <span v-if="row.note" class="muted">{{ row.note }}</span>
       </li>
     </ul>
