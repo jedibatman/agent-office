@@ -477,6 +477,13 @@ test('reload_keeps_staged_choices_and_draft_edits', async ({ page }) => {
   await page.getByRole('button', { name: 'Submit Review' }).click()
   await expect(saved(page)).toBeVisible()
   expect(await staged(page, 'keep')).toBeNull()
+
+  // Changed work is kept; changed back to what you sent, it is no work to keep.
+  await changeAnswer(page).click()
+  await inGroup(page, 'Verdict on Heads-Up to Systematic', 'Approve').check()
+  await expect.poll(() => staged(page, 'keep')).not.toBeNull()
+  await inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip').check()
+  await expect.poll(() => staged(page, 'keep')).toBeNull()
 })
 
 /** The answer rows listed on the page. */
@@ -876,4 +883,159 @@ test('set_aside_resend_refused_as_stale_keeps_the_picks', async ({ page }) => {
   await expect(readOnly(page)).toHaveCount(0)
   await expect(submit).toBeEnabled()
   expect(await take()).toEqual([])
+})
+
+const NOTHING_CHANGED = 'Nothing changed since you submitted'
+
+test('change_answer_unlocks_the_form', async ({ page }) => {
+  await publish(svc, 'change', 'options', 'Change', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/change')
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  await pickBoth(page)
+  await submit.click()
+  await expect(saved(page)).toBeVisible()
+  await expect(readOnly(page)).toBeVisible()
+
+  await changeAnswer(page).click()
+  await expect(readOnly(page)).toHaveCount(0)
+  await expect(radio(page, 'Postgres')).toBeEnabled()
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(radio(page, 'Postgres')).toBeFocused()
+  await expect(submit).toBeDisabled()
+  await expect(submit).toHaveAccessibleDescription(NOTHING_CHANGED)
+  await expect(main(page).getByText(NOTHING_CHANGED)).toBeVisible()
+  await expect(changeAnswer(page)).toHaveAttribute('aria-disabled', 'true')
+
+  await radio(page, 'Postgres').check()
+  await expect(submit).toBeEnabled()
+  await expect(main(page).getByText(NOTHING_CHANGED)).toHaveCount(0)
+  // Unavailable now: pressing it does nothing.
+  await changeAnswer(page).click({ force: true })
+  await expect(radio(page, 'Postgres')).toBeChecked()
+  await expect(submit).toBeEnabled()
+})
+
+test('unchanged_answer_keeps_submit_off', async ({ page }) => {
+  await publish(svc, 'same', 'options', 'Same', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/same')
+  const submit = page.getByRole('button', { name: 'Submit Decisions' })
+  await pickBoth(page)
+  await submit.click()
+  await expect(saved(page)).toBeVisible()
+  await patchState(svc, 'same', { result: { heading: 'What Happened', text: 'Noted.', rows: [] } })
+  await expect(main(page).getByRole('heading', { name: 'What Happened' })).toBeVisible()
+  await expect(radio(page, 'MySQL')).toBeEnabled()
+  await expect(submit).toBeDisabled()
+  await expect(main(page).getByText(NOTHING_CHANGED)).toBeVisible()
+  expect(await staged(page, 'same')).toBeNull()
+
+  // Changed, then changed back: stored only while it differs.
+  await radio(page, 'Postgres').check()
+  await expect(submit).toBeEnabled()
+  await expect.poll(() => staged(page, 'same')).not.toBeNull()
+  await radio(page, 'MySQL').check()
+  await expect(submit).toBeDisabled()
+  await expect(main(page).getByText(NOTHING_CHANGED)).toBeVisible()
+  await expect.poll(() => staged(page, 'same')).toBeNull()
+
+  // Changed again and sent: a second answer, and the form stays open, since the result still stands.
+  await radio(page, 'Postgres').check()
+  await expect.poll(() => staged(page, 'same')).not.toBeNull()
+  await submit.click()
+  await expect(answerRows(page)).toHaveCount(2)
+  await expect(readOnly(page)).toHaveCount(0)
+  await expect(radio(page, 'Postgres')).toBeChecked()
+  await expect(radio(page, 'Postgres')).toBeEnabled()
+  await expect(submit).toBeDisabled()
+  expect((await take()).map((t) => t.data)).toEqual([
+    { answers: { db: 'mysql', host: 'gcp' } },
+    { answers: { db: 'postgres', host: 'gcp' } },
+  ])
+})
+
+test('reload_during_send_restores_the_lock', async ({ page }) => {
+  await publish(svc, 'midway', 'options', 'Midway', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/midway')
+  await pickBoth(page)
+  // The answer is saved, but neither its reply nor the page read that lists it reaches the tab.
+  let reached = false
+  await page.route('**/api/pages/midway/answers', async (route) => {
+    await route.fetch()
+    reached = true
+  })
+  await page.route(`${svc.origin}/api/pages/midway`, () => {})
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect.poll(() => reached).toBe(true)
+  const kept = JSON.parse((await staged(page, 'midway')) ?? 'null') as { sending?: string } | null
+  expect(kept?.sending).toBeDefined()
+
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  await page.reload()
+  await expect(lockLine(page)).toHaveText(WAITING)
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(radio(page, 'MySQL')).toBeDisabled()
+  expect(await staged(page, 'midway')).toBeNull()
+  expect(await take()).toHaveLength(1)
+})
+
+test('other_tab_answer_shows_over_your_locked_answer', async ({ page, context }) => {
+  await publish(svc, 'shared', 'options', 'Shared', TWO_QUESTIONS)
+  const submit = (p: Page) => p.getByRole('button', { name: 'Submit Decisions' })
+  await pair(page, svc, '/pages/shared')
+  await pickBoth(page)
+  await submit(page).click()
+  await expect(saved(page)).toBeVisible()
+  await expect(readOnly(page)).toBeVisible()
+  const other = await context.newPage()
+  await other.goto(`${svc.origin}/pages/shared`)
+  await expect(readOnly(other)).toBeVisible()
+  const fewest = await watchChecked(page)
+
+  // The other tab changes the answer and sends it; it is held on its way.
+  let release: () => void = () => {}
+  let gate = new Promise<void>((r) => (release = r))
+  await context.route('**/api/pages/shared/answers', async (route) => {
+    await gate
+    await route.continue()
+  })
+  await changeAnswer(other).click()
+  await radio(other, 'Postgres').check()
+  await submit(other).click()
+  await expect(main(page).getByText('Submitted in another tab')).toBeVisible()
+  await expect(radio(page, 'Postgres')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  // Saved: this tab shows that answer, read-only.
+  release()
+  await expect(answerRows(page)).toHaveCount(2)
+  await expect(readOnly(page)).toBeVisible()
+  await expect(radio(page, 'Postgres')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(main(page).getByText('Submitted in another tab')).toHaveCount(0)
+  expect(await fewest()).toBe(2)
+
+  // This tab sends changed work; meanwhile the other tab edits its copy back to the answer.
+  gate = new Promise<void>((r) => (release = r))
+  await expect(readOnly(other)).toBeVisible()
+  await changeAnswer(page).click()
+  await radio(page, 'MySQL').check()
+  await submit(page).click()
+  await expect(main(other).getByText('Submitted in another tab')).toBeVisible()
+  await radio(other, 'Postgres').check()
+  await expect.poll(() => staged(other, 'shared')).toBeNull()
+  // This tab keeps its own work on its way.
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  release()
+  await expect(answerRows(page)).toHaveCount(3)
+  await expect(readOnly(page)).toBeVisible()
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  expect(await fewest()).toBe(2)
+  expect((await take()).map((t) => t.data)).toEqual([
+    { answers: { db: 'mysql', host: 'gcp' } },
+    { answers: { db: 'postgres', host: 'gcp' } },
+    { answers: { db: 'mysql', host: 'gcp' } },
+  ])
+  await other.close()
 })

@@ -4,7 +4,7 @@ import type { Ref } from 'vue'
 import { ApiError } from '../api'
 import { optionsData } from '../pages/defaults'
 import { pick, setNote } from '../pages/stage'
-import type { PageWithAnswers } from '../types'
+import type { AnswerView, PageWithAnswers } from '../types'
 import PageView from '../views/PageView.vue'
 import { clearStaged, clientIdFor, fresh, loadStaged, saveStaged } from './staged'
 
@@ -56,6 +56,24 @@ function optionsPage(version: number, state: Record<string, unknown> = {}, creat
 }
 
 const KEY = 'ao:staged:p1'
+
+/** A person-made answer to version 1, held. */
+function answerOf(data: unknown): AnswerView {
+  return {
+    id: 'a1',
+    page: 'p1',
+    version: 1,
+    kind: 'answer',
+    data,
+    anchor: null,
+    made_ms: 1,
+    made_by_person: true,
+    status: 'held',
+    taken_ms: null,
+    set_aside_ms: null,
+    set_aside_reason: null,
+  }
+}
 
 /** Another tab writes the page's staged work (or removes it), and this tab hears of it. */
 async function otherTab(value: unknown): Promise<void> {
@@ -295,12 +313,18 @@ describe('kept staged work', () => {
     await otherTab(work)
     expect(elsewhere()).toBe(false)
 
-    // Saved there: the staged work is done with here too.
+    // Saved there: its record goes, and this tab shows that work until the page lists the answer.
     await otherTab({ ...work, sending: 'FROM-TAB-A' })
     expect(elsewhere()).toBe(true)
     await otherTab(null)
     expect(elsewhere()).toBe(false)
-    expect(radioInput().checked).toBe(false)
+    expect(radioInput().checked).toBe(true)
+    page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } })] }
+    await flushPromises()
+    // Listed: your answer, read-only, and nothing staged.
+    expect(radioInput().checked).toBe(true)
+    expect(choices().disabled).toBe(true)
+    expect(localStorage.getItem(KEY)).toBeNull()
     expect(request).not.toHaveBeenCalled()
 
     // What came from another tab isn't written back: a clear that races in stays cleared.

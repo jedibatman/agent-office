@@ -239,8 +239,14 @@ watch(
       stagedFor.value = p.id
       const kept = loadStaged(p.id, p.created_ms)
       // Work saved before staged work knew its page is this page's from now on.
-      staged.value = kept ? { ...kept, created: p.created_ms } : fresh(d, p.version, p.title, p.created_ms)
-      changing.value = kept !== undefined && hasChoices(kept)
+      let restored = kept ? { ...kept, created: p.created_ms } : fresh(d, p.version, p.title, p.created_ms)
+      // Work that is just your answer (a copy saved by a tab that reloaded before its reply) is nothing staged.
+      if (restored.version === p.version && unchangedOn(p, d, restored)) {
+        clearStaged(p.id)
+        restored = fresh(d, p.version, p.title, p.created_ms)
+      }
+      staged.value = restored
+      changing.value = hasChoices(restored)
       marks.value = {}
       earlierEdits.value = {}
       othersSending.value = undefined
@@ -283,6 +289,8 @@ watch(
       clearStaged(p.id)
       staged.value = fresh(d, p.version, p.title, p.created_ms)
       changing.value = false
+      othersSending.value = undefined
+      editedDuringNote = false
     }
   },
   { immediate: true },
@@ -307,11 +315,13 @@ watch(
   },
 )
 
-// Saved on every change, so a reload or a crash keeps it.
+// Saved on every change, so a reload or a crash keeps it; work that is just your answer is not kept.
 watch(staged, (s) => {
   const pageId = stagedFor.value
-  if (!pageId || pageId !== page.value?.id || closed.value || toRaw(s) === fromStorage) return
-  if (hasChoices(s)) saveStaged(pageId, s)
+  const p = page.value
+  const d = data.value
+  if (!pageId || !p || !d || pageId !== p.id || closed.value || toRaw(s) === fromStorage) return
+  if (hasChoices(s) && !(s.version === p.version && unchangedOn(p, d, s))) saveStaged(pageId, s)
   else clearStaged(pageId)
 })
 
@@ -404,11 +414,12 @@ watch(
 /**
  * Another tab changed this page's staged work. When it has just submitted
  * work for the version shown, this tab shows that work and says it was
- * submitted in another tab. When the stored work is gone while this tab
- * holds work that was being sent, the answer was saved (or the page
- * closed): it is done with here too. Work you changed here while that
- * answer was noted is your own, and is kept, in storage too; otherwise a
- * clear made in another tab stands.
+ * submitted in another tab, until the page lists that answer (the
+ * saved-copy rule in the page watcher). A cleared record resets nothing
+ * here: this tab's own sends end in their reply, and work taken from
+ * another tab ends when its answer is listed. Work you changed here while
+ * that answer was noted is your own, and is kept, in storage too;
+ * otherwise a clear made in another tab stands.
  */
 function onStorage(e: StorageEvent): void {
   const p = page.value
@@ -419,16 +430,13 @@ function onStorage(e: StorageEvent): void {
   const sending = kept?.sending
   if (kept && sending !== undefined && kept.version === p.version && !outbox.value.some((i) => i.clientId === sending)) {
     staged.value = fromStorage = kept
+    changing.value = true
     othersSending.value = sending
     editedDuringNote = false
     problem.value = ''
     return
   }
-  if (!kept && (othersSending.value !== undefined || staged.value.sending !== undefined)) {
-    staged.value = fromStorage = fresh(d, p.version, p.title, p.created_ms)
-    marks.value = {}
-    earlierEdits.value = {}
-  } else if (!kept && editedDuringNote && hasChoices(staged.value)) {
+  if (!kept && editedDuringNote && hasChoices(staged.value) && !unchangedOn(p, d, staged.value)) {
     // The other tab's save cleared work you changed here meanwhile: keep it in storage.
     saveStaged(p.id, staged.value)
   }
@@ -468,8 +476,18 @@ function askStop(): void {
 
 /** A newer version is known but not yet drawn. */
 const behind = computed(() => !!page.value && page.value.version < newestVersion.value)
+/** The form holds exactly your standing answer: nothing to send. */
+const unchanged = computed(() => {
+  const p = page.value
+  const d = data.value
+  return !!p && !!d && unchangedOn(p, d, shown.value)
+})
 const canSubmit = computed(
-  () => !!page.value && !closed.value && !behind.value && !answerPending.value && !locked.value,
+  () => !!page.value && !closed.value && !behind.value && !answerPending.value && !locked.value && !unchanged.value,
+)
+/** Why Submit is off, when the form is open but holds your answer as sent. */
+const submitReason = computed(() =>
+  unchanged.value && !locked.value && !closed.value && !answerPending.value ? 'Nothing changed since you submitted' : '',
 )
 
 function stage(s: Staged): void {
@@ -480,6 +498,23 @@ function stage(s: Staged): void {
   if (othersSending.value !== undefined) editedDuringNote = true
   othersSending.value = undefined
   problem.value = ''
+}
+
+/** The answer form: Change Answer moves focus to its first control. */
+const form = ref<HTMLElement>()
+
+/**
+ * Change Answer was pressed on the read-only form: your answer becomes
+ * staged work to change, and focus goes to the form's first control. Only
+ * its click or key press calls this; while it is unavailable it does nothing.
+ */
+async function changeAnswer(): Promise<void> {
+  if (!locked.value) return
+  staged.value = notPrefilled(shown.value)
+  changing.value = true
+  problem.value = ''
+  await nextTick()
+  form.value?.querySelector<HTMLElement>('input:not(:disabled), textarea:not(:disabled), button:not(:disabled)')?.focus()
 }
 
 function restored(key: string): void {
@@ -684,19 +719,28 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <p v-if="prefilledFrom !== undefined" class="banner prefill-line">
       Picked from your answer to version {{ prefilledFrom }}. Check each item before you submit.
     </p>
-    <component
-      :is="body"
-      v-if="body"
-      :page="page"
-      :staged="shown"
-      :marks="marks"
-      :closed="closed || answerPending || locked"
-      v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"
-      @stage="stage"
-    />
+    <div v-if="body" ref="form" class="answer-form">
+      <component
+        :is="body"
+        :page="page"
+        :staged="shown"
+        :marks="marks"
+        :closed="closed || answerPending || locked"
+        v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"
+        @stage="stage"
+      />
+    </div>
     <ReportView v-if="page.page_type === 'report'" :key="`${page.id}:${page.created_ms}`" :page="page" />
     <div v-if="data" class="submit-row">
-      <button type="button" class="primary" :disabled="!canSubmit" @click="submit">{{ label }}</button>
+      <button
+        type="button"
+        class="primary"
+        :disabled="!canSubmit"
+        :aria-describedby="submitReason ? 'submit-reason' : undefined"
+        @click="submit"
+      >
+        {{ label }}
+      </button>
       <template v-if="offersChange">
         <!-- Never `disabled`: a focused control that is disabled loses focus when an agent ends the lock. -->
         <button
@@ -704,11 +748,13 @@ async function confirmDelete(heldShown: number): Promise<void> {
           class="change-answer"
           :aria-disabled="locked ? undefined : 'true'"
           :aria-describedby="locked ? undefined : 'change-answer-reason'"
+          @click="changeAnswer"
         >
           Change Answer
         </button>
         <span id="change-answer-reason" hidden>Available while your answer waits for the agent</span>
       </template>
+      <span v-if="submitReason" id="submit-reason" class="muted">{{ submitReason }}</span>
       <span v-if="notSentYet" class="muted outbox-state">Not sent yet</span>
       <span v-else-if="othersSending && !answerPending" class="muted outbox-state elsewhere">Submitted in another tab</span>
       <p v-if="lockLine" class="lock-line"><span class="tag">Read Only</span> {{ lockLine }}</p>
