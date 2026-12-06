@@ -122,6 +122,8 @@ const prefilledFrom = computed(() =>
 const shown = computed<Staged>(() => {
   const p = page.value
   const d = data.value
+  // While restored work waits to be checked, the version shown starts empty.
+  if (restoring.value !== undefined && p && d) return fresh(d, p.version, p.title, p.created_ms)
   if (changing.value || !mine.value || !p || !d) return staged.value
   return readBack.value ?? fresh(d, p.version, p.title, p.created_ms)
 })
@@ -320,20 +322,29 @@ function moveToVersion(p: PageWithAnswers, d: PageData, fromData: PageData | und
   earlierEdits.value = { ...stillThere(earlierEdits.value), ...carried.earlierEdits }
 }
 
+/** How long restored work waits for the read of the version it was sent on. */
+const RESTORE_WAIT_MS = 10_000
+
 /**
  * Reads `version` of `p` (the version restored work was sent on), then
  * moves that work to the version shown, dropping it if it is just your
- * answer. A read that fails carries it over as unsent work.
+ * answer. A read that fails, or hasn't settled within `RESTORE_WAIT_MS`,
+ * carries it over as unsent work.
  */
 async function finishRestore(p: PageWithAnswers, version: number): Promise<void> {
   const key = versionKey(p, version)
   restoring.value = key
   let fromData = earlierData.get(key)
   if (!fromData) {
+    // A read that hasn't settled in time counts as failed.
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<never>((_, fail) => (timer = setTimeout(() => fail(new Error('late')), RESTORE_WAIT_MS)))
     try {
-      fromData = answerData(p.page_type, (await fetchVersion(p.id, version)).data)
+      fromData = answerData(p.page_type, (await Promise.race([fetchVersion(p.id, version), late])).data)
     } catch {
       fromData = undefined
+    } finally {
+      clearTimeout(timer)
     }
     if (fromData) earlierData.set(key, fromData)
   }
@@ -603,6 +614,8 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   // This view moved on (a view of the page you come back to follows it then).
   if (disposed || pageId !== id.value) return
   forget(clientId)
+  // Sent on a page since deleted and published again under the id: nothing here to tell or reset.
+  if (pageCreated !== undefined && pageCreated !== page.value?.created_ms) return
   if (reply instanceof ApiError) {
     if (staged.value.sending === clientId) staged.value = notSending(staged.value)
     if (reply.code === 'stale_version') {
@@ -616,8 +629,7 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   }
   const p = page.value
   const d = data.value
-  // Only on the page it was sent on: another page under the id keeps its own work.
-  if (p && d && stagedFor.value === pageId && (pageCreated === undefined || pageCreated === p.created_ms)) {
+  if (p && d && stagedFor.value === pageId) {
     staged.value = fresh(d, p.version, p.title, p.created_ms)
     changing.value = false
     // Your answer stays on the form until the page read that lists it.
@@ -768,6 +780,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <p v-if="stopResult" ref="stopResultLine" class="banner stop-result" role="status" tabindex="-1">{{ stopResult }}</p>
     <ResultBox v-if="result" :result="result" />
     <p v-if="banner" class="banner" role="status">{{ banner }}</p>
+    <p v-if="restoring !== undefined" class="banner muted restoring-line">Checking your last answer…</p>
     <p v-if="prefilledFrom !== undefined" class="banner prefill-line">
       Picked from your answer to version {{ prefilledFrom }}. Check each item before you submit.
     </p>

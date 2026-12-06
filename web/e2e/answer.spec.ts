@@ -1126,3 +1126,31 @@ test('reload_during_send_then_new_version_pre_picks', async ({ page }) => {
   expect(JSON.parse((await staged(page, 'midway-two')) ?? '{}')).not.toHaveProperty('sending')
   expect(await take()).toHaveLength(1)
 })
+
+test('restore_read_that_never_settles_carries_the_work', async ({ page }) => {
+  test.setTimeout(45_000)
+  await publish(svc, 'midway-slow', 'options', 'Midway Slow', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/midway-slow')
+  await pickBoth(page)
+  const cut = await cutOffAfterSubmit(page, 'midway-slow')
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect.poll(() => cut.reached()).toBe(true)
+  await publish(svc, 'midway-slow', 'options', 'Midway Slow', { ...TWO_QUESTIONS, summary: 'Second version.' })
+  // The read of version 1 never comes back.
+  await page.route('**/api/pages/midway-slow/versions/1', () => {})
+
+  cut.open()
+  await page.reload()
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  const checking = main(page).getByText('Checking your last answer…')
+  await expect(checking).toBeVisible()
+  // Meanwhile the new version shows nothing of the old one's picks.
+  await expect(main(page).locator('input[type=radio]:checked')).toHaveCount(0)
+  // Given up on: the work carries over as unsent work.
+  await expect(checking).toHaveCount(0, { timeout: 15_000 })
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(radio(page, 'MySQL')).toBeEnabled()
+  await expect(prefillLine(page)).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Submit Decisions' })).toBeEnabled()
+})

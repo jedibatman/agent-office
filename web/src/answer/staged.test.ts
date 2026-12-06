@@ -377,6 +377,28 @@ describe('kept staged work', () => {
     expect(radioInput().checked).toBe(false)
     expect(choices().disabled).toBe(false)
     expect(loadStaged('p1', 200)?.notes).toEqual({ page: 'New page' })
+    // Nor does it say anything about an answer here.
+    expect(view.find('[role=status]').exists()).toBe(false)
+    view.unmount()
+  })
+
+  it('stale_reply_for_a_replaced_page_says_nothing', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1, {}, 100)
+    const view = mount(PageView)
+    await flushPromises()
+    await view.get('input[type=radio]').setValue(true)
+    await flushPromises()
+    let reply: (value: unknown) => void = () => {}
+    request.mockReturnValueOnce(new Promise((done) => (reply = done)))
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    page.value = optionsPage(1, {}, 200)
+    await flushPromises()
+    reply(Promise.reject(new ApiError(409, 'stale_version', 'stale')))
+    await flushPromises()
+    expect(view.find('[role=status]').exists()).toBe(false)
+    expect(view.find('[role=alert]').exists()).toBe(false)
     view.unmount()
   })
 
