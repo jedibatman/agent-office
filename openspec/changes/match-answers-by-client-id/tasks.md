@@ -15,6 +15,6 @@
 
 ## 3. Docs and Acceptance (Tier T0)
 
-- [ ] 3.1 `docs/roadmap.md`: a row for this change. Test: `openspec validate match-answers-by-client-id --strict` passes.
+- [x] 3.1 `docs/roadmap.md`: a row for this change. Test: `openspec validate match-answers-by-client-id --strict` passes.
 - [ ] 3.2 Acceptance: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace`, `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build`, `cargo build`, `pnpm --dir web e2e`, `openspec validate --all --strict` all pass.
 - [ ] 3.3 Manual check (no automated test), after the owner's yes to reinstall, on a test options page in the in-app browser (deleted afterwards): the page read lists each answer's `client_id`; with the answer request held by a page-script `fetch` wrapper, Submit then reload restores the lock once the answer is saved, and storage is cleared; `take` lines carry no `client_id`. A set-aside answer needs an unattended run and a Stop, so the set-aside resend itself is covered by the e2e tests only. Record what was seen under Hands-On Check in `design.md`.
