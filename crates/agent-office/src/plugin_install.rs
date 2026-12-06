@@ -404,13 +404,30 @@ mod tests {
         assert_eq!(left, ["claude-plugin", "claude-plugin.tmp-1x"]);
     }
 
+    /// A folder under the current directory holding an executable `claude`.
+    fn relative_claude_dir() -> tempfile::TempDir {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir_in(".").unwrap();
+        let script = dir.path().join("claude");
+        fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        dir
+    }
+
     #[test]
     fn find_skips_empty_and_relative_path_entries() {
-        // The test runs from the crate folder, which has no `claude`; a
-        // relative entry naming a folder that does have one still isn't
-        // searched, and empty entries aren't read as the current folder.
-        let path = std::ffi::OsString::from(":.:bin:../../plugin");
-        assert!(SystemClaude::find(Some(&path)).is_none());
+        let dir = relative_claude_dir();
+        // The same folder by a relative name, and an empty entry (which a
+        // shell reads as the current folder), are both skipped.
+        let relative = dir.path().file_name().unwrap().to_owned();
+        assert!(SystemClaude::find(Some(&relative)).is_none());
+        let with_dot = std::ffi::OsString::from(format!("{}:.", relative.to_string_lossy()));
+        assert!(SystemClaude::find(Some(&with_dot)).is_none());
+        assert!(SystemClaude::find(Some(std::ffi::OsStr::new(""))).is_none());
+        // Control: the same folder by its absolute path is found.
+        let absolute = std::fs::canonicalize(dir.path()).unwrap();
+        let found = SystemClaude::find(Some(absolute.as_os_str())).unwrap();
+        assert_eq!(found.program, absolute.join("claude"));
     }
 
     #[test]
@@ -483,7 +500,13 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let script = dir.path().join("claude");
-        fs::write(&script, "#!/bin/sh\nsleep 30\n").unwrap();
+        let mark = dir.path().join("mark");
+        // A child that outlives the script unless the whole group is killed.
+        fs::write(
+            &script,
+            format!("#!/bin/sh\n(sleep 2; touch '{}') &\nwait\n", mark.display()),
+        )
+        .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         let path = std::env::join_paths([dir.path()]).unwrap();
         let mut claude = SystemClaude::find(Some(&path)).unwrap();
@@ -492,6 +515,9 @@ mod tests {
         let err = claude.run(&["plugin", "update"]).unwrap_err();
         assert!(err.contains("timed out"), "{err}");
         assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        // The child it started was stopped with it.
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        assert!(!mark.exists(), "the script's child outlived the timeout");
         assert!(SystemClaude::find(Some(std::ffi::OsStr::new("/nonexistent"))).is_none());
     }
 }

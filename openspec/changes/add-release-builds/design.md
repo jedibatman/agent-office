@@ -65,7 +65,7 @@ This design's reading of the two Other answers: every merge to `main` is an auto
   Checked 12/6/2026 (task 0.3) with the `gittools/gitversion` 7.0.1 image on scratch repos: three commits and no tag give `0.1.0-pre.3`; a `v0.1.0` tag on HEAD gives `0.1.0`; one and two commits after it give `0.1.1-pre.1` and `0.1.1-pre.2`; a workflow-style `v0.1.1-pre.2` tag on HEAD gives `0.1.1-pre.2`, and one and two commits after it give `0.1.1-pre.3` and `0.1.1-pre.4`, so the workflow's own tags never cause a repeat. `ContinuousDeployment` drops the label (`0.1.1` for every commit) and is wrong here. GitVersion 7 reads its config only in this layout (a v6 file is refused) and sends usage telemetry unless `DO_NOT_TRACK=1`, which the workflow sets.
 
 - **Stamping.** `crates/agent-office/build.rs` reads `AGENT_OFFICE_VERSION`. When set, it must parse as semver (`semver` as a build dependency and a dev dependency) or the build fails; when unset, the version is `0.0.0-dev+<short sha>` from `git rev-parse --short HEAD`, or `0.0.0-dev` when git fails. It exports `AO_VERSION`; `crates/agent-office/src/version.rs` holds `pub const VERSION: &str = env!("AO_VERSION");`. `rerun-if-env-changed=AGENT_OFFICE_VERSION`. A dev build's sha can be stale after an incremental build; accepted (dev builds only).
-- **Where it shows.** `agent-office --version` prints `agent-office <VERSION>`; `/ping` answers `{"ok": true, "version": VERSION}`; `service status` adds `version` from the ping when the service answered; the plugin's `plugin.json` and the notifier's `CFBundleShortVersionString` carry it (D5, D6). A dev build sorts below every release, so `add-self-update` always offers a release over it.
+- **Where it shows.** `agent-office --version` prints `agent-office <VERSION>`; `/ping` answers `{"ok": true, "version": VERSION}`; `service status` adds `version` from the ping when the service answered; the plugin's `plugin.json` carries it and the notifier's `Info.plist` carries it in `AgentOfficeVersion` (its `CFBundleShortVersionString` and `CFBundleVersion` hold only the `MAJOR.MINOR.PATCH` core, which macOS requires) (D5, D6). A dev build sorts below every release, so `add-self-update` always offers a release over it.
 
 ### D3. Release Workflow
 
@@ -96,7 +96,7 @@ This design's reading of the two Other answers: every merge to `main` is an auto
 ### D5. Release Contents and Install
 
 - Layout inside the tarball is the layout `service install` already expects: `bin/agent-office` with `notifier/AgentOfficeNotifier.app` beside `bin/`. No code change in the notifier search.
-- `build.sh` sets the copied `Info.plist`'s `CFBundleShortVersionString` and `CFBundleVersion` to `AGENT_OFFICE_VERSION` (or leaves them when unset) before signing.
+- `build.sh` sets the copied `Info.plist`'s `CFBundleShortVersionString` and `CFBundleVersion` to the `MAJOR.MINOR.PATCH` core of `AGENT_OFFICE_VERSION` and adds the whole version as `AgentOfficeVersion` (all left alone when unset), before signing.
 - README "Install From a Release": `gh release download <tag> --repo jedibatman/agent-office --pattern 'agent-office-*-aarch64-apple-darwin.tar.gz*' --dir <folder>`, `shasum -a 256 -c`, `tar -xzf`, then `<folder>/agent-office-<version>/bin/agent-office service install`. No tag means the latest stable release. Building from source stays documented.
 
 ### D6. Plugin From the Binary
