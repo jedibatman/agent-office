@@ -62,6 +62,17 @@ const TWO_QUESTIONS = {
   questions: [question('db', 'Database', ['Postgres', 'MySQL']), question('host', 'Host', ['AWS', 'GCP'])],
 }
 
+/** The Submitted tags on the form. */
+const tags = (page: Page) => main(page).locator('.tag.submitted')
+/** The option card holding the radio named `name`. */
+const optionOf = (page: Page, name: string) => main(page).locator('.option', { has: radio(page, name) })
+/** The Submitted tag right after the inline choice named `name` in the group named `group`. */
+const choiceTag = (page: Page, group: string, name: string) =>
+  page
+    .getByRole('group', { name: group, exact: true })
+    .locator('label.choice', { has: page.getByRole('radio', { name, exact: true }) })
+    .locator('+ .tag.submitted')
+
 /** The line over a form pre-picked from your last answer. */
 const prefillLine = (page: Page) => main(page).locator('.prefill-line')
 const PREFILLED_FROM_1 = 'Picked from your answer to version 1. Check each item before you submit.'
@@ -520,6 +531,9 @@ test('submitted_picks_stay_on_the_form', async ({ page }) => {
   await expect(saved(page)).toBeVisible()
   await expect(radio(page, 'MySQL')).toBeChecked()
   await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(tags(page)).toHaveCount(2)
+  await expect(optionOf(page, 'MySQL').locator('.tag.submitted')).toHaveText('Submitted')
+  await expect(optionOf(page, 'GCP').locator('.tag.submitted')).toHaveText('Submitted')
   expect(await staged(page, 'stay')).toBeNull()
 
   release()
@@ -532,6 +546,9 @@ test('submitted_picks_stay_on_the_form', async ({ page }) => {
   await page.reload()
   await expect(radio(page, 'MySQL')).toBeChecked()
   await expect(radio(page, 'GCP')).toBeChecked()
+  await expect(optionOf(page, 'MySQL').locator('.tag.submitted')).toHaveCount(1)
+  await expect(optionOf(page, 'GCP').locator('.tag.submitted')).toHaveCount(1)
+  await expect(tags(page)).toHaveCount(2)
   expect(await staged(page, 'stay')).toBeNull()
 })
 
@@ -550,6 +567,8 @@ test('each_type_shows_its_submitted_answer', async ({ page }) => {
   await expect(inGroup(page, 'Decision on Post the Evidence Comment', 'Reject')).toBeChecked()
   await expect(evidence).toHaveValue('Wait for Monday')
   await expect(inGroup(page, 'Decision on Split Metrics Clean-up Into Its Own Item', 'Defer')).toBeChecked()
+  await expect(tags(page)).toHaveCount(3)
+  await expect(choiceTag(page, 'Decision on Post the Evidence Comment', 'Reject')).toHaveCount(1)
 
   await page.goto(`${svc.origin}/pages/back-plan`)
   const otherText = page.getByRole('textbox', { name: 'Other answer for Gate Placement' })
@@ -566,6 +585,9 @@ test('each_type_shows_its_submitted_answer', async ({ page }) => {
   await expect(radio(page, 'One Day')).toBeChecked()
   await expect(radio(page, 'Request Changes')).toBeChecked()
   await expect(page.getByRole('textbox', { name: 'Note' })).toHaveValue('Soak longer')
+  await expect(tags(page)).toHaveCount(3)
+  await expect(optionOf(page, 'Other').locator('.tag.submitted')).toHaveCount(1)
+  await expect(choiceTag(page, 'Verdict', 'Request Changes')).toHaveCount(1)
 
   await page.goto(`${svc.origin}/pages/back-draft`)
   const editor = page.getByRole('textbox', { name: 'Text of Lower Trace Sampling on Lab-02' })
@@ -582,6 +604,9 @@ test('each_type_shows_its_submitted_answer', async ({ page }) => {
   await expect(editor).toHaveValue('Short PR text')
   await expect(inGroup(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve')).toBeChecked()
   await expect(inGroup(page, 'Verdict on Heads-Up to Systematic', 'Skip')).toBeChecked()
+  await expect(tags(page)).toHaveCount(4)
+  await expect(choiceTag(page, 'Verdict on Lower Trace Sampling on Lab-02', 'Approve')).toHaveCount(1)
+  await expect(choiceTag(page, 'Verdict on Heads-Up to Systematic', 'Skip')).toHaveCount(1)
 })
 
 test('closed_page_shows_your_submitted_answer', async ({ page }) => {
@@ -595,6 +620,7 @@ test('closed_page_shows_your_submitted_answer', async ({ page }) => {
   await expect(radio(page, 'MySQL')).toBeChecked()
   await expect(radio(page, 'GCP')).toBeChecked()
   await expect(radio(page, 'MySQL')).toBeDisabled()
+  await expect(tags(page)).toHaveCount(2)
   await expect(main(page).getByText('Read Only', { exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Change Answer' })).toHaveCount(0)
   await page.reload()
@@ -910,6 +936,9 @@ test('change_answer_unlocks_the_form', async ({ page }) => {
   await radio(page, 'Postgres').check()
   await expect(submit).toBeEnabled()
   await expect(main(page).getByText(NOTHING_CHANGED)).toHaveCount(0)
+  // The Submitted tag stays on the pick you sent.
+  await expect(optionOf(page, 'MySQL').locator('.tag.submitted')).toHaveCount(1)
+  await expect(optionOf(page, 'Postgres').locator('.tag.submitted')).toHaveCount(0)
   // Unavailable now: pressing it does nothing.
   await changeAnswer(page).click({ force: true })
   await expect(radio(page, 'Postgres')).toBeChecked()

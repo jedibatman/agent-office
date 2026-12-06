@@ -725,6 +725,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
         :page="page"
         :staged="shown"
         :marks="marks"
+        :submitted="readBack"
         :closed="closed || answerPending || locked"
         v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"
         @stage="stage"

@@ -24,6 +24,8 @@ const props = defineProps<{
   marks: Marks
   closed: boolean
   earlierEdits?: Record<string, string>
+  /** Your answer to the version shown: its picks are tagged. */
+  submitted?: Staged
 }>()
 const emit = defineEmits<{ stage: [s: Staged]; restored: [key: string] }>()
 
@@ -76,6 +78,7 @@ function typeNote(d: Draft, e: Event): void {
     :staged="staged"
     :mark="marks[questionKey(q.id)]"
     :closed="closed"
+    :submitted="submitted"
     @stage="emit('stage', $event)"
   />
   <section
@@ -119,20 +122,18 @@ function typeNote(d: Draft, e: Event): void {
     </div>
     <fieldset class="choices inline" :disabled="closed">
       <legend class="sr-only">Verdict on {{ d.name }}</legend>
-      <label
-        v-for="v in VERDICTS"
-        :key="v.value"
-        class="choice"
-        :class="{ picked: staged.verdicts[draftKey(d.id)] === v.value }"
-      >
-        <input
-          type="radio"
-          :name="scoped(`${draftKey(d.id)}:verdict`)"
-          :checked="staged.verdicts[draftKey(d.id)] === v.value"
-          @change="emit('stage', setVerdict(staged, draftKey(d.id), v.value))"
-        />
-        {{ v.label }}
-      </label>
+      <template v-for="v in VERDICTS" :key="v.value">
+        <label class="choice" :class="{ picked: staged.verdicts[draftKey(d.id)] === v.value }">
+          <input
+            type="radio"
+            :name="scoped(`${draftKey(d.id)}:verdict`)"
+            :checked="staged.verdicts[draftKey(d.id)] === v.value"
+            @change="emit('stage', setVerdict(staged, draftKey(d.id), v.value))"
+          />
+          {{ v.label }}
+        </label>
+        <span v-if="submitted?.verdicts[draftKey(d.id)] === v.value" class="tag submitted">Submitted</span>
+      </template>
     </fieldset>
     <textarea
       v-if="staged.verdicts[draftKey(d.id)] === 'change'"

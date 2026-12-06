@@ -445,6 +445,7 @@ textarea {
 
 /* Status badges: success, failure, and held or waiting. */
 .tag.ok,
+.tag.submitted,
 .step.state-pass .step-state {
   border-color: var(--ao-working);
   background: var(--ao-working);
@@ -564,6 +565,11 @@ textarea {
   display: flex;
   flex-wrap: wrap;
   gap: var(--ao-spacing-sm);
+}
+
+/* A Submitted tag sits beside the inline choice it marks. */
+.choices.inline .tag {
+  align-self: center;
 }
 
 .option,
