@@ -8,6 +8,23 @@ fn notifier_file(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// The notifier's app id. It moved from `local.agent-office.notifier` on
+/// 12/7/2026: Notification Center had kept a blank icon for the old id since
+/// before the bundle had one, and macOS gives no way to clear that entry.
+#[test]
+fn notifier_bundle_id_is_notify() {
+    let plist = std::fs::read_to_string(notifier_file("Info.plist"))
+        .unwrap_or_else(|e| panic!("can't read Info.plist: {e}"));
+    let after_key = plist
+        .split_once("<key>CFBundleIdentifier</key>")
+        .map(|(_, rest)| rest.trim_start())
+        .expect("Info.plist has a CFBundleIdentifier key");
+    assert!(
+        after_key.starts_with("<string>local.agent-office.notify</string>"),
+        "the notifier's id is local.agent-office.notify"
+    );
+}
+
 #[test]
 fn notifier_plist_names_app_icon_and_icns_exists() {
     let plist = std::fs::read_to_string(notifier_file("Info.plist"))

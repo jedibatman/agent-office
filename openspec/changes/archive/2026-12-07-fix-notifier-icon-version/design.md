@@ -17,3 +17,7 @@
 | Round | Reviewer | Material findings | Changes |
 |---|---|---|---|
 | 1 | Independent reviewer (T1, single layered pass) at 523b6e5 | None; 5 minor | Count only in this repo's own clone; test for a stamped build outside the repo and the unstamped count above 1; D1 notes when the count can fall; D3 fallback starts with restarting `usernoted`; PR text says 498 at `e32e4d4`. Closed: no further material findings |
+
+## Live Check (12/7/2026)
+
+On `v0.1.0-pre.509` the installed notifier had `CFBundleVersion` 509 and LaunchServices listed it at version 509 with its icon, but notifications still showed a blank icon. D3's first fallback, restarting `usernoted` and `NotificationCenter` (owner's yes), changed nothing, and its second is not possible: System Settings › Notifications can switch an app off but not remove it. A copy of the notifier under another app id showed the icon, so the diagnosis above was incomplete: the blank icon belongs to Notification Center's entry for the old app id, and a higher version doesn't refresh it. Followed up by `fix-notifier-app-id`.
