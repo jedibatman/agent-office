@@ -100,3 +100,14 @@ The stand-in answer held between a successful reply and the page read that lists
 | 3 | Owner, plan page | Approved; client ids as a plain field (recommended) | D1 recorded as decided |
 | 4 | Branch review, T2 (4 reviewers; no verifier: no Important findings) | 0 material; 11 minor (tasks 1.2 wording raised by 4; D2's rollback wording by 3; the PR text by 3) | Fixed: tasks 1.2 wording; D2 names the rollback exception; the watcher also clears a sent copy that is just your standing answer (`unchangedOn`), with a component test; the `answers` spec delta for the store's listing; 2.4 names the pre-existing e2e flake; PR text. Deferred: `handleReply` clears storage on any successful reply, even when it holds a newer send (pre-existing, narrow window) |
 | 5 | Fresh reviewer (confirmation of round 4) | None. 1 minor (D2 and tasks 2.2 still said the saved check was removed; fixed) | Reviewer: no further material findings |
+
+## Hands-On Check
+
+Run 12/7/2026 on release v0.1.0-pre.498 (built from main at e32e4d4, installed with the owner's yes after a database backup), in the in-app browser on a two-question options test page, deleted afterwards. What was seen:
+
+- **Send never stored:** the first Submit got a 401 because the browser's pairing had lapsed, so nothing reached the store. Local storage kept the picks and the send's client id.
+- **Reload, nothing listed:** after re-pairing and a reload, the page listed no answers. The picks came back, the copy and its client id stayed in storage, and the form stayed open.
+- **Resend reuses the id:** with a page-script `fetch` wrapper that let the answer request through but hid its reply and the next page reads, Submit sent the same client id as the first try. The service stored the answer (200).
+- **Reload, answer listed:** after a reload without the wrapper, the page read listed one answer with that `client_id` and no token or claim token field. The form showed the read-only lock with "The agent has your answer and is working on it.", the picks tagged Submitted, one answer row, and nothing left in local storage.
+- **Agent side:** the hook line for the answer carried `id`, `page`, `version`, `kind`, `data`, `anchor`, `made_ms` and `by_person`, with no `client_id`; `agent-office take` had nothing left to hand over.
+- **Not covered by hand:** the set-aside resend itself needs an unattended run and a Stop, so the e2e tests `set_aside_resend_survives_a_reload` and `set_aside_resend_survives_another_tab` cover it.
