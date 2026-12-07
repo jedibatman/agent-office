@@ -8,6 +8,7 @@ import { carryOver } from '../answer/carry'
 import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
 import { buildAnswer } from '../answer/payloads'
 import {
+  clearSent,
   clearStaged,
   clientIdFor,
   fresh,
@@ -646,11 +647,11 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   const { version, data: sent } = item.body
   following.delete(clientId)
   // Storage is per page, not per view: a saved answer clears it wherever you
-  // are (unless it holds work for another page published under the id since),
-  // and a refused one lets go of its client id.
-  if (!(reply instanceof ApiError)) {
-    if (pageCreated === undefined || loadStaged(pageId, pageCreated) !== undefined) clearStaged(pageId)
-  } else releaseClientId(pageId, clientId)
+  // are, while it still holds that send (not newer work, nor another page's
+  // published under the id since: client ids are never reused), and a refused
+  // one lets go of its client id.
+  if (!(reply instanceof ApiError)) clearSent(pageId, clientId)
+  else releaseClientId(pageId, clientId)
   // This view moved on (a view of the page you come back to follows it then).
   if (disposed || pageId !== id.value) return
   forget(clientId)
@@ -671,10 +672,8 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   const d = data.value
   if (p && d && stagedFor.value === pageId) {
     // Unless you have since pressed Change Answer (the page listed it before this reply).
-    if (staged.value.sending === clientId || !hasChoices(staged.value)) {
-      staged.value = fresh(d, p.version, p.title, p.created_ms)
-      changing.value = false
-    }
+    // Storage was cleared above if it still held this send; newer work there stays.
+    if (staged.value.sending === clientId || !hasChoices(staged.value)) startOver(p, d, false)
     // Your answer stays on the form until the page read that lists it.
     const answer: Answered = {
       id: reply.id,
