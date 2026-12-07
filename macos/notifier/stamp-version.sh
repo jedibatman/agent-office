@@ -3,7 +3,8 @@
 #
 # CFBundleVersion is the repo's commit count, a build number that only grows.
 # (A higher version does not make Notification Center refresh the icon; the
-# notifier needed a new app id for that, see fix-notifier-app-id.) When $AGENT_OFFICE_VERSION is set, its MAJOR.MINOR.PATCH becomes
+# notifier needed a new app id for that, see fix-notifier-app-id.)
+# When $AGENT_OFFICE_VERSION is set, its MAJOR.MINOR.PATCH becomes
 # CFBundleShortVersionString and the whole string goes in the custom key
 # AgentOfficeVersion; a stamped build fails when it can't count the commits.
 set -eu
