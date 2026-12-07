@@ -1,4 +1,4 @@
-//! The notifier helper bundle's app icon.
+//! The notifier helper bundle: its app icon and its version stamp.
 
 use std::path::PathBuf;
 
@@ -30,4 +30,72 @@ fn notifier_plist_names_app_icon_and_icns_exists() {
         icns.len(),
         "AppIcon.icns is whole: its header length matches the file"
     );
+}
+
+/// Runs `stamp-version.sh` on a copy of the source Info.plist and returns it.
+fn stamped_plist(version: Option<&str>) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let plist = dir.path().join("Info.plist");
+    std::fs::copy(notifier_file("Info.plist"), &plist).expect("copy Info.plist");
+    let mut cmd = std::process::Command::new("sh");
+    cmd.arg(notifier_file("stamp-version.sh")).arg(&plist);
+    match version {
+        Some(v) => cmd.env("AGENT_OFFICE_VERSION", v),
+        None => cmd.env_remove("AGENT_OFFICE_VERSION"),
+    };
+    let out = cmd.output().expect("run stamp-version.sh");
+    assert!(
+        out.status.success(),
+        "stamp-version.sh failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    (dir, plist)
+}
+
+fn plist_value(plist: &std::path::Path, key: &str) -> String {
+    let out = std::process::Command::new("/usr/libexec/PlistBuddy")
+        .arg("-c")
+        .arg(format!("Print :{key}"))
+        .arg(plist)
+        .output()
+        .expect("run PlistBuddy");
+    assert!(out.status.success(), "{key} is missing");
+    String::from_utf8(out.stdout)
+        .expect("utf-8")
+        .trim()
+        .to_owned()
+}
+
+fn commit_count() -> String {
+    let out = std::process::Command::new("git")
+        .args(["rev-list", "--count", "HEAD"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("run git");
+    assert!(out.status.success(), "git rev-list failed");
+    String::from_utf8(out.stdout)
+        .expect("utf-8")
+        .trim()
+        .to_owned()
+}
+
+/// Notification Center keeps an app's icon until it sees a higher bundle
+/// version, so every build must carry a build number that only grows.
+#[test]
+fn stamped_notifier_bundle_version_is_the_commit_count() {
+    let (_dir, plist) = stamped_plist(Some("0.1.0-pre.7"));
+    let count = commit_count();
+    assert_eq!(plist_value(&plist, "CFBundleVersion"), count);
+    assert!(
+        count.parse::<u64>().expect("a number") > 1,
+        "above the old build number 1"
+    );
+    assert_eq!(plist_value(&plist, "CFBundleShortVersionString"), "0.1.0");
+    assert_eq!(plist_value(&plist, "AgentOfficeVersion"), "0.1.0-pre.7");
+}
+
+#[test]
+fn unstamped_notifier_bundle_version_is_the_commit_count() {
+    let (_dir, plist) = stamped_plist(None);
+    assert_eq!(plist_value(&plist, "CFBundleVersion"), commit_count());
 }
