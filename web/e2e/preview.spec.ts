@@ -1,5 +1,18 @@
 import { type Locator, type Page, type Request, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, hook, pair, patchState, pin, publish, socket, startService, stopService } from './harness'
+import {
+  SESSION,
+  type Service,
+  cli,
+  hook,
+  pair,
+  patchState,
+  pin,
+  publish,
+  socket,
+  startService,
+  stopService,
+  watchForScript,
+} from './harness'
 
 // Page cards in the list and the finder's preview pane (design.md D7-D9).
 
@@ -449,6 +462,51 @@ test('report_preview_keeps_open_report_highlights', async ({ page }) => {
   expect(await highlights()).toEqual([sentence])
 })
 
+test('report_preview_draws_charts_still', async ({ page }) => {
+  const problems = await watchForScript(page)
+  const spec = { id: 'loss', type: 'line', title: 'Training Loss', x: { label: 'Step' }, y: { label: 'Loss' } }
+  await publish(
+    svc,
+    'charted',
+    'report',
+    'Charted Report',
+    { format: 'markdown', body: `Before the chart.\n\n\`\`\`chart\n${JSON.stringify(spec)}\n\`\`\`\n\nAfter the chart.\n` },
+    { charts: { loss: { series: [{ name: 'train', y: [3, 2, 1.5, 1.25] }] } } },
+  )
+  await pair(page, svc)
+
+  await row(page, 'Charted Report').locator('.row-type').click()
+  const c = card(page, 'Charted Report')
+  await expect(c).toBeVisible()
+  const body = frame(c).locator('.preview-report')
+  await expect(body).toContainText('After the chart.')
+  // The chart's plot, drawn from the preview's state.
+  const plot = body.locator('figure.ao-chart svg.ao-chart-plot')
+  await expect(plot).toHaveCount(1)
+  await expect(plot).toHaveAttribute('aria-label', /^Line chart, Training Loss: 1 series, 4 points/)
+  await expect(body.locator('.ao-chart-message')).toHaveCount(0)
+  // Measured once, in place: as wide as its host in the shadow root, not the 640 px it falls back to unmeasured.
+  const widths = await body.evaluate((el) => {
+    const host = el.shadowRoot?.querySelector('[data-ao-chart]')
+    const svg = host?.querySelector('svg.ao-chart-plot')
+    return { host: host?.clientWidth, svg: Number(svg?.getAttribute('width')) }
+  })
+  expect(widths.host).toBeGreaterThan(0)
+  expect(widths.host).not.toBe(640)
+  expect(widths.svg).toBe(widths.host)
+  // Still: no table toggle, no table and no read-out.
+  await expect(body.locator('button, .ao-chart-toggle, .ao-chart-table-box, .ao-chart-readout')).toHaveCount(0)
+  // Moving the pointer over it shows nothing.
+  const at = await box(plot)
+  await page.mouse.move(at.x + at.width * 0.3, at.y + at.height / 2)
+  await page.mouse.move(at.x + at.width * 0.6, at.y + at.height / 2, { steps: 4 })
+  await page.waitForTimeout(200)
+  await expect(body.locator('.ao-chart-readout, line.ao-chart-guide, circle.ao-chart-hover-ring')).toHaveCount(0)
+  await expect(frame(c)).toHaveAttribute('inert', '')
+  await expect(frame(c)).toHaveAttribute('aria-hidden', 'true')
+  expect(await problems()).toEqual([])
+})
+
 test('previews_read_only_through_the_batch_route', async ({ page }) => {
   await publish(svc, 'pick', 'options', 'Pick a Database', OPTIONS)
   await publish(svc, 'other', 'checks', 'Other Page')
@@ -600,4 +658,57 @@ test('one_escape_closes_the_finder_not_the_card_behind_it', async ({ page }) => 
   await expect(page.locator('.page-card')).toHaveCount(1)
   await page.keyboard.press('Escape')
   await expect(page.locator('.page-card')).toHaveCount(0)
+})
+
+/** A blocks page with a table and two inputs. */
+const BLOCKS = (label: string) => ({
+  blocks: [
+    { type: 'table', caption: `${label} table`, columns: ['Run', 'Loss'], rows: [['a', 1.1]] },
+    { type: 'field', id: 'name', label: `${label} name` },
+    { type: 'toggle', id: 'on', label: `${label} on?`, default: true },
+  ],
+})
+
+test('block_preview_draws_inert', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'first', 'blocks', 'First Blocks', BLOCKS('First'))
+  await publish(svc, 'second', 'blocks', 'Second Blocks', BLOCKS('Second'))
+  await pair(page, svc, '/pages/first')
+  const name = page.getByRole('main').getByRole('textbox', { name: 'First name' })
+  await name.fill('Staged here')
+  await page.getByRole('main').getByRole('checkbox', { name: 'First on?' }).uncheck()
+
+  await page.keyboard.press('Control+K')
+  await page.keyboard.type('Second')
+  await expect(pane(page).locator('.card-title')).toHaveText('Second Blocks')
+  const f = frame(pane(page))
+  await expect(f).toContainText('Second name')
+  await expect(f).toContainText('Second table')
+  await expect(f.locator('table.block-table td')).toHaveText(['a', '1.1'])
+  await expect(f).toHaveAttribute('inert', '')
+  // Its controls are disabled and take no focus; defaults show.
+  await expect(f.locator('input[type="text"]')).toBeDisabled()
+  await expect(f.locator('input[type="checkbox"]')).toBeChecked()
+  const focusable = await f.evaluate((el) =>
+    [...el.querySelectorAll<HTMLElement>('*')].filter((e) => {
+      e.focus()
+      return document.activeElement === e
+    }).length,
+  )
+  expect(focusable).toBe(0)
+  const dupes = await page.evaluate(() => {
+    const seen = new Map<string, number>()
+    for (const el of Array.from(document.querySelectorAll('[id]'))) seen.set(el.id, (seen.get(el.id) ?? 0) + 1)
+    return [...seen].filter(([, n]) => n > 1).map(([id]) => id)
+  })
+  expect(dupes).toEqual([])
+
+  // The page behind keeps its staged values.
+  await page.keyboard.press('Escape')
+  await expect(finder(page)).toHaveCount(0)
+  await expect(name).toHaveValue('Staged here')
+  await expect(page.getByRole('main').getByRole('checkbox', { name: 'First on?' })).not.toBeChecked()
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('ao:staged:first') ?? '{}').inputs)
+  expect(kept).toEqual({ 'i:name': 'Staged here', 'i:on': false })
+  expect(await problems()).toEqual([])
 })

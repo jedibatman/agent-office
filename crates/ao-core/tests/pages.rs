@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use ao_core::answers::SubmitInput;
@@ -279,6 +280,7 @@ fn publishes_every_adapted_it_pages_example() {
         "checks",
         "work",
         "report",
+        "blocks",
     ];
     // One fixture per page type.
     let types: Vec<PageType> = names
@@ -2278,4 +2280,1266 @@ fn previews_carry_owner_counts_and_pin() {
     ] {
         assert!(!text.contains(secret), "{secret} in {text}");
     }
+}
+
+// ---- block pages ----
+
+fn blocks(list: Value) -> Value {
+    json!({"blocks": list})
+}
+
+fn publish_blocks(home: &Home, list: Value) -> Result<ao_core::Published, Error> {
+    home.store
+        .publish(input("b", PageType::Blocks, blocks(list), None))
+}
+
+fn toggle(id: &str) -> Value {
+    json!({"type": "toggle", "id": id, "label": "Toggle"})
+}
+
+fn text_block() -> Value {
+    json!({"type": "text", "body": "Words."})
+}
+
+fn opts(ids: &[&str]) -> Value {
+    Value::Array(
+        ids.iter()
+            .map(|id| json!({"id": id, "name": id.to_uppercase()}))
+            .collect(),
+    )
+}
+
+/// Each `(blocks, path)` publish fails at `path`, and nothing is written.
+fn assert_blocks_invalid(cases: Vec<(Value, &str)>) {
+    let home = Home::new();
+    for (list, path) in cases {
+        assert_invalid(publish_blocks(&home, list), path);
+    }
+    home.assert_empty();
+}
+
+// ---------------------------------------------------------------------------
+// Report charts
+
+/// A Markdown report whose body is `blocks`, each a chart spec in its own
+/// ```` ```chart ```` block, with a line of prose between them.
+fn chart_body(blocks: &[Value]) -> String {
+    let mut body = String::from("# Run\n\nSome text.\n\n");
+    for block in blocks {
+        body.push_str(&format!("```chart\n{block}\n```\n\nMore text.\n\n"));
+    }
+    body
+}
+
+fn markdown_report(page: &str, body: &str, state: Option<Value>) -> PublishInput {
+    input(
+        page,
+        PageType::Report,
+        json!({"format": "markdown", "body": body}),
+        state,
+    )
+}
+
+fn line_chart(chart: &str) -> Value {
+    json!({"id": chart, "type": "line", "title": "Loss",
+           "series": [{"name": "train", "x": [0, 1, 2], "y": [2.3, 1.4, 1.1]}]})
+}
+
+/// Publishes a one-chart report built from `spec` on a fresh store and
+/// expects `InvalidData` at `want`, with nothing written.
+fn assert_chart_invalid(spec: Value, want: &str) {
+    let home = Home::new();
+    let body = chart_body(&[line_chart("first"), spec]);
+    let want = want.replace("charts[0]", "charts[1]");
+    assert_invalid(home.store.publish(markdown_report("r", &body, None)), &want);
+    home.assert_empty();
+}
+
+#[test]
+fn publishes_block_page_with_every_block_type() {
+    let home = Home::new();
+    let i = fixture_input("blocks");
+    let data = i.data.clone();
+    let kinds: HashSet<String> = {
+        fn walk(list: &Value, out: &mut HashSet<String>, depth: usize, max: &mut usize) {
+            for b in list.as_array().unwrap() {
+                out.insert(b["type"].as_str().unwrap().to_owned());
+                if b["type"] == "group" {
+                    *max = (*max).max(depth + 1);
+                    walk(&b["blocks"], out, depth + 1, max);
+                }
+            }
+        }
+        let mut out = HashSet::new();
+        let mut max = 0;
+        walk(&data["blocks"], &mut out, 0, &mut max);
+        assert!(max >= 2, "the fixture holds a group in a group");
+        out
+    };
+    for t in [
+        "text", "callout", "table", "group", "choice", "multi", "field", "number", "date",
+        "toggle", "rows",
+    ] {
+        assert!(kinds.contains(t), "the fixture holds a {t} block");
+    }
+    home.store.publish(i).unwrap();
+    assert_eq!(home.store.page(&id("blocks")).unwrap().data, data);
+
+    match shapes::parse_data(PageType::Blocks, &data).unwrap() {
+        PageData::Blocks(page) => {
+            assert_eq!(page.blocks.len(), data["blocks"].as_array().unwrap().len());
+            assert!(matches!(page.blocks[6], shapes::Block::Group(_)));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn rejects_unknown_block_type_naming_its_path() {
+    let mut colour = toggle("t");
+    colour["colour"] = json!("red");
+    assert_blocks_invalid(vec![
+        (
+            json!([text_block(), text_block(), {"type": "chart", "points": []}]),
+            "blocks[2].type",
+        ),
+        (
+            json!([{"type": "group", "title": "G", "blocks": [toggle("a"), colour]}]),
+            "blocks[0].blocks[1].colour",
+        ),
+        (json!([{"body": "no type"}]), "blocks[0].type"),
+        (json!([{"type": 7}]), "blocks[0].type"),
+        (json!([text_block(), "text"]), "blocks[1]"),
+        (json!([]), "blocks"),
+    ]);
+    let home = Home::new();
+    assert_invalid(
+        home.store
+            .publish(input("b", PageType::Blocks, json!({}), None)),
+        "blocks",
+    );
+}
+
+#[test]
+fn rejects_bad_content_blocks() {
+    assert_blocks_invalid(vec![
+        (
+            json!([{"type": "callout", "tone": "danger", "body": "x"}]),
+            "blocks[0].tone",
+        ),
+        (
+            json!([{"type": "table", "columns": ["A", "B"], "rows": [["a", 1], ["b"]]}]),
+            "blocks[0].rows[1]",
+        ),
+        (
+            json!([{"type": "table", "columns": ["A"], "rows": [[true]]}]),
+            "blocks[0].rows[0][0]",
+        ),
+        (
+            json!([{"type": "table", "columns": [], "rows": []}]),
+            "blocks[0].columns",
+        ),
+        (
+            json!([{"type": "group", "title": "G", "blocks": []}]),
+            "blocks[0].blocks",
+        ),
+        (json!([{"type": "text"}]), "blocks[0].body"),
+    ]);
+}
+
+#[test]
+fn rejects_blank_block_display_text() {
+    let choice = |name: &str| {
+        json!([{"type": "choice", "id": "c", "label": "C",
+                "options": [{"id": "a", "name": "A"}, {"id": "b", "name": name}]}])
+    };
+    assert_blocks_invalid(vec![
+        (
+            json!([{"type": "toggle", "id": "t", "label": " "}]),
+            "blocks[0].label",
+        ),
+        (
+            json!([{"type": "field", "id": "f", "label": "\t\n"}]),
+            "blocks[0].label",
+        ),
+        (
+            json!([{"type": "group", "title": "", "blocks": [toggle("t")]}]),
+            "blocks[0].title",
+        ),
+        (
+            json!([{"type": "group", "title": "  ", "blocks": [toggle("t")]}]),
+            "blocks[0].title",
+        ),
+        (
+            json!([{"type": "group", "title": "G", "blocks": [{"type": "text", "body": " "}]}]),
+            "blocks[0].blocks[0].body",
+        ),
+        (
+            json!([{"type": "callout", "tone": "info", "body": ""}]),
+            "blocks[0].body",
+        ),
+        (choice(""), "blocks[0].options[1].name"),
+        (choice(" "), "blocks[0].options[1].name"),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"],
+                    "choices": ["Keep", " "], "rows": [{"id": "x", "cells": ["a"]}]}]),
+            "blocks[0].choices[1]",
+        ),
+    ]);
+    // Text around the words is fine.
+    let home = Home::new();
+    publish_blocks(
+        &home,
+        json!([{"type": "group", "title": " G ", "blocks": [
+            {"type": "toggle", "id": "t", "label": " Label "},
+            {"type": "text", "body": " Words. "}
+        ]}]),
+    )
+    .unwrap();
+}
+
+#[test]
+fn block_defaults_apply_in_validation_not_storage() {
+    let home = Home::new();
+    let data = blocks(json!([
+        {"type": "multi", "id": "m", "label": "Pick", "options": opts(&["a", "b", "c"])},
+        {"type": "field", "id": "f", "label": "Say"},
+        {"type": "number", "id": "n", "label": "How many"},
+        {"type": "choice", "id": "c", "label": "One", "options": opts(&["a"])},
+        {"type": "group", "title": "G", "blocks": [text_block()]},
+        {"type": "rows", "id": "r", "label": "Rows", "columns": ["A"],
+         "rows": [{"id": "x", "cells": ["1"]}], "choices": ["Keep"]},
+    ]));
+    match shapes::parse_data(PageType::Blocks, &data).unwrap() {
+        PageData::Blocks(page) => {
+            assert!(page.data.allow_note);
+            let [
+                shapes::Block::Multi(m),
+                shapes::Block::Field(f),
+                shapes::Block::Number(n),
+                shapes::Block::Choice(c),
+                shapes::Block::Group(g),
+                shapes::Block::Rows(r),
+            ] = &page.blocks[..]
+            else {
+                panic!("{:?}", page.blocks)
+            };
+            assert_eq!((m.min, m.max_picks()), (1, 3));
+            assert!(!m.optional);
+            assert_eq!(f.max_length, 4_000);
+            assert!(!f.multiline);
+            assert_eq!(n.control, shapes::NumberControl::Box);
+            assert!(!c.other);
+            assert!(!g.folded);
+            assert!(!r.note);
+        }
+        other => panic!("{other:?}"),
+    }
+    home.store
+        .publish(input("b", PageType::Blocks, data.clone(), None))
+        .unwrap();
+    assert_eq!(home.store.page(&id("b")).unwrap().data, data);
+
+    // The defaults apply when answering: every option fits the multi's
+    // default `max`, any length fits `maxLength`'s default, and a note is
+    // allowed.
+    let answer = |values: Value| {
+        home.store.submit_answer(SubmitInput {
+            page: id("b"),
+            version: 1,
+            kind: AnswerKind::Answer,
+            client_id: ulid::Ulid::generate().to_string(),
+            data: json!({"values": values, "note": "n"}),
+            anchor: None,
+            made_by_person: true,
+        })
+    };
+    let mut values = json!({
+        "m": ["a", "b", "c"],
+        "f": "x".repeat(4_000),
+        "n": 12.5,
+        "c": "a",
+        "r": {"x": {"choice": "Keep"}},
+    });
+    answer(values.clone()).unwrap();
+    // ... and `min` defaults to 1, while a blank multi is still refused.
+    values["m"] = json!(["b"]);
+    answer(values.clone()).unwrap();
+    values["m"] = json!([]);
+    assert_invalid(answer(values), "values[\"m\"]");
+    assert_eq!(home.store.page(&id("b")).unwrap().data, data);
+}
+
+#[test]
+fn rejects_bad_block_ids() {
+    let group_dup = json!([
+        toggle("same"),
+        {"type": "group", "title": "G", "blocks": [text_block(), toggle("same")]},
+    ]);
+    let content_dup = json!([
+        {"type": "text", "id": "same", "body": "x"},
+        toggle("same"),
+    ]);
+    assert_blocks_invalid(vec![
+        (
+            json!([{"type": "toggle", "label": "No id"}]),
+            "blocks[0].id",
+        ),
+        (group_dup, "blocks[1].blocks[1].id"),
+        (content_dup, "blocks[1].id"),
+        (json!([toggle("Upper")]), "blocks[0].id"),
+        (json!([toggle("")]), "blocks[0].id"),
+        (json!([toggle(&"a".repeat(65))]), "blocks[0].id"),
+        (
+            json!([{"type": "choice", "id": "c", "label": "C", "options": opts(&["a", "b", "a"])}]),
+            "blocks[0].options[2].id",
+        ),
+        (
+            json!([{"type": "multi", "id": "m", "label": "M", "options": opts(&["a", "B"])}]),
+            "blocks[0].options[1].id",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep"],
+                    "rows": [{"id": "x", "cells": ["1"]}, {"id": "x", "cells": ["2"]}]}]),
+            "blocks[0].rows[1].id",
+        ),
+    ]);
+    // The longest id and every allowed character publish.
+    let home = Home::new();
+    publish_blocks(&home, json!([toggle(&"a".repeat(64)), toggle("a-z_0-9")])).unwrap();
+}
+
+#[test]
+fn rejects_block_page_over_limits() {
+    let many = |n: usize, f: &dyn Fn(usize) -> Value| Value::Array((0..n).map(f).collect());
+    let nested = json!([{"type": "group", "title": "1", "blocks": [
+        {"type": "group", "title": "2", "blocks": [
+            {"type": "group", "title": "3", "blocks": [
+                {"type": "group", "title": "4", "blocks": [text_block()]}
+            ]}
+        ]}
+    ]}]);
+    let long_label = |n: usize| json!([{"type": "toggle", "id": "t", "label": "x".repeat(n)}]);
+    assert_blocks_invalid(vec![
+        (many(301, &|_| text_block()), "blocks"),
+        (many(101, &|i| toggle(&format!("t{i}"))), "blocks"),
+        (
+            {
+                let mut list = many(100, &|i| toggle(&format!("t{i}")));
+                list.as_array_mut()
+                    .unwrap()
+                    .push(json!({"type": "group", "title": "G", "blocks": [toggle("inner")]}));
+                list
+            },
+            "blocks",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep"],
+                    "rows": [{"id": "x", "cells": [2e15]}]}]),
+            "blocks[0].rows[0].cells[0]",
+        ),
+        (nested, "blocks[0].blocks[0].blocks[0].blocks[0]"),
+        (
+            json!([{"type": "choice", "id": "c", "label": "C",
+                    "options": many(51, &|i| json!({"id": format!("o{i}"), "name": "O"}))}]),
+            "blocks[0].options",
+        ),
+        (
+            json!([{"type": "table", "columns": ["A", "B"], "rows": [["a"]]}]),
+            "blocks[0].rows[0]",
+        ),
+        (
+            json!([{"type": "table", "columns": many(21, &|i| json!(i.to_string())), "rows": []}]),
+            "blocks[0].columns",
+        ),
+        (
+            json!([{"type": "table", "columns": ["A"], "rows": many(501, &|_| json!(["a"]))}]),
+            "blocks[0].rows",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep"],
+                    "rows": many(201, &|i| json!({"id": format!("r{i}"), "cells": ["a"]}))}]),
+            "blocks[0].rows",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"],
+                    "choices": many(9, &|i| json!(format!("c{i}"))),
+                    "rows": [{"id": "x", "cells": ["a"]}]}]),
+            "blocks[0].choices",
+        ),
+        (long_label(201), "blocks[0].label"),
+        (long_label(0), "blocks[0].label"),
+        (
+            json!([{"type": "number", "id": "n", "label": "N", "max": 2e15}]),
+            "blocks[0].max",
+        ),
+        (
+            json!([{"type": "table", "columns": ["A"], "rows": [[-2e15]]}]),
+            "blocks[0].rows[0][0]",
+        ),
+        (
+            json!([{"type": "number", "id": "n", "label": "N", "unit": "u".repeat(25)}]),
+            "blocks[0].unit",
+        ),
+        (
+            json!([{"type": "field", "id": "f", "label": "F", "maxLength": 4_001}]),
+            "blocks[0].maxLength",
+        ),
+        (
+            json!([{"type": "field", "id": "f", "label": "F", "maxLength": 0}]),
+            "blocks[0].maxLength",
+        ),
+    ]);
+
+    // At the limits, a page publishes; labels count code points, not bytes.
+    let home = Home::new();
+    let emoji = "\u{1F600}".repeat(200);
+    publish_blocks(
+        &home,
+        json!([{"type": "toggle", "id": "t", "label": emoji}]),
+    )
+    .unwrap();
+    let mut list = many(200, &|_| text_block());
+    for i in 0..100 {
+        list.as_array_mut().unwrap().push(toggle(&format!("t{i}")));
+    }
+    publish_blocks(&home, list).unwrap();
+    publish_blocks(
+        &home,
+        json!([{"type": "group", "title": "1", "blocks": [
+            {"type": "group", "title": "2", "blocks": [
+                {"type": "group", "title": "3", "blocks": [toggle("deep")]}
+            ]}
+        ]}]),
+    )
+    .unwrap();
+    publish_blocks(
+        &home,
+        json!([{"type": "number", "id": "n", "label": "N", "min": -1e15, "max": 1e15}]),
+    )
+    .unwrap();
+}
+
+#[test]
+fn rejects_unanswerable_block_inputs() {
+    let number = |extra: Value| {
+        let mut n = json!({"type": "number", "id": "n", "label": "N"});
+        n.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!([n])
+    };
+    assert_blocks_invalid(vec![
+        (number(json!({"min": 5, "max": 1})), "blocks[0].max"),
+        (
+            json!([{"type": "multi", "id": "m", "label": "M", "min": 3, "options": opts(&["a", "b"])}]),
+            "blocks[0].min",
+        ),
+        (
+            json!([{"type": "multi", "id": "m", "label": "M", "min": 0, "options": opts(&["a", "b"])}]),
+            "blocks[0].min",
+        ),
+        (
+            json!([{"type": "multi", "id": "m", "label": "M", "max": 3, "options": opts(&["a", "b"])}]),
+            "blocks[0].max",
+        ),
+        (
+            json!([{"type": "multi", "id": "m", "label": "M", "min": 2, "max": 1, "options": opts(&["a", "b"])}]),
+            "blocks[0].min",
+        ),
+        (
+            json!([{"type": "choice", "id": "c", "label": "C", "options": []}]),
+            "blocks[0].options",
+        ),
+        (
+            number(json!({"min": 0, "step": 1, "default": 2.5})),
+            "blocks[0].default",
+        ),
+        (
+            number(json!({"min": 0, "max": 3, "default": 4})),
+            "blocks[0].default",
+        ),
+        (number(json!({"step": 0})), "blocks[0].step"),
+        (number(json!({"step": -1})), "blocks[0].step"),
+        (
+            number(json!({"control": "slider", "min": 0})),
+            "blocks[0].max",
+        ),
+        (
+            number(json!({"control": "slider", "max": 9})),
+            "blocks[0].min",
+        ),
+        (number(json!({"control": "dial"})), "blocks[0].control"),
+        // Without `min`, steps count from 0: the highest step under `max`
+        // is -1.2e15, past the number limit, so no value can be given.
+        (number(json!({"max": -7e14, "step": 6e14})), "blocks[0].max"),
+        (
+            json!([{"type": "group", "title": "G", "folded": true, "blocks": [
+                {"type": "toggle", "id": "t", "label": "T", "default": true}
+            ]}]),
+            "blocks[0].blocks[0].default",
+        ),
+        (
+            json!([{"type": "group", "title": "G", "folded": true, "blocks": [
+                {"type": "group", "title": "Inner", "blocks": [
+                    {"type": "number", "id": "n", "label": "N", "default": 1}
+                ]}
+            ]}]),
+            "blocks[0].blocks[0].blocks[0].default",
+        ),
+        (
+            json!([{"type": "group", "title": "G", "folded": true, "blocks": [
+                {"type": "date", "id": "d", "label": "D", "default": "2026-12-08"}
+            ]}]),
+            "blocks[0].blocks[0].default",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep", ""],
+                    "rows": [{"id": "x", "cells": ["a"]}]}]),
+            "blocks[0].choices[1]",
+        ),
+        (
+            json!([{"type": "date", "id": "d", "label": "D", "min": "2026-02-31"}]),
+            "blocks[0].min",
+        ),
+        (
+            json!([{"type": "date", "id": "d", "label": "D", "default": "2026-13-01"}]),
+            "blocks[0].default",
+        ),
+        (
+            json!([{"type": "date", "id": "d", "label": "D", "min": "2026-12-10", "max": "2026-12-01"}]),
+            "blocks[0].max",
+        ),
+        (
+            json!([{"type": "date", "id": "d", "label": "D", "max": "2026-12-01", "default": "2026-12-02"}]),
+            "blocks[0].default",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep", "Keep"],
+                    "rows": [{"id": "x", "cells": ["a"]}]}]),
+            "blocks[0].choices[1]",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep"],
+                    "rows": [{"id": "x", "cells": ["a", "b"]}]}]),
+            "blocks[0].rows[0].cells",
+        ),
+    ]);
+    // Leap days are calendar dates; an open group's defaults are allowed.
+    let home = Home::new();
+    publish_blocks(
+        &home,
+        json!([
+            {"type": "date", "id": "d", "label": "D", "min": "2028-02-29", "default": "2028-02-29"},
+            {"type": "number", "id": "n", "label": "N", "max": -6e14, "step": 6e14},
+            {"type": "number", "id": "m", "label": "M", "max": -0.3, "step": 0.1},
+            {"type": "group", "title": "G", "blocks": [
+                {"type": "toggle", "id": "t", "label": "T", "default": true}
+            ]},
+        ]),
+    )
+    .unwrap();
+}
+
+#[test]
+fn step_check_uses_float_tolerance() {
+    let home = Home::new();
+    publish_blocks(
+        &home,
+        json!([
+            {"type": "number", "id": "a", "label": "A", "min": 0.1, "step": 0.1, "default": 0.3},
+            {"type": "number", "id": "b", "label": "B", "min": 0, "max": 10.0, "default": 10},
+            {"type": "number", "id": "c", "label": "C", "step": 0.25, "default": -0.75},
+        ]),
+    )
+    .unwrap();
+}
+
+#[test]
+fn rejects_show_if_on_later_or_unknown_input() {
+    let later = json!([
+        {"type": "text", "body": "x", "showIf": {"input": "t", "answered": true}},
+        toggle("t"),
+    ]);
+    let itself = json!([
+        {"type": "toggle", "id": "t", "label": "T", "showIf": {"input": "t", "answered": true}},
+    ]);
+    let unknown = json!([
+        toggle("t"),
+        {"type": "text", "body": "x", "showIf": {"input": "nope", "answered": true}},
+    ]);
+    let content = json!([
+        {"type": "text", "id": "words", "body": "x"},
+        {"type": "text", "body": "x", "showIf": {"input": "words", "answered": true}},
+    ]);
+    let inside_own_group = json!([
+        {"type": "group", "title": "G", "showIf": {"input": "t", "equals": true},
+         "blocks": [toggle("t")]},
+    ]);
+    assert_blocks_invalid(vec![
+        (later, "blocks[0].showIf.input"),
+        (itself, "blocks[0].showIf.input"),
+        (unknown, "blocks[1].showIf.input"),
+        (content, "blocks[1].showIf.input"),
+        (inside_own_group, "blocks[0].showIf.input"),
+    ]);
+    // An input inside an earlier group counts.
+    let home = Home::new();
+    publish_blocks(
+        &home,
+        json!([
+            {"type": "group", "title": "G", "blocks": [toggle("t")]},
+            {"type": "text", "body": "x", "showIf": {"input": "t", "equals": true}},
+        ]),
+    )
+    .unwrap();
+}
+
+#[test]
+fn rejects_show_if_form_that_does_not_fit_input() {
+    let page = |cond: Value| {
+        json!([
+            {"type": "choice", "id": "c", "label": "C", "options": opts(&["a", "b"])},
+            {"type": "multi", "id": "m", "label": "M", "options": opts(&["x", "y"])},
+            {"type": "number", "id": "n", "label": "N"},
+            {"type": "date", "id": "d", "label": "D"},
+            toggle("t"),
+            {"type": "field", "id": "f", "label": "F"},
+            {"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep"],
+             "rows": [{"id": "x", "cells": ["a"]}]},
+            {"type": "text", "body": "x", "showIf": cond},
+        ])
+    };
+    let at = |field: &'static str| -> &'static str {
+        match field {
+            "" => "blocks[7].showIf",
+            "equals" => "blocks[7].showIf.equals",
+            "in" => "blocks[7].showIf.in",
+            "in0" => "blocks[7].showIf.in[0]",
+            "in1" => "blocks[7].showIf.in[1]",
+            "includes" => "blocks[7].showIf.includes",
+            "answered" => "blocks[7].showIf.answered",
+            "input" => "blocks[7].showIf.input",
+            other => panic!("{other}"),
+        }
+    };
+    assert_blocks_invalid(vec![
+        (page(json!({"input": "m", "equals": "x"})), at("equals")),
+        (page(json!({"input": "c", "includes": "a"})), at("includes")),
+        (page(json!({"input": "c", "equals": "z"})), at("equals")),
+        (page(json!({"input": "c", "in": ["a", "z"]})), at("in1")),
+        (page(json!({"input": "n", "in": ["3"]})), at("in0")),
+        (page(json!({"input": "n", "equals": 2e15})), at("equals")),
+        (
+            page(json!({"input": "d", "equals": "2026-02-31"})),
+            at("equals"),
+        ),
+        (page(json!({"input": "t", "equals": "true"})), at("equals")),
+        (page(json!({"input": "f", "equals": "x"})), at("equals")),
+        (page(json!({"input": "r", "in": ["Keep"]})), at("in")),
+        (page(json!({"input": "c", "in": []})), at("in")),
+        (page(json!({"input": "m", "includes": "z"})), at("includes")),
+        (
+            page(json!({"input": "t", "answered": "yes"})),
+            at("answered"),
+        ),
+        (
+            page(json!({"input": "t", "equals": {"a": 1}})),
+            at("equals"),
+        ),
+        // A present `null` is a test, and a broken one: never read as absent.
+        (page(json!({"input": "t", "equals": null})), at("equals")),
+        (
+            page(json!({"input": "t", "equals": null, "answered": true})),
+            at("equals"),
+        ),
+        (
+            page(json!({"input": "c", "in": null, "answered": true})),
+            at("in"),
+        ),
+        (
+            page(json!({"input": "m", "includes": null, "answered": true})),
+            at("includes"),
+        ),
+        (
+            page(json!({"input": "t", "equals": true, "answered": null})),
+            at("answered"),
+        ),
+        (page(json!({"input": "t"})), at("")),
+        (
+            page(json!({"input": "t", "equals": true, "answered": true})),
+            at(""),
+        ),
+        (
+            page(json!({"input": "t", "matches": true})),
+            "blocks[7].showIf.matches",
+        ),
+        (page(json!({"equals": true})), at("input")),
+    ]);
+    // Every form on every input it fits.
+    let home = Home::new();
+    for cond in [
+        json!({"input": "c", "equals": "a"}),
+        json!({"input": "c", "in": ["a", "b"]}),
+        json!({"input": "c", "answered": false}),
+        json!({"input": "m", "includes": "y"}),
+        json!({"input": "m", "answered": true}),
+        json!({"input": "n", "equals": 3}),
+        json!({"input": "n", "in": [1, 2.5]}),
+        json!({"input": "d", "equals": "2026-12-06"}),
+        json!({"input": "d", "in": ["2026-12-06"]}),
+        json!({"input": "t", "equals": false}),
+        json!({"input": "t", "in": [true]}),
+        json!({"input": "f", "answered": true}),
+        json!({"input": "r", "answered": true}),
+    ] {
+        publish_blocks(&home, page(cond.clone())).unwrap_or_else(|e| panic!("{cond}: {e}"));
+    }
+}
+
+#[test]
+fn block_page_takes_question_state_and_republish_clears_it() {
+    let home = Home::new();
+    let data = blocks(json!([toggle("t")]));
+    home.store
+        .publish(input("b", PageType::Blocks, data.clone(), None))
+        .unwrap();
+    let result = json!({"heading": "Done", "text": "Applied.", "rows": []});
+    home.store
+        .patch_state(
+            &id("b"),
+            json!({"status": "Applied", "result": result, "closed": true, "updated": "2026-12-06T10:00:00Z"}),
+            None,
+        )
+        .unwrap();
+    assert!(home.store.pages().unwrap()[0].closed);
+    assert_invalid(
+        home.store.patch_state(
+            &id("b"),
+            json!({"steps": {"a": {"name": "A", "state": "pass"}}}),
+            None,
+        ),
+        "steps",
+    );
+
+    let published = home
+        .store
+        .publish(input("b", PageType::Blocks, data, None))
+        .unwrap();
+    assert_eq!(published.version, 2);
+    let page = home.store.page(&id("b")).unwrap();
+    assert_eq!(page.state, json!({"updated": "2026-12-06T10:00:00Z"}));
+    assert!(!home.store.pages().unwrap()[0].closed);
+}
+
+#[test]
+fn publishes_markdown_report_with_chart_blocks() {
+    let home = Home::new();
+    let line = json!({
+        "id": "loss", "type": "line", "title": "Training Loss",
+        "x": {"label": "Step"},
+        "y": {"label": "Loss", "unit": "nats", "scale": "log", "min": 0.1, "max": 10},
+        "series": [
+            {"name": "train", "x": [0, 100, 200], "y": [2.31, 1.42, 1.10]},
+            {"name": "validation", "x": [0, 100, 200], "y": [2.35, 1.61, null]}
+        ]
+    });
+    let bar = json!({
+        "id": "suites", "type": "bar", "title": "Test Time",
+        "x": {"label": "Suite", "unit": "s"},
+        "series": [
+            {"name": "before", "x": ["unit", "e2e"], "y": [12, 140]},
+            {"name": "after", "x": ["unit", "e2e"], "y": [11, null]}
+        ]
+    });
+    let scatter = json!({"id": "spread", "type": "scatter", "title": "Spread"});
+    // Multi-line JSON inside a list item and inside a blockquote: the
+    // block's text arrives as several events, all of them kept.
+    let listed = json!({"id": "listed", "type": "line", "title": "Listed",
+                        "series": [{"name": "a", "x": [1, 2], "y": [3, 4]}]});
+    let quoted = json!({"id": "quoted", "type": "bar", "title": "Quoted",
+                        "series": [{"name": "a", "x": ["p", "q"], "y": [1, 2]}]});
+    let prefixed = |spec: &Value, first: &str, rest: &str| {
+        let fenced = format!(
+            "```chart\n{}\n```",
+            serde_json::to_string_pretty(spec).unwrap()
+        );
+        fenced
+            .lines()
+            .enumerate()
+            .map(|(n, line)| format!("{}{line}\n", if n == 0 { first } else { rest }))
+            .collect::<String>()
+    };
+    let in_list = prefixed(&listed, "- ", "  ");
+    let in_quote = prefixed(&quoted, "> ", "> ");
+    // A tilde fence and words after `chart` in the info string count too.
+    let body = format!(
+        "# Run\n\n```chart\n{line}\n```\n\n~~~chart extra words\n{bar}\n~~~\n\n```chart\n{scatter}\n```\n\n{in_list}\n{in_quote}"
+    );
+    home.store
+        .publish(markdown_report("r", &body, None))
+        .unwrap();
+    let page = home.store.page(&id("r")).unwrap();
+    assert_eq!(page.data, json!({"format": "markdown", "body": body}));
+
+    let found = shapes::chart_blocks(&body);
+    assert_eq!(
+        found.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+        vec![0, 1, 2, 3, 4]
+    );
+    assert_eq!(serde_json::from_str::<Value>(&found[1].1).unwrap(), bar);
+    assert_eq!(serde_json::from_str::<Value>(&found[3].1).unwrap(), listed);
+    assert_eq!(serde_json::from_str::<Value>(&found[4].1).unwrap(), quoted);
+}
+
+#[test]
+fn rejects_chart_block_naming_its_path() {
+    let home = Home::new();
+    let bad = json!({"id": "two", "type": "line", "title": "Two",
+                     "series": [{"name": "a", "y": "1,2"}]});
+    let body = chart_body(&[line_chart("one"), bad]);
+    assert_invalid(
+        home.store.publish(markdown_report("r", &body, None)),
+        "body.charts[1].series[0].y",
+    );
+    home.assert_empty();
+}
+
+#[test]
+fn rejects_chart_block_that_is_not_json() {
+    for text in ["not json", "[1, 2]", "\"loss\"", "{\"id\": \"a\""] {
+        let home = Home::new();
+        let body = format!("# Run\n\n```chart\n{text}\n```\n");
+        assert_invalid(
+            home.store.publish(markdown_report("r", &body, None)),
+            "body.charts[0]",
+        );
+        home.assert_empty();
+    }
+    // Deep text is refused by the depth scan before it is parsed, still
+    // naming the block. The nesting sits inside an otherwise valid spec and
+    // under serde_json's own limit, so without the scan the error would name
+    // `body.charts[0].series[0].y[0]` instead.
+    let home = Home::new();
+    let deep = format!(
+        r#"{{"id": "a", "type": "line", "title": "T", "series": [{{"name": "s", "y": {}1{}}}]}}"#,
+        "[".repeat(40),
+        "]".repeat(40)
+    );
+    let body = format!("```chart\n{deep}\n```\n");
+    assert_invalid(
+        home.store.publish(markdown_report("r", &body, None)),
+        "body.charts[0]",
+    );
+    home.assert_empty();
+}
+
+#[test]
+fn html_report_chart_markup_is_not_checked() {
+    let home = Home::new();
+    home.store
+        .publish(input(
+            "h",
+            PageType::Report,
+            json!({"format": "html", "body": "<pre><code class=\"language-chart\">not json</code></pre>\n\n```chart\nnot json\n```\n"}),
+            None,
+        ))
+        .unwrap();
+    // Other fenced blocks, a tab after `chart`, an indented block and a
+    // `chart-like` word are all left alone.
+    let body = "```json\nnot json\n```\n\n```chart\tx\nnot json\n```\n\n    not json\n\n```charts\nnot json\n```\n";
+    home.store
+        .publish(markdown_report("m", body, None))
+        .unwrap();
+    assert!(shapes::chart_blocks(body).is_empty());
+}
+
+#[test]
+fn chart_numbers_parse_like_the_browser() {
+    // Long decimals round to the nearest double, as the browser's
+    // `JSON.parse` does: the second x is the same double as
+    // 0.5438068417439497, one below the first, so the line runs backwards.
+    let home = Home::new();
+    let line = "```chart\n{\"id\": \"c\", \"type\": \"line\", \"title\": \"L\", \"series\": [{\"name\": \"a\", \"x\": [0.5438068417439498, 0.5438068417439496957385246], \"y\": [1, 2]}]}\n```\n";
+    assert_invalid(
+        home.store.publish(markdown_report("r", line, None)),
+        "body.charts[0].series[0].x[1]",
+    );
+    // The same two spellings as axis bounds are equal, so min isn't below max.
+    let axis = "```chart\n{\"id\": \"c\", \"type\": \"line\", \"title\": \"L\", \"x\": {\"min\": 0.5438068417439497, \"max\": 0.5438068417439496957385246}, \"series\": [{\"name\": \"a\", \"y\": [1, 2]}]}\n```\n";
+    assert_invalid(
+        home.store.publish(markdown_report("s", axis, None)),
+        "body.charts[0].x.min",
+    );
+    home.assert_empty();
+}
+
+#[test]
+fn rejects_bad_chart_spec_fields() {
+    // Two blocks sharing an id: the second is named.
+    let home = Home::new();
+    let body = chart_body(&[line_chart("loss"), line_chart("loss")]);
+    assert_invalid(
+        home.store.publish(markdown_report("r", &body, None)),
+        "body.charts[1].id",
+    );
+    home.assert_empty();
+
+    let with = |patch: Value| {
+        let mut spec = line_chart("loss");
+        shapes::merge_patch(&mut spec, &patch);
+        spec
+    };
+    let long = |n: usize| "a".repeat(n);
+    let cases = [
+        (with(json!({"id": "Loss"})), "body.charts[0].id"),
+        (with(json!({"id": ""})), "body.charts[0].id"),
+        (with(json!({"id": "loss_1"})), "body.charts[0].id"),
+        (with(json!({"id": long(65)})), "body.charts[0].id"),
+        (with(json!({"id": null})), "body.charts[0].id"),
+        (with(json!({"type": "pie"})), "body.charts[0].type"),
+        (with(json!({"title": ""})), "body.charts[0].title"),
+        (with(json!({"title": long(201)})), "body.charts[0].title"),
+        (with(json!({"title": null})), "body.charts[0].title"),
+        (
+            with(json!({"y": {"min": 5, "max": 1}})),
+            "body.charts[0].y.min",
+        ),
+        (
+            with(json!({"y": {"min": 1, "max": 1}})),
+            "body.charts[0].y.min",
+        ),
+        (
+            with(json!({"x": {"label": long(81)}})),
+            "body.charts[0].x.label",
+        ),
+        (
+            with(json!({"y": {"unit": long(25)}})),
+            "body.charts[0].y.unit",
+        ),
+        (
+            with(json!({"y": {"scale": "squared"}})),
+            "body.charts[0].y.scale",
+        ),
+        (
+            with(json!({"y": {"colour": "red"}})),
+            "body.charts[0].y.colour",
+        ),
+        (
+            json!({"id": "b", "type": "bar", "title": "B", "x": {"scale": "linear"}}),
+            "body.charts[0].x.scale",
+        ),
+        (
+            json!({"id": "b", "type": "bar", "title": "B", "x": {"min": 0}}),
+            "body.charts[0].x.min",
+        ),
+        (with(json!({"colour": "red"})), "body.charts[0].colour"),
+        (
+            with(json!({"series": [{"name": "a", "y": [1], "colour": "red"}]})),
+            "body.charts[0].series[0].colour",
+        ),
+    ];
+    for (spec, want) in cases {
+        assert_chart_invalid(spec, want);
+    }
+
+    // At the limits, every field passes.
+    let home = Home::new();
+    let edge = json!({"id": long(64), "type": "line", "title": long(200),
+                      "x": {"label": long(80), "unit": long(24), "min": -1, "max": 1},
+                      "y": {"scale": "linear"}});
+    home.store
+        .publish(markdown_report("r", &chart_body(&[edge]), None))
+        .unwrap();
+}
+
+#[test]
+fn rejects_chart_series_breaking_type_rules() {
+    let series = |name: &str, x: Value, y: Value| json!({"name": name, "x": x, "y": y});
+    let chart = |kind: &str, list: Vec<Value>| json!({"id": "c", "type": kind, "title": "C", "series": list});
+    let four: Vec<Value> = (0..4)
+        .map(|i| series(&format!("s{i}"), json!([1]), json!([1])))
+        .collect();
+    let nine: Vec<Value> = (0..9)
+        .map(|i| series(&format!("s{i}"), json!([1]), json!([1])))
+        .collect();
+    let categories: Vec<String> = (0..101).map(|i| format!("c{i}")).collect();
+    let cases = [
+        // Too many series for the type.
+        (chart("scatter", four.clone()), "body.charts[0].series"),
+        (chart("line", nine), "body.charts[0].series"),
+        // A line's x going down.
+        (
+            chart(
+                "line",
+                vec![series("a", json!([0, 2, 1]), json!([1, 2, 3]))],
+            ),
+            "body.charts[0].series[0].x[2]",
+        ),
+        // Bar series of different lengths, or different x.
+        (
+            chart(
+                "bar",
+                vec![
+                    json!({"name": "a", "y": [1, 2]}),
+                    json!({"name": "b", "y": [1, 2, 3]}),
+                ],
+            ),
+            "body.charts[0].series[1].y",
+        ),
+        (
+            chart(
+                "bar",
+                vec![
+                    series("a", json!(["p", "q"]), json!([1, 2])),
+                    series("b", json!(["p", "r"]), json!([1, 2])),
+                ],
+            ),
+            "body.charts[0].series[1].x",
+        ),
+        // x shorter than y.
+        (
+            chart("line", vec![series("a", json!([0, 1]), json!([1, 2, 3]))]),
+            "body.charts[0].series[0].x",
+        ),
+        // x of the wrong kind for the type, or mixed.
+        (
+            chart("line", vec![series("a", json!(["p", "q"]), json!([1, 2]))]),
+            "body.charts[0].series[0].x",
+        ),
+        (
+            chart("bar", vec![series("a", json!([1, 2]), json!([1, 2]))]),
+            "body.charts[0].series[0].x",
+        ),
+        (
+            chart("bar", vec![series("a", json!([1]), json!([1]))]),
+            "body.charts[0].series[0].x",
+        ),
+        (
+            chart("scatter", vec![series("a", json!([1, "q"]), json!([1, 2]))]),
+            "body.charts[0].series[0].x",
+        ),
+        // Categories and names: 1–80 characters; names unique.
+        (
+            chart("bar", vec![series("a", json!(["p", ""]), json!([1, 2]))]),
+            "body.charts[0].series[0].x[1]",
+        ),
+        (
+            chart("line", vec![series("", json!([1]), json!([1]))]),
+            "body.charts[0].series[0].name",
+        ),
+        (
+            chart(
+                "line",
+                vec![
+                    series("a", json!([1]), json!([1])),
+                    series("a", json!([1]), json!([1])),
+                ],
+            ),
+            "body.charts[0].series[1].name",
+        ),
+        // y holds numbers or null only.
+        (
+            chart("line", vec![json!({"name": "a", "y": [1, "2"]})]),
+            "body.charts[0].series[0].y[1]",
+        ),
+        (
+            chart("line", vec![json!({"name": "a"})]),
+            "body.charts[0].series[0].y",
+        ),
+        // One bar series leaving `x` out and another listing it, even as
+        // the positions "1", "2", is a different `x`.
+        (
+            chart(
+                "bar",
+                vec![
+                    json!({"name": "a", "y": [1, 2]}),
+                    series("b", json!(["1", "2"]), json!([1, 2])),
+                ],
+            ),
+            "body.charts[0].series[1].x",
+        ),
+        // More than 100 bar categories.
+        (
+            chart(
+                "bar",
+                vec![series("a", json!(categories), json!(vec![1; 101]))],
+            ),
+            "body.charts[0].series[0].y",
+        ),
+        // More than 50,000 points.
+        (
+            chart("line", vec![json!({"name": "a", "y": vec![1; 50_001]})]),
+            "body.charts[0].series[0].y",
+        ),
+    ];
+    for (spec, want) in cases {
+        assert_chart_invalid(spec, want);
+    }
+
+    // The same shapes inside the limits pass: 3 scatter series, a flat
+    // line x, 100 bar categories, gaps and 50,000 points.
+    let home = Home::new();
+    let ok = [
+        chart("scatter", four[..3].to_vec()),
+        json!({"id": "l", "type": "line", "title": "L", "series": [
+            series("a", json!([0, 1, 1, 2]), json!([1, null, 2, 3])),
+            json!({"name": "b", "y": vec![1; 50_000]})
+        ]}),
+        json!({"id": "b", "type": "bar", "title": "B", "series": [
+            series("a", json!(categories[..100]), json!(vec![1; 100])),
+            series("b", json!(categories[..100]), json!(vec![2; 100]))
+        ]}),
+    ];
+    home.store
+        .publish(markdown_report("r", &chart_body(&ok), None))
+        .unwrap();
+}
+
+#[test]
+fn report_chart_state_patches_and_replaces_series() {
+    let home = Home::new();
+    let spec = json!({"id": "loss", "type": "line", "title": "Loss"});
+    home.store
+        .publish(markdown_report("r", &chart_body(&[spec]), None))
+        .unwrap();
+    let first = json!([{"name": "train", "x": [0, 1], "y": [2.3, 1.4]}]);
+    let second = json!([
+        {"name": "train", "x": [0, 1, 2], "y": [2.3, 1.4, null]},
+        {"name": "tags", "x": ["a", "b"], "y": [1, 2]}
+    ]);
+    let revision = home
+        .store
+        .patch_state(
+            &id("r"),
+            json!({"charts": {"loss": {"series": first}}}),
+            None,
+        )
+        .unwrap();
+    assert_eq!(revision, 2);
+    let revision = home
+        .store
+        .patch_state(
+            &id("r"),
+            json!({"charts": {"loss": {"series": second}}}),
+            Some(2),
+        )
+        .unwrap();
+    assert_eq!(revision, 3);
+    let page = home.store.page(&id("r")).unwrap();
+    assert_eq!(page.state, json!({"charts": {"loss": {"series": second}}}));
+    assert_eq!(page.revision, 3);
+    match shapes::parse_state(PageType::Report, &page.state).unwrap() {
+        shapes::PageState::Report(s) => assert_eq!(s.charts["loss"].series.len(), 2),
+        other => panic!("expected report state, got {other:?}"),
+    }
+    // `null` removes a chart's state.
+    home.store
+        .patch_state(&id("r"), json!({"charts": {"loss": null}}), None)
+        .unwrap();
+    assert_eq!(
+        home.store.page(&id("r")).unwrap().state,
+        json!({"charts": {}})
+    );
+}
+
+#[test]
+fn rejects_bad_chart_state_naming_its_path() {
+    let home = Home::new();
+    let state =
+        json!({"charts": {"loss": {"series": [{"name": "train", "x": [0, 1], "y": [2, 1]}]}}});
+    home.store
+        .publish(markdown_report(
+            "r",
+            &chart_body(&[line_chart("loss")]),
+            Some(state.clone()),
+        ))
+        .unwrap();
+    let series = |s: Value| json!({"charts": {"loss": {"series": [s]}}});
+    let nine: Vec<Value> = (0..9)
+        .map(|i| json!({"name": format!("s{i}"), "y": [1]}))
+        .collect();
+    let cases = [
+        (
+            series(json!({"name": "train", "x": [0], "y": [2, 1]})),
+            r#"charts["loss"].series[0].x"#,
+        ),
+        (
+            series(json!({"name": "train", "y": "2,1"})),
+            r#"charts["loss"].series[0].y"#,
+        ),
+        (
+            json!({"charts": {"Loss": {"series": []}}}),
+            r#"charts["Loss"]"#,
+        ),
+        (json!({"charts": {"": {"series": []}}}), r#"charts[""]"#),
+        (
+            series(json!({"name": "train", "x": [0, "b"], "y": [2, 1]})),
+            r#"charts["loss"].series[0].x"#,
+        ),
+        (
+            series(json!({"name": "train", "x": ["a", ""], "y": [2, 1]})),
+            r#"charts["loss"].series[0].x[1]"#,
+        ),
+        (
+            series(json!({"name": "", "y": [2, 1]})),
+            r#"charts["loss"].series[0].name"#,
+        ),
+        (
+            json!({"charts": {"loss": {"series": [{"name": "a", "y": []}, {"name": "a", "y": []}]}}}),
+            r#"charts["loss"].series[1].name"#,
+        ),
+        (
+            json!({"charts": {"loss": {"series": nine}}}),
+            r#"charts["loss"].series"#,
+        ),
+        (
+            json!({"charts": {"loss": {"series": [], "type": "bar"}}}),
+            r#"charts["loss"].type"#,
+        ),
+        (
+            json!({"charts": {"loss": {"series": null}}}),
+            r#"charts["loss"].series"#,
+        ),
+        (json!({"charts": ["loss"]}), "charts"),
+    ];
+    for (patch, want) in cases {
+        assert_invalid(home.store.patch_state(&id("r"), patch, None), want);
+    }
+    let page = home.store.page(&id("r")).unwrap();
+    assert_eq!(page.state, state);
+    assert_eq!(page.revision, 1);
+
+    // A bad seed is refused at publish too, and nothing is written.
+    let fresh = Home::new();
+    assert_invalid(
+        fresh.store.publish(markdown_report(
+            "r",
+            "# Hi",
+            Some(json!({"charts": {"Loss": {"series": []}}})),
+        )),
+        r#"charts["Loss"]"#,
+    );
+    fresh.assert_empty();
+}
+
+#[test]
+fn republish_report_keeps_chart_state() {
+    let home = Home::new();
+    let charts = json!({"loss": {"series": [{"name": "train", "y": [2, 1]}]}});
+    let body = chart_body(&[line_chart("loss")]);
+    home.store
+        .publish(markdown_report(
+            "r",
+            &body,
+            Some(json!({"status": "Read", "closed": true, "charts": charts})),
+        ))
+        .unwrap();
+    home.store
+        .publish(markdown_report("r", &body, None))
+        .unwrap();
+    let page = home.store.page(&id("r")).unwrap();
+    assert_eq!(page.version, 2);
+    assert_eq!(page.state, json!({"charts": charts}));
+    assert!(!home.store.pages().unwrap()[0].closed);
 }

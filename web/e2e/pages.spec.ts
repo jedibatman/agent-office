@@ -1,5 +1,15 @@
 import { type Page, expect, test } from '@playwright/test'
-import { type Service, fixture, pair, patchState, publish, publishFixture, startService, stopService } from './harness'
+import {
+  type Service,
+  fixture,
+  pair,
+  patchState,
+  publish,
+  publishFixture,
+  startService,
+  stopService,
+  watchForScript,
+} from './harness'
 
 let svc: Service
 
@@ -10,28 +20,6 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   await stopService(svc)
 })
-
-/** Records dialogs, console errors, page errors and CSP violations from now on. */
-async function watchForScript(page: Page): Promise<() => Promise<string[]>> {
-  await page.addInitScript(() => {
-    const seen: string[] = []
-    ;(window as unknown as { __aoViolations: string[] }).__aoViolations = seen
-    document.addEventListener('securitypolicyviolation', (e) => seen.push(`${e.violatedDirective} ${e.blockedURI}`))
-  })
-  const problems: string[] = []
-  page.on('dialog', (d) => {
-    problems.push(`dialog: ${d.message()}`)
-    void d.dismiss()
-  })
-  page.on('console', (m) => {
-    if (m.type() === 'error') problems.push(`console: ${m.text()}`)
-  })
-  page.on('pageerror', (e) => problems.push(`pageerror: ${e.message}`))
-  return async () => {
-    const violations = await page.evaluate(() => (window as unknown as { __aoViolations: string[] }).__aoViolations)
-    return [...problems, ...violations.map((v) => `csp: ${v}`)]
-  }
-}
 
 const main = (page: Page) => page.locator('main')
 
@@ -45,7 +33,7 @@ const heading = (page: Page, name: string) => main(page).getByRole('heading', { 
 test('each_page_type_renders_from_fixture', async ({ page }) => {
   // The work fixture's rows are dated 11/29–12/2/2026; fix the clock so Stale and Done hold.
   await page.clock.setFixedTime(new Date('2026-12-03T12:00:00Z'))
-  for (const name of ['options', 'decisions', 'plan', 'draft', 'checks']) {
+  for (const name of ['options', 'decisions', 'plan', 'draft', 'checks', 'blocks']) {
     await publishFixture(svc, `fx-${name}`, fixture(name))
   }
   // The work fixture plus rows for the Done rule and an unreadable time.
@@ -188,6 +176,21 @@ test('each_page_type_renders_from_fixture', async ({ page }) => {
   await expect(main(page).locator('.step-state')).toHaveText(['Pass', 'Pass', 'Running', 'Skipped'])
   await expect(main(page).getByText('Waived by the owner.')).toBeVisible()
   await expect(page.getByRole('button', { name: /^Submit/ })).toHaveCount(0)
+
+  // Blocks: text, the callout, the table and the inputs, the toggle at its default.
+  await page.goto(`${svc.origin}/pages/fx-blocks`)
+  await expect(page.getByRole('heading', { level: 1, name: 'Which Training Run Do We Keep?' })).toBeVisible()
+  await expect(main(page).getByRole('link', { name: 'Model refresh' })).toHaveAttribute('href', 'https://example.com/runs')
+  await expect(main(page).getByText('Answer by 12/20/2026')).toBeVisible()
+  await expect(main(page).locator('.blocks-page strong', { hasText: 'same' })).toBeVisible()
+  await expect(main(page).locator('.callout')).toContainText('Run B stopped early after a disk alert.')
+  await expect(main(page).locator('table.block-table caption')).toHaveText('Final numbers')
+  await expect(page.getByRole('radio', { name: 'Run A' })).toBeEnabled()
+  await expect(page.getByRole('radio', { name: 'Other' })).toBeEnabled()
+  await expect(page.getByRole('checkbox', { name: 'GPU' })).toBeEnabled()
+  await expect(page.getByRole('checkbox', { name: 'Train it further?' })).not.toBeChecked()
+  await expect(page.getByRole('textbox', { name: 'Note' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Send choices' })).toBeVisible()
 
   // Work: Waiting on You, In Progress and Done, with the Stale tag (staleHours 48).
   await page.goto(`${svc.origin}/pages/fx-work`)

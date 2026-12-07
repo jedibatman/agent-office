@@ -157,3 +157,279 @@ mark {
 ::highlight(ao-comment) {
   background-color: var(--ao-highlight);
 }
+
+/* A comment's range may run across a chart; only the report text around it is painted (D7). */
+[data-ao-chart]::highlight(ao-comment),
+[data-ao-chart] *::highlight(ao-comment) {
+  background-color: transparent;
+}
+
+/*
+ * Charts (add-report-charts D3). The chart component draws into the report's
+ * shadow root, so these rules live here: the app's stylesheet doesn't reach
+ * them. Marks, swatches and read-out swatches take their colour from a series
+ * class; text stays in text tokens. No rule here is set from markup: the
+ * markup a chart draws has no style attribute.
+ */
+/* A chart host: drawn by the UI, so comments never quote or select it (D7). */
+[data-ao-chart] {
+  display: block;
+  user-select: none;
+}
+
+.ao-chart {
+  position: relative;
+  margin: 0 0 0.75rem;
+}
+
+.ao-chart-title {
+  margin-bottom: var(--ao-spacing-xs);
+  font-weight: 600;
+  color: var(--ao-ink);
+}
+
+.ao-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ao-spacing-xs) var(--ao-spacing-md);
+  margin: 0 0 var(--ao-spacing-xs);
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ao-ink);
+}
+
+.ao-chart-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ao-spacing-xs);
+}
+
+.ao-chart-swatch {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--ao-chart-colour);
+}
+
+.ao-series-1 {
+  --ao-chart-colour: var(--ao-series-1);
+}
+
+.ao-series-2 {
+  --ao-chart-colour: var(--ao-series-2);
+}
+
+.ao-series-3 {
+  --ao-chart-colour: var(--ao-series-3);
+}
+
+.ao-series-4 {
+  --ao-chart-colour: var(--ao-series-4);
+}
+
+.ao-series-5 {
+  --ao-chart-colour: var(--ao-series-5);
+}
+
+.ao-series-6 {
+  --ao-chart-colour: var(--ao-series-6);
+}
+
+.ao-series-7 {
+  --ao-chart-colour: var(--ao-series-7);
+}
+
+.ao-series-8 {
+  --ao-chart-colour: var(--ao-series-8);
+}
+
+/* As wide as the column; narrower columns scale it down until it is redrawn. */
+.ao-chart-plot {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* `label-sm`'s size, without its weight or capitals. */
+.ao-chart-plot text {
+  font-family: inherit;
+  font-size: 12px;
+  fill: var(--ao-muted);
+}
+
+.ao-chart-plot .ao-chart-end-label {
+  fill: var(--ao-ink);
+}
+
+.ao-chart-grid {
+  stroke: var(--ao-line);
+}
+
+.ao-chart-axis,
+.ao-chart-guide {
+  stroke: var(--ao-control);
+}
+
+.ao-chart-line,
+.ao-chart-point {
+  stroke: var(--ao-chart-colour);
+}
+
+.ao-chart-point-ring {
+  stroke: var(--ao-surface);
+}
+
+.ao-chart-bar {
+  fill: var(--ao-chart-colour);
+}
+
+.ao-chart-hover-ring {
+  stroke: var(--ao-ink);
+}
+
+/* Waiting and "can't be drawn": a box the plot's height (CHART_HEIGHT), so data arriving moves nothing below. */
+.ao-chart-message {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 240px;
+  padding: var(--ao-spacing-lg);
+  border: 1px dashed var(--ao-line);
+  border-radius: var(--ao-rounded-md);
+  color: var(--ao-muted);
+  text-align: center;
+}
+
+/* Always present, empty when there is nothing to say. */
+.ao-chart-notes {
+  min-height: 16px;
+  margin: var(--ao-spacing-xs) 0 0;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ao-muted);
+}
+
+/*
+ * Placed by the chart through the CSSOM on a real pointer move, on the side
+ * of the pointer with more room: at most half the figure wide, so it stays
+ * inside it; long names end in an ellipsis.
+ */
+.ao-chart-readout {
+  position: absolute;
+  z-index: 1;
+  box-sizing: border-box;
+  max-width: calc(50% - 12px);
+  padding: var(--ao-spacing-xs) var(--ao-spacing-sm);
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-sm);
+  background: var(--ao-surface);
+  box-shadow: var(--ao-elevation-1);
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--ao-ink);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.ao-chart-readout[hidden] {
+  display: none;
+}
+
+.ao-chart-readout-heading,
+.ao-chart-readout-row {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-xs);
+}
+
+.ao-chart-readout-heading {
+  font-weight: 600;
+}
+
+.ao-chart-readout-text,
+.ao-chart-readout-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ao-chart-readout-value {
+  flex: none;
+  margin-left: auto;
+  padding-left: var(--ao-spacing-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Holds its height while the chart waits, so the button arriving moves nothing below. */
+.ao-chart-actions {
+  min-height: 2rem;
+  margin-top: var(--ao-spacing-xs);
+}
+
+/* A secondary button (DESIGN.md Buttons), with its own focus mark: the app's doesn't reach the shadow root. */
+.ao-chart-toggle {
+  box-sizing: border-box;
+  height: 2rem;
+  padding: 0 var(--ao-spacing-sm);
+  border: 1px solid var(--ao-control);
+  border-radius: var(--ao-rounded-md);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  font: inherit;
+  font-size: 13px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.ao-chart-toggle:hover {
+  background: var(--ao-stripe-hover);
+}
+
+/* No plot to tabulate: still focusable, so a redraw never drops focus, but it does nothing. */
+.ao-chart-toggle[aria-disabled='true'] {
+  color: var(--ao-muted);
+  background: var(--ao-surface);
+  cursor: default;
+}
+
+.ao-chart-toggle:focus-visible,
+.ao-chart-table-box:focus-visible {
+  outline: 2px solid var(--ao-primary);
+  outline-offset: 2px;
+}
+
+/* The table's values can be selected and copied; a comment still can't start or end there (D7). */
+.ao-chart-table-box {
+  user-select: text;
+  max-height: 20rem;
+  overflow: auto;
+  margin-top: var(--ao-spacing-xs);
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-sm);
+}
+
+.ao-chart-table-box[hidden] {
+  display: none;
+}
+
+.ao-chart-table {
+  display: table;
+  width: 100%;
+  margin: 0;
+}
+
+.ao-chart-table thead th {
+  position: sticky;
+  top: 0;
+}
+
+.ao-chart-table thead th + th,
+.ao-chart-table td {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

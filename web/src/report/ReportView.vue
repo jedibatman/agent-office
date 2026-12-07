@@ -127,7 +127,14 @@ watch([() => props.page.answers, () => props.page.version], paint)
 
 <template>
   <section class="report" aria-label="Report">
-    <ReportBody class="report-host" :html="page.report_html ?? ''" @filled="filled" />
+    <ReportBody
+      class="report-host"
+      :html="page.report_html ?? ''"
+      :charts="page.data.format === 'markdown'"
+      :state="page.state"
+      :interactive="true"
+      @filled="filled"
+    />
     <div v-if="selected || tooLong" class="comment-bar">
       <p v-if="tooLong" class="problem">Comments can quote at most {{ QUOTE_LIMIT }} characters.</p>
       <button v-else type="button" class="primary" @mousedown.prevent @click="startComment">Comment</button>

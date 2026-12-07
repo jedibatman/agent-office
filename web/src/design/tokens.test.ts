@@ -91,7 +91,11 @@ const TOKENS = [
   'bar-waiting',
   'mark',
   'scrim',
+  'caution',
 ] as const
+
+/** The eight categorical series colours (add-report-charts D8), in their fixed order. */
+const SERIES = Array.from({ length: 8 }, (_, i) => `series-${i + 1}`)
 
 const MODES = ['light', 'dark'] as const
 type Mode = (typeof MODES)[number]
@@ -100,16 +104,17 @@ type Palette = Record<string, string>
 /** The pairs design.md D3 lists, as [foreground, background, minimum ratio]. */
 const BACKGROUNDS = ['bg', 'surface', 'stripe', 'stripe-hover']
 const PAIRS: [string, string, number][] = [
-  ...['ink', 'muted', 'primary', 'danger'].flatMap((fg) => BACKGROUNDS.map((bg): [string, string, number] => [fg, bg, 4.5])),
+  ...['ink', 'muted', 'primary', 'danger', 'caution'].flatMap((fg) => BACKGROUNDS.map((bg): [string, string, number] => [fg, bg, 4.5])),
   ['on-primary', 'primary', 4.5],
   ['on-waiting', 'waiting', 4.5],
   ['on-danger', 'danger', 4.5],
   ['on-working', 'working', 4.5],
-  ...['ink', 'muted', 'primary', 'danger'].map((fg): [string, string, number] => [fg, 'highlight', 4.5]),
+  ...['ink', 'muted', 'primary', 'danger', 'caution'].map((fg): [string, string, number] => [fg, 'highlight', 4.5]),
   ['on-bar', 'bar', 4.5],
   ['bar-waiting', 'bar', 4.5],
   ...['control', 'working', 'waiting'].flatMap((fg) => BACKGROUNDS.map((bg): [string, string, number] => [fg, bg, 3])),
   ['mark', 'bar', 3],
+  ...SERIES.map((fg): [string, string, number] => [fg, 'surface', 3]),
 ]
 
 function frontMatter(): { version?: unknown; colors?: Record<string, unknown>; components?: Record<string, unknown> } {
@@ -185,7 +190,7 @@ describe('design tokens', () => {
 
   it('design_tokens_meet_contrast', () => {
     // Every pair in design.md D3. A new colour adds its pairs here and raises this count.
-    expect(PAIRS).toHaveLength(39)
+    expect(PAIRS).toHaveLength(52)
     const failures: string[] = []
     for (const mode of MODES) {
       const palette = designPalette(mode)
@@ -236,6 +241,60 @@ describe('design tokens', () => {
         rounded: '{rounded.lg}',
         padding: '12px',
         width: '19rem',
+      })
+    }
+  })
+
+  it('design_md_has_series_colours', () => {
+    const hex = /^#[0-9a-f]{6}$/i
+    // The validated palette (add-report-charts design D8), in its fixed order.
+    const expected: Record<string, string[]> = {
+      light: ['#257de0', '#d9581a', '#00967a', '#b98200', '#d6508c', '#008a17', '#6a4ce2', '#e03a3b'],
+      dark: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'],
+    }
+    for (const mode of MODES) {
+      const design = designPalette(mode)
+      const theme = themePalette(mode)
+      expect(SERIES.map((t) => normal(design[t]))).toEqual(expected[mode])
+      for (const token of SERIES) {
+        expect(design[token], `colors.${mode}.${token}`).toMatch(hex)
+        expect(normal(theme[token]), `--ao-${token} (${mode})`).toBe(normal(design[token]))
+      }
+      // Fixed order, never cycled: all eight differ.
+      expect(new Set(SERIES.map((t) => normal(design[t]))).size).toBe(8)
+    }
+  })
+
+  it('design_md_covers_block_controls', () => {
+    // add-block-pages D6, D10: the Components section names every block control and callout tone.
+    const text = readFileSync(DESIGN_MD, 'utf8')
+    const section = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    const names = ['`choice`', '`multi`', '`field`', '`number`', 'slider', '`date`', '`toggle`', '`rows`', 'folded `group`']
+    for (const name of [...names, '`info`', '`warning`', '`risk`']) expect(section, name).toContain(name)
+    for (const state of ['invalid', 'required']) expect(section.toLowerCase(), state).toContain(state)
+
+    // Each tone has its component in both modes; `warning` never takes the waiting amber.
+    const components = frontMatter().components ?? {}
+    for (const mode of MODES) {
+      const suffix = mode === 'light' ? '' : '-dark'
+      for (const tone of ['info', 'warning', 'risk']) expect(components[`callout-${tone}${suffix}`], `callout-${tone}${suffix}`).toBeDefined()
+      const ref = (components[`callout-warning${suffix}`] as { textColor?: string } | undefined)?.textColor ?? ''
+      const token = new RegExp(`^\\{colors\\.${mode}\\.([a-z0-9-]+)\\}$`).exec(ref)?.[1]
+      expect(token, `callout-warning${suffix} colour`).toBeDefined()
+      expect(token).not.toBe('waiting')
+      const palette = designPalette(mode)
+      expect(normal(palette[token ?? '']), `${mode} warning colour`).not.toBe(normal(palette.waiting))
+    }
+  })
+
+  it('design_md_has_chart_tokens', () => {
+    const components = frontMatter().components ?? {}
+    for (const mode of MODES) {
+      const name = mode === 'light' ? 'chart' : 'chart-dark'
+      expect(components[name], name).toEqual({
+        backgroundColor: `{colors.${mode}.surface}`,
+        textColor: `{colors.${mode}.muted}`,
+        typography: '{typography.label-sm}',
       })
     }
   })

@@ -17,6 +17,7 @@ import {
   socket,
   startService,
   stopService,
+  watchForScript,
 } from './harness'
 
 // Axe over the main screens, in light and in dark, and keyboard walks
@@ -367,6 +368,71 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
   }
 })
 
+test('a11y_report_charts_light_and_dark', async ({ page, browser }) => {
+  const block = (spec: unknown) => `\`\`\`chart\n${JSON.stringify(spec)}\n\`\`\``
+  const body = [
+    '## Charts',
+    '',
+    'A line, a bar and a scatter chart.',
+    '',
+    block({
+      id: 'loss',
+      type: 'line',
+      title: 'Training Loss',
+      x: { label: 'Step' },
+      y: { label: 'Loss', unit: 'nats' },
+      series: [
+        { name: 'train', x: [0, 10, 20], y: [2.5, 1.5, 1.25] },
+        { name: 'validation', x: [0, 10, 20], y: [2.75, 1.75, 1.5] },
+      ],
+    }),
+    '',
+    block({
+      id: 'runs',
+      type: 'bar',
+      title: 'Runs per Day',
+      x: { label: 'Day' },
+      series: [
+        { name: 'passed', x: ['Mon', 'Tue', 'Wed'], y: [3, 5, 2] },
+        { name: 'failed', x: ['Mon', 'Tue', 'Wed'], y: [1, 0, 2] },
+      ],
+    }),
+    '',
+    block({
+      id: 'dots',
+      type: 'scatter',
+      title: 'Size and Time',
+      x: { label: 'Size' },
+      y: { label: 'Time' },
+      series: [{ name: 'samples', x: [1, 5, 9], y: [10, 50, 90] }],
+    }),
+    '',
+    'After the charts.',
+  ].join('\n')
+  await publish(svc, 'charts', 'report', 'Chart Report', { format: 'markdown', body })
+  const figures = (p: Page) => p.locator('.report-host figure.ao-chart')
+
+  // First under the real CSP: drawing the charts and opening a table breaks nothing.
+  const problems = await watchForScript(page)
+  await pair(page, svc, '/pages/charts')
+  await expect(figures(page).locator('svg.ao-chart-plot')).toHaveCount(3)
+  await figures(page).first().getByRole('button', { name: 'Show Table' }).click()
+  await expect(figures(page).first().locator('table')).toBeVisible()
+  expect(await problems()).toEqual([])
+
+  // Then axe, in light and in dark, with one table open.
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
+    const tab = await context.newPage()
+    await pair(tab, svc, '/pages/charts')
+    await expect(figures(tab).locator('svg.ao-chart-plot')).toHaveCount(3)
+    await figures(tab).first().getByRole('button', { name: 'Show Table' }).click()
+    await expect(figures(tab).first().locator('table')).toBeVisible()
+    await check(tab, `a report with charts and a table open (${scheme})`)
+    await context.close()
+  }
+})
+
 /** 'ok' when the focused element shows a focus mark (`:focus-visible` with an outline drawn), else what it is. */
 function focusMark(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -528,4 +594,78 @@ test('card_grid_works_from_keyboard', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(`${svc.origin}/pages/first`)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('First Checks')
+})
+
+test('block_inputs_are_labelled_and_described', async ({ browser }) => {
+  await publish(svc, 'inputs', 'blocks', 'Every Input', {
+    blocks: [
+      { type: 'callout', tone: 'info', body: 'A note from the agent.' },
+      { type: 'callout', tone: 'warning', body: 'A warning from the agent.' },
+      { type: 'callout', tone: 'risk', body: 'A risk from the agent.' },
+      { type: 'table', columns: ['Run', 'Loss'], rows: [['a', 1.1]], caption: 'Runs' },
+      { type: 'choice', id: 'pick', label: 'Pick one', help: 'Choose a run.', options: [{ id: 'a', name: 'Alpha', recommended: true }, { id: 'b', name: 'Beta' }] },
+      { type: 'multi', id: 'tags', label: 'Tags', help: 'Two at most.', max: 2, options: [{ id: 'x', name: 'Ex' }, { id: 'y', name: 'Why' }, { id: 'z', name: 'Zed' }] },
+      { type: 'field', id: 'name', label: 'Name', help: 'Any name.' },
+      { type: 'field', id: 'story', label: 'Story', help: 'A few lines.', multiline: true, optional: true },
+      { type: 'number', id: 'count', label: 'Count', help: 'Up to ten.', max: 10, unit: 'items' },
+      { type: 'number', id: 'level', label: 'Level', help: 'Slide it.', control: 'slider', min: 0, max: 5, default: 2 },
+      { type: 'date', id: 'when', label: 'When', help: 'In December.', min: '2026-12-01' },
+      { type: 'toggle', id: 'ok', label: 'Go ahead?', help: 'Yes or no.' },
+      { type: 'toggle', id: 'later', label: 'Later?', help: 'Starts on.', default: true, optional: true },
+      { type: 'group', id: 'more', title: 'More', folded: true, blocks: [{ type: 'field', id: 'deep', label: 'Deep', help: 'Inside.' }] },
+      { type: 'rows', id: 'rows', label: 'Checkpoints', help: 'One pick per row.', columns: ['Step'], rows: [{ id: 'r1', cells: [1000] }], choices: ['Keep', 'Drop'], note: true },
+    ],
+  })
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
+    const page = await context.newPage()
+    await pair(page, svc, '/pages/inputs')
+    const at = (screen: string) => `${screen} (${scheme})`
+
+    // Each control is named by its label and described by its help; required ones say so.
+    const pick = page.getByRole('radiogroup', { name: 'Pick one' })
+    await expect(pick).toHaveAccessibleDescription('Choose a run.')
+    await expect(pick).toHaveAttribute('aria-required', 'true')
+    const tags = page.getByRole('group', { name: 'Tags' })
+    // A group can't be required, nor is any one checkbox: the description says so.
+    await expect(tags).toHaveAccessibleDescription('Two at most. Pick up to 2. Required. Pick at least 1.')
+    for (const box of await tags.getByRole('checkbox').all()) await expect(box).not.toHaveAttribute('aria-required')
+    const controls: [Locator, string, boolean][] = [
+      [page.getByRole('textbox', { name: 'Name' }), 'Any name.', true],
+      [page.getByRole('textbox', { name: 'Story' }), 'A few lines.', false],
+      [page.getByRole('spinbutton', { name: 'Count' }), 'Up to ten. items', true],
+      [page.getByRole('slider', { name: 'Level' }), 'Slide it.', true],
+      [page.getByLabel('When', { exact: true }), 'In December.', true],
+      [page.getByRole('checkbox', { name: 'Go ahead?' }), 'Yes or no.', true],
+      [page.getByRole('checkbox', { name: 'Later?' }), 'Starts on.', false],
+    ]
+    for (const [control, help, required] of controls) {
+      await expect(control).toHaveAccessibleDescription(help)
+      if (required) await expect(control).toHaveAttribute('aria-required', 'true')
+      else await expect(control).not.toHaveAttribute('aria-required', 'true')
+    }
+    // The unset toggle is mixed, and its word isn't read twice.
+    await expect(page.getByRole('checkbox', { name: 'Go ahead?' })).toBeChecked({ indeterminate: true })
+    expect(await page.getByRole('checkbox', { name: 'Go ahead?' }).evaluate((el) => (el as HTMLInputElement).indeterminate)).toBe(true)
+    await expect(page.getByRole('checkbox', { name: 'Go ahead?' })).not.toHaveAttribute('aria-checked')
+    await expect(page.getByRole('checkbox', { name: 'Go ahead?' })).not.toHaveAttribute('required')
+    const rows = page.getByRole('group', { name: 'Checkpoints' })
+    await expect(rows).toHaveAccessibleDescription('One pick per row.')
+    await expect(page.getByRole('radiogroup', { name: 'Checkpoints: 1,000' })).toHaveAttribute('aria-required', 'true')
+    await expect(page.getByRole('textbox', { name: 'Note on Checkpoints: 1,000' })).toBeVisible()
+    // Optional ones say so; required ones carry no mark.
+    await expect(page.locator('.blocks-page .block-optional')).toHaveCount(2)
+    await check(page, at('a blocks page'))
+
+    // Open the group and press Submit: the invalid state is checked too.
+    await page.getByRole('button', { name: 'More' }).click()
+    await expect(page.getByRole('textbox', { name: 'Deep' })).toHaveAccessibleDescription('Inside.')
+    await page.getByRole('spinbutton', { name: 'Count' }).fill('50')
+    await page.getByRole('button', { name: 'Submit Decisions' }).click()
+    await expect(page.getByRole('alert')).toContainText('Pick one')
+    await expect(pick).toHaveAttribute('aria-invalid', 'true')
+    await expect(pick).toHaveAccessibleDescription('Choose a run. Pick one.')
+    await check(page, at('a blocks page with problems'))
+    await context.close()
+  }
 })

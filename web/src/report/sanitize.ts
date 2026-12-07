@@ -72,24 +72,65 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
   a.removeAttribute('href')
 })
 
+/** The spec text of each chart host, kept out of the DOM (add-report-charts D2). */
+const chartSpecs = new WeakMap<Element, string>()
+
+/** The chart spec text of a chart host `sanitizeReport` made; undefined for any other element. */
+export function chartSpecText(host: Element): string | undefined {
+  return chartSpecs.get(host)
+}
+
+export interface SanitizeOptions {
+  /** Draw chart blocks: on for Markdown reports only. Off by default. */
+  charts?: boolean
+}
+
 /**
  * `html` sanitised into a DOM fragment, never a string: the allow-list
  * above, no data or ARIA attributes, links kept only when external, and
  * each image replaced by its alt text.
+ *
+ * With `charts` on, each chart block (a `pre` whose child `code` has exactly
+ * the class `language-chart`, as the service renders a Markdown block whose
+ * info string's first word is `chart`) becomes an empty
+ * `<div data-ao-chart>` host, made here, whose spec text `chartSpecText`
+ * returns. Blocks are noted by element while DOMPurify walks the tree, not
+ * by an attribute, so agent markup can't mark a host of its own.
  */
-export function sanitizeReport(html: string): DocumentFragment {
-  const fragment: unknown = DOMPurify.sanitize(html, {
-    ALLOWED_TAGS,
-    ALLOWED_ATTR,
-    ALLOW_DATA_ATTR: false,
-    ALLOW_ARIA_ATTR: false,
-    RETURN_DOM_FRAGMENT: true,
-  })
+export function sanitizeReport(html: string, options: SanitizeOptions = {}): DocumentFragment {
+  const marked = new Set<Element>()
+  // DOMPurify visits a `pre` before its `code`, and calls this before it strips the `class`.
+  const markChartBlock = (node: Element): void => {
+    const pre = node.parentElement
+    if (node.nodeName === 'CODE' && pre?.nodeName === 'PRE' && node.getAttribute('class') === 'language-chart') marked.add(pre)
+  }
+  if (options.charts) DOMPurify.addHook('beforeSanitizeAttributes', markChartBlock)
+  let fragment: unknown
+  try {
+    fragment = DOMPurify.sanitize(html, {
+      ALLOWED_TAGS,
+      ALLOWED_ATTR,
+      ALLOW_DATA_ATTR: false,
+      ALLOW_ARIA_ATTR: false,
+      RETURN_DOM_FRAGMENT: true,
+    })
+  } finally {
+    // This call's hook only: the next report, or an HTML one, marks nothing.
+    if (options.charts) DOMPurify.removeHook('beforeSanitizeAttributes', markChartBlock)
+  }
   // Without a DOM DOMPurify hands back its input; never draw that.
   if (!(fragment instanceof DocumentFragment)) throw new Error('DOMPurify cannot sanitise in this browser')
   // After DOMPurify has finished walking the tree, so it changes nothing under it.
   for (const img of [...fragment.querySelectorAll('img')]) {
     img.replaceWith(img.getAttribute('alt') ?? '')
+  }
+  // DOMPurify moves the nodes it walked into the fragment, so a noted block is there unless it went with its parent.
+  for (const pre of marked) {
+    if (!fragment.contains(pre)) continue
+    const host = document.createElement('div')
+    host.setAttribute('data-ao-chart', '')
+    chartSpecs.set(host, pre.textContent ?? '')
+    pre.replaceWith(host)
   }
   return fragment
 }

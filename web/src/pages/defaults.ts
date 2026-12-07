@@ -1,13 +1,18 @@
 // Reads page data and state from the service into the shapes in
 // `shapes.ts`, applying the it-pages defaults M1 stores unapplied: `other`
 // and `allowNote` true, choices Approve, Reject and Defer, `doneDays` 14,
-// `staleHours` 48. The service has already checked the shapes; these
+// `staleHours` 48, and the block defaults (`blocksData`). The service has
+// already checked the shapes; these
 // readers still treat a missing or null field as absent.
 
 import type { PageData } from '../answer/types'
+import { MAX_FIELD_CHARS } from '../blocks/constants'
 import type { PageType } from '../types'
 import type {
   Ask,
+  Block,
+  BlocksData,
+  Cell,
   ChecksState,
   Common,
   DecisionsData,
@@ -21,6 +26,7 @@ import type {
   QuestionState,
   ResultBlock,
   Section,
+  ShowIf,
   Step,
   StepState,
   WorkData,
@@ -146,7 +152,98 @@ export function workData(raw: unknown): WorkData {
   }
 }
 
-/** The data of a page you answer (options, decisions, plan, draft); undefined for any other type. */
+const cell = (v: unknown): Cell => (typeof v === 'string' || typeof v === 'number' ? v : null)
+const isLiteral = (v: unknown): v is string | number | boolean =>
+  typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'
+
+function showIf(v: unknown): ShowIf | undefined {
+  if (v === null || v === undefined) return undefined
+  const o = obj(v)
+  const input = text(o.input)
+  if (isLiteral(o.equals)) return { input, equals: o.equals }
+  if (Array.isArray(o.in)) return { input, in: o.in.filter(isLiteral) }
+  if (typeof o.includes === 'string') return { input, includes: o.includes }
+  if (typeof o.answered === 'boolean') return { input, answered: o.answered }
+  return undefined
+}
+
+/** One block with its type's defaults; undefined for a type this UI doesn't know. */
+function block(v: unknown): Block | undefined {
+  const o = obj(v)
+  const content = { id: str(o.id), showIf: showIf(o.showIf) }
+  const input = { id: text(o.id), label: text(o.label), help: str(o.help), optional: flag(o.optional, false), showIf: showIf(o.showIf) }
+  switch (o.type) {
+    case 'text':
+      return { type: 'text', ...content, body: text(o.body) }
+    case 'callout': {
+      const tone = o.tone === 'warning' || o.tone === 'risk' ? o.tone : 'info'
+      return { type: 'callout', ...content, tone, body: text(o.body) }
+    }
+    case 'table':
+      return {
+        type: 'table',
+        ...content,
+        columns: strings(o.columns),
+        rows: list(o.rows).map((r) => list(r).map(cell)),
+        caption: str(o.caption),
+      }
+    case 'group':
+      return { type: 'group', ...content, title: text(o.title), folded: flag(o.folded, false), blocks: blockList(o.blocks) }
+    case 'choice':
+      return { type: 'choice', ...input, options: list(o.options).map(option), other: flag(o.other, false) }
+    case 'multi': {
+      const options = list(o.options).map(option)
+      return { type: 'multi', ...input, options, min: num(o.min) ?? 1, max: num(o.max) ?? options.length }
+    }
+    case 'field':
+      return {
+        type: 'field',
+        ...input,
+        multiline: flag(o.multiline, false),
+        maxLength: num(o.maxLength) ?? MAX_FIELD_CHARS,
+        placeholder: str(o.placeholder),
+      }
+    case 'number':
+      return {
+        type: 'number',
+        ...input,
+        min: num(o.min),
+        max: num(o.max),
+        step: num(o.step),
+        unit: str(o.unit),
+        control: o.control === 'slider' ? 'slider' : 'box',
+        default: num(o.default),
+      }
+    case 'date':
+      return { type: 'date', ...input, min: str(o.min), max: str(o.max), default: str(o.default) }
+    case 'toggle':
+      return { type: 'toggle', ...input, default: typeof o.default === 'boolean' ? o.default : undefined }
+    case 'rows':
+      return {
+        type: 'rows',
+        ...input,
+        columns: strings(o.columns),
+        rows: list(o.rows).map((r) => {
+          const row = obj(r)
+          return { id: text(row.id), cells: list(row.cells).map(cell) }
+        }),
+        choices: strings(o.choices),
+        note: flag(o.note, false),
+      }
+    default:
+      return undefined
+  }
+}
+
+const blockList = (v: unknown): Block[] => list(v).flatMap((b) => block(b) ?? [])
+
+/** A blocks page's data: `allowNote` true, and each block's defaults (`blocks/` reads them). */
+export function blocksData(raw: unknown): BlocksData {
+  const o = obj(raw)
+  return { ...common(o), blocks: blockList(o.blocks), allowNote: flag(o.allowNote, true) }
+}
+
+/** The data of a page you answer (options, decisions, plan, draft, blocks); undefined for any other type. */
 export function answerData(type: PageType, raw: unknown): PageData | undefined {
   switch (type) {
     case 'options':
@@ -157,6 +254,8 @@ export function answerData(type: PageType, raw: unknown): PageData | undefined {
       return planData(raw)
     case 'draft':
       return draftData(raw)
+    case 'blocks':
+      return blocksData(raw)
     default:
       return undefined
   }

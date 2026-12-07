@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  answerData,
+  blocksData,
   checksState,
   decisionsData,
   draftData,
@@ -67,5 +69,63 @@ describe('it-pages defaults', () => {
     expect(questionState({ closed: null, status: null })).toMatchObject({ closed: false, status: undefined })
     expect(checksState({ steps: null, order: null })).toMatchObject({ order: [], steps: {} })
     expect(workState({ items: null })).toMatchObject({ items: {} })
+  })
+
+  it('blocks_data_applies_defaults', () => {
+    const o = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }, { id: 'c', name: 'C' }]
+    const data = blocksData({
+      summary: 'S',
+      blocks: [
+        { type: 'text', body: 'Hi' },
+        { type: 'choice', id: 'k', label: 'K', options: o },
+        { type: 'multi', id: 'm', label: 'M', options: o },
+        { type: 'field', id: 'f', label: 'F' },
+        { type: 'number', id: 'n', label: 'N' },
+        {
+          type: 'group',
+          title: 'G',
+          blocks: [{ type: 'rows', id: 'r', label: 'R', columns: ['C'], rows: [{ id: 'x', cells: ['1', 2, null] }], choices: ['Keep'] }],
+        },
+        { type: 'callout', tone: 'warning', body: 'Careful' },
+        { type: 'table', columns: ['A'], rows: [[1], ['t'], [null]] },
+        { type: 'toggle', id: 't', label: 'T', showIf: { input: 'k', equals: 'a' } },
+        { type: 'mystery', id: 'q' },
+      ],
+    })
+    expect(data.allowNote).toBe(true)
+    expect(data.summary).toBe('S')
+    const [text, choice, multi, field, num, group, callout, table, toggle, ...rest] = data.blocks
+    expect(rest).toEqual([])
+    expect(text).toEqual({ type: 'text', body: 'Hi' })
+    expect(choice).toMatchObject({ type: 'choice', other: false, optional: false })
+    expect(multi).toMatchObject({ type: 'multi', min: 1, max: 3 })
+    expect(field).toMatchObject({ type: 'field', maxLength: 4000, multiline: false })
+    expect(num).toMatchObject({ type: 'number', control: 'box' })
+    expect(group).toMatchObject({ type: 'group', title: 'G', folded: false })
+    expect(group?.type === 'group' && group.blocks[0]).toMatchObject({ type: 'rows', note: false, rows: [{ id: 'x', cells: ['1', 2, null] }] })
+    expect(callout).toMatchObject({ type: 'callout', tone: 'warning' })
+    expect(table).toMatchObject({ type: 'table', rows: [[1], ['t'], [null]] })
+    expect(toggle).toMatchObject({ type: 'toggle', showIf: { input: 'k', equals: 'a' } })
+
+    // Given values win over the defaults.
+    const set = blocksData({
+      allowNote: false,
+      blocks: [
+        { type: 'choice', id: 'k', label: 'K', options: o, other: true, optional: true },
+        { type: 'multi', id: 'm', label: 'M', options: o, min: 2, max: 2 },
+        { type: 'field', id: 'f', label: 'F', maxLength: 10, multiline: true },
+        { type: 'number', id: 'n', label: 'N', control: 'slider', min: 1, max: 5, default: 3 },
+        { type: 'group', title: 'G', folded: true, blocks: [{ type: 'rows', id: 'r', label: 'R', columns: ['C'], rows: [], choices: ['Keep'], note: true }] },
+      ],
+    })
+    expect(set.allowNote).toBe(false)
+    expect(set.blocks[0]).toMatchObject({ other: true, optional: true })
+    expect(set.blocks[1]).toMatchObject({ min: 2, max: 2 })
+    expect(set.blocks[2]).toMatchObject({ maxLength: 10, multiline: true })
+    expect(set.blocks[3]).toMatchObject({ control: 'slider', min: 1, max: 5, default: 3 })
+    expect(set.blocks[4]).toMatchObject({ folded: true, blocks: [{ note: true }] })
+
+    // A blocks page is a page you answer.
+    expect(answerData('blocks', { blocks: [] })).toEqual({ blocks: [], allowNote: true })
   })
 })

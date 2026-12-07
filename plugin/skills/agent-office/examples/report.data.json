@@ -1,0 +1,9 @@
+{
+  "summary": "The fine-tuning run so far. Comment on anything that looks wrong.",
+  "item": {
+    "name": "Fine-tune the summariser",
+    "url": "https://example.com/issues/57"
+  },
+  "format": "markdown",
+  "body": "## Where the Run Is\n\nStep 400 of 1,000. Training loss is still falling; validation loss has been flat since step 300, so the run may be starting to overfit.\n\n## Loss\n\n```chart\n{\"id\": \"loss\", \"type\": \"line\", \"title\": \"Training Loss\", \"x\": {\"label\": \"Step\"}, \"y\": {\"label\": \"Loss\", \"unit\": \"nats\"}, \"series\": [{\"name\": \"train\", \"x\": [0, 100, 200, 300, 400], \"y\": [2.31, 1.42, 1.1, 0.94, 0.85]}, {\"name\": \"validation\", \"x\": [0, 100, 200, 300, 400], \"y\": [2.35, 1.61, 1.31, 1.27, 1.26]}]}\n```\n\nThis chart updates as the run goes on.\n\n## Evaluation at Step 400\n\n```chart\n{\"id\": \"eval\", \"type\": \"bar\", \"title\": \"Accuracy by Task\", \"x\": {\"label\": \"Task\"}, \"y\": {\"label\": \"Accuracy\", \"unit\": \"%\", \"min\": 0, \"max\": 100}, \"series\": [{\"name\": \"baseline\", \"x\": [\"Summaries\", \"Code\", \"Maths\", \"Q&A\"], \"y\": [71.2, 58.4, 49.0, 80.3]}, {\"name\": \"this run\", \"x\": [\"Summaries\", \"Code\", \"Maths\", \"Q&A\"], \"y\": [74.8, 63.1, 47.5, 83.9]}]}\n```\n\nThis run beats the baseline on three of four tasks. Maths is 1.5 points lower; the next round looks at why.\n"
+}

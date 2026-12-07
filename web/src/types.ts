@@ -1,6 +1,6 @@
 // The service's wire shapes (M1 and the browser API), snake_case as sent.
 
-export type PageType = 'options' | 'decisions' | 'plan' | 'draft' | 'checks' | 'work' | 'report'
+export type PageType = 'options' | 'decisions' | 'plan' | 'draft' | 'checks' | 'work' | 'report' | 'blocks'
 export type AnswerKind = 'answer' | 'message' | 'comment'
 export type AnswerStatus = 'held' | 'claimed' | 'taken' | 'set_aside'
 export type Turn = 'busy' | 'idle'
