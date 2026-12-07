@@ -8,6 +8,11 @@ import config from '../vite.config'
 /** Enough static elements in a row that Vue would stringify them when hoisting. */
 const STATIC = `<div>${'<p class="x">static text</p>'.repeat(30)}</div>`
 
+/** Plain rules (`selector { body }`) in a style sheet; nested blocks are not split further. */
+function cssRules(css: string): { selector: string; body: string }[] {
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ selector: (m[1] ?? '').trim(), body: m[2] ?? '' }))
+}
+
 function compile(compilerOptions: object | undefined): string {
   return compileTemplate({ source: STATIC, filename: 'Static.vue', id: 'static', compilerOptions }).code
 }
@@ -44,10 +49,18 @@ describe('build settings', () => {
   it('no_rule_sets_both_translate_and_transform', () => {
     // The CSS minifier folds `translate` into `transform` when one rule has both,
     // which dropped the checkbox tick's centring and moved the switch knob twice.
-    const css = readFileSync(new URL('./app.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-    const both = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-      .filter(([, , body]) => /(^|;)\s*translate\s*:/.test(body) && /(^|;)\s*transform\s*:/.test(body))
-      .map(([, selector]) => selector.trim())
+    const src = new URL('./', import.meta.url)
+    const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((name) => /\.(css|vue)$/.test(name))
+    const css = files
+      .map((name) => {
+        const text = readFileSync(new URL(name, src), 'utf8')
+        return name.endsWith('.vue') ? [...text.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/g)].map((m) => m[1] ?? '').join('\n') : text
+      })
+      .join('\n')
+    const both = cssRules(css.replace(/\/\*[\s\S]*?\*\//g, ''))
+      .filter(({ body }) => /(^|;)\s*translate\s*:/.test(body) && /(^|;)\s*transform\s*:/.test(body))
+      .map(({ selector }) => selector)
+    expect(files.length).toBeGreaterThan(1)
     expect(both).toEqual([])
   })
 
@@ -59,9 +72,9 @@ describe('build settings', () => {
       .map((name) => readFileSync(new URL(name, dir), 'utf8'))
       .join('\n')
     const rules = (selector: string) =>
-      [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-        .filter(([, sel]) => sel.split(',').some((s) => s.trim() === selector))
-        .map(([, , body]) => body)
+      cssRules(css)
+        .filter((rule) => rule.selector.split(',').some((s) => s.trim() === selector))
+        .map((rule) => rule.body)
     // The tick is moved back by half its size, so it sits in the middle of the box.
     expect(rules('input[type=checkbox]:checked:before').some((body) => /translate\(-50%/.test(body))).toBe(true)
     // The knob is moved up by half its height once, by the base rule's `translate`; the checked
