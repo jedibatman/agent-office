@@ -654,6 +654,12 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   // This view moved on (a view of the page you come back to follows it then).
   if (disposed || pageId !== id.value) return
   forget(clientId)
+  // A view you came back to while the service was down may not have read its page yet: it reads
+  // it first, so it can tell whether the reply is for the page it shows.
+  if (page.value === undefined) {
+    await reload()
+    if (disposed || pageId !== id.value) return
+  }
   // Sent on a page since deleted and published again under the id: nothing here to tell or reset.
   if (pageCreated !== undefined && pageCreated !== page.value?.created_ms) return
   if (reply instanceof ApiError) {
