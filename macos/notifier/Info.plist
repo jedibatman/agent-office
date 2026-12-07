@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleIdentifier</key>
-	<string>local.agent-office.notifier</string>
+	<string>local.agent-office.notify</string>
 	<key>CFBundleExecutable</key>
 	<string>agent-office-notifier</string>
 	<key>CFBundleName</key>

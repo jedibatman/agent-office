@@ -9,4 +9,4 @@
 
 ## 2. After the Merge
 
-- [ ] 2.1 **(owner's yes)** Install the merge's prerelease; read back the installed notifier's `CFBundleVersion` (the commit count) and the LaunchServices record. The owner confirms the next notification shows the desk icon; if it is still blank, follow D3's fallbacks (each with the owner's yes) and record it in `design.md`.
+- [x] 2.1 **(owner's yes)** Install the merge's prerelease; read back the installed notifier's `CFBundleVersion` (the commit count) and the LaunchServices record. The owner confirms the next notification shows the desk icon; if it is still blank, follow D3's fallbacks (each with the owner's yes) and record it in `design.md`. Done 12/7/2026: `CFBundleVersion` 509 read back; the icon stayed blank after both fallbacks that were possible (see Live Check in `design.md`).

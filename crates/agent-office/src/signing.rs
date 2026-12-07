@@ -31,7 +31,7 @@ mod tests {
         let pin = format!("certificate leaf = H\"{sha1}\"");
         for (req, identifier) in [
             (AGENT_OFFICE_REQ, "local.agent-office"),
-            (NOTIFIER_REQ, "local.agent-office.notifier"),
+            (NOTIFIER_REQ, "local.agent-office.notify"),
         ] {
             assert_eq!(
                 req,

@@ -116,7 +116,7 @@ An agent deletes a page its session owns with `agent-office delete <id>` (`--for
 
 When a page starts waiting on you, the service posts a macOS notification titled "Waiting on you", with the page's title as its body. Clicking it opens the page. Pages already waiting when the service starts don't notify, and a page notifies again only after it stops waiting and starts again. There is no switch in Agent Office; mute or style them in macOS's own settings.
 
-After the first install, open System Settings › Notifications, find Agent Office (the helper's name there) and switch it on. macOS may never ask: in testing it listed the helper there switched off and refused every post until it was switched on by hand. While it is off, the service log (`~/Library/Logs/agent-office/service.log`) shows the helper exiting with code 3. A rebuilt helper may need switching on again.
+After the first install, open System Settings › Notifications, find Agent Office (the helper's name there) and switch it on. macOS may never ask: in testing it listed the helper there switched off and refused every post until it was switched on by hand. While it is off, the service log (`~/Library/Logs/agent-office/service.log`) shows the helper exiting with code 3. A rebuilt helper may need switching on again. Since 12/7/2026 the helper's id is `local.agent-office.notify`: the first build with it shows up as a new Agent Office entry to switch on, and the older entry (id `local.agent-office.notifier`, stuck with a blank icon) can be switched off. Clear the old entry's notifications too: clicking one may no longer open anything.
 
 ### Unattended Reopen
 
