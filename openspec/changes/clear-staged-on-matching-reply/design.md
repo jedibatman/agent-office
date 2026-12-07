@@ -33,9 +33,10 @@ The reset in `handleReply` goes through `startOver(p, d, false)`, as the page wa
 
 ## Assumptions
 
-- Storage that can't be written (full or off) leaves an older record in place; the page watcher clears it once the page lists its client id, as it does after a reload.
+- Storage that can't be written (full or off) can leave an older record in place. One that carries a send's client id is cleared by the page watcher once the page lists that id. Older unsent work (no `sending`) stays, and after a reload comes back as staged changes over your answer, where the old code's unconditional clear removed it. Accepted: it needs storage to fail mid-session, and keeping newer work matters more.
 
 ## Review Record
 
 | Round | Reviewer | Material findings | Changes |
 | --- | --- | --- | --- |
+| 1 | Fresh branch reviewer (T1, single layered pass) at fe6b29d | None. Minor: the storage-failure assumption overstated what the page watcher clears; a code comment said client ids are never reused (`clientIdFor` reuses one across tabs) | Assumption rewritten to name the accepted case; comment now says pages never share a client id. No further material findings |

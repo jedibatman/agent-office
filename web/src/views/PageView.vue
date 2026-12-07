@@ -648,7 +648,7 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
   following.delete(clientId)
   // Storage is per page, not per view: a saved answer clears it wherever you
   // are, while it still holds that send (not newer work, nor another page's
-  // published under the id since: client ids are never reused), and a refused
+  // published under the id since: pages never share a client id), and a refused
   // one lets go of its client id.
   if (!(reply instanceof ApiError)) clearSent(pageId, clientId)
   else releaseClientId(pageId, clientId)

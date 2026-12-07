@@ -10,4 +10,4 @@
 ## 2. Docs and Acceptance (Tier T0)
 
 - [x] 2.1 `docs/roadmap.md`: a row for this change. Test: `openspec validate clear-staged-on-matching-reply --strict` passes.
-- [ ] 2.2 Acceptance: `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build`, `cargo build`, `pnpm --dir web e2e`, `openspec validate --all --strict` all pass, with the UI rebuilt before `cargo build`.
+- [x] 2.2 Acceptance: `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build`, `cargo build`, `pnpm --dir web e2e`, `openspec validate --all --strict` all pass, with the UI rebuilt before `cargo build`. Run 12/7/2026 at fe6b29d: vitest 270 passed, e2e 194 passed, openspec 19 passed.
