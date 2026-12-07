@@ -285,6 +285,10 @@ pub struct Previews {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AnswerView {
     pub id: AnswerId,
+    /// The id the submitter made to dedupe resends. Read only by the paired
+    /// browser's page read, which matches its own sends against it; agents
+    /// never get it.
+    pub client_id: String,
     pub page: PageId,
     pub version: u32,
     pub kind: AnswerKind,

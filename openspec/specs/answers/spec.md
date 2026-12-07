@@ -228,11 +228,11 @@ The service SHALL report, per session, the held count together with the ids of t
 - **THEN** the summary's count covers the Held answers and its pages are the first two
 
 ### Requirement: Answers for a Page
-The store SHALL list every answer of a page with its kind, version, data, anchor, time made, whether a person made it, and its status (and set-aside reason), never its claim token.
+The store SHALL list every answer of a page with its kind, version, data, anchor, time made, whether a person made it, its client id, and its status (and set-aside reason), never its claim token.
 
 #### Scenario: Every status shown (`answers_for_page_lists_every_status`)
-- **WHEN** a page has Held, Claimed, Taken and SetAside answers
-- **THEN** all four are listed with their statuses and no claim token
+- **WHEN** a page has Held, Claimed, Taken and SetAside answers, each submitted with its own client id
+- **THEN** all four are listed with their statuses and client ids, and no claim token
 
 ### Requirement: Retention
 Taken and SetAside answers SHALL be kept for 7 days, then pruned; pruning SHALL run hourly and never remove Held or Claimed answers. Pruning old page versions SHALL never delete answers. A Taken, person-made `Answer` to its page's current version SHALL be kept past 7 days, because it keeps the page off Waiting on You; it SHALL be pruned once a newer version is published (decided 12/3/2026, to preserve the Waiting on You rule).

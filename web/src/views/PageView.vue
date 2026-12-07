@@ -88,21 +88,14 @@ function unchangedOn(p: PageWithAnswers, d: PageData, work: Staged): boolean {
   return a !== undefined && sameAsAnswer(p.page_type, d, work, a.data)
 }
 /**
- * Whether `work`, on a version with `d`, is a copy sent from elsewhere (not
- * one of this tab's sends, which end in their reply) that the page lists as
- * an answer of yours to that version, whatever its status: its client id is
- * used up.
+ * Whether `work` is a copy that was sent: the page lists an answer (the
+ * stand-in included) under the client id it was sent with, whatever its
+ * status. It was saved, here or in another tab, before its reply or without
+ * one, so its client id is used up.
  */
-function usedUp(p: PageWithAnswers, d: PageData, work: Staged): boolean {
+function usedUp(p: PageWithAnswers, work: Staged): boolean {
   const sent = work.sending
-  if (sent === undefined || outbox.value.some((i) => i.clientId === sent)) return false
-  return answersOf(p).some(
-    (a) =>
-      a.kind === 'answer' &&
-      a.made_by_person &&
-      a.version === work.version &&
-      sameAsAnswer(p.page_type, d, work, a.data),
-  )
+  return sent !== undefined && answersOf(p).some((a) => a.client_id === sent)
 }
 
 /** Your answer to the version on screen (the latest person-made one, whatever its status). */
@@ -172,7 +165,7 @@ const earlierData = new Map<string, PageData>()
 const versionKey = (p: PageWithAnswers, version: number) => `${p.id}:${p.created_ms}:${version}`
 
 /** What picking your answer out of a page's answers needs of each. */
-type Answered = Pick<AnswerView, 'id' | 'kind' | 'version' | 'data' | 'made_by_person' | 'status' | 'made_ms'>
+type Answered = Pick<AnswerView, 'id' | 'client_id' | 'kind' | 'version' | 'data' | 'made_by_person' | 'status' | 'made_ms'>
 /**
  * Your answer between its successful reply and the page read that lists it,
  * with the page (id and creation time) it was sent on, so the form never
@@ -283,9 +276,9 @@ watch(
       const kept = loadStaged(p.id, p.created_ms)
       // Work saved before staged work knew its page is this page's from now on.
       let restored = kept ? { ...kept, created: p.created_ms } : fresh(d, p.version, p.title, p.created_ms)
-      // Work that is just your answer, or a copy whose answer is listed (saved by a tab that
+      // Work that is just your answer, or a copy whose client id is listed (saved by a tab that
       // reloaded or closed before its reply), is nothing staged.
-      if (restored.version === p.version && (unchangedOn(p, d, restored) || usedUp(p, d, restored))) {
+      if (restored.version === p.version && (unchangedOn(p, d, restored) || usedUp(p, restored))) {
         clearStaged(p.id)
         restored = fresh(d, p.version, p.title, p.created_ms)
       }
@@ -321,11 +314,11 @@ watch(
     const work = staged.value
     if (work.version !== p.version) return
     const stored = () => loadStaged(p.id, p.created_ms)
-    // A copy on its way that the page now lists as your answer was saved, here or in another tab;
-    // one from elsewhere whose answer is listed set aside has used up its id too.
+    // A copy on its way whose client id the page now lists was saved, here or in another tab,
+    // whatever has happened to that answer since; one that is just your standing answer (sent
+    // under another id, from another browser say) is nothing to keep either.
     const yours = standingOn(p, p.version)
-    const saved = work.sending !== undefined && yours !== undefined && sameAsAnswer(p.page_type, d, work, yours.data)
-    if (saved || usedUp(p, d, work)) {
+    if (usedUp(p, work) || (work.sending !== undefined && unchangedOn(p, d, work))) {
       // Storage is cleared only while it still holds that send.
       startOver(p, d, stored()?.sending === work.sending)
       othersSending.value = undefined
@@ -517,8 +510,8 @@ watch(
 /**
  * Another tab changed this page's staged work. When it has just submitted
  * work for the version shown, this tab shows that work and says it was
- * submitted in another tab, until the page lists that answer (the
- * saved-copy rule in the page watcher). A cleared record resets nothing
+ * submitted in another tab, until the page lists that answer's client id
+ * (the used-up rule in the page watcher). A cleared record resets nothing
  * here: this tab's own sends end in their reply, and work taken from
  * another tab ends when its answer is listed. Work you changed here while
  * that answer was noted is your own, and is kept, in storage too;
@@ -685,6 +678,7 @@ async function handleReply(item: OutItem, reply: { id: string } | ApiError) {
     // Your answer stays on the form until the page read that lists it.
     const answer: Answered = {
       id: reply.id,
+      client_id: clientId,
       kind: 'answer',
       version,
       data: sent,

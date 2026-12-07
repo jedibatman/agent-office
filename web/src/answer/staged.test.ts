@@ -61,10 +61,11 @@ function optionsPage(version: number, state: Record<string, unknown> = {}, creat
 
 const KEY = 'ao:staged:p1'
 
-/** A person-made answer to version 1, held. */
-function answerOf(data: unknown): AnswerView {
+/** A person-made answer to version 1, held, submitted with `clientId`. */
+function answerOf(data: unknown, clientId = 'c1'): AnswerView {
   return {
     id: 'a1',
+    client_id: clientId,
     page: 'p1',
     version: 1,
     kind: 'answer',
@@ -323,7 +324,7 @@ describe('kept staged work', () => {
     await otherTab(null)
     expect(elsewhere()).toBe(false)
     expect(radioInput().checked).toBe(true)
-    page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } })] }
+    page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } }, 'FROM-TAB-A')] }
     await flushPromises()
     // Listed: your answer, read-only, and nothing staged.
     expect(radioInput().checked).toBe(true)
@@ -420,6 +421,40 @@ describe('kept staged work', () => {
     view.unmount()
   })
 
+  it('sent_copy_is_kept_while_only_an_older_send_is_listed', async () => {
+    // The same picks went again under a new id after the first answer was set aside.
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    saveStaged('p1', { ...work, sending: 'NEW' })
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    const older = { ...answerOf({ answers: { db: 'pg' } }, 'OLD'), status: 'set_aside' as const }
+    page.value = { ...optionsPage(1), answers: [older] }
+    const view = mount(PageView)
+    await flushPromises()
+    expect(loadStaged('p1', 0)?.sending).toBe('NEW')
+    // A later read listing only the older send leaves it too.
+    page.value = { ...optionsPage(1), answers: [{ ...older }] }
+    await flushPromises()
+    expect(loadStaged('p1', 0)?.sending).toBe('NEW')
+    view.unmount()
+  })
+
+  it('sent_copy_equal_to_your_answer_from_elsewhere_is_cleared', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
+    await otherTab({ ...work, sending: 'FROM-TAB-A' })
+    expect(view.find('.outbox-state.elsewhere').exists()).toBe(true)
+    // The same picks arrive as your answer under another id (another browser, say): the copy is just your answer.
+    page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } }, 'ELSEWHERE')] }
+    await flushPromises()
+    expect(localStorage.getItem(KEY)).toBeNull()
+    expect(view.find('.outbox-state.elsewhere').exists()).toBe(false)
+    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(true)
+    view.unmount()
+  })
+
   it('edit_during_other_tab_note_survives_its_save', async () => {
     const page = live.page as Ref<PageWithAnswers | undefined>
     page.value = optionsPage(1)
@@ -486,7 +521,7 @@ describe('kept staged work', () => {
     const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
     saveStaged('p1', { ...work, sending: 'OLD' })
     const page = live.page as Ref<PageWithAnswers | undefined>
-    const setAside = { ...answerOf({ answers: { db: 'pg' } }), status: 'set_aside' as const }
+    const setAside = { ...answerOf({ answers: { db: 'pg' } }, 'OLD'), status: 'set_aside' as const }
     page.value = { ...optionsPage(1), answers: [setAside] }
     const view = mount(PageView)
     await flushPromises()
@@ -511,7 +546,7 @@ describe('kept staged work', () => {
     const work = pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg')
     await otherTab({ ...work, sending: 'FROM-TAB-A' })
     await otherTab(null)
-    const setAside = { ...answerOf({ answers: { db: 'pg' } }), status: 'set_aside' as const }
+    const setAside = { ...answerOf({ answers: { db: 'pg' } }, 'FROM-TAB-A'), status: 'set_aside' as const }
     page.value = { ...optionsPage(1), answers: [setAside] }
     await flushPromises()
     expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
@@ -533,7 +568,7 @@ describe('kept staged work', () => {
     await otherTab({ ...work, sending: 'FROM-TAB-A' })
     // The other tab's answer is saved, and it stages new work before this tab's next read.
     await otherTab(setNote(work, 'page', 'Next'))
-    page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } })] }
+    page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } }, 'FROM-TAB-A')] }
     await flushPromises()
     // This tab shows the answer; the other tab's new work stays in storage.
     expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(true)
@@ -555,7 +590,8 @@ describe('kept staged work', () => {
     await view.get('button.primary').trigger('click')
     await flushPromises()
     // The page read lists the answer before its reply arrives, and you press Change Answer.
-    page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } })] }
+    const sent = request.mock.calls.at(-1)?.[2] as { client_id: string }
+    page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } }, sent.client_id)] }
     await flushPromises()
     expect(change().attributes('aria-disabled')).toBeUndefined()
     await change().trigger('click')

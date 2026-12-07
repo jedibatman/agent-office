@@ -57,9 +57,11 @@ export interface PageView {
   seq: number
 }
 
-/** One answer, message or comment, without its claim token or client id. */
+/** One answer, message or comment, without its claim token. */
 export interface AnswerView {
   id: string
+  /** The id its submitter made to dedupe resends; the browser matches its own sends against it. */
+  client_id: string
   page: string
   version: number
   kind: AnswerKind

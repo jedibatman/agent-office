@@ -5,6 +5,7 @@ import { kindWord, madeBy, statusWord } from './status'
 const answer = (over: Partial<AnswerView>): AnswerView => ({
   id: 'a1',
   page: 'p1',
+  client_id: 'c1',
   version: 1,
   kind: 'answer',
   data: {},
