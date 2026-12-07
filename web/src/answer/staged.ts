@@ -206,6 +206,15 @@ export function releaseClientId(pageId: string, clientId: string): void {
   if (kept?.sending === clientId) saveStaged(pageId, notSending(kept))
 }
 
+/**
+ * Clears the page's stored staged work while it is still the copy sent as
+ * `clientId`: that answer was saved. Newer work, sent or not, from this tab
+ * or another, stays.
+ */
+export function clearSent(pageId: string, clientId: string): void {
+  if (readStaged(pageId)?.sending === clientId) clearStaged(pageId)
+}
+
 export function clearStaged(pageId: string): void {
   try {
     localStorage.removeItem(stagedKey(pageId))
