@@ -434,7 +434,9 @@ test('reply_heard_before_the_page_read_still_says_saved', async ({ page }) => {
   let replied!: () => void
   const reply = new Promise<void>((done) => (replied = done))
   page.on('requestfinished', (r) => {
-    if (r.method() === 'POST' && r.url().endsWith('/api/pages/first/answers')) replied()
+    if (r.method() === 'POST' && r.url().endsWith('/api/pages/first/answers')) {
+      void r.response().then((res) => res?.ok() && replied())
+    }
   })
   await page.route(`${svc.origin}/api/pages/first`, async (route) => {
     await reply
