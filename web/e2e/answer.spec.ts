@@ -1260,6 +1260,63 @@ test('other_tab_answer_shows_over_your_locked_answer', async ({ page, context })
   await other.close()
 })
 
+test('other_tabs_newer_send_survives_this_tabs_reply', async ({ page, context }) => {
+  await publish(svc, 'newer', 'options', 'Newer', TWO_QUESTIONS)
+  const submit = (p: Page) => p.getByRole('button', { name: 'Submit Decisions' })
+  await pair(page, svc, '/pages/newer')
+  const other = await context.newPage()
+  await other.goto(`${svc.origin}/pages/newer`)
+  await expect(radio(other, 'MySQL')).toBeVisible()
+  const otherIds: string[] = []
+  other.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/pages/newer/answers')) {
+      otherIds.push((JSON.parse(r.postData() ?? '{}') as { client_id: string }).client_id)
+    }
+  })
+  const stored = async () => JSON.parse((await staged(other, 'newer')) ?? 'null') as { values: Record<string, string>; sending?: string } | null
+
+  // This tab's answer is held on its way.
+  let release: () => void = () => {}
+  const gate = new Promise<void>((r) => (release = r))
+  await page.route('**/api/pages/newer/answers', async (route) => {
+    await gate
+    await route.continue()
+  })
+  await pickBoth(page)
+  await submit(page).click()
+  await expect(main(other).getByText('Submitted in another tab')).toBeVisible()
+
+  // The other tab changes the work and sends it, but its answers can't get through.
+  await other.route('**/api/pages/newer/answers', (route) => route.abort())
+  await radio(other, 'Postgres').check()
+  await submit(other).click()
+  await expect(main(other).getByText('Not sent yet')).toBeVisible()
+  const newer = otherIds[0]
+  expect(newer).toBeDefined()
+  await expect.poll(async () => (await stored())?.sending).toBe(newer)
+
+  // This tab's answer is saved; storage still holds the other tab's newer send.
+  release()
+  await expect(saved(page)).toBeVisible({ timeout: 15_000 })
+  await expect(answerRows(other)).toHaveCount(1)
+  expect(await stored()).toMatchObject({ values: { 'q:db': 'postgres', 'q:host': 'gcp' }, sending: newer })
+
+  // So it survives a reload of the other tab, and its Submit sends it under the same client id.
+  await other.reload()
+  await expect(radio(other, 'Postgres')).toBeChecked()
+  await expect(radio(other, 'GCP')).toBeChecked()
+  expect((await stored())?.sending).toBe(newer)
+  await other.unroute('**/api/pages/newer/answers')
+  await submit(other).click()
+  await expect(saved(other)).toBeVisible({ timeout: 15_000 })
+  expect(otherIds.at(-1)).toBe(newer)
+  expect((await take()).map((t) => t.data)).toEqual([
+    { answers: { db: 'mysql', host: 'gcp' } },
+    { answers: { db: 'postgres', host: 'gcp' } },
+  ])
+  await other.close()
+})
+
 test('reload_during_send_then_new_version_pre_picks', async ({ page }) => {
   await publish(svc, 'midway-two', 'options', 'Midway Two', TWO_QUESTIONS)
   await pair(page, svc, '/pages/midway-two')

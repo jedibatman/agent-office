@@ -387,6 +387,51 @@ describe('kept staged work', () => {
     view.unmount()
   })
 
+  it('reply_leaves_a_newer_send_from_another_tab_in_storage', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    await view.get('input[type=radio]').setValue(true)
+    await flushPromises()
+    let reply: (value: unknown) => void = () => {}
+    request.mockReturnValueOnce(new Promise((done) => (reply = done)))
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    const sent = (request.mock.calls.at(-1)?.[2] as { client_id: string }).client_id
+    // Another tab changes the work and sends it before this tab's reply.
+    const newer = { ...setNote(pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg'), 'page', 'Later'), sending: 'FROM-TAB-B' }
+    await otherTab(newer)
+    expect(sent).not.toBe('FROM-TAB-B')
+    reply({ id: 'ans-1' })
+    await flushPromises()
+    // This tab's answer was saved, but storage holds the other tab's send, which stays.
+    expect(loadStaged('p1', 0)?.sending).toBe('FROM-TAB-B')
+    expect(loadStaged('p1', 0)?.notes).toEqual({ page: 'Later' })
+    view.unmount()
+  })
+
+  it('reply_leaves_newer_unsent_work_in_storage', async () => {
+    const page = live.page as Ref<PageWithAnswers | undefined>
+    page.value = optionsPage(1)
+    const view = mount(PageView)
+    await flushPromises()
+    await view.get('input[type=radio]').setValue(true)
+    await flushPromises()
+    let reply: (value: unknown) => void = () => {}
+    request.mockReturnValueOnce(new Promise((done) => (reply = done)))
+    await view.get('button.primary').trigger('click')
+    await flushPromises()
+    // Another tab changes the work (not sent yet) before this tab's reply.
+    await otherTab(setNote(pick(fresh(optionsData(QUESTIONS), 1), 'q:db', 'pg'), 'page', 'Later'))
+    reply({ id: 'ans-1' })
+    await flushPromises()
+    // This tab's answer was saved; the other tab's newer work stays in storage.
+    expect(loadStaged('p1', 0)?.notes).toEqual({ page: 'Later' })
+    expect(loadStaged('p1', 0)?.sending).toBeUndefined()
+    view.unmount()
+  })
+
   it('stale_reply_for_a_replaced_page_says_nothing', async () => {
     const page = live.page as Ref<PageWithAnswers | undefined>
     page.value = optionsPage(1, {}, 100)
