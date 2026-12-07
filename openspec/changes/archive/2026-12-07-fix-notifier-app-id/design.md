@@ -18,3 +18,7 @@
 | Round | Reviewer | Material findings | Changes |
 |---|---|---|---|
 | 1 | Independent reviewer (T1, single layered pass) at 4c02704 | 1: the spec and build comments still said a higher version refreshes the icon | MODIFIED Notifier Bundle Version and reworded comments; minor: README tells you to clear old notifications, scenario names both tests, 7.4 note says "through pre.509", PR text lists the roadmap edits and links the folder in full. Closed: no further material findings |
+
+## Live Check (12/7/2026)
+
+`v0.1.0-pre.525` (from `e0d21d9`) was installed after a database backup (owner's yes). The installed notifier carries `local.agent-office.notify`, bundle version 525, and LaunchServices lists only that id at `<home>/AgentOfficeNotifier.app`, with `AppIcon.icns`. The first post timed out (exit 5) while macOS waited for the new app's permission. The owner then switched the new Agent Office entry on in System Settings › Notifications, and the next notification showed the desk icon (the owner confirmed).

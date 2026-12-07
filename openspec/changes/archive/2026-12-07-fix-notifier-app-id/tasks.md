@@ -9,4 +9,4 @@
 
 ## 2. After the Merge
 
-- [ ] 2.1 **(owner's yes)** Install the merge's prerelease; read back the installed notifier's id and its LaunchServices record (no record left for the old id at that path). The owner allows the new Agent Office entry, and confirms the next notification shows the desk icon.
+- [x] 2.1 **(owner's yes)** Install the merge's prerelease; read back the installed notifier's id and its LaunchServices record (no record left for the old id at that path). The owner allows the new Agent Office entry, and confirms the next notification shows the desk icon. Done 12/7/2026: see Live Check in `design.md`.
