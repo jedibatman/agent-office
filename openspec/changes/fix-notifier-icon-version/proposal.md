@@ -8,7 +8,7 @@ Mac notifications from agent-office still show a blank icon, though the notifier
 
 ## What Changes
 
-- **A growing build number.** The notifier's `CFBundleVersion` becomes the repo's commit count (`git rev-list --count HEAD`), for release and source builds alike. A release build fails when it can't count the commits (a shallow clone); a source build without git keeps the plist's own version and warns.
+- **A growing build number.** The notifier's `CFBundleVersion` becomes the repo's commit count (`git rev-list --count HEAD`), for release and source builds alike. Commits are counted only in a full clone of this repo; a release build fails when it can't count them; a source build without git keeps the plist's own version and warns.
 - **Unchanged:** `CFBundleShortVersionString` is still the semver core, and `AgentOfficeVersion` still holds the whole version.
 - The stamping moves from `macos/notifier/build.sh` into `macos/notifier/stamp-version.sh`, so it can be tested without building the app.
 
@@ -23,4 +23,4 @@ Mac notifications from agent-office still show a blank icon, though the notifier
 - **Changed code:** `macos/notifier/build.sh`, new `macos/notifier/stamp-version.sh`.
 - **Tests:** `crates/agent-office/tests/notifier_bundle.rs`.
 - **Workflow:** none; the release job already checks out the full history.
-- **Not proven by tests:** that Notification Center refreshes the icon. The live check after the merge confirms it on this Mac.
+- **Not proven by tests:** that Notification Center refreshes the icon. The live check after the merge confirms it on this Mac. The tests count commits in the checkout they run in, so they need a full clone of this repo.

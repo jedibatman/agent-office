@@ -12,14 +12,19 @@ plist=$1
 here=$(cd "$(dirname "$0")" && pwd)
 buddy=/usr/libexec/PlistBuddy
 
+root=$(cd "$here/../.." && pwd -P)
+
+# Count only in this repo's own full clone: not a shallow one, and not some
+# other repo that happens to hold an unpacked source folder.
 count=""
-if [ "$(git -C "$here" rev-parse --is-shallow-repository 2>/dev/null)" = false ]; then
+if [ "$(git -C "$here" rev-parse --show-toplevel 2>/dev/null)" = "$root" ] &&
+    [ "$(git -C "$here" rev-parse --is-shallow-repository 2>/dev/null)" = false ]; then
     count=$(git -C "$here" rev-list --count HEAD 2>/dev/null || true)
 fi
 if [ -n "$count" ]; then
     "$buddy" -c "Set :CFBundleVersion $count" "$plist"
 elif [ -n "${AGENT_OFFICE_VERSION:-}" ]; then
-    echo "stamp-version.sh: can't count the commits (not a full git clone)" >&2
+    echo "stamp-version.sh: can't count the commits (not a full clone of this repo)" >&2
     exit 1
 else
     echo "stamp-version.sh: can't count the commits; the bundle keeps its Info.plist version" >&2

@@ -8,11 +8,12 @@
 
 ## Decisions
 
-- **D1: build number from the commit count.** `git rev-list --count HEAD` grows with every commit on `main`, is the same for a source and a release build of one commit, and is far above `1` (498 at `e32e4d4`). A GitVersion number was rejected: its prerelease number resets after a stable tag.
+- **D1: build number from the commit count.** `git rev-list --count HEAD` grows with every commit on `main`, is the same for a source and a release build of one commit, and is far above `1` (498 at `e32e4d4`). A GitVersion number was rejected: its prerelease number resets after a stable tag. The count only counts in this repo's own full clone, so a source folder unpacked inside another repo can't borrow that repo's count. Two installs can still lower it: a source build from a branch ahead of `main` followed by an older prerelease, and moving from a prerelease to a stable tag cut on an older commit. Either only matters if the icon changes again, and the next higher build fixes it.
 - **D2: fail release builds that can't count.** A shallow or git-less checkout gives a wrong or missing count. A build with `AGENT_OFFICE_VERSION` set fails rather than ship a falling version; a source build warns and keeps the plist's `1`.
-- **D3: no other cache reset.** Install doesn't restart or reset Notification Center's processes: the bundle version is the documented signal. If the live check still shows a blank icon, the fallback is for the owner to remove Agent Office from System Settings › Notifications and let the next notification add it back; that would be recorded here and raised as a new change.
+- **D3: no other cache reset.** Install doesn't restart or reset Notification Center's processes: the bundle version is the signal. If the live check still shows a blank icon, the fallbacks, each with the owner's yes, are: first, restart the notification daemon (`killall usernoted`; it comes back on its own); then, if that fails, remove Agent Office from System Settings › Notifications where the pane offers it, which also drops its permission, so the next notification asks again. Either would be recorded here and raised as a new change.
 
 ## Review Record
 
 | Round | Reviewer | Material findings | Changes |
 |---|---|---|---|
+| 1 | Independent reviewer (T1, single layered pass) at 523b6e5 | None; 5 minor | Count only in this repo's own clone; test for a stamped build outside the repo and the unstamped count above 1; D1 notes when the count can fall; D3 fallback starts with restarting `usernoted`; PR text says 498 at `e32e4d4`. Closed: no further material findings |
