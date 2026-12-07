@@ -16,10 +16,11 @@ Mac notifications from agent-office show a blank icon. `fix-notifier-icon-versio
 ### Modified Capabilities
 
 - `notifications`: Clicking Opens the Page names the new id (and the signing a release build uses).
+- `service-lifecycle`: Notifier Bundle Version no longer claims a higher version refreshes the icon.
 
 ## Impact
 
-- **Changed:** `macos/notifier/Info.plist`, `macos/signing/notifier.req`, `README.md`.
+- **Changed:** `macos/notifier/Info.plist`, `macos/signing/notifier.req`, `README.md`, and the comments in `macos/notifier/build.sh` and `stamp-version.sh`.
 - **Tests:** `crates/agent-office/tests/notifier_bundle.rs` (`notifier_bundle_id_is_notify`), `crates/agent-office/src/signing.rs` (`signing_requirements_pin_committed_certificate`).
 - **Records:** the archived `fix-notifier-icon-version` and `add-release-builds` get their live-check notes and ticks.
 - **Later:** `add-self-update` verifies a downloaded notifier against the running binary's `NOTIFIER_REQ`; every build from this change on pins the new id, and self-update isn't built yet, so no installed updater pins the old one.

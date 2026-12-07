@@ -11,9 +11,10 @@
 
 - **D1: a new id, `local.agent-office.notify`.** It is the only way left to get a fresh entry. The name stays Agent Office, so the owner sees one more Agent Office in the list; the old one can be switched off.
 - **D2: same bundle name and path.** `AgentOfficeNotifier.app` and its executable keep their names, so install, uninstall and the service's notifier path don't change. `lsregister -f` on the replaced bundle updates the record at that path to the new id (checked by the live check's LaunchServices read-back).
-- **D3: keep the growing bundle version** from `fix-notifier-icon-version`. It didn't fix this, but it costs nothing and keeps the version honest.
+- **D3: keep the growing bundle version** from `fix-notifier-icon-version`. It didn't fix this, but it costs nothing and keeps the version honest; its requirement and the build comments stop claiming it refreshes the icon.
 
 ## Review Record
 
 | Round | Reviewer | Material findings | Changes |
 |---|---|---|---|
+| 1 | Independent reviewer (T1, single layered pass) at 4c02704 | 1: the spec and build comments still said a higher version refreshes the icon | MODIFIED Notifier Bundle Version and reworded comments; minor: README tells you to clear old notifications, scenario names both tests, 7.4 note says "through pre.509", PR text lists the roadmap edits and links the folder in full. Closed: no further material findings |

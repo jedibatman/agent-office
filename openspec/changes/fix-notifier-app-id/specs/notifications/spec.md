@@ -7,6 +7,6 @@ The helper app SHALL be a bundle with id `local.agent-office.notify`, signed ad 
 - **WHEN** a notification is clicked while the helper isn't running
 - **THEN** the browser opens that page
 
-#### Scenario: New app id (`notifier_bundle_id_is_notify`)
+#### Scenario: New app id (`notifier_bundle_id_is_notify`, `signing_requirements_pin_committed_certificate`)
 - **WHEN** the helper's `Info.plist` and its signing requirement are read
 - **THEN** both name `local.agent-office.notify`

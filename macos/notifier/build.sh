@@ -4,8 +4,7 @@
 # where <target> is $CARGO_TARGET_DIR or the repo's target/
 # (as for cargo, so `service install` finds it beside the binary). Run from
 # anywhere; `service install` copies the result. stamp-version.sh sets the
-# bundle's versions (a build number that only grows, so Notification Center
-# picks up a new icon).
+# bundle's versions (a build number that only grows).
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
