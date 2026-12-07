@@ -139,7 +139,7 @@ macro_rules! string_enum {
 pub(crate) use string_enum;
 
 string_enum!(
-    /// The seven page types.
+    /// The eight page types.
     PageType, "type" {
         Options => "options",
         Decisions => "decisions",
@@ -148,6 +148,7 @@ string_enum!(
         Checks => "checks",
         Work => "work",
         Report => "report",
+        Blocks => "blocks",
     }
 );
 

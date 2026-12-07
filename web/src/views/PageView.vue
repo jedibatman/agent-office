@@ -22,6 +22,8 @@ import {
 import { earlierAnswer, isLocked, prefill, readAnswer, sameAsAnswer, yourAnswer } from '../answer/submitted'
 import type { Marks, PageData, Staged } from '../answer/types'
 import { ApiError, fetchVersion, stopRun } from '../api'
+import BlocksPage from '../blocks/BlocksPage.vue'
+import { firstProblem } from '../blocks/validate'
 import { usePage } from '../live'
 import Checks from '../pages/Checks.vue'
 import Decisions from '../pages/Decisions.vue'
@@ -55,6 +57,7 @@ const BODIES: Partial<Record<PageType, Component>> = {
   draft: Draft,
   checks: Checks,
   work: Work,
+  blocks: BlocksPage,
 }
 
 const body = computed(() => (page.value ? BODIES[page.value.page_type] : undefined))
@@ -178,6 +181,12 @@ type Answered = Pick<AnswerView, 'id' | 'kind' | 'version' | 'data' | 'made_by_p
 const standIn = ref<{ answer: Answered; pageId: string; created: number }>()
 /** What Submit found missing, or why the service refused. */
 const problem = ref('')
+/**
+ * On a blocks page, the input the last Submit found a problem with first,
+ * and a count of such Submits: the body shows what each input still needs
+ * and brings that one into view, again on each press.
+ */
+const blockProblem = ref<{ input: string; seq: number }>()
 /** What happened to the last answer you sent. */
 const banner = ref('')
 /** The Delete confirm step. */
@@ -244,6 +253,7 @@ watch(
     othersSending.value = undefined
     editedDuringNote = false
     problem.value = ''
+    blockProblem.value = undefined
     banner.value = ''
     deleteDialog.value?.close()
     stopDialog.value?.close()
@@ -348,6 +358,7 @@ function moveToVersion(p: PageWithAnswers, d: PageData, fromData: PageData | und
   // Another tab's answer was for the version you were shown.
   othersSending.value = undefined
   editedDuringNote = false
+  blockProblem.value = undefined
   let from = staged.value
   const isAnswer = fromData !== undefined && unchangedOn(p, fromData, from)
   // The pre-fill that follows reads your answer with this data: no need to read it again.
@@ -702,11 +713,15 @@ function submit(): void {
   // What is sent is the work on the form, staged as yours.
   staged.value = notPrefilled(shown.value)
   changing.value = true
+  // A blocks page names its first problem in reading order and brings it into view.
+  const first = 'blocks' in d ? firstProblem(d.blocks, staged.value) : undefined
+  if (first) blockProblem.value = { input: first.input.id, seq: (blockProblem.value?.seq ?? 0) + 1 }
   const built = buildAnswer(p.page_type, d, staged.value)
   if (!built.ok) {
     problem.value = built.problem
     return
   }
+  blockProblem.value = undefined
   // Kept with the staged work, so another tab submitting the same work sends the same id. Work
   // still marked as sent (any change drops the mark) is exactly that answer, even once its record is gone.
   const clientId = staged.value.sending ?? clientIdFor(loadStaged(p.id, p.created_ms), staged.value, ulid)
@@ -831,7 +846,13 @@ async function confirmDelete(heldShown: number): Promise<void> {
         :marks="marks"
         :submitted="readBack"
         :closed="closed || answerPending || locked || restoring !== undefined"
-        v-bind="page.page_type === 'draft' ? { earlierEdits, onRestored: restored } : {}"
+        v-bind="
+          page.page_type === 'draft'
+            ? { earlierEdits, onRestored: restored }
+            : page.page_type === 'blocks'
+              ? { problem: blockProblem }
+              : {}
+        "
         @stage="stage"
       />
     </div>

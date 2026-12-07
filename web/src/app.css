@@ -2117,6 +2117,385 @@ fieldset:disabled .choice {
   font-weight: 600;
 }
 
+/* Block pages (DESIGN.md Block Controls and Callouts): every look from the
+   tokens; the agent's blocks carry no style of their own. */
+
+.blocks-body > .block:first-child {
+  margin-top: 0;
+}
+
+.blocks-body > .block:last-child {
+  margin-bottom: 0;
+}
+
+.block {
+  margin: var(--ao-spacing-lg) 0;
+}
+
+.block-text > :first-child,
+.callout-body > :first-child {
+  margin-top: 0;
+}
+
+.block-text > :last-child,
+.callout-body > :last-child {
+  margin-bottom: 0;
+}
+
+/* Callouts: a tone-coloured edge and an icon-and-word first line, on surface. */
+.callout {
+  padding: var(--ao-spacing-md);
+  border: 1px solid var(--ao-primary);
+  border-radius: var(--ao-rounded-sm);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+}
+
+.callout-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-xs);
+  margin: 0 0 var(--ao-spacing-xs);
+  color: var(--ao-primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.05em;
+}
+
+.callout-warning {
+  border-color: var(--ao-caution);
+}
+
+.callout-warning .callout-head {
+  color: var(--ao-caution);
+}
+
+.callout-risk {
+  border-color: var(--ao-danger);
+}
+
+.callout-risk .callout-head {
+  color: var(--ao-danger);
+}
+
+/* Tables and row picks: the list's dividers and stripes, numbers right-aligned. */
+.block-table-wrap,
+.block-rows {
+  overflow-x: auto;
+}
+
+.block-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.block-table caption {
+  margin-bottom: var(--ao-spacing-xs);
+  color: var(--ao-muted);
+  font-size: 13px;
+  line-height: 18px;
+  text-align: left;
+}
+
+.block-table th {
+  padding: var(--ao-spacing-xs) var(--ao-spacing-sm);
+  border-bottom: 1px solid var(--ao-line);
+  color: var(--ao-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.05em;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.block-table td {
+  padding: var(--ao-spacing-xs) var(--ao-spacing-sm);
+  border-bottom: 1px solid var(--ao-line);
+  vertical-align: middle;
+}
+
+.block-table:not(.rows-table) tbody tr:nth-child(even),
+.rows-table tbody:nth-of-type(even) {
+  background: var(--ao-stripe);
+}
+
+.block-table .num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.rows-table .rows-row:has(+ .rows-note) td {
+  border-bottom: 0;
+}
+
+.rows-table .row-pick .choices {
+  margin: 0;
+}
+
+.rows-table .row-pick-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+}
+
+.rows-table .rows-note input {
+  width: 100%;
+}
+
+/* Below 40 rem a row stacks: its cells, then its choices. */
+@media (max-width: 40rem) {
+  .rows-table thead {
+    display: none;
+  }
+
+  .rows-table tr,
+  .rows-table td {
+    display: block;
+  }
+
+  .rows-table .num {
+    text-align: left;
+  }
+}
+
+/* Groups: a titled box; a folded one opens with its header. */
+.block-group {
+  padding: var(--ao-spacing-md) var(--ao-spacing-lg);
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-md);
+}
+
+.block-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+}
+
+.block-group-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 22px;
+}
+
+.group-toggle {
+  min-height: 32px;
+  margin-left: calc(-1 * var(--ao-spacing-xs));
+  padding: 0 var(--ao-spacing-xs);
+  border-color: transparent;
+  background: transparent;
+  font: inherit;
+  white-space: normal;
+}
+
+.group-toggle .icon {
+  transition: rotate var(--ao-motion-fast);
+}
+
+.group-toggle.open .icon {
+  rotate: 90deg;
+}
+
+.group-count {
+  color: var(--ao-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* Inputs: label, help, the control, one message line. */
+.block-input-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+}
+
+/* Clear: a text button, link-like, for an optional input holding a value. */
+button.block-clear {
+  min-height: 24px;
+  padding: 0 var(--ao-spacing-xs);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ao-primary);
+}
+
+button.block-clear:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.block-label {
+  font-size: 15px;
+  font-weight: 560;
+  line-height: 22px;
+}
+
+.block-optional,
+.block-help,
+.block-hint {
+  color: var(--ao-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.block-help,
+.block-hint {
+  margin: 2px 0 0;
+}
+
+.block-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+  margin-top: var(--ao-spacing-sm);
+}
+
+.block-control .block-field {
+  flex: 1 1 20rem;
+  margin: 0;
+}
+
+.blocks-page input[type='number'],
+.blocks-page input[type='date'] {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: var(--ao-spacing-xs) var(--ao-spacing-sm);
+  border: 1px solid var(--ao-control);
+  border-radius: var(--ao-rounded-md);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  font: inherit;
+}
+
+.number-box {
+  width: 10rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.date-box {
+  width: 12rem;
+}
+
+.number-unit {
+  color: var(--ao-muted);
+}
+
+.blocks-page input[type='text']:disabled,
+.blocks-page input[type='number']:disabled,
+.blocks-page input[type='date']:disabled,
+.blocks-page textarea:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+/* The slider: the native control in `primary`, its value beside it, its ends in muted. */
+.block-slider input[type='range'] {
+  flex: 1 1 12rem;
+  max-width: 24rem;
+  margin: 0;
+  accent-color: var(--ao-primary);
+  cursor: pointer;
+}
+
+.block-slider input[type='range']:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.slider-end {
+  color: var(--ao-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+
+.slider-value {
+  min-width: 5rem;
+  color: var(--ao-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The toggle: a checkbox drawn as a 36 x 20 switch. Unset (indeterminate)
+   is a stripe track with the knob centred, its edge still `control`. */
+input[type='checkbox'].switch {
+  width: 36px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid var(--ao-control);
+  border-radius: var(--ao-rounded-full);
+  background: var(--ao-surface);
+  vertical-align: middle;
+}
+
+input[type='checkbox'].switch::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 3px;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: var(--ao-rounded-full);
+  background: var(--ao-control);
+  translate: 0 -50%;
+  transition: left var(--ao-motion-fast);
+}
+
+input[type='checkbox'].switch:checked {
+  border-color: var(--ao-primary);
+  background: var(--ao-primary);
+}
+
+input[type='checkbox'].switch:checked::before {
+  left: 19px;
+  width: 12px;
+  height: 12px;
+  border: 0;
+  background: var(--ao-on-primary);
+  transform: none;
+  translate: 0 -50%;
+}
+
+input[type='checkbox'].switch:indeterminate {
+  border-color: var(--ao-control);
+  background: var(--ao-stripe);
+}
+
+input[type='checkbox'].switch:indeterminate::before {
+  left: 11px;
+}
+
+.toggle-word {
+  min-width: 4rem;
+}
+
+/* Invalid: the edge turns `danger`, and the message line says what is wrong.
+   In `rows` only the rows at fault turn: their choices and note box. The
+   slider has no edge of its own; its message carries it. */
+.block-input.invalid :is(input[type='text'], input[type='number'], input[type='date'], textarea):not(.rows-note input),
+.block-input.invalid .option,
+.block-input.invalid input[type='checkbox'].switch,
+.rows-table .row-invalid :is(.choice, .rows-note input) {
+  border-color: var(--ao-danger);
+}
+
+.block-message {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-xs);
+  margin: var(--ao-spacing-xs) 0 0;
+  color: var(--ao-danger);
+  font-size: 13px;
+  line-height: 18px;
+}
+
 /* Reduced motion: nothing moves, fades or slides. */
 
 @media (prefers-reduced-motion: reduce) {

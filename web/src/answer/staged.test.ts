@@ -2,11 +2,11 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Ref } from 'vue'
 import { ApiError } from '../api'
-import { optionsData } from '../pages/defaults'
-import { pick, setNote } from '../pages/stage'
+import { blocksData, optionsData } from '../pages/defaults'
+import { clearInput, pick, setInput, setNote, setOther } from '../pages/stage'
 import type { AnswerView, PageWithAnswers } from '../types'
 import PageView from '../views/PageView.vue'
-import { clearStaged, clientIdFor, fresh, loadStaged, saveStaged } from './staged'
+import { clearStaged, clientIdFor, fingerprints, fresh, hasChoices, itemsOf, loadStaged, saveStaged } from './staged'
 
 // PageView over a page the test sets by hand, and an API the test answers.
 const live = vi.hoisted(() => ({ page: undefined as unknown, error: undefined as unknown, newest: undefined as unknown }))
@@ -631,5 +631,188 @@ describe('pre-fill', () => {
     expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
     expect(request.mock.calls.some((c) => String(c[1]).endsWith('/versions/1'))).toBe(false)
     view.unmount()
+  })
+})
+
+const OPTS = [
+  { id: 'a', name: 'A' },
+  { id: 'b', name: 'B' },
+]
+
+/** A blocks page with one input of each value shape, nested groups and unnamed content. */
+const BLOCKS = {
+  blocks: [
+    { type: 'text', body: 'Intro' },
+    { type: 'choice', id: 'pick', label: 'Pick', options: OPTS, other: true, showIf: { input: 'pick', answered: true } },
+    {
+      type: 'group',
+      id: 'g',
+      title: 'G',
+      blocks: [
+        { type: 'table', columns: ['A'], rows: [['x']] },
+        { type: 'field', id: 'f', label: 'F' },
+        {
+          type: 'group',
+          title: 'Inner',
+          blocks: [
+            { type: 'callout', id: 'warn', tone: 'warning', body: 'Careful' },
+            { type: 'toggle', id: 't', label: 'T' },
+          ],
+        },
+      ],
+    },
+    { type: 'multi', id: 'tags', label: 'Tags', options: OPTS },
+    { type: 'number', id: 'n', label: 'N', default: 1 },
+    { type: 'date', id: 'd', label: 'D', default: '2026-12-06' },
+    {
+      type: 'rows',
+      id: 'rows',
+      label: 'Rows',
+      columns: ['Step'],
+      rows: [
+        { id: 'r1', cells: [1] },
+        { id: 'r2', cells: [2] },
+      ],
+      choices: ['Keep', 'Drop'],
+      note: true,
+    },
+  ],
+}
+
+describe('block staging', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => localStorage.clear())
+
+  it('staged_inputs_survive_storage', () => {
+    const data = blocksData(BLOCKS)
+    let s = fresh(data, 3)
+    s = setInput(s, 'i:pick', 'a')
+    s = setInput(s, 'i:f', 'Some text')
+    s = setInput(s, 'i:n', 2.5)
+    s = setInput(s, 'i:t', false)
+    s = setInput(s, 'i:tags', ['a', 'b'])
+    s = setInput(s, 'i:rows', { r1: { choice: 'Keep', note: 'Fine' }, r2: { choice: 'Drop' } })
+    s = clearInput(s, 'i:d')
+    s = setNote(s, 'page', 'Hi')
+    saveStaged('p1', s)
+    const back = loadStaged('p1', 0)!
+    expect(back).toEqual(s)
+    // Each value keeps its type: a number stays a number, a cleared input stays null.
+    expect(back.inputs).toEqual({
+      'i:pick': 'a',
+      'i:f': 'Some text',
+      'i:n': 2.5,
+      'i:t': false,
+      'i:tags': ['a', 'b'],
+      'i:rows': { r1: { choice: 'Keep', note: 'Fine' }, r2: { choice: 'Drop' } },
+      'i:d': null,
+    })
+    // Other text lives in `other` under the input's key.
+    const other = setOther(s, 'i:pick', 'Mine')
+    saveStaged('p1', other)
+    expect(loadStaged('p1', 0)).toEqual(other)
+
+    // A value of a shape no input takes is dropped from `inputs`; the rest of the record stays.
+    const strays = {
+      'i:obj': { a: 1 },
+      'i:mixed': ['a', 1],
+      'i:row': { r1: { choice: 1 } },
+      'i:extra': { r1: { choice: 'Keep', why: 'x' } },
+      'i:note': { r1: { choice: 'Keep', note: null } },
+    }
+    localStorage.setItem(KEY, JSON.stringify({ ...s, inputs: { ...s.inputs, ...strays } }))
+    expect(loadStaged('p1', 0)).toEqual(s)
+    // `inputs` that isn't a map of values is dropped whole, the record kept.
+    const withoutInputs = { ...s }
+    delete withoutInputs.inputs
+    for (const inputs of [['a'], 'a', 7]) {
+      localStorage.setItem(KEY, JSON.stringify({ ...s, inputs }))
+      expect(loadStaged('p1', 0), JSON.stringify(inputs)).toEqual(withoutInputs)
+    }
+    // The outline is kept only when it is a list of `{key, parent}` strings.
+    const withoutOutline = { ...s }
+    delete withoutOutline.outline
+    for (const outline of [{}, [{ key: 'i:f' }], [{ key: 'i:f', parent: 1 }], ['i:f']]) {
+      localStorage.setItem(KEY, JSON.stringify({ ...s, outline }))
+      expect(loadStaged('p1', 0), JSON.stringify(outline)).toEqual(withoutOutline)
+    }
+  })
+
+  it('block_fingerprints_and_items', () => {
+    const data = blocksData(BLOCKS)
+    const items = itemsOf(data)
+    // Inputs by id; content by id, or by its parent's key and its index among the parent's blocks.
+    expect([...items.keys()]).toEqual([
+      'c:root/0',
+      'i:pick',
+      'c:g',
+      'c:c:g/0',
+      'i:f',
+      'c:c:g/2',
+      'c:warn',
+      'i:t',
+      'i:tags',
+      'i:n',
+      'i:d',
+      'i:rows',
+    ])
+    // An input is its whole definition, showIf included; content is the block as shown.
+    expect(items.get('i:pick')).toEqual(data.blocks[1])
+    expect(items.get('c:root/0')).toEqual(data.blocks[0])
+    // A group is its own fields only, never its children.
+    expect(items.get('c:g')).toEqual({ type: 'group', title: 'G', folded: false })
+
+    // The outline: every block's key and its parent group's key, in reading order.
+    const s = fresh(data, 1)
+    expect(s.outline).toEqual([
+      { key: 'c:root/0', parent: 'root' },
+      { key: 'i:pick', parent: 'root' },
+      { key: 'c:g', parent: 'root' },
+      { key: 'c:c:g/0', parent: 'c:g' },
+      { key: 'i:f', parent: 'c:g' },
+      { key: 'c:c:g/2', parent: 'c:g' },
+      { key: 'c:warn', parent: 'c:c:g/2' },
+      { key: 'i:t', parent: 'c:c:g/2' },
+      { key: 'i:tags', parent: 'root' },
+      { key: 'i:n', parent: 'root' },
+      { key: 'i:d', parent: 'root' },
+      { key: 'i:rows', parent: 'root' },
+    ])
+    // Inputs start empty: defaults are never stored.
+    expect(s.inputs).toEqual({})
+    expect(hasChoices(s)).toBe(false)
+    expect(hasChoices(setInput(s, 'i:f', 'x'))).toBe(true)
+    // Clearing an input is a choice of yours too, so it is kept.
+    expect(hasChoices(clearInput(s, 'i:n'))).toBe(true)
+
+    // An edit inside a group changes the edited block's print, not the group's.
+    const prints = fingerprints(data)
+    const inner = structuredClone(BLOCKS)
+    ;(inner.blocks[2] as { blocks: { rows?: unknown }[] }).blocks[0]!.rows = [['y']]
+    const innerPrints = fingerprints(blocksData(inner))
+    expect(innerPrints['c:g']).toBe(prints['c:g'])
+    expect(innerPrints['c:c:g/0']).not.toBe(prints['c:c:g/0'])
+    // The group's own title does change its print, and only its print.
+    const titled = structuredClone(BLOCKS)
+    ;(titled.blocks[2] as { title: string }).title = 'Renamed'
+    const titledPrints = fingerprints(blocksData(titled))
+    expect(Object.keys(titledPrints).filter((k) => titledPrints[k] !== prints[k])).toEqual(['c:g'])
+    // An input's showIf is part of its print.
+    const shown = structuredClone(BLOCKS)
+    ;(shown.blocks[1] as { showIf: unknown }).showIf = { input: 'pick', answered: false }
+    const shownPrints = fingerprints(blocksData(shown))
+    expect(Object.keys(shownPrints).filter((k) => shownPrints[k] !== prints[k])).toEqual(['i:pick'])
+  })
+
+  it('block_work_changes_the_client_id', () => {
+    const data = blocksData(BLOCKS)
+    const s = setInput(fresh(data, 1), 'i:n', 4)
+    const mint = () => 'new-id'
+    // The same work on its way: its id.
+    expect(clientIdFor({ ...s, sending: 'sent-id' }, s, mint)).toBe('sent-id')
+    // Work that differs only in its input values is other work.
+    expect(clientIdFor({ ...s, sending: 'sent-id' }, setInput(s, 'i:n', 5), mint)).toBe('new-id')
+    expect(clientIdFor({ ...s, sending: 'sent-id' }, clearInput(s, 'i:n'), mint)).toBe('new-id')
+    expect(clientIdFor({ ...s, sending: 'sent-id' }, setInput(s, 'i:f', 'x'), mint)).toBe('new-id')
   })
 })

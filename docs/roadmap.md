@@ -22,6 +22,10 @@ Six milestones, M0–M5, plus a UX milestone between M4 and M5. M0 (wake spike),
 | Keep submitted answers | [`keep-submitted-answers`](../openspec/changes/archive/2026-12-06-keep-submitted-answers/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/); hands-on check passed on v0.1.0-pre.415 | M2 (the page view, staging and carry-over it changes); M3 (the skill it adds the item-id contract to); `add-release-builds` (the plugin installs at the binary's version) |
 | Report charts | [`add-report-charts`](../openspec/changes/archive/2026-12-06-add-report-charts/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/); live check after reinstall | M2 (the report view and sanitiser), visual identity (`DESIGN.md` tokens) |
 | Report diagrams (Mermaid) | None yet | Planned: follow-up change starting with a spike under the real CSP | Report charts (chart blocks in Markdown reports) |
+| Open-ended pages 1: block pages | [`add-block-pages`](../openspec/changes/archive/2026-12-06-add-block-pages/) | Done; archived, specs in [`openspec/specs/`](../openspec/specs/); live check after reinstall (migrates the store to schema 6) | Keep submitted answers (block pages follow its submitted-answer rules); Report charts (merged first; its rows and text kept) |
+| Open-ended pages 2: mixed pages | Not yet proposed | Planned: columns, tabs, chart, stat and code blocks | Block pages; Report charts (`add-report-charts`) for the chart block |
+| Open-ended pages 3: visual mock-ups | Not yet proposed | Planned: a diagram or sketch block drawn by our code, with the Mermaid spike | Block pages |
+| Open-ended pages 4: interactive pages | Not yet proposed | Planned: content computed from input values; blocks fed from live state | Mixed pages |
 
 Why each dependency: M2 builds on M1's shapes, catch-up rule and Waiting on You query. M3's task plan waits for M0's decision. M4's schema and claim filter are built in M1 (the filter is changed in M4, see below), its runner relies on M0's S0.6 finding about resuming app-owned sessions, its unattended setting is turned on in the M2 UI, and it guards against the run's own M3 hooks. M5 comes last.
 
@@ -127,6 +131,10 @@ The schema for this milestone already exists (M1 Task 1).
 ## Page Deletion
 
 Not a numbered milestone: the owner asked on 12/4/2026 that every task clean up the pages it publishes, and agent-office could only close a page. The plan, decisions and acceptance are in [`add-page-delete`](../openspec/changes/archive/2026-12-04-add-page-delete/). In short: agents delete their own pages with `agent-office delete <id>` (refused while answers are undelivered; `--force` for work pages), the owner deletes any page from the browser after a confirm step that names undelivered answers, and a reused id keeps counting versions.
+
+## Open-Ended Pages
+
+Not a numbered milestone: the owner asked on 12/6/2026 for agents to get "more open ended capabilities to customize the experience" than fixed page types and chart shapes. On the design page `open-ended-pages` the owner picked Building Blocks (agents compose pages from a catalogue of blocks our UI draws, with no change to the CSP) over richer agent HTML and sandboxed agent code, and Richer Inputs as the first step. The first change, [`add-block-pages`](../openspec/changes/archive/2026-12-06-add-block-pages/), adds a `blocks` page type with typed inputs and show-if conditions; its design (D12) lists where the catalogue goes next. Sandboxed agent code stays out unless a real need appears that blocks can't meet.
 
 ## UX Polish (Between M4 and M5)
 

@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use ao_core::answers::SubmitInput;
@@ -279,6 +280,7 @@ fn publishes_every_adapted_it_pages_example() {
         "checks",
         "work",
         "report",
+        "blocks",
     ];
     // One fixture per page type.
     let types: Vec<PageType> = names
@@ -2280,6 +2282,42 @@ fn previews_carry_owner_counts_and_pin() {
     }
 }
 
+// ---- block pages ----
+
+fn blocks(list: Value) -> Value {
+    json!({"blocks": list})
+}
+
+fn publish_blocks(home: &Home, list: Value) -> Result<ao_core::Published, Error> {
+    home.store
+        .publish(input("b", PageType::Blocks, blocks(list), None))
+}
+
+fn toggle(id: &str) -> Value {
+    json!({"type": "toggle", "id": id, "label": "Toggle"})
+}
+
+fn text_block() -> Value {
+    json!({"type": "text", "body": "Words."})
+}
+
+fn opts(ids: &[&str]) -> Value {
+    Value::Array(
+        ids.iter()
+            .map(|id| json!({"id": id, "name": id.to_uppercase()}))
+            .collect(),
+    )
+}
+
+/// Each `(blocks, path)` publish fails at `path`, and nothing is written.
+fn assert_blocks_invalid(cases: Vec<(Value, &str)>) {
+    let home = Home::new();
+    for (list, path) in cases {
+        assert_invalid(publish_blocks(&home, list), path);
+    }
+    home.assert_empty();
+}
+
 // ---------------------------------------------------------------------------
 // Report charts
 
@@ -2315,6 +2353,683 @@ fn assert_chart_invalid(spec: Value, want: &str) {
     let want = want.replace("charts[0]", "charts[1]");
     assert_invalid(home.store.publish(markdown_report("r", &body, None)), &want);
     home.assert_empty();
+}
+
+#[test]
+fn publishes_block_page_with_every_block_type() {
+    let home = Home::new();
+    let i = fixture_input("blocks");
+    let data = i.data.clone();
+    let kinds: HashSet<String> = {
+        fn walk(list: &Value, out: &mut HashSet<String>, depth: usize, max: &mut usize) {
+            for b in list.as_array().unwrap() {
+                out.insert(b["type"].as_str().unwrap().to_owned());
+                if b["type"] == "group" {
+                    *max = (*max).max(depth + 1);
+                    walk(&b["blocks"], out, depth + 1, max);
+                }
+            }
+        }
+        let mut out = HashSet::new();
+        let mut max = 0;
+        walk(&data["blocks"], &mut out, 0, &mut max);
+        assert!(max >= 2, "the fixture holds a group in a group");
+        out
+    };
+    for t in [
+        "text", "callout", "table", "group", "choice", "multi", "field", "number", "date",
+        "toggle", "rows",
+    ] {
+        assert!(kinds.contains(t), "the fixture holds a {t} block");
+    }
+    home.store.publish(i).unwrap();
+    assert_eq!(home.store.page(&id("blocks")).unwrap().data, data);
+
+    match shapes::parse_data(PageType::Blocks, &data).unwrap() {
+        PageData::Blocks(page) => {
+            assert_eq!(page.blocks.len(), data["blocks"].as_array().unwrap().len());
+            assert!(matches!(page.blocks[6], shapes::Block::Group(_)));
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn rejects_unknown_block_type_naming_its_path() {
+    let mut colour = toggle("t");
+    colour["colour"] = json!("red");
+    assert_blocks_invalid(vec![
+        (
+            json!([text_block(), text_block(), {"type": "chart", "points": []}]),
+            "blocks[2].type",
+        ),
+        (
+            json!([{"type": "group", "title": "G", "blocks": [toggle("a"), colour]}]),
+            "blocks[0].blocks[1].colour",
+        ),
+        (json!([{"body": "no type"}]), "blocks[0].type"),
+        (json!([{"type": 7}]), "blocks[0].type"),
+        (json!([text_block(), "text"]), "blocks[1]"),
+        (json!([]), "blocks"),
+    ]);
+    let home = Home::new();
+    assert_invalid(
+        home.store
+            .publish(input("b", PageType::Blocks, json!({}), None)),
+        "blocks",
+    );
+}
+
+#[test]
+fn rejects_bad_content_blocks() {
+    assert_blocks_invalid(vec![
+        (
+            json!([{"type": "callout", "tone": "danger", "body": "x"}]),
+            "blocks[0].tone",
+        ),
+        (
+            json!([{"type": "table", "columns": ["A", "B"], "rows": [["a", 1], ["b"]]}]),
+            "blocks[0].rows[1]",
+        ),
+        (
+            json!([{"type": "table", "columns": ["A"], "rows": [[true]]}]),
+            "blocks[0].rows[0][0]",
+        ),
+        (
+            json!([{"type": "table", "columns": [], "rows": []}]),
+            "blocks[0].columns",
+        ),
+        (
+            json!([{"type": "group", "title": "G", "blocks": []}]),
+            "blocks[0].blocks",
+        ),
+        (json!([{"type": "text"}]), "blocks[0].body"),
+    ]);
+}
+
+#[test]
+fn rejects_blank_block_display_text() {
+    let choice = |name: &str| {
+        json!([{"type": "choice", "id": "c", "label": "C",
+                "options": [{"id": "a", "name": "A"}, {"id": "b", "name": name}]}])
+    };
+    assert_blocks_invalid(vec![
+        (
+            json!([{"type": "toggle", "id": "t", "label": " "}]),
+            "blocks[0].label",
+        ),
+        (
+            json!([{"type": "field", "id": "f", "label": "\t\n"}]),
+            "blocks[0].label",
+        ),
+        (
+            json!([{"type": "group", "title": "", "blocks": [toggle("t")]}]),
+            "blocks[0].title",
+        ),
+        (
+            json!([{"type": "group", "title": "  ", "blocks": [toggle("t")]}]),
+            "blocks[0].title",
+        ),
+        (
+            json!([{"type": "group", "title": "G", "blocks": [{"type": "text", "body": " "}]}]),
+            "blocks[0].blocks[0].body",
+        ),
+        (
+            json!([{"type": "callout", "tone": "info", "body": ""}]),
+            "blocks[0].body",
+        ),
+        (choice(""), "blocks[0].options[1].name"),
+        (choice(" "), "blocks[0].options[1].name"),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"],
+                    "choices": ["Keep", " "], "rows": [{"id": "x", "cells": ["a"]}]}]),
+            "blocks[0].choices[1]",
+        ),
+    ]);
+    // Text around the words is fine.
+    let home = Home::new();
+    publish_blocks(
+        &home,
+        json!([{"type": "group", "title": " G ", "blocks": [
+            {"type": "toggle", "id": "t", "label": " Label "},
+            {"type": "text", "body": " Words. "}
+        ]}]),
+    )
+    .unwrap();
+}
+
+#[test]
+fn block_defaults_apply_in_validation_not_storage() {
+    let home = Home::new();
+    let data = blocks(json!([
+        {"type": "multi", "id": "m", "label": "Pick", "options": opts(&["a", "b", "c"])},
+        {"type": "field", "id": "f", "label": "Say"},
+        {"type": "number", "id": "n", "label": "How many"},
+        {"type": "choice", "id": "c", "label": "One", "options": opts(&["a"])},
+        {"type": "group", "title": "G", "blocks": [text_block()]},
+        {"type": "rows", "id": "r", "label": "Rows", "columns": ["A"],
+         "rows": [{"id": "x", "cells": ["1"]}], "choices": ["Keep"]},
+    ]));
+    match shapes::parse_data(PageType::Blocks, &data).unwrap() {
+        PageData::Blocks(page) => {
+            assert!(page.data.allow_note);
+            let [
+                shapes::Block::Multi(m),
+                shapes::Block::Field(f),
+                shapes::Block::Number(n),
+                shapes::Block::Choice(c),
+                shapes::Block::Group(g),
+                shapes::Block::Rows(r),
+            ] = &page.blocks[..]
+            else {
+                panic!("{:?}", page.blocks)
+            };
+            assert_eq!((m.min, m.max_picks()), (1, 3));
+            assert!(!m.optional);
+            assert_eq!(f.max_length, 4_000);
+            assert!(!f.multiline);
+            assert_eq!(n.control, shapes::NumberControl::Box);
+            assert!(!c.other);
+            assert!(!g.folded);
+            assert!(!r.note);
+        }
+        other => panic!("{other:?}"),
+    }
+    home.store
+        .publish(input("b", PageType::Blocks, data.clone(), None))
+        .unwrap();
+    assert_eq!(home.store.page(&id("b")).unwrap().data, data);
+
+    // The defaults apply when answering: every option fits the multi's
+    // default `max`, any length fits `maxLength`'s default, and a note is
+    // allowed.
+    let answer = |values: Value| {
+        home.store.submit_answer(SubmitInput {
+            page: id("b"),
+            version: 1,
+            kind: AnswerKind::Answer,
+            client_id: ulid::Ulid::generate().to_string(),
+            data: json!({"values": values, "note": "n"}),
+            anchor: None,
+            made_by_person: true,
+        })
+    };
+    let mut values = json!({
+        "m": ["a", "b", "c"],
+        "f": "x".repeat(4_000),
+        "n": 12.5,
+        "c": "a",
+        "r": {"x": {"choice": "Keep"}},
+    });
+    answer(values.clone()).unwrap();
+    // ... and `min` defaults to 1, while a blank multi is still refused.
+    values["m"] = json!(["b"]);
+    answer(values.clone()).unwrap();
+    values["m"] = json!([]);
+    assert_invalid(answer(values), "values[\"m\"]");
+    assert_eq!(home.store.page(&id("b")).unwrap().data, data);
+}
+
+#[test]
+fn rejects_bad_block_ids() {
+    let group_dup = json!([
+        toggle("same"),
+        {"type": "group", "title": "G", "blocks": [text_block(), toggle("same")]},
+    ]);
+    let content_dup = json!([
+        {"type": "text", "id": "same", "body": "x"},
+        toggle("same"),
+    ]);
+    assert_blocks_invalid(vec![
+        (
+            json!([{"type": "toggle", "label": "No id"}]),
+            "blocks[0].id",
+        ),
+        (group_dup, "blocks[1].blocks[1].id"),
+        (content_dup, "blocks[1].id"),
+        (json!([toggle("Upper")]), "blocks[0].id"),
+        (json!([toggle("")]), "blocks[0].id"),
+        (json!([toggle(&"a".repeat(65))]), "blocks[0].id"),
+        (
+            json!([{"type": "choice", "id": "c", "label": "C", "options": opts(&["a", "b", "a"])}]),
+            "blocks[0].options[2].id",
+        ),
+        (
+            json!([{"type": "multi", "id": "m", "label": "M", "options": opts(&["a", "B"])}]),
+            "blocks[0].options[1].id",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep"],
+                    "rows": [{"id": "x", "cells": ["1"]}, {"id": "x", "cells": ["2"]}]}]),
+            "blocks[0].rows[1].id",
+        ),
+    ]);
+    // The longest id and every allowed character publish.
+    let home = Home::new();
+    publish_blocks(&home, json!([toggle(&"a".repeat(64)), toggle("a-z_0-9")])).unwrap();
+}
+
+#[test]
+fn rejects_block_page_over_limits() {
+    let many = |n: usize, f: &dyn Fn(usize) -> Value| Value::Array((0..n).map(f).collect());
+    let nested = json!([{"type": "group", "title": "1", "blocks": [
+        {"type": "group", "title": "2", "blocks": [
+            {"type": "group", "title": "3", "blocks": [
+                {"type": "group", "title": "4", "blocks": [text_block()]}
+            ]}
+        ]}
+    ]}]);
+    let long_label = |n: usize| json!([{"type": "toggle", "id": "t", "label": "x".repeat(n)}]);
+    assert_blocks_invalid(vec![
+        (many(301, &|_| text_block()), "blocks"),
+        (many(101, &|i| toggle(&format!("t{i}"))), "blocks"),
+        (
+            {
+                let mut list = many(100, &|i| toggle(&format!("t{i}")));
+                list.as_array_mut()
+                    .unwrap()
+                    .push(json!({"type": "group", "title": "G", "blocks": [toggle("inner")]}));
+                list
+            },
+            "blocks",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep"],
+                    "rows": [{"id": "x", "cells": [2e15]}]}]),
+            "blocks[0].rows[0].cells[0]",
+        ),
+        (nested, "blocks[0].blocks[0].blocks[0].blocks[0]"),
+        (
+            json!([{"type": "choice", "id": "c", "label": "C",
+                    "options": many(51, &|i| json!({"id": format!("o{i}"), "name": "O"}))}]),
+            "blocks[0].options",
+        ),
+        (
+            json!([{"type": "table", "columns": ["A", "B"], "rows": [["a"]]}]),
+            "blocks[0].rows[0]",
+        ),
+        (
+            json!([{"type": "table", "columns": many(21, &|i| json!(i.to_string())), "rows": []}]),
+            "blocks[0].columns",
+        ),
+        (
+            json!([{"type": "table", "columns": ["A"], "rows": many(501, &|_| json!(["a"]))}]),
+            "blocks[0].rows",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep"],
+                    "rows": many(201, &|i| json!({"id": format!("r{i}"), "cells": ["a"]}))}]),
+            "blocks[0].rows",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"],
+                    "choices": many(9, &|i| json!(format!("c{i}"))),
+                    "rows": [{"id": "x", "cells": ["a"]}]}]),
+            "blocks[0].choices",
+        ),
+        (long_label(201), "blocks[0].label"),
+        (long_label(0), "blocks[0].label"),
+        (
+            json!([{"type": "number", "id": "n", "label": "N", "max": 2e15}]),
+            "blocks[0].max",
+        ),
+        (
+            json!([{"type": "table", "columns": ["A"], "rows": [[-2e15]]}]),
+            "blocks[0].rows[0][0]",
+        ),
+        (
+            json!([{"type": "number", "id": "n", "label": "N", "unit": "u".repeat(25)}]),
+            "blocks[0].unit",
+        ),
+        (
+            json!([{"type": "field", "id": "f", "label": "F", "maxLength": 4_001}]),
+            "blocks[0].maxLength",
+        ),
+        (
+            json!([{"type": "field", "id": "f", "label": "F", "maxLength": 0}]),
+            "blocks[0].maxLength",
+        ),
+    ]);
+
+    // At the limits, a page publishes; labels count code points, not bytes.
+    let home = Home::new();
+    let emoji = "\u{1F600}".repeat(200);
+    publish_blocks(
+        &home,
+        json!([{"type": "toggle", "id": "t", "label": emoji}]),
+    )
+    .unwrap();
+    let mut list = many(200, &|_| text_block());
+    for i in 0..100 {
+        list.as_array_mut().unwrap().push(toggle(&format!("t{i}")));
+    }
+    publish_blocks(&home, list).unwrap();
+    publish_blocks(
+        &home,
+        json!([{"type": "group", "title": "1", "blocks": [
+            {"type": "group", "title": "2", "blocks": [
+                {"type": "group", "title": "3", "blocks": [toggle("deep")]}
+            ]}
+        ]}]),
+    )
+    .unwrap();
+    publish_blocks(
+        &home,
+        json!([{"type": "number", "id": "n", "label": "N", "min": -1e15, "max": 1e15}]),
+    )
+    .unwrap();
+}
+
+#[test]
+fn rejects_unanswerable_block_inputs() {
+    let number = |extra: Value| {
+        let mut n = json!({"type": "number", "id": "n", "label": "N"});
+        n.as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        json!([n])
+    };
+    assert_blocks_invalid(vec![
+        (number(json!({"min": 5, "max": 1})), "blocks[0].max"),
+        (
+            json!([{"type": "multi", "id": "m", "label": "M", "min": 3, "options": opts(&["a", "b"])}]),
+            "blocks[0].min",
+        ),
+        (
+            json!([{"type": "multi", "id": "m", "label": "M", "min": 0, "options": opts(&["a", "b"])}]),
+            "blocks[0].min",
+        ),
+        (
+            json!([{"type": "multi", "id": "m", "label": "M", "max": 3, "options": opts(&["a", "b"])}]),
+            "blocks[0].max",
+        ),
+        (
+            json!([{"type": "multi", "id": "m", "label": "M", "min": 2, "max": 1, "options": opts(&["a", "b"])}]),
+            "blocks[0].min",
+        ),
+        (
+            json!([{"type": "choice", "id": "c", "label": "C", "options": []}]),
+            "blocks[0].options",
+        ),
+        (
+            number(json!({"min": 0, "step": 1, "default": 2.5})),
+            "blocks[0].default",
+        ),
+        (
+            number(json!({"min": 0, "max": 3, "default": 4})),
+            "blocks[0].default",
+        ),
+        (number(json!({"step": 0})), "blocks[0].step"),
+        (number(json!({"step": -1})), "blocks[0].step"),
+        (
+            number(json!({"control": "slider", "min": 0})),
+            "blocks[0].max",
+        ),
+        (
+            number(json!({"control": "slider", "max": 9})),
+            "blocks[0].min",
+        ),
+        (number(json!({"control": "dial"})), "blocks[0].control"),
+        // Without `min`, steps count from 0: the highest step under `max`
+        // is -1.2e15, past the number limit, so no value can be given.
+        (number(json!({"max": -7e14, "step": 6e14})), "blocks[0].max"),
+        (
+            json!([{"type": "group", "title": "G", "folded": true, "blocks": [
+                {"type": "toggle", "id": "t", "label": "T", "default": true}
+            ]}]),
+            "blocks[0].blocks[0].default",
+        ),
+        (
+            json!([{"type": "group", "title": "G", "folded": true, "blocks": [
+                {"type": "group", "title": "Inner", "blocks": [
+                    {"type": "number", "id": "n", "label": "N", "default": 1}
+                ]}
+            ]}]),
+            "blocks[0].blocks[0].blocks[0].default",
+        ),
+        (
+            json!([{"type": "group", "title": "G", "folded": true, "blocks": [
+                {"type": "date", "id": "d", "label": "D", "default": "2026-12-08"}
+            ]}]),
+            "blocks[0].blocks[0].default",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep", ""],
+                    "rows": [{"id": "x", "cells": ["a"]}]}]),
+            "blocks[0].choices[1]",
+        ),
+        (
+            json!([{"type": "date", "id": "d", "label": "D", "min": "2026-02-31"}]),
+            "blocks[0].min",
+        ),
+        (
+            json!([{"type": "date", "id": "d", "label": "D", "default": "2026-13-01"}]),
+            "blocks[0].default",
+        ),
+        (
+            json!([{"type": "date", "id": "d", "label": "D", "min": "2026-12-10", "max": "2026-12-01"}]),
+            "blocks[0].max",
+        ),
+        (
+            json!([{"type": "date", "id": "d", "label": "D", "max": "2026-12-01", "default": "2026-12-02"}]),
+            "blocks[0].default",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep", "Keep"],
+                    "rows": [{"id": "x", "cells": ["a"]}]}]),
+            "blocks[0].choices[1]",
+        ),
+        (
+            json!([{"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep"],
+                    "rows": [{"id": "x", "cells": ["a", "b"]}]}]),
+            "blocks[0].rows[0].cells",
+        ),
+    ]);
+    // Leap days are calendar dates; an open group's defaults are allowed.
+    let home = Home::new();
+    publish_blocks(
+        &home,
+        json!([
+            {"type": "date", "id": "d", "label": "D", "min": "2028-02-29", "default": "2028-02-29"},
+            {"type": "number", "id": "n", "label": "N", "max": -6e14, "step": 6e14},
+            {"type": "number", "id": "m", "label": "M", "max": -0.3, "step": 0.1},
+            {"type": "group", "title": "G", "blocks": [
+                {"type": "toggle", "id": "t", "label": "T", "default": true}
+            ]},
+        ]),
+    )
+    .unwrap();
+}
+
+#[test]
+fn step_check_uses_float_tolerance() {
+    let home = Home::new();
+    publish_blocks(
+        &home,
+        json!([
+            {"type": "number", "id": "a", "label": "A", "min": 0.1, "step": 0.1, "default": 0.3},
+            {"type": "number", "id": "b", "label": "B", "min": 0, "max": 10.0, "default": 10},
+            {"type": "number", "id": "c", "label": "C", "step": 0.25, "default": -0.75},
+        ]),
+    )
+    .unwrap();
+}
+
+#[test]
+fn rejects_show_if_on_later_or_unknown_input() {
+    let later = json!([
+        {"type": "text", "body": "x", "showIf": {"input": "t", "answered": true}},
+        toggle("t"),
+    ]);
+    let itself = json!([
+        {"type": "toggle", "id": "t", "label": "T", "showIf": {"input": "t", "answered": true}},
+    ]);
+    let unknown = json!([
+        toggle("t"),
+        {"type": "text", "body": "x", "showIf": {"input": "nope", "answered": true}},
+    ]);
+    let content = json!([
+        {"type": "text", "id": "words", "body": "x"},
+        {"type": "text", "body": "x", "showIf": {"input": "words", "answered": true}},
+    ]);
+    let inside_own_group = json!([
+        {"type": "group", "title": "G", "showIf": {"input": "t", "equals": true},
+         "blocks": [toggle("t")]},
+    ]);
+    assert_blocks_invalid(vec![
+        (later, "blocks[0].showIf.input"),
+        (itself, "blocks[0].showIf.input"),
+        (unknown, "blocks[1].showIf.input"),
+        (content, "blocks[1].showIf.input"),
+        (inside_own_group, "blocks[0].showIf.input"),
+    ]);
+    // An input inside an earlier group counts.
+    let home = Home::new();
+    publish_blocks(
+        &home,
+        json!([
+            {"type": "group", "title": "G", "blocks": [toggle("t")]},
+            {"type": "text", "body": "x", "showIf": {"input": "t", "equals": true}},
+        ]),
+    )
+    .unwrap();
+}
+
+#[test]
+fn rejects_show_if_form_that_does_not_fit_input() {
+    let page = |cond: Value| {
+        json!([
+            {"type": "choice", "id": "c", "label": "C", "options": opts(&["a", "b"])},
+            {"type": "multi", "id": "m", "label": "M", "options": opts(&["x", "y"])},
+            {"type": "number", "id": "n", "label": "N"},
+            {"type": "date", "id": "d", "label": "D"},
+            toggle("t"),
+            {"type": "field", "id": "f", "label": "F"},
+            {"type": "rows", "id": "r", "label": "R", "columns": ["A"], "choices": ["Keep"],
+             "rows": [{"id": "x", "cells": ["a"]}]},
+            {"type": "text", "body": "x", "showIf": cond},
+        ])
+    };
+    let at = |field: &'static str| -> &'static str {
+        match field {
+            "" => "blocks[7].showIf",
+            "equals" => "blocks[7].showIf.equals",
+            "in" => "blocks[7].showIf.in",
+            "in0" => "blocks[7].showIf.in[0]",
+            "in1" => "blocks[7].showIf.in[1]",
+            "includes" => "blocks[7].showIf.includes",
+            "answered" => "blocks[7].showIf.answered",
+            "input" => "blocks[7].showIf.input",
+            other => panic!("{other}"),
+        }
+    };
+    assert_blocks_invalid(vec![
+        (page(json!({"input": "m", "equals": "x"})), at("equals")),
+        (page(json!({"input": "c", "includes": "a"})), at("includes")),
+        (page(json!({"input": "c", "equals": "z"})), at("equals")),
+        (page(json!({"input": "c", "in": ["a", "z"]})), at("in1")),
+        (page(json!({"input": "n", "in": ["3"]})), at("in0")),
+        (page(json!({"input": "n", "equals": 2e15})), at("equals")),
+        (
+            page(json!({"input": "d", "equals": "2026-02-31"})),
+            at("equals"),
+        ),
+        (page(json!({"input": "t", "equals": "true"})), at("equals")),
+        (page(json!({"input": "f", "equals": "x"})), at("equals")),
+        (page(json!({"input": "r", "in": ["Keep"]})), at("in")),
+        (page(json!({"input": "c", "in": []})), at("in")),
+        (page(json!({"input": "m", "includes": "z"})), at("includes")),
+        (
+            page(json!({"input": "t", "answered": "yes"})),
+            at("answered"),
+        ),
+        (
+            page(json!({"input": "t", "equals": {"a": 1}})),
+            at("equals"),
+        ),
+        // A present `null` is a test, and a broken one: never read as absent.
+        (page(json!({"input": "t", "equals": null})), at("equals")),
+        (
+            page(json!({"input": "t", "equals": null, "answered": true})),
+            at("equals"),
+        ),
+        (
+            page(json!({"input": "c", "in": null, "answered": true})),
+            at("in"),
+        ),
+        (
+            page(json!({"input": "m", "includes": null, "answered": true})),
+            at("includes"),
+        ),
+        (
+            page(json!({"input": "t", "equals": true, "answered": null})),
+            at("answered"),
+        ),
+        (page(json!({"input": "t"})), at("")),
+        (
+            page(json!({"input": "t", "equals": true, "answered": true})),
+            at(""),
+        ),
+        (
+            page(json!({"input": "t", "matches": true})),
+            "blocks[7].showIf.matches",
+        ),
+        (page(json!({"equals": true})), at("input")),
+    ]);
+    // Every form on every input it fits.
+    let home = Home::new();
+    for cond in [
+        json!({"input": "c", "equals": "a"}),
+        json!({"input": "c", "in": ["a", "b"]}),
+        json!({"input": "c", "answered": false}),
+        json!({"input": "m", "includes": "y"}),
+        json!({"input": "m", "answered": true}),
+        json!({"input": "n", "equals": 3}),
+        json!({"input": "n", "in": [1, 2.5]}),
+        json!({"input": "d", "equals": "2026-12-06"}),
+        json!({"input": "d", "in": ["2026-12-06"]}),
+        json!({"input": "t", "equals": false}),
+        json!({"input": "t", "in": [true]}),
+        json!({"input": "f", "answered": true}),
+        json!({"input": "r", "answered": true}),
+    ] {
+        publish_blocks(&home, page(cond.clone())).unwrap_or_else(|e| panic!("{cond}: {e}"));
+    }
+}
+
+#[test]
+fn block_page_takes_question_state_and_republish_clears_it() {
+    let home = Home::new();
+    let data = blocks(json!([toggle("t")]));
+    home.store
+        .publish(input("b", PageType::Blocks, data.clone(), None))
+        .unwrap();
+    let result = json!({"heading": "Done", "text": "Applied.", "rows": []});
+    home.store
+        .patch_state(
+            &id("b"),
+            json!({"status": "Applied", "result": result, "closed": true, "updated": "2026-12-06T10:00:00Z"}),
+            None,
+        )
+        .unwrap();
+    assert!(home.store.pages().unwrap()[0].closed);
+    assert_invalid(
+        home.store.patch_state(
+            &id("b"),
+            json!({"steps": {"a": {"name": "A", "state": "pass"}}}),
+            None,
+        ),
+        "steps",
+    );
+
+    let published = home
+        .store
+        .publish(input("b", PageType::Blocks, data, None))
+        .unwrap();
+    assert_eq!(published.version, 2);
+    let page = home.store.page(&id("b")).unwrap();
+    assert_eq!(page.state, json!({"updated": "2026-12-06T10:00:00Z"}));
+    assert!(!home.store.pages().unwrap()[0].closed);
 }
 
 #[test]

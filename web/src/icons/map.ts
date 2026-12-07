@@ -3,14 +3,18 @@ import {
   ArrowLeft,
   ArrowUpDown,
   Bell,
+  Blocks,
   BrushCleaning,
   ChevronDown,
+  ChevronRight,
+  CircleAlert,
   CircleCheck,
   CircleStop,
   Clock,
   FileText,
   Funnel,
   Inbox,
+  Info,
   Layers,
   LayoutGrid,
   List,
@@ -18,6 +22,7 @@ import {
   ListOrdered,
   MessageSquare,
   Moon,
+  OctagonAlert,
   PenLine,
   Pin,
   PinOff,
@@ -27,6 +32,7 @@ import {
   SquareCheckBig,
   Table2,
   Trash2,
+  TriangleAlert,
   X,
   type IconNode,
 } from 'lucide'
@@ -45,6 +51,7 @@ export const ICONS = {
   checks: CircleCheck,
   work: Table2,
   report: FileText,
+  blocks: Blocks,
   // Navigation and tools.
   allPages: Layers,
   waitingOnYou: Inbox,
@@ -71,6 +78,12 @@ export const ICONS = {
   closed: Archive,
   unattended: Moon,
   stale: Clock,
+  // Block pages: callout tones, an invalid value, a folded group.
+  calloutInfo: Info,
+  calloutWarning: TriangleAlert,
+  calloutRisk: OctagonAlert,
+  invalid: CircleAlert,
+  expand: ChevronRight,
 } as const satisfies Record<string, IconNode>
 
 export type IconName = keyof typeof ICONS
@@ -84,6 +97,7 @@ export const PAGE_TYPE_ICONS: Readonly<Record<PageType, IconName>> = {
   checks: 'checks',
   work: 'work',
   report: 'report',
+  blocks: 'blocks',
 }
 
 /** A page type's icon name for assistive technology and its tooltip: "Plan page". */

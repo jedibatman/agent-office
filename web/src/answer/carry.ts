@@ -1,8 +1,9 @@
 // Carrying staged choices to a new version of the page. An item is `new` if
 // its key wasn't there before and `changed` if its fingerprint differs; the
-// fingerprints are all the old version this needs, so a reload carries over
-// the same way.
+// fingerprints (and a blocks page's outline) are all the old version this
+// needs, so a reload carries over the same way.
 
+import { carryBlocks } from '../blocks/carry'
 import { HEADER, PAGE } from '../pages/stage'
 import type { Ask, Draft, Question } from '../pages/shapes'
 import { fingerprints, itemsOf } from './staged'
@@ -24,7 +25,7 @@ export interface Carried {
  * removed section, question or header clears it. Notes are your own words
  * and stay while their item does. A draft edit carries only if the agent
  * text is still the one it started from; otherwise it becomes an earlier
- * edit.
+ * edit. A blocks page's values follow the block rule (`carryBlocks`).
  */
 export function carryOver(s: Staged, to: PageData, toVersion: number, title?: string): Carried {
   const prints = fingerprints(to, title)
@@ -78,6 +79,13 @@ export function carryOver(s: Staged, to: PageData, toVersion: number, title?: st
   }
 
   const staged: Staged = { version: toVersion, prints, values, other, notes, verdicts, drafts }
+  if ('blocks' in to) {
+    const blocks = carryBlocks(s, to, marks)
+    staged.inputs = blocks.inputs
+    staged.outline = blocks.outline
+    Object.assign(other, blocks.other)
+    Object.assign(marks, blocks.marks)
+  }
   // Still the same page: a later version is no reason to reload.
   if (s.created !== undefined) staged.created = s.created
   return {

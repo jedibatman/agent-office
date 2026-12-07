@@ -659,3 +659,56 @@ test('one_escape_closes_the_finder_not_the_card_behind_it', async ({ page }) => 
   await page.keyboard.press('Escape')
   await expect(page.locator('.page-card')).toHaveCount(0)
 })
+
+/** A blocks page with a table and two inputs. */
+const BLOCKS = (label: string) => ({
+  blocks: [
+    { type: 'table', caption: `${label} table`, columns: ['Run', 'Loss'], rows: [['a', 1.1]] },
+    { type: 'field', id: 'name', label: `${label} name` },
+    { type: 'toggle', id: 'on', label: `${label} on?`, default: true },
+  ],
+})
+
+test('block_preview_draws_inert', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'first', 'blocks', 'First Blocks', BLOCKS('First'))
+  await publish(svc, 'second', 'blocks', 'Second Blocks', BLOCKS('Second'))
+  await pair(page, svc, '/pages/first')
+  const name = page.getByRole('main').getByRole('textbox', { name: 'First name' })
+  await name.fill('Staged here')
+  await page.getByRole('main').getByRole('checkbox', { name: 'First on?' }).uncheck()
+
+  await page.keyboard.press('Control+K')
+  await page.keyboard.type('Second')
+  await expect(pane(page).locator('.card-title')).toHaveText('Second Blocks')
+  const f = frame(pane(page))
+  await expect(f).toContainText('Second name')
+  await expect(f).toContainText('Second table')
+  await expect(f.locator('table.block-table td')).toHaveText(['a', '1.1'])
+  await expect(f).toHaveAttribute('inert', '')
+  // Its controls are disabled and take no focus; defaults show.
+  await expect(f.locator('input[type="text"]')).toBeDisabled()
+  await expect(f.locator('input[type="checkbox"]')).toBeChecked()
+  const focusable = await f.evaluate((el) =>
+    [...el.querySelectorAll<HTMLElement>('*')].filter((e) => {
+      e.focus()
+      return document.activeElement === e
+    }).length,
+  )
+  expect(focusable).toBe(0)
+  const dupes = await page.evaluate(() => {
+    const seen = new Map<string, number>()
+    for (const el of Array.from(document.querySelectorAll('[id]'))) seen.set(el.id, (seen.get(el.id) ?? 0) + 1)
+    return [...seen].filter(([, n]) => n > 1).map(([id]) => id)
+  })
+  expect(dupes).toEqual([])
+
+  // The page behind keeps its staged values.
+  await page.keyboard.press('Escape')
+  await expect(finder(page)).toHaveCount(0)
+  await expect(name).toHaveValue('Staged here')
+  await expect(page.getByRole('main').getByRole('checkbox', { name: 'First on?' })).not.toBeChecked()
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('ao:staged:first') ?? '{}').inputs)
+  expect(kept).toEqual({ 'i:name': 'Staged here', 'i:on': false })
+  expect(await problems()).toEqual([])
+})

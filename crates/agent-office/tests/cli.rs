@@ -302,6 +302,7 @@ fn invalid_type_exits_2_with_choices() {
         "checks",
         "work",
         "report",
+        "blocks",
     ] {
         assert!(err.contains(t), "{t} missing from: {err}");
     }
@@ -1611,6 +1612,24 @@ fn publish_help_says_a_plain_publish_withdraws_the_request() {
 }
 
 // ---- the plugin skill's examples ----
+
+/// The skill's block page example publishes as a `blocks` page.
+#[test]
+fn plugin_skill_block_example_publishes() {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../plugin/skills/agent-office/examples/blocks.data.json");
+    let svc = Service::start();
+    let out = cli(&svc)
+        .args(["publish", "--id", "ex-blocks", "--type", "blocks"])
+        .args(["--title", "Example", "--data"])
+        .arg(&data)
+        .assert()
+        .code(0)
+        .get_output()
+        .stdout
+        .clone();
+    assert_eq!(one_line(&out)["version"], 1);
+}
 
 /// Every page example in the plugin's skill publishes as written, and the
 /// checks, work and report pages keep the example state.

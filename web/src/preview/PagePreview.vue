@@ -12,6 +12,7 @@ export const TILE_CANVAS_REM = 48
 <script setup lang="ts">
 import { type Component, computed, useId } from 'vue'
 import type { Staged } from '../answer/types'
+import BlocksPage from '../blocks/BlocksPage.vue'
 import Checks from '../pages/Checks.vue'
 import Decisions from '../pages/Decisions.vue'
 import Draft from '../pages/Draft.vue'
@@ -25,7 +26,8 @@ import { provideIdScope } from './scope'
 
 // A page drawn small (design.md D8): the page view's own components, given
 // the preview read with no answers, nothing staged and `closed: true` (so
-// an open page's controls are drawn disabled), at half size in a clipped
+// an open page's controls are drawn disabled; a blocks page is also given
+// `interactive: false`, so none of its controls listens), at half size in a clipped
 // frame that fades out at the bottom. The frame is inert and hidden from
 // assistive technology: the card's text carries the meaning. Reports are
 // drawn by `ReportBody` alone, never `ReportView`, which would touch the
@@ -50,6 +52,7 @@ const BODIES: Partial<Record<PageType, Component>> = {
   draft: Draft,
   checks: Checks,
   work: Work,
+  blocks: BlocksPage,
 }
 
 const NOTHING_STAGED: Staged = { version: 0, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
@@ -84,7 +87,15 @@ const canvasStyle = computed(() =>
     <PreviewSkeleton v-if="!page" />
     <div v-else class="preview-canvas" :style="canvasStyle">
       <p class="preview-heading">{{ page.title }}</p>
-      <component :is="body" v-if="body" :page="page" :staged="NOTHING_STAGED" :marks="{}" :closed="true" />
+      <component
+        :is="body"
+        v-if="body"
+        :page="page"
+        :staged="NOTHING_STAGED"
+        :marks="{}"
+        :closed="true"
+        v-bind="page.page_type === 'blocks' ? { interactive: false } : {}"
+      />
       <ReportBody
         v-if="page.page_type === 'report'"
         class="preview-report"

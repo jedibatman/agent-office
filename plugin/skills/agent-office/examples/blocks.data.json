@@ -1,0 +1,27 @@
+{
+  "summary": "The benchmark suite is ready. Set how the next run goes.",
+  "blocks": [
+    {"type": "text", "body": "Last week's run took **3 hours**. The numbers below are from it."},
+    {"type": "callout", "tone": "warning", "body": "The `large` dataset needs about 30 GB of free disk."},
+    {"type": "table", "caption": "Last Run", "columns": ["Suite", "Cases", "Minutes"],
+     "rows": [["parse", 420, 38.5], ["render", 1200, 96], ["export", 75, null]]},
+    {"type": "choice", "id": "dataset", "label": "Which dataset?", "other": true,
+     "options": [
+       {"id": "small", "name": "Small", "summary": "Fast; misses the slow paths."},
+       {"id": "large", "name": "Large", "summary": "Matches real sizes.", "recommended": true}]},
+    {"type": "multi", "id": "suites", "label": "Which suites run?", "min": 1,
+     "options": [{"id": "parse", "name": "Parse"}, {"id": "render", "name": "Render"}, {"id": "export", "name": "Export"}]},
+    {"type": "number", "id": "repeats", "label": "Runs per case", "min": 1, "max": 10, "step": 1, "default": 3},
+    {"type": "date", "id": "run-on", "label": "Run on", "min": "2026-12-07", "default": "2026-12-08"},
+    {"type": "toggle", "id": "profile", "label": "Record a CPU profile?", "default": false},
+    {"type": "group", "title": "Profiling", "showIf": {"input": "profile", "equals": true},
+     "blocks": [
+       {"type": "number", "id": "rate", "label": "Samples per second", "control": "slider",
+        "min": 100, "max": 1000, "step": 100, "unit": "Hz", "default": 500},
+       {"type": "field", "id": "goal", "label": "What should the profile answer?", "multiline": true,
+        "maxLength": 500, "optional": true}]},
+    {"type": "rows", "id": "flaky", "label": "Flaky cases", "columns": ["Case", "Failures"],
+     "rows": [{"id": "p17", "cells": ["parse: deep nesting", 3]}, {"id": "r4", "cells": ["render: wide table", 5]}],
+     "choices": ["Keep", "Skip"], "note": true}
+  ]
+}
