@@ -366,15 +366,15 @@ input[type='radio']:checked::before {
   background: var(--ao-on-primary);
 }
 
-/* The tick: two edges of a rotated box. */
+/* The tick: two edges of a rotated box. One `transform` does both the
+   centring and the turn: the minifier drops a `translate` set beside it. */
 input[type='checkbox']:checked::before {
-  translate: -50% calc(-50% - 1px);
   box-sizing: border-box;
   width: 5px;
   height: 9px;
   border: solid var(--ao-on-primary);
   border-width: 0 2px 2px 0;
-  transform: rotate(45deg);
+  transform: translate(-50%, calc(-50% - 1px)) rotate(45deg);
 }
 
 input[type='radio']:disabled,
@@ -2459,8 +2459,8 @@ input[type='checkbox'].switch:checked::before {
   height: 12px;
   border: 0;
   background: var(--ao-on-primary);
+  /* Cancels the checkbox tick's turn; the base rule's `translate` still centres it. */
   transform: none;
-  translate: 0 -50%;
 }
 
 input[type='checkbox'].switch:indeterminate {
