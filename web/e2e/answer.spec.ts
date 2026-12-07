@@ -421,6 +421,38 @@ test('answer_sent_after_leaving_and_returning_is_handled_once', async ({ page })
   expect(taken[0]?.data).toEqual({ answers: { db: 'mysql', host: 'gcp' } })
 })
 
+test('reply_heard_before_the_page_read_still_says_saved', async ({ page }) => {
+  await publish(svc, 'first', 'options', 'First Page', TWO_QUESTIONS)
+  await pair(page, svc, '/pages/first')
+  await pickBoth(page)
+  await halt(svc)
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(main(page).getByText('Not sent yet')).toBeVisible()
+
+  // The view you come back to reads its page only once the answer's reply is in, so it hears
+  // the reply before it has its page.
+  let replied!: () => void
+  const reply = new Promise<void>((done) => (replied = done))
+  page.on('requestfinished', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/pages/first/answers')) {
+      void r.response().then((res) => res?.ok() && replied())
+    }
+  })
+  await page.route(`${svc.origin}/api/pages/first`, async (route) => {
+    await reply
+    await route.continue()
+  })
+  await page.getByRole('link', { name: 'All Pages' }).click()
+  await page.getByRole('link', { name: 'First Page' }).first().click()
+  await restart(svc)
+
+  await expect(saved(page)).toBeVisible({ timeout: 15_000 })
+  await expect(radio(page, 'MySQL')).toBeChecked()
+  await expect(radio(page, 'MySQL')).toBeDisabled()
+  expect(await staged(page, 'first')).toBeNull()
+  expect(await take()).toHaveLength(1)
+})
+
 test('two_tabs_store_one_answer', async ({ page, context }) => {
   await publish(svc, 'tabs', 'options', 'Tabs', TWO_QUESTIONS)
   const clientIds: string[] = []
