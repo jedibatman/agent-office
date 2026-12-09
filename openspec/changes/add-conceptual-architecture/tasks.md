@@ -83,7 +83,7 @@
   - The Design Choices item from D4.
   - The bullet about where the page-type list lives is updated if a new place lists page types.
   - Test: the anchor grep in 4.3.
-- [ ] 4.2 `runtime.md`, `storage.md`, `flows.md`, `security.md`: each opens with a neutral paragraph that names its roles and links to `concepts.md` (D5). Where a section mixes rule and binding, the neutral rule comes first and the binding-only detail moves under a `Today's Binding` subheading. This applies at least to the security sections on the threat model, socket auth and other guards, the runtime sections on processes, the LaunchAgent, files and listeners, and the flows sections on wake, hook delivery and the reopen run. Test: the neutral-word grep over each opening paragraph finds nothing.
+- [ ] 4.2 `runtime.md`, `storage.md`, `flows.md`, `security.md`: each opens with a neutral paragraph that names its roles and links to `concepts.md` (D5). Where a section mixes rule and binding, the neutral rule comes first and the binding-only detail moves under a `Today's Binding` subheading. This applies at least to the security sections on the threat model, socket auth and other guards, the runtime sections on processes, the LaunchAgent, files and listeners, and the flows sections on wake, hook delivery and the reopen run. Test: for each of the four pages, the opening-paragraph `awk` from Global Constraints, piped into both neutral-word greps, prints nothing.
 - [ ] 4.3 Group gate:
   - `sh scripts/docs/check-links.sh` exits 0.
   - Every anchor heading in Global Constraints still exists, checked with `grep -nF` per heading, with the output in the group report.
