@@ -49,7 +49,7 @@
   - Session identity: env vars in `crates/agent-office/src/cli/mod.rs` and `crates/agent-office/src/cli/hook.rs`; session id rules in `crates/ao-core/src/model.rs`; `config_dir` required in `crates/ao-core/src/migrations/0001_init.sql` and `crates/agent-office/src/service/agent_api.rs`; the worktree label in `crates/ao-core/src/sessions.rs`.
   - Lifecycle signals: `plugin/hooks/hooks.json`, `crates/agent-office/src/cli/hook.rs`, event names and the `compact` source in `crates/ao-core/src/sessions.rs`, the `/sessions/hook` route in `crates/agent-office/src/service/agent_api.rs`.
   - In-turn delivery: claim, write, ack in `crates/agent-office/src/cli/take.rs`; the injection format and its budget in `crates/agent-office/src/cli/hook.rs`.
-  - Wake: background `wait` (`crates/agent-office/src/cli/`), decision 0001.
+  - Wake: background `wait` in `crates/agent-office/src/cli/wait.rs` and `crates/agent-office/src/service/waiters.rs`, decision 0001.
   - Attended signal: `crates/agent-office/src/cli/mod.rs`.
   - Agent instructions: `plugin/skills/agent-office/SKILL.md`.
   - Headless resume: `crates/agent-office/src/service/runner.rs`, including `--permission-mode` and `--allowedTools` scoping and its reuse of the hook's delivery text.

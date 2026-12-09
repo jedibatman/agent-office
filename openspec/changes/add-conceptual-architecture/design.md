@@ -108,7 +108,8 @@ The owner asked for this on 12/9/2026 ("cut this TL;DR … out on every single m
   sed -E 's#bindings/[a-z-]+\.md##g' docs/architecture/concepts.md | grep -nE '\bPATH\b'
   ```
 
-  - The neutral opening paragraph of each of the four as-built pages passes the same check, applied to that paragraph only.
+  - Links to the binding pages use neutral link text, such as `[the binding pages](bindings/)`.
+  - The neutral opening paragraph of each of the four as-built pages passes the same check, applied to that paragraph only. This prints the paragraph: `awk '/^#/ && !p {next} NF {p=1; print; next} p {exit}' <page>`. Pipe it into the two greps in place of the `sed` step.
   - `CSP`, `cookie`, `HTTP` and `browser` are allowed: they belong to the portable web app, not to a binding.
 - **Role vocabulary:** use exactly the names under Interfaces, the same on every page.
 - **Anchors to keep word for word:**
@@ -194,3 +195,4 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | 1 | Fresh plan reviewer (general-purpose) | 5: the TL;DR gate would match the D9 title in the decisions index; the release-build claim was wrong (`**/*.md` is ignored); the glossary choice in 4.1 was left open and either option lost facts; the parallel groups 2 and 3 failed each other's link gates; the vocabulary missed owner access and the install layout, and had two near-duplicate names | Gate now matches headings only; proposal Impact corrected; 4.1 decided (as-built glossary kept, pointer added); joint gate 3.3; Owner Access, Install Layout and Owner Notification added, plus a rule for adding missing names. Minors folded in: exact neutral-word commands, full paths and named evidence for each binding row, Unix-only and macOS-only lists kept apart, the anchor level fixed, the overview's page map given a home, two more rules, and context no longer overclaims neutrality |
+| 2 | The same reviewer, confirmation pass over `ba27da9` | 0. All round-1 findings were resolved, and the grep commands were checked under macOS grep. Three minors: neutral link text, the wake row paths, a command to pull out the opening paragraph | All three folded in. No further material findings |
