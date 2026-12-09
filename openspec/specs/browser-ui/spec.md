@@ -2,7 +2,7 @@
 
 ## Purpose
 
-What you see and do in the browser: pairing, the page list and Waiting on You, the six page types and reports drawn from agent data without running any of it, staging and submitting answers tied to the version on screen, live updates, messages and comments, and each answer's delivery status.
+What you see and do in the browser: pairing, the page list and Waiting on You, the eight page types (options, decisions, plan, draft, checks, work, report and blocks) drawn from agent data without running any of it, staging and submitting answers tied to the version on screen, live updates, messages and comments, and each answer's delivery status.
 
 ## Requirements
 
