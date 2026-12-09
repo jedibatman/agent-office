@@ -161,7 +161,7 @@ Either way `delete_page` removes the page, its versions, state and answers in on
 5. Write the plist, boot out any loaded service, wait up to 5 s for it to go, and bootstrap the new one, retrying while launchd is still busy.
 6. Once the service has started, run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`; failures only warn (`refresh` in [plugin_install.rs](../../crates/agent-office/src/plugin_install.rs)).
 
-An upgrade is the same command from a newer binary. The new service applies any pending migrations when it opens the database, writing a `.pre-v<N>` copy first if one rebuilds a table ([storage.md](storage.md)). Requirements: [service-lifecycle spec](../../openspec/specs/service-lifecycle/spec.md), [claude-code-plugin spec](../../openspec/specs/claude-code-plugin/spec.md).
+An upgrade is the same command from a newer binary. The new service applies any pending migrations when it opens the database, writing a `.pre-v<N>` copy first if one rebuilds a table ([storage.md](storage.md)). The owner's steps are in [operations.md](../operations.md#upgrade). Requirements: [service-lifecycle spec](../../openspec/specs/service-lifecycle/spec.md), [claude-code-plugin spec](../../openspec/specs/claude-code-plugin/spec.md).
 
 ## Release Pipeline
 

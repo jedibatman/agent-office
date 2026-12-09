@@ -29,6 +29,17 @@ agent-office open
 
 `service install` installs the binary, the notifier and the Claude Code plugin, and starts the service. `agent-office open` pairs your browser. Register the plugin with Claude Code once, as in [operations.md](docs/operations.md#install-the-claude-code-plugin).
 
-## More
+## Docs
 
-Using the page list, answering pages, notifications and unattended reopen are in the [guide](docs/guide.md). Upgrading, backups, service commands, file locations, troubleshooting and releasing are in [operations](docs/operations.md). Building from source, tests and conventions are in [development](docs/development.md). Specs in force are in [openspec/specs/](openspec/specs/), and plain-language notes on how It, the tool Agent Office replaces, behaves are in [docs/reference/](docs/reference/).
+| Doc | What It Covers |
+|---|---|
+| [Guide](docs/guide.md) | Using it: the page list, page types, answering, notifications, unattended reopen |
+| [Operations](docs/operations.md) | Install, the plugin, upgrade, back up, service commands, files and logs, troubleshooting, releasing |
+| [Development](docs/development.md) | Building from source, repo layout, tests, conventions |
+| [Architecture](docs/architecture/) | How it works inside: components, runtime, storage, flows, security, Known Gaps |
+| [Roadmap](docs/roadmap.md) | Status of every change, and where it is heading |
+| [Decisions](docs/decisions/) | Recorded decisions and an index of each change's numbered decisions |
+| [Specs](openspec/specs/) | Requirements in force, by capability |
+| [References](docs/reference/) | Plain-language notes on how It, the tool Agent Office replaces, behaves |
+| [DESIGN.md](DESIGN.md) | The visual design system |
+| [AGENTS.md](AGENTS.md) | Rules for agents working in this repo, and the full docs map |

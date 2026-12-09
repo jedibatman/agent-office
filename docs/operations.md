@@ -105,7 +105,7 @@ mv agent-office.sqlite.pre-v6 "agent-office.sqlite.pre-v6-$(date +%Y-%m-%d)"
 
 ### No Downgrade
 
-A build refuses a database whose schema is newer than its own. There is no supported downgrade: if a new build has a problem, fix forward with a newer one. Your backup and the `.pre-vN` copy are a record, not a way back.
+A build refuses a database whose schema is newer than its own. There is no supported downgrade: if a new build has a problem, fix forward with a newer one. Your backup and the `.pre-vN` copy are a record, not a way back. How migrations and the schema version work is in [architecture/storage.md](architecture/storage.md).
 
 ## Service Commands
 
@@ -149,7 +149,7 @@ The other commands (`publish`, `state`, `delete`, `answer`, `take`, `wait`, `ans
 | `~/Library/LaunchAgents/local.agent-office.plist` | The LaunchAgent |
 | `~/Library/Logs/agent-office/service.log` | The service log |
 
-The home is owner-only. The browser UI is at `http://127.0.0.1:4790`, or the port in `AGENT_OFFICE_PORT` when the service started with it.
+The home is owner-only. The browser UI is at `http://127.0.0.1:4790`, or the port in `AGENT_OFFICE_PORT` when the service started with it. Which process writes each file, and the service's listeners, startup and timers, are in [architecture/runtime.md](architecture/runtime.md).
 
 ## Troubleshooting
 
@@ -194,7 +194,7 @@ Then `/reload-plugins` or restart open sessions.
 
 ## Releasing
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) builds, signs and publishes releases. Its decisions live in `scripts/release/` ([`guard.sh`](../scripts/release/guard.sh), [`publish.sh`](../scripts/release/publish.sh), [`prune.sh`](../scripts/release/prune.sh)), which `sh scripts/release/test.sh` tests.
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) builds, signs and publishes releases. Its decisions live in `scripts/release/` ([`guard.sh`](../scripts/release/guard.sh), [`publish.sh`](../scripts/release/publish.sh), [`prune.sh`](../scripts/release/prune.sh)), which `sh scripts/release/test.sh` tests. The pipeline step by step is in [architecture/flows.md](architecture/flows.md#release-pipeline).
 
 - **Prereleases.** A merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`. In a burst of merges only the newest gets one: a run still waiting is replaced by a newer push.
 - **Stable releases.** Pushing a `vX.Y.Z` tag on a commit of `main` publishes a stable release with exactly that number. The tag is the only way to make one.

@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-A Rust service and CLI in `crates/`, a Vue and TypeScript browser UI in `web/`, a Claude Code plugin in `plugin/` and a Swift notifier helper in `macos/notifier/`. Build the UI before the binary, because the release binary embeds `web/dist`. Run `cargo test` and the `pnpm --dir web` checks before a PR. Work is planned as OpenSpec changes.
+A Rust service and CLI in `crates/`, a Vue and TypeScript browser UI in `web/`, a Claude Code plugin in `plugin/` and a Swift notifier helper in `macos/notifier/`. Build the UI before the binary, because the release binary embeds `web/dist`. Run `cargo test` and the `pnpm --dir web` checks before a PR. Work is planned as OpenSpec changes. How the parts fit together is in the [architecture overview](architecture/README.md); the rules agents follow here are in [`AGENTS.md`](../AGENTS.md).
 
 ## Repo Layout
 
@@ -18,7 +18,7 @@ A Rust service and CLI in `crates/`, a Vue and TypeScript browser UI in `web/`, 
 | `scripts/release/` | The release workflow's scripts and their tests |
 | `.github/workflows/release.yml` | The release workflow ([operations.md](operations.md#releasing)) |
 | `DESIGN.md` | The visual design system |
-| `docs/` | The guide, operations, development, roadmap, decisions and the plain-language references |
+| `docs/` | The guide, operations, development, [architecture](architecture/), roadmap, decisions and the plain-language references |
 | `openspec/` | Specs (`openspec/specs/`) and changes (`openspec/changes/`, finished ones in `archive/`) |
 
 ## Prerequisites
@@ -72,6 +72,6 @@ The release workflow doesn't run these tests before it publishes, so run them be
 
 - **Plans.** Each piece of work is an OpenSpec change in `openspec/changes/`: a proposal, a design, spec deltas and a task list. Keep its tasks ticked as work lands, and archive it on its branch before it merges. Specs that are in force live in [`openspec/specs/`](../openspec/specs/).
 - **Roadmap.** [`docs/roadmap.md`](roadmap.md) maps milestones to changes and is the one place status lives.
-- **Agent instructions.** `AGENTS.md` and `CLAUDE.md` at the repo root hold the rules agents follow here, including the clean-room rule: It (itcan.do) is learned only from the plain-language references in [`docs/reference/`](reference/), never from its code.
+- **Agent instructions.** [`AGENTS.md`](../AGENTS.md) at the repo root holds the rules agents follow here (`CLAUDE.md` only imports it), with a map of where each doc lives and the rules for keeping docs current, including the clean-room rule: It (itcan.do) is learned only from the plain-language references in [`docs/reference/`](reference/), never from its code.
 - **Languages.** Service and CLI in Rust, browser UI in TypeScript, Claude Code integration as a plugin (hooks plus a skill).
 - **Commits.** No absolute paths from your own machine (your home folder and below) in commits, docs or code comments; use repo-relative paths. Commits and tags are never signed.
