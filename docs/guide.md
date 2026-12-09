@@ -2,11 +2,11 @@
 
 ## TL;DR
 
-Coding agents publish pages; you answer them in your browser; the answers go back to the session that asked. Run a release's `service install` once, then `agent-office open` to pair your browser. Pages wait for you in Waiting on You, notifications tell you when one starts waiting, and with Unattended Reopen turned on, a closed session can pick up your answers without you watching. Installing, upgrading and fixing problems are in [operations.md](operations.md).
+Coding agents publish pages; you answer them in your browser; the answers go back to the session that asked. Run a release's `service install` once, register the plugin once, then `agent-office open` to pair your browser. Pages wait for you in Waiting on You, notifications tell you when one starts waiting, and with Unattended Reopen turned on, a closed session can pick up your answers without you watching. Installing, upgrading and fixing problems are in [operations.md](operations.md).
 
 ## Getting Started
 
-Install the service from a release with its `service install`, which puts `agent-office` on your `PATH`, installs the notifier and the plugin, and starts the service ([operations.md](operations.md#install-from-a-release) has the steps and what install does). Then open the browser UI:
+Install the service from a release with its `service install`, which puts `agent-office` on your `PATH`, installs the notifier and writes the Claude Code plugin, and starts the service ([operations.md](operations.md#install-from-a-release) has the steps and what install does). Register the plugin with Claude Code once ([operations](operations.md#install-the-claude-code-plugin)); until then its hooks and skill don't run. Then open the browser UI:
 
 ```sh
 agent-office open

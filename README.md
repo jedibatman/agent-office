@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-A personal, local tool for macOS where coding agents put decisions in front of you as pages in your browser, and your answers flow back to the session that asked, even hours later. Install it from a GitHub release, run the release's `service install`, then `agent-office open`.
+A personal, local tool for macOS where coding agents put decisions in front of you as pages in your browser, and your answers flow back to the session that asked, even hours later. Install it from a GitHub release, run the release's `service install`, register the plugin once, then `agent-office open`.
 
 ## What It Is
 
@@ -12,22 +12,7 @@ Status: see the [roadmap](docs/roadmap.md).
 
 ## Install From a Release
 
-The repo is private, so downloads go through your `gh` login. Find a version with `gh release list --repo jedibatman/agent-office`, then download it, check it and unpack it into a fresh folder. The example version is `0.1.0-pre.3`: put yours in the file names.
-
-```bash
-gh release download v0.1.0-pre.3 --repo jedibatman/agent-office --pattern 'agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz*' --dir <folder>
-```
-
-```bash
-cd <folder> && shasum -a 256 -c agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz.sha256 && tar -xzf agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz
-```
-
-```bash
-<folder>/agent-office-<version>/bin/agent-office service install
-agent-office open
-```
-
-`service install` installs the binary, the notifier and the Claude Code plugin, and starts the service. `agent-office open` pairs your browser. Register the plugin with Claude Code once, as in [operations.md](docs/operations.md#install-the-claude-code-plugin).
+Download a release with `gh`, check it, unpack it and run its `agent-office service install`; register the Claude Code plugin once; then run `agent-office open` to pair your browser. The steps are in [operations.md](docs/operations.md#install-from-a-release).
 
 ## Docs
 
