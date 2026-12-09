@@ -78,7 +78,7 @@ Two moves break tests that read `README.md`: D4 removes the rollback SQL that `r
 ## Interfaces
 
 - **Group 1 produces** `sh scripts/docs/check-links.sh [root]`: prints each broken link as `<file>: <target>`, exits 0 when none, 1 when any. Consumed by groups 2–6 as their link gate.
-- **Group 2 produces** `docs/architecture/{README,runtime,storage,flows,security}.md`, with a `## Purpose and Scope` and a `## Known Gaps` section in `README.md`. Its links go only to its own pages, `openspec/specs/`, `docs/reference/` and source files. Consumed by group 4 (clean-room sources, docs map) and group 5 (decisions index links).
+- **Group 2 produces** `docs/architecture/{README,runtime,storage,flows,security}.md`, with a `## Purpose and Scope` and a `## Known Gaps` section in `README.md`. Its links go only to its own pages, `openspec/specs/`, `docs/reference/`, `docs/decisions/0001-wake-idle-session.md` (exists; no group moves it) and source files. Consumed by group 4 (clean-room sources, docs map) and group 5 (decisions index links).
 - **Group 3 produces** `docs/guide.md`, `docs/operations.md`, `docs/development.md` and the slim `README.md` without its docs map. Its links go only to its own files, `openspec/specs/`, `docs/roadmap.md`, `docs/reference/`, `DESIGN.md` and source files; `AGENTS.md` is named in backticks. Consumed by group 4.
 - **Group 4 adds the cross-links:** the README docs map and links between the guide, operations, development and architecture docs, once all exist.
 - **Groups 2 and 3** have disjoint write sets and no links into each other's files, so they can run in parallel.
