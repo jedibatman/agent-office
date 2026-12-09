@@ -15,7 +15,7 @@ Links only to group 2's own pages, `openspec/specs/`, `docs/reference/` and sour
 - [x] 2.3 `docs/architecture/storage.md`: engine and settings, the store thread, tables with an ER diagram, migrations and the `rebuild` backup, schema version and the concurrent-branch hazard (D6), retention per table. Test: tables match `crates/ao-core/src/migrations/*.sql`; retention matches `answers.rs`, `service/mod.rs`.
 - [x] 2.4 `docs/architecture/flows.md`: sequence diagrams for publish → answer → delivery (hooks, `take`, background `wait`, Stop hook) and unattended reopen with its guards; a state diagram for the answer lifecycle; prose for live state patch, delete, install and upgrade, and the release pipeline. Test: each step names its file and function.
 - [x] 2.5 `docs/architecture/security.md`: threat model; socket auth; TCP Host/Origin/header guard; session cookie; pairing; CSP and headers; report rendering and sanitising; what logs hold. Test: matches `crates/agent-office/src/service/auth.rs` (or wherever the socket check lives), `browser_auth.rs`, `shell.rs`, `cli/open.rs`, `web/src/report/sanitize.ts`.
-- [ ] 2.6 Group gate: `sh scripts/docs/check-links.sh` reports no broken link in `docs/architecture/`; every Mermaid diagram checked by the method settled on the plan page.
+- [x] 2.6 Group gate: `sh scripts/docs/check-links.sh` reports no broken link in `docs/architecture/`; every Mermaid diagram checked by the method settled on the plan page. Done 12/9/2026: all 5 diagrams parse and render with Mermaid 11 in the built-in browser (after review fixes, 404370a).
 
 ## 3. Guide, Operations, Development and README (Tier T1; parallel with group 2)
 
