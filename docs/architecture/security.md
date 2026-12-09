@@ -1,0 +1,97 @@
+# Security
+
+## TL;DR
+
+- agent-office guards against mistakes, stale answers, and hostile or broken page content. It is not a wall against a misbehaving agent running as the owner, which can already read the owner's files and run the owner's tools.
+- Agents reach the service only over an owner-only Unix socket that checks the peer's user id and a 32-byte token that changes on every start.
+- The browser reaches it only on `127.0.0.1`. Every TCP request must name the exact host; `/api` requests also need a custom header, an `Origin` for writes, and a session cookie that only a one-use pairing code can start.
+- Every reply carries a strict CSP with Trusted Types. Agent text is drawn as text; report HTML goes through an allow-list sanitiser into a shadow root.
+- Logs hold ids, routes and codes, never titles, page content, folders, codes or tokens.
+
+## Threat Model
+
+The things to protect are the owner's attention and intent: an answer must act only on what the owner saw, once, and nothing should run unattended or write elsewhere without the owner's say. The anti-goals in the [overview](README.md#non-goals-and-anti-goals) state this as failure cases.
+
+In scope:
+
+- **Stale or doubled answers.** Version checks and client-id dedupe at submit, and fenced claims at delivery ([answers.rs](../../crates/ao-core/src/answers.rs); see [flows.md](flows.md)).
+- **Other users on the Mac.** The home is 0700, every file the service creates is owner-only, and the socket checks the peer's user id ([service/mod.rs](../../crates/agent-office/src/service/mod.rs), [auth.rs](../../crates/agent-office/src/service/auth.rs)).
+- **Web pages in the owner's browser.** Any site can send requests to loopback. The TCP guard, the custom header, `SameSite=Strict` and the CSP stop them reading or changing anything.
+- **Hostile page content.** Page data, titles and reports come from agents and may carry markup or script meant to run in the UI.
+
+Out of scope: an agent or other process running as the owner. It can read `socket-token`, call the socket, and resume sessions itself. The unattended switch and the note a run receives are guards against accidents, not enforcement ([runner.rs](../../crates/agent-office/src/service/runner.rs)).
+
+## Socket Auth
+
+`require_owner` runs on every socket route, the fallback included ([auth.rs](../../crates/agent-office/src/service/auth.rs)):
+
+- The peer's user id, read with `getpeereid` when the connection is accepted, must equal the service's own. A failed read is never let in.
+- The `X-Agent-Office-Token` header must equal the token the service wrote to `<home>/socket-token` at this start, compared in constant time.
+
+Anything else gets `401 unauthorized`. The token is 32 random bytes as hex, written mode 0600 through a temp file and rename ([paths.rs](../../crates/agent-office/src/paths.rs)). Clients read it afresh for every request and retry once on a 401, since the service may have restarted in between ([client.rs](../../crates/agent-office/src/cli/client.rs)). The token never goes on a command line. Requirements: [agent-socket-api spec](../../openspec/specs/agent-socket-api/spec.md).
+
+## TCP Host, Origin and Header Guard
+
+`guard` runs on every TCP request before any route ([browser_auth.rs](../../crates/agent-office/src/service/browser_auth.rs)):
+
+- **Host:** exactly one `Host` header equal to `127.0.0.1:<port>`, and an absolute-form request target must match too. Otherwise `421 bad_host`. This defeats DNS rebinding: a page on another name that resolves to loopback still sends its own name.
+- **Origin:** if present, exactly one, equal to `http://127.0.0.1:<port>`.
+- **`/api`:** every request carries `X-Agent-Office: 1`, and anything other than `GET` must carry an `Origin`. A cross-site page can't add a custom header without a CORS preflight, which the service never approves.
+
+A refusal is `403 forbidden`. Refusals and unknown TCP routes are logged at debug level only, so outside noise can't grow the log. The TCP request body limit is 64 KiB. Requirements: [browser-access spec](../../openspec/specs/browser-access/spec.md).
+
+## Pairing and the Session Cookie
+
+Pairing is how a browser gets in; it works like a hotel key card cut at the front desk and handed over in person.
+
+1. `agent-office open [<page-id>]` asks the socket for a pairing code (`POST /pair-codes`). The code is 32 random bytes, base64url; only its SHA-256 is stored, and it expires in 10 minutes ([agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), [browser.rs](../../crates/ao-core/src/browser.rs)).
+2. It opens `http://127.0.0.1:<port>/[pages/<id>]#pair=<code>` by passing an AppleScript `open location` to `/usr/bin/osascript` on stdin, so the code is in no process listing, and it never prints the URL (only a debug-build `--print` does) ([cli/open.rs](../../crates/agent-office/src/cli/open.rs)).
+3. The fragment never reaches the server. The UI removes it from the address bar and history before any request, then posts the code to `POST /api/pair` ([main.ts](../../web/src/main.ts)).
+4. `pair` spends the code (unused, unexpired, one transaction) and starts a browser session with a new 32-byte token, of which only the hash is stored. The reply sets `ao_session` with `HttpOnly; SameSite=Strict; Path=/api; Max-Age=2592000` (`pair`, `COOKIE_ATTRS` in [browser_auth.rs](../../crates/agent-office/src/service/browser_auth.rs)).
+
+`require_browser` checks the cookie on every `/api` route except pairing. It tries up to 4 `ao_session` values, since another server on `127.0.0.1` may set its own cookie of that name (cookies aren't port-scoped). A session unused for 30 days is gone; when the check writes `last_seen_ms` (at most once a minute) the reply sets the cookie again, so the 30 days count from last use ([browser.rs](../../crates/ao-core/src/browser.rs)). A 401 from `/api` switches the UI to the Not Paired view, which says how to pair ([api.ts](../../web/src/api.ts), [App.vue](../../web/src/App.vue), [NotPaired.vue](../../web/src/views/NotPaired.vue)).
+
+## CSP and Headers
+
+`headers` in [shell.rs](../../crates/agent-office/src/service/shell.rs) sets these on every TCP reply, refusals included:
+
+- `Content-Security-Policy`: `default-src 'none'`; scripts, styles, images, fonts, connections and the manifest from `'self'` only; `object-src`, `base-uri`, `form-action` and `frame-ancestors` all `'none'`; `require-trusted-types-for 'script'` with only the `dompurify` and `vue` policies allowed. No `unsafe-inline` or `unsafe-eval`.
+- `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`.
+- `Cache-Control: no-store`, except hashed assets, which are immutable for a year.
+
+The build keeps the UI inside that policy: Vite never inlines assets as `data:` URIs, and Vue templates are never inserted as HTML strings ([vite.config.ts](../../web/vite.config.ts)).
+
+## Agent Text and Reports
+
+**Ordinary page data** is drawn as text through Vue. Markdown fields are split into tokens by `marked` and built as elements, so agent text only ever becomes text; raw HTML shows as literal text ([Markdown.ts](../../web/src/text/Markdown.ts)). Every link from agent data must be absolute `http`, `https` or `mailto` (`safeHref` in [links.ts](../../web/src/text/links.ts)). A test fails if any UI file uses `v-html`, `innerHTML`, `eval` or a similar sink, or if a file outside a short allowed list sets a link or source attribute ([no-html-sinks.test.ts](../../web/src/no-html-sinks.test.ts)).
+
+**Reports** are the one place agent HTML is drawn. The service renders Markdown reports to HTML with pulldown-cmark and passes HTML reports through unchanged; it sanitises nothing (`render_report` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)). The UI sanitises every report with DOMPurify (`sanitizeReport` in [sanitize.ts](../../web/src/report/sanitize.ts)):
+
+- An allow-list of tags (text, lists, tables, code, `details`, `a`, `img` and a few more) and of attributes (`href`, `title`, `alt`, `colspan`, `rowspan`, `start`); no data or ARIA attributes. Script, style, forms, frames, SVG and the rest are dropped.
+- A link survives only if it is absolute `http`, `https` or `mailto` and points off this site and off every loopback name, so a report can't link to the pairing route or the API. Kept links open in a new tab with `noopener noreferrer`.
+- Every image is replaced by its alt text, so nothing loads.
+- The result is a DOM fragment, never a string, drawn in a shadow root with the report's own stylesheet, so a report can't borrow the app's controls or styles ([ReportBody.vue](../../web/src/report/ReportBody.vue)).
+- Chart blocks are recognised while DOMPurify walks the tree, not by an attribute, so agent markup can't mark a chart host of its own.
+
+If the sanitiser were bypassed, injected script would still have to get past the CSP and Trusted Types.
+
+## Other Guards
+
+- **Session ids** are 1 to 128 of `A-Za-z0-9_-` and can't start with `-`, because they become an argument to `claude --resume` (`SessionId::parse` in [model.rs](../../crates/ao-core/src/model.rs)).
+- **Child processes** get their arguments one by one, never through a shell: `launchctl`, the notifier (`post <page-id> <title>`), the runner's `claude`, and the turn-on dialog, whose `osascript` script is constant and gets its text only as arguments ([launchd.rs](../../crates/agent-office/src/launchd.rs), [notify.rs](../../crates/agent-office/src/service/notify.rs), [runner.rs](../../crates/agent-office/src/service/runner.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs)).
+- **Turning unattended reopen on** takes the native dialog's exact Turn On result; Cancel, a timeout or any other output declines. No API can turn it on without the dialog ([dialog.rs](../../crates/agent-office/src/service/dialog.rs), [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)).
+- **Test routes** exist only in debug builds and only with `AGENT_OFFICE_TEST_HOOKS=1`; a release build never reads the variable (`hooks_requested` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs)).
+- **Signed releases.** The binary and notifier are signed in CI and checked against requirements pinned to a committed certificate ([signing.rs](../../crates/agent-office/src/signing.rs), [release.yml](../../.github/workflows/release.yml)).
+
+## What Logs Hold
+
+The service logs at info level to `~/Library/Logs/agent-office/service.log` ([cli/service.rs](../../crates/agent-office/src/cli/service.rs), [launchd.rs](../../crates/agent-office/src/launchd.rs)).
+
+| Source | Logs | Never Logs |
+|---|---|---|
+| Socket and browser routes | Route, page id, error code | Page data, titles, error text that could echo values ([agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)) |
+| Browser auth | "browser paired", refusal codes (debug only) | Pairing codes, session tokens ([browser_auth.rs](../../crates/agent-office/src/service/browser_auth.rs)) |
+| Reopen runner | Session and run ids, outcomes, exit codes, hold-back reasons | The note, answers, titles, folders, `PATH` ([runner.rs](../../crates/agent-office/src/service/runner.rs)) |
+| Notifier | Page ids, helper exit codes | Titles ([notify.rs](../../crates/agent-office/src/service/notify.rs)) |
+
+Error replies follow the same rule: `{code, detail}`, where `detail` never contains page data. Hooks write at most one error line to stderr and nothing to stdout on failure ([cli/hook.rs](../../crates/agent-office/src/cli/hook.rs)).

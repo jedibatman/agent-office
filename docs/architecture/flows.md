@@ -1,0 +1,176 @@
+# Flows
+
+## TL;DR
+
+- **Publish to delivery:** the agent publishes over the socket, the owner answers in the browser, and the answer waits as `held` until the session takes it: through `take` after a background `wait` exits, or through a hook that adds it to the running turn.
+- **Every delivery is claim, write, ack.** A claim fences the answer with a token and a 30 s lease; only after the text is fully written is it acked as `taken`. A crash in between means it is delivered again, never lost.
+- **Unattended reopen:** with the setting on and a page that asked for it, a person's answer can make the service resume the closed session with `claude --resume --print`, behind seven guards, a 15-minute cap and a Stop button.
+- **State, delete, install and release** are short flows of their own, described at the end.
+
+## Publish, Answer, Delivery
+
+This shows one round from publish to the agent acting on the answer, with the two ways an answer reaches the session.
+
+```mermaid
+sequenceDiagram
+  participant A as Agent
+  participant C as agent-office CLI
+  participant S as Service
+  participant B as Browser
+  participant H as Plugin hook
+  A->>C: publish --id --type --data
+  C->>S: POST /pages on the socket
+  S-->>B: page_changed over SSE
+  B->>S: GET /api/pages/id
+  A->>C: wait, in the background
+  C->>S: GET /events?session=id
+  Note over B: The owner answers
+  B->>S: POST /api/pages/id/answers
+  S-->>C: answer_changed, held
+  alt A background wait is running
+    C->>S: GET /answers/held
+    C-->>A: wait exits with the held count
+    A->>C: take
+    C->>S: POST /answers/claim
+    C-->>A: one JSON line per answer
+    C->>S: POST /answers/ack
+  else A turn is running, or the owner sends a message
+    H->>S: claim, then ack after writing context
+  end
+  S-->>B: answer_changed, taken
+  A->>C: state --patch with status and result
+```
+
+Step by step:
+
+1. **Publish.** `agent-office publish` sends the id, type, title, data, optional starting state, the session (`--session` or `CLAUDE_CODE_SESSION_ID`), the current folder and the config dir to `POST /pages` ([cli/publish.rs](../../crates/agent-office/src/cli/publish.rs)). `Store::publish` checks everything first, then in one transaction creates the page or its next version, prunes versions beyond 10, clears a question page's `status`, `result` and `closed`, records the session, and queues `page_changed` ([pages.rs](../../crates/ao-core/src/pages.rs)). Publishing an id another session owns takes the page over, with its held answers, unless that session has an open run. The CLI prints the page's link from `service.json`, never a pairing code.
+2. **Notify.** The notifier task hears the event, waits 500 ms for more, reads Waiting on You, and posts one notification per page that wasn't waiting before (`spawn_notifier` in [notify.rs](../../crates/agent-office/src/service/notify.rs)).
+3. **Show.** The browser's live views re-read on the event ([live.ts](../../web/src/live.ts)). The owner's choices are staged in local storage until one Submit sends them together ([staged.ts](../../web/src/answer/staged.ts)); staged work carries over to a new version where the same item still exists ([carry.ts](../../web/src/answer/carry.ts)).
+4. **Answer.** The outbox posts `{version, kind, client_id, data}` to `POST /api/pages/{id}/answers` and retries network errors and 5xx with the same client id ([outbox.ts](../../web/src/answer/outbox.ts)). `Store::submit_answer` checks, in order: the client id (a resend returns the same answer), size limits, the version (an `answer` must be for the current version, so a stale one is refused with `stale_version`), and the shape. It stamps the time, records `on_requested`, stores it as `held` and queues `answer_changed` ([answers.rs](../../crates/ao-core/src/answers.rs)). Only the browser route makes person-made answers; `agent-office answer` on the socket never does ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)).
+5. **Wake.** A background `agent-office wait` hears that one of its session's answers became held, reads the count from `GET /answers/held`, prints `{"held": n}` and exits; Claude Code then wakes the agent ([cli/wait.rs](../../crates/agent-office/src/cli/wait.rs), [decision 0001](../decisions/0001-wake-idle-session.md)). `wait` never claims, so it can't race the hooks.
+6. **Take.** `agent-office take` claims up to its limit, prints one JSON line per answer, flushes, then acks. If the write fails the claims are released; while a write is blocked they are renewed every 10 s (`claim_write_ack` in [take.rs](../../crates/agent-office/src/cli/take.rs)).
+7. **Hooks.** `agent-office hook <event>` reads the hook's stdin and records the event for the session ([cli/hook.rs](../../crates/agent-office/src/cli/hook.rs)):
+   - **SessionStart** reminds the agent to keep a background `wait` when the session owns pages or holds answers.
+   - **UserPromptSubmit** and **PostToolUse** deliver up to 8 held answers as extra context, within 9,000 UTF-16 units, using the same `claim_write_ack`.
+   - **Stop** delivers held answers by blocking the stop with them as the reason, adding a line to restart the wait. With nothing held, if the session owns pages and has no wait connected, it blocks once to tell the agent to start one (rechecking after 500 ms). If the turn already continued once for a Stop hook, it lets it end.
+   - A subagent's hooks record the event and deliver nothing; answers go to the main agent.
+   - Every hook exits 0, even on error, and gives up before writing after 6 s, under the plugin's 10 s timeout.
+8. **Reply.** The agent sets `status` when it starts and `result` plus `closed: true` when done, with `agent-office state` (see Live State Patch). A closed page leaves Waiting on You.
+
+## Answer Lifecycle
+
+This shows the states an answer moves through and what moves it.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Held: submit_answer
+  Held --> Claimed: claim, 30 s lease
+  Claimed --> Claimed: renew
+  Claimed --> Taken: ack
+  Claimed --> Held: release or lease expired
+  Held --> SetAside: Stop
+  Claimed --> SetAside: Stop or failure cap
+  Held --> [*]: deleted with its page
+  Taken --> [*]: pruned after 7 days
+  SetAside --> [*]: pruned after 7 days
+```
+
+- **Claim** (`claim`, `claim_in` in [answers.rs](../../crates/ao-core/src/answers.rs)) takes held answers in `seq` order and gives each its own random token. While the session has an open run, only answers eligible for that run are claimed, and none once Stop has landed on it.
+- **Renew, ack and release** work only with the current token; anything else is `lease_lost` (`fenced_one`). Acking a taken answer again with its own token succeeds and changes nothing.
+- **Lease expiry** returns claimed answers to held every 5 s, except ones an open run lists (`expire_leases`).
+- **Set aside** happens only through Stop or a run's failure cap (`stop_session`, `finish_failed_run` in [runs.rs](../../crates/ao-core/src/runs.rs)). A set-aside answer is kept, never delivered again.
+- **Delete.** An agent can't delete a page while answers are held or claimed; the owner's delete discards held answers only if the count the confirm step showed still matches, and is refused while any is claimed (`delete_page` in [pages.rs](../../crates/ao-core/src/pages.rs)).
+- The transitions are specified in the [answers spec](../../openspec/specs/answers/spec.md).
+
+## Unattended Reopen
+
+This shows how a person's answer reopens a closed session, and the three ways a run ends.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser
+  participant S as Store
+  participant R as Reopen runner
+  participant F as Claude Code files
+  participant K as claude resume run
+  B->>S: person-made answer on a version that asked for reopen
+  S-->>R: answer_changed, held
+  R->>S: run_candidates
+  R->>R: settle 3 s, gap 5 min, free slot, folder, claude found
+  R->>F: any live process, transcript quiet 20 s
+  R->>S: open_run claims up to 8 answers
+  R->>K: spawn with the note and answers on stdin
+  loop every 10 s
+    R->>S: renew claims
+  end
+  alt exit 0
+    R->>S: ack, close as done
+  else exit non-zero or the 15 minute cap
+    R->>S: finish_failed_run releases, or sets aside after 3 failures
+  else the owner presses Stop
+    B->>S: stop_session sets answers aside
+    R->>K: SIGTERM, then SIGKILL after 5 s
+  end
+```
+
+**Two keys.** The agent asks with `publish --request-unattended`, which marks only that version; any later publish without it withdraws the request ([cli/publish.rs](../../crates/agent-office/src/cli/publish.rs), [pages.rs](../../crates/ao-core/src/pages.rs)). The owner turns on one global setting in Settings, and only a native macOS dialog's Turn On button can do that (`set_unattended` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs)).
+
+**Eligible answers** (`eligible_sql` in [answers.rs](../../crates/ao-core/src/answers.rs)): the page's current version asked for reopen; the answer was made on that version while it asked; a person made it; it was made after the setting was last turned on, and after the page's last Stop.
+
+**Candidates** (`run_candidates` in [runs.rs](../../crates/ao-core/src/runs.rs)): the setting is on, the session has reported at least one hook, it has no open run, and it holds an eligible answer.
+
+**Guards, in order** ([runner.rs](../../crates/agent-office/src/service/runner.rs), [liveness.rs](../../crates/agent-office/src/service/liveness.rs)):
+
+1. The newest eligible answer is at least 3 s old.
+2. The session's last run started at least 5 minutes ago.
+3. Fewer than 2 runs are open.
+4. The recorded folder is a directory.
+5. A `claude` program is found on the session's hook-reported `PATH`, then `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
+6. No Claude Code process holds the session. Resuming a session that is still open forks its transcript ([decision 0001](../decisions/0001-wake-idle-session.md)), so anything unreadable counts as live.
+7. Its transcript hasn't changed for 20 s.
+
+Then `open_run` checks the limits again and claims up to 8 answers in the same transaction, listing them on the run ([runs.rs](../../crates/ao-core/src/runs.rs)). A guard that holds back sets a recheck: 5 s for timing guards, 30 s for ones that wait on the outside world.
+
+**The run.** `claude --resume <id> --print --permission-mode dontAsk --allowedTools Bash(agent-office:*)`, in the recorded folder, in its own process group, with the hook-reported `PATH` and the session's config dir. Stdin gets a fixed note (agent-office reopened this; nobody is watching; do what the answers ask, show the result on the page, leave outside writes for the owner, don't start a wait), a cut-off note if the last run was cut off, then the answers in the hooks' delivery format (`NOTE`, `run_input`). Inside the run the hooks never ask for a wait: Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` in `--print` mode, and the session has an open run (`unattended` in [cli/mod.rs](../../crates/agent-office/src/cli/mod.rs), `stop` in [cli/hook.rs](../../crates/agent-office/src/cli/hook.rs)).
+
+**How it ends** (`finish_step` in [runner.rs](../../crates/agent-office/src/service/runner.rs)): Stop wins, as `stopped`. Then the 15-minute cap, as `timed-out`, whatever the exit code. Exit 0 acks the answers, as `done`, or `ack-lost` if an ack was refused. Any other exit is `failed`. A failed or timed-out run releases its answers, or sets one aside once it has been in 3 such runs. A service restart closes open runs as `service-restarted`, which doesn't count as a failure.
+
+**Stop.** The page's Stop button calls `POST /api/pages/{id}/stop`, which stops the open run of the page's owner session. In one transaction it records the Stop time on the session's pages and the run, and sets aside the run's claimed answers and the held or claimed answers on its pages made up to now; the runner then ends the process group (`stop_session` in [runs.rs](../../crates/ao-core/src/runs.rs), `stop_run` in [runner.rs](../../crates/agent-office/src/service/runner.rs)). Requirements: [unattended-reopen spec](../../openspec/specs/unattended-reopen/spec.md).
+
+## Live State Patch
+
+`agent-office state <id> --patch <file|-> [--if-revision N]` sends a JSON merge patch to `PATCH /pages/{id}/state` ([cli/state.rs](../../crates/agent-office/src/cli/state.rs)). `Store::patch_state` applies it, refuses with `revision_mismatch` if `--if-revision` isn't current, refuses any result that breaks the type's state shape (writing nothing), bumps the revision and queues `page_changed` ([pages.rs](../../crates/ao-core/src/pages.rs)). Browsers re-read the page. A new version of a question page or report clears `status`, `result` and `closed`; publishing a `checks` or `work` page never touches its state.
+
+## Delete
+
+- **By an agent:** `agent-office delete <id> [--force]` calls `DELETE /pages/{id}` on the socket ([cli/delete.rs](../../crates/agent-office/src/cli/delete.rs)). Only the owning session may delete; a work page needs `--force`; any held or claimed answer refuses it.
+- **By the owner:** `DELETE /api/pages/{id}` with the held count the confirm step showed ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [deletePage.ts](../../web/src/pages/deletePage.ts)). Any page may go, a work page included. Held answers are discarded only if the count still matches; a claimed answer refuses it.
+
+Either way `delete_page` removes the page, its versions, state and answers in one transaction, records the id and last version in `deleted_pages`, and sends one `page_deleted` ([pages.rs](../../crates/ao-core/src/pages.rs)).
+
+## Install and Upgrade
+
+`agent-office service install` runs from the binary to install, usually one unpacked from a release (`install` in [launchd.rs](../../crates/agent-office/src/launchd.rs)):
+
+1. Copy itself to `<home>/bin/agent-office` (temp file, then rename, so a running binary is never overwritten in place).
+2. Link `~/.local/bin/agent-office` to it, unless something else is there; warn if `~/.local/bin` isn't on `PATH`, since the hooks run the bare name.
+3. Copy `../notifier/AgentOfficeNotifier.app` from beside the binary into the home and have LaunchServices register it again; a missing or failed copy only warns.
+4. Write the embedded plugin to `<home>/claude-plugin/`, building it beside the old copy and swapping the two in one step (`write` in [plugin_install.rs](../../crates/agent-office/src/plugin_install.rs)).
+5. Write the plist, boot out any loaded service, wait up to 5 s for it to go, and bootstrap the new one, retrying while launchd is still busy.
+6. Once the service has started, run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`; failures only warn (`refresh` in [plugin_install.rs](../../crates/agent-office/src/plugin_install.rs)).
+
+An upgrade is the same command from a newer binary. The new service applies any pending migrations when it opens the database, writing a `.pre-v<N>` copy first if one rebuilds a table ([storage.md](storage.md)). Requirements: [service-lifecycle spec](../../openspec/specs/service-lifecycle/spec.md), [claude-code-plugin spec](../../openspec/specs/claude-code-plugin/spec.md).
+
+## Release Pipeline
+
+[release.yml](../../.github/workflows/release.yml) runs on a push to `main` that changes more than docs, OpenSpec files or Markdown (anything under `plugin/` counts), and on a pushed `vX.Y.Z` tag. One run per ref at a time; a newer `main` push replaces a waiting one.
+
+1. GitVersion works out the version: a prerelease (`-pre.N`) on `main`, a stable version on a tag.
+2. [guard.sh](../../scripts/release/guard.sh) decides whether to publish. Among its checks, it fails if a tag doesn't match the version or isn't on `main`, if a draft release is left over, or if the version's tag or release belongs to another commit; it skips quietly if the release already exists for this commit, or if `main` carries a stable version whose tag run will publish it.
+3. Build the web UI with pnpm, then `cargo build --release --locked` with `AGENT_OFFICE_VERSION` set ([build.rs](../../crates/agent-office/build.rs) embeds `web/dist` and fails a release build without it).
+4. Import the signing certificate into a temporary keychain, sign the binary with identifier `local.agent-office`, and build and sign the notifier ([build.sh](../../macos/notifier/build.sh)).
+5. Smoke test: `--version` matches, both signatures satisfy the pinned requirements in [macos/signing/](../../macos/signing/), and `service check` on a fresh home reports a schema equal to the migration count and integrity `ok`.
+6. Pack `agent-office-<version>-aarch64-apple-darwin.tar.gz` (binary in `bin/`, the notifier in `notifier/`) with a SHA-256 file, and check the unpacked copy's signatures again.
+7. [publish.sh](../../scripts/release/publish.sh) creates the GitHub release; [prune.sh](../../scripts/release/prune.sh) keeps the newest 20 prereleases and never touches stable ones. The temporary keychain is always removed.
+
+No test suite runs in this workflow (see [Known Gaps](README.md#known-gaps)). Requirements: [release-delivery spec](../../openspec/specs/release-delivery/spec.md).
