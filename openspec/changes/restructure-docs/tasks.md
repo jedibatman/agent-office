@@ -26,7 +26,7 @@ Links only to group 3's own files, `openspec/specs/`, `docs/roadmap.md`, `docs/r
 - [x] 3.3 `docs/development.md`: repo layout; prerequisites; build order (web before cargo) and the notifier build; design system and app icon (README's "Design and the App Icon"); every test command (`cargo test`, `pnpm --dir web typecheck`, `test`, `e2e`, `design:lint`, `sh scripts/release/test.sh`, `sh scripts/docs/test.sh`, `sh scripts/docs/check-links.sh`); conventions (OpenSpec changes, roadmap, `AGENTS.md`). Test: each command matches `web/package.json` scripts or an existing script.
 - [x] 3.4 `README.md`: TL;DR, what it is, one-line status pointing at the roadmap, install from a release (D1); the "Going Back" sections deleted (D4); no docs map yet (task 4.1). Test: every section of `main`'s README has a home in 3.1–3.3, or is the rollback SQL.
 - [x] 3.5 Tests that read the README (D11): `crates/ao-core/tests/db.rs` renames `readme_rollback_restores_v{3,4,5}_schema` to `rollback_v{4,5,6}_fixture_restores_v{3,4,5}_schema` and drops the README comparison; `crates/agent-office/tests/plugin_files.rs` renames `readme_gives_user_scope_install` to `operations_gives_user_scope_install`, reading `docs/operations.md` with the same phrases and the same negative check. Test: `cargo test -p ao-core --test db` and `cargo test -p agent-office --test plugin_files` pass.
-- [ ] 3.6 Group gate: `cargo test` passes; `sh scripts/docs/check-links.sh` reports no broken link in the files group 3 wrote.
+- [x] 3.6 Group gate: `cargo test` passes; `sh scripts/docs/check-links.sh` reports no broken link in the files group 3 wrote.
 
 ## 4. Agent Instructions, Cross-Links and Design-Spec Removal (Tier T1; after groups 2 and 3)
 
