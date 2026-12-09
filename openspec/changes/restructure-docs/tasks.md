@@ -38,7 +38,7 @@ Links only to group 3's own files, `openspec/specs/`, `docs/roadmap.md`, `docs/r
 ## 5. Roadmap, Decisions Index and Reference Touch-Ups (Tier T0)
 
 - [x] 5.1 `docs/roadmap.md` (D1): TL;DR; a table of in-progress and planned work with short status; a Direction section with the owner's open-ended-pages direction (12/6/2026) and the long-range items from the design spec (D5); a Done list linking every archived change in `openspec/changes/archive/`; the done slice plans removed. Test: every archive folder is linked exactly once.
-- [ ] 5.2 `docs/decisions/README.md` (D3): index of decision 0001 and each archived change's D-numbered decisions (change, number, title, link), found with `grep -nE '^(### D[0-9]+|- \*\*D[0-9]+)' openspec/changes/archive/*/design.md`; it notes that `add-wake-spike` has no D-numbered decisions and `fix-notifier-icon-registration` has no `design.md`. Test: every match of that grep is listed.
+- [x] 5.2 `docs/decisions/README.md` (D3): index of decision 0001 and each archived change's D-numbered decisions (change, number, title, link), found with `grep -nE '^(### D[0-9]+|- \*\*D[0-9]+)' openspec/changes/archive/*/design.md`; it notes that `add-wake-spike` has no D-numbered decisions and `fix-notifier-icon-registration` has no `design.md`. Test: every match of that grep is listed.
 - [ ] 5.3 `docs/reference/it-browser-and-security.md`, `docs/reference/it-service-cli-and-agents.md`: a TL;DR each. `docs/reference/it-ux.md`: the gap table dated as a 12/4/2026 snapshot. `openspec/specs/browser-ui/spec.md`: Purpose counts eight page types. Test: `openspec validate --all --strict` passes.
 - [ ] 5.4 Group gate: `sh scripts/docs/check-links.sh` reports nothing.
 
