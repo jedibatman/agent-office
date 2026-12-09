@@ -149,7 +149,7 @@ flowchart LR
 
 ## Domain Model and Glossary
 
-Agent Office is the product's name; `agent-office` is the command, the binary and the service's id (in paths, the LaunchAgent label `local.agent-office` and the plugin name). These docs follow that split.
+Agent Office is the product's name; `agent-office` is the command, the binary and the service's id (in paths, the LaunchAgent label `local.agent-office` and the plugin name). The architecture docs follow that split.
 
 - **Page:** what an agent publishes. An id of 1 to 64 characters from `a-z`, `0-9` and `-`, a type, a title, an owning session and a current version (`pages` table, [pages.rs](../../crates/ao-core/src/pages.rs)).
 - **Page type:** one of the eight in `PageType`. Question types (`options`, `decisions`, `plan`, `draft`, `blocks`) ask something; `checks` and `work` only show status; `report` takes comments.
