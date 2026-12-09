@@ -44,7 +44,7 @@ Links only to group 3's own files, `openspec/specs/`, `docs/roadmap.md`, `docs/r
 
 ## 6. Acceptance (Tier T1)
 
-- [ ] 6.1 Run `sh scripts/docs/test.sh`, `sh scripts/docs/check-links.sh`, `cargo test`, `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web design:lint`, `openspec validate --all --strict`, and `git diff origin/main --name-only | xargs grep -nE '/Users/|C:\\\\Users'` (no hits). Record results and the commit here.
+- [x] 6.1 Run `sh scripts/docs/test.sh`, `sh scripts/docs/check-links.sh`, `cargo test`, `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web design:lint`, `openspec validate --all --strict`, and `git diff origin/main --name-only | xargs grep -nE '/Users/|C:\\\\Users'` (no hits). Record results and the commit here. Result (12/9/2026, at fd1f32d): `sh scripts/docs/test.sh` 15 of 15 PASS; `sh scripts/docs/check-links.sh` reported nothing (exit 0); `cargo test` 598 passed, 0 failed, 1 ignored; `pnpm --dir web typecheck` exit 0; `pnpm --dir web test` 272 of 272 passed (after `pnpm --dir web build`); `pnpm --dir web design:lint` 0 errors, 16 warnings; `openspec validate --all --strict` 19 passed, 0 failed. The path grep finds no real local path: its only hits are the no-local-paths rule in `AGENTS.md` (`/Users/...`, carried word for word from `CLAUDE.md`) and this task's own command text.
 
 ## Workflow Follow-Up
 
