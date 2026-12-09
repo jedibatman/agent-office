@@ -10,19 +10,27 @@
 # (`https:`, `mailto:`, ...), protocol-relative `//host` targets and
 # same-file `#anchors`. A `#anchor` or `?query` on a file target is dropped
 # before the check; anchors themselves are not checked. A target is resolved
-# from the linking file's folder, or from root when it starts with `/`.
+# from the linking file's folder, or from root when it starts with `/`. A
+# link is broken when its target is missing, differs in case from the name
+# on disk, or lies outside root.
+#
+# Limits: escaped brackets and other backslash escapes are not understood;
+# %20 is the only percent-encoding decoded; a reference definition with its
+# target on the next line is missed; indented code blocks (no fence) are
+# still checked.
 #
 # Prints `<file>: <target>` for each broken link (file relative to root) and
-# exits 1 if there are any, 0 if none, 2 on bad usage.
+# exits 1 if there are any, 0 if none, 2 on bad usage or an unreadable file.
 set -u
+set -f
 
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd) || exit 2
 root=${1:-"$here/../.."}
 if [ ! -d "$root" ]; then
     echo "check-links: no such folder: $root" >&2
     exit 2
 fi
-root=$(cd "$root" && pwd)
+root=$(CDPATH= cd -- "$root" && pwd) || exit 2
 tab=$(printf '\t')
 
 # Prints one `path<TAB>target` line per relative link in the file: path is
@@ -94,6 +102,7 @@ function emit(t,   p) {
 }
 {
     line = $0
+    sub(/\r$/, "", line)
     if (fence != "") {
         if (match(line, /^[ \t]*(```|~~~)/)) {
             rest = substr(line, RSTART + RLENGTH - 3)
@@ -111,8 +120,11 @@ function emit(t,   p) {
         c = substr(rest, 1, 1)
         m = 0
         while (substr(rest, m + 1, 1) == c) m++
-        fence = substr(rest, 1, m)
-        next
+        # A backtick fence whose info string holds a backtick is just text.
+        if (!(c == "`" && index(substr(rest, m + 1), "`"))) {
+            fence = substr(rest, 1, m)
+            next
+        }
     }
     line = strip_code(line)
 
@@ -143,24 +155,53 @@ files() {
     done
 }
 
-# Prints `<file>: <target>` for each broken link.
-check_all() {
-    files | while IFS= read -r rel; do
-        dir=$(dirname "$root/$rel")
-        awk "$extract" "$root/$rel" | while IFS="$tab" read -r path target; do
-            case $path in
-                /*) full="$root$path" ;;
-                *) full="$dir/$path" ;;
-            esac
-            [ -e "$full" ] || echo "$rel: $target"
-        done
+# resolves <base> <path>: true when path, read from the folder base, names
+# something inside root with the exact case of every name on the way.
+resolves() {
+    cur=$1
+    [ -e "$cur/$2" ] || return 1
+    old_ifs=$IFS
+    IFS=/
+    set -- $2
+    IFS=$old_ifs
+    for part in "$@"; do
+        case $part in
+            "" | .) ;;
+            ..)
+                [ "$cur" != "$root" ] || return 1
+                cur=$(dirname "$cur")
+                ;;
+            *)
+                ls -a "$cur" | grep -Fxq -- "$part" || return 1
+                cur="$cur/$part"
+                ;;
+        esac
     done
 }
 
-broken=$(check_all)
-
-if [ -n "$broken" ]; then
-    printf '%s\n' "$broken"
-    exit 1
-fi
-exit 0
+status=0
+list=$(files)
+while IFS= read -r rel; do
+    [ -n "$rel" ] || continue
+    if ! links=$(awk "$extract" "$root/$rel"); then
+        echo "check-links: cannot read $rel" >&2
+        status=2
+        continue
+    fi
+    while IFS="$tab" read -r path target; do
+        [ -n "$path" ] || continue
+        case $path in
+            /*) base=$root ;;
+            *) base=$(dirname "$root/$rel") ;;
+        esac
+        if ! resolves "$base" "$path"; then
+            echo "$rel: $target"
+            [ "$status" -ne 0 ] || status=1
+        fi
+    done <<EOF
+$links
+EOF
+done <<EOF
+$list
+EOF
+exit "$status"

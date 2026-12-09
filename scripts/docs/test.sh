@@ -55,6 +55,7 @@ ok_when_all_links_resolve() {
 See [a](docs/a.md), [the docs folder](docs/), [sub](docs/sub) and
 [a titled link](docs/a.md "A title"), [angle](<docs/with space.md>),
 [encoded](docs/with%20space.md) and [root-relative](/docs/a.md).'
+    printf '[a](a.md)\r\n[r]: a.md\r\n' > "$tree/docs/crlf.md"
     check
     [ "$rc" -eq 0 ] || return 1
     [ ! -s "$work/run_out" ] || return 1
@@ -180,6 +181,39 @@ resolves_relative_to_the_linking_file() {
     reports_exactly 'docs/sub/page.md: top.md'
 }
 
+inline_triple_backticks_are_not_a_fence() {
+    fixture
+    put README.md '``` `x` ``` then [a](gone.md)
+[b](also-gone.md)'
+    check
+    [ "$rc" -eq 1 ] || return 1
+    reports_exactly 'README.md: gone.md' 'README.md: also-gone.md'
+}
+
+reports_wrong_case() {
+    fixture
+    put docs/Guide.md '# Guide'
+    put README.md '[ok](docs/Guide.md), [file](docs/guide.md), [folder](Docs/Guide.md).'
+    check
+    [ "$rc" -eq 1 ] || return 1
+    reports_exactly 'README.md: docs/guide.md' 'README.md: Docs/Guide.md'
+}
+
+reports_target_outside_root() {
+    fixture
+    : > "$(dirname "$tree")/escape.md"
+    put docs/a.md '[out](../../escape.md), [root](/../escape.md), [in](../docs/a.md).'
+    check
+    [ "$rc" -eq 1 ] || return 1
+    reports_exactly 'docs/a.md: ../../escape.md' 'docs/a.md: /../escape.md'
+}
+
+exits_2_on_missing_root() {
+    sh "$here/check-links.sh" "$work/no-such-root" > "$work/run_out" 2>&1
+    [ "$?" -eq 2 ] || return 1
+    grep -q 'no such folder' "$work/run_out"
+}
+
 for t in \
     ok_when_all_links_resolve \
     reports_missing_file \
@@ -191,7 +225,11 @@ for t in \
     checks_reference_definitions \
     checks_images \
     ignores_openspec_changes \
-    resolves_relative_to_the_linking_file; do
+    resolves_relative_to_the_linking_file \
+    inline_triple_backticks_are_not_a_fence \
+    reports_wrong_case \
+    reports_target_outside_root \
+    exits_2_on_missing_root; do
     ( "$t" > "$work/out" 2>&1 )
     status=$?
     report "$t" "$status"
