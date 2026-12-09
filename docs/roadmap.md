@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-- M0–M4, the UX milestone and their follow-ups are done and archived. Open now: the M5 trial week, M6's self-update and this docs restructure.
+- M0–M4, the UX milestone and their follow-ups are done and archived. Open now: the M5 trial week and M6's self-update. The docs restructure is done.
 - Planned: named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages.
 - This page is the one place status lives. Each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/); specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
 
@@ -12,7 +12,6 @@
 |---|---|---|---|
 | M5 Switch over: trial week | [`switch-over-trial`](../openspec/changes/switch-over-trial/) | In progress (records kept on the `docs/switch-over-trial` branch) | `switch-over` (done) |
 | M6 Self-update | [`add-self-update`](../openspec/changes/add-self-update/) | Not started | `add-release-builds` (done); a free migration number ([storage.md](architecture/storage.md#schema-version-and-the-concurrent-branch-hazard)) |
-| Docs restructure and architecture docs | [`restructure-docs`](../openspec/changes/restructure-docs/) | In progress | None |
 | Named migrations | Not yet proposed | Planned | None (decided in `restructure-docs` D6) |
 | Report diagrams (Mermaid) | Not yet proposed | Planned: starts with a spike under the real CSP | Report charts |
 | Open-ended pages 2: mixed pages | Not yet proposed | Planned: columns, tabs, chart, stat and code blocks | Block pages; report charts |
@@ -54,3 +53,4 @@ Every archived change, oldest first. Each folder holds its proposal, design, tas
 - **Clear staged work only for the matching reply:** [`clear-staged-on-matching-reply`](../openspec/changes/archive/2026-12-07-clear-staged-on-matching-reply/): a reply clears only its own send.
 - **Notifier app id:** [`fix-notifier-app-id`](../openspec/changes/archive/2026-12-07-fix-notifier-app-id/): the helper's new id, `local.agent-office.notify`, brought its icon back.
 - **Notifier icon version:** [`fix-notifier-icon-version`](../openspec/changes/archive/2026-12-07-fix-notifier-icon-version/): a growing build number for the helper; superseded by the new app id.
+- **Docs restructure and architecture docs:** [`restructure-docs`](../openspec/changes/archive/2026-12-09-restructure-docs/): architecture docs, a slim README with guide, operations and development docs, `AGENTS.md`, this roadmap shape, the decisions index and a link check.

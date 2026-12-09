@@ -196,3 +196,21 @@ The notifier's build number becomes the commit count, and release builds that ca
 | D1 | Build number from the commit count |
 | D2 | Fail release builds that can't count |
 | D3 | No other cache reset |
+
+### [`restructure-docs`](../../openspec/changes/archive/2026-12-09-restructure-docs/design.md)
+
+The docs split by reader, with architecture docs written from the code, `AGENTS.md` as the agent instructions, and the 12/3/2026 design spec removed.
+
+| Number | Decision |
+|---|---|
+| D1 | Full restructure |
+| D2 | Architecture as a folder with an overview |
+| D3 | Describe as-built, plus a decisions index |
+| D4 | Delete the rollback SQL |
+| D5 | Remove the design spec, carry its purpose over |
+| D6 | Counted schema version is a known gap; fix in a follow-up |
+| D7 | AGENTS.md is the source; CLAUDE.md imports it |
+| D8 | Docs-upkeep rule plus a link check |
+| D9 | Defaults stated on the decisions page |
+| D10 | In-flight changes keep their text; AGENTS.md maps the moves |
+| D11 | Doc tests that read the README follow the content |
