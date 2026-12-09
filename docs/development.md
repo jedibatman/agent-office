@@ -74,4 +74,4 @@ The release workflow doesn't run these tests before it publishes, so run them be
 - **Roadmap.** [`docs/roadmap.md`](roadmap.md) maps milestones to changes and is the one place status lives.
 - **Agent instructions.** `AGENTS.md` and `CLAUDE.md` at the repo root hold the rules agents follow here, including the clean-room rule: It (itcan.do) is learned only from the plain-language references in [`docs/reference/`](reference/), never from its code.
 - **Languages.** Service and CLI in Rust, browser UI in TypeScript, Claude Code integration as a plugin (hooks plus a skill).
-- **Commits.** No absolute local paths (`/Users/...`) in commits, docs or code comments. Commits and tags are never signed.
+- **Commits.** No absolute paths from your own machine (your home folder and below) in commits, docs or code comments; use repo-relative paths. Commits and tags are never signed.
