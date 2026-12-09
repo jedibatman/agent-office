@@ -4,7 +4,7 @@
 
 See `proposal.md` for why. On 12/9/2026 two read-only discovery passes at `aa3d82e` looked at the docs, without seeing each other's work: a system-architect pass (concepts, seams, risks of overclaiming) and a planning pass (gap analysis, structure, spec impact). They reached the same shape. Both say what's already true:
 
-- The browser app (`web/`) and the core library (`crates/ao-core`) are neutral about host and OS.
+- The browser app (`web/`) and the core library (`crates/ao-core`) are mostly neutral about host and OS. The exceptions are "Confirm on your Mac" in `web/src/views/Settings.vue` and `NotPaired.vue`, and the host terms in `crates/ao-core/src/model.rs` (`SessionId`, sized for `claude --resume`) and in `crates/ao-core/src/sessions.rs`.
 - The answer machinery (versions, claim, lease, ack) is neutral too.
 - The agent-host binding is tangled into core session code and the wire format.
 - Only notifications have a real swap point in code.
@@ -93,7 +93,7 @@ Remove the `## TL;DR` heading and its section from the 17 living docs. A short p
 
 Every other doc starts straight in after its title, with at most one plain sentence saying what it covers where the doc has none.
 
-A fact that appears only in a TL;DR moves into the right section of the body; nothing true is lost. `AGENTS.md`'s archive step says "the roadmap summary" instead of "the roadmap TL;DR". Archived changes are left as they are.
+A fact that appears only in a TL;DR moves into the right section of the body; nothing true is lost. `AGENTS.md`'s archive step says "the roadmap summary" instead of "the roadmap TL;DR". Archived changes are left as they are. The check looks for TL;DR *headings*, so prose that mentions the word (such as this decision's title in the decisions index) is fine.
 
 The owner asked for this on 12/9/2026 ("cut this TL;DR … out on every single markdown file") and chose the five docs on the decisions page. The owner's global writing rule was updated to match: no TL;DR heading, and a summary paragraph only where a doc needs one.
 
@@ -101,16 +101,23 @@ The owner asked for this on 12/9/2026 ("cut this TL;DR … out on every single m
 
 - **Clean room (hard):** never open, search or quote It's source, binary or repository. Facts come from this repo's code at the branch base (`aa3d82e`). `docs/reference/` stays the only place It is described. Editing those files here is limited to removing the TL;DR heading and keeping its facts.
 - **Accuracy:** every claim about the binding or a boundary names its repo-relative source file, plus a function or type where useful. No line numbers.
-- **Neutral pages:** `concepts.md` contains none of these words (case-insensitive, whole words): `Claude`, `macOS`, `Mac`, `launchd`, `LaunchAgent`, `SQLite`, `Rust`, `Swift`, `osascript`, `Unix`, `Bash`, `hook`, `hooks`, `plist`, `Library`, `4790`, `127.0.0.1`, `Vue`, `SSE`, `Server-Sent`, `WAL`, `codesign`.
-  - The one exception is the glossary line saying that today's bindings are listed in the binding pages; it links to them by path.
-  - The neutral opening paragraphs of the four as-built pages follow the same rule.
+- **Neutral pages:** `concepts.md` passes the neutral-word check: both commands below print nothing. Links to the binding pages are allowed; the `sed` removes their paths before the check.
+
+  ```sh
+  sed -E 's#bindings/[a-z-]+\.md##g' docs/architecture/concepts.md | grep -niE 'claude|macos|\bmac\b|launchd|launchagent|launchctl|lsregister|launchservices|applescript|osascript|sqlite|\brust\b|swift|typescript|\bunix\b|\bbash\b|\bhooks?\b|plist|library|4790|127\.0\.0\.1|\bvue\b|\bsse\b|server-sent|\bwal\b|codesign|plugin|\bskills?\b|socket|getpeereid|umask|github|notification center|system settings|~/|sessionstart|userpromptsubmit|posttooluse'
+  sed -E 's#bindings/[a-z-]+\.md##g' docs/architecture/concepts.md | grep -nE '\bPATH\b'
+  ```
+
+  - The neutral opening paragraph of each of the four as-built pages passes the same check, applied to that paragraph only.
+  - `CSP`, `cookie`, `HTTP` and `browser` are allowed: they belong to the portable web app, not to a binding.
 - **Role vocabulary:** use exactly the names under Interfaces, the same on every page.
 - **Anchors to keep word for word:**
-  - `README.md`: `## Purpose and Scope`, `## Non-Goals and Anti-Goals`, `## Design Choices as Built`, `## Known Gaps`, `## Runtime Topology`
+  - `README.md`: `## Purpose and Scope`, `### Non-Goals and Anti-Goals`, `## Design Choices as Built`, `## Known Gaps`, `## Runtime Topology`
   - `storage.md`: `## Schema Version and the Concurrent-Branch Hazard`
   - `flows.md`: `## Release Pipeline`, `## Unattended Reopen`
   - `security.md`: `## Pairing and the Session Cookie`
   - Implementers check each heading's exact current text and level, and keep it.
+  - Repeated `### Today's Binding` subheadings on one page get numbered anchors (`#todays-binding-1`). That is acceptable; nothing links to them.
 - **Style:**
   - Title Case headings, and no `TL;DR` heading anywhere.
   - Plain, short sentences.
@@ -126,7 +133,7 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
 - **Roles:**
   - Owner
   - Owner UI
-  - Office Service, whose parts are Page Store, Answer Ledger, Session Registry, Change Feed, Attention Policy and Reopen Policy
+  - Office Service, whose parts are Page Store, Answer Ledger, Session Registry, Change Feed, Attention Policy, Reopen Policy and Owner Access (pairing codes, browser sessions and the Agent Channel secret)
   - Agent
   - Agent Session
   - Agent Client
@@ -148,15 +155,17 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
   - Agent Channel
   - Owner Channel
   - Single-Instance Lock
-  - Attention Signal
+  - Owner Notification
   - Consent Prompt
   - Browser Opener
   - Process Control
   - Release Packaging
+  - Install Layout (where the binary lives, the Agent Client on the search path, where logs go)
+- **A needed role or capability not listed here** is raised in the group report and added to this list in the same commit. It is never invented on one page only.
 - **Portable choices, not bindings:** the store engine and the web app with its live-update stream. They are named in the overview's component map and in the as-built pages, not in the binding pages.
 - **Group 1 produces** the 17 docs without TL;DR headings. Groups 2–4 edit some of the same files afterwards, so group 1 runs first.
 - **Group 2 produces** `docs/architecture/concepts.md`. Its heading anchors are used by the binding pages: `## Roles`, `## Contracts`, `## Rules That Hold Everywhere`, `## Flows`, `## What an Agent Host Must Provide`, `## What a Platform Must Provide`, `## Glossary`.
-- **Group 3 produces** `docs/architecture/bindings/claude-code.md` and `docs/architecture/bindings/macos.md`, each with a capability table whose columns are `Capability`, `How It Is Met`, `Where in Code`, `Boundary in Code`, `Limits`. Groups 2 and 3 can run in parallel: group 3 links to `concepts.md` by path and to the anchors above.
+- **Group 3 produces** `docs/architecture/bindings/claude-code.md` and `docs/architecture/bindings/macos.md`, each with a capability table whose columns are `Capability`, `How It Is Met`, `Where in Code`, `Boundary in Code`, `Limits`. Groups 2 and 3 can run in parallel, because their write sets are disjoint. They link into each other's files, so they share one link gate (task 3.3), which runs after both are done.
 - **Group 4** edits the overview and the four as-built pages, after groups 2 and 3.
 - **Group 5** edits `AGENTS.md`, `README.md`'s docs table and `openspec/config.yaml`, after group 4.
 
@@ -169,8 +178,9 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
   - Reopen fixed in `crates/agent-office/src/service/runner.rs` and liveness in `liveness.rs`.
   - `Launchctl` and `ClaudeRunner` as test seams.
   - `Notifier` as the one explicit seam.
-  - Unix-only code in the binary.
-- Every role and capability appears once in each binding page where it applies, or is marked "not part of this binding".
+  - Unix-only code in the binary, kept apart from macOS-only code.
+  - Host terms in `crates/ao-core/src/model.rs`, the `/sessions/hook` route in `crates/agent-office/src/service/agent_api.rs`, and the macOS wording in `web/src/views/Settings.vue` and `NotPaired.vue`.
+- Every Agent Host capability has exactly one row in `bindings/claude-code.md`, and every Platform capability exactly one row in `bindings/macos.md`. A capability that the binding doesn't meet is still listed, marked "not part of this binding".
 - No fact is lost when a TL;DR is removed.
 - The listed anchors still exist, and the diagrams render.
 
@@ -183,3 +193,4 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| 1 | Fresh plan reviewer (general-purpose) | 5: the TL;DR gate would match the D9 title in the decisions index; the release-build claim was wrong (`**/*.md` is ignored); the glossary choice in 4.1 was left open and either option lost facts; the parallel groups 2 and 3 failed each other's link gates; the vocabulary missed owner access and the install layout, and had two near-duplicate names | Gate now matches headings only; proposal Impact corrected; 4.1 decided (as-built glossary kept, pointer added); joint gate 3.3; Owner Access, Install Layout and Owner Notification added, plus a rule for adding missing names. Minors folded in: exact neutral-word commands, full paths and named evidence for each binding row, Unix-only and macOS-only lists kept apart, the anchor level fixed, the overview's page map given a home, two more rules, and context no longer overclaims neutrality |

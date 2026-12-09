@@ -38,5 +38,5 @@ None. Docs only (`skip_specs: true`). The platform-specific requirements correct
 ## Impact
 
 - Docs only: `docs/architecture/**`, the 17 living docs that have a TL;DR, `AGENTS.md`, `openspec/config.yaml`, `docs/roadmap.md` and `docs/decisions/README.md`.
-- No code, schema, API, plugin or skill changes. `release.yml` skips `docs/**` and `openspec/**`, but `AGENTS.md` is outside both, so merging this change starts a prerelease build.
+- No code, schema, API, plugin or skill changes. Merging starts no prerelease build, because `.github/workflows/release.yml` ignores `**/*.md`, `docs/**` and `openspec/**`.
 - Follow-up, not in this change: making the agent-host seam explicit in code. Claude's hook names currently sit in core session code, the database requires `config_dir`, and reopen is fixed to `claude --resume`.
