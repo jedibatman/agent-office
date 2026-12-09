@@ -1,0 +1,91 @@
+# Agent Office Guide
+
+## TL;DR
+
+Coding agents publish pages; you answer them in your browser; the answers go back to the session that asked. Run `agent-office service install` once and `agent-office open` to pair your browser. Pages wait for you in Waiting on You, notifications tell you when one starts waiting, and with Unattended Reopen turned on, a closed session can pick up your answers without you watching. Installing, upgrading and fixing problems are in [operations.md](operations.md).
+
+## Getting Started
+
+Install the service from a release ([operations.md](operations.md#install-from-a-release)), then open the browser UI:
+
+```sh
+agent-office service install
+agent-office open
+```
+
+`service install` copies the binary into Agent Office's home (`~/Library/Application Support/agent-office`), links `agent-office` into `~/.local/bin`, copies the notifier helper into the home and registers it with macOS (so notifications show its icon), writes the Claude Code plugin, and starts the service as a LaunchAgent. It is safe to repeat. Without a notifier helper beside the binary it warns and goes on, keeping any helper installed earlier.
+
+`agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs. Pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
+
+## The Page List
+
+The list has two layouts, List and Cards. The Layout switch at the end of the toolbar, in the page list and in Waiting on You, flips between them, and the browser remembers the choice (List until you pick).
+
+In List, the list is a table with column headings, one line per page, every field in its own column: the page type as an icon, the title, the repo of the session that made it, its state (a Waiting or Closed pill, or nothing while it's open), the agent as a dot (working, running unattended or idle; the word is in its tooltip and its name), how long ago the page last changed, a Pin toggle (pressed while pinned) and Delete. Icons show their name in a tooltip when you rest on them or tab to them. Waiting rows have a bar in the waiting colour on their left edge, and every second row is striped. Waiting on You sits above All Pages. Search matches every word you type against a page's title, id and session name; the filter shows All, Waiting, Open or Closed pages; the sort is Recently Changed, Newest, Oldest or A to Z. All three live in the address, so Back undoes them.
+
+In Cards, each page is a card in a grid, as many across as fit: a small live drawing of the page, its title, how many answers haven't been delivered yet, the repo and age, then the type, state, agent, Pin and Delete in the same place on every card. A click on the drawing or the title opens the page; hovering or focusing a card doesn't open the page card. Only cards near the screen draw their page.
+
+The table holds still while the pointer or keyboard focus is on it, and the grid while keyboard focus is in it or its delete confirm step is open: changes are counted on the line above instead of moving anything, and apply when you leave or press Show Now. A page deleted meanwhile is greyed in place. Otherwise the grid's cards slide to their new places (they jump when the system asks for reduced motion), and a click on a card that just moved does nothing.
+
+- **Page cards.** Rest the pointer on a row for half a second, or keep keyboard focus on its title as long, and a card beside or below the row shows the page's type, title, state, owner, what its agent is doing, when it changed, answers not yet delivered, whether it's pinned, and a small live drawing of the page. It closes when the pointer or focus leaves, on Escape, on a click elsewhere or when the list scrolls. A click on the type, state or agent cell opens it at once and keeps it open until you close it. Only you open a card: a row that moves under a still pointer opens nothing.
+- **Finder.** Command-K (or Control-K) opens it from any screen. Type to narrow, Up and Down to move, Enter to open, Escape to close; focus goes back where it was. On a wide enough window a Preview pane beside the results shows the highlighted page's card.
+- **Pins.** A pinned page stays at the top of All Pages and Waiting on You until you press its Pin toggle again, in every open tab.
+- **Delete from a row.** Opens the same confirm step as the page's own Delete, as a dialog over the list, naming the page.
+- **Clear Closed Pages.** Lists the closed, unpinned pages it will delete, and apart from them the ones it keeps because an answer hasn't reached their session yet. The lists don't change while it's open. Confirming deletes only the pages listed; one an agent reopened, republished or you pinned since is kept, and one that gained an answer since is refused; both are named, and nothing is retried.
+- **Toasts.** When a page starts waiting on you, a short note shows at the bottom right for 10 seconds, with Open and Dismiss. It never takes focus or changes the page you're on; the pointer or focus on it keeps it showing. Pages already waiting when the tab loads, and the page you're looking at, get none.
+- **Agent indicator.** Working while the session's turn is going, Running Unattended while an unattended run is open, else Idle (a turn with no hook for 30 minutes reads Idle). It shows as a dot in rows and as a dot and a word in each page's made-by line, which also names the session and when the page last changed.
+- **Message.** The button in a page's header brings the message box into view and puts focus in it.
+- **Try Again.** If a page can't be read, its error line has Try Again, which reads it again.
+
+## Page Types
+
+Agents publish eight types of page: options (pick per question), decisions (approve, reject or defer per change), plan (approve a plan with choices inside it), draft (approve text before it is posted), checks (steps filling in as they run), work (the shared Work Status board), report (a write-up you can comment on) and blocks.
+
+A block page mixes text, callouts, tables and folded groups with typed inputs: one or several picks, text fields, numbers (a box or a slider), dates, yes or no switches, and a pick per table row. A field can show only when an earlier answer calls for it; hidden fields are never sent. Inputs with a default start at it, and Submit names the first input that still needs an answer. The plugin's skill gives agents the block catalogue.
+
+## Reports and Charts
+
+A report page shows an agent's write-up, in Markdown or HTML, and you can comment on any passage. A Markdown report can hold line, bar and scatter charts, which agents write as `chart` code blocks (the plugin's skill gives the format). An agent can keep a chart current during a run by patching its points into the page's live state: the chart redraws in place without a new version, and without moving your scroll, focus, selection or comment highlights. Each chart has a legend when it has two or more series, a hover read-out and Show Table, which lists every point. HTML reports don't draw charts.
+
+## Answering a Page
+
+- **After Submit.** Your picks, Other text, notes and draft edits stay on the form, each pick tagged Submitted, and the answer's row in Answers and Messages lists what it sent. They stay after a reload, and on a closed page they show greyed.
+- **Read only while the agent works.** Until the agent replies (a result, a close or a new version) or sets the answer aside, the form is read only and says whether the agent has taken it. Change Answer unlocks it; Submit stays off until you change something.
+- **A new version.** It starts from your last answer: picks on items the agent kept unchanged are filled in, with a line saying which version they came from, and everything else starts empty and marked New or Changed. Work you hadn't sent yet wins over this.
+- **Item ids.** Agents keep an item's id in the next round only while it asks the same thing, so a pick carries only where it still answers.
+
+## Deleting Pages
+
+An agent deletes a page its session owns with `agent-office delete <id>` (`--force` for a work page). It is refused with `answers_pending` while answers for the page are still waiting to be taken. In the browser, every page has a Delete button: its confirm step says how many answers haven't reached the session yet, and those are discarded with the page. A deleted page can't be restored; publishing the same id again starts a new page that continues the old page's version numbers.
+
+## Notifications
+
+When a page starts waiting on you, the service posts a macOS notification titled "Waiting on you", with the page's title as its body. Clicking it opens the page. Pages already waiting when the service starts don't notify, and a page notifies again only after it stops waiting and starts again. There is no switch in Agent Office; mute or style them in macOS's own settings.
+
+After the first install, open System Settings › Notifications, find Agent Office (the helper's name there) and switch it on. macOS may never ask, and the helper's posts fail until it is on. If notifications don't show, see [operations.md](operations.md#notifications-dont-show).
+
+## Unattended Reopen
+
+Off by default. When it's on, the service can reopen a Claude Code session that has closed and hand it your answers, so the work goes on without you watching.
+
+**Turning it on.** Open Settings from the header and press Turn On. A macOS dialog asks you to confirm; only its Turn On button switches the setting on, and it gives up after 60 seconds. Keep the Settings tab open until you answer the dialog; if it closes first, the dialog's Turn On does nothing: dismiss the dialog (or wait out its 60 seconds), then press Turn On again. Turning it off needs no confirm. Off stops new runs but doesn't end one already going.
+
+**What starts a run.** An answer, message or comment you make in the browser after turning the setting on, on a page the agent published with `--request-unattended`. Only answers sent on a version that asked for unattended reopen count; a publish without the request withdraws them all. Agents are told to ask for that only where no answer leads to an outside write. Answers made by agents, answers on pages that didn't ask, and answers made before the setting went on never start a run. The session must have run the plugin's hooks before, must have ended its process (a session still open, in a terminal or the app, gets answers through its hooks and `wait` instead), and its transcript must have been quiet for 20 seconds.
+
+**What a run may do.** The run is `claude --resume <session> --print --permission-mode dontAsk --allowedTools "Bash(agent-office:*)"`, started in the session's project folder with the `PATH` its hooks reported. It can use the `agent-office` CLI and whatever your Claude Code allow rules already permit; anything that would need your approval is refused, never asked. Its first message tells it to do what the answers ask, show the result on the page, leave outside writes (pushes, pull requests, work items, chat, cloud changes) for you, and end its turn. That is an instruction, not a lock: your allow rules are the real limit.
+
+**Limits.** At most 8 answers per run, 2 runs at once, and one start per session every 5 minutes. A run is stopped after 15 minutes. An answer whose runs failed or ran out of time 3 times is set aside. Don't open a session in the app while its run is going: both would write to one transcript.
+
+**Stop.** While a run is going, its page shows a banner with a Stop button. Stop ends the run's processes and sets aside the answers it started with and any still waiting for the session that were made before the Stop, including ones the run had picked up but not yet finished. Answers the run already finished stay finished. The stopped run takes nothing more, and answers made after the Stop can start a new run once it has ended.
+
+## Removing a Paired Browser
+
+There is no sign-out yet. A session is removed from the store by hand, which signs that browser out on its next request (it shows Not Paired). The store keeps only a hash of each session's token, with when it was made and last used, so sessions can't be told apart by browser: list them, then delete by last use, or delete them all and pair again with `agent-office open`.
+
+```sh
+db=~/"Library/Application Support/agent-office/agent-office.sqlite"   # or $AGENT_OFFICE_HOME/agent-office.sqlite
+sqlite3 "$db" "SELECT rowid, datetime(created_ms/1000, 'unixepoch', 'localtime'), datetime(last_seen_ms/1000, 'unixepoch', 'localtime') FROM browser_sessions ORDER BY last_seen_ms DESC;"
+sqlite3 "$db" "DELETE FROM browser_sessions WHERE rowid = <rowid>;"   # or: DELETE FROM browser_sessions;
+```
+
+The service can stay running while you do this. Clearing the browser's site data for `127.0.0.1` removes its cookie too, but leaves the session in the store until it has been idle for 30 days.
