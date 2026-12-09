@@ -795,7 +795,8 @@ fn error_codes_are_stable() {
     );
 }
 
-/// The M4 rollback, as the README gives it to run through `sqlite3`.
+/// The SQL that undid M4's schema change (version 4 back to 3), kept as a
+/// fixture after the README dropped its rollback steps.
 const ROLLBACK_V4: &str = include_str!("fixtures/rollback_v4.sql");
 
 /// Every table and index name, and each listed table's columns, sorted.
@@ -820,14 +821,8 @@ fn schema_shape(conn: &Connection, tables: &[&str]) -> (Vec<String>, Vec<Vec<Col
 }
 
 #[test]
-fn readme_rollback_restores_v3_schema() {
-    // The fixture is the README's text, word for word.
-    let readme = include_str!("../../../README.md");
+fn rollback_v4_fixture_restores_v3_schema() {
     let rollback = ROLLBACK_V4.trim();
-    assert!(
-        readme.contains(rollback),
-        "the README's rollback differs from tests/fixtures/rollback_v4.sql"
-    );
     const TABLES: [&str; 4] = ["pages", "sessions", "runs", "answers"];
 
     let v3 = TempDir::new().unwrap();
@@ -855,17 +850,13 @@ fn readme_rollback_restores_v3_schema() {
     assert_eq!(schema_shape(&conn, &TABLES), want);
 }
 
-/// The UX polish rollback, as the README gives it.
+/// The SQL that undid the UX polish's schema change (version 5 back to 4),
+/// kept as a fixture.
 const ROLLBACK_V5: &str = include_str!("fixtures/rollback_v5.sql");
 
 #[test]
-fn readme_rollback_restores_v4_schema() {
+fn rollback_v5_fixture_restores_v4_schema() {
     let rollback = ROLLBACK_V5.trim();
-    let readme = include_str!("../../../README.md");
-    assert!(
-        readme.contains(rollback),
-        "the README's rollback differs from tests/fixtures/rollback_v5.sql"
-    );
     const TABLES: [&str; 1] = ["pages"];
 
     let v4 = TempDir::new().unwrap();
@@ -1200,17 +1191,13 @@ fn racing_openers_apply_0006_once() {
     }
 }
 
-/// The block pages rollback, as the README gives it.
+/// The SQL that undid block pages' schema change (version 6 back to 5),
+/// kept as a fixture.
 const ROLLBACK_V6: &str = include_str!("fixtures/rollback_v6.sql");
 
 #[test]
-fn readme_rollback_restores_v5_schema() {
+fn rollback_v6_fixture_restores_v5_schema() {
     let rollback = ROLLBACK_V6.trim();
-    let readme = include_str!("../../../README.md");
-    assert!(
-        readme.contains(rollback),
-        "the README's rollback differs from tests/fixtures/rollback_v6.sql"
-    );
     assert!(rollback.starts_with("PRAGMA foreign_keys = OFF; BEGIN;"));
     assert!(rollback.ends_with("PRAGMA user_version = 5; COMMIT;"));
     const TABLES: [&str; 10] = [
