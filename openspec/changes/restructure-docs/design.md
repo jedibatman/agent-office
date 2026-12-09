@@ -94,7 +94,7 @@ Two moves break tests that read `README.md`: D4 removes the rollback SQL that `r
 
 - Claude Code expands an `@AGENTS.md` line in `CLAUDE.md` (its documented import syntax).
 - The GitHub permalink to the deleted design spec is acceptable in the `switch-over-trial` proposal (the repo is private; the owner can read it).
-- Mermaid diagrams are checked by the method the owner picks on the plan page (recorded here once picked).
+- Mermaid diagrams are checked by rendering each one in a scratch page in the app's built-in browser, with Mermaid's script from the jsDelivr CDN (owner's pick on the plan page, 12/9/2026, which also approved the plan).
 
 ## Review Record
 
