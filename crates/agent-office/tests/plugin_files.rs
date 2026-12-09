@@ -1,4 +1,5 @@
-//! The Claude Code plugin's files, its skill and the README's install steps.
+//! The Claude Code plugin's files, its skill and the install steps in
+//! `docs/operations.md`.
 
 use std::path::PathBuf;
 
@@ -373,8 +374,8 @@ fn skill_covers_page_lifecycle_and_rules() {
 }
 
 #[test]
-fn readme_gives_user_scope_install() {
-    let readme = repo_file("README.md");
+fn operations_gives_user_scope_install() {
+    let operations = repo_file("docs/operations.md");
     for phrase in [
         "claude plugin uninstall agent-office@agent-office --scope project",
         "claude plugin marketplace add",
@@ -382,10 +383,10 @@ fn readme_gives_user_scope_install() {
         "claude plugin marketplace update agent-office",
         "claude plugin update agent-office@agent-office --scope user",
     ] {
-        assert!(readme.contains(phrase), "the README has `{phrase}`");
+        assert!(operations.contains(phrase), "docs/operations.md has `{phrase}`");
     }
     assert!(
-        !readme.contains("claude plugin install agent-office@agent-office --scope project"),
-        "the README no longer installs at project scope"
+        !operations.contains("claude plugin install agent-office@agent-office --scope project"),
+        "docs/operations.md never installs at project scope"
     );
 }
