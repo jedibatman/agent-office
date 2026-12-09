@@ -232,13 +232,6 @@ The skill SHALL say that in a session nobody attends, such as `claude -p` (`CLAU
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
 - **THEN** it contains each of `claude -p`, `CLAUDE_CODE_SESSION_ATTENDED`, `keeps the process from exiting` and "with or without `--timeout`"
 
-### Requirement: User-Scope Install
-The plugin SHALL be installed at user scope, from the main checkout until the marketplace is moved, then from `<home>/claude-plugin` (the README's Moving the Plugin Marketplace; `service install` writes that folder). The README SHALL say to remove a project-scope copy first, give the user-scope marketplace and install commands, and give the refresh after a merge that changes `plugin/` (a marketplace update, then a plugin update); the scenario names the exact commands.
-
-#### Scenario: README install steps (`readme_gives_user_scope_install`)
-- **WHEN** a test reads `README.md`
-- **THEN** it contains `claude plugin uninstall agent-office@agent-office --scope project`, `claude plugin marketplace add`, `claude plugin install agent-office@agent-office --scope user`, `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`, and doesn't contain `claude plugin install agent-office@agent-office --scope project`
-
 ### Requirement: Skill Has Page Examples
 The skill folder SHALL hold `examples/` with `<type>.data.json` for each of `options`, `decisions`, `plan`, `draft`, `checks`, `work` and `report`, plus `checks.state.json`, `work.state.json` and `report.state.json`; the service SHALL accept each as written, the state files as `--state` for their type. The report example SHALL be Markdown with a chart block whose id `report.state.json` keys.
 
@@ -326,3 +319,10 @@ The skill's `examples/` SHALL hold `blocks.data.json`, using content, every inpu
 #### Scenario: Example publishes (`plugin_skill_block_example_publishes`)
 - **WHEN** a test publishes `examples/blocks.data.json` with `--type blocks` to a service on a temporary home
 - **THEN** it exits 0 at version 1
+
+### Requirement: User-Scope Install From the Plugin Folder
+The plugin SHALL be installed at user scope from `<home>/claude-plugin`, the folder `service install` writes; a marketplace still registered on a checkout is moved there once. `docs/operations.md` SHALL say to remove a project-scope copy first, give the user-scope marketplace and install commands, and give the refresh commands (a marketplace update, then a plugin update).
+
+#### Scenario: Operations install steps (`operations_gives_user_scope_install`)
+- **WHEN** a test reads `docs/operations.md`
+- **THEN** it contains `claude plugin uninstall agent-office@agent-office --scope project`, `claude plugin marketplace add`, `claude plugin install agent-office@agent-office --scope user`, `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`, and doesn't contain `claude plugin install agent-office@agent-office --scope project`

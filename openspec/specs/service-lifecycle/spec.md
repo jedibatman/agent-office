@@ -236,13 +236,6 @@ Before applying migration `0006` to an existing database (version 1 to 5), `open
 - **WHEN** a database is created on an empty home
 - **THEN** no `.pre-v6` file exists
 
-### Requirement: Going Back Before Block Pages
-The README SHALL say how to go back to a schema-5 build: restore `.pre-v6` (losing everything since), or run its rollback script, which deletes block pages with every row that refers to them, rebuilds `pages` with the schema-5 type check and sets `user_version` to 5; then rename `.pre-v6` with a date suffix so a later upgrade writes a fresh backup. The script SHALL match `crates/ao-core/tests/fixtures/rollback_v6.sql` word for word.
-
-#### Scenario: Rollback restores schema 5 (`readme_rollback_restores_v5_schema`)
-- **WHEN** a version-6 database holding an options page and a blocks page with versions, state and answers has the README's rollback run on it
-- **THEN** its schema version is 5, its `pages` table matches a fresh version-5 one, the options page and its rows are unchanged, nothing of the blocks page is left, and `PRAGMA foreign_key_check` is empty
-
 ### Requirement: Notifier Bundle Version
 Every notifier build SHALL set `CFBundleVersion` to the commit count of its own full clone of this repo, a build number that only grows. A build with `AGENT_OFFICE_VERSION` SHALL also set `CFBundleShortVersionString` to its MAJOR.MINOR.PATCH and `AgentOfficeVersion` to the whole version, and SHALL fail when it can't count; a build without it SHALL warn and keep the plist's version.
 
@@ -257,3 +250,10 @@ Every notifier build SHALL set `CFBundleVersion` to the commit count of its own 
 #### Scenario: Outside the repo (`notifier_stamp_outside_the_repo_fails_only_when_stamped`)
 - **WHEN** the stamp runs on a copy of the script and plist outside any clone of this repo
 - **THEN** with `AGENT_OFFICE_VERSION` set it fails, and without it it succeeds and `CFBundleVersion` stays `1`
+
+### Requirement: Schema-5 Rollback Fixture
+The repo SHALL keep `crates/ao-core/tests/fixtures/rollback_v6.sql`, a tested record of going back to schema 5: it deletes block pages with every row that refers to them, rebuilds `pages` with the schema-5 type check and sets `user_version` to 5. It is not a supported downgrade.
+
+#### Scenario: Rollback fixture restores schema 5 (`rollback_v6_fixture_restores_v5_schema`)
+- **WHEN** a version-6 database holding an options page and a blocks page with versions, state and answers has the fixture run on it
+- **THEN** its schema version is 5, its `pages` table matches a fresh version-5 one, the options page and its rows are unchanged, nothing of the blocks page is left, and `PRAGMA foreign_key_check` is empty

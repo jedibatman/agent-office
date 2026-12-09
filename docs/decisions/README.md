@@ -1,0 +1,216 @@
+# Decisions
+
+## TL;DR
+
+- Recorded decisions live in two places: decision records in this folder, and the numbered decisions (D1, D2 …) in each OpenSpec change's `design.md`.
+- This page indexes both: per change, one line on what it decided, then its numbers. Decisions are listed by title; numbers that only label an area or task group are grouped in one row.
+- Archived changes are frozen, so their decisions read as they were made; what the code does today is in [`docs/architecture/`](../architecture/). Decisions made only in code are under Design Choices in the [architecture overview](../architecture/README.md#design-choices-as-built).
+
+## Decision Records
+
+| Record | Decision |
+|---|---|
+| [0001](0001-wake-idle-session.md) | Waking an idle open session: a background `agent-office wait` (owner's pick, 12/3/2026) |
+
+## Decisions in Archived Changes
+
+Oldest change first. The numbers come from `grep -nE '^(### D[0-9]+|- \*\*D[0-9]+)' openspec/changes/archive/*/design.md`. Two archived changes have none: `add-wake-spike` has no numbered decisions (its outcome is record 0001), and `fix-notifier-icon-registration` has no `design.md`.
+
+
+### [`add-core-service`](../../openspec/changes/archive/2026-12-03-add-core-service/design.md)
+
+M1. One Rust binary is both the CLI and a per-user launchd service; one in-process SQLite store is the only writer; an event after each change drives live updates; agents reach the service over an owner-only socket with a per-start token.
+
+| Number | Decision |
+|---|---|
+| D1–D7 | Implementation choices by task: model and schema, pages and state, answers, events, service and socket, CLI, launchd and status |
+
+### [`add-browser-ui`](../../openspec/changes/archive/2026-12-04-add-browser-ui/design.md)
+
+M2. Vue 3 and Vite (replacing Preact), server-sent events for live updates, reports rendered by pulldown-cmark and cleaned by DOMPurify, and pnpm.
+
+| Number | Decision |
+|---|---|
+| D1 | Owner Decisions (Decisions Page, 12/3/2026) |
+| D2–D11 | Implementation choices by task group: pairing store, browser access, API routes, open command, web scaffold, page types, staging and submit, messages and Waiting on You, reports, acceptance |
+
+### [`add-claude-code-plugin`](../../openspec/changes/archive/2026-12-04-add-claude-code-plugin/design.md)
+
+M3. Idle sessions wake through a background `wait`; answers held under an old id after `/clear` stay there; Stop nudges a missing wait once; hooks run a CLI subcommand, so the plugin has no runtime of its own.
+
+| Number | Decision |
+|---|---|
+| D1–D4 | Implementation choices by group: session tracking, socket routes, hook command, plugin and install |
+| D5 | Owner Decisions (12/3/2026) |
+
+### [`add-page-delete`](../../openspec/changes/archive/2026-12-04-add-page-delete/design.md)
+
+Hard delete; an agent's delete is refused while answers are undelivered; the owner may delete any page after a confirm step; a reused id keeps counting versions; work pages need `--force`.
+
+| Number | Decision |
+|---|---|
+| D1 | Owner Decisions (Decisions Page, 12/4/2026) |
+| D2–D7 | Implementation choices by task group: store, socket route and CLI, browser route, browser UI, skill and docs, acceptance |
+
+### [`add-unattended-reopen`](../../openspec/changes/archive/2026-12-04-add-unattended-reopen/design.md)
+
+M4. One global setting confirmed in a native dialog, per-version eligibility, a runner with a fixed `dontAsk` mode, at most 2 runs, a 15-minute cap and Stop, and a notification for each page that starts waiting.
+
+| Number | Decision |
+|---|---|
+| D1–D8 | Implementation choices by group: store, sessions and hooks, liveness and dialog, runner, browser routes, notifications, browser UI, skill and docs |
+
+### [`add-card-layout`](../../openspec/changes/archive/2026-12-05-add-card-layout/design.md)
+
+A List and Cards toggle in the toolbar, remembered per browser; cards about three across in the main column; the grid holds still only on focus and otherwise animates; every card draws a live preview near the screen.
+
+| Number | Decision |
+|---|---|
+| D1 | Owner Choices (12/5/2026) |
+| D2–D4, D8 | Implementation choices: layout switch, grid and tile, the held list in both layouts, docs |
+| D5 | The Grid Follows Changes, Animated (Owner Note 1) |
+| D6 | Details on the Tile, Not a Popover |
+| D7 | Previews: Every Page Live, Rendered Near the Screen (Owner Note 2) |
+
+### [`add-ux-polish`](../../openspec/changes/archive/2026-12-05-add-ux-polish/design.md)
+
+One change in task groups: pins and last-change age kept in the service, the repo name as the owner label, an agent indicator from the turn, and short toasts.
+
+| Number | Decision |
+|---|---|
+| D1 | Owner Decisions (Decisions Page, 12/4/2026) |
+| D2–D9 | Implementation choices by task group: store, browser API, web data layer, page list, finder, toasts and indicator, accessibility, acceptance |
+
+### [`add-visual-identity`](../../openspec/changes/archive/2026-12-05-add-visual-identity/design.md)
+
+The Blueprint palette, a table-like list with icon columns and column headings, the system font, page cards on hover, focus and click, and `DESIGN.md` as the design system.
+
+| Number | Decision |
+|---|---|
+| D1 | Owner Choices (12/5/2026) |
+| D2–D6, D8–D14 | Implementation choices by area: `DESIGN.md`, tokens, type and motion, icons, list rows, live preview, finder pane, page store, batch route, confirm steps, loading states, app icon |
+| D7 | Detail on Hover, Focus and Click: The Page Card |
+| D15 | Theme Switch and Turn On (Plan Questions) |
+
+### [`fix-print-mode-wait`](../../openspec/changes/archive/2026-12-05-fix-print-mode-wait/design.md)
+
+Unattended `claude -p` sessions are recognised by `CLAUDE_CODE_SESSION_ATTENDED=0`; there `wait` refuses and the hooks stay quiet.
+
+| Number | Decision |
+|---|---|
+| D1 | The signal is `CLAUDE_CODE_SESSION_ATTENDED`, exactly `0` (12/5/2026) |
+| D2 | `wait` refuses rather than only the skill advising (12/5/2026) |
+| D3 | `--timeout` still waits (12/5/2026) |
+| D4 | The hooks treat an unattended session like an open run (12/5/2026) |
+
+### [`switch-over`](../../openspec/changes/archive/2026-12-05-switch-over/design.md)
+
+New pages go to agent-office from trial start while open It pages finish there; the skill is called `agent-office` and lives in this repo; a fresh Work Status board; `publish` prints the page link.
+
+| Number | Decision |
+|---|---|
+| D1 | Owner Decisions (12/5/2026, in chat; the decisions page was not reachable remotely) |
+| D2–D4 | Implementation choices by group: pattern mapping, page link, user-scope plugin |
+| D5 | The Cut-Over, Trial and Decision Are Their Own Change |
+
+### [`add-block-pages`](../../openspec/changes/archive/2026-12-06-add-block-pages/design.md)
+
+Agents build pages from Building Blocks drawn by our UI, starting with richer inputs; the fixed page types stay.
+
+| Number | Decision |
+|---|---|
+| D1 | Owner Choices (12/6/2026) |
+| D2–D10 | Implementation choices by area: page type and data, answer, show-if, state rules, drawing, staging and carry-over, service, skill, docs |
+| D11 | Fixed Types Stay |
+| D12 | Where the Catalogue Goes Next |
+
+### [`add-release-builds`](../../openspec/changes/archive/2026-12-06-add-release-builds/design.md)
+
+An updater of our own on GitHub Releases read through the owner's `gh` login, GitVersion semver (prereleases from `main`, stable from tags), a self-signed certificate, the plugin carried in the binary, and Notify by default.
+
+| Number | Decision |
+|---|---|
+| D1 | Owner Choices (12/6/2026) |
+| D2–D7 | Implementation choices by area: versions, release workflow, signing, release contents and install, plugin from the binary, `service check` |
+
+### [`add-report-charts`](../../openspec/changes/archive/2026-12-06-add-report-charts/design.md)
+
+Chart blocks in Markdown reports, drawn as our own SVG, with points inline or from live state; Mermaid moved to a follow-up change that starts with a spike.
+
+| Number | Decision |
+|---|---|
+| D1 | Owner Choices (12/6/2026) |
+| D2–D4, D8–D10 | Implementation choices: chart blocks, drawing, chart state, series colours, skill, docs |
+| D5 | The Table Shows Every Point (Q3) |
+| D6 | Line-End Labels (Q2) |
+| D7 | Comments Skip Charts |
+
+### [`keep-submitted-answers`](../../openspec/changes/archive/2026-12-06-keep-submitted-answers/design.md)
+
+Your picks stay on the form with Submitted tags and the form is read-only until the agent replies or you press Change Answer; a new version starts from your last answer.
+
+| Number | Decision |
+|---|---|
+| D1 | Owner Choices (12/6/2026) |
+| D2 | Telling That the Agent Replied, Without a Schema Change (Owner, 12/6/2026) |
+| D3 | A New Version Starts From Your Last Answer (Owner, 12/6/2026; Open: Plan Questions 1 and 2) |
+| D3b | Carry-Over Semantics in the Page Contract (Owner, 12/6/2026) |
+| D3a, D4–D9 | Implementation choices: the earlier-version route, which answer the form shows, the lock, Change Answer, submitted tags, answer summaries, docs |
+
+### [`match-answers-by-client-id`](../../openspec/changes/archive/2026-12-06-match-answers-by-client-id/design.md)
+
+The page read lists each answer's client id, and the browser matches its sends to saved answers by it.
+
+| Number | Decision |
+|---|---|
+| D1 | The Page Read Lists Each Answer's Client Id (Owner, 12/6/2026) |
+| D2 | One Used-Up Rule, by Client Id |
+| D3 | The Stand-In Answer Carries Its Client Id |
+| D4 | Docs |
+
+### [`clear-staged-on-matching-reply`](../../openspec/changes/archive/2026-12-07-clear-staged-on-matching-reply/design.md)
+
+A saved reply clears stored staged work only when it is that reply's own send.
+
+| Number | Decision |
+|---|---|
+| D1 | Clear Only the Matching Send |
+| D2 | The Reply's Reset Leaves Storage Alone |
+
+### [`fix-notifier-app-id`](../../openspec/changes/archive/2026-12-07-fix-notifier-app-id/design.md)
+
+The notifier gets a new app id, `local.agent-office.notify`, to get a fresh Notification Center entry.
+
+| Number | Decision |
+|---|---|
+| D1 | A new id, `local.agent-office.notify` |
+| D2 | Same bundle name and path |
+| D3 | Keep the growing bundle version |
+
+### [`fix-notifier-icon-version`](../../openspec/changes/archive/2026-12-07-fix-notifier-icon-version/design.md)
+
+The notifier's build number becomes the commit count, and release builds that can't count fail.
+
+| Number | Decision |
+|---|---|
+| D1 | Build number from the commit count |
+| D2 | Fail release builds that can't count |
+| D3 | No other cache reset |
+
+### [`restructure-docs`](../../openspec/changes/archive/2026-12-09-restructure-docs/design.md)
+
+The docs split by reader, with architecture docs written from the code, `AGENTS.md` as the agent instructions, and the 12/3/2026 design spec removed.
+
+| Number | Decision |
+|---|---|
+| D1 | Full restructure |
+| D2 | Architecture as a folder with an overview |
+| D3 | Describe as-built, plus a decisions index |
+| D4 | Delete the rollback SQL |
+| D5 | Remove the design spec, carry its purpose over |
+| D6 | Counted schema version is a known gap; fix in a follow-up |
+| D7 | AGENTS.md is the source; CLAUDE.md imports it |
+| D8 | Docs-upkeep rule plus a link check |
+| D9 | Defaults stated on the decisions page |
+| D10 | In-flight changes keep their text; AGENTS.md maps the moves |
+| D11 | Doc tests that read the README follow the content |

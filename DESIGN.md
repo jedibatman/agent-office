@@ -474,7 +474,7 @@ components:
     size: 64px
 ---
 
-# Agent Office Design
+# Agent Office Visual Design System
 
 The visual identity of agent-office, called **Blueprint**. The front matter above holds the tokens; this text says how to use them. `web/src/theme.css` mirrors every colour as a CSS custom property, and `web/src/design/tokens.test.ts` keeps the two equal and checks contrast. Change a token here first, then in `theme.css`, then run `pnpm --dir web test` and `pnpm --dir web design:lint`.
 

@@ -2,7 +2,7 @@
 
 ## Why
 
-`switch-over` lands the page link, the owner's page patterns in the plugin's `agent-office` skill and the user-scope install, and is archived with its PR, so its requirements are in `openspec/specs/` while the week runs and a fix change can modify them. What it can't do in a PR is the switch itself: change the owner's machine, use agent-office for real for a week beside It, and end with the owner's call on retiring It ([approved design](../../../docs/specs/2026-12-03-agent-office-design.md), M5). This change holds that work and its record.
+`switch-over` lands the page link, the owner's page patterns in the plugin's `agent-office` skill and the user-scope install, and is archived with its PR, so its requirements are in `openspec/specs/` while the week runs and a fix change can modify them. What it can't do in a PR is the switch itself: change the owner's machine, use agent-office for real for a week beside It, and end with the owner's call on retiring It ([approved design](https://github.com/jedibatman/agent-office/blob/503d8ee/docs/specs/2026-12-03-agent-office-design.md), M5). This change holds that work and its record.
 
 **Goal:** every new page goes to agent-office for a week, each page lives in exactly one tool, and the week ends with It retired, or the trial extended while gaps are fixed forward (owner, 12/5/2026: no going back).
 

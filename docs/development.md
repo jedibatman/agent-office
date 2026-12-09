@@ -1,0 +1,77 @@
+# Agent Office Development
+
+## TL;DR
+
+A Rust service and CLI in `crates/`, a Vue and TypeScript browser UI in `web/`, a Claude Code plugin in `plugin/` and a Swift notifier helper in `macos/notifier/`. Build the UI before the binary, because the release binary embeds `web/dist`. Run `cargo test` and the `pnpm --dir web` checks before a PR. Work is planned as OpenSpec changes. How the parts fit together is in the [architecture overview](architecture/README.md); the rules agents follow here are in [`AGENTS.md`](../AGENTS.md).
+
+## Repo Layout
+
+| Path | What It Holds |
+|---|---|
+| `crates/ao-core/` | The store: models, page shapes, answers, sessions, runs, migrations (`src/migrations/`) and events |
+| `crates/agent-office/` | The `agent-office` binary: the CLI (`src/cli/`), the service (`src/service/`), the LaunchAgent install (`src/launchd.rs`) and the embedded plugin (`src/plugin_install.rs`) |
+| `web/` | The browser UI (Vue 3, Vite), its unit tests beside the code and its Playwright tests in `web/e2e/` |
+| `plugin/` | The Claude Code plugin: hooks and the `agent-office` skill. The binary embeds it at build time. |
+| `.claude-plugin/marketplace.json` | A marketplace file that lists `plugin/` from a checkout. Installs use `<home>/claude-plugin` instead ([operations.md](operations.md#install-the-claude-code-plugin)). |
+| `macos/notifier/` | The notifier helper (Swift), its build, icon and version scripts |
+| `macos/signing/` | The release signing certificate and the code requirements releases are checked against |
+| `scripts/release/` | The release workflow's scripts and their tests |
+| `.github/workflows/release.yml` | The release workflow ([operations.md](operations.md#releasing)) |
+| `DESIGN.md` | The visual design system |
+| `docs/` | The guide, operations, development, [architecture](architecture/), roadmap, decisions and the plain-language references |
+| `openspec/` | Specs (`openspec/specs/`) and changes (`openspec/changes/`, finished ones in `archive/`) |
+
+## Prerequisites
+
+- Rust, stable, with `clippy` and `rustfmt` ([`rust-toolchain.toml`](../rust-toolchain.toml) picks it).
+- Node 24 and pnpm (the version is pinned in [`web/package.json`](../web/package.json)).
+- The Xcode command line tools, for `swiftc` and `codesign`.
+- macOS. The service, the notifier and the install are macOS only.
+
+## Build
+
+Build the UI first: the release binary embeds `web/dist` and fails to build without it. A debug build without it serves a notice page instead (see [`build.rs`](../crates/agent-office/build.rs)).
+
+```sh
+pnpm --dir web install --frozen-lockfile
+pnpm --dir web build
+cargo build --release
+macos/notifier/build.sh
+```
+
+The last step builds the notifier helper into `${CARGO_TARGET_DIR:-target}/notifier/AgentOfficeNotifier.app`, signed ad hoc. Build it before `service install`, which looks for it in a `notifier/` folder beside the binary's folder. Then install your build:
+
+```sh
+target/release/agent-office service install
+```
+
+`pnpm --dir web dev` runs Vite's dev server, which forwards `/api` to a running service (`AGENT_OFFICE_PORT`, else 4790). Its headers are not the product's CSP.
+
+## Design and the App Icon
+
+The visual design system is [`DESIGN.md`](../DESIGN.md), in the Google Labs DESIGN.md format: design tokens (colours for light and dark, type, spacing, radii, components) in its YAML front matter, and how to use them in its prose. `web/src/theme.css` mirrors the tokens. The web tests fail if the two drift apart or a text colour pair falls below WCAG AA. Change both together, then check `DESIGN.md` against the format with `pnpm --dir web design:lint`.
+
+The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doesn't need to make it. Re-run `macos/notifier/make-icon.sh` whenever an icon master in `web/src/assets/` changes, and commit the new file. It needs macOS's `iconutil` and the web dependencies installed with their Playwright Chromium (`pnpm --dir web exec playwright install chromium`).
+
+## Tests
+
+| Command | What It Checks |
+|---|---|
+| `cargo test` | The Rust crates: store, service, CLI, hooks, install and plugin files |
+| `pnpm --dir web typecheck` | The UI's types (`vue-tsc`) |
+| `pnpm --dir web test` | The UI's unit tests (Vitest), including the `DESIGN.md` and `theme.css` match |
+| `pnpm --dir web e2e` | The browser tests (Playwright, Chromium). Build the UI and `cargo build` first: each test starts its own service from `target/debug/agent-office`, or the binary in `AO_BIN`. |
+| `pnpm --dir web design:lint` | `DESIGN.md` against its format |
+| `sh scripts/release/test.sh` | The release scripts and the workflow's path filter, with a fake `gh` and `git` |
+| `sh scripts/docs/test.sh` | The docs link checker's own tests |
+| `sh scripts/docs/check-links.sh` | Every relative link in the living docs resolves; prints each broken one |
+
+The release workflow doesn't run these tests before it publishes, so run them before you merge.
+
+## Conventions
+
+- **Plans.** Each piece of work is an OpenSpec change in `openspec/changes/`: a proposal, a design, spec deltas and a task list. Keep its tasks ticked as work lands, and archive it on its branch before it merges. Specs that are in force live in [`openspec/specs/`](../openspec/specs/).
+- **Roadmap.** [`docs/roadmap.md`](roadmap.md) maps milestones to changes and is the one place status lives.
+- **Agent instructions.** [`AGENTS.md`](../AGENTS.md) at the repo root holds the rules agents follow here (`CLAUDE.md` only imports it), with a map of where each doc lives and the rules for keeping docs current, including the clean-room rule: It (itcan.do) is learned only from the plain-language references in [`docs/reference/`](reference/), never from its code.
+- **Languages.** Service and CLI in Rust, browser UI in TypeScript, Claude Code integration as a plugin (hooks plus a skill).
+- **Commits.** No absolute paths from your own machine (your home folder and below) in commits, docs or code comments; use repo-relative paths. Commits and tags are never signed.
