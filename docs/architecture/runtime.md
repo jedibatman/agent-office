@@ -6,7 +6,7 @@
 - Its files live in one owner-only home, `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HOME` says otherwise. Logs go to `~/Library/Logs/agent-office/service.log`.
 - It listens on two doors: an owner-only Unix socket for agents and hooks, and `127.0.0.1:4790` for the browser. It refuses ports 4700–4741, which It uses.
 - Live updates are one in-memory event bus. The socket and the browser both read it as Server-Sent Events; each browser holds one stream, shared by its tabs.
-- The only timers are a 5 s lease sweep and an hourly prune, plus rechecks the reopen runner sets while an answer waits on a guard.
+- The only always-running timers are the 5 s lease sweep and the hourly prune; the rest run only while there is work (a run, a burst of events, an open stream).
 
 ## Processes
 
@@ -32,6 +32,8 @@ Think of launchd as a babysitter: if the service exits for any reason, it is sta
 
 ## Files
 
+[operations.md](../operations.md#files-and-logs) owns the user-facing list of these files; this one adds the code that owns each and how it is written.
+
 The home folder is mode 0700, and the service sets its umask to 0077, so everything it creates is owner-only ([paths.rs](../../crates/agent-office/src/paths.rs), `run` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs)).
 
 **In the home:**
@@ -51,8 +53,6 @@ The home folder is mode 0700, and the service sets its umask to 0077, so everyth
 Private files are written to a temp file and renamed into place, so a reader never sees half a file (`write_atomic` in [paths.rs](../../crates/agent-office/src/paths.rs)).
 
 **Outside the home:** the plist in `~/Library/LaunchAgents/`, the log in `~/Library/Logs/agent-office/`, and a symlink `~/.local/bin/agent-office` pointing at `<home>/bin/agent-office`. Install leaves anything else already at that symlink's path alone, with a warning (`install` in [launchd.rs](../../crates/agent-office/src/launchd.rs)). `service uninstall` removes the plist, the symlink (only if it is ours), the installed binary and the notifier helper; it keeps the database and `claude-plugin/` (`uninstall` in [launchd.rs](../../crates/agent-office/src/launchd.rs)).
-
-Backing up, upgrading and troubleshooting these files are in [operations.md](../operations.md).
 
 **Read but not owned:** Claude Code's `<config dir>/sessions/*.json` and `<config dir>/projects/*/<session>.jsonl`, which the runner reads to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/service/liveness.rs)).
 

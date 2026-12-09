@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-- agent-office lets a coding agent put a question in front of its owner as a page in the browser, and hands the owner's answer back to the session that asked, once, tied to the version the owner saw.
+- Agent Office lets a coding agent put a question in front of its owner as a page in the browser, and hands the owner's answer back to the session that asked, once, tied to the version the owner saw.
 - It is one Rust binary that is both the CLI and a per-user background service, with SQLite inside the service, a Vue and TypeScript UI the service serves on loopback, and a Claude Code plugin (four hooks plus a skill).
 - Agents and hooks talk to the service over an owner-only Unix socket. The browser talks to it over `127.0.0.1:4790`. Every committed change becomes an event that browsers, `wait` and the reopen runner hear over Server-Sent Events or in-process.
 - Answers are held until the session takes them. Delivery is at least once and fenced by claim tokens, so an answer is never lost and never taken by two claimers.
@@ -19,7 +19,7 @@
 
 ### Why It Exists
 
-agent-office is a small, local replacement for It, a tool the owner used for the same job. It's behaviour is described, in plain words and without its code, in [`docs/reference/`](../reference/). Four things drove the switch:
+Agent Office is a small, local replacement for It, a tool the owner used for the same job. It's behaviour is described, in plain words and without its code, in [`docs/reference/`](../reference/). Four things drove the switch:
 
 - **The licence.** It's licence terms don't fit the owner's long-term use, and most of the owner's pages are work pages.
 - **The name.** "It" is hard to say, search for and talk about.
@@ -58,7 +58,7 @@ The tool has failed, even if it works, if any of these happen:
 - **Go.** Simpler and quicker to iterate, with weaker compile-time checks. The runner-up.
 - **.NET.** Heavier than both, and familiarity matters less when agents write the code.
 - **Built around MCP.** It would still need a service to hold answers for hours, and MCP Apps assume pages run their own scripts.
-- **Convex as the database.** A second program and live queries that keep re-running. agent-office gets live updates from its own change events on top of SQLite instead.
+- **Convex as the database.** A second program and live queries that keep re-running. Agent Office gets live updates from its own change events on top of SQLite instead.
 - **TypeScript on Bun.** The owner didn't want it.
 
 ### Performance Targets
@@ -69,7 +69,7 @@ The tool has failed, even if it works, if any of these happen:
 
 ### One Page, One Tool
 
-While It and agent-office ran side by side, a page lived in exactly one tool, so the two never delivered the same answer. agent-office has its own plugin and skill, and the service refuses It's port range (see [runtime.md](runtime.md)).
+While It and Agent Office ran side by side, a page lived in exactly one tool, so the two never delivered the same answer. Agent Office has its own plugin and skill, and the service refuses It's port range (see [runtime.md](runtime.md)).
 
 ## Component Map
 
@@ -149,6 +149,8 @@ flowchart LR
 
 ## Domain Model and Glossary
 
+Agent Office is the product's name; `agent-office` is the command, the binary and the service's id (in paths, the LaunchAgent label `local.agent-office` and the plugin name). These docs follow that split.
+
 - **Page:** what an agent publishes. An id of 1 to 64 characters from `a-z`, `0-9` and `-`, a type, a title, an owning session and a current version (`pages` table, [pages.rs](../../crates/ao-core/src/pages.rs)).
 - **Page type:** one of the eight in `PageType`. Question types (`options`, `decisions`, `plan`, `draft`, `blocks`) ask something; `checks` and `work` only show status; `report` takes comments.
 - **Version:** each publish of a page id makes the next version. The last 10 are kept. A deleted id keeps counting from where it stopped (`deleted_pages`).
@@ -157,6 +159,9 @@ flowchart LR
 - **Session:** a Claude Code session id, its folder and config directory, its turn (`busy` or `idle`) and the `PATH` its hooks report ([sessions.rs](../../crates/ao-core/src/sessions.rs)). A page belongs to the session that last published it; publishing from another session takes the page over, with its held answers.
 - **Claim:** a fenced hold on a held answer: a random token and a 30 s lease. Only the token's holder can renew, ack or release it; an expired lease returns the answer to `held` ([answers.rs](../../crates/ao-core/src/answers.rs)).
 - **Run:** one unattended `claude --resume` the service starts for a closed session, with the answers it claimed and how it ended ([runs.rs](../../crates/ao-core/src/runs.rs)).
+- **Person-made:** an answer saved through the browser route, the only route that sets `made_by_person`; a submit over the socket is never person-made, and a `made_by_person` field in it is ignored (`made_by_person` on `Answer` in [model.rs](../../crates/ao-core/src/model.rs), `submit` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), `SubmitRequest` in [agent_api.rs](../../crates/agent-office/src/service/agent_api.rs)). Only person-made answers count for Waiting on You and can start an unattended run.
+- **Pairing:** how a browser gets in. `agent-office open` gets a one-use code from the socket and opens the UI with it in the URL fragment; the UI trades it for a session cookie that lasts 30 days from its last use ([security.md](security.md#pairing-and-the-session-cookie)).
+- **Staged work and the outbox:** what the owner has picked on a page but not sent is staged work, kept per page in the browser's local storage and carried to a new version where the item is unchanged ([staged.ts](../../web/src/answer/staged.ts)). Once sent, an answer, message or comment sits in the outbox, in memory and one per tab, which retries network errors and 5xx replies with the same client id until the service saves it once or refuses it ([outbox.ts](../../web/src/answer/outbox.ts)).
 - **Waiting on You:** question pages that aren't closed and whose current version has no person-made `answer` that is held, claimed or taken. It is a query, not a stored list (`Store::waiting_on_you`).
 - **Work board:** the shared Work Status page, id `work-status`, type `work`, where each session keeps its own row in state. An agent needs `--force` to delete a work page ([SKILL.md](../../plugin/skills/agent-office/SKILL.md), `DeleteBy` in [model.rs](../../crates/ao-core/src/model.rs)).
 - **Home:** the service's folder, `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HOME` names another ([paths.rs](../../crates/agent-office/src/paths.rs)).
@@ -170,7 +175,7 @@ These are what the code does, not decisions the owner recorded. Each has a conse
 - **A token file for the socket.** The service writes a new 32-byte token to `<home>/socket-token` (mode 0600) on every start, and the CLI reads it afresh for each request, retrying once on a 401 ([auth.rs](../../crates/agent-office/src/service/auth.rs), [client.rs](../../crates/agent-office/src/cli/client.rs)). Consequence: any process running as the owner can read it, which the threat model accepts; nothing secret goes on a command line.
 - **Events say "read again", not "here is the change".** Events carry ids, numbers and statuses, never page content, so the UI re-reads a view when a newer relevant event arrives, and re-reads everything when the stream reopens or a `resync` arrives ([live.ts](../../web/src/live.ts)). Consequence: there is no event replay to get wrong, at the cost of one read per relevant change.
 - **One fixed port.** The installed service always listens on `127.0.0.1:4790`; the plist sets no `AGENT_OFFICE_PORT` ([launchd.rs](../../crates/agent-office/src/launchd.rs), [service/mod.rs](../../crates/agent-office/src/service/mod.rs)). Consequence: if something else holds 4790 the service can't start, and launchd retries it every 10 s.
-- **The page-type list lives in several places, at least these:** `PageType` in [model.rs](../../crates/ao-core/src/model.rs), the `CHECK` on `pages.type` in the migrations, [shapes.rs](../../crates/ao-core/src/shapes.rs), the Waiting on You query in [answers.rs](../../crates/ao-core/src/answers.rs), [types.ts](../../web/src/types.ts), [pages/defaults.ts](../../web/src/pages/defaults.ts), [icons/map.ts](../../web/src/icons/map.ts), [answer/payloads.ts](../../web/src/answer/payloads.ts), [answer/submitted.ts](../../web/src/answer/submitted.ts), [answer/staged.ts](../../web/src/answer/staged.ts), [answer/carry.ts](../../web/src/answer/carry.ts), [preview/PagePreview.vue](../../web/src/preview/PagePreview.vue) and [SKILL.md](../../plugin/skills/agent-office/SKILL.md). Consequence: a new type touches all of them, and the `CHECK` needs a table rebuild, as migration 6 did.
+- **The page-type list lives in several places, at least these:** `PageType` in [model.rs](../../crates/ao-core/src/model.rs), the `CHECK` on `pages.type` in the migrations, [shapes.rs](../../crates/ao-core/src/shapes.rs), the Waiting on You query in [answers.rs](../../crates/ao-core/src/answers.rs), [types.ts](../../web/src/types.ts), [pages/defaults.ts](../../web/src/pages/defaults.ts), [icons/map.ts](../../web/src/icons/map.ts), [answer/payloads.ts](../../web/src/answer/payloads.ts), [answer/submitted.ts](../../web/src/answer/submitted.ts), [answer/staged.ts](../../web/src/answer/staged.ts), [answer/carry.ts](../../web/src/answer/carry.ts), [preview/PagePreview.vue](../../web/src/preview/PagePreview.vue) and [SKILL.md](../../plugin/skills/agent-office/SKILL.md), and in the docs [README.md](../../README.md), [guide.md](../guide.md) and this overview. Consequence: a new type touches all of them, and the `CHECK` needs a table rebuild, as migration 6 did.
 - **Reliance on Claude Code's own files.** The runner reads the undocumented `<config dir>/sessions/*.json` files and the transcript's change time to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/service/liveness.rs)). Consequence: a file it can't read counts as live, so a format change stops runs rather than forking a live session; a missing `sessions` folder reads as closed, leaving the 20 s transcript check as the only guard.
 - **Hooks run the first `agent-office` on `PATH`** ([hooks.json](../../plugin/hooks/hooks.json)). Consequence: an older binary earlier on `PATH` runs the hooks instead of the installed one.
 - **Install restarts the service.** `service install` boots out the loaded service and bootstraps it again (`install` in [launchd.rs](../../crates/agent-office/src/launchd.rs)). Consequence: open unattended runs are ended and recorded as `service-restarted`, background waits reconnect within 30 s, and browsers re-read on the new `boot`.
