@@ -48,4 +48,4 @@ Older plans, including the active `add-self-update` and `switch-over-trial` chan
 
 - User-facing install, update and recovery text (once in the README): [`docs/operations.md`](docs/operations.md).
 - Milestone status (once in roadmap milestone sections): that milestone's row in the [roadmap](docs/roadmap.md) table.
-- The approved design (once in `docs/specs/`, now deleted): what is still true is in [`docs/architecture/README.md`](docs/architecture/README.md) (purpose and scope) and the roadmap's Direction section.
+- The approved design of 12/3/2026, now deleted (git history keeps it): what is still true is in [`docs/architecture/README.md`](docs/architecture/README.md) (purpose and scope) and the roadmap's Direction section.
