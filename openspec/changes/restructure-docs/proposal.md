@@ -23,7 +23,10 @@ None. This change adds no product behaviour.
 
 ### Modified Capabilities
 
-None. The `browser-ui` Purpose line is corrected in place (Purpose text, not a requirement). `.openspec.yaml` sets `skip_specs: true`.
+- `claude-code-plugin`: "User-Scope Install" (which required README steps) is replaced by "User-Scope Install From the Plugin Folder", which requires them in `docs/operations.md`; test `operations_gives_user_scope_install`.
+- `service-lifecycle`: "Going Back Before Block Pages" (a README downgrade procedure) is replaced by "Schema-5 Rollback Fixture", which keeps the tested SQL without a supported downgrade (D4); test `rollback_v6_fixture_restores_v5_schema`.
+
+The `browser-ui` Purpose line is corrected in place (Purpose text, not a requirement).
 
 ## Impact
 

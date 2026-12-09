@@ -48,5 +48,5 @@ Links only to group 3's own files, `openspec/specs/`, `docs/roadmap.md`, `docs/r
 
 ## Workflow Follow-Up
 
-- Branch review (step 6), then `openspec archive restructure-docs --yes --skip-specs` on the branch.
+- Branch review (step 6), then `openspec archive restructure-docs --yes` on the branch (it applies the two spec deltas). In the same commit: move this change's roadmap row to Done linking `archive/2026-12-09-restructure-docs/` and update the roadmap TL;DR; add a `restructure-docs` section with D1–D11 to `docs/decisions/README.md`; run `sh scripts/docs/check-links.sh` and `openspec validate --all --strict`.
 - Propose follow-up changes: named migrations (D6), tests in CI before publishing, pruning `sessions` and `deleted_pages`, third-party notices, "design Dn" comments, the `scripts/docs/` release path filter.
