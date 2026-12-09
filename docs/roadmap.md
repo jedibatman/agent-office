@@ -3,17 +3,17 @@
 ## TL;DR
 
 - M0–M4, the UX milestone and their follow-ups are done and archived. Open now: the M5 trial week, M6's self-update and this docs restructure.
-- Next up: named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages.
+- Planned: named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages.
 - This page is the one place status lives. Each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/); specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
 
 ## In Progress and Planned
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
-| M5 Switch over: trial week | [`switch-over-trial`](../openspec/changes/switch-over-trial/) | In progress | `switch-over` (done) |
+| M5 Switch over: trial week | [`switch-over-trial`](../openspec/changes/switch-over-trial/) | In progress (records kept on the `docs/switch-over-trial` branch) | `switch-over` (done) |
 | M6 Self-update | [`add-self-update`](../openspec/changes/add-self-update/) | Not started | `add-release-builds` (done); a free migration number ([storage.md](architecture/storage.md#schema-version-and-the-concurrent-branch-hazard)) |
 | Docs restructure and architecture docs | [`restructure-docs`](../openspec/changes/restructure-docs/) | In progress | None |
-| Named migrations | Not yet proposed | Planned | `restructure-docs` (decision D6) |
+| Named migrations | Not yet proposed | Planned | None (decided in `restructure-docs` D6) |
 | Report diagrams (Mermaid) | Not yet proposed | Planned: starts with a spike under the real CSP | Report charts |
 | Open-ended pages 2: mixed pages | Not yet proposed | Planned: columns, tabs, chart, stat and code blocks | Block pages; report charts |
 | Open-ended pages 3: visual mock-ups | Not yet proposed | Planned: a diagram or sketch block drawn by our code, with the Mermaid spike | Block pages |
