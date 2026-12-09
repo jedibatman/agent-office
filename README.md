@@ -2,13 +2,13 @@
 
 ## TL;DR
 
-A personal, local tool for macOS where coding agents put decisions in front of you as pages in your browser, and your answers flow back to the session that asked, even hours later. Install it from a GitHub release, run `agent-office service install`, then `agent-office open`.
+A personal, local tool for macOS where coding agents put decisions in front of you as pages in your browser, and your answers flow back to the session that asked, even hours later. Install it from a GitHub release, run the release's `service install`, then `agent-office open`.
 
 ## What It Is
 
 Agent Office is a small service that runs on your Mac, a command-line tool agents call, a browser UI where you answer, and a Claude Code plugin that hands your answers back to the session that asked. Agents publish pages: options to pick from, changes to approve, plans, drafts to review before they are posted, checks that fill in as they run, a shared work board, reports and mixed block pages. Pages that need you wait in Waiting on You, and a macOS notification tells you when one starts waiting.
 
-Status: prereleases only, no stable release yet; what is done, in progress and planned is in the [roadmap](docs/roadmap.md).
+Status: see the [roadmap](docs/roadmap.md).
 
 ## Install From a Release
 

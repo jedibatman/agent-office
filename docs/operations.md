@@ -78,7 +78,7 @@ claude plugin marketplace update agent-office
 claude plugin update agent-office@agent-office --scope user
 ```
 
-A missing `claude` or a failed step is only a warning. If install warned, run those two commands yourself. Then `/reload-plugins` or restart open sessions.
+A missing `claude` or a failed step is only a warning. On a first install, before the marketplace is registered ([Install the Claude Code Plugin](#install-the-claude-code-plugin)), these warnings are expected. Otherwise, if install warned, run those two commands yourself. Then `/reload-plugins` or restart open sessions.
 
 ## Back Up
 
@@ -90,7 +90,7 @@ cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
 sqlite3 -bail agent-office.sqlite ".backup agent-office.sqlite.backup-$(date +%Y-%m-%d)"
 ```
 
-`service uninstall` keeps your pages and answers. Start the service again with `agent-office service install`.
+`service uninstall` keeps your pages and answers, but removes the installed binary and the `~/.local/bin/agent-office` link. Start the service again from a release folder with `<folder>/agent-office-<version>/bin/agent-office service install`; in an upgrade, that is the next step.
 
 Never copy the database file by hand while a `-wal` file is beside it: the copy would miss recent writes. Use SQLite's `.backup`.
 
@@ -99,6 +99,7 @@ Never copy the database file by hand while a `-wal` file is beside it: the copy 
 A migration that rebuilds a table first copies the database to `agent-office.sqlite.pre-vN` beside it, where `N` is the schema version the migration brings it to (see `backup_before_rebuilds` in [`db.rs`](../crates/ao-core/src/db.rs)). Today only the move to schema 6 (block pages) rebuilds a table, so you may have `agent-office.sqlite.pre-v6`. A copy already there is kept, never replaced. If you need the same migration to run again and want a fresh copy, rename the old one with today's date first:
 
 ```sh
+cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
 mv agent-office.sqlite.pre-v6 "agent-office.sqlite.pre-v6-$(date +%Y-%m-%d)"
 ```
 
@@ -108,14 +109,14 @@ A build refuses a database whose schema is newer than its own. There is no suppo
 
 ## Service Commands
 
-Each prints one JSON line on stdout and exits 0, or prints `{code, detail}` on stderr and exits 1 (see [`cli/service.rs`](../crates/agent-office/src/cli/service.rs)).
+Each command except `run` prints one JSON line on stdout and exits 0, or prints `{code, detail}` on stderr and exits 1 (see [`cli/service.rs`](../crates/agent-office/src/cli/service.rs)).
 
 | Command | What It Does |
 |---|---|
 | `agent-office service install` | Installs the LaunchAgent and starts it; safe to repeat. |
 | `agent-office service uninstall` | Stops the service and removes the LaunchAgent, the `~/.local/bin` link, the installed binary and the notifier helper. Pages, answers, the database and `<home>/claude-plugin/` are kept. |
 | `agent-office service status` | Reports `state` (`running`, `running (slow)` or `not running`), `pid` and the running service's `version`. |
-| `agent-office service check --home <folder>` | Migrates and checks a home's database (integrity and foreign keys) without starting the service. Refused while a service holds that home. |
+| `agent-office service check --home <absolute folder>` | Migrates and checks a home's database (integrity and foreign keys) without starting the service. The folder must be an absolute path and is created if missing. Refused while a service holds that home. |
 | `agent-office service run` | Runs the service in the foreground, logging to stderr. The LaunchAgent runs this. |
 
 `running (slow)` means the service holds its lock but didn't answer a ping within 10 seconds: it is starting, or stuck. Check the log.

@@ -2,18 +2,15 @@
 
 ## TL;DR
 
-Coding agents publish pages; you answer them in your browser; the answers go back to the session that asked. Run `agent-office service install` once and `agent-office open` to pair your browser. Pages wait for you in Waiting on You, notifications tell you when one starts waiting, and with Unattended Reopen turned on, a closed session can pick up your answers without you watching. Installing, upgrading and fixing problems are in [operations.md](operations.md).
+Coding agents publish pages; you answer them in your browser; the answers go back to the session that asked. Run a release's `service install` once, then `agent-office open` to pair your browser. Pages wait for you in Waiting on You, notifications tell you when one starts waiting, and with Unattended Reopen turned on, a closed session can pick up your answers without you watching. Installing, upgrading and fixing problems are in [operations.md](operations.md).
 
 ## Getting Started
 
-Install the service from a release ([operations.md](operations.md#install-from-a-release)), then open the browser UI:
+Install the service from a release with its `service install`, which puts `agent-office` on your `PATH`, installs the notifier and the plugin, and starts the service ([operations.md](operations.md#install-from-a-release) has the steps and what install does). Then open the browser UI:
 
 ```sh
-agent-office service install
 agent-office open
 ```
-
-`service install` copies the binary into Agent Office's home (`~/Library/Application Support/agent-office`), links `agent-office` into `~/.local/bin`, copies the notifier helper into the home and registers it with macOS (so notifications show its icon), writes the Claude Code plugin, and starts the service as a LaunchAgent. It is safe to repeat. Without a notifier helper beside the binary it warns and goes on, keeping any helper installed earlier.
 
 `agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs. Pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
 
