@@ -34,7 +34,7 @@ sequenceDiagram
     C->>S: POST /answers/claim
     C-->>A: one JSON line per answer
     C->>S: POST /answers/ack
-  else A turn is running, or the owner sends a message
+  else A turn is running, or the owner types the next prompt
     H->>S: claim, then ack after writing context
   end
   S-->>B: answer_changed, taken
@@ -71,8 +71,10 @@ stateDiagram-v2
   Held --> SetAside: Stop
   Claimed --> SetAside: Stop or failure cap
   Held --> [*]: deleted with its page
-  Taken --> [*]: pruned after 7 days
-  SetAside --> [*]: pruned after 7 days
+  Taken --> [*]: deleted with its page
+  SetAside --> [*]: deleted with its page
+  Taken --> [*]: pruned 7 days after, unless it keeps the page off Waiting on You
+  SetAside --> [*]: pruned 7 days after
 ```
 
 - **Claim** (`claim`, `claim_in` in [answers.rs](../../crates/ao-core/src/answers.rs)) takes held answers in `seq` order and gives each its own random token. While the session has an open run, only answers eligible for that run are claimed, and none once Stop has landed on it.

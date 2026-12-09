@@ -5,8 +5,8 @@
 - agent-office guards against mistakes, stale answers, and hostile or broken page content. It is not a wall against a misbehaving agent running as the owner, which can already read the owner's files and run the owner's tools.
 - Agents reach the service only over an owner-only Unix socket that checks the peer's user id and a 32-byte token that changes on every start.
 - The browser reaches it only on `127.0.0.1`. Every TCP request must name the exact host; `/api` requests also need a custom header, an `Origin` for writes, and a session cookie that only a one-use pairing code can start.
-- Every reply carries a strict CSP with Trusted Types. Agent text is drawn as text; report HTML goes through an allow-list sanitiser into a shadow root.
-- Logs hold ids, routes and codes, never titles, page content, folders, codes or tokens.
+- Every TCP reply carries a strict CSP with Trusted Types. Agent text is drawn as text; report HTML goes through an allow-list sanitiser into a shadow root.
+- Logs hold ids, routes and error codes, never titles, page content, folders, pairing codes or session tokens.
 
 ## Threat Model
 

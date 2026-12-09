@@ -2,7 +2,7 @@
 
 ## TL;DR
 
-- One long-lived process, `agent-office service run`, kept alive by a per-user LaunchAgent labelled `local.agent-office`. Everything else is short-lived: CLI calls, hooks, the notifier helper, `osascript`, and the unattended `claude` runs the service starts.
+- One long-lived process, `agent-office service run`, kept alive by a per-user LaunchAgent labelled `local.agent-office`. A background `agent-office wait` also lives until its session has held answers. Everything else is short-lived: other CLI calls, hooks, the notifier helper, `osascript`, and the unattended `claude` runs the service starts (up to 15 minutes).
 - Its files live in one owner-only home, `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HOME` says otherwise. Logs go to `~/Library/Logs/agent-office/service.log`.
 - It listens on two doors: an owner-only Unix socket for agents and hooks, and `127.0.0.1:4790` for the browser. It refuses ports 4700–4741, which It uses.
 - Live updates are one in-memory event bus. The socket and the browser both read it as Server-Sent Events; each browser holds one stream, shared by its tabs.
