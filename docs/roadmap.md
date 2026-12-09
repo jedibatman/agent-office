@@ -10,6 +10,7 @@
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
+| Concept-first architecture docs | [`add-conceptual-architecture`](../openspec/changes/add-conceptual-architecture/) | Planning | `restructure-docs` (done) |
 | M5 Switch over: trial week | [`switch-over-trial`](../openspec/changes/switch-over-trial/) | In progress (records kept on the `docs/switch-over-trial` branch) | `switch-over` (done) |
 | M6 Self-update | [`add-self-update`](../openspec/changes/add-self-update/) | Not started | `add-release-builds` (done); a free migration number ([storage.md](architecture/storage.md#schema-version-and-the-concurrent-branch-hazard)) |
 | Named migrations | Not yet proposed | Planned | None (decided in `restructure-docs` D6) |

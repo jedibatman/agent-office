@@ -1,0 +1,185 @@
+# Design: Concept-First Architecture Docs
+
+## Context
+
+See `proposal.md` for why. On 12/9/2026 two read-only discovery passes at `aa3d82e` looked at the docs, without seeing each other's work: a system-architect pass (concepts, seams, risks of overclaiming) and a planning pass (gap analysis, structure, spec impact). They reached the same shape. Both say what's already true:
+
+- The browser app (`web/`) and the core library (`crates/ao-core`) are neutral about host and OS.
+- The answer machinery (versions, claim, lease, ack) is neutral too.
+- The agent-host binding is tangled into core session code and the wire format.
+- Only notifications have a real swap point in code.
+
+Implementers take their facts from the code, not from those reports.
+
+## Goals / Non-Goals
+
+**Goals:**
+- A reader who knows nothing about Claude Code or macOS can name every role, the contracts between them, and the rules that hold everywhere, from `docs/architecture/concepts.md` alone.
+- For each role, a reader can see how today's binding meets it and whether the code has a real boundary there.
+- Someone weighing a second agent host or OS can read off what it must provide.
+- No living doc has a `## TL;DR` heading.
+
+**Non-Goals:**
+- Changing code, schema, API, plugin, skill or specs.
+- Naming or sketching other agent hosts or operating systems.
+- Describing interfaces the code doesn't have. The docs describe roles; boundary status is reported as found.
+- Editing archived changes or the active `add-self-update` and `switch-over-trial` changes.
+
+## Decisions
+
+The owner decided all of these on 12/9/2026 on the decisions page (two rounds).
+
+### D1. Concepts Page and a Bindings Folder
+
+Add `docs/architecture/concepts.md` and `docs/architecture/bindings/{claude-code,macos}.md`. The overview gives the reading order: concepts, then bindings, then the as-built pages (`runtime`, `storage`, `flows`, `security`). Binding rows link into the as-built pages instead of repeating them. Rejected alternatives:
+- Two flat pages (`concepts.md`, `bindings.md`). `bindings.md` would grow with every binding.
+- Every page split into concept and as-built halves. That scatters the story.
+- Ports and adapters (`core`, `ports`, `adapters/`). It describes interfaces the code doesn't have.
+
+### D2. "Agent Host" Is the Term
+
+"Agent host" names the program that runs agent sessions and offers lifecycle signals, context delivery and resume. Today that is Claude Code. The glossary lists "agent provider" as another name. It also says that model providers (who serves the model the host runs) are out of scope: Agent Office never talks to a model. The owner asked whether agent provider and model provider differ inside this app. They don't: the app's only seam is with the agent tool. The owner picked "agent host" so readers from the wider ecosystem, where "provider" means the model backend, don't misread it. Rejected alternatives: "agent provider", "agent app".
+
+### D3. A Neutral "Must Provide" Checklist, No Other Products Named
+
+`concepts.md` lists what any agent host and any platform must provide. Neither it nor the binding pages names or sketches another host or OS. Rejected alternatives:
+- Map only today's binding.
+- Sketch Codex, Linux and Windows. That guesses at other tools and reads as a commitment.
+
+### D4. Boundary Status per Role, Plus One Design Choice
+
+Each binding row gives the code's boundary status:
+- **Explicit:** a trait or module that a second binding could swap in.
+- **Test seam:** a trait that exists for tests and uses the binding's own verbs.
+- **Tangled:** binding terms or assumptions in core code or the wire format.
+- **None:** fixed in one module, with no seam at all.
+
+Each row cites repo-relative files with no line numbers. The overview's Design Choices section gains one item: the code isn't split along these roles, on purpose (narrow use, one host, one OS). Concrete binding leaks are listed in the binding pages, not under Known Gaps. Making the agent-host seam explicit in code is a separate follow-up change. Rejected alternatives: a Known Gap for each tangled seam, or not mentioning it.
+
+### D5. As-Built Pages Keep Their Detail
+
+Each of `runtime.md`, `storage.md`, `flows.md` and `security.md` opens with a neutral paragraph naming the roles it covers, linking to `concepts.md`. Where a section mixes rule and binding, the neutral rule comes first and the binding-only detail moves under a `Today's Binding` subheading inside that section. Every heading listed under Global Constraints (anchors) stays word for word. Rejected alternatives: only a header line; moving all binding detail into the binding pages, which would break anchors.
+
+### D6. Neutral Diagram First
+
+`concepts.md` has two diagrams:
+- a context diagram with neutral labels only (Owner, Owner UI, Office Service and its parts, Agent Host with Agent and host integration, Platform)
+- a neutral delivery sequence (publish, held, in-turn delivery or wake, claim, write, ack)
+
+The overview shows the same context diagram before its existing Runtime Topology, whose heading stays and which gets a sentence calling it the as-built view. The answer-lifecycle state diagram in `flows.md` is already neutral: `concepts.md` links to it rather than copying it. Rejected alternative: moving the as-built topology to `bindings/macos.md`.
+
+### D7. Specs Unchanged; Docs Only
+
+No deltas (`skip_specs: true`), so the archive runs with `--skip-specs`. The specs that are specific to a platform or host correctly describe today's binding, and no requirement links into `docs/architecture/`. Rejected alternatives:
+- Neutral wording for five spec Purpose lines.
+- Renaming capabilities.
+
+### D8. Upkeep Rule
+
+`AGENTS.md` (Keeping Docs Current) and the context in `openspec/config.yaml` both say:
+- A change to a role, contract or rule that holds everywhere updates `concepts.md`.
+- A change to how a binding meets a role updates that binding page.
+
+The `AGENTS.md` docs map lists the new pages. Rejected alternative: relying on the existing general rule.
+
+### D9. No TL;DR Headings; Summary Paragraphs Where Chosen
+
+Remove the `## TL;DR` heading and its section from the 17 living docs. A short plain summary paragraph, with no heading, opens these five:
+- `docs/roadmap.md`
+- `docs/architecture/README.md`
+- `docs/architecture/concepts.md`
+- `docs/guide.md`
+- `docs/operations.md`
+
+Every other doc starts straight in after its title, with at most one plain sentence saying what it covers where the doc has none.
+
+A fact that appears only in a TL;DR moves into the right section of the body; nothing true is lost. `AGENTS.md`'s archive step says "the roadmap summary" instead of "the roadmap TL;DR". Archived changes are left as they are.
+
+The owner asked for this on 12/9/2026 ("cut this TL;DR … out on every single markdown file") and chose the five docs on the decisions page. The owner's global writing rule was updated to match: no TL;DR heading, and a summary paragraph only where a doc needs one.
+
+## Global Constraints
+
+- **Clean room (hard):** never open, search or quote It's source, binary or repository. Facts come from this repo's code at the branch base (`aa3d82e`). `docs/reference/` stays the only place It is described. Editing those files here is limited to removing the TL;DR heading and keeping its facts.
+- **Accuracy:** every claim about the binding or a boundary names its repo-relative source file, plus a function or type where useful. No line numbers.
+- **Neutral pages:** `concepts.md` contains none of these words (case-insensitive, whole words): `Claude`, `macOS`, `Mac`, `launchd`, `LaunchAgent`, `SQLite`, `Rust`, `Swift`, `osascript`, `Unix`, `Bash`, `hook`, `hooks`, `plist`, `Library`, `4790`, `127.0.0.1`, `Vue`, `SSE`, `Server-Sent`, `WAL`, `codesign`.
+  - The one exception is the glossary line saying that today's bindings are listed in the binding pages; it links to them by path.
+  - The neutral opening paragraphs of the four as-built pages follow the same rule.
+- **Role vocabulary:** use exactly the names under Interfaces, the same on every page.
+- **Anchors to keep word for word:**
+  - `README.md`: `## Purpose and Scope`, `## Non-Goals and Anti-Goals`, `## Design Choices as Built`, `## Known Gaps`, `## Runtime Topology`
+  - `storage.md`: `## Schema Version and the Concurrent-Branch Hazard`
+  - `flows.md`: `## Release Pipeline`, `## Unattended Reopen`
+  - `security.md`: `## Pairing and the Session Cookie`
+  - Implementers check each heading's exact current text and level, and keep it.
+- **Style:**
+  - Title Case headings, and no `TL;DR` heading anywhere.
+  - Plain, short sentences.
+  - Tables only for real structure.
+  - Each Mermaid diagram has one sentence before it saying what it shows.
+  - No absolute local paths. Home-relative `~/` paths in binding pages are fine.
+- **Link check:** `sh scripts/docs/check-links.sh` stays clean. It doesn't check anchors, so the anchor list is checked with grep.
+
+## Interfaces
+
+The role and capability names below are the shared vocabulary. Group 2 defines them in `concepts.md`; groups 3 and 4 use them as written.
+
+- **Roles:**
+  - Owner
+  - Owner UI
+  - Office Service, whose parts are Page Store, Answer Ledger, Session Registry, Change Feed, Attention Policy and Reopen Policy
+  - Agent
+  - Agent Session
+  - Agent Client
+  - Agent Host
+  - Platform
+- **Agent Host capabilities:**
+  - Session Identity
+  - Lifecycle Signals
+  - In-Turn Delivery
+  - Wake
+  - Attended Signal
+  - Agent Instructions
+  - Headless Resume
+  - Liveness Check
+  - Integration Installer
+- **Platform capabilities:**
+  - Supervisor
+  - Private Home
+  - Agent Channel
+  - Owner Channel
+  - Single-Instance Lock
+  - Attention Signal
+  - Consent Prompt
+  - Browser Opener
+  - Process Control
+  - Release Packaging
+- **Portable choices, not bindings:** the store engine and the web app with its live-update stream. They are named in the overview's component map and in the as-built pages, not in the binding pages.
+- **Group 1 produces** the 17 docs without TL;DR headings. Groups 2–4 edit some of the same files afterwards, so group 1 runs first.
+- **Group 2 produces** `docs/architecture/concepts.md`. Its heading anchors are used by the binding pages: `## Roles`, `## Contracts`, `## Rules That Hold Everywhere`, `## Flows`, `## What an Agent Host Must Provide`, `## What a Platform Must Provide`, `## Glossary`.
+- **Group 3 produces** `docs/architecture/bindings/claude-code.md` and `docs/architecture/bindings/macos.md`, each with a capability table whose columns are `Capability`, `How It Is Met`, `Where in Code`, `Boundary in Code`, `Limits`. Groups 2 and 3 can run in parallel: group 3 links to `concepts.md` by path and to the anchors above.
+- **Group 4** edits the overview and the four as-built pages, after groups 2 and 3.
+- **Group 5** edits `AGENTS.md`, `README.md`'s docs table and `openspec/config.yaml`, after group 4.
+
+## Review Focus
+
+- The neutral pages are really neutral (the word list), and they still say something concrete. Contracts and rules should be specific enough to test a second binding against.
+- No overclaiming. Each boundary status matches the code. In particular:
+  - Lifecycle event names and the `compact` source in `crates/ao-core/src/sessions.rs`.
+  - `config_dir` required in `crates/ao-core/src/migrations/0001_init.sql` and the agent API.
+  - Reopen fixed in `crates/agent-office/src/service/runner.rs` and liveness in `liveness.rs`.
+  - `Launchctl` and `ClaudeRunner` as test seams.
+  - `Notifier` as the one explicit seam.
+  - Unix-only code in the binary.
+- Every role and capability appears once in each binding page where it applies, or is marked "not part of this binding".
+- No fact is lost when a TL;DR is removed.
+- The listed anchors still exist, and the diagrams render.
+
+## Assumptions
+
+- The Mermaid diagrams are checked the same way as in `restructure-docs`: each is rendered in a scratch page in the app's built-in browser, using Mermaid from the jsDelivr CDN.
+- A follow-up change to make the agent-host seam explicit in code is proposed as a separate session card when this change closes. It isn't planned here.
+
+## Review Record
+
+| Round | Reviewer | Material Findings | Changes |
+|---|---|---|---|
