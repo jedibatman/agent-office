@@ -1,0 +1,182 @@
+# Storage
+
+## TL;DR
+
+- One SQLite file, `<home>/agent-office.sqlite`, in WAL mode with a 5 s busy timeout and foreign keys on. All tables are `STRICT`; times are integer milliseconds UTC and JSON is stored as text.
+- Only the service opens it, and only from one thread. Every write is a short `IMMEDIATE` transaction, and its events are sent only after it commits.
+- Six embedded migrations bring the schema to version 6. A migration that rebuilds a table first writes a copy of the database beside it, `<file>.pre-v<N>`. A build refuses a database newer than itself; there is no downgrade.
+- The schema version is the count of migrations. Two branches that each add one claim the same number: check yours against `main` before merging.
+- Finished answers and closed runs go after 7 days, idle browser sessions after 30. `sessions` and `deleted_pages` are never pruned.
+
+## Engine and Settings
+
+`open` in [db.rs](../../crates/ao-core/src/db.rs) does the same thing every time the database is opened:
+
+- `busy_timeout` of 5,000 ms.
+- `journal_mode = wal`, and it fails if SQLite can't switch to WAL.
+- `foreign_keys = on`.
+- A backup if a pending migration rebuilds a table (see below), then every pending migration.
+
+Opening an up-to-date database changes nothing. `service check` runs the same open on a home, then SQLite's integrity and foreign key checks, and refuses while a service holds that home (`check` in [cli/service.rs](../../crates/agent-office/src/cli/service.rs)).
+
+## The Store Thread
+
+The `Store` owns the one connection ([store.rs](../../crates/ao-core/src/store.rs)). In the service it lives on a dedicated thread named `store`; every caller (socket routes, browser routes, timers, the runner, the notifier) sends it a closure over a channel and awaits the reply ([store_thread.rs](../../crates/agent-office/src/service/store_thread.rs)). Jobs run one at a time, in order. A job that panics loses its reply and rolls back; the thread keeps serving.
+
+It works like a single cashier: there is never a second writer to race, so each check-then-write in the store sees exactly the state it changes.
+
+Writes start with `write_tx`, which takes the write lock up front (`IMMEDIATE`). Events queued during the transaction go to the bus only if `commit` succeeds; dropping the transaction rolls back and sends nothing (`WriteTx` in [store.rs](../../crates/ao-core/src/store.rs)). Reads that pair data with a position (`snapshot`, `page`) take the position in the same store call, so no event can land between the two.
+
+## Tables
+
+This shows the tables and how they relate. Solid lines are foreign keys; dotted lines are links the code keeps without a foreign key.
+
+```mermaid
+erDiagram
+  pages ||--|{ page_versions : "keeps last 10"
+  pages ||--|| page_state : "has"
+  pages ||--o{ answers : "receives"
+  sessions ||..o{ pages : "owns by session_id"
+  sessions ||..o{ runs : "reopened by"
+  runs }o..o{ answers : "lists in answer_ids_json"
+  pages {
+    string id PK "a-z 0-9 dash, 1 to 64"
+    string type "one of eight"
+    string title
+    string session_id "owner"
+    int current_version
+    int created_ms
+    int unattended_requested_version
+    int last_stop_ms
+    int pinned_ms
+    int updated_ms
+  }
+  page_versions {
+    string page_id PK, FK
+    int version PK
+    string data_json
+    int created_ms
+  }
+  page_state {
+    string page_id PK, FK
+    string state_json
+    int revision
+  }
+  answers {
+    int seq PK "delivery order"
+    string id "ULID, unique"
+    string page_id FK
+    int version "no FK to page_versions"
+    string kind "answer, message, comment"
+    string client_id "unique per page"
+    string data_json
+    string anchor_json
+    int made_ms
+    int made_by_person
+    string status "held, claimed, taken, set_aside"
+    string claim_token
+    int lease_until_ms
+    int taken_ms
+    int set_aside_ms
+    string set_aside_reason
+    int on_requested
+  }
+  sessions {
+    string id PK
+    string folder
+    string config_dir
+    int first_seen_ms
+    int last_seen_ms
+    string turn "busy or idle"
+    int last_hook_ms
+    string path_env
+  }
+  runs {
+    string id PK
+    string session_id
+    int started_ms
+    int ended_ms
+    int exit_code
+    string outcome
+    string answer_ids_json
+    int pid
+    int stopped_ms
+  }
+  deleted_pages {
+    string id PK
+    int last_version
+    int deleted_ms
+  }
+  browser_sessions {
+    string token_hash PK "SHA-256"
+    int created_ms
+    int last_seen_ms
+  }
+  pair_codes {
+    string code_hash PK "SHA-256"
+    int expires_ms
+    int used_ms
+  }
+  unattended_setting {
+    int id PK "always 1"
+    int is_on
+    int on_ms
+    int changed_ms
+  }
+```
+
+What each table is for (definitions in [migrations/](../../crates/ao-core/src/migrations/)):
+
+- **`pages`:** one row per live page. A page belongs to a session through `session_id`, which has no foreign key; publishing writes or updates the `sessions` row in the same transaction. `unattended_requested_version` is the version that asked for unattended reopen, cleared by any publish that doesn't ask. `last_stop_ms` is when Stop last landed on the page.
+- **`page_versions`:** the agent's data for each kept version.
+- **`page_state`:** live state and its revision, one row per page.
+- **`answers`:** every answer, message and comment. `seq` is delivery order. `version` deliberately has no foreign key, so pruning old versions never deletes answers. `on_requested` records whether the answered version was current and asked for unattended reopen at that moment ([answers.rs](../../crates/ao-core/src/answers.rs)). `claim_token` and the lease are set only while claimed; the token stays on a taken answer so only its claimer can ack again.
+- **`sessions`:** what publishing and hooks report. Once a hook has reported a folder, only hooks move it ([pages.rs](../../crates/ao-core/src/pages.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs)).
+- **`runs`:** unattended runs. A partial unique index allows at most one open run per session.
+- **`deleted_pages`:** the last version of each deleted id, so publishing it again carries on from there and nothing aimed at the old page lands on the new one.
+- **`browser_sessions`** and **`pair_codes`:** only SHA-256 hashes, never the secrets ([browser.rs](../../crates/ao-core/src/browser.rs)).
+- **`unattended_setting`:** one row, off until the owner turns it on ([settings.rs](../../crates/ao-core/src/settings.rs)).
+
+## Migrations and the Rebuild Backup
+
+The migrations are SQL files compiled into the binary and listed in `MIGRATIONS` in [db.rs](../../crates/ao-core/src/db.rs):
+
+| File | Brings the Schema To |
+|---|---|
+| [0001_init.sql](../../crates/ao-core/src/migrations/0001_init.sql) | 1: every core table |
+| [0002_session_turns.sql](../../crates/ao-core/src/migrations/0002_session_turns.sql) | 2: session turn and last hook time |
+| [0003_deleted_pages.sql](../../crates/ao-core/src/migrations/0003_deleted_pages.sql) | 3: `deleted_pages` |
+| [0004_unattended.sql](../../crates/ao-core/src/migrations/0004_unattended.sql) | 4: the unattended setting, session `PATH`, run pid and Stop time, `on_requested`; drops the unused per-version confirmation columns |
+| [0005_list_fields.sql](../../crates/ao-core/src/migrations/0005_list_fields.sql) | 5: `pinned_ms` and `updated_ms` on pages |
+| [0006_blocks_type.sql](../../crates/ao-core/src/migrations/0006_blocks_type.sql) | 6: rebuilds `pages` to add `blocks` to its type `CHECK` |
+
+`migrate` runs all plain migrations together in one immediate transaction. A migration marked `rebuild` (only 0006 so far) runs alone after them, with foreign keys turned off around its transaction, and runs `PRAGMA foreign_key_check` before it commits; any dangling row rolls it back and the error says to rename the backup before trying again. Each transaction reads `user_version` again first, so two processes opening the same file never apply a migration twice (`migrate`, `rebuild`, `ForeignKeysOff` in [db.rs](../../crates/ao-core/src/db.rs)).
+
+Before any pending rebuild on an existing database, `backup_before_rebuilds` writes a consistent copy with `VACUUM INTO` to a temporary file, syncs it, and hard-links it into place as `agent-office.sqlite.pre-v<N>`. A link never replaces a file, so an existing backup is kept and a crash leaves at most a temporary file.
+
+A database whose `user_version` is higher than this build's is refused with "database schema is newer than this build" (`newer_schema` in [db.rs](../../crates/ao-core/src/db.rs)). There is no downgrade path; the way forward is a newer build.
+
+## Schema Version and the Concurrent-Branch Hazard
+
+`SCHEMA_VERSION` is `MIGRATIONS.len()`, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
+
+The version is a position in a list, not a name. Two branches that each append a migration both call theirs the next number, like two people taking the same ticket at a deli counter. A database migrated by one branch then looks up to date to the other, which never runs its own migration. This has already happened on paper: the planned `add-self-update` change adds `0006_updates.sql`, and `0006_blocks_type.sql` is already on `main`.
+
+Until named migrations replace the count, a branch that adds a migration must check its number against `main` before merging. This is listed in [Known Gaps](README.md#known-gaps).
+
+## Retention
+
+| Table | Kept Until | Source |
+|---|---|---|
+| `pages`, `page_state` | The page is deleted | `delete_page` in [pages.rs](../../crates/ao-core/src/pages.rs) |
+| `page_versions` | 10 newer versions exist (pruned on publish), or the page is deleted | `VERSIONS_KEPT` in [pages.rs](../../crates/ao-core/src/pages.rs) |
+| `answers`, held or claimed | Taken, set aside, or deleted with their page; never pruned | `prune` in [answers.rs](../../crates/ao-core/src/answers.rs) |
+| `answers`, taken or set aside | 7 days after `taken_ms` or `set_aside_ms`. A taken, person-made `answer` on the page's current version stays, because it keeps the page off Waiting on You; it goes 7 days after a newer version is published | `KEEP_FINISHED_MS`, `prune` in [answers.rs](../../crates/ao-core/src/answers.rs) |
+| `runs` | Open runs: never pruned. Closed runs: 7 days after `ended_ms` | `KEEP_RUNS_MS`, `prune_runs` in [runs.rs](../../crates/ao-core/src/runs.rs) |
+| `browser_sessions` | 30 days without use | `BROWSER_IDLE_MS`, `prune_browser` in [browser.rs](../../crates/ao-core/src/browser.rs) |
+| `pair_codes` | Used, or past their 10-minute life | `PAIR_CODE_TTL_MS`, `prune_browser` in [browser.rs](../../crates/ao-core/src/browser.rs) |
+| `sessions` | Never pruned | No delete anywhere in [sessions.rs](../../crates/ao-core/src/sessions.rs) |
+| `deleted_pages` | Its id is published again; otherwise never | `publish` in [pages.rs](../../crates/ao-core/src/pages.rs) |
+| `unattended_setting` | Always one row | [0004_unattended.sql](../../crates/ao-core/src/migrations/0004_unattended.sql) |
+
+The prune runs hourly on the store thread; each of its three parts runs even if another fails (`serve` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs)). The rules are specified in the [page-store](../../openspec/specs/page-store/spec.md) and [answers](../../openspec/specs/answers/spec.md) specs.

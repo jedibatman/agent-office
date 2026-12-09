@@ -1,0 +1,192 @@
+# Agent Office Architecture
+
+## TL;DR
+
+- agent-office lets a coding agent put a question in front of its owner as a page in the browser, and hands the owner's answer back to the session that asked, once, tied to the version the owner saw.
+- It is one Rust binary that is both the CLI and a per-user background service, with SQLite inside the service, a Vue and TypeScript UI the service serves on loopback, and a Claude Code plugin (four hooks plus a skill).
+- Agents and hooks talk to the service over an owner-only Unix socket. The browser talks to it over `127.0.0.1:4790`. Every committed change becomes an event that browsers, `wait` and the reopen runner hear over Server-Sent Events or in-process.
+- Answers are held until the session takes them. Delivery is at least once and fenced by claim tokens, so an answer is never lost and never taken by two claimers.
+- This folder describes the system as built. Requirements live in [`openspec/specs/`](../../openspec/specs/); this page links to them rather than restating them.
+
+| Page | Covers |
+|---|---|
+| [runtime.md](runtime.md) | Processes, the LaunchAgent, files, listeners, startup, live updates, timers |
+| [storage.md](storage.md) | SQLite settings, the store thread, tables, migrations, schema version, retention |
+| [flows.md](flows.md) | Publish to delivery, the answer lifecycle, unattended reopen, state, delete, install, release |
+| [security.md](security.md) | Threat model, socket and browser auth, CSP, report sanitising, logs |
+
+## Purpose and Scope
+
+### Why It Exists
+
+agent-office is a small, local replacement for It, a tool the owner used for the same job. It's behaviour is described, in plain words and without its code, in [`docs/reference/`](../reference/). Four things drove the switch:
+
+- **The licence.** It's licence terms don't fit the owner's long-term use, and most of the owner's pages are work pages.
+- **The name.** "It" is hard to say, search for and talk about.
+- **The weight.** It runs more machinery than the owner's narrow use needs, and on a loaded Mac it answered slowly.
+- **The narrow use.** The owner used a small slice of It: a handful of page types, almost all from Claude Code, on the desktop. A tool built for that slice is much smaller.
+
+### Goals
+
+Each goal below is met by the code today.
+
+1. Agents publish eight page types, drawn by the UI from data the agent sends: `options`, `decisions`, `plan`, `draft`, `checks`, `work`, `report` and `blocks` (`PageType` in [model.rs](../../crates/ao-core/src/model.rs)).
+2. Reports are script-free Markdown or HTML. The owner can comment on selected text, and the comments go back to the agent (`AnswerKind::Comment`).
+3. Every page has a box for a message to its agent (`AnswerKind::Message`).
+4. Answers are held until the asking session takes them, however late ([answers.rs](../../crates/ao-core/src/answers.rs)).
+5. An answer is tied to the version the owner saw, stored once per client id, and refused if the page has moved on (`Store::submit_answer`).
+6. A Waiting on You list shows every open question, and a macOS notification appears when a page starts waiting ([notify.rs](../../crates/agent-office/src/service/notify.rs)).
+7. A page can ask for its closed session to be reopened unattended once the owner has turned that on ([runner.rs](../../crates/agent-office/src/service/runner.rs)).
+8. Pages, answer status and lists update live, with no reload and no polling; a reconnecting browser catches up ([events.rs](../../crates/ao-core/src/events.rs), [live.ts](../../web/src/live.ts)).
+9. It stays responsive on a heavily loaded Mac and uses little memory when idle (see Performance Targets).
+
+### Non-Goals and Anti-Goals
+
+Not built, and not planned for this version: several Macs sharing pages, showing a page on a chosen display, embeds, camera, microphone, file uploads, telemetry, a tour, and importing old It pages. Self-update was a non-goal at first; the owner lifted that on 12/6/2026 and it is now planned work. Longer-range ideas (pages agents write themselves, phone access, other agent apps, an MCP adapter) live in the roadmap, `docs/roadmap.md`.
+
+The tool has failed, even if it works, if any of these happen:
+
+- An answer acts on something the owner didn't see, or the same answer acts twice.
+- An agent runs unattended on a page the owner didn't allow, or makes writes nobody approved.
+- The tool slows down or looks dead when the Mac is busy.
+- Long-lived secrets sit in plain files, or any secret shows up in the process list.
+- Agent-supplied text runs as script in the tool's own UI.
+
+### Approaches Considered
+
+- **One Rust service (chosen).** One native binary is both the CLI and the service: a small, steady footprint, no garbage-collection pauses, and strong compile-time checks for the answer state machine, which matters because agents write most of the code. The cost is slower builds.
+- **Go.** Simpler and quicker to iterate, with weaker compile-time checks. The runner-up.
+- **.NET.** Heavier than both, and familiarity matters less when agents write the code.
+- **Built around MCP.** It would still need a service to hold answers for hours, and MCP Apps assume pages run their own scripts.
+- **Convex as the database.** A second program and live queries that keep re-running. agent-office gets live updates from its own change events on top of SQLite instead.
+- **TypeScript on Bun.** The owner didn't want it.
+
+### Performance Targets
+
+- **Idle:** under 30 MB resident one minute after start, and no polling beyond the 5 s lease sweep and the hourly prune ([service-lifecycle spec](../../openspec/specs/service-lifecycle/spec.md)).
+- **Page loads:** under 200 ms at the 95th percentile on an idle Mac ([browser-ui spec](../../openspec/specs/browser-ui/spec.md)).
+- **Under load:** `service status` takes liveness from the service lock, never from a timeout, so a slow Mac reads "running (slow)", not "not running" (`status` in [cli/service.rs](../../crates/agent-office/src/cli/service.rs)). `/ping` and `/healthz` answer without touching the store thread ([agent_api.rs](../../crates/agent-office/src/service/agent_api.rs)).
+
+### One Page, One Tool
+
+While It and agent-office ran side by side, a page lived in exactly one tool, so the two never delivered the same answer. agent-office has its own plugin and skill, and the service refuses It's port range (see [runtime.md](runtime.md)).
+
+## Component Map
+
+The Rust code is two crates. `ao-core` is the data model and the store; `agent-office` is the binary.
+
+| Module | What It Does |
+|---|---|
+| [db.rs](../../crates/ao-core/src/db.rs) | Opens SQLite, applies migrations, writes the backup before a table rebuild |
+| [store.rs](../../crates/ao-core/src/store.rs) | `Store`, the one connection; write transactions that send events only after commit |
+| [events.rs](../../crates/ao-core/src/events.rs) | `Event`, `Envelope` (`boot`, `seq`) and the broadcast `EventBus` |
+| [model.rs](../../crates/ao-core/src/model.rs) | Ids, `PageType`, `AnswerKind`, `AnswerStatus`, read-side views |
+| [pages.rs](../../crates/ao-core/src/pages.rs) | Publish, take-over, version pruning, state patches, delete, pin |
+| [answers.rs](../../crates/ao-core/src/answers.rs) | Submit, claim, renew, ack, release, lease expiry, Waiting on You, prune |
+| [sessions.rs](../../crates/ao-core/src/sessions.rs) | What hooks report about each session: turn, folder, `PATH` |
+| [runs.rs](../../crates/ao-core/src/runs.rs) | Unattended runs: candidates, opening under limits, Stop, closing |
+| [browser.rs](../../crates/ao-core/src/browser.rs) | Pairing codes and browser sessions, stored as hashes |
+| [settings.rs](../../crates/ao-core/src/settings.rs) | The one unattended setting |
+| [shapes.rs](../../crates/ao-core/src/shapes.rs) | Data, state and answer shape checks per page type, and size limits |
+
+| Module | What It Does |
+|---|---|
+| [main.rs](../../crates/agent-office/src/main.rs), [cli/](../../crates/agent-office/src/cli/) | The `agent-office` command: `publish`, `state`, `delete`, `answer`, `answers`, `take`, `wait`, `open`, `hook`, and `service run, install, uninstall, status, check` |
+| [service/mod.rs](../../crates/agent-office/src/service/mod.rs) | `run`: startup order, listeners, timers, shutdown |
+| [service/store_thread.rs](../../crates/agent-office/src/service/store_thread.rs) | The thread that owns the `Store`; everything else sends it jobs |
+| [service/agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), [auth.rs](../../crates/agent-office/src/service/auth.rs) | Socket routes and their peer and token check; the TCP router |
+| [service/browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [browser_auth.rs](../../crates/agent-office/src/service/browser_auth.rs), [shell.rs](../../crates/agent-office/src/service/shell.rs) | Browser routes, the Host and Origin guard, pairing and the cookie, the embedded UI and security headers |
+| [service/runner.rs](../../crates/agent-office/src/service/runner.rs), [liveness.rs](../../crates/agent-office/src/service/liveness.rs) | Reopen runner and its guards |
+| [service/notify.rs](../../crates/agent-office/src/service/notify.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs), [waiters.rs](../../crates/agent-office/src/service/waiters.rs), [lock.rs](../../crates/agent-office/src/service/lock.rs) | Notifications, the turn-on dialog, connected-wait counts, the single-instance lock |
+| [launchd.rs](../../crates/agent-office/src/launchd.rs), [plugin_install.rs](../../crates/agent-office/src/plugin_install.rs), [paths.rs](../../crates/agent-office/src/paths.rs) | Install and uninstall, the embedded plugin, file locations |
+| [build.rs](../../crates/agent-office/build.rs), [version.rs](../../crates/agent-office/src/version.rs), [signing.rs](../../crates/agent-office/src/signing.rs) | Embeds the built UI, stamps the version, holds the pinned code-signing requirements |
+
+Outside the crates:
+
+- **Web UI** ([web/src/](../../web/src/)): Vue 3 and vue-router. [main.ts](../../web/src/main.ts) pairs and mounts; [router.ts](../../web/src/router.ts) has the list, Waiting on You, page and settings routes; [live.ts](../../web/src/live.ts), [share.ts](../../web/src/share.ts) and [events.ts](../../web/src/events.ts) keep views current; [answer/](../../web/src/answer/) stages and sends answers through [outbox.ts](../../web/src/answer/outbox.ts); [pages/](../../web/src/pages/), [blocks/](../../web/src/blocks/) and [report/](../../web/src/report/) draw the page types. `build.rs` embeds `web/dist` into the binary.
+- **Plugin** ([plugin/](../../plugin/)): [hooks.json](../../plugin/hooks/hooks.json) runs `agent-office hook <event>` on SessionStart, UserPromptSubmit, PostToolUse and Stop; [SKILL.md](../../plugin/skills/agent-office/SKILL.md) teaches agents the page types and answer rules. The binary carries it and `service install` writes it out.
+- **Notifier** ([macos/notifier/](../../macos/notifier/)): a small Swift app, bundle id `local.agent-office.notify`, that posts a notification and, when clicked, runs `agent-office open <page-id>` ([main.swift](../../macos/notifier/main.swift)).
+- **Release tooling** ([release.yml](../../.github/workflows/release.yml), [scripts/release/](../../scripts/release/)): builds, signs, smoke-tests and publishes a GitHub release on each code merge to `main` and on each `vX.Y.Z` tag.
+
+## Runtime Topology
+
+This shows the processes and how they talk: agents and hooks reach the service through the CLI on the socket, browsers reach it on loopback TCP, and committed changes flow out as events.
+
+```mermaid
+flowchart LR
+  subgraph CC["Claude Code session"]
+    agent["Agent"]
+    hooks["Plugin hooks"]
+  end
+  cli["agent-office CLI"]
+  subgraph SVC["agent-office service run, kept alive by launchd"]
+    sock["Unix socket API"]
+    tcp["Loopback TCP 127.0.0.1:4790"]
+    store["Store thread and SQLite"]
+    bus["Event bus"]
+    runner["Reopen runner"]
+    notifier["Notifier task"]
+  end
+  browser["Browser tabs"]
+  helper["Notifier helper app"]
+  run["claude --resume run"]
+  agent -->|"runs"| cli
+  hooks -->|"run"| cli
+  cli -->|"token and same user"| sock
+  browser -->|"cookie and guard"| tcp
+  sock --> store
+  tcp --> store
+  store -->|"after commit"| bus
+  bus -->|"SSE"| sock
+  bus -->|"SSE"| tcp
+  bus --> runner
+  bus --> notifier
+  notifier -->|"post"| helper
+  helper -->|"on click runs open"| cli
+  runner -->|"spawns"| run
+  run -->|"runs"| cli
+```
+
+## Domain Model and Glossary
+
+- **Page:** what an agent publishes. An id of 1 to 64 characters from `a-z`, `0-9` and `-`, a type, a title, an owning session and a current version (`pages` table, [pages.rs](../../crates/ao-core/src/pages.rs)).
+- **Page type:** one of the eight in `PageType`. Question types (`options`, `decisions`, `plan`, `draft`, `blocks`) ask something; `checks` and `work` only show status; `report` takes comments.
+- **Version:** each publish of a page id makes the next version. The last 10 are kept. A deleted id keeps counting from where it stopped (`deleted_pages`).
+- **State:** small live data on a page (status line, result, check steps, work rows) that the agent changes with a JSON merge patch, without a new version. It carries a revision for "only if unchanged" patches (`Store::patch_state`).
+- **Answer:** what the owner (or an agent) sends to a page. Its kind is `answer` (the page's own form, for the current version only), `message` (the message box) or `comment` (on selected report text, with an anchor). Each has a client id, so a resend is stored once, and a status: `held`, `claimed`, `taken` or `set_aside` (`AnswerStatus`).
+- **Session:** a Claude Code session id, its folder and config directory, its turn (`busy` or `idle`) and the `PATH` its hooks report ([sessions.rs](../../crates/ao-core/src/sessions.rs)). A page belongs to the session that last published it; publishing from another session takes the page over, with its held answers.
+- **Claim:** a fenced hold on a held answer: a random token and a 30 s lease. Only the token's holder can renew, ack or release it; an expired lease returns the answer to `held` ([answers.rs](../../crates/ao-core/src/answers.rs)).
+- **Run:** one unattended `claude --resume` the service starts for a closed session, with the answers it claimed and how it ended ([runs.rs](../../crates/ao-core/src/runs.rs)).
+- **Waiting on You:** question pages that aren't closed and whose current version has no person-made `answer` that is held, claimed or taken. It is a query, not a stored list (`Store::waiting_on_you`).
+- **Work board:** the shared Work Status page, id `work-status`, type `work`, where each session keeps its own row in state. An agent needs `--force` to delete a work page ([SKILL.md](../../plugin/skills/agent-office/SKILL.md), `DeleteBy` in [model.rs](../../crates/ao-core/src/model.rs)).
+- **Home:** the service's folder, `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HOME` names another ([paths.rs](../../crates/agent-office/src/paths.rs)).
+- **Boot and seq:** every event's position. `boot` is new each time the store opens; `seq` counts up from 1. A read carries the position it was taken at ([events.rs](../../crates/ao-core/src/events.rs)).
+
+## Design Choices as Built
+
+These are what the code does, not decisions the owner recorded. Each has a consequence worth knowing.
+
+- **At-least-once delivery.** `take` and the hooks claim, write, flush and only then ack (`claim_write_ack` in [take.rs](../../crates/agent-office/src/cli/take.rs)). Consequence: a crash between the write and the ack delivers the answer again after its 30 s lease ends; it is never lost.
+- **A token file for the socket.** The service writes a new 32-byte token to `<home>/socket-token` (mode 0600) on every start, and the CLI reads it afresh for each request, retrying once on a 401 ([auth.rs](../../crates/agent-office/src/service/auth.rs), [client.rs](../../crates/agent-office/src/cli/client.rs)). Consequence: any process running as the owner can read it, which the threat model accepts; nothing secret goes on a command line.
+- **Events say "read again", not "here is the change".** Events carry ids, numbers and statuses, never page content, so the UI re-reads a view when a newer relevant event arrives, and re-reads everything when the stream reopens or a `resync` arrives ([live.ts](../../web/src/live.ts)). Consequence: there is no event replay to get wrong, at the cost of one read per relevant change.
+- **One fixed port.** The installed service always listens on `127.0.0.1:4790`; the plist sets no `AGENT_OFFICE_PORT` ([launchd.rs](../../crates/agent-office/src/launchd.rs), [service/mod.rs](../../crates/agent-office/src/service/mod.rs)). Consequence: if something else holds 4790 the service can't start, and launchd retries it every 10 s.
+- **The page-type list lives in several places, at least these:** `PageType` in [model.rs](../../crates/ao-core/src/model.rs), the `CHECK` on `pages.type` in the migrations, [shapes.rs](../../crates/ao-core/src/shapes.rs), the Waiting on You query in [answers.rs](../../crates/ao-core/src/answers.rs), [types.ts](../../web/src/types.ts), [pages/defaults.ts](../../web/src/pages/defaults.ts), [icons/map.ts](../../web/src/icons/map.ts), [answer/payloads.ts](../../web/src/answer/payloads.ts), [answer/submitted.ts](../../web/src/answer/submitted.ts), [answer/staged.ts](../../web/src/answer/staged.ts), [answer/carry.ts](../../web/src/answer/carry.ts), [preview/PagePreview.vue](../../web/src/preview/PagePreview.vue) and [SKILL.md](../../plugin/skills/agent-office/SKILL.md). Consequence: a new type touches all of them, and the `CHECK` needs a table rebuild, as migration 6 did.
+- **Reliance on Claude Code's own files.** The runner reads the undocumented `<config dir>/sessions/*.json` files and the transcript's change time to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/service/liveness.rs)). Consequence: a file it can't read counts as live, so a format change stops runs rather than forking a live session; a missing `sessions` folder reads as closed, leaving the 20 s transcript check as the only guard.
+- **Hooks run the first `agent-office` on `PATH`** ([hooks.json](../../plugin/hooks/hooks.json)). Consequence: an older binary earlier on `PATH` runs the hooks instead of the installed one.
+- **Install restarts the service.** `service install` boots out the loaded service and bootstraps it again (`install` in [launchd.rs](../../crates/agent-office/src/launchd.rs)). Consequence: open unattended runs are ended and recorded as `service-restarted`, background waits reconnect within 30 s, and browsers re-read on the new `boot`.
+
+## Known Gaps
+
+Things in the code that look like accidents rather than choices. Each is a candidate follow-up.
+
+- **The schema version is a count.** `SCHEMA_VERSION` is the number of migrations, kept in `PRAGMA user_version` ([db.rs](../../crates/ao-core/src/db.rs)). Consequence: two branches that each add a migration claim the same number, and a database migrated by one looks up to date to the other; the planned `add-self-update` change already wants number 6, which block pages took ([storage.md](storage.md)).
+- **No tests run before a release is published.** The release workflow builds, signs, smoke-tests (version, signatures, `service check`) and publishes, but runs neither `cargo test` nor the web tests, and it is the repo's only workflow ([release.yml](../../.github/workflows/release.yml)). Consequence: a merge to `main` that breaks a test still ships a prerelease.
+- **`sessions` and `deleted_pages` are never pruned.** The hourly prune covers answers, browser sessions, pairing codes and runs only; a `deleted_pages` row goes only when its id is published again ([service/mod.rs](../../crates/agent-office/src/service/mod.rs), [pages.rs](../../crates/ao-core/src/pages.rs)). Consequence: both tables grow for as long as the database lives.
+- **Third-party notices are incomplete.** [THIRD-PARTY-NOTICES.md](../../web/THIRD-PARTY-NOTICES.md) names only Lucide, though the web bundle also ships Vue, vue-router, DOMPurify, marked and ulid ([package.json](../../web/package.json)). Consequence: the licences of most bundled code aren't reproduced.
+- **Code comments cite "design Dn" without naming the change.** For example [answers.rs](../../crates/ao-core/src/answers.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs), [runner.rs](../../crates/agent-office/src/service/runner.rs), [sanitize.ts](../../web/src/report/sanitize.ts) and files in [web/src/blocks/](../../web/src/blocks/) and [web/src/list/](../../web/src/list/). Consequence: a reader can't tell which archived change's design a comment means.
+
+## More Detail
+
+- [runtime.md](runtime.md), [storage.md](storage.md), [flows.md](flows.md), [security.md](security.md).
+- Requirements by capability in [`openspec/specs/`](../../openspec/specs/): [page-store](../../openspec/specs/page-store/spec.md), [answers](../../openspec/specs/answers/spec.md), [agent-socket-api](../../openspec/specs/agent-socket-api/spec.md), [cli](../../openspec/specs/cli/spec.md), [live-updates](../../openspec/specs/live-updates/spec.md), [service-lifecycle](../../openspec/specs/service-lifecycle/spec.md), [browser-access](../../openspec/specs/browser-access/spec.md), [browser-api](../../openspec/specs/browser-api/spec.md), [browser-ui](../../openspec/specs/browser-ui/spec.md), [visual-identity](../../openspec/specs/visual-identity/spec.md), [claude-code-plugin](../../openspec/specs/claude-code-plugin/spec.md), [session-tracking](../../openspec/specs/session-tracking/spec.md), [session-wake](../../openspec/specs/session-wake/spec.md), [unattended-reopen](../../openspec/specs/unattended-reopen/spec.md), [notifications](../../openspec/specs/notifications/spec.md), [release-delivery](../../openspec/specs/release-delivery/spec.md).
+- The wake mechanism decision: [0001](../decisions/0001-wake-idle-session.md).
