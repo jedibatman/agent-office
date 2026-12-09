@@ -14,13 +14,15 @@ agent-office open
 
 `agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs. Pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
 
-## The Page List
+## The Page List and Page Controls
 
 The list has two layouts, List and Cards. The Layout switch at the end of the toolbar, in the page list and in Waiting on You, flips between them, and the browser remembers the choice (List until you pick).
 
-In List, the list is a table with column headings, one line per page, every field in its own column: the page type as an icon, the title, the repo of the session that made it, its state (a Waiting or Closed pill, or nothing while it's open), the agent as a dot (working, running unattended or idle; the word is in its tooltip and its name), how long ago the page last changed, a Pin toggle (pressed while pinned) and Delete. Icons show their name in a tooltip when you rest on them or tab to them. Waiting rows have a bar in the waiting colour on their left edge, and every second row is striped. Waiting on You sits above All Pages. Search matches every word you type against a page's title, id and session name; the filter shows All, Waiting, Open or Closed pages; the sort is Recently Changed, Newest, Oldest or A to Z. All three live in the address, so Back undoes them.
+In List, the list is a table with column headings and one line per page. Its columns: the page type as an icon, the title, the repo of the session that made it, its state (a Waiting or Closed pill, or nothing while it's open), the agent as a dot (working, running unattended or idle; the word is in its tooltip and its name), how long ago the page last changed, a Pin toggle (pressed while pinned) and Delete. Icons show their name in a tooltip when you rest on them or tab to them. Waiting rows have a bar in the waiting colour on their left edge, and every second row is striped.
 
-In Cards, each page is a card in a grid, as many across as fit: a small live drawing of the page, its title, how many answers haven't been delivered yet, the repo and age, then the type, state, agent, Pin and Delete in the same place on every card. A click on the drawing or the title opens the page; hovering or focusing a card doesn't open the page card. Only cards near the screen draw their page.
+Waiting on You sits above All Pages. Search matches every word you type against a page's title, id and session name; the filter shows All, Waiting, Open or Closed pages; the sort is Recently Changed, Newest, Oldest or A to Z. All three live in the address, so Back undoes them.
+
+In Cards, each page is a card in a grid, as many across as fit: a small live drawing of the page, its title, how many answers haven't been delivered yet, the repo and age, then the type, state, agent, Pin and Delete in the same place on every card. A click on the drawing or the title opens the page; hovering or focusing a card doesn't open a page card (the pop-up described below). Only cards near the screen draw their page.
 
 The table holds still while the pointer or keyboard focus is on it, and the grid while keyboard focus is in it or its delete confirm step is open: changes are counted on the line above instead of moving anything, and apply when you leave or press Show Now. A page deleted meanwhile is greyed in place. Otherwise the grid's cards slide to their new places (they jump when the system asks for reduced motion), and a click on a card that just moved does nothing.
 

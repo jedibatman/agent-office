@@ -6,6 +6,8 @@ Install from a GitHub release with `gh`, then run the release's `agent-office se
 
 ## Install From a Release
 
+`<home>` below is the service's folder: `$AGENT_OFFICE_HOME` when you set it (an absolute path), else `~/Library/Application Support/agent-office`.
+
 The repo is private, so downloads go through your `gh` login. Find a version with `gh release list --repo jedibatman/agent-office`. The commands below use `0.1.0-pre.3` as the example version: put the version you downloaded in the file names, and use a fresh folder for each download.
 
 ```bash
@@ -30,8 +32,6 @@ cd <folder> && shasum -a 256 -c agent-office-0.1.0-pre.3-aarch64-apple-darwin.ta
 6. Asks Claude Code to refresh the plugin (see [Upgrade](#upgrade)).
 
 Warnings go to stderr as `{"warning": ...}` lines; install goes on past them. Check what is running with `agent-office --version` and `agent-office service status`, which reports the running service's `version`. Then pair your browser with `agent-office open` (see [guide.md](guide.md#getting-started)).
-
-`<home>` is `$AGENT_OFFICE_HOME` when you set it (an absolute path), else `~/Library/Application Support/agent-office`.
 
 ## Install the Claude Code Plugin
 
@@ -81,6 +81,8 @@ claude plugin update agent-office@agent-office --scope user
 A missing `claude` or a failed step is only a warning. On a first install, before the marketplace is registered ([Install the Claude Code Plugin](#install-the-claude-code-plugin)), these warnings are expected. Otherwise, if install warned, run those two commands yourself. Then `/reload-plugins` or restart open sessions.
 
 ## Back Up
+
+Keep a release folder: `service uninstall` removes the installed binary, and restarting needs that folder's `service install`.
 
 Stop the service, then copy the database through SQLite:
 
