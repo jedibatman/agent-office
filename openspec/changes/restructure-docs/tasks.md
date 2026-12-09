@@ -4,7 +4,7 @@
 
 - [x] 1.1 `scripts/docs/test.sh`: tests `ok_when_all_links_resolve`, `reports_missing_file`, `reports_missing_folder`, `ignores_any_url_scheme` (`https:`, `mailto:`, `javascript:`), `ignores_same_file_anchor`, `strips_anchor_before_checking`, `ignores_code_spans_and_fences`, `checks_reference_definitions`, `checks_images`, `ignores_openspec_changes`, `resolves_relative_to_the_linking_file`, each on a fixture tree in a temp folder. They fail before 1.2 exists.
 - [x] 1.2 `scripts/docs/check-links.sh` per design Global Constraints (link check scope) and Interfaces. Test: `sh scripts/docs/test.sh` all PASS. Beyond the design: a leading `/` resolves from root, `%20` decodes to a space, a `?query` is stripped like an anchor, `//host` targets are skipped, a target in the wrong case or outside root counts as broken, and a missing root or unreadable file exits 2.
-- [x] 1.3 Group gate: `sh scripts/docs/test.sh` passes; `sh scripts/docs/check-links.sh` on the unchanged docs reports nothing, or only links this change removes (list them here). Result (12/9/2026): `sh scripts/docs/test.sh` 11 of 11 PASS; `sh scripts/docs/check-links.sh` checked 65 relative links in 26 files and reported nothing (exit 0).
+- [x] 1.3 Group gate: `sh scripts/docs/test.sh` passes; `sh scripts/docs/check-links.sh` on the unchanged docs reports nothing, or only links this change removes (list them here). Result (12/9/2026): `sh scripts/docs/test.sh` 15 of 15 PASS (after review fixes, 92c6630); `sh scripts/docs/check-links.sh` checked 65 relative links in 26 files and reported nothing (exit 0).
 
 ## 2. Architecture Docs (Tier T1; parallel with group 3)
 
