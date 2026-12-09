@@ -23,6 +23,7 @@
 ## Keeping Docs Current
 - A change that alters what a doc describes (behaviour, a command, a file location, a flow, a decision) updates that doc in the same PR.
 - Update the Known Gaps list in [`docs/architecture/README.md`](docs/architecture/README.md#known-gaps) when a gap is closed or found.
+- When a change is archived, move its roadmap row to Done (linking the archive folder), add its D-numbered decisions to [`docs/decisions/README.md`](docs/decisions/README.md), and run `sh scripts/docs/check-links.sh`.
 - Run `sh scripts/docs/check-links.sh` after moving or renaming a doc; it lists every broken relative link in the living docs.
 
 ## Migration Numbers
@@ -48,4 +49,5 @@ Older plans, including the active `add-self-update` and `switch-over-trial` chan
 
 - User-facing install, update and recovery text (once in the README): [`docs/operations.md`](docs/operations.md).
 - Milestone status (once in roadmap milestone sections): that milestone's row in the [roadmap](docs/roadmap.md) table.
+- Status lines: the roadmap only; the README keeps a pointer to it.
 - The approved design of 12/3/2026, now deleted (git history keeps it): what is still true is in [`docs/architecture/README.md`](docs/architecture/README.md) (purpose and scope) and the roadmap's Direction section.
