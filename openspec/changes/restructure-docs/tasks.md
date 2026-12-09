@@ -33,7 +33,7 @@ Links only to group 3's own files, `openspec/specs/`, `docs/roadmap.md`, `docs/r
 - [x] 4.1 `AGENTS.md`: all of `CLAUDE.md`'s rules; the clean-room rule's sources changed per D5 with its force unchanged; a docs map with where moved content now goes (D10); the docs-upkeep rule (D8); the migration-number rule (D6). `CLAUDE.md`: the single line `@AGENTS.md` (D7). `README.md`: the docs map. Cross-links between the guide, operations, development and architecture docs. Test: every rule in `main`'s `CLAUDE.md` appears in `AGENTS.md`.
 - [x] 4.2 Delete `docs/specs/`. `docs/roadmap.md`: remove its link to the spec. `openspec/config.yaml`: "follow AGENTS.md" (M7), and sources `docs/architecture/` and `openspec/specs/`. `openspec/changes/switch-over-trial/proposal.md`: its spec link becomes the GitHub permalink at `503d8ee`. Test: `git grep -n "docs/specs" -- ':!openspec/changes/archive' ':!openspec/changes/restructure-docs'` finds only that permalink, `scripts/release/test.sh` (a path-filter fixture) and the plain-text mention in `docs/reference/it-ux.md`.
 - [x] 4.3 `DESIGN.md`: top heading "Agent Office Visual Design System" (D9). Test: `pnpm --dir web design:lint` and `pnpm --dir web test` pass.
-- [ ] 4.4 Group gate: `sh scripts/docs/check-links.sh` reports nothing; `openspec validate --all --strict` passes.
+- [x] 4.4 Group gate: `sh scripts/docs/check-links.sh` reports nothing; `openspec validate --all --strict` passes. Result (12/9/2026): link check reported nothing (exit 0); `openspec validate --all --strict` 19 passed, 0 failed; `pnpm --dir web design:lint` 0 errors; `pnpm --dir web test` 272 of 272 passed (after `pnpm --dir web build`, which `build.test.ts` reads).
 
 ## 5. Roadmap, Decisions Index and Reference Touch-Ups (Tier T0)
 
