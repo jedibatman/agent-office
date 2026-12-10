@@ -33,6 +33,10 @@ pub const TURN_REFRESH_MS: i64 = 300_000;
 pub const MAX_LABEL_CHARS: usize = 64;
 /// How many characters of the id label a session with no usable folder.
 const ID_LABEL_CHARS: usize = 8;
+/// An agent host's rule for labelling a session by its folder: the label,
+/// or `None` to use the default.
+pub type LabelRule = Box<dyn Fn(&str) -> Option<String> + Send>;
+
 /// The longest `PATH` a hook may record, in bytes; a longer one is ignored.
 pub const MAX_PATH_ENV_BYTES: usize = 16 * 1024;
 
@@ -189,7 +193,7 @@ impl Store {
             let (id, folder, turn, last_hook_ms, run_open) = row?;
             let id = SessionId(id);
             let status = OwnerStatus {
-                label: session_label(&folder, &id),
+                label: session_label(&folder, &id, self.label_rule.as_ref()),
                 turn: read_turn(stored(&turn)?, last_hook_ms, now_ms),
                 last_hook_ms,
                 run_open,
@@ -250,17 +254,17 @@ fn read_turn(stored: Turn, last_hook_ms: Option<i64>, now_ms: i64) -> Turn {
 }
 
 /// The label the browser shows for a session, made from its folder alone
-/// (no file system access). A folder inside `<repo>/.claude/worktrees/<name>`
-/// is labelled `<repo>`; any other folder by its last component; a folder
-/// with no components by the first 8 characters of the session id. At most
-/// [`MAX_LABEL_CHARS`] characters.
-pub fn session_label(folder: &str, id: &SessionId) -> String {
-    let parts: Vec<&str> = folder.split('/').filter(|p| !p.is_empty()).collect();
-    let worktree_repo = parts
-        .windows(4)
-        .find(|w| w[1] == ".claude" && w[2] == "worktrees")
-        .map(|w| w[0]);
-    match worktree_repo.or(parts.last().copied()) {
+/// (no file system access): the label `rule` gives for the folder, else the
+/// folder's last component, else (a folder with no components) the first 8
+/// characters of the session id. At most [`MAX_LABEL_CHARS`] characters.
+pub fn session_label(folder: &str, id: &SessionId, rule: Option<&LabelRule>) -> String {
+    let label = rule.and_then(|rule| rule(folder)).or_else(|| {
+        folder
+            .split('/')
+            .rfind(|p| !p.is_empty())
+            .map(str::to_owned)
+    });
+    match label {
         Some(label) => label.chars().take(MAX_LABEL_CHARS).collect(),
         None => id_label(id),
     }

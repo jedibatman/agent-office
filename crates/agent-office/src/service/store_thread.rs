@@ -23,11 +23,12 @@ pub struct StoreHandle {
     hooks: std::sync::Arc<hooks::Hooks>,
 }
 
-/// Starts the store thread and waits until it is ready to serve. Its first
-/// actions after opening the database are ending the processes of open
-/// runs left behind by an earlier start, as `host` recognises them
-/// (SIGTERM, then SIGKILL after `orphan_grace`), and then closing those
-/// runs, so nothing is served, and no sweep runs, before that.
+/// Starts the store thread and waits until it is ready to serve. Right
+/// after opening the database it gives the store `host`'s label rule. Its
+/// next actions are ending the processes of open runs left behind by an
+/// earlier start, as `host` recognises them (SIGTERM, then SIGKILL after
+/// `orphan_grace`), and then closing those runs, so nothing is served, and
+/// no sweep runs, before that.
 ///
 /// Returns the handle and the event bus, which callers use off the store
 /// thread (subscribing, the position, `Resync`).
@@ -42,7 +43,8 @@ pub async fn start(
     std::thread::Builder::new()
         .name("store".into())
         .spawn(move || {
-            let store = match Store::open(&db).and_then(|s| {
+            let store = match Store::open(&db).and_then(|mut s| {
+                s.set_label_rule(host.label_rule());
                 let ended = super::runner::end_orphan_runs(&s, orphan_grace, host.as_ref())?;
                 if ended > 0 {
                     tracing::info!(ended, "ended run processes left by an earlier start");

@@ -18,10 +18,13 @@ use crate::db;
 use crate::error::Error;
 use crate::events::{Envelope, Event, EventBus};
 use crate::model::Snapshot;
+use crate::sessions::LabelRule;
 
 pub struct Store {
     pub(crate) conn: Connection,
     bus: EventBus,
+    /// How the agent host labels a session's folder, if it has a rule.
+    pub(crate) label_rule: Option<LabelRule>,
 }
 
 impl Store {
@@ -31,7 +34,14 @@ impl Store {
         Ok(Self {
             conn: db::open(path)?,
             bus: EventBus::new(),
+            label_rule: None,
         })
+    }
+
+    /// Sets the agent host's label rule, used for every session label from
+    /// now on (see [`session_label`](crate::sessions::session_label)).
+    pub fn set_label_rule(&mut self, rule: LabelRule) {
+        self.label_rule = Some(rule);
     }
 
     /// A receiver for every event committed from now on. Subscribe before

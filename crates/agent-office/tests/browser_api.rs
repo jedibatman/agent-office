@@ -1510,6 +1510,22 @@ fn api_pages_includes_owner_sessions() {
 }
 
 #[test]
+fn worktree_label_reaches_the_browser() {
+    const CONFIG: &str = "/u/alpha-config-dir";
+    let folder = "/u/repos/alpha/.claude/worktrees/objective-kare-432a8f";
+    let svc = Service::start();
+    let port = port(&svc);
+    publish_from(&svc, "w-page", "session-w", folder, CONFIG);
+    hook(&svc, "session-w", "stop_idle", folder, CONFIG);
+    let token = pair(&svc);
+
+    let reply = get(port, &token, "/api/pages");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    assert_eq!(body["sessions"]["session-w"]["label"], "alpha", "{body}");
+}
+
+#[test]
 fn api_page_includes_owner() {
     const FOLDER: &str = "/u/repos/alpha";
     const CONFIG: &str = "/u/alpha-config-dir";

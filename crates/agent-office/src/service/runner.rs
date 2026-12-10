@@ -1345,6 +1345,10 @@ mod tests {
         fn delivery_text(&self, _: &[ao_core::Claimed]) -> (String, Vec<AnswerId>) {
             (String::new(), Vec::new())
         }
+
+        fn label_rule(&self) -> ao_core::sessions::LabelRule {
+            Box::new(|_| None)
+        }
     }
 
     /// The runner holds back on the host's verdicts, not on files of its

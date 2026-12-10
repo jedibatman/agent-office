@@ -12,7 +12,7 @@ use std::time::SystemTime;
 
 use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
-use ao_core::sessions::Signal;
+use ao_core::sessions::{LabelRule, Signal};
 use ao_core::{Claimed, Error};
 
 use super::{AgentHost, Liveness};
@@ -74,5 +74,86 @@ impl AgentHost for ClaudeCode {
     /// answer is left out.
     fn delivery_text(&self, claimed: &[Claimed]) -> (String, Vec<AnswerId>) {
         delivery::delivery_text(claimed, false, None)
+    }
+
+    fn label_rule(&self) -> LabelRule {
+        Box::new(worktree_label)
+    }
+}
+
+/// A folder inside a worktree Claude Code made, `<repo>/.claude/worktrees/<name>`
+/// or below it, is labelled `<repo>`; any other gets no label from here.
+fn worktree_label(folder: &str) -> Option<String> {
+    let parts: Vec<&str> = folder.split('/').filter(|p| !p.is_empty()).collect();
+    parts
+        .windows(4)
+        .find(|w| w[1] == ".claude" && w[2] == "worktrees")
+        .map(|w| w[0].to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use ao_core::Store;
+    use ao_core::model::SessionId;
+    use ao_core::sessions::{Signal, session_label};
+
+    use super::ClaudeCode;
+    use crate::host::AgentHost;
+
+    #[test]
+    fn session_label_from_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(&dir.path().join("agent-office.sqlite")).unwrap();
+        store.set_label_rule(ClaudeCode.label_rule());
+        let rule = ClaudeCode.label_rule();
+        let cases = [
+            ("session-plain", "/u/repos/agent-office", "agent-office"),
+            (
+                "session-worktree",
+                "/u/repos/agent-office/.claude/worktrees/objective-kare-432a8f",
+                "agent-office",
+            ),
+            (
+                "session-sibling",
+                "/u/repos/agent-office-add-unattended-reopen",
+                "agent-office-add-unattended-reopen",
+            ),
+            ("rootless-session", "/", "rootless"),
+        ];
+        for (session, folder, _) in cases {
+            store
+                .record_signal(
+                    &SessionId(session.into()),
+                    Path::new(folder),
+                    Path::new("/work/config"),
+                    Signal::Start,
+                    false,
+                    None,
+                    1,
+                )
+                .unwrap();
+        }
+        let ids: Vec<SessionId> = cases.iter().map(|c| SessionId(c.0.into())).collect();
+        let statuses = store.owner_statuses(&ids, 1).unwrap();
+        assert_eq!(statuses.len(), cases.len());
+        for (session, folder, label) in cases {
+            let id = SessionId(session.into());
+            assert_eq!(statuses[&id].label, label, "{folder}");
+            assert_eq!(session_label(folder, &id, Some(&rule)), label, "{folder}");
+        }
+
+        // A subfolder of a worktree still maps to the repo; `.claude/worktrees`
+        // with no name after it, or at the root, does not.
+        let id = SessionId("abcdefgh-1".into());
+        for (folder, label) in [
+            ("/u/repo/.claude/worktrees/wt/crates/core", "repo"),
+            ("/u/repo/.claude/worktrees", "worktrees"),
+            ("/.claude/worktrees/wt", "wt"),
+            ("//u//repo//", "repo"),
+        ] {
+            assert_eq!(session_label(folder, &id, Some(&rule)), label, "{folder}");
+        }
     }
 }

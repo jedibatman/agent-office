@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ao_core::model::{AnswerKind, AnswerStatus, OwnerStatus, PageId, PageType, SessionId};
-use ao_core::sessions::{STALE_TURN_MS, SessionStatus, Signal, Turn, session_label};
+use ao_core::sessions::{LabelRule, STALE_TURN_MS, SessionStatus, Signal, Turn, session_label};
 use ao_core::{Error, PublishInput, Store, SubmitInput};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
@@ -474,46 +474,56 @@ fn session_status_reports_open_run() {
 // ---------------------------------------------------------------------------
 // Labels and owner status
 
+/// A rule that labels `/u/one` as `x` and `/u/long` with 100 characters,
+/// and gives nothing for any other folder.
+fn test_rule() -> LabelRule {
+    Box::new(|folder| match folder {
+        "/u/one" => Some("x".into()),
+        "/u/long" => Some("é".repeat(100)),
+        _ => None,
+    })
+}
+
 #[test]
-fn session_label_from_folder() {
-    let home = Home::new();
+fn session_label_uses_rule_then_last_component() {
+    let id = SessionId("abcdefgh-1".into());
+    // With no rule, any folder is labelled by its last component.
+    for (folder, label) in [
+        ("/u/repo/.claude/worktrees/wt", "wt"),
+        ("/u/repos/agent-office", "agent-office"),
+        ("//u//repo//", "repo"),
+    ] {
+        assert_eq!(session_label(folder, &id, None), label, "{folder}");
+    }
+
+    // With a rule, its label wins; where it gives none, the last component.
+    let rule = test_rule();
+    assert_eq!(session_label("/u/one", &id, Some(&rule)), "x");
+    assert_eq!(session_label("/u/two", &id, Some(&rule)), "two");
+    assert_eq!(session_label("/", &id, Some(&rule)), "abcdefgh");
+    // A label from the rule is cut like any other.
+    assert_eq!(session_label("/u/long", &id, Some(&rule)), "é".repeat(64));
+
+    // The store labels sessions with the rule it was given.
+    let mut home = Home::new();
+    home.store.set_label_rule(test_rule());
     let cases = [
-        ("session-plain", "/u/repos/agent-office", "agent-office"),
-        (
-            "session-worktree",
-            "/u/repos/agent-office/.claude/worktrees/objective-kare-432a8f",
-            "agent-office",
-        ),
-        (
-            "session-sibling",
-            "/u/repos/agent-office-add-unattended-reopen",
-            "agent-office-add-unattended-reopen",
-        ),
-        ("rootless-session", "/", "rootless"),
+        ("session-one", "/u/one", "x".to_owned()),
+        ("session-two", "/u/two", "two".to_owned()),
+        ("session-long", "/u/long", "é".repeat(64)),
     ];
-    for (session, folder, _) in cases {
+    for (session, folder, _) in &cases {
         home.hook_in(session, folder, Signal::Start, false, NOW)
             .unwrap();
     }
     let ids: Vec<SessionId> = cases.iter().map(|c| SessionId(c.0.into())).collect();
     let statuses = home.store.owner_statuses(&ids, NOW).unwrap();
-    assert_eq!(statuses.len(), cases.len());
-    for (session, folder, label) in cases {
-        let id = SessionId(session.into());
-        assert_eq!(statuses[&id].label, label, "{folder}");
-        assert_eq!(session_label(folder, &id), label, "{folder}");
-    }
-
-    // A subfolder of a worktree still maps to the repo; `.claude/worktrees`
-    // with no name after it, or at the root, does not.
-    let id = SessionId("abcdefgh-1".into());
-    for (folder, label) in [
-        ("/u/repo/.claude/worktrees/wt/crates/core", "repo"),
-        ("/u/repo/.claude/worktrees", "worktrees"),
-        ("/.claude/worktrees/wt", "wt"),
-        ("//u//repo//", "repo"),
-    ] {
-        assert_eq!(session_label(folder, &id), label, "{folder}");
+    for (session, folder, label) in &cases {
+        assert_eq!(
+            &statuses[&SessionId((*session).into())].label,
+            label,
+            "{folder}"
+        );
     }
 }
 
@@ -534,14 +544,14 @@ fn session_label_falls_back_and_is_cut() {
             run_open: false,
         }
     );
-    assert_eq!(session_label("", &unknown), "unknown-");
+    assert_eq!(session_label("", &unknown, None), "unknown-");
 
     // Multi-byte characters, so a byte cut would split one.
     let long = "é".repeat(100);
     let folder = format!("/u/{long}");
     let cut = "é".repeat(64);
     let id = SessionId("session-long".into());
-    assert_eq!(session_label(&folder, &id), cut);
+    assert_eq!(session_label(&folder, &id, None), cut);
     home.hook_in("session-long", &folder, Signal::Start, false, NOW)
         .unwrap();
     let statuses = home

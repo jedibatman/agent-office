@@ -16,7 +16,7 @@ use std::time::SystemTime;
 
 use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
-use ao_core::sessions::Signal;
+use ao_core::sessions::{LabelRule, Signal};
 use ao_core::{Claimed, Error};
 
 use crate::cli::CliError;
@@ -56,6 +56,8 @@ pub trait AgentHost: Send + Sync + 'static {
     fn is_resume_command(&self, command_line: &str, session: &SessionId) -> bool;
     /// Delivery text for a run's input, and the answers it shows.
     fn delivery_text(&self, claimed: &[Claimed]) -> (String, Vec<AnswerId>);
+    /// How to label a session by its folder, for the store.
+    fn label_rule(&self) -> LabelRule;
 }
 
 /// The signal, and whether it keeps the turn, for the hook route's `event`
