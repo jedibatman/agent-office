@@ -640,6 +640,22 @@ fn missing_transcript_means_no_run() {
 }
 
 #[test]
+fn run_waits_while_session_records_are_missing() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    fs::remove_dir(rig.config.join("sessions")).unwrap();
+    rig.answer("c1");
+    rig.wait_held_back("no_session_records", START);
+    assert!(rig.runs().is_empty());
+    assert!(rig.started().is_empty());
+    fs::create_dir(rig.config.join("sessions")).unwrap();
+    // An answer names the session, so the runner looks again at once
+    // rather than after its 30 s recheck.
+    rig.answer("c2");
+    rig.wait_started(1, Duration::from_secs(10));
+}
+
+#[test]
 fn startup_ends_orphan_run_process() {
     let mut rig = Rig::new(&[("AGENT_OFFICE_RUN_CAP_MS", "60000")]);
     rig.mode("sleep 60");

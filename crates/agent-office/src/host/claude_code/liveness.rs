@@ -9,10 +9,9 @@
 //! a file of an unknown shape named by a live pid or by the session all
 //! count as live. A file naming another session is passed over.
 //!
-//! One case fails open: a missing `sessions` folder reads "not live", so
-//! the runner's transcript quiet check is then the only guard. Whether
-//! Claude Code removes the folder when no session is open is still to be
-//! checked on real hardware.
+//! A missing `sessions` folder means the records folder is wrong or has
+//! moved, not that nothing is open (Claude Code keeps the folder once it
+//! has made it), so it holds the run back rather than reading as closed.
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
@@ -42,23 +41,23 @@ const REREAD_AFTER: Duration = Duration::from_millis(50);
 /// Only two start times that both parse and differ by any other amount
 /// mean the pid now belongs to another process.
 ///
-/// A missing `sessions` folder means not live (this fails open; the
-/// transcript check is then the only guard); any other error reading the
-/// folder or one of its files, or a file over 64 KiB, means live. A file
-/// that isn't a JSON object is read once more after 50 ms; if it still
-/// isn't, or it is an object without a string `sessionId` (an unknown
-/// shape), it counts as live when its name is a pid that exists or the
-/// session's id, and is skipped otherwise. JSON naming another session is
-/// skipped.
+/// A missing `sessions` folder means not closed (see
+/// [`Liveness::NoRecords`]); any other error reading the folder or one of
+/// its files, or a file over 64 KiB, means live. A file that isn't a JSON
+/// object is read once more after 50 ms; if it still isn't, or it is an
+/// object without a string `sessionId` (an unknown shape), it counts as
+/// live when its name is a pid that exists or the session's id, and is
+/// skipped otherwise. JSON naming another session is skipped.
 ///
 /// Blocking: it reads files, may sleep 50 ms and runs `ps`.
 pub fn session_is_live(records_dir: &Path, session: &SessionId) -> bool {
     session_liveness(records_dir, session) != Liveness::Closed
 }
 
-/// [`session_is_live`] with its reason: [`Liveness::Open`] when a file
-/// names the session and its process can't be shown gone, or the folder or
-/// a file couldn't be read; [`Liveness::OpenUnknownRecord`] when only a
+/// [`session_is_live`] with its reason: [`Liveness::NoRecords`] when the
+/// `sessions` folder doesn't exist; [`Liveness::Open`] when a file names
+/// the session and its process can't be shown gone, or the folder or a
+/// file couldn't be read; [`Liveness::OpenUnknownRecord`] when only a
 /// file of an unknown shape holds it (one named by the session or by a
 /// live pid), until the file is removed or the pid ends. A file of an
 /// unknown shape doesn't end the search: any other file that settles it as
@@ -67,7 +66,7 @@ pub fn session_is_live(records_dir: &Path, session: &SessionId) -> bool {
 pub fn session_liveness(records_dir: &Path, session: &SessionId) -> Liveness {
     let entries = match fs::read_dir(records_dir.join("sessions")) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Liveness::Closed,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Liveness::NoRecords,
         Err(_) => return Liveness::Open,
     };
     let mut verdict = Liveness::Closed;
@@ -80,7 +79,8 @@ pub fn session_liveness(records_dir: &Path, session: &SessionId) -> Liveness {
             continue;
         }
         match file_says_live(&path, session) {
-            Liveness::Open => return Liveness::Open,
+            // One file never says NoRecords; either way it isn't closed.
+            Liveness::Open | Liveness::NoRecords => return Liveness::Open,
             Liveness::OpenUnknownRecord => verdict = Liveness::OpenUnknownRecord,
             Liveness::Closed => {}
         }

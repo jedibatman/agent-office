@@ -5,8 +5,8 @@
 //! and at a recheck time while a candidate is held back). For each it
 //! checks, in order: the newest answer has settled, the session's gap since
 //! its last start, a free run slot, the folder, the host's resume program,
-//! no live process, and a quiet transcript; then the store opens the run and
-//! claims its answers in one transaction.
+//! the host's session records show no live process, and a quiet transcript;
+//! then the store opens the run and claims its answers in one transaction.
 //!
 //! Each run then has its own task: it writes the note and the answers to
 //! the resume program's stdin, renews the claims while the process runs,
@@ -173,6 +173,9 @@ pub enum HoldBack {
     /// Only a session file of an unknown shape says it is live (see
     /// [`Liveness::OpenUnknownRecord`]).
     LiveUnknownFile,
+    /// The host's session records aren't there, so liveness can't be told
+    /// (see [`Liveness::NoRecords`]).
+    NoSessionRecords,
     /// It has no transcript.
     NoTranscript,
     /// Its transcript changed within the quiet time.
@@ -195,6 +198,7 @@ impl HoldBack {
             HoldBack::NoProgram => "no_program",
             HoldBack::Live => "live",
             HoldBack::LiveUnknownFile => "live_unknown_file",
+            HoldBack::NoSessionRecords => "no_session_records",
             HoldBack::NoTranscript => "no_transcript",
             HoldBack::Quiet => "quiet",
             HoldBack::StoreError => "store_error",
@@ -208,6 +212,7 @@ impl HoldBack {
         match self {
             HoldBack::Live
             | HoldBack::LiveUnknownFile
+            | HoldBack::NoSessionRecords
             | HoldBack::NoTranscript
             | HoldBack::NoProgram
             | HoldBack::NoFolder => BLOCKED_RECHECK,
@@ -229,11 +234,11 @@ pub fn next_recheck(holds: &[HoldBack]) -> Option<Duration> {
 }
 
 /// For a session last held back at `since` by a guard that waits on the
-/// outside world (live, no transcript, no program, no folder): how much
-/// longer its guards are left alone, or `None` to check them now. They are
-/// checked again once [`BLOCKED_RECHECK`] has passed, or at once when an
-/// event names the session (`named`), so other sessions' events don't make
-/// it read files and run `ps` each time.
+/// outside world (live, no session records, no transcript, no program, no
+/// folder): how much longer its guards are left alone, or `None` to check
+/// them now. They are checked again once [`BLOCKED_RECHECK`] has passed, or
+/// at once when an event names the session (`named`), so other sessions'
+/// events don't make it read files and run `ps` each time.
 pub fn blocked_wait(since: Option<Instant>, now: Instant, named: bool) -> Option<Duration> {
     if named {
         return None;
@@ -1079,8 +1084,8 @@ fn log_hold(
 }
 
 /// The guards that look outside the store, in order: the folder, the
-/// host's resume program, no live process, a quiet transcript. Returns the
-/// program. Blocking.
+/// host's resume program, session records that show no live process, a
+/// quiet transcript. Returns the program. Blocking.
 fn outside_guards(
     host: &dyn AgentHost,
     candidate: &RunCandidate,
@@ -1100,6 +1105,7 @@ fn outside_guards(
         Liveness::Closed => {}
         Liveness::Open => return Err(HoldBack::Live),
         Liveness::OpenUnknownRecord => return Err(HoldBack::LiveUnknownFile),
+        Liveness::NoRecords => return Err(HoldBack::NoSessionRecords),
     }
     let age = host
         .quiet_age_ms(
@@ -1359,7 +1365,7 @@ mod tests {
 
     /// The runner holds back on the host's verdicts, not on files of its
     /// own: the records folder here is empty, which the real binding
-    /// would read as closed with no transcript.
+    /// would read as having no session records.
     #[tokio::test]
     async fn runner_obeys_host_verdicts() {
         let dir = tempfile::tempdir().unwrap();
@@ -1396,6 +1402,12 @@ mod tests {
         for (program, liveness, age, want) in [
             (None, Liveness::Closed, Some(60_000), HoldBack::NoProgram),
             (found.clone(), Liveness::Open, Some(60_000), HoldBack::Live),
+            (
+                found.clone(),
+                Liveness::NoRecords,
+                Some(60_000),
+                HoldBack::NoSessionRecords,
+            ),
             (
                 found.clone(),
                 Liveness::OpenUnknownRecord,

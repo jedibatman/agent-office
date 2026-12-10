@@ -77,9 +77,19 @@ impl Drop for RestoreMode {
 }
 
 #[test]
-fn missing_sessions_folder_is_not_live() {
+fn missing_sessions_folder_holds_the_run_back() {
     let config = tempfile::tempdir().unwrap();
-    assert!(!session_is_live(config.path(), &session()));
+    // No records: not closed, so no run starts.
+    assert_eq!(
+        session_liveness(config.path(), &session()),
+        Liveness::NoRecords
+    );
+    // An empty folder names no open session.
+    fs::create_dir(config.path().join("sessions")).unwrap();
+    assert_eq!(
+        session_liveness(config.path(), &session()),
+        Liveness::Closed
+    );
 }
 
 #[test]
@@ -307,6 +317,7 @@ fn session_file_without_session_id_named_by_the_session_counts_as_live() {
 #[test]
 fn liveness_says_when_an_unknown_file_holds_the_session() {
     let config = tempfile::tempdir().unwrap();
+    fs::create_dir(config.path().join("sessions")).unwrap();
     assert_eq!(
         session_liveness(config.path(), &session()),
         Liveness::Closed

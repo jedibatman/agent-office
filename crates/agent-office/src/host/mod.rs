@@ -30,6 +30,9 @@ pub enum Liveness {
     Open,
     /// Only a session record of an unknown shape says it is open.
     OpenUnknownRecord,
+    /// The host's session records aren't there, so the check can't tell;
+    /// the session doesn't count as closed.
+    NoRecords,
 }
 
 /// The service-side work an agent host binding does.
