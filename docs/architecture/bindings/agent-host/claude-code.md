@@ -7,7 +7,7 @@ This page shows how Claude Code, today's only agent host, meets [the agent-host 
 - **Explicit:** a trait or module it could replace.
 - **Test seam:** a trait that exists for tests and uses Claude Code's own verbs.
 - **Tangled:** Claude Code terms or assumptions in core code or the wire format.
-- **None:** fixed in one place, with no seam.
+- **None:** fixed in code, with no seam.
 
 ## Today's Terms
 

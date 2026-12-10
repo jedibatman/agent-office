@@ -145,7 +145,6 @@ Then `open_run` checks the limits again and claims up to 8 answers in the same t
 
 **Stop.** The page's Stop button calls `POST /api/pages/{id}/stop`, which stops the open run of the page's owner session. In one transaction it records the Stop time on the session's pages and the run, and sets aside the run's claimed answers and the held or claimed answers on its pages made up to now; the runner then ends the process group (`stop_session` in [runs.rs](../../crates/ao-core/src/runs.rs), `stop_run` in [runner.rs](../../crates/agent-office/src/service/runner.rs)). Requirements: [unattended-reopen spec](../../openspec/specs/unattended-reopen/spec.md).
 
-
 ## Live State Patch
 
 `agent-office state <id> --patch <file|-> [--if-revision N]` sends a JSON merge patch to `PATCH /pages/{id}/state` ([cli/state.rs](../../crates/agent-office/src/cli/state.rs)). `Store::patch_state` applies it, refuses with `revision_mismatch` if `--if-revision` isn't current, refuses any result that breaks the type's state shape (writing nothing), bumps the revision and queues `page_changed` ([pages.rs](../../crates/ao-core/src/pages.rs)). Browsers re-read the page. A new version of a question page or report clears `status`, `result` and `closed`; publishing a `checks` or `work` page never touches its state.

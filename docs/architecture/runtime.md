@@ -1,6 +1,6 @@
 # Runtime
 
-This page covers how the Office Service runs in today's build: the Supervisor that keeps it alive, its Private Home and Single-Instance Lock, the Agent Channel and Owner Channel it listens on, its startup order, the Change Feed that carries live updates, and the timers behind the Answer Ledger and the Reopen Policy. The roles and rules are in [concepts](concepts.md), and what a platform must provide is in its [component contract](bindings/platform/README.md). The rest of the page is as built, on today's bindings.
+This page covers how the Office Service runs on today's bindings: its Supervisor, Private Home, channels, startup order, Change Feed and timers. The roles and rules are in [concepts](concepts.md), and what a platform must provide is in its [component contract](bindings/platform/README.md).
 
 ## Processes
 

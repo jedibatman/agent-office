@@ -1,6 +1,6 @@
 # Agent Office Architecture
 
-Agent Office is a small office between coding agents and the one person they work for. An agent puts a question in front of its owner as a page in the browser, and the owner's answer goes back to the agent session that asked, once, tied to the version the owner saw. Answers are held until the session takes them, and delivery is at least once and fenced by claim tokens, so an answer is never lost and never taken by two claimers. Today it runs with [Claude Code as the agent host](bindings/agent-host/claude-code.md) on [macOS as the platform](bindings/platform/macos.md).
+Agent Office is a small office between coding agents and the one person they work for. An agent puts a question in front of its owner as a page in the browser, and the owner's answer goes back to the agent session that asked, tied to the version the owner saw. Answers are held until the session takes them, and delivery is at least once and fenced by claim tokens, so an answer is never lost and never taken by two claimers. Today it runs with [Claude Code as the agent host](bindings/agent-host/claude-code.md) on [macOS as the platform](bindings/platform/macos.md).
 
 ## Pages in This Folder
 
@@ -17,6 +17,46 @@ Read the pages in table order. The concepts page names the roles, the contracts 
 | [storage.md](storage.md) | SQLite settings, the store thread, tables, migrations, schema version, retention |
 | [flows.md](flows.md) | Publish to delivery, the answer lifecycle, unattended reopen, state, delete, install, release |
 | [security.md](security.md) | Threat model, socket and browser auth, CSP, report sanitising, logs |
+
+## Roles in Context
+
+This shows the roles from the [concepts page](concepts.md#roles) and how they reach each other: the owner works through the Owner UI, agents work through the Agent Client, and everything meets in the Office Service.
+
+```mermaid
+flowchart LR
+  owner["Owner"]
+  ui["Owner UI"]
+  client["Agent Client"]
+  platform["Platform"]
+  subgraph HOST["Agent Host"]
+    subgraph SESSION["Agent Session"]
+      agent["Agent"]
+      integration["Host Integration"]
+    end
+  end
+  subgraph OFFICE["Office Service"]
+    pagestore["Page Store"]
+    ledger["Answer Ledger"]
+    registry["Session Registry"]
+    feed["Change Feed"]
+    attention["Attention Policy"]
+    reopen["Reopen Policy"]
+    access["Owner Access"]
+  end
+  owner -->|"reads and answers"| ui
+  ui -->|"Owner Channel"| OFFICE
+  agent -->|"runs"| client
+  integration -->|"runs"| client
+  client -->|"Agent Channel"| OFFICE
+  pagestore --> feed
+  ledger --> feed
+  registry --> feed
+  feed --> attention
+  feed --> reopen
+  OFFICE -->|"Liveness Check and Headless Resume"| HOST
+  OFFICE -->|"notify, ask consent, open the browser"| platform
+  platform -->|"Owner Notification and Consent Prompt"| owner
+```
 
 ## Purpose and Scope
 
@@ -111,49 +151,9 @@ Outside the crates:
 - **Notifier** ([macos/notifier/](../../macos/notifier/)): a small Swift app, bundle id `local.agent-office.notify`, that posts a notification and, when clicked, runs `agent-office open <page-id>` ([main.swift](../../macos/notifier/main.swift)).
 - **Release tooling** ([release.yml](../../.github/workflows/release.yml), [scripts/release/](../../scripts/release/)): builds, signs, smoke-tests and publishes a GitHub release on each code merge to `main` and on each `vX.Y.Z` tag.
 
-## Roles in Context
-
-This shows the roles from the [concepts page](concepts.md#roles) and how they reach each other: the owner works through the Owner UI, agents work through the Agent Client, and everything meets in the Office Service.
-
-```mermaid
-flowchart LR
-  owner["Owner"]
-  ui["Owner UI"]
-  client["Agent Client"]
-  platform["Platform"]
-  subgraph HOST["Agent Host"]
-    subgraph SESSION["Agent Session"]
-      agent["Agent"]
-      integration["Host Integration"]
-    end
-  end
-  subgraph OFFICE["Office Service"]
-    pagestore["Page Store"]
-    ledger["Answer Ledger"]
-    registry["Session Registry"]
-    feed["Change Feed"]
-    attention["Attention Policy"]
-    reopen["Reopen Policy"]
-    access["Owner Access"]
-  end
-  owner -->|"reads and answers"| ui
-  ui -->|"Owner Channel"| OFFICE
-  agent -->|"runs"| client
-  integration -->|"runs"| client
-  client -->|"Agent Channel"| OFFICE
-  pagestore --> feed
-  ledger --> feed
-  registry --> feed
-  feed --> attention
-  feed --> reopen
-  OFFICE -->|"Liveness Check and Headless Resume"| HOST
-  OFFICE -->|"notify, ask consent, open the browser"| platform
-  platform -->|"Owner Notification and Consent Prompt"| owner
-```
-
 ## Runtime Topology
 
-This is the as-built view of the roles above, on today's bindings, showing the processes and how they talk: agents and hooks reach the service through the CLI on the socket, browsers reach it on loopback TCP, and committed changes flow out as events.
+This is the as-built view of the roles in [Roles in Context](#roles-in-context), on today's bindings, showing the processes and how they talk: agents and hooks reach the service through the CLI on the socket, browsers reach it on loopback TCP, and committed changes flow out as events.
 
 ```mermaid
 flowchart LR
@@ -221,7 +221,7 @@ These are what the code does, not decisions the owner recorded. Each has a conse
 - **Events say "read again", not "here is the change".** Events carry ids, numbers and statuses, never page content, so the UI re-reads a view when a newer relevant event arrives, and re-reads everything when the stream reopens or a `resync` arrives ([live.ts](../../web/src/live.ts)). Consequence: there is no event replay to get wrong, at the cost of one read per relevant change.
 - **One fixed port.** The installed service always listens on `127.0.0.1:4790`; the plist sets no `AGENT_OFFICE_PORT` ([launchd.rs](../../crates/agent-office/src/launchd.rs), [service/mod.rs](../../crates/agent-office/src/service/mod.rs)). Consequence: if something else holds 4790 the service can't start, and launchd retries it every 10 s.
 - **The page-type list lives in several places, at least these:** `PageType` in [model.rs](../../crates/ao-core/src/model.rs), the `CHECK` on `pages.type` in the migrations, [shapes.rs](../../crates/ao-core/src/shapes.rs), the Waiting on You query in [answers.rs](../../crates/ao-core/src/answers.rs), [types.ts](../../web/src/types.ts), [pages/defaults.ts](../../web/src/pages/defaults.ts), [icons/map.ts](../../web/src/icons/map.ts), [answer/payloads.ts](../../web/src/answer/payloads.ts), [answer/submitted.ts](../../web/src/answer/submitted.ts), [answer/staged.ts](../../web/src/answer/staged.ts), [answer/carry.ts](../../web/src/answer/carry.ts), [preview/PagePreview.vue](../../web/src/preview/PagePreview.vue) and [SKILL.md](../../plugin/skills/agent-office/SKILL.md), and in the docs [README.md](../../README.md), [guide.md](../guide.md), [concepts.md](concepts.md) and this overview. Consequence: a new type touches all of them, and the `CHECK` needs a table rebuild, as migration 6 did.
-- **Reliance on Claude Code's own files.** The runner reads the undocumented `<config dir>/sessions/*.json` files and the transcript's change time to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/service/liveness.rs)). Consequence: a file it can't read counts as live, so a format change stops runs rather than forking a live session; a missing `sessions` folder reads as closed, leaving the 20 s transcript check as the only guard, which is a defect (see [Known Gaps](#known-gaps)).
+- **Reliance on Claude Code's own files.** The runner reads the undocumented `<config dir>/sessions/*.json` files and the transcript's change time to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/service/liveness.rs)). Consequence: a file it can't read counts as live, so a format change stops runs rather than forking a live session; a missing `sessions` folder is the exception ([Known Gaps](#known-gaps)).
 - **Hooks run the first `agent-office` on `PATH`** ([hooks.json](../../plugin/hooks/hooks.json)). Consequence: an older binary earlier on `PATH` runs the hooks instead of the installed one.
 - **The code isn't split along the roles.** On purpose: the use is narrow, with one agent host and one platform, so the code has no layer per role in [concepts.md](concepts.md). The [binding pages](bindings/) report, per capability, whether a real boundary exists in code; only Owner Notification has an explicit seam today (the `Notifier` trait in [notify.rs](../../crates/agent-office/src/service/notify.rs)). Consequence: a second agent host or platform would first have to cut those seams; making the agent-host seam explicit would be a separate change.
 - **Install restarts the service.** `service install` boots out the loaded service and bootstraps it again (`install` in [launchd.rs](../../crates/agent-office/src/launchd.rs)). Consequence: open unattended runs are ended and recorded as `service-restarted`, background waits reconnect within 30 s, and browsers re-read on the new `boot`.

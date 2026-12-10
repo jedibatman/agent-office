@@ -1,6 +1,6 @@
 # Concepts
 
-Agent Office is a small office between coding agents and the one person they work for. An agent puts a question in front of its owner as a page; the owner answers in a browser; the answer is held until the agent's session takes it, and it reaches that session once, tied to the version the owner saw. This page tells that story in neutral terms: the roles, the contracts between them, the rules every binding must keep, and the main flows. It names no tool, operating system or language. How today's tools fill each role is in [the binding pages](bindings/), and how the code does it is in the as-built pages ([runtime](runtime.md), [storage](storage.md), [flows](flows.md), [security](security.md)).
+Agent Office is a small office between coding agents and the one person they work for. An agent puts a question in front of its owner as a page; the owner answers in a browser; the answer is held until the agent's session takes it, and it reaches that session at least once, tied to the version the owner saw. This page tells that story in neutral terms: the roles, the contracts between them, the rules every binding must keep, and the main flows. It names no tool, operating system or language. How today's tools fill each role is in [the binding pages](bindings/), and how the code does it is in the as-built pages ([runtime](runtime.md), [storage](storage.md), [flows](flows.md), [security](security.md)).
 
 ## Roles
 
@@ -105,7 +105,7 @@ The Owner UI talks to the Office Service only on the Owner Channel.
 
 ### Office Service to Platform
 
-The Office Service needs the Platform to keep it running, give it a private home, carry both channels, hold its single-instance lock, notify the owner, ask the owner for consent outside the browser, open the browser, start and end processes, and install and package it. Each need is spelled out in the [platform component contract](bindings/platform/README.md).
+The Office Service needs the Platform to give it a private home, carry both channels, hold its single-instance lock, open the browser, pass a child process its arguments with no shell between, and lay out the install. Where the Platform offers them, the service also uses it to keep it running, notify the owner, ask the owner for consent outside the browser, start and end process groups, and package releases. Each capability is spelled out in the [platform component contract](bindings/platform/README.md).
 
 ## Rules That Hold Everywhere
 

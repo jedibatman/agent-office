@@ -18,7 +18,8 @@
 - Architecture docs are concepts first, bindings second:
   - A change to a role, a contract between roles, or a rule that holds everywhere updates [`docs/architecture/concepts.md`](docs/architecture/concepts.md).
   - A change to what an agent host or a platform must provide updates that component contract ([`bindings/agent-host/README.md`](docs/architecture/bindings/agent-host/README.md) or [`bindings/platform/README.md`](docs/architecture/bindings/platform/README.md)), and a new binding is added to its Bindings list.
-  - A change to how Claude Code or macOS meets a capability updates that binding page ([`claude-code.md`](docs/architecture/bindings/agent-host/claude-code.md) or [`macos.md`](docs/architecture/bindings/platform/macos.md)), including its boundary status.
+  - A change to how a binding meets a capability (today Claude Code or macOS) updates that binding page ([`claude-code.md`](docs/architecture/bindings/agent-host/claude-code.md) or [`macos.md`](docs/architecture/bindings/platform/macos.md)), including its boundary status.
+  - The context diagram appears in both [`concepts.md`](docs/architecture/concepts.md) and the [overview](docs/architecture/README.md); a change to one updates both.
 - Update the Known Gaps list in [`docs/architecture/README.md`](docs/architecture/README.md#known-gaps) when a gap is closed or found.
 - When a change is archived, move its roadmap row to Done (linking the archive folder) and update the roadmap summary, add its D-numbered decisions to [`docs/decisions/README.md`](docs/decisions/README.md), and run `sh scripts/docs/check-links.sh`.
 - Run `sh scripts/docs/check-links.sh` after moving or renaming a doc; it lists every broken relative link in the living docs.

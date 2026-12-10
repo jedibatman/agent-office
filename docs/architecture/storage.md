@@ -1,6 +1,6 @@
 # Storage
 
-This page covers how today's build stores the Page Store, the Answer Ledger, the Session Registry, Owner Access and the unattended setting, and the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. Almost all of it is portable: the store engine is a portable choice, not a binding, and it would stay the same under another agent host or platform. The exception is two columns of the session table, which come from [today's agent host](bindings/agent-host/claude-code.md). The rest of the page is as built.
+This page covers how today's build stores the Page Store, the Answer Ledger, the Session Registry, Owner Access and the unattended setting, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included, except two session-table columns that come from [today's agent host](bindings/agent-host/claude-code.md).
 
 ## Engine and Settings
 

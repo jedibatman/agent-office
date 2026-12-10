@@ -9,7 +9,8 @@ context: |
   macOS only. Personal use on one Mac; not a multi-user or networked product.
   No absolute local paths in commits, docs or code comments. Commits and tags are never signed.
   Docs upkeep: a role, contract or rule change updates docs/architecture/concepts.md; a must-provide change updates
-  docs/architecture/bindings/<component>/README.md; a change in how Claude Code or macOS meets a capability updates its binding page.
+  docs/architecture/bindings/<component>/README.md, and a new binding is added to that component contract's Bindings list;
+  a change in how a binding meets a capability (today Claude Code or macOS) updates its binding page.
 
 rules:
   tasks:
