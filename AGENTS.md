@@ -15,6 +15,10 @@
 
 ## Keeping Docs Current
 - A change that alters what a doc describes (behaviour, a command, a file location, a flow, a decision) updates that doc in the same PR.
+- Architecture docs are concepts first, bindings second:
+  - A change to a role, a contract between roles, or a rule that holds everywhere updates [`docs/architecture/concepts.md`](docs/architecture/concepts.md).
+  - A change to what an agent host or a platform must provide updates that component contract ([`bindings/agent-host/README.md`](docs/architecture/bindings/agent-host/README.md) or [`bindings/platform/README.md`](docs/architecture/bindings/platform/README.md)), and a new binding is added to its Bindings list.
+  - A change to how Claude Code or macOS meets a capability updates that binding page ([`claude-code.md`](docs/architecture/bindings/agent-host/claude-code.md) or [`macos.md`](docs/architecture/bindings/platform/macos.md)), including its boundary status.
 - Update the Known Gaps list in [`docs/architecture/README.md`](docs/architecture/README.md#known-gaps) when a gap is closed or found.
 - When a change is archived, move its roadmap row to Done (linking the archive folder) and update the roadmap summary, add its D-numbered decisions to [`docs/decisions/README.md`](docs/decisions/README.md), and run `sh scripts/docs/check-links.sh`.
 - Run `sh scripts/docs/check-links.sh` after moving or renaming a doc; it lists every broken relative link in the living docs.
@@ -30,7 +34,7 @@ The schema version is the count of migrations, so two branches that each add one
 | [`docs/guide.md`](docs/guide.md) | Using it: pairing, the page list, page types, answering, notifications, unattended reopen |
 | [`docs/operations.md`](docs/operations.md) | Install, plugin install, upgrade, back up, service commands, files and logs, troubleshooting, releasing |
 | [`docs/development.md`](docs/development.md) | Repo layout, prerequisites, build, every test command, conventions |
-| [`docs/architecture/`](docs/architecture/) | The system as built: purpose and scope, components, runtime, storage, flows, security, design choices, Known Gaps |
+| [`docs/architecture/`](docs/architecture/) | The architecture, concepts first: [`concepts.md`](docs/architecture/concepts.md) (roles, contracts, rules in neutral terms), `bindings/` (each component's contract and how Claude Code and macOS meet it), then the as-built pages: components, runtime, storage, flows, security, design choices, Known Gaps |
 | [`docs/roadmap.md`](docs/roadmap.md) | Status of every change, planned work and the long-range direction |
 | [`docs/decisions/`](docs/decisions/) | Decision records and the index of each change's numbered decisions |
 | [`docs/reference/`](docs/reference/) | Plain-language descriptions of how It behaves (the only place It is described) |

@@ -17,7 +17,7 @@ Download a release with `gh`, check it, unpack it and run its `agent-office serv
 | [Guide](docs/guide.md) | Using it: the page list, page types, answering, notifications, unattended reopen |
 | [Operations](docs/operations.md) | Install, the plugin, upgrade, back up, service commands, files and logs, troubleshooting, releasing |
 | [Development](docs/development.md) | Building from source, repo layout, tests, conventions |
-| [Architecture](docs/architecture/) | How it works inside: components, runtime, storage, flows, security, Known Gaps |
+| [Architecture](docs/architecture/) | How it works inside: the concepts in neutral terms, how Claude Code and macOS fill each role, then components, runtime, storage, flows, security, Known Gaps |
 | [Roadmap](docs/roadmap.md) | Status of every change, and where it is heading |
 | [Decisions](docs/decisions/) | Recorded decisions and an index of each change's numbered decisions |
 | [Specs](openspec/specs/) | Requirements in force, by capability |

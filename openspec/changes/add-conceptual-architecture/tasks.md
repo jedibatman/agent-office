@@ -98,7 +98,7 @@
   - Result (12/10/2026, at `f06e93e`): link check exits 0; all 17 anchor headings found once (group 4 report); all 8 Mermaid diagrams in `docs/architecture/` parse and render with Mermaid 11 in the built-in browser.
 
 ## 5. Pointers and Upkeep (Tier T0)
-- [ ] 5.1 `AGENTS.md`: the docs map row for `docs/architecture/` names the concepts page and the bindings folder, and Keeping Docs Current gets all three D8 bullets. `openspec/config.yaml` context names `docs/architecture/concepts.md` and the D8 rule in one line. `README.md`'s docs table row for the architecture folder names the concepts page and the bindings. Test: `sh scripts/docs/check-links.sh` exits 0 and `openspec validate add-conceptual-architecture --strict` passes.
+- [x] 5.1 `AGENTS.md`: the docs map row for `docs/architecture/` names the concepts page and the bindings folder, and Keeping Docs Current gets all three D8 bullets. `openspec/config.yaml` context names `docs/architecture/concepts.md` and the D8 rule in one line. `README.md`'s docs table row for the architecture folder names the concepts page and the bindings. Test: `sh scripts/docs/check-links.sh` exits 0 and `openspec validate add-conceptual-architecture --strict` passes. Result (12/10/2026): link check exits 0; `openspec validate add-conceptual-architecture --strict` passes.
 
 ## 6. Archive (on the Branch, After Review)
 
