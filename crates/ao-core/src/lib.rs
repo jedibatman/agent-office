@@ -20,6 +20,6 @@ pub use error::Error;
 pub use events::{Envelope, Event, EventBus};
 pub use pages::{PublishInput, Published};
 pub use runs::{RunId, RunLimits, RunOutcome};
-pub use sessions::{HookEvent, SessionStatus, Turn};
+pub use sessions::{SessionStatus, Signal, Turn};
 pub use settings::UnattendedSetting;
 pub use store::Store;

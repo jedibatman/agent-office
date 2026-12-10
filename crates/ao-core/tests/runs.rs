@@ -6,7 +6,7 @@ use ao_core::answers::SubmitInput;
 use ao_core::events::Event;
 use ao_core::model::{AnswerId, AnswerKind, AnswerStatus, PageId, PageType, SessionId};
 use ao_core::runs::{OpenedRun, RunId, RunLimits, RunOutcome, StopResult};
-use ao_core::sessions::HookEvent;
+use ao_core::sessions::Signal;
 use ao_core::settings::UnattendedSetting;
 use ao_core::{PublishInput, Store};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -52,12 +52,12 @@ impl Home {
     /// Records one hook event for the session, as the plugin would.
     fn hook(&self, session: &str) {
         self.store
-            .record_hook(
+            .record_signal(
                 &sid(session),
                 Path::new(FOLDER),
                 Path::new(CONFIG),
-                HookEvent::SessionStart,
-                None,
+                Signal::Start,
+                false,
                 Some("/usr/bin:/bin"),
                 1,
             )

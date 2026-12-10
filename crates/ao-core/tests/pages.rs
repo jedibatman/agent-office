@@ -1450,12 +1450,12 @@ fn publish_from(home: &Home, page: &str, folder: &str, config: &str) {
 fn publish_does_not_move_hook_recorded_folder() {
     let home = Home::new();
     home.store
-        .record_hook(
+        .record_signal(
             &SessionId(SESSION_A.into()),
             Path::new("/p"),
             Path::new("/c"),
-            ao_core::HookEvent::SessionStart,
-            None,
+            ao_core::Signal::Start,
+            false,
             None,
             1,
         )
@@ -1467,12 +1467,12 @@ fn publish_does_not_move_hook_recorded_folder() {
 
     // Hooks still move them.
     home.store
-        .record_hook(
+        .record_signal(
             &SessionId(SESSION_A.into()),
             Path::new("/p2"),
             Path::new("/c4"),
-            ao_core::HookEvent::StopIdle,
-            None,
+            ao_core::Signal::StopIdle,
+            false,
             None,
             2,
         )
@@ -2176,12 +2176,12 @@ fn previews_carry_owner_counts_and_pin() {
     q.session = SessionId(SESSION_B.into());
     home.store.publish(q).unwrap();
     home.store
-        .record_hook(
+        .record_signal(
             &SessionId(SESSION_A.into()),
             Path::new("/u/repos/alpha-folder"),
             Path::new("/u/alpha-config-dir"),
-            ao_core::HookEvent::UserPromptSubmit,
-            None,
+            ao_core::Signal::Prompt,
+            false,
             None,
             wall_ms(),
         )

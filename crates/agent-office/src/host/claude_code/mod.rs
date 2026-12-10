@@ -10,11 +10,30 @@ pub mod resume;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-use ao_core::Claimed;
 use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
+use ao_core::sessions::Signal;
+use ao_core::{Claimed, Error};
 
 use super::{AgentHost, Liveness};
+
+/// The signal for a hook event as the hook route names it, and whether it
+/// keeps the turn: a SessionStart from compaction happens mid-turn.
+pub fn signal_from_hook(event: &str, source: Option<&str>) -> Result<(Signal, bool), Error> {
+    let signal = match event {
+        "session_start" => Signal::Start,
+        "user_prompt_submit" => Signal::Prompt,
+        "post_tool_use" => Signal::Step,
+        "stop_delivered" => Signal::StopDelivered,
+        "stop_idle" => Signal::StopIdle,
+        _ => {
+            return Err(Error::InvalidData {
+                path: "event".into(),
+            });
+        }
+    };
+    Ok((signal, signal == Signal::Start && source == Some("compact")))
+}
 
 /// Claude Code as the agent host.
 #[derive(Debug, Default, Clone, Copy)]

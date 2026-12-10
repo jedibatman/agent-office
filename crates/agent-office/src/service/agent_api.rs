@@ -13,7 +13,7 @@ use std::time::Duration;
 use ao_core::answers::BatchResult;
 use ao_core::hash_secret;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, DeleteBy, PageId, PageType, SessionId};
-use ao_core::{Error, EventBus, HookEvent, PublishInput, SessionStatus, SubmitInput, shapes};
+use ao_core::{Error, EventBus, PublishInput, SessionStatus, SubmitInput, shapes};
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
@@ -35,6 +35,7 @@ use super::runner::RunnerHandle;
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
 use super::waiters::{WaitGuard, Waiters};
+use crate::host;
 
 /// The largest request body read. Page data and state are each limited to
 /// 512 KiB by the store; this leaves room for both plus whitespace.
@@ -618,8 +619,8 @@ struct HookRequest {
     session: String,
     folder: PathBuf,
     config_dir: PathBuf,
-    /// Checked with `HookEvent::parse`, so an unknown name is refused as
-    /// `event` like any other bad field.
+    /// Mapped to a signal by [`host::signal_from_hook`], so an unknown name
+    /// is refused as `event` like any other bad field.
     event: String,
     #[serde(default)]
     source: Option<String>,
@@ -629,7 +630,7 @@ struct HookRequest {
     path: Option<String>,
 }
 
-/// Records a hook event. Replies 204 with no body.
+/// Records a lifecycle signal. Replies 204 with no body.
 async fn session_hook(
     State(app): State<AppState>,
     body: Result<Bytes, BytesRejection>,
@@ -638,15 +639,16 @@ async fn session_hook(
     let req: HookRequest = parse_body(ROUTE, body)?;
     let fail = |e| ApiError::new(ROUTE, e);
     let session = SessionId::parse(&req.session).map_err(fail)?;
-    let event = HookEvent::parse(&req.event).map_err(fail)?;
+    let (signal, keep_turn) =
+        host::signal_from_hook(&req.event, req.source.as_deref()).map_err(fail)?;
     app.store
         .call(move |s| {
-            s.record_hook(
+            s.record_signal(
                 &session,
                 &req.folder,
                 &req.config_dir,
-                event,
-                req.source.as_deref(),
+                signal,
+                keep_turn,
                 req.path.as_deref(),
                 now_ms(),
             )

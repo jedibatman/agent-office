@@ -37,33 +37,30 @@ const ID_LABEL_CHARS: usize = 8;
 pub const MAX_PATH_ENV_BYTES: usize = 16 * 1024;
 
 string_enum!(
-    /// What a hook reported. Stop records `stop_delivered` when it handed
-    /// answers to the agent (the turn goes on) and `stop_idle` when it didn't.
-    HookEvent, "event" {
-        SessionStart => "session_start",
-        UserPromptSubmit => "user_prompt_submit",
-        PostToolUse => "post_tool_use",
+    /// A lifecycle signal from the session's agent host. `stop_delivered`
+    /// means the end of a turn handed answers to the agent (the turn goes
+    /// on); `stop_idle` means it didn't.
+    Signal, "signal" {
+        Start => "start",
+        Prompt => "prompt",
+        Step => "step",
         StopDelivered => "stop_delivered",
         StopIdle => "stop_idle",
     }
 );
 
-impl HookEvent {
+impl Signal {
     /// Parses a wire name, refusing anything else with
-    /// `InvalidData{path:"event"}`.
+    /// `InvalidData{path:"signal"}`.
     pub fn parse(s: &str) -> Result<Self, Error> {
         s.parse()
     }
 
-    /// The turn this event leaves, or `None` to keep the current one
-    /// (a `session_start` from compaction happens mid-turn).
-    fn turn(self, source: Option<&str>) -> Option<Turn> {
+    /// The turn this signal leaves.
+    fn turn(self) -> Turn {
         match self {
-            HookEvent::SessionStart if source == Some("compact") => None,
-            HookEvent::SessionStart | HookEvent::StopIdle => Some(Turn::Idle),
-            HookEvent::UserPromptSubmit | HookEvent::PostToolUse | HookEvent::StopDelivered => {
-                Some(Turn::Busy)
-            }
+            Signal::Start | Signal::StopIdle => Turn::Idle,
+            Signal::Prompt | Signal::Step | Signal::StopDelivered => Turn::Busy,
         }
     }
 }
@@ -91,33 +88,35 @@ pub struct SessionStatus {
 }
 
 impl Store {
-    /// Records a hook event: inserts the session or updates its folder,
-    /// config dir, `last_seen_ms` and `last_hook_ms`, and sets its turn.
-    /// Sends `SessionChanged` after commit when the turn after the hook
+    /// Records a lifecycle signal: inserts the session or updates its
+    /// folder, records folder, `last_seen_ms` and `last_hook_ms`, and sets
+    /// its turn, unless `keep_turn` asks to leave the turn as it was.
+    /// Sends `SessionChanged` after commit when the turn after the signal
     /// differs from the turn read just before it (stale rule applied, idle
     /// for a new session), or when it is busy and falls in a different
     /// [`TURN_REFRESH_MS`] window from the previous hook (or there was none).
-    /// A non-empty `path` (the hook's `PATH`) of at most
+    /// A non-empty `path` (the session's `PATH`) of at most
     /// [`MAX_PATH_ENV_BYTES`] is stored; an empty, longer or missing one
     /// leaves the stored value as it was.
     /// A bad id or a relative path is refused with `InvalidData` naming
     /// `session`, `folder` or `config_dir`, and nothing is written.
-    // One argument per field a hook reports (design D2 fixes this signature).
+    // One argument per field a signal carries.
     #[allow(clippy::too_many_arguments)]
-    pub fn record_hook(
+    pub fn record_signal(
         &self,
         id: &SessionId,
         folder: &Path,
         config_dir: &Path,
-        event: HookEvent,
-        source: Option<&str>,
+        signal: Signal,
+        keep_turn: bool,
         path: Option<&str>,
         now_ms: i64,
     ) -> Result<(), Error> {
         SessionId::parse(id.as_str())?;
         let folder = path_text(folder, "folder")?;
         let config_dir = path_text(config_dir, "config_dir")?;
-        let turn = event.turn(source).map(Turn::as_str);
+        let new_turn = (!keep_turn).then(|| signal.turn());
+        let turn = new_turn.map(Turn::as_str);
         let path = path.filter(|p| !p.is_empty() && p.len() <= MAX_PATH_ENV_BYTES);
         let tx = self.write_tx()?;
         let before: Option<(String, Option<i64>)> = tx
@@ -132,7 +131,7 @@ impl Store {
             None => (Turn::Idle, None),
         };
         let turn_before = read_turn(stored_turn, last_hook_ms, now_ms);
-        let turn_after = event.turn(source).unwrap_or(stored_turn);
+        let turn_after = new_turn.unwrap_or(stored_turn);
         let window = |ms: i64| ms.div_euclid(TURN_REFRESH_MS);
         let refresh =
             turn_after == Turn::Busy && last_hook_ms.is_none_or(|t| window(t) != window(now_ms));
