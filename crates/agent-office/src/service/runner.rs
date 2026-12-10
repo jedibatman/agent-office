@@ -37,10 +37,7 @@ use tokio::time::{Instant, MissedTickBehavior};
 
 use super::process::{can_signal, is_executable, process_command_line, process_start_local_s};
 use super::store_thread::{StoreHandle, now_ms};
-use crate::host::Liveness;
-use crate::host::claude_code::delivery::delivery_text;
-use crate::host::claude_code::liveness::{session_liveness, transcript_age_ms};
-use crate::host::claude_code::resume::{find_claude, is_resume_command, resume_command};
+use crate::host::{AgentHost, Liveness};
 use crate::paths;
 
 /// Most answers one run takes.
@@ -367,6 +364,7 @@ struct Shared {
     store: StoreHandle,
     config: RunnerConfig,
     user_home: Option<PathBuf>,
+    host: Arc<dyn AgentHost>,
     /// The runner's open runs, by session.
     runs: StdMutex<HashMap<SessionId, Arc<Slot>>>,
     shutting_down: AtomicBool,
@@ -382,11 +380,17 @@ pub struct RunnerHandle {
 /// answers, on the setting turning on and on runs closing, and at the
 /// recheck time while a candidate is held back; with none, it sets no
 /// timer.
-pub fn spawn(store: StoreHandle, bus: EventBus, config: RunnerConfig) -> RunnerHandle {
+pub fn spawn(
+    store: StoreHandle,
+    bus: EventBus,
+    config: RunnerConfig,
+    host: Arc<dyn AgentHost>,
+) -> RunnerHandle {
     let shared = Arc::new(Shared {
         store,
         config,
         user_home: paths::user_home().ok(),
+        host,
         runs: StdMutex::new(HashMap::new()),
         shutting_down: AtomicBool::new(false),
     });
@@ -652,14 +656,21 @@ impl Shared {
         if *open >= config.max_open {
             return Err(HoldBack::Slots);
         }
-        let claude = {
+        let program = {
             let candidate = candidate.clone();
             let claude_override = config.claude_override.clone();
             let home = self.user_home.clone();
             let quiet_ms = config.quiet_ms;
+            let host = Arc::clone(&self.host);
             // The checks read files and run `ps`: off the async threads.
             tokio::task::spawn_blocking(move || {
-                outside_guards(&candidate, claude_override, home.as_deref(), quiet_ms)
+                outside_guards(
+                    host.as_ref(),
+                    &candidate,
+                    claude_override,
+                    home.as_deref(),
+                    quiet_ms,
+                )
             })
             .await
             .unwrap_or(Err(HoldBack::Live))?
@@ -701,7 +712,7 @@ impl Shared {
         };
         drop(starting);
         *open += 1;
-        tokio::spawn(Arc::clone(self).drive(candidate, slot, opened, claude));
+        tokio::spawn(Arc::clone(self).drive(candidate, slot, opened, program));
         Ok(())
     }
 
@@ -711,7 +722,7 @@ impl Shared {
         candidate: RunCandidate,
         slot: Arc<Slot>,
         opened: OpenedRun,
-        claude: PathBuf,
+        program: PathBuf,
     ) {
         let OpenedRun {
             run,
@@ -735,12 +746,12 @@ impl Shared {
         // fits alone is given. When none fits, nothing is spawned: the run
         // fails with every answer it claimed, so the failure cap ends the
         // retries without starting `claude`.
-        let (mut text, mut included) = delivery_text(&claimed, false, None);
+        let (mut text, mut included) = self.host.delivery_text(&claimed);
         if included.is_empty()
             && claimed.len() > 1
             && let Some(alone) = claimed
                 .iter()
-                .map(|c| delivery_text(std::slice::from_ref(c), false, None))
+                .map(|c| self.host.delivery_text(std::slice::from_ref(c)))
                 .find(|(_, included)| !included.is_empty())
         {
             (text, included) = alone;
@@ -805,7 +816,7 @@ impl Shared {
             drop(state);
             return;
         }
-        let mut child = match self.command(&candidate, &claude).spawn() {
+        let mut child = match self.command(&candidate, &program).spawn() {
             Ok(child) => child,
             Err(_) => {
                 let outcome = Finish::Release(RunOutcome::Failed);
@@ -985,8 +996,10 @@ impl Shared {
 
     /// The run's command: the resume command, in the session's folder, in
     /// its own process group, with output discarded.
-    fn command(&self, candidate: &RunCandidate, claude: &Path) -> Command {
-        let mut cmd = resume_command(claude, candidate, self.user_home.as_deref());
+    fn command(&self, candidate: &RunCandidate, program: &Path) -> Command {
+        let mut cmd = self
+            .host
+            .resume_command(program, candidate, self.user_home.as_deref());
         cmd.current_dir(&candidate.folder)
             .process_group(0)
             .stdin(Stdio::piped())
@@ -1068,6 +1081,7 @@ fn log_hold(
 /// `claude` program, no live process, a quiet transcript. Returns the
 /// program. Blocking.
 fn outside_guards(
+    host: &dyn AgentHost,
     candidate: &RunCandidate,
     claude_override: Option<PathBuf>,
     home: Option<&Path>,
@@ -1076,23 +1090,24 @@ fn outside_guards(
     if !candidate.folder.is_absolute() || !candidate.folder.is_dir() {
         return Err(HoldBack::NoFolder);
     }
-    let claude = match claude_override {
+    let program = match claude_override {
         Some(program) => is_executable(&program).then_some(program),
-        None => find_claude(candidate.path_env.as_deref(), home),
+        None => host.find_program(candidate.path_env.as_deref(), home),
     }
     .ok_or(HoldBack::NoClaude)?;
-    match session_liveness(&candidate.config_dir, &candidate.session) {
+    match host.liveness(&candidate.config_dir, &candidate.session) {
         Liveness::Closed => {}
         Liveness::Open => return Err(HoldBack::Live),
         Liveness::OpenUnknownRecord => return Err(HoldBack::LiveUnknownFile),
     }
-    let age = transcript_age_ms(&candidate.config_dir, &candidate.session, SystemTime::now())
+    let age = host
+        .quiet_age_ms(&candidate.config_dir, &candidate.session, SystemTime::now())
         .ok_or(HoldBack::NoTranscript)?;
     // A negative age is a modified time in the future: not quiet.
     if age < 0 || age < quiet_ms {
         return Err(HoldBack::Quiet);
     }
-    Ok(claude)
+    Ok(program)
 }
 
 /// Whether any process is still in the group `pid` led.
@@ -1175,13 +1190,17 @@ fn end_group(pid: u32, grace: Duration) {
 /// `[started_ms - 2 s, started_ms + 60 s]` by `ps`; a start time that
 /// can't be read or parsed leaves the process alone (SIGTERM now, SIGKILL after `grace` on a thread of
 /// its own). Returns how many it ended. Blocking: it runs `ps`.
-pub fn end_orphan_runs(store: &Store, grace: Duration) -> Result<usize, Error> {
+pub fn end_orphan_runs(
+    store: &Store,
+    grace: Duration,
+    host: &dyn AgentHost,
+) -> Result<usize, Error> {
     let mut ended = 0;
     for run in store.open_runs()? {
         let Some(pid) = run.pid else { continue };
         if can_signal(pid)
             && leads_own_group(pid)
-            && command_is_run(pid, &run.session)
+            && command_is_run(pid, &run.session, host)
             && process_started_near(pid, run.started_ms)
         {
             signal_group(pid, libc::SIGTERM);
@@ -1239,9 +1258,9 @@ fn utc_offset_s(at_ms: i64) -> Option<i64> {
     }
 }
 
-/// Whether `ps` shows the pid running `--resume` for `session`.
-fn command_is_run(pid: u32, session: &SessionId) -> bool {
-    process_command_line(pid).is_some_and(|command| is_resume_command(&command, session))
+/// Whether `ps` shows the pid running the host's resume of `session`.
+fn command_is_run(pid: u32, session: &SessionId, host: &dyn AgentHost) -> bool {
+    process_command_line(pid).is_some_and(|command| host.is_resume_command(&command, session))
 }
 
 #[cfg(test)]
@@ -1265,6 +1284,7 @@ mod tests {
             dir.path().join("db.sqlite"),
             false,
             Duration::from_millis(10),
+            crate::host::default_host(),
         )
         .await
         .unwrap();
@@ -1272,6 +1292,7 @@ mod tests {
             store: store.clone(),
             config: RunnerConfig::from_vars(|_| None, false),
             user_home: None,
+            host: crate::host::default_host(),
             runs: StdMutex::new(HashMap::new()),
             shutting_down: AtomicBool::new(true),
         });
@@ -1289,6 +1310,95 @@ mod tests {
             Err(HoldBack::ShuttingDown)
         );
         assert_eq!(open, 0);
+        assert!(shared.runs.lock().unwrap().is_empty());
+        assert!(store.run(|s| s.open_runs()).await.unwrap().is_empty());
+    }
+
+    /// A host whose liveness verdict and record age the test sets.
+    struct FakeHost {
+        liveness: StdMutex<Liveness>,
+        quiet_age_ms: StdMutex<Option<i64>>,
+    }
+
+    impl AgentHost for FakeHost {
+        fn find_program(&self, _: Option<&str>, _: Option<&Path>) -> Option<PathBuf> {
+            Some(PathBuf::from("/nonexistent/program"))
+        }
+
+        fn liveness(&self, _: &Path, _: &SessionId) -> Liveness {
+            *self.liveness.lock().unwrap()
+        }
+
+        fn quiet_age_ms(&self, _: &Path, _: &SessionId, _: SystemTime) -> Option<i64> {
+            *self.quiet_age_ms.lock().unwrap()
+        }
+
+        fn resume_command(&self, program: &Path, _: &RunCandidate, _: Option<&Path>) -> Command {
+            Command::new(program)
+        }
+
+        fn is_resume_command(&self, _: &str, _: &SessionId) -> bool {
+            false
+        }
+
+        fn delivery_text(&self, _: &[ao_core::Claimed]) -> (String, Vec<AnswerId>) {
+            (String::new(), Vec::new())
+        }
+    }
+
+    /// The runner holds back on the host's verdicts, not on files of its
+    /// own: the records folder here is empty, which the real binding
+    /// would read as closed with no transcript.
+    #[tokio::test]
+    async fn runner_obeys_host_verdicts() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(FakeHost {
+            liveness: StdMutex::new(Liveness::Closed),
+            quiet_age_ms: StdMutex::new(None),
+        });
+        let (store, _bus) = super::super::store_thread::start(
+            dir.path().join("db.sqlite"),
+            false,
+            Duration::from_millis(10),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+        let shared = Arc::new(Shared {
+            store: store.clone(),
+            config: RunnerConfig::from_vars(|_| None, false),
+            user_home: None,
+            host: host.clone(),
+            runs: StdMutex::new(HashMap::new()),
+            shutting_down: AtomicBool::new(false),
+        });
+        let candidate = RunCandidate {
+            session: SessionId("s1".into()),
+            folder: dir.path().to_path_buf(),
+            config_dir: dir.path().to_path_buf(),
+            path_env: None,
+            newest_made_ms: 0,
+            last_start_ms: None,
+        };
+        for (liveness, age, want) in [
+            (Liveness::Open, Some(60_000), HoldBack::Live),
+            (
+                Liveness::OpenUnknownRecord,
+                Some(60_000),
+                HoldBack::LiveUnknownFile,
+            ),
+            (Liveness::Closed, None, HoldBack::NoTranscript),
+        ] {
+            *host.liveness.lock().unwrap() = liveness;
+            *host.quiet_age_ms.lock().unwrap() = age;
+            let mut open = 0;
+            assert_eq!(
+                shared.try_start(candidate.clone(), &mut open).await,
+                Err(want),
+                "{liveness:?}"
+            );
+            assert_eq!(open, 0);
+        }
         assert!(shared.runs.lock().unwrap().is_empty());
         assert!(store.run(|s| s.open_runs()).await.unwrap().is_empty());
     }
