@@ -342,8 +342,9 @@ fn post_tool_use_delivers_reply_back_with_its_thread() {
     assert_eq!(replied.code, 0, "{}", replied.err);
     let replied: Value = serde_json::from_str(replied.out.trim()).unwrap();
     assert_eq!(replied["thread"], message.as_str());
-    // The owner replies back at the longest a message may be.
-    let text = "x".repeat(4_000);
+    // The owner replies back at the longest a message may be, in a
+    // character that costs 2 UTF-16 units, so the line nears the budget.
+    let text = "\u{1F600}".repeat(4_000);
     let back = svc.browser(
         "POST",
         "/api/pages/p1/answers",
