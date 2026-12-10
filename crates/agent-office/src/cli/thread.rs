@@ -7,6 +7,7 @@
 
 use ao_core::model::PageId;
 use clap::Args;
+use clap::builder::NonEmptyStringValueParser;
 
 use super::client::{Client, segment};
 use super::{CliError, SessionArg, emit};
@@ -17,6 +18,7 @@ pub struct ThreadArgs {
     page: String,
     /// The id of any message in the thread, or of the comment that starts
     /// it.
+    #[arg(value_parser = NonEmptyStringValueParser::new())]
     answer: String,
     #[command(flatten)]
     session: SessionArg,

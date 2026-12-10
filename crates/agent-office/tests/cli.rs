@@ -2060,9 +2060,10 @@ fn thread_usage_errors_exit_2() {
     let mut svc = Service::start();
     svc.stop();
     let answer = ulid::Ulid::generate().to_string();
-    let cases: [(&[&str], &str); 2] = [
+    let cases: [(&[&str], &str); 3] = [
         (&["thread", "Bad Id", &answer], "page id"),
         (&["thread", "p1"], "ANSWER"),
+        (&["thread", "p1", ""], "ANSWER"),
     ];
     for (args, says) in cases {
         let output = cli(&svc).args(args).assert().code(2).get_output().clone();
