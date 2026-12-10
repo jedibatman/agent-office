@@ -26,14 +26,14 @@ Recorded in `add-release-builds` D1 (12/6/2026). Those that shape this change: o
 
 **Plan approval (12/6/2026).** The owner approved the M6 plan on the page `add-release-builds-plan` (version v1) with: Q4 automatic installs at any quiet moment; Q5 no native dialog to turn on Install Automatically; Q6 agents may install with `agent-office update` (they can't change the mode). Approval covers implementing this change after `add-release-builds`, and archiving it on its branch once review is clean; every step outside the repo still gets its own yes.
 
-### D2. Settings and State (Schema 6)
+### D2. Settings and State (Schema 8)
 
-Migration `0006_updates.sql`:
+Migration `0008_updates.sql` (6 is block pages and 7 is `add-agent-host-seam`'s `records_dir` rename; recheck the number against `origin/main` before merging):
 
 - `update_setting`, one row: `mode TEXT NOT NULL DEFAULT 'notify'` (`off`, `notify`, `auto`), `channel TEXT` (`stable`, `prerelease`, or NULL), `changed_ms`.
 - `update_state`, one row: `last_check_ms`, `last_error` (a code and a one-line detail), `latest_version`, `latest_tag`, `latest_url` (the release page), `notified_version`, `skipped_json` (versions whose preflight failed), `last_install_json` (`{from, to, outcome, ms}`).
 
-A NULL channel means "not picked yet" and reads as `prerelease` when the running build is a prerelease or dev build, `stable` otherwise. `ao_core::updates` reads and writes both rows and sends `UpdateChanged` on every real change. An older build refuses schema 6 (the usual rule; fail forward).
+A NULL channel means "not picked yet" and reads as `prerelease` when the running build is a prerelease or dev build, `stable` otherwise. `ao_core::updates` reads and writes both rows and sends `UpdateChanged` on every real change. An older build refuses schema 8 (the usual rule; fail forward).
 
 ### D3. Check
 
@@ -59,7 +59,7 @@ A NULL channel means "not picked yet" and reads as `prerelease` when the running
 5. **Gate and hold:** set a new runner flag, `hold_new_runs`, separate from `shutting_down` (which ends the candidate loop for good, leaves finishing runs open and changes how processes are signalled). `try_start` checks it where it already checks `shutting_down` and returns a hold-back with a recheck; clearing it wakes the candidate loop. Then copy the slots while holding the runs map lock, let it go, and take each slot's lock in turn, as `shutdown()` does, and check the gate (D5): a run `try_start` has slotted but not yet recorded counts as open, and `try_start` checks the flag again under the map lock. If the gate fails, clear the hold and stop (`run_open`, or for an automatic install, look again later). From here no unattended run can start.
 6. **Swap:** copy the new binary to `<home>/bin/agent-office.new`, then rename it over `<home>/bin/agent-office` (the running process keeps its open copy); swap the notifier with `launchd::install_notifier` and register it again. The plugin is not touched here: the running (old) service would write its own embedded plugin and `VERSION`, not the new one's. If a step fails part-way, record `swap_failed` in `last_install`, clear the hold and keep running; the next start runs whatever is on disk (fail forward).
 7. **Restart:** write `<home>/update-state.json` `{from, to, started_ms}`, send `UpdateChanged` with `installing`, and leave through the service's normal shutdown path (the one a signal takes) with exit code 75; launchd's KeepAlive starts the new binary within its 10 s throttle. This path can't re-bootstrap its own job, so it never rewrites the plist (D7).
-8. **After restart:** the new service reads `update-state.json`; if its `VERSION` is `to`, it records success in `last_install` (and, for an automatic install, posts the D8 notification); otherwise it records `not_applied`. Then it deletes the file. `updates/` keeps the newest 2 version folders. Separately, at every start (an update or any other change of binary), when `<home>/claude-plugin/plugin/.claude-plugin/plugin.json`'s `version` differs from `VERSION`, the service runs `plugin_install::write` then `refresh`, logging any warnings: only the new binary carries the new plugin.
+8. **After restart:** the new service reads `update-state.json`; if its `VERSION` is `to`, it records success in `last_install` (and, for an automatic install, posts the D8 notification); otherwise it records `not_applied`. Then it deletes the file. `updates/` keeps the newest 2 version folders. Separately, at every start (an update or any other change of binary), when the agent host's integration in the home is older than `VERSION`, the service runs `host::write_integration` then `host::refresh_integration`, logging any warnings: only the new binary carries the new plugin. The version check is a new plain function in `host` that the Claude Code binding meets in `host/claude_code/plugin.rs` by reading `version` from `<home>/claude-plugin/plugin/.claude-plugin/plugin.json`, since no `.rs` file outside `src/host/` may name Claude Code (the seam test in `tests/seam.rs`).
 
 A crash-looping new build is not rolled back. Recovery is installing a newer release by hand (README).
 
@@ -124,7 +124,7 @@ Decisions this design makes that the owner didn't state; the plan page asks abou
 | 1 Store | migrations | `ao_core::updates`, `Event::UpdateChanged` |
 | 2 Check | `VERSION`, store, `gh` runner trait | `update::check`, `update::choose`, checker task |
 | 3 Verify and preflight | `signing`, `service check` | `update::install::{download, verify, preflight, backup}` |
-| 4 Swap and restart | `plugin_install::{write, refresh}` (at start-up only), `launchd::install_notifier`, the runner's hold | `update::install::run`, post-restart record, plist `PATH`, `plistOutdated`, `hold_new_runs`, agent routes `POST /update/check`, `/update/settings` and `/update/install` |
+| 4 Swap and restart | `host::write_integration` and `host::refresh_integration` (at start-up only; the code is in `host/claude_code/plugin.rs`), `launchd::install_notifier`, the runner's hold | `update::install::run`, post-restart record, plist `PATH`, `plistOutdated`, `hold_new_runs`, agent routes `POST /update/check`, `/update/settings` and `/update/install` |
 | 5 CLI | 2–4 | `agent-office update` |
 | 6 Browser API | 1–4 | `/api/updates*`, `update_changed` |
 | 7 UI | 6 | Settings › Updates, header notice |
