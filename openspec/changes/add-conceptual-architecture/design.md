@@ -14,7 +14,7 @@ Implementers take their facts from the code, not from those reports.
 ## Goals / Non-Goals
 
 **Goals:**
-- A reader who knows nothing about Claude Code or macOS can name every role, the contracts between them, and the rules that hold everywhere, from `docs/architecture/concepts.md` alone.
+- A reader who knows nothing about Claude Code or macOS can name every role, the contracts between them, and the rules that hold everywhere, from `docs/architecture/concepts.md` and the two component contracts (`bindings/agent-host/README.md`, `bindings/platform/README.md`) alone.
 - For each role, a reader can see how today's binding meets it and whether the code has a real boundary there.
 - Someone weighing a second agent host or OS can read off what it must provide.
 - No living doc has a `## TL;DR` heading.
@@ -31,7 +31,7 @@ The owner decided all of these on 12/9/2026 on the decisions page (two rounds).
 
 ### D1. Concepts Page and a Bindings Folder
 
-The bindings folder has one subfolder per neutral component that a binding fills: `bindings/agent-host/` holds `claude-code.md`, and `bindings/platform/` holds `macos.md`. A second host or OS is a new file in the matching folder. The owner asked for this on 12/10/2026 when reviewing the plan (round 1 of the plan page): "folders that map to the generic or canonical component with which it is binding to". It replaces the earlier flat `bindings/` folder.
+The bindings folder has one subfolder per neutral component that a binding fills: `bindings/agent-host/` holds `claude-code.md`, and `bindings/platform/` holds `macos.md`. A second host or OS is a new file in the matching folder. The owner asked for this on 12/10/2026 when reviewing the plan (round 1 of the plan page): "folders that map to the generic or canonical component with which it is binding to". It replaces the earlier flat `bindings/` folder. On 12/10/2026, plan page version 3, the owner also chose that each component folder opens with a neutral `README.md` holding that component's contract, the must-provide checklist (D3). Opening the folder shows the contract, then every binding that meets it. Rejected alternatives: component folders with the checklists kept in `concepts.md`, and a folder per platform capability, which would spread one OS over 11 short files.
 
 Add `docs/architecture/concepts.md` and `docs/architecture/bindings/agent-host/claude-code.md` and `docs/architecture/bindings/platform/macos.md`. The overview gives the reading order: concepts, then bindings, then the as-built pages (`runtime`, `storage`, `flows`, `security`). Binding rows link into the as-built pages instead of repeating them. Rejected alternatives:
 - Two flat pages (`concepts.md`, `bindings.md`). `bindings.md` would grow with every binding.
@@ -44,7 +44,7 @@ Add `docs/architecture/concepts.md` and `docs/architecture/bindings/agent-host/c
 
 ### D3. A Neutral "Must Provide" Checklist, No Other Products Named
 
-`concepts.md` lists what any agent host and any platform must provide. Neither it nor the binding pages names or sketches another host or OS. Rejected alternatives:
+`bindings/agent-host/README.md` and `bindings/platform/README.md` list what any agent host and any platform must provide (the checklists live only there, per D1), and `concepts.md` links to both. None of these pages, nor the binding pages, names or sketches another host or OS. Rejected alternatives:
 - Map only today's binding.
 - Sketch Codex, Linux and Windows. That guesses at other tools and reads as a commitment.
 
@@ -103,14 +103,14 @@ The owner asked for this on 12/9/2026 ("cut this TL;DR … out on every single m
 
 - **Clean room (hard):** never open, search or quote It's source, binary or repository. Facts come from this repo's code at the branch base (`aa3d82e`). `docs/reference/` stays the only place It is described. Editing those files here is limited to removing the TL;DR heading and keeping its facts.
 - **Accuracy:** every claim about the binding or a boundary names its repo-relative source file, plus a function or type where useful. No line numbers.
-- **Neutral pages:** `concepts.md` passes the neutral-word check: both commands below print nothing. Links to the binding pages are allowed; the `sed` removes their paths before the check.
+- **Neutral pages:** `concepts.md`, `bindings/agent-host/README.md` and `bindings/platform/README.md` each pass the neutral-word check: for each file `F`, both commands below print nothing. The `sed` removes link targets (such as `claude-code.md`) before the check, so only link text is checked.
 
   ```sh
-  sed -E 's#bindings/[a-z/-]+\.md##g' docs/architecture/concepts.md | grep -niE 'claude|macos|\bmac\b|launchd|launchagent|launchctl|lsregister|launchservices|applescript|osascript|sqlite|\brust\b|swift|typescript|\bunix\b|\bbash\b|\bhooks?\b|plist|library|4790|127\.0\.0\.1|\bvue\b|\bsse\b|server-sent|\bwal\b|codesign|plugin|\bskills?\b|socket|getpeereid|umask|github|notification center|system settings|~/|sessionstart|userpromptsubmit|posttooluse'
-  sed -E 's#bindings/[a-z/-]+\.md##g' docs/architecture/concepts.md | grep -nE '\bPATH\b'
+  sed -E 's#\]\([^)]*\)#]#g' "$F" | grep -niE 'claude|macos|\bmac\b|launchd|launchagent|launchctl|lsregister|launchservices|applescript|osascript|sqlite|\brust\b|swift|typescript|\bunix\b|\bbash\b|\bhooks?\b|plist|library|4790|127\.0\.0\.1|\bvue\b|\bsse\b|server-sent|\bwal\b|codesign|plugin|\bskills?\b|socket|getpeereid|umask|github|notification center|system settings|~/|sessionstart|userpromptsubmit|posttooluse'
+  sed -E 's#\]\([^)]*\)#]#g' "$F" | grep -nE '\bPATH\b'
   ```
 
-  - Links to the binding pages use neutral link text, such as `[the binding pages](bindings/)`.
+  - Links to binding pages use neutral link text, such as `[the binding pages](bindings/)` or `[today's agent host](claude-code.md)`.
   - The neutral opening paragraph of each of the four as-built pages passes the same check, applied to that paragraph only. This prints the paragraph: `awk '/^#/ && !p {next} NF {p=1; print; next} p {exit}' <page>`. Pipe it into the two greps in place of the `sed` step.
   - `CSP`, `cookie`, `HTTP` and `browser` are allowed: they belong to the portable web app, not to a binding.
 - **Role vocabulary:** use exactly the names under Interfaces, the same on every page.
@@ -167,8 +167,8 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
 - **A needed role or capability not listed here** is raised in the group report and added to this list in the same commit. It is never invented on one page only.
 - **Portable choices, not bindings:** the store engine and the web app with its live-update stream. They are named in the overview's component map and in the as-built pages, not in the binding pages.
 - **Group 1 produces** the 17 docs without TL;DR headings. Groups 2–4 edit some of the same files afterwards, so group 1 runs first.
-- **Group 2 produces** `docs/architecture/concepts.md`. Its heading anchors are used by the binding pages: `## Roles`, `## Contracts`, `## Rules That Hold Everywhere`, `## Flows`, `## What an Agent Host Must Provide`, `## What a Platform Must Provide`, `## Glossary`.
-- **Group 3 produces** `docs/architecture/bindings/agent-host/claude-code.md` and `docs/architecture/bindings/platform/macos.md`, each with a capability table whose columns are `Capability`, `How It Is Met`, `Where in Code`, `Boundary in Code`, `Limits`. Groups 2 and 3 can run in parallel, because their write sets are disjoint. They link into each other's files, so they share one link gate (task 3.3), which runs after both are done.
+- **Group 2 produces** `docs/architecture/concepts.md`. Its heading anchors are used by the binding pages: `## Roles`, `## Contracts`, `## Rules That Hold Everywhere`, `## Flows`, `## Glossary`. Group 2 also produces `docs/architecture/bindings/agent-host/README.md` and `docs/architecture/bindings/platform/README.md`. Each has a `## What It Must Provide` checklist, one item per capability in Interfaces, and a `## Bindings` list of the pages in its folder.
+- **Group 3 produces** `docs/architecture/bindings/agent-host/claude-code.md` and `docs/architecture/bindings/platform/macos.md`. Each links to its folder's `README.md` for the contract, and has a capability table whose columns are `Capability`, `How It Is Met`, `Where in Code`, `Boundary in Code`, `Limits`. Groups 2 and 3 can run in parallel, because their write sets are disjoint. They link into each other's files, so they share one link gate (task 3.3), which runs after both are done.
 - **Group 4** edits the overview and the four as-built pages, after groups 2 and 3.
 - **Group 5** edits `AGENTS.md`, `README.md`'s docs table and `openspec/config.yaml`, after group 4.
 
@@ -198,3 +198,4 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
 |---|---|---|---|
 | 1 | Fresh plan reviewer (general-purpose) | 5: the TL;DR gate would match the D9 title in the decisions index; the release-build claim was wrong (`**/*.md` is ignored); the glossary choice in 4.1 was left open and either option lost facts; the parallel groups 2 and 3 failed each other's link gates; the vocabulary missed owner access and the install layout, and had two near-duplicate names | Gate now matches headings only; proposal Impact corrected; 4.1 decided (as-built glossary kept, pointer added); joint gate 3.3; Owner Access, Install Layout and Owner Notification added, plus a rule for adding missing names. Minors folded in: exact neutral-word commands, full paths and named evidence for each binding row, Unix-only and macOS-only lists kept apart, the anchor level fixed, the overview's page map given a home, two more rules, and context no longer overclaims neutrality |
 | 2 | The same reviewer, confirmation pass over `ba27da9` | 0. All round-1 findings were resolved, and the grep commands were checked under macOS grep. Three minors: neutral link text, the wake row paths, a command to pull out the opening paragraph | All three folded in. No further material findings |
+| 3 | Owner, plan page versions 2 and 3 | Requested changes: bindings in folders per neutral component. Then picked layout B: each component folder has a contract README | D1 and D3 revised. Binding pages moved to `bindings/agent-host/` and `bindings/platform/`. The must-provide checklists moved from `concepts.md` into the two READMEs (task 2.2, group 2). The neutral-word check now strips link targets and covers the READMEs |

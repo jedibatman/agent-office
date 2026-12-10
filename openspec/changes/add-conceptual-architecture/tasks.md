@@ -34,12 +34,16 @@
     - A reopen never runs while the session is open elsewhere (decision 0001).
     - Logs never hold page content, titles or secrets.
   - `## Flows`: publish, owner answers, answer reaches the agent (the turn is running, the session is open but idle, the session is closed), unattended reopen, pairing. These are short and link to `flows.md` for the as-built steps.
-  - `## What an Agent Host Must Provide`.
-  - `## What a Platform Must Provide`.
+  - Links to the two component contracts (`bindings/agent-host/README.md`, `bindings/platform/README.md`) where the Roles section names Agent Host and Platform.
   - `## Glossary`: neutral terms, "agent provider" listed as another name for agent host, model providers out of scope (D2), and a link to the binding pages.
   - The two diagrams from D6.
-  - Test: both neutral-word commands from Global Constraints print nothing. Each rule names, in the group report, the code file that enforces it today (the report only, not the page).
-- [ ] 2.2 Group gate: both diagrams render (Assumptions). The link check runs in the joint gate, task 3.3.
+- [ ] 2.2 `docs/architecture/bindings/agent-host/README.md` and `docs/architecture/bindings/platform/README.md` (D1, D3). Each has:
+  - one opening sentence naming the component
+  - `## What It Must Provide`: one item per capability in Interfaces, saying what is needed and why, with no product named
+  - `## Bindings`: the pages in this folder (today, one each)
+  - Test: both neutral-word commands print nothing for each file.
+  - Test for 2.1: both neutral-word commands from Global Constraints print nothing for `concepts.md`. Each rule names, in the group report, the code file that enforces it today (the report only, not the page).
+- [ ] 2.3 Group gate: both diagrams render (Assumptions). The link check runs in the joint gate, task 3.3.
 
 ## 3. Binding Pages (Tier T1; parallel with group 2)
 
@@ -109,4 +113,5 @@
 - Both neutral-word commands (Global Constraints) print nothing for `concepts.md`.
 - The anchor grep (4.3) finds every heading.
 - Every Mermaid diagram in `docs/architecture/` renders.
-- A cold-reader review: a reviewer given only `concepts.md` names every role, contract and rule, and says what a second host would need.
+- A cold-reader review: a reviewer given only `concepts.md` and the two component READMEs names every role, contract and rule, and says what a second host would need.
+- Both neutral-word commands print nothing for each of the two component READMEs.
