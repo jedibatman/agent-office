@@ -96,9 +96,26 @@ export interface PageUnattended {
   run: RunBrief | null
 }
 
-/** `GET /api/pages/{id}`. `report_html` is present on report pages only. */
+/**
+ * One agent reply: the answer it replies to (`to`) and its thread's first
+ * entry (`thread`), which differ only when it answers a reply-back. No
+ * status: a reply is never held or delivered.
+ */
+export interface ReplyView {
+  id: string
+  to: string
+  thread: string
+  text: string
+  made_ms: number
+}
+
+/**
+ * `GET /api/pages/{id}`. `replies` lists the agent's replies in stored
+ * order. `report_html` is present on report pages only.
+ */
 export interface PageWithAnswers extends PageView {
   answers: AnswerView[]
+  replies: ReplyView[]
   unattended: PageUnattended
   owner: OwnerStatus
   report_html?: string
@@ -167,6 +184,7 @@ export type Event =
   | { type: 'setting_changed'; unattended: boolean }
   | { type: 'session_changed'; session: string; turn: Turn }
   | { type: 'page_pinned'; page: string; pinned: boolean }
+  | { type: 'reply_added'; reply: string; page: string; thread: string; session: string }
   | { type: 'resync' }
 
 /** An event and its position: the service's `boot` and a `seq` counting up from 1. */

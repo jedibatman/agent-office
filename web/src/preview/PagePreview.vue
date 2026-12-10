@@ -57,13 +57,14 @@ const BODIES: Partial<Record<PageType, Component>> = {
 
 const NOTHING_STAGED: Staged = { version: 0, prints: {}, values: {}, other: {}, notes: {}, verdicts: {}, drafts: {} }
 
-/** The preview as the page components take a page: no answers, no run, no unattended request. */
+/** The preview as the page components take a page: no answers, no replies, no run, no unattended request. */
 const page = computed<PageWithAnswers | undefined>(() => {
   const p = props.preview
   if (!p) return undefined
   return {
     ...p,
     answers: [],
+    replies: [],
     unattended: { requested: false, setting_on: false, run: null },
     unattended_requested_version: null,
     unattended_requested: false,

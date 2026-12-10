@@ -2717,3 +2717,110 @@ fn api_page_previews_changes_nothing() {
         json!({"type": "page_pinned", "page": "q", "pinned": true})
     );
 }
+
+// ---- Replies ----
+
+/// The owning session's reply to `to` on `page`, through the socket; returns
+/// its id.
+fn agent_reply(svc: &Service, page: &str, to: &str, client_id: &str, text: &str) -> String {
+    let reply = svc.post(
+        &format!("/pages/{page}/replies"),
+        &json!({"session": SESSION, "to": to, "client_id": client_id, "text": text}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn api_page_lists_replies() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    publish(&svc, "quiet", "checks", json!({}));
+    let token = pair(&svc);
+    let sent = submit(port, &token, "p", &message("m1", "a question"));
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    let to = sent.json()["id"].as_str().unwrap().to_owned();
+    let first = agent_reply(&svc, "p", &to, "r1", "first answer");
+    let second = agent_reply(&svc, "p", &to, "r2", "second answer");
+
+    let reply = get(port, &token, "/api/pages/p");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    let replies = body["replies"].as_array().unwrap();
+    let made: Vec<i64> = replies
+        .iter()
+        .map(|r| r["made_ms"].as_i64().unwrap())
+        .collect();
+    assert_eq!(made.len(), 2, "{replies:?}");
+    assert!(made.iter().all(|&ms| ms > 0), "{made:?}");
+    assert_eq!(
+        body["replies"],
+        json!([
+            {"id": first, "to": to, "thread": to, "text": "first answer", "made_ms": made[0]},
+            {"id": second, "to": to, "thread": to, "text": "second answer", "made_ms": made[1]},
+        ])
+    );
+    // No client id and no session id in any reply.
+    for r in replies {
+        for value in r.as_object().unwrap().values() {
+            assert_ne!(value, SESSION, "{r}");
+        }
+    }
+    let text = reply.text();
+    for client in ["\"r1\"", "\"r2\""] {
+        assert!(!text.contains(client), "{client} leaked");
+    }
+
+    // A page with no replies lists none.
+    let quiet = get(port, &token, "/api/pages/quiet");
+    assert_eq!(quiet.status, 200, "{}", quiet.text());
+    assert_eq!(quiet.json()["replies"], json!([]));
+}
+
+#[test]
+fn api_reply_back_message_is_person_made() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    let replied = submit(port, &token, "p", &message("m1", "a question"));
+    let replied = replied.json()["id"].as_str().unwrap().to_owned();
+    let unreplied = submit(port, &token, "p", &message("m2", "another"));
+    let unreplied = unreplied.json()["id"].as_str().unwrap().to_owned();
+    agent_reply(&svc, "p", &replied, "r1", "an answer");
+
+    let back = |client_id: &str, thread: &str| {
+        submit(
+            port,
+            &token,
+            "p",
+            &json!({"version": 1, "kind": "message", "client_id": client_id,
+                    "data": {"text": "thanks", "thread": thread}}),
+        )
+    };
+    let sent = back("rb1", &replied);
+    assert_eq!(sent.status, 200, "{}", sent.text());
+    let id = sent.json()["id"].as_str().unwrap().to_owned();
+    let (status, person): (String, bool) = db(&svc.home)
+        .query_row(
+            "SELECT status, made_by_person FROM answers WHERE id = ?1",
+            [&id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!((status.as_str(), person), ("held", true));
+    let taken = take(&svc);
+    let line = taken
+        .iter()
+        .find(|l| l["id"] == id.as_str())
+        .unwrap_or_else(|| panic!("not taken: {taken:?}"));
+    assert_eq!(line["kind"], "message");
+    assert_eq!(line["by_person"], true);
+    assert_eq!(line["data"], json!({"text": "thanks", "thread": replied}));
+
+    // A message nobody has replied to is no thread yet.
+    let refused = back("rb2", &unreplied);
+    assert_eq!(refused.status, 422, "{}", refused.text());
+    assert_eq!(refused.json()["detail"], "invalid_data: thread");
+}

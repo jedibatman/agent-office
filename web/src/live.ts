@@ -288,11 +288,16 @@ export function createLive(source: Source, request: Request) {
       newestVersion.value = 0
       error.value = undefined
       // A delete reads the page again too: the 404 that follows shows it gone.
+      // An agent reply shows only here, under its message, never in the list.
       // A run of the page's owner session opening or closing, or the
       // setting changing, changes its unattended status; the owner's turn
       // changes its indicator. A pin shows only in the list.
       const mine = (e: Event) =>
-        ((e.type === 'page_changed' || e.type === 'answer_changed' || e.type === 'page_deleted') && e.page === pageId) ||
+        ((e.type === 'page_changed' ||
+          e.type === 'answer_changed' ||
+          e.type === 'page_deleted' ||
+          e.type === 'reply_added') &&
+          e.page === pageId) ||
         ((e.type === 'run_changed' || e.type === 'session_changed') &&
           page.value !== undefined &&
           e.session === page.value.session) ||

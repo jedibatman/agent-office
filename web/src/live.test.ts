@@ -96,6 +96,7 @@ function page(id: string, version: number, seq: number, boot = 'b1'): PageWithAn
     boot,
     seq,
     answers: [],
+    replies: [],
   }
 }
 
@@ -396,6 +397,41 @@ describe('live catch-up', () => {
     h.send({ boot: 'b1', seq: 2, event: { type: 'page_pinned', page: 'p1', pinned: true } })
     await flush()
     expect(h.count('/api/pages')).toBe(1)
+    expect(h.count('/api/pages/p1')).toBe(0)
+    h.scope.stop()
+  })
+
+  it('page_reads_again_on_reply_added', async () => {
+    const h = harness()
+    const view = h.scope.run(() => {
+      h.live.useListing()
+      return h.live.usePage(ref('p1'))
+    })!
+    await flush()
+    h.answer('/api/pages', listing(1))
+    h.answer('/api/pages/p1', page('p1', 1, 1))
+    await flush()
+    const reply = (page: string, seq: number): Envelope => ({
+      boot: 'b1',
+      seq,
+      event: { type: 'reply_added', reply: `r${seq}`, page, thread: 'a1', session: 's' },
+    })
+    // Another page's reply changes neither view.
+    h.send(reply('p2', 2))
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(0)
+    expect(h.count('/api/pages')).toBe(0)
+    // A reply on this page: the page view reads once more, the list doesn't.
+    h.send(reply('p1', 3))
+    await flush()
+    expect(h.count('/api/pages/p1')).toBe(1)
+    expect(h.count('/api/pages')).toBe(0)
+    h.answer('/api/pages/p1', page('p1', 1, 3))
+    await flush()
+    expect(view.page.value?.seq).toBe(3)
+    // One already included in the read changes nothing.
+    h.send(reply('p1', 3))
+    await flush()
     expect(h.count('/api/pages/p1')).toBe(0)
     h.scope.stop()
   })

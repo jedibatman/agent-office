@@ -59,11 +59,11 @@ Review tier: T1 (tests on unchanged delivery paths; no code change expected).
 
 Review tier: T2 (a public surface: the page read's shape and a new event on the wire).
 
-- [ ] 4.1 Write the failing tests: in `crates/agent-office/tests/browser_api.rs`, `api_page_lists_replies` and `api_reply_back_message_is_person_made`; in `web/src/live.test.ts`, `page_reads_again_on_reply_added`; each as its scenario says. Run `cargo test -p agent-office --test browser_api` and `pnpm --dir web test` and expect FAIL.
-- [ ] 4.2 `crates/agent-office/src/service/browser_api.rs`: `PageWithAnswers` gains `replies`, read by `replies_for_page` in `get_page`'s one store call (D10). Test: `api_page_lists_replies` and `api_reply_back_message_is_person_made` pass, `reply_over_socket` also asserts `GET /api/pages/p` lists exactly one reply, and `api_page_includes_answers_without_tokens` and `api_page_previews_has_no_answers_tokens_or_folders` pass unchanged.
-- [ ] 4.3 `web/src/types.ts` (`ReplyView`, `PageWithAnswers.replies`, the `reply_added` event); `web/src/live.ts` (the page tracker's `mine` includes `reply_added` for its page; the list tracker's doesn't); every `PageWithAnswers` fixture in `web/src/**/*.test.ts` gains `replies: []`. Test: `page_reads_again_on_reply_added` passes, and `pnpm --dir web typecheck` and `pnpm --dir web test` pass.
-- [ ] 4.4 `docs/architecture/runtime.md`: `reply_added` in Live Updates' event list, and that only the page view acts on it. Test: `sh scripts/docs/check-links.sh` prints no broken link.
-- [ ] 4.5 Run the Rust gate and the e2e steps; commit "Send replies to the browser".
+- [x] 4.1 Write the failing tests: in `crates/agent-office/tests/browser_api.rs`, `api_page_lists_replies` and `api_reply_back_message_is_person_made`; in `web/src/live.test.ts`, `page_reads_again_on_reply_added`; each as its scenario says. Run `cargo test -p agent-office --test browser_api` and `pnpm --dir web test` and expect FAIL.
+- [x] 4.2 `crates/agent-office/src/service/browser_api.rs`: `PageWithAnswers` gains `replies`, read by `replies_for_page` in `get_page`'s one store call (D10). Test: `api_page_lists_replies` and `api_reply_back_message_is_person_made` pass, `reply_over_socket` also asserts `GET /api/pages/p` lists exactly one reply, and `api_page_includes_answers_without_tokens` and `api_page_previews_has_no_answers_tokens_or_folders` pass unchanged.
+- [x] 4.3 `web/src/types.ts` (`ReplyView`, `PageWithAnswers.replies`, the `reply_added` event); `web/src/live.ts` (the page tracker's `mine` includes `reply_added` for its page; the list tracker's doesn't); every `PageWithAnswers` fixture in `web/src/**/*.test.ts` gains `replies: []`. Test: `page_reads_again_on_reply_added` passes, and `pnpm --dir web typecheck` and `pnpm --dir web test` pass.
+- [x] 4.4 `docs/architecture/runtime.md`: `reply_added` in Live Updates' event list, and that only the page view acts on it. Test: `sh scripts/docs/check-links.sh` prints no broken link.
+- [x] 4.5 Run the Rust gate and the e2e steps; commit "Send replies to the browser".
 
 ## 5. UI Threads and Chip
 

@@ -1342,6 +1342,13 @@ fn reply_over_socket() {
     assert_eq!(again.status, 200, "{}", again.body);
     assert_eq!(again.body, first.body);
     assert_eq!(replies_stored(&svc), 1);
+    // The page read lists exactly that one reply.
+    let page = svc.browser("GET", "/api/pages/p", Some(&cookie), &json!({}));
+    assert_eq!(page.status, 200, "{}", page.text());
+    let replies = page.json()["replies"].clone();
+    assert_eq!(replies.as_array().map(Vec::len), Some(1), "{replies}");
+    assert_eq!(replies[0]["id"], id.as_str());
+    assert_eq!(replies[0]["thread"], message.as_str());
 
     // One event for the stored reply; the resend sends none, so the next
     // event is the state patch's.
