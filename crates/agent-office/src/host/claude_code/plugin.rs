@@ -334,6 +334,27 @@ pub fn refresh(claude: &mut dyn ClaudeRunner) -> Vec<String> {
         .collect()
 }
 
+/// Install's write step: [`write`], with a failure as install's warning.
+pub fn install_write(home: &Path) -> Result<(), String> {
+    write(home).map_err(|e| {
+        format!(
+            "the plugin could not be written to {} ({e}); the earlier copy, if any, was kept, and install went on",
+            home.join(FOLDER).display()
+        )
+    })
+}
+
+/// Install's refresh step: [`refresh`] through the `claude` on `path_var`,
+/// else a warning that none was found.
+pub fn install_refresh(path_var: Option<&OsStr>) -> Vec<String> {
+    match SystemClaude::find(path_var) {
+        Some(mut claude) => refresh(&mut claude),
+        None => vec![
+            "claude was not found on PATH, so Claude Code was not asked to refresh the plugin; run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`".to_owned(),
+        ],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

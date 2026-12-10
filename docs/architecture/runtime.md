@@ -18,7 +18,7 @@ The Office Service is one long-running process per owner and home, kept alive by
 | `AgentOfficeNotifier.app` | The service, once per new waiting page; macOS, on a click | Up to 10 s (killed at 15 s) | [notify.rs](../../crates/agent-office/src/service/notify.rs), [main.swift](../../macos/notifier/main.swift) |
 | `/usr/bin/osascript` | The service, for the turn-on dialog; `open`, to open the browser | One dialog or one launch | [dialog.rs](../../crates/agent-office/src/service/dialog.rs), [cli/open.rs](../../crates/agent-office/src/cli/open.rs) |
 | `claude --resume <id> --print ...` | The reopen runner | Up to 15 minutes | [runner.rs](../../crates/agent-office/src/service/runner.rs) |
-| `claude plugin ...` | `service install`, after the service starts | Up to 60 s each | [plugin_install.rs](../../crates/agent-office/src/plugin_install.rs) |
+| `claude plugin ...` | `service install`, after the service starts | Up to 60 s each | [plugin_install.rs](../../crates/agent-office/src/host/claude_code/plugin.rs) |
 
 ## The LaunchAgent
 
@@ -54,7 +54,7 @@ The home is `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HO
 | `service.json` | The bound port and pid, mode 0600 | `ServiceInfo` in [paths.rs](../../crates/agent-office/src/paths.rs) |
 | `bin/agent-office` | The binary launchd runs, copied in by install | `Targets::binary` in [launchd.rs](../../crates/agent-office/src/launchd.rs) |
 | `AgentOfficeNotifier.app` | The notifier helper, copied in by install | `Targets::notifier_bundle` in [launchd.rs](../../crates/agent-office/src/launchd.rs) |
-| `claude-plugin/` | A local plugin marketplace holding the embedded plugin | [plugin_install.rs](../../crates/agent-office/src/plugin_install.rs) |
+| `claude-plugin/` | A local plugin marketplace holding the embedded plugin | [plugin_install.rs](../../crates/agent-office/src/host/claude_code/plugin.rs) |
 
 Private files are written to a temp file and renamed into place, so a reader never sees half a file (`write_atomic` in [paths.rs](../../crates/agent-office/src/paths.rs)).
 

@@ -163,9 +163,9 @@ Either way `delete_page` removes the page, its versions, state and answers in on
 1. Copy itself to `<home>/bin/agent-office` (temp file, then rename, so a running binary is never overwritten in place).
 2. Link `~/.local/bin/agent-office` to it, unless something else is there; warn if `~/.local/bin` isn't on `PATH`, since the hooks run the bare name.
 3. Copy `../notifier/AgentOfficeNotifier.app` from beside the binary into the home and have LaunchServices register it again; a missing or failed copy only warns.
-4. Write the embedded plugin to `<home>/claude-plugin/`, building it beside the old copy and swapping the two in one step (`write` in [plugin_install.rs](../../crates/agent-office/src/plugin_install.rs)).
+4. Write the embedded plugin to `<home>/claude-plugin/`, building it beside the old copy and swapping the two in one step (`write` in [plugin_install.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
 5. Write the plist, boot out any loaded service, wait up to 5 s for it to go, and bootstrap the new one, retrying while launchd is still busy.
-6. Once the service has started, run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`; failures only warn (`refresh` in [plugin_install.rs](../../crates/agent-office/src/plugin_install.rs)).
+6. Once the service has started, run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`; failures only warn (`refresh` in [plugin_install.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
 
 An upgrade is the same command from a newer binary. The new service applies any pending migrations when it opens the database, writing a `.pre-v<N>` copy first if one rebuilds a table ([storage.md](storage.md)). The owner's steps are in [operations.md](../operations.md#upgrade). Requirements: [service-lifecycle spec](../../openspec/specs/service-lifecycle/spec.md), [claude-code-plugin spec](../../openspec/specs/claude-code-plugin/spec.md).
 

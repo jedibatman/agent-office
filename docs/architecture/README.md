@@ -141,7 +141,7 @@ The Rust code is two crates. `ao-core` is the data model and the store; `agent-o
 | [service/browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [browser_auth.rs](../../crates/agent-office/src/service/browser_auth.rs), [shell.rs](../../crates/agent-office/src/service/shell.rs) | Browser routes, the Host and Origin guard, pairing and the cookie, the embedded UI and security headers |
 | [service/runner.rs](../../crates/agent-office/src/service/runner.rs), [liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs) | Reopen runner and its guards |
 | [service/notify.rs](../../crates/agent-office/src/service/notify.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs), [waiters.rs](../../crates/agent-office/src/service/waiters.rs), [lock.rs](../../crates/agent-office/src/service/lock.rs) | Notifications, the turn-on dialog, connected-wait counts, the single-instance lock |
-| [launchd.rs](../../crates/agent-office/src/launchd.rs), [plugin_install.rs](../../crates/agent-office/src/plugin_install.rs), [paths.rs](../../crates/agent-office/src/paths.rs) | Install and uninstall, the embedded plugin, file locations |
+| [launchd.rs](../../crates/agent-office/src/launchd.rs), [plugin_install.rs](../../crates/agent-office/src/host/claude_code/plugin.rs), [paths.rs](../../crates/agent-office/src/paths.rs) | Install and uninstall, the embedded plugin, file locations |
 | [build.rs](../../crates/agent-office/build.rs), [version.rs](../../crates/agent-office/src/version.rs), [signing.rs](../../crates/agent-office/src/signing.rs) | Embeds the built UI, stamps the version, holds the pinned code-signing requirements |
 
 Outside the crates:

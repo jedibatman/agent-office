@@ -7,6 +7,8 @@
 
 pub mod claude_code;
 
+use std::ffi::OsStr;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -96,4 +98,26 @@ pub fn records_dir() -> Result<PathBuf, CliError> {
 /// background `wait` would keep the session running for good.
 pub fn unattended() -> bool {
     claude_code::env::unattended()
+}
+
+// What install and uninstall need from the host: its integration (the
+// hooks and instructions the host runs), carried inside the binary.
+
+/// Writes the host's integration into `home`, replacing any earlier copy in
+/// one step. `Err` holds install's warning; the earlier copy is kept.
+pub fn write_integration(home: &Path) -> Result<(), String> {
+    claude_code::plugin::install_write(home)
+}
+
+/// Asks the host to pick up the integration just written, with the host's
+/// programs looked for on `path_var`. Returns install's warnings, one per
+/// step that failed; never an error.
+pub fn refresh_integration(path_var: Option<&OsStr>) -> Vec<String> {
+    claude_code::plugin::install_refresh(path_var)
+}
+
+/// Removes the work folders a cut-short [`write_integration`] left in
+/// `home`, and returns them; the integration itself is kept.
+pub fn remove_integration_leftovers(home: &Path) -> io::Result<Vec<PathBuf>> {
+    claude_code::plugin::remove_temps(home)
 }
