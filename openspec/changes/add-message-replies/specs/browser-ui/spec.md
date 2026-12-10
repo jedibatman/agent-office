@@ -47,7 +47,11 @@ Each thread SHALL offer a Reply button. Pressing it SHALL set a Replying To chip
 - **THEN** focus is back in the box after Clear, the button reads Send Message, and the message is sent without `thread` and shows as a row of its own
 
 ### Requirement: Reply Pill
-When a reply arrives after the tab's first read of the page and is not in view, a pill at the bottom edge of the window SHALL say the agent replied, with a Show button, in a polite live region apart from the toasts. A reply that is in view when it arrives, and replies already there at the first read, SHALL raise no pill. With more than one thread waiting, the pill SHALL say how many.
+When a reply arrives after the tab's first read of the page and is not in view, a pill at the bottom edge of the window SHALL say the agent replied, with a Show button, apart from the toasts. A reply that is in view when it arrives, and replies already there at the first read, SHALL raise no pill. With more than one thread waiting, the pill SHALL say how many.
+
+#### Scenario: The pill leaves controls uncovered (`send_stays_clear_of_the_pill_when_narrow`, `pill_and_toast_never_overlap_when_narrow`)
+- **WHEN** the pill shows in a 375 or 500 px wide window, scrolled to the bottom, with a toast showing
+- **THEN** the pill covers neither Send Message nor the toast
 
 #### Scenario: Pill without moving the screen (`reply_out_of_view_shows_pill_without_moving_screen`)
 - **WHEN** you are typing in the message box at the bottom of a long page and the agent replies to a message scrolled out of view
@@ -61,19 +65,34 @@ When a reply arrives after the tab's first read of the page and is not in view, 
 - **WHEN** the reply notes are given a first read with replies, then a read with a new reply in a thread out of view, then one with new replies in two more threads, one of them in view
 - **THEN** the first read raises nothing, the second raises the pill for one thread, and the third for two, oldest first
 
+### Requirement: Replies Are Announced
+Every arrival of new replies after the tab's first read, in view or not, SHALL be announced once ("The agent replied") in one polite status outside the page's main region, with no scroll or focus change. The pill's own words SHALL be hidden from screen readers, so a count going down announces nothing.
+
+#### Scenario: Announced once (`each_arrival_is_announced_once`)
+- **WHEN** the reply notes settle new replies in view and out of view, then a read with nothing new, and Show
+- **THEN** each settle of new replies counts one arrival, and nothing else does
+
+#### Scenario: A reply in view is heard (`reply_in_view_shows_no_pill`)
+- **WHEN** the agent replies to a message whose thread is on screen
+- **THEN** the hidden status says "The agent replied" while no pill shows
+
 ### Requirement: What Clears the Pill
-Show SHALL scroll the thread of the oldest waiting reply into view and move focus to that thread. A thread stops waiting once a new reply in it comes into view or its Show is pressed; the pill SHALL go once no thread is waiting. If the pill goes while focus is on Show, focus SHALL move to the thread just seen, without scrolling. Nothing but your own input SHALL scroll or move focus.
+Show SHALL scroll the oldest waiting reply into view (at least half of it, or its end if it is taller than the window), even in a thread taller than the window, and move focus to that reply's thread. A thread stops waiting once a new reply in it comes into view or its Show is pressed; the pill SHALL go once no thread is waiting. If the pill goes while focus is on Show, focus SHALL move to the thread just seen, without scrolling. Nothing but your own input SHALL scroll or move focus.
 
 #### Scenario: Show (`show_scrolls_to_thread_and_focuses_it`)
 - **WHEN** the pill shows for a reply out of view and you press Show
 - **THEN** the thread is in view, focus is on the thread, and the pill is gone
+
+#### Scenario: A tall thread (`show_brings_the_waiting_reply_into_view_in_a_tall_thread`)
+- **WHEN** a reply waits at the end of a thread taller than the window and you press Show
+- **THEN** at least half the waiting reply is in view and focus is on its thread
 
 #### Scenario: Scrolling there yourself (`pill_goes_when_thread_scrolled_into_view`)
 - **WHEN** the pill shows and you scroll until the reply is in view
 - **THEN** the pill goes away without being pressed, and focus is where you left it
 
 ### Requirement: Thread Controls Are Accessible
-The end-to-end suite SHALL check a page with a thread, the Replying To chip and the reply pill with axe, in light and in dark, and fail on any serious or critical finding. Reply, Clear and Show SHALL be reachable and usable from the keyboard with a visible focus mark, the chip SHALL describe the message box, and the pill SHALL be announced politely.
+The end-to-end suite SHALL check a page with a thread, the Replying To chip and the reply pill with axe, in light and in dark, and fail on any serious or critical finding. Reply, Clear and Show SHALL be reachable and usable from the keyboard with a visible focus mark, each Reply SHALL be named for its thread ("Reply: " and its quote), and the chip SHALL describe the message box.
 
 #### Scenario: Axe (`a11y_threads_light_and_dark`)
 - **WHEN** a page with a thread, a set chip and a showing pill is checked in light and in dark

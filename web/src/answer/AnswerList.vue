@@ -62,6 +62,7 @@ const rows = computed(() => groupThreads(props.answers, props.replies))
             <div class="thread-actions">
               <button
                 type="button"
+                :aria-label="`Reply: ${threadQuote(r.thread.first)}`"
                 @click="emit('reply', { thread: r.thread.first.id, quote: threadQuote(r.thread.first) })"
               >
                 Reply

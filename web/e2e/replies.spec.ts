@@ -99,6 +99,9 @@ test('reply_shows_under_its_message', async ({ page }) => {
   await expect(t).not.toContainText('Second note')
   await expect(answers(page).getByRole('listitem').filter({ hasText: 'Second note' })).toHaveCount(1)
   expect(await stillMarked(page)).toBe(true)
+  // The thread's Reply reads "Reply" and is named for its thread, so threads' buttons tell apart.
+  const replyButton = t.getByRole('button', { name: 'Reply: First question', exact: true })
+  await expect(replyButton).toHaveText('Reply')
 })
 
 test('reply_on_report_comment_shows_under_it', async ({ page }) => {
@@ -161,7 +164,7 @@ test('reply_back_through_chip_reaches_agent_with_thread', async ({ page }) => {
   const t = thread(page, 'Which branch should I use?')
   await expect(t.locator('[data-reply-id]')).toContainText('Use main.')
 
-  await t.getByRole('button', { name: 'Reply', exact: true }).click()
+  await t.getByRole('button', { name: 'Reply: Which branch should I use?', exact: true }).click()
   const box = messageBox(page)
   await expect(box).toBeFocused()
   await expect(box).toBeInViewport()
@@ -200,7 +203,7 @@ test('cleared_chip_sends_an_unthreaded_message', async ({ page }) => {
   const t = thread(page, 'Is it done?')
   await expect(t.locator('[data-reply-id]')).toContainText('Almost.')
 
-  await t.getByRole('button', { name: 'Reply', exact: true }).click()
+  await t.getByRole('button', { name: 'Reply: Is it done?', exact: true }).click()
   await expect(chip(page)).toBeVisible()
   await chip(page).getByRole('button', { name: 'Clear', exact: true }).click()
   await expect(chip(page)).toHaveCount(0)
@@ -219,8 +222,11 @@ test('cleared_chip_sends_an_unthreaded_message', async ({ page }) => {
 // The reply pill: a reply that lands out of view raises it; nothing the agent does moves the screen.
 
 const pill = (page: Page) => page.locator('.reply-pill')
+/** The polite announcement: the one status region outside the page, hidden from sight. */
+const said = (page: Page) => page.locator('.reply-said')
+const saidText = (page: Page) => said(page).evaluate((el) => el.textContent ?? '')
 const pillText = (page: Page) => pill(page).locator('.reply-pill-text')
-const showButton = (page: Page) => pill(page).getByRole('button', { name: 'Show', exact: true })
+const showButton = (page: Page) => pill(page).getByRole('button', { name: "Show the agent's reply", exact: true })
 
 /**
  * A page whose Answers and Messages hold `Top question` far above the
@@ -320,6 +326,10 @@ test('reply_in_view_shows_no_pill', async ({ page }) => {
   await page.waitForTimeout(500)
   expect(await shown()).toBe(false)
   await expect(pill(page)).toHaveCount(0)
+  // Announced politely all the same, with no pill and nothing moved.
+  await expect(said(page)).toHaveAttribute('role', 'status')
+  await expect(said(page)).toHaveText(/^The agent replied\s*$/)
+  await expect(page.locator('main [role=status]').filter({ hasText: 'The agent replied' })).toHaveCount(0)
   expect((await snap(page)).same).toBe(true)
   expect(before.same).toBe(true)
 })
@@ -344,12 +354,18 @@ test('show_scrolls_to_thread_and_focuses_it', async ({ page }) => {
   await expect(agentReplies(page)).toHaveCount(3)
   await expect(pillText(page)).toHaveText('The agent replied in 2 threads')
   expect(await middleTop()).toBe(placed)
+  // The pill's own words are hidden from screen readers; the announcement said each arrival once.
+  await expect(pillText(page)).toHaveAttribute('aria-hidden', 'true')
+  const announced = await saidText(page)
+  expect(announced.trim()).toBe('The agent replied')
 
   await showButton(page).click()
   const first = thread(page, 'Top question')
   await expect(first).toBeFocused()
   await expect(first.locator('[data-reply-id]').first()).toBeInViewport()
   await expect(pillText(page)).toHaveText('The agent replied')
+  // The count went down: nothing new is announced.
+  expect(await saidText(page)).toBe(announced)
 
   await showButton(page).click()
   const next = thread(page, 'Second question')
@@ -422,5 +438,42 @@ test('pill_and_toast_never_overlap_when_narrow', async ({ page }) => {
     const apart = t.y + t.height <= p.y || p.y + p.height <= t.y || t.x + t.width <= p.x || p.x + p.width <= t.x
     expect(apart, `toast ${JSON.stringify(t)} and pill ${JSON.stringify(p)}`).toBe(true)
     expect(p.y + p.height).toBeLessThanOrEqual(500)
+  }
+})
+
+test('show_brings_the_waiting_reply_into_view_in_a_tall_thread', async ({ page }) => {
+  const { top } = await longThreadPage(page, 'tall')
+  const long = Array.from({ length: 60 }, (_, i) => `Paragraph ${i + 1} of a long answer.`).join('\n\n')
+  await reply(svc, 'tall', top, long)
+  // Read afresh: the long reply is there at the first read, so it never waits.
+  await page.reload()
+  await expect(agentReplies(page)).toHaveCount(1)
+  const tall = thread(page, 'Top question')
+  expect((await tall.boundingBox())?.height ?? 0).toBeGreaterThan(1_000)
+  await typeAtBottom(page)
+  await reply(svc, 'tall', top, 'The short answer at the end')
+  await expect(pillText(page)).toHaveText('The agent replied')
+
+  await showButton(page).click()
+  await expect(tall).toBeFocused()
+  // At least half the waiting reply's row is in the window, not just the thread's middle.
+  await expect(agentReplies(page).filter({ hasText: 'The short answer at the end' })).toBeInViewport({ ratio: 0.5 })
+  await expect(pill(page)).toHaveCount(0)
+})
+
+test('send_stays_clear_of_the_pill_when_narrow', async ({ page }) => {
+  const { top } = await longThreadPage(page, 'phone', 375)
+  await typeAtBottom(page)
+  await reply(svc, 'phone', top, 'An answer up top')
+  await expect(pill(page)).toBeVisible()
+  // Scrolled to the very bottom, the pill leaves Send Message clear.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const send = page.getByRole('button', { name: 'Send Message', exact: true })
+  await expect(send).toBeInViewport()
+  const [p, b] = [await pill(page).boundingBox(), await send.boundingBox()]
+  expect(p && b).toBeTruthy()
+  if (p && b) {
+    const apart = b.y + b.height <= p.y || p.y + p.height <= b.y || b.x + b.width <= p.x || p.x + p.width <= b.x
+    expect(apart, `send ${JSON.stringify(b)} and pill ${JSON.stringify(p)}`).toBe(true)
   }
 })

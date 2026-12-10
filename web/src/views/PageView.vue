@@ -856,16 +856,24 @@ watch(
 
 const pillCount = computed(() => (notes.value ? waitingThreads(notes.value).length : 0))
 
-/** Show was pressed: scroll the thread with the oldest waiting reply into view and focus it. */
+/**
+ * Show was pressed: scroll the oldest waiting reply's row into view (centred,
+ * or its end if it is taller than the window), so the reply itself shows
+ * even in a thread taller than the window, and focus its thread. Without
+ * the row, the thread is centred instead.
+ */
 function showReply(): void {
   const n = notes.value
   const thread = n && nextThread(n)
   if (!n || thread === undefined) return
+  const reply = n.waiting.find((w) => w.thread === thread)?.reply
+  const row = reply === undefined ? null : article.value?.querySelector<HTMLElement>(`[data-reply-id="${CSS.escape(reply)}"]`)
   const el = document.getElementById(threadDomId(thread))
-  if (el) {
-    el.scrollIntoView({ block: 'center', behavior: 'instant' })
-    el.focus({ preventScroll: true })
-  }
+  if (row) {
+    const tall = row.getBoundingClientRect().height > window.innerHeight
+    row.scrollIntoView({ block: tall ? 'end' : 'center', behavior: 'instant' })
+  } else el?.scrollIntoView({ block: 'center', behavior: 'instant' })
+  el?.focus({ preventScroll: true })
   takeNotes(markSeen(n, thread))
 }
 
@@ -999,7 +1007,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
     <MessageBox ref="messageBox" :key="`${page.id}:${page.created_ms}`" :page="page" />
   </article>
   <!-- Outside the page and the main region, beside the toasts: the agent's replies out of view, at the window's bottom edge. -->
-  <Teleport to="body"><ReplyPill :count="pillCount" @show="showReply" /></Teleport>
+  <Teleport to="body"><ReplyPill :count="pillCount" :arrivals="notes?.arrivals ?? 0" @show="showReply" /></Teleport>
   <!-- Outside the page, so they stay open, and say so, if the page goes or is replaced, or the run ends, meanwhile. -->
   <DeleteConfirm
     ref="deleteDialog"

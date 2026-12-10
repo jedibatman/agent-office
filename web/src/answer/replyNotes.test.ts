@@ -97,4 +97,24 @@ describe('reply notes', () => {
     expect(inViewEntry(entry(true, 0.2, 250, null), 500)).toBe(true)
     expect(inViewEntry(entry(true, 0.2, 249, null), 500)).toBe(false)
   })
+
+  it('each_arrival_is_announced_once', () => {
+    // The first read announces nothing.
+    let notes = settle(readReplies(undefined, [reply('old', 'a', 1)]), inViewOnly())
+    expect(notes.arrivals).toBe(0)
+    // Two new replies settled together, one in view and one out: one arrival.
+    const two = [reply('old', 'a', 1), reply('n1', 'b', 2), reply('n2', 'c', 3)]
+    notes = settle(readReplies(notes, two), inViewOnly('n1'))
+    expect(notes.arrivals).toBe(1)
+    // A new reply not reported on yet is no arrival; reported in view, it is one, pill or not.
+    const three = [...two, reply('n3', 'd', 4)]
+    notes = settle(readReplies(notes, three), () => undefined)
+    expect(notes.arrivals).toBe(1)
+    notes = settle(notes, inViewOnly('n3'))
+    expect(notes.arrivals).toBe(2)
+    // Reading again, Show and replies coming into view announce nothing more.
+    notes = settle(readReplies(notes, three), inViewOnly())
+    notes = markSeen(notes, 'c')
+    expect(notes.arrivals).toBe(2)
+  })
 })

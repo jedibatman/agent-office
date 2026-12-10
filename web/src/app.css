@@ -2221,6 +2221,11 @@ button.reply-chip-clear:hover:not(:disabled) {
   pointer-events: none;
 }
 
+/* While the pill shows, the page keeps room below its last control, so the pill never covers Send. */
+body:has(.reply-pill) .main {
+  padding-bottom: calc(var(--ao-spacing-2xl) + 3.5rem);
+}
+
 /* Too narrow for both side by side: the pill spans the bottom edge, and while
    it shows the toasts rise above it, so neither covers the other. */
 @media (max-width: 40rem) {

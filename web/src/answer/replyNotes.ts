@@ -15,17 +15,23 @@ export interface Notes {
   candidates: { thread: string; reply: string }[]
   /** New replies that were out of view when first reported, oldest first. */
   waiting: { thread: string; reply: string }[]
+  /**
+   * How many times new replies have been settled, in view or out: each one
+   * is announced once, and nothing else (Show, a count going down) is.
+   */
+  arrivals: number
 }
 
 /** Records the replies of a read; `notes` undefined is the tab's first read of the page. */
 export function readReplies(notes: Notes | undefined, replies: ReplyView[]): Notes {
-  if (notes === undefined) return { known: new Set(replies.map((r) => r.id)), candidates: [], waiting: [] }
+  if (notes === undefined) return { known: new Set(replies.map((r) => r.id)), candidates: [], waiting: [], arrivals: 0 }
   const fresh = replies.filter((r) => !notes.known.has(r.id))
   if (fresh.length === 0) return notes
   return {
     known: new Set([...notes.known, ...fresh.map((r) => r.id)]),
     candidates: [...notes.candidates, ...fresh.map((r) => ({ thread: r.thread, reply: r.id }))],
     waiting: notes.waiting,
+    arrivals: notes.arrivals,
   }
 }
 
@@ -49,7 +55,8 @@ export function settle(notes: Notes, inView: (reply: string) => boolean | undefi
   // Oldest first, whatever order the observer reported in.
   const order = new Map([...notes.known].map((id, i) => [id, i]))
   waiting.sort((a, b) => (order.get(a.reply) ?? 0) - (order.get(b.reply) ?? 0))
-  return { known: notes.known, candidates, waiting }
+  const arrived = candidates.length < notes.candidates.length
+  return { known: notes.known, candidates, waiting, arrivals: notes.arrivals + (arrived ? 1 : 0) }
 }
 
 /** Drops every waiting reply in `thread`. */

@@ -715,7 +715,7 @@ test('a11y_threads_light_and_dark', async ({ browser }) => {
     const page = await context.newPage()
     const top = await threadPage(page, `threads-${scheme}`)
     // The chip set from the thread's Reply, then a reply out of view raises the pill.
-    await page.getByRole('group', { name: 'Thread: Bottom note' }).getByRole('button', { name: 'Reply' }).click()
+    await page.getByRole('group', { name: 'Thread: Bottom note' }).getByRole('button', { name: 'Reply: Bottom note' }).click()
     await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeFocused()
     await expect(page.locator('.reply-chip')).toContainText('Replying To')
     await expect(page.getByText('Top question')).not.toBeInViewport()
@@ -733,7 +733,7 @@ test('thread_controls_work_from_keyboard', async ({ page }) => {
   const bottomThread = page.getByRole('group', { name: 'Thread: Bottom note' })
 
   // Reply: focus goes to the message box, which the chip describes.
-  await tabTo(page, bottomThread.getByRole('button', { name: 'Reply' }), 60)
+  await tabTo(page, bottomThread.getByRole('button', { name: 'Reply: Bottom note', exact: true }), 60)
   await page.keyboard.press('Enter')
   await expect(box).toBeFocused()
   expect(await focusMark(page)).toBe('ok')

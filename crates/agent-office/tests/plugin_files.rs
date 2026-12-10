@@ -333,7 +333,22 @@ fn skill_covers_message_replies() {
         "not a reply",
         r#"{"id", "thread"}"#,
         "agent-office thread",
+        "older than 7 days",
+        "naming `to`",
+        "before replying again",
+        "**Status and Result.**",
+        "update the page's `status` and `result`",
     ]);
+    // "Reply" means a thread reply only: live state is never called a reply.
+    let skill = skill();
+    assert!(
+        !skill.contains("**Replies.**"),
+        "the live-state bullet is named Status and Result"
+    );
+    assert!(
+        !skill.contains("reply on the page"),
+        "live state is not called a reply"
+    );
     let answers = skill_section("How Answers Reach You");
     assert!(
         answers.contains(r#"{"text", "thread"?}"#),
