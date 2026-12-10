@@ -1,6 +1,6 @@
 //! `agent-office take`: claim the session's held answers, print them, then
 //! ack them. The same claim, write, ack sequence ([`claim_write_ack`])
-//! delivers answers through the Claude Code hooks.
+//! delivers answers through the agent host's integration hook.
 //!
 //! The order is claim, print, flush, ack. If the answers can't be written
 //! (stdout closed, say), they are released and stay Held, so an answer is

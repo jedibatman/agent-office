@@ -1,7 +1,8 @@
-//! Session tracking: what the Claude Code hooks report about each session.
+//! Session tracking: what the agent host's lifecycle signals report about
+//! each session.
 //!
-//! A hook event records that the session was heard from and moves its turn
-//! between busy and idle. A turn left busy with no hook for more than
+//! A signal records that the session was heard from and moves its turn
+//! between busy and idle. A turn left busy with no signal for more than
 //! [`STALE_TURN_MS`] reads as idle, since the session may have been closed
 //! mid-turn. Whether a `wait` is connected is not stored; the service adds it.
 
@@ -33,37 +34,38 @@ pub const TURN_REFRESH_MS: i64 = 300_000;
 pub const MAX_LABEL_CHARS: usize = 64;
 /// How many characters of the id label a session with no usable folder.
 const ID_LABEL_CHARS: usize = 8;
+/// An agent host's rule for labelling a session by its folder: the label,
+/// or `None` to use the default.
+pub type LabelRule = Box<dyn Fn(&str) -> Option<String> + Send>;
+
 /// The longest `PATH` a hook may record, in bytes; a longer one is ignored.
 pub const MAX_PATH_ENV_BYTES: usize = 16 * 1024;
 
 string_enum!(
-    /// What a hook reported. Stop records `stop_delivered` when it handed
-    /// answers to the agent (the turn goes on) and `stop_idle` when it didn't.
-    HookEvent, "event" {
-        SessionStart => "session_start",
-        UserPromptSubmit => "user_prompt_submit",
-        PostToolUse => "post_tool_use",
+    /// A lifecycle signal from the session's agent host. `stop_delivered`
+    /// means the end of a turn handed answers to the agent (the turn goes
+    /// on); `stop_idle` means it didn't.
+    Signal, "signal" {
+        Start => "start",
+        Prompt => "prompt",
+        Step => "step",
         StopDelivered => "stop_delivered",
         StopIdle => "stop_idle",
     }
 );
 
-impl HookEvent {
+impl Signal {
     /// Parses a wire name, refusing anything else with
-    /// `InvalidData{path:"event"}`.
+    /// `InvalidData{path:"signal"}`.
     pub fn parse(s: &str) -> Result<Self, Error> {
         s.parse()
     }
 
-    /// The turn this event leaves, or `None` to keep the current one
-    /// (a `session_start` from compaction happens mid-turn).
-    fn turn(self, source: Option<&str>) -> Option<Turn> {
+    /// The turn this signal leaves.
+    fn turn(self) -> Turn {
         match self {
-            HookEvent::SessionStart if source == Some("compact") => None,
-            HookEvent::SessionStart | HookEvent::StopIdle => Some(Turn::Idle),
-            HookEvent::UserPromptSubmit | HookEvent::PostToolUse | HookEvent::StopDelivered => {
-                Some(Turn::Busy)
-            }
+            Signal::Start | Signal::StopIdle => Turn::Idle,
+            Signal::Prompt | Signal::Step | Signal::StopDelivered => Turn::Busy,
         }
     }
 }
@@ -91,33 +93,35 @@ pub struct SessionStatus {
 }
 
 impl Store {
-    /// Records a hook event: inserts the session or updates its folder,
-    /// config dir, `last_seen_ms` and `last_hook_ms`, and sets its turn.
-    /// Sends `SessionChanged` after commit when the turn after the hook
+    /// Records a lifecycle signal: inserts the session or updates its
+    /// folder, records folder, `last_seen_ms` and `last_hook_ms`, and sets
+    /// its turn, unless `keep_turn` asks to leave the turn as it was.
+    /// Sends `SessionChanged` after commit when the turn after the signal
     /// differs from the turn read just before it (stale rule applied, idle
     /// for a new session), or when it is busy and falls in a different
     /// [`TURN_REFRESH_MS`] window from the previous hook (or there was none).
-    /// A non-empty `path` (the hook's `PATH`) of at most
+    /// A non-empty `path` (the session's `PATH`) of at most
     /// [`MAX_PATH_ENV_BYTES`] is stored; an empty, longer or missing one
     /// leaves the stored value as it was.
     /// A bad id or a relative path is refused with `InvalidData` naming
-    /// `session`, `folder` or `config_dir`, and nothing is written.
-    // One argument per field a hook reports (design D2 fixes this signature).
+    /// `session`, `folder` or `records_dir`, and nothing is written.
+    // One argument per field a signal carries.
     #[allow(clippy::too_many_arguments)]
-    pub fn record_hook(
+    pub fn record_signal(
         &self,
         id: &SessionId,
         folder: &Path,
-        config_dir: &Path,
-        event: HookEvent,
-        source: Option<&str>,
+        records_dir: &Path,
+        signal: Signal,
+        keep_turn: bool,
         path: Option<&str>,
         now_ms: i64,
     ) -> Result<(), Error> {
         SessionId::parse(id.as_str())?;
         let folder = path_text(folder, "folder")?;
-        let config_dir = path_text(config_dir, "config_dir")?;
-        let turn = event.turn(source).map(Turn::as_str);
+        let records_dir = path_text(records_dir, "records_dir")?;
+        let new_turn = (!keep_turn).then(|| signal.turn());
+        let turn = new_turn.map(Turn::as_str);
         let path = path.filter(|p| !p.is_empty() && p.len() <= MAX_PATH_ENV_BYTES);
         let tx = self.write_tx()?;
         let before: Option<(String, Option<i64>)> = tx
@@ -132,20 +136,20 @@ impl Store {
             None => (Turn::Idle, None),
         };
         let turn_before = read_turn(stored_turn, last_hook_ms, now_ms);
-        let turn_after = event.turn(source).unwrap_or(stored_turn);
+        let turn_after = new_turn.unwrap_or(stored_turn);
         let window = |ms: i64| ms.div_euclid(TURN_REFRESH_MS);
         let refresh =
             turn_after == Turn::Busy && last_hook_ms.is_none_or(|t| window(t) != window(now_ms));
         tx.execute(
             "INSERT INTO sessions
-                    (id, folder, config_dir, first_seen_ms, last_seen_ms, last_hook_ms, turn,
+                    (id, folder, records_dir, first_seen_ms, last_seen_ms, last_hook_ms, turn,
                      path_env)
              VALUES (?1, ?2, ?3, ?4, ?4, ?4, coalesce(?5, 'idle'), ?6)
              ON CONFLICT (id) DO UPDATE
-                SET folder = excluded.folder, config_dir = excluded.config_dir,
+                SET folder = excluded.folder, records_dir = excluded.records_dir,
                     last_seen_ms = excluded.last_seen_ms, last_hook_ms = excluded.last_hook_ms,
                     turn = coalesce(?5, turn), path_env = coalesce(?6, path_env)",
-            params![id.as_str(), folder, config_dir, now_ms, turn, path],
+            params![id.as_str(), folder, records_dir, now_ms, turn, path],
         )?;
         if turn_after != turn_before || refresh {
             tx.emit(Event::SessionChanged {
@@ -190,7 +194,7 @@ impl Store {
             let (id, folder, turn, last_hook_ms, run_open) = row?;
             let id = SessionId(id);
             let status = OwnerStatus {
-                label: session_label(&folder, &id),
+                label: session_label(&folder, &id, self.label_rule.as_ref()),
                 turn: read_turn(stored(&turn)?, last_hook_ms, now_ms),
                 last_hook_ms,
                 run_open,
@@ -251,17 +255,21 @@ fn read_turn(stored: Turn, last_hook_ms: Option<i64>, now_ms: i64) -> Turn {
 }
 
 /// The label the browser shows for a session, made from its folder alone
-/// (no file system access). A folder inside `<repo>/.claude/worktrees/<name>`
-/// is labelled `<repo>`; any other folder by its last component; a folder
-/// with no components by the first 8 characters of the session id. At most
-/// [`MAX_LABEL_CHARS`] characters.
-pub fn session_label(folder: &str, id: &SessionId) -> String {
-    let parts: Vec<&str> = folder.split('/').filter(|p| !p.is_empty()).collect();
-    let worktree_repo = parts
-        .windows(4)
-        .find(|w| w[1] == ".claude" && w[2] == "worktrees")
-        .map(|w| w[0]);
-    match worktree_repo.or(parts.last().copied()) {
+/// (no file system access): the label `rule` gives for the folder (an
+/// empty one counts as none), else the
+/// folder's last component, else (a folder with no components) the first 8
+/// characters of the session id. At most [`MAX_LABEL_CHARS`] characters.
+pub fn session_label(folder: &str, id: &SessionId, rule: Option<&LabelRule>) -> String {
+    let label = rule
+        .and_then(|rule| rule(folder))
+        .filter(|label| !label.is_empty())
+        .or_else(|| {
+            folder
+                .split('/')
+                .rfind(|p| !p.is_empty())
+                .map(str::to_owned)
+        });
+    match label {
         Some(label) => label.chars().take(MAX_LABEL_CHARS).collect(),
         None => id_label(id),
     }

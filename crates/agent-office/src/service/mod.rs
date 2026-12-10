@@ -7,9 +7,9 @@ pub mod auth;
 pub mod browser_api;
 pub mod browser_auth;
 pub mod dialog;
-pub mod liveness;
 pub mod lock;
 pub mod notify;
+pub mod process;
 pub mod runner;
 pub mod shell;
 pub mod store_thread;
@@ -26,6 +26,7 @@ use tokio::net::{TcpListener, UnixListener};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::MissedTickBehavior;
 
+use crate::host;
 use crate::paths::{self, ServiceInfo};
 pub use agent_api::status_for;
 use store_thread::{StoreHandle, now_ms};
@@ -163,8 +164,15 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
     paths::write_private(&paths::service_json_path(home), &json)?;
 
     let runner_config = runner::RunnerConfig::from_env();
-    let (store, bus) =
-        store_thread::start(paths::db_path(home), config.hooks, runner_config.grace).await?;
+    // The host exists before the store thread, whose orphan cleanup uses it.
+    let host = host::default_host();
+    let (store, bus) = store_thread::start(
+        paths::db_path(home),
+        config.hooks,
+        runner_config.grace,
+        Arc::clone(&host),
+    )
+    .await?;
     spawn_timer(store.clone(), config.sweep, "lease_sweep", |s| {
         let expired = s.expire_leases(now_ms())?;
         if expired > 0 {
@@ -192,7 +200,7 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
         });
         answers.and(browser).and(runs)
     });
-    let runner = runner::spawn(store.clone(), bus.clone(), runner_config);
+    let runner = runner::spawn(store.clone(), bus.clone(), runner_config, host);
     notify::spawn_notifier(store.clone(), bus.clone(), notify::notifier_from_env(home));
 
     let auth = Arc::new(auth::Auth {

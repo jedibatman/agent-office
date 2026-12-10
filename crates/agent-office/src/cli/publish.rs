@@ -9,7 +9,7 @@ use clap::builder::{PossibleValuesParser, TypedValueParser};
 use serde_json::json;
 
 use super::client::Client;
-use super::{CliError, SessionArg, config_dir, emit, folder, read_json, service_port};
+use super::{CliError, SessionArg, emit, folder, read_json, records_dir, service_port};
 
 #[derive(Args)]
 pub struct PublishArgs {
@@ -47,7 +47,7 @@ pub fn page_type_parser() -> impl TypedValueParser<Value = PageType> {
 pub async fn run(args: PublishArgs, client: &Client, home: &Path) -> Result<(), CliError> {
     let session = args.session.resolve()?;
     let folder = folder()?;
-    let config_dir = config_dir()?;
+    let records_dir = records_dir()?;
     if args.data == "-" && args.state.as_deref() == Some("-") {
         return Err(CliError::Usage(
             "only one of --data and --state can read stdin".into(),
@@ -68,7 +68,7 @@ pub async fn run(args: PublishArgs, client: &Client, home: &Path) -> Result<(), 
         "unattended_requested": args.request_unattended,
         "session": session,
         "folder": folder,
-        "config_dir": config_dir,
+        "records_dir": records_dir,
     });
     if let Some(state) = state {
         body["state"] = state;

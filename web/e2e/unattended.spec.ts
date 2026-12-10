@@ -29,7 +29,7 @@ test.beforeEach(async () => {
         AGENT_OFFICE_OSASCRIPT: FAKE_OSASCRIPT,
         AO_DIALOG_LOG: join(tmp, 'dialog.log'),
         AO_DIALOG_MODE: join(tmp, 'dialog.mode'),
-        AGENT_OFFICE_CLAUDE: FAKE_CLAUDE,
+        AGENT_OFFICE_RESUME_PROGRAM: FAKE_CLAUDE,
         AO_FAKE_DIR: join(tmp, 'fake'),
         AGENT_OFFICE_RUN_QUIET_MS: '300',
         AGENT_OFFICE_RUN_SETTLE_MS: '100',
@@ -235,22 +235,24 @@ function dataFile(): string {
 
 /**
  * Makes `SESSION` a session the runner may reopen: hook-recorded folder,
- * config dir and PATH, and a transcript older than the quiet time.
+ * config dir and PATH, an empty `sessions` folder, and a transcript older
+ * than the quiet time.
  */
 async function hookedSession(): Promise<void> {
   const project = join(svc.tmp, 'proj')
   const config = join(svc.tmp, 'config')
   mkdirSync(project, { recursive: true })
   mkdirSync(join(config, 'projects/p'), { recursive: true })
+  mkdirSync(join(config, 'sessions'), { recursive: true })
   const transcript = join(config, `projects/p/${SESSION}.jsonl`)
   writeFileSync(transcript, '{}\n')
   const old = new Date(Date.now() - 60_000)
   utimesSync(transcript, old, old)
-  const hook = await socket(svc, 'POST', '/sessions/hook', {
+  const hook = await socket(svc, 'POST', '/signals', {
     session: SESSION,
     folder: project,
-    config_dir: config,
-    event: 'stop_idle',
+    records_dir: config,
+    signal: 'stop_idle',
     path: '/usr/bin:/bin',
   })
   expect(hook.status).toBe(204)
@@ -263,7 +265,7 @@ async function hookedSession(): Promise<void> {
     unattended_requested: true,
     session: SESSION,
     folder: project,
-    config_dir: config,
+    records_dir: config,
   })
   expect(published.status).toBe(200)
 }

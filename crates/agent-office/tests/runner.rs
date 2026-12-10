@@ -1,6 +1,6 @@
 //! The reopen runner against a real service, with the fake `claude` from
 //! `tests/fixtures/fake-claude.sh` in place of the real one (through the
-//! `AGENT_OFFICE_CLAUDE` test hook) and a temporary config dir.
+//! `AGENT_OFFICE_RESUME_PROGRAM` test hook) and a temporary config dir.
 //!
 //! Every test ends the fake's process groups when it finishes, pass or
 //! fail, so none outlives it.
@@ -38,7 +38,8 @@ const ARGV: [&str; 7] = [
 ];
 
 /// A service with the runner's short test timings, a hooked session with
-/// a quiet transcript, the setting on and a requested page.
+/// a quiet transcript and an empty `sessions` folder, the setting on and a
+/// requested page.
 struct Rig {
     svc: Service,
     tmp: TempDir,
@@ -74,6 +75,7 @@ impl Rig {
         fs::create_dir_all(&fake).unwrap();
         fs::create_dir_all(&project).unwrap();
         fs::create_dir_all(config.join("projects/p")).unwrap();
+        fs::create_dir_all(config.join("sessions")).unwrap();
         let transcript = config.join(format!("projects/p/{SID}.jsonl"));
         fs::write(&transcript, "{}\n").unwrap();
         set_mtime(&transcript, SystemTime::now() - Duration::from_secs(60));
@@ -82,7 +84,7 @@ impl Rig {
         let home_dir = home.to_str().unwrap().to_owned();
         let mut envs: Vec<(&str, &str)> = vec![
             ("AGENT_OFFICE_TEST_HOOKS", "1"),
-            ("AGENT_OFFICE_CLAUDE", FAKE),
+            ("AGENT_OFFICE_RESUME_PROGRAM", FAKE),
             ("AGENT_OFFICE_RUN_QUIET_MS", "300"),
             ("AGENT_OFFICE_RUN_SETTLE_MS", "100"),
             ("AGENT_OFFICE_RUN_GAP_MS", "2000"),
@@ -115,9 +117,9 @@ impl Rig {
             (path.clone(), Value::from(path))
         };
         let reply = svc.post(
-            "/sessions/hook",
-            &json!({"session": SID, "folder": project, "config_dir": config,
-                    "event": "stop_idle", "path": posted}),
+            "/signals",
+            &json!({"session": SID, "folder": project, "records_dir": config,
+                    "signal": "stop_idle", "path": posted}),
         );
         assert_eq!(reply.status, 204, "{}", reply.body);
         let reply = svc.post("/test-hooks/set-unattended", &json!({"on": true}));
@@ -143,7 +145,7 @@ impl Rig {
             "/pages",
             &json!({"id": id, "page_type": "checks", "title": title, "data": {},
                     "unattended_requested": requested, "session": SID,
-                    "folder": self.project, "config_dir": self.config}),
+                    "folder": self.project, "records_dir": self.config}),
         );
         assert_eq!(reply.status, 200, "{}", reply.body);
     }
@@ -635,6 +637,23 @@ fn missing_transcript_means_no_run() {
     rig.wait_held_back("no_transcript", START);
     assert!(rig.runs().is_empty());
     assert!(rig.started().is_empty());
+}
+
+#[test]
+fn run_waits_while_session_records_are_missing() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    fs::remove_dir(rig.config.join("sessions")).unwrap();
+    rig.answer("c1");
+    rig.wait_held_back("no_session_records", START);
+    assert!(rig.runs().is_empty());
+    assert!(rig.started().is_empty());
+    fs::create_dir(rig.config.join("sessions")).unwrap();
+    // The answer names the session, so the runner checks it now; it
+    // starts after the settle and the 5 s timing recheck, well before the
+    // 30 s blocked recheck.
+    rig.answer("c2");
+    rig.wait_started(1, Duration::from_secs(20));
 }
 
 #[test]

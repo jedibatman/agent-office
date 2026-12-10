@@ -85,7 +85,7 @@ fn input(page: &str, page_type: PageType, session: &str) -> PublishInput {
         unattended_requested: false,
         session: sid(session),
         folder: PathBuf::from("/work/project"),
-        config_dir: PathBuf::from("/work/config"),
+        records_dir: PathBuf::from("/work/config"),
     }
 }
 
@@ -635,12 +635,12 @@ fn run_and_setting_changes_emit_events() {
 
     let home = Home::new();
     home.store
-        .record_hook(
+        .record_signal(
             &sid(SESSION_A),
             std::path::Path::new("/work/project"),
             std::path::Path::new("/work/config"),
-            ao_core::HookEvent::SessionStart,
-            None,
+            ao_core::Signal::Start,
+            false,
             None,
             1,
         )
@@ -746,14 +746,14 @@ fn run_and_setting_changes_emit_events() {
 // ---------------------------------------------------------------------------
 // Session and pin events
 
-fn hook(home: &Home, event: ao_core::HookEvent, source: Option<&str>, now_ms: i64) {
+fn hook(home: &Home, signal: ao_core::Signal, keep_turn: bool, now_ms: i64) {
     home.store
-        .record_hook(
+        .record_signal(
             &sid(SESSION_A),
             std::path::Path::new("/work/project"),
             std::path::Path::new("/work/config"),
-            event,
-            source,
+            signal,
+            keep_turn,
             None,
             now_ms,
         )
@@ -772,7 +772,7 @@ fn session_changed(turn: ao_core::Turn) -> Event {
 
 #[test]
 fn turn_change_emits_session_changed_once() {
-    use ao_core::{HookEvent, Turn};
+    use ao_core::{Signal, Turn};
 
     let home = Home::new();
     let mut rx = home.store.subscribe();
@@ -781,17 +781,17 @@ fn turn_change_emits_session_changed_once() {
     let (event, committed) = event_then_read(
         &home,
         "SELECT count(*) FROM sessions WHERE id = 'session-a' AND turn = 'busy'",
-        || hook(&home, HookEvent::UserPromptSubmit, None, NOW),
+        || hook(&home, Signal::Prompt, false, NOW),
     );
     assert_eq!((event, committed), (session_changed(Turn::Busy), 1));
     for n in 1..=3 {
-        hook(&home, HookEvent::PostToolUse, None, NOW + n);
+        hook(&home, Signal::Step, false, NOW + n);
     }
     let (event, committed) = event_then_read(
         &home,
         "SELECT count(*) FROM sessions
           WHERE id = 'session-a' AND turn = 'idle' AND last_hook_ms = 1000000004",
-        || hook(&home, HookEvent::StopIdle, None, NOW + 4),
+        || hook(&home, Signal::StopIdle, false, NOW + 4),
     );
     assert_eq!((event, committed), (session_changed(Turn::Idle), 1));
 
@@ -807,54 +807,44 @@ fn turn_change_emits_session_changed_once() {
 
 #[test]
 fn busy_hook_refreshes_after_five_minutes() {
-    use ao_core::{HookEvent, Turn};
+    use ao_core::{Signal, Turn};
 
     const MIN: i64 = 60_000;
     let home = Home::new();
     // The turn starts at the start of a 5-minute window.
     let t0 = WINDOW_START;
-    hook(&home, HookEvent::UserPromptSubmit, None, t0);
+    hook(&home, Signal::Prompt, false, t0);
     let mut rx = home.store.subscribe();
 
-    hook(&home, HookEvent::PostToolUse, None, t0 + 4 * MIN);
+    hook(&home, Signal::Step, false, t0 + 4 * MIN);
     assert_eq!(events(&mut rx), []);
-    hook(&home, HookEvent::PostToolUse, None, t0 + 10 * MIN);
+    hook(&home, Signal::Step, false, t0 + 10 * MIN);
     assert_eq!(events(&mut rx), [session_changed(Turn::Busy)]);
 
     // Still in the window of the refresh just sent.
-    hook(&home, HookEvent::PostToolUse, None, t0 + 11 * MIN);
+    hook(&home, Signal::Step, false, t0 + 11 * MIN);
     assert_eq!(events(&mut rx), []);
-    // A session_start from compaction keeps the turn and only refreshes.
-    hook(
-        &home,
-        HookEvent::SessionStart,
-        Some("compact"),
-        t0 + 12 * MIN,
-    );
+    // A start that keeps the turn only refreshes.
+    hook(&home, Signal::Start, true, t0 + 12 * MIN);
     assert_eq!(events(&mut rx), []);
-    hook(
-        &home,
-        HookEvent::SessionStart,
-        Some("compact"),
-        t0 + 16 * MIN,
-    );
+    hook(&home, Signal::Start, true, t0 + 16 * MIN);
     assert_eq!(events(&mut rx), [session_changed(Turn::Busy)]);
     // An idle session refreshes nothing.
-    hook(&home, HookEvent::StopIdle, None, t0 + 17 * MIN);
+    hook(&home, Signal::StopIdle, false, t0 + 17 * MIN);
     assert_eq!(events(&mut rx), [session_changed(Turn::Idle)]);
-    hook(&home, HookEvent::StopIdle, None, t0 + 40 * MIN);
+    hook(&home, Signal::StopIdle, false, t0 + 40 * MIN);
     assert_eq!(events(&mut rx), []);
 }
 
 #[test]
 fn busy_hooks_seconds_apart_refresh_each_window() {
     use ao_core::sessions::TURN_REFRESH_MS;
-    use ao_core::{HookEvent, Turn};
+    use ao_core::{Signal, Turn};
 
     let home = Home::new();
     let t0 = WINDOW_START;
     let mut rx = home.store.subscribe();
-    hook(&home, HookEvent::UserPromptSubmit, None, t0);
+    hook(&home, Signal::Prompt, false, t0);
     assert_eq!(events(&mut rx), [session_changed(Turn::Busy)]);
 
     // A tool call every 30 s for 12 minutes: a refresh at the first hook of
@@ -862,7 +852,7 @@ fn busy_hooks_seconds_apart_refresh_each_window() {
     let mut refreshed_at = Vec::new();
     for n in 1..=24 {
         let at = t0 + n * 30_000;
-        hook(&home, HookEvent::PostToolUse, None, at);
+        hook(&home, Signal::Step, false, at);
         let sent = events(&mut rx);
         match sent.as_slice() {
             [] => {}
@@ -876,25 +866,25 @@ fn busy_hooks_seconds_apart_refresh_each_window() {
 #[test]
 fn busy_hook_after_stale_turn_emits_session_changed() {
     use ao_core::sessions::STALE_TURN_MS;
-    use ao_core::{HookEvent, Turn};
+    use ao_core::{Signal, Turn};
 
     let home = Home::new();
-    hook(&home, HookEvent::PostToolUse, None, NOW);
+    hook(&home, Signal::Step, false, NOW);
     let mut rx = home.store.subscribe();
-    hook(&home, HookEvent::PostToolUse, None, NOW + STALE_TURN_MS + 1);
+    hook(&home, Signal::Step, false, NOW + STALE_TURN_MS + 1);
     assert_eq!(events(&mut rx), [session_changed(Turn::Busy)]);
 }
 
 #[test]
 fn idle_hook_after_stale_turn_sends_nothing() {
-    use ao_core::HookEvent;
+    use ao_core::Signal;
     use ao_core::sessions::STALE_TURN_MS;
 
     // The stale turn already read idle, so a stop changes nothing.
     let home = Home::new();
-    hook(&home, HookEvent::PostToolUse, None, NOW);
+    hook(&home, Signal::Step, false, NOW);
     let mut rx = home.store.subscribe();
-    hook(&home, HookEvent::StopIdle, None, NOW + STALE_TURN_MS + 1);
+    hook(&home, Signal::StopIdle, false, NOW + STALE_TURN_MS + 1);
     assert_eq!(events(&mut rx), []);
 }
 

@@ -23,7 +23,7 @@ let svc: Service
 test.beforeEach(async () => {
   svc = await startService()
   // The session's first hook records its folder: every row reads `alpha`.
-  await hook(svc, SESSION, 'session_start')
+  await hook(svc, SESSION, 'start')
 })
 
 test.afterEach(async () => {
@@ -164,8 +164,8 @@ const unclipped = (el: Locator) =>
   })
 
 test('list_is_a_table_with_fixed_columns', async ({ page }) => {
-  await hook(svc, 'e2e-short-repo', 'session_start', '/u/repos/x')
-  await hook(svc, 'e2e-long-repo', 'session_start', '/u/repos/a-repository-with-a-very-long-name-indeed')
+  await hook(svc, 'e2e-short-repo', 'start', '/u/repos/x')
+  await hook(svc, 'e2e-long-repo', 'start', '/u/repos/a-repository-with-a-very-long-name-indeed')
   const titles = ['Short', 'A title that is forty characters in all.', `${'A long title that keeps going '.repeat(5).slice(0, 119)}.`]
   expect(titles.map((t) => t.length)).toEqual([5, 40, 120])
   await publish(svc, 't120', 'checks', titles[2]!, {}, undefined, 'e2e-long-repo')
@@ -259,7 +259,7 @@ test('pin_is_one_toggle_with_pressed_state', async ({ page }) => {
 
 test('icon_cells_have_names_and_tooltips', async ({ page }) => {
   await publishFixture(svc, 'plan', fixture('plan'), 'The Plan')
-  await hook(svc, SESSION, 'user_prompt_submit')
+  await hook(svc, SESSION, 'prompt')
   await pair(page, svc)
   const row = allRows(page).first()
   const type = row.getByRole('cell').filter({ has: page.getByRole('img', { name: 'Plan page', exact: true }) })
@@ -723,12 +723,12 @@ test('listing_ignores_sessions_that_own_no_listed_page', async ({ page }) => {
   await expect.poll(() => readAfterOpen).toBe(true)
   reads = 0
 
-  await hook(svc, 'e2e-stranger', 'session_start')
-  await hook(svc, 'e2e-stranger', 'user_prompt_submit')
+  await hook(svc, 'e2e-stranger', 'start')
+  await hook(svc, 'e2e-stranger', 'prompt')
   await page.waitForTimeout(500)
   expect(reads).toBe(0)
 
-  await hook(svc, SESSION, 'user_prompt_submit')
+  await hook(svc, SESSION, 'prompt')
   await expect.poll(() => reads).toBeGreaterThan(0)
   await expect(allRows(page).first().locator('.row-agent').getByRole('img')).toHaveAccessibleName('Agent working')
 })

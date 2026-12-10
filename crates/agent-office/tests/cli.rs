@@ -145,7 +145,7 @@ fn publish_prints_version() {
     // CLAUDE_CONFIG_DIR.
     let (folder, config_dir): (String, String) = common::db(&svc.home)
         .query_row(
-            "SELECT folder, config_dir FROM sessions WHERE id = ?1",
+            "SELECT folder, records_dir FROM sessions WHERE id = ?1",
             [SESSION],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -308,6 +308,94 @@ fn invalid_type_exits_2_with_choices() {
     }
 }
 
+/// The help of the commands whose text names the agent host, exactly as
+/// the binary printed it before that text moved behind `host`.
+#[test]
+fn help_text_is_unchanged() {
+    let cases: [(&[&str], &[&str]); 4] = [
+        (
+            &["publish", "--help"],
+            &[
+                "Publish a page, or a new version of one",
+                "",
+                "Usage: agent-office publish [OPTIONS] --id <ID> --type <PAGE_TYPE> --title <TITLE> --data <FILE|->",
+                "",
+                "Options:",
+                "      --id <ID>             The page id: 1 to 64 of a-z, 0-9 and '-'",
+                "      --type <PAGE_TYPE>    The page type [possible values: options, decisions, plan, draft, checks, work, report, blocks]",
+                "      --title <TITLE>       ",
+                "      --data <FILE|->       The version data as JSON: a file, or '-' for stdin",
+                "      --state <FILE|->      The initial state as JSON, used only when the page is created",
+                "      --create-only         Refuse with `exists` if the page already exists",
+                "      --request-unattended  Ask for this version to be reopened unattended once it's answered; a publish without it withdraws the request",
+                "      --session <SESSION>   The session id; defaults to `CLAUDE_CODE_SESSION_ID`",
+                "  -h, --help                Print help",
+            ],
+        ),
+        (
+            &["wait", "--help"],
+            &[
+                "Wait until the session has held answers, without taking them",
+                "",
+                "Usage: agent-office wait [OPTIONS]",
+                "",
+                "Options:",
+                "      --timeout <SECS>     Give up after this many seconds; without it, wait forever (refused without it when CLAUDE_CODE_SESSION_ATTENDED is 0, as in `claude -p`)",
+                "      --session <SESSION>  The session id; defaults to `CLAUDE_CODE_SESSION_ID`",
+                "  -h, --help               Print help",
+            ],
+        ),
+        (
+            &["hook", "--help"],
+            &[
+                "Run a Claude Code hook: record it and deliver held answers. Always exits 0",
+                "",
+                "Usage: agent-office hook [EVENT]...",
+                "",
+                "Arguments:",
+                "  [EVENT]...  The Claude Code hook this runs for: session-start, user-prompt-submit, post-tool-use or stop. Checked by the hook itself, so a wrong or missing name still exits 0 (Claude Code reads exit 2 as \"block\")",
+                "",
+                "Options:",
+                "  -h, --help  Print help",
+            ],
+        ),
+        (
+            &["--help"],
+            &[
+                "Agent Office: pages and answers for agents",
+                "",
+                "Usage: agent-office <COMMAND>",
+                "",
+                "Commands:",
+                "  publish  Publish a page, or a new version of one",
+                "  state    Apply a JSON merge patch to a page's live state",
+                "  delete   Delete one of the session's pages; refused while it has answers not yet taken",
+                "  answer   Submit an answer, message or comment to a page (never person-made)",
+                "  take     Take the session's held answers: print them, then mark them taken",
+                "  wait     Wait until the session has held answers, without taking them",
+                "  answers  Show how many answers the session has held, and on which pages",
+                "  hook     Run a Claude Code hook: record it and deliver held answers. Always exits 0",
+                "  open     Open the browser UI, paired, at the page list or one page",
+                "  service  Manage the service",
+                "  help     Print this message or the help of the given subcommand(s)",
+                "",
+                "Options:",
+                "  -h, --help     Print help",
+                "  -V, --version  Print version",
+            ],
+        ),
+    ];
+    for (args, lines) in cases {
+        let output = Command::new(BIN).args(args).assert().success();
+        let expected = lines.iter().map(|l| format!("{l}\n")).collect::<String>();
+        assert_eq!(
+            String::from_utf8_lossy(&output.get_output().stdout),
+            expected,
+            "{args:?}"
+        );
+    }
+}
+
 #[test]
 fn missing_session_exits_2() {
     let svc = Service::start();
@@ -390,7 +478,7 @@ fn relative_config_dir_is_made_absolute() {
         .success();
     let config_dir: String = common::db(&svc.home)
         .query_row(
-            "SELECT config_dir FROM sessions WHERE id = ?1",
+            "SELECT records_dir FROM sessions WHERE id = ?1",
             [SESSION],
             |r| r.get(0),
         )
@@ -669,9 +757,11 @@ fn wait_refuses_without_timeout_when_unattended() {
     assert!(output.stdout.is_empty());
     let err: Value = serde_json::from_slice(&output.stderr).unwrap();
     assert_eq!(err["code"], "unattended");
-    assert!(
-        err["detail"].as_str().unwrap().contains("end your turn"),
-        "{err}"
+    assert_eq!(
+        err["detail"],
+        "nobody attends this session (claude -p), so a background wait would keep it \
+         running for good. Don't start one, with or without --timeout: run agent-office \
+         take for held answers, act on them, then end your turn."
     );
     // The service never saw a wait.
     assert_eq!(
@@ -1164,9 +1254,9 @@ fn wait_ignores_session_and_pin_events() {
     wait_for_waiting(&svc, true, Duration::from_secs(20));
     // The session's turn changes and one of its pages is pinned.
     let hooked = svc.post(
-        "/sessions/hook",
+        "/signals",
         &json!({"session": SESSION, "folder": svc.tmp().join("repo"),
-                "config_dir": svc.tmp().join("config"), "event": "user_prompt_submit"}),
+                "records_dir": svc.tmp().join("config"), "signal": "prompt"}),
     );
     assert_eq!(hooked.status, 204, "{}", hooked.body);
     let pinned = svc.browser(

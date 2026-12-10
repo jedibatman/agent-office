@@ -197,7 +197,7 @@ impl Service {
                 "data": data,
                 "session": session,
                 "folder": "/work/project",
-                "config_dir": "/work/config",
+                "records_dir": "/work/config",
             }),
         )
     }

@@ -5,7 +5,7 @@ let svc: Service
 
 test.beforeEach(async () => {
   svc = await startService()
-  await hook(svc, SESSION, 'session_start')
+  await hook(svc, SESSION, 'start')
 })
 
 test.afterEach(async () => {

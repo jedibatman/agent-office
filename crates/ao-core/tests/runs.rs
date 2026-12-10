@@ -6,7 +6,7 @@ use ao_core::answers::SubmitInput;
 use ao_core::events::Event;
 use ao_core::model::{AnswerId, AnswerKind, AnswerStatus, PageId, PageType, SessionId};
 use ao_core::runs::{OpenedRun, RunId, RunLimits, RunOutcome, StopResult};
-use ao_core::sessions::HookEvent;
+use ao_core::sessions::Signal;
 use ao_core::settings::UnattendedSetting;
 use ao_core::{PublishInput, Store};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -52,12 +52,12 @@ impl Home {
     /// Records one hook event for the session, as the plugin would.
     fn hook(&self, session: &str) {
         self.store
-            .record_hook(
+            .record_signal(
                 &sid(session),
                 Path::new(FOLDER),
                 Path::new(CONFIG),
-                HookEvent::SessionStart,
-                None,
+                Signal::Start,
+                false,
                 Some("/usr/bin:/bin"),
                 1,
             )
@@ -77,7 +77,7 @@ impl Home {
                 unattended_requested: requested,
                 session: sid(session),
                 folder: PathBuf::from(FOLDER),
-                config_dir: PathBuf::from(CONFIG),
+                records_dir: PathBuf::from(CONFIG),
             })
             .unwrap()
             .version
@@ -275,7 +275,7 @@ fn page_is_eligible_while_requested_version_is_current() {
     let c = &candidates[0];
     assert_eq!(c.session, sid(SESSION_A));
     assert_eq!(c.folder, PathBuf::from(FOLDER));
-    assert_eq!(c.config_dir, PathBuf::from(CONFIG));
+    assert_eq!(c.records_dir, PathBuf::from(CONFIG));
     assert_eq!(c.path_env.as_deref(), Some("/usr/bin:/bin"));
     assert_eq!(c.newest_made_ms, ON + 1_000);
     assert_eq!(c.last_start_ms, None);

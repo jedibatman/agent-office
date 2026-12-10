@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use ao_core::model::{AnswerKind, AnswerStatus, OwnerStatus, PageId, PageType, SessionId};
-use ao_core::sessions::{HookEvent, STALE_TURN_MS, SessionStatus, Turn, session_label};
+use ao_core::sessions::{LabelRule, STALE_TURN_MS, SessionStatus, Signal, Turn, session_label};
 use ao_core::{Error, PublishInput, Store, SubmitInput};
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::json;
@@ -39,7 +39,7 @@ impl Home {
     fn row(&self, session: &str) -> Option<Row> {
         self.raw()
             .query_row(
-                "SELECT folder, config_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms
+                "SELECT folder, records_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms
                    FROM sessions WHERE id = ?1",
                 [session],
                 |r| {
@@ -67,23 +67,23 @@ impl Home {
         &self,
         session: &str,
         folder: &str,
-        event: HookEvent,
-        source: Option<&str>,
+        signal: Signal,
+        keep_turn: bool,
         now_ms: i64,
     ) -> Result<(), Error> {
-        self.store.record_hook(
+        self.store.record_signal(
             &SessionId(session.into()),
             Path::new(folder),
             Path::new(CONFIG),
-            event,
-            source,
+            signal,
+            keep_turn,
             None,
             now_ms,
         )
     }
 
-    fn hook(&self, session: &str, event: HookEvent, source: Option<&str>, now_ms: i64) {
-        self.hook_in(session, FOLDER, event, source, now_ms)
+    fn hook(&self, session: &str, signal: Signal, keep_turn: bool, now_ms: i64) {
+        self.hook_in(session, FOLDER, signal, keep_turn, now_ms)
             .unwrap();
     }
 
@@ -109,7 +109,7 @@ impl Home {
                 unattended_requested: false,
                 session: SessionId(session.into()),
                 folder: PathBuf::from(FOLDER),
-                config_dir: PathBuf::from(CONFIG),
+                records_dir: PathBuf::from(CONFIG),
             })
             .unwrap();
     }
@@ -139,7 +139,7 @@ fn invalid(result: Result<(), Error>) -> String {
 #[test]
 fn hook_event_registers_new_session() {
     let home = Home::new();
-    home.hook(SESSION_A, HookEvent::SessionStart, Some("startup"), NOW);
+    home.hook(SESSION_A, Signal::Start, false, NOW);
 
     assert_eq!(
         home.row(SESSION_A),
@@ -165,7 +165,7 @@ fn hook_event_registers_new_session() {
     );
 
     // A later hook updates the folder and the times, but not first_seen_ms.
-    home.hook_in(SESSION_A, "/work/other", HookEvent::StopIdle, None, NOW + 5)
+    home.hook_in(SESSION_A, "/work/other", Signal::StopIdle, false, NOW + 5)
         .unwrap();
     let (folder, _, first, last, _, last_hook) = home.row(SESSION_A).unwrap();
     assert_eq!(
@@ -175,12 +175,12 @@ fn hook_event_registers_new_session() {
 
     // The config dir is updated too.
     home.store
-        .record_hook(
+        .record_signal(
             &SessionId(SESSION_A.into()),
             Path::new("/work/other"),
             Path::new("/work/other-config"),
-            HookEvent::StopIdle,
-            None,
+            Signal::StopIdle,
+            false,
             None,
             NOW + 6,
         )
@@ -192,103 +192,120 @@ fn hook_event_registers_new_session() {
 #[test]
 fn user_prompt_submit_sets_busy() {
     let home = Home::new();
-    home.hook(SESSION_A, HookEvent::SessionStart, None, NOW);
-    home.hook(SESSION_A, HookEvent::UserPromptSubmit, None, NOW + 1);
+    home.hook(SESSION_A, Signal::Start, false, NOW);
+    home.hook(SESSION_A, Signal::Prompt, false, NOW + 1);
     assert_eq!(home.turn(SESSION_A, NOW + 1), Turn::Busy);
 
-    // The other busy events, each from idle, and a first hook that is busy.
-    for event in [HookEvent::PostToolUse, HookEvent::StopDelivered] {
-        home.hook(SESSION_A, HookEvent::StopIdle, None, NOW + 2);
-        home.hook(SESSION_A, event, None, NOW + 3);
-        assert_eq!(home.turn(SESSION_A, NOW + 3), Turn::Busy, "{event:?}");
+    // The other busy signals, each from idle, and a first signal that is busy.
+    for signal in [Signal::Step, Signal::StopDelivered] {
+        home.hook(SESSION_A, Signal::StopIdle, false, NOW + 2);
+        home.hook(SESSION_A, signal, false, NOW + 3);
+        assert_eq!(home.turn(SESSION_A, NOW + 3), Turn::Busy, "{signal:?}");
     }
-    home.hook(SESSION_B, HookEvent::UserPromptSubmit, None, NOW);
+    home.hook(SESSION_B, Signal::Prompt, false, NOW);
     assert_eq!(home.turn(SESSION_B, NOW), Turn::Busy);
 }
 
 #[test]
 fn stop_idle_sets_idle() {
     let home = Home::new();
-    home.hook(SESSION_A, HookEvent::PostToolUse, None, NOW);
+    home.hook(SESSION_A, Signal::Step, false, NOW);
     assert_eq!(home.turn(SESSION_A, NOW), Turn::Busy);
-    home.hook(SESSION_A, HookEvent::StopIdle, None, NOW + 1);
+    home.hook(SESSION_A, Signal::StopIdle, false, NOW + 1);
     assert_eq!(home.turn(SESSION_A, NOW + 1), Turn::Idle);
 }
 
 #[test]
 fn session_start_from_compact_keeps_turn() {
     let home = Home::new();
-    home.hook(SESSION_A, HookEvent::PostToolUse, None, NOW);
-    home.hook(SESSION_A, HookEvent::SessionStart, Some("compact"), NOW + 1);
+    // A start that keeps the turn, while busy.
+    home.hook(SESSION_A, Signal::Step, false, NOW);
+    home.hook(SESSION_A, Signal::Start, true, NOW + 1);
     assert_eq!(home.turn(SESSION_A, NOW + 1), Turn::Busy);
     // The hook time still moves.
     assert_eq!(home.row(SESSION_A).unwrap().5, Some(NOW + 1));
 
-    // Any other source ends the turn.
-    home.hook(SESSION_A, HookEvent::SessionStart, Some("resume"), NOW + 2);
+    // A start that doesn't keep the turn ends it.
+    home.hook(SESSION_A, Signal::Start, false, NOW + 2);
     assert_eq!(home.turn(SESSION_A, NOW + 2), Turn::Idle);
 
-    // A brand-new session that starts from compaction is inserted idle.
-    home.hook(SESSION_B, HookEvent::SessionStart, Some("compact"), NOW);
+    // A step that keeps the turn, while idle: whatever the signal.
+    home.hook(SESSION_A, Signal::Step, true, NOW + 3);
+    assert_eq!(home.turn(SESSION_A, NOW + 3), Turn::Idle);
+    assert_eq!(home.row(SESSION_A).unwrap().5, Some(NOW + 3));
+
+    // A brand-new session whose first signal keeps the turn is inserted idle.
+    home.hook(SESSION_B, Signal::Start, true, NOW);
     assert_eq!(home.row(SESSION_B).unwrap().4, "idle");
 }
 
 #[test]
 fn unknown_hook_event_is_refused() {
-    for name in ["pre_compact", "", "SessionStart", "session-start", "stop"] {
+    for name in [
+        "pre_compact",
+        "",
+        "Start",
+        "stop",
+        "session_start",
+        "user_prompt_submit",
+        "post_tool_use",
+    ] {
         assert!(
-            matches!(HookEvent::parse(name), Err(Error::InvalidData { path }) if path == "event"),
+            matches!(Signal::parse(name), Err(Error::InvalidData { path }) if path == "signal"),
             "{name:?}"
         );
     }
     let known = [
-        ("session_start", HookEvent::SessionStart),
-        ("user_prompt_submit", HookEvent::UserPromptSubmit),
-        ("post_tool_use", HookEvent::PostToolUse),
-        ("stop_delivered", HookEvent::StopDelivered),
-        ("stop_idle", HookEvent::StopIdle),
+        ("start", Signal::Start),
+        ("prompt", Signal::Prompt),
+        ("step", Signal::Step),
+        ("stop_delivered", Signal::StopDelivered),
+        ("stop_idle", Signal::StopIdle),
     ];
-    for (name, event) in known {
-        assert_eq!(HookEvent::parse(name).unwrap(), event);
+    for (name, signal) in known {
+        assert_eq!(Signal::parse(name).unwrap(), signal);
     }
 }
 
 #[test]
 fn record_hook_refuses_bad_session_or_relative_folder() {
     let home = Home::new();
-    let e = HookEvent::UserPromptSubmit;
+    let e = Signal::Prompt;
     assert_eq!(
-        invalid(home.hook_in("-bad", FOLDER, e, None, NOW)),
+        invalid(home.hook_in("-bad", FOLDER, e, false, NOW)),
         "session"
     );
-    assert_eq!(invalid(home.hook_in("", FOLDER, e, None, NOW)), "session");
+    assert_eq!(invalid(home.hook_in("", FOLDER, e, false, NOW)), "session");
     assert_eq!(
-        invalid(home.hook_in("a b", FOLDER, e, None, NOW)),
+        invalid(home.hook_in("a b", FOLDER, e, false, NOW)),
         "session"
     );
     assert_eq!(
-        invalid(home.hook_in(SESSION_A, "work/project", e, None, NOW)),
+        invalid(home.hook_in(SESSION_A, "work/project", e, false, NOW)),
         "folder"
     );
-    assert_eq!(invalid(home.hook_in(SESSION_A, "", e, None, NOW)), "folder");
     assert_eq!(
-        invalid(home.store.record_hook(
+        invalid(home.hook_in(SESSION_A, "", e, false, NOW)),
+        "folder"
+    );
+    assert_eq!(
+        invalid(home.store.record_signal(
             &SessionId(SESSION_A.into()),
             Path::new(FOLDER),
             Path::new("config"),
             e,
-            None,
+            false,
             None,
             NOW,
         )),
-        "config_dir"
+        "records_dir"
     );
     assert_eq!(home.session_count(), 0);
 
     // A refused event leaves an existing row as it was.
-    home.hook(SESSION_A, HookEvent::SessionStart, None, NOW);
+    home.hook(SESSION_A, Signal::Start, false, NOW);
     let before = home.row(SESSION_A);
-    invalid(home.hook_in(SESSION_A, "relative", e, None, NOW + 1));
+    invalid(home.hook_in(SESSION_A, "relative", e, false, NOW + 1));
     assert_eq!(home.row(SESSION_A), before);
 }
 
@@ -296,7 +313,7 @@ fn record_hook_refuses_bad_session_or_relative_folder() {
 fn busy_turn_without_hook_for_30_min_reads_idle() {
     assert_eq!(STALE_TURN_MS, 1_800_000);
     let home = Home::new();
-    home.hook(SESSION_A, HookEvent::PostToolUse, None, NOW);
+    home.hook(SESSION_A, Signal::Step, false, NOW);
     assert_eq!(home.turn(SESSION_A, NOW + 1_800_000), Turn::Busy);
     assert_eq!(home.turn(SESSION_A, NOW + 1_800_001), Turn::Idle);
     // The rule applies when read; the stored turn is unchanged.
@@ -346,7 +363,7 @@ fn new_session_in_same_folder_gets_no_old_answers() {
     home.publish("p1", SESSION_A);
     let answer = home.message("p1");
 
-    home.hook(SESSION_B, HookEvent::SessionStart, Some("clear"), NOW);
+    home.hook(SESSION_B, Signal::Start, false, NOW);
     assert_eq!(home.row(SESSION_B).unwrap().0, FOLDER);
     let claimed = home
         .store
@@ -380,12 +397,12 @@ fn path_env(home: &Home, session: &str) -> Option<String> {
 
 fn hook_with_path(home: &Home, session: &str, path: Option<&str>, now_ms: i64) {
     home.store
-        .record_hook(
+        .record_signal(
             &SessionId(session.into()),
             Path::new(FOLDER),
             Path::new(CONFIG),
-            HookEvent::PostToolUse,
-            None,
+            Signal::Step,
+            false,
             path,
             now_ms,
         )
@@ -434,7 +451,7 @@ fn hook_records_path_up_to_16_kib() {
 #[test]
 fn session_status_reports_open_run() {
     let home = Home::new();
-    home.hook(SESSION_A, HookEvent::SessionStart, None, NOW);
+    home.hook(SESSION_A, Signal::Start, false, NOW);
     assert!(!home.status(SESSION_A, NOW).unwrap().run_open);
 
     let run = home
@@ -443,7 +460,7 @@ fn session_status_reports_open_run() {
         .unwrap();
     assert!(home.status(SESSION_A, NOW).unwrap().run_open);
     // Only the session's own run counts.
-    home.hook(SESSION_B, HookEvent::SessionStart, None, NOW);
+    home.hook(SESSION_B, Signal::Start, false, NOW);
     assert!(!home.status(SESSION_B, NOW).unwrap().run_open);
 
     home.store
@@ -457,46 +474,59 @@ fn session_status_reports_open_run() {
 // ---------------------------------------------------------------------------
 // Labels and owner status
 
+/// A rule that labels `/u/one` as `x`, `/u/long` with 100 characters and
+/// `/u/empty` with an empty label, and gives nothing for any other folder.
+fn test_rule() -> LabelRule {
+    Box::new(|folder| match folder {
+        "/u/one" => Some("x".into()),
+        "/u/long" => Some("é".repeat(100)),
+        "/u/empty" => Some(String::new()),
+        _ => None,
+    })
+}
+
 #[test]
-fn session_label_from_folder() {
-    let home = Home::new();
+fn session_label_uses_rule_then_last_component() {
+    let id = SessionId("abcdefgh-1".into());
+    // With no rule, any folder is labelled by its last component.
+    for (folder, label) in [
+        ("/u/repo/.claude/worktrees/wt", "wt"),
+        ("/u/repos/agent-office", "agent-office"),
+        ("//u//repo//", "repo"),
+    ] {
+        assert_eq!(session_label(folder, &id, None), label, "{folder}");
+    }
+
+    // With a rule, its label wins; where it gives none, the last component.
+    let rule = test_rule();
+    assert_eq!(session_label("/u/one", &id, Some(&rule)), "x");
+    assert_eq!(session_label("/u/two", &id, Some(&rule)), "two");
+    // An empty label from the rule counts as none.
+    assert_eq!(session_label("/u/empty", &id, Some(&rule)), "empty");
+    assert_eq!(session_label("/", &id, Some(&rule)), "abcdefgh");
+    // A label from the rule is cut like any other.
+    assert_eq!(session_label("/u/long", &id, Some(&rule)), "é".repeat(64));
+
+    // The store labels sessions with the rule it was given.
+    let mut home = Home::new();
+    home.store.set_label_rule(test_rule());
     let cases = [
-        ("session-plain", "/u/repos/agent-office", "agent-office"),
-        (
-            "session-worktree",
-            "/u/repos/agent-office/.claude/worktrees/objective-kare-432a8f",
-            "agent-office",
-        ),
-        (
-            "session-sibling",
-            "/u/repos/agent-office-add-unattended-reopen",
-            "agent-office-add-unattended-reopen",
-        ),
-        ("rootless-session", "/", "rootless"),
+        ("session-one", "/u/one", "x".to_owned()),
+        ("session-two", "/u/two", "two".to_owned()),
+        ("session-long", "/u/long", "é".repeat(64)),
     ];
-    for (session, folder, _) in cases {
-        home.hook_in(session, folder, HookEvent::SessionStart, None, NOW)
+    for (session, folder, _) in &cases {
+        home.hook_in(session, folder, Signal::Start, false, NOW)
             .unwrap();
     }
     let ids: Vec<SessionId> = cases.iter().map(|c| SessionId(c.0.into())).collect();
     let statuses = home.store.owner_statuses(&ids, NOW).unwrap();
-    assert_eq!(statuses.len(), cases.len());
-    for (session, folder, label) in cases {
-        let id = SessionId(session.into());
-        assert_eq!(statuses[&id].label, label, "{folder}");
-        assert_eq!(session_label(folder, &id), label, "{folder}");
-    }
-
-    // A subfolder of a worktree still maps to the repo; `.claude/worktrees`
-    // with no name after it, or at the root, does not.
-    let id = SessionId("abcdefgh-1".into());
-    for (folder, label) in [
-        ("/u/repo/.claude/worktrees/wt/crates/core", "repo"),
-        ("/u/repo/.claude/worktrees", "worktrees"),
-        ("/.claude/worktrees/wt", "wt"),
-        ("//u//repo//", "repo"),
-    ] {
-        assert_eq!(session_label(folder, &id), label, "{folder}");
+    for (session, folder, label) in &cases {
+        assert_eq!(
+            &statuses[&SessionId((*session).into())].label,
+            label,
+            "{folder}"
+        );
     }
 }
 
@@ -517,15 +547,15 @@ fn session_label_falls_back_and_is_cut() {
             run_open: false,
         }
     );
-    assert_eq!(session_label("", &unknown), "unknown-");
+    assert_eq!(session_label("", &unknown, None), "unknown-");
 
     // Multi-byte characters, so a byte cut would split one.
     let long = "é".repeat(100);
     let folder = format!("/u/{long}");
     let cut = "é".repeat(64);
     let id = SessionId("session-long".into());
-    assert_eq!(session_label(&folder, &id), cut);
-    home.hook_in("session-long", &folder, HookEvent::SessionStart, None, NOW)
+    assert_eq!(session_label(&folder, &id, None), cut);
+    home.hook_in("session-long", &folder, Signal::Start, false, NOW)
         .unwrap();
     let statuses = home
         .store
@@ -541,9 +571,9 @@ fn owner_status_applies_stale_rule_and_reports_open_run() {
     let b = SessionId(SESSION_B.into());
     let a_hook = NOW - STALE_TURN_MS - 1;
     let b_hook = NOW - 60_000;
-    home.hook(SESSION_A, HookEvent::PostToolUse, None, a_hook);
+    home.hook(SESSION_A, Signal::Step, false, a_hook);
     home.store.open_bare_run(&a, NOW).unwrap();
-    home.hook(SESSION_B, HookEvent::UserPromptSubmit, None, b_hook);
+    home.hook(SESSION_B, Signal::Prompt, false, b_hook);
     // B's run has ended, so it doesn't count.
     let b_run = home.store.open_bare_run(&b, NOW - 2).unwrap();
     home.store
@@ -595,7 +625,7 @@ fn owner_status_applies_stale_rule_and_reports_open_run() {
 #[test]
 fn owner_statuses_refuses_bad_session_id() {
     let home = Home::new();
-    home.hook(SESSION_A, HookEvent::SessionStart, None, NOW);
+    home.hook(SESSION_A, Signal::Start, false, NOW);
     let ids = [SessionId(SESSION_A.into()), SessionId("-bad".into())];
     match home.store.owner_statuses(&ids, NOW) {
         Err(Error::InvalidData { path }) => assert_eq!(path, "session"),

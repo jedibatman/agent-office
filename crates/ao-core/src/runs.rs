@@ -88,7 +88,8 @@ pub struct RunCandidate {
     pub session: SessionId,
     /// The hook-recorded project folder.
     pub folder: PathBuf,
-    pub config_dir: PathBuf,
+    /// Where the agent host keeps its records of the session.
+    pub records_dir: PathBuf,
     /// The `PATH` its hooks last reported, if any.
     pub path_env: Option<String>,
     /// When its newest eligible Held answer was made.
@@ -138,7 +139,7 @@ pub struct FailedRun {
 /// open run, while the setting is on; oldest waiting answer first.
 const CANDIDATES_SQL: &str = concat!(
     "
-SELECT s.id, s.folder, s.config_dir, s.path_env, max(a.made_ms),
+SELECT s.id, s.folder, s.records_dir, s.path_env, max(a.made_ms),
        (SELECT max(r.started_ms) FROM runs r WHERE r.session_id = s.id)
   FROM sessions s
   JOIN pages p ON p.session_id = s.id
@@ -167,7 +168,7 @@ impl Store {
             Ok(RunCandidate {
                 session: SessionId(r.get(0)?),
                 folder: PathBuf::from(r.get::<_, String>(1)?),
-                config_dir: PathBuf::from(r.get::<_, String>(2)?),
+                records_dir: PathBuf::from(r.get::<_, String>(2)?),
                 path_env: r.get(3)?,
                 newest_made_ms: r.get(4)?,
                 last_start_ms: r.get(5)?,

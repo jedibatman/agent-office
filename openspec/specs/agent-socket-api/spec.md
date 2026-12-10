@@ -51,8 +51,8 @@ The socket SHALL serve JSON routes with snake_case fields: `POST /pages`, `GET /
 - **THEN** it gets `{count, pages}` with the held count and both page ids
 
 #### Scenario: Bad session or folder (`bad_session_or_folder_is_refused_over_socket`)
-- **WHEN** `POST /pages`, `POST /answers/claim` or `GET /answers/held` carries a session id outside `[A-Za-z0-9_-]{1,128}` (or starting with `-`), or a publish carries a relative `folder` or `config_dir`
-- **THEN** the request gets 422 `invalid_data` naming `session`, `folder` or `config_dir`, and nothing is written
+- **WHEN** `POST /pages`, `POST /answers/claim` or `GET /answers/held` carries a session id outside `[A-Za-z0-9_-]{1,128}` (or starting with `-`), or a publish carries a relative `folder` or `records_dir`
+- **THEN** the request gets 422 `invalid_data` naming `session`, `folder` or `records_dir`, and nothing is written
 
 #### Scenario: Claim, renew and ack (`claim_renew_ack_over_socket`)
 - **WHEN** a client claims with `{session, max}`, renews and then acks with the returned tokens
@@ -136,11 +136,15 @@ Concurrent claimers in separate processes SHALL each get distinct answers, so ev
 - **THEN** together they ack all 50 ids, with no duplicates
 
 ### Requirement: Session Routes
-The socket SHALL serve `POST /sessions/hook` (record a hook event with `{session, folder, config_dir, event, source?, path?}`, reply 204) and `GET /sessions/{id}` (a session's status, including `run_open`), with the same authentication and error shape as the other routes.
+The socket SHALL serve `POST /signals` (record a lifecycle signal with `{session, folder, records_dir, signal, keep_turn?, path?}`, reply 204) and `GET /sessions/{id}` (a session's status, including `run_open`), with the same authentication and error shape as the other routes. `POST /sessions/hook` SHALL NOT be served, and `GET /sessions/hook` SHALL be the status of the session whose id is `hook`, like any other id.
 
 #### Scenario: Record then read (`session_routes_over_socket`)
-- **WHEN** a client posts a `session_start` hook event with a `path` to `POST /sessions/hook` and then reads `GET /sessions/{id}`
+- **WHEN** a client posts a `start` signal with a `path` to `POST /signals` and then reads `GET /sessions/{id}`
 - **THEN** it gets the session's status with `turn: "idle"` and `run_open: false`
+
+#### Scenario: Old names refused (`old_hook_route_and_fields_are_refused`)
+- **WHEN** a client posts to `POST /sessions/hook`, publishes with `config_dir`, or posts a signal with `event`
+- **THEN** the first gets 404 `not_found` and the others 422 `invalid_data`, and nothing is written
 
 ### Requirement: Events Stream Names a Session
 `GET /events` SHALL accept an optional `session` query parameter; with it, the subscriber counts as a connected `wait` for that session. A bad `session` value SHALL get 422 `invalid_data` naming `session` before the stream starts. The stream SHALL send a keep-alive comment every 15 s, so a closed subscriber is noticed.

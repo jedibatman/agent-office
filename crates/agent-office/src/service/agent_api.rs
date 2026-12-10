@@ -13,7 +13,8 @@ use std::time::Duration;
 use ao_core::answers::BatchResult;
 use ao_core::hash_secret;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, DeleteBy, PageId, PageType, SessionId};
-use ao_core::{Error, EventBus, HookEvent, PublishInput, SessionStatus, SubmitInput, shapes};
+use ao_core::sessions::Signal;
+use ao_core::{Error, EventBus, PublishInput, SessionStatus, SubmitInput, shapes};
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
@@ -137,12 +138,7 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/answers/ack", post(ack))
         .route("/answers/release", post(release))
         .route("/answers/held", get(held))
-        // `hook` is also a valid session id, so this path serves its status
-        // too; the fixed route would otherwise hide it from `/sessions/{id}`.
-        .route(
-            "/sessions/hook",
-            post(session_hook).get(hook_session_status),
-        )
+        .route("/signals", post(record_signal))
         .route("/sessions/{id}", get(session_status))
         .route("/pair-codes", post(pair_codes))
         .route("/events", get(events));
@@ -293,7 +289,7 @@ struct PublishRequest {
     unattended_requested: bool,
     session: SessionId,
     folder: PathBuf,
-    config_dir: PathBuf,
+    records_dir: PathBuf,
 }
 
 async fn publish(
@@ -313,7 +309,7 @@ async fn publish(
         unattended_requested: req.unattended_requested,
         session: req.session,
         folder: req.folder,
-        config_dir: req.config_dir,
+        records_dir: req.records_dir,
     };
     app.store
         .call(move |s| s.publish(input))
@@ -614,39 +610,37 @@ async fn held(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct HookRequest {
+struct SignalRequest {
     session: String,
     folder: PathBuf,
-    config_dir: PathBuf,
-    /// Checked with `HookEvent::parse`, so an unknown name is refused as
-    /// `event` like any other bad field.
-    event: String,
+    records_dir: PathBuf,
+    signal: Signal,
+    /// Record the signal but leave the stored turn as it was.
     #[serde(default)]
-    source: Option<String>,
-    /// The hook process's `PATH`; the store keeps it only when it is at
-    /// most 16 KiB.
+    keep_turn: bool,
+    /// The agent's `PATH`; the store keeps it only when it is at most
+    /// 16 KiB.
     #[serde(default)]
     path: Option<String>,
 }
 
-/// Records a hook event. Replies 204 with no body.
-async fn session_hook(
+/// Records a lifecycle signal. Replies 204 with no body.
+async fn record_signal(
     State(app): State<AppState>,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<StatusCode, ApiError> {
-    const ROUTE: &str = "session_hook";
-    let req: HookRequest = parse_body(ROUTE, body)?;
+    const ROUTE: &str = "signal";
+    let req: SignalRequest = parse_body(ROUTE, body)?;
     let fail = |e| ApiError::new(ROUTE, e);
     let session = SessionId::parse(&req.session).map_err(fail)?;
-    let event = HookEvent::parse(&req.event).map_err(fail)?;
     app.store
         .call(move |s| {
-            s.record_hook(
+            s.record_signal(
                 &session,
                 &req.folder,
-                &req.config_dir,
-                event,
-                req.source.as_deref(),
+                &req.records_dir,
+                req.signal,
+                req.keep_turn,
                 req.path.as_deref(),
                 now_ms(),
             )
@@ -678,16 +672,6 @@ async fn session_status(
             }));
         }
     };
-    status_reply(app, session).await
-}
-
-/// `GET /sessions/hook`: the status of the session whose id is `hook`.
-async fn hook_session_status(State(app): State<AppState>) -> ApiResult<SessionReply> {
-    status_reply(app, SessionId("hook".into())).await
-}
-
-async fn status_reply(app: AppState, session: SessionId) -> ApiResult<SessionReply> {
-    let fail = |e| ApiError::new("session", e);
     let status = app
         .store
         .call(move |s| s.session_status(&session, now_ms()))

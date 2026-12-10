@@ -8,15 +8,15 @@ Branch review tier: T3 (downloads and runs new code, replaces the running servic
 
 Review tier: T0.
 
-- [ ] 0.1 Fetch and confirm the branch is on current `origin/main` with `add-release-builds` merged and archived; if `main` moved, merge it with one merge commit. Check no open PR or active change touches `service/mod.rs`, `browser_api.rs`, `notify.rs`, `launchd.rs`, `cli/mod.rs`, `web/src/views/Settings.vue` or the migrations
+- [ ] 0.1 Fetch and confirm the branch is on current `origin/main` with `add-release-builds` merged and archived; if `main` moved, merge it with one merge commit. Check no open PR or active change touches `service/mod.rs`, `browser_api.rs`, `notify.rs`, `launchd.rs`, `cli/mod.rs`, `host/`, `web/src/views/Settings.vue` or the migrations, and recheck that `0008` is still the next migration number
 - [ ] 0.2 Run the Acceptance Commands; record failures that also fail on `origin/main` as pre-existing under a Baseline heading in `design.md`
 
 ## 1. Store
 
 Review tier: T2 (schema change).
 
-- [ ] 1.1 Write the failing tests in `crates/ao-core/src/updates.rs`: `update_setting_defaults_follow_build`, `set_update_mode_sends_event_once` (a repeat set sends nothing), `skipped_versions_round_trip`, and in the migration tests `migration_6_adds_update_tables`. Run `cargo test -p ao-core` and expect FAIL
-- [ ] 1.2 Add `crates/ao-core/src/migrations/0006_updates.sql`, `crates/ao-core/src/updates.rs` and `Event::UpdateChanged` per D2. Verify `cargo test` passes
+- [ ] 1.1 Write the failing tests in `crates/ao-core/src/updates.rs`: `update_setting_defaults_follow_build`, `set_update_mode_sends_event_once` (a repeat set sends nothing), `skipped_versions_round_trip`, and in the migration tests `migration_8_adds_update_tables`. Run `cargo test -p ao-core` and expect FAIL
+- [ ] 1.2 Add `crates/ao-core/src/migrations/0008_updates.sql`, `crates/ao-core/src/updates.rs` and `Event::UpdateChanged` per D2. Verify `cargo test` passes
 - [ ] 1.3 Commit "Store the update setting and state"
 
 ## 2. Check
@@ -40,7 +40,7 @@ Review tier: T3.
 Review tier: T3.
 
 - [ ] 4.1 Write the failing tests: `plist_carries_install_path` and `service_flags_outdated_plist` in the launchd tests; in `update/install.rs`, `swap_replaces_binary_and_notifier` (temp home, fake launchctl; nothing is asserted about the plugin, which the old service must not write), `quiet_gate_rechecked_before_swap` (a run opens between preflight and the gate: nothing replaced, `run_open`, hold cleared), `second_installer_refuses_update_running`, `swap_failure_clears_hold_and_keeps_running`; in `crates/agent-office/tests/service.rs`, `agent_settings_route_refuses_mode`; in `crates/agent-office/tests/runner.rs`, `no_run_opens_after_gate` and `cleared_hold_lets_runs_start_again` (a run finishing during the hold is closed normally, and a waiting answer starts its run once the hold clears); in `crates/agent-office/tests/service.rs`, `restart_records_outcome_once` and `restart_records_not_applied_for_other_version`, and `start_rewrites_plugin_when_version_differs` (a home whose `claude-plugin/plugin/.claude-plugin/plugin.json` carries another version, a fake `claude` on `PATH`: after the service starts the new `VERSION` is in `plugin.json` and the fake was asked to refresh). Run `cargo test` and expect FAIL
-- [ ] 4.2 Implement D7 (`PATH` in `render_plist`, the start-up comparison setting `plistOutdated`), the `hold_new_runs` flag in `service/runner.rs` (checked in `try_start`, clearing wakes the candidate loop; the gate counts runs under the runs map and slot locks), D4 steps 5–8 (gate under the hold, swap, `update-state.json`, exit 75 through the normal shutdown path, the post-restart record, pruning `updates/`), D5's gate as one function used by every caller, the start-up plugin check (when `plugin.json`'s version differs from `VERSION`, `plugin_install::write` then `refresh`, warnings logged), and the agent routes `POST /update/check`, `/update/settings` and `/update/install` in `service/agent_api.rs`. Verify `cargo test` passes
+- [ ] 4.2 Implement D7 (`PATH` in `render_plist`, the start-up comparison setting `plistOutdated`), the `hold_new_runs` flag in `service/runner.rs` (checked in `try_start`, clearing wakes the candidate loop; the gate counts runs under the runs map and slot locks), D4 steps 5–8 (gate under the hold, swap, `update-state.json`, exit 75 through the normal shutdown path, the post-restart record, pruning `updates/`), D5's gate as one function used by every caller, the start-up plugin check (a `host` function, met in `host/claude_code/plugin.rs`, tells whether `plugin.json`'s version differs from `VERSION`; if so `host::write_integration` then `host::refresh_integration`, warnings logged), and the agent routes `POST /update/check`, `/update/settings` and `/update/install` in `service/agent_api.rs`. Verify `cargo test` passes
 - [ ] 4.3 Commit "Swap in a verified update and restart"
 
 ## 5. CLI

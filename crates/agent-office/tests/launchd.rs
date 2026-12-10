@@ -1071,17 +1071,25 @@ fn install_warns_when_plugin_refresh_fails() {
     assert!(text.contains("marketplace update"), "{text}");
     assert!(text.contains("plugin update"), "{text}");
     assert_eq!(s.claude_calls().len(), 2, "both steps ran");
+}
 
-    // No `claude` at all.
+#[test]
+fn install_warns_when_the_refresh_program_is_missing() {
+    // No `claude` on PATH at all.
     let s = Setup::new();
     let path = std::env::join_paths([Path::new("/usr/bin"), &s.targets.local_bin]).unwrap();
     let mut lc = FakeLaunchctl::default();
     let report = launchd::install(&s.targets, &s.source, Some(&path), &mut lc).unwrap();
-    assert_eq!(lc.bootstraps(), 1);
+    assert_eq!(lc.bootstraps(), 1, "install went on");
     assert!(s.targets.home.join("claude-plugin/plugin").is_dir());
-    let text = report.warnings.join("\n");
-    assert!(text.contains("claude"), "{text}");
-    assert!(text.contains("marketplace update"), "{text}");
+    assert_eq!(
+        report.warnings,
+        [
+            "claude was not found on PATH, so Claude Code was not asked to refresh the plugin; \
+             run `claude plugin marketplace update agent-office` and \
+             `claude plugin update agent-office@agent-office --scope user`"
+        ]
+    );
 }
 
 #[test]
@@ -1145,8 +1153,14 @@ fn install_warns_when_plugin_write_fails() {
     fs::set_permissions(work.join("sub"), fs::Permissions::from_mode(0o700)).unwrap();
 
     assert_eq!(lc.bootstraps(), 1, "install went on");
-    let text = report.warnings.join("\n");
-    assert!(text.contains("plugin could not be written"), "{text}");
+    assert_eq!(
+        report.warnings,
+        [format!(
+            "the plugin could not be written to {} (Permission denied (os error 13)); \
+             the earlier copy, if any, was kept, and install went on",
+            plugin.display()
+        )]
+    );
     assert_eq!(tree(&plugin), earlier, "the earlier copy was kept");
     assert!(s.claude_calls().is_empty(), "refresh was skipped");
 }

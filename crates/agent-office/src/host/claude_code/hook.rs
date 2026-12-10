@@ -1,6 +1,6 @@
 //! `agent-office hook <event>`: what each Claude Code hook runs.
 //!
-//! It reads the hook's JSON from stdin, records the event for the session,
+//! It reads the hook's JSON from stdin, sends the session's lifecycle signal,
 //! and on UserPromptSubmit, PostToolUse and Stop delivers held answers as
 //! context the model reads. It always exits 0: on any error it writes
 //! nothing to stdout and one line to stderr, so a hook never fails a turn.
@@ -19,18 +19,24 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ao_core::Claimed;
-use ao_core::model::{AnswerId, SessionId};
-use ao_core::sessions::MAX_PATH_ENV_BYTES;
+use ao_core::model::SessionId;
+use ao_core::sessions::{MAX_PATH_ENV_BYTES, Signal};
 use clap::{Args, ValueEnum};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::client::{Client, segment};
-use super::take::{Rendered, answer_line, claim_write_ack};
-use super::{CliError, unattended, warn};
+use super::delivery::{MAX_ANSWERS, delivery_text};
+use super::env::{project_dir, records_dir, session_from_env, unattended};
+use crate::cli::client::{Client, segment};
+use crate::cli::take::{Rendered, claim_write_ack};
+use crate::cli::{CliError, folder, warn};
 use crate::paths;
+
+/// `agent-office hook`'s one-line help.
+pub const ABOUT: &str =
+    "Run a Claude Code hook: record it and deliver held answers. Always exits 0";
 
 /// The limit on each request a hook makes.
 pub const REQUEST_LIMIT: Duration = Duration::from_secs(3);
@@ -38,16 +44,10 @@ pub const REQUEST_LIMIT: Duration = Duration::from_secs(3);
 pub const PRE_WRITE_LIMIT: Duration = Duration::from_secs(6);
 /// After the write: the time for the one ack attempt.
 pub const ACK_LIMIT: Duration = Duration::from_secs(3);
-/// The longest delivery text, in UTF-16 code units (the length Claude
-/// Code's 10,000 cap counts).
-pub const MAX_TEXT_UNITS: usize = 9_000;
-/// The most answers one hook claims.
-pub const MAX_ANSWERS: usize = 8;
 /// How long Stop waits before reading the session's status again, so a
 /// `wait` started just before the stop isn't started twice.
 const NUDGE_RECHECK: Duration = Duration::from_millis(500);
 
-const OVERFLOW_LINE: &str = "More answers are held: run agent-office take.";
 /// Stop's last line before any overflow line: the background wait exited
 /// when the answers were held, and the next stop won't remind the agent.
 const RESTART_WAIT_LINE: &str = "After acting on these, start `agent-office wait` in the \
@@ -86,14 +86,20 @@ impl HookName {
         }
     }
 
-    /// The event recorded when nothing is delivered.
-    fn quiet_event(self) -> &'static str {
+    /// The signal sent when nothing is delivered.
+    fn quiet_signal(self) -> Signal {
         match self {
-            HookName::SessionStart => "session_start",
-            HookName::UserPromptSubmit => "user_prompt_submit",
-            HookName::PostToolUse => "post_tool_use",
-            HookName::Stop => "stop_idle",
+            HookName::SessionStart => Signal::Start,
+            HookName::UserPromptSubmit => Signal::Prompt,
+            HookName::PostToolUse => Signal::Step,
+            HookName::Stop => Signal::StopIdle,
         }
+    }
+
+    /// Whether the signal leaves the turn as it was: a SessionStart from
+    /// compaction happens mid-turn.
+    fn keeps_turn(self, source: Option<&str>) -> bool {
+        self == HookName::SessionStart && source == Some("compact")
     }
 
     /// The hook's whole stdout for `text`: a block with `text` as the
@@ -164,17 +170,17 @@ async fn hook(name: HookName) -> Result<(), CliError> {
     })
     .await?;
     let subagent = input.agent_id.as_deref().is_some_and(|a| !a.is_empty());
-    let source = input.source.as_deref();
+    let keep_turn = name.keeps_turn(input.source.as_deref());
     let unattended = unattended();
 
     if subagent {
-        // Answers go to the main agent: record the event, deliver nothing.
-        return within(deadline, ctx.record(name.quiet_event(), source)).await;
+        // Answers go to the main agent: send the signal, deliver nothing.
+        return within(deadline, ctx.record(name.quiet_signal(), keep_turn)).await;
     }
     match name {
         HookName::SessionStart => {
             let text = within(deadline, async {
-                ctx.record("session_start", source).await?;
+                ctx.record(Signal::Start, keep_turn).await?;
                 let status = ctx.status().await?;
                 let held = status["held"].as_u64().unwrap_or(0);
                 let owns_pages = status["owns_pages"].as_bool() == Some(true);
@@ -190,13 +196,13 @@ async fn hook(name: HookName) -> Result<(), CliError> {
             }
         }
         HookName::UserPromptSubmit | HookName::PostToolUse => {
-            within(deadline, ctx.record(name.quiet_event(), None)).await?;
+            within(deadline, ctx.record(name.quiet_signal(), false)).await?;
             deliver(&ctx, name, None, deadline, std::future::ready(())).await?;
             Ok(())
         }
         HookName::Stop if input.stop_hook_active => {
             // The turn already continued once for a Stop hook: end it.
-            within(deadline, ctx.record("stop_idle", None)).await
+            within(deadline, ctx.record(Signal::StopIdle, false)).await
         }
         HookName::Stop => stop(&ctx, unattended, deadline).await,
     }
@@ -204,7 +210,7 @@ async fn hook(name: HookName) -> Result<(), CliError> {
 
 /// Stop: deliver held answers, else nudge a background `wait` if the
 /// session owns pages and has none, else end the turn. Only the final
-/// event is recorded. Inside an unattended run, or in a session nobody
+/// signal is sent. Inside an unattended run, or in a session nobody
 /// attends (`unattended`), it never nudges, and a delivery leaves out the
 /// line about starting the wait again.
 async fn stop(ctx: &Context, unattended: bool, deadline: Instant) -> Result<(), CliError> {
@@ -213,7 +219,7 @@ async fn stop(ctx: &Context, unattended: bool, deadline: Instant) -> Result<(), 
         // Nothing was written, so the turn ends here. Record that, best
         // effort, within the 3 s after the pre-write limit (9 s in all), so
         // the turn doesn't read busy until the 30-minute rule.
-        let record = ctx.record("stop_idle", None);
+        let record = ctx.record(Signal::StopIdle, false);
         let _ = tokio::time::timeout_at(deadline + ACK_LIMIT, record).await;
     }
     result
@@ -229,7 +235,7 @@ async fn stop_or_fail(ctx: &Context, unattended: bool, deadline: Instant) -> Res
     };
     let no_wait = unattended || status.as_ref().is_none_or(run_open);
     let delivered = async {
-        if let Err(e) = ctx.record("stop_delivered", None).await {
+        if let Err(e) = ctx.record(Signal::StopDelivered, false).await {
             warn(&e.report());
         }
     };
@@ -256,10 +262,10 @@ async fn stop_or_fail(ctx: &Context, unattended: bool, deadline: Instant) -> Res
     })
     .await?;
     if !nudge {
-        return within(deadline, ctx.record("stop_idle", None)).await;
+        return within(deadline, ctx.record(Signal::StopIdle, false)).await;
     }
     write_output(&HookName::Stop.output(NUDGE_TEXT))?;
-    match tokio::time::timeout(ACK_LIMIT, ctx.record("stop_delivered", None)).await {
+    match tokio::time::timeout(ACK_LIMIT, ctx.record(Signal::StopDelivered, false)).await {
         Ok(Ok(())) => {}
         Ok(Err(e)) => warn(&e.report()),
         Err(_) => warn(&gave_up("recording the stop").report()),
@@ -364,63 +370,6 @@ async fn deliver(
     Ok(written)
 }
 
-/// The delivery text for `claimed`, and the answers it shows, in claim
-/// order. It is at most `MAX_TEXT_UNITS` UTF-16 units: a first line with
-/// the count, one JSON line per answer (as `take` prints it), `tail` if
-/// given, and a last line saying more are held when any answer is left
-/// out or the claim was `full` (more may be waiting). An answer whose line
-/// doesn't fit even alone is named by id on that last line.
-pub fn delivery_text(
-    claimed: &[Claimed],
-    full: bool,
-    tail: Option<&str>,
-) -> (String, Vec<AnswerId>) {
-    // An answer that can't be printed is left out, so it is released.
-    let lines: Vec<(AnswerId, String)> = claimed
-        .iter()
-        .filter_map(|c| Some((c.id, answer_line(c)?)))
-        .collect();
-    let (fitting, oversized): (Vec<_>, Vec<_>) = lines.iter().partition(|(_, line)| {
-        let tail = tail.map_or(0, |t| 1 + units(t));
-        units(&first_line(1)) + 1 + units(line) + tail <= MAX_TEXT_UNITS
-    });
-    let overflow = |left_out: bool| -> Option<String> {
-        if oversized.is_empty() && !left_out && !full {
-            return None;
-        }
-        let mut line = OVERFLOW_LINE.to_owned();
-        if !oversized.is_empty() {
-            let ids: Vec<String> = oversized.iter().map(|(id, _)| id.to_string()).collect();
-            line.push_str(&format!(" Too long to show here: {}.", ids.join(", ")));
-        }
-        Some(line)
-    };
-    for k in (0..=fitting.len()).rev() {
-        let mut parts: Vec<String> = Vec::new();
-        if k > 0 {
-            parts.push(first_line(k));
-            parts.extend(fitting[..k].iter().map(|(_, line)| line.clone()));
-        }
-        parts.extend(tail.map(str::to_owned));
-        parts.extend(overflow(k < fitting.len()));
-        let text = parts.join("\n");
-        if units(&text) <= MAX_TEXT_UNITS {
-            return (text, fitting[..k].iter().map(|(id, _)| *id).collect());
-        }
-    }
-    // Unreachable in practice: the overflow line alone always fits.
-    (OVERFLOW_LINE.to_owned(), Vec::new())
-}
-
-/// A text's length as Claude Code counts it: UTF-16 code units.
-fn units(text: &str) -> usize {
-    text.encode_utf16().count()
-}
-
-fn first_line(n: usize) -> String {
-    format!("agent-office: {n} answer(s) arrived. Each is separate; act on each id once.")
-}
-
 /// Runs `fut` until the pre-write deadline.
 async fn within<T>(
     deadline: Instant,
@@ -467,7 +416,7 @@ struct Context {
     client: Client,
     session: SessionId,
     folder: PathBuf,
-    config_dir: PathBuf,
+    records_dir: PathBuf,
 }
 
 impl Context {
@@ -478,52 +427,46 @@ impl Context {
             .session_id
             .clone()
             .filter(|s| !s.is_empty())
-            .or_else(|| {
-                std::env::var("CLAUDE_CODE_SESSION_ID")
-                    .ok()
-                    .filter(|s| !s.is_empty())
-            })
+            .or_else(session_from_env)
             .ok_or_else(|| CliError::Usage("no session id".into()))?;
         // Not echoed: it may hold a line break.
         let session =
             SessionId::parse(&session).map_err(|_| CliError::Usage("invalid session id".into()))?;
-        let folder = match std::env::var_os("CLAUDE_PROJECT_DIR").filter(|d| !d.is_empty()) {
-            Some(dir) => absolute(PathBuf::from(dir))?,
+        let folder = match project_dir() {
+            Some(dir) => absolute(dir)?,
             None => match input.cwd.clone().filter(|c| !c.as_os_str().is_empty()) {
                 Some(cwd) => absolute(cwd)?,
-                None => super::folder()?,
+                None => folder()?,
             },
         };
-        let config_dir = super::config_dir()?;
+        let records_dir = records_dir()?;
         let home = paths::home().map_err(|e| CliError::Usage(e.to_string()))?;
         let client = Client::new(&home)?.with_timeout(REQUEST_LIMIT);
         Ok(Self {
             client,
             session,
             folder,
-            config_dir,
+            records_dir,
         })
     }
 
-    async fn record(&self, event: &str, source: Option<&str>) -> Result<(), CliError> {
-        self.client
-            .post(
-                "/sessions/hook",
-                &json!({
-                    "session": self.session,
-                    "folder": self.folder,
-                    "config_dir": self.config_dir,
-                    "event": event,
-                    "source": source,
-                    // Not UTF-8, unset or over the store's limit: sent as
-                    // null, which records nothing.
-                    "path": std::env::var("PATH")
-                        .ok()
-                        .filter(|p| p.len() <= MAX_PATH_ENV_BYTES),
-                }),
-            )
-            .await
-            .map(|_| ())
+    /// Sends `signal`; `keep_turn` goes on the wire only when set.
+    async fn record(&self, signal: Signal, keep_turn: bool) -> Result<(), CliError> {
+        let mut body = json!({
+            "session": self.session,
+            "folder": self.folder,
+            "records_dir": self.records_dir,
+            "signal": signal,
+            // Not UTF-8, unset or over the store's limit: sent as null,
+            // which records nothing.
+            "path": std::env::var("PATH")
+                .ok()
+                .filter(|p| p.len() <= MAX_PATH_ENV_BYTES),
+        });
+        if keep_turn {
+            body["keep_turn"] = json!(true);
+        }
+        self.client.post("/signals", &body).await.map(|_| ())
     }
 
     async fn status(&self) -> Result<Value, CliError> {
@@ -544,7 +487,7 @@ impl Context {
 
 fn absolute(path: PathBuf) -> Result<PathBuf, CliError> {
     if path.is_relative() {
-        return Ok(super::folder()?.join(path));
+        return Ok(folder()?.join(path));
     }
     Ok(path)
 }

@@ -40,7 +40,7 @@ sequenceDiagram
 
 Step by step:
 
-1. **Publish.** `agent-office publish` sends the id, type, title, data, optional starting state, the session (`--session` or `CLAUDE_CODE_SESSION_ID`), the current folder and the config dir to `POST /pages` ([cli/publish.rs](../../crates/agent-office/src/cli/publish.rs)). `Store::publish` checks everything first, then in one transaction creates the page or its next version, prunes versions beyond 10, clears a question page's `status`, `result` and `closed`, records the session, and queues `page_changed` ([pages.rs](../../crates/ao-core/src/pages.rs)). Publishing an id another session owns takes the page over, with its held answers, unless that session has an open run. The CLI prints the page's link from `service.json`, never a pairing code.
+1. **Publish.** `agent-office publish` sends the id, type, title, data, optional starting state, the session (`--session` or `CLAUDE_CODE_SESSION_ID`), the current folder and the records folder (`records_dir`, Claude Code's config dir) to `POST /pages` ([cli/publish.rs](../../crates/agent-office/src/cli/publish.rs)). `Store::publish` checks everything first, then in one transaction creates the page or its next version, prunes versions beyond 10, clears a question page's `status`, `result` and `closed`, records the session, and queues `page_changed` ([pages.rs](../../crates/ao-core/src/pages.rs)). Publishing an id another session owns takes the page over, with its held answers, unless that session has an open run. The CLI prints the page's link from `service.json`, never a pairing code.
 2. **Notify.** The notifier task hears the event, waits 500 ms for more, reads Waiting on You, and posts one notification per page that wasn't waiting before (`spawn_notifier` in [notify.rs](../../crates/agent-office/src/service/notify.rs)).
 3. **Show.** The browser's live views re-read on the event ([live.ts](../../web/src/live.ts)). The owner's choices are staged in local storage until one Submit sends them together ([staged.ts](../../web/src/answer/staged.ts)); staged work carries over to a new version where the same item still exists ([carry.ts](../../web/src/answer/carry.ts)).
 4. **Answer.** The outbox posts `{version, kind, client_id, data}` to `POST /api/pages/{id}/answers` and retries network errors and 5xx with the same client id ([outbox.ts](../../web/src/answer/outbox.ts)). `Store::submit_answer` checks, in order: the client id (a resend returns the same answer), size limits, the version (an `answer` must be for the current version, so a stale one is refused with `stale_version`), and the shape. It stamps the time, records `on_requested`, stores it as `held` and queues `answer_changed` ([answers.rs](../../crates/ao-core/src/answers.rs)). Only the browser route makes person-made answers; `agent-office answer` on the socket never does ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)).
@@ -53,12 +53,12 @@ Step by step:
 
 **Wake.** A background `agent-office wait` hears that one of its session's answers became held, reads the count from `GET /answers/held`, prints `{"held": n}` and exits; Claude Code then wakes the agent ([cli/wait.rs](../../crates/agent-office/src/cli/wait.rs), [decision 0001](../decisions/0001-wake-idle-session.md)). `wait` never claims, so it can't race the hooks.
 
-**Hooks.** `agent-office hook <event>` reads the hook's stdin and records the event for the session ([cli/hook.rs](../../crates/agent-office/src/cli/hook.rs)):
+**Hooks.** `agent-office hook <event>` reads the hook's stdin and sends the session's lifecycle signal to `POST /signals`: `start`, `prompt`, `step`, or for Stop `stop_delivered` or `stop_idle`, with the folder, `records_dir` and `PATH`. A SessionStart after compaction adds `keep_turn: true`, which records the signal and leaves the turn as it was ([host/claude_code/hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs), `record_signal` in [sessions.rs](../../crates/ao-core/src/sessions.rs)):
 
 - **SessionStart** reminds the agent to keep a background `wait` when the session owns pages or holds answers.
 - **UserPromptSubmit** and **PostToolUse** deliver up to 8 held answers as extra context, within 9,000 UTF-16 units, using the same `claim_write_ack`.
 - **Stop** delivers held answers by blocking the stop with them as the reason, adding a line to restart the wait. With nothing held, if the session owns pages and has no wait connected, it blocks once to tell the agent to start one (rechecking after 500 ms). If the turn already continued once for a Stop hook, it lets it end.
-- A subagent's hooks record the event and deliver nothing; answers go to the main agent.
+- A subagent's hooks send their signal and deliver nothing; answers go to the main agent.
 - Every hook exits 0, even on error, and gives up before writing after 6 s, under the plugin's 10 s timeout.
 
 ## Answer Lifecycle
@@ -125,21 +125,21 @@ sequenceDiagram
 
 **Eligible answers** (`eligible_sql` in [answers.rs](../../crates/ao-core/src/answers.rs)): the page's current version asked for reopen; the answer was made on that version while it asked; a person made it; it was made after the setting was last turned on, and after the page's last Stop.
 
-**Candidates** (`run_candidates` in [runs.rs](../../crates/ao-core/src/runs.rs)): the setting is on, the session has reported at least one hook, it has no open run, and it holds an eligible answer.
+**Candidates** (`run_candidates` in [runs.rs](../../crates/ao-core/src/runs.rs)): the setting is on, the session has sent at least one lifecycle signal, it has no open run, and it holds an eligible answer.
 
-**Guards, in order** ([runner.rs](../../crates/agent-office/src/service/runner.rs), [liveness.rs](../../crates/agent-office/src/service/liveness.rs)):
+**Guards, in order** ([runner.rs](../../crates/agent-office/src/service/runner.rs)). Guards 5 to 7 ask the agent host through `AgentHost`; today's answers come from the Claude Code binding ([resume.rs](../../crates/agent-office/src/host/claude_code/resume.rs), [liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs)). The code a guard logs when it holds a run back is in brackets.
 
-1. The newest eligible answer is at least 3 s old.
-2. The session's last run started at least 5 minutes ago.
-3. Fewer than 2 runs are open.
-4. The recorded folder is a directory.
-5. A `claude` program is found on the session's hook-reported `PATH`, then `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
-6. No Claude Code process holds the session. Resuming a session that is still open forks its transcript ([decision 0001](../decisions/0001-wake-idle-session.md)), so anything unreadable counts as live.
-7. Its transcript hasn't changed for 20 s.
+1. The newest eligible answer is at least 3 s old (`settle`).
+2. The session's last run started at least 5 minutes ago (`gap`).
+3. Fewer than 2 runs are open (`slots`).
+4. The recorded folder is a directory (`no_folder`).
+5. The host's resume program is found (`no_program`): `claude` on the session's signal-reported `PATH`, then `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`.
+6. No host process holds the session: no Claude Code session file under `<records_dir>/sessions/` names it with a live process (`live`, or `live_unknown_file` for a file of an unknown shape). Resuming a session that is still open forks its transcript ([decision 0001](../decisions/0001-wake-idle-session.md)), so anything unreadable counts as live, and a missing `sessions` folder holds the run back too (`no_session_records`).
+7. Its transcript under `<records_dir>/projects/` exists (`no_transcript`) and hasn't changed for 20 s (`quiet`).
 
 Then `open_run` checks the limits again and claims up to 8 answers in the same transaction, listing them on the run ([runs.rs](../../crates/ao-core/src/runs.rs)). A guard that holds back sets a recheck: 5 s for timing guards, 30 s for ones that wait on the outside world.
 
-**The run.** `claude --resume <id> --print --permission-mode dontAsk --allowedTools Bash(agent-office:*)`, in the recorded folder, in its own process group, with the hook-reported `PATH` and the session's config dir. Stdin gets a fixed note (Agent Office reopened this; nobody is watching; do what the answers ask, show the result on the page, leave outside writes for the owner, don't start a wait), a cut-off note if the last run was cut off, then the answers in the hooks' delivery format (`NOTE`, `run_input`). Inside the run the hooks never ask for a wait: Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` in `--print` mode, and the session has an open run (`unattended` in [cli/mod.rs](../../crates/agent-office/src/cli/mod.rs), `stop` in [cli/hook.rs](../../crates/agent-office/src/cli/hook.rs)).
+**The run.** `claude --resume <id> --print --permission-mode dontAsk --allowedTools Bash(agent-office:*)`, in the recorded folder, in its own process group, with the signal-reported `PATH`, and with `CLAUDE_CONFIG_DIR` set to the session's `records_dir` unless that is `~/.claude`. The binding builds the program, arguments and environment (`resume_command` in [resume.rs](../../crates/agent-office/src/host/claude_code/resume.rs)); the runner adds the folder, the process group and stdin. Stdin gets a fixed note (Agent Office reopened this; nobody is watching; do what the answers ask, show the result on the page, leave outside writes for the owner, don't start a wait), a cut-off note if the last run was cut off, then the answers in the hooks' delivery format (`NOTE`, `run_input`). Inside the run the hooks never ask for a wait: Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` in `--print` mode, and the session has an open run (`unattended` in [env.rs](../../crates/agent-office/src/host/claude_code/env.rs), `stop` in [hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs)).
 
 **How it ends** (`finish_step` in [runner.rs](../../crates/agent-office/src/service/runner.rs)): Stop wins, as `stopped`. Then the 15-minute cap, as `timed-out`, whatever the exit code. Exit 0 acks the answers, as `done`, or `ack-lost` if an ack was refused. Any other exit is `failed`. A failed or timed-out run releases its answers, or sets one aside once it has been in 3 such runs. A service restart closes open runs as `service-restarted`, which doesn't count as a failure.
 
@@ -163,9 +163,9 @@ Either way `delete_page` removes the page, its versions, state and answers in on
 1. Copy itself to `<home>/bin/agent-office` (temp file, then rename, so a running binary is never overwritten in place).
 2. Link `~/.local/bin/agent-office` to it, unless something else is there; warn if `~/.local/bin` isn't on `PATH`, since the hooks run the bare name.
 3. Copy `../notifier/AgentOfficeNotifier.app` from beside the binary into the home and have LaunchServices register it again; a missing or failed copy only warns.
-4. Write the embedded plugin to `<home>/claude-plugin/`, building it beside the old copy and swapping the two in one step (`write` in [plugin_install.rs](../../crates/agent-office/src/plugin_install.rs)).
+4. Write the embedded plugin to `<home>/claude-plugin/`, building it beside the old copy and swapping the two in one step (`host::write_integration`, which calls `write` in [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
 5. Write the plist, boot out any loaded service, wait up to 5 s for it to go, and bootstrap the new one, retrying while launchd is still busy.
-6. Once the service has started, run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`; failures only warn (`refresh` in [plugin_install.rs](../../crates/agent-office/src/plugin_install.rs)).
+6. Once the service has started, run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`; failures only warn (`host::refresh_integration`, which calls `refresh` in [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
 
 An upgrade is the same command from a newer binary. The new service applies any pending migrations when it opens the database, writing a `.pre-v<N>` copy first if one rebuilds a table ([storage.md](storage.md)). The owner's steps are in [operations.md](../operations.md#upgrade). Requirements: [service-lifecycle spec](../../openspec/specs/service-lifecycle/spec.md), [claude-code-plugin spec](../../openspec/specs/claude-code-plugin/spec.md).
 
