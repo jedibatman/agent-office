@@ -24,7 +24,6 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
 /// No `.rs` file in the core crate or this crate names Claude Code outside
 /// `src/host/`, where the binding lives.
 #[test]
-#[ignore = "until the core and the runner are neutral (add-agent-host-seam task 3.5)"]
 fn no_host_terms_outside_the_binding() {
     let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let binding = crates.join("agent-office/src/host");
