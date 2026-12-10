@@ -43,7 +43,7 @@ Step by step:
 1. **Publish.** `agent-office publish` sends the id, type, title, data, optional starting state, the session (`--session` or `CLAUDE_CODE_SESSION_ID`), the current folder and the config dir to `POST /pages` ([cli/publish.rs](../../crates/agent-office/src/cli/publish.rs)). `Store::publish` checks everything first, then in one transaction creates the page or its next version, prunes versions beyond 10, clears a question page's `status`, `result` and `closed`, records the session, and queues `page_changed` ([pages.rs](../../crates/ao-core/src/pages.rs)). Publishing an id another session owns takes the page over, with its held answers, unless that session has an open run. The CLI prints the page's link from `service.json`, never a pairing code.
 2. **Notify.** The notifier task hears the event, waits 500 ms for more, reads Waiting on You, and posts one notification per page that wasn't waiting before (`spawn_notifier` in [notify.rs](../../crates/agent-office/src/service/notify.rs)).
 3. **Show.** The browser's live views re-read on the event ([live.ts](../../web/src/live.ts)). The owner's choices are staged in local storage until one Submit sends them together ([staged.ts](../../web/src/answer/staged.ts)); staged work carries over to a new version where the same item still exists ([carry.ts](../../web/src/answer/carry.ts)).
-4. **Answer.** The outbox posts `{version, kind, client_id, data}` to `POST /api/pages/{id}/answers` and retries network errors and 5xx with the same client id ([outbox.ts](../../web/src/answer/outbox.ts)). `Store::submit_answer` checks, in order: the client id (a resend returns the same answer), size limits, the version (an `answer` must be for the current version, so a stale one is refused with `stale_version`), and the shape. It stamps the time, records `on_requested`, stores it as `held` and queues `answer_changed` ([answers.rs](../../crates/ao-core/src/answers.rs)). Only the browser route makes person-made answers; `agent-office answer` on the socket never does ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)).
+4. **Answer.** The outbox posts `{version, kind, client_id, data}` to `POST /api/pages/{id}/answers` and retries network errors and 5xx with the same client id ([outbox.ts](../../web/src/answer/outbox.ts)). `Store::submit_answer` checks, in order: the client id (a resend returns the same answer), size limits, the version (an `answer` must be for the current version, so a stale one is refused with `stale_version`), and the shape, with, for a message naming `thread` (a reply-back), that thread: a person-made message or comment on the same page that names no thread itself and has at least one reply ([replies.rs](../../crates/ao-core/src/replies.rs)). It stamps the time, records `on_requested`, stores it as `held` and queues `answer_changed` ([answers.rs](../../crates/ao-core/src/answers.rs)). Only the browser route makes person-made answers; `agent-office answer` on the socket never does ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)).
 5. **Wake.** When the session is open but idle, a running wait hears that one of its session's answers became held and exits, and the Agent Host wakes the Agent. A wait never claims, so it can't race In-Turn Delivery. Today's binding is below.
 6. **Take.** Every delivery, by `take` or by In-Turn Delivery, is claim, write, ack: a crash between the write and the ack delivers the answer again once its lease ends, so it is never lost. `agent-office take` claims up to its limit, prints one JSON line per answer, flushes, then acks. If the write fails the claims are released; while a write is blocked they are renewed every 10 s (`claim_write_ack` in [take.rs](../../crates/agent-office/src/cli/take.rs)).
 7. **In-turn delivery.** While a turn runs, the Host Integration delivers held answers at each Lifecycle Signal by the same claim, write, ack, and only to the session's main Agent. Today's binding is below.
@@ -77,15 +77,16 @@ stateDiagram-v2
   Held --> [*]: deleted with its page
   Taken --> [*]: deleted with its page
   SetAside --> [*]: deleted with its page
-  Taken --> [*]: pruned 7 days after, unless it keeps the page off Waiting on You
-  SetAside --> [*]: pruned 7 days after
+  Taken --> [*]: pruned 7 days after, unless it keeps the page off Waiting on You; thread entries kept until page delete
+  SetAside --> [*]: pruned 7 days after; thread entries kept until page delete
 ```
 
 - **Claim** (`claim`, `claim_in` in [answers.rs](../../crates/ao-core/src/answers.rs)) takes held answers in `seq` order and gives each its own random token. While the session has an open run, only answers eligible for that run are claimed, and none once Stop has landed on it.
 - **Renew, ack and release** work only with the current token; anything else is `lease_lost` (`fenced_one`). Acking a taken answer again with its own token succeeds and changes nothing.
 - **Lease expiry** returns claimed answers to held every 5 s, except ones an open run lists (`expire_leases`).
 - **Set aside** happens only through Stop or a run's failure cap (`stop_session`, `finish_failed_run` in [runs.rs](../../crates/ao-core/src/runs.rs)). A set-aside answer is kept, never delivered again.
-- **Delete.** An agent can't delete a page while answers are held or claimed; the owner's delete discards held answers only if the count the confirm step showed still matches, and is refused while any is claimed (`delete_page` in [pages.rs](../../crates/ao-core/src/pages.rs)).
+- **Thread entries** are never pruned, whatever their status or age: a message or comment that an agent's reply names as its thread, and every reply-back message. Replies point at them, and replies are never pruned, so both go only when their page is deleted (`prune` in [answers.rs](../../crates/ao-core/src/answers.rs), [storage.md](storage.md#retention)).
+- **Delete.** An agent can't delete a page while answers are held or claimed; the owner's delete discards held answers only if the count the confirm step showed still matches, and is refused while any is claimed. Its replies go with it, before its answers (`delete_page` in [pages.rs](../../crates/ao-core/src/pages.rs)).
 - The transitions are specified in the [answers spec](../../openspec/specs/answers/spec.md).
 
 ## Unattended Reopen
@@ -154,7 +155,7 @@ Then `open_run` checks the limits again and claims up to 8 answers in the same t
 - **By an agent:** `agent-office delete <id> [--force]` calls `DELETE /pages/{id}` on the socket ([cli/delete.rs](../../crates/agent-office/src/cli/delete.rs)). Only the owning session may delete; a work page needs `--force`; any held or claimed answer refuses it.
 - **By the owner:** `DELETE /api/pages/{id}` with the held count the confirm step showed ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [deletePage.ts](../../web/src/pages/deletePage.ts)). Any page may go, a work page included. Held answers are discarded only if the count still matches; a claimed answer refuses it.
 
-Either way `delete_page` removes the page, its versions, state and answers in one transaction, records the id and last version in `deleted_pages`, and sends one `page_deleted` ([pages.rs](../../crates/ao-core/src/pages.rs)).
+Either way `delete_page` removes the page, its versions, state, replies and answers in one transaction, records the id and last version in `deleted_pages`, and sends one `page_deleted` ([pages.rs](../../crates/ao-core/src/pages.rs)).
 
 ## Install and Upgrade
 

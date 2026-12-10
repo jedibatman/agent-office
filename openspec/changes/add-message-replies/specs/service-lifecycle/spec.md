@@ -71,5 +71,5 @@ Before applying migration `0006` to an existing database (version 1 to 5), `open
 Migration 7 SHALL add the `replies` table and its indexes as a plain migration, in the same transaction as any other pending plain migration, with no table rebuild and no backup file. Every existing row SHALL read back unchanged. The number is the migration's position in the list, so it is fixed when the change merges (design, Ordering and Overlap).
 
 #### Scenario: Replies table added (`migration_adds_replies_table`)
-- **WHEN** a database at the version before migration 8, holding a page and a message, is opened
+- **WHEN** a database at the version before migration 7 (version 6), holding a page and a message, is opened
 - **THEN** the schema version is 7, every earlier row reads back unchanged, `replies` exists with its columns, its unique client id per page, both indexes and its foreign keys to `pages` and `answers`, `PRAGMA foreign_key_check` is empty, and no `.pre-v7` file exists

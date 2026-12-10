@@ -18,8 +18,9 @@ use crate::error::Error;
 use crate::events::Event;
 use crate::model::{
     AnswerId, AnswerKind, AnswerStatus, AnswerView, ClaimToken, HeldSummary, PageId, PageSummary,
-    SessionId,
+    PageType, SessionId,
 };
+use crate::replies;
 use crate::runs::RunOutcome;
 use crate::shapes;
 use crate::store::{Store, WriteTx, now_ms, stored_json};
@@ -161,9 +162,10 @@ RETURNING seq, id, claim_token, page_id, version, kind, data_json, anchor_json, 
 
 impl Store {
     /// Stores an answer, checking in order: (1) client-id dedupe, (2) size
-    /// limits, (3) version, (4) payload shape; then (5) sets `made_ms` from
-    /// the service clock. Returns the new id, or the existing one for an
-    /// identical resubmit.
+    /// limits, (3) version, (4) payload shape, and for a message naming
+    /// `thread`, that thread (see [`replies::check_reply_back`]); then (5)
+    /// sets `made_ms` from the service clock. Returns the new id, or the
+    /// existing one for an identical resubmit.
     pub fn submit_answer(&self, input: SubmitInput) -> Result<AnswerId, Error> {
         let anchor = input.anchor.filter(|a| !a.is_null());
         if input.client_id.is_empty() || input.client_id.len() > MAX_CLIENT_ID_BYTES {
@@ -236,14 +238,21 @@ impl Store {
             .optional()?
             .ok_or(Error::VersionGone)?;
 
-        // 4. Payload shape, against the answered version.
+        // 4. Payload shape, against the answered version, then the thread a
+        // reply-back names.
+        let page_type: PageType = stored(&page_type)?;
         shapes::check_answer(
-            stored(&page_type)?,
+            page_type,
             &stored_json(&version_data)?,
             input.kind,
             &input.data,
             anchor.as_ref(),
         )?;
+        if input.kind == AnswerKind::Message
+            && let Some(thread) = input.data.get("thread")
+        {
+            replies::check_reply_back(&tx, &input.page, page_type, input.made_by_person, thread)?;
+        }
 
         // 5. The service sets the time, and records whether the answered
         // version is current and asks for unattended reopen right now.
@@ -514,17 +523,23 @@ impl Store {
     /// before `now_ms`. Held and Claimed answers are never pruned. A Taken,
     /// person-made `Answer` to its page's current version is kept, since it
     /// keeps the page off Waiting on You (decided 12/3/2026); it goes once a
-    /// newer version is published. Returns how many were deleted.
+    /// newer version is published. Thread entries are kept until their page
+    /// is deleted (decided 12/10/2026): an answer some reply names as its
+    /// thread, and a reply-back message (one whose data names a thread).
+    /// Every reply points only at such answers, so none is left pointing
+    /// nowhere. Returns how many were deleted.
     pub fn prune(&self, now_ms: i64) -> Result<usize, Error> {
         let cutoff = now_ms.saturating_sub(KEEP_FINISHED_MS);
         let tx = self.write_tx()?;
         let n = tx.execute(
             "DELETE FROM answers
-              WHERE (status = 'taken' AND taken_ms < ?1
-                     AND NOT (kind = 'answer' AND made_by_person = 1
-                              AND version = (SELECT current_version FROM pages
-                                              WHERE pages.id = answers.page_id)))
-                 OR (status = 'set_aside' AND set_aside_ms < ?1)",
+              WHERE ((status = 'taken' AND taken_ms < ?1
+                      AND NOT (kind = 'answer' AND made_by_person = 1
+                               AND version = (SELECT current_version FROM pages
+                                               WHERE pages.id = answers.page_id)))
+                     OR (status = 'set_aside' AND set_aside_ms < ?1))
+                AND NOT EXISTS (SELECT 1 FROM replies r WHERE r.thread_id = answers.id)
+                AND NOT (kind = 'message' AND json_extract(data_json, '$.thread') IS NOT NULL)",
             [cutoff],
         )?;
         tx.commit()?;

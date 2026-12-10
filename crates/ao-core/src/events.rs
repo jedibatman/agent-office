@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
-use crate::model::{AnswerId, AnswerStatus, PageId, SessionId};
+use crate::model::{AnswerId, AnswerStatus, PageId, ReplyId, SessionId};
 use crate::sessions::Turn;
 
 /// How many envelopes a subscriber may fall behind before it lags.
@@ -57,6 +57,15 @@ pub enum Event {
     SessionChanged { session: SessionId, turn: Turn },
     /// A person pinned or unpinned the page.
     PagePinned { page: PageId, pinned: bool },
+    /// An agent replied on the page. `thread` is the thread's first entry
+    /// and `session` the page's owner. A resend that returns an existing
+    /// reply sends none, nor do replies removed with a deleted page.
+    ReplyAdded {
+        reply: ReplyId,
+        page: PageId,
+        thread: AnswerId,
+        session: SessionId,
+    },
     /// Sent only to a subscriber that fell behind: read a fresh snapshot.
     Resync,
 }

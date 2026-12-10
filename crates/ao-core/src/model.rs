@@ -54,6 +54,17 @@ impl fmt::Display for AnswerId {
     }
 }
 
+/// An agent reply's id; its ULID text form is what the database stores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ReplyId(pub ulid::Ulid);
+
+impl fmt::Display for ReplyId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 /// A Claude Code session id: 1 to 128 characters from `[A-Za-z0-9_-]`,
 /// not starting with `-`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -300,6 +311,21 @@ pub struct AnswerView {
     pub taken_ms: Option<i64>,
     pub set_aside_ms: Option<i64>,
     pub set_aside_reason: Option<String>,
+}
+
+/// One agent reply as a page read shows it: what it answers, the thread
+/// it belongs to, its text and when the service stored it. It never
+/// carries the reply's client id or the session that wrote it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplyView {
+    pub id: ReplyId,
+    /// The answer replied to.
+    pub to: AnswerId,
+    /// The thread's first entry; differs from `to` only when the reply
+    /// answers a reply-back message.
+    pub thread: AnswerId,
+    pub text: String,
+    pub made_ms: i64,
 }
 
 /// Held answers of one session: how many, and on which pages.

@@ -8,6 +8,7 @@ use ao_core::events::{EVENT_BUFFER, Envelope, Event};
 use ao_core::model::{
     AnswerId, AnswerKind, AnswerStatus, ClaimToken, DeleteBy, PageId, PageType, SessionId,
 };
+use ao_core::replies::ReplyInput;
 use ao_core::{Error, PublishInput, Store};
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
@@ -923,4 +924,56 @@ fn pin_change_emits_page_pinned() {
         serde_json::to_value(pinned(true)).unwrap(),
         json!({"type": "page_pinned", "page": "p", "pinned": true})
     );
+}
+
+#[test]
+fn reply_emits_reply_added_after_commit() {
+    let home = Home::new();
+    home.publish("p", SESSION_A).unwrap();
+    let message = home.submit("p", 1);
+    let reply = |client_id: &str, text: &str| {
+        home.store.reply(ReplyInput {
+            page: pid("p"),
+            session: sid(SESSION_A),
+            to: message.to_string(),
+            client_id: client_id.into(),
+            text: text.into(),
+        })
+    };
+
+    let mut rx = home.store.subscribe();
+    let raw = home.raw();
+    // The subscriber checks, on another connection, that the reply is
+    // already committed when its event arrives.
+    let watcher = thread::spawn(move || {
+        let env = rx.blocking_recv().unwrap();
+        let rows: i64 = raw
+            .query_row("SELECT count(*) FROM replies", [], |r| r.get(0))
+            .unwrap();
+        (env, rows, rx)
+    });
+    let replied = reply("c1", "Done.").unwrap();
+    let (env, rows, mut rx) = watcher.join().unwrap();
+    let want = Event::ReplyAdded {
+        reply: replied.id,
+        page: pid("p"),
+        thread: message,
+        session: sid(SESSION_A),
+    };
+    assert_eq!(env.event, want);
+    assert_eq!(rows, 1);
+
+    // A resend and a refusal send nothing.
+    assert_eq!(reply("c1", "Done.").unwrap(), replied);
+    assert!(reply("c2", " ").is_err());
+    assert!(drain(&mut rx).is_empty());
+    assert_eq!(home.store.position().1, env.seq);
+
+    assert_eq!(
+        serde_json::to_value(&want).unwrap(),
+        json!({"type": "reply_added", "reply": replied.id.to_string(), "page": "p",
+               "thread": message.to_string(), "session": SESSION_A})
+    );
+    let back: Event = serde_json::from_value(serde_json::to_value(&want).unwrap()).unwrap();
+    assert_eq!(back, want);
 }
