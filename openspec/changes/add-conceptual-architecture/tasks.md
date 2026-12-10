@@ -34,6 +34,7 @@
     - The pairing code never appears where another local process or the server log could read it.
     - A reopen never runs while the session is open elsewhere (decision 0001).
     - Logs never hold page content, titles or secrets.
+    - Agents run as the owner and are trusted. Person-made answers and the two keys guard against accidents and other users, not against a hostile agent (added at the group 2 review, 12/10/2026).
   - `## Flows`: publish, owner answers, answer reaches the agent (the turn is running, the session is open but idle, the session is closed), unattended reopen, pairing. These are short and link to `flows.md` for the as-built steps.
   - Links to the two component contracts (`bindings/agent-host/README.md`, `bindings/platform/README.md`) where the Roles section names Agent Host and Platform.
   - `## Glossary`: neutral terms, "agent provider" listed as another name for agent host, model providers out of scope (D2), and a link to the binding pages.
@@ -77,7 +78,7 @@
   - Process control: process groups and `ps` in `crates/agent-office/src/service/runner.rs` and `crates/agent-office/src/service/liveness.rs`.
   - Release packaging: `.github/workflows/release.yml`, `scripts/release/`, `crates/agent-office/src/signing.rs`, `macos/signing/`, `macos/notifier/build.sh`, `crates/agent-office/build.rs`.
   - Install layout: the binary and the `~/.local/bin` link, and logs under `~/Library/Logs/agent-office/`, all set up in `crates/agent-office/src/launchd.rs`.
-  - A short note with two lists. Unix-only modules, using `std::os::unix` or Unix sockets: `paths.rs`, `launchd.rs`, `plugin_install.rs`, `cli/client.rs`, `cli/service.rs`, `service/{mod,notify,runner,liveness,auth,lock}.rs`. macOS-only modules, through `osascript`, `launchctl` or `lsregister`: `cli/open.rs`, `service/dialog.rs`, `launchd.rs`. Implementers re-check both lists against the code. Neither is gated with `cfg`.
+  - A short note with two lists. Unix-only modules, using `std::os::unix` or Unix sockets: `paths.rs`, `launchd.rs`, `plugin_install.rs`, `cli/client.rs`, `cli/service.rs`, `service/{mod,notify,runner,liveness,auth,lock}.rs`. macOS-only modules, through `osascript`, `launchctl` or `lsregister`: `cli/open.rs`, `service/dialog.rs`, `launchd.rs`. Implementers re-check both lists against the code. Neither is gated with `cfg`. As built, `service/notify.rs` isn't on the Unix-only list: its only Unix use is in its tests (group 3 finding).
   - Test: the same as 3.1.
 - [x] 3.3 Joint gate for groups 2 and 3, run once both are done: `sh scripts/docs/check-links.sh` exits 0. Every Agent Host capability has exactly one row in `bindings/agent-host/claude-code.md`, and every Platform capability exactly one row in `bindings/platform/macos.md`. Each backticked repo path in both pages exists (`ls`). Result (12/10/2026), after merging both groups (`04660d7`): `sh scripts/docs/check-links.sh` exits 0; each capability has exactly one row (group 3 report); every backticked repo path exists.
 
