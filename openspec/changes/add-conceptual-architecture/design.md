@@ -144,10 +144,11 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
   - Agent
   - Agent Session
   - Agent Client
-  - Agent Host, with its host integration: what the Integration Installer puts into the Agent Host to send Lifecycle Signals, do In-Turn Delivery and give the Agent Instructions (a part of the Agent Host, named in the D6 diagram; added by group 2)
+  - Agent Host, with its Host Integration: what the Integration Installer puts into the Agent Host to send Lifecycle Signals, do In-Turn Delivery and give the Agent Instructions (a part of the Agent Host, named in the D6 diagram; added by group 2)
   - Platform
 - **Agent Host capabilities:**
   - Session Identity
+  - Command Access (the Agent can run the Agent Client as a command from inside its session; added by the group 2 and 3 review fixes)
   - Lifecycle Signals
   - In-Turn Delivery
   - Wake

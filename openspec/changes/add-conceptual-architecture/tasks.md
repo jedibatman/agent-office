@@ -79,7 +79,7 @@
   - Install layout: the binary and the `~/.local/bin` link, and logs under `~/Library/Logs/agent-office/`, all set up in `crates/agent-office/src/launchd.rs`.
   - A short note with two lists. Unix-only modules, using `std::os::unix` or Unix sockets: `paths.rs`, `launchd.rs`, `plugin_install.rs`, `cli/client.rs`, `cli/service.rs`, `service/{mod,notify,runner,liveness,auth,lock}.rs`. macOS-only modules, through `osascript`, `launchctl` or `lsregister`: `cli/open.rs`, `service/dialog.rs`, `launchd.rs`. Implementers re-check both lists against the code. Neither is gated with `cfg`.
   - Test: the same as 3.1.
-- [x ] 3.3 Joint gate for groups 2 and 3, run once both are done: `sh scripts/docs/check-links.sh` exits 0. Every Agent Host capability has exactly one row in `bindings/agent-host/claude-code.md`, and every Platform capability exactly one row in `bindings/platform/macos.md`. Each backticked repo path in both pages exists (`ls`). Result (12/10/2026), after merging both groups (`04660d7`): `sh scripts/docs/check-links.sh` exits 0; each capability has exactly one row (group 3 report); every backticked repo path exists.
+- [x] 3.3 Joint gate for groups 2 and 3, run once both are done: `sh scripts/docs/check-links.sh` exits 0. Every Agent Host capability has exactly one row in `bindings/agent-host/claude-code.md`, and every Platform capability exactly one row in `bindings/platform/macos.md`. Each backticked repo path in both pages exists (`ls`). Result (12/10/2026), after merging both groups (`04660d7`): `sh scripts/docs/check-links.sh` exits 0; each capability has exactly one row (group 3 report); every backticked repo path exists.
 
 ## 4. Overview and As-Built Pages (Tier T1; after groups 2 and 3)
 
