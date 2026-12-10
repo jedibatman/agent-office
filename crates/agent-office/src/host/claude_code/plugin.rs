@@ -334,7 +334,7 @@ pub fn refresh(claude: &mut dyn ClaudeRunner) -> Vec<String> {
         .collect()
 }
 
-/// Install's write step: [`write`], with a failure as install's warning.
+/// Install's write step: [`write()`], with a failure as install's warning.
 pub fn install_write(home: &Path) -> Result<(), String> {
     write(home).map_err(|e| {
         format!(
