@@ -122,6 +122,7 @@ The owner asked for this on 12/9/2026 ("cut this TL;DR … out on every single m
   - `storage.md`: `## Schema Version and the Concurrent-Branch Hazard`
   - `flows.md`: `## Release Pipeline`, `## Unattended Reopen`
   - `security.md`: `## Pairing and the Session Cookie`
+  - Also linked from the new pages (groups 2 and 3), so keep them too: `flows.md`: `## Publish, Answer, Delivery`, `## Answer Lifecycle`, `## Install and Upgrade`; `security.md`: `## Threat Model`, `## Socket Auth`, `## TCP Host, Origin and Header Guard`, `## CSP and Headers`, `## Other Guards`.
   - Implementers check each heading's exact current text and level, and keep it.
   - Repeated `### Today's Binding` subheadings on one page get numbered anchors (`#todays-binding-1`). That is acceptable; nothing links to them.
 - **Style:**
