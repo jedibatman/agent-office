@@ -1892,11 +1892,23 @@ pub struct RowPick {
     pub note: Option<String>,
 }
 
-/// The payload of a message or a comment.
+/// The payload of a comment.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields)]
 pub struct TextAnswer {
     pub text: String,
+}
+
+/// The payload of a message. A reply-back names its thread: the id of the
+/// thread's first entry, checked against the store when it is submitted.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct MessageAnswer {
+    pub text: String,
+    /// Absent for a message outside any thread; an explicit `null` is
+    /// refused.
+    #[serde(default, deserialize_with = "present_text")]
+    pub thread: Option<String>,
 }
 
 /// Where a comment sits: character offsets into the report's text content,
@@ -1919,6 +1931,7 @@ objects_only!(
     BlocksAnswer,
     RowPick,
     TextAnswer,
+    MessageAnswer,
     Anchor,
 );
 
@@ -1983,7 +1996,7 @@ pub fn check_answer(
 
     match kind {
         AnswerKind::Message => {
-            typed::<TextAnswer>(data, "data", &[])?;
+            typed::<MessageAnswer>(data, "data", &[])?;
         }
         AnswerKind::Comment => {
             typed::<TextAnswer>(data, "data", &[])?;

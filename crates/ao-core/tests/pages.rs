@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 
 use ao_core::answers::SubmitInput;
 use ao_core::model::{AnswerId, AnswerKind, DeleteBy, Deleted, PageId, PageType, SessionId};
+use ao_core::replies::ReplyInput;
 use ao_core::shapes::{self, PageData};
 use ao_core::{Error, PublishInput, Store};
 use rusqlite::Connection;
@@ -3542,4 +3543,67 @@ fn republish_report_keeps_chart_state() {
     assert_eq!(page.version, 2);
     assert_eq!(page.state, json!({"charts": charts}));
     assert!(!home.store.pages().unwrap()[0].closed);
+}
+
+#[test]
+fn delete_removes_replies() {
+    let home = Home::new();
+    publish_versions(&home, "p", 1);
+    let reply = |to: AnswerId, client_id: &str| {
+        home.store
+            .reply(ReplyInput {
+                page: id("p"),
+                session: SessionId(SESSION_A.into()),
+                to: to.to_string(),
+                client_id: client_id.into(),
+                text: "Done.".into(),
+            })
+            .unwrap()
+    };
+    let first = home.submit("p", 1, AnswerKind::Message).unwrap();
+    let old = reply(first, "c1");
+    reply(first, "c2");
+    home.store
+        .submit_answer(SubmitInput {
+            page: id("p"),
+            version: 1,
+            kind: AnswerKind::Message,
+            client_id: "back".into(),
+            data: json!({"text": "And?", "thread": first.to_string()}),
+            anchor: None,
+            made_by_person: true,
+        })
+        .unwrap();
+    home.take_all(SESSION_A);
+    // Another page's thread, which must be left alone.
+    publish_versions(&home, "other", 1);
+    let kept = home.submit("other", 1, AnswerKind::Message).unwrap();
+    home.store
+        .reply(ReplyInput {
+            page: id("other"),
+            session: SessionId(SESSION_A.into()),
+            to: kept.to_string(),
+            client_id: "c1".into(),
+            text: "Kept.".into(),
+        })
+        .unwrap();
+    assert_eq!(home.page_rows("replies", "p"), 2);
+
+    home.store
+        .delete_page(&id("p"), session_delete(SESSION_A))
+        .unwrap();
+    assert_eq!(home.page_rows("replies", "p"), 0);
+    assert_eq!(home.page_rows("answers", "p"), 0);
+    assert!(home.store.answers_for_page(&id("other")).is_ok());
+    assert_eq!(home.page_rows("replies", "other"), 1);
+
+    // Published again, the page starts with no replies, and an old reply's
+    // client id is free.
+    publish_versions(&home, "p", 1);
+    assert!(home.store.replies_for_page(&id("p")).unwrap().is_empty());
+    let fresh = home.submit("p", 2, AnswerKind::Message).unwrap();
+    let new = reply(fresh, "c1");
+    assert_ne!(new.id, old.id);
+    assert_eq!(new.thread, fresh);
+    assert_eq!(home.page_rows("replies", "p"), 1);
 }

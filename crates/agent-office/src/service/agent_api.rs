@@ -13,9 +13,11 @@ use std::time::Duration;
 use ao_core::answers::BatchResult;
 use ao_core::hash_secret;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, DeleteBy, PageId, PageType, SessionId};
+use ao_core::replies::{Replied, ReplyInput, ThreadRead};
 use ao_core::sessions::Signal;
 use ao_core::{Error, EventBus, PublishInput, SessionStatus, SubmitInput, shapes};
 use axum::body::Bytes;
+use axum::extract::path::ErrorKind;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{DefaultBodyLimit, Path, RawQuery, State};
 use axum::http::StatusCode;
@@ -132,6 +134,8 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/pages", post(publish).get(list_pages))
         .route("/pages/{id}", get(get_page).delete(delete_page))
         .route("/pages/{id}/state", patch(patch_state))
+        .route("/pages/{id}/replies", post(reply))
+        .route("/pages/{id}/threads/{answer}", get(read_thread))
         .route("/answers", post(submit))
         .route("/answers/claim", post(claim))
         .route("/answers/renew", post(renew))
@@ -419,6 +423,115 @@ async fn patch_state(
         .await
         .map(|revision| Json(Revision { revision }))
         .map_err(fail)
+}
+
+// ---- Replies and threads ----
+
+/// The body of `POST /pages/{id}/replies`. `session` is checked with
+/// `SessionId::parse`, so a bad id is refused as `session`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReplyRequest {
+    session: String,
+    to: String,
+    client_id: String,
+    text: String,
+}
+
+/// Stores the session's reply to a person's message or comment on its
+/// page: `{id, thread}`. A resend with the same client id, target and text
+/// gets the same reply back. The text is never logged.
+async fn reply(
+    State(app): State<AppState>,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<Replied> {
+    const ROUTE: &str = "reply";
+    let id = path_page_id(ROUTE, path)?;
+    let fail = |e| ApiError::new(ROUTE, e).on(&id);
+    let req: ReplyRequest = parse_body(ROUTE, body).map_err(|e| e.on(&id))?;
+    let session = SessionId::parse(&req.session).map_err(fail)?;
+    let input = ReplyInput {
+        page: id.clone(),
+        session,
+        to: req.to,
+        client_id: req.client_id,
+        text: req.text,
+    };
+    let replied = app
+        .store
+        .call(move |s| s.reply(input))
+        .await
+        .map_err(fail)?;
+    tracing::info!(
+        route = ROUTE,
+        page = id.as_str(),
+        reply = %replied.id,
+        "reply stored"
+    );
+    Ok(Json(replied))
+}
+
+/// The page id and answer id from `/pages/{id}/threads/{answer}`. A
+/// segment axum can't decode is `InvalidData` naming the segment that
+/// failed (`answer` for the second, `id` otherwise), as [`path_page_id`]
+/// does for one segment.
+fn path_thread(
+    route: &'static str,
+    path: Result<Path<(String, String)>, PathRejection>,
+) -> Result<(PageId, String), ApiError> {
+    match path {
+        Ok(Path((id, answer))) => Ok((page_id(route, &id)?, answer)),
+        Err(rejection) => {
+            let segment = match &rejection {
+                PathRejection::FailedToDeserializePathParams(e) => match e.kind() {
+                    ErrorKind::InvalidUtf8InPathParam { key } if key == "answer" => "answer",
+                    _ => "id",
+                },
+                _ => "id",
+            };
+            Err(ApiError::new(
+                route,
+                Error::InvalidData {
+                    path: segment.into(),
+                },
+            ))
+        }
+    }
+}
+
+/// The thread an answer starts or belongs to, for the session that owns
+/// the page: `{thread, entries}`. Reads only; logs the entry count, never
+/// the text.
+async fn read_thread(
+    State(app): State<AppState>,
+    path: Result<Path<(String, String)>, PathRejection>,
+    RawQuery(query): RawQuery,
+) -> ApiResult<ThreadRead> {
+    const ROUTE: &str = "thread";
+    let (id, answer) = path_thread(ROUTE, path)?;
+    let fail = |e| ApiError::new(ROUTE, e).on(&id);
+    let session = query_param(query.as_deref(), "session")
+        .and_then(|s| {
+            s.ok_or(Error::InvalidData {
+                path: "session".into(),
+            })
+        })
+        .and_then(|s| SessionId::parse(&s))
+        .map_err(fail)?;
+    let key = id.clone();
+    let thread = app
+        .store
+        .call(move |s| s.read_thread(&key, &session, &answer))
+        .await
+        .map_err(fail)?;
+    tracing::info!(
+        route = ROUTE,
+        page = id.as_str(),
+        entries = thread.entries.len(),
+        "thread read"
+    );
+    Ok(Json(thread))
 }
 
 // ---- Answers ----

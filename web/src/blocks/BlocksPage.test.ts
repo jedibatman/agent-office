@@ -28,6 +28,7 @@ function pageOf(data: Record<string, unknown>, id = 'blocks'): PageWithAnswers {
     created_ms: 1,
     updated_ms: 1,
     answers: [],
+    replies: [],
     unattended: { requested: false, setting_on: false, run: null },
     owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false },
   } as unknown as PageWithAnswers

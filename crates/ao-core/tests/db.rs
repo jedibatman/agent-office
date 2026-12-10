@@ -32,6 +32,50 @@ type Col = (&'static str, &'static str, bool, i64);
 /// position.
 type Column = (String, String, bool, i64);
 
+/// The `replies` table's columns, in order.
+const REPLIES_COLUMNS: &[Col] = &[
+    ("seq", "INTEGER", false, 1),
+    ("id", "TEXT", true, 0),
+    ("page_id", "TEXT", true, 0),
+    ("to_id", "TEXT", true, 0),
+    ("thread_id", "TEXT", true, 0),
+    ("session_id", "TEXT", true, 0),
+    ("client_id", "TEXT", true, 0),
+    ("text", "TEXT", true, 0),
+    ("made_ms", "INTEGER", true, 0),
+];
+
+fn want_columns(cols: &[Col]) -> Vec<Column> {
+    cols.iter()
+        .map(|&(n, t, nn, pk)| (n.to_string(), t.to_string(), nn, pk))
+        .collect()
+}
+
+/// The table's foreign keys as (from column, to table, to column), sorted.
+fn foreign_keys(conn: &Connection, table: &str) -> Vec<(String, String, String)> {
+    let mut fks = rows(
+        conn,
+        "SELECT \"from\", \"table\", \"to\" FROM pragma_foreign_key_list(?1)",
+        [table],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    );
+    fks.sort();
+    fks
+}
+
+/// The columns of each unique index on the table, comma-joined, sorted.
+fn unique_columns(conn: &Connection, table: &str) -> Vec<String> {
+    let mut unique: Vec<String> = rows(
+        conn,
+        "SELECT group_concat(ii.name, ',') FROM pragma_index_list(?1) il \
+         JOIN pragma_index_info(il.name) ii WHERE il.\"unique\" = 1 GROUP BY il.name",
+        [table],
+        |r| r.get(0),
+    );
+    unique.sort();
+    unique
+}
+
 fn columns(conn: &Connection, table: &str) -> Vec<Column> {
     rows(
         conn,
@@ -59,7 +103,7 @@ fn rows<T, P: rusqlite::Params>(
 fn open_creates_schema_v1() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
 
     const T: &str = "TEXT";
     const I: &str = "INTEGER";
@@ -178,6 +222,7 @@ fn open_creates_schema_v1() {
                 ("changed_ms", I, true, 0),
             ],
         ),
+        ("replies", REPLIES_COLUMNS),
     ];
 
     let mut tables: Vec<String> = rows(
@@ -192,41 +237,39 @@ fn open_creates_schema_v1() {
     assert_eq!(tables, want);
 
     for (table, cols) in expected {
-        let want: Vec<(String, String, bool, i64)> = cols
-            .iter()
-            .map(|&(n, t, nn, pk)| (n.to_string(), t.to_string(), nn, pk))
-            .collect();
-        assert_eq!(columns(&conn, table), want, "columns of {table}");
+        assert_eq!(
+            columns(&conn, table),
+            want_columns(cols),
+            "columns of {table}"
+        );
     }
 
     // Foreign keys: (table, from column, to table, to column). Nothing points
     // at page_versions, so pruning versions never touches answers.
     let mut fks: Vec<(String, String, String, String)> = Vec::new();
     for (table, _) in expected {
-        for (from, to_table, to) in rows(
-            &conn,
-            "SELECT \"from\", \"table\", \"to\" FROM pragma_foreign_key_list(?1)",
-            [table],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        ) {
+        for (from, to_table, to) in foreign_keys(&conn, table) {
             fks.push((table.to_string(), from, to_table, to));
         }
     }
     fks.sort();
-    let fk = |t: &str, f: &str| {
+    let fk = |t: &str, f: &str, to: &str| {
         (
             t.to_string(),
             f.to_string(),
-            "pages".to_string(),
+            to.to_string(),
             "id".to_string(),
         )
     };
     assert_eq!(
         fks,
         [
-            fk("answers", "page_id"),
-            fk("page_state", "page_id"),
-            fk("page_versions", "page_id"),
+            fk("answers", "page_id", "pages"),
+            fk("page_state", "page_id", "pages"),
+            fk("page_versions", "page_id", "pages"),
+            fk("replies", "page_id", "pages"),
+            fk("replies", "thread_id", "answers"),
+            fk("replies", "to_id", "answers"),
         ]
     );
 
@@ -247,11 +290,16 @@ fn open_creates_schema_v1() {
         [
             ("answers_by_status", "answers"),
             ("pages_by_session", "pages"),
+            ("replies_by_page", "replies"),
+            ("replies_by_thread", "replies"),
             ("runs_by_session_started", "runs"),
             ("runs_open_by_session", "runs"),
         ]
     );
-    let runs_open = &indexes[3].2;
+    let (_, _, runs_open) = indexes
+        .iter()
+        .find(|(name, ..)| name == "runs_open_by_session")
+        .unwrap();
     assert!(runs_open.starts_with("CREATE UNIQUE INDEX"), "{runs_open}");
     assert!(runs_open.contains("WHERE ended_ms IS NULL"), "{runs_open}");
 
@@ -265,15 +313,15 @@ fn open_creates_schema_v1() {
         )
         .unwrap();
     assert!(has_sequence);
-    let mut unique: Vec<String> = rows(
-        &conn,
-        "SELECT group_concat(ii.name, ',') FROM pragma_index_list('answers') il \
-         JOIN pragma_index_info(il.name) ii WHERE il.\"unique\" = 1 GROUP BY il.name",
-        [],
-        |r| r.get(0),
+    assert_eq!(
+        unique_columns(&conn, "answers"),
+        ["id", "page_id,client_id"]
     );
-    unique.sort();
-    assert_eq!(unique, ["id", "page_id,client_id"]);
+    // replies: the same pattern, with client ids unique per page.
+    assert_eq!(
+        unique_columns(&conn, "replies"),
+        ["id", "page_id,client_id"]
+    );
 }
 
 #[test]
@@ -330,7 +378,7 @@ fn open_is_idempotent() {
     assert!(before.iter().any(|(name, _)| name == "deleted_pages"));
     assert!(before.iter().any(|(name, _)| name == "unattended_setting"));
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     assert_eq!(schema_sql(&conn), before);
     let n: i64 = conn
         .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
@@ -357,7 +405,7 @@ fn migration_0002_adds_turn_columns() {
     }
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     let row: (String, String, i64, i64, String, Option<i64>) = conn
         .query_row(
             "SELECT folder, records_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms \
@@ -424,7 +472,7 @@ fn migration_0003_adds_deleted_pages() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     assert_eq!(read_page(&conn), before);
     assert_eq!(list_fields(&conn, "p1"), (None, 7));
     let n: i64 = conn
@@ -522,7 +570,7 @@ fn migration_0004_adds_unattended_setting() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     // A request made under M3's rules no longer counts: the person never
     // saw the mark M4 shows.
     let mut page_after = page_before;
@@ -669,7 +717,7 @@ fn migration_0005_adds_list_fields() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     assert_eq!(list_fields(&conn, "p1"), (None, 7000));
     assert_eq!(list_fields(&conn, "p2"), (None, 3000));
     assert_eq!(read(&conn), before);
@@ -955,6 +1003,13 @@ fn dump(conn: &Connection) -> Vec<(String, Vec<String>)> {
         .collect()
 }
 
+/// A dump without the `replies` table, after checking that it is empty.
+fn without_replies(dump: Vec<(String, Vec<String>)>) -> Vec<(String, Vec<String>)> {
+    let (replies, rest): (Vec<_>, Vec<_>) = dump.into_iter().partition(|(t, _)| t == "replies");
+    assert_eq!(replies, [("replies".to_string(), Vec::<String>::new())]);
+    rest
+}
+
 fn fk_check_rows(conn: &Connection) -> i64 {
     conn.query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
         r.get(0)
@@ -997,8 +1052,9 @@ fn migration_0006_keeps_every_row_and_accepts_blocks() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
-    assert_eq!(dump(&conn), before);
+    assert_eq!(user_version(&conn), 8);
+    // Migration 8 runs after the rebuild and adds `replies`, empty.
+    assert_eq!(without_replies(dump(&conn)), before);
     assert_eq!(columns(&conn, "pages"), pages_cols);
     let index: i64 = conn
         .query_row(
@@ -1124,7 +1180,7 @@ fn existing_backup_is_kept_and_startup_continues() {
     std::fs::write(&backup, b"an older backup").unwrap();
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     assert_eq!(std::fs::read(&backup).unwrap(), b"an older backup");
 }
 
@@ -1132,10 +1188,10 @@ fn existing_backup_is_kept_and_startup_continues() {
 fn new_database_gets_no_backup() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     assert!(!backup_path(&home).exists());
     drop(conn);
-    // Nor does opening it again at version 7.
+    // Nor does opening it again at version 8.
     drop(ao_core::open(&db_path(&home)).unwrap());
     assert!(!backup_path(&home).exists());
 }
@@ -1168,7 +1224,7 @@ fn racing_openers_apply_0006_once() {
     });
 
     let conn = Connection::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     let (all, distinct): (i64, i64) = conn
         .query_row("SELECT count(*), count(DISTINCT id) FROM pages", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -1254,7 +1310,7 @@ fn migration_7_renames_config_dir_keeping_rows() {
     assert_eq!(before.len(), 2);
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     assert_eq!(read(&conn, "records_dir"), before);
     let names: Vec<String> = columns(&conn, "sessions")
         .into_iter()
@@ -1268,7 +1324,8 @@ fn migration_7_renames_config_dir_keeping_rows() {
         columns(&conn, "sessions"),
         columns(&ao_core::open(&db_path(&fresh)).unwrap(), "sessions")
     );
-    let after: Vec<_> = dump(&conn)
+    // Migration 8 adds `replies`, empty.
+    let after: Vec<_> = without_replies(dump(&conn))
         .into_iter()
         .filter(|(t, _)| t != "sessions")
         .collect();
@@ -1377,4 +1434,82 @@ fn rollback_v6_fixture_restores_v5_schema() {
     // The schema-5 type check is back.
     assert!(insert_page(&conn, "p-new", "blocks").is_err());
     insert_page(&conn, "p-new", "report").unwrap();
+}
+
+/// A version-7 database at `path` built from its scripts, after `rows`
+/// (written against version 6's column names) are added at version 6.
+fn v7_database(path: &std::path::Path, rows: &str) -> Connection {
+    let conn = v6_database(path);
+    conn.execute_batch(rows).unwrap();
+    conn.execute_batch(include_str!("../src/migrations/0007_records_dir.sql"))
+        .unwrap();
+    conn.pragma_update(None, "user_version", 7).unwrap();
+    conn
+}
+
+#[test]
+fn migration_adds_replies_table() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    let before = {
+        let conn = v7_database(&path, FULL_V5_ROWS);
+        conn.execute_batch(
+            "INSERT INTO pages (id, type, title, session_id, current_version, created_ms, \
+                                updated_ms) \
+             VALUES ('p-blocks', 'blocks', 'Blocks', 's1', 1, 107, 107); \
+             INSERT INTO page_versions (page_id, version, data_json, created_ms) \
+             VALUES ('p-blocks', 1, '{}', 107); \
+             INSERT INTO page_state (page_id, state_json, revision) VALUES ('p-blocks', '{}', 1); \
+             INSERT INTO answers (id, page_id, version, kind, client_id, data_json, made_ms, \
+                                  made_by_person, status) \
+             VALUES ('m1', 'p-blocks', 1, 'message', 'c-m1', '{\"text\":\"hi\"}', 400, 1, \
+                     'held');",
+        )
+        .unwrap();
+        dump(&conn)
+    };
+
+    let conn = ao_core::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 8);
+    assert_eq!(without_replies(dump(&conn)), before);
+    assert_eq!(columns(&conn, "replies"), want_columns(REPLIES_COLUMNS));
+    assert_eq!(
+        unique_columns(&conn, "replies"),
+        ["id", "page_id,client_id"]
+    );
+    let index = |name: &str| -> Vec<String> {
+        rows(
+            &conn,
+            "SELECT ii.name FROM sqlite_master m JOIN pragma_index_info(m.name) ii \
+              WHERE m.type = 'index' AND m.name = ?1 AND m.tbl_name = 'replies' \
+              ORDER BY ii.seqno",
+            [name],
+            |r| r.get(0),
+        )
+    };
+    assert_eq!(index("replies_by_thread"), ["thread_id"]);
+    assert_eq!(index("replies_by_page"), ["page_id", "seq"]);
+    let fk = |from: &str, table: &str| (from.to_string(), table.to_string(), "id".to_string());
+    assert_eq!(
+        foreign_keys(&conn, "replies"),
+        [
+            fk("page_id", "pages"),
+            fk("thread_id", "answers"),
+            fk("to_id", "answers"),
+        ]
+    );
+    assert_eq!(fk_check_rows(&conn), 0);
+    assert!(!home.path().join("agent-office.sqlite.pre-v8").exists());
+
+    // The keys hold: a reply to a missing answer is refused, and so is
+    // deleting an answer a reply points at.
+    let insert = "INSERT INTO replies (id, page_id, to_id, thread_id, session_id, client_id, \
+                                       text, made_ms) \
+                  VALUES (?1, 'p-blocks', ?2, ?2, 's1', ?1, 'ok', 500)";
+    assert!(conn.execute(insert, ["r0", "missing"]).is_err());
+    conn.execute(insert, ["r1", "m1"]).unwrap();
+    assert!(
+        conn.execute("DELETE FROM answers WHERE id = 'm1'", [])
+            .is_err()
+    );
 }

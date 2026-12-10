@@ -245,3 +245,28 @@ The Claude Code binding moved behind an explicit seam in code, with neutral name
 | D8 | What stays in the runner |
 | D9 | `launchd.rs` stays the platform binding and keeps its install order |
 | D10 | Help text stays word for word; comments say it in neutral terms |
+
+### [`add-message-replies`](../../openspec/changes/archive/2026-12-10-add-message-replies/design.md)
+
+Agents reply to a person's message or report comment, and the reply shows under it as a thread the owner can reply back to.
+
+| Number | Decision |
+|---|---|
+| D1 | Replies live in their own table |
+| D2 | A reply-back is a message that names its thread |
+| D3 | Threads are kept until their page is deleted |
+| D4 | An arrival pill, never a scroll |
+| D5 | What an agent may reply to |
+| D6 | Threads are one level |
+| D7 | The reply route and command |
+| D8 | A new event, `reply_added` |
+| D9 | Delivery and `take` show the thread unchanged |
+| D10 | The page read lists replies |
+| D11 | Threads and the Replying To chip in the UI |
+| D12 | How the pill works |
+| D13 | The skill |
+| D14 | Docs |
+| D15 | Room for comments on any line |
+| D16 | Agent replies are drawn as Markdown |
+| D17 | An agent can read a thread back |
+| D18 | The pill shows the oldest unseen reply first |

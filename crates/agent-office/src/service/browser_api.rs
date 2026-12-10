@@ -31,7 +31,7 @@ use std::convert::Infallible;
 
 use ao_core::model::{
     AnswerKind, AnswerView, DeleteBy, Deleted, OwnerStatus, PageId, PagePreview, PageType,
-    PageView, SessionId, Snapshot,
+    PageView, ReplyView, SessionId, Snapshot,
 };
 use ao_core::{Error, RunId, SubmitInput};
 use axum::body::Bytes;
@@ -133,13 +133,15 @@ async fn list_pages(State(app): State<AppState>) -> ApiResult<Listing> {
 }
 
 /// `GET /api/pages/{id}`: M1's page view plus its answers (as M1's answer
-/// view, with each answer's client id and no claim token), its owner status, its
-/// unattended status and, for a report, the body as HTML.
+/// view, with each answer's client id and no claim token), the agent's
+/// replies in stored order (no client id or session id), its owner status,
+/// its unattended status and, for a report, the body as HTML.
 #[derive(Serialize)]
 struct PageWithAnswers {
     #[serde(flatten)]
     page: PageView,
     answers: Vec<AnswerView>,
+    replies: Vec<ReplyView>,
     owner: OwnerStatus,
     unattended: PageUnattended,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -165,8 +167,8 @@ struct RunBrief {
     stopped: bool,
 }
 
-/// The page, its answers, its owner, the setting and the owner's open run
-/// are read in one store call, so all match the page's position. A report
+/// The page, its answers and replies, its owner, the setting and the
+/// owner's open run are read in one store call, so all match the page's position. A report
 /// is rendered afterwards, on this task rather than the store thread, and
 /// nothing rendered is stored.
 async fn get_page(
@@ -176,11 +178,12 @@ async fn get_page(
     const ROUTE: &str = "api_page";
     let id = path_page_id(ROUTE, path)?;
     let key = id.clone();
-    let (page, answers, owner, unattended) = app
+    let (page, answers, replies, owner, unattended) = app
         .store
         .call(move |s| {
             let page = s.page(&key)?;
             let answers = s.answers_for_page(&key)?;
+            let replies = s.replies_for_page(&key)?;
             // `owner_statuses` has an entry for every id it is given.
             let owner = s
                 .owner_statuses(std::slice::from_ref(&page.session), now_ms())?
@@ -195,7 +198,7 @@ async fn get_page(
                     stopped: run.stopped,
                 }),
             };
-            Ok((page, answers, owner, unattended))
+            Ok((page, answers, replies, owner, unattended))
         })
         .await
         .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
@@ -203,6 +206,7 @@ async fn get_page(
     Ok(Json(PageWithAnswers {
         page,
         answers,
+        replies,
         owner,
         unattended,
         report_html,

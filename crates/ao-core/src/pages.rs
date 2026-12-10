@@ -215,8 +215,9 @@ impl Store {
         })
     }
 
-    /// Deletes the page with its versions, state and every answer, and
-    /// records its id and last version, in one transaction. The checks run
+    /// Deletes the page with its versions, state, every reply and every
+    /// answer, and records its id and last version, in one transaction.
+    /// Replies go first, since they point at the answers. The checks run
     /// in a fixed order and a refusal writes nothing and sends nothing:
     /// `NotFound`; for a session, `NotOwner`, then `Protected` for a work
     /// page without force; then `AnswersPending` while any answer is
@@ -259,6 +260,7 @@ impl Store {
         }
 
         for sql in [
+            "DELETE FROM replies WHERE page_id = ?1",
             "DELETE FROM answers WHERE page_id = ?1",
             "DELETE FROM page_versions WHERE page_id = ?1",
             "DELETE FROM page_state WHERE page_id = ?1",

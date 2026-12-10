@@ -1287,6 +1287,309 @@ fn waiting_is_zero_after_service_restart() {
     assert!(waiting(&svc, SESSION));
 }
 
+// ---- Replies and threads ----
+
+/// An options page with one question, so a Submit can be made on it.
+fn one_question() -> Value {
+    json!({"questions": [{"id": "q1", "title": "Pick one", "options": [
+        {"id": "a", "name": "A"}, {"id": "b", "name": "B"}
+    ]}]})
+}
+
+/// Publishes `one_question` as `page` for `SESSION` and submits an agent
+/// Submit to it; returns the Submit's id.
+fn submit_on(svc: &Service, page: &str) -> String {
+    let reply = svc.publish_page(page, "options", one_question(), SESSION);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let reply = svc.post(
+        "/answers",
+        &json!({"page": page, "version": 1, "kind": "answer", "client_id": "s1",
+                "data": {"answers": {"q1": "a"}}}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+/// Posts `SESSION`'s reply to `to` on `page`.
+fn post_reply(svc: &Service, page: &str, to: &str, client_id: &str, text: &str) -> Reply {
+    svc.post(
+        &format!("/pages/{page}/replies"),
+        &json!({"session": SESSION, "to": to, "client_id": client_id, "text": text}),
+    )
+}
+
+fn replies_stored(svc: &Service) -> i64 {
+    db(&svc.home)
+        .query_row("SELECT count(*) FROM replies", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn reply_over_socket() {
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    let cookie = svc.pair_browser();
+    let message = svc.person_message(&cookie, "p", 1, "m1");
+    let mut events = svc.events();
+
+    let first = post_reply(&svc, "p", &message, "c1", "On it.");
+    assert_eq!(first.status, 200, "{}", first.body);
+    let id = first.body["id"].as_str().unwrap().to_owned();
+    assert!(ulid::Ulid::from_string(&id).is_ok(), "{id}");
+    assert_eq!(first.body, json!({"id": id, "thread": message}));
+    // The same client id, target and text: the same reply back.
+    let again = post_reply(&svc, "p", &message, "c1", "On it.");
+    assert_eq!(again.status, 200, "{}", again.body);
+    assert_eq!(again.body, first.body);
+    assert_eq!(replies_stored(&svc), 1);
+    // The page read lists exactly that one reply.
+    let page = svc.browser("GET", "/api/pages/p", Some(&cookie), &json!({}));
+    assert_eq!(page.status, 200, "{}", page.text());
+    let replies = page.json()["replies"].clone();
+    assert_eq!(replies.as_array().map(Vec::len), Some(1), "{replies}");
+    assert_eq!(replies[0]["id"], id.as_str());
+    assert_eq!(replies[0]["thread"], message.as_str());
+
+    // One event for the stored reply; the resend sends none, so the next
+    // event is the state patch's.
+    assert_eq!(
+        events.next().data["event"],
+        json!({"type": "reply_added", "reply": id, "page": "p", "thread": message,
+               "session": SESSION})
+    );
+    assert_eq!(
+        svc.patch("/pages/p/state", &json!({"status": "x"})).status,
+        200
+    );
+    assert_eq!(events.next().data["event"]["type"], "page_changed");
+}
+
+#[test]
+fn reply_refusals_over_socket() {
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    svc.publish("theirs", "session-b");
+    let submit = submit_on(&svc, "q");
+    let cookie = svc.pair_browser();
+    let message = svc.person_message(&cookie, "p", 1, "m1");
+    let other = svc.person_message(&cookie, "theirs", 1, "m1");
+    assert_eq!(post_reply(&svc, "p", &message, "used", "first").status, 200);
+
+    let refused = |reply: Reply, status: u16, code: &str| {
+        assert_eq!(
+            (reply.status, reply.body["code"].as_str()),
+            (status, Some(code)),
+            "{}",
+            reply.body
+        );
+        reply.body["detail"].as_str().unwrap().to_owned()
+    };
+    let body = |session: &str, to: &str, client_id: &str, text: &str| {
+        let mut body = json!({"session": session, "to": to});
+        body["client_id"] = json!(client_id);
+        body["text"] = json!(text);
+        body
+    };
+    let detail = refused(
+        svc.post("/pages/p/replies", &body("--x", &message, "c1", "hi")),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: session");
+    let mut extra = body(SESSION, &message, "c1", "hi");
+    extra["extra"] = json!(true);
+    refused(svc.post("/pages/p/replies", &extra), 422, "invalid_data");
+    let mut missing = body(SESSION, &message, "c1", "hi");
+    missing.as_object_mut().unwrap().remove("text");
+    refused(svc.post("/pages/p/replies", &missing), 422, "invalid_data");
+    let detail = refused(
+        post_reply(&svc, "q", &submit, "c1", "hi"),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: to");
+    let detail = refused(
+        post_reply(&svc, "p", &message, "c1", " \n\t"),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: text");
+    let detail = refused(
+        post_reply(&svc, "p", &message, "", "hi"),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: client_id");
+    refused(
+        post_reply(&svc, "p", &message, "c1", &"x".repeat(4001)),
+        413,
+        "too_large",
+    );
+    refused(
+        post_reply(&svc, "nope", &message, "c1", "hi"),
+        404,
+        "not_found",
+    );
+    refused(
+        post_reply(&svc, "theirs", &other, "c1", "hi"),
+        409,
+        "not_owner",
+    );
+    refused(
+        post_reply(&svc, "p", &message, "used", "other text"),
+        409,
+        "client_id_reused",
+    );
+    let detail = refused(
+        svc.post("/pages/%FF/replies", &body(SESSION, &message, "c1", "hi")),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: id");
+    // Nothing but the first reply was stored.
+    assert_eq!(replies_stored(&svc), 1);
+}
+
+#[test]
+fn reply_logs_ids_and_codes_only() {
+    const MARKER: &str = "secret-reply-nobody-logs";
+    let svc = Service::start();
+    svc.publish("reply-page", SESSION);
+    svc.publish("their-page", "session-b");
+    let cookie = svc.pair_browser();
+    let message = svc.person_message(&cookie, "reply-page", 1, "m1");
+    let other = svc.person_message(&cookie, "their-page", 1, "m1");
+    let stored = post_reply(&svc, "reply-page", &message, "c1", MARKER);
+    assert_eq!(stored.status, 200, "{}", stored.body);
+    let id = stored.body["id"].as_str().unwrap();
+    let refused = post_reply(&svc, "their-page", &other, "c1", MARKER);
+    assert_eq!(refused.status, 409, "{}", refused.body);
+
+    let log = svc.log();
+    let line = log
+        .lines()
+        .find(|l| l.contains(id))
+        .unwrap_or_else(|| panic!("no reply logged: {log}"));
+    assert!(line.contains("INFO"), "{line}");
+    assert!(line.contains("route=\"reply\""), "{line}");
+    assert!(line.contains("reply-page"), "{line}");
+    let refusal = log
+        .lines()
+        .find(|l| l.contains("their-page") && l.contains("not_owner"))
+        .unwrap_or_else(|| panic!("no refusal logged: {log}"));
+    assert!(refusal.contains("route=\"reply\""), "{refusal}");
+    assert!(!log.contains(MARKER), "the text is in the log: {log}");
+}
+
+#[test]
+fn thread_over_socket() {
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    let submit = submit_on(&svc, "q");
+    let cookie = svc.pair_browser();
+    let message = svc.person_message(&cookie, "p", 1, "m1");
+    let first = post_reply(&svc, "p", &message, "c1", "first reply");
+    let second = post_reply(&svc, "p", &message, "c2", "second reply");
+    let mut events = svc.events();
+
+    let path = format!("/pages/p/threads/{message}?session={SESSION}");
+    let read = svc.get(&path);
+    assert_eq!(read.status, 200, "{}", read.body);
+    assert_eq!(read.body["thread"], message);
+    let entries = read.body["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 3, "{}", read.body);
+    let made_ms = entries[0]["made_ms"].as_i64().unwrap();
+    assert_eq!(
+        entries[0],
+        json!({"id": message, "kind": "message", "by_person": true, "made_ms": made_ms,
+               "text": "from the owner"})
+    );
+    for (entry, (reply, text)) in entries[1..]
+        .iter()
+        .zip([(&first, "first reply"), (&second, "second reply")])
+    {
+        let made_ms = entry["made_ms"].as_i64().unwrap();
+        assert_eq!(
+            *entry,
+            json!({"id": reply.body["id"], "kind": "reply", "by_person": false,
+                   "made_ms": made_ms, "text": text, "to": message})
+        );
+    }
+
+    let refused = |reply: Reply, status: u16, code: &str| {
+        assert_eq!(
+            (reply.status, reply.body["code"].as_str()),
+            (status, Some(code)),
+            "{}",
+            reply.body
+        );
+        reply.body["detail"].as_str().unwrap().to_owned()
+    };
+    refused(
+        svc.get(&format!("/pages/p/threads/{message}?session=session-b")),
+        409,
+        "not_owner",
+    );
+    let detail = refused(
+        svc.get(&format!("/pages/q/threads/{submit}?session={SESSION}")),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: answer");
+    let detail = refused(
+        svc.get(&format!("/pages/p/threads/{message}")),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: session");
+    let detail = refused(
+        svc.get(&format!("/pages/p/threads/{message}?session=--x")),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: session");
+    let detail = refused(
+        svc.get(&format!("/pages/%FF/threads/{message}?session={SESSION}")),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: id");
+    let detail = refused(
+        svc.get(&format!("/pages/p/threads/%FF?session={SESSION}")),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: answer");
+    let detail = refused(
+        svc.get(&format!("/pages/p/threads/nope?session={SESSION}")),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: answer");
+    refused(
+        svc.get(&format!("/pages/nope/threads/{message}?session={SESSION}")),
+        404,
+        "not_found",
+    );
+
+    // Reads send no event: the next one is the state patch's.
+    assert_eq!(
+        svc.patch("/pages/p/state", &json!({"status": "x"})).status,
+        200
+    );
+    assert_eq!(events.next().data["event"]["type"], "page_changed");
+    // The read's log line carries the entry count, never the text.
+    let log = svc.log();
+    assert!(
+        log.lines()
+            .any(|l| l.contains("route=\"thread\"") && l.contains("entries=3")),
+        "{log}"
+    );
+    for text in ["from the owner", "first reply", "second reply"] {
+        assert!(!log.contains(text), "{text} in the log: {log}");
+    }
+}
+
 // ---- Errors and logs ----
 
 #[test]

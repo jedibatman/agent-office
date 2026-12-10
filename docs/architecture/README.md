@@ -15,7 +15,7 @@ Read the pages in table order. The concepts page names the roles, the contracts 
 | [bindings/platform/macos.md](bindings/platform/macos.md) | How macOS meets the platform contract, with each boundary's status in code |
 | [runtime.md](runtime.md) | Processes, the LaunchAgent, files, listeners, startup, live updates, timers |
 | [storage.md](storage.md) | SQLite settings, the store thread, tables, migrations, schema version, retention |
-| [flows.md](flows.md) | Publish to delivery, the answer lifecycle, unattended reopen, state, delete, install, release |
+| [flows.md](flows.md) | Publish to delivery, replies and threads, the answer lifecycle, unattended reopen, state, delete, install, release |
 | [security.md](security.md) | Threat model, socket and browser auth, CSP, report sanitising, logs |
 
 ## Roles in Context
@@ -126,6 +126,7 @@ The Rust code is two crates. `ao-core` is the data model and the store; `agent-o
 | [model.rs](../../crates/ao-core/src/model.rs) | Ids, `PageType`, `AnswerKind`, `AnswerStatus`, read-side views |
 | [pages.rs](../../crates/ao-core/src/pages.rs) | Publish, take-over, version pruning, state patches, delete, pin |
 | [answers.rs](../../crates/ao-core/src/answers.rs) | Submit, claim, renew, ack, release, lease expiry, Waiting on You, prune |
+| [replies.rs](../../crates/ao-core/src/replies.rs) | An agent's reply to a message or report comment, replies for a page, reading a thread back, and the check on a reply-back's thread |
 | [sessions.rs](../../crates/ao-core/src/sessions.rs) | What the agent host's lifecycle signals report about each session: turn, folder, records folder, `PATH`; the session label |
 | [runs.rs](../../crates/ao-core/src/runs.rs) | Unattended runs: candidates, opening under limits, Stop, closing |
 | [browser.rs](../../crates/ao-core/src/browser.rs) | Pairing codes and browser sessions, stored as hashes |
@@ -134,7 +135,7 @@ The Rust code is two crates. `ao-core` is the data model and the store; `agent-o
 
 | Module | What It Does |
 |---|---|
-| [main.rs](../../crates/agent-office/src/main.rs), [cli/](../../crates/agent-office/src/cli/) | The `agent-office` command: `publish`, `state`, `delete`, `answer`, `answers`, `take`, `wait`, `open`, `hook`, and `service run, install, uninstall, status, check` |
+| [main.rs](../../crates/agent-office/src/main.rs), [cli/](../../crates/agent-office/src/cli/) | The `agent-office` command: `publish`, `state`, `delete`, `answer`, `reply`, `thread`, `answers`, `take`, `wait`, `open`, `hook`, and `service run, install, uninstall, status, check` |
 | [service/mod.rs](../../crates/agent-office/src/service/mod.rs) | `run`: startup order, listeners, timers, shutdown |
 | [service/store_thread.rs](../../crates/agent-office/src/service/store_thread.rs) | The thread that owns the `Store`; everything else sends it jobs |
 | [service/agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), [auth.rs](../../crates/agent-office/src/service/auth.rs) | Socket routes and their peer and token check; the TCP router |
@@ -204,6 +205,8 @@ Agent Office is the product's name; `agent-office` is the command, the binary an
 - **Version:** each publish of a page id makes the next version. The last 10 are kept. A deleted id keeps counting from where it stopped (`deleted_pages`).
 - **State (live state):** small live data on a page (status line, result, check steps, work rows) that the agent changes with a JSON merge patch, without a new version. It carries a revision for "only if unchanged" patches (`Store::patch_state`).
 - **Answer:** what the owner (or an agent) sends to a page. Its kind is `answer` (the page's own form, for the current version only), `message` (the message box) or `comment` (on selected report text, with an anchor). Each has a client id, so a resend is stored once, and a status: `held`, `claimed`, `taken` or `set_aside` (`AnswerStatus`).
+- **Reply:** an agent's answer, in place, to a person's message (any page type) or comment (reports). It names the answer it replies to and its thread, and is stored by the session that owns the page. A reply is not an answer: it is never held, claimed or delivered, and doesn't count for Waiting on You or unattended reopen (`replies` table, [replies.rs](../../crates/ao-core/src/replies.rs)).
+- **Thread:** a person's message or comment that has at least one reply, then its replies and the person's reply-backs in time order. A reply-back is an ordinary person-made `message` whose `data` carries `thread`, the first entry's id, so it is held and delivered like any message. Threads are one level deep, and are kept until their page is deleted ([storage.md](storage.md#retention)).
 - **Session (an Agent Session):** the agent host's session id (today a Claude Code session id), its folder, its records folder (`records_dir`, today Claude Code's config dir), its turn (`busy` or `idle`) and the `PATH` its lifecycle signals report ([sessions.rs](../../crates/ao-core/src/sessions.rs)). A page belongs to the session that last published it; publishing from another session takes the page over, with its held answers.
 - **Claim:** a fenced hold on a held answer: a random token and a 30 s lease. Only the token's holder can renew, ack or release it; an expired lease returns the answer to `held` ([answers.rs](../../crates/ao-core/src/answers.rs)).
 - **Run (a Headless Resume started by the Reopen Policy):** one unattended `claude --resume` the service starts for a closed session, with the answers it claimed and how it ended ([runs.rs](../../crates/ao-core/src/runs.rs)).
@@ -237,6 +240,7 @@ Things in the code that look like accidents rather than choices. Each is a candi
 - **No tests run before a release is published.** The release workflow builds, signs, smoke-tests (version, signatures, `service check`) and publishes, but runs neither `cargo test` nor the web tests, and it is the repo's only workflow ([release.yml](../../.github/workflows/release.yml)). Consequence: a merge to `main` that breaks a test still ships a prerelease.
 - **`sessions` and `deleted_pages` are never pruned.** The hourly prune covers answers, browser sessions, pairing codes and runs only; a `deleted_pages` row goes only when its id is published again ([service/mod.rs](../../crates/agent-office/src/service/mod.rs), [pages.rs](../../crates/ao-core/src/pages.rs)). Consequence: both tables grow for as long as the database lives.
 - **Third-party notices are incomplete.** [THIRD-PARTY-NOTICES.md](../../web/THIRD-PARTY-NOTICES.md) names only Lucide, though the web bundle also ships Vue, vue-router, DOMPurify, marked and ulid ([package.json](../../web/package.json)). Consequence: the licences of most bundled code aren't reproduced.
+- **Threads grow without bound on pages that are never deleted.** Thread entries and replies are never pruned, only deleted with their page (`prune` in [answers.rs](../../crates/ao-core/src/answers.rs)). Consequence: the Work Status board, which is never deleted, keeps every thread forever, and its page read grows with them, at an assumed 11 MB a year ([storage.md](storage.md#retention)). The owner accepted this on 12/10/2026; folding old threads would be a later change. A looping agent isn't limited either: nothing caps its replies, and the only recovery is deleting the page.
 - **Code comments cite "design Dn" without naming the change.** For example [answers.rs](../../crates/ao-core/src/answers.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs), [runner.rs](../../crates/agent-office/src/service/runner.rs), [sanitize.ts](../../web/src/report/sanitize.ts) and files in [web/src/blocks/](../../web/src/blocks/) and [web/src/list/](../../web/src/list/). Consequence: a reader can't tell which archived change's design a comment means.
 
 ## More Detail

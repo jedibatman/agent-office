@@ -490,7 +490,11 @@ fn names_session(event: &Event) -> Option<&SessionId> {
         | Event::PageDeleted { session, .. }
         | Event::RunChanged { session, .. }
         | Event::SessionChanged { session, .. } => Some(session),
-        Event::SettingChanged { .. } | Event::PagePinned { .. } | Event::Resync => None,
+        // A reply is not an answer: it never wakes a session.
+        Event::SettingChanged { .. }
+        | Event::PagePinned { .. }
+        | Event::ReplyAdded { .. }
+        | Event::Resync => None,
     }
 }
 

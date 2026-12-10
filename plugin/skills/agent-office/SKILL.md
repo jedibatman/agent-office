@@ -160,7 +160,8 @@ JSON
 - **Links.** Give the owner the `url` that `publish` prints, in one short line, every time you publish. If it is `null`, name the page id instead. Never run `agent-office open` unless the owner asks, so nothing an agent does moves the owner's screen; when the owner asks to see a page on this machine, run `agent-office open <id>`.
 - **Takeovers.** After a publish, `took_over_from` should be `null`. Anything else means you took over another session's page: say so in chat.
 - **Rounds.** Publish the same id again for the next round on the same thing; the service numbers the versions. Item ids carry across rounds: keep a question's, decision ask's, draft's or block input's id only when it still asks the same thing, so the owner's earlier pick carries over as unsent work; give it a new id when its meaning changes, even if its words don't. For a checks page, also patch the steps you dropped to `null`, since publishing never touches its state.
-- **Replies.** Set `status` as soon as you start on an answer ("Applying 3 approved changes…"), so the owner sees you heard. When you have acted on a question page (options, decisions, plan, draft, blocks), put the outcome in `result` and set `closed` to `true` in the same patch; a report has no `result`, so set its `status` and `closed`. The page colours these `result` outcome words: Passed, Done, Applied, Approved, Posted, Merged, Created, Closed; Failed, Error, Rejected, Blocked, Not Applied, Not Posted; Skipped, Deferred, Held, Pending, Waiting, Undecided.
+- **Messages and comments.** Answer the owner's message, or a comment on a report, in its thread: `agent-office reply <page> --to <answer-id> --text -`, not in `status`, `result` or chat. The text may use the same Markdown as summaries. A Submit gets no reply: its outcome goes in `result`. `agent-office answer --kind message` is not a reply: it posts a new message from you, outside any thread. Reply while you act: a message older than 7 days may be gone (`reply` exits 3 with `invalid_data` naming `to`); answer in `status` then. After `reply` exits 4 or 1, or you crash mid-reply, run `agent-office thread` before replying again, so a reply that did land isn't posted twice.
+- **Status and Result.** Set `status` as soon as you start on an answer ("Applying 3 approved changes…"), so the owner sees you heard. When you have acted on a question page (options, decisions, plan, draft, blocks), put the outcome in `result` and set `closed` to `true` in the same patch; a report has no `result`, so set its `status` and `closed`. The page colours these `result` outcome words: Passed, Done, Applied, Approved, Posted, Merged, Created, Closed; Failed, Error, Rejected, Blocked, Not Applied, Not Posted; Skipped, Deferred, Held, Pending, Waiting, Undecided.
 
 ## How Answers Reach You
 
@@ -177,14 +178,17 @@ Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor
 - `answer` on plan: `{"answers", "other"?, "verdict": "approve" | "changes", "note"?}`
 - `answer` on draft: `{"answers"?, "other"?, "drafts": {draft: {"verdict": "approve" | "change" | "skip", "edited", "text"?, "note"?}}}`
 - `answer` on blocks: `{"values": {input: value}, "other"?: {choice: text}, "note"?}`, each value typed as Block Pages says; blank and hidden inputs have no key
-- `message` on any page, and `comment` on a report: `{"text"}`; a comment's `anchor` is `{"start", "end", "quote"}`
+- `message` on any page: `{"text", "thread"?}`. A message with `thread` is a reply-back: the owner answered in the thread started by the answer with that id. Reply to the reply-back's own `id` and your reply lands in the same thread. `reply` prints `{"id", "thread"}`.
+- `comment` on a report: `{"text"}`; its `anchor` is `{"start", "end", "quote"}`
+
+**Lost context.** `agent-office thread <page> <answer-id>` prints a thread as JSON lines in order, your replies included (`kind` `reply`), so after a compaction you can see what you already said before replying again.
 
 ## Answer Rules
 
 - Act on an answer only when its `version` is the page's current version. An answer to an older version is stale: don't act on it; say so on the page and wait for an answer to the current one.
 - Act once per answer id. Ids you have already acted on can come again after a crash; skip them.
 - For anything consequential (pushing, merging, posting, deleting, live or paid changes), act only on answers with `by_person: true`. `agent-office answer` never makes person-made answers.
-- When you have acted, reply on the page: `status`, `result` and `closed: true` for question pages, `status` and `closed` for a report (see Rounds, Links and Replies), or update the steps or your row.
+- When you have acted, update the page's `status` and `result`, with `closed: true` on question pages (a report has `status` and `closed` only; see Status and Result under Rounds, Links and Replies), or update the steps or your row. Answer a message or comment in its thread; a thread reply is not how you act on a Submit.
 
 ## Approval Rules
 
@@ -229,7 +233,7 @@ One shared page, id `work-status`, type `work`, lists everything agents are work
 A page is a place to ask one thing, not a record; the record lives in the issue, the PR or your final report. Once you have acted on a page, closed it with its `result` and reported the read-back in chat or on the issue or PR, delete it with `agent-office delete <id>`; delete test pages when the check ends. In a reopened run, leave this for a later turn (see Unattended Reopen). It prints `{"id", "last_version"}`.
 
 - Deleting your own page when you're done with it is cleanup, not a consequential delete: it needs no answer from the owner.
-- If it exits 3 with `answers_pending`, answers for that page haven't reached you yet. Run `agent-office take`, act on each answer (reply on the page if it asks for one), and only then delete. Never take answers just to clear the way. If the detail shows `claimed` above 0, the hooks are delivering those answers right now: act on what they deliver, then delete again.
+- If it exits 3 with `answers_pending`, answers for that page haven't reached you yet. Run `agent-office take`, act on each answer (update the page's `status` and `result` if it asks for one), and only then delete. Never take answers just to clear the way. If the detail shows `claimed` above 0, the hooks are delivering those answers right now: act on what they deliver, then delete again.
 - **Superseded:** reuse the id for the next round when you can. If a question moves to a new id, delete the old page at once.
 - **Work closed:** when your Work Status row goes to Closed or Abandoned, delete every page you made for that work (checks and report pages too) and set the row's `pageUrl` to `null`.
 - **Keep** a page that still waits on the owner (not closed). To withdraw one, say so in chat first, then delete it.

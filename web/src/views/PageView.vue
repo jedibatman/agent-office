@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { ulid } from 'ulid'
-import { type Component, computed, nextTick, onScopeDispose, ref, toRaw, watch } from 'vue'
+import { type Component, computed, nextTick, onScopeDispose, ref, shallowRef, toRaw, watch } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import AnswerList from '../answer/AnswerList.vue'
 import MessageBox from '../answer/MessageBox.vue'
+import ReplyPill from '../answer/ReplyPill.vue'
 import { carryOver } from '../answer/carry'
 import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
 import { buildAnswer } from '../answer/payloads'
+import { type Notes, inViewEntry, markSeen, nextThread, readReplies, settle, waitingThreads } from '../answer/replyNotes'
 import {
   clearSent,
   clearStaged,
@@ -21,6 +23,7 @@ import {
   stagedKey,
 } from '../answer/staged'
 import { earlierAnswer, isLocked, prefill, readAnswer, sameAsAnswer, yourAnswer } from '../answer/submitted'
+import { threadDomId } from '../answer/threads'
 import type { Marks, PageData, Staged } from '../answer/types'
 import { ApiError, fetchVersion, stopRun } from '../api'
 import BlocksPage from '../blocks/BlocksPage.vue'
@@ -768,6 +771,112 @@ async function stopPageRun(): Promise<void> {
   }
 }
 
+// The reply pill (add-message-replies D12). One observer watches the agent's
+// reply rows (`data-reply-id`). A reply that arrives after this tab's first
+// read of the page waits only if the observer's first report on its row says
+// it isn't in view; a waiting thread is seen once one of its waiting replies
+// comes into view, or its Show is pressed. Nothing here scrolls or moves
+// focus except Show. The notes start again for a new page id or `created_ms`.
+const notes = shallowRef<Notes>()
+/** The page the notes are for: `id:created_ms`. */
+let notesFor: string | undefined
+/** Each reply row's last report from the observer: in view or not. */
+const inView = new Map<string, boolean>()
+/** The row the observer watches for each reply id. */
+const watched = new Map<string, Element>()
+/** Reports at every 5% of a row, so a long row's share of the window is seen as it grows. */
+const SIGHT_STEPS = Array.from({ length: 21 }, (_, i) => i / 20)
+const sight = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(onSight, { threshold: SIGHT_STEPS })
+onScopeDispose(() => sight?.disconnect())
+
+/** Records what the observer saw of each reply row (the rule is `inViewEntry`), then settles the notes. */
+function onSight(entries: IntersectionObserverEntry[]): void {
+  for (const e of entries) {
+    const reply = (e.target as HTMLElement).dataset.replyId
+    if (reply !== undefined) inView.set(reply, inViewEntry(e, window.innerHeight))
+  }
+  let n = notes.value
+  if (!n) return
+  n = settle(n, (reply) => inView.get(reply))
+  for (const w of n.waiting) if (inView.get(w.reply)) n = markSeen(n, w.thread)
+  takeNotes(n)
+}
+
+/**
+ * Takes new notes. If they empty the pill while focus is in it, focus would
+ * fall to the page: it goes to the thread just seen instead, without
+ * scrolling (to the message box if that thread isn't on the page).
+ */
+function takeNotes(next: Notes): void {
+  const prev = notes.value
+  const focused = document.activeElement
+  const inPill = focused instanceof Element && focused.closest('.reply-pill') !== null
+  notes.value = next
+  const left = waitingThreads(next)
+  if (!inPill || !prev || left.length > 0) return
+  const seen = waitingThreads(prev)
+    .filter((t) => !left.includes(t))
+    .pop()
+  void nextTick(() => {
+    const el = seen === undefined ? null : document.getElementById(threadDomId(seen))
+    if (el) el.focus({ preventScroll: true })
+    else messageBox.value?.focus()
+  })
+}
+
+/** Watches the reply rows on screen now, after each render. */
+function watchRows(): void {
+  if (!sight) return
+  for (const el of article.value?.querySelectorAll<HTMLElement>('[data-reply-id]') ?? []) {
+    const reply = el.dataset.replyId
+    if (reply === undefined || watched.get(reply) === el) continue
+    const old = watched.get(reply)
+    if (old) sight.unobserve(old)
+    watched.set(reply, el)
+    sight.observe(el)
+  }
+}
+
+watch(
+  () => page.value && { key: `${page.value.id}:${page.value.created_ms}`, replies: page.value.replies },
+  (now) => {
+    if (!now || now.key !== notesFor) {
+      notesFor = now?.key
+      notes.value = undefined
+      inView.clear()
+      watched.clear()
+      sight?.disconnect()
+    }
+    if (!now) return
+    notes.value = readReplies(notes.value, now.replies)
+    watchRows()
+  },
+  { immediate: true, flush: 'post' },
+)
+
+const pillCount = computed(() => (notes.value ? waitingThreads(notes.value).length : 0))
+
+/**
+ * Show was pressed: scroll the oldest waiting reply's row into view (centred,
+ * or its end if it is taller than the window), so the reply itself shows
+ * even in a thread taller than the window, and focus its thread. Without
+ * the row, the thread is centred instead.
+ */
+function showReply(): void {
+  const n = notes.value
+  const thread = n && nextThread(n)
+  if (!n || thread === undefined) return
+  const reply = n.waiting.find((w) => w.thread === thread)?.reply
+  const row = reply === undefined ? null : article.value?.querySelector<HTMLElement>(`[data-reply-id="${CSS.escape(reply)}"]`)
+  const el = document.getElementById(threadDomId(thread))
+  if (row) {
+    const tall = row.getBoundingClientRect().height > window.innerHeight
+    row.scrollIntoView({ block: tall ? 'end' : 'center', behavior: 'instant' })
+  } else el?.scrollIntoView({ block: 'center', behavior: 'instant' })
+  el?.focus({ preventScroll: true })
+  takeNotes(markSeen(n, thread))
+}
+
 /** Message was pressed: bring the message box into view and focus it. Only that click calls this. */
 function focusMessage(): void {
   const box = messageBox.value
@@ -886,10 +995,19 @@ async function confirmDelete(heldShown: number): Promise<void> {
       <p v-if="lockLine" class="lock-line" aria-live="polite"><span class="tag">Read Only</span> {{ lockLine }}</p>
       <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     </div>
-    <AnswerList :answers="page.answers" :version="page.version" :type="page.page_type" :data="data" />
+    <AnswerList
+      :answers="page.answers"
+      :replies="page.replies"
+      :version="page.version"
+      :type="page.page_type"
+      :data="data"
+      @reply="messageBox?.replyTo($event)"
+    />
     <!-- Keyed by creation too: text typed on a deleted page doesn't carry onto one published again under its id. -->
     <MessageBox ref="messageBox" :key="`${page.id}:${page.created_ms}`" :page="page" />
   </article>
+  <!-- Outside the page and the main region, beside the toasts: the agent's replies out of view, at the window's bottom edge. -->
+  <Teleport to="body"><ReplyPill :count="pillCount" :arrivals="notes?.arrivals ?? 0" @show="showReply" /></Teleport>
   <!-- Outside the page, so they stay open, and say so, if the page goes or is replaced, or the run ends, meanwhile. -->
   <DeleteConfirm
     ref="deleteDialog"

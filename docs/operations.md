@@ -121,7 +121,7 @@ Each command except `run` prints one JSON line on stdout and exits 0, or prints 
 
 `running (slow)` means the service holds its lock but didn't answer a ping within 10 seconds: it is starting, or stuck. Check the log.
 
-The other commands (`publish`, `state`, `delete`, `answer`, `take`, `wait`, `answers`, `open`, `hook`) are for agents and hooks. They exit with these codes (see [`cli/mod.rs`](../crates/agent-office/src/cli/mod.rs)):
+The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `take`, `wait`, `answers`, `open`, `hook`) are for agents and hooks. They exit with these codes (see [`cli/mod.rs`](../crates/agent-office/src/cli/mod.rs)):
 
 | Exit Code | Meaning |
 |---|---|

@@ -324,6 +324,39 @@ fn skill_covers_links_and_page_replies() {
 }
 
 #[test]
+fn skill_covers_message_replies() {
+    assert_skill_says(&[
+        "agent-office reply",
+        "--to",
+        r#""thread""#,
+        "in its thread",
+        "not a reply",
+        r#"{"id", "thread"}"#,
+        "agent-office thread",
+        "older than 7 days",
+        "naming `to`",
+        "before replying again",
+        "**Status and Result.**",
+        "update the page's `status` and `result`",
+    ]);
+    // "Reply" means a thread reply only: live state is never called a reply.
+    let skill = skill();
+    assert!(
+        !skill.contains("**Replies.**"),
+        "the live-state bullet is named Status and Result"
+    );
+    assert!(
+        !skill.contains("reply on the page"),
+        "live state is not called a reply"
+    );
+    let answers = skill_section("How Answers Reach You");
+    assert!(
+        answers.contains(r#"{"text", "thread"?}"#),
+        "How Answers Reach You gives the message `data` as `{{\"text\", \"thread\"?}}`"
+    );
+}
+
+#[test]
 fn skill_states_item_id_contract() {
     assert_skill_says(&[
         "same thing",

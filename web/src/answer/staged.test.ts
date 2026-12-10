@@ -56,6 +56,7 @@ function optionsPage(version: number, state: Record<string, unknown> = {}, creat
     boot: 'b',
     seq: 1,
     answers: [],
+    replies: [],
   }
 }
 

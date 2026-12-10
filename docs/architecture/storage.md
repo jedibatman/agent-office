@@ -1,6 +1,6 @@
 # Storage
 
-This page covers how today's build stores the Page Store, the Answer Ledger, the Session Registry, Owner Access and the unattended setting, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Two session-table columns, `records_dir` and `path_env`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
+This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, Owner Access and the unattended setting, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Two session-table columns, `records_dir` and `path_env`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
 
 ## Engine and Settings
 
@@ -30,6 +30,9 @@ erDiagram
   pages ||--|{ page_versions : "keeps last 10"
   pages ||--|| page_state : "has"
   pages ||--o{ answers : "receives"
+  pages ||--o{ replies : "holds"
+  answers ||--o{ replies : "replied to (to_id)"
+  answers ||--o{ replies : "starts thread (thread_id)"
   sessions ||..o{ pages : "owns by session_id"
   sessions ||..o{ runs : "reopened by"
   runs }o..o{ answers : "lists in answer_ids_json"
@@ -74,6 +77,17 @@ erDiagram
     int set_aside_ms
     string set_aside_reason
     int on_requested
+  }
+  replies {
+    int seq PK "stored order"
+    string id "ULID, unique"
+    string page_id FK
+    string to_id FK "the answer replied to"
+    string thread_id FK "the thread's first entry"
+    string session_id "the session that wrote it"
+    string client_id "unique per page"
+    string text
+    int made_ms
   }
   sessions {
     string id PK
@@ -127,6 +141,7 @@ What each table is for (definitions in [migrations/](../../crates/ao-core/src/mi
 - **`page_versions`:** the agent's data for each kept version.
 - **`page_state`:** live state and its revision, one row per page.
 - **`answers`:** every answer, message and comment. `seq` is delivery order. `version` deliberately has no foreign key, so pruning old versions never deletes answers. `on_requested` records whether the answered version was current and asked for unattended reopen at that moment ([answers.rs](../../crates/ao-core/src/answers.rs)). `claim_token` and the lease are set only while claimed; the token stays on a taken answer so only its claimer can ack again.
+- **`replies`:** the agent's replies to a person's messages and report comments. `to_id` is the answer replied to and `thread_id` the thread's first entry; they differ only when the reply answers a reply-back, a person's message whose `data` names its thread (`thread`, kept in `answers.data_json`, not a column). Both have foreign keys to `answers (id)`, so a prune or delete that would leave a reply pointing nowhere fails instead. Client ids are unique per page among replies. `session_id` is kept for dedupe and never read back out ([replies.rs](../../crates/ao-core/src/replies.rs)).
 - **`sessions`:** what publishing and the agent host's lifecycle signals report. Once a signal has reported a folder, only signals move it ([pages.rs](../../crates/ao-core/src/pages.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs)). `records_dir` and `path_env` come from the agent-host binding: the folder where the host keeps its session records (Claude Code's config dir) and the `PATH` its signals report, which the Liveness Check and a Headless Resume use ([Claude Code binding](bindings/agent-host/claude-code.md#capabilities)). `last_hook_ms` is the last signal's time; the column kept its old name.
 - **`runs`:** unattended runs. A partial unique index allows at most one open run per session.
 - **`deleted_pages`:** the last version of each deleted id, so publishing it again carries on from there and nothing aimed at the old page lands on the new one.
@@ -146,6 +161,7 @@ The migrations are SQL files compiled into the binary and listed in `MIGRATIONS`
 | [0005_list_fields.sql](../../crates/ao-core/src/migrations/0005_list_fields.sql) | 5: `pinned_ms` and `updated_ms` on pages |
 | [0006_blocks_type.sql](../../crates/ao-core/src/migrations/0006_blocks_type.sql) | 6: rebuilds `pages` to add `blocks` to its type `CHECK` |
 | [0007_records_dir.sql](../../crates/ao-core/src/migrations/0007_records_dir.sql) | 7: renames `sessions.config_dir` to `records_dir`, keeping every row |
+| [0008_replies.sql](../../crates/ao-core/src/migrations/0008_replies.sql) | 8: `replies` and its two indexes; plain, so no rebuild and no backup |
 
 `migrate` runs all plain migrations together in one immediate transaction. A migration marked `rebuild` (only 0006 so far) runs alone after them, with foreign keys turned off around its transaction, and runs `PRAGMA foreign_key_check` before it commits; any dangling row rolls it back and the error says to rename the backup before trying again. Each transaction reads `user_version` again first, so two processes opening the same file never apply a migration twice (`migrate`, `rebuild`, `ForeignKeysOff` in [db.rs](../../crates/ao-core/src/db.rs)).
 
@@ -155,9 +171,9 @@ A database whose `user_version` is higher than this build's is refused with "dat
 
 ## Schema Version and the Concurrent-Branch Hazard
 
-`SCHEMA_VERSION` is `MIGRATIONS.len()`, 7 today, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
+`SCHEMA_VERSION` is `MIGRATIONS.len()`, 8 today, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
 
-The version is a position in a list, not a name. Two branches that each append a migration both call theirs the next number, like two people taking the same ticket at a deli counter. A database migrated by one branch then looks up to date to the other, which never runs its own migration. This has already happened on paper: the planned `add-self-update` change was written to add `0006_updates.sql` after `0006_blocks_type.sql` was already on `main`, and now plans `0008_updates.sql`, since `add-agent-host-seam` took 7.
+The version is a position in a list, not a name. Two branches that each append a migration both call theirs the next number, like two people taking the same ticket at a deli counter. A database migrated by one branch then looks up to date to the other, which never runs its own migration. This has already happened on paper: the planned `add-self-update` change was written to add `0006_updates.sql` after `0006_blocks_type.sql` was already on `main`, and now plans `0008_updates.sql`, since `add-agent-host-seam` took 7; `add-message-replies` has since taken 8 with `0008_replies.sql`, so `add-self-update` must renumber to 9 before it merges.
 
 Until named migrations replace the count, a branch that adds a migration must check its number against `main` before merging. This is listed in [Known Gaps](README.md#known-gaps).
 
@@ -169,11 +185,15 @@ Until named migrations replace the count, a branch that adds a migration must ch
 | `page_versions` | 10 newer versions exist (pruned on publish), or the page is deleted | `VERSIONS_KEPT` in [pages.rs](../../crates/ao-core/src/pages.rs) |
 | `answers`, held or claimed | Taken, set aside, or deleted with their page; never pruned | `prune` in [answers.rs](../../crates/ao-core/src/answers.rs) |
 | `answers`, taken or set aside | 7 days after `taken_ms` or `set_aside_ms`. A taken, person-made `answer` on the page's current version stays, because it keeps the page off Waiting on You; it goes 7 days after a newer version is published | `KEEP_FINISHED_MS`, `prune` in [answers.rs](../../crates/ao-core/src/answers.rs) |
+| `answers` in a thread | The page is deleted, whatever their status or age: a message or comment that some reply names as its thread, and every reply-back message | `prune` in [answers.rs](../../crates/ao-core/src/answers.rs), `delete_page` in [pages.rs](../../crates/ao-core/src/pages.rs) |
+| `replies` | The page is deleted; never pruned. Deleted before the page's answers, in the same transaction | `delete_page` in [pages.rs](../../crates/ao-core/src/pages.rs) |
 | `runs` | Open runs: never pruned. Closed runs: 7 days after `ended_ms` | `KEEP_RUNS_MS`, `prune_runs` in [runs.rs](../../crates/ao-core/src/runs.rs) |
 | `browser_sessions` | 30 days without use | `BROWSER_IDLE_MS`, `prune_browser` in [browser.rs](../../crates/ao-core/src/browser.rs) |
 | `pair_codes` | Used, or past their 10-minute life | `PAIR_CODE_TTL_MS`, `prune_browser` in [browser.rs](../../crates/ao-core/src/browser.rs) |
 | `sessions` | Never pruned | No delete anywhere in [sessions.rs](../../crates/ao-core/src/sessions.rs) |
 | `deleted_pages` | Its id is published again; otherwise never | `publish` in [pages.rs](../../crates/ao-core/src/pages.rs) |
 | `unattended_setting` | Always one row | [0004_unattended.sql](../../crates/ao-core/src/migrations/0004_unattended.sql) |
+
+Threads grow without bound on a page that is never deleted, above all the Work Status board. At 10 threads a day of 3 entries of about 1 KB each, that is about 30 KB a day, or 11 MB a year, in the store and in that page's read. The owner accepted this on 12/10/2026; folding old threads would be a later change. It is listed in [Known Gaps](README.md#known-gaps).
 
 The prune runs hourly on the store thread; each of its three parts runs even if another fails (`serve` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs)). The rules are specified in the [page-store](../../openspec/specs/page-store/spec.md) and [answers](../../openspec/specs/answers/spec.md) specs.

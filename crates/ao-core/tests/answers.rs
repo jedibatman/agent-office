@@ -4,6 +4,7 @@ use ao_core::answers::{BatchResult, KEEP_FINISHED_MS, LEASE_MS, SubmitInput};
 use ao_core::model::{
     AnswerId, AnswerKind, AnswerStatus, ClaimToken, DeleteBy, Deleted, PageId, PageType, SessionId,
 };
+use ao_core::replies::ReplyInput;
 use ao_core::{Error, PublishInput, Store};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
@@ -2846,4 +2847,227 @@ fn show_if_cases_match_fixture() {
             .collect();
         assert_eq!(visible, want, "{name}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Threads: reply-backs and keeping threads
+
+impl Home {
+    /// The owning session's reply to `to`.
+    fn reply(&self, page: &str, to: AnswerId) -> ao_core::model::ReplyId {
+        self.store
+            .reply(ReplyInput {
+                page: pid(page),
+                session: session(SESSION_A),
+                to: to.to_string(),
+                client_id: ulid::Ulid::generate().to_string(),
+                text: "Done.".into(),
+            })
+            .unwrap()
+            .id
+    }
+
+    fn threaded(&self, page: &str, thread: Value, person: bool) -> Result<AnswerId, Error> {
+        let client_id = ulid::Ulid::generate().to_string();
+        self.submit_with(
+            page,
+            1,
+            AnswerKind::Message,
+            &client_id,
+            json!({"text": "And this?", "thread": thread}),
+            None,
+            person,
+        )
+    }
+
+    fn reply_count(&self) -> i64 {
+        self.raw()
+            .query_row("SELECT count(*) FROM replies", [], |r| r.get(0))
+            .unwrap()
+    }
+}
+
+#[test]
+fn reply_back_message_names_its_thread() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let first = h.message("p", 1, true);
+    h.reply("p", first);
+    h.store.ack(&h.claim_tokens(SESSION_A, NOW)).unwrap();
+
+    let data = json!({"text": "And this?", "thread": first.to_string()});
+    let back = h
+        .submit_with(
+            "p",
+            1,
+            AnswerKind::Message,
+            "back",
+            data.clone(),
+            None,
+            true,
+        )
+        .unwrap();
+    assert_eq!(h.status(back), AnswerStatus::Held);
+    // A resend with the same thread is the same answer.
+    let again = h
+        .submit_with(
+            "p",
+            1,
+            AnswerKind::Message,
+            "back",
+            data.clone(),
+            None,
+            true,
+        )
+        .unwrap();
+    assert_eq!(again, back);
+
+    let taken = h.store.claim(&session(SESSION_A), 10, NOW).unwrap();
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0].id, back);
+    assert_eq!(taken[0].data, data);
+}
+
+#[test]
+fn reply_back_refused_for_a_bad_thread() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    h.publish("other", PageType::Options, options_data());
+    let first = h.message("p", 1, true);
+    h.reply("p", first);
+    let back = h.threaded("p", json!(first.to_string()), true).unwrap();
+    h.reply("p", back);
+    // Another page's thread, with a reply, is still not this page's.
+    let elsewhere = h.message("other", 1, true);
+    h.reply("other", elsewhere);
+    let unreplied = h.message("p", 1, true);
+    let submit = h
+        .submit("p", 1, AnswerKind::Answer, options_answer(), None)
+        .unwrap();
+    let by_agent = h.message("p", 1, false);
+    let answers = h.answer_count();
+
+    for thread in [
+        json!(AnswerId(ulid::Ulid::generate()).to_string()),
+        json!(elsewhere.to_string()),
+        json!(unreplied.to_string()),
+        json!(submit.to_string()),
+        json!(by_agent.to_string()),
+        json!(back.to_string()),
+        json!(first.to_string().to_lowercase()),
+        json!("nope"),
+        json!(null),
+        json!(7),
+    ] {
+        assert_invalid(h.threaded("p", thread.clone(), true), "thread");
+    }
+    assert_eq!(h.answer_count(), answers);
+}
+
+#[test]
+fn agent_message_cannot_name_a_thread() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let first = h.message("p", 1, true);
+    h.reply("p", first);
+    let answers = h.answer_count();
+
+    assert_invalid(h.threaded("p", json!(first.to_string()), false), "thread");
+    assert_eq!(h.answer_count(), answers);
+    // The same thread from a person is fine.
+    h.threaded("p", json!(first.to_string()), true).unwrap();
+}
+
+#[test]
+fn comment_with_thread_is_refused() {
+    let h = Home::new();
+    h.publish("r", PageType::Report, fixture("report"));
+    let comment = h
+        .submit(
+            "r",
+            1,
+            AnswerKind::Comment,
+            json!({"text": "Why?"}),
+            Some(anchor()),
+        )
+        .unwrap();
+    h.reply("r", comment);
+    let answers = h.answer_count();
+
+    let r = h.submit(
+        "r",
+        1,
+        AnswerKind::Comment,
+        json!({"text": "And?", "thread": comment.to_string()}),
+        Some(anchor()),
+    );
+    assert_invalid(r, "thread");
+    assert_eq!(h.answer_count(), answers);
+}
+
+#[test]
+fn prune_keeps_threads_until_page_delete() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    h.publish("r", PageType::Report, fixture("report"));
+    let first = h.message("p", 1, true);
+    h.reply("p", first);
+    let back = h.threaded("p", json!(first.to_string()), true).unwrap();
+    h.reply("p", back);
+    // No reply points at this one: only the prune rule keeps it.
+    let unanswered_back = h.threaded("p", json!(first.to_string()), true).unwrap();
+    let unthreaded = h.message("p", 1, true);
+    let comment = h
+        .submit(
+            "r",
+            1,
+            AnswerKind::Comment,
+            json!({"text": "Why?"}),
+            Some(anchor()),
+        )
+        .unwrap();
+    h.reply("r", comment);
+    // A reply-back in the comment's thread, on the report.
+    let comment_back = h.threaded("r", json!(comment.to_string()), true).unwrap();
+
+    // Eight days on: the messages Taken, the comment set aside.
+    let base = NOW + 10 * KEEP_FINISHED_MS;
+    let old = base - KEEP_FINISHED_MS - 24 * 60 * 60 * 1_000;
+    let claims: Vec<_> = h
+        .claim_tokens(SESSION_A, NOW)
+        .into_iter()
+        .filter(|(id, _)| *id != comment)
+        .collect();
+    h.store.ack(&claims).unwrap();
+    h.store.set_aside(&[comment], "old", old).unwrap();
+    h.raw()
+        .execute(
+            "UPDATE answers SET taken_ms = ?1 WHERE status = 'taken'",
+            [old],
+        )
+        .unwrap();
+
+    assert_eq!(h.store.prune(base).unwrap(), 1);
+    assert!(h.answer_row_missing(unthreaded));
+    assert_eq!(h.status(first), AnswerStatus::Taken);
+    assert_eq!(h.status(back), AnswerStatus::Taken);
+    assert_eq!(h.status(unanswered_back), AnswerStatus::Taken);
+    assert_eq!(h.status(comment), AnswerStatus::SetAside);
+    assert_eq!(h.status(comment_back), AnswerStatus::Taken);
+    assert_eq!(h.reply_count(), 3);
+    let violations: i64 = h
+        .raw()
+        .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(violations, 0);
+    assert_eq!(h.store.prune(base + 365 * KEEP_FINISHED_MS).unwrap(), 0);
+
+    // They go with their pages.
+    for page in ["p", "r"] {
+        h.store.delete_page(&pid(page), session_delete()).unwrap();
+    }
+    assert_eq!(h.reply_count(), 0);
+    assert_eq!(h.answer_count(), 0);
 }

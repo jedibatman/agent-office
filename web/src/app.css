@@ -859,6 +859,96 @@ fieldset:disabled .choice {
   margin: var(--ao-spacing-xs) 0;
 }
 
+/* Threads (DESIGN.md Threads): a message or comment the agent replied to,
+   its replies and your reply-backs indented under it on a left rule. */
+
+.answer-thread {
+  padding: var(--ao-spacing-sm) 0;
+  border-bottom: 1px solid var(--ao-line);
+}
+
+.thread {
+  border-radius: var(--ao-rounded-sm);
+}
+
+.thread .answer-row {
+  border-bottom: 0;
+}
+
+.thread .thread-first {
+  padding-top: 0;
+}
+
+.thread-entries {
+  list-style: none;
+  margin: 0 0 0 var(--ao-spacing-sm);
+  padding: 0 0 0 var(--ao-spacing-md);
+  border-left: 2px solid var(--ao-control);
+}
+
+.tag.thread-agent {
+  border-color: var(--ao-primary);
+  color: var(--ao-primary);
+}
+
+.thread-reply-text {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.thread-actions {
+  margin: var(--ao-spacing-xs) 0 0 calc(var(--ao-spacing-sm) + var(--ao-spacing-md) + 2px);
+}
+
+/* The Replying To chip above the message box. */
+
+.reply-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+  margin: 0 0 var(--ao-spacing-xs);
+  padding: 2px var(--ao-spacing-xs) 2px var(--ao-spacing-md);
+  border: 1px solid var(--ao-line);
+  border-left: 3px solid var(--ao-primary);
+  border-radius: var(--ao-rounded-md);
+  background: var(--ao-surface);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.reply-chip-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reply-chip-label {
+  color: var(--ao-muted);
+  font-weight: 600;
+}
+
+.reply-chip-quote {
+  color: var(--ao-ink);
+}
+
+button.reply-chip-clear {
+  min-height: 24px;
+  padding: 0 var(--ao-spacing-xs);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ao-primary);
+}
+
+button.reply-chip-clear:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* Confirm steps: modal dialogs over a scrim (DESIGN.md, Dialogs) */
 
 .confirm-dialog {
@@ -2115,6 +2205,56 @@ fieldset:disabled .choice {
 
 .toast-actions a {
   font-weight: 600;
+}
+
+/* The reply pill (DESIGN.md Threads): at the bottom edge, centred in the
+   space left of the toasts' column, so it never covers their corner. */
+
+.reply-pill-region {
+  position: fixed;
+  right: calc(min(22rem, 100vw - 2rem) + 2 * var(--ao-spacing-lg));
+  bottom: var(--ao-spacing-lg);
+  left: var(--ao-spacing-lg);
+  z-index: 9;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* A page view always keeps room below its last control, so the pill never covers Send
+   and nothing shifts when the pill comes or goes. */
+body:has(.reply-pill-region) .main {
+  padding-bottom: calc(var(--ao-spacing-2xl) + 3.5rem);
+}
+
+/* Too narrow for both side by side: the pill spans the bottom edge, and while
+   it shows the toasts rise above it, so neither covers the other. */
+@media (max-width: 40rem) {
+  .reply-pill-region {
+    right: var(--ao-spacing-lg);
+  }
+
+  body:has(.reply-pill) .toasts {
+    bottom: calc(2 * var(--ao-spacing-lg) + 2.5rem);
+  }
+}
+
+.reply-pill {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-md);
+  padding: var(--ao-spacing-xs) var(--ao-spacing-xs) var(--ao-spacing-xs) var(--ao-spacing-lg);
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-full);
+  background: var(--ao-surface);
+  box-shadow: var(--ao-elevation-3);
+  font-size: 13px;
+  line-height: 18px;
+  pointer-events: auto;
+}
+
+.reply-pill button {
+  border-radius: var(--ao-rounded-full);
 }
 
 /* Block pages (DESIGN.md Block Controls and Callouts): every look from the

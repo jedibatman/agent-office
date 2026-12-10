@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ulid } from 'ulid'
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { PageWithAnswers } from '../types'
 import { forget, send, useOutbox } from './outbox'
 import { outboxWord } from './status'
@@ -8,7 +8,10 @@ import { outboxWord } from './status'
 // A box for telling the agent something, on every page, closed ones too. It
 // sends a Message for the version on screen through the outbox, which keeps
 // trying while the service is away. Messages are never version-gated: M1
-// accepts one for any version that still exists.
+// accepts one for any version that still exists. Reply on a thread sets the
+// Replying To chip: the next message names that thread (`data.thread`) and
+// the chip clears once it is handed to the outbox. The chip describes the
+// text box, so a screen reader hears it on focus.
 const props = defineProps<{ page: PageWithAnswers }>()
 
 /** M1's limit, counted as the service counts it: Unicode scalar values. */
@@ -16,6 +19,9 @@ const LIMIT = 4_000
 
 const text = ref('')
 const box = ref<HTMLTextAreaElement>()
+const section = ref<HTMLElement>()
+/** The thread the next message replies in, with the quote the chip shows. */
+const chip = ref<{ thread: string; quote: string }>()
 const trimmed = computed(() => text.value.trim())
 const count = computed(() => Array.from(trimmed.value).length)
 const over = computed(() => count.value > LIMIT)
@@ -34,27 +40,60 @@ function messageText(data: unknown): string {
 function focus(): void {
   box.value?.focus({ preventScroll: true })
 }
-defineExpose({ focus })
+
+/**
+ * Reply was pressed on a thread: set the chip, bring the box into view and
+ * focus it. Only that click or key press calls this.
+ */
+function replyTo(target: { thread: string; quote: string }): void {
+  chip.value = { ...target }
+  void nextTick(() => {
+    section.value?.scrollIntoView({ block: 'center' })
+    focus()
+  })
+}
+
+/** Clear was pressed: the next message names no thread, and focus goes back to the box. */
+function clearChip(): void {
+  chip.value = undefined
+  focus()
+}
+defineExpose({ focus, replyTo })
 
 function sendMessage(): void {
   if (!canSend.value) return
   const clientId = ulid()
+  const thread = chip.value?.thread
+  const data = thread === undefined ? { text: trimmed.value } : { text: trimmed.value, thread }
   void send({
     clientId,
     pageId: props.page.id,
-    body: { kind: 'message', version: props.page.version, client_id: clientId, data: { text: trimmed.value } },
+    body: { kind: 'message', version: props.page.version, client_id: clientId, data },
   })
   text.value = ''
+  chip.value = undefined
 }
 </script>
 
 <template>
-  <section class="message-box" aria-label="Message the Agent">
+  <section ref="section" class="message-box" aria-label="Message the Agent">
     <h2>Message the Agent</h2>
-    <textarea ref="box" v-model="text" aria-label="Message" rows="3" placeholder="Anything else the agent should know?"></textarea>
+    <div v-if="chip" class="reply-chip">
+      <!-- One line, so the description reads "Replying To <quote>" with the space kept. -->
+      <p id="reply-chip-text" class="reply-chip-text"><span class="reply-chip-label">Replying To</span> <span class="reply-chip-quote">{{ chip.quote }}</span></p>
+      <button type="button" class="reply-chip-clear" @click="clearChip">Clear</button>
+    </div>
+    <textarea
+      ref="box"
+      v-model="text"
+      aria-label="Message"
+      :aria-describedby="chip ? 'reply-chip-text' : undefined"
+      rows="3"
+      placeholder="Anything else the agent should know?"
+    ></textarea>
     <div class="message-tools">
       <span class="counter" :class="{ over }">{{ count.toLocaleString() }} / {{ LIMIT.toLocaleString() }}</span>
-      <button type="button" :disabled="!canSend" @click="sendMessage">Send Message</button>
+      <button type="button" :disabled="!canSend" @click="sendMessage">{{ chip ? 'Send Reply' : 'Send Message' }}</button>
     </div>
     <p v-if="over" class="problem" role="alert">Messages are limited to {{ LIMIT.toLocaleString() }} characters.</p>
     <ul v-if="pending.length > 0" class="message-outbox">

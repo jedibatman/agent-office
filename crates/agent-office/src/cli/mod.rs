@@ -1,6 +1,6 @@
-//! The agent commands: `publish`, `state`, `delete`, `answer`, `take`,
-//! `wait`, `answers`, `open` and `hook`; the `service` commands live in
-//! [`service`].
+//! The agent commands: `publish`, `state`, `delete`, `answer`, `reply`,
+//! `thread`, `take`, `wait`, `answers`, `open` and `hook`; the `service`
+//! commands live in [`service`].
 //!
 //! Every command writes JSON lines with snake_case fields on stdout and
 //! exits 0 on success, 1 on a service error (5xx), 2 on a usage error,
@@ -13,9 +13,11 @@ pub mod client;
 pub mod delete;
 pub mod open;
 pub mod publish;
+pub mod reply;
 pub mod service;
 pub mod state;
 pub mod take;
+pub mod thread;
 pub mod wait;
 
 use std::io::{Read, Write};
@@ -42,6 +44,11 @@ pub enum AgentCommand {
     Delete(delete::DeleteArgs),
     /// Submit an answer, message or comment to a page (never person-made).
     Answer(answer::AnswerArgs),
+    /// Reply to a person's message or report comment, in its thread.
+    Reply(reply::ReplyArgs),
+    /// Print a thread: its first message or comment, then the replies and
+    /// reply-backs.
+    Thread(thread::ThreadArgs),
     /// Take the session's held answers: print them, then mark them taken.
     Take(take::TakeArgs),
     /// Wait until the session has held answers, without taking them.
@@ -172,6 +179,8 @@ async fn dispatch(command: AgentCommand) -> Result<(), CliError> {
         AgentCommand::State(args) => state::run(args, &client).await,
         AgentCommand::Delete(args) => delete::run(args, &client).await,
         AgentCommand::Answer(args) => answer::run(args, &client).await,
+        AgentCommand::Reply(args) => reply::run(args, &client).await,
+        AgentCommand::Thread(args) => thread::run(args, &client).await,
         AgentCommand::Take(args) => take::run(args, &client).await,
         AgentCommand::Wait(args) => wait::run(args, &client).await,
         AgentCommand::Answers(args) => answer::run_answers(args, &client).await,
