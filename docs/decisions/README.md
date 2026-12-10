@@ -244,4 +244,4 @@ The Claude Code binding moved behind an explicit seam in code, with neutral name
 | D7 | Shared process helpers move out of the binding, unmerged |
 | D8 | What stays in the runner |
 | D9 | `launchd.rs` stays the platform binding and keeps its install order |
-| D10 | Help and doc text stay word for word |
+| D10 | Help text stays word for word; comments say it in neutral terms |
