@@ -114,6 +114,7 @@ pub fn unattended() -> bool;
 pub const UNATTENDED_DETAIL: &str;      // the wait refusal text, unchanged
 pub const SESSION_HELP: &str;           // `--session` help, unchanged
 pub const WAIT_TIMEOUT_HELP: &str;      // `wait --timeout` help, unchanged
+pub const HOOK_ABOUT: &str;             // `hook` command about text, unchanged (added in group 2)
 pub fn run_integration_hook(args: HookArgs) -> ExitCode;
 pub fn write_integration(home: &Path) -> Result<(), String>;        // Err holds today's warning
 pub fn refresh_integration(path_var: Option<&OsStr>) -> Vec<String>; // today's warnings
