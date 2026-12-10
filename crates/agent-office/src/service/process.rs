@@ -1,7 +1,11 @@
 //! Process helpers shared by the service and the agent host binding: two
 //! pid checks with different meanings, a process's start time and its
-//! command line from `ps`, and the parse of `ps`'s start-time format.
+//! command line from `ps`, the parse of `ps`'s start-time format, and
+//! whether a file can be run.
 
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// Where `ps` lives on macOS; the service's own `PATH` may be minimal.
@@ -123,4 +127,9 @@ fn number(
         return None;
     }
     text.parse().ok().filter(|n| value.contains(n))
+}
+
+/// Whether `path` is a file with an execute bit set.
+pub fn is_executable(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }

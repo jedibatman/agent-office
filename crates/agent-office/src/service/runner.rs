@@ -20,8 +20,6 @@
 //! note, answers, page titles, folders or `PATH`.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -37,11 +35,12 @@ use tokio::process::Command;
 use tokio::sync::{Mutex, broadcast};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use super::process::{can_signal, process_command_line, process_start_local_s};
+use super::process::{can_signal, is_executable, process_command_line, process_start_local_s};
 use super::store_thread::{StoreHandle, now_ms};
 use crate::cli::hook::delivery_text;
 use crate::host::Liveness;
 use crate::host::claude_code::liveness::{session_liveness, transcript_age_ms};
+use crate::host::claude_code::resume::{find_claude, is_resume_command, resume_command};
 use crate::paths;
 
 /// Most answers one run takes.
@@ -68,22 +67,6 @@ pub const TIMING_RECHECK: Duration = Duration::from_millis(5_000);
 pub const BLOCKED_RECHECK: Duration = Duration::from_millis(30_000);
 /// A held-back line is logged at most this often per session and reason.
 const HOLD_LOG_EVERY: Duration = Duration::from_secs(60);
-
-/// The program's arguments after `--resume <session>`.
-const RUN_FLAGS: [&str; 5] = [
-    "--print",
-    "--permission-mode",
-    "dontAsk",
-    "--allowedTools",
-    "Bash(agent-office:*)",
-];
-/// Folders searched for `claude` after the session's `PATH`; the first is
-/// under the user's home.
-const FALLBACK_HOME_DIR: &str = ".local/bin";
-const FALLBACK_DIRS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
-/// launchd's default `PATH`, after the fallback folders when the session
-/// reported none.
-const LAUNCHD_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 
 /// The first lines of every run's input.
 pub const NOTE: &str = "agent-office reopened this conversation because answers arrived on \
@@ -1000,30 +983,15 @@ impl Shared {
         }
     }
 
-    /// The run's command: argv only, no shell; in the session's folder, in
-    /// its own process group; the service's environment with the session's
-    /// `PATH` and, for a config dir other than `~/.claude`,
-    /// `CLAUDE_CONFIG_DIR`; output discarded.
+    /// The run's command: the resume command, in the session's folder, in
+    /// its own process group, with output discarded.
     fn command(&self, candidate: &RunCandidate, claude: &Path) -> Command {
-        let mut cmd = Command::new(claude);
-        cmd.arg("--resume")
-            .arg(candidate.session.as_str())
-            .args(RUN_FLAGS)
-            .current_dir(&candidate.folder)
+        let mut cmd = resume_command(claude, candidate, self.user_home.as_deref());
+        cmd.current_dir(&candidate.folder)
             .process_group(0)
-            .env(
-                "PATH",
-                run_path(candidate.path_env.as_deref(), self.user_home.as_deref()),
-            )
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let default = self.user_home.as_ref().map(|h| h.join(".claude"));
-        if default.as_deref() == Some(candidate.config_dir.as_path()) {
-            cmd.env_remove("CLAUDE_CONFIG_DIR");
-        } else {
-            cmd.env("CLAUDE_CONFIG_DIR", &candidate.config_dir);
-        }
         cmd
     }
 }
@@ -1125,47 +1093,6 @@ fn outside_guards(
         return Err(HoldBack::Quiet);
     }
     Ok(claude)
-}
-
-/// The folders searched after the session's `PATH`.
-fn fallback_dirs(home: Option<&Path>) -> Vec<PathBuf> {
-    home.map(|h| h.join(FALLBACK_HOME_DIR))
-        .into_iter()
-        .chain(FALLBACK_DIRS.iter().map(PathBuf::from))
-        .collect()
-}
-
-/// The first `claude` that is an executable file in `path_env`'s folders
-/// (absolute ones only), else in the fallback folders.
-fn find_claude(path_env: Option<&str>, home: Option<&Path>) -> Option<PathBuf> {
-    path_env
-        .into_iter()
-        .flat_map(|p| p.split(':'))
-        .map(PathBuf::from)
-        .chain(fallback_dirs(home))
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("claude"))
-        .find(|program| is_executable(program))
-}
-
-/// The run's `PATH`: the session's, else the fallback folders and then
-/// launchd's default.
-fn run_path(path_env: Option<&str>, home: Option<&Path>) -> String {
-    match path_env {
-        Some(path) => path.to_owned(),
-        None => {
-            let mut parts: Vec<String> = fallback_dirs(home)
-                .iter()
-                .map(|d| d.to_string_lossy().into_owned())
-                .collect();
-            parts.push(LAUNCHD_PATH.to_owned());
-            parts.join(":")
-        }
-    }
-}
-
-fn is_executable(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
 
 /// Whether any process is still in the group `pid` led.
@@ -1314,8 +1241,7 @@ fn utc_offset_s(at_ms: i64) -> Option<i64> {
 
 /// Whether `ps` shows the pid running `--resume` for `session`.
 fn command_is_run(pid: u32, session: &SessionId) -> bool {
-    process_command_line(pid)
-        .is_some_and(|command| command.contains("--resume") && command.contains(session.as_str()))
+    process_command_line(pid).is_some_and(|command| is_resume_command(&command, session))
 }
 
 #[cfg(test)]
