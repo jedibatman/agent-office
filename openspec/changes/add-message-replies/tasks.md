@@ -85,16 +85,16 @@ Review tier: T2 (a user-facing surface and the outbox payload; agent text drawn 
 
 Review tier: T2 (the rule that nothing an agent does moves the screen, focus handling, and accessibility).
 
-- [ ] 6.1 Write the failing tests.
+- [x] 6.1 Write the failing tests.
   - `web/src/answer/replyNotes.test.ts`: `new_replies_out_of_view_raise_the_pill` (as its scenario) and `show_goes_oldest_first_and_clears` (`nextThread` gives the thread with the oldest unseen reply, D18; `markSeen` drops it; a reply known at the first read never waits; a candidate in view becomes seen, not waiting).
   - `web/e2e/replies.spec.ts`: `reply_out_of_view_shows_pill_without_moving_screen`, `reply_in_view_shows_no_pill`, `show_scrolls_to_thread_and_focuses_it`, `pill_goes_when_thread_scrolled_into_view`.
   - `web/e2e/a11y.spec.ts`: `a11y_threads_light_and_dark` and `thread_controls_work_from_keyboard`.
 
   Run `pnpm --dir web test` and the e2e steps and expect FAIL.
-- [ ] 6.2 New `web/src/answer/replyNotes.ts` (`readReplies`, `settle`, `markSeen`, `nextThread`, D12). Test: `new_replies_out_of_view_raise_the_pill` and `show_goes_oldest_first_and_clears` pass.
-- [ ] 6.3 New `web/src/answer/ReplyPill.vue` (its own polite live region, always present, Show button); `web/src/views/PageView.vue` (one `IntersectionObserver` over `data-reply-id` rows with D12's in-view rule, the notes reset on a new page id or `created_ms`, Show scrolls and focuses the thread); `web/src/app.css`. Test: the four pill e2e tests and both a11y tests in 6.1 pass, and `live_changes_never_move_focus_or_route` (`web/e2e/agent.spec.ts`), `no_event_opens_a_dialog` (`web/e2e/dialog.spec.ts`), `toast_appears_when_page_starts_waiting_without_moving_focus`, `no_toast_for_open_page_or_pages_waiting_at_load` (`web/e2e/toast.spec.ts`) and `a11y_no_serious_violations_light_and_dark` pass unchanged.
-- [ ] 6.4 `docs/guide.md`, Answering a Page: the pill and Show, and that the page never scrolls by itself. Test: `sh scripts/docs/check-links.sh` prints no broken link.
-- [ ] 6.5 Run the e2e steps; commit "Note replies that land out of view".
+- [x] 6.2 New `web/src/answer/replyNotes.ts` (`readReplies`, `settle`, `markSeen`, `nextThread`, D12). Test: `new_replies_out_of_view_raise_the_pill` and `show_goes_oldest_first_and_clears` pass.
+- [x] 6.3 New `web/src/answer/ReplyPill.vue` (its own polite live region, always present, Show button); `web/src/views/PageView.vue` (one `IntersectionObserver` over `data-reply-id` rows with D12's in-view rule, the notes reset on a new page id or `created_ms`, Show scrolls and focuses the thread); `web/src/app.css`. Test: the four pill e2e tests and both a11y tests in 6.1 pass, and `live_changes_never_move_focus_or_route` (`web/e2e/agent.spec.ts`), `no_event_opens_a_dialog` (`web/e2e/dialog.spec.ts`), `toast_appears_when_page_starts_waiting_without_moving_focus`, `no_toast_for_open_page_or_pages_waiting_at_load` (`web/e2e/toast.spec.ts`) and `a11y_no_serious_violations_light_and_dark` pass unchanged.
+- [x] 6.4 `docs/guide.md`, Answering a Page: the pill and Show, and that the page never scrolls by itself. Test: `sh scripts/docs/check-links.sh` prints no broken link.
+- [x] 6.5 Run the e2e steps; commit "Note replies that land out of view".
 
 ## 7. Skill
 

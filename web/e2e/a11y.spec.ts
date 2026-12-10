@@ -14,6 +14,7 @@ import {
   pin,
   publish,
   publishFixture,
+  reply,
   socket,
   startService,
   stopService,
@@ -446,10 +447,10 @@ function focusMark(page: Page): Promise<string> {
   })
 }
 
-/** Presses Tab until `target` has focus, checking every control on the way shows a focus mark. */
-async function tabTo(page: Page, target: Locator, max = 30): Promise<void> {
+/** Presses Tab (or `key`) until `target` has focus, checking every control on the way shows a focus mark. */
+async function tabTo(page: Page, target: Locator, max = 30, key: 'Tab' | 'Shift+Tab' = 'Tab'): Promise<void> {
   for (let i = 0; i < max; i++) {
-    await page.keyboard.press('Tab')
+    await page.keyboard.press(key)
     expect(await focusMark(page)).toBe('ok')
     if (await target.evaluate((el) => el === document.activeElement)) return
   }
@@ -670,4 +671,93 @@ test('block_inputs_are_labelled_and_described', async ({ browser }) => {
     await check(page, at('a blocks page with problems'))
     await context.close()
   }
+})
+
+/** Posts a message from the paired `page` to `pageId`, as its browser would; returns its id. */
+async function postMessage(page: Page, pageId: string, text: string): Promise<string> {
+  const out = await page.evaluate(
+    async ([id, t]) => {
+      const res = await fetch(`/api/pages/${encodeURIComponent(id)}/answers`, {
+        method: 'POST',
+        headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ version: 1, kind: 'message', client_id: crypto.randomUUID(), data: { text: t } }),
+      })
+      return { status: res.status, body: (await res.json()) as { id: string } }
+    },
+    [pageId, text] as const,
+  )
+  expect(out.status).toBe(200)
+  return out.body.id
+}
+
+/**
+ * A page whose Answers and Messages hold `Top question`, 15 fillers and
+ * `Bottom note`, with the agent's reply to the bottom one: a thread near the
+ * message box and a message far above it. Returns the top message's id.
+ */
+async function threadPage(page: Page, id: string): Promise<string> {
+  await publish(svc, id, 'checks', 'Thread Page')
+  await pair(page, svc, `/pages/${id}`)
+  const top = await postMessage(page, id, 'Top question')
+  for (let i = 1; i < 15; i++) await postMessage(page, id, `Filler message ${i}`)
+  const bottom = await postMessage(page, id, 'Bottom note')
+  await reply(svc, id, bottom, 'Answer with `code`.')
+  await expect(page.getByRole('group', { name: 'Thread: Bottom note' }).locator('[data-reply-id]')).toHaveCount(1)
+  return top
+}
+
+const replyPill = (page: Page) => page.locator('.reply-pill')
+
+test('a11y_threads_light_and_dark', async ({ browser }) => {
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme, viewport: { width: 1000, height: 500 } })
+    const page = await context.newPage()
+    const top = await threadPage(page, `threads-${scheme}`)
+    // The chip set from the thread's Reply, then a reply out of view raises the pill.
+    await page.getByRole('group', { name: 'Thread: Bottom note' }).getByRole('button', { name: 'Reply' }).click()
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeFocused()
+    await expect(page.locator('.reply-chip')).toContainText('Replying To')
+    await expect(page.getByText('Top question')).not.toBeInViewport()
+    await reply(svc, `threads-${scheme}`, top, 'Answer up top.')
+    await expect(replyPill(page)).toContainText('The agent replied')
+    await check(page, `a page with a thread, the chip and the pill (${scheme})`)
+    await context.close()
+  }
+})
+
+test('thread_controls_work_from_keyboard', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 500 })
+  const top = await threadPage(page, 'keys')
+  const box = page.getByRole('textbox', { name: 'Message', exact: true })
+  const bottomThread = page.getByRole('group', { name: 'Thread: Bottom note' })
+
+  // Reply: focus goes to the message box, which the chip describes.
+  await tabTo(page, bottomThread.getByRole('button', { name: 'Reply' }), 60)
+  await page.keyboard.press('Enter')
+  await expect(box).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  await expect(box).toHaveAccessibleDescription('Replying To Bottom note')
+
+  // Clear, just before the box: focus comes back to the box, and the chip is gone.
+  const clear = page.locator('.reply-chip').getByRole('button', { name: 'Clear' })
+  await tabTo(page, clear, 5, 'Shift+Tab')
+  await page.keyboard.press('Enter')
+  await expect(box).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  await expect(page.locator('.reply-chip')).toHaveCount(0)
+  await expect(box).not.toHaveAttribute('aria-describedby')
+
+  // A reply far above raises the pill; Show is the next stop after the message box.
+  await expect(page.getByText('Top question')).not.toBeInViewport()
+  await reply(svc, 'keys', top, 'Answer up top.')
+  await expect(replyPill(page)).toContainText('The agent replied')
+  await expect(box).toBeFocused()
+  await tabTo(page, replyPill(page).getByRole('button', { name: 'Show' }), 10)
+  await page.keyboard.press('Enter')
+  const topThread = page.getByRole('group', { name: 'Thread: Top question' })
+  await expect(topThread).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  await expect(topThread).toBeInViewport()
+  await expect(replyPill(page)).toHaveCount(0)
 })

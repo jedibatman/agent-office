@@ -215,3 +215,151 @@ test('cleared_chip_sends_an_unthreaded_message', async ({ page }) => {
   await expect(t).not.toContainText('Something else')
   await expect(answers(page).getByRole('listitem').filter({ hasText: 'Something else' })).toHaveCount(1)
 })
+
+// The reply pill: a reply that lands out of view raises it; nothing the agent does moves the screen.
+
+const pill = (page: Page) => page.locator('.reply-pill')
+const pillText = (page: Page) => pill(page).locator('.reply-pill-text')
+const showButton = (page: Page) => pill(page).getByRole('button', { name: 'Show', exact: true })
+
+/**
+ * A page whose Answers and Messages hold `Top question` far above the
+ * message box: then 15 more messages, the last `Bottom note`. Returns the
+ * ids of the first and the last.
+ */
+async function longThreadPage(page: Page, id: string): Promise<{ top: string; bottom: string }> {
+  await page.setViewportSize({ width: 1000, height: 500 })
+  await publish(svc, id, 'checks', 'Pill Page')
+  await pair(page, svc, `/pages/${id}`)
+  const top = await post(page, id, { kind: 'message', data: { text: 'Top question' } })
+  for (let i = 1; i < 15; i++) await post(page, id, { kind: 'message', data: { text: `Filler message ${i}` } })
+  const bottom = await post(page, id, { kind: 'message', data: { text: 'Bottom note' } })
+  await expect(answers(page).getByRole('listitem').filter({ hasText: 'Bottom note' })).toHaveCount(1)
+  return { top, bottom }
+}
+
+/** Puts the caret in the message box at the bottom of the page, after typing `Hello world` and moving back 5. */
+async function typeAtBottom(page: Page): Promise<void> {
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  await messageBox(page).click()
+  await page.keyboard.type('Hello world')
+  for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowLeft')
+}
+
+/** Where the screen is: the focused element, the caret, and the message box's place in the window. */
+function snap(page: Page) {
+  return page.evaluate(() => {
+    const w = window as unknown as { __aoFocused?: Element | null }
+    w.__aoFocused ??= document.activeElement
+    const el = document.activeElement as HTMLTextAreaElement | null
+    const box = document.querySelector('textarea[aria-label="Message"]')
+    return {
+      same: document.activeElement === w.__aoFocused,
+      start: el?.selectionStart,
+      end: el?.selectionEnd,
+      boxTop: Math.round(box?.getBoundingClientRect().top ?? -1),
+      url: location.href,
+    }
+  })
+}
+
+/** Records, from now on, whether the pill ever showed. */
+async function watchPill(page: Page): Promise<() => Promise<boolean>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __aoPill: boolean }
+    w.__aoPill = false
+    new MutationObserver(() => {
+      if (document.querySelector('.reply-pill')) w.__aoPill = true
+    }).observe(document.body, { childList: true, subtree: true, characterData: true })
+  })
+  return () => page.evaluate(() => (window as unknown as { __aoPill: boolean }).__aoPill)
+}
+
+test('reply_out_of_view_shows_pill_without_moving_screen', async ({ page }) => {
+  const { top } = await longThreadPage(page, 'pill')
+  await typeAtBottom(page)
+  const before = await snap(page)
+  expect(before).toMatchObject({ same: true, start: 6, end: 6, url: `${svc.origin}/pages/pill` })
+  await expect(answers(page).getByText('Top question')).not.toBeInViewport()
+  await mark(page)
+
+  await reply(svc, 'pill', top, 'An answer up top')
+  await expect(pill(page)).toContainText('The agent replied')
+  await expect(agentReplies(page)).toHaveCount(1)
+  await expect(agentReplies(page)).not.toBeInViewport()
+  // Nothing moved: focus, caret, the box's place in the window, the route; no reload.
+  expect(await snap(page)).toEqual(before)
+  await expect(messageBox(page)).toHaveValue('Hello world')
+  expect(await stillMarked(page)).toBe(true)
+  // The pill is a polite status of its own, not a toast.
+  await expect(page.getByRole('status').filter({ hasText: 'The agent replied' })).toHaveCount(1)
+  await expect(page.locator('.toast')).toHaveCount(0)
+  await page.keyboard.type('big ')
+  await expect(messageBox(page)).toHaveValue('Hello big world')
+})
+
+test('reply_in_view_shows_no_pill', async ({ page }) => {
+  const { bottom } = await longThreadPage(page, 'seen')
+  await typeAtBottom(page)
+  await expect(answers(page).getByText('Bottom note')).toBeInViewport()
+  const shown = await watchPill(page)
+  const before = await snap(page)
+
+  await reply(svc, 'seen', bottom, 'An answer in view')
+  await expect(agentReplies(page)).toBeInViewport()
+  // Long enough for the observer to report, and for a pill to have shown.
+  await page.waitForTimeout(500)
+  expect(await shown()).toBe(false)
+  await expect(pill(page)).toHaveCount(0)
+  expect((await snap(page)).same).toBe(true)
+  expect(before.same).toBe(true)
+})
+
+test('show_scrolls_to_thread_and_focuses_it', async ({ page }) => {
+  const { top } = await longThreadPage(page, 'show')
+  const second = await post(page, 'show', { kind: 'message', data: { text: 'Second question' } })
+  await typeAtBottom(page)
+  // A reply in the thread at the top, then, scrolled to the middle, one in the thread at the
+  // bottom: Show goes to the thread with the oldest waiting reply first.
+  await reply(svc, 'show', top, 'First answer')
+  await expect(pillText(page)).toHaveText('The agent replied')
+  const middle = answers(page).getByRole('listitem').filter({ hasText: 'Filler message 7' })
+  await middle.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await expect(answers(page).getByText('Top question')).not.toBeInViewport()
+  await expect(answers(page).getByText('Second question')).not.toBeInViewport()
+  await reply(svc, 'show', second, 'Second answer')
+  await expect(pillText(page)).toHaveText('The agent replied in 2 threads')
+
+  await showButton(page).click()
+  const first = thread(page, 'Top question')
+  await expect(first).toBeFocused()
+  await expect(first.locator('[data-reply-id]')).toBeInViewport()
+  await expect(pillText(page)).toHaveText('The agent replied')
+
+  await showButton(page).click()
+  const next = thread(page, 'Second question')
+  await expect(next).toBeFocused()
+  await expect(next.locator('[data-reply-id]')).toBeInViewport()
+  await expect(pill(page)).toHaveCount(0)
+})
+
+test('pill_goes_when_thread_scrolled_into_view', async ({ page }) => {
+  const { top } = await longThreadPage(page, 'scroll')
+  await typeAtBottom(page)
+  await reply(svc, 'scroll', top, 'An answer up top')
+  await expect(pill(page)).toContainText('The agent replied')
+  const before = await snap(page)
+
+  // Scroll up with the wheel, as a person would, until the reply is in view.
+  const row = agentReplies(page)
+  await page.mouse.move(400, 300)
+  for (let i = 0; i < 40 && !(await row.evaluate((el) => el.getBoundingClientRect().top >= 0)); i++) {
+    await page.mouse.wheel(0, -200)
+  }
+  await expect(row).toBeInViewport({ ratio: 0.5 })
+  await expect(pill(page)).toHaveCount(0)
+  // Focus and caret stayed in the message box.
+  const after = await snap(page)
+  expect({ ...after, boxTop: 0 }).toEqual({ ...before, boxTop: 0 })
+  await expect(messageBox(page)).toBeFocused()
+})

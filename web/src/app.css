@@ -2207,6 +2207,45 @@ button.reply-chip-clear:hover:not(:disabled) {
   font-weight: 600;
 }
 
+/* The reply pill (DESIGN.md Threads): at the bottom edge, centred in the
+   space left of the toasts' column, so it never covers their corner. */
+
+.reply-pill-region {
+  position: fixed;
+  right: calc(min(22rem, 100vw - 2rem) + 2 * var(--ao-spacing-lg));
+  bottom: var(--ao-spacing-lg);
+  left: var(--ao-spacing-lg);
+  z-index: 9;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+/* Too narrow for both side by side: the pill spans the bottom edge, under any toast. */
+@media (max-width: 40rem) {
+  .reply-pill-region {
+    right: var(--ao-spacing-lg);
+  }
+}
+
+.reply-pill {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-md);
+  padding: var(--ao-spacing-xs) var(--ao-spacing-xs) var(--ao-spacing-xs) var(--ao-spacing-lg);
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-full);
+  background: var(--ao-surface);
+  box-shadow: var(--ao-elevation-3);
+  font-size: 13px;
+  line-height: 18px;
+  pointer-events: auto;
+}
+
+.reply-pill button {
+  border-radius: var(--ao-rounded-full);
+}
+
 /* Block pages (DESIGN.md Block Controls and Callouts): every look from the
    tokens; the agent's blocks carry no style of their own. */
 

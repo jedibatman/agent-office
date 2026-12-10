@@ -293,6 +293,7 @@ Newest first would change only Group 6: `nextThread` in `replyNotes.ts`, the ord
   - `AnswerList.vue`: props add `replies: ReplyView[]`; emits `reply(target: { thread: string; quote: string })`; each agent reply row carries `data-reply-id="<reply id>"` (the Group 6 observer's hook); agent reply text through `Markdown` (D16).
   - `MessageBox.vue`: `defineExpose({ focus, replyTo })`, `replyTo(target: { thread: string; quote: string }): void`; sends `data: { text, thread }` while the chip is set.
   - `DESIGN.md` Threads; `web/src/app.css` classes.
+  - As built, also: `threadQuote(first: AnswerView): string` in `threads.ts` (the chip quote of a first entry's text, used for the group's name and by Reply), and `web/src/answer/AnswerEntry.vue`, one answer's row contents, shared by plain rows, a thread's first entry and reply-backs.
 
 ### Group 6: UI Pill
 
@@ -301,6 +302,7 @@ Newest first would change only Group 6: `nextThread` in `replyNotes.ts`, the ord
   - `web/src/answer/replyNotes.ts`: `export interface Notes { known: Set<string>; candidates: { thread: string; reply: string }[]; waiting: { thread: string; reply: string }[] }`; `export function readReplies(notes: Notes | undefined, replies: ReplyView[]): Notes`; `export function settle(notes: Notes, inView: (reply: string) => boolean): Notes` (candidates become waiting or seen); `export function markSeen(notes: Notes, thread: string): Notes`; `export function nextThread(notes: Notes): string | undefined`.
   - `web/src/answer/ReplyPill.vue`: props `{ count: number }`, emits `show`.
   - `PageView.vue`: the observer, the notes, the pill.
+  - As built: `settle`'s `inView` returns `boolean | undefined`, `undefined` meaning the observer hasn't reported on that row yet, so the candidate stays a candidate (a reply whose row reports later never waits by mistake, and `waiting` is kept oldest first whatever order reports come in); `waitingThreads(notes): string[]` gives the waiting threads once each, oldest first, for the pill's count. The pill is teleported to `body`, beside the toasts, so it sits outside the page's `main` region.
 
 ### Group 7: Skill
 
