@@ -91,13 +91,13 @@
   - The bullet about where the page-type list lives is updated if a new place lists page types.
   - Test: the anchor grep in 4.3.
 - [x] 4.2 `runtime.md`, `storage.md`, `flows.md`, `security.md`: each opens with a neutral paragraph that names its roles and links to `concepts.md` (D5). Where a section mixes rule and binding, the neutral rule comes first and the binding-only detail moves under a `Today's Binding` subheading. This applies at least to the security sections on the threat model, socket auth and other guards, the runtime sections on processes, the LaunchAgent, files and listeners, and the flows sections on wake, hook delivery and the reopen run. Test: for each of the four pages, the opening-paragraph `awk` from Global Constraints, piped into both neutral-word greps, prints nothing.
-- [ ] 4.3 Group gate:
+- [x] 4.3 Group gate:
   - `sh scripts/docs/check-links.sh` exits 0.
   - Every anchor heading in Global Constraints still exists, checked with `grep -nF` per heading, with the output in the group report.
   - All Mermaid diagrams in `docs/architecture/` render.
 
 ## 5. Pointers and Upkeep (Tier T0)
-
+  - Result (12/10/2026, at `f06e93e`): link check exits 0; all 17 anchor headings found once (group 4 report); all 8 Mermaid diagrams in `docs/architecture/` parse and render with Mermaid 11 in the built-in browser.
 - [ ] 5.1 `AGENTS.md`: the docs map row for `docs/architecture/` names the concepts page and the bindings folder, and Keeping Docs Current gets all three D8 bullets. `openspec/config.yaml` context names `docs/architecture/concepts.md` and the D8 rule in one line. `README.md`'s docs table row for the architecture folder names the concepts page and the bindings. Test: `sh scripts/docs/check-links.sh` exits 0 and `openspec validate add-conceptual-architecture --strict` passes.
 
 ## 6. Archive (on the Branch, After Review)
