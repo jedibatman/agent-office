@@ -39,7 +39,7 @@ test.beforeEach(async () => {
         AGENT_OFFICE_OSASCRIPT: FAKE_OSASCRIPT,
         AO_DIALOG_LOG: join(tmp, 'dialog.log'),
         AO_DIALOG_MODE: join(tmp, 'dialog.mode'),
-        AGENT_OFFICE_CLAUDE: FAKE_CLAUDE,
+        AGENT_OFFICE_RESUME_PROGRAM: FAKE_CLAUDE,
         AO_FAKE_DIR: join(tmp, 'fake'),
         AGENT_OFFICE_RUN_QUIET_MS: '300',
         AGENT_OFFICE_RUN_SETTLE_MS: '100',

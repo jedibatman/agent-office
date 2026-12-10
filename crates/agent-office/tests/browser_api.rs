@@ -1721,7 +1721,7 @@ impl Rig {
             ("AGENT_OFFICE_OSASCRIPT", FAKE_DIALOG),
             ("AO_DIALOG_LOG", &log),
             ("AO_DIALOG_MODE", &mode),
-            ("AGENT_OFFICE_CLAUDE", FAKE_CLAUDE),
+            ("AGENT_OFFICE_RESUME_PROGRAM", FAKE_CLAUDE),
             ("AO_FAKE_DIR", &fake),
             ("AGENT_OFFICE_RUN_QUIET_MS", "300"),
             ("AGENT_OFFICE_RUN_SETTLE_MS", "100"),

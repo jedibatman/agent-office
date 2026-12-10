@@ -1,6 +1,6 @@
 //! The reopen runner against a real service, with the fake `claude` from
 //! `tests/fixtures/fake-claude.sh` in place of the real one (through the
-//! `AGENT_OFFICE_CLAUDE` test hook) and a temporary config dir.
+//! `AGENT_OFFICE_RESUME_PROGRAM` test hook) and a temporary config dir.
 //!
 //! Every test ends the fake's process groups when it finishes, pass or
 //! fail, so none outlives it.
@@ -82,7 +82,7 @@ impl Rig {
         let home_dir = home.to_str().unwrap().to_owned();
         let mut envs: Vec<(&str, &str)> = vec![
             ("AGENT_OFFICE_TEST_HOOKS", "1"),
-            ("AGENT_OFFICE_CLAUDE", FAKE),
+            ("AGENT_OFFICE_RESUME_PROGRAM", FAKE),
             ("AGENT_OFFICE_RUN_QUIET_MS", "300"),
             ("AGENT_OFFICE_RUN_SETTLE_MS", "100"),
             ("AGENT_OFFICE_RUN_GAP_MS", "2000"),

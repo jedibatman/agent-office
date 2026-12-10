@@ -89,8 +89,9 @@ pub struct RunnerConfig {
     pub max_open: usize,
     pub max_answers: usize,
     pub failure_cap: u32,
-    /// The `claude` program to run instead of searching for one.
-    pub claude_override: Option<PathBuf>,
+    /// The program to run instead of asking the host for its resume
+    /// program.
+    pub program_override: Option<PathBuf>,
     /// How long a run waits between opening and spawning.
     pub spawn_delay: Duration,
 }
@@ -103,7 +104,7 @@ impl RunnerConfig {
     }
 
     /// The defaults, with the overrides `get` gives when `test_hooks` is
-    /// on: `AGENT_OFFICE_CLAUDE` (a program path) and the positive
+    /// on: `AGENT_OFFICE_RESUME_PROGRAM` (a program path) and the positive
     /// millisecond counts `AGENT_OFFICE_RUN_QUIET_MS`, `_SETTLE_MS`,
     /// `_GAP_MS`, `_CAP_MS`, `_GRACE_MS`, `_RENEW_MS` and
     /// `_SPAWN_DELAY_MS`. With test hooks off, nothing is read.
@@ -120,8 +121,8 @@ impl RunnerConfig {
         let signed = |var: &str, default: i64| -> i64 {
             i64::try_from(ms(var, default.unsigned_abs())).unwrap_or(default)
         };
-        let claude_override = if test_hooks {
-            get("AGENT_OFFICE_CLAUDE")
+        let program_override = if test_hooks {
+            get("AGENT_OFFICE_RESUME_PROGRAM")
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from)
         } else {
@@ -137,7 +138,7 @@ impl RunnerConfig {
             max_open: MAX_OPEN_RUNS,
             max_answers: MAX_RUN_ANSWERS,
             failure_cap: FAILURE_CAP,
-            claude_override,
+            program_override,
             spawn_delay: Duration::from_millis(ms("AGENT_OFFICE_RUN_SPAWN_DELAY_MS", 0)),
         }
     }
@@ -165,8 +166,8 @@ pub enum HoldBack {
     NotOpened,
     /// Its folder isn't a directory.
     NoFolder,
-    /// No `claude` program was found.
-    NoClaude,
+    /// No resume program was found.
+    NoProgram,
     /// It has a live process.
     Live,
     /// Only a session file of an unknown shape says it is live (see
@@ -191,7 +192,7 @@ impl HoldBack {
             HoldBack::Slots => "slots",
             HoldBack::NotOpened => "not_opened",
             HoldBack::NoFolder => "no_folder",
-            HoldBack::NoClaude => "no_claude",
+            HoldBack::NoProgram => "no_program",
             HoldBack::Live => "live",
             HoldBack::LiveUnknownFile => "live_unknown_file",
             HoldBack::NoTranscript => "no_transcript",
@@ -208,7 +209,7 @@ impl HoldBack {
             HoldBack::Live
             | HoldBack::LiveUnknownFile
             | HoldBack::NoTranscript
-            | HoldBack::NoClaude
+            | HoldBack::NoProgram
             | HoldBack::NoFolder => BLOCKED_RECHECK,
             HoldBack::Settle
             | HoldBack::Gap
@@ -658,7 +659,7 @@ impl Shared {
         }
         let program = {
             let candidate = candidate.clone();
-            let claude_override = config.claude_override.clone();
+            let program_override = config.program_override.clone();
             let home = self.user_home.clone();
             let quiet_ms = config.quiet_ms;
             let host = Arc::clone(&self.host);
@@ -667,7 +668,7 @@ impl Shared {
                 outside_guards(
                     host.as_ref(),
                     &candidate,
-                    claude_override,
+                    program_override,
                     home.as_deref(),
                     quiet_ms,
                 )
@@ -1083,18 +1084,18 @@ fn log_hold(
 fn outside_guards(
     host: &dyn AgentHost,
     candidate: &RunCandidate,
-    claude_override: Option<PathBuf>,
+    program_override: Option<PathBuf>,
     home: Option<&Path>,
     quiet_ms: i64,
 ) -> Result<PathBuf, HoldBack> {
     if !candidate.folder.is_absolute() || !candidate.folder.is_dir() {
         return Err(HoldBack::NoFolder);
     }
-    let program = match claude_override {
+    let program = match program_override {
         Some(program) => is_executable(&program).then_some(program),
         None => host.find_program(candidate.path_env.as_deref(), home),
     }
-    .ok_or(HoldBack::NoClaude)?;
+    .ok_or(HoldBack::NoProgram)?;
     match host.liveness(&candidate.config_dir, &candidate.session) {
         Liveness::Closed => {}
         Liveness::Open => return Err(HoldBack::Live),
@@ -1389,7 +1390,7 @@ mod tests {
         };
         let found = Some(PathBuf::from("/nonexistent/program"));
         for (program, liveness, age, want) in [
-            (None, Liveness::Closed, Some(60_000), HoldBack::NoClaude),
+            (None, Liveness::Closed, Some(60_000), HoldBack::NoProgram),
             (found.clone(), Liveness::Open, Some(60_000), HoldBack::Live),
             (
                 found.clone(),
@@ -1520,20 +1521,20 @@ mod tests {
     fn run_overrides_need_test_hooks() {
         let vars: HashMap<&str, &str> = [
             ("AGENT_OFFICE_RUN_GAP_MS", "1"),
-            ("AGENT_OFFICE_CLAUDE", "/elsewhere/claude"),
+            ("AGENT_OFFICE_RESUME_PROGRAM", "/elsewhere/resume-program"),
         ]
         .into();
         let get = |k: &str| vars.get(k).map(|v| (*v).to_owned());
         let plain = RunnerConfig::from_vars(get, false);
         assert_eq!(plain.gap_ms, 300_000);
-        assert_eq!(plain.claude_override, None);
+        assert_eq!(plain.program_override, None);
         assert_eq!(plain.quiet_ms, 20_000);
         assert_eq!(plain.cap, Duration::from_millis(900_000));
         let hooked = RunnerConfig::from_vars(get, true);
         assert_eq!(hooked.gap_ms, 1);
         assert_eq!(
-            hooked.claude_override,
-            Some(PathBuf::from("/elsewhere/claude"))
+            hooked.program_override,
+            Some(PathBuf::from("/elsewhere/resume-program"))
         );
         // Unset overrides keep their defaults.
         assert_eq!(hooked.quiet_ms, 20_000);
