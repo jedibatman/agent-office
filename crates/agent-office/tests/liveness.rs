@@ -84,6 +84,11 @@ fn missing_sessions_folder_holds_the_run_back() {
         session_liveness(config.path(), &session()),
         Liveness::NoRecords
     );
+    // Nor when the records folder itself doesn't exist.
+    assert_eq!(
+        session_liveness(&config.path().join("missing"), &session()),
+        Liveness::NoRecords
+    );
     // An empty folder names no open session.
     fs::create_dir(config.path().join("sessions")).unwrap();
     assert_eq!(

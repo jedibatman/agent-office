@@ -9,9 +9,9 @@
 //! a file of an unknown shape named by a live pid or by the session all
 //! count as live. A file naming another session is passed over.
 //!
-//! A missing `sessions` folder means the records folder is wrong or has
-//! moved, not that nothing is open (Claude Code keeps the folder once it
-//! has made it), so it holds the run back rather than reading as closed.
+//! A missing `sessions` folder holds the run back rather than reading as
+//! closed: the folder has persisted on the owner's machine since 8/2026,
+//! so a missing one more likely means a wrong or moved records folder.
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};

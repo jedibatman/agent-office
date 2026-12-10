@@ -649,10 +649,11 @@ fn run_waits_while_session_records_are_missing() {
     assert!(rig.runs().is_empty());
     assert!(rig.started().is_empty());
     fs::create_dir(rig.config.join("sessions")).unwrap();
-    // An answer names the session, so the runner looks again at once
-    // rather than after its 30 s recheck.
+    // The answer names the session, so the runner checks it now; it
+    // starts after the settle and the 5 s timing recheck, well before the
+    // 30 s blocked recheck.
     rig.answer("c2");
-    rig.wait_started(1, Duration::from_secs(10));
+    rig.wait_started(1, Duration::from_secs(20));
 }
 
 #[test]
