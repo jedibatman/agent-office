@@ -4,7 +4,7 @@
 
 The architecture docs describe the agent host as a component with a neutral contract ([bindings/agent-host/README.md](../../../docs/architecture/bindings/agent-host/README.md)). The code doesn't match that yet. Claude Code's terms and assumptions sit in the core crate, the wire format, the database and shared service code, and its binding page marks most capabilities as Tangled or None ([claude-code.md](../../../docs/architecture/bindings/agent-host/claude-code.md#capabilities)). The owner wants the design to carry forward to other agent hosts, so the binding needs a real boundary in code, the way owner notification already has the `Notifier` trait. One Known Gap also belongs to this binding: the Liveness Check reads a missing `sessions` folder as closed, which breaks the rule that anything the check can't read counts as open.
 
-No second host is added or named (decision D3 of `add-conceptual-architecture`).
+No second host is added or named, as the archived `add-conceptual-architecture` change decided (its D3).
 
 ## What Changes
 
@@ -48,6 +48,8 @@ None.
 - `page-store`: publish carries `records_dir`.
 - `unattended-reopen`: a missing sessions folder holds the run back (`no_session_records`); the checks read `records_dir`.
 - `live-updates`, `browser-ui`: scenarios name the new signals.
+- `claude-code-plugin`: the hooks send `start` (with `keep_turn` for compaction), `prompt` and `step` to `POST /signals`, with the records folder.
+- `service-lifecycle`: the test hook `AGENT_OFFICE_RESUME_PROGRAM` replaces `AGENT_OFFICE_CLAUDE`.
 
 ## Impact
 
@@ -57,4 +59,4 @@ None.
   - The Rust tests and `web/e2e` (harness and specs that post hooks).
 - **Schema version 7.** Older builds refuse the migrated database, and the owner accepted fail-forward.
 - **Plugin.** `plugin/hooks/hooks.json` and the `agent-office hook <event>` command are unchanged. The skill text stays as it is, since it is the binding's Agent Instructions.
-- **Overlap.** `add-self-update` (planned, not started) touches `runner.rs`, `launchd.rs`, `cli/mod.rs` and `plugin_install.rs`, so it will rebase onto the new module layout and take migration 8.
+- **Overlap.** `add-self-update` (planned, not started) touches `runner.rs`, `launchd.rs`, `cli/mod.rs` and `plugin_install.rs`, so it will rebase onto the new module layout and take migration 8 (its plan still says 0006, which block pages took).

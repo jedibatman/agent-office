@@ -43,11 +43,12 @@ The [agent-host contract](../../../docs/architecture/bindings/agent-host/README.
   - `RunnerConfig::claude_override` becomes `program_override`.
   - `HoldBack::NoClaude` (code `no_claude`) becomes `HoldBack::NoProgram` (code `no_program`).
   - Every other held-back code is unchanged.
-- **D7 Shared process helpers move out of the binding.** `pid_exists`, `process_start_time`, `parse_start_time` and `process_start_local_s` move to `service/process.rs`. The runner keeps running `ps` for a leftover run's command line and asks the host whether that line is a resume of the session.
+- **D7 Shared process helpers move out of the binding, unmerged.** `service/process.rs` gets the two existing pid checks under separate names, each keeping its own semantics: the liveness one as `pid_exists_or_eperm(pid_t)` (a process this user can't signal still exists) and the runner's as `can_signal(u32)` (`pid > 1` and `kill(pid, 0)` succeeds). It also gets `process_start_time`, `parse_start_time`, `process_start_local_s` and `process_command_line(pid)`. The runner keeps running `ps` for a leftover run's command line and asks the host whether that line is a resume of the session. (Plan review round 1: merging the two pid checks would change one path.)
 - **D8 What stays in the runner.**
   - Run timing, the process group, the stdio setup, the guard order, the claim and lease rules, and the run note (`NOTE`, `CUT_OFF_NOTE`, which name only `agent-office`).
   - The host builds the program, arguments and environment; the runner adds the folder, `process_group(0)` and the stdio.
-- **D9 `launchd.rs` stays the platform binding.** It calls `host::install_integration(home, path_var)` and `host::remove_integration_leftovers(home)` instead of `plugin_install`. The warning texts are unchanged and now come from the binding.
+- **D9 `launchd.rs` stays the platform binding and keeps its install order.** It calls `host::write_integration(home)` before the plist and bootstrap, then `host::refresh_integration(path_var)` only after the service has started and only if the write succeeded, and `host::remove_integration_leftovers(home)` on uninstall, instead of `plugin_install`. The warning texts are unchanged and now come from the binding. (Plan review round 1: one combined call would reorder install.)
+- **D10 Help and doc text.** Clap help that names the host (`--session`, `wait --timeout`) takes its text from constants in `host::claude_code`, so `--help` output is unchanged. Comments in core and shared code are reworded in neutral terms; that changes no behaviour.
 
 ## Global Constraints
 
@@ -62,7 +63,7 @@ Exact values carried from today's code, which must not change unless a decision 
 - **Store limits.** `MAX_PATH_ENV_BYTES` = 16 KiB, the label is at most 64 characters, and the id fallback is the first 8 characters.
 - **Schema.** `SCHEMA_VERSION` becomes 7. Migration 0007 is plain (`rebuild: false`): `ALTER TABLE sessions RENAME COLUMN config_dir TO records_dir;`.
 - **Held-back codes.** `settle`, `gap`, `slots`, `not_opened`, `no_folder`, `no_program`, `live`, `live_unknown_file`, `no_session_records`, `no_transcript`, `quiet`, `store_error` and `shutting_down`.
-- **Seam gate.** No `.rs` file under `crates/ao-core/src` or `crates/agent-office/src` names Claude Code (`claude`, case-insensitive), except files under `host/claude_code/` and the single module declaration and constructor call in `host/mod.rs`.
+- **Seam gate.** No `.rs` file under `crates/ao-core/src` or `crates/agent-office/src` names Claude Code (`claude`, case-insensitive) outside `src/host/`. `host/mod.rs` is the only neutral-side file allowed to name `claude_code`, for its forwarding functions and re-exports.
 
 ## Interfaces
 
@@ -74,8 +75,8 @@ Consumes: nothing new. Produces:
 // crates/agent-office/src/host/mod.rs
 pub mod claude_code;
 
-/// What the liveness check found.
-pub enum Liveness { Closed, Open, OpenUnknownRecord, NoRecords }
+/// What the liveness check found. `NoRecords` is added in Group 5.
+pub enum Liveness { Closed, Open, OpenUnknownRecord }
 
 pub trait AgentHost: Send + Sync + 'static {
     /// The resume program on `path_env`, then the binding's fallback folders.
@@ -90,15 +91,14 @@ pub trait AgentHost: Send + Sync + 'static {
     fn is_resume_command(&self, command_line: &str, session: &SessionId) -> bool;
     /// Delivery text for a run's input, and the answers it shows.
     fn delivery_text(&self, claimed: &[Claimed]) -> (String, Vec<AnswerId>);
-    /// The binding's session label rule.
-    fn label_rule(&self) -> ao_core::sessions::LabelRule;
+    // Group 3 adds: fn label_rule(&self) -> ao_core::sessions::LabelRule;
 }
 
 pub fn default_host() -> Arc<dyn AgentHost>; // ClaudeCode
 ```
 
 - `Liveness::Closed` and `NotLive` are the same verdict. `Open` maps to `HoldBack::Live` and `OpenUnknownRecord` to `HoldBack::LiveUnknownFile`. `NoRecords` is added in Group 5; until then the binding returns `Closed` for a missing folder.
-- `service/process.rs` gets `pid_exists`, `process_start_local_s` and `process_command_line(pid) -> Option<String>`.
+- `service/process.rs` gets `pid_exists_or_eperm(pid_t) -> bool`, `can_signal(u32) -> bool`, `process_start_time(pid_t) -> Option<String>`, `parse_start_time(&str) -> Option<i64>`, `process_start_local_s(pid_t) -> Option<i64>` and `process_command_line(u32) -> Option<String>` (D7).
 - The new signatures: `runner::spawn(store, bus, config, host: Arc<dyn AgentHost>)`, `store_thread::start(db, hooks_enabled, orphan_grace, host)` and `runner::end_orphan_runs(store, grace, host: &dyn AgentHost)`.
 
 ### Group 2: CLI and Installer Through `host`
@@ -107,12 +107,16 @@ Consumes Group 1. Produces:
 
 ```rust
 // crates/agent-office/src/host/mod.rs (forwarding to claude_code)
+pub use claude_code::hook::HookArgs;
 pub fn session_from_env() -> Option<String>;
 pub fn records_dir() -> Result<PathBuf, CliError>;
 pub fn unattended() -> bool;
 pub const UNATTENDED_DETAIL: &str;      // the wait refusal text, unchanged
-pub fn run_integration_hook(args: claude_code::hook::HookArgs) -> ExitCode;
-pub fn install_integration(home: &Path, path_var: Option<&OsStr>) -> Vec<String>; // warnings
+pub const SESSION_HELP: &str;           // `--session` help, unchanged
+pub const WAIT_TIMEOUT_HELP: &str;      // `wait --timeout` help, unchanged
+pub fn run_integration_hook(args: HookArgs) -> ExitCode;
+pub fn write_integration(home: &Path) -> Result<(), String>;        // Err holds today's warning
+pub fn refresh_integration(path_var: Option<&OsStr>) -> Vec<String>; // today's warnings
 pub fn remove_integration_leftovers(home: &Path) -> io::Result<Vec<PathBuf>>;
 ```
 
@@ -135,8 +139,8 @@ impl Store {
 pub fn session_label(folder: &str, id: &SessionId, rule: Option<&LabelRule>) -> String;
 ```
 
-- Until Group 4, the parameter is still named `config_dir` and the service maps `HookRequest.event` and `source` to `Signal` and `keep_turn` in `host::claude_code`.
-- `ClaudeCode::label_rule()` returns the worktree rule.
+- Until Group 4, the parameter is still named `config_dir`, and the service maps `HookRequest.event` and `source` to `Signal` and `keep_turn` through `host::signal_from_hook(event, source) -> Result<(Signal, bool), Error>`, which refuses an unknown event with `InvalidData{path:"event"}`. Group 4 removes it.
+- `AgentHost` gains `fn label_rule(&self) -> LabelRule`; `ClaudeCode::label_rule()` returns the worktree rule. A label from the rule is cut to 64 characters like any other.
 
 ### Group 4: Rename and Hard Cut
 
@@ -178,3 +182,4 @@ Consumes everything above. Produces the binding page statuses, the README sectio
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | Discovery | Independent Plan agent, 12/10/2026 | Four more tangles; `process_start_local_s` is shared; the tests constrain the import paths | Folded into D6–D9 and the groups |
+| Plan 1 | Fresh general-purpose reviewer, 12/10/2026 | M1 two pid checks differ; M2 one install call would reorder install; M3 the seam gate couldn't pass; M4 Group 1 trait named later types; M5 the fail-closed setup named the wrong files and skipped e2e; M6 missing plugin delta, docs and migration recheck; 12 minor | D7, D9, D10 and the seam gate revised; Group 1 interface trimmed; claude-code-plugin and owner-status deltas added; tasks rewritten |
