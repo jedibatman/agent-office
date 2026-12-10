@@ -46,7 +46,7 @@ Groups run in order. Each group ends with its own tests and `cargo test` passing
 
 ## 7. Acceptance
 
-- [ ] 7.1 `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass.
-- [ ] 7.2 `pnpm --dir web typecheck`, `pnpm --dir web test` and `pnpm --dir web e2e` pass (after `pnpm --dir web build` and `cargo build`).
-- [ ] 7.3 `cargo test -p agent-office --test seam` passes, and `grep -rniE 'claude' crates/ao-core/src crates/agent-office/src --include='*.rs' | grep -v 'src/host/'` prints nothing.
+- [x] 7.1 `cargo fmt --all --check`, `cargo clippy --all-targets -- -D warnings` and `cargo test` pass.
+- [x] 7.2 `pnpm --dir web typecheck`, `pnpm --dir web test` and `pnpm --dir web e2e` pass (after `pnpm --dir web build` and `cargo build`).
+- [x] 7.3 `cargo test -p agent-office --test seam` passes, and `grep -rniE 'claude' crates/ao-core/src crates/agent-office/src --include='*.rs' | grep -v 'src/host/'` prints nothing.
 - [ ] 7.4 The migration number is rechecked against `origin/main` right before the push; `openspec validate add-agent-host-seam --strict` and `sh scripts/docs/check-links.sh` pass.
