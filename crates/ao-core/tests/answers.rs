@@ -3027,6 +3027,8 @@ fn prune_keeps_threads_until_page_delete() {
         )
         .unwrap();
     h.reply("r", comment);
+    // A reply-back in the comment's thread, on the report.
+    let comment_back = h.threaded("r", json!(comment.to_string()), true).unwrap();
 
     // Eight days on: the messages Taken, the comment set aside.
     let base = NOW + 10 * KEEP_FINISHED_MS;
@@ -3051,6 +3053,7 @@ fn prune_keeps_threads_until_page_delete() {
     assert_eq!(h.status(back), AnswerStatus::Taken);
     assert_eq!(h.status(unanswered_back), AnswerStatus::Taken);
     assert_eq!(h.status(comment), AnswerStatus::SetAside);
+    assert_eq!(h.status(comment_back), AnswerStatus::Taken);
     assert_eq!(h.reply_count(), 3);
     let violations: i64 = h
         .raw()

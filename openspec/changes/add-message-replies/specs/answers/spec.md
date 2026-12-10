@@ -40,14 +40,14 @@ A message or comment that starts a thread (has at least one reply), and a messag
 - **THEN** the unthreaded message is removed, and the first message, the reply-back, the comment and every reply are kept until their pages are deleted
 
 ### Requirement: Reply-Back Messages Name Their Thread
-A person-made `Message` MAY carry `thread`: the id of a thread's first entry, an answer on the same page that is a person-made message or comment, names no thread itself, and has at least one reply. Any other `thread` value, a `thread` on an agent-made message, or an explicit `null`, SHALL fail with `InvalidData{path:"thread"}` and store nothing. The check runs with the payload shape (submit rule 4).
+A person-made `Message` MAY carry `thread`: the id of a thread's first entry, in the form the service returns it (upper case), of an answer on the same page that is a person-made message or comment, names no thread itself, and has at least one reply. Any other `thread` value, a `thread` on an agent-made message, or an explicit `null`, SHALL fail with `InvalidData{path:"thread"}` and store nothing. The check runs with the payload shape (submit rule 4).
 
 #### Scenario: Reply-back stored with its thread (`reply_back_message_names_its_thread`)
 - **WHEN** a person sends a message whose `thread` names a message on the same page that has an agent reply
 - **THEN** it is stored Held, and `take` returns its data with that `thread`
 
 #### Scenario: Bad thread refused (`reply_back_refused_for_a_bad_thread`)
-- **WHEN** a person-made message's `thread` names an unknown id, an answer on another page, a message with no reply yet, an `answer`-kind answer, an agent-made message, a reply-back message, or is `null`
+- **WHEN** a person-made message's `thread` names an unknown id, a lower-case id, an answer on another page, a message with no reply yet, an `answer`-kind answer, an agent-made message, a reply-back message, or is `null`
 - **THEN** each fails with `InvalidData{path:"thread"}` and nothing is stored
 
 #### Scenario: Agents can't send reply-backs (`agent_message_cannot_name_a_thread`)
