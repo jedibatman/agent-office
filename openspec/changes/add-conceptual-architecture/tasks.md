@@ -12,7 +12,7 @@
 
 ## 2. Concepts Page (Tier T1; parallel with group 3, shared gate 3.3)
 
-- [ ] 2.1 `docs/architecture/concepts.md` has these sections:
+- [x] 2.1 `docs/architecture/concepts.md` has these sections:
   - A summary paragraph.
   - `## Roles`, using the Interfaces vocabulary.
   - `## Contracts`:
@@ -39,7 +39,7 @@
   - `## Glossary`: neutral terms, "agent provider" listed as another name for agent host, model providers out of scope (D2), and a link to the binding pages.
   - The two diagrams from D6.
   - Test: both neutral-word commands from Global Constraints print nothing for `concepts.md`. Each rule names, in the group report, the code file that enforces it today (the report only, not the page).
-- [ ] 2.2 `docs/architecture/bindings/agent-host/README.md` and `docs/architecture/bindings/platform/README.md` (D1, D3). Each has:
+- [x] 2.2 `docs/architecture/bindings/agent-host/README.md` and `docs/architecture/bindings/platform/README.md` (D1, D3). Each has:
   - one opening sentence naming the component
   - `## What It Must Provide`: one item per capability in Interfaces, saying what is needed and why, with no product named
   - `## Bindings`: the pages in this folder (today, one each)
