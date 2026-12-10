@@ -65,7 +65,7 @@ impl fmt::Display for ReplyId {
     }
 }
 
-/// A Claude Code session id: 1 to 128 characters from `[A-Za-z0-9_-]`,
+/// An agent host's session id: 1 to 128 characters from `[A-Za-z0-9_-]`,
 /// not starting with `-`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -75,8 +75,9 @@ impl SessionId {
     pub const MAX_LEN: usize = 128;
 
     /// Checks the id format, refusing with `InvalidData{path:"session"}`.
-    /// The id is later passed to `claude --resume`, so anything that could
-    /// read as an option, or break a line, is refused.
+    /// The id later becomes one argument of the program that reopens the
+    /// session, and a file name, so anything that could read as an option,
+    /// break a line or leave a folder is refused.
     pub fn parse(s: &str) -> Result<Self, Error> {
         let ok = !s.is_empty()
             && s.len() <= Self::MAX_LEN
@@ -262,7 +263,7 @@ pub struct OwnerStatus {
 /// A page as a preview shows it: the page view's fields without the
 /// unattended request or a position of its own, plus `closed`,
 /// `pinned_ms`, `held` and `claimed` as the listing gives them, and its
-/// owner status. It carries no answers, tokens, folders or config dirs.
+/// owner status. It carries no answers, tokens, folders or records folders.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PagePreview {
     pub id: PageId,

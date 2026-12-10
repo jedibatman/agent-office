@@ -44,7 +44,11 @@ const MIGRATIONS: &[Migration] = &[
         rebuild: true,
     },
     Migration {
-        sql: include_str!("migrations/0007_replies.sql"),
+        sql: include_str!("migrations/0007_records_dir.sql"),
+        rebuild: false,
+    },
+    Migration {
+        sql: include_str!("migrations/0008_replies.sql"),
         rebuild: false,
     },
 ];

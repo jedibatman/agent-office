@@ -18,15 +18,15 @@ A page SHALL have an id matching `[a-z0-9-]{1,64}`, a type (options, decisions, 
 - **THEN** the command exits 2 and lists the valid choices, `blocks` among them
 
 ### Requirement: Session Ids and Folders
-A session id SHALL be 1 to 128 characters of `[A-Za-z0-9_-]`, not starting with `-`; publish, claim and the held count SHALL refuse any other with `InvalidData{path:"session"}`. A publish SHALL carry an absolute `folder` and `config_dir`, or be refused with `InvalidData{path}` naming the field.
+A session id SHALL be 1 to 128 characters of `[A-Za-z0-9_-]`, not starting with `-`; publish, claim and the held count SHALL refuse any other with `InvalidData{path:"session"}`. The rule keeps an id safe as a single program argument and as a file name. A publish SHALL carry an absolute `folder` and `records_dir` (where the agent host keeps its records of the session), or be refused with `InvalidData{path}` naming the field.
 
 #### Scenario: Bad session id (`rejects_bad_session_id`)
 - **WHEN** an agent publishes with a session id that is empty, longer than 128 characters, starts with `-`, or holds anything but `A-Z`, `a-z`, `0-9`, `_` and `-`
 - **THEN** the publish is refused with `InvalidData{path:"session"}` and nothing is written; ids such as `session-a` and UUIDs are accepted
 
 #### Scenario: Relative folder (`rejects_relative_or_empty_folder`)
-- **WHEN** an agent publishes with a relative or empty `folder` or `config_dir`
-- **THEN** the publish is refused with `InvalidData{path:"folder"}` or `InvalidData{path:"config_dir"}` and nothing is written
+- **WHEN** an agent publishes with a relative or empty `folder` or `records_dir`
+- **THEN** the publish is refused with `InvalidData{path:"folder"}` or `InvalidData{path:"records_dir"}` and nothing is written
 
 ### Requirement: Publishing Creates Numbered Versions
 Publishing a new page id SHALL create version 1, or, for an id with a deleted-page record, the version after the recorded one. Publishing again under the same id SHALL create the next version. The store SHALL keep the last 10 versions of each page and prune older ones.
@@ -232,14 +232,14 @@ Every publish SHALL set the page's unattended-requested version to the new versi
 - **THEN** the page reads `unattended_requested: false`
 
 ### Requirement: Publish Keeps a Hook-Recorded Folder
-A publish SHALL update its session's `folder` and `config_dir` only while the session has never reported a hook; once a hook has reported, only hooks SHALL change them.
+A publish SHALL update its session's `folder` and `records_dir` only while the session has never sent a lifecycle signal; once a signal has reported, only signals SHALL change them.
 
 #### Scenario: Publish from a subfolder (`publish_does_not_move_hook_recorded_folder`)
-- **WHEN** a session's hook recorded folder `/p` and it then publishes from `/p/sub`
+- **WHEN** a session's signal recorded folder `/p` and it then publishes from `/p/sub`
 - **THEN** its folder is still `/p`
 
 #### Scenario: Publish-only session (`publish_sets_folder_before_any_hook`)
-- **WHEN** a session that never sent a hook publishes from `/q` and then from `/q/sub`
+- **WHEN** a session that never sent a signal publishes from `/q` and then from `/q/sub`
 - **THEN** its folder is `/q/sub`
 
 ### Requirement: Last Change Time

@@ -33,7 +33,7 @@ Warnings go to stderr as `{"warning": ...}` lines; install goes on past them. Ch
 
 ## Install the Claude Code Plugin
 
-The binary carries the plugin. Every `service install` writes it, with a one-plugin marketplace named `agent-office`, into `<home>/claude-plugin/` (see [`plugin_install.rs`](../crates/agent-office/src/plugin_install.rs)). Register that folder as the marketplace once, for your user, and install the plugin from it:
+The binary carries the plugin. Every `service install` writes it, with a one-plugin marketplace named `agent-office`, into `<home>/claude-plugin/` (see [`host/claude_code/plugin.rs`](../crates/agent-office/src/host/claude_code/plugin.rs)). Register that folder as the marketplace once, for your user, and install the plugin from it:
 
 ```bash
 claude plugin marketplace add ~/"Library/Application Support/agent-office/claude-plugin" --scope user

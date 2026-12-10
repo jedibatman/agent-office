@@ -103,7 +103,7 @@ fn rows<T, P: rusqlite::Params>(
 fn open_creates_schema_v1() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
 
     const T: &str = "TEXT";
     const I: &str = "INTEGER";
@@ -167,7 +167,7 @@ fn open_creates_schema_v1() {
             &[
                 ("id", T, true, 1),
                 ("folder", T, true, 0),
-                ("config_dir", T, true, 0),
+                ("records_dir", T, true, 0),
                 ("first_seen_ms", I, true, 0),
                 ("last_seen_ms", I, true, 0),
                 ("turn", T, true, 0),
@@ -367,7 +367,7 @@ fn open_is_idempotent() {
     let before = {
         let conn = ao_core::open(&path).unwrap();
         conn.execute(
-            "INSERT INTO sessions (id, folder, config_dir, first_seen_ms, last_seen_ms) \
+            "INSERT INTO sessions (id, folder, records_dir, first_seen_ms, last_seen_ms) \
              VALUES ('s1', 'f', 'c', 1, 2)",
             [],
         )
@@ -378,7 +378,7 @@ fn open_is_idempotent() {
     assert!(before.iter().any(|(name, _)| name == "deleted_pages"));
     assert!(before.iter().any(|(name, _)| name == "unattended_setting"));
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     assert_eq!(schema_sql(&conn), before);
     let n: i64 = conn
         .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
@@ -405,10 +405,10 @@ fn migration_0002_adds_turn_columns() {
     }
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     let row: (String, String, i64, i64, String, Option<i64>) = conn
         .query_row(
-            "SELECT folder, config_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms \
+            "SELECT folder, records_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms \
                FROM sessions WHERE id = 's1'",
             [],
             |r| {
@@ -472,7 +472,7 @@ fn migration_0003_adds_deleted_pages() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     assert_eq!(read_page(&conn), before);
     assert_eq!(list_fields(&conn, "p1"), (None, 7));
     let n: i64 = conn
@@ -570,7 +570,7 @@ fn migration_0004_adds_unattended_setting() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     // A request made under M3's rules no longer counts: the person never
     // saw the mark M4 shows.
     let mut page_after = page_before;
@@ -717,7 +717,7 @@ fn migration_0005_adds_list_fields() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     assert_eq!(list_fields(&conn, "p1"), (None, 7000));
     assert_eq!(list_fields(&conn, "p2"), (None, 3000));
     assert_eq!(read(&conn), before);
@@ -1052,8 +1052,8 @@ fn migration_0006_keeps_every_row_and_accepts_blocks() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
-    // Migration 7 runs after the rebuild and adds `replies`, empty.
+    assert_eq!(user_version(&conn), 8);
+    // Migration 8 runs after the rebuild and adds `replies`, empty.
     assert_eq!(without_replies(dump(&conn)), before);
     assert_eq!(columns(&conn, "pages"), pages_cols);
     let index: i64 = conn
@@ -1180,7 +1180,7 @@ fn existing_backup_is_kept_and_startup_continues() {
     std::fs::write(&backup, b"an older backup").unwrap();
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     assert_eq!(std::fs::read(&backup).unwrap(), b"an older backup");
 }
 
@@ -1188,10 +1188,10 @@ fn existing_backup_is_kept_and_startup_continues() {
 fn new_database_gets_no_backup() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     assert!(!backup_path(&home).exists());
     drop(conn);
-    // Nor does opening it again at version 7.
+    // Nor does opening it again at version 8.
     drop(ao_core::open(&db_path(&home)).unwrap());
     assert!(!backup_path(&home).exists());
 }
@@ -1224,7 +1224,7 @@ fn racing_openers_apply_0006_once() {
     });
 
     let conn = Connection::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     let (all, distinct): (i64, i64) = conn
         .query_row("SELECT count(*), count(DISTINCT id) FROM pages", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -1250,6 +1250,90 @@ fn racing_openers_apply_0006_once() {
 /// The SQL that undid block pages' schema change (version 6 back to 5),
 /// kept as a fixture.
 const ROLLBACK_V6: &str = include_str!("fixtures/rollback_v6.sql");
+
+/// A version-6 database at `path` built from its scripts, through a plain
+/// connection (foreign keys off, as the rebuild runs).
+fn v6_database(path: &std::path::Path) -> Connection {
+    let conn = v5_database(path);
+    conn.execute_batch(include_str!("../src/migrations/0006_blocks_type.sql"))
+        .unwrap();
+    conn.pragma_update(None, "user_version", 6).unwrap();
+    conn
+}
+
+#[test]
+fn migration_7_renames_config_dir_keeping_rows() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    let sessions_sql = "SELECT id, folder, {dir}, first_seen_ms, last_seen_ms, turn, \
+                        last_hook_ms, path_env FROM sessions ORDER BY id";
+    type Row = (
+        String,
+        String,
+        String,
+        i64,
+        i64,
+        String,
+        Option<i64>,
+        Option<String>,
+    );
+    let read = |conn: &Connection, dir: &str| -> Vec<Row> {
+        rows(conn, &sessions_sql.replace("{dir}", dir), [], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+            ))
+        })
+    };
+    let (before, others) = {
+        let conn = v6_database(&path);
+        conn.execute_batch(
+            "INSERT INTO sessions (id, folder, config_dir, first_seen_ms, last_seen_ms, turn, \
+                                   last_hook_ms, path_env) \
+             VALUES ('s1', '/f', '/c', 1, 2, 'busy', 3, '/bin'), \
+                    ('s2', '/g', '/d', 4, 5, 'idle', NULL, NULL);",
+        )
+        .unwrap();
+        let before = read(&conn, "config_dir");
+        let others: Vec<_> = dump(&conn)
+            .into_iter()
+            .filter(|(t, _)| t != "sessions")
+            .collect();
+        (before, others)
+    };
+    assert_eq!(before.len(), 2);
+
+    let conn = ao_core::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 8);
+    assert_eq!(read(&conn, "records_dir"), before);
+    let names: Vec<String> = columns(&conn, "sessions")
+        .into_iter()
+        .map(|c| c.0)
+        .collect();
+    assert!(!names.iter().any(|n| n == "config_dir"), "{names:?}");
+    // The renamed column keeps its type, NOT NULL and position: the same
+    // shape as a new database's.
+    let fresh = TempDir::new().unwrap();
+    assert_eq!(
+        columns(&conn, "sessions"),
+        columns(&ao_core::open(&db_path(&fresh)).unwrap(), "sessions")
+    );
+    // Migration 8 adds `replies`, empty.
+    let after: Vec<_> = without_replies(dump(&conn))
+        .into_iter()
+        .filter(|(t, _)| t != "sessions")
+        .collect();
+    assert_eq!(after, others);
+    // A plain rename: no backup is written.
+    assert!(!home.path().join("agent-office.sqlite.pre-v7").exists());
+    assert!(!backup_path(&home).exists());
+}
 
 #[test]
 fn rollback_v6_fixture_restores_v5_schema() {
@@ -1296,7 +1380,6 @@ fn rollback_v6_fixture_restores_v5_schema() {
         )
     };
     let options_before = {
-        // Built from its scripts: this build opens to a later version.
         let conn = v6_database(&path);
         conn.execute_batch(
             "INSERT INTO pages (id, type, title, session_id, current_version, created_ms, \
@@ -1353,13 +1436,14 @@ fn rollback_v6_fixture_restores_v5_schema() {
     insert_page(&conn, "p-new", "report").unwrap();
 }
 
-/// A version-6 database at `path` built from its scripts.
-fn v6_database(path: &std::path::Path) -> Connection {
-    let conn = v5_database(path);
-    // A plain connection has foreign keys off, as the rebuild needs.
-    conn.execute_batch(include_str!("../src/migrations/0006_blocks_type.sql"))
+/// A version-7 database at `path` built from its scripts, after `rows`
+/// (written against version 6's column names) are added at version 6.
+fn v7_database(path: &std::path::Path, rows: &str) -> Connection {
+    let conn = v6_database(path);
+    conn.execute_batch(rows).unwrap();
+    conn.execute_batch(include_str!("../src/migrations/0007_records_dir.sql"))
         .unwrap();
-    conn.pragma_update(None, "user_version", 6).unwrap();
+    conn.pragma_update(None, "user_version", 7).unwrap();
     conn
 }
 
@@ -1368,8 +1452,7 @@ fn migration_adds_replies_table() {
     let home = TempDir::new().unwrap();
     let path = db_path(&home);
     let before = {
-        let conn = v6_database(&path);
-        conn.execute_batch(FULL_V5_ROWS).unwrap();
+        let conn = v7_database(&path, FULL_V5_ROWS);
         conn.execute_batch(
             "INSERT INTO pages (id, type, title, session_id, current_version, created_ms, \
                                 updated_ms) \
@@ -1387,7 +1470,7 @@ fn migration_adds_replies_table() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 7);
+    assert_eq!(user_version(&conn), 8);
     assert_eq!(without_replies(dump(&conn)), before);
     assert_eq!(columns(&conn, "replies"), want_columns(REPLIES_COLUMNS));
     assert_eq!(
@@ -1416,7 +1499,7 @@ fn migration_adds_replies_table() {
         ]
     );
     assert_eq!(fk_check_rows(&conn), 0);
-    assert!(!home.path().join("agent-office.sqlite.pre-v7").exists());
+    assert!(!home.path().join("agent-office.sqlite.pre-v8").exists());
 
     // The keys hold: a reply to a missing answer is refused, and so is
     // deleting an answer a reply points at.

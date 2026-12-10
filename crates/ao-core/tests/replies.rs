@@ -47,7 +47,7 @@ impl Home {
                 unattended_requested: false,
                 session: sid(session),
                 folder: PathBuf::from("/work/project"),
-                config_dir: PathBuf::from("/work/config"),
+                records_dir: PathBuf::from("/work/config"),
             })
             .unwrap();
     }

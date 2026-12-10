@@ -24,7 +24,7 @@
 //! Errors and logs follow the socket's rules: `{code, detail}` and M1's
 //! status table, and logs carry the route, the page id and the code only.
 //! An owner status carries the label made from the session's folder, never
-//! the folder or the config dir.
+//! the folder or the records folder.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::convert::Infallible;

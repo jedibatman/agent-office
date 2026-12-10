@@ -1,15 +1,15 @@
-//! The reopen runner: reopens a closed Claude Code session, unattended, to
+//! The reopen runner: reopens a closed agent session, unattended, to
 //! act on answers a person made on its pages, when every guard holds.
 //!
 //! One task watches for candidates (on start, on events that can make one,
 //! and at a recheck time while a candidate is held back). For each it
 //! checks, in order: the newest answer has settled, the session's gap since
-//! its last start, a free run slot, the folder, a `claude` binary, no live
-//! process, and a quiet transcript; then the store opens the run and claims
-//! its answers in one transaction.
+//! its last start, a free run slot, the folder, the host's resume program,
+//! the host's session records show no live process, and a quiet transcript;
+//! then the store opens the run and claims its answers in one transaction.
 //!
 //! Each run then has its own task: it writes the note and the answers to
-//! `claude --resume`'s stdin, renews the claims while the process runs,
+//! the resume program's stdin, renews the claims while the process runs,
 //! ends it at the cap, and records how it ended. A run's state (`Starting`,
 //! `Running`, `Stopping`) sits under one lock that Stop holds until its
 //! transaction commits, and that the run takes before it spawns and before
@@ -20,8 +20,6 @@
 //! note, answers, page titles, folders or `PATH`.
 
 use std::collections::{HashMap, HashSet};
-use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -37,9 +35,9 @@ use tokio::process::Command;
 use tokio::sync::{Mutex, broadcast};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use super::liveness::{Liveness, process_start_local_s, session_liveness, transcript_age_ms};
+use super::process::{can_signal, is_executable, process_command_line, process_start_local_s};
 use super::store_thread::{StoreHandle, now_ms};
-use crate::cli::hook::delivery_text;
+use crate::host::{AgentHost, Liveness};
 use crate::paths;
 
 /// Most answers one run takes.
@@ -67,24 +65,6 @@ pub const BLOCKED_RECHECK: Duration = Duration::from_millis(30_000);
 /// A held-back line is logged at most this often per session and reason.
 const HOLD_LOG_EVERY: Duration = Duration::from_secs(60);
 
-/// The program's arguments after `--resume <session>`.
-const RUN_FLAGS: [&str; 5] = [
-    "--print",
-    "--permission-mode",
-    "dontAsk",
-    "--allowedTools",
-    "Bash(agent-office:*)",
-];
-/// Folders searched for `claude` after the session's `PATH`; the first is
-/// under the user's home.
-const FALLBACK_HOME_DIR: &str = ".local/bin";
-const FALLBACK_DIRS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
-/// launchd's default `PATH`, after the fallback folders when the session
-/// reported none.
-const LAUNCHD_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
-/// Where `ps` lives on macOS.
-const PS: &str = "/bin/ps";
-
 /// The first lines of every run's input.
 pub const NOTE: &str = "agent-office reopened this conversation because answers arrived on \
 your pages while it was closed. Nobody is watching this turn. Do what the answers below ask, \
@@ -109,8 +89,9 @@ pub struct RunnerConfig {
     pub max_open: usize,
     pub max_answers: usize,
     pub failure_cap: u32,
-    /// The `claude` program to run instead of searching for one.
-    pub claude_override: Option<PathBuf>,
+    /// The program to run instead of asking the host for its resume
+    /// program.
+    pub program_override: Option<PathBuf>,
     /// How long a run waits between opening and spawning.
     pub spawn_delay: Duration,
 }
@@ -123,7 +104,7 @@ impl RunnerConfig {
     }
 
     /// The defaults, with the overrides `get` gives when `test_hooks` is
-    /// on: `AGENT_OFFICE_CLAUDE` (a program path) and the positive
+    /// on: `AGENT_OFFICE_RESUME_PROGRAM` (a program path) and the positive
     /// millisecond counts `AGENT_OFFICE_RUN_QUIET_MS`, `_SETTLE_MS`,
     /// `_GAP_MS`, `_CAP_MS`, `_GRACE_MS`, `_RENEW_MS` and
     /// `_SPAWN_DELAY_MS`. With test hooks off, nothing is read.
@@ -140,8 +121,8 @@ impl RunnerConfig {
         let signed = |var: &str, default: i64| -> i64 {
             i64::try_from(ms(var, default.unsigned_abs())).unwrap_or(default)
         };
-        let claude_override = if test_hooks {
-            get("AGENT_OFFICE_CLAUDE")
+        let program_override = if test_hooks {
+            get("AGENT_OFFICE_RESUME_PROGRAM")
                 .filter(|v| !v.is_empty())
                 .map(PathBuf::from)
         } else {
@@ -157,7 +138,7 @@ impl RunnerConfig {
             max_open: MAX_OPEN_RUNS,
             max_answers: MAX_RUN_ANSWERS,
             failure_cap: FAILURE_CAP,
-            claude_override,
+            program_override,
             spawn_delay: Duration::from_millis(ms("AGENT_OFFICE_RUN_SPAWN_DELAY_MS", 0)),
         }
     }
@@ -185,13 +166,16 @@ pub enum HoldBack {
     NotOpened,
     /// Its folder isn't a directory.
     NoFolder,
-    /// No `claude` program was found.
-    NoClaude,
+    /// No resume program was found.
+    NoProgram,
     /// It has a live process.
     Live,
     /// Only a session file of an unknown shape says it is live (see
-    /// [`Liveness::LiveUnknownFile`]).
+    /// [`Liveness::OpenUnknownRecord`]).
     LiveUnknownFile,
+    /// The host's session records aren't there, so liveness can't be told
+    /// (see [`Liveness::NoRecords`]).
+    NoSessionRecords,
     /// It has no transcript.
     NoTranscript,
     /// Its transcript changed within the quiet time.
@@ -211,9 +195,10 @@ impl HoldBack {
             HoldBack::Slots => "slots",
             HoldBack::NotOpened => "not_opened",
             HoldBack::NoFolder => "no_folder",
-            HoldBack::NoClaude => "no_claude",
+            HoldBack::NoProgram => "no_program",
             HoldBack::Live => "live",
             HoldBack::LiveUnknownFile => "live_unknown_file",
+            HoldBack::NoSessionRecords => "no_session_records",
             HoldBack::NoTranscript => "no_transcript",
             HoldBack::Quiet => "quiet",
             HoldBack::StoreError => "store_error",
@@ -227,8 +212,9 @@ impl HoldBack {
         match self {
             HoldBack::Live
             | HoldBack::LiveUnknownFile
+            | HoldBack::NoSessionRecords
             | HoldBack::NoTranscript
-            | HoldBack::NoClaude
+            | HoldBack::NoProgram
             | HoldBack::NoFolder => BLOCKED_RECHECK,
             HoldBack::Settle
             | HoldBack::Gap
@@ -248,11 +234,11 @@ pub fn next_recheck(holds: &[HoldBack]) -> Option<Duration> {
 }
 
 /// For a session last held back at `since` by a guard that waits on the
-/// outside world (live, no transcript, no `claude`, no folder): how much
-/// longer its guards are left alone, or `None` to check them now. They are
-/// checked again once [`BLOCKED_RECHECK`] has passed, or at once when an
-/// event names the session (`named`), so other sessions' events don't make
-/// it read files and run `ps` each time.
+/// outside world (live, no session records, no transcript, no program, no
+/// folder): how much longer its guards are left alone, or `None` to check
+/// them now. They are checked again once [`BLOCKED_RECHECK`] has passed, or
+/// at once when an event names the session (`named`), so other sessions'
+/// events don't make it read files and run `ps` each time.
 pub fn blocked_wait(since: Option<Instant>, now: Instant, named: bool) -> Option<Duration> {
     if named {
         return None;
@@ -384,6 +370,7 @@ struct Shared {
     store: StoreHandle,
     config: RunnerConfig,
     user_home: Option<PathBuf>,
+    host: Arc<dyn AgentHost>,
     /// The runner's open runs, by session.
     runs: StdMutex<HashMap<SessionId, Arc<Slot>>>,
     shutting_down: AtomicBool,
@@ -399,11 +386,17 @@ pub struct RunnerHandle {
 /// answers, on the setting turning on and on runs closing, and at the
 /// recheck time while a candidate is held back; with none, it sets no
 /// timer.
-pub fn spawn(store: StoreHandle, bus: EventBus, config: RunnerConfig) -> RunnerHandle {
+pub fn spawn(
+    store: StoreHandle,
+    bus: EventBus,
+    config: RunnerConfig,
+    host: Arc<dyn AgentHost>,
+) -> RunnerHandle {
     let shared = Arc::new(Shared {
         store,
         config,
         user_home: paths::user_home().ok(),
+        host,
         runs: StdMutex::new(HashMap::new()),
         shutting_down: AtomicBool::new(false),
     });
@@ -673,14 +666,21 @@ impl Shared {
         if *open >= config.max_open {
             return Err(HoldBack::Slots);
         }
-        let claude = {
+        let program = {
             let candidate = candidate.clone();
-            let claude_override = config.claude_override.clone();
+            let program_override = config.program_override.clone();
             let home = self.user_home.clone();
             let quiet_ms = config.quiet_ms;
+            let host = Arc::clone(&self.host);
             // The checks read files and run `ps`: off the async threads.
             tokio::task::spawn_blocking(move || {
-                outside_guards(&candidate, claude_override, home.as_deref(), quiet_ms)
+                outside_guards(
+                    host.as_ref(),
+                    &candidate,
+                    program_override,
+                    home.as_deref(),
+                    quiet_ms,
+                )
             })
             .await
             .unwrap_or(Err(HoldBack::Live))?
@@ -722,7 +722,7 @@ impl Shared {
         };
         drop(starting);
         *open += 1;
-        tokio::spawn(Arc::clone(self).drive(candidate, slot, opened, claude));
+        tokio::spawn(Arc::clone(self).drive(candidate, slot, opened, program));
         Ok(())
     }
 
@@ -732,7 +732,7 @@ impl Shared {
         candidate: RunCandidate,
         slot: Arc<Slot>,
         opened: OpenedRun,
-        claude: PathBuf,
+        program: PathBuf,
     ) {
         let OpenedRun {
             run,
@@ -755,13 +755,13 @@ impl Shared {
         // none fitting beside the line saying more are held, the first that
         // fits alone is given. When none fits, nothing is spawned: the run
         // fails with every answer it claimed, so the failure cap ends the
-        // retries without starting `claude`.
-        let (mut text, mut included) = delivery_text(&claimed, false, None);
+        // retries without starting the program.
+        let (mut text, mut included) = self.host.delivery_text(&claimed);
         if included.is_empty()
             && claimed.len() > 1
             && let Some(alone) = claimed
                 .iter()
-                .map(|c| delivery_text(std::slice::from_ref(c), false, None))
+                .map(|c| self.host.delivery_text(std::slice::from_ref(c)))
                 .find(|(_, included)| !included.is_empty())
         {
             (text, included) = alone;
@@ -826,7 +826,7 @@ impl Shared {
             drop(state);
             return;
         }
-        let mut child = match self.command(&candidate, &claude).spawn() {
+        let mut child = match self.command(&candidate, &program).spawn() {
             Ok(child) => child,
             Err(_) => {
                 let outcome = Finish::Release(RunOutcome::Failed);
@@ -1004,30 +1004,17 @@ impl Shared {
         }
     }
 
-    /// The run's command: argv only, no shell; in the session's folder, in
-    /// its own process group; the service's environment with the session's
-    /// `PATH` and, for a config dir other than `~/.claude`,
-    /// `CLAUDE_CONFIG_DIR`; output discarded.
-    fn command(&self, candidate: &RunCandidate, claude: &Path) -> Command {
-        let mut cmd = Command::new(claude);
-        cmd.arg("--resume")
-            .arg(candidate.session.as_str())
-            .args(RUN_FLAGS)
-            .current_dir(&candidate.folder)
+    /// The run's command: the resume command, in the session's folder, in
+    /// its own process group, with output discarded.
+    fn command(&self, candidate: &RunCandidate, program: &Path) -> Command {
+        let mut cmd = self
+            .host
+            .resume_command(program, candidate, self.user_home.as_deref());
+        cmd.current_dir(&candidate.folder)
             .process_group(0)
-            .env(
-                "PATH",
-                run_path(candidate.path_env.as_deref(), self.user_home.as_deref()),
-            )
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        let default = self.user_home.as_ref().map(|h| h.join(".claude"));
-        if default.as_deref() == Some(candidate.config_dir.as_path()) {
-            cmd.env_remove("CLAUDE_CONFIG_DIR");
-        } else {
-            cmd.env("CLAUDE_CONFIG_DIR", &candidate.config_dir);
-        }
         cmd
     }
 }
@@ -1100,76 +1087,42 @@ fn log_hold(
     tracing::info!(session = %session, reason = hold.code(), "run held back");
 }
 
-/// The guards that look outside the store, in order: the folder, a
-/// `claude` program, no live process, a quiet transcript. Returns the
-/// program. Blocking.
+/// The guards that look outside the store, in order: the folder, the
+/// host's resume program, session records that show no live process, a
+/// quiet transcript. Returns the program. Blocking.
 fn outside_guards(
+    host: &dyn AgentHost,
     candidate: &RunCandidate,
-    claude_override: Option<PathBuf>,
+    program_override: Option<PathBuf>,
     home: Option<&Path>,
     quiet_ms: i64,
 ) -> Result<PathBuf, HoldBack> {
     if !candidate.folder.is_absolute() || !candidate.folder.is_dir() {
         return Err(HoldBack::NoFolder);
     }
-    let claude = match claude_override {
+    let program = match program_override {
         Some(program) => is_executable(&program).then_some(program),
-        None => find_claude(candidate.path_env.as_deref(), home),
+        None => host.find_program(candidate.path_env.as_deref(), home),
     }
-    .ok_or(HoldBack::NoClaude)?;
-    match session_liveness(&candidate.config_dir, &candidate.session) {
-        Liveness::NotLive => {}
-        Liveness::Live => return Err(HoldBack::Live),
-        Liveness::LiveUnknownFile => return Err(HoldBack::LiveUnknownFile),
+    .ok_or(HoldBack::NoProgram)?;
+    match host.liveness(&candidate.records_dir, &candidate.session) {
+        Liveness::Closed => {}
+        Liveness::Open => return Err(HoldBack::Live),
+        Liveness::OpenUnknownRecord => return Err(HoldBack::LiveUnknownFile),
+        Liveness::NoRecords => return Err(HoldBack::NoSessionRecords),
     }
-    let age = transcript_age_ms(&candidate.config_dir, &candidate.session, SystemTime::now())
+    let age = host
+        .quiet_age_ms(
+            &candidate.records_dir,
+            &candidate.session,
+            SystemTime::now(),
+        )
         .ok_or(HoldBack::NoTranscript)?;
     // A negative age is a modified time in the future: not quiet.
     if age < 0 || age < quiet_ms {
         return Err(HoldBack::Quiet);
     }
-    Ok(claude)
-}
-
-/// The folders searched after the session's `PATH`.
-fn fallback_dirs(home: Option<&Path>) -> Vec<PathBuf> {
-    home.map(|h| h.join(FALLBACK_HOME_DIR))
-        .into_iter()
-        .chain(FALLBACK_DIRS.iter().map(PathBuf::from))
-        .collect()
-}
-
-/// The first `claude` that is an executable file in `path_env`'s folders
-/// (absolute ones only), else in the fallback folders.
-fn find_claude(path_env: Option<&str>, home: Option<&Path>) -> Option<PathBuf> {
-    path_env
-        .into_iter()
-        .flat_map(|p| p.split(':'))
-        .map(PathBuf::from)
-        .chain(fallback_dirs(home))
-        .filter(|dir| dir.is_absolute())
-        .map(|dir| dir.join("claude"))
-        .find(|program| is_executable(program))
-}
-
-/// The run's `PATH`: the session's, else the fallback folders and then
-/// launchd's default.
-fn run_path(path_env: Option<&str>, home: Option<&Path>) -> String {
-    match path_env {
-        Some(path) => path.to_owned(),
-        None => {
-            let mut parts: Vec<String> = fallback_dirs(home)
-                .iter()
-                .map(|d| d.to_string_lossy().into_owned())
-                .collect();
-            parts.push(LAUNCHD_PATH.to_owned());
-            parts.join(":")
-        }
-    }
-}
-
-fn is_executable(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+    Ok(program)
 }
 
 /// Whether any process is still in the group `pid` led.
@@ -1248,17 +1201,22 @@ fn end_group(pid: u32, grace: Duration) {
 
 /// At start, before open runs are closed: ends the process group of each
 /// open run whose pid is alive, leads its own process group, has a command
-/// line holding `--resume` and the session id, and started within
+/// line the host reads as a resume of the session, and started within
 /// `[started_ms - 2 s, started_ms + 60 s]` by `ps`; a start time that
-/// can't be read or parsed leaves the process alone (SIGTERM now, SIGKILL after `grace` on a thread of
-/// its own). Returns how many it ended. Blocking: it runs `ps`.
-pub fn end_orphan_runs(store: &Store, grace: Duration) -> Result<usize, Error> {
+/// can't be read or parsed leaves the process alone (SIGTERM now, SIGKILL
+/// after `grace` on a thread of its own). Returns how many it ended.
+/// Blocking: it runs `ps`.
+pub fn end_orphan_runs(
+    store: &Store,
+    grace: Duration,
+    host: &dyn AgentHost,
+) -> Result<usize, Error> {
     let mut ended = 0;
     for run in store.open_runs()? {
         let Some(pid) = run.pid else { continue };
-        if pid_exists(pid)
+        if can_signal(pid)
             && leads_own_group(pid)
-            && command_is_run(pid, &run.session)
+            && command_is_run(pid, &run.session, host)
             && process_started_near(pid, run.started_ms)
         {
             signal_group(pid, libc::SIGTERM);
@@ -1316,29 +1274,9 @@ fn utc_offset_s(at_ms: i64) -> Option<i64> {
     }
 }
 
-fn pid_exists(pid: u32) -> bool {
-    let Ok(pid) = i32::try_from(pid) else {
-        return false;
-    };
-    // SAFETY: signal 0 only checks that the pid exists and may be
-    // signalled.
-    pid > 1 && unsafe { libc::kill(pid, 0) } == 0
-}
-
-/// Whether `ps` shows the pid running `--resume` for `session`.
-fn command_is_run(pid: u32, session: &SessionId) -> bool {
-    std::process::Command::new(PS)
-        .args(["-o", "command=", "-p", &pid.to_string()])
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .is_ok_and(|out| {
-            let command = String::from_utf8_lossy(&out.stdout);
-            out.status.success()
-                && command.contains("--resume")
-                && command.contains(session.as_str())
-        })
+/// Whether `ps` shows the pid running the host's resume of `session`.
+fn command_is_run(pid: u32, session: &SessionId, host: &dyn AgentHost) -> bool {
+    process_command_line(pid).is_some_and(|command| host.is_resume_command(&command, session))
 }
 
 #[cfg(test)]
@@ -1362,6 +1300,7 @@ mod tests {
             dir.path().join("db.sqlite"),
             false,
             Duration::from_millis(10),
+            crate::host::default_host(),
         )
         .await
         .unwrap();
@@ -1369,13 +1308,14 @@ mod tests {
             store: store.clone(),
             config: RunnerConfig::from_vars(|_| None, false),
             user_home: None,
+            host: crate::host::default_host(),
             runs: StdMutex::new(HashMap::new()),
             shutting_down: AtomicBool::new(true),
         });
         let candidate = RunCandidate {
             session: SessionId("s1".into()),
             folder: dir.path().to_path_buf(),
-            config_dir: dir.path().to_path_buf(),
+            records_dir: dir.path().to_path_buf(),
             path_env: None,
             newest_made_ms: 0,
             last_start_ms: None,
@@ -1386,6 +1326,117 @@ mod tests {
             Err(HoldBack::ShuttingDown)
         );
         assert_eq!(open, 0);
+        assert!(shared.runs.lock().unwrap().is_empty());
+        assert!(store.run(|s| s.open_runs()).await.unwrap().is_empty());
+    }
+
+    /// A host whose program, liveness verdict and record age the test sets.
+    struct FakeHost {
+        program: StdMutex<Option<PathBuf>>,
+        liveness: StdMutex<Liveness>,
+        quiet_age_ms: StdMutex<Option<i64>>,
+    }
+
+    impl AgentHost for FakeHost {
+        fn find_program(&self, _: Option<&str>, _: Option<&Path>) -> Option<PathBuf> {
+            self.program.lock().unwrap().clone()
+        }
+
+        fn liveness(&self, _: &Path, _: &SessionId) -> Liveness {
+            *self.liveness.lock().unwrap()
+        }
+
+        fn quiet_age_ms(&self, _: &Path, _: &SessionId, _: SystemTime) -> Option<i64> {
+            *self.quiet_age_ms.lock().unwrap()
+        }
+
+        fn resume_command(&self, program: &Path, _: &RunCandidate, _: Option<&Path>) -> Command {
+            Command::new(program)
+        }
+
+        fn is_resume_command(&self, _: &str, _: &SessionId) -> bool {
+            false
+        }
+
+        fn delivery_text(&self, _: &[ao_core::Claimed]) -> (String, Vec<AnswerId>) {
+            (String::new(), Vec::new())
+        }
+
+        fn label_rule(&self) -> ao_core::sessions::LabelRule {
+            Box::new(|_| None)
+        }
+    }
+
+    /// The runner holds back on the host's verdicts, not on files of its
+    /// own: the records folder here is empty, which the real binding
+    /// would read as having no session records.
+    #[tokio::test]
+    async fn runner_obeys_host_verdicts() {
+        let dir = tempfile::tempdir().unwrap();
+        let host = Arc::new(FakeHost {
+            program: StdMutex::new(None),
+            liveness: StdMutex::new(Liveness::Closed),
+            quiet_age_ms: StdMutex::new(None),
+        });
+        let (store, _bus) = super::super::store_thread::start(
+            dir.path().join("db.sqlite"),
+            false,
+            Duration::from_millis(10),
+            host.clone(),
+        )
+        .await
+        .unwrap();
+        let shared = Arc::new(Shared {
+            store: store.clone(),
+            config: RunnerConfig::from_vars(|_| None, false),
+            user_home: None,
+            host: host.clone(),
+            runs: StdMutex::new(HashMap::new()),
+            shutting_down: AtomicBool::new(false),
+        });
+        let candidate = RunCandidate {
+            session: SessionId("s1".into()),
+            folder: dir.path().to_path_buf(),
+            records_dir: dir.path().to_path_buf(),
+            path_env: None,
+            newest_made_ms: 0,
+            last_start_ms: None,
+        };
+        let found = Some(PathBuf::from("/nonexistent/program"));
+        for (program, liveness, age, want) in [
+            (None, Liveness::Closed, Some(60_000), HoldBack::NoProgram),
+            (found.clone(), Liveness::Open, Some(60_000), HoldBack::Live),
+            (
+                found.clone(),
+                Liveness::NoRecords,
+                Some(60_000),
+                HoldBack::NoSessionRecords,
+            ),
+            (
+                found.clone(),
+                Liveness::OpenUnknownRecord,
+                Some(60_000),
+                HoldBack::LiveUnknownFile,
+            ),
+            (
+                found.clone(),
+                Liveness::Closed,
+                None,
+                HoldBack::NoTranscript,
+            ),
+            (found.clone(), Liveness::Closed, Some(0), HoldBack::Quiet),
+        ] {
+            *host.program.lock().unwrap() = program;
+            *host.liveness.lock().unwrap() = liveness;
+            *host.quiet_age_ms.lock().unwrap() = age;
+            let mut open = 0;
+            assert_eq!(
+                shared.try_start(candidate.clone(), &mut open).await,
+                Err(want),
+                "{want:?}"
+            );
+            assert_eq!(open, 0);
+        }
         assert!(shared.runs.lock().unwrap().is_empty());
         assert!(store.run(|s| s.open_runs()).await.unwrap().is_empty());
     }
@@ -1490,20 +1541,20 @@ mod tests {
     fn run_overrides_need_test_hooks() {
         let vars: HashMap<&str, &str> = [
             ("AGENT_OFFICE_RUN_GAP_MS", "1"),
-            ("AGENT_OFFICE_CLAUDE", "/elsewhere/claude"),
+            ("AGENT_OFFICE_RESUME_PROGRAM", "/elsewhere/resume-program"),
         ]
         .into();
         let get = |k: &str| vars.get(k).map(|v| (*v).to_owned());
         let plain = RunnerConfig::from_vars(get, false);
         assert_eq!(plain.gap_ms, 300_000);
-        assert_eq!(plain.claude_override, None);
+        assert_eq!(plain.program_override, None);
         assert_eq!(plain.quiet_ms, 20_000);
         assert_eq!(plain.cap, Duration::from_millis(900_000));
         let hooked = RunnerConfig::from_vars(get, true);
         assert_eq!(hooked.gap_ms, 1);
         assert_eq!(
-            hooked.claude_override,
-            Some(PathBuf::from("/elsewhere/claude"))
+            hooked.program_override,
+            Some(PathBuf::from("/elsewhere/resume-program"))
         );
         // Unset overrides keep their defaults.
         assert_eq!(hooked.quiet_ms, 20_000);

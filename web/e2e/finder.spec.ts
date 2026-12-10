@@ -6,7 +6,7 @@ let svc: Service
 test.beforeEach(async () => {
   svc = await startService()
   // The session's first hook records its folder: every row reads `alpha`.
-  await hook(svc, SESSION, 'session_start')
+  await hook(svc, SESSION, 'start')
 })
 
 test.afterEach(async () => {

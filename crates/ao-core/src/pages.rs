@@ -38,7 +38,8 @@ pub struct PublishInput {
     pub unattended_requested: bool,
     pub session: SessionId,
     pub folder: PathBuf,
-    pub config_dir: PathBuf,
+    /// Where the agent host keeps its records of the session.
+    pub records_dir: PathBuf,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -63,7 +64,7 @@ impl Store {
         }
         SessionId::parse(input.session.as_str())?;
         let folder = path_text(&input.folder, "folder")?;
-        let config_dir = path_text(&input.config_dir, "config_dir")?;
+        let records_dir = path_text(&input.records_dir, "records_dir")?;
         let data_json = shapes::encode(&input.data)?;
         shapes::parse_data(input.page_type, &input.data)?;
         let seed_json = match &input.state {
@@ -181,15 +182,15 @@ impl Store {
         // Once a hook has reported the session's folder, only hooks move it:
         // a run resumes there, and a publish may come from a subfolder.
         tx.execute(
-            "INSERT INTO sessions (id, folder, config_dir, first_seen_ms, last_seen_ms)
+            "INSERT INTO sessions (id, folder, records_dir, first_seen_ms, last_seen_ms)
              VALUES (?1, ?2, ?3, ?4, ?4)
              ON CONFLICT (id) DO UPDATE
                 SET folder = CASE WHEN last_hook_ms IS NULL
                                   THEN excluded.folder ELSE folder END,
-                    config_dir = CASE WHEN last_hook_ms IS NULL
-                                      THEN excluded.config_dir ELSE config_dir END,
+                    records_dir = CASE WHEN last_hook_ms IS NULL
+                                      THEN excluded.records_dir ELSE records_dir END,
                     last_seen_ms = excluded.last_seen_ms",
-            params![input.session.0, folder, config_dir, now],
+            params![input.session.0, folder, records_dir, now],
         )?;
         let revision: i64 = tx.query_row(
             "SELECT revision FROM page_state WHERE page_id = ?1",

@@ -78,7 +78,7 @@ impl Rig {
             "/pages",
             &json!({"id": id, "page_type": "options", "title": title,
                     "data": fixture("options"), "session": SESSION,
-                    "folder": "/work/project", "config_dir": "/work/config"}),
+                    "folder": "/work/project", "records_dir": "/work/config"}),
         );
         assert_eq!(reply.status, 200, "{}", reply.body);
     }

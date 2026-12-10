@@ -1,4 +1,4 @@
--- Schema version 7: the agent's replies to a person's messages and report
+-- Schema version 8: the agent's replies to a person's messages and report
 -- comments. `to_id` is the answer replied to and `thread_id` the thread's
 -- first entry; they differ only when the reply answers a reply-back message.
 -- Both point at answers, so a prune or delete that would leave a reply

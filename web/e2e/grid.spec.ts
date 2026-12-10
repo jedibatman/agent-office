@@ -9,7 +9,7 @@ test.use({ viewport: { width: 1280, height: 600 } })
 
 test.beforeEach(async () => {
   svc = await startService()
-  await hook(svc, SESSION, 'session_start')
+  await hook(svc, SESSION, 'start')
 })
 
 test.afterEach(async () => {

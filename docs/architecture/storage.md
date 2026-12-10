@@ -1,6 +1,6 @@
 # Storage
 
-This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, Owner Access and the unattended setting, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included, except two session-table columns that come from [today's agent host](bindings/agent-host/claude-code.md).
+This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, Owner Access and the unattended setting, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Two session-table columns, `records_dir` and `path_env`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
 
 ## Engine and Settings
 
@@ -92,7 +92,7 @@ erDiagram
   sessions {
     string id PK
     string folder
-    string config_dir
+    string records_dir
     int first_seen_ms
     int last_seen_ms
     string turn "busy or idle"
@@ -142,7 +142,7 @@ What each table is for (definitions in [migrations/](../../crates/ao-core/src/mi
 - **`page_state`:** live state and its revision, one row per page.
 - **`answers`:** every answer, message and comment. `seq` is delivery order. `version` deliberately has no foreign key, so pruning old versions never deletes answers. `on_requested` records whether the answered version was current and asked for unattended reopen at that moment ([answers.rs](../../crates/ao-core/src/answers.rs)). `claim_token` and the lease are set only while claimed; the token stays on a taken answer so only its claimer can ack again.
 - **`replies`:** the agent's replies to a person's messages and report comments. `to_id` is the answer replied to and `thread_id` the thread's first entry; they differ only when the reply answers a reply-back, a person's message whose `data` names its thread (`thread`, kept in `answers.data_json`, not a column). Both have foreign keys to `answers (id)`, so a prune or delete that would leave a reply pointing nowhere fails instead. Client ids are unique per page among replies. `session_id` is kept for dedupe and never read back out ([replies.rs](../../crates/ao-core/src/replies.rs)).
-- **`sessions`:** what publishing and hooks report. Once a hook has reported a folder, only hooks move it ([pages.rs](../../crates/ao-core/src/pages.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs)). `config_dir` and `path_env` come from the agent-host binding: Claude Code's config dir and the `PATH` its hooks report, which the Liveness Check and a Headless Resume use ([Claude Code binding](bindings/agent-host/claude-code.md#capabilities)).
+- **`sessions`:** what publishing and the agent host's lifecycle signals report. Once a signal has reported a folder, only signals move it ([pages.rs](../../crates/ao-core/src/pages.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs)). `records_dir` and `path_env` come from the agent-host binding: the folder where the host keeps its session records (Claude Code's config dir) and the `PATH` its signals report, which the Liveness Check and a Headless Resume use ([Claude Code binding](bindings/agent-host/claude-code.md#capabilities)). `last_hook_ms` is the last signal's time; the column kept its old name.
 - **`runs`:** unattended runs. A partial unique index allows at most one open run per session.
 - **`deleted_pages`:** the last version of each deleted id, so publishing it again carries on from there and nothing aimed at the old page lands on the new one.
 - **`browser_sessions`** and **`pair_codes`:** only SHA-256 hashes, never the secrets ([browser.rs](../../crates/ao-core/src/browser.rs)).
@@ -160,7 +160,8 @@ The migrations are SQL files compiled into the binary and listed in `MIGRATIONS`
 | [0004_unattended.sql](../../crates/ao-core/src/migrations/0004_unattended.sql) | 4: the unattended setting, session `PATH`, run pid and Stop time, `on_requested`; drops the unused per-version confirmation columns |
 | [0005_list_fields.sql](../../crates/ao-core/src/migrations/0005_list_fields.sql) | 5: `pinned_ms` and `updated_ms` on pages |
 | [0006_blocks_type.sql](../../crates/ao-core/src/migrations/0006_blocks_type.sql) | 6: rebuilds `pages` to add `blocks` to its type `CHECK` |
-| [0007_replies.sql](../../crates/ao-core/src/migrations/0007_replies.sql) | 7: `replies` and its two indexes; plain, so no rebuild and no backup |
+| [0007_records_dir.sql](../../crates/ao-core/src/migrations/0007_records_dir.sql) | 7: renames `sessions.config_dir` to `records_dir`, keeping every row |
+| [0008_replies.sql](../../crates/ao-core/src/migrations/0008_replies.sql) | 8: `replies` and its two indexes; plain, so no rebuild and no backup |
 
 `migrate` runs all plain migrations together in one immediate transaction. A migration marked `rebuild` (only 0006 so far) runs alone after them, with foreign keys turned off around its transaction, and runs `PRAGMA foreign_key_check` before it commits; any dangling row rolls it back and the error says to rename the backup before trying again. Each transaction reads `user_version` again first, so two processes opening the same file never apply a migration twice (`migrate`, `rebuild`, `ForeignKeysOff` in [db.rs](../../crates/ao-core/src/db.rs)).
 
@@ -170,9 +171,9 @@ A database whose `user_version` is higher than this build's is refused with "dat
 
 ## Schema Version and the Concurrent-Branch Hazard
 
-`SCHEMA_VERSION` is `MIGRATIONS.len()`, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
+`SCHEMA_VERSION` is `MIGRATIONS.len()`, 7 today, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
 
-The version is a position in a list, not a name. Two branches that each append a migration both call theirs the next number, like two people taking the same ticket at a deli counter. A database migrated by one branch then looks up to date to the other, which never runs its own migration. This has already happened on paper: the planned `add-self-update` change adds `0006_updates.sql`, and `0006_blocks_type.sql` is already on `main`.
+The version is a position in a list, not a name. Two branches that each append a migration both call theirs the next number, like two people taking the same ticket at a deli counter. A database migrated by one branch then looks up to date to the other, which never runs its own migration. This has already happened on paper: the planned `add-self-update` change was written to add `0006_updates.sql` after `0006_blocks_type.sql` was already on `main`, and now plans `0008_updates.sql`, since `add-agent-host-seam` took 7.
 
 Until named migrations replace the count, a branch that adds a migration must check its number against `main` before merging. This is listed in [Known Gaps](README.md#known-gaps).
 

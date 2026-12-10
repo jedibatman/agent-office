@@ -36,7 +36,7 @@ test.beforeEach(async () => {
         AGENT_OFFICE_OSASCRIPT: FAKE_OSASCRIPT,
         AO_DIALOG_LOG: join(tmp, 'dialog.log'),
         AO_DIALOG_MODE: join(tmp, 'dialog.mode'),
-        AGENT_OFFICE_CLAUDE: FAKE_CLAUDE,
+        AGENT_OFFICE_RESUME_PROGRAM: FAKE_CLAUDE,
         AO_FAKE_DIR: join(tmp, 'fake'),
         AGENT_OFFICE_RUN_QUIET_MS: '300',
         AGENT_OFFICE_RUN_SETTLE_MS: '100',
@@ -48,7 +48,7 @@ test.beforeEach(async () => {
       }
     },
   })
-  await hook(svc, SESSION, 'session_start')
+  await hook(svc, SESSION, 'start')
 })
 
 test.afterEach(async () => {
@@ -274,7 +274,7 @@ test('stop_confirm_is_modal', async ({ page }) => {
 test('no_event_opens_a_dialog', async ({ page, context }) => {
   await publish(svc, 'doomed', 'checks', 'Doomed Page')
   await publish(svc, 'pinned', 'checks', 'Pin Me')
-  await hook(svc, OTHER, 'session_start', '/u/repos/beta')
+  await hook(svc, OTHER, 'start', '/u/repos/beta')
   await pair(page, svc, '/')
   const other = await context.newPage()
   await other.goto(svc.origin)
@@ -386,23 +386,25 @@ function fakeGroups(): number[] {
 
 /**
  * Makes `SESSION` a session the runner may reopen (hook-recorded folder,
- * config dir and PATH, a transcript older than the quiet time), turns the
- * setting on, and publishes `run-page` asking for unattended reopen.
+ * config dir and PATH, an empty `sessions` folder, a transcript older than
+ * the quiet time), turns the setting on, and publishes `run-page` asking
+ * for unattended reopen.
  */
 async function hookedSession(): Promise<void> {
   const project = join(svc.tmp, 'proj')
   const config = join(svc.tmp, 'config')
   mkdirSync(project, { recursive: true })
   mkdirSync(join(config, 'projects/p'), { recursive: true })
+  mkdirSync(join(config, 'sessions'), { recursive: true })
   const transcript = join(config, `projects/p/${SESSION}.jsonl`)
   writeFileSync(transcript, '{}\n')
   const old = new Date(Date.now() - 60_000)
   utimesSync(transcript, old, old)
-  const hooked = await socket(svc, 'POST', '/sessions/hook', {
+  const hooked = await socket(svc, 'POST', '/signals', {
     session: SESSION,
     folder: project,
-    config_dir: config,
-    event: 'stop_idle',
+    records_dir: config,
+    signal: 'stop_idle',
     path: '/usr/bin:/bin',
   })
   expect(hooked.status).toBe(204)
@@ -415,7 +417,7 @@ async function hookedSession(): Promise<void> {
     unattended_requested: true,
     session: SESSION,
     folder: project,
-    config_dir: config,
+    records_dir: config,
   })
   expect(published.status).toBe(200)
 }

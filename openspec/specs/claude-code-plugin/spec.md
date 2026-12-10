@@ -37,7 +37,7 @@ Each socket request a hook makes SHALL time out after 3 s. A hook that hasn't st
 - **THEN** it exits 0 about 3 s after the write, its stdout holds the answer, and the answer is not Taken
 
 ### Requirement: Hook Context Sources
-The hook's session SHALL come from stdin `session_id`, else `CLAUDE_CODE_SESSION_ID`. Its folder SHALL be `CLAUDE_PROJECT_DIR` (the project root where the session started), else stdin `cwd`, else the current directory. Its config dir SHALL be found as the other commands find it. Every hook event SHALL also send the hook process's `PATH` as `path`.
+The hook's session SHALL come from stdin `session_id`, else `CLAUDE_CODE_SESSION_ID`. Its folder SHALL be `CLAUDE_PROJECT_DIR` (the project root where the session started), else stdin `cwd`, else the current directory. Its records folder SHALL be Claude Code's config dir, found as the other commands find it. Every hook SHALL send its lifecycle signal to `POST /signals` (`hook user-prompt-submit` sends `prompt`, `hook post-tool-use` sends `step`) with the hook process's `PATH` as `path`.
 
 #### Scenario: Session from stdin wins (`hook_prefers_stdin_session_id`)
 - **WHEN** stdin `session_id` and `CLAUDE_CODE_SESSION_ID` differ
@@ -104,7 +104,7 @@ The delivery text SHALL be at most 9,000 UTF-16 units, under Claude Code's 10,00
 - **THEN** eight are delivered, the last line says more are held, and two are still Held
 
 ### Requirement: SessionStart Registers Without Taking
-`hook session-start` SHALL record `session_start` (with stdin `source`) and take nothing. When the session has no open run, someone attends it, and it owns pages or has answers held, it SHALL return `additionalContext` saying how many answers are held and that the agent should keep `agent-office wait` running in the background; otherwise, and always while a run is open or nobody attends, it SHALL print nothing.
+`hook session-start` SHALL send the signal `start`, with `keep_turn: true` when stdin `source` is `compact`, and take nothing. When the session has no open run, someone attends it, and it owns pages or has answers held, it SHALL return `additionalContext` saying how many answers are held and that the agent should keep `agent-office wait` running in the background; otherwise, and always while a run is open or nobody attends, it SHALL print nothing.
 
 #### Scenario: Resumed session with held answers (`session_start_records_and_takes_nothing`)
 - **WHEN** a session with one answer held starts

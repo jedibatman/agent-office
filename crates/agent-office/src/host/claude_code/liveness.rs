@@ -3,28 +3,26 @@
 //! is closed and quiet: resuming one the app still has open forks its
 //! transcript (decision 0001).
 //!
-//! The session files Claude Code keeps under `<config_dir>/sessions/` are
+//! The session files Claude Code keeps under `<records_dir>/sessions/` are
 //! undocumented, so a folder or file this module can't read, a file too
 //! large to be one, a file that names the session but can't be checked, and
 //! a file of an unknown shape named by a live pid or by the session all
 //! count as live. A file naming another session is passed over.
 //!
-//! One case fails open: a missing `sessions` folder reads "not live", so
-//! the runner's transcript quiet check is then the only guard. Whether
-//! Claude Code removes the folder when no session is open is still to be
-//! checked on real hardware.
+//! A missing `sessions` folder holds the run back rather than reading as
+//! closed: the folder has persisted on the owner's machine since 8/2026,
+//! so a missing one more likely means a wrong or moved records folder.
 
 use std::fs::{self, File};
 use std::io::{ErrorKind, Read};
 use std::path::Path;
-use std::process::{Command, Stdio};
 use std::time::{Duration, SystemTime};
 
 use ao_core::model::SessionId;
 use serde_json::Value;
 
-/// Where `ps` lives on macOS; the service's own `PATH` may be minimal.
-const PS: &str = "/bin/ps";
+use crate::host::Liveness;
+use crate::service::process::{parse_start_time, pid_exists_or_eperm, process_start_time};
 
 /// The largest session file read; a larger one counts as live.
 const MAX_SESSION_FILE: u64 = 64 * 1024;
@@ -34,7 +32,7 @@ const MAX_SESSION_FILE: u64 = 64 * 1024;
 const REREAD_AFTER: Duration = Duration::from_millis(50);
 
 /// Whether `session` has a live process, from the session files under
-/// `<config_dir>/sessions/`.
+/// `<records_dir>/sessions/`.
 ///
 /// A file names the session's process when its `sessionId` matches. That
 /// process is live when its `pid` answers `kill(pid, 0)` and its recorded
@@ -43,55 +41,48 @@ const REREAD_AFTER: Duration = Duration::from_millis(50);
 /// Only two start times that both parse and differ by any other amount
 /// mean the pid now belongs to another process.
 ///
-/// A missing `sessions` folder means not live (this fails open; the
-/// transcript check is then the only guard); any other error reading the
-/// folder or one of its files, or a file over 64 KiB, means live. A file
-/// that isn't a JSON object is read once more after 50 ms; if it still
-/// isn't, or it is an object without a string `sessionId` (an unknown
-/// shape), it counts as live when its name is a pid that exists or the
-/// session's id, and is skipped otherwise. JSON naming another session is
-/// skipped.
+/// A missing `sessions` folder means not closed (see
+/// [`Liveness::NoRecords`]); any other error reading the folder or one of
+/// its files, or a file over 64 KiB, means live. A file that isn't a JSON
+/// object is read once more after 50 ms; if it still isn't, or it is an
+/// object without a string `sessionId` (an unknown shape), it counts as
+/// live when its name is a pid that exists or the session's id, and is
+/// skipped otherwise. JSON naming another session is skipped.
 ///
 /// Blocking: it reads files, may sleep 50 ms and runs `ps`.
-pub fn session_is_live(config_dir: &Path, session: &SessionId) -> bool {
-    session_liveness(config_dir, session) != Liveness::NotLive
+pub fn session_is_live(records_dir: &Path, session: &SessionId) -> bool {
+    session_liveness(records_dir, session) != Liveness::Closed
 }
 
-/// The verdict of [`session_is_live`], and why.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Liveness {
-    NotLive,
-    /// A file names the session and its process can't be shown gone, or
-    /// the folder or a file couldn't be read.
-    Live,
-    /// Only a file of an unknown shape holds it: one named by the session
-    /// or by a live pid. It holds until the file is removed or the pid
-    /// ends.
-    LiveUnknownFile,
-}
-
-/// [`session_is_live`] with its reason. A file of an unknown shape doesn't
-/// end the search: any other file that settles it as live wins, so the
-/// reason doesn't depend on the order the folder lists its files.
-pub fn session_liveness(config_dir: &Path, session: &SessionId) -> Liveness {
-    let entries = match fs::read_dir(config_dir.join("sessions")) {
+/// [`session_is_live`] with its reason: [`Liveness::NoRecords`] when the
+/// `sessions` folder doesn't exist; [`Liveness::Open`] when a file names
+/// the session and its process can't be shown gone, or the folder or a
+/// file couldn't be read; [`Liveness::OpenUnknownRecord`] when only a
+/// file of an unknown shape holds it (one named by the session or by a
+/// live pid), until the file is removed or the pid ends. A file of an
+/// unknown shape doesn't end the search: any other file that settles it as
+/// live wins, so the reason doesn't depend on the order the folder lists
+/// its files.
+pub fn session_liveness(records_dir: &Path, session: &SessionId) -> Liveness {
+    let entries = match fs::read_dir(records_dir.join("sessions")) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Liveness::NotLive,
-        Err(_) => return Liveness::Live,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Liveness::NoRecords,
+        Err(_) => return Liveness::Open,
     };
-    let mut verdict = Liveness::NotLive;
+    let mut verdict = Liveness::Closed;
     for entry in entries {
         let Ok(entry) = entry else {
-            return Liveness::Live;
+            return Liveness::Open;
         };
         let path = entry.path();
         if path.extension().is_none_or(|ext| ext != "json") {
             continue;
         }
         match file_says_live(&path, session) {
-            Liveness::Live => return Liveness::Live,
-            Liveness::LiveUnknownFile => verdict = Liveness::LiveUnknownFile,
-            Liveness::NotLive => {}
+            // One file never says NoRecords; either way it isn't closed.
+            Liveness::Open | Liveness::NoRecords => return Liveness::Open,
+            Liveness::OpenUnknownRecord => verdict = Liveness::OpenUnknownRecord,
+            Liveness::Closed => {}
         }
     }
     verdict
@@ -102,34 +93,34 @@ pub fn session_liveness(config_dir: &Path, session: &SessionId) -> Liveness {
 fn file_says_live(path: &Path, session: &SessionId) -> Liveness {
     let file = match read_session_file(path) {
         SessionFile::Object(file) => file,
-        SessionFile::NotAFile => return Liveness::NotLive,
-        SessionFile::Unreadable => return Liveness::Live,
+        SessionFile::NotAFile => return Liveness::Closed,
+        SessionFile::Unreadable => return Liveness::Open,
         SessionFile::NotJson => {
             std::thread::sleep(REREAD_AFTER);
             match read_session_file(path) {
                 SessionFile::Object(file) => file,
-                SessionFile::NotAFile => return Liveness::NotLive,
-                SessionFile::Unreadable => return Liveness::Live,
+                SessionFile::NotAFile => return Liveness::Closed,
+                SessionFile::Unreadable => return Liveness::Open,
                 SessionFile::NotJson => return unknown_shape(path, session),
             }
         }
     };
     match file.get("sessionId").and_then(Value::as_str) {
         Some(id) if id == session.as_str() => {}
-        Some(_) => return Liveness::NotLive,
+        Some(_) => return Liveness::Closed,
         // The key may have been renamed: judge the file by its name.
         None => return unknown_shape(path, session),
     }
     // The file names this session; from here on, anything unclear is live.
     let pid = match file.get("pid").and_then(Value::as_i64) {
         Some(pid) if pid > 0 && pid <= i64::from(libc::pid_t::MAX) => pid as libc::pid_t,
-        _ => return Liveness::Live,
+        _ => return Liveness::Open,
     };
-    if !pid_exists(pid) {
-        return Liveness::NotLive;
+    if !pid_exists_or_eperm(pid) {
+        return Liveness::Closed;
     }
     let Some(recorded) = file.get("procStart").and_then(Value::as_str) else {
-        return Liveness::Live;
+        return Liveness::Open;
     };
     let (Some(recorded), Some(actual)) = (
         parse_start_time(recorded),
@@ -137,12 +128,12 @@ fn file_says_live(path: &Path, session: &SessionId) -> Liveness {
             .as_deref()
             .and_then(parse_start_time),
     ) else {
-        return Liveness::Live;
+        return Liveness::Open;
     };
     if same_process_start(recorded, actual) {
-        Liveness::Live
+        Liveness::Open
     } else {
-        Liveness::NotLive
+        Liveness::Closed
     }
 }
 
@@ -198,120 +189,30 @@ fn read_session_file(path: &Path) -> SessionFile {
 /// naming may have changed).
 fn unknown_shape(path: &Path, session: &SessionId) -> Liveness {
     let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
-        return Liveness::NotLive;
+        return Liveness::Closed;
     };
     let live = stem == session.as_str()
         || stem
             .parse::<libc::pid_t>()
-            .is_ok_and(|pid| pid > 0 && pid_exists(pid));
+            .is_ok_and(|pid| pid > 0 && pid_exists_or_eperm(pid));
     if live {
-        Liveness::LiveUnknownFile
+        Liveness::OpenUnknownRecord
     } else {
-        Liveness::NotLive
+        Liveness::Closed
     }
-}
-
-/// Whether a process with `pid` exists, even one this user may not signal.
-fn pid_exists(pid: libc::pid_t) -> bool {
-    // SAFETY: signal 0 sends nothing; it only checks the pid.
-    if unsafe { libc::kill(pid, 0) } == 0 {
-        return true;
-    }
-    std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-}
-
-/// The pid's start time from `ps`, as seconds since 1970-01-01 00:00:00
-/// in the service's local time (not UTC), or None when it can't be read or
-/// parsed.
-pub(crate) fn process_start_local_s(pid: libc::pid_t) -> Option<i64> {
-    process_start_time(pid)
-        .as_deref()
-        .and_then(parse_start_time)
-}
-
-/// The start time `ps -o lstart=` reports for `pid` in the C locale and
-/// the service's time zone, or None when `ps` fails.
-fn process_start_time(pid: libc::pid_t) -> Option<String> {
-    let out = Command::new(PS)
-        .args(["-o", "lstart=", "-p", &pid.to_string()])
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    String::from_utf8(out.stdout).ok()
-}
-
-/// A start time in the form `%a %b %e %H:%M:%S %Y` (`Fri Dec  4 14:01:13
-/// 2026`), as seconds since 1970-01-01 00:00:00 in the zone it was written
-/// in. The weekday must be a valid name but isn't used, since the date
-/// fixes it.
-fn parse_start_time(text: &str) -> Option<i64> {
-    const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    const MONTHS: [&str; 12] = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let mut parts = text.split_whitespace();
-    let (weekday, month, day, time, year) = (
-        parts.next()?,
-        parts.next()?,
-        parts.next()?,
-        parts.next()?,
-        parts.next()?,
-    );
-    if parts.next().is_some() || !WEEKDAYS.contains(&weekday) {
-        return None;
-    }
-    let month = MONTHS.iter().position(|m| *m == month)? as u32 + 1;
-    let day = number(day, 1..=2, 1..=31)?;
-    let year = number(year, 4..=4, 1..=9999)?;
-    let mut hms = time.split(':');
-    let hour = number(hms.next()?, 2..=2, 0..=23)?;
-    let minute = number(hms.next()?, 2..=2, 0..=59)?;
-    let second = number(hms.next()?, 2..=2, 0..=60)?;
-    if hms.next().is_some() {
-        return None;
-    }
-    let days = days_from_civil(i64::from(year), i64::from(month), i64::from(day));
-    Some(days * 86_400 + i64::from(hour * 3600 + minute * 60 + second))
-}
-
-/// Days from 1970-01-01 to a date in the proleptic Gregorian calendar.
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = year.div_euclid(400);
-    let year_of_era = year - era * 400;
-    let day_of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
-/// A run of ASCII digits whose length and value fall in the given ranges.
-fn number(
-    text: &str,
-    digits: std::ops::RangeInclusive<usize>,
-    value: std::ops::RangeInclusive<u32>,
-) -> Option<u32> {
-    if !digits.contains(&text.len()) || !text.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    text.parse().ok().filter(|n| value.contains(n))
 }
 
 /// How long ago, in ms, the session's transcript last changed: the newest
-/// `<config_dir>/projects/*/<session>.jsonl`. None when there is none, or
+/// `<records_dir>/projects/*/<session>.jsonl`. None when there is none, or
 /// when a project folder can't be read (the runner then waits). Negative
 /// when the file's modified time is after `now`; callers must treat that
 /// as not quiet.
-pub fn transcript_age_ms(config_dir: &Path, session: &SessionId, now: SystemTime) -> Option<i64> {
+pub fn transcript_age_ms(records_dir: &Path, session: &SessionId, now: SystemTime) -> Option<i64> {
     // The id becomes a file name; refuse one that could name another path.
     SessionId::parse(session.as_str()).ok()?;
     let name = format!("{}.jsonl", session.as_str());
     let mut newest: Option<SystemTime> = None;
-    for entry in fs::read_dir(config_dir.join("projects")).ok()? {
+    for entry in fs::read_dir(records_dir.join("projects")).ok()? {
         let entry = entry.ok()?;
         let meta = match fs::metadata(entry.path().join(&name)) {
             Ok(meta) => meta,

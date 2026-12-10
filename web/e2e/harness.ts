@@ -259,19 +259,19 @@ export function publishFixture(svc: Service, id: string, f: Fixture, title = f.t
 }
 
 /**
- * Posts a hook event for `session` over the socket, as the plugin's hooks
- * do. The first hook records the session's folder, which names its label
- * (`/u/repos/alpha` reads `alpha`); later publishes don't move it.
+ * Posts a lifecycle signal for `session` over the socket, as the plugin's
+ * hooks do. The first signal records the session's folder, which names its
+ * label (`/u/repos/alpha` reads `alpha`); later publishes don't move it.
  */
 export async function hook(
   svc: Service,
   session: string,
-  event: string,
+  signal: string,
   folder = '/u/repos/alpha',
-  configDir = '/u/.claude',
+  recordsDir = '/u/.claude',
 ): Promise<void> {
-  const reply = await socketRequest(svc.home, 'POST', '/sessions/hook', { session, folder, config_dir: configDir, event })
-  if (reply.status !== 204) throw new Error(`hook ${event} failed: ${reply.status}`)
+  const reply = await socketRequest(svc.home, 'POST', '/signals', { session, folder, records_dir: recordsDir, signal })
+  if (reply.status !== 204) throw new Error(`signal ${signal} failed: ${reply.status}`)
 }
 
 /** Pins or unpins `id` with a `PUT` from the paired `page`: for setting a test up only. */
