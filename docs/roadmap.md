@@ -7,7 +7,7 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-f
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
 | M5 Switch over: trial week | [`switch-over-trial`](../openspec/changes/switch-over-trial/) | In progress (records kept on the `docs/switch-over-trial` branch) | `switch-over` (done) |
-| M6 Self-update | [`add-self-update`](../openspec/changes/add-self-update/) | Not started | `add-release-builds` (done); `add-agent-host-seam` (done: its module layout, and migration 7; `add-message-replies` takes 8, so this takes the next free number; [storage.md](architecture/storage.md#schema-version-and-the-concurrent-branch-hazard)) |
+| M6 Self-update | [`add-self-update`](../openspec/changes/add-self-update/) | Not started | `add-release-builds` (done); `add-agent-host-seam` (done: its module layout, and migration 7; `add-message-replies` claims 8; whichever merges second renumbers; [storage.md](architecture/storage.md#schema-version-and-the-concurrent-branch-hazard)) |
 | Replies on messages | [`add-message-replies`](../openspec/changes/add-message-replies/) | In progress on `feat/add-message-replies` ([owner requests](#owner-requests-12102026), 1) | None |
 | Code and diff blocks | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 2): syntax colouring and diffs | Block pages |
 | Comments on any line | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 3): every page type, code lines included | Replies on messages; code and diff blocks |
