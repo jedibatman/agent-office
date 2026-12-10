@@ -34,11 +34,11 @@ The [agent-host contract](../../../docs/architecture/bindings/agent-host/README.
   - This reverses the round-1 recommendation to keep the names.
 - **D3 Fix the liveness fail-open here, as its own task group** (owner, 12/10/2026). A missing `<records_dir>/sessions` folder returns `Liveness::NoRecords`, and the runner holds the run back with `HoldBack::NoSessionRecords` (code `no_session_records`, 30 s recheck). Evidence: `~/.claude/sessions` on the owner's Mac was created 8/26/2026 and has survived months of use and reboots, so a missing folder means a wrong or moved records folder, not "nothing open". The independent reviewer preferred a separate change; the owner chose this one.
 - **D4 The binding supplies the label rule** (owner, 12/10/2026). The core default labels a session by its folder's last component, else the first 8 characters of the id. The binding's rule (a folder inside `<repo>/.claude/worktrees/<name>` is `<repo>`) is handed to the store when the store thread opens it. Labels look exactly as before.
-- **D5 Neutral signal names.**
+- **D5 Neutral signal names** (owner approved with the plan, 12/10/2026).
   - `session_start` becomes `start`, `user_prompt_submit` becomes `prompt`, and `post_tool_use` becomes `step`; `stop_delivered` and `stop_idle` stay.
   - `keep_turn: true` records the signal and leaves the stored turn as it was, whatever the signal. The Claude Code binding sets it for SessionStart with `source: "compact"`.
   - The `SessionChanged` event and its rules are unchanged.
-- **D6 Names in tests and logs follow D2's cut.**
+- **D6 Names in tests and logs follow D2's cut** (owner approved with the plan, 12/10/2026).
   - The debug-only test hook `AGENT_OFFICE_CLAUDE` becomes `AGENT_OFFICE_RESUME_PROGRAM`.
   - `RunnerConfig::claude_override` becomes `program_override`.
   - `HoldBack::NoClaude` (code `no_claude`) becomes `HoldBack::NoProgram` (code `no_program`).
@@ -184,3 +184,4 @@ Consumes everything above. Produces the binding page statuses, the README sectio
 | Discovery | Independent Plan agent, 12/10/2026 | Four more tangles; `process_start_local_s` is shared; the tests constrain the import paths | Folded into D6–D9 and the groups |
 | Plan 1 | Fresh general-purpose reviewer, 12/10/2026 | M1 two pid checks differ; M2 one install call would reorder install; M3 the seam gate couldn't pass; M4 Group 1 trait named later types; M5 the fail-closed setup named the wrong files and skipped e2e; M6 missing plugin delta, docs and migration recheck; 12 minor | D7, D9, D10 and the seam gate revised; Group 1 interface trimmed; claude-code-plugin and owner-status deltas added; tasks rewritten |
 | Plan 1 confirmation | Same reviewer, 12/10/2026 | None; all 6 material and 12 minor findings confirmed fixed. Note: copy the help texts into `help_text_is_unchanged` literally before Group 2 | No further material findings |
+| Owner | Plan page v1, 12/10/2026 | Approved; all six decision picks as recommended | None |
