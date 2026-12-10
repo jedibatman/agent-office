@@ -4,14 +4,7 @@ Status: Decided 12/3/2026 (owner's pick)
 Date: 12/3/2026
 Change: `openspec/changes/archive/2026-12-04-add-wake-spike/` (M0)
 
-## TL;DR
-
-- **Two options pass the bar in the Code tab:** (a) a Claude Code mod and (b) a background `wait` command. Each delivered 20 answers in a row to an idle, open Code-tab session in under 5 s. (b) was faster and steadier (1.3–1.7 s); (a) took 1.7–2.2 s, with one cold-start round at 6.1 s in its first set.
-- **(c) channels didn't wake the session in the Code tab.** The app runs the channel server, but the session ignored its pushes; waking needs a flag that only a terminal command line can pass. In the terminal (c) works.
-- **Hooks behave the same in the Code tab and the terminal.** All four fire, their injected text reaches the model, and `CLAUDE_CODE_SESSION_ID` is set for hooks and Bash.
-- **The session id changes on `/clear`**, in both places. It stays the same across `--resume` in both places, and across compaction in the terminal (not tested in the Code tab).
-- **Resuming a session the app has open forks it.** Both clients write to one transcript; the app doesn't see the resumed turn, and its next turn starts a second branch.
-- **Decision:** (b), the background `wait` command, chosen by the owner on 12/3/2026.
+The M0 spike tested three ways to wake an idle, open Claude Code session when an answer arrives, in the Code tab and the terminal; this record gives what it found and the owner's pick.
 
 ## Hooks and Session Ids (S0.2)
 

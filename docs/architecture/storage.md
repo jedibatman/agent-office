@@ -1,16 +1,10 @@
 # Storage
 
-## TL;DR
-
-- One SQLite file, `<home>/agent-office.sqlite`, in WAL mode with a 5 s busy timeout and foreign keys on. All tables are `STRICT`; times are integer milliseconds UTC and JSON is stored as text.
-- Only the service opens it, and only from one thread. Every write is a short `IMMEDIATE` transaction, and its events are sent only after it commits.
-- Six embedded migrations bring the schema to version 6. A migration that rebuilds a table first writes a copy of the database beside it, `<file>.pre-v<N>`. A build refuses a database newer than itself; there is no downgrade.
-- The schema version is the count of migrations. Two branches that each add one claim the same number: check yours against `main` before merging.
-- Finished answers and closed runs go after 7 days, idle browser sessions after 30. `sessions` and `deleted_pages` are never pruned.
+How Agent Office keeps its data: the database settings, the store thread, the tables, migrations and retention.
 
 ## Engine and Settings
 
-`open` in [db.rs](../../crates/ao-core/src/db.rs) does the same thing every time the database is opened:
+The database is one SQLite file, `<home>/agent-office.sqlite`. `open` in [db.rs](../../crates/ao-core/src/db.rs) does the same thing every time it is opened:
 
 - `busy_timeout` of 5,000 ms.
 - `journal_mode = wal`, and it fails if SQLite can't switch to WAL.
@@ -124,6 +118,8 @@ erDiagram
     int changed_ms
   }
 ```
+
+Every table is `STRICT`. Times are integer milliseconds UTC, and JSON is stored as text.
 
 What each table is for (definitions in [migrations/](../../crates/ao-core/src/migrations/)):
 

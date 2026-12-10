@@ -1,7 +1,5 @@
 # Agent Office Guide
 
-## TL;DR
-
 Coding agents publish pages; you answer them in your browser; the answers go back to the session that asked. Run a release's `service install` once, register the plugin once, then `agent-office open` to pair your browser. Pages wait for you in Waiting on You, notifications tell you when one starts waiting, and with Unattended Reopen turned on, a closed session can pick up your answers without you watching. Installing, upgrading and fixing problems are in [operations.md](operations.md).
 
 ## Getting Started

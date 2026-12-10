@@ -1,10 +1,6 @@
 # Agent Office Roadmap
 
-## TL;DR
-
-- M0–M4, the UX milestone and their follow-ups are done and archived. Open now: the M5 trial week and M6's self-update. The docs restructure is done.
-- Planned: named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages.
-- This page is the one place status lives. Each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/); specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
+M0–M4, the UX milestone, their follow-ups and the docs restructure are done and archived. Open now: the M5 trial week, M6's self-update and the concept-first architecture docs. Planned: named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
 
 ## In Progress and Planned
 

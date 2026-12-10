@@ -1,12 +1,6 @@
 # Runtime
 
-## TL;DR
-
-- One long-lived process, `agent-office service run`, kept alive by a per-user LaunchAgent labelled `local.agent-office`. A background `agent-office wait` also lives until its session has held answers. Everything else is short-lived: other CLI calls, hooks, the notifier helper, `osascript`, and the unattended `claude` runs the service starts (up to 15 minutes).
-- Its files live in one owner-only home, `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HOME` says otherwise. Logs go to `~/Library/Logs/agent-office/service.log`.
-- It listens on two doors: an owner-only Unix socket for agents and hooks, and `127.0.0.1:4790` for the browser. It refuses ports 4700–4741, which It uses.
-- Live updates are one in-memory event bus. The socket and the browser both read it as Server-Sent Events; each browser holds one stream, shared by its tabs.
-- The only always-running timers are the 5 s lease sweep and the hourly prune; the rest run only while there is work (a run, a burst of events, an open stream).
+How Agent Office runs: its processes, files, listeners, startup order, live updates and timers.
 
 ## Processes
 
@@ -34,7 +28,7 @@ Think of launchd as a babysitter: if the service exits for any reason, it is sta
 
 [operations.md](../operations.md#files-and-logs) owns the user-facing list of these files; this one adds the code that owns each and how it is written.
 
-The home folder is mode 0700, and the service sets its umask to 0077, so everything it creates is owner-only ([paths.rs](../../crates/agent-office/src/paths.rs), `run` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs)).
+The home is `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HOME` names another. It is mode 0700, and the service sets its umask to 0077, so everything it creates is owner-only ([paths.rs](../../crates/agent-office/src/paths.rs), `run` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs)).
 
 **In the home:**
 
@@ -93,6 +87,8 @@ On SIGTERM or SIGINT the service stops serving, sends SIGTERM to every running r
 **Agents.** `agent-office wait` opens `/events?session=<id>`, which counts it as a connected wait for that session in memory ([waiters.rs](../../crates/agent-office/src/service/waiters.rs)). It re-reads the held count only when one of its session's answers becomes held, or on `resync`. If the stream drops it reconnects for up to 30 s, reading the token afresh ([cli/wait.rs](../../crates/agent-office/src/cli/wait.rs)). The reopen runner and the notifier listen to the bus in-process.
 
 ## Timers and Sweeps
+
+Only the lease sweep and the prune always run; the others run only while there is work (a run, a burst of events, an open stream).
 
 | What | When | What It Does | Source |
 |---|---|---|---|

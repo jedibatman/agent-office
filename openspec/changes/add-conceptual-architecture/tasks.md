@@ -2,12 +2,13 @@
 
 ## 1. Remove TL;DR Headings (Tier T0)
 
-- [ ] 1.1 For each of the 17 living docs below, remove the `## TL;DR` heading and its section (D9). The five docs that keep one turn their TL;DR into a short plain summary paragraph with no heading: `docs/roadmap.md`, `docs/architecture/README.md`, `docs/guide.md`, `docs/operations.md`, and `concepts.md` once it exists. The others start straight in, with at most one plain sentence saying what the doc covers. A fact found only in a TL;DR moves into the right section of the body.
+- [x] 1.1 For each of the 17 living docs below, remove the `## TL;DR` heading and its section (D9). The five docs that keep one turn their TL;DR into a short plain summary paragraph with no heading: `docs/roadmap.md`, `docs/architecture/README.md`, `docs/guide.md`, `docs/operations.md`, and `concepts.md` once it exists. The others start straight in, with at most one plain sentence saying what the doc covers. A fact found only in a TL;DR moves into the right section of the body.
   - Files: `README.md`, `AGENTS.md`, `docs/architecture/{README,runtime,storage,flows,security}.md`, `docs/decisions/README.md`, `docs/decisions/0001-wake-idle-session.md`, `docs/development.md`, `docs/guide.md`, `docs/operations.md`, `docs/roadmap.md`, `docs/reference/{it-backend-and-data,it-browser-and-security,it-service-cli-and-agents,it-ux}.md`.
   - In `AGENTS.md`, the archive step says "the roadmap summary".
   - In `docs/architecture/README.md`, the TL;DR's page map table and its line saying requirements live in `openspec/specs/` move under a new `## Pages in This Folder` section right after the summary paragraph. Task 4.1 adds the reading order there.
   - Test: `grep -rnE '^#+ *TL;?DR' README.md AGENTS.md CLAUDE.md DESIGN.md docs openspec/specs` prints nothing. The group report lists each removed TL;DR fact and where it now lives.
-- [ ] 1.2 Group gate: `sh scripts/docs/check-links.sh` exits 0. The `docs/reference/` edits change no description of It beyond the heading removal.
+- [x] 1.2 Group gate: `sh scripts/docs/check-links.sh` exits 0. The `docs/reference/` edits change no description of It beyond the heading removal.
+  - Result (12/10/2026): the TL;DR heading grep prints nothing, `check-links.sh` exits 0 with no broken links, `scripts/docs/test.sh` passes, and `cargo test -p agent-office --test plugin_files` passes (17 tests). In `docs/reference/` three TL;DRs were already covered by their bodies; the browser reference's one TL;DR-only fact (clicks stay in the browser until the backend confirms them) moved into its outbox bullet.
 
 ## 2. Concepts Page (Tier T1; parallel with group 3, shared gate 3.3)
 

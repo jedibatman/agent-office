@@ -1,11 +1,6 @@
 # Flows
 
-## TL;DR
-
-- **Publish to delivery:** the agent publishes over the socket, the owner answers in the browser, and the answer waits as `held` until the session takes it: through `take` after a background `wait` exits, or through a hook that adds it to the running turn.
-- **Every delivery is claim, write, ack.** A claim fences the answer with a token and a 30 s lease; only after the text is fully written is it acked as `taken`. A crash in between means it is delivered again, never lost.
-- **Unattended reopen:** with the setting on and a page that asked for it, a person's answer can make the service resume the closed session with `claude --resume --print`, behind seven guards, a 15-minute cap and a Stop button.
-- **State, delete, install and release** are short flows of their own, described at the end.
+How work moves through Agent Office, from publish to delivery, then the shorter flows: live state, delete, install and release.
 
 ## Publish, Answer, Delivery
 
@@ -48,7 +43,7 @@ Step by step:
 3. **Show.** The browser's live views re-read on the event ([live.ts](../../web/src/live.ts)). The owner's choices are staged in local storage until one Submit sends them together ([staged.ts](../../web/src/answer/staged.ts)); staged work carries over to a new version where the same item still exists ([carry.ts](../../web/src/answer/carry.ts)).
 4. **Answer.** The outbox posts `{version, kind, client_id, data}` to `POST /api/pages/{id}/answers` and retries network errors and 5xx with the same client id ([outbox.ts](../../web/src/answer/outbox.ts)). `Store::submit_answer` checks, in order: the client id (a resend returns the same answer), size limits, the version (an `answer` must be for the current version, so a stale one is refused with `stale_version`), and the shape. It stamps the time, records `on_requested`, stores it as `held` and queues `answer_changed` ([answers.rs](../../crates/ao-core/src/answers.rs)). Only the browser route makes person-made answers; `agent-office answer` on the socket never does ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)).
 5. **Wake.** A background `agent-office wait` hears that one of its session's answers became held, reads the count from `GET /answers/held`, prints `{"held": n}` and exits; Claude Code then wakes the agent ([cli/wait.rs](../../crates/agent-office/src/cli/wait.rs), [decision 0001](../decisions/0001-wake-idle-session.md)). `wait` never claims, so it can't race the hooks.
-6. **Take.** `agent-office take` claims up to its limit, prints one JSON line per answer, flushes, then acks. If the write fails the claims are released; while a write is blocked they are renewed every 10 s (`claim_write_ack` in [take.rs](../../crates/agent-office/src/cli/take.rs)).
+6. **Take.** Every delivery, by `take` or by a hook, is claim, write, ack: a crash between the write and the ack delivers the answer again once its lease ends, so it is never lost. `agent-office take` claims up to its limit, prints one JSON line per answer, flushes, then acks. If the write fails the claims are released; while a write is blocked they are renewed every 10 s (`claim_write_ack` in [take.rs](../../crates/agent-office/src/cli/take.rs)).
 7. **Hooks.** `agent-office hook <event>` reads the hook's stdin and records the event for the session ([cli/hook.rs](../../crates/agent-office/src/cli/hook.rs)):
    - **SessionStart** reminds the agent to keep a background `wait` when the session owns pages or holds answers.
    - **UserPromptSubmit** and **PostToolUse** deliver up to 8 held answers as extra context, within 9,000 UTF-16 units, using the same `claim_write_ack`.

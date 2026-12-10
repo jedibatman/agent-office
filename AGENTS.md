@@ -1,12 +1,5 @@
 # Agent Office: Agent Instructions
 
-## TL;DR
-
-- Clean room: never open, search or quote It's code; build from the architecture docs, the specs, the references, public specifications and the owner's it-pages skill.
-- Plans are OpenSpec changes; status lives only in the roadmap; deliver with the `personal-dev-workflow` skill.
-- A change that alters what a doc describes updates that doc in the same PR.
-- No absolute local paths, no signed commits or tags.
-
 ## Clean-Room Rule (Hard)
 - Build only from the system as described in [`docs/architecture/`](docs/architecture/) and the requirements in [`openspec/specs/`](openspec/specs/), the plain-language references in [`docs/reference/`](docs/reference/), public specifications, and the owner's own it-pages skill.
 - Never open, search, or quote the source code of It (itcan.do), including any local checkout of it, its binary, or its repository on GitHub. If a question can only be answered from It's code, stop and ask the owner.
@@ -23,7 +16,7 @@
 ## Keeping Docs Current
 - A change that alters what a doc describes (behaviour, a command, a file location, a flow, a decision) updates that doc in the same PR.
 - Update the Known Gaps list in [`docs/architecture/README.md`](docs/architecture/README.md#known-gaps) when a gap is closed or found.
-- When a change is archived, move its roadmap row to Done (linking the archive folder) and update the roadmap TL;DR, add its D-numbered decisions to [`docs/decisions/README.md`](docs/decisions/README.md), and run `sh scripts/docs/check-links.sh`.
+- When a change is archived, move its roadmap row to Done (linking the archive folder) and update the roadmap summary, add its D-numbered decisions to [`docs/decisions/README.md`](docs/decisions/README.md), and run `sh scripts/docs/check-links.sh`.
 - Run `sh scripts/docs/check-links.sh` after moving or renaming a doc; it lists every broken relative link in the living docs.
 
 ## Migration Numbers
