@@ -183,3 +183,4 @@ Consumes everything above. Produces the binding page statuses, the README sectio
 |---|---|---|---|
 | Discovery | Independent Plan agent, 12/10/2026 | Four more tangles; `process_start_local_s` is shared; the tests constrain the import paths | Folded into D6–D9 and the groups |
 | Plan 1 | Fresh general-purpose reviewer, 12/10/2026 | M1 two pid checks differ; M2 one install call would reorder install; M3 the seam gate couldn't pass; M4 Group 1 trait named later types; M5 the fail-closed setup named the wrong files and skipped e2e; M6 missing plugin delta, docs and migration recheck; 12 minor | D7, D9, D10 and the seam gate revised; Group 1 interface trimmed; claude-code-plugin and owner-status deltas added; tasks rewritten |
+| Plan 1 confirmation | Same reviewer, 12/10/2026 | None; all 6 material and 12 minor findings confirmed fixed. Note: copy the help texts into `help_text_is_unchanged` literally before Group 2 | No further material findings |
