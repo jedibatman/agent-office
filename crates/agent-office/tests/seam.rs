@@ -49,3 +49,40 @@ fn no_host_terms_outside_the_binding() {
         found.join("\n")
     );
 }
+
+/// Whether a line names Claude Code other than through the binding's
+/// module (`claude_code`) or its type (`ClaudeCode`).
+fn names_host_outside_binding_paths(line: &str) -> bool {
+    line.replace("claude_code", "")
+        .replace("ClaudeCode", "")
+        .to_lowercase()
+        .contains("claude")
+}
+
+/// `host/mod.rs` is the seam itself: it reaches the binding only through
+/// `claude_code::` paths and `ClaudeCode`, and names the host no other way.
+#[test]
+fn host_mod_names_the_binding_only_through_its_module() {
+    assert!(!names_host_outside_binding_paths("pub mod claude_code;"));
+    assert!(!names_host_outside_binding_paths(
+        "    Arc::new(claude_code::ClaudeCode)"
+    ));
+    assert!(names_host_outside_binding_paths(
+        "/// Runs `claude --resume`."
+    ));
+    assert!(names_host_outside_binding_paths("// Claude Code's hooks"));
+
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/host/mod.rs");
+    let text = fs::read_to_string(&file).unwrap();
+    let found: Vec<String> = text
+        .lines()
+        .enumerate()
+        .filter(|(_, line)| names_host_outside_binding_paths(line))
+        .map(|(n, line)| format!("host/mod.rs:{}: {}", n + 1, line.trim()))
+        .collect();
+    assert!(
+        found.is_empty(),
+        "host terms in host/mod.rs outside claude_code paths:\n{}",
+        found.join("\n")
+    );
+}
