@@ -95,12 +95,54 @@ fn worktree_label(folder: &str) -> Option<String> {
 mod tests {
     use std::path::Path;
 
-    use ao_core::Store;
     use ao_core::model::SessionId;
     use ao_core::sessions::{Signal, session_label};
+    use ao_core::{Error, Store};
 
-    use super::ClaudeCode;
+    use super::{ClaudeCode, signal_from_hook};
     use crate::host::AgentHost;
+
+    #[test]
+    fn signal_from_hook_maps_the_old_names() {
+        for (event, signal) in [
+            ("session_start", Signal::Start),
+            ("user_prompt_submit", Signal::Prompt),
+            ("post_tool_use", Signal::Step),
+            ("stop_delivered", Signal::StopDelivered),
+            ("stop_idle", Signal::StopIdle),
+        ] {
+            assert_eq!(
+                signal_from_hook(event, None).unwrap(),
+                (signal, false),
+                "{event}"
+            );
+        }
+        // Only a SessionStart from compaction keeps the turn.
+        assert_eq!(
+            signal_from_hook("session_start", Some("compact")).unwrap(),
+            (Signal::Start, true)
+        );
+        for source in ["resume", "startup", "clear"] {
+            assert_eq!(
+                signal_from_hook("session_start", Some(source)).unwrap(),
+                (Signal::Start, false),
+                "{source}"
+            );
+        }
+        assert_eq!(
+            signal_from_hook("post_tool_use", Some("compact")).unwrap(),
+            (Signal::Step, false)
+        );
+        for event in ["start", "pre_compact", ""] {
+            assert!(
+                matches!(
+                    signal_from_hook(event, None),
+                    Err(Error::InvalidData { path }) if path == "event"
+                ),
+                "{event:?}"
+            );
+        }
+    }
 
     #[test]
     fn session_label_from_folder() {

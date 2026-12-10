@@ -474,12 +474,13 @@ fn session_status_reports_open_run() {
 // ---------------------------------------------------------------------------
 // Labels and owner status
 
-/// A rule that labels `/u/one` as `x` and `/u/long` with 100 characters,
-/// and gives nothing for any other folder.
+/// A rule that labels `/u/one` as `x`, `/u/long` with 100 characters and
+/// `/u/empty` with an empty label, and gives nothing for any other folder.
 fn test_rule() -> LabelRule {
     Box::new(|folder| match folder {
         "/u/one" => Some("x".into()),
         "/u/long" => Some("é".repeat(100)),
+        "/u/empty" => Some(String::new()),
         _ => None,
     })
 }
@@ -500,6 +501,8 @@ fn session_label_uses_rule_then_last_component() {
     let rule = test_rule();
     assert_eq!(session_label("/u/one", &id, Some(&rule)), "x");
     assert_eq!(session_label("/u/two", &id, Some(&rule)), "two");
+    // An empty label from the rule counts as none.
+    assert_eq!(session_label("/u/empty", &id, Some(&rule)), "empty");
     assert_eq!(session_label("/", &id, Some(&rule)), "abcdefgh");
     // A label from the rule is cut like any other.
     assert_eq!(session_label("/u/long", &id, Some(&rule)), "é".repeat(64));

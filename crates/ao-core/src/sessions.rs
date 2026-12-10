@@ -255,16 +255,20 @@ fn read_turn(stored: Turn, last_hook_ms: Option<i64>, now_ms: i64) -> Turn {
 }
 
 /// The label the browser shows for a session, made from its folder alone
-/// (no file system access): the label `rule` gives for the folder, else the
+/// (no file system access): the label `rule` gives for the folder (an
+/// empty one counts as none), else the
 /// folder's last component, else (a folder with no components) the first 8
 /// characters of the session id. At most [`MAX_LABEL_CHARS`] characters.
 pub fn session_label(folder: &str, id: &SessionId, rule: Option<&LabelRule>) -> String {
-    let label = rule.and_then(|rule| rule(folder)).or_else(|| {
-        folder
-            .split('/')
-            .rfind(|p| !p.is_empty())
-            .map(str::to_owned)
-    });
+    let label = rule
+        .and_then(|rule| rule(folder))
+        .filter(|label| !label.is_empty())
+        .or_else(|| {
+            folder
+                .split('/')
+                .rfind(|p| !p.is_empty())
+                .map(str::to_owned)
+        });
     match label {
         Some(label) => label.chars().take(MAX_LABEL_CHARS).collect(),
         None => id_label(id),
