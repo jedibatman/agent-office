@@ -27,8 +27,8 @@ Where the code differs from what the plan request assumed:
 
 **Non-Goals**
 - Comments on non-report pages, or anchored to lines (item 3).
-- Markdown in the owner's messages and reply-backs: those stay plain text. Only agent replies are drawn as the same Markdown as summaries (D16, pending).
-- Writing to a thread from `agent-office thread`: it only reads (D17, pending).
+- Markdown in the owner's messages and reply-backs: those stay plain text. Only agent replies are drawn as the same Markdown as summaries (D16).
+- Writing to a thread from `agent-office thread`: it only reads (D17).
 - Editing or deleting a single reply, or folding old threads on long-lived pages.
 - Notifications or toasts for replies.
 - Changes to the delivery text, `take`'s line shape, Waiting on You or unattended reopen.
@@ -155,9 +155,9 @@ A reply-back's take and hook line is the usual eight fields with `"kind": "messa
 
 `GET /api/pages/{id}` gains `replies: [{id, to, thread, text, made_ms}]` in stored order, read in the same store call as the page and its answers (`get_page` in `browser_api.rs`), so both carry one position. No client id or session id. The page previews route doesn't change: it carries no answers and no replies.
 
-### D11. Threads and the Replying To Chip in the UI (Owner, 12/10/2026, for the chip; thread look pending)
+### D11. Threads and the Replying To Chip in the UI (Owner, 12/10/2026)
 
-The chip is the owner's decision. The thread's look is **pending owner pick on the plan page (question `thread_look`), planned as option A**:
+The chip is the owner's decision. The thread's look is **option A, the owner's pick on the plan page (question `thread_look`, 12/10/2026)**:
 - **A (recommended):** entries indented under the first entry with a left rule; agent entries tagged Agent and showing no delivery status.
 - **B:** chat bubbles, the owner's on the right and the agent's on the left.
 - **C:** a flat list in time order, each reply with a "Reply to: <quote>" line.
@@ -171,7 +171,7 @@ The plan and the tasks are written for A. B or C changes only Group 5: the drawi
 
 ### D12. How the Pill Works (12/10/2026)
 
-- **State.** `web/src/answer/replyNotes.ts` holds plain functions over `Notes { known: Set<string>; candidates: {thread, reply}[]; waiting: {thread, reply}[] }`: `readReplies(notes, replies)` records every reply id; on the tab's first read of the page (`notes` undefined) every reply is known and nothing waits; later, each new id joins `candidates`. `settle(notes, inView)` moves each candidate to `waiting` if `inView(reply)` is false and drops it otherwise. `markSeen(notes, thread)` drops a thread from `waiting`. `nextThread(notes)` is the waiting thread with the oldest unseen reply (D18, pending).
+- **State.** `web/src/answer/replyNotes.ts` holds plain functions over `Notes { known: Set<string>; candidates: {thread, reply}[]; waiting: {thread, reply}[] }`: `readReplies(notes, replies)` records every reply id; on the tab's first read of the page (`notes` undefined) every reply is known and nothing waits; later, each new id joins `candidates`. `settle(notes, inView)` moves each candidate to `waiting` if `inView(reply)` is false and drops it otherwise. `markSeen(notes, thread)` drops a thread from `waiting`. `nextThread(notes)` is the waiting thread with the oldest unseen reply (D18).
 - **In view.** `PageView.vue` keeps one `IntersectionObserver` over reply rows (`data-reply-id`). A reply counts as in view when at least half of it is in the viewport, or it covers at least half the viewport's height (a long reply can't be half visible). `AnswerList.vue` sets `data-reply-id` on each agent reply row (D11). A new reply waits only if the observer's first report after it renders says it isn't in view (`settle`), so a reply in view never flashes a pill.
 - **The pill.** `web/src/answer/ReplyPill.vue`, outside the article, fixed at the bottom edge, centred, never over the toasts' corner. It sits in its own polite live region (`role="status"`), always present and empty when nothing waits, so adding the text announces it. Text: "The agent replied", or "The agent replied in 2 threads". Show scrolls `nextThread`'s element into view (`block: 'center'`, instant), focuses it (`preventScroll: true`), and marks it seen. A thread whose new reply comes into view is marked seen. The pill goes when nothing waits.
 - **Never moves the screen.** Nothing but Show and Reply scrolls or moves focus. Content added above the viewport is held in place by the browser's scroll anchoring, as new answers already are; `reply_out_of_view_shows_pill_without_moving_screen` checks the scroll position.
@@ -183,8 +183,8 @@ In `plugin/skills/agent-office/SKILL.md`:
 - **Rounds, Links and Replies:** answer a person's message, or a report comment, in its thread with `agent-office reply <page> --to <id> --text -`, not in `status`, `result` or chat; `status` stays for "working on it"; a Submit gets no reply, its outcome goes in `result`; `agent-office answer --kind message` is not a reply (it posts a new message from you, and nobody gets a thread).
 - **How Answers Reach You:** message `data` is `{"text", "thread"?}`; a message with `thread` is a reply-back in the thread started by the answer with that id; reply to its own `id` and the reply lands in the same thread. `reply` prints `{"id", "thread"}`.
 - **Answer Rules:** act once per id still holds; a reply is not an action on a Submit.
-- **Lost context:** `agent-office thread <page> <answer-id>` prints a thread's entries as JSON lines, so after a compaction an agent can see what it already said before replying again (D17, pending).
-- Replies may use the same Markdown as summaries (code spans, lists), drawn safely (D16, pending).
+- **Lost context:** `agent-office thread <page> <answer-id>` prints a thread's entries as JSON lines, so after a compaction an agent can see what it already said before replying again (D17).
+- Replies may use the same Markdown as summaries (code spans, lists), drawn safely (D16).
 
 ### D14. Docs (12/10/2026)
 
@@ -203,17 +203,17 @@ Per AGENTS.md "Keeping Docs Current", in the group whose work each one describes
 
 Replies point at answer ids, not at report text, so a later comment kind anchored to "file, line" on any page type gets threads by widening D5's page-type rule. The reply-back's `thread` field, the event and the UI's grouping don't depend on the anchor. Nothing here builds item 3.
 
-### D16. Agent Replies Are Drawn as Markdown (Pending Owner Pick `reply_format`, 12/10/2026)
+### D16. Agent Replies Are Drawn as Markdown (Owner, 12/10/2026)
 
-**Pending owner pick on the plan page (question `reply_format`), planned as Markdown.**
+**The owner's pick on the plan page (question `reply_format`, 12/10/2026): Markdown.**
 - **Markdown (recommended):** agent reply text goes through the existing `Markdown` component (`web/src/text/Markdown.ts`), the same renderer as summaries: `marked`'s lexer only splits tokens, the UI builds each element, raw HTML shows as literal text, images as links, links through `safeHref`. Code spans and lists help answers about code.
 - **Plain text:** reply text drawn as text, like messages.
 
 The owner's messages and reply-backs stay plain text either way. Plain text would change only Group 5 (the one `Markdown` use in `AnswerList.vue`, browser-ui "Threads in Answers and Messages", the browser-ui MODIFIED "Markdown Fields Drawn as Elements" (dropped), and the `reply_markdown_raw_html_renders_as_text` test) and one line of the skill (D13, task 7.2). The service stores the text as given in both cases.
 
-### D17. An Agent Can Read a Thread Back (Pending Owner Pick `read_back`, 12/10/2026)
+### D17. An Agent Can Read a Thread Back (Owner, 12/10/2026)
 
-**Pending owner pick on the plan page (question `read_back`), planned as yes.**
+**The owner's pick on the plan page (question `read_back`, 12/10/2026): yes.**
 - **Yes (recommended):** `agent-office thread <page> <answer-id> [--session S]` prints the thread the answer starts or belongs to, one JSON line per entry in thread order: `{"id", "kind", "by_person", "made_ms", "text"}`, `kind` being `message`, `comment` or `reply`, plus `to` on a reply and `anchor` on a comment. An agent that lost context after a compaction can see what it already said.
 - **No:** the agent relies on the first message's id from its earlier take line.
 
@@ -224,9 +224,9 @@ How it works:
 
 Choosing no drops: answers "Reading a Thread" and task 1.3's `read_thread` part with its two `replies.rs` tests; agent-socket-api "Thread Route"; cli "Thread Command"; Group 2's thread tests and tasks 2.2a and 2.3a; the `thread` mentions in task 2.4's docs (flows.md Replies section, the binding page's `--session` list, the architecture README and operations.md command lists); in claude-code-plugin "Skill Covers Message Replies", the `agent-office thread` clause and the `agent-office thread` string in `skill_covers_message_replies`; the skill's Lost context bullet (D13, task 7.2); and the Risks line that relies on it. Nothing else depends on it.
 
-### D18. The Pill Shows the Oldest Unseen Reply First (Pending Owner Pick `pill_order`, 12/10/2026)
+### D18. The Pill Shows the Oldest Unseen Reply First (Owner, 12/10/2026)
 
-**Pending owner pick on the plan page (question `pill_order`), planned as oldest first.**
+**The owner's pick on the plan page (question `pill_order`, 12/10/2026): oldest first.**
 - **Oldest first (recommended):** with replies waiting in several threads, the pill shows the count and Show goes to the thread with the oldest unseen reply, then the next; reading order.
 - **Newest first:** Show goes to the thread with the newest unseen reply.
 
@@ -242,7 +242,7 @@ Newest first would change only Group 6: `nextThread` in `replyNotes.ts`, the ord
 - **Chip quote.** 80 code points, then "…".
 - **Events** carry ids only. **Logs** carry routes, ids and codes, never text.
 - **Screen.** Only the person's input scrolls or moves focus (Reply, Show, Clear).
-- **Pending owner picks:** `thread_look` (D11, planned A), `reply_format` (D16, planned Markdown), `read_back` (D17, planned yes), `pill_order` (D18, planned oldest first). The tasks follow the planned answers; each decision names what changes if the owner picks otherwise.
+- **Owner picks on the plan page (12/10/2026):** `thread_look` A (D11), `reply_format` Markdown (D16), `read_back` yes (D17), `pill_order` oldest first (D18). The owner approved the plan (version 2) the same day.
 - **No new runtime dependency** in `web/` or the service; CSP, the sanitiser and `no-html-sinks.test.ts` unchanged; agent reply text drawn through the existing `Markdown` component (D16), never as HTML.
 - **Clean room:** nothing from It's source, binary or repository.
 
@@ -322,7 +322,6 @@ Newest first would change only Group 6: `nextThread` in `replyNotes.ts`, the ord
 - The owner is the only person answering, so every person-made message is the owner's.
 - Agents are trusted (concepts rule 13); the ownership check guards against mistakes, not hostile agents.
 - The owner's browser is Chromium-family, whose scroll anchoring keeps the viewport still as content grows above it; the e2e suite runs Chromium.
-- The owner picks the recommended answer on each of the four pending questions; each pick that differs changes only the places its decision names (D11, D16, D17, D18).
 - The agent replies while it acts on a message, usually within minutes, well inside the 7 days before an unreplied message is pruned.
 
 ## Risks / Trade-offs

@@ -2,7 +2,7 @@
 
 Work each group test-first: write the failing tests, run them and expect FAIL, implement, run them and expect PASS, then commit with the given message (never signed). Each test is named in a spec scenario or below; a test's body does what its scenario says. Playwright tests start their own service through `web/e2e/harness.ts`. See `design.md` for the decisions (D1–D18), the Global Constraints and the Interfaces per Task Group. Groups run in order; each ends with its own tests passing, and each updates the docs its own work describes.
 
-Four owner questions are pending on the plan page (`design.md` D11, D16, D17, D18). These tasks follow the recommended answers: thread look A, agent replies as the same Markdown as summaries, an `agent-office thread` command, and the pill oldest first. A different `thread_look` or `reply_format` pick changes only Group 5 and the specs D11 and D16 name (and one skill line for `reply_format`); `pill_order` only Group 6, "What Clears the Pill" and the guide line in 6.4; `read_back` = no drops what D17 lists (1.3's `read_thread` part, 2.1–2.4's thread parts, the plugin spec's `agent-office thread` string and 7.2's Lost context line).
+The owner approved the plan on 12/10/2026 (plan page version 2) and picked the recommended answer on all four questions (`design.md` D11, D16, D17, D18): thread look A, agent replies as the same Markdown as summaries, an `agent-office thread` command, and the pill oldest first.
 
 "The Rust gate" means, from the repo root: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace`. "The e2e steps" means: `pnpm --dir web build`, `cargo build`, then `pnpm --dir web typecheck`, `pnpm --dir web test` and `pnpm --dir web e2e`.
 
