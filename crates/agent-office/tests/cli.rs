@@ -145,7 +145,7 @@ fn publish_prints_version() {
     // CLAUDE_CONFIG_DIR.
     let (folder, config_dir): (String, String) = common::db(&svc.home)
         .query_row(
-            "SELECT folder, config_dir FROM sessions WHERE id = ?1",
+            "SELECT folder, records_dir FROM sessions WHERE id = ?1",
             [SESSION],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -478,7 +478,7 @@ fn relative_config_dir_is_made_absolute() {
         .success();
     let config_dir: String = common::db(&svc.home)
         .query_row(
-            "SELECT config_dir FROM sessions WHERE id = ?1",
+            "SELECT records_dir FROM sessions WHERE id = ?1",
             [SESSION],
             |r| r.get(0),
         )

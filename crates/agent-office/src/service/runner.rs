@@ -1096,13 +1096,17 @@ fn outside_guards(
         None => host.find_program(candidate.path_env.as_deref(), home),
     }
     .ok_or(HoldBack::NoProgram)?;
-    match host.liveness(&candidate.config_dir, &candidate.session) {
+    match host.liveness(&candidate.records_dir, &candidate.session) {
         Liveness::Closed => {}
         Liveness::Open => return Err(HoldBack::Live),
         Liveness::OpenUnknownRecord => return Err(HoldBack::LiveUnknownFile),
     }
     let age = host
-        .quiet_age_ms(&candidate.config_dir, &candidate.session, SystemTime::now())
+        .quiet_age_ms(
+            &candidate.records_dir,
+            &candidate.session,
+            SystemTime::now(),
+        )
         .ok_or(HoldBack::NoTranscript)?;
     // A negative age is a modified time in the future: not quiet.
     if age < 0 || age < quiet_ms {
@@ -1301,7 +1305,7 @@ mod tests {
         let candidate = RunCandidate {
             session: SessionId("s1".into()),
             folder: dir.path().to_path_buf(),
-            config_dir: dir.path().to_path_buf(),
+            records_dir: dir.path().to_path_buf(),
             path_env: None,
             newest_made_ms: 0,
             last_start_ms: None,
@@ -1383,7 +1387,7 @@ mod tests {
         let candidate = RunCandidate {
             session: SessionId("s1".into()),
             folder: dir.path().to_path_buf(),
-            config_dir: dir.path().to_path_buf(),
+            records_dir: dir.path().to_path_buf(),
             path_env: None,
             newest_made_ms: 0,
             last_start_ms: None,

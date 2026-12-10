@@ -74,10 +74,10 @@ pub fn resume_command(program: &Path, run: &RunCandidate, home: Option<&Path>) -
         .args(RUN_FLAGS)
         .env("PATH", run_path(run.path_env.as_deref(), home));
     let default = home.map(|h| h.join(".claude"));
-    if default.as_deref() == Some(run.config_dir.as_path()) {
+    if default.as_deref() == Some(run.records_dir.as_path()) {
         cmd.env_remove("CLAUDE_CONFIG_DIR");
     } else {
-        cmd.env("CLAUDE_CONFIG_DIR", &run.config_dir);
+        cmd.env("CLAUDE_CONFIG_DIR", &run.records_dir);
     }
     cmd
 }

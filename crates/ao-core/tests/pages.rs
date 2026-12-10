@@ -144,7 +144,7 @@ fn input(page: &str, page_type: PageType, data: Value, state: Option<Value>) -> 
         unattended_requested: false,
         session: SessionId(SESSION_A.into()),
         folder: PathBuf::from("/work/project"),
-        config_dir: PathBuf::from("/work/config"),
+        records_dir: PathBuf::from("/work/config"),
     }
 }
 
@@ -233,7 +233,7 @@ fn publish_new_page_is_version_1_with_seeded_state() {
     let (folder, config): (String, String) = home
         .raw()
         .query_row(
-            "SELECT folder, config_dir FROM sessions WHERE id = ?1",
+            "SELECT folder, records_dir FROM sessions WHERE id = ?1",
             [SESSION_A],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -981,15 +981,15 @@ fn rejects_bad_session_id() {
 #[test]
 fn rejects_relative_or_empty_folder() {
     let home = Home::new();
-    for (folder, config_dir, want) in [
+    for (folder, records_dir, want) in [
         ("rel/dir", "/work/config", "folder"),
         ("", "/work/config", "folder"),
-        ("/work/project", "", "config_dir"),
-        ("/work/project", "config", "config_dir"),
+        ("/work/project", "", "records_dir"),
+        ("/work/project", "config", "records_dir"),
     ] {
         let mut i = input("p", PageType::Checks, json!({}), None);
         i.folder = PathBuf::from(folder);
-        i.config_dir = PathBuf::from(config_dir);
+        i.records_dir = PathBuf::from(records_dir);
         assert_invalid(home.store.publish(i), want);
         home.assert_empty();
     }
@@ -1432,7 +1432,7 @@ fn takeover_without_request_clears_it() {
 fn session_paths(home: &Home, session: &str) -> (String, String) {
     home.raw()
         .query_row(
-            "SELECT folder, config_dir FROM sessions WHERE id = ?1",
+            "SELECT folder, records_dir FROM sessions WHERE id = ?1",
             [session],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -1442,7 +1442,7 @@ fn session_paths(home: &Home, session: &str) -> (String, String) {
 fn publish_from(home: &Home, page: &str, folder: &str, config: &str) {
     let mut i = input(page, PageType::Checks, json!({}), None);
     i.folder = PathBuf::from(folder);
-    i.config_dir = PathBuf::from(config);
+    i.records_dir = PathBuf::from(config);
     home.store.publish(i).unwrap();
 }
 
@@ -2170,7 +2170,7 @@ fn previews_carry_owner_counts_and_pin() {
     let home = Home::new();
     let mut p = input("p", PageType::Options, options_data(), None);
     p.folder = PathBuf::from("/u/repos/alpha-folder");
-    p.config_dir = PathBuf::from("/u/alpha-config-dir");
+    p.records_dir = PathBuf::from("/u/alpha-config-dir");
     home.store.publish(p).unwrap();
     let mut q = input("q", PageType::Options, options_data(), None);
     q.session = SessionId(SESSION_B.into());

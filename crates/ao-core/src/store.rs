@@ -193,7 +193,7 @@ mod tests {
         let mut rx = store.subscribe();
         let tx = store.write_tx().unwrap();
         tx.execute(
-            "INSERT INTO sessions (id, folder, config_dir, first_seen_ms, last_seen_ms)
+            "INSERT INTO sessions (id, folder, records_dir, first_seen_ms, last_seen_ms)
              VALUES ('s', 'f', 'c', 1, 1)",
             [],
         )

@@ -778,7 +778,7 @@ fn bad_session_or_folder_is_refused_over_socket() {
         svc.post("/pages", &page(SESSION, "rel/dir", "/c")),
         "folder",
     );
-    refused(svc.post("/pages", &page(SESSION, "/f", "")), "config_dir");
+    refused(svc.post("/pages", &page(SESSION, "/f", "")), "records_dir");
     assert_eq!(svc.get("/pages").body["pages"], json!([]));
     // A UUID session id is fine.
     let uuid = "3f2a9c1e-7b4d-4e8a-9f60-1c2d3e4f5a6b";
@@ -1136,9 +1136,9 @@ fn post_session_hook_refuses_bad_fields() {
     refused(body(SESSION, "rel/dir", "/c", "session_start"), "folder");
     refused(
         body(SESSION, "/f", "rel/dir", "session_start"),
-        "config_dir",
+        "records_dir",
     );
-    refused(body(SESSION, "/f", "", "session_start"), "config_dir");
+    refused(body(SESSION, "/f", "", "session_start"), "records_dir");
     for bad in ["pre_compact", "SessionStart", ""] {
         refused(body(SESSION, "/f", "/c", bad), "event");
     }

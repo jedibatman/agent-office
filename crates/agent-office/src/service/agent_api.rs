@@ -314,7 +314,7 @@ async fn publish(
         unattended_requested: req.unattended_requested,
         session: req.session,
         folder: req.folder,
-        config_dir: req.config_dir,
+        records_dir: req.config_dir,
     };
     app.store
         .call(move |s| s.publish(input))

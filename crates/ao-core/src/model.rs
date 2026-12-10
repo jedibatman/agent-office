@@ -252,7 +252,7 @@ pub struct OwnerStatus {
 /// A page as a preview shows it: the page view's fields without the
 /// unattended request or a position of its own, plus `closed`,
 /// `pinned_ms`, `held` and `claimed` as the listing gives them, and its
-/// owner status. It carries no answers, tokens, folders or config dirs.
+/// owner status. It carries no answers, tokens, folders or records folders.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PagePreview {
     pub id: PageId,

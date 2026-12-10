@@ -2567,6 +2567,7 @@ fn api_page_previews_has_no_answers_tokens_or_folders() {
         "client_id",
         "folder",
         "config_dir",
+        "records_dir",
     ] {
         assert!(page.get(key).is_none(), "{key} in {page}");
         assert!(page["owner"].get(key).is_none(), "{key} in the owner");

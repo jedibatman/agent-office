@@ -39,7 +39,7 @@ impl Home {
     fn row(&self, session: &str) -> Option<Row> {
         self.raw()
             .query_row(
-                "SELECT folder, config_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms
+                "SELECT folder, records_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms
                    FROM sessions WHERE id = ?1",
                 [session],
                 |r| {
@@ -109,7 +109,7 @@ impl Home {
                 unattended_requested: false,
                 session: SessionId(session.into()),
                 folder: PathBuf::from(FOLDER),
-                config_dir: PathBuf::from(CONFIG),
+                records_dir: PathBuf::from(CONFIG),
             })
             .unwrap();
     }
@@ -298,7 +298,7 @@ fn record_hook_refuses_bad_session_or_relative_folder() {
             None,
             NOW,
         )),
-        "config_dir"
+        "records_dir"
     );
     assert_eq!(home.session_count(), 0);
 

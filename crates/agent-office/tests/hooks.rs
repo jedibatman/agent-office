@@ -266,7 +266,7 @@ fn hook_records_project_dir_as_folder() {
     assert_quiet(&r);
     let (folder, config_dir): (String, String) = common::db(&svc.home)
         .query_row(
-            "SELECT folder, config_dir FROM sessions WHERE id = ?1",
+            "SELECT folder, records_dir FROM sessions WHERE id = ?1",
             [SESSION],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )

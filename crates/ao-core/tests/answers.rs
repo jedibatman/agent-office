@@ -62,7 +62,7 @@ impl Home {
                 unattended_requested: false,
                 session: SessionId(session.into()),
                 folder: PathBuf::from("/work/project"),
-                config_dir: PathBuf::from("/work/config"),
+                records_dir: PathBuf::from("/work/config"),
             })
             .unwrap()
             .version
@@ -215,7 +215,7 @@ impl Home {
                 unattended_requested: true,
                 session: SessionId(session.into()),
                 folder: PathBuf::from("/work/project"),
-                config_dir: PathBuf::from("/work/config"),
+                records_dir: PathBuf::from("/work/config"),
             })
             .unwrap()
             .version

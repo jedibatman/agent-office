@@ -104,14 +104,14 @@ impl Store {
     /// [`MAX_PATH_ENV_BYTES`] is stored; an empty, longer or missing one
     /// leaves the stored value as it was.
     /// A bad id or a relative path is refused with `InvalidData` naming
-    /// `session`, `folder` or `config_dir`, and nothing is written.
+    /// `session`, `folder` or `records_dir`, and nothing is written.
     // One argument per field a signal carries.
     #[allow(clippy::too_many_arguments)]
     pub fn record_signal(
         &self,
         id: &SessionId,
         folder: &Path,
-        config_dir: &Path,
+        records_dir: &Path,
         signal: Signal,
         keep_turn: bool,
         path: Option<&str>,
@@ -119,7 +119,7 @@ impl Store {
     ) -> Result<(), Error> {
         SessionId::parse(id.as_str())?;
         let folder = path_text(folder, "folder")?;
-        let config_dir = path_text(config_dir, "config_dir")?;
+        let records_dir = path_text(records_dir, "records_dir")?;
         let new_turn = (!keep_turn).then(|| signal.turn());
         let turn = new_turn.map(Turn::as_str);
         let path = path.filter(|p| !p.is_empty() && p.len() <= MAX_PATH_ENV_BYTES);
@@ -142,14 +142,14 @@ impl Store {
             turn_after == Turn::Busy && last_hook_ms.is_none_or(|t| window(t) != window(now_ms));
         tx.execute(
             "INSERT INTO sessions
-                    (id, folder, config_dir, first_seen_ms, last_seen_ms, last_hook_ms, turn,
+                    (id, folder, records_dir, first_seen_ms, last_seen_ms, last_hook_ms, turn,
                      path_env)
              VALUES (?1, ?2, ?3, ?4, ?4, ?4, coalesce(?5, 'idle'), ?6)
              ON CONFLICT (id) DO UPDATE
-                SET folder = excluded.folder, config_dir = excluded.config_dir,
+                SET folder = excluded.folder, records_dir = excluded.records_dir,
                     last_seen_ms = excluded.last_seen_ms, last_hook_ms = excluded.last_hook_ms,
                     turn = coalesce(?5, turn), path_env = coalesce(?6, path_env)",
-            params![id.as_str(), folder, config_dir, now_ms, turn, path],
+            params![id.as_str(), folder, records_dir, now_ms, turn, path],
         )?;
         if turn_after != turn_before || refresh {
             tx.emit(Event::SessionChanged {
