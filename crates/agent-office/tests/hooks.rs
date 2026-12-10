@@ -322,6 +322,59 @@ fn user_prompt_submit_delivers_held_as_context() {
 }
 
 #[test]
+fn post_tool_use_delivers_reply_back_with_its_thread() {
+    let svc = Service::start();
+    svc.publish("p1", SESSION);
+    let cookie = svc.pair_browser();
+    let message = svc.person_message(&cookie, "p1", 1, "m1");
+    let hook_input = input(&svc, "PostToolUse", json!({"tool_name": "Bash"}));
+    // The agent gets the message, then answers it in its thread.
+    let first = context(&run(&svc, "post-tool-use", &hook_input), "PostToolUse");
+    assert_eq!(answer_lines(&first)[0]["id"], message.as_str());
+    let mut reply_cmd = Command::new(BIN);
+    reply_cmd
+        .current_dir(svc.tmp())
+        .env("AGENT_OFFICE_HOME", &svc.home)
+        .env("CLAUDE_CONFIG_DIR", svc.tmp().join("config"))
+        .args(["reply", "p1", "--to", &message, "--text", "-"])
+        .args(["--session", SESSION]);
+    let replied = run_with(reply_cmd, "on it");
+    assert_eq!(replied.code, 0, "{}", replied.err);
+    let replied: Value = serde_json::from_str(replied.out.trim()).unwrap();
+    assert_eq!(replied["thread"], message.as_str());
+    // The owner replies back at the longest a message may be.
+    let text = "x".repeat(4_000);
+    let back = svc.browser(
+        "POST",
+        "/api/pages/p1/answers",
+        Some(&cookie),
+        &json!({"version": 1, "kind": "message", "client_id": "rb",
+                "data": {"text": text, "thread": message}}),
+    );
+    assert_eq!(back.status, 200, "{}", back.text());
+    let back = back.json()["id"].as_str().unwrap().to_owned();
+    assert_eq!(status_of(&svc, &back), "held");
+
+    let text_out = context(&run(&svc, "post-tool-use", &hook_input), "PostToolUse");
+    assert!(units(&text_out) <= 9_000, "{}", units(&text_out));
+    let lines: Vec<&str> = text_out.lines().collect();
+    assert_eq!(lines.len(), 2, "{text_out}");
+    assert_eq!(lines[0], FIRST_LINE_ONE);
+    let line: Value = serde_json::from_str(lines[1]).unwrap();
+    let made_ms = line["made_ms"].as_i64().unwrap();
+    // The same line `take` prints, with the thread inside `data`.
+    assert_eq!(
+        line,
+        json!({
+            "id": back, "page": "p1", "version": 1, "kind": "message",
+            "data": {"text": text, "thread": message}, "anchor": null,
+            "made_ms": made_ms, "by_person": true,
+        })
+    );
+    assert_eq!(status_of(&svc, &back), "taken");
+}
+
+#[test]
 fn post_tool_use_in_subagent_delivers_nothing() {
     let svc = Service::start();
     svc.publish("p1", SESSION);

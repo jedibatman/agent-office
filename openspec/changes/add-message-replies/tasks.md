@@ -52,8 +52,8 @@ Review tier: T2 (a public surface: a new socket route, its errors, and a new CLI
 
 Review tier: T1 (tests on unchanged delivery paths; no code change expected).
 
-- [ ] 3.1 Write the tests: in `crates/agent-office/tests/cli.rs`, `take_prints_reply_back_with_its_thread` and `wait_ignores_reply_events`; in `crates/agent-office/tests/hooks.rs`, `post_tool_use_delivers_reply_back_with_its_thread` (the thread made with `agent-office reply`, the reply-back sent through the browser route); each as its scenario says. They should pass at once (D9). If one fails, fix the cause in group 1 or 2, never by changing the delivery text. Test: these three pass, and `answer_then_take_prints_and_acks`, `post_tool_use_delivers_held_as_context`, `hook_caps_output_and_releases_rest`, `hook_caps_output_in_utf16_units` and `wait_ignores_session_and_pin_events` pass unchanged.
-- [ ] 3.2 Run the Rust gate; commit "Test that reply-backs reach the agent with their thread".
+- [x] 3.1 Write the tests: in `crates/agent-office/tests/cli.rs`, `take_prints_reply_back_with_its_thread` and `wait_ignores_reply_events`; in `crates/agent-office/tests/hooks.rs`, `post_tool_use_delivers_reply_back_with_its_thread` (the thread made with `agent-office reply`, the reply-back sent through the browser route); each as its scenario says. They should pass at once (D9). If one fails, fix the cause in group 1 or 2, never by changing the delivery text. Test: these three pass, and `answer_then_take_prints_and_acks`, `post_tool_use_delivers_held_as_context`, `hook_caps_output_and_releases_rest`, `hook_caps_output_in_utf16_units` and `wait_ignores_session_and_pin_events` pass unchanged.
+- [x] 3.2 Run the Rust gate; commit "Test that reply-backs reach the agent with their thread".
 
 ## 4. Browser API and Events
 

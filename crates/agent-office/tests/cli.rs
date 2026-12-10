@@ -2101,3 +2101,83 @@ fn thread_refusals_exit_3() {
     let err = refusal(&run(&["thread", "nope", &message]));
     assert_eq!(err["code"], "not_found");
 }
+
+/// Sends a person-made reply-back in the thread `thread` on version 1 of
+/// `page`; returns its answer id.
+fn reply_back(
+    svc: &Service,
+    cookie: &str,
+    page: &str,
+    client_id: &str,
+    text: &str,
+    thread: &str,
+) -> String {
+    let reply = svc.browser(
+        "POST",
+        &format!("/api/pages/{page}/answers"),
+        Some(cookie),
+        &json!({"version": 1, "kind": "message", "client_id": client_id,
+                "data": {"text": text, "thread": thread}}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    reply.json()["id"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn take_prints_reply_back_with_its_thread() {
+    let svc = Service::start();
+    let (cookie, message) = page_with_message(&svc);
+    // The agent takes the message and answers it in its thread.
+    let taken = one_line(&cli(&svc).arg("take").assert().success().get_output().stdout);
+    assert_eq!(taken["id"], message.as_str());
+    reply_line(&svc, "p1", &message, "on it");
+    let back = reply_back(&svc, &cookie, "p1", "rb", "thanks", &message);
+
+    let out = cli(&svc)
+        .arg("take")
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let line = one_line(&out);
+    let made_ms = line["made_ms"].as_i64().unwrap();
+    assert!(made_ms > 0);
+    // Exactly the usual eight fields; the thread rides inside `data`.
+    assert_eq!(
+        line,
+        json!({
+            "id": back, "page": "p1", "version": 1, "kind": "message",
+            "data": {"text": "thanks", "thread": message}, "anchor": null,
+            "made_ms": made_ms, "by_person": true,
+        })
+    );
+    assert_eq!(status_of(&svc, &back), "taken");
+}
+
+#[test]
+fn wait_ignores_reply_events() {
+    let svc = Service::start();
+    let (_, message) = page_with_message(&svc);
+    // Taken first, so nothing is held when the wait starts.
+    cli(&svc).arg("take").assert().success();
+    let mut events = svc.events();
+    let mut child = spawn(&svc, &["wait", "--timeout", "60"], &[]);
+    wait_for_waiting(&svc, true, Duration::from_secs(20));
+    // The session replies on its page.
+    let reply = reply_line(&svc, "p1", &message, "on it");
+    // The event went out to every subscriber, `wait` included.
+    assert_eq!(
+        events.next().data["event"],
+        json!({"type": "reply_added", "reply": reply["id"], "page": "p1",
+               "thread": message, "session": SESSION})
+    );
+    thread::sleep(Duration::from_millis(500));
+    assert!(child.try_wait().unwrap().is_none(), "wait returned early");
+    assert!(waiting(&svc));
+    // Only a held answer ends it.
+    svc.message("p1", "c1");
+    let (code, out, err) = finish(child, Duration::from_secs(20));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
+}
