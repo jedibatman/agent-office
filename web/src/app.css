@@ -2221,10 +2221,15 @@ button.reply-chip-clear:hover:not(:disabled) {
   pointer-events: none;
 }
 
-/* Too narrow for both side by side: the pill spans the bottom edge, under any toast. */
+/* Too narrow for both side by side: the pill spans the bottom edge, and while
+   it shows the toasts rise above it, so neither covers the other. */
 @media (max-width: 40rem) {
   .reply-pill-region {
     right: var(--ao-spacing-lg);
+  }
+
+  body:has(.reply-pill) .toasts {
+    bottom: calc(2 * var(--ao-spacing-lg) + 2.5rem);
   }
 }
 

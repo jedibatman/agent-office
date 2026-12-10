@@ -227,8 +227,8 @@ const showButton = (page: Page) => pill(page).getByRole('button', { name: 'Show'
  * message box: then 15 more messages, the last `Bottom note`. Returns the
  * ids of the first and the last.
  */
-async function longThreadPage(page: Page, id: string): Promise<{ top: string; bottom: string }> {
-  await page.setViewportSize({ width: 1000, height: 500 })
+async function longThreadPage(page: Page, id: string, width = 1000): Promise<{ top: string; bottom: string }> {
+  await page.setViewportSize({ width, height: 500 })
   await publish(svc, id, 'checks', 'Pill Page')
   await pair(page, svc, `/pages/${id}`)
   const top = await post(page, id, { kind: 'message', data: { text: 'Top question' } })
@@ -296,6 +296,15 @@ test('reply_out_of_view_shows_pill_without_moving_screen', async ({ page }) => {
   await expect(page.locator('.toast')).toHaveCount(0)
   await page.keyboard.type('big ')
   await expect(messageBox(page)).toHaveValue('Hello big world')
+
+  // At 1000 px wide: the pill sits at the window's bottom edge, clear of the toasts' column.
+  const pillBox = await pill(page).boundingBox()
+  const toastsBox = await page.locator('.toasts').boundingBox()
+  expect(pillBox && toastsBox).toBeTruthy()
+  if (pillBox && toastsBox) {
+    expect(Math.abs(500 - (pillBox.y + pillBox.height) - 16)).toBeLessThanOrEqual(2)
+    expect(pillBox.x + pillBox.width).toBeLessThanOrEqual(toastsBox.x)
+  }
 })
 
 test('reply_in_view_shows_no_pill', async ({ page }) => {
@@ -327,13 +336,19 @@ test('show_scrolls_to_thread_and_focuses_it', async ({ page }) => {
   await middle.evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await expect(answers(page).getByText('Top question')).not.toBeInViewport()
   await expect(answers(page).getByText('Second question')).not.toBeInViewport()
+  // What's on screen doesn't move while replies land above and below it.
+  const middleTop = () => middle.evaluate((el) => Math.round(el.getBoundingClientRect().top))
+  const placed = await middleTop()
+  await reply(svc, 'show', top, 'More above')
   await reply(svc, 'show', second, 'Second answer')
+  await expect(agentReplies(page)).toHaveCount(3)
   await expect(pillText(page)).toHaveText('The agent replied in 2 threads')
+  expect(await middleTop()).toBe(placed)
 
   await showButton(page).click()
   const first = thread(page, 'Top question')
   await expect(first).toBeFocused()
-  await expect(first.locator('[data-reply-id]')).toBeInViewport()
+  await expect(first.locator('[data-reply-id]').first()).toBeInViewport()
   await expect(pillText(page)).toHaveText('The agent replied')
 
   await showButton(page).click()
@@ -350,9 +365,15 @@ test('pill_goes_when_thread_scrolled_into_view', async ({ page }) => {
   await expect(pill(page)).toContainText('The agent replied')
   const before = await snap(page)
 
-  // Scroll up with the wheel, as a person would, until the reply is in view.
+  // Scroll up with the wheel, as a person would: partway, short of the reply, the pill stays.
   const row = agentReplies(page)
   await page.mouse.move(400, 300)
+  await page.mouse.wheel(0, -200)
+  await expect.poll(() => page.evaluate(() => window.scrollY < document.documentElement.scrollHeight - innerHeight - 100)).toBe(true)
+  await expect(row).not.toBeInViewport()
+  await page.waitForTimeout(200)
+  await expect(pillText(page)).toHaveText('The agent replied')
+  // Then on until the reply is in view.
   for (let i = 0; i < 40 && !(await row.evaluate((el) => el.getBoundingClientRect().top >= 0)); i++) {
     await page.mouse.wheel(0, -200)
   }
@@ -362,4 +383,44 @@ test('pill_goes_when_thread_scrolled_into_view', async ({ page }) => {
   const after = await snap(page)
   expect({ ...after, boxTop: 0 }).toEqual({ ...before, boxTop: 0 })
   await expect(messageBox(page)).toBeFocused()
+})
+
+test('focus_on_show_goes_to_the_thread_when_the_pill_goes', async ({ page }) => {
+  const { top } = await longThreadPage(page, 'keep')
+  await typeAtBottom(page)
+  await reply(svc, 'keep', top, 'An answer up top')
+  await expect(pill(page)).toContainText('The agent replied')
+  await showButton(page).focus()
+
+  // The reply comes into view by your own scrolling while Show has focus: the pill goes,
+  // and focus lands on the thread just seen instead of falling to the page, without a jump.
+  const row = agentReplies(page)
+  await page.mouse.move(400, 300)
+  for (let i = 0; i < 40 && !(await row.evaluate((el) => el.getBoundingClientRect().top >= 0)); i++) {
+    await page.mouse.wheel(0, -200)
+  }
+  await expect(pill(page)).toHaveCount(0)
+  await expect(thread(page, 'Top question')).toBeFocused()
+  await expect(row).toBeInViewport({ ratio: 0.5 })
+})
+
+test('pill_and_toast_never_overlap_when_narrow', async ({ page }) => {
+  const { top } = await longThreadPage(page, 'narrow', 500)
+  await typeAtBottom(page)
+  await reply(svc, 'narrow', top, 'An answer up top')
+  await expect(pill(page)).toContainText('The agent replied')
+  // Another page starts waiting: its toast rises above the pill, so neither covers the other.
+  await publish(svc, 'other', 'options', 'Other Question', {
+    questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'Postgres' }, { id: 'my', name: 'MySQL' }] }],
+  })
+  const toast = page.locator('.toast').filter({ hasText: 'Other Question' })
+  await expect(toast).toBeVisible()
+  await showButton(page).focus()
+  const [p, t] = [await pill(page).boundingBox(), await toast.boundingBox()]
+  expect(p && t).toBeTruthy()
+  if (p && t) {
+    const apart = t.y + t.height <= p.y || p.y + p.height <= t.y || t.x + t.width <= p.x || p.x + p.width <= t.x
+    expect(apart, `toast ${JSON.stringify(t)} and pill ${JSON.stringify(p)}`).toBe(true)
+    expect(p.y + p.height).toBeLessThanOrEqual(500)
+  }
 })

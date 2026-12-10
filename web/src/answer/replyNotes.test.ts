@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ReplyView } from '../types'
-import { markSeen, nextThread, readReplies, settle, waitingThreads } from './replyNotes'
+import { inViewEntry, markSeen, nextThread, readReplies, settle, waitingThreads } from './replyNotes'
 
 const reply = (id: string, thread: string, made_ms: number): ReplyView => ({ id, to: thread, thread, text: id, made_ms })
 
@@ -64,5 +64,37 @@ describe('reply notes', () => {
     notes = markSeen(notes, 'c')
     expect(waitingThreads(notes)).toEqual([])
     expect(nextThread(notes)).toBeUndefined()
+  })
+
+  it('new_reply_in_view_clears_its_waiting_thread', () => {
+    // t1 waits with an older reply out of view.
+    let notes = settle(readReplies(undefined, []), inViewOnly())
+    notes = settle(readReplies(notes, [reply('r1', 't1', 1), reply('r2', 't2', 2)]), inViewOnly())
+    expect(waitingThreads(notes)).toEqual(['t1', 't2'])
+    // A newer reply in t1 arrives in view: t1 is seen; t2 still waits.
+    notes = settle(readReplies(notes, [reply('r1', 't1', 1), reply('r2', 't2', 2), reply('r3', 't1', 3)]), inViewOnly('r3'))
+    expect(waitingThreads(notes)).toEqual(['t2'])
+    expect(notes.candidates).toEqual([])
+  })
+
+  it('in_view_rule_half_the_row_or_half_the_window', () => {
+    const entry = (isIntersecting: boolean, intersectionRatio: number, seen: number, windowHeight: number | null) => ({
+      isIntersecting,
+      intersectionRatio,
+      intersectionRect: { height: seen },
+      rootBounds: windowHeight === null ? null : { height: windowHeight },
+    })
+    // Half the row or more in the window.
+    expect(inViewEntry(entry(true, 0.5, 20, 600))).toBe(true)
+    expect(inViewEntry(entry(true, 1, 40, 600))).toBe(true)
+    expect(inViewEntry(entry(true, 0.49, 19, 600))).toBe(false)
+    // A long row less than half shown, but covering half the window or more.
+    expect(inViewEntry(entry(true, 0.3, 300, 600))).toBe(true)
+    expect(inViewEntry(entry(true, 0.3, 299, 600))).toBe(false)
+    // Not intersecting at all.
+    expect(inViewEntry(entry(false, 0, 0, 600))).toBe(false)
+    // No root bounds: the window's height given instead.
+    expect(inViewEntry(entry(true, 0.2, 250, null), 500)).toBe(true)
+    expect(inViewEntry(entry(true, 0.2, 249, null), 500)).toBe(false)
   })
 })

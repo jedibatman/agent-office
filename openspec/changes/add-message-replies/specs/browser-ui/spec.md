@@ -51,7 +51,7 @@ When a reply arrives after the tab's first read of the page and is not in view, 
 
 #### Scenario: Pill without moving the screen (`reply_out_of_view_shows_pill_without_moving_screen`)
 - **WHEN** you are typing in the message box at the bottom of a long page and the agent replies to a message scrolled out of view
-- **THEN** the pill says the agent replied, and the scroll position, focus, caret and typed text are unchanged
+- **THEN** the pill says the agent replied, what's on screen doesn't move (the message box keeps its place in the window), and focus, caret and typed text are unchanged
 
 #### Scenario: Reply in view (`reply_in_view_shows_no_pill`)
 - **WHEN** the agent replies to a message whose thread is on screen
@@ -62,7 +62,7 @@ When a reply arrives after the tab's first read of the page and is not in view, 
 - **THEN** the first read raises nothing, the second raises the pill for one thread, and the third for two, oldest first
 
 ### Requirement: What Clears the Pill
-Show SHALL scroll the thread of the oldest waiting reply into view and move focus to that thread. A thread stops waiting once its new reply comes into view or its Show is pressed; the pill SHALL go once no thread is waiting. Nothing but your own input SHALL scroll or move focus.
+Show SHALL scroll the thread of the oldest waiting reply into view and move focus to that thread. A thread stops waiting once a new reply in it comes into view or its Show is pressed; the pill SHALL go once no thread is waiting. If the pill goes while focus is on Show, focus SHALL move to the thread just seen, without scrolling. Nothing but your own input SHALL scroll or move focus.
 
 #### Scenario: Show (`show_scrolls_to_thread_and_focuses_it`)
 - **WHEN** the pill shows for a reply out of view and you press Show
@@ -80,5 +80,5 @@ The end-to-end suite SHALL check a page with a thread, the Replying To chip and 
 - **THEN** axe reports no serious or critical violations
 
 #### Scenario: Keyboard (`thread_controls_work_from_keyboard`)
-- **WHEN** you Tab to a thread's Reply and press Enter, Tab to Clear and press Enter, then, with the pill showing, Tab to Show and press Enter
+- **WHEN** you Tab to a thread's Reply and press Enter, Shift+Tab to Clear and press Enter, then, with the pill showing, Tab to Show and press Enter
 - **THEN** focus went to the message box with the chip naming it, back to the box after Clear, then to the thread, and every focused control showed a focus mark

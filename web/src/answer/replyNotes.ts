@@ -2,8 +2,8 @@
 // over `Notes`, each returning new notes. The tab's first read of a page
 // knows every reply there and raises nothing. A reply that arrives later is
 // a candidate until the page's observer first reports on its row: in view,
-// it is seen; out of view, it waits. A thread stops waiting once one of its
-// waiting replies comes into view or its Show is pressed. Show goes to the
+// it is seen, and so is its thread; out of view, it waits. A thread stops
+// waiting once a reply in it comes into view or its Show is pressed. Show goes to the
 // thread with the oldest waiting reply first.
 
 import type { ReplyView } from '../types'
@@ -31,18 +31,21 @@ export function readReplies(notes: Notes | undefined, replies: ReplyView[]): Not
 
 /**
  * Moves each candidate the observer has reported on: out of view
- * (`inView` false) it waits, in view (true) it is seen. One not reported
- * on yet (`undefined`) stays a candidate.
+ * (`inView` false) it waits; in view (true) it is seen, and its thread
+ * stops waiting. One not reported on yet (`undefined`) stays a candidate.
  */
 export function settle(notes: Notes, inView: (reply: string) => boolean | undefined): Notes {
   if (notes.candidates.length === 0) return notes
   const candidates: Notes['candidates'] = []
-  const waiting = [...notes.waiting]
+  const seenThreads = new Set<string>()
+  let waiting = [...notes.waiting]
   for (const c of notes.candidates) {
     const seen = inView(c.reply)
     if (seen === undefined) candidates.push(c)
-    else if (!seen) waiting.push(c)
+    else if (seen) seenThreads.add(c.thread)
+    else waiting.push(c)
   }
+  waiting = waiting.filter((w) => !seenThreads.has(w.thread))
   // Oldest first, whatever order the observer reported in.
   const order = new Map([...notes.known].map((id, i) => [id, i]))
   waiting.sort((a, b) => (order.get(a.reply) ?? 0) - (order.get(b.reply) ?? 0))
@@ -63,4 +66,23 @@ export function waitingThreads(notes: Notes): string[] {
 /** The thread Show goes to: the one with the oldest waiting reply. */
 export function nextThread(notes: Notes): string | undefined {
   return notes.waiting[0]?.thread
+}
+
+/** What the in-view rule needs of an `IntersectionObserverEntry`. */
+export interface Sighting {
+  isIntersecting: boolean
+  intersectionRatio: number
+  intersectionRect: { height: number }
+  rootBounds: { height: number } | null
+}
+
+/**
+ * In view: at least half the row is in the window, or the row covers at
+ * least half the window's height (a long reply can't be half visible).
+ * `windowHeight` stands in when the entry has no root bounds.
+ */
+export function inViewEntry(entry: Sighting, windowHeight = 0): boolean {
+  if (!entry.isIntersecting) return false
+  const height = entry.rootBounds?.height ?? windowHeight
+  return entry.intersectionRatio >= 0.5 || (height > 0 && entry.intersectionRect.height >= height / 2)
 }

@@ -8,7 +8,7 @@ import ReplyPill from '../answer/ReplyPill.vue'
 import { carryOver } from '../answer/carry'
 import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
 import { buildAnswer } from '../answer/payloads'
-import { type Notes, markSeen, nextThread, readReplies, settle, waitingThreads } from '../answer/replyNotes'
+import { type Notes, inViewEntry, markSeen, nextThread, readReplies, settle, waitingThreads } from '../answer/replyNotes'
 import {
   clearSent,
   clearStaged,
@@ -789,22 +789,39 @@ const SIGHT_STEPS = Array.from({ length: 21 }, (_, i) => i / 20)
 const sight = typeof IntersectionObserver === 'undefined' ? undefined : new IntersectionObserver(onSight, { threshold: SIGHT_STEPS })
 onScopeDispose(() => sight?.disconnect())
 
-/**
- * In view: at least half the row is in the window, or the row covers at
- * least half the window's height (a long reply can't be half visible).
- */
+/** Records what the observer saw of each reply row (the rule is `inViewEntry`), then settles the notes. */
 function onSight(entries: IntersectionObserverEntry[]): void {
   for (const e of entries) {
     const reply = (e.target as HTMLElement).dataset.replyId
-    if (reply === undefined) continue
-    const height = e.rootBounds?.height ?? window.innerHeight
-    inView.set(reply, e.isIntersecting && (e.intersectionRatio >= 0.5 || e.intersectionRect.height >= height / 2))
+    if (reply !== undefined) inView.set(reply, inViewEntry(e, window.innerHeight))
   }
   let n = notes.value
   if (!n) return
   n = settle(n, (reply) => inView.get(reply))
   for (const w of n.waiting) if (inView.get(w.reply)) n = markSeen(n, w.thread)
-  notes.value = n
+  takeNotes(n)
+}
+
+/**
+ * Takes new notes. If they empty the pill while focus is in it, focus would
+ * fall to the page: it goes to the thread just seen instead, without
+ * scrolling (to the message box if that thread isn't on the page).
+ */
+function takeNotes(next: Notes): void {
+  const prev = notes.value
+  const focused = document.activeElement
+  const inPill = focused instanceof Element && focused.closest('.reply-pill') !== null
+  notes.value = next
+  const left = waitingThreads(next)
+  if (!inPill || !prev || left.length > 0) return
+  const seen = waitingThreads(prev)
+    .filter((t) => !left.includes(t))
+    .pop()
+  void nextTick(() => {
+    const el = seen === undefined ? null : document.getElementById(threadDomId(seen))
+    if (el) el.focus({ preventScroll: true })
+    else messageBox.value?.focus()
+  })
 }
 
 /** Watches the reply rows on screen now, after each render. */
@@ -849,7 +866,7 @@ function showReply(): void {
     el.scrollIntoView({ block: 'center', behavior: 'instant' })
     el.focus({ preventScroll: true })
   }
-  notes.value = markSeen(n, thread)
+  takeNotes(markSeen(n, thread))
 }
 
 /** Message was pressed: bring the message box into view and focus it. Only that click calls this. */
