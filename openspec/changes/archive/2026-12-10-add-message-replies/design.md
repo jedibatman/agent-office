@@ -376,6 +376,15 @@ Task 0.3 run (12/10/2026, branch at `77e1fd0`, no code changes yet, so every res
 
 Task 8.1 run (12/10/2026, branch at `b8ff7be`, `origin/main` `fc8f6ba` merged): `cargo fmt --check` clean (the earlier `plugin_files.rs` difference is gone); `cargo clippy --all-targets -- -D warnings` clean; `cargo test --workspace` 644 passed in 26 test binaries (one ignored); `pnpm --dir web build`, `cargo build` and `typecheck` clean; `pnpm --dir web test` 281 passed in 47 files; `pnpm --dir web e2e` 208 passed; `design:lint` 0 errors (16 warnings, 1 info); `check-links.sh` clean; `openspec validate add-message-replies --strict` valid.
 
+## Hands-On Check
+
+Run 12/10/2026 on release v0.1.0-pre.664 (built from main at 7efb813, which also carries `add-agent-host-seam`), installed with the owner's yes after a database backup. The store moved from schema 6 to 8 and has the `replies` table. The owner used a long Markdown report test page in their own browser, deleted afterwards. What was seen:
+
+- **Reply to a message:** the owner sent a message; `agent-office reply --to <id>` stored a reply, and `agent-office thread` listed the message, then the reply with `to` naming it.
+- **Reply-back:** the owner answered through the Reply button; the hook line carried `data.thread` naming the thread, and a reply to the reply-back joined the same thread (4 entries, in order).
+- **Report comment:** the owner commented on a selected line; the reply and the owner's reply-back joined that comment's thread the same way (4 entries).
+- **In the browser:** the owner found the replies good overall. Asked for next: Enter sends a message, with Cmd+Enter for a new line. Comments need work: the Comment button flickers in while the selection is still being dragged, and sits awkwardly below and outside the content; comment threads mixed into the message list are hard to map back to their lines. These are recorded in the [roadmap](../../../../docs/roadmap.md#owner-requests-12102026) (items 3 and 6).
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
@@ -385,4 +394,4 @@ Task 8.1 run (12/10/2026, branch at `b8ff7be`, `origin/main` `fc8f6ba` merged): 
 | 3 | Implementation reviews, groups 1–6 (one independent reviewer per group) | None in any group. | Each group's minor findings were folded in its own commit ("Fold group 2 review", "Fold groups 3 and 4 review", "Fold groups 5 and 6 review") and confirmed by the reviewer. |
 | 4 | T3 branch review: 6 reviewers and 1 verifier | 1, verified: Show centred the whole thread, so in a thread taller than the window the waiting reply could be off screen (0% visible at 1000×800 for a 1,770 px thread) while the pill was gone. Minors: replies in view were never announced and the pill re-announced as its count fell; the pill covered Send Message on narrow windows; every thread's button was named just "Reply"; the skill gave no 7-day or retry guidance and used "reply" for live state too; no cap on a looping agent's replies was stated; proposal.md named an unchanged e2e spec. Also, the drafted PR description linked the archive before archiving, said `wait` delivers answers, and claimed this review before it closed; fixed in the PR text. | Show scrolls the waiting reply's row (`'end'` when taller than the window), tested with `show_brings_the_waiting_reply_into_view_in_a_tall_thread`. One hidden polite status announces each arrival (`Notes.arrivals`), the pill's words are `aria-hidden`. `main` keeps room under the pill (`send_stays_clear_of_the_pill_when_narrow`). Reply is named "Reply: <quote>". The skill says to reply while acting, use `status` past 7 days, run `agent-office thread` before retrying, and calls live state Status and Result. The Known Gaps entry and the Risks line name the uncapped agent. proposal.md lists the e2e specs changed. Confirmation pass (cycle 2): all fixed; two minors folded (the bottom room is now permanent on a page view, so it can't shift the page when the pill goes; tasks 6.1 and 6.3 name the new tests and the announcement). No further material findings. |
 
-No further material findings in rounds 1–3; round 4 pending confirmation pass.
+No further material findings: rounds 1–3 had none, and round 4 closed with its confirmation pass.
