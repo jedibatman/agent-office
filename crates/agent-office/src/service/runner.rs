@@ -1,15 +1,15 @@
-//! The reopen runner: reopens a closed Claude Code session, unattended, to
+//! The reopen runner: reopens a closed agent session, unattended, to
 //! act on answers a person made on its pages, when every guard holds.
 //!
 //! One task watches for candidates (on start, on events that can make one,
 //! and at a recheck time while a candidate is held back). For each it
 //! checks, in order: the newest answer has settled, the session's gap since
-//! its last start, a free run slot, the folder, a `claude` binary, no live
-//! process, and a quiet transcript; then the store opens the run and claims
-//! its answers in one transaction.
+//! its last start, a free run slot, the folder, the host's resume program,
+//! no live process, and a quiet transcript; then the store opens the run and
+//! claims its answers in one transaction.
 //!
 //! Each run then has its own task: it writes the note and the answers to
-//! `claude --resume`'s stdin, renews the claims while the process runs,
+//! the resume program's stdin, renews the claims while the process runs,
 //! ends it at the cap, and records how it ended. A run's state (`Starting`,
 //! `Running`, `Stopping`) sits under one lock that Stop holds until its
 //! transaction commits, and that the run takes before it spawns and before
@@ -228,7 +228,7 @@ pub fn next_recheck(holds: &[HoldBack]) -> Option<Duration> {
 }
 
 /// For a session last held back at `since` by a guard that waits on the
-/// outside world (live, no transcript, no `claude`, no folder): how much
+/// outside world (live, no transcript, no program, no folder): how much
 /// longer its guards are left alone, or `None` to check them now. They are
 /// checked again once [`BLOCKED_RECHECK`] has passed, or at once when an
 /// event names the session (`named`), so other sessions' events don't make
@@ -745,7 +745,7 @@ impl Shared {
         // none fitting beside the line saying more are held, the first that
         // fits alone is given. When none fits, nothing is spawned: the run
         // fails with every answer it claimed, so the failure cap ends the
-        // retries without starting `claude`.
+        // retries without starting the program.
         let (mut text, mut included) = self.host.delivery_text(&claimed);
         if included.is_empty()
             && claimed.len() > 1
@@ -1077,8 +1077,8 @@ fn log_hold(
     tracing::info!(session = %session, reason = hold.code(), "run held back");
 }
 
-/// The guards that look outside the store, in order: the folder, a
-/// `claude` program, no live process, a quiet transcript. Returns the
+/// The guards that look outside the store, in order: the folder, the
+/// host's resume program, no live process, a quiet transcript. Returns the
 /// program. Blocking.
 fn outside_guards(
     host: &dyn AgentHost,
@@ -1186,10 +1186,11 @@ fn end_group(pid: u32, grace: Duration) {
 
 /// At start, before open runs are closed: ends the process group of each
 /// open run whose pid is alive, leads its own process group, has a command
-/// line holding `--resume` and the session id, and started within
+/// line the host reads as a resume of the session, and started within
 /// `[started_ms - 2 s, started_ms + 60 s]` by `ps`; a start time that
-/// can't be read or parsed leaves the process alone (SIGTERM now, SIGKILL after `grace` on a thread of
-/// its own). Returns how many it ended. Blocking: it runs `ps`.
+/// can't be read or parsed leaves the process alone (SIGTERM now, SIGKILL
+/// after `grace` on a thread of its own). Returns how many it ended.
+/// Blocking: it runs `ps`.
 pub fn end_orphan_runs(
     store: &Store,
     grace: Duration,

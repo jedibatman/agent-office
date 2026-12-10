@@ -1,7 +1,8 @@
-//! Session tracking: what the Claude Code hooks report about each session.
+//! Session tracking: what the agent host's lifecycle signals report about
+//! each session.
 //!
-//! A hook event records that the session was heard from and moves its turn
-//! between busy and idle. A turn left busy with no hook for more than
+//! A signal records that the session was heard from and moves its turn
+//! between busy and idle. A turn left busy with no signal for more than
 //! [`STALE_TURN_MS`] reads as idle, since the session may have been closed
 //! mid-turn. Whether a `wait` is connected is not stored; the service adds it.
 
