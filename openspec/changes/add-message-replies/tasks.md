@@ -108,9 +108,9 @@ Review tier: T1 (agent instructions only).
 
 Review tier: T0 (integration checks; no new behaviour).
 
-- [ ] 8.1 Run every Acceptance command below and record the run (date, commit, counts) in `design.md` under Baseline.
-- [ ] 8.2 Recheck the migration number against `origin/main` as `design.md` Ordering and Overlap says, renumbering if `main` has taken it (the file, `MIGRATIONS`, `crates/ao-core/tests/db.rs`, storage.md, and every number in this change's service-lifecycle delta, including "Migration N" and ".pre-vN" in "Replies Table Migration"), and record the check there. Test: the chosen file is the highest-numbered one under `crates/ao-core/src/migrations/` after merging `origin/main`, and the Acceptance commands pass again.
-- [ ] 8.3 Test: `openspec validate add-message-replies --strict` passes and `sh scripts/docs/check-links.sh` prints no broken link.
+- [x] 8.1 Run every Acceptance command below and record the run (date, commit, counts) in `design.md` under Baseline.
+- [x] 8.2 Recheck the migration number against `origin/main` as `design.md` Ordering and Overlap says, renumbering if `main` has taken it (the file, `MIGRATIONS`, `crates/ao-core/tests/db.rs`, storage.md, and every number in this change's service-lifecycle delta, including "Migration N" and ".pre-vN" in "Replies Table Migration"), and record the check there. Test: the chosen file is the highest-numbered one under `crates/ao-core/src/migrations/` after merging `origin/main`, and the Acceptance commands pass again.
+- [x] 8.3 Test: `openspec validate add-message-replies --strict` passes and `sh scripts/docs/check-links.sh` prints no broken link.
 
 ## Acceptance
 

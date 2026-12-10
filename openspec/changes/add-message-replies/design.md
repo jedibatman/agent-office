@@ -360,6 +360,8 @@ Checked 12/10/2026 against `origin/main` at `eced583`, where the last migration 
 
 **Recheck before merging** (task 8.2): fetch, list `crates/ao-core/src/migrations/` on `origin/main`, and confirm this change's file is the highest and no other file holds its number. If `main` has taken it: merge `main`, renumber the file to the next free number, move its `MIGRATIONS` entry last, update the expected schema versions in `crates/ao-core/tests/db.rs`, every number in this change's service-lifecycle delta ("Single Writer Store" and the other MODIFIED versions, plus "Migration N" and "no `.pre-vN` file" in the ADDED "Replies Table Migration"), and the migrations table in `docs/architecture/storage.md`, then run the Acceptance commands again.
 
+**Task 8.2 check (12/10/2026).** Fetched: `origin/main` is still `fc8f6ba`, already merged into this branch, so no merge or renumber was needed. Its last migration is `0007_records_dir.sql`; this change's `0008_replies.sql` is the highest file under `crates/ao-core/src/migrations/`, no other file holds 8, and no other branch adds a migration past 7.
+
 **Delivery text.** This change doesn't edit the delivery text (D9). Whichever of the two branches lands second rebases onto the other: if the seam lands second, nothing in the delivery code conflicts; if this change lands second, its hook test (`post_tool_use_delivers_reply_back_with_its_thread`) runs `agent-office hook post-tool-use` as before, wherever the text then lives. Expected textual conflicts, resolved by keeping both sides: the `MIGRATIONS` list and `SCHEMA_VERSION` expectations; the route list in `agent_api.rs` (the new reply route beside the renamed signal route); `AgentCommand` in `cli/mod.rs`; `names_session` in `runner.rs`; `docs/architecture/storage.md`, `runtime.md` and `flows.md`. No spec requirement is edited by both changes; the schema-version requirements are the exception in effect, handled above.
 
 ## Open Questions
@@ -371,6 +373,8 @@ Four owner questions go on the plan page: `thread_look` (D11), `reply_format` (D
 `main` at `eced583` (checked again at task 0.1 on 12/10/2026; unchanged).
 
 Task 0.3 run (12/10/2026, branch at `77e1fd0`, no code changes yet, so every result is `main`'s): `cargo clippy` clean; `cargo test --workspace` all passed (one ignored); `pnpm --dir web build`, `cargo build` and `typecheck` clean; `pnpm --dir web test` 272 passed in 45 files; `pnpm --dir web e2e` 195 passed; `design:lint` 0 errors; `check-links.sh` clean. **Pre-existing failure:** `cargo fmt --check` reports one formatting difference in `crates/agent-office/tests/plugin_files.rs` (an `assert!` near line 383 that rustfmt wraps). Group 7 edits that file, and running `cargo fmt` there clears it.
+
+Task 8.1 run (12/10/2026, branch at `b8ff7be`, `origin/main` `fc8f6ba` merged): `cargo fmt --check` clean (the earlier `plugin_files.rs` difference is gone); `cargo clippy --all-targets -- -D warnings` clean; `cargo test --workspace` 644 passed in 26 test binaries (one ignored); `pnpm --dir web build`, `cargo build` and `typecheck` clean; `pnpm --dir web test` 281 passed in 47 files; `pnpm --dir web e2e` 208 passed; `design:lint` 0 errors (16 warnings, 1 info); `check-links.sh` clean; `openspec validate add-message-replies --strict` valid.
 
 ## Review Record
 
