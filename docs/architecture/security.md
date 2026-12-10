@@ -96,4 +96,4 @@ The service logs at info level to `~/Library/Logs/agent-office/service.log` ([cl
 | Reopen runner | Session and run ids, outcomes, exit codes, hold-back reasons | The note, answers, titles, folders, `PATH` ([runner.rs](../../crates/agent-office/src/service/runner.rs)) |
 | Notifier | Page ids, helper exit codes | Titles ([notify.rs](../../crates/agent-office/src/service/notify.rs)) |
 
-Error replies follow the same rule: `{code, detail}`, where `detail` never contains page data. Hooks write at most one error line to stderr and nothing to stdout on failure ([cli/hook.rs](../../crates/agent-office/src/cli/hook.rs)).
+Error replies follow the same rule: `{code, detail}`, where `detail` never contains page data. Hooks write at most one error line to stderr and nothing to stdout on failure ([cli/hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs)).

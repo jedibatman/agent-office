@@ -53,7 +53,7 @@ Step by step:
 
 **Wake.** A background `agent-office wait` hears that one of its session's answers became held, reads the count from `GET /answers/held`, prints `{"held": n}` and exits; Claude Code then wakes the agent ([cli/wait.rs](../../crates/agent-office/src/cli/wait.rs), [decision 0001](../decisions/0001-wake-idle-session.md)). `wait` never claims, so it can't race the hooks.
 
-**Hooks.** `agent-office hook <event>` reads the hook's stdin and records the event for the session ([cli/hook.rs](../../crates/agent-office/src/cli/hook.rs)):
+**Hooks.** `agent-office hook <event>` reads the hook's stdin and records the event for the session ([cli/hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs)):
 
 - **SessionStart** reminds the agent to keep a background `wait` when the session owns pages or holds answers.
 - **UserPromptSubmit** and **PostToolUse** deliver up to 8 held answers as extra context, within 9,000 UTF-16 units, using the same `claim_write_ack`.
@@ -139,7 +139,7 @@ sequenceDiagram
 
 Then `open_run` checks the limits again and claims up to 8 answers in the same transaction, listing them on the run ([runs.rs](../../crates/ao-core/src/runs.rs)). A guard that holds back sets a recheck: 5 s for timing guards, 30 s for ones that wait on the outside world.
 
-**The run.** `claude --resume <id> --print --permission-mode dontAsk --allowedTools Bash(agent-office:*)`, in the recorded folder, in its own process group, with the hook-reported `PATH` and the session's config dir. Stdin gets a fixed note (Agent Office reopened this; nobody is watching; do what the answers ask, show the result on the page, leave outside writes for the owner, don't start a wait), a cut-off note if the last run was cut off, then the answers in the hooks' delivery format (`NOTE`, `run_input`). Inside the run the hooks never ask for a wait: Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` in `--print` mode, and the session has an open run (`unattended` in [cli/mod.rs](../../crates/agent-office/src/cli/mod.rs), `stop` in [cli/hook.rs](../../crates/agent-office/src/cli/hook.rs)).
+**The run.** `claude --resume <id> --print --permission-mode dontAsk --allowedTools Bash(agent-office:*)`, in the recorded folder, in its own process group, with the hook-reported `PATH` and the session's config dir. Stdin gets a fixed note (Agent Office reopened this; nobody is watching; do what the answers ask, show the result on the page, leave outside writes for the owner, don't start a wait), a cut-off note if the last run was cut off, then the answers in the hooks' delivery format (`NOTE`, `run_input`). Inside the run the hooks never ask for a wait: Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` in `--print` mode, and the session has an open run (`unattended` in [cli/mod.rs](../../crates/agent-office/src/cli/mod.rs), `stop` in [cli/hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs)).
 
 **How it ends** (`finish_step` in [runner.rs](../../crates/agent-office/src/service/runner.rs)): Stop wins, as `stopped`. Then the 15-minute cap, as `timed-out`, whatever the exit code. Exit 0 acks the answers, as `done`, or `ack-lost` if an ack was refused. Any other exit is `failed`. A failed or timed-out run releases its answers, or sets one aside once it has been in 3 such runs. A service restart closes open runs as `service-restarted`, which doesn't count as a failure.
 

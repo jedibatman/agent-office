@@ -6,12 +6,11 @@
 //! exits 0 on success, 1 on a service error (5xx), 2 on a usage error,
 //! 3 when the service refuses (its `{code, detail}` on stderr) and 4 when
 //! the service can't be reached. `hook` is the exception: it always exits
-//! 0 (see [`hook`]).
+//! 0 (see [`host::run_integration_hook`]).
 
 pub mod answer;
 pub mod client;
 pub mod delete;
-pub mod hook;
 pub mod open;
 pub mod publish;
 pub mod service;
@@ -49,9 +48,10 @@ pub enum AgentCommand {
     Wait(wait::WaitArgs),
     /// Show how many answers the session has held, and on which pages.
     Answers(answer::AnswersArgs),
-    /// Run a Claude Code hook: record it and deliver held answers. Always
-    /// exits 0.
-    Hook(hook::HookArgs),
+    /// Run the agent host's integration hook: record it and deliver held
+    /// answers. Always exits 0.
+    #[command(about = host::HOOK_ABOUT, long_about = None)]
+    Hook(host::HookArgs),
     /// Open the browser UI, paired, at the page list or one page.
     Open(open::OpenArgs),
 }
@@ -133,7 +133,7 @@ impl SessionArg {
 /// Runs one agent command and returns its exit code.
 pub fn run(command: AgentCommand) -> ExitCode {
     if let AgentCommand::Hook(args) = command {
-        return hook::run(args);
+        return host::run_integration_hook(args);
     }
     let runtime = match tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -175,7 +175,7 @@ async fn dispatch(command: AgentCommand) -> Result<(), CliError> {
         AgentCommand::Take(args) => take::run(args, &client).await,
         AgentCommand::Wait(args) => wait::run(args, &client).await,
         AgentCommand::Answers(args) => answer::run_answers(args, &client).await,
-        AgentCommand::Hook(_) => unreachable!("`run` sends hooks to `hook::run`"),
+        AgentCommand::Hook(_) => unreachable!("`run` sends hooks to `host::run_integration_hook`"),
         AgentCommand::Open(args) => open::run(args, &client, &home).await,
     }
 }

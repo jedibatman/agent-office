@@ -2,6 +2,7 @@
 
 pub mod delivery;
 pub mod env;
+pub mod hook;
 pub mod liveness;
 pub mod resume;
 

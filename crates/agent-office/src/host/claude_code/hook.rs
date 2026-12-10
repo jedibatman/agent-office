@@ -27,11 +27,16 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 use tokio::time::Instant;
 
-use super::client::{Client, segment};
-use super::take::{Rendered, claim_write_ack};
-use super::{CliError, unattended, warn};
-use crate::host::claude_code::delivery::{MAX_ANSWERS, delivery_text};
+use super::delivery::{MAX_ANSWERS, delivery_text};
+use super::env::{config_dir, project_dir, session_from_env, unattended};
+use crate::cli::client::{Client, segment};
+use crate::cli::take::{Rendered, claim_write_ack};
+use crate::cli::{CliError, folder, warn};
 use crate::paths;
+
+/// `agent-office hook`'s one-line help.
+pub const ABOUT: &str =
+    "Run a Claude Code hook: record it and deliver held answers. Always exits 0";
 
 /// The limit on each request a hook makes.
 pub const REQUEST_LIMIT: Duration = Duration::from_secs(3);
@@ -416,23 +421,19 @@ impl Context {
             .session_id
             .clone()
             .filter(|s| !s.is_empty())
-            .or_else(|| {
-                std::env::var("CLAUDE_CODE_SESSION_ID")
-                    .ok()
-                    .filter(|s| !s.is_empty())
-            })
+            .or_else(session_from_env)
             .ok_or_else(|| CliError::Usage("no session id".into()))?;
         // Not echoed: it may hold a line break.
         let session =
             SessionId::parse(&session).map_err(|_| CliError::Usage("invalid session id".into()))?;
-        let folder = match std::env::var_os("CLAUDE_PROJECT_DIR").filter(|d| !d.is_empty()) {
-            Some(dir) => absolute(PathBuf::from(dir))?,
+        let folder = match project_dir() {
+            Some(dir) => absolute(dir)?,
             None => match input.cwd.clone().filter(|c| !c.as_os_str().is_empty()) {
                 Some(cwd) => absolute(cwd)?,
-                None => super::folder()?,
+                None => folder()?,
             },
         };
-        let config_dir = super::config_dir()?;
+        let config_dir = config_dir()?;
         let home = paths::home().map_err(|e| CliError::Usage(e.to_string()))?;
         let client = Client::new(&home)?.with_timeout(REQUEST_LIMIT);
         Ok(Self {
@@ -482,7 +483,7 @@ impl Context {
 
 fn absolute(path: PathBuf) -> Result<PathBuf, CliError> {
     if path.is_relative() {
-        return Ok(super::folder()?.join(path));
+        return Ok(folder()?.join(path));
     }
     Ok(path)
 }

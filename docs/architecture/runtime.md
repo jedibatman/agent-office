@@ -13,7 +13,7 @@ The Office Service is one long-running process per owner and home, kept alive by
 | `agent-office service run` | launchd, at login and after any exit | Until stopped | [service/mod.rs](../../crates/agent-office/src/service/mod.rs) |
 | `agent-office <command>` (`publish`, `take`, `state` and the rest) | The agent, from Bash | One request or a few | [cli/](../../crates/agent-office/src/cli/) |
 | `agent-office wait` | The agent, in the background | Until its session has held answers | [cli/wait.rs](../../crates/agent-office/src/cli/wait.rs) |
-| `agent-office hook <event>` | Claude Code, per hook | Under 10 s; always exits 0 | [cli/hook.rs](../../crates/agent-office/src/cli/hook.rs), [hooks.json](../../plugin/hooks/hooks.json) |
+| `agent-office hook <event>` | Claude Code, per hook | Under 10 s; always exits 0 | [cli/hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs), [hooks.json](../../plugin/hooks/hooks.json) |
 | `agent-office open` | The owner, or the notifier helper on a click | Seconds | [cli/open.rs](../../crates/agent-office/src/cli/open.rs) |
 | `AgentOfficeNotifier.app` | The service, once per new waiting page; macOS, on a click | Up to 10 s (killed at 15 s) | [notify.rs](../../crates/agent-office/src/service/notify.rs), [main.swift](../../macos/notifier/main.swift) |
 | `/usr/bin/osascript` | The service, for the turn-on dialog; `open`, to open the browser | One dialog or one launch | [dialog.rs](../../crates/agent-office/src/service/dialog.rs), [cli/open.rs](../../crates/agent-office/src/cli/open.rs) |

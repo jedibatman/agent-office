@@ -8,6 +8,7 @@
 pub mod claude_code;
 
 use std::path::{Path, PathBuf};
+use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -68,6 +69,17 @@ pub const SESSION_HELP: &str = claude_code::env::SESSION_HELP;
 pub const WAIT_TIMEOUT_HELP: &str = claude_code::env::WAIT_TIMEOUT_HELP;
 /// The `detail` of `wait`'s refusal in a session nobody attends.
 pub const UNATTENDED_DETAIL: &str = claude_code::env::UNATTENDED_DETAIL;
+
+/// `agent-office hook`'s one-line help.
+pub const HOOK_ABOUT: &str = claude_code::hook::ABOUT;
+
+pub use claude_code::hook::HookArgs;
+
+/// Runs the agent host's integration hook (`agent-office hook`). It always
+/// exits 0, so a hook never fails the host's turn.
+pub fn run_integration_hook(args: HookArgs) -> ExitCode {
+    claude_code::hook::run(args)
+}
 
 /// The session id the host gives this process, if any.
 pub fn session_from_env() -> Option<String> {
