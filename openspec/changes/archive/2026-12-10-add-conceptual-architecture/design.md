@@ -48,7 +48,7 @@ Add `docs/architecture/concepts.md` and `docs/architecture/bindings/agent-host/c
 - Map only today's binding.
 - Sketch Codex, Linux and Windows. That guesses at other tools and reads as a commitment.
 
-### D4. Boundary Status per Role, Plus One Design Choice
+### D4. Boundary Status per Capability, Plus One Design Choice
 
 Each binding row gives the code's boundary status:
 - **Explicit:** a trait or module that a second binding could swap in.
@@ -207,3 +207,4 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
 | 4 | Fresh plan reviewer, confirmation pass over the owner's layout revision | 1: the upkeep rule (D8) still routed must-provide changes to `concepts.md` | D8 gets a third bullet for the component contracts, and task 5.1 carries all three. The READMEs are named "component contracts". Minors folded in: the page list includes the READMEs, and there's a link-depth note for group 3. Closed with this fix; the remaining items were minor |
 | 5 | Implementation reviews, 12/10/2026 | Group 1 (docs auditor): 0 material, 4 minor. Groups 2 and 3, reviewed in parallel. The rules-against-code reviewer found 4 material: headless resume overclaimed, no trust boundary, Stop described wrongly, main-versus-helper missing from the host contract. The cold reader, given only `concepts.md` and the two component contracts, found 1 material: no Required or Optional marking on the must-provide items. The cold reader also answered every question (roles, contracts, rules, flows, what a second host or OS needs) from those pages alone. The bindings-against-code reviewer found 0 material. A confirmation pass then found 1 material: the fail-open disclosure had been dropped from rule 11. Group 4 (docs auditor): 1 material, "The run." out of order in `flows.md` | All fixed in `f3d9e5b`, `f74f818`, `ee2eb39` and `d2acf0b`. Command Access and Host Integration were added to Interfaces |
 | 6 | Branch review, tier T1, two lanes, 12/10/2026 | Docs against code: 1 material, the PR draft would be wrong before or after the archive. Plan and reader fidelity: 2 material, the macOS page named another OS (against D3), and the overview showed modules before roles. Plus minors | Fixed in the commit after `d2acf0b`. The PR text is finalised after the archive |
+| 7 | Confirmation passes over the branch-review fixes and the archive commit, 12/10/2026 | 0 material from both lanes. The PR text was checked true against the archive commit | Two minors folded in: this row, and D4's title aligned with the decisions index. No further material findings |
