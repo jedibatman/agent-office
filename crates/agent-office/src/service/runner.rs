@@ -1314,15 +1314,16 @@ mod tests {
         assert!(store.run(|s| s.open_runs()).await.unwrap().is_empty());
     }
 
-    /// A host whose liveness verdict and record age the test sets.
+    /// A host whose program, liveness verdict and record age the test sets.
     struct FakeHost {
+        program: StdMutex<Option<PathBuf>>,
         liveness: StdMutex<Liveness>,
         quiet_age_ms: StdMutex<Option<i64>>,
     }
 
     impl AgentHost for FakeHost {
         fn find_program(&self, _: Option<&str>, _: Option<&Path>) -> Option<PathBuf> {
-            Some(PathBuf::from("/nonexistent/program"))
+            self.program.lock().unwrap().clone()
         }
 
         fn liveness(&self, _: &Path, _: &SessionId) -> Liveness {
@@ -1353,6 +1354,7 @@ mod tests {
     async fn runner_obeys_host_verdicts() {
         let dir = tempfile::tempdir().unwrap();
         let host = Arc::new(FakeHost {
+            program: StdMutex::new(None),
             liveness: StdMutex::new(Liveness::Closed),
             quiet_age_ms: StdMutex::new(None),
         });
@@ -1380,22 +1382,32 @@ mod tests {
             newest_made_ms: 0,
             last_start_ms: None,
         };
-        for (liveness, age, want) in [
-            (Liveness::Open, Some(60_000), HoldBack::Live),
+        let found = Some(PathBuf::from("/nonexistent/program"));
+        for (program, liveness, age, want) in [
+            (None, Liveness::Closed, Some(60_000), HoldBack::NoClaude),
+            (found.clone(), Liveness::Open, Some(60_000), HoldBack::Live),
             (
+                found.clone(),
                 Liveness::OpenUnknownRecord,
                 Some(60_000),
                 HoldBack::LiveUnknownFile,
             ),
-            (Liveness::Closed, None, HoldBack::NoTranscript),
+            (
+                found.clone(),
+                Liveness::Closed,
+                None,
+                HoldBack::NoTranscript,
+            ),
+            (found.clone(), Liveness::Closed, Some(0), HoldBack::Quiet),
         ] {
+            *host.program.lock().unwrap() = program;
             *host.liveness.lock().unwrap() = liveness;
             *host.quiet_age_ms.lock().unwrap() = age;
             let mut open = 0;
             assert_eq!(
                 shared.try_start(candidate.clone(), &mut open).await,
                 Err(want),
-                "{liveness:?}"
+                "{want:?}"
             );
             assert_eq!(open, 0);
         }

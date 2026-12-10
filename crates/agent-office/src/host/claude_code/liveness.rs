@@ -60,9 +60,10 @@ pub fn session_is_live(config_dir: &Path, session: &SessionId) -> bool {
 /// names the session and its process can't be shown gone, or the folder or
 /// a file couldn't be read; [`Liveness::OpenUnknownRecord`] when only a
 /// file of an unknown shape holds it (one named by the session or by a
-/// live pid), until the file is removed or the pid ends. A file of an unknown shape doesn't
-/// end the search: any other file that settles it as live wins, so the
-/// reason doesn't depend on the order the folder lists its files.
+/// live pid), until the file is removed or the pid ends. A file of an
+/// unknown shape doesn't end the search: any other file that settles it as
+/// live wins, so the reason doesn't depend on the order the folder lists
+/// its files.
 pub fn session_liveness(config_dir: &Path, session: &SessionId) -> Liveness {
     let entries = match fs::read_dir(config_dir.join("sessions")) {
         Ok(entries) => entries,
