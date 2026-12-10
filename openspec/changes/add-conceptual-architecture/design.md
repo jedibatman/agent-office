@@ -143,7 +143,7 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
   - Agent
   - Agent Session
   - Agent Client
-  - Agent Host
+  - Agent Host, with its host integration: what the Integration Installer puts into the Agent Host to send Lifecycle Signals, do In-Turn Delivery and give the Agent Instructions (a part of the Agent Host, named in the D6 diagram; added by group 2)
   - Platform
 - **Agent Host capabilities:**
   - Session Identity

@@ -1,0 +1,21 @@
+# Agent Host
+
+The Agent Host is the program that runs Agent Sessions (see [Roles](../../concepts.md#roles)), and this component contract lists what any agent host must provide for Agent Office to work with it.
+
+## What It Must Provide
+
+- **Session Identity.** A stable id for each Agent Session that the Agent, the host integration and the Agent Client can all read. It must be safe to pass as a single program argument, since a headless resume names it. Today the Office Service accepts 1 to 128 letters, digits, `_` and `-`, not starting with `-`. The id must stay the same across a resume and a compaction, because pages and held answers belong to it; where the host starts a new id (a cleared conversation), answers held for the old id stay held under it. The host must also say which folder the session works in, and where it keeps its own records of the session, which the **Liveness Check** reads.
+- **Lifecycle Signals.** A way to run the Agent Client at session start (saying whether the session is new, resumed, cleared or compacted), when the owner submits a prompt, after each tool step, and when a turn stops. Each signal must carry the session id, its folder and the program search path the session runs with. The Session Registry needs them to know whether a turn is running and when the session was last heard from, and the Reopen Policy resumes only sessions it has heard from, with the same search path.
+- **In-Turn Delivery.** At a prompt, after a tool step, or at a turn's stop, a way for the host integration to add text the Agent reads in this turn, with a known size limit. At a turn's stop it must also be able to keep the turn going with a reason the Agent reads, and to say whether the turn has already been kept going once, so it never loops. The host must give the integration a time limit it can stay inside, and must not fail the turn if the integration errs. This is how held answers reach a running turn by claim, write, then ack ([Contracts](../../concepts.md#agent-host-to-office-service)).
+- **Wake.** A way for an outside event to start a new turn in an Agent Session that is open but idle, with nobody typing. One way that works: the host wakes the Agent when a command the Agent left running in the background finishes, so the Agent can keep a wait running that exits when its session has held answers. Whatever the means, waking must not claim answers itself, so it can never race **In-Turn Delivery**. Without a wake, answers wait for the owner's next prompt.
+- **Attended Signal.** A way for the Agent Client to tell whether a person is attending the session. In a session nobody attends, a background wait could keep the session running for good, so the Agent Client refuses an endless wait there and the turn's stop doesn't ask the Agent to start one.
+- **Agent Instructions.** A way to give every Agent standing instructions: the page types and their data, how to publish, wait, take answers and report results, and what not to do when reopened unattended. The Agent can only keep its side of the contracts if it knows them.
+- **Headless Resume.** A way to start a closed Agent Session again by its id, in its folder, with no person attending, reading its input from a pipe, and exiting with a status when the turn ends. It must be able to limit the session to running the Agent Client without asking anyone, and it must accept the session's own search path and record location. The Reopen Policy runs it under a time cap, in its own process group, so it can end the run on Stop.
+- **Liveness Check.** A way to tell from outside the host whether an Agent Session is open anywhere, and when its record last changed. Resuming a session that is still open would split its history ([decision 0001](../../../decisions/0001-wake-idle-session.md)), so anything the check can't read must count as open.
+- **Integration Installer.** A way to install the host integration and the **Agent Instructions** for the owner, and to update both on every upgrade, without the owner editing the host's settings by hand. Installing again must be safe.
+
+## Bindings
+
+- [Today's agent host](claude-code.md): how it meets each capability above, where in the code, and how clean the boundary is.
+
+A new agent host gets its own page in this folder, with one row per capability.
