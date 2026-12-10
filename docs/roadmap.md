@@ -1,6 +1,6 @@
 # Agent Office Roadmap
 
-M0–M4, the UX milestone, their follow-ups, the docs restructure and the concept-first architecture docs are done and archived. Open now: the M5 trial week and M6's self-update. Planned: the owner's requests of 12/10/2026 (replies on messages, code and diff blocks, comments on any line, recovery after an agent-host restart, fewer browser tabs), named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
+M0–M4, the UX milestone, their follow-ups, the docs restructure and the concept-first architecture docs are done and archived. Open now: the M5 trial week, M6's self-update and replies on messages. Planned: the rest of the owner's requests of 12/10/2026 (code and diff blocks, comments on any line, recovery after an agent-host restart, fewer browser tabs), named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
 
 ## In Progress and Planned
 
@@ -8,7 +8,7 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure and the concep
 |---|---|---|---|
 | M5 Switch over: trial week | [`switch-over-trial`](../openspec/changes/switch-over-trial/) | In progress (records kept on the `docs/switch-over-trial` branch) | `switch-over` (done) |
 | M6 Self-update | [`add-self-update`](../openspec/changes/add-self-update/) | Not started | `add-release-builds` (done); a free migration number ([storage.md](architecture/storage.md#schema-version-and-the-concurrent-branch-hazard)) |
-| Replies on messages | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 1) | None |
+| Replies on messages | [`add-message-replies`](../openspec/changes/add-message-replies/) | In progress on `feat/add-message-replies` ([owner requests](#owner-requests-12102026), 1) | None |
 | Code and diff blocks | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 2): syntax colouring and diffs | Block pages |
 | Comments on any line | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 3): every page type, code lines included | Replies on messages; code and diff blocks |
 | Recovery after an agent-host restart | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 4): starts with a hands-on restart check | None |

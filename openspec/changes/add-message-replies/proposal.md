@@ -36,11 +36,11 @@ None.
 - `live-updates`: the `reply_added` event.
 - `claude-code-plugin`: delivery shows a reply-back's thread; the skill covers replies.
 - `visual-identity`: `DESIGN.md` covers threads, the chip and the pill.
-- `service-lifecycle`: opening creates schema 8 with `replies`; the replies migration.
+- `service-lifecycle`: opening creates schema 7 with `replies`; the replies migration.
 
 ## Impact
 
-- **Schema:** one plain migration adding `replies` (expected `0008`, after `add-agent-host-seam`'s `0007`; see design, Ordering and Overlap). No table rebuild, no backup, no change to `answers`.
+- **Schema:** one plain migration adding `replies` (`0007_replies.sql`, the 7th on `main`; `add-agent-host-seam` also claims 7, and whichever merges second renumbers; see design, Ordering and Overlap). No table rebuild, no backup, no change to `answers`.
 - **Rust:** `crates/ao-core/src/{replies,answers,shapes,pages,events,model,db,lib}.rs` and the new migration; `crates/agent-office/src/service/{agent_api,browser_api,runner}.rs`; `crates/agent-office/src/cli/{mod,reply,thread}.rs`. No change to the delivery text code: the thread rides in the message's `data`.
 - **Web:** `web/src/types.ts`, `web/src/live.ts`, `web/src/answer/{AnswerList,MessageBox}.vue`, new `web/src/answer/{threads,replyNotes}.ts` and `ReplyPill.vue`, `web/src/views/PageView.vue`, `web/src/app.css`, `DESIGN.md`, `web/src/theme.css` if a token is added.
 - **Plugin:** `plugin/skills/agent-office/SKILL.md`.
