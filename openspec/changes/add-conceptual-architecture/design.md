@@ -114,7 +114,7 @@ The owner asked for this on 12/9/2026 ("cut this TL;DR … out on every single m
   ```
 
   - Links to binding pages use neutral link text, such as `[the binding pages](bindings/)` or `[today's agent host](claude-code.md)`.
-  - The neutral opening paragraph of each of the four as-built pages passes the same check, applied to that paragraph only. This prints the paragraph: `awk '/^#/ && !p {next} NF {p=1; print; next} p {exit}' <page>`. Pipe it into the two greps in place of the `sed` step.
+  - The neutral opening paragraph of each of the four as-built pages passes the same check, applied to that paragraph only. This prints the paragraph: `awk '/^#/ && !p {next} NF {p=1; print; next} p {exit}' <page>`. Pipe it into the same `sed` step, then into the two greps (`awk … <page> | sed -E 's#\]\([^)]*\)#]#g' | grep …`), so link targets are stripped after the paragraph is pulled out.
   - `CSP`, `cookie`, `HTTP` and `browser` are allowed: they belong to the portable web app, not to a binding.
 - **Role vocabulary:** use exactly the names under Interfaces, the same on every page.
 - **Anchors to keep word for word:**

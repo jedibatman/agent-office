@@ -9,16 +9,11 @@ The things to protect are the owner's attention and intent: an answer must act o
 In scope:
 
 - **Stale or doubled answers.** Version checks and client-id dedupe at submit, and fenced claims at delivery ([answers.rs](../../crates/ao-core/src/answers.rs); see [flows.md](flows.md)).
-- **Other users on the machine.** The Private Home and every file the service creates are owner-only, and the Agent Channel checks which user is calling.
+- **Other users on the machine.** The Private Home and every file the service creates are owner-only, and the Agent Channel checks which user is calling (today the home is 0700 and the socket checks the peer's user id with `getpeereid`: [service/mod.rs](../../crates/agent-office/src/service/mod.rs), [auth.rs](../../crates/agent-office/src/service/auth.rs)).
 - **Web pages in the owner's browser.** Any site can send requests to loopback. The TCP guard, the custom header, `SameSite=Strict` and the CSP stop them reading or changing anything.
 - **Hostile page content.** Page data, titles and reports come from agents and may carry markup or script meant to run in the UI.
 
-Out of scope: an agent or other process running as the owner. It can already read the owner's files and run the owner's tools; it can read the Agent Channel secret, call the Agent Channel, and resume sessions itself. The unattended switch and the note a run receives are guards against accidents, not enforcement ([runner.rs](../../crates/agent-office/src/service/runner.rs)). Agents are trusted; the guards are against accidents, other users and other web sites ([rule 13](concepts.md#rules-that-hold-everywhere)).
-
-### Today's Binding
-
-- **Other users on the Mac.** The home is 0700, every file the service creates is owner-only, and the socket checks the peer's user id ([service/mod.rs](../../crates/agent-office/src/service/mod.rs), [auth.rs](../../crates/agent-office/src/service/auth.rs)).
-- **A process running as the owner** can read `socket-token` and call the socket.
+Out of scope: an agent or other process running as the owner. It can already read the owner's files and run the owner's tools; it can read the Agent Channel secret (`socket-token`), call the Agent Channel, and resume sessions itself. The unattended switch and the note a run receives are guards against accidents, not enforcement ([runner.rs](../../crates/agent-office/src/service/runner.rs)). Agents are trusted; the guards are against accidents, other users and other web sites ([rule 13](concepts.md#rules-that-hold-everywhere)).
 
 ## Socket Auth
 

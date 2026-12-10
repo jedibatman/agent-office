@@ -4,7 +4,7 @@ This page covers how today's build stores the Page Store, the Answer Ledger, the
 
 ## Engine and Settings
 
-The database is one SQLite file, `<home>/agent-office.sqlite`. SQLite is a portable choice, not a binding ([component map](README.md#component-map)). `open` in [db.rs](../../crates/ao-core/src/db.rs) does the same thing every time it is opened:
+The database is one SQLite file, `<home>/agent-office.sqlite`. `open` in [db.rs](../../crates/ao-core/src/db.rs) does the same thing every time it is opened:
 
 - `busy_timeout` of 5,000 ms.
 - `journal_mode = wal`, and it fails if SQLite can't switch to WAL.

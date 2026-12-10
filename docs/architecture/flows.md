@@ -1,12 +1,12 @@
 # Flows
 
-This page covers the [flows](concepts.md#flows) in today's build: publish, the owner's answer, and the three ways an answer reaches the Agent Session (In-Turn Delivery, Wake, and an unattended reopen by the Reopen Policy through Headless Resume); then the answer lifecycle in the Answer Ledger, live state, delete, install with the Integration Installer, and release packaging. The roles, contracts and rules are in [concepts](concepts.md), and what each component must provide is in the [agent-host](bindings/agent-host/README.md) and [platform](bindings/platform/README.md) component contracts. The rest of the page is as built, on today's bindings.
+This page covers the [flows](concepts.md#flows) in today's build: publish, the owner's answer, and the three ways an answer reaches the Agent Session (In-Turn Delivery, Wake, and an unattended reopen by the Reopen Policy through Headless Resume); then the answer lifecycle in the Answer Ledger, live state, delete, install with the Integration Installer, and Release Packaging. The roles, contracts and rules are in [concepts](concepts.md), and what each component must provide is in the [agent-host](bindings/agent-host/README.md) and [platform](bindings/platform/README.md) component contracts. The rest of the page is as built, on today's bindings.
 
 ## Publish, Answer, Delivery
 
 An answer reaches the Agent Session in one of three ways: In-Turn Delivery while a turn runs, a Wake while the session is open but idle, or an unattended reopen while it is closed (below). Each path is claim, write, then ack ([rules](concepts.md#rules-that-hold-everywhere), [flows](concepts.md#flows)).
 
-This shows one round from publish to the agent acting on the answer, with the two ways an answer reaches the session.
+This shows the two ways an answer reaches an open session; the third, for a closed session, is under Unattended Reopen.
 
 ```mermaid
 sequenceDiagram
@@ -45,7 +45,7 @@ Step by step:
 3. **Show.** The browser's live views re-read on the event ([live.ts](../../web/src/live.ts)). The owner's choices are staged in local storage until one Submit sends them together ([staged.ts](../../web/src/answer/staged.ts)); staged work carries over to a new version where the same item still exists ([carry.ts](../../web/src/answer/carry.ts)).
 4. **Answer.** The outbox posts `{version, kind, client_id, data}` to `POST /api/pages/{id}/answers` and retries network errors and 5xx with the same client id ([outbox.ts](../../web/src/answer/outbox.ts)). `Store::submit_answer` checks, in order: the client id (a resend returns the same answer), size limits, the version (an `answer` must be for the current version, so a stale one is refused with `stale_version`), and the shape. It stamps the time, records `on_requested`, stores it as `held` and queues `answer_changed` ([answers.rs](../../crates/ao-core/src/answers.rs)). Only the browser route makes person-made answers; `agent-office answer` on the socket never does ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)).
 5. **Wake.** When the session is open but idle, a running wait hears that one of its session's answers became held and exits, and the Agent Host wakes the Agent. A wait never claims, so it can't race In-Turn Delivery. Today's binding is below.
-6. **Take.** Every delivery, by `take` or by a hook, is claim, write, ack: a crash between the write and the ack delivers the answer again once its lease ends, so it is never lost. `agent-office take` claims up to its limit, prints one JSON line per answer, flushes, then acks. If the write fails the claims are released; while a write is blocked they are renewed every 10 s (`claim_write_ack` in [take.rs](../../crates/agent-office/src/cli/take.rs)).
+6. **Take.** Every delivery, by `take` or by In-Turn Delivery, is claim, write, ack: a crash between the write and the ack delivers the answer again once its lease ends, so it is never lost. `agent-office take` claims up to its limit, prints one JSON line per answer, flushes, then acks. If the write fails the claims are released; while a write is blocked they are renewed every 10 s (`claim_write_ack` in [take.rs](../../crates/agent-office/src/cli/take.rs)).
 7. **In-turn delivery.** While a turn runs, the Host Integration delivers held answers at each Lifecycle Signal by the same claim, write, ack, and only to the session's main Agent. Today's binding is below.
 8. **Reply.** The agent sets `status` when it starts and `result` plus `closed: true` when done, with `agent-office state` (see Live State Patch). A closed page leaves Waiting on You.
 
@@ -139,13 +139,12 @@ sequenceDiagram
 
 Then `open_run` checks the limits again and claims up to 8 answers in the same transaction, listing them on the run ([runs.rs](../../crates/ao-core/src/runs.rs)). A guard that holds back sets a recheck: 5 s for timing guards, 30 s for ones that wait on the outside world.
 
+**The run.** `claude --resume <id> --print --permission-mode dontAsk --allowedTools Bash(agent-office:*)`, in the recorded folder, in its own process group, with the hook-reported `PATH` and the session's config dir. Stdin gets a fixed note (Agent Office reopened this; nobody is watching; do what the answers ask, show the result on the page, leave outside writes for the owner, don't start a wait), a cut-off note if the last run was cut off, then the answers in the hooks' delivery format (`NOTE`, `run_input`). Inside the run the hooks never ask for a wait: Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` in `--print` mode, and the session has an open run (`unattended` in [cli/mod.rs](../../crates/agent-office/src/cli/mod.rs), `stop` in [cli/hook.rs](../../crates/agent-office/src/cli/hook.rs)).
+
 **How it ends** (`finish_step` in [runner.rs](../../crates/agent-office/src/service/runner.rs)): Stop wins, as `stopped`. Then the 15-minute cap, as `timed-out`, whatever the exit code. Exit 0 acks the answers, as `done`, or `ack-lost` if an ack was refused. Any other exit is `failed`. A failed or timed-out run releases its answers, or sets one aside once it has been in 3 such runs. A service restart closes open runs as `service-restarted`, which doesn't count as a failure.
 
 **Stop.** The page's Stop button calls `POST /api/pages/{id}/stop`, which stops the open run of the page's owner session. In one transaction it records the Stop time on the session's pages and the run, and sets aside the run's claimed answers and the held or claimed answers on its pages made up to now; the runner then ends the process group (`stop_session` in [runs.rs](../../crates/ao-core/src/runs.rs), `stop_run` in [runner.rs](../../crates/agent-office/src/service/runner.rs)). Requirements: [unattended-reopen spec](../../openspec/specs/unattended-reopen/spec.md).
 
-### Today's Binding
-
-**The run.** `claude --resume <id> --print --permission-mode dontAsk --allowedTools Bash(agent-office:*)`, in the recorded folder, in its own process group, with the hook-reported `PATH` and the session's config dir. Stdin gets a fixed note (Agent Office reopened this; nobody is watching; do what the answers ask, show the result on the page, leave outside writes for the owner, don't start a wait), a cut-off note if the last run was cut off, then the answers in the hooks' delivery format (`NOTE`, `run_input`). Inside the run the hooks never ask for a wait: Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` in `--print` mode, and the session has an open run (`unattended` in [cli/mod.rs](../../crates/agent-office/src/cli/mod.rs), `stop` in [cli/hook.rs](../../crates/agent-office/src/cli/hook.rs)).
 
 ## Live State Patch
 
