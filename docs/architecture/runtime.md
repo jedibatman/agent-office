@@ -13,12 +13,12 @@ The Office Service is one long-running process per owner and home, kept alive by
 | `agent-office service run` | launchd, at login and after any exit | Until stopped | [service/mod.rs](../../crates/agent-office/src/service/mod.rs) |
 | `agent-office <command>` (`publish`, `take`, `state` and the rest) | The agent, from Bash | One request or a few | [cli/](../../crates/agent-office/src/cli/) |
 | `agent-office wait` | The agent, in the background | Until its session has held answers | [cli/wait.rs](../../crates/agent-office/src/cli/wait.rs) |
-| `agent-office hook <event>` | Claude Code, per hook | Under 10 s; always exits 0 | [cli/hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs), [hooks.json](../../plugin/hooks/hooks.json) |
+| `agent-office hook <event>` | Claude Code, per hook | Under 10 s; always exits 0 | [host/claude_code/hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs), [hooks.json](../../plugin/hooks/hooks.json) |
 | `agent-office open` | The owner, or the notifier helper on a click | Seconds | [cli/open.rs](../../crates/agent-office/src/cli/open.rs) |
 | `AgentOfficeNotifier.app` | The service, once per new waiting page; macOS, on a click | Up to 10 s (killed at 15 s) | [notify.rs](../../crates/agent-office/src/service/notify.rs), [main.swift](../../macos/notifier/main.swift) |
 | `/usr/bin/osascript` | The service, for the turn-on dialog; `open`, to open the browser | One dialog or one launch | [dialog.rs](../../crates/agent-office/src/service/dialog.rs), [cli/open.rs](../../crates/agent-office/src/cli/open.rs) |
-| `claude --resume <id> --print ...` | The reopen runner | Up to 15 minutes | [runner.rs](../../crates/agent-office/src/service/runner.rs) |
-| `claude plugin ...` | `service install`, after the service starts | Up to 60 s each | [plugin_install.rs](../../crates/agent-office/src/host/claude_code/plugin.rs) |
+| `claude --resume <id> --print ...` | The reopen runner | Up to 15 minutes | [runner.rs](../../crates/agent-office/src/service/runner.rs), [resume.rs](../../crates/agent-office/src/host/claude_code/resume.rs) |
+| `claude plugin ...` | `service install`, after the service starts | Up to 60 s each | [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs) |
 
 ## The LaunchAgent
 
@@ -54,13 +54,13 @@ The home is `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HO
 | `service.json` | The bound port and pid, mode 0600 | `ServiceInfo` in [paths.rs](../../crates/agent-office/src/paths.rs) |
 | `bin/agent-office` | The binary launchd runs, copied in by install | `Targets::binary` in [launchd.rs](../../crates/agent-office/src/launchd.rs) |
 | `AgentOfficeNotifier.app` | The notifier helper, copied in by install | `Targets::notifier_bundle` in [launchd.rs](../../crates/agent-office/src/launchd.rs) |
-| `claude-plugin/` | A local plugin marketplace holding the embedded plugin | [plugin_install.rs](../../crates/agent-office/src/host/claude_code/plugin.rs) |
+| `claude-plugin/` | A local plugin marketplace holding the embedded plugin | [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs) |
 
 Private files are written to a temp file and renamed into place, so a reader never sees half a file (`write_atomic` in [paths.rs](../../crates/agent-office/src/paths.rs)).
 
 **Outside the home:** the plist in `~/Library/LaunchAgents/`, the log in `~/Library/Logs/agent-office/`, and a symlink `~/.local/bin/agent-office` pointing at `<home>/bin/agent-office`. Install leaves anything else already at that symlink's path alone, with a warning (`install` in [launchd.rs](../../crates/agent-office/src/launchd.rs)). `service uninstall` removes the plist, the symlink (only if it is ours), the installed binary and the notifier helper; it keeps the database and `claude-plugin/` (`uninstall` in [launchd.rs](../../crates/agent-office/src/launchd.rs)).
 
-**Read but not owned:** Claude Code's `<config dir>/sessions/*.json` and `<config dir>/projects/*/<session>.jsonl`, which the runner reads to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs)).
+**Read but not owned:** Claude Code's `<records folder>/sessions/*.json` and `<records folder>/projects/*/<session>.jsonl`, where the records folder is the session's `records_dir` (Claude Code's config dir). The Claude Code binding reads them when the runner asks whether a session is closed and quiet; a missing `sessions` folder holds the run back ([liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs)).
 
 ## Listeners
 
@@ -84,8 +84,8 @@ From `run` and `serve` in [service/mod.rs](../../crates/agent-office/src/service
 4. Remove a stale socket (only if it is a socket).
 5. Write a new socket token.
 6. Bind the socket (mode 0600), then bind TCP and write `service.json`.
-7. Start the store thread. It opens the database (running any migrations), ends the process groups of runs an earlier start left behind, then closes those runs as `service-restarted`. Nothing is served before this finishes.
-8. Start the lease sweep and the hourly prune, then the reopen runner and the notifier task.
+7. Build the agent host (`host::default_host` in [host/mod.rs](../../crates/agent-office/src/host/mod.rs), today Claude Code), then start the store thread with it. The thread opens the database (running any migrations), gives the store the host's session label rule, ends the process groups of runs an earlier start left behind (only those the host calls a resume of their session), then closes those runs as `service-restarted`. Nothing is served before this finishes.
+8. Start the lease sweep and the hourly prune, then the reopen runner (with the same host) and the notifier task.
 9. Serve the socket and TCP.
 
 On SIGTERM or SIGINT the service stops serving, sends SIGTERM to every running run's process group, sends SIGKILL to any still alive after the 5 s grace, and exits 0 (`RunnerHandle::shutdown` in [runner.rs](../../crates/agent-office/src/service/runner.rs)).
