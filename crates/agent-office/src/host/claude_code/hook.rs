@@ -28,7 +28,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::delivery::{MAX_ANSWERS, delivery_text};
-use super::env::{config_dir, project_dir, session_from_env, unattended};
+use super::env::{project_dir, records_dir, session_from_env, unattended};
 use crate::cli::client::{Client, segment};
 use crate::cli::take::{Rendered, claim_write_ack};
 use crate::cli::{CliError, folder, warn};
@@ -439,7 +439,7 @@ impl Context {
                 None => folder()?,
             },
         };
-        let records_dir = config_dir()?;
+        let records_dir = records_dir()?;
         let home = paths::home().map_err(|e| CliError::Usage(e.to_string()))?;
         let client = Client::new(&home)?.with_timeout(REQUEST_LIMIT);
         Ok(Self {

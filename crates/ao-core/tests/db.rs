@@ -1261,6 +1261,13 @@ fn migration_7_renames_config_dir_keeping_rows() {
         .map(|c| c.0)
         .collect();
     assert!(!names.iter().any(|n| n == "config_dir"), "{names:?}");
+    // The renamed column keeps its type, NOT NULL and position: the same
+    // shape as a new database's.
+    let fresh = TempDir::new().unwrap();
+    assert_eq!(
+        columns(&conn, "sessions"),
+        columns(&ao_core::open(&db_path(&fresh)).unwrap(), "sessions")
+    );
     let after: Vec<_> = dump(&conn)
         .into_iter()
         .filter(|(t, _)| t != "sessions")

@@ -34,7 +34,7 @@ pub fn project_dir() -> Option<PathBuf> {
 /// `CLAUDE_CONFIG_DIR`, else `~/.claude`. A relative `CLAUDE_CONFIG_DIR`
 /// is taken from the current directory, since the service records only
 /// absolute paths.
-pub fn config_dir() -> Result<PathBuf, CliError> {
+pub fn records_dir() -> Result<PathBuf, CliError> {
     if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
         let dir = PathBuf::from(dir);
         if dir.is_relative() {

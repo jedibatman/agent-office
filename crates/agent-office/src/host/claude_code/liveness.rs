@@ -3,7 +3,7 @@
 //! is closed and quiet: resuming one the app still has open forks its
 //! transcript (decision 0001).
 //!
-//! The session files Claude Code keeps under `<config_dir>/sessions/` are
+//! The session files Claude Code keeps under `<records_dir>/sessions/` are
 //! undocumented, so a folder or file this module can't read, a file too
 //! large to be one, a file that names the session but can't be checked, and
 //! a file of an unknown shape named by a live pid or by the session all
@@ -33,7 +33,7 @@ const MAX_SESSION_FILE: u64 = 64 * 1024;
 const REREAD_AFTER: Duration = Duration::from_millis(50);
 
 /// Whether `session` has a live process, from the session files under
-/// `<config_dir>/sessions/`.
+/// `<records_dir>/sessions/`.
 ///
 /// A file names the session's process when its `sessionId` matches. That
 /// process is live when its `pid` answers `kill(pid, 0)` and its recorded
@@ -52,8 +52,8 @@ const REREAD_AFTER: Duration = Duration::from_millis(50);
 /// skipped.
 ///
 /// Blocking: it reads files, may sleep 50 ms and runs `ps`.
-pub fn session_is_live(config_dir: &Path, session: &SessionId) -> bool {
-    session_liveness(config_dir, session) != Liveness::Closed
+pub fn session_is_live(records_dir: &Path, session: &SessionId) -> bool {
+    session_liveness(records_dir, session) != Liveness::Closed
 }
 
 /// [`session_is_live`] with its reason: [`Liveness::Open`] when a file
@@ -64,8 +64,8 @@ pub fn session_is_live(config_dir: &Path, session: &SessionId) -> bool {
 /// unknown shape doesn't end the search: any other file that settles it as
 /// live wins, so the reason doesn't depend on the order the folder lists
 /// its files.
-pub fn session_liveness(config_dir: &Path, session: &SessionId) -> Liveness {
-    let entries = match fs::read_dir(config_dir.join("sessions")) {
+pub fn session_liveness(records_dir: &Path, session: &SessionId) -> Liveness {
+    let entries = match fs::read_dir(records_dir.join("sessions")) {
         Ok(entries) => entries,
         Err(e) if e.kind() == ErrorKind::NotFound => return Liveness::Closed,
         Err(_) => return Liveness::Open,
@@ -203,16 +203,16 @@ fn unknown_shape(path: &Path, session: &SessionId) -> Liveness {
 }
 
 /// How long ago, in ms, the session's transcript last changed: the newest
-/// `<config_dir>/projects/*/<session>.jsonl`. None when there is none, or
+/// `<records_dir>/projects/*/<session>.jsonl`. None when there is none, or
 /// when a project folder can't be read (the runner then waits). Negative
 /// when the file's modified time is after `now`; callers must treat that
 /// as not quiet.
-pub fn transcript_age_ms(config_dir: &Path, session: &SessionId, now: SystemTime) -> Option<i64> {
+pub fn transcript_age_ms(records_dir: &Path, session: &SessionId, now: SystemTime) -> Option<i64> {
     // The id becomes a file name; refuse one that could name another path.
     SessionId::parse(session.as_str()).ok()?;
     let name = format!("{}.jsonl", session.as_str());
     let mut newest: Option<SystemTime> = None;
-    for entry in fs::read_dir(config_dir.join("projects")).ok()? {
+    for entry in fs::read_dir(records_dir.join("projects")).ok()? {
         let entry = entry.ok()?;
         let meta = match fs::metadata(entry.path().join(&name)) {
             Ok(meta) => meta,

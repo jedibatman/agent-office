@@ -94,7 +94,7 @@ pub fn session_from_env() -> Option<String> {
 /// The folder where the host keeps the session's records, as an absolute
 /// path.
 pub fn records_dir() -> Result<PathBuf, CliError> {
-    claude_code::env::config_dir()
+    claude_code::env::records_dir()
 }
 
 /// Whether the host runs this session with nobody attending it, where a

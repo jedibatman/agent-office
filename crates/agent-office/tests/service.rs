@@ -1174,6 +1174,7 @@ fn old_hook_route_and_fields_are_refused() {
     );
     assert_eq!(reply.status, 422, "{}", reply.body);
     assert_eq!(reply.body["code"], "invalid_data");
+    assert_eq!(reply.body["detail"], "invalid_data: config_dir");
 
     // An old field is refused even beside every new one.
     for (field, value) in [
@@ -1187,6 +1188,7 @@ fn old_hook_route_and_fields_are_refused() {
         let reply = svc.post("/signals", &body);
         assert_eq!(reply.status, 422, "{field}: {}", reply.body);
         assert_eq!(reply.body["code"], "invalid_data");
+        assert_eq!(reply.body["detail"], format!("invalid_data: {field}"));
     }
 
     // Nothing was written.
