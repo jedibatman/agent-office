@@ -1,5 +1,12 @@
 ## MODIFIED Requirements
 
+### Requirement: Markdown Fields Drawn as Elements
+The Markdown fields (`summary`, `questions[].why`, `options[].summary`, `sections[].body`, `asks[].change`, `asks[].reason`, `asks[].risk`, `drafts[].why`, `drafts[].text` when drawn as Markdown, `steps.*.detail`, `items.*.next`, `result.text` and an agent reply's `text`) SHALL be parsed with `marked`'s lexer and built into elements by the UI. A raw HTML token SHALL be shown as literal text, and a Markdown image SHALL be shown as a link.
+
+#### Scenario: Raw HTML in Markdown (`raw_html_token_renders_as_text`)
+- **WHEN** a summary holds `<b>bold</b>` and `![x](https://example.com/x.png)`
+- **THEN** the tags show as literal text and the image shows as a link, with no `b` or `img` element
+
 ### Requirement: Message Box on Every Page
 Every page SHALL have a box that sends a `Message` answer `{text}` of at most 4,000 characters, for the version on screen, with a ULID client id. While a Replying To chip is set it SHALL send `{text, thread}` instead (see Reply Control and Chip).
 
@@ -10,7 +17,7 @@ Every page SHALL have a box that sends a `Message` answer `{text}` of at most 4,
 ## ADDED Requirements
 
 ### Requirement: Threads in Answers and Messages
-Answers and Messages SHALL draw each thread as one group: its first message or comment as today, then the agent's replies and your reply-backs in the order made (at the same millisecond, yours first). An agent reply SHALL be marked as the agent's, show when it was made, show no delivery status, and draw its text as light Markdown by the rule in "Markdown Fields Drawn as Elements". A reply-back shows as a message, with its status, inside its thread and nowhere else.
+Answers and Messages SHALL draw each thread as one group: its first message or comment as today, then the agent's replies and your reply-backs in the order made (at the same millisecond, yours first). An agent reply SHALL be marked as the agent's, show when it was made, show no delivery status, and draw its text as the same Markdown as summaries, by the rule in "Markdown Fields Drawn as Elements". A reply-back shows as a message, with its status, inside its thread and nowhere else.
 
 #### Scenario: Reply under its message (`reply_shows_under_its_message`)
 - **WHEN** you send two messages and the agent replies to the first
@@ -21,8 +28,8 @@ Answers and Messages SHALL draw each thread as one group: its first message or c
 - **THEN** the reply shows under the comment, below its quote
 
 #### Scenario: Reply Markdown is safe (`reply_markdown_raw_html_renders_as_text`)
-- **WHEN** the agent replies with a code span, a list, `<b>bold</b>` and `![x](https://example.com/x.png)`
-- **THEN** the code span and list are drawn as elements, the tags show as literal text, and the image shows as a link, with no `b` or `img` element
+- **WHEN** the agent replies with a code span, a list, `<b>bold</b>`, `![x](https://example.com/x.png)` and `[x](javascript:alert(1))`
+- **THEN** the code span and list are drawn as elements, the tags show as literal text, the image shows as a link, and the `javascript:` link shows as plain text `x` with no link, with no `b` or `img` element and no `javascript:` href
 
 #### Scenario: Grouping rules (`threads_group_replies_under_their_message`)
 - **WHEN** answers and replies are grouped, with a reply-back, a reply aimed at that reply-back, an agent-made message, and a reply-back whose thread is missing from the list

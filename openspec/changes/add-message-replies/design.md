@@ -27,7 +27,7 @@ Where the code differs from what the plan request assumed:
 
 **Non-Goals**
 - Comments on non-report pages, or anchored to lines (item 3).
-- Markdown in the owner's messages and reply-backs: those stay plain text. Only agent replies are drawn as light Markdown (D16, pending).
+- Markdown in the owner's messages and reply-backs: those stay plain text. Only agent replies are drawn as the same Markdown as summaries (D16, pending).
 - Writing to a thread from `agent-office thread`: it only reads (D17, pending).
 - Editing or deleting a single reply, or folding old threads on long-lived pages.
 - Notifications or toasts for replies.
@@ -149,7 +149,7 @@ Listeners: the page view reads its page again (`live.ts`); nothing else acts. `r
 
 ### D9. Delivery and `take` Show the Thread Unchanged (12/10/2026)
 
-A reply-back's take and hook line is the usual eight fields with `"kind": "message"` and `"data": {"text": "...", "thread": "<26-character id>"}`. The thread adds `,"thread":"<26-character id>"`, 38 UTF-16 units (12 for `,"thread":"`, 26 for the id), to that line; `delivery_text` already measures each line against `MAX_TEXT_UNITS` (9,000), so a 4,000-character reply-back still fits alone, and nothing in the delivery code changes. The skill explains `thread` (D13).
+A reply-back's take and hook line is the usual eight fields with `"kind": "message"` and `"data": {"text": "...", "thread": "<26-character id>"}`. The thread adds `,"thread":"<26-character id>"`, 38 UTF-16 units (11 for `,"thread":"`, 26 for the id, 1 for the closing quote), to that line; `delivery_text` already measures each line against `MAX_TEXT_UNITS` (9,000), so a 4,000-character reply-back still fits alone, and nothing in the delivery code changes. The skill explains `thread` (D13).
 
 ### D10. The Page Read Lists Replies (12/10/2026)
 
@@ -162,7 +162,7 @@ The chip is the owner's decision. The thread's look is **pending owner pick on t
 - **B:** chat bubbles, the owner's on the right and the agent's on the left.
 - **C:** a flat list in time order, each reply with a "Reply to: <quote>" line.
 
-The plan and the tasks are written for A. B or C changes only Group 5: the drawing in `AnswerList.vue`, the `app.css` classes, the `DESIGN.md` Threads entry, the guide's wording, and the look-specific assertions in `reply_shows_under_its_message` and `a11y_threads_light_and_dark`. For C, `groupThreads` still groups (the Reply control, `data-reply-id` and the pill need a thread element), but the thread's entries sit in time order beside the other rows with the quote line instead of an indent. The store, routes, events, the chip and the pill don't change with the pick.
+The plan and the tasks are written for A. B or C changes only Group 5: the drawing in `AnswerList.vue`, the `app.css` classes, the `DESIGN.md` Threads entry, the guide's wording (task 5.5), the look-specific assertions in `reply_shows_under_its_message` and `a11y_threads_light_and_dark`, and the text of browser-ui "Threads in Answers and Messages" and visual-identity "Threads in the Design" (and its `design_md_covers_threads` scenario). For C, `groupThreads` still groups (the Reply control, `data-reply-id` and the pill need a thread element), but the thread's entries sit in time order beside the other rows with the quote line instead of an indent. The store, routes, events, the chip and the pill don't change with the pick.
 
 - **Grouping.** A pure function `groupThreads(answers, replies)` in `web/src/answer/threads.ts` turns the page's answers and replies into rows: a plain answer row, or a thread (its first entry, then entries). A reply-back whose thread isn't listed (not expected, D3) stays a row of its own. Submits and agent-made messages are never threads.
 - **Drawing (A).** `AnswerList.vue` takes `replies` too. A thread is one `role="group"` element with `tabindex="-1"`, an id from the first entry's id, and the name "Thread: " plus the chip quote. The first entry draws as today. Entries are indented under it with a left rule: an agent reply with an Agent tag, its time, its text drawn by the existing `Markdown` component (`web/src/text/Markdown.ts`, D16), no status tag, and `data-reply-id` set to the reply's id; a reply-back as a message row with its status. A Reply button ends the thread.
@@ -184,7 +184,7 @@ In `plugin/skills/agent-office/SKILL.md`:
 - **How Answers Reach You:** message `data` is `{"text", "thread"?}`; a message with `thread` is a reply-back in the thread started by the answer with that id; reply to its own `id` and the reply lands in the same thread. `reply` prints `{"id", "thread"}`.
 - **Answer Rules:** act once per id still holds; a reply is not an action on a Submit.
 - **Lost context:** `agent-office thread <page> <answer-id>` prints a thread's entries as JSON lines, so after a compaction an agent can see what it already said before replying again (D17, pending).
-- Replies may use light Markdown (code spans, lists), drawn safely (D16, pending).
+- Replies may use the same Markdown as summaries (code spans, lists), drawn safely (D16, pending).
 
 ### D14. Docs (12/10/2026)
 
@@ -203,13 +203,13 @@ Per AGENTS.md "Keeping Docs Current", in the group whose work each one describes
 
 Replies point at answer ids, not at report text, so a later comment kind anchored to "file, line" on any page type gets threads by widening D5's page-type rule. The reply-back's `thread` field, the event and the UI's grouping don't depend on the anchor. Nothing here builds item 3.
 
-### D16. Agent Replies Are Drawn as Light Markdown (Pending Owner Pick `reply_format`, 12/10/2026)
+### D16. Agent Replies Are Drawn as Markdown (Pending Owner Pick `reply_format`, 12/10/2026)
 
 **Pending owner pick on the plan page (question `reply_format`), planned as Markdown.**
 - **Markdown (recommended):** agent reply text goes through the existing `Markdown` component (`web/src/text/Markdown.ts`), the same renderer as summaries: `marked`'s lexer only splits tokens, the UI builds each element, raw HTML shows as literal text, images as links, links through `safeHref`. Code spans and lists help answers about code.
 - **Plain text:** reply text drawn as text, like messages.
 
-The owner's messages and reply-backs stay plain text either way. Plain text would change only Group 5 (the one `Markdown` use in `AnswerList.vue`, browser-ui "Threads in Answers and Messages" and the `reply_markdown_raw_html_renders_as_text` test) and one line of the skill (D13). The service stores the text as given in both cases.
+The owner's messages and reply-backs stay plain text either way. Plain text would change only Group 5 (the one `Markdown` use in `AnswerList.vue`, browser-ui "Threads in Answers and Messages", the browser-ui MODIFIED "Markdown Fields Drawn as Elements" (dropped), and the `reply_markdown_raw_html_renders_as_text` test) and one line of the skill (D13, task 7.2). The service stores the text as given in both cases.
 
 ### D17. An Agent Can Read a Thread Back (Pending Owner Pick `read_back`, 12/10/2026)
 
@@ -218,11 +218,11 @@ The owner's messages and reply-backs stay plain text either way. Plain text woul
 - **No:** the agent relies on the first message's id from its earlier take line.
 
 How it works:
-- **Store.** `Store::read_thread(page, session, answer) -> Result<ThreadRead, Error>` in `replies.rs`, a read transaction: the page exists (`NotFound`), the session owns it (`NotOwner`), the answer resolves to a thread's first entry (itself if it can start a thread under D5, its `data.thread` if it is a reply-back, else `InvalidData{path:"answer"}`, which also covers a non-ULID). It returns the first entry, then the replies and reply-backs merged in time order (`made_ms`, then reply `seq` or answer `seq`). It reads statuses but returns none, and never returns a client id. It claims nothing and sends no event.
-- **Socket.** `GET /pages/{id}/threads/{answer}?session=` replies `{"thread": string, "entries": [...]}` in the line shape above; refusals per "Error to HTTP Status"; the log carries the route (`thread`), page id and entry count, never text.
+- **Store.** `Store::read_thread(page, session, answer) -> Result<ThreadRead, Error>` in `replies.rs`, a read transaction: the page exists (`NotFound`), the session owns it (`NotOwner`), the answer resolves to a thread's first entry (itself if it can start a thread under D5, its `data.thread` if it is a reply-back, else `InvalidData{path:"answer"}`, which also covers a non-ULID). It returns the first entry, then the replies and reply-backs merged in D6's order: by `made_ms`, and at the same millisecond the owner's entry first; two entries of the same kind at the same millisecond keep their own table's `seq` order. Reply and answer `seq` counters are never compared. It reads statuses but returns none, and never returns a client id. It claims nothing and sends no event.
+- **Socket.** `GET /pages/{id}/threads/{answer}?session=`, its two path segments taken with `Result<Path<(String, String)>, PathRejection>` and turned into `invalid_data` naming `id` (bad page id or undecodable path) or `answer`, as `path_page_id` does for one segment, replies `{"thread": string, "entries": [...]}` in the line shape above; refusals per "Error to HTTP Status"; the log carries the route (`thread`), page id and entry count, never text.
 - **CLI.** `crates/agent-office/src/cli/thread.rs`; exit codes as `reply`'s; output one JSON line per entry, so it reads like `take`.
 
-Choosing no drops Group 2's thread tasks, the agent-socket-api "Thread Route" and cli "Thread Command" requirements, answers "Reading a Thread", and the skill's Lost context bullet; nothing else depends on it.
+Choosing no drops: answers "Reading a Thread" and task 1.3's `read_thread` part with its two `replies.rs` tests; agent-socket-api "Thread Route"; cli "Thread Command"; Group 2's thread tests and tasks 2.2a and 2.3a; the `thread` mentions in task 2.4's docs (flows.md Replies section, the binding page's `--session` list, the architecture README and operations.md command lists); in claude-code-plugin "Skill Covers Message Replies", the `agent-office thread` clause and the `agent-office thread` string in `skill_covers_message_replies`; the skill's Lost context bullet (D13, task 7.2); and the Risks line that relies on it. Nothing else depends on it.
 
 ### D18. The Pill Shows the Oldest Unseen Reply First (Pending Owner Pick `pill_order`, 12/10/2026)
 
@@ -230,7 +230,7 @@ Choosing no drops Group 2's thread tasks, the agent-socket-api "Thread Route" an
 - **Oldest first (recommended):** with replies waiting in several threads, the pill shows the count and Show goes to the thread with the oldest unseen reply, then the next; reading order.
 - **Newest first:** Show goes to the thread with the newest unseen reply.
 
-Newest first would change only `nextThread` in `replyNotes.ts` and the order asserted in `new_replies_out_of_view_raise_the_pill` and `replyNotes.test.ts` (Group 6).
+Newest first would change only Group 6: `nextThread` in `replyNotes.ts`, the order asserted in `new_replies_out_of_view_raise_the_pill` and `show_goes_oldest_first_and_clears` (renamed), the text of browser-ui "What Clears the Pill" (and "Reply Pill" if it names the order), and the guide's Show wording (task 6.4).
 
 ## Global Constraints
 
@@ -351,9 +351,9 @@ Checked 12/10/2026 against `origin/main` at `eced583`, where the last migration 
 
 **Picking the migration number.** The schema version is the count of migrations ([storage.md](../../../docs/architecture/storage.md#schema-version-and-the-concurrent-branch-hazard), AGENTS.md "Migration Numbers"). At task 0.2 this change takes the next number after the highest on `origin/main` and after every number an open branch already claims. Expected: `0008_replies.sql` (after the seam's `0007`). If `add-self-update` has claimed 8 by then, this change takes 9. The tests that check the migration carry no number in their names (`migration_adds_replies_table`), so a renumber renames only the file, its `MIGRATIONS` position and the expected versions.
 
-**The schema requirement.** The seam bumps `SCHEMA_VERSION` to 7 without editing service-lifecycle "Single Writer Store" or the other requirements that state the schema version; this change modifies them (its service-lifecycle delta). Whichever change lands second writes the final number N there. Expected order: the seam first, so this change writes 8, as the delta does. If this change merges first, the version is still the count of migrations, so the file, tests and delta say 7 (task 8.2), and the seam, landing second, writes 8 in those requirements. Task 0.2 sets the delta's number to the version this change produces.
+**The schema requirement.** The seam bumps `SCHEMA_VERSION` to 7 without editing service-lifecycle "Single Writer Store" or the other requirements that state the schema version; this change modifies them (its service-lifecycle delta). Whichever change lands second writes the final number N there. Expected order: the seam first, so this change writes 8, as the delta does. If this change merges first, the version is still the count of migrations, so the file, tests and delta say 7 (task 8.2), and the seam, landing second, writes 8 in those requirements. Task 0.2 sets every number in the delta to the version this change produces: the MODIFIED requirements' versions and the ADDED "Replies Table Migration"'s "Migration N" and ".pre-vN".
 
-**Recheck before merging** (task 8.2): fetch, list `crates/ao-core/src/migrations/` on `origin/main`, and confirm this change's file is the highest and no other file holds its number. If `main` has taken it: merge `main`, renumber the file to the next free number, move its `MIGRATIONS` entry last, update the expected schema versions in `crates/ao-core/tests/db.rs`, the version in this change's service-lifecycle delta, and the migrations table in `docs/architecture/storage.md`, then run the Acceptance commands again.
+**Recheck before merging** (task 8.2): fetch, list `crates/ao-core/src/migrations/` on `origin/main`, and confirm this change's file is the highest and no other file holds its number. If `main` has taken it: merge `main`, renumber the file to the next free number, move its `MIGRATIONS` entry last, update the expected schema versions in `crates/ao-core/tests/db.rs`, every number in this change's service-lifecycle delta ("Single Writer Store" and the other MODIFIED versions, plus "Migration N" and "no `.pre-vN` file" in the ADDED "Replies Table Migration"), and the migrations table in `docs/architecture/storage.md`, then run the Acceptance commands again.
 
 **Delivery text.** This change doesn't edit the delivery text (D9). Whichever of the two branches lands second rebases onto the other: if the seam lands second, nothing in the delivery code conflicts; if this change lands second, its hook test (`post_tool_use_delivers_reply_back_with_its_thread`) runs `agent-office hook post-tool-use` as before, wherever the text then lives. Expected textual conflicts, resolved by keeping both sides: the `MIGRATIONS` list and `SCHEMA_VERSION` expectations; the route list in `agent_api.rs` (the new reply route beside the renamed signal route); `AgentCommand` in `cli/mod.rs`; `names_session` in `runner.rs`; `docs/architecture/storage.md`, `runtime.md` and `flows.md`. No spec requirement is edited by both changes; the schema-version requirements are the exception in effect, handled above.
 
@@ -370,3 +370,6 @@ Four owner questions go on the plan page: `thread_look` (D11), `reply_format` (D
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | 1 | Independent plan reviewer | M1: the schema bump had no service-lifecycle delta. M2: docs upkeep missed the architecture README (component row, glossary, Known Gaps), flows.md (lifecycle diagram, step 4, delete text), concepts.md Roles and the Claude Code binding page. M3: the thread look was not an owner decision. Also four owner questions to put on the plan page (`thread_look`, `reply_format`, `read_back`, `pill_order`) and eight minor findings. | Added a service-lifecycle delta (schema 8, `replies` in `open_creates_schema_v1`, `migration_adds_replies_table`) and the proposal capability; task 1.1 covers the schema test and finds indexes by name; Ordering and Overlap covers the seam's schema bump. D14 and tasks 1.6, 2.4 name every page; the binding page claim is gone. D11 is a pending pick, planned A, with B and C confined to Group 5. D16–D18 record `reply_format` (Markdown), `read_back` (`agent-office thread`, with its requirements, route and tasks) and `pill_order` (oldest first). Minors: D12 matches the interface; `data-reply-id` in task 5.3 and Group 5; task 0.2 checks design.md claims; pass-unchanged tests named in 1.4 and 1.5; the two usage cases added; `names_session` returns `None`; 38 units; the exact line-break rule, tested. |
+| 2 | Independent plan reviewer (confirmation pass) | None. | Eight minor fixes folded: `thread` has its own exit-2 list and `thread_usage_errors_exit_2`; D9's arithmetic (11 + 26 + 1); the Thread Route's session and undecodable-id refusals and its two-segment path extractor; `read_thread` orders ties by D6's rule; `read_thread_refuses_other_ids` covers an answer on another page; reply Markdown adds a `javascript:` link case, a MODIFIED "Markdown Fields Drawn as Elements" listing reply text, and "the same Markdown as summaries"; D11, D16, D17 and D18 list every requirement and doc a different pick would change; tasks 0.2 and 8.2 update the ADDED migration requirement's numbers too. |
+
+No further material findings.

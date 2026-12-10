@@ -30,7 +30,7 @@ A reply-back message SHALL reach the agent through `take` like any message, its 
 - **THEN** `wait` keeps waiting, and returns only when an answer is held for it
 
 ### Requirement: Thread Command
-`agent-office thread <page> <answer-id> [--session S]` SHALL print the thread that answer starts or belongs to, one JSON line per entry in thread order: `{"id", "kind", "by_person", "made_ms", "text"}`, `kind` being `message`, `comment` or `reply`, plus `to` on a reply and `anchor` on a comment. It SHALL claim, ack or change nothing. Its exit codes follow Reply Command Exit Codes, with `invalid_data` naming `answer` for an id that is in no thread and can't start one.
+`agent-office thread <page> <answer-id> [--session S]` SHALL print the thread one JSON line per entry, in thread order: `{"id", "kind", "by_person", "made_ms", "text"}`, plus `to` on a reply and `anchor` on a comment. It SHALL change nothing. It SHALL exit 2 before any request for a page id outside `[a-z0-9-]{1,64}`, a missing answer id, or no session id; a refusal exits 3 with `{code, detail}` on stderr, an unreachable service 4, a 5xx 1.
 
 #### Scenario: Read a thread back (`thread_prints_entries_in_order`)
 - **WHEN** a message has a reply, a held reply-back and a second reply, and the owning session runs `agent-office thread` with the reply-back's id
@@ -39,6 +39,10 @@ A reply-back message SHALL reach the agent through `take` like any message, its 
 #### Scenario: A message with no replies yet (`thread_of_unreplied_message_prints_it_alone`)
 - **WHEN** the owning session runs `agent-office thread` on a person-made message nobody has replied to
 - **THEN** it prints that message as the only line
+
+#### Scenario: Usage errors (`thread_usage_errors_exit_2`)
+- **WHEN** `thread` runs with the page id `Bad Id`, without an answer id, and with no session id
+- **THEN** each exits 2 and sends nothing
 
 #### Scenario: Refusals (`thread_refusals_exit_3`)
 - **WHEN** `thread` names a Submit, runs from a session that doesn't own the page, or names an unknown page

@@ -102,12 +102,12 @@ The store SHALL list every reply of a page in the order they were stored, each w
 - **THEN** all replies are listed in the order stored, each with its target and thread, and none carries a client id
 
 ### Requirement: Reading a Thread
-The store SHALL return, for an answer on a page the session owns, the thread it starts or belongs to: its first entry, then the replies and reply-backs in thread order, each with its id, kind (`message`, `comment` or `reply`), whether a person made it, time made and text, a reply's target and a comment's anchor, and never a client id or status. An answer that is in no thread but could start one returns itself alone; any other id fails with `InvalidData{path:"answer"}`. Reading changes nothing.
+The store SHALL return, for an answer on a page the session owns, the thread it starts or belongs to: the first entry, then replies and reply-backs in thread order, in the cli "Thread Command" line shape, never with a client id or status. An answer that could start a thread but has none returns itself alone; any other id, an answer on another page included, fails with `InvalidData{path:"answer"}`. Reading changes nothing.
 
 #### Scenario: Thread read in order (`read_thread_returns_entries_in_order`)
 - **WHEN** a thread has a first message, two replies and a reply-back, and the owner reads it by the first message's id and by the reply-back's id
 - **THEN** both return the same four entries in thread order, and no answer's status changes
 
 #### Scenario: Ids that have no thread (`read_thread_refuses_other_ids`)
-- **WHEN** a thread is read by a Submit's id, an agent-made message's id, or an id with no answer
+- **WHEN** a thread is read by a Submit's id, an agent-made message's id, an id with no answer, or the id of a person-made message on another page
 - **THEN** each fails with `InvalidData{path:"answer"}`
