@@ -48,7 +48,7 @@ test.beforeEach(async () => {
       }
     },
   })
-  await hook(svc, SESSION, 'session_start')
+  await hook(svc, SESSION, 'start')
 })
 
 test.afterEach(async () => {
@@ -274,7 +274,7 @@ test('stop_confirm_is_modal', async ({ page }) => {
 test('no_event_opens_a_dialog', async ({ page, context }) => {
   await publish(svc, 'doomed', 'checks', 'Doomed Page')
   await publish(svc, 'pinned', 'checks', 'Pin Me')
-  await hook(svc, OTHER, 'session_start', '/u/repos/beta')
+  await hook(svc, OTHER, 'start', '/u/repos/beta')
   await pair(page, svc, '/')
   const other = await context.newPage()
   await other.goto(svc.origin)
@@ -398,11 +398,11 @@ async function hookedSession(): Promise<void> {
   writeFileSync(transcript, '{}\n')
   const old = new Date(Date.now() - 60_000)
   utimesSync(transcript, old, old)
-  const hooked = await socket(svc, 'POST', '/sessions/hook', {
+  const hooked = await socket(svc, 'POST', '/signals', {
     session: SESSION,
     folder: project,
-    config_dir: config,
-    event: 'stop_idle',
+    records_dir: config,
+    signal: 'stop_idle',
     path: '/usr/bin:/bin',
   })
   expect(hooked.status).toBe(204)
@@ -415,7 +415,7 @@ async function hookedSession(): Promise<void> {
     unattended_requested: true,
     session: SESSION,
     folder: project,
-    config_dir: config,
+    records_dir: config,
   })
   expect(published.status).toBe(200)
 }

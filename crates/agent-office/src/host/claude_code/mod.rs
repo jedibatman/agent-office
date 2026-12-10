@@ -10,30 +10,12 @@ pub mod resume;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use ao_core::Claimed;
 use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
-use ao_core::sessions::{LabelRule, Signal};
-use ao_core::{Claimed, Error};
+use ao_core::sessions::LabelRule;
 
 use super::{AgentHost, Liveness};
-
-/// The signal for a hook event as the hook route names it, and whether it
-/// keeps the turn: a SessionStart from compaction happens mid-turn.
-pub fn signal_from_hook(event: &str, source: Option<&str>) -> Result<(Signal, bool), Error> {
-    let signal = match event {
-        "session_start" => Signal::Start,
-        "user_prompt_submit" => Signal::Prompt,
-        "post_tool_use" => Signal::Step,
-        "stop_delivered" => Signal::StopDelivered,
-        "stop_idle" => Signal::StopIdle,
-        _ => {
-            return Err(Error::InvalidData {
-                path: "event".into(),
-            });
-        }
-    };
-    Ok((signal, signal == Signal::Start && source == Some("compact")))
-}
 
 /// Claude Code as the agent host.
 #[derive(Debug, Default, Clone, Copy)]
@@ -95,54 +77,12 @@ fn worktree_label(folder: &str) -> Option<String> {
 mod tests {
     use std::path::Path;
 
+    use ao_core::Store;
     use ao_core::model::SessionId;
     use ao_core::sessions::{Signal, session_label};
-    use ao_core::{Error, Store};
 
-    use super::{ClaudeCode, signal_from_hook};
+    use super::ClaudeCode;
     use crate::host::AgentHost;
-
-    #[test]
-    fn signal_from_hook_maps_the_old_names() {
-        for (event, signal) in [
-            ("session_start", Signal::Start),
-            ("user_prompt_submit", Signal::Prompt),
-            ("post_tool_use", Signal::Step),
-            ("stop_delivered", Signal::StopDelivered),
-            ("stop_idle", Signal::StopIdle),
-        ] {
-            assert_eq!(
-                signal_from_hook(event, None).unwrap(),
-                (signal, false),
-                "{event}"
-            );
-        }
-        // Only a SessionStart from compaction keeps the turn.
-        assert_eq!(
-            signal_from_hook("session_start", Some("compact")).unwrap(),
-            (Signal::Start, true)
-        );
-        for source in ["resume", "startup", "clear"] {
-            assert_eq!(
-                signal_from_hook("session_start", Some(source)).unwrap(),
-                (Signal::Start, false),
-                "{source}"
-            );
-        }
-        assert_eq!(
-            signal_from_hook("post_tool_use", Some("compact")).unwrap(),
-            (Signal::Step, false)
-        );
-        for event in ["start", "pre_compact", ""] {
-            assert!(
-                matches!(
-                    signal_from_hook(event, None),
-                    Err(Error::InvalidData { path }) if path == "event"
-                ),
-                "{event:?}"
-            );
-        }
-    }
 
     #[test]
     fn session_label_from_folder() {

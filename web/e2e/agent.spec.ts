@@ -17,7 +17,7 @@ let svc: Service
 test.beforeEach(async () => {
   svc = await startService()
   // The session's first hook records its folder: its pages read `alpha`.
-  await hook(svc, SESSION, 'session_start')
+  await hook(svc, SESSION, 'start')
 })
 
 test.afterEach(async () => {
@@ -71,7 +71,7 @@ test('agent_indicator_follows_turn_live', async ({ page, context }) => {
   await mark(page)
   await mark(list)
 
-  await hook(svc, SESSION, 'user_prompt_submit')
+  await hook(svc, SESSION, 'prompt')
   await expect(header).toHaveText('Working')
   await expect(row).toHaveAccessibleName('Agent working')
 
@@ -161,7 +161,7 @@ test('live_changes_never_move_focus_or_route', async ({ page, context }) => {
   await publishFixture(svc, 'a', longPlan(), 'Typing Page')
   await publish(svc, 'c', 'options', 'Doomed Question', OPTIONS)
   await publish(svc, 'd', 'checks', 'Pin Me')
-  await hook(svc, OTHER, 'session_start', '/u/repos/beta')
+  await hook(svc, OTHER, 'start', '/u/repos/beta')
   await pair(page, svc, '/pages/a')
   await expect(heading(page)).toHaveText('Typing Page')
   // The plan and the doomed question wait on you.
@@ -201,7 +201,7 @@ test('live_changes_never_move_focus_or_route', async ({ page, context }) => {
   await expect(nav(page)).toContainText('Waiting on You (3)')
 
   // This page's session changes its turn.
-  await hook(svc, SESSION, 'user_prompt_submit')
+  await hook(svc, SESSION, 'prompt')
   await expect(madeBy(page)).toContainText('Working')
 
   // Another page is pinned in the second tab; this tab reads the list again.

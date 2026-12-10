@@ -21,7 +21,7 @@ let svc: Service
 test.beforeEach(async () => {
   svc = await startService()
   // The session's first hook records its folder: every row reads `alpha`.
-  await hook(svc, SESSION, 'session_start')
+  await hook(svc, SESSION, 'start')
 })
 
 test.afterEach(async () => {
@@ -211,7 +211,7 @@ test('click_on_type_icon_pins_card_until_closed', async ({ page }) => {
 
 test('card_shows_state_owner_agent_and_undelivered', async ({ page }) => {
   const version = await publish(svc, 'ask', 'options', 'Pick a Database', OPTIONS)
-  await hook(svc, SESSION, 'user_prompt_submit')
+  await hook(svc, SESSION, 'prompt')
   await agentMessage('ask', version, 'First')
   await agentMessage('ask', version, 'Second')
   await pair(page, svc)
@@ -282,7 +282,7 @@ test('card_follows_live_change_without_moving_focus', async ({ page }) => {
   await expect(c.locator('.card-facts')).toContainText('1 answer not yet delivered')
   await agentMessage('live', version, 'Two')
   await expect(c.locator('.card-facts')).toContainText('2 answers not yet delivered')
-  await hook(svc, SESSION, 'user_prompt_submit')
+  await hook(svc, SESSION, 'prompt')
   await expect(c.locator('.card-facts')).toContainText('Working')
 
   await expect(link).toBeFocused()

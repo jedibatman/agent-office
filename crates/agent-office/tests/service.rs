@@ -52,7 +52,7 @@ fn request_without_token_is_401() {
         None,
         Some(
             &json!({"id": "p", "page_type": "checks", "title": "t", "data": {},
-                     "session": SESSION, "folder": "/f", "config_dir": "/c"}),
+                     "session": SESSION, "folder": "/f", "records_dir": "/c"}),
         ),
     );
     assert_eq!(reply.status, 401);
@@ -433,7 +433,7 @@ fn delete_logs_ids_and_codes_only() {
             "/pages",
             &json!({"id": id, "page_type": "checks", "title": TITLE,
                     "data": {"summary": DATA}, "session": SESSION,
-                    "folder": "/f", "config_dir": "/c"}),
+                    "folder": "/f", "records_dir": "/c"}),
         );
         assert_eq!(reply.status, 200, "{}", reply.body);
     }
@@ -757,9 +757,9 @@ fn held_route_returns_count_and_pages() {
 #[test]
 fn bad_session_or_folder_is_refused_over_socket() {
     let svc = Service::start();
-    let page = |session: &str, folder: &str, config_dir: &str| {
+    let page = |session: &str, folder: &str, records_dir: &str| {
         json!({"id": "p", "page_type": "checks", "title": "t", "data": {},
-               "session": session, "folder": folder, "config_dir": config_dir})
+               "session": session, "folder": folder, "records_dir": records_dir})
     };
     let refused = |reply: Reply, path: &str| {
         assert_eq!(reply.status, 422, "{}", reply.body);
@@ -779,6 +779,10 @@ fn bad_session_or_folder_is_refused_over_socket() {
         "folder",
     );
     refused(svc.post("/pages", &page(SESSION, "/f", "")), "records_dir");
+    refused(
+        svc.post("/pages", &page(SESSION, "/f", "rel/records")),
+        "records_dir",
+    );
     assert_eq!(svc.get("/pages").body["pages"], json!([]));
     // A UUID session id is fine.
     let uuid = "3f2a9c1e-7b4d-4e8a-9f60-1c2d3e4f5a6b";
@@ -1002,12 +1006,12 @@ fn lagged_subscriber_gets_resync() {
 
 // ---- Sessions ----
 
-/// Posts one hook event for `session` with absolute folders.
-fn hook(svc: &Service, session: &str, event: &str) -> Reply {
+/// Posts one lifecycle signal for `session` with absolute folders.
+fn signal(svc: &Service, session: &str, signal: &str) -> Reply {
     svc.post(
-        "/sessions/hook",
+        "/signals",
         &json!({"session": session, "folder": "/work/project",
-                "config_dir": "/work/config", "event": event}),
+                "records_dir": "/work/config", "signal": signal}),
     )
 }
 
@@ -1039,21 +1043,22 @@ fn session_routes_over_socket() {
         .unwrap()
         .as_millis() as i64;
     let reply = svc.post(
-        "/sessions/hook",
+        "/signals",
         &json!({"session": SESSION, "folder": "/work/project",
-                "config_dir": "/work/config", "event": "session_start",
+                "records_dir": "/work/config", "signal": "start",
                 "path": "/usr/bin:/bin"}),
     );
     assert_eq!(reply.status, 204, "{}", reply.body);
     assert_eq!(reply.body, Value::Null);
-    let path_env: Option<String> = db(&svc.home)
+    let (path_env, records_dir): (Option<String>, String) = db(&svc.home)
         .query_row(
-            "SELECT path_env FROM sessions WHERE id = ?1",
+            "SELECT path_env, records_dir FROM sessions WHERE id = ?1",
             [SESSION],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .unwrap();
     assert_eq!(path_env.as_deref(), Some("/usr/bin:/bin"));
+    assert_eq!(records_dir, "/work/config");
     let reply = svc.get(&format!("/sessions/{SESSION}"));
     assert_eq!(reply.status, 200, "{}", reply.body);
     let last_hook_ms = reply.body["last_hook_ms"].as_i64().unwrap();
@@ -1064,12 +1069,12 @@ fn session_routes_over_socket() {
                "owns_pages": false, "held": 0, "waiting": false, "run_open": false})
     );
 
-    // A prompt starts a turn; `source` is optional and accepted.
+    // A prompt starts a turn; `keep_turn` is optional and may be false.
     let reply = svc.post(
-        "/sessions/hook",
+        "/signals",
         &json!({"session": SESSION, "folder": "/work/project",
-                "config_dir": "/work/config", "event": "user_prompt_submit",
-                "source": null}),
+                "records_dir": "/work/config", "signal": "prompt",
+                "keep_turn": false}),
     );
     assert_eq!(reply.status, 204, "{}", reply.body);
     assert_eq!(
@@ -1077,12 +1082,12 @@ fn session_routes_over_socket() {
         "busy"
     );
 
-    // A compaction start keeps the turn.
+    // A start that keeps the turn leaves it busy.
     let reply = svc.post(
-        "/sessions/hook",
+        "/signals",
         &json!({"session": SESSION, "folder": "/work/project",
-                "config_dir": "/work/config", "event": "session_start",
-                "source": "compact"}),
+                "records_dir": "/work/config", "signal": "start",
+                "keep_turn": true}),
     );
     assert_eq!(reply.status, 204, "{}", reply.body);
     assert_eq!(
@@ -1097,9 +1102,9 @@ fn session_routes_over_socket() {
     assert_eq!(body["owns_pages"], true);
     assert_eq!(body["held"], 1);
 
-    // A session named `hook` is served by the fixed route's GET.
+    // `hook` is an ordinary session id.
     assert_eq!(svc.get("/sessions/hook").status, 404);
-    assert_eq!(hook(&svc, "hook", "user_prompt_submit").status, 204);
+    assert_eq!(signal(&svc, "hook", "prompt").status, 204);
     let reply = svc.get("/sessions/hook");
     assert_eq!(reply.status, 200, "{}", reply.body);
     assert_eq!(reply.body["id"], "hook");
@@ -1111,9 +1116,9 @@ fn session_routes_over_socket() {
     // Both routes need the token.
     let path = format!("/sessions/{SESSION}");
     assert_eq!(svc.request("GET", &path, None, None).status, 401);
-    let body = json!({"session": SESSION, "folder": "/f", "config_dir": "/c",
-                      "event": "stop_idle"});
-    let reply = svc.request("POST", "/sessions/hook", None, Some(&body));
+    let body = json!({"session": SESSION, "folder": "/f", "records_dir": "/c",
+                      "signal": "stop_idle"});
+    let reply = svc.request("POST", "/signals", None, Some(&body));
     assert_eq!(reply.status, 401);
 }
 
@@ -1121,34 +1126,72 @@ fn session_routes_over_socket() {
 fn post_session_hook_refuses_bad_fields() {
     let svc = Service::start();
     let refused = |body: Value, path: &str| {
-        let reply = svc.post("/sessions/hook", &body);
+        let reply = svc.post("/signals", &body);
         assert_eq!(reply.status, 422, "{body}: {}", reply.body);
         assert_eq!(reply.body["code"], "invalid_data");
         assert_eq!(reply.body["detail"], format!("invalid_data: {path}"));
     };
-    let body = |session: &str, folder: &str, config_dir: &str, event: &str| {
-        json!({"session": session, "folder": folder, "config_dir": config_dir,
-               "event": event})
+    let body = |session: &str, folder: &str, records_dir: &str, signal: &str| {
+        json!({"session": session, "folder": folder, "records_dir": records_dir,
+               "signal": signal})
     };
     for bad in ["", "--x", "-x", "a\nb", "a b"] {
-        refused(body(bad, "/f", "/c", "session_start"), "session");
+        refused(body(bad, "/f", "/c", "start"), "session");
     }
-    refused(body(SESSION, "rel/dir", "/c", "session_start"), "folder");
-    refused(
-        body(SESSION, "/f", "rel/dir", "session_start"),
-        "records_dir",
-    );
-    refused(body(SESSION, "/f", "", "session_start"), "records_dir");
-    for bad in ["pre_compact", "SessionStart", ""] {
-        refused(body(SESSION, "/f", "/c", bad), "event");
+    refused(body(SESSION, "rel/dir", "/c", "start"), "folder");
+    refused(body(SESSION, "/f", "rel/dir", "start"), "records_dir");
+    refused(body(SESSION, "/f", "", "start"), "records_dir");
+    for bad in ["pre_compact", "session_start", "Start", ""] {
+        refused(body(SESSION, "/f", "/c", bad), "signal");
     }
     refused(
-        json!({"session": SESSION, "folder": "/f", "config_dir": "/c",
-               "event": 7}),
-        "event",
+        json!({"session": SESSION, "folder": "/f", "records_dir": "/c",
+               "signal": 7}),
+        "signal",
     );
-    // Nothing was written by any refused event.
+    refused(
+        json!({"session": SESSION, "folder": "/f", "records_dir": "/c",
+               "signal": "start", "keep_turn": "yes"}),
+        "keep_turn",
+    );
+    // Nothing was written by any refused signal.
     assert_eq!(svc.get(&format!("/sessions/{SESSION}")).status, 404);
+}
+
+#[test]
+fn old_hook_route_and_fields_are_refused() {
+    let svc = Service::start();
+    let old = json!({"session": SESSION, "folder": "/f", "config_dir": "/c",
+                     "event": "session_start"});
+    let reply = svc.post("/sessions/hook", &old);
+    assert_eq!(reply.status, 404, "{}", reply.body);
+    assert_eq!(reply.body["code"], "not_found");
+
+    let reply = svc.post(
+        "/pages",
+        &json!({"id": "p", "page_type": "checks", "title": "t", "data": {},
+                "session": SESSION, "folder": "/f", "config_dir": "/c"}),
+    );
+    assert_eq!(reply.status, 422, "{}", reply.body);
+    assert_eq!(reply.body["code"], "invalid_data");
+
+    // An old field is refused even beside every new one.
+    for (field, value) in [
+        ("event", json!("session_start")),
+        ("source", json!("compact")),
+        ("config_dir", json!("/c")),
+    ] {
+        let mut body = json!({"session": SESSION, "folder": "/f", "records_dir": "/c",
+                              "signal": "start"});
+        body[field] = value;
+        let reply = svc.post("/signals", &body);
+        assert_eq!(reply.status, 422, "{field}: {}", reply.body);
+        assert_eq!(reply.body["code"], "invalid_data");
+    }
+
+    // Nothing was written.
+    assert_eq!(svc.get(&format!("/sessions/{SESSION}")).status, 404);
+    assert_eq!(svc.get("/pages").body["pages"], json!([]));
 }
 
 #[test]
@@ -1182,7 +1225,7 @@ fn events_with_bad_session_is_422() {
 #[test]
 fn events_without_session_counts_for_none() {
     let svc = Service::start();
-    assert_eq!(hook(&svc, SESSION, "session_start").status, 204);
+    assert_eq!(signal(&svc, SESSION, "start").status, 204);
     let mut events = svc.events();
     assert!(!waiting(&svc, SESSION));
     // The stream still works as in M1.
@@ -1194,8 +1237,8 @@ fn events_without_session_counts_for_none() {
 #[test]
 fn waiting_counts_events_subscriber_with_session() {
     let svc = Service::start();
-    assert_eq!(hook(&svc, SESSION, "session_start").status, 204);
-    assert_eq!(hook(&svc, "session-b", "session_start").status, 204);
+    assert_eq!(signal(&svc, SESSION, "start").status, 204);
+    assert_eq!(signal(&svc, "session-b", "start").status, 204);
     assert!(!waiting(&svc, SESSION));
     let mut events = svc.events_for(SESSION);
     assert!(waiting(&svc, SESSION));
@@ -1212,7 +1255,7 @@ fn waiting_drops_when_subscriber_disconnects() {
     // keep-alive); 25 s covers both.
     const LIMIT: Duration = Duration::from_secs(25);
     let svc = Service::start();
-    assert_eq!(hook(&svc, SESSION, "session_start").status, 204);
+    assert_eq!(signal(&svc, SESSION, "start").status, 204);
     let first = svc.events_for(SESSION);
     let second = svc.events_for(SESSION);
     assert!(waiting(&svc, SESSION));
@@ -1230,7 +1273,7 @@ fn waiting_drops_when_subscriber_disconnects() {
 #[test]
 fn waiting_is_zero_after_service_restart() {
     let mut svc = Service::start();
-    assert_eq!(hook(&svc, SESSION, "session_start").status, 204);
+    assert_eq!(signal(&svc, SESSION, "start").status, 204);
     let events = svc.events_for(SESSION);
     assert!(waiting(&svc, SESSION));
     svc.restart();
@@ -1302,7 +1345,7 @@ fn error_codes_map_to_http_status() {
     svc.publish("p", SESSION);
     check(svc.get("/pages/nope"), 404, "not_found");
     let mut create_only = json!({"id": "p", "page_type": "checks", "title": "t", "data": {},
-                                 "session": SESSION, "folder": "/f", "config_dir": "/c",
+                                 "session": SESSION, "folder": "/f", "records_dir": "/c",
                                  "create_only": true});
     check(svc.post("/pages", &create_only), 409, "exists");
     check(
@@ -1461,7 +1504,7 @@ fn failing_publish_logs_no_content() {
         "/pages",
         &json!({"id": "leaky-page", "page_type": "options", "title": TITLE,
                 "data": {"summary": DATA, "questions": [{"id": DATA, "title": DATA}]},
-                "session": SESSION, "folder": "/f", "config_dir": "/c"}),
+                "session": SESSION, "folder": "/f", "records_dir": "/c"}),
     );
     assert_eq!(reply.status, 422);
     assert_eq!(reply.body["code"], "invalid_data");
@@ -1469,7 +1512,7 @@ fn failing_publish_logs_no_content() {
         "/pages",
         &json!({"id": "leaky-page", "page_type": "options", "title": TITLE,
                 "data": {"summary": DATA, DATA: true},
-                "session": SESSION, "folder": "/f", "config_dir": "/c"}),
+                "session": SESSION, "folder": "/f", "records_dir": "/c"}),
     );
     assert_eq!(reply.status, 422);
     // A body the service can't parse at all.

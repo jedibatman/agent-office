@@ -1377,7 +1377,7 @@ fn api_delete_logs_ids_and_discard_count() {
     let reply = svc.post(
         "/pages",
         &json!({"id": "gone-page", "page_type": "checks", "title": TITLE, "data": {},
-                "session": SESSION, "folder": "/f", "config_dir": "/c"}),
+                "session": SESSION, "folder": "/f", "records_dir": "/c"}),
     );
     assert_eq!(reply.status, 200, "{}", reply.body);
     let token = pair(&svc);
@@ -1401,22 +1401,22 @@ fn api_delete_logs_ids_and_discard_count() {
 
 // ---- Page owners and pins ----
 
-/// Posts a hook event for `session` over the socket, as the plugin does.
-fn hook(svc: &Service, session: &str, event: &str, folder: &str, config_dir: &str) {
+/// Posts a lifecycle signal for `session` over the socket, as the hook does.
+fn hook(svc: &Service, session: &str, signal: &str, folder: &str, records_dir: &str) {
     let reply = svc.post(
-        "/sessions/hook",
-        &json!({"session": session, "folder": folder, "config_dir": config_dir,
-                "event": event}),
+        "/signals",
+        &json!({"session": session, "folder": folder, "records_dir": records_dir,
+                "signal": signal}),
     );
     assert_eq!(reply.status, 204, "{}", reply.body);
 }
 
 /// Publishes an empty checks page for `session` from `folder`.
-fn publish_from(svc: &Service, id: &str, session: &str, folder: &str, config_dir: &str) {
+fn publish_from(svc: &Service, id: &str, session: &str, folder: &str, records_dir: &str) {
     let reply = svc.post(
         "/pages",
         &json!({"id": id, "page_type": "checks", "title": "A Page", "data": {},
-                "session": session, "folder": folder, "config_dir": config_dir}),
+                "session": session, "folder": folder, "records_dir": records_dir}),
     );
     assert_eq!(reply.status, 200, "{}", reply.body);
 }
@@ -1475,16 +1475,10 @@ fn api_pages_includes_owner_sessions() {
     publish_from(&svc, "a-page", "session-a", ALPHA, ALPHA_CONFIG);
     publish_from(&svc, "b-page", "session-b", BETA, BETA_CONFIG);
     let before = now_ms();
-    hook(&svc, "session-a", "user_prompt_submit", ALPHA, ALPHA_CONFIG);
+    hook(&svc, "session-a", "prompt", ALPHA, ALPHA_CONFIG);
     let after = now_ms();
     // A session that owns no page isn't listed.
-    hook(
-        &svc,
-        "session-c",
-        "user_prompt_submit",
-        "/u/repos/gamma",
-        "/u/c",
-    );
+    hook(&svc, "session-c", "prompt", "/u/repos/gamma", "/u/c");
     let token = pair(&svc);
 
     let reply = get(port, &token, "/api/pages");
@@ -1533,7 +1527,7 @@ fn api_page_includes_owner() {
     let port = port(&svc);
     publish_from(&svc, "p", SESSION, FOLDER, CONFIG);
     let before = now_ms();
-    hook(&svc, SESSION, "post_tool_use", FOLDER, CONFIG);
+    hook(&svc, SESSION, "step", FOLDER, CONFIG);
     let after = now_ms();
     let token = pair(&svc);
 
@@ -1665,7 +1659,7 @@ fn api_pin_logs_route_and_page_only() {
     let reply = svc.post(
         "/pages",
         &json!({"id": "pinned-page", "page_type": "checks", "title": TITLE, "data": {},
-                "session": SESSION, "folder": "/f", "config_dir": "/c"}),
+                "session": SESSION, "folder": "/f", "records_dir": "/c"}),
     );
     assert_eq!(reply.status, 200, "{}", reply.body);
     let token = pair(&svc);
@@ -1801,9 +1795,9 @@ impl Rig {
             .set_modified(SystemTime::now() - Duration::from_secs(60))
             .unwrap();
         let reply = self.svc.post(
-            "/sessions/hook",
-            &json!({"session": RUN_SID, "folder": project, "config_dir": config,
-                    "event": "stop_idle", "path": "/usr/bin:/bin"}),
+            "/signals",
+            &json!({"session": RUN_SID, "folder": project, "records_dir": config,
+                    "signal": "stop_idle", "path": "/usr/bin:/bin"}),
         );
         assert_eq!(reply.status, 204, "{}", reply.body);
         self.set_on(true);
@@ -1814,7 +1808,7 @@ impl Rig {
                 "/pages",
                 &json!({"id": id, "page_type": "checks", "title": "A Page", "data": {},
                         "unattended_requested": true, "session": RUN_SID,
-                        "folder": project, "config_dir": config}),
+                        "folder": project, "records_dir": config}),
             );
             assert_eq!(reply.status, 200, "{}", reply.body);
         }
@@ -2173,7 +2167,7 @@ fn api_page_reports_unattended_status() {
             "/pages",
             &json!({"id": id, "page_type": "checks", "title": "T", "data": {},
                     "unattended_requested": requested, "session": SESSION,
-                    "folder": "/f", "config_dir": "/c"}),
+                    "folder": "/f", "records_dir": "/c"}),
         );
         assert_eq!(reply.status, 200, "{}", reply.body);
     };
@@ -2194,7 +2188,7 @@ fn api_page_reports_unattended_status() {
     let reply = rig.svc.post(
         "/pages",
         &json!({"id": "o", "page_type": "checks", "title": "T", "data": {},
-                "session": "other-session", "folder": "/f", "config_dir": "/c"}),
+                "session": "other-session", "folder": "/f", "records_dir": "/c"}),
     );
     assert_eq!(reply.status, 200, "{}", reply.body);
     let reply = rig
@@ -2530,7 +2524,7 @@ fn api_page_previews_has_no_answers_tokens_or_folders() {
     let svc = Service::start();
     let port = port(&svc);
     publish_from(&svc, "p", SESSION, FOLDER, CONFIG);
-    hook(&svc, SESSION, "post_tool_use", FOLDER, CONFIG);
+    hook(&svc, SESSION, "step", FOLDER, CONFIG);
     let token = pair(&svc);
     for client in ["client-id-one", "client-id-two", "client-id-three"] {
         let sent = submit(port, &token, "p", &message(client, TEXT));
@@ -2661,7 +2655,7 @@ fn api_page_previews_logs_count_only() {
         let reply = svc.post(
             "/pages",
             &json!({"id": id, "page_type": "checks", "title": title, "data": {},
-                    "session": SESSION, "folder": "/f", "config_dir": "/c"}),
+                    "session": SESSION, "folder": "/f", "records_dir": "/c"}),
         );
         assert_eq!(reply.status, 200, "{}", reply.body);
     }

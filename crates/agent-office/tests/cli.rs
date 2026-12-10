@@ -1254,9 +1254,9 @@ fn wait_ignores_session_and_pin_events() {
     wait_for_waiting(&svc, true, Duration::from_secs(20));
     // The session's turn changes and one of its pages is pinned.
     let hooked = svc.post(
-        "/sessions/hook",
+        "/signals",
         &json!({"session": SESSION, "folder": svc.tmp().join("repo"),
-                "config_dir": svc.tmp().join("config"), "event": "user_prompt_submit"}),
+                "records_dir": svc.tmp().join("config"), "signal": "prompt"}),
     );
     assert_eq!(hooked.status, 204, "{}", hooked.body);
     let pinned = svc.browser(

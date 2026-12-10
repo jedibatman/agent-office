@@ -246,11 +246,11 @@ async function hookedSession(): Promise<void> {
   writeFileSync(transcript, '{}\n')
   const old = new Date(Date.now() - 60_000)
   utimesSync(transcript, old, old)
-  const hook = await socket(svc, 'POST', '/sessions/hook', {
+  const hook = await socket(svc, 'POST', '/signals', {
     session: SESSION,
     folder: project,
-    config_dir: config,
-    event: 'stop_idle',
+    records_dir: config,
+    signal: 'stop_idle',
     path: '/usr/bin:/bin',
   })
   expect(hook.status).toBe(204)
@@ -263,7 +263,7 @@ async function hookedSession(): Promise<void> {
     unattended_requested: true,
     session: SESSION,
     folder: project,
-    config_dir: config,
+    records_dir: config,
   })
   expect(published.status).toBe(200)
 }

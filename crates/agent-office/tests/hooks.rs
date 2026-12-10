@@ -130,12 +130,12 @@ fn session(svc: &Service, id: &str) -> Value {
     reply.body
 }
 
-/// Records a hook event directly, as a hook would.
-fn record(svc: &Service, id: &str, event: &str) {
+/// Sends a lifecycle signal directly, as a hook would.
+fn record(svc: &Service, id: &str, signal: &str) {
     let reply = svc.post(
-        "/sessions/hook",
+        "/signals",
         &json!({"session": id, "folder": "/work/project",
-                "config_dir": "/work/config", "event": event}),
+                "records_dir": "/work/config", "signal": signal}),
     );
     assert_eq!(reply.status, 204, "{}", reply.body);
 }
@@ -608,7 +608,7 @@ fn stop_does_not_block_twice() {
     let svc = Service::start();
     svc.publish("p1", SESSION);
     let id = svc.message("p1", "c1");
-    record(&svc, SESSION, "user_prompt_submit");
+    record(&svc, SESSION, "prompt");
     let r = run(
         &svc,
         "stop",
@@ -623,7 +623,7 @@ fn stop_does_not_block_twice() {
 fn stop_nudges_wait_when_none_connected() {
     let svc = Service::start();
     svc.publish("p1", SESSION);
-    record(&svc, SESSION, "user_prompt_submit");
+    record(&svc, SESSION, "prompt");
     let r = run(&svc, "stop", &input(&svc, "Stop", json!({})));
     let v = printed(&r);
     assert_eq!(v["decision"], "block", "{v}");
@@ -647,7 +647,7 @@ fn stop_nudges_wait_when_none_connected() {
 fn stop_is_quiet_when_wait_connected() {
     let svc = Service::start();
     svc.publish("p1", SESSION);
-    record(&svc, SESSION, "user_prompt_submit");
+    record(&svc, SESSION, "prompt");
     let _wait = svc.events_for(SESSION);
     assert_eq!(session(&svc, SESSION)["waiting"], true);
     let r = run(&svc, "stop", &input(&svc, "Stop", json!({})));
@@ -658,7 +658,7 @@ fn stop_is_quiet_when_wait_connected() {
 #[test]
 fn stop_is_quiet_for_session_without_pages() {
     let svc = Service::start();
-    record(&svc, SESSION, "user_prompt_submit");
+    record(&svc, SESSION, "prompt");
     let r = run(&svc, "stop", &input(&svc, "Stop", json!({})));
     assert_quiet(&r);
     let status = session(&svc, SESSION);
@@ -712,7 +712,7 @@ fn stop_in_print_mode_delivers_without_wait_line() {
 fn stop_never_nudges_in_print_mode() {
     let svc = Service::start();
     svc.publish("p1", SESSION);
-    record(&svc, SESSION, "user_prompt_submit");
+    record(&svc, SESSION, "prompt");
     let status = session(&svc, SESSION);
     assert_eq!(status["owns_pages"], true);
     assert_eq!(status["waiting"], false);
@@ -722,7 +722,7 @@ fn stop_never_nudges_in_print_mode() {
     assert_eq!(session(&svc, SESSION)["turn"], "idle");
 
     // An attended session in the same state is still nudged.
-    record(&svc, SESSION, "user_prompt_submit");
+    record(&svc, SESSION, "prompt");
     let r = run_attended(&svc, "stop", &input(&svc, "Stop", json!({})), "1");
     assert_eq!(printed(&r)["decision"], "block");
 }
@@ -879,7 +879,7 @@ fn hook_full_claim_says_more_may_be_held() {
 fn stop_records_idle_when_it_gives_up() {
     let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
     svc.publish("p1", SESSION);
-    record(&svc, SESSION, "user_prompt_submit");
+    record(&svc, SESSION, "prompt");
     assert_eq!(session(&svc, SESSION)["turn"], "busy");
     // Status, claim, 500 ms, status: the second status read crosses 6 s.
     delay_requests(&svc, 2_400, None);
@@ -973,7 +973,7 @@ fn stop_during_run_delivers_without_wait_line() {
         "/pages",
         &json!({"id": "p1", "page_type": "checks", "title": "A Page", "data": {},
                 "unattended_requested": true, "session": SESSION,
-                "folder": "/work/project", "config_dir": "/work/config"}),
+                "folder": "/work/project", "records_dir": "/work/config"}),
     );
     assert_eq!(reply.status, 200, "{}", reply.body);
     let cookie = svc.pair_browser();
@@ -1002,7 +1002,7 @@ fn stop_during_run_delivers_without_wait_line() {
 fn stop_never_nudges_during_run() {
     let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
     svc.publish("p1", SESSION);
-    record(&svc, SESSION, "user_prompt_submit");
+    record(&svc, SESSION, "prompt");
     open_run(&svc, SESSION);
     // A session has at most one open run.
     let reply = svc.post("/test-hooks/open-run", &json!({"session": SESSION}));
@@ -1043,4 +1043,183 @@ fn stop_delivers_without_wait_line_when_status_fails() {
     assert_eq!(r.err.lines().count(), 1, "{}", r.err);
     assert_eq!(status_of(&svc, &id), "taken");
     assert_eq!(session(&svc, SESSION)["turn"], "busy");
+}
+
+/// A stand-in for the service on a temporary home's socket: it keeps the
+/// body of every `POST /signals`, answers a claim with no answers, and
+/// answers anything else 404 `not_found`.
+struct FakeService {
+    tmp: tempfile::TempDir,
+    signals: std::sync::Arc<std::sync::Mutex<Vec<Value>>>,
+}
+
+impl FakeService {
+    fn start() -> Self {
+        use std::os::unix::net::UnixListener;
+        let tmp = common::short_tmp();
+        let home = tmp.path().join("h");
+        std::fs::create_dir(&home).unwrap();
+        std::fs::write(agent_office::paths::token_path(&home), "fake-token").unwrap();
+        let listener =
+            UnixListener::bind(agent_office::paths::socket_path(&home).unwrap()).unwrap();
+        let signals = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let kept = signals.clone();
+        // Left blocked on `accept` when the test ends.
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { return };
+                let (head, body) = read_request(&mut stream);
+                let reply = if head.starts_with("POST /signals ") {
+                    kept.lock()
+                        .unwrap()
+                        .push(serde_json::from_slice(&body).unwrap());
+                    "HTTP/1.1 204 No Content\r\nconnection: close\r\n\r\n".to_owned()
+                } else {
+                    let (status, body) = if head.starts_with("POST /answers/claim ") {
+                        ("200 OK", r#"{"answers":[]}"#)
+                    } else {
+                        (
+                            "404 Not Found",
+                            r#"{"code":"not_found","detail":"not_found"}"#,
+                        )
+                    };
+                    format!(
+                        "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
+                         content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                };
+                let _ = stream.write_all(reply.as_bytes());
+            }
+        });
+        Self { tmp, signals }
+    }
+
+    /// Runs `hook <event>` against this stand-in with `stdin`, and returns
+    /// the signal bodies it sent.
+    fn run(&self, event: &str, stdin: &Value) -> Vec<Value> {
+        self.signals.lock().unwrap().clear();
+        let mut cmd = Command::new(BIN);
+        cmd.current_dir(self.tmp.path())
+            .env("AGENT_OFFICE_HOME", self.tmp.path().join("h"))
+            .env("CLAUDE_CONFIG_DIR", self.tmp.path().join("config"))
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove(ATTENDED)
+            .args(["hook", event]);
+        let r = run_with(cmd, &stdin.to_string());
+        assert_eq!(r.code, 0, "{event}: {}", r.err);
+        self.signals.lock().unwrap().clone()
+    }
+}
+
+/// Reads one HTTP/1.1 request: its head, and its body by `content-length`.
+fn read_request(stream: &mut std::os::unix::net::UnixStream) -> (String, Vec<u8>) {
+    let mut head = Vec::new();
+    let mut byte = [0u8; 1];
+    while !head.ends_with(b"\r\n\r\n") {
+        if stream.read(&mut byte).unwrap_or(0) == 0 {
+            break;
+        }
+        head.push(byte[0]);
+    }
+    let head = String::from_utf8(head).unwrap();
+    let len = head
+        .lines()
+        .find_map(|l| {
+            let (name, value) = l.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().unwrap())
+        })
+        .unwrap_or(0);
+    let mut body = vec![0; len];
+    stream.read_exact(&mut body).unwrap();
+    (head, body)
+}
+
+/// The hook maps each Claude Code hook to its signal, and sends `keep_turn`
+/// only for a SessionStart from compaction.
+#[test]
+fn hook_sends_each_signal_and_keeps_the_turn_only_on_compact_start() {
+    let fake = FakeService::start();
+    let stdin = |name: &str, extra: Value| {
+        let mut v = json!({"session_id": SESSION, "cwd": fake.tmp.path(),
+                           "hook_event_name": name});
+        for (k, val) in extra.as_object().unwrap() {
+            v[k] = val.clone();
+        }
+        v
+    };
+    let one = |sent: Vec<Value>, case: &str| -> Value {
+        assert_eq!(sent.len(), 1, "{case}: {sent:?}");
+        let body = sent.into_iter().next().unwrap();
+        let mut keys: Vec<&str> = body
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .filter(|k| *k != "keep_turn")
+            .collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            ["folder", "path", "records_dir", "session", "signal"],
+            "{case}"
+        );
+        assert_eq!(body["session"], SESSION, "{case}");
+        assert_eq!(
+            Path::new(body["records_dir"].as_str().unwrap()),
+            fake.tmp.path().join("config"),
+            "{case}"
+        );
+        body
+    };
+
+    for (event, name, signal) in [
+        ("session-start", "SessionStart", "start"),
+        ("user-prompt-submit", "UserPromptSubmit", "prompt"),
+        ("post-tool-use", "PostToolUse", "step"),
+        ("stop", "Stop", "stop_idle"),
+    ] {
+        let body = one(fake.run(event, &stdin(name, json!({}))), event);
+        assert_eq!(body["signal"], signal, "{event}");
+        assert!(body.get("keep_turn").is_none(), "{event}: {body}");
+    }
+
+    // Only a SessionStart from compaction keeps the turn.
+    let body = one(
+        fake.run(
+            "session-start",
+            &stdin("SessionStart", json!({"source": "compact"})),
+        ),
+        "compact",
+    );
+    assert_eq!(body["signal"], "start");
+    assert_eq!(body["keep_turn"], true);
+    for source in ["resume", "startup", "clear"] {
+        let body = one(
+            fake.run(
+                "session-start",
+                &stdin("SessionStart", json!({"source": source})),
+            ),
+            source,
+        );
+        assert_eq!(body["signal"], "start", "{source}");
+        assert!(body.get("keep_turn").is_none(), "{source}: {body}");
+    }
+    let body = one(
+        fake.run(
+            "post-tool-use",
+            &stdin("PostToolUse", json!({"source": "compact"})),
+        ),
+        "post-tool-use compact",
+    );
+    assert_eq!(body["signal"], "step");
+    assert!(body.get("keep_turn").is_none(), "{body}");
+
+    // An unknown hook sends nothing.
+    assert_eq!(
+        fake.run("pre-compact", &stdin("PreCompact", json!({}))),
+        Vec::<Value>::new()
+    );
 }

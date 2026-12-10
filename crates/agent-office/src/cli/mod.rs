@@ -224,7 +224,7 @@ pub fn folder() -> Result<PathBuf, CliError> {
 
 /// The folder where the agent host keeps the session's records (see
 /// [`host::records_dir`]).
-pub fn config_dir() -> Result<PathBuf, CliError> {
+pub fn records_dir() -> Result<PathBuf, CliError> {
     host::records_dir()
 }
 

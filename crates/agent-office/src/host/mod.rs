@@ -14,10 +14,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::SystemTime;
 
+use ao_core::Claimed;
 use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
-use ao_core::sessions::{LabelRule, Signal};
-use ao_core::{Claimed, Error};
+use ao_core::sessions::LabelRule;
 
 use crate::cli::CliError;
 
@@ -58,13 +58,6 @@ pub trait AgentHost: Send + Sync + 'static {
     fn delivery_text(&self, claimed: &[Claimed]) -> (String, Vec<AnswerId>);
     /// How to label a session by its folder, for the store.
     fn label_rule(&self) -> LabelRule;
-}
-
-/// The signal, and whether it keeps the turn, for the hook route's `event`
-/// and `source`. An unknown event is refused with
-/// `InvalidData{path:"event"}`. Temporary: the signal route replaces it.
-pub fn signal_from_hook(event: &str, source: Option<&str>) -> Result<(Signal, bool), Error> {
-    claude_code::signal_from_hook(event, source)
 }
 
 /// The host the service serves.

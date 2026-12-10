@@ -1,6 +1,6 @@
 //! `agent-office hook <event>`: what each Claude Code hook runs.
 //!
-//! It reads the hook's JSON from stdin, records the event for the session,
+//! It reads the hook's JSON from stdin, sends the session's lifecycle signal,
 //! and on UserPromptSubmit, PostToolUse and Stop delivers held answers as
 //! context the model reads. It always exits 0: on any error it writes
 //! nothing to stdout and one line to stderr, so a hook never fails a turn.
@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use ao_core::Claimed;
 use ao_core::model::SessionId;
-use ao_core::sessions::MAX_PATH_ENV_BYTES;
+use ao_core::sessions::{MAX_PATH_ENV_BYTES, Signal};
 use clap::{Args, ValueEnum};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -86,14 +86,20 @@ impl HookName {
         }
     }
 
-    /// The event recorded when nothing is delivered.
-    fn quiet_event(self) -> &'static str {
+    /// The signal sent when nothing is delivered.
+    fn quiet_signal(self) -> Signal {
         match self {
-            HookName::SessionStart => "session_start",
-            HookName::UserPromptSubmit => "user_prompt_submit",
-            HookName::PostToolUse => "post_tool_use",
-            HookName::Stop => "stop_idle",
+            HookName::SessionStart => Signal::Start,
+            HookName::UserPromptSubmit => Signal::Prompt,
+            HookName::PostToolUse => Signal::Step,
+            HookName::Stop => Signal::StopIdle,
         }
+    }
+
+    /// Whether the signal leaves the turn as it was: a SessionStart from
+    /// compaction happens mid-turn.
+    fn keeps_turn(self, source: Option<&str>) -> bool {
+        self == HookName::SessionStart && source == Some("compact")
     }
 
     /// The hook's whole stdout for `text`: a block with `text` as the
@@ -164,17 +170,17 @@ async fn hook(name: HookName) -> Result<(), CliError> {
     })
     .await?;
     let subagent = input.agent_id.as_deref().is_some_and(|a| !a.is_empty());
-    let source = input.source.as_deref();
+    let keep_turn = name.keeps_turn(input.source.as_deref());
     let unattended = unattended();
 
     if subagent {
-        // Answers go to the main agent: record the event, deliver nothing.
-        return within(deadline, ctx.record(name.quiet_event(), source)).await;
+        // Answers go to the main agent: send the signal, deliver nothing.
+        return within(deadline, ctx.record(name.quiet_signal(), keep_turn)).await;
     }
     match name {
         HookName::SessionStart => {
             let text = within(deadline, async {
-                ctx.record("session_start", source).await?;
+                ctx.record(Signal::Start, keep_turn).await?;
                 let status = ctx.status().await?;
                 let held = status["held"].as_u64().unwrap_or(0);
                 let owns_pages = status["owns_pages"].as_bool() == Some(true);
@@ -190,13 +196,13 @@ async fn hook(name: HookName) -> Result<(), CliError> {
             }
         }
         HookName::UserPromptSubmit | HookName::PostToolUse => {
-            within(deadline, ctx.record(name.quiet_event(), None)).await?;
+            within(deadline, ctx.record(name.quiet_signal(), false)).await?;
             deliver(&ctx, name, None, deadline, std::future::ready(())).await?;
             Ok(())
         }
         HookName::Stop if input.stop_hook_active => {
             // The turn already continued once for a Stop hook: end it.
-            within(deadline, ctx.record("stop_idle", None)).await
+            within(deadline, ctx.record(Signal::StopIdle, false)).await
         }
         HookName::Stop => stop(&ctx, unattended, deadline).await,
     }
@@ -204,7 +210,7 @@ async fn hook(name: HookName) -> Result<(), CliError> {
 
 /// Stop: deliver held answers, else nudge a background `wait` if the
 /// session owns pages and has none, else end the turn. Only the final
-/// event is recorded. Inside an unattended run, or in a session nobody
+/// signal is sent. Inside an unattended run, or in a session nobody
 /// attends (`unattended`), it never nudges, and a delivery leaves out the
 /// line about starting the wait again.
 async fn stop(ctx: &Context, unattended: bool, deadline: Instant) -> Result<(), CliError> {
@@ -213,7 +219,7 @@ async fn stop(ctx: &Context, unattended: bool, deadline: Instant) -> Result<(), 
         // Nothing was written, so the turn ends here. Record that, best
         // effort, within the 3 s after the pre-write limit (9 s in all), so
         // the turn doesn't read busy until the 30-minute rule.
-        let record = ctx.record("stop_idle", None);
+        let record = ctx.record(Signal::StopIdle, false);
         let _ = tokio::time::timeout_at(deadline + ACK_LIMIT, record).await;
     }
     result
@@ -229,7 +235,7 @@ async fn stop_or_fail(ctx: &Context, unattended: bool, deadline: Instant) -> Res
     };
     let no_wait = unattended || status.as_ref().is_none_or(run_open);
     let delivered = async {
-        if let Err(e) = ctx.record("stop_delivered", None).await {
+        if let Err(e) = ctx.record(Signal::StopDelivered, false).await {
             warn(&e.report());
         }
     };
@@ -256,10 +262,10 @@ async fn stop_or_fail(ctx: &Context, unattended: bool, deadline: Instant) -> Res
     })
     .await?;
     if !nudge {
-        return within(deadline, ctx.record("stop_idle", None)).await;
+        return within(deadline, ctx.record(Signal::StopIdle, false)).await;
     }
     write_output(&HookName::Stop.output(NUDGE_TEXT))?;
-    match tokio::time::timeout(ACK_LIMIT, ctx.record("stop_delivered", None)).await {
+    match tokio::time::timeout(ACK_LIMIT, ctx.record(Signal::StopDelivered, false)).await {
         Ok(Ok(())) => {}
         Ok(Err(e)) => warn(&e.report()),
         Err(_) => warn(&gave_up("recording the stop").report()),
@@ -410,7 +416,7 @@ struct Context {
     client: Client,
     session: SessionId,
     folder: PathBuf,
-    config_dir: PathBuf,
+    records_dir: PathBuf,
 }
 
 impl Context {
@@ -433,36 +439,34 @@ impl Context {
                 None => folder()?,
             },
         };
-        let config_dir = config_dir()?;
+        let records_dir = config_dir()?;
         let home = paths::home().map_err(|e| CliError::Usage(e.to_string()))?;
         let client = Client::new(&home)?.with_timeout(REQUEST_LIMIT);
         Ok(Self {
             client,
             session,
             folder,
-            config_dir,
+            records_dir,
         })
     }
 
-    async fn record(&self, event: &str, source: Option<&str>) -> Result<(), CliError> {
-        self.client
-            .post(
-                "/sessions/hook",
-                &json!({
-                    "session": self.session,
-                    "folder": self.folder,
-                    "config_dir": self.config_dir,
-                    "event": event,
-                    "source": source,
-                    // Not UTF-8, unset or over the store's limit: sent as
-                    // null, which records nothing.
-                    "path": std::env::var("PATH")
-                        .ok()
-                        .filter(|p| p.len() <= MAX_PATH_ENV_BYTES),
-                }),
-            )
-            .await
-            .map(|_| ())
+    /// Sends `signal`; `keep_turn` goes on the wire only when set.
+    async fn record(&self, signal: Signal, keep_turn: bool) -> Result<(), CliError> {
+        let mut body = json!({
+            "session": self.session,
+            "folder": self.folder,
+            "records_dir": self.records_dir,
+            "signal": signal,
+            // Not UTF-8, unset or over the store's limit: sent as null,
+            // which records nothing.
+            "path": std::env::var("PATH")
+                .ok()
+                .filter(|p| p.len() <= MAX_PATH_ENV_BYTES),
+        });
+        if keep_turn {
+            body["keep_turn"] = json!(true);
+        }
+        self.client.post("/signals", &body).await.map(|_| ())
     }
 
     async fn status(&self) -> Result<Value, CliError> {

@@ -115,9 +115,9 @@ impl Rig {
             (path.clone(), Value::from(path))
         };
         let reply = svc.post(
-            "/sessions/hook",
-            &json!({"session": SID, "folder": project, "config_dir": config,
-                    "event": "stop_idle", "path": posted}),
+            "/signals",
+            &json!({"session": SID, "folder": project, "records_dir": config,
+                    "signal": "stop_idle", "path": posted}),
         );
         assert_eq!(reply.status, 204, "{}", reply.body);
         let reply = svc.post("/test-hooks/set-unattended", &json!({"on": true}));
@@ -143,7 +143,7 @@ impl Rig {
             "/pages",
             &json!({"id": id, "page_type": "checks", "title": title, "data": {},
                     "unattended_requested": requested, "session": SID,
-                    "folder": self.project, "config_dir": self.config}),
+                    "folder": self.project, "records_dir": self.config}),
         );
         assert_eq!(reply.status, 200, "{}", reply.body);
     }
