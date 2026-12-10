@@ -27,6 +27,7 @@ use ao_core::model::SessionId;
 use clap::{Args, Subcommand};
 use serde_json::{Value, json};
 
+use crate::host;
 use crate::paths::{self, ServiceInfo};
 use client::Client;
 
@@ -101,25 +102,22 @@ impl CliError {
 /// The session option shared by the commands that need one.
 #[derive(Args)]
 pub struct SessionArg {
-    /// The session id; defaults to `CLAUDE_CODE_SESSION_ID`.
-    #[arg(long)]
+    // The help names where the host puts the session id.
+    #[arg(long, help = host::SESSION_HELP)]
     session: Option<String>,
 }
 
 impl SessionArg {
-    /// `--session`, else `CLAUDE_CODE_SESSION_ID`, else a usage error. An
-    /// id the service would refuse (see `SessionId::parse`) is a usage
-    /// error too; it is not echoed, since it may hold a line break.
+    /// `--session`, else the id the agent host gives this process, else a
+    /// usage error. An id the service would refuse (see
+    /// `SessionId::parse`) is a usage error too; it is not echoed, since it
+    /// may hold a line break.
     pub fn resolve(&self) -> Result<String, CliError> {
         let session = self
             .session
             .clone()
             .filter(|s| !s.is_empty())
-            .or_else(|| {
-                std::env::var("CLAUDE_CODE_SESSION_ID")
-                    .ok()
-                    .filter(|s| !s.is_empty())
-            })
+            .or_else(host::session_from_env)
             .ok_or_else(|| CliError::Usage("no session id".into()))?;
         SessionId::parse(&session).map_err(|_| {
             CliError::Usage(
@@ -212,14 +210,10 @@ pub fn read_json(source: &str, option: &str) -> Result<Value, CliError> {
     serde_json::from_str(&text).map_err(|e| CliError::Usage(format!("{option}: not JSON: {e}")))
 }
 
-/// Whether Claude Code runs this session with nobody attending it:
-/// `CLAUDE_CODE_SESSION_ATTENDED` is exactly `0`, as in `claude -p`
-/// (including the runs agent-office reopens). There a background task
-/// keeps the process from exiting and wakes the agent again when it ends,
-/// so a background `wait` would keep the session running for good. Unset
-/// or any other value: attended.
+/// Whether the agent host runs this session with nobody attending it (see
+/// [`host::unattended`]).
 pub fn unattended() -> bool {
-    std::env::var_os("CLAUDE_CODE_SESSION_ATTENDED").is_some_and(|v| v == "0")
+    host::unattended()
 }
 
 /// The folder the agent works in: the current directory.
@@ -228,21 +222,10 @@ pub fn folder() -> Result<PathBuf, CliError> {
         .map_err(|e| CliError::Usage(format!("can't read the current directory: {e}")))
 }
 
-/// `CLAUDE_CONFIG_DIR`, else `~/.claude`. A relative `CLAUDE_CONFIG_DIR`
-/// is taken from the current directory, since the service records only
-/// absolute paths.
+/// The folder where the agent host keeps the session's records (see
+/// [`host::records_dir`]).
 pub fn config_dir() -> Result<PathBuf, CliError> {
-    if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|d| !d.is_empty()) {
-        let dir = PathBuf::from(dir);
-        if dir.is_relative() {
-            return Ok(folder()?.join(dir));
-        }
-        return Ok(dir);
-    }
-    std::env::var_os("HOME")
-        .filter(|h| !h.is_empty())
-        .map(|h| PathBuf::from(h).join(".claude"))
-        .ok_or_else(|| CliError::Usage("neither CLAUDE_CONFIG_DIR nor HOME is set".into()))
+    host::records_dir()
 }
 
 /// Writes one JSON line to stdout and flushes it.

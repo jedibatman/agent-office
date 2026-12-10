@@ -15,6 +15,8 @@ use ao_core::Claimed;
 use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
 
+use crate::cli::CliError;
+
 /// What the liveness check found for a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Liveness {
@@ -55,4 +57,31 @@ pub trait AgentHost: Send + Sync + 'static {
 /// The host the service serves.
 pub fn default_host() -> Arc<dyn AgentHost> {
     Arc::new(claude_code::ClaudeCode)
+}
+
+// What the CLI needs from the host. The CLI process only ever runs one
+// binding, so these are plain functions rather than a trait.
+
+/// `--session` help: where the session id comes from without it.
+pub const SESSION_HELP: &str = claude_code::env::SESSION_HELP;
+/// `wait --timeout` help.
+pub const WAIT_TIMEOUT_HELP: &str = claude_code::env::WAIT_TIMEOUT_HELP;
+/// The `detail` of `wait`'s refusal in a session nobody attends.
+pub const UNATTENDED_DETAIL: &str = claude_code::env::UNATTENDED_DETAIL;
+
+/// The session id the host gives this process, if any.
+pub fn session_from_env() -> Option<String> {
+    claude_code::env::session_from_env()
+}
+
+/// The folder where the host keeps the session's records, as an absolute
+/// path.
+pub fn records_dir() -> Result<PathBuf, CliError> {
+    claude_code::env::config_dir()
+}
+
+/// Whether the host runs this session with nobody attending it, where a
+/// background `wait` would keep the session running for good.
+pub fn unattended() -> bool {
+    claude_code::env::unattended()
 }
