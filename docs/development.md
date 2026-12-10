@@ -7,7 +7,7 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 | Path | What It Holds |
 |---|---|
 | `crates/ao-core/` | The store: models, page shapes, answers, sessions, runs, migrations (`src/migrations/`) and events |
-| `crates/agent-office/` | The `agent-office` binary: the CLI (`src/cli/`), the service (`src/service/`), the LaunchAgent install (`src/launchd.rs`), and the agent-host seam (`src/host/mod.rs`) with the Claude Code binding in `src/host/claude_code/`: hooks, delivery text, headless resume, the liveness check and the embedded plugin. No `.rs` file outside `src/host/` may name Claude Code; `tests/seam.rs` checks that. |
+| `crates/agent-office/` | The `agent-office` binary: the CLI (`src/cli/`), the service (`src/service/`), the LaunchAgent install (`src/launchd.rs`), and the agent-host seam (`src/host/mod.rs`) with the Claude Code binding in `src/host/claude_code/`: hooks, delivery text, headless resume, the liveness check and the embedded plugin. No `.rs` file under either crate's `src/`, outside `src/host/`, may name Claude Code; `tests/seam.rs` checks that. |
 | `web/` | The browser UI (Vue 3, Vite), its unit tests beside the code and its Playwright tests in `web/e2e/` |
 | `plugin/` | The Claude Code plugin: hooks and the `agent-office` skill. The binary embeds it at build time. |
 | `.claude-plugin/marketplace.json` | A marketplace file that lists `plugin/` from a checkout. Installs use `<home>/claude-plugin` instead ([operations.md](operations.md#install-the-claude-code-plugin)). |
@@ -59,12 +59,12 @@ The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doe
 | `pnpm --dir web typecheck` | The UI's types (`vue-tsc`) |
 | `pnpm --dir web test` | The UI's unit tests (Vitest), including the `DESIGN.md` and `theme.css` match |
 | `pnpm --dir web e2e` | The browser tests (Playwright, Chromium). Build the UI and `cargo build` first: each test starts its own service from `target/debug/agent-office`, or the binary in `AO_BIN`. |
-
-Tests swap the service's outside programs for stand-ins through test hooks, which work only in debug builds with `AGENT_OFFICE_TEST_HOOKS=1`. `AGENT_OFFICE_RESUME_PROGRAM` names the program a reopen run starts in place of the agent host's (`claude`); `AGENT_OFFICE_OSASCRIPT` and `AGENT_OFFICE_NOTIFIER` do the same for the dialog and the notifier, and `AGENT_OFFICE_RUN_*_MS` shorten the runner's timings. A test that expects a run must give its records folder an empty `sessions/` folder, or the run is held back with `no_session_records`.
 | `pnpm --dir web design:lint` | `DESIGN.md` against its format |
 | `sh scripts/release/test.sh` | The release scripts and the workflow's path filter, with a fake `gh` and `git` |
 | `sh scripts/docs/test.sh` | The docs link checker's own tests |
 | `sh scripts/docs/check-links.sh` | Every relative link in the living docs resolves; prints each broken one |
+
+Tests swap the service's outside programs for stand-ins through test hooks, which work only in debug builds with `AGENT_OFFICE_TEST_HOOKS=1`. `AGENT_OFFICE_RESUME_PROGRAM` names the program a reopen run starts in place of the agent host's (`claude`); `AGENT_OFFICE_OSASCRIPT` and `AGENT_OFFICE_NOTIFIER` do the same for the dialog and the notifier, and `AGENT_OFFICE_RUN_*_MS` shorten the runner's timings. A test that expects a run must give its records folder an empty `sessions/` folder, or the run is held back with `no_session_records`.
 
 The release workflow doesn't run these tests before it publishes, so run them before you merge.
 

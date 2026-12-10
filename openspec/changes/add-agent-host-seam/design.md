@@ -2,7 +2,7 @@
 
 ## Context
 
-The [agent-host contract](../../../docs/architecture/bindings/agent-host/README.md) is neutral, but the code that meets it for Claude Code is spread across the core crate, the wire format, the database and shared service code ([claude-code.md](../../../docs/architecture/bindings/agent-host/claude-code.md), [Where the Binding Reaches Into Core](../../../docs/architecture/README.md)). Only owner notification has an explicit seam (the `Notifier` trait in `service/notify.rs`). An independent discovery pass on 12/10/2026 confirmed the listed tangles and found four more:
+The [agent-host contract](../../../docs/architecture/bindings/agent-host/README.md) is neutral, but the code that meets it for Claude Code is spread across the core crate, the wire format, the database and shared service code ([claude-code.md](../../../docs/architecture/bindings/agent-host/claude-code.md), [Where the Binding Reaches Into Core](../../../docs/architecture/bindings/agent-host/claude-code.md#where-the-binding-reaches-into-core)). Only owner notification has an explicit seam (the `Notifier` trait in `service/notify.rs`). An independent discovery pass on 12/10/2026 confirmed the listed tangles and found four more:
 
 - orphan cleanup matches `--resume` on a process's command line;
 - the runner's fallback `PATH` folders are Claude Code install locations;

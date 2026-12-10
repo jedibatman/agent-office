@@ -50,6 +50,7 @@ None.
 - `live-updates`, `browser-ui`: scenarios name the new signals.
 - `claude-code-plugin`: the hooks send `start` (with `keep_turn` for compaction), `prompt` and `step` to `POST /signals`, with the records folder.
 - `service-lifecycle`: the test hook `AGENT_OFFICE_RESUME_PROGRAM` replaces `AGENT_OFFICE_CLAUDE`.
+- `browser-api`: the owner-status and previews requirements say "records folder" where they said "config dir".
 
 ## Impact
 
@@ -57,6 +58,7 @@ None.
   - `crates/ao-core/src/{sessions,pages,runs,model,store,db}.rs`, plus the new migration `crates/ao-core/src/migrations/0007_records_dir.sql`.
   - `crates/agent-office/src/{host/**,cli/{mod,hook,publish,wait,take}.rs,service/{mod,runner,liveness,agent_api,store_thread}.rs,launchd.rs,plugin_install.rs,lib.rs}`.
   - The Rust tests and `web/e2e` (harness and specs that post hooks).
+- **Specs.** `openspec/specs/cli/spec.md` keeps "config dir": it is Claude Code's own term for the folder the CLI reads, sent as `records_dir`.
 - **Schema version 7.** Older builds refuse the migrated database, and the owner accepted fail-forward.
 - **Plugin.** `plugin/hooks/hooks.json` and the `agent-office hook <event>` command are unchanged. The skill text stays as it is, since it is the binding's Agent Instructions.
 - **Overlap.** `add-self-update` (planned, not started) touches `runner.rs`, `launchd.rs`, `cli/mod.rs` and `plugin_install.rs`, so it will rebase onto the new module layout and take migration 8 (its plan still says 0006, which block pages took).
