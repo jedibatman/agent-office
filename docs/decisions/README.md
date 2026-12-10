@@ -212,3 +212,19 @@ The docs split by reader, with architecture docs written from the code, `AGENTS.
 | D9 | Defaults stated on the decisions page |
 | D10 | In-flight changes keep their text; AGENTS.md maps the moves |
 | D11 | Doc tests that read the README follow the content |
+
+### [`add-conceptual-architecture`](../../openspec/changes/archive/2026-12-10-add-conceptual-architecture/design.md)
+
+The architecture told in neutral terms first: a concepts page, a contract per component, then how Claude Code and macOS meet each capability.
+
+| Number | Decision |
+|---|---|
+| D1 | Concepts page and a bindings folder, one subfolder per component |
+| D2 | "Agent host" is the term |
+| D3 | A neutral "must provide" checklist; no other products named |
+| D4 | Boundary status per capability, plus one design choice |
+| D5 | As-built pages keep their detail |
+| D6 | Neutral diagram first |
+| D7 | Specs unchanged; docs only |
+| D8 | Upkeep rule |
+| D9 | No TL;DR headings; summary paragraphs where chosen |

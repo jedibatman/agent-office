@@ -105,10 +105,10 @@
 
 ## 6. Archive (on the Branch, After Review)
 
-- [ ] 6.1 `openspec archive add-conceptual-architecture --yes --skip-specs`.
+- [x] 6.1 `openspec archive add-conceptual-architecture --yes --skip-specs`.
   - Then move the roadmap row to Done, linking the archive folder, and update the roadmap summary paragraph.
   - Add D1–D9 to `docs/decisions/README.md`.
-  - Test: `openspec validate --all --strict` passes and `sh scripts/docs/check-links.sh` exits 0.
+  - Test: `openspec validate --all --strict` passes and `sh scripts/docs/check-links.sh` exits 0. Result (12/10/2026): archived as `openspec/changes/archive/2026-12-10-add-conceptual-architecture/`; `openspec validate --all --strict` 18 passed; `sh scripts/docs/check-links.sh` exits 0.
 
 ## Acceptance
 
