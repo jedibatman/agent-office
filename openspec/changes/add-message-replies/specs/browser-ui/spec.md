@@ -10,7 +10,7 @@ Every page SHALL have a box that sends a `Message` answer `{text}` of at most 4,
 ## ADDED Requirements
 
 ### Requirement: Threads in Answers and Messages
-Answers and Messages SHALL draw each thread as one group: its first message or comment as today, then the agent's replies and your reply-backs in the order made (at the same millisecond, yours first). An agent reply SHALL be marked as the agent's, show when it was made, show no delivery status, and draw its text as plain text. A reply-back shows as a message, with its status, inside its thread and nowhere else.
+Answers and Messages SHALL draw each thread as one group: its first message or comment as today, then the agent's replies and your reply-backs in the order made (at the same millisecond, yours first). An agent reply SHALL be marked as the agent's, show when it was made, show no delivery status, and draw its text as light Markdown by the rule in "Markdown Fields Drawn as Elements". A reply-back shows as a message, with its status, inside its thread and nowhere else.
 
 #### Scenario: Reply under its message (`reply_shows_under_its_message`)
 - **WHEN** you send two messages and the agent replies to the first
@@ -19,6 +19,10 @@ Answers and Messages SHALL draw each thread as one group: its first message or c
 #### Scenario: Reply under a report comment (`reply_on_report_comment_shows_under_it`)
 - **WHEN** you comment on a report and the agent replies to the comment
 - **THEN** the reply shows under the comment, below its quote
+
+#### Scenario: Reply Markdown is safe (`reply_markdown_raw_html_renders_as_text`)
+- **WHEN** the agent replies with a code span, a list, `<b>bold</b>` and `![x](https://example.com/x.png)`
+- **THEN** the code span and list are drawn as elements, the tags show as literal text, and the image shows as a link, with no `b` or `img` element
 
 #### Scenario: Grouping rules (`threads_group_replies_under_their_message`)
 - **WHEN** answers and replies are grouped, with a reply-back, a reply aimed at that reply-back, an agent-made message, and a reply-back whose thread is missing from the list

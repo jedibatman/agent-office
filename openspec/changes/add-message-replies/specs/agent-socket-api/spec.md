@@ -17,3 +17,10 @@ The reply route SHALL refuse, storing nothing: an undecodable page id or a bad `
 #### Scenario: Refusals over the socket (`reply_refusals_over_socket`)
 - **WHEN** replies are posted with `session: "--x"`, an extra field, `to` naming a Submit, blank text, 4,001 characters, an unknown page, another session's page, and a used client id with other text
 - **THEN** they get 422 naming `session`, 422 `invalid_data`, 422 naming `to`, 422 naming `text`, 413 `too_large`, 404 `not_found`, 409 `not_owner` and 409 `client_id_reused`
+
+### Requirement: Thread Route
+The socket SHALL serve `GET /pages/{id}/threads/{answer}?session=` with the same authentication and error shape. It SHALL answer `{thread, entries}` with the thread the answer starts or belongs to, as the `answers` "Reading a Thread" rule says, read-only and sending no event. Refusals: a bad `session` or `answer` 422 `invalid_data` naming it, an unknown page 404 `not_found`, another session's page 409 `not_owner`. It SHALL log the route, page id and entry count only.
+
+#### Scenario: Read over the socket (`thread_over_socket`)
+- **WHEN** the owning session reads a thread with two replies, then another session reads it, then the owner reads one for a Submit's id
+- **THEN** the first gets `{thread, entries}` with three entries in order, the second 409 `not_owner`, and the third 422 naming `answer`, and no event is sent

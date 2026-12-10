@@ -27,8 +27,8 @@ Where the code differs from what the plan request assumed:
 
 **Non-Goals**
 - Comments on non-report pages, or anchored to lines (item 3).
-- Markdown in replies: reply text is plain text, as messages are.
-- An agent command to read a thread back. The agent has the first message's id from when it took it; a reply-back names that id.
+- Markdown in the owner's messages and reply-backs: those stay plain text. Only agent replies are drawn as light Markdown (D16, pending).
+- Writing to a thread from `agent-office thread`: it only reads (D17, pending).
 - Editing or deleting a single reply, or folding old threads on long-lived pages.
 - Notifications or toasts for replies.
 - Changes to the delivery text, `take`'s line shape, Waiting on You or unattended reopen.
@@ -131,7 +131,7 @@ It stores the reply with `made_ms` from the service clock, queues `ReplyAdded` (
 **CLI.** `agent-office reply <page> --to <answer-id> --text <file|-> [--client-id X] [--session S]`:
 - the session from `SessionArg` (exit 2 when missing or bad);
 - a page id outside `[a-z0-9-]{1,64}` exits 2 before any request, as `delete` does;
-- `--text` is read as UTF-8 from the file or stdin; invalid UTF-8 or an unreadable file exits 2; trailing `\n` and `\r\n` are removed (a heredoc file ends with one); nothing else is checked locally, so the service is the one place the rules live;
+- `--text` is read as UTF-8 from the file or stdin; invalid UTF-8, a missing `--text`, or a file that can't be read exits 2; every `\n` and `\r` at the end of the text is removed (`trim_end_matches(['\n', '\r'])`; a heredoc file ends with one), and nothing else: leading text, inner line breaks and spaces before the final breaks stay; nothing else is checked locally, so the service is the one place the rules live;
 - `--client-id` defaults to a new ULID;
 - prints `{"id", "thread"}`; refusals exit 3 with `{code, detail}`, unreachable 4, a 5xx 1 (the Exit Codes and Output rule).
 
@@ -145,28 +145,35 @@ Why not an existing event:
 - **`page_changed`** carries a `version` and `revision` that didn't change, and every listener acts on it: the list re-reads, the notifier reads Waiting on You (`notify.rs`), and the reopen runner scans for candidates (`wakes` in `runner.rs`). A reply should cost one page read and nothing else.
 - **`answer_changed`** needs an answer id and status; a reply has neither, and `wait` and the runner treat a Held status as a reason to act.
 
-Listeners: the page view reads its page again (`live.ts`); nothing else acts. `runner.rs` gains the arm in `names_session` (the match is exhaustive) and `wakes` stays false. `wait` and the notifier match only their own kinds. Older browser bundles ignore an unknown type (live-updates "Session and Pin Events").
+Listeners: the page view reads its page again (`live.ts`); nothing else acts. `runner.rs` gains the arm in `names_session` (the match is exhaustive), returning `None` beside `PagePinned`, so a reply never adds its session to `blocked.named` (`runner.rs:544-548`) and the runner doesn't act, as live-updates "Who Listens for Replies" says; `wakes` stays false. `wait` and the notifier match only their own kinds. Older browser bundles ignore an unknown type (live-updates "Session and Pin Events").
 
 ### D9. Delivery and `take` Show the Thread Unchanged (12/10/2026)
 
-A reply-back's take and hook line is the usual eight fields with `"kind": "message"` and `"data": {"text": "...", "thread": "<26-character id>"}`. The thread adds `,"thread":"…"`, 37 UTF-16 units, to that line; `delivery_text` already measures each line against `MAX_TEXT_UNITS` (9,000), so a 4,000-character reply-back still fits alone, and nothing in the delivery code changes. The skill explains `thread` (D13).
+A reply-back's take and hook line is the usual eight fields with `"kind": "message"` and `"data": {"text": "...", "thread": "<26-character id>"}`. The thread adds `,"thread":"<26-character id>"`, 38 UTF-16 units (12 for `,"thread":"`, 26 for the id), to that line; `delivery_text` already measures each line against `MAX_TEXT_UNITS` (9,000), so a 4,000-character reply-back still fits alone, and nothing in the delivery code changes. The skill explains `thread` (D13).
 
 ### D10. The Page Read Lists Replies (12/10/2026)
 
 `GET /api/pages/{id}` gains `replies: [{id, to, thread, text, made_ms}]` in stored order, read in the same store call as the page and its answers (`get_page` in `browser_api.rs`), so both carry one position. No client id or session id. The page previews route doesn't change: it carries no answers and no replies.
 
-### D11. Threads and the Replying To Chip in the UI (Owner, 12/10/2026, for the chip)
+### D11. Threads and the Replying To Chip in the UI (Owner, 12/10/2026, for the chip; thread look pending)
+
+The chip is the owner's decision. The thread's look is **pending owner pick on the plan page (question `thread_look`), planned as option A**:
+- **A (recommended):** entries indented under the first entry with a left rule; agent entries tagged Agent and showing no delivery status.
+- **B:** chat bubbles, the owner's on the right and the agent's on the left.
+- **C:** a flat list in time order, each reply with a "Reply to: <quote>" line.
+
+The plan and the tasks are written for A. B or C changes only Group 5: the drawing in `AnswerList.vue`, the `app.css` classes, the `DESIGN.md` Threads entry, the guide's wording, and the look-specific assertions in `reply_shows_under_its_message` and `a11y_threads_light_and_dark`. For C, `groupThreads` still groups (the Reply control, `data-reply-id` and the pill need a thread element), but the thread's entries sit in time order beside the other rows with the quote line instead of an indent. The store, routes, events, the chip and the pill don't change with the pick.
 
 - **Grouping.** A pure function `groupThreads(answers, replies)` in `web/src/answer/threads.ts` turns the page's answers and replies into rows: a plain answer row, or a thread (its first entry, then entries). A reply-back whose thread isn't listed (not expected, D3) stays a row of its own. Submits and agent-made messages are never threads.
-- **Drawing.** `AnswerList.vue` takes `replies` too. A thread is one `role="group"` element with `tabindex="-1"`, an id from the first entry's id, and the name "Thread: " plus the chip quote. The first entry draws as today. Entries are indented under it: an agent reply with an Agent tag, its time and its text as plain text, and no status tag; a reply-back as a message row with its status. A Reply button ends the thread.
+- **Drawing (A).** `AnswerList.vue` takes `replies` too. A thread is one `role="group"` element with `tabindex="-1"`, an id from the first entry's id, and the name "Thread: " plus the chip quote. The first entry draws as today. Entries are indented under it with a left rule: an agent reply with an Agent tag, its time, its text drawn by the existing `Markdown` component (`web/src/text/Markdown.ts`, D16), no status tag, and `data-reply-id` set to the reply's id; a reply-back as a message row with its status. A Reply button ends the thread.
 - **The chip.** Reply calls `MessageBox`'s exposed `replyTo({thread, quote})`, which sets the chip above the text box, scrolls the box into view and focuses it (the person's own input, as the header's Message button does today). The chip shows "Replying To" and the quote: the first 80 code points of the first entry's text, with "…" when cut. The chip's text describes the text box (`aria-describedby`), so a screen reader hears it on focus. Clear removes the chip and focuses the box. While set, the button reads Send Reply and the outbox body's data is `{text, thread}`; the chip clears once the message is handed to the outbox. A refused reply-back (say the page was deleted) shows in the box's pending list as any refused message does.
 - **Design.** `DESIGN.md` gets a Threads entry under Components (the indent and rule, the agent mark, the chip, the pill); styles in `web/src/app.css` from `--ao-*` properties only.
 
 ### D12. How the Pill Works (12/10/2026)
 
-- **State.** `web/src/answer/replyNotes.ts` holds plain functions over `Notes { known: Set<string>; waiting: {thread, reply}[] }`: `readReplies(notes, replies)` records every reply id; on the tab's first read of the page (`notes` undefined) every reply is known and nothing waits; later, each new id becomes a candidate. `markSeen(notes, thread)` drops a thread from `waiting`. `nextThread(notes)` is the oldest waiting thread.
-- **In view.** `PageView.vue` keeps one `IntersectionObserver` over reply rows (`data-reply-id`). A reply counts as in view when at least half of it is in the viewport, or it covers at least half the viewport's height (a long reply can't be half visible). A new reply waits only if the observer's first report after it renders says it isn't in view, so a reply in view never flashes a pill.
-- **The pill.** `web/src/answer/ReplyPill.vue`, outside the article, fixed at the bottom edge, centred, never over the toasts' corner. It sits in its own polite live region (`role="status"`), always present and empty when nothing waits, so adding the text announces it. Text: "The agent replied", or "The agent replied in 2 threads". Show scrolls the oldest waiting thread's element into view (`block: 'center'`, instant), focuses it (`preventScroll: true`), and marks it seen. A thread whose new reply comes into view is marked seen. The pill goes when nothing waits.
+- **State.** `web/src/answer/replyNotes.ts` holds plain functions over `Notes { known: Set<string>; candidates: {thread, reply}[]; waiting: {thread, reply}[] }`: `readReplies(notes, replies)` records every reply id; on the tab's first read of the page (`notes` undefined) every reply is known and nothing waits; later, each new id joins `candidates`. `settle(notes, inView)` moves each candidate to `waiting` if `inView(reply)` is false and drops it otherwise. `markSeen(notes, thread)` drops a thread from `waiting`. `nextThread(notes)` is the waiting thread with the oldest unseen reply (D18, pending).
+- **In view.** `PageView.vue` keeps one `IntersectionObserver` over reply rows (`data-reply-id`). A reply counts as in view when at least half of it is in the viewport, or it covers at least half the viewport's height (a long reply can't be half visible). `AnswerList.vue` sets `data-reply-id` on each agent reply row (D11). A new reply waits only if the observer's first report after it renders says it isn't in view (`settle`), so a reply in view never flashes a pill.
+- **The pill.** `web/src/answer/ReplyPill.vue`, outside the article, fixed at the bottom edge, centred, never over the toasts' corner. It sits in its own polite live region (`role="status"`), always present and empty when nothing waits, so adding the text announces it. Text: "The agent replied", or "The agent replied in 2 threads". Show scrolls `nextThread`'s element into view (`block: 'center'`, instant), focuses it (`preventScroll: true`), and marks it seen. A thread whose new reply comes into view is marked seen. The pill goes when nothing waits.
 - **Never moves the screen.** Nothing but Show and Reply scrolls or moves focus. Content added above the viewport is held in place by the browser's scroll anchoring, as new answers already are; `reply_out_of_view_shows_pill_without_moving_screen` checks the scroll position.
 - **Leaving the page.** The notes reset when the page id or its `created_ms` changes, as the message box's key does.
 
@@ -176,22 +183,54 @@ In `plugin/skills/agent-office/SKILL.md`:
 - **Rounds, Links and Replies:** answer a person's message, or a report comment, in its thread with `agent-office reply <page> --to <id> --text -`, not in `status`, `result` or chat; `status` stays for "working on it"; a Submit gets no reply, its outcome goes in `result`; `agent-office answer --kind message` is not a reply (it posts a new message from you, and nobody gets a thread).
 - **How Answers Reach You:** message `data` is `{"text", "thread"?}`; a message with `thread` is a reply-back in the thread started by the answer with that id; reply to its own `id` and the reply lands in the same thread. `reply` prints `{"id", "thread"}`.
 - **Answer Rules:** act once per id still holds; a reply is not an action on a Submit.
+- **Lost context:** `agent-office thread <page> <answer-id>` prints a thread's entries as JSON lines, so after a compaction an agent can see what it already said before replying again (D17, pending).
+- Replies may use light Markdown (code spans, lists), drawn safely (D16, pending).
 
 ### D14. Docs (12/10/2026)
 
 Per AGENTS.md "Keeping Docs Current", in the group whose work each one describes:
 - `docs/architecture/storage.md`: the `replies` table in the diagram and list, its migration row, and Retention rows for threads and replies with the growth note (group 1).
-- `docs/architecture/concepts.md`: a Replies bullet in "Agent to Office Service"; "Person-made answers" says a message may name its thread; glossary entries for Reply and Thread (group 2). No rule in "Rules That Hold Everywhere" changes: an event still carries ids only, and a reply is not an answer.
-- `docs/architecture/flows.md`: a Replies section after Publish, Answer, Delivery, and step 8 points to it (group 2).
-- `docs/architecture/README.md` and `docs/operations.md`: `reply` in the command lists (group 2).
+- `docs/architecture/README.md` (group 1): a component-table row for `replies.rs` (reply, replies for a page, read a thread) beside `answers.rs`; Domain Model and Glossary entries for Reply and Thread; a Known Gaps entry for the accepted unbounded thread growth on pages never deleted, such as the Work Status board (D3).
+- `docs/architecture/flows.md` (group 1 for the lifecycle and delete, group 2 for the Replies section): the Answer Lifecycle diagram's "pruned 7 days after" arrows say thread entries are kept until page delete, with a bullet on it; Publish, Answer, Delivery step 4's check order gains the thread check for a message naming `thread`; the Delete text (both the lifecycle bullet and the Delete section's "removes the page, its versions, state and answers") names replies; a Replies section after Publish, Answer, Delivery, which step 8 points to.
+- `docs/architecture/concepts.md` (group 2): the Answer Ledger role holds replies too ("every answer, and the agent's replies in their threads"); a Replies bullet in "Agent to Office Service"; "Person-made answers" says a message may name its thread; glossary entries for Reply and Thread. No rule in "Rules That Hold Everywhere" changes: an event still carries ids only, and a reply is not an answer.
+- `docs/architecture/bindings/agent-host/claude-code.md` (group 2): the Session Identity row's list of commands that take `--session` gains `reply` and `thread`. Its delivery and hook rows don't change.
+- `docs/architecture/README.md` and `docs/operations.md`: `reply` and `thread` in the command lists (group 2).
 - `docs/architecture/runtime.md`: `reply_added` in the event list (group 4).
 - `docs/guide.md`: threads, Reply and the chip, and the pill under Answering a Page (groups 5 and 6).
-- The Claude Code binding page doesn't change: delivery text, hooks and the skill's role are unchanged.
 - `docs/roadmap.md`: the Replies on Messages row In progress with a link to this change (group 0).
 
 ### D15. Room for Comments on Any Line (Item 3) (12/10/2026)
 
 Replies point at answer ids, not at report text, so a later comment kind anchored to "file, line" on any page type gets threads by widening D5's page-type rule. The reply-back's `thread` field, the event and the UI's grouping don't depend on the anchor. Nothing here builds item 3.
+
+### D16. Agent Replies Are Drawn as Light Markdown (Pending Owner Pick `reply_format`, 12/10/2026)
+
+**Pending owner pick on the plan page (question `reply_format`), planned as Markdown.**
+- **Markdown (recommended):** agent reply text goes through the existing `Markdown` component (`web/src/text/Markdown.ts`), the same renderer as summaries: `marked`'s lexer only splits tokens, the UI builds each element, raw HTML shows as literal text, images as links, links through `safeHref`. Code spans and lists help answers about code.
+- **Plain text:** reply text drawn as text, like messages.
+
+The owner's messages and reply-backs stay plain text either way. Plain text would change only Group 5 (the one `Markdown` use in `AnswerList.vue`, browser-ui "Threads in Answers and Messages" and the `reply_markdown_raw_html_renders_as_text` test) and one line of the skill (D13). The service stores the text as given in both cases.
+
+### D17. An Agent Can Read a Thread Back (Pending Owner Pick `read_back`, 12/10/2026)
+
+**Pending owner pick on the plan page (question `read_back`), planned as yes.**
+- **Yes (recommended):** `agent-office thread <page> <answer-id> [--session S]` prints the thread the answer starts or belongs to, one JSON line per entry in thread order: `{"id", "kind", "by_person", "made_ms", "text"}`, `kind` being `message`, `comment` or `reply`, plus `to` on a reply and `anchor` on a comment. An agent that lost context after a compaction can see what it already said.
+- **No:** the agent relies on the first message's id from its earlier take line.
+
+How it works:
+- **Store.** `Store::read_thread(page, session, answer) -> Result<ThreadRead, Error>` in `replies.rs`, a read transaction: the page exists (`NotFound`), the session owns it (`NotOwner`), the answer resolves to a thread's first entry (itself if it can start a thread under D5, its `data.thread` if it is a reply-back, else `InvalidData{path:"answer"}`, which also covers a non-ULID). It returns the first entry, then the replies and reply-backs merged in time order (`made_ms`, then reply `seq` or answer `seq`). It reads statuses but returns none, and never returns a client id. It claims nothing and sends no event.
+- **Socket.** `GET /pages/{id}/threads/{answer}?session=` replies `{"thread": string, "entries": [...]}` in the line shape above; refusals per "Error to HTTP Status"; the log carries the route (`thread`), page id and entry count, never text.
+- **CLI.** `crates/agent-office/src/cli/thread.rs`; exit codes as `reply`'s; output one JSON line per entry, so it reads like `take`.
+
+Choosing no drops Group 2's thread tasks, the agent-socket-api "Thread Route" and cli "Thread Command" requirements, answers "Reading a Thread", and the skill's Lost context bullet; nothing else depends on it.
+
+### D18. The Pill Shows the Oldest Unseen Reply First (Pending Owner Pick `pill_order`, 12/10/2026)
+
+**Pending owner pick on the plan page (question `pill_order`), planned as oldest first.**
+- **Oldest first (recommended):** with replies waiting in several threads, the pill shows the count and Show goes to the thread with the oldest unseen reply, then the next; reading order.
+- **Newest first:** Show goes to the thread with the newest unseen reply.
+
+Newest first would change only `nextThread` in `replyNotes.ts` and the order asserted in `new_replies_out_of_view_raise_the_pill` and `replyNotes.test.ts` (Group 6).
 
 ## Global Constraints
 
@@ -203,7 +242,8 @@ Replies point at answer ids, not at report text, so a later comment kind anchore
 - **Chip quote.** 80 code points, then "…".
 - **Events** carry ids only. **Logs** carry routes, ids and codes, never text.
 - **Screen.** Only the person's input scrolls or moves focus (Reply, Show, Clear).
-- **No new runtime dependency** in `web/` or the service; CSP, the sanitiser and `no-html-sinks.test.ts` unchanged; agent text drawn as text.
+- **Pending owner picks:** `thread_look` (D11, planned A), `reply_format` (D16, planned Markdown), `read_back` (D17, planned yes), `pill_order` (D18, planned oldest first). The tasks follow the planned answers; each decision names what changes if the owner picks otherwise.
+- **No new runtime dependency** in `web/` or the service; CSP, the sanitiser and `no-html-sinks.test.ts` unchanged; agent reply text drawn through the existing `Markdown` component (D16), never as HTML.
 - **Clean room:** nothing from It's source, binary or repository.
 
 ## Interfaces per Task Group
@@ -219,13 +259,16 @@ Replies point at answer ids, not at report text, so a later comment kind anchore
   - `answers.rs`: `submit_answer` runs the thread check (D2); `prune` keeps threads (D3).
   - `pages.rs`: `delete_page` deletes `replies` first.
   - `events.rs`: `Event::ReplyAdded { reply: ReplyId, page: PageId, thread: AnswerId, session: SessionId }`, wire `{"type": "reply_added", "reply", "page", "thread", "session"}`.
-  - `crates/agent-office/src/service/runner.rs`: `names_session` returns the session for `ReplyAdded`.
+  - `replies.rs` (D17): `pub struct ThreadEntry { pub id: String, pub kind: &'static str, pub by_person: bool, pub made_ms: i64, pub text: String, pub to: Option<AnswerId>, pub anchor: Option<serde_json::Value> }` (Serialize, `to` and `anchor` skipped when `None`); `pub struct ThreadRead { pub thread: AnswerId, pub entries: Vec<ThreadEntry> }`; `impl Store { pub fn read_thread(&self, page: &PageId, session: &SessionId, answer: &str) -> Result<ThreadRead, Error> }`.
+  - `crates/agent-office/src/service/runner.rs`: `names_session` returns `None` for `ReplyAdded`, beside `PagePinned`.
 
 ### Group 2: Socket Route and CLI
 
-- **Consumes:** `Store::reply`, `Replied`, `parse_body`, `path_page_id`, `SessionId::parse`, `SessionArg`, `Client::post`, `emit`.
+- **Consumes:** `Store::reply`, `Replied`, `Store::read_thread`, `ThreadRead`, `parse_body`, `path_page_id`, `SessionId::parse`, `SessionArg`, `Client::post`, `emit`.
 - **Produces:**
   - `POST /pages/{id}/replies`: request `{"session": string, "to": string, "client_id": string, "text": string}`; 200 `{"id": string, "thread": string}`; errors as agent-socket-api "Reply Route Errors".
+  - `GET /pages/{id}/threads/{answer}?session=`: 200 `{"thread": string, "entries": [ThreadEntry]}`; errors as agent-socket-api "Thread Route" (D17).
+  - `crates/agent-office/src/cli/thread.rs`: `pub struct ThreadArgs { page: String, answer: String, #[command(flatten)] session: SessionArg }`; `pub async fn run(args: ThreadArgs, client: &Client) -> Result<(), CliError>`; `AgentCommand::Thread`. Stdout: one `ThreadEntry` JSON line per entry.
   - `crates/agent-office/src/cli/reply.rs`: `pub struct ReplyArgs { page: String, #[arg(long)] to: String, #[arg(long, value_name = "FILE|-")] text: String, #[arg(long)] client_id: Option<String>, #[command(flatten)] session: SessionArg }`; `pub async fn run(args: ReplyArgs, client: &Client) -> Result<(), CliError>`; `AgentCommand::Reply` in `cli/mod.rs`.
   - Stdout: `{"id": string, "thread": string}`.
 
@@ -244,16 +287,16 @@ Replies point at answer ids, not at report text, so a later comment kind anchore
 
 ### Group 5: UI Threads and Chip
 
-- **Consumes:** `PageWithAnswers.replies`, `AnswerView`, `send` (outbox), `sentText`, `statusWord`.
+- **Consumes:** `PageWithAnswers.replies`, `AnswerView`, `send` (outbox), `sentText`, `statusWord`, `Markdown` (`web/src/text/Markdown.ts`).
 - **Produces:**
   - `web/src/answer/threads.ts`: `export type ThreadEntry = { kind: 'reply'; reply: ReplyView } | { kind: 'reply_back'; answer: AnswerView }`; `export interface Thread { first: AnswerView; entries: ThreadEntry[] }`; `export type AnswerRow = { kind: 'answer'; answer: AnswerView } | { kind: 'thread'; thread: Thread }`; `export function groupThreads(answers: AnswerView[], replies: ReplyView[]): AnswerRow[]`; `export function chipQuote(text: string): string`; `export function threadDomId(first: string): string`.
-  - `AnswerList.vue`: props add `replies: ReplyView[]`; emits `reply(target: { thread: string; quote: string })`.
+  - `AnswerList.vue`: props add `replies: ReplyView[]`; emits `reply(target: { thread: string; quote: string })`; each agent reply row carries `data-reply-id="<reply id>"` (the Group 6 observer's hook); agent reply text through `Markdown` (D16).
   - `MessageBox.vue`: `defineExpose({ focus, replyTo })`, `replyTo(target: { thread: string; quote: string }): void`; sends `data: { text, thread }` while the chip is set.
   - `DESIGN.md` Threads; `web/src/app.css` classes.
 
 ### Group 6: UI Pill
 
-- **Consumes:** group 5's thread elements and `threadDomId`, `PageWithAnswers.replies`.
+- **Consumes:** group 5's thread elements, `threadDomId` and `data-reply-id` rows, `PageWithAnswers.replies`.
 - **Produces:**
   - `web/src/answer/replyNotes.ts`: `export interface Notes { known: Set<string>; candidates: { thread: string; reply: string }[]; waiting: { thread: string; reply: string }[] }`; `export function readReplies(notes: Notes | undefined, replies: ReplyView[]): Notes`; `export function settle(notes: Notes, inView: (reply: string) => boolean): Notes` (candidates become waiting or seen); `export function markSeen(notes: Notes, thread: string): Notes`; `export function nextThread(notes: Notes): string | undefined`.
   - `web/src/answer/ReplyPill.vue`: props `{ count: number }`, emits `show`.
@@ -269,8 +312,9 @@ Replies point at answer ids, not at report text, so a later comment kind anchore
 - **Persistence (group 1):** the migration count and number; the prune SQL keeps every thread entry and nothing else; foreign keys hold through prune and delete; delete order; a page id published again starts clean.
 - **The submit path (group 1):** the thread check runs inside the submit transaction, after dedupe and shape, so an identical resend still returns its id; agent-made messages and comments can't carry `thread`.
 - **Reply checks (groups 1 and 2):** order, codes and statuses; ownership after a take-over; dedupe includes the session; text and ids never logged.
-- **Agent-visible shapes (groups 2 and 3):** the take and hook lines keep their eight fields; the budget holds; no client id reaches an agent.
+- **Agent-visible shapes (groups 2 and 3):** the take and hook lines keep their eight fields; the budget holds; no client id or status reaches an agent through `thread`; `thread` changes nothing.
 - **Events (groups 1 and 4):** sent only after commit; none on a dedupe hit or a delete; no listener but the page view acts.
+- **Agent text in the page (group 5):** reply text only through `Markdown`; no HTML sink.
 - **The screen (groups 5 and 6):** no scroll or focus move except on Reply, Clear and Show; no pill for replies in view or present at the first read; the pill is not a toast; accessibility in both modes.
 
 ## Assumptions
@@ -278,7 +322,7 @@ Replies point at answer ids, not at report text, so a later comment kind anchore
 - The owner is the only person answering, so every person-made message is the owner's.
 - Agents are trusted (concepts rule 13); the ownership check guards against mistakes, not hostile agents.
 - The owner's browser is Chromium-family, whose scroll anchoring keeps the viewport still as content grows above it; the e2e suite runs Chromium.
-- Reply text is plain text, like messages. The owner may later ask for Markdown; that is a new change.
+- The owner picks the recommended answer on each of the four pending questions; each pick that differs changes only the places its decision names (D11, D16, D17, D18).
 - The agent replies while it acts on a message, usually within minutes, well inside the 7 days before an unreplied message is pruned.
 
 ## Risks / Trade-offs
@@ -286,7 +330,8 @@ Replies point at answer ids, not at report text, so a later comment kind anchore
 - [Unbounded threads on long-lived pages, above all the Work Status board] → Accepted by the owner (D3); the growth is stated; folding old threads is a later change.
 - [A content shift above the viewport when a reply lands] → Scroll anchoring; `reply_out_of_view_shows_pill_without_moving_screen` checks the scroll position; the existing answer list already grows live the same way.
 - [A prune bug that would orphan replies] → Foreign keys make it fail loudly; `prune_keeps_threads_until_page_delete` covers each kind of entry.
-- [The agent loses a thread's context after a compaction] → The reply-back names the first message's id, which was in an earlier take line; the skill says to keep that id with the work. A read-a-thread command is a possible follow-up.
+- [The agent loses a thread's context after a compaction] → The reply-back names the first message's id, and `agent-office thread` reads the thread back (D17). If the owner picks no, the skill says to keep that id with the work.
+- [Agent Markdown in replies draws something unsafe] → It goes through the same `Markdown` component as summaries, which builds elements itself and shows raw HTML as text; `reply_markdown_raw_html_renders_as_text` and `no-html-sinks.test.ts` cover it.
 - [Two migrations claim the same number] → Ordering and Overlap.
 - [Pill and toasts crowd a narrow window] → The pill sits centred at the bottom edge and the toasts bottom right; `DESIGN.md` sets the gap.
 - [A reply to an already-pruned message] → `invalid_data: to`; the skill says to answer older items through `status`.
@@ -306,13 +351,15 @@ Checked 12/10/2026 against `origin/main` at `eced583`, where the last migration 
 
 **Picking the migration number.** The schema version is the count of migrations ([storage.md](../../../docs/architecture/storage.md#schema-version-and-the-concurrent-branch-hazard), AGENTS.md "Migration Numbers"). At task 0.2 this change takes the next number after the highest on `origin/main` and after every number an open branch already claims. Expected: `0008_replies.sql` (after the seam's `0007`). If `add-self-update` has claimed 8 by then, this change takes 9. The tests that check the migration carry no number in their names (`migration_adds_replies_table`), so a renumber renames only the file, its `MIGRATIONS` position and the expected versions.
 
-**Recheck before merging** (task 8.2): fetch, list `crates/ao-core/src/migrations/` on `origin/main`, and confirm this change's file is the highest and no other file holds its number. If `main` has taken it: merge `main`, renumber the file to the next free number, move its `MIGRATIONS` entry last, update the expected schema versions in `crates/ao-core/tests/db.rs` and the migrations table in `docs/architecture/storage.md`, then run the Acceptance commands again.
+**The schema requirement.** The seam bumps `SCHEMA_VERSION` to 7 without editing service-lifecycle "Single Writer Store" or the other requirements that state the schema version; this change modifies them (its service-lifecycle delta). Whichever change lands second writes the final number N there. Expected order: the seam first, so this change writes 8, as the delta does. If this change merges first, the version is still the count of migrations, so the file, tests and delta say 7 (task 8.2), and the seam, landing second, writes 8 in those requirements. Task 0.2 sets the delta's number to the version this change produces.
 
-**Delivery text.** This change doesn't edit the delivery text (D9). Whichever of the two branches lands second rebases onto the other: if the seam lands second, nothing in the delivery code conflicts; if this change lands second, its hook test (`post_tool_use_delivers_reply_back_with_its_thread`) runs `agent-office hook post-tool-use` as before, wherever the text then lives. Expected textual conflicts, resolved by keeping both sides: the `MIGRATIONS` list and `SCHEMA_VERSION` expectations; the route list in `agent_api.rs` (the new reply route beside the renamed signal route); `AgentCommand` in `cli/mod.rs`; `names_session` in `runner.rs`; `docs/architecture/storage.md`, `runtime.md` and `flows.md`. No spec requirement is edited by both changes.
+**Recheck before merging** (task 8.2): fetch, list `crates/ao-core/src/migrations/` on `origin/main`, and confirm this change's file is the highest and no other file holds its number. If `main` has taken it: merge `main`, renumber the file to the next free number, move its `MIGRATIONS` entry last, update the expected schema versions in `crates/ao-core/tests/db.rs`, the version in this change's service-lifecycle delta, and the migrations table in `docs/architecture/storage.md`, then run the Acceptance commands again.
+
+**Delivery text.** This change doesn't edit the delivery text (D9). Whichever of the two branches lands second rebases onto the other: if the seam lands second, nothing in the delivery code conflicts; if this change lands second, its hook test (`post_tool_use_delivers_reply_back_with_its_thread`) runs `agent-office hook post-tool-use` as before, wherever the text then lives. Expected textual conflicts, resolved by keeping both sides: the `MIGRATIONS` list and `SCHEMA_VERSION` expectations; the route list in `agent_api.rs` (the new reply route beside the renamed signal route); `AgentCommand` in `cli/mod.rs`; `names_session` in `runner.rs`; `docs/architecture/storage.md`, `runtime.md` and `flows.md`. No spec requirement is edited by both changes; the schema-version requirements are the exception in effect, handled above.
 
 ## Open Questions
 
-None that change the specs or tasks. The owner may later want Markdown in replies or folding of old threads; each would be its own change.
+Four owner questions go on the plan page: `thread_look` (D11), `reply_format` (D16), `read_back` (D17) and `pill_order` (D18). The plan is written for each recommended answer. Folding old threads on long-lived pages would be its own change.
 
 ## Baseline
 
@@ -322,3 +369,4 @@ None that change the specs or tasks. The owner may later want Markdown in replie
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| 1 | Independent plan reviewer | M1: the schema bump had no service-lifecycle delta. M2: docs upkeep missed the architecture README (component row, glossary, Known Gaps), flows.md (lifecycle diagram, step 4, delete text), concepts.md Roles and the Claude Code binding page. M3: the thread look was not an owner decision. Also four owner questions to put on the plan page (`thread_look`, `reply_format`, `read_back`, `pill_order`) and eight minor findings. | Added a service-lifecycle delta (schema 8, `replies` in `open_creates_schema_v1`, `migration_adds_replies_table`) and the proposal capability; task 1.1 covers the schema test and finds indexes by name; Ordering and Overlap covers the seam's schema bump. D14 and tasks 1.6, 2.4 name every page; the binding page claim is gone. D11 is a pending pick, planned A, with B and C confined to Group 5. D16–D18 record `reply_format` (Markdown), `read_back` (`agent-office thread`, with its requirements, route and tasks) and `pill_order` (oldest first). Minors: D12 matches the interface; `data-reply-id` in task 5.3 and Group 5; task 0.2 checks design.md claims; pass-unchanged tests named in 1.4 and 1.5; the two usage cases added; `names_session` returns `None`; 38 units; the exact line-break rule, tested. |
