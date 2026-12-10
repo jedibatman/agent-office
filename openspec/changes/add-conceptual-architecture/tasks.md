@@ -43,7 +43,7 @@
 
 ## 3. Binding Pages (Tier T1; parallel with group 2)
 
-- [ ] 3.1 `docs/architecture/bindings/claude-code.md`:
+- [ ] 3.1 `docs/architecture/bindings/agent-host/claude-code.md`:
   - An opening sentence and a mapping table, Concept to Today's Term.
   - The capability table (Interfaces columns), one row per Agent Host capability, with its Agent Client and Agent Session rows.
   - Session identity: env vars in `crates/agent-office/src/cli/mod.rs` and `crates/agent-office/src/cli/hook.rs`; session id rules in `crates/ao-core/src/model.rs`; `config_dir` required in `crates/ao-core/src/migrations/0001_init.sql` and `crates/agent-office/src/service/agent_api.rs`; the worktree label in `crates/ao-core/src/sessions.rs`.
@@ -57,7 +57,7 @@
   - Integration installer: `crates/agent-office/src/plugin_install.rs`, the `ClaudeRunner` test seam.
   - Boundary status per D4, and limits.
   - Test: each path exists (check-links for links, `ls` for paths in backticks), and each boundary status matches the code as listed in Review Focus.
-- [ ] 3.2 `docs/architecture/bindings/macos.md`:
+- [ ] 3.2 `docs/architecture/bindings/platform/macos.md`:
   - The same shape, one row per Platform capability.
   - Supervisor: `crates/agent-office/src/launchd.rs`, the `Launchctl` test seam.
   - Private home: `crates/agent-office/src/paths.rs`, mode and umask.
@@ -72,7 +72,7 @@
   - Install layout: the binary and the `~/.local/bin` link, and logs under `~/Library/Logs/agent-office/`, all set up in `crates/agent-office/src/launchd.rs`.
   - A short note with two lists. Unix-only modules, using `std::os::unix` or Unix sockets: `paths.rs`, `launchd.rs`, `plugin_install.rs`, `cli/client.rs`, `cli/service.rs`, `service/{mod,notify,runner,liveness,auth,lock}.rs`. macOS-only modules, through `osascript`, `launchctl` or `lsregister`: `cli/open.rs`, `service/dialog.rs`, `launchd.rs`. Implementers re-check both lists against the code. Neither is gated with `cfg`.
   - Test: the same as 3.1.
-- [ ] 3.3 Joint gate for groups 2 and 3, run once both are done: `sh scripts/docs/check-links.sh` exits 0. Every Agent Host capability has exactly one row in `bindings/claude-code.md`, and every Platform capability exactly one row in `bindings/macos.md`. Each backticked repo path in both pages exists (`ls`).
+- [ ] 3.3 Joint gate for groups 2 and 3, run once both are done: `sh scripts/docs/check-links.sh` exits 0. Every Agent Host capability has exactly one row in `bindings/agent-host/claude-code.md`, and every Platform capability exactly one row in `bindings/platform/macos.md`. Each backticked repo path in both pages exists (`ls`).
 
 ## 4. Overview and As-Built Pages (Tier T1; after groups 2 and 3)
 

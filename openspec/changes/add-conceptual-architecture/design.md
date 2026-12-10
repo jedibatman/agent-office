@@ -31,7 +31,9 @@ The owner decided all of these on 12/9/2026 on the decisions page (two rounds).
 
 ### D1. Concepts Page and a Bindings Folder
 
-Add `docs/architecture/concepts.md` and `docs/architecture/bindings/{claude-code,macos}.md`. The overview gives the reading order: concepts, then bindings, then the as-built pages (`runtime`, `storage`, `flows`, `security`). Binding rows link into the as-built pages instead of repeating them. Rejected alternatives:
+The bindings folder has one subfolder per neutral component that a binding fills: `bindings/agent-host/` holds `claude-code.md`, and `bindings/platform/` holds `macos.md`. A second host or OS is a new file in the matching folder. The owner asked for this on 12/10/2026 when reviewing the plan (round 1 of the plan page): "folders that map to the generic or canonical component with which it is binding to". It replaces the earlier flat `bindings/` folder.
+
+Add `docs/architecture/concepts.md` and `docs/architecture/bindings/agent-host/claude-code.md` and `docs/architecture/bindings/platform/macos.md`. The overview gives the reading order: concepts, then bindings, then the as-built pages (`runtime`, `storage`, `flows`, `security`). Binding rows link into the as-built pages instead of repeating them. Rejected alternatives:
 - Two flat pages (`concepts.md`, `bindings.md`). `bindings.md` would grow with every binding.
 - Every page split into concept and as-built halves. That scatters the story.
 - Ports and adapters (`core`, `ports`, `adapters/`). It describes interfaces the code doesn't have.
@@ -66,7 +68,7 @@ Each of `runtime.md`, `storage.md`, `flows.md` and `security.md` opens with a ne
 - a context diagram with neutral labels only (Owner, Owner UI, Office Service and its parts, Agent Host with Agent and host integration, Platform)
 - a neutral delivery sequence (publish, held, in-turn delivery or wake, claim, write, ack)
 
-The overview shows the same context diagram before its existing Runtime Topology, whose heading stays and which gets a sentence calling it the as-built view. The answer-lifecycle state diagram in `flows.md` is already neutral: `concepts.md` links to it rather than copying it. Rejected alternative: moving the as-built topology to `bindings/macos.md`.
+The overview shows the same context diagram before its existing Runtime Topology, whose heading stays and which gets a sentence calling it the as-built view. The answer-lifecycle state diagram in `flows.md` is already neutral: `concepts.md` links to it rather than copying it. Rejected alternative: moving the as-built topology to `bindings/platform/macos.md`.
 
 ### D7. Specs Unchanged; Docs Only
 
@@ -104,8 +106,8 @@ The owner asked for this on 12/9/2026 ("cut this TL;DR … out on every single m
 - **Neutral pages:** `concepts.md` passes the neutral-word check: both commands below print nothing. Links to the binding pages are allowed; the `sed` removes their paths before the check.
 
   ```sh
-  sed -E 's#bindings/[a-z-]+\.md##g' docs/architecture/concepts.md | grep -niE 'claude|macos|\bmac\b|launchd|launchagent|launchctl|lsregister|launchservices|applescript|osascript|sqlite|\brust\b|swift|typescript|\bunix\b|\bbash\b|\bhooks?\b|plist|library|4790|127\.0\.0\.1|\bvue\b|\bsse\b|server-sent|\bwal\b|codesign|plugin|\bskills?\b|socket|getpeereid|umask|github|notification center|system settings|~/|sessionstart|userpromptsubmit|posttooluse'
-  sed -E 's#bindings/[a-z-]+\.md##g' docs/architecture/concepts.md | grep -nE '\bPATH\b'
+  sed -E 's#bindings/[a-z/-]+\.md##g' docs/architecture/concepts.md | grep -niE 'claude|macos|\bmac\b|launchd|launchagent|launchctl|lsregister|launchservices|applescript|osascript|sqlite|\brust\b|swift|typescript|\bunix\b|\bbash\b|\bhooks?\b|plist|library|4790|127\.0\.0\.1|\bvue\b|\bsse\b|server-sent|\bwal\b|codesign|plugin|\bskills?\b|socket|getpeereid|umask|github|notification center|system settings|~/|sessionstart|userpromptsubmit|posttooluse'
+  sed -E 's#bindings/[a-z/-]+\.md##g' docs/architecture/concepts.md | grep -nE '\bPATH\b'
   ```
 
   - Links to the binding pages use neutral link text, such as `[the binding pages](bindings/)`.
@@ -166,7 +168,7 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
 - **Portable choices, not bindings:** the store engine and the web app with its live-update stream. They are named in the overview's component map and in the as-built pages, not in the binding pages.
 - **Group 1 produces** the 17 docs without TL;DR headings. Groups 2–4 edit some of the same files afterwards, so group 1 runs first.
 - **Group 2 produces** `docs/architecture/concepts.md`. Its heading anchors are used by the binding pages: `## Roles`, `## Contracts`, `## Rules That Hold Everywhere`, `## Flows`, `## What an Agent Host Must Provide`, `## What a Platform Must Provide`, `## Glossary`.
-- **Group 3 produces** `docs/architecture/bindings/claude-code.md` and `docs/architecture/bindings/macos.md`, each with a capability table whose columns are `Capability`, `How It Is Met`, `Where in Code`, `Boundary in Code`, `Limits`. Groups 2 and 3 can run in parallel, because their write sets are disjoint. They link into each other's files, so they share one link gate (task 3.3), which runs after both are done.
+- **Group 3 produces** `docs/architecture/bindings/agent-host/claude-code.md` and `docs/architecture/bindings/platform/macos.md`, each with a capability table whose columns are `Capability`, `How It Is Met`, `Where in Code`, `Boundary in Code`, `Limits`. Groups 2 and 3 can run in parallel, because their write sets are disjoint. They link into each other's files, so they share one link gate (task 3.3), which runs after both are done.
 - **Group 4** edits the overview and the four as-built pages, after groups 2 and 3.
 - **Group 5** edits `AGENTS.md`, `README.md`'s docs table and `openspec/config.yaml`, after group 4.
 
@@ -181,7 +183,7 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
   - `Notifier` as the one explicit seam.
   - Unix-only code in the binary, kept apart from macOS-only code.
   - Host terms in `crates/ao-core/src/model.rs`, the `/sessions/hook` route in `crates/agent-office/src/service/agent_api.rs`, and the macOS wording in `web/src/views/Settings.vue` and `NotPaired.vue`.
-- Every Agent Host capability has exactly one row in `bindings/claude-code.md`, and every Platform capability exactly one row in `bindings/macos.md`. A capability that the binding doesn't meet is still listed, marked "not part of this binding".
+- Every Agent Host capability has exactly one row in `bindings/agent-host/claude-code.md`, and every Platform capability exactly one row in `bindings/platform/macos.md`. A capability that the binding doesn't meet is still listed, marked "not part of this binding".
 - No fact is lost when a TL;DR is removed.
 - The listed anchors still exist, and the diagrams render.
 

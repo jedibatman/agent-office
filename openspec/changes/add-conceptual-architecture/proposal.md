@@ -13,7 +13,7 @@ The architecture docs in `docs/architecture/` explain the system only through to
   - a glossary
   - a checklist of what any agent host and any platform must provide
   - two neutral diagrams
-- New `docs/architecture/bindings/claude-code.md` and `docs/architecture/bindings/macos.md`, one row per role. Each row says how today's binding meets the role, where in the code, whether the code has a real boundary there (explicit, test seam only, or tangled), and any limits.
+- New `docs/architecture/bindings/agent-host/claude-code.md` and `docs/architecture/bindings/platform/macos.md`, one row per role. Each row says how today's binding meets the role, where in the code, whether the code has a real boundary there (explicit, test seam only, or tangled), and any limits.
 - `docs/architecture/README.md` changes:
   - a reading order: concepts, then bindings, then the as-built pages
   - the neutral context diagram first, then the as-built topology
