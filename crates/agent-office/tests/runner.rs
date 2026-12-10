@@ -38,7 +38,8 @@ const ARGV: [&str; 7] = [
 ];
 
 /// A service with the runner's short test timings, a hooked session with
-/// a quiet transcript, the setting on and a requested page.
+/// a quiet transcript and an empty `sessions` folder, the setting on and a
+/// requested page.
 struct Rig {
     svc: Service,
     tmp: TempDir,
@@ -74,6 +75,7 @@ impl Rig {
         fs::create_dir_all(&fake).unwrap();
         fs::create_dir_all(&project).unwrap();
         fs::create_dir_all(config.join("projects/p")).unwrap();
+        fs::create_dir_all(config.join("sessions")).unwrap();
         let transcript = config.join(format!("projects/p/{SID}.jsonl"));
         fs::write(&transcript, "{}\n").unwrap();
         set_mtime(&transcript, SystemTime::now() - Duration::from_secs(60));

@@ -235,13 +235,15 @@ function dataFile(): string {
 
 /**
  * Makes `SESSION` a session the runner may reopen: hook-recorded folder,
- * config dir and PATH, and a transcript older than the quiet time.
+ * config dir and PATH, an empty `sessions` folder, and a transcript older
+ * than the quiet time.
  */
 async function hookedSession(): Promise<void> {
   const project = join(svc.tmp, 'proj')
   const config = join(svc.tmp, 'config')
   mkdirSync(project, { recursive: true })
   mkdirSync(join(config, 'projects/p'), { recursive: true })
+  mkdirSync(join(config, 'sessions'), { recursive: true })
   const transcript = join(config, `projects/p/${SESSION}.jsonl`)
   writeFileSync(transcript, '{}\n')
   const old = new Date(Date.now() - 60_000)

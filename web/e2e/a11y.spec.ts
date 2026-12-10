@@ -85,15 +85,17 @@ function fakeGroups(): number[] {
 
 /**
  * Makes `SESSION` a session the runner may reopen (hook-recorded folder,
- * config dir and PATH, a transcript older than the quiet time), turns the
- * setting on, and publishes `run-page` asking for unattended reopen. Its
- * runs ignore SIGTERM, so a run stays open for the whole test.
+ * config dir and PATH, an empty `sessions` folder, a transcript older than
+ * the quiet time), turns the setting on, and publishes `run-page` asking
+ * for unattended reopen. Its runs ignore SIGTERM, so a run stays open for
+ * the whole test.
  */
 async function hookedSession(): Promise<void> {
   const project = join(svc.tmp, 'proj')
   const config = join(svc.tmp, 'config')
   mkdirSync(project, { recursive: true })
   mkdirSync(join(config, 'projects/p'), { recursive: true })
+  mkdirSync(join(config, 'sessions'), { recursive: true })
   const transcript = join(config, `projects/p/${SESSION}.jsonl`)
   writeFileSync(transcript, '{}\n')
   const old = new Date(Date.now() - 60_000)

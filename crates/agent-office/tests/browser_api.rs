@@ -1779,13 +1779,15 @@ impl Rig {
         reply.json()
     }
 
-    /// Registers `RUN_SID` through a hook with a quiet transcript, turns
-    /// the setting on and publishes a requested page for each id.
+    /// Registers `RUN_SID` through a hook with a quiet transcript and an
+    /// empty `sessions` folder, turns the setting on and publishes a
+    /// requested page for each id.
     fn hooked_session(&self, pages: &[&str]) {
         let project = self.dir.path().join("proj");
         let config = self.dir.path().join("config");
         fs::create_dir_all(&project).unwrap();
         fs::create_dir_all(config.join("projects/p")).unwrap();
+        fs::create_dir_all(config.join("sessions")).unwrap();
         let transcript = config.join(format!("projects/p/{RUN_SID}.jsonl"));
         fs::write(&transcript, "{}\n").unwrap();
         File::options()
