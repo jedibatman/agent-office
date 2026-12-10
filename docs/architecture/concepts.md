@@ -105,7 +105,7 @@ The Owner UI talks to the Office Service only on the Owner Channel.
 
 ### Office Service to Platform
 
-The Office Service needs the Platform to give it a private home, carry both channels, hold its single-instance lock, open the browser, pass a child process its arguments with no shell between, and lay out the install. Where the Platform offers them, the service also uses it to keep it running, notify the owner, ask the owner for consent outside the browser, start and end process groups, and package releases. Each capability is spelled out in the [platform component contract](bindings/platform/README.md).
+The Office Service needs the Platform to give it a private home, carry both channels, hold its single-instance lock, open the browser, pass a child process its arguments with no shell between, and lay out the install. Where the Platform offers them, the service also relies on it for supervision, owner notification, the consent prompt, ending a group of processes together, and release packaging. Each capability is spelled out in the [platform component contract](bindings/platform/README.md).
 
 ## Rules That Hold Everywhere
 
