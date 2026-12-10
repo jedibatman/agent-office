@@ -50,7 +50,7 @@
 
 - Link depth from `docs/architecture/bindings/<component>/`: code paths start with `../../../../`, `concepts.md` and the as-built pages with `../../`, the other component folder with `../`. Use inline links, not reference definitions. `check-links.sh` doesn't check anchors, so the group report greps each `#anchor` used against its target heading.
 
-- [ ] 3.1 `docs/architecture/bindings/agent-host/claude-code.md`:
+- [x] 3.1 `docs/architecture/bindings/agent-host/claude-code.md`:
   - An opening sentence and a mapping table, Concept to Today's Term.
   - The capability table (Interfaces columns), one row per Agent Host capability, with its Agent Client and Agent Session rows.
   - Session identity: env vars in `crates/agent-office/src/cli/mod.rs` and `crates/agent-office/src/cli/hook.rs`; session id rules in `crates/ao-core/src/model.rs`; `config_dir` required in `crates/ao-core/src/migrations/0001_init.sql` and `crates/agent-office/src/service/agent_api.rs`; the worktree label in `crates/ao-core/src/sessions.rs`.
@@ -64,7 +64,7 @@
   - Integration installer: `crates/agent-office/src/plugin_install.rs`, the `ClaudeRunner` test seam.
   - Boundary status per D4, and limits.
   - Test: each path exists (check-links for links, `ls` for paths in backticks), and each boundary status matches the code as listed in Review Focus.
-- [ ] 3.2 `docs/architecture/bindings/platform/macos.md`:
+- [x] 3.2 `docs/architecture/bindings/platform/macos.md`:
   - The same shape, one row per Platform capability.
   - Supervisor: `crates/agent-office/src/launchd.rs`, the `Launchctl` test seam.
   - Private home: `crates/agent-office/src/paths.rs`, mode and umask.
