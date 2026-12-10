@@ -252,7 +252,7 @@ Agents reply to a person's message or report comment, and the reply shows under 
 
 | Number | Decision |
 |---|---|
-| D1 | One table for agent replies |
+| D1 | Replies live in their own table |
 | D2 | A reply-back is a message that names its thread |
 | D3 | Threads are kept until their page is deleted |
 | D4 | An arrival pill, never a scroll |
