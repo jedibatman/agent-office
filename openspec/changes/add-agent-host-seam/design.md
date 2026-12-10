@@ -48,7 +48,7 @@ The [agent-host contract](../../../docs/architecture/bindings/agent-host/README.
   - Run timing, the process group, the stdio setup, the guard order, the claim and lease rules, and the run note (`NOTE`, `CUT_OFF_NOTE`, which name only `agent-office`).
   - The host builds the program, arguments and environment; the runner adds the folder, `process_group(0)` and the stdio.
 - **D9 `launchd.rs` stays the platform binding and keeps its install order.** It calls `host::write_integration(home)` before the plist and bootstrap, then `host::refresh_integration(path_var)` only after the service has started and only if the write succeeded, and `host::remove_integration_leftovers(home)` on uninstall, instead of `plugin_install`. The warning texts are unchanged and now come from the binding. (Plan review round 1: one combined call would reorder install.)
-- **D10 Help and doc text.** Clap help that names the host (`--session`, `wait --timeout`) takes its text from constants in `host::claude_code`, so `--help` output is unchanged. Comments in core and shared code are reworded in neutral terms; that changes no behaviour.
+- **D10 Help and doc text.** Clap help that names the host (`--session`, `wait --timeout`, the `hook` command's about line) takes its text from constants in `host::claude_code`, so `--help` output is unchanged. Comments in core and shared code are reworded in neutral terms; that changes no behaviour.
 
 ## Global Constraints
 
@@ -63,7 +63,7 @@ Exact values carried from today's code, which must not change unless a decision 
 - **Store limits.** `MAX_PATH_ENV_BYTES` = 16 KiB, the label is at most 64 characters, and the id fallback is the first 8 characters.
 - **Schema.** `SCHEMA_VERSION` becomes 7. Migration 0007 is plain (`rebuild: false`): `ALTER TABLE sessions RENAME COLUMN config_dir TO records_dir;`.
 - **Held-back codes.** `settle`, `gap`, `slots`, `not_opened`, `no_folder`, `no_program`, `live`, `live_unknown_file`, `no_session_records`, `no_transcript`, `quiet`, `store_error` and `shutting_down`.
-- **Seam gate.** No `.rs` file under `crates/ao-core/src` or `crates/agent-office/src` names Claude Code (`claude`, case-insensitive) outside `src/host/`. `host/mod.rs` is the only neutral-side file allowed to name `claude_code`, for its forwarding functions and re-exports.
+- **Seam gate.** No `.rs` file under `crates/ao-core/src` or `crates/agent-office/src` outside `src/host/` names Claude Code (`claude`, case-insensitive). Inside `src/host/`, `host/mod.rs` names Claude Code only through `claude_code::` paths and `ClaudeCode`; `seam.rs` checks that too.
 
 ## Interfaces
 
