@@ -83,14 +83,14 @@
 
 ## 4. Overview and As-Built Pages (Tier T1; after groups 2 and 3)
 
-- [ ] 4.1 `docs/architecture/README.md`:
+- [x] 4.1 `docs/architecture/README.md`:
   - The reading order (concepts, then bindings, then as-built), added to `## Pages in This Folder` (task 1.1), which now lists `concepts.md`, the two component contracts and both binding pages, in that reading order.
   - The neutral context diagram (the same as in `concepts.md`) before `## Runtime Topology`, which keeps its heading and gains one sentence calling it the as-built view.
   - `## Domain Model and Glossary` stays as the as-built glossary, with its heading and facts unchanged. It gains one opening sentence pointing to `concepts.md#glossary` for the neutral terms. Where a term's as-built name differs from its role name, the role is named next to it (for example, Session: an Agent Session).
   - The Design Choices item from D4.
   - The bullet about where the page-type list lives is updated if a new place lists page types.
   - Test: the anchor grep in 4.3.
-- [ ] 4.2 `runtime.md`, `storage.md`, `flows.md`, `security.md`: each opens with a neutral paragraph that names its roles and links to `concepts.md` (D5). Where a section mixes rule and binding, the neutral rule comes first and the binding-only detail moves under a `Today's Binding` subheading. This applies at least to the security sections on the threat model, socket auth and other guards, the runtime sections on processes, the LaunchAgent, files and listeners, and the flows sections on wake, hook delivery and the reopen run. Test: for each of the four pages, the opening-paragraph `awk` from Global Constraints, piped into both neutral-word greps, prints nothing.
+- [x] 4.2 `runtime.md`, `storage.md`, `flows.md`, `security.md`: each opens with a neutral paragraph that names its roles and links to `concepts.md` (D5). Where a section mixes rule and binding, the neutral rule comes first and the binding-only detail moves under a `Today's Binding` subheading. This applies at least to the security sections on the threat model, socket auth and other guards, the runtime sections on processes, the LaunchAgent, files and listeners, and the flows sections on wake, hook delivery and the reopen run. Test: for each of the four pages, the opening-paragraph `awk` from Global Constraints, piped into both neutral-word greps, prints nothing.
 - [ ] 4.3 Group gate:
   - `sh scripts/docs/check-links.sh` exits 0.
   - Every anchor heading in Global Constraints still exists, checked with `grep -nF` per heading, with the output in the group report.

@@ -1,10 +1,10 @@
 # Storage
 
-How Agent Office keeps its data: the database settings, the store thread, the tables, migrations and retention.
+This page covers how today's build stores the Page Store, the Answer Ledger, the Session Registry, Owner Access and the unattended setting, and the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. Almost all of it is portable: the store engine is a portable choice, not a binding, and it would stay the same under another agent host or platform. The exception is two columns of the session table, which come from [today's agent host](bindings/agent-host/claude-code.md). The rest of the page is as built.
 
 ## Engine and Settings
 
-The database is one SQLite file, `<home>/agent-office.sqlite`. `open` in [db.rs](../../crates/ao-core/src/db.rs) does the same thing every time it is opened:
+The database is one SQLite file, `<home>/agent-office.sqlite`. SQLite is a portable choice, not a binding ([component map](README.md#component-map)). `open` in [db.rs](../../crates/ao-core/src/db.rs) does the same thing every time it is opened:
 
 - `busy_timeout` of 5,000 ms.
 - `journal_mode = wal`, and it fails if SQLite can't switch to WAL.
@@ -127,7 +127,7 @@ What each table is for (definitions in [migrations/](../../crates/ao-core/src/mi
 - **`page_versions`:** the agent's data for each kept version.
 - **`page_state`:** live state and its revision, one row per page.
 - **`answers`:** every answer, message and comment. `seq` is delivery order. `version` deliberately has no foreign key, so pruning old versions never deletes answers. `on_requested` records whether the answered version was current and asked for unattended reopen at that moment ([answers.rs](../../crates/ao-core/src/answers.rs)). `claim_token` and the lease are set only while claimed; the token stays on a taken answer so only its claimer can ack again.
-- **`sessions`:** what publishing and hooks report. Once a hook has reported a folder, only hooks move it ([pages.rs](../../crates/ao-core/src/pages.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs)).
+- **`sessions`:** what publishing and hooks report. Once a hook has reported a folder, only hooks move it ([pages.rs](../../crates/ao-core/src/pages.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs)). `config_dir` and `path_env` come from the agent-host binding: Claude Code's config dir and the `PATH` its hooks report, which the Liveness Check and a Headless Resume use ([Claude Code binding](bindings/agent-host/claude-code.md#capabilities)).
 - **`runs`:** unattended runs. A partial unique index allows at most one open run per session.
 - **`deleted_pages`:** the last version of each deleted id, so publishing it again carries on from there and nothing aimed at the old page lands on the new one.
 - **`browser_sessions`** and **`pair_codes`:** only SHA-256 hashes, never the secrets ([browser.rs](../../crates/ao-core/src/browser.rs)).

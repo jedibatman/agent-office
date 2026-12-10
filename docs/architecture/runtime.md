@@ -1,8 +1,12 @@
 # Runtime
 
-How Agent Office runs: its processes, files, listeners, startup order, live updates and timers.
+This page covers how the Office Service runs in today's build: the Supervisor that keeps it alive, its Private Home and Single-Instance Lock, the Agent Channel and Owner Channel it listens on, its startup order, the Change Feed that carries live updates, and the timers behind the Answer Ledger and the Reopen Policy. The roles and rules are in [concepts](concepts.md), and what a platform must provide is in its [component contract](bindings/platform/README.md). The rest of the page is as built, on today's bindings.
 
 ## Processes
+
+The Office Service is one long-running process per owner and home, kept alive by the Supervisor. Everything else is short-lived: the Agent Client runs once per command, the Host Integration runs it at each Lifecycle Signal, and the service starts helpers for an Owner Notification, a Consent Prompt and each Headless Resume ([roles](concepts.md#roles)).
+
+### Today's Binding
 
 | Process | Started By | Lives | Source |
 |---|---|---|---|
@@ -18,6 +22,10 @@ How Agent Office runs: its processes, files, listeners, startup order, live upda
 
 ## The LaunchAgent
 
+The Supervisor starts the service when the owner logs in, starts it again after any exit (no more often than every few seconds), and gives it its environment and a place for its log ([platform contract](bindings/platform/README.md#what-it-must-provide)). Whether the service is alive is read from its Single-Instance Lock, not from a reply, so a slow service still reads as running.
+
+### Today's Binding
+
 `service install` writes `~/Library/LaunchAgents/local.agent-office.plist` (`render_plist` in [launchd.rs](../../crates/agent-office/src/launchd.rs)). It runs `<home>/bin/agent-office service run` with `RunAtLoad` and `KeepAlive`, a 10 s `ThrottleInterval`, `AGENT_OFFICE_HOME` set to the home, and stdout and stderr both going to `~/Library/Logs/agent-office/service.log`. The service logs at info level to stderr only (`init_logs` in [cli/service.rs](../../crates/agent-office/src/cli/service.rs)).
 
 Think of launchd as a babysitter: if the service exits for any reason, it is started again, at most once every 10 s.
@@ -25,6 +33,10 @@ Think of launchd as a babysitter: if the service exits for any reason, it is sta
 `service status` reads liveness from the lock, not from a reply: if `service.lock` is held, the service is alive. It then gives `/ping` 10 s, and reports `running`, `running (slow)` or `not running` (`status` in [cli/service.rs](../../crates/agent-office/src/cli/service.rs), `is_held` in [lock.rs](../../crates/agent-office/src/service/lock.rs)). The pid in `service.json` is shown, never trusted.
 
 ## Files
+
+The Office Service keeps everything in its Private Home: a folder only the owner can read, where every file it creates is owner-only and private files are replaced in one step, so a reader never sees half a file. It also reads, but never writes, the Agent Host's own session records for the Liveness Check ([agent-host contract](bindings/agent-host/README.md#what-it-must-provide)).
+
+### Today's Binding
 
 [operations.md](../operations.md#files-and-logs) owns the user-facing list of these files; this one adds the code that owns each and how it is written.
 
@@ -51,6 +63,10 @@ Private files are written to a temp file and renamed into place, so a reader nev
 **Read but not owned:** Claude Code's `<config dir>/sessions/*.json` and `<config dir>/projects/*/<session>.jsonl`, which the runner reads to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/service/liveness.rs)).
 
 ## Listeners
+
+The service listens on two channels and nothing else ([contracts](concepts.md#contracts)). The Agent Channel is owner-only and serves the Agent Client: every request must come from the service's own user and carry the current secret. The Owner Channel is a local-only HTTP listener that serves the Owner UI, behind the guards in [security.md](security.md).
+
+### Today's Binding
 
 **Unix socket** (`<home>/agent-office.sock`). Agents, hooks and the CLI use it. Every request must come from the same user (checked with `getpeereid`) and carry the current `X-Agent-Office-Token` ([auth.rs](../../crates/agent-office/src/service/auth.rs)). Routes are in `socket_router` in [agent_api.rs](../../crates/agent-office/src/service/agent_api.rs); the contract is in the [agent-socket-api spec](../../openspec/specs/agent-socket-api/spec.md).
 

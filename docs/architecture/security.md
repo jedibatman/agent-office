@@ -1,6 +1,6 @@
 # Security
 
-What Agent Office protects against, how agents and browsers get in, how agent text is kept from running, and what logs hold.
+This page covers the guards in today's build: what the Office Service protects and from whom, how the Agent Client and the Owner UI get in on the Agent Channel and the Owner Channel, how Owner Access pairs a browser, how agent text is kept from running in the Owner UI, and what logs hold. The rules these guards keep are in [concepts](concepts.md#rules-that-hold-everywhere). The rest of the page is as built, on today's bindings.
 
 ## Threat Model
 
@@ -9,13 +9,22 @@ The things to protect are the owner's attention and intent: an answer must act o
 In scope:
 
 - **Stale or doubled answers.** Version checks and client-id dedupe at submit, and fenced claims at delivery ([answers.rs](../../crates/ao-core/src/answers.rs); see [flows.md](flows.md)).
-- **Other users on the Mac.** The home is 0700, every file the service creates is owner-only, and the socket checks the peer's user id ([service/mod.rs](../../crates/agent-office/src/service/mod.rs), [auth.rs](../../crates/agent-office/src/service/auth.rs)).
+- **Other users on the machine.** The Private Home and every file the service creates are owner-only, and the Agent Channel checks which user is calling.
 - **Web pages in the owner's browser.** Any site can send requests to loopback. The TCP guard, the custom header, `SameSite=Strict` and the CSP stop them reading or changing anything.
 - **Hostile page content.** Page data, titles and reports come from agents and may carry markup or script meant to run in the UI.
 
-Out of scope: an agent or other process running as the owner. It can already read the owner's files and run the owner's tools; it can read `socket-token`, call the socket, and resume sessions itself. The unattended switch and the note a run receives are guards against accidents, not enforcement ([runner.rs](../../crates/agent-office/src/service/runner.rs)).
+Out of scope: an agent or other process running as the owner. It can already read the owner's files and run the owner's tools; it can read the Agent Channel secret, call the Agent Channel, and resume sessions itself. The unattended switch and the note a run receives are guards against accidents, not enforcement ([runner.rs](../../crates/agent-office/src/service/runner.rs)). Agents are trusted; the guards are against accidents, other users and other web sites ([rule 13](concepts.md#rules-that-hold-everywhere)).
+
+### Today's Binding
+
+- **Other users on the Mac.** The home is 0700, every file the service creates is owner-only, and the socket checks the peer's user id ([service/mod.rs](../../crates/agent-office/src/service/mod.rs), [auth.rs](../../crates/agent-office/src/service/auth.rs)).
+- **A process running as the owner** can read `socket-token` and call the socket.
 
 ## Socket Auth
+
+Every Agent Channel request must pass two checks: the caller is the same user as the service, as the channel itself reports, and the request carries the current secret, compared in constant time. The secret is new on every start, kept in an owner-only file, and never put on a command line ([rule 9](concepts.md#rules-that-hold-everywhere)).
+
+### Today's Binding
 
 `require_owner` runs on every socket route, the fallback included ([auth.rs](../../crates/agent-office/src/service/auth.rs)):
 
@@ -70,6 +79,10 @@ The build keeps the UI inside that policy: Vite never inlines assets as `data:` 
 If the sanitiser were bypassed, injected script would still have to get past the CSP and Trusted Types.
 
 ## Other Guards
+
+A few more guards keep the [rules](concepts.md#rules-that-hold-everywhere) in force. A session id must be safe to pass as one program argument. Every child process gets its arguments one by one, with no shell between, since some are agent-written text. Only the owner's yes in the Consent Prompt, outside the browser, turns unattended reopen on. Test routes never exist in a release build. Where the platform's Release Packaging allows it, releases are signed and checked before they are published.
+
+### Today's Binding
 
 - **Session ids** are 1 to 128 of `A-Za-z0-9_-` and can't start with `-`, because they become an argument to `claude --resume` (`SessionId::parse` in [model.rs](../../crates/ao-core/src/model.rs)).
 - **Child processes** get their arguments one by one, never through a shell: `launchctl`, the notifier (`post <page-id> <title>`), the runner's `claude`, and the turn-on dialog, whose `osascript` script is constant and gets its text only as arguments ([launchd.rs](../../crates/agent-office/src/launchd.rs), [notify.rs](../../crates/agent-office/src/service/notify.rs), [runner.rs](../../crates/agent-office/src/service/runner.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs)).
