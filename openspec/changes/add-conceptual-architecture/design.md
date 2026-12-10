@@ -79,8 +79,11 @@ No deltas (`skip_specs: true`), so the archive runs with `--skip-specs`. The spe
 ### D8. Upkeep Rule
 
 `AGENTS.md` (Keeping Docs Current) and the context in `openspec/config.yaml` both say:
-- A change to a role, contract or rule that holds everywhere updates `concepts.md`.
-- A change to how a binding meets a role updates that binding page.
+- A change to a role, a contract between roles, or a rule that holds everywhere updates `concepts.md`.
+- A change to what an agent host or a platform must provide updates that folder's component contract (`bindings/<component>/README.md`). A new binding is added to that README's `## Bindings` list.
+- A change to how a binding meets a capability updates that binding page.
+
+The two `README.md` files are called *component contracts* everywhere, so they aren't confused with the `## Contracts` section of `concepts.md`.
 
 The `AGENTS.md` docs map lists the new pages. Rejected alternative: relying on the existing general rule.
 
@@ -199,3 +202,4 @@ The role and capability names below are the shared vocabulary. Group 2 defines t
 | 1 | Fresh plan reviewer (general-purpose) | 5: the TL;DR gate would match the D9 title in the decisions index; the release-build claim was wrong (`**/*.md` is ignored); the glossary choice in 4.1 was left open and either option lost facts; the parallel groups 2 and 3 failed each other's link gates; the vocabulary missed owner access and the install layout, and had two near-duplicate names | Gate now matches headings only; proposal Impact corrected; 4.1 decided (as-built glossary kept, pointer added); joint gate 3.3; Owner Access, Install Layout and Owner Notification added, plus a rule for adding missing names. Minors folded in: exact neutral-word commands, full paths and named evidence for each binding row, Unix-only and macOS-only lists kept apart, the anchor level fixed, the overview's page map given a home, two more rules, and context no longer overclaims neutrality |
 | 2 | The same reviewer, confirmation pass over `ba27da9` | 0. All round-1 findings were resolved, and the grep commands were checked under macOS grep. Three minors: neutral link text, the wake row paths, a command to pull out the opening paragraph | All three folded in. No further material findings |
 | 3 | Owner, plan page versions 2 and 3 | Requested changes: bindings in folders per neutral component. Then picked layout B: each component folder has a contract README | D1 and D3 revised. Binding pages moved to `bindings/agent-host/` and `bindings/platform/`. The must-provide checklists moved from `concepts.md` into the two READMEs (task 2.2, group 2). The neutral-word check now strips link targets and covers the READMEs |
+| 4 | Fresh plan reviewer, confirmation pass over the owner's layout revision | 1: the upkeep rule (D8) still routed must-provide changes to `concepts.md` | D8 gets a third bullet for the component contracts, and task 5.1 carries all three. The READMEs are named "component contracts". Minors folded in: the page list includes the READMEs, and there's a link-depth note for group 3. Closed with this fix; the remaining items were minor |

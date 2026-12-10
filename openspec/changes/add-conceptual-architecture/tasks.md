@@ -48,6 +48,8 @@
 
 ## 3. Binding Pages (Tier T1; parallel with group 2)
 
+- Link depth from `docs/architecture/bindings/<component>/`: code paths start with `../../../../`, `concepts.md` and the as-built pages with `../../`, the other component folder with `../`. Use inline links, not reference definitions. `check-links.sh` doesn't check anchors, so the group report greps each `#anchor` used against its target heading.
+
 - [ ] 3.1 `docs/architecture/bindings/agent-host/claude-code.md`:
   - An opening sentence and a mapping table, Concept to Today's Term.
   - The capability table (Interfaces columns), one row per Agent Host capability, with its Agent Client and Agent Session rows.
@@ -82,7 +84,7 @@
 ## 4. Overview and As-Built Pages (Tier T1; after groups 2 and 3)
 
 - [ ] 4.1 `docs/architecture/README.md`:
-  - The reading order (concepts, then bindings, then as-built), added to `## Pages in This Folder` (task 1.1), which now lists `concepts.md` and both binding pages.
+  - The reading order (concepts, then bindings, then as-built), added to `## Pages in This Folder` (task 1.1), which now lists `concepts.md`, the two component contracts and both binding pages, in that reading order.
   - The neutral context diagram (the same as in `concepts.md`) before `## Runtime Topology`, which keeps its heading and gains one sentence calling it the as-built view.
   - `## Domain Model and Glossary` stays as the as-built glossary, with its heading and facts unchanged. It gains one opening sentence pointing to `concepts.md#glossary` for the neutral terms. Where a term's as-built name differs from its role name, the role is named next to it (for example, Session: an Agent Session).
   - The Design Choices item from D4.
@@ -96,7 +98,7 @@
 
 ## 5. Pointers and Upkeep (Tier T0)
 
-- [ ] 5.1 `AGENTS.md`: the docs map row for `docs/architecture/` names the concepts page and the bindings folder, and Keeping Docs Current gets the D8 rule. `openspec/config.yaml` context names `docs/architecture/concepts.md` and the D8 rule in one line. `README.md`'s docs table row for the architecture folder names the concepts page and the bindings. Test: `sh scripts/docs/check-links.sh` exits 0 and `openspec validate add-conceptual-architecture --strict` passes.
+- [ ] 5.1 `AGENTS.md`: the docs map row for `docs/architecture/` names the concepts page and the bindings folder, and Keeping Docs Current gets all three D8 bullets. `openspec/config.yaml` context names `docs/architecture/concepts.md` and the D8 rule in one line. `README.md`'s docs table row for the architecture folder names the concepts page and the bindings. Test: `sh scripts/docs/check-links.sh` exits 0 and `openspec validate add-conceptual-architecture --strict` passes.
 
 ## 6. Archive (on the Branch, After Review)
 
