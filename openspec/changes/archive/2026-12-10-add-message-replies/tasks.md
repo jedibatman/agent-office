@@ -126,6 +126,6 @@ From the repo root, all must pass (see `docs/development.md`):
 
 ## Workflow follow-up
 
-- Branch review at T3, then the plan's Review Record and the PR, through the `personal-dev-workflow` skill.
-- After merge, with the owner's yes (it changes the machine and migrates the live store): back up the database, install the release, publish a test page, and in the owner's browser check a thread under a message and under a report comment, Reply with the chip, the reply-back reaching `agent-office take` with its `thread`, the pill for a reply out of view and none for one in view, Show, light and dark. Delete the test page afterwards and record what was seen under a Hands-On Check heading in `design.md`.
-- Archive the change: move its roadmap row to Done, add its D-numbered decisions to `docs/decisions/README.md`, and run `sh scripts/docs/check-links.sh`.
+- Done 12/10/2026: branch review at T3 (Review Record round 4), then the archive on the branch: roadmap row to Done, D1–D18 in `docs/decisions/README.md`, `sh scripts/docs/check-links.sh` clean.
+- The PR, through the `personal-dev-workflow` skill.
+- After merge, with the owner's yes (it changes the machine and migrates the live store): back up the database, install the release, publish a test page, and in the owner's browser check a thread under a message and under a report comment, Reply with the chip, the reply-back reaching `agent-office take` with its `thread`, the pill for a reply out of view and none for one in view, Show, light and dark. Delete the test page afterwards and record what was seen under a Hands-On Check heading in this archived `design.md`.
