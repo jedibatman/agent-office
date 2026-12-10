@@ -28,7 +28,7 @@ The 20-in-a-row bar applies to the Code tab; terminal rows ran 5 rounds each to 
 
 | Option | Place | Works | 20 in a Row Under 5 s | Latency | Notes |
 |---|---|---|---|---|---|
-| (a) Mod | Code tab | Yes | Yes (second set: 20/20) | 1.7–2.2 s; first set 19/20, round 1 at 6.1 s | Polls a doorbell file every 100 ms, then submits a one-line prompt. Loaded as a development mod with hot reload, with no restart. After `/clear` the mod no longer fired and answers stayed held. |
+| (a) Mod | Code tab | Yes | Yes (second set: 20/20) | 1.7–2.2 s; first set 19/20, round 1 at 6.1 s (cold start) | Polls a doorbell file every 100 ms, then submits a one-line prompt. Loaded as a development mod with hot reload, with no restart. After `/clear` the mod no longer fired and answers stayed held. |
 | (a) Mod | Terminal | Yes | Not run (5 rounds: 5/5) | 2.5–3.2 s | Loaded with `--plugin-dir`. Still fired after `/clear` (2/2), so the Code-tab failure after `/clear` likely comes from the development-mod folder being tied to the old session id, not from mods as such. |
 | (b) Background `wait` | Code tab | Yes | Yes (20/20) | 1.3–1.7 s | The agent runs `wait` in the background; when it exits, Claude Code wakes the agent. The wake reaches UserPromptSubmit 55–100 ms after the answer is held. When the session closed first, `wait` died with it and the answer stayed held. |
 | (b) Background `wait` | Terminal | Yes | Not run (5 rounds: 5/5) | 2.5–3.6 s | Woke every time; the close-first case was tested in the Code tab only. |

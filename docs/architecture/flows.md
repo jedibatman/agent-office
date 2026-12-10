@@ -1,6 +1,6 @@
 # Flows
 
-How work moves through Agent Office, from publish to delivery, then the shorter flows: live state, delete, install and release.
+How work moves through Agent Office: publish to delivery, the answer lifecycle, unattended reopen, then live state, delete, install and release.
 
 ## Publish, Answer, Delivery
 

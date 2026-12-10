@@ -1,6 +1,6 @@
 # Agent Office Architecture
 
-Agent Office lets a coding agent put a question in front of its owner as a page in the browser, and hands the owner's answer back to the session that asked, once, tied to the version the owner saw. It is one Rust binary that is both the CLI and a per-user background service, with SQLite inside the service, a Vue and TypeScript UI the service serves on loopback, and a Claude Code plugin (four hooks plus a skill). Agents and hooks reach the service over an owner-only Unix socket and the browser over `127.0.0.1:4790`; every committed change becomes an event that browsers, `wait` and the reopen runner hear over Server-Sent Events or in-process. Answers are held until the session takes them, and delivery is at least once and fenced by claim tokens, so an answer is never lost and never taken by two claimers.
+Agent Office lets a coding agent put a question in front of its owner as a page in the browser, and hands the owner's answer back to the session that asked, once, tied to the version the owner saw. Answers are held until the session takes them, and delivery is at least once and fenced by claim tokens, so an answer is never lost and never taken by two claimers.
 
 ## Pages in This Folder
 
