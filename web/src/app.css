@@ -859,6 +859,96 @@ fieldset:disabled .choice {
   margin: var(--ao-spacing-xs) 0;
 }
 
+/* Threads (DESIGN.md Threads): a message or comment the agent replied to,
+   its replies and your reply-backs indented under it on a left rule. */
+
+.answer-thread {
+  padding: var(--ao-spacing-sm) 0;
+  border-bottom: 1px solid var(--ao-line);
+}
+
+.thread {
+  border-radius: var(--ao-rounded-sm);
+}
+
+.thread .answer-row {
+  border-bottom: 0;
+}
+
+.thread .thread-first {
+  padding-top: 0;
+}
+
+.thread-entries {
+  list-style: none;
+  margin: 0 0 0 var(--ao-spacing-sm);
+  padding: 0 0 0 var(--ao-spacing-md);
+  border-left: 2px solid var(--ao-control);
+}
+
+.tag.thread-agent {
+  border-color: var(--ao-primary);
+  color: var(--ao-primary);
+}
+
+.thread-reply-text {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.thread-actions {
+  margin: var(--ao-spacing-xs) 0 0 calc(var(--ao-spacing-sm) + var(--ao-spacing-md) + 2px);
+}
+
+/* The Replying To chip above the message box. */
+
+.reply-chip {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+  margin: 0 0 var(--ao-spacing-xs);
+  padding: 2px var(--ao-spacing-xs) 2px var(--ao-spacing-md);
+  border: 1px solid var(--ao-line);
+  border-left: 3px solid var(--ao-primary);
+  border-radius: var(--ao-rounded-md);
+  background: var(--ao-surface);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.reply-chip-text {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reply-chip-label {
+  color: var(--ao-muted);
+  font-weight: 600;
+}
+
+.reply-chip-quote {
+  color: var(--ao-ink);
+}
+
+button.reply-chip-clear {
+  min-height: 24px;
+  padding: 0 var(--ao-spacing-xs);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ao-primary);
+}
+
+button.reply-chip-clear:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 /* Confirm steps: modal dialogs over a scrim (DESIGN.md, Dialogs) */
 
 .confirm-dialog {

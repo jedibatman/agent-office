@@ -274,6 +274,21 @@ export async function hook(
   if (reply.status !== 204) throw new Error(`signal ${signal} failed: ${reply.status}`)
 }
 
+/**
+ * Replies to answer `to` on `page` as `SESSION`'s agent, over the socket's
+ * reply route, with a new client id; returns the reply's id and its thread.
+ */
+export async function reply(svc: Service, page: string, to: string, text: string): Promise<{ id: string; thread: string }> {
+  const out = await socketRequest(svc.home, 'POST', `/pages/${encodeURIComponent(page)}/replies`, {
+    session: SESSION,
+    to,
+    client_id: `e2e-reply-${Date.now()}-${scratch++}`,
+    text,
+  })
+  if (out.status !== 200) throw new Error(`reply to ${to} failed: ${out.status} ${JSON.stringify(out.body)}`)
+  return out.body as { id: string; thread: string }
+}
+
 /** Pins or unpins `id` with a `PUT` from the paired `page`: for setting a test up only. */
 export async function pin(page: Page, id: string, pinned: boolean): Promise<void> {
   const status = await page.evaluate(

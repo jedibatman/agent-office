@@ -50,6 +50,8 @@ A report page shows an agent's write-up, in Markdown or HTML, and you can commen
 - **Read only while the agent works.** Until the agent replies (a result, a close or a new version) or sets the answer aside, the form is read only and says whether the agent has taken it. Change Answer unlocks it; Submit stays off until you change something.
 - **A new version.** It starts from your last answer: picks on items the agent kept unchanged are filled in, with a line saying which version they came from, and everything else starts empty and marked New or Changed. Work you hadn't sent yet wins over this.
 - **Item ids.** Agents keep an item's id in the next round only while it asks the same thing, so a pick carries only where it still answers.
+- **Threads.** When the agent replies to one of your messages, or to a comment on a report, the reply shows right under it in Answers and Messages, indented, marked Agent and with no status: a reply isn't something the agent has to take. The agent's text can hold the same Markdown as summaries.
+- **Replying back.** Each thread ends with a Reply button. It puts a Replying To chip, quoting the start of the thread's first message, above the message box and moves you there; the button then reads Send Reply, and what you send joins that thread and reaches the agent like any message, naming the thread. Clear on the chip drops it, so the next message stands on its own.
 
 ## Deleting Pages
 

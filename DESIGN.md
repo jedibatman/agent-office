@@ -810,6 +810,14 @@ While the Mac's own dialog for turning on unattended reopen is up, the browser s
 
 Bottom right, stacked with the newest above. `surface`, `lg` radius, Elevation 3, `body-sm`, with a type icon and a dismiss icon button named "Dismiss <title>". A toast never takes focus.
 
+### Threads
+
+A message or comment the agent replied to becomes a thread in Answers and Messages: one group, named "Thread: " and the quote below, that keeps the first entry's row as it was. The agent's replies and your reply-backs follow it in time order, indented under it beside a 2 px `control` rule on the left (`sm` in to the rule, `md` from the rule to the text). A Reply button (Secondary) ends the thread, in line with the entries.
+
+- **Agent reply mark:** an outlined tag reading Agent, `primary` edge and text with no fill, then the time in `muted`. The reply's text is drawn as the same Markdown as summaries. It has no status badge: a reply is never held or delivered. Your reply-backs keep the message row's look, status badge included, so the two read apart at a glance.
+- **Replying To chip:** one line above the message box, `surface` with a 1 px `line` edge, a 3 px `primary` left edge and `md` radius, in `body-sm`. "Replying To" in `muted` semibold, then the quote in `ink`: the first 80 characters of the thread's first entry, cut with "…" and ellipsed to the line. A Clear text button ends it. The chip describes the text box, and while it is set the send button reads Send Reply.
+- **Reply pill:** when a reply lands out of view, a pill at the bottom edge of the window says the agent replied, with a Show button. It is centred in the space left of the toasts' column, never over the toasts' bottom right corner, and below 40 rem of width it spans the bottom edge under any toast. `surface`, `full` radius, Elevation 3, `body-sm`. It is not a toast: a toast means another page needs you; the pill means "here, on this page". It never takes focus, and nothing but Reply, Clear and Show scrolls the page or moves focus.
+
 ### Banners
 
 Full-width notices at the top of a view (offline, unpaired, a run in progress). `surface` with a `control` edge and `md` radius; an error banner uses `danger` text and a leading icon.

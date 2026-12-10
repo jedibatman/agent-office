@@ -287,6 +287,31 @@ describe('design tokens', () => {
     }
   })
 
+  it('design_md_covers_threads', () => {
+    // add-message-replies D11, D12: threads, the agent's mark, the chip and the pill, apart from toasts.
+    const text = readFileSync(DESIGN_MD, 'utf8')
+    const section = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    const threads = /\n### Threads\n([\s\S]*?)(?=\n### |$)/.exec(section)?.[1] ?? ''
+    expect(threads, 'a Threads heading under Components').not.toBe('')
+    for (const words of ['Agent', 'Replying To']) expect(threads, words).toContain(words)
+    for (const words of ['reply pill', 'bottom edge', 'toast']) expect(threads.toLowerCase(), words).toContain(words)
+
+    // The threads' styles draw from theme properties only, each defined in both modes when a colour.
+    const css = readFileSync(join(SRC, 'app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const rules = css
+      .split('}')
+      .map((r) => r.split('{'))
+      .filter(([selector = '']) => /\.(thread|reply-)/.test(selector))
+    expect(rules.length, 'thread, chip and pill rules in app.css').toBeGreaterThan(0)
+    const used = new Set(rules.flatMap(([, body = '']) => [...body.matchAll(/var\(--ao-([a-z0-9-]+)/g)].map((m) => m[1] ?? '')))
+    const light = themePalette('light')
+    const dark = themePalette('dark')
+    for (const name of used) {
+      expect(light[name], `--ao-${name} (light)`).toBeDefined()
+      if ((TOKENS as readonly string[]).includes(name)) expect(dark[name], `--ao-${name} (dark)`).toBeDefined()
+    }
+  })
+
   it('design_md_has_chart_tokens', () => {
     const components = frontMatter().components ?? {}
     for (const mode of MODES) {
