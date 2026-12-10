@@ -100,9 +100,9 @@ Review tier: T2 (the rule that nothing an agent does moves the screen, focus han
 
 Review tier: T1 (agent instructions only).
 
-- [ ] 7.1 Write the failing test `skill_covers_message_replies` in `crates/agent-office/tests/plugin_files.rs`, as its scenario says. Run `cargo test -p agent-office --test plugin_files` and expect FAIL.
-- [ ] 7.2 `plugin/skills/agent-office/SKILL.md` per D13: Rounds, Links and Replies (answer in the thread with `agent-office reply`; `status` for working on it; Submits get `result`; `agent-office answer --kind message` is not a reply), How Answers Reach You (message `data` `{"text", "thread"?}`, what `thread` means, replying to a reply-back's `id`, `reply` prints `{"id", "thread"}`), the Lost context bullet (`agent-office thread`) and that replies may use the same Markdown as summaries. Test: `skill_covers_message_replies` passes, and `skill_covers_links_and_page_replies`, `skill_states_required_rules` and the other `plugin_files.rs` tests pass unchanged.
-- [ ] 7.3 Run the Rust gate; commit "Teach agents to answer in the thread".
+- [x] 7.1 Write the failing test `skill_covers_message_replies` in `crates/agent-office/tests/plugin_files.rs`, as its scenario says. Run `cargo test -p agent-office --test plugin_files` and expect FAIL.
+- [x] 7.2 `plugin/skills/agent-office/SKILL.md` per D13: Rounds, Links and Replies (answer in the thread with `agent-office reply`; `status` for working on it; Submits get `result`; `agent-office answer --kind message` is not a reply), How Answers Reach You (message `data` `{"text", "thread"?}`, what `thread` means, replying to a reply-back's `id`, `reply` prints `{"id", "thread"}`), the Lost context bullet (`agent-office thread`) and that replies may use the same Markdown as summaries. Test: `skill_covers_message_replies` passes, and `skill_covers_links_and_page_replies`, `skill_states_required_rules` and the other `plugin_files.rs` tests pass unchanged.
+- [x] 7.3 Run the Rust gate; commit "Teach agents to answer in the thread".
 
 ## 8. Acceptance
 

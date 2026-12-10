@@ -160,6 +160,7 @@ JSON
 - **Links.** Give the owner the `url` that `publish` prints, in one short line, every time you publish. If it is `null`, name the page id instead. Never run `agent-office open` unless the owner asks, so nothing an agent does moves the owner's screen; when the owner asks to see a page on this machine, run `agent-office open <id>`.
 - **Takeovers.** After a publish, `took_over_from` should be `null`. Anything else means you took over another session's page: say so in chat.
 - **Rounds.** Publish the same id again for the next round on the same thing; the service numbers the versions. Item ids carry across rounds: keep a question's, decision ask's, draft's or block input's id only when it still asks the same thing, so the owner's earlier pick carries over as unsent work; give it a new id when its meaning changes, even if its words don't. For a checks page, also patch the steps you dropped to `null`, since publishing never touches its state.
+- **Messages and comments.** Answer the owner's message, or a comment on a report, in its thread: `agent-office reply <page> --to <answer-id> --text -`, not in `status`, `result` or chat. The text may use the same Markdown as summaries. A Submit gets no reply: its outcome goes in `result`. `agent-office answer --kind message` is not a reply: it posts a new message from you, outside any thread.
 - **Replies.** Set `status` as soon as you start on an answer ("Applying 3 approved changes…"), so the owner sees you heard. When you have acted on a question page (options, decisions, plan, draft, blocks), put the outcome in `result` and set `closed` to `true` in the same patch; a report has no `result`, so set its `status` and `closed`. The page colours these `result` outcome words: Passed, Done, Applied, Approved, Posted, Merged, Created, Closed; Failed, Error, Rejected, Blocked, Not Applied, Not Posted; Skipped, Deferred, Held, Pending, Waiting, Undecided.
 
 ## How Answers Reach You
@@ -177,14 +178,17 @@ Each answer is one JSON line: `{"id", "page", "version", "kind", "data", "anchor
 - `answer` on plan: `{"answers", "other"?, "verdict": "approve" | "changes", "note"?}`
 - `answer` on draft: `{"answers"?, "other"?, "drafts": {draft: {"verdict": "approve" | "change" | "skip", "edited", "text"?, "note"?}}}`
 - `answer` on blocks: `{"values": {input: value}, "other"?: {choice: text}, "note"?}`, each value typed as Block Pages says; blank and hidden inputs have no key
-- `message` on any page, and `comment` on a report: `{"text"}`; a comment's `anchor` is `{"start", "end", "quote"}`
+- `message` on any page: `{"text", "thread"?}`. A message with `thread` is a reply-back: the owner answered in the thread started by the answer with that id. Reply to the reply-back's own `id` and your reply lands in the same thread. `reply` prints `{"id", "thread"}`.
+- `comment` on a report: `{"text"}`; its `anchor` is `{"start", "end", "quote"}`
+
+**Lost context.** `agent-office thread <page> <answer-id>` prints a thread as JSON lines in order, your replies included (`kind` `reply`), so after a compaction you can see what you already said before replying again.
 
 ## Answer Rules
 
 - Act on an answer only when its `version` is the page's current version. An answer to an older version is stale: don't act on it; say so on the page and wait for an answer to the current one.
 - Act once per answer id. Ids you have already acted on can come again after a crash; skip them.
 - For anything consequential (pushing, merging, posting, deleting, live or paid changes), act only on answers with `by_person: true`. `agent-office answer` never makes person-made answers.
-- When you have acted, reply on the page: `status`, `result` and `closed: true` for question pages, `status` and `closed` for a report (see Rounds, Links and Replies), or update the steps or your row.
+- When you have acted, reply on the page: `status`, `result` and `closed: true` for question pages, `status` and `closed` for a report (see Rounds, Links and Replies), or update the steps or your row. Answer a message or comment in its thread; a thread reply is not how you act on a Submit.
 
 ## Approval Rules
 

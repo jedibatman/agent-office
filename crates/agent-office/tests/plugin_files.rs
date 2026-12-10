@@ -324,6 +324,24 @@ fn skill_covers_links_and_page_replies() {
 }
 
 #[test]
+fn skill_covers_message_replies() {
+    assert_skill_says(&[
+        "agent-office reply",
+        "--to",
+        r#""thread""#,
+        "in its thread",
+        "not a reply",
+        r#"{"id", "thread"}"#,
+        "agent-office thread",
+    ]);
+    let answers = skill_section("How Answers Reach You");
+    assert!(
+        answers.contains(r#"{"text", "thread"?}"#),
+        "How Answers Reach You gives the message `data` as `{{\"text\", \"thread\"?}}`"
+    );
+}
+
+#[test]
 fn skill_states_item_id_contract() {
     assert_skill_says(&[
         "same thing",
