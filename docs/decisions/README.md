@@ -228,3 +228,20 @@ The architecture told in neutral terms first: a concepts page, a contract per co
 | D7 | Specs unchanged; docs only |
 | D8 | Upkeep rule |
 | D9 | No TL;DR headings; summary paragraphs where chosen |
+
+### [`add-agent-host-seam`](../../openspec/changes/archive/2026-12-10-add-agent-host-seam/design.md)
+
+The Claude Code binding moved behind an explicit seam in code, with neutral names on the wire and in storage.
+
+| Number | Decision |
+|---|---|
+| D1 | One `AgentHost` trait plus a Claude Code module |
+| D2 | Full rename on the wire and in storage, with a hard cut |
+| D3 | Fix the liveness fail-open here: a missing records folder holds the run back |
+| D4 | The binding supplies the session label rule |
+| D5 | Neutral signal names |
+| D6 | Names in tests and logs follow the cut |
+| D7 | Shared process helpers move out of the binding, unmerged |
+| D8 | What stays in the runner |
+| D9 | `launchd.rs` stays the platform binding and keeps its install order |
+| D10 | Help and doc text stay word for word |

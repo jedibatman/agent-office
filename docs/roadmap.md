@@ -1,14 +1,13 @@
 # Agent Office Roadmap
 
-M0–M4, the UX milestone, their follow-ups, the docs restructure and the concept-first architecture docs are done and archived. Open now: the M5 trial week, the agent-host seam in code, and M6's self-update. Planned: the owner's requests of 12/10/2026 (replies on messages, code and diff blocks, comments on any line, recovery after an agent-host restart, fewer browser tabs), named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
+M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-first architecture docs and the agent-host seam in code are done and archived. Open now: the M5 trial week and M6's self-update. Planned: the owner's requests of 12/10/2026 (replies on messages, code and diff blocks, comments on any line, recovery after an agent-host restart, fewer browser tabs), named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
 
 ## In Progress and Planned
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
 | M5 Switch over: trial week | [`switch-over-trial`](../openspec/changes/switch-over-trial/) | In progress (records kept on the `docs/switch-over-trial` branch) | `switch-over` (done) |
-| Agent-host seam in code | [`add-agent-host-seam`](../openspec/changes/add-agent-host-seam/) | In progress: code and docs done (groups 1–6); acceptance checks and the PR left | `add-conceptual-architecture` (done) |
-| M6 Self-update | [`add-self-update`](../openspec/changes/add-self-update/) | Not started | `add-release-builds` (done); `add-agent-host-seam` (its module layout, and migration 7, so this takes 8; [storage.md](architecture/storage.md#schema-version-and-the-concurrent-branch-hazard)) |
+| M6 Self-update | [`add-self-update`](../openspec/changes/add-self-update/) | Not started | `add-release-builds` (done); `add-agent-host-seam` (done: its module layout, and migration 7, so this takes 8; [storage.md](architecture/storage.md#schema-version-and-the-concurrent-branch-hazard)) |
 | Replies on messages | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 1) | None |
 | Code and diff blocks | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 2): syntax colouring and diffs | Block pages |
 | Comments on any line | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 3): every page type, code lines included | Replies on messages; code and diff blocks |
@@ -67,3 +66,4 @@ Every archived change, oldest first. Each folder holds its proposal, design, tas
 - **Notifier icon version:** [`fix-notifier-icon-version`](../openspec/changes/archive/2026-12-07-fix-notifier-icon-version/): a growing build number for the helper; superseded by the new app id.
 - **Docs restructure and architecture docs:** [`restructure-docs`](../openspec/changes/archive/2026-12-09-restructure-docs/): architecture docs, a slim README with guide, operations and development docs, `AGENTS.md`, this roadmap shape, the decisions index and a link check.
 - **Concept-first architecture docs:** [`add-conceptual-architecture`](../openspec/changes/archive/2026-12-10-add-conceptual-architecture/): a neutral concepts page, per-component contracts and Claude Code and macOS binding pages with honest boundary status, neutral openings on the as-built pages, and no TL;DR headings.
+- **Agent-host seam in code:** [`add-agent-host-seam`](../openspec/changes/archive/2026-12-10-add-agent-host-seam/): one `AgentHost` trait and a `host/claude_code/` module, neutral signals on `POST /signals`, the `records_dir` column (schema 7), and a missing session-records folder now holds a reopen run back.
