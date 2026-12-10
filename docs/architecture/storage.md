@@ -1,16 +1,10 @@
 # Storage
 
-## TL;DR
-
-- One SQLite file, `<home>/agent-office.sqlite`, in WAL mode with a 5 s busy timeout and foreign keys on. All tables are `STRICT`; times are integer milliseconds UTC and JSON is stored as text.
-- Only the service opens it, and only from one thread. Every write is a short `IMMEDIATE` transaction, and its events are sent only after it commits.
-- Six embedded migrations bring the schema to version 6. A migration that rebuilds a table first writes a copy of the database beside it, `<file>.pre-v<N>`. A build refuses a database newer than itself; there is no downgrade.
-- The schema version is the count of migrations. Two branches that each add one claim the same number: check yours against `main` before merging.
-- Finished answers and closed runs go after 7 days, idle browser sessions after 30. `sessions` and `deleted_pages` are never pruned.
+This page covers how today's build stores the Page Store, the Answer Ledger, the Session Registry, Owner Access and the unattended setting, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included, except two session-table columns that come from [today's agent host](bindings/agent-host/claude-code.md).
 
 ## Engine and Settings
 
-`open` in [db.rs](../../crates/ao-core/src/db.rs) does the same thing every time the database is opened:
+The database is one SQLite file, `<home>/agent-office.sqlite`. `open` in [db.rs](../../crates/ao-core/src/db.rs) does the same thing every time it is opened:
 
 - `busy_timeout` of 5,000 ms.
 - `journal_mode = wal`, and it fails if SQLite can't switch to WAL.
@@ -125,13 +119,15 @@ erDiagram
   }
 ```
 
+Every table is `STRICT`. Times are integer milliseconds UTC, and JSON is stored as text.
+
 What each table is for (definitions in [migrations/](../../crates/ao-core/src/migrations/)):
 
 - **`pages`:** one row per live page. A page belongs to a session through `session_id`, which has no foreign key; publishing writes or updates the `sessions` row in the same transaction. `unattended_requested_version` is the version that asked for unattended reopen, cleared by any publish that doesn't ask. `last_stop_ms` is when Stop last landed on the page.
 - **`page_versions`:** the agent's data for each kept version.
 - **`page_state`:** live state and its revision, one row per page.
 - **`answers`:** every answer, message and comment. `seq` is delivery order. `version` deliberately has no foreign key, so pruning old versions never deletes answers. `on_requested` records whether the answered version was current and asked for unattended reopen at that moment ([answers.rs](../../crates/ao-core/src/answers.rs)). `claim_token` and the lease are set only while claimed; the token stays on a taken answer so only its claimer can ack again.
-- **`sessions`:** what publishing and hooks report. Once a hook has reported a folder, only hooks move it ([pages.rs](../../crates/ao-core/src/pages.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs)).
+- **`sessions`:** what publishing and hooks report. Once a hook has reported a folder, only hooks move it ([pages.rs](../../crates/ao-core/src/pages.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs)). `config_dir` and `path_env` come from the agent-host binding: Claude Code's config dir and the `PATH` its hooks report, which the Liveness Check and a Headless Resume use ([Claude Code binding](bindings/agent-host/claude-code.md#capabilities)).
 - **`runs`:** unattended runs. A partial unique index allows at most one open run per session.
 - **`deleted_pages`:** the last version of each deleted id, so publishing it again carries on from there and nothing aimed at the old page lands on the new one.
 - **`browser_sessions`** and **`pair_codes`:** only SHA-256 hashes, never the secrets ([browser.rs](../../crates/ao-core/src/browser.rs)).

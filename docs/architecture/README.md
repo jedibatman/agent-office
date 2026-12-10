@@ -1,19 +1,62 @@
 # Agent Office Architecture
 
-## TL;DR
+Agent Office is a small office between coding agents and the one person they work for. An agent puts a question in front of its owner as a page in the browser, and the owner's answer goes back to the agent session that asked, tied to the version the owner saw. Answers are held until the session takes them, and delivery is at least once and fenced by claim tokens, so an answer is never lost and never taken by two claimers. Today it runs with [Claude Code as the agent host](bindings/agent-host/claude-code.md) on [macOS as the platform](bindings/platform/macos.md).
 
-- Agent Office lets a coding agent put a question in front of its owner as a page in the browser, and hands the owner's answer back to the session that asked, once, tied to the version the owner saw.
-- It is one Rust binary that is both the CLI and a per-user background service, with SQLite inside the service, a Vue and TypeScript UI the service serves on loopback, and a Claude Code plugin (four hooks plus a skill).
-- Agents and hooks talk to the service over an owner-only Unix socket. The browser talks to it over `127.0.0.1:4790`. Every committed change becomes an event that browsers, `wait` and the reopen runner hear over Server-Sent Events or in-process.
-- Answers are held until the session takes them. Delivery is at least once and fenced by claim tokens, so an answer is never lost and never taken by two claimers.
-- This folder describes the system as built. Requirements live in [`openspec/specs/`](../../openspec/specs/); this page links to them rather than restating them.
+## Pages in This Folder
+
+Read the pages in table order. The concepts page names the roles, the contracts between them and the rules every binding keeps, in neutral terms. The two component contracts say what any agent host and any platform must provide. The binding pages show how today's tools meet each capability, and how clean the boundary is in code. The last four pages describe the system as built. Requirements live in [`openspec/specs/`](../../openspec/specs/); these pages link to them rather than restating them.
 
 | Page | Covers |
 |---|---|
+| [concepts.md](concepts.md) | Roles, contracts, rules that hold everywhere, neutral flows, glossary |
+| [bindings/agent-host/README.md](bindings/agent-host/README.md) | Component contract: what any agent host must provide |
+| [bindings/platform/README.md](bindings/platform/README.md) | Component contract: what any platform must provide |
+| [bindings/agent-host/claude-code.md](bindings/agent-host/claude-code.md) | How Claude Code meets the agent-host contract, with each boundary's status in code |
+| [bindings/platform/macos.md](bindings/platform/macos.md) | How macOS meets the platform contract, with each boundary's status in code |
 | [runtime.md](runtime.md) | Processes, the LaunchAgent, files, listeners, startup, live updates, timers |
 | [storage.md](storage.md) | SQLite settings, the store thread, tables, migrations, schema version, retention |
 | [flows.md](flows.md) | Publish to delivery, the answer lifecycle, unattended reopen, state, delete, install, release |
 | [security.md](security.md) | Threat model, socket and browser auth, CSP, report sanitising, logs |
+
+## Roles in Context
+
+This shows the roles from the [concepts page](concepts.md#roles) and how they reach each other: the owner works through the Owner UI, agents work through the Agent Client, and everything meets in the Office Service.
+
+```mermaid
+flowchart LR
+  owner["Owner"]
+  ui["Owner UI"]
+  client["Agent Client"]
+  platform["Platform"]
+  subgraph HOST["Agent Host"]
+    subgraph SESSION["Agent Session"]
+      agent["Agent"]
+      integration["Host Integration"]
+    end
+  end
+  subgraph OFFICE["Office Service"]
+    pagestore["Page Store"]
+    ledger["Answer Ledger"]
+    registry["Session Registry"]
+    feed["Change Feed"]
+    attention["Attention Policy"]
+    reopen["Reopen Policy"]
+    access["Owner Access"]
+  end
+  owner -->|"reads and answers"| ui
+  ui -->|"Owner Channel"| OFFICE
+  agent -->|"runs"| client
+  integration -->|"runs"| client
+  client -->|"Agent Channel"| OFFICE
+  pagestore --> feed
+  ledger --> feed
+  registry --> feed
+  feed --> attention
+  feed --> reopen
+  OFFICE -->|"Liveness Check and Headless Resume"| HOST
+  OFFICE -->|"notify, ask consent, open the browser"| platform
+  platform -->|"Owner Notification and Consent Prompt"| owner
+```
 
 ## Purpose and Scope
 
@@ -73,7 +116,7 @@ While It and Agent Office ran side by side, a page lived in exactly one tool, so
 
 ## Component Map
 
-The Rust code is two crates. `ao-core` is the data model and the store; `agent-office` is the binary.
+The Rust code is two crates. `ao-core` is the data model and the store; `agent-office` is the binary. The store engine (SQLite) and the web app with its live-update stream are portable choices, not bindings: they would stay the same under another agent host or platform. The plugin belongs to today's agent host, and the notifier and the release tooling to today's platform ([binding pages](bindings/)).
 
 | Module | What It Does |
 |---|---|
@@ -110,7 +153,7 @@ Outside the crates:
 
 ## Runtime Topology
 
-This shows the processes and how they talk: agents and hooks reach the service through the CLI on the socket, browsers reach it on loopback TCP, and committed changes flow out as events.
+This is the as-built view of the roles in [Roles in Context](#roles-in-context), on today's bindings, showing the processes and how they talk: agents and hooks reach the service through the CLI on the socket, browsers reach it on loopback TCP, and committed changes flow out as events.
 
 ```mermaid
 flowchart LR
@@ -149,23 +192,25 @@ flowchart LR
 
 ## Domain Model and Glossary
 
+These are the as-built terms; the neutral terms are in the [concepts glossary](concepts.md#glossary). Where an as-built name differs from its role, the role is named next to it.
+
 Agent Office is the product's name; `agent-office` is the command, the binary and the service's id (in paths, the LaunchAgent label `local.agent-office` and the plugin name). The architecture docs follow that split.
 
 - **Page:** what an agent publishes. An id of 1 to 64 characters from `a-z`, `0-9` and `-`, a type, a title, an owning session and a current version (`pages` table, [pages.rs](../../crates/ao-core/src/pages.rs)).
 - **Page type:** one of the eight in `PageType`. Question types (`options`, `decisions`, `plan`, `draft`, `blocks`) ask something; `checks` and `work` only show status; `report` takes comments.
 - **Version:** each publish of a page id makes the next version. The last 10 are kept. A deleted id keeps counting from where it stopped (`deleted_pages`).
-- **State:** small live data on a page (status line, result, check steps, work rows) that the agent changes with a JSON merge patch, without a new version. It carries a revision for "only if unchanged" patches (`Store::patch_state`).
+- **State (live state):** small live data on a page (status line, result, check steps, work rows) that the agent changes with a JSON merge patch, without a new version. It carries a revision for "only if unchanged" patches (`Store::patch_state`).
 - **Answer:** what the owner (or an agent) sends to a page. Its kind is `answer` (the page's own form, for the current version only), `message` (the message box) or `comment` (on selected report text, with an anchor). Each has a client id, so a resend is stored once, and a status: `held`, `claimed`, `taken` or `set_aside` (`AnswerStatus`).
-- **Session:** a Claude Code session id, its folder and config directory, its turn (`busy` or `idle`) and the `PATH` its hooks report ([sessions.rs](../../crates/ao-core/src/sessions.rs)). A page belongs to the session that last published it; publishing from another session takes the page over, with its held answers.
+- **Session (an Agent Session):** a Claude Code session id, its folder and config directory, its turn (`busy` or `idle`) and the `PATH` its hooks report ([sessions.rs](../../crates/ao-core/src/sessions.rs)). A page belongs to the session that last published it; publishing from another session takes the page over, with its held answers.
 - **Claim:** a fenced hold on a held answer: a random token and a 30 s lease. Only the token's holder can renew, ack or release it; an expired lease returns the answer to `held` ([answers.rs](../../crates/ao-core/src/answers.rs)).
-- **Run:** one unattended `claude --resume` the service starts for a closed session, with the answers it claimed and how it ended ([runs.rs](../../crates/ao-core/src/runs.rs)).
+- **Run (a Headless Resume started by the Reopen Policy):** one unattended `claude --resume` the service starts for a closed session, with the answers it claimed and how it ended ([runs.rs](../../crates/ao-core/src/runs.rs)).
 - **Person-made:** an answer saved through the browser route, the only route that sets `made_by_person`; a submit over the socket is never person-made, and a `made_by_person` field in it is ignored (`made_by_person` on `Answer` in [model.rs](../../crates/ao-core/src/model.rs), `submit` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), `SubmitRequest` in [agent_api.rs](../../crates/agent-office/src/service/agent_api.rs)). Only person-made answers count for Waiting on You and can start an unattended run.
-- **Pairing:** how a browser gets in. `agent-office open` gets a one-use code from the socket and opens the UI with it in the URL fragment; the UI trades it for a session cookie that lasts 30 days from its last use ([security.md](security.md#pairing-and-the-session-cookie)).
-- **Staged work and the outbox:** what the owner has picked on a page but not sent is staged work, kept per page in the browser's local storage and carried to a new version where the item is unchanged ([staged.ts](../../web/src/answer/staged.ts)). Once sent, an answer, message or comment sits in the outbox, in memory and one per tab, which retries network errors and 5xx replies with the same client id until the service saves it once or refuses it ([outbox.ts](../../web/src/answer/outbox.ts)).
+- **Pairing (part of Owner Access):** how a browser gets in. `agent-office open` gets a one-use code from the socket and opens the UI with it in the URL fragment; the UI trades it for a session cookie that lasts 30 days from its last use ([security.md](security.md#pairing-and-the-session-cookie)).
+- **Staged work and the outbox (in the Owner UI):** what the owner has picked on a page but not sent is staged work, kept per page in the browser's local storage and carried to a new version where the item is unchanged ([staged.ts](../../web/src/answer/staged.ts)). Once sent, an answer, message or comment sits in the outbox, in memory and one per tab, which retries network errors and 5xx replies with the same client id until the service saves it once or refuses it ([outbox.ts](../../web/src/answer/outbox.ts)).
 - **Waiting on You:** question pages that aren't closed and whose current version has no person-made `answer` that is held, claimed or taken. It is a query, not a stored list (`Store::waiting_on_you`).
 - **Work board:** the shared Work Status page, id `work-status`, type `work`, where each session keeps its own row in state. An agent needs `--force` to delete a work page ([SKILL.md](../../plugin/skills/agent-office/SKILL.md), `DeleteBy` in [model.rs](../../crates/ao-core/src/model.rs)).
-- **Home:** the service's folder, `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HOME` names another ([paths.rs](../../crates/agent-office/src/paths.rs)).
-- **Boot and seq:** every event's position. `boot` is new each time the store opens; `seq` counts up from 1. A read carries the position it was taken at ([events.rs](../../crates/ao-core/src/events.rs)).
+- **Home (the Private Home):** the service's folder, `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HOME` names another ([paths.rs](../../crates/agent-office/src/paths.rs)).
+- **Boot and seq (a Change Feed position):** every event's position. `boot` is new each time the store opens; `seq` counts up from 1. A read carries the position it was taken at ([events.rs](../../crates/ao-core/src/events.rs)).
 
 ## Design Choices as Built
 
@@ -175,9 +220,10 @@ These are what the code does, not decisions the owner recorded. Each has a conse
 - **A token file for the socket.** The service writes a new 32-byte token to `<home>/socket-token` (mode 0600) on every start, and the CLI reads it afresh for each request, retrying once on a 401 ([auth.rs](../../crates/agent-office/src/service/auth.rs), [client.rs](../../crates/agent-office/src/cli/client.rs)). Consequence: any process running as the owner can read it, which the threat model accepts; nothing secret goes on a command line.
 - **Events say "read again", not "here is the change".** Events carry ids, numbers and statuses, never page content, so the UI re-reads a view when a newer relevant event arrives, and re-reads everything when the stream reopens or a `resync` arrives ([live.ts](../../web/src/live.ts)). Consequence: there is no event replay to get wrong, at the cost of one read per relevant change.
 - **One fixed port.** The installed service always listens on `127.0.0.1:4790`; the plist sets no `AGENT_OFFICE_PORT` ([launchd.rs](../../crates/agent-office/src/launchd.rs), [service/mod.rs](../../crates/agent-office/src/service/mod.rs)). Consequence: if something else holds 4790 the service can't start, and launchd retries it every 10 s.
-- **The page-type list lives in several places, at least these:** `PageType` in [model.rs](../../crates/ao-core/src/model.rs), the `CHECK` on `pages.type` in the migrations, [shapes.rs](../../crates/ao-core/src/shapes.rs), the Waiting on You query in [answers.rs](../../crates/ao-core/src/answers.rs), [types.ts](../../web/src/types.ts), [pages/defaults.ts](../../web/src/pages/defaults.ts), [icons/map.ts](../../web/src/icons/map.ts), [answer/payloads.ts](../../web/src/answer/payloads.ts), [answer/submitted.ts](../../web/src/answer/submitted.ts), [answer/staged.ts](../../web/src/answer/staged.ts), [answer/carry.ts](../../web/src/answer/carry.ts), [preview/PagePreview.vue](../../web/src/preview/PagePreview.vue) and [SKILL.md](../../plugin/skills/agent-office/SKILL.md), and in the docs [README.md](../../README.md), [guide.md](../guide.md) and this overview. Consequence: a new type touches all of them, and the `CHECK` needs a table rebuild, as migration 6 did.
-- **Reliance on Claude Code's own files.** The runner reads the undocumented `<config dir>/sessions/*.json` files and the transcript's change time to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/service/liveness.rs)). Consequence: a file it can't read counts as live, so a format change stops runs rather than forking a live session; a missing `sessions` folder reads as closed, leaving the 20 s transcript check as the only guard.
+- **The page-type list lives in several places, at least these:** `PageType` in [model.rs](../../crates/ao-core/src/model.rs), the `CHECK` on `pages.type` in the migrations, [shapes.rs](../../crates/ao-core/src/shapes.rs), the Waiting on You query in [answers.rs](../../crates/ao-core/src/answers.rs), [types.ts](../../web/src/types.ts), [pages/defaults.ts](../../web/src/pages/defaults.ts), [icons/map.ts](../../web/src/icons/map.ts), [answer/payloads.ts](../../web/src/answer/payloads.ts), [answer/submitted.ts](../../web/src/answer/submitted.ts), [answer/staged.ts](../../web/src/answer/staged.ts), [answer/carry.ts](../../web/src/answer/carry.ts), [preview/PagePreview.vue](../../web/src/preview/PagePreview.vue) and [SKILL.md](../../plugin/skills/agent-office/SKILL.md), and in the docs [README.md](../../README.md), [guide.md](../guide.md), [concepts.md](concepts.md) and this overview. Consequence: a new type touches all of them, and the `CHECK` needs a table rebuild, as migration 6 did.
+- **Reliance on Claude Code's own files.** The runner reads the undocumented `<config dir>/sessions/*.json` files and the transcript's change time to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/service/liveness.rs)). Consequence: a file it can't read counts as live, so a format change stops runs rather than forking a live session; a missing `sessions` folder is the exception ([Known Gaps](#known-gaps)).
 - **Hooks run the first `agent-office` on `PATH`** ([hooks.json](../../plugin/hooks/hooks.json)). Consequence: an older binary earlier on `PATH` runs the hooks instead of the installed one.
+- **The code isn't split along the roles.** On purpose: the use is narrow, with one agent host and one platform, so the code has no layer per role in [concepts.md](concepts.md). The [binding pages](bindings/) report, per capability, whether a real boundary exists in code; only Owner Notification has an explicit seam today (the `Notifier` trait in [notify.rs](../../crates/agent-office/src/service/notify.rs)). Consequence: a second agent host or platform would first have to cut those seams; making the agent-host seam explicit would be a separate change.
 - **Install restarts the service.** `service install` boots out the loaded service and bootstraps it again (`install` in [launchd.rs](../../crates/agent-office/src/launchd.rs)). Consequence: open unattended runs are ended and recorded as `service-restarted`, background waits reconnect within 30 s, and browsers re-read on the new `boot`.
 
 ## Known Gaps
@@ -187,12 +233,13 @@ Things in the code that look like accidents rather than choices. Each is a candi
 - **The schema version is a count.** `SCHEMA_VERSION` is the number of migrations, kept in `PRAGMA user_version` ([db.rs](../../crates/ao-core/src/db.rs)). Consequence: two branches that each add a migration claim the same number, and a database migrated by one looks up to date to the other; the planned `add-self-update` change already wants number 6, which block pages took ([storage.md](storage.md)).
 - **No tests run before a release is published.** The release workflow builds, signs, smoke-tests (version, signatures, `service check`) and publishes, but runs neither `cargo test` nor the web tests, and it is the repo's only workflow ([release.yml](../../.github/workflows/release.yml)). Consequence: a merge to `main` that breaks a test still ships a prerelease.
 - **`sessions` and `deleted_pages` are never pruned.** The hourly prune covers answers, browser sessions, pairing codes and runs only; a `deleted_pages` row goes only when its id is published again ([service/mod.rs](../../crates/agent-office/src/service/mod.rs), [pages.rs](../../crates/ao-core/src/pages.rs)). Consequence: both tables grow for as long as the database lives.
+- **The Liveness Check fails open on a missing session-records folder.** `session_liveness` in [liveness.rs](../../crates/agent-office/src/service/liveness.rs) reads a missing `<config dir>/sessions` folder as not live, so the 20 s quiet check on the transcript is the only guard before a reopen ([Liveness Check row](bindings/agent-host/claude-code.md#capabilities)). This breaks the rule that a check that can't tell counts as open ([rule 11](concepts.md#rules-that-hold-everywhere)), and it is a defect, not a scope choice. Consequence: a session that is still open but quiet for 20 s could be resumed, which forks its transcript ([decision 0001](../decisions/0001-wake-idle-session.md)).
 - **Third-party notices are incomplete.** [THIRD-PARTY-NOTICES.md](../../web/THIRD-PARTY-NOTICES.md) names only Lucide, though the web bundle also ships Vue, vue-router, DOMPurify, marked and ulid ([package.json](../../web/package.json)). Consequence: the licences of most bundled code aren't reproduced.
 - **Code comments cite "design Dn" without naming the change.** For example [answers.rs](../../crates/ao-core/src/answers.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs), [runner.rs](../../crates/agent-office/src/service/runner.rs), [sanitize.ts](../../web/src/report/sanitize.ts) and files in [web/src/blocks/](../../web/src/blocks/) and [web/src/list/](../../web/src/list/). Consequence: a reader can't tell which archived change's design a comment means.
 
 ## More Detail
 
-- [runtime.md](runtime.md), [storage.md](storage.md), [flows.md](flows.md), [security.md](security.md).
+- [concepts.md](concepts.md), the [binding pages](bindings/), then [runtime.md](runtime.md), [storage.md](storage.md), [flows.md](flows.md), [security.md](security.md).
 - Requirements by capability in [`openspec/specs/`](../../openspec/specs/): [page-store](../../openspec/specs/page-store/spec.md), [answers](../../openspec/specs/answers/spec.md), [agent-socket-api](../../openspec/specs/agent-socket-api/spec.md), [cli](../../openspec/specs/cli/spec.md), [live-updates](../../openspec/specs/live-updates/spec.md), [service-lifecycle](../../openspec/specs/service-lifecycle/spec.md), [browser-access](../../openspec/specs/browser-access/spec.md), [browser-api](../../openspec/specs/browser-api/spec.md), [browser-ui](../../openspec/specs/browser-ui/spec.md), [visual-identity](../../openspec/specs/visual-identity/spec.md), [claude-code-plugin](../../openspec/specs/claude-code-plugin/spec.md), [session-tracking](../../openspec/specs/session-tracking/spec.md), [session-wake](../../openspec/specs/session-wake/spec.md), [unattended-reopen](../../openspec/specs/unattended-reopen/spec.md), [notifications](../../openspec/specs/notifications/spec.md), [release-delivery](../../openspec/specs/release-delivery/spec.md).
 - The wake mechanism decision: [0001](../decisions/0001-wake-idle-session.md).
 - Using it: [guide.md](../guide.md). Installing and running it: [operations.md](../operations.md). Building and testing it: [development.md](../development.md).

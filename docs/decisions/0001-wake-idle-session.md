@@ -4,14 +4,7 @@ Status: Decided 12/3/2026 (owner's pick)
 Date: 12/3/2026
 Change: `openspec/changes/archive/2026-12-04-add-wake-spike/` (M0)
 
-## TL;DR
-
-- **Two options pass the bar in the Code tab:** (a) a Claude Code mod and (b) a background `wait` command. Each delivered 20 answers in a row to an idle, open Code-tab session in under 5 s. (b) was faster and steadier (1.3–1.7 s); (a) took 1.7–2.2 s, with one cold-start round at 6.1 s in its first set.
-- **(c) channels didn't wake the session in the Code tab.** The app runs the channel server, but the session ignored its pushes; waking needs a flag that only a terminal command line can pass. In the terminal (c) works.
-- **Hooks behave the same in the Code tab and the terminal.** All four fire, their injected text reaches the model, and `CLAUDE_CODE_SESSION_ID` is set for hooks and Bash.
-- **The session id changes on `/clear`**, in both places. It stays the same across `--resume` in both places, and across compaction in the terminal (not tested in the Code tab).
-- **Resuming a session the app has open forks it.** Both clients write to one transcript; the app doesn't see the resumed turn, and its next turn starts a second branch.
-- **Decision:** (b), the background `wait` command, chosen by the owner on 12/3/2026.
+The M0 spike tested three ways to wake an idle, open Claude Code session when an answer arrives, in the Code tab and the terminal; this record gives what it found and the owner's pick.
 
 ## Hooks and Session Ids (S0.2)
 
@@ -35,7 +28,7 @@ The 20-in-a-row bar applies to the Code tab; terminal rows ran 5 rounds each to 
 
 | Option | Place | Works | 20 in a Row Under 5 s | Latency | Notes |
 |---|---|---|---|---|---|
-| (a) Mod | Code tab | Yes | Yes (second set: 20/20) | 1.7–2.2 s; first set 19/20, round 1 at 6.1 s | Polls a doorbell file every 100 ms, then submits a one-line prompt. Loaded as a development mod with hot reload, with no restart. After `/clear` the mod no longer fired and answers stayed held. |
+| (a) Mod | Code tab | Yes | Yes (second set: 20/20) | 1.7–2.2 s; first set 19/20, round 1 at 6.1 s (cold start) | Polls a doorbell file every 100 ms, then submits a one-line prompt. Loaded as a development mod with hot reload, with no restart. After `/clear` the mod no longer fired and answers stayed held. |
 | (a) Mod | Terminal | Yes | Not run (5 rounds: 5/5) | 2.5–3.2 s | Loaded with `--plugin-dir`. Still fired after `/clear` (2/2), so the Code-tab failure after `/clear` likely comes from the development-mod folder being tied to the old session id, not from mods as such. |
 | (b) Background `wait` | Code tab | Yes | Yes (20/20) | 1.3–1.7 s | The agent runs `wait` in the background; when it exits, Claude Code wakes the agent. The wake reaches UserPromptSubmit 55–100 ms after the answer is held. When the session closed first, `wait` died with it and the answer stayed held. |
 | (b) Background `wait` | Terminal | Yes | Not run (5 rounds: 5/5) | 2.5–3.6 s | Woke every time; the close-first case was tested in the Code tab only. |

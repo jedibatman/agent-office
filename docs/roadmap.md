@@ -1,10 +1,6 @@
 # Agent Office Roadmap
 
-## TL;DR
-
-- M0–M4, the UX milestone and their follow-ups are done and archived. Open now: the M5 trial week and M6's self-update. The docs restructure is done.
-- Planned: named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages.
-- This page is the one place status lives. Each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/); specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
+M0–M4, the UX milestone, their follow-ups, the docs restructure and the concept-first architecture docs are done and archived. Open now: the M5 trial week and M6's self-update. Planned: named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
 
 ## In Progress and Planned
 
@@ -54,3 +50,4 @@ Every archived change, oldest first. Each folder holds its proposal, design, tas
 - **Notifier app id:** [`fix-notifier-app-id`](../openspec/changes/archive/2026-12-07-fix-notifier-app-id/): the helper's new id, `local.agent-office.notify`, brought its icon back.
 - **Notifier icon version:** [`fix-notifier-icon-version`](../openspec/changes/archive/2026-12-07-fix-notifier-icon-version/): a growing build number for the helper; superseded by the new app id.
 - **Docs restructure and architecture docs:** [`restructure-docs`](../openspec/changes/archive/2026-12-09-restructure-docs/): architecture docs, a slim README with guide, operations and development docs, `AGENTS.md`, this roadmap shape, the decisions index and a link check.
+- **Concept-first architecture docs:** [`add-conceptual-architecture`](../openspec/changes/archive/2026-12-10-add-conceptual-architecture/): a neutral concepts page, per-component contracts and Claude Code and macOS binding pages with honest boundary status, neutral openings on the as-built pages, and no TL;DR headings.

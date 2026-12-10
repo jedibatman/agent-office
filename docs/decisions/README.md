@@ -1,10 +1,6 @@
 # Decisions
 
-## TL;DR
-
-- Recorded decisions live in two places: decision records in this folder, and the numbered decisions (D1, D2 …) in each OpenSpec change's `design.md`.
-- This page indexes both: per change, one line on what it decided, then its numbers. Decisions are listed by title; numbers that only label an area or task group are grouped in one row.
-- Archived changes are frozen, so their decisions read as they were made; what the code does today is in [`docs/architecture/`](../architecture/). Decisions made only in code are under Design Choices in the [architecture overview](../architecture/README.md#design-choices-as-built).
+Recorded decisions live in two places, decision records in this folder and the numbered decisions (D1, D2 …) in each OpenSpec change's `design.md`; this page indexes both.
 
 ## Decision Records
 
@@ -14,7 +10,9 @@
 
 ## Decisions in Archived Changes
 
-Oldest change first. The numbers come from `grep -nE '^(### D[0-9]+|- \*\*D[0-9]+)' openspec/changes/archive/*/design.md`. Two archived changes have none: `add-wake-spike` has no numbered decisions (its outcome is record 0001), and `fix-notifier-icon-registration` has no `design.md`.
+Oldest change first. Each change has one line on what it decided, then its numbers. Decisions are listed by title; numbers that only label an area or task group share one row. Archived changes are frozen, so their decisions read as they were made; what the code does today is in [`docs/architecture/`](../architecture/), and decisions made only in code are under Design Choices in the [architecture overview](../architecture/README.md#design-choices-as-built).
+
+The numbers come from `grep -nE '^(### D[0-9]+|- \*\*D[0-9]+)' openspec/changes/archive/*/design.md`. Two archived changes have none: `add-wake-spike` has no numbered decisions (its outcome is record 0001), and `fix-notifier-icon-registration` has no `design.md`.
 
 
 ### [`add-core-service`](../../openspec/changes/archive/2026-12-03-add-core-service/design.md)
@@ -214,3 +212,19 @@ The docs split by reader, with architecture docs written from the code, `AGENTS.
 | D9 | Defaults stated on the decisions page |
 | D10 | In-flight changes keep their text; AGENTS.md maps the moves |
 | D11 | Doc tests that read the README follow the content |
+
+### [`add-conceptual-architecture`](../../openspec/changes/archive/2026-12-10-add-conceptual-architecture/design.md)
+
+The architecture told in neutral terms first: a concepts page, a contract per component, then how Claude Code and macOS meet each capability.
+
+| Number | Decision |
+|---|---|
+| D1 | Concepts page and a bindings folder, one subfolder per component |
+| D2 | "Agent host" is the term |
+| D3 | A neutral "must provide" checklist; no other products named |
+| D4 | Boundary status per capability, plus one design choice |
+| D5 | As-built pages keep their detail |
+| D6 | Neutral diagram first |
+| D7 | Specs unchanged; docs only |
+| D8 | Upkeep rule |
+| D9 | No TL;DR headings; summary paragraphs where chosen |

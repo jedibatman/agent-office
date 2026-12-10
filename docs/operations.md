@@ -1,8 +1,6 @@
 # Agent Office Operations
 
-## TL;DR
-
-Install from a GitHub release with `gh`, then run the release's `agent-office service install`. Register the Claude Code plugin once from `<home>/claude-plugin`; after that every `service install` keeps it current. To upgrade, back up the database, then run the new release's `service install`. There is no downgrade: a newer schema is refused by older builds, so fix forward. Files live in the home (`~/Library/Application Support/agent-office`) and the log in `~/Library/Logs/agent-office/service.log`. Troubleshooting and releasing are at the end.
+Install from a GitHub release with `gh`, run the release's `agent-office service install`, and register the Claude Code plugin once from `<home>/claude-plugin`; every later `service install` keeps it current. To upgrade, back up the database, then run the new release's `service install`; there is no downgrade, so fix forward. Files live in the home (`~/Library/Application Support/agent-office`) and the log in `~/Library/Logs/agent-office/service.log`. Troubleshooting and releasing are at the end.
 
 ## Install From a Release
 

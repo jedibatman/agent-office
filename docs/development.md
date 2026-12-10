@@ -1,8 +1,6 @@
 # Agent Office Development
 
-## TL;DR
-
-A Rust service and CLI in `crates/`, a Vue and TypeScript browser UI in `web/`, a Claude Code plugin in `plugin/` and a Swift notifier helper in `macos/notifier/`. Build the UI before the binary, because the release binary embeds `web/dist`. Run `cargo test` and the `pnpm --dir web` checks before a PR. Work is planned as OpenSpec changes. How the parts fit together is in the [architecture overview](architecture/README.md); the rules agents follow here are in [`AGENTS.md`](../AGENTS.md).
+How to build, test and change Agent Office from source; how the parts fit together is in the [architecture overview](architecture/README.md).
 
 ## Repo Layout
 

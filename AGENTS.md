@@ -1,12 +1,5 @@
 # Agent Office: Agent Instructions
 
-## TL;DR
-
-- Clean room: never open, search or quote It's code; build from the architecture docs, the specs, the references, public specifications and the owner's it-pages skill.
-- Plans are OpenSpec changes; status lives only in the roadmap; deliver with the `personal-dev-workflow` skill.
-- A change that alters what a doc describes updates that doc in the same PR.
-- No absolute local paths, no signed commits or tags.
-
 ## Clean-Room Rule (Hard)
 - Build only from the system as described in [`docs/architecture/`](docs/architecture/) and the requirements in [`openspec/specs/`](openspec/specs/), the plain-language references in [`docs/reference/`](docs/reference/), public specifications, and the owner's own it-pages skill.
 - Never open, search, or quote the source code of It (itcan.do), including any local checkout of it, its binary, or its repository on GitHub. If a question can only be answered from It's code, stop and ask the owner.
@@ -22,8 +15,13 @@
 
 ## Keeping Docs Current
 - A change that alters what a doc describes (behaviour, a command, a file location, a flow, a decision) updates that doc in the same PR.
+- Architecture docs are concepts first, bindings second:
+  - A change to a role, a contract between roles, or a rule that holds everywhere updates [`docs/architecture/concepts.md`](docs/architecture/concepts.md).
+  - A change to what an agent host or a platform must provide updates that component contract ([`bindings/agent-host/README.md`](docs/architecture/bindings/agent-host/README.md) or [`bindings/platform/README.md`](docs/architecture/bindings/platform/README.md)), and a new binding is added to its Bindings list.
+  - A change to how a binding meets a capability (today Claude Code or macOS) updates that binding page ([`claude-code.md`](docs/architecture/bindings/agent-host/claude-code.md) or [`macos.md`](docs/architecture/bindings/platform/macos.md)), including its boundary status.
+  - The context diagram appears in both [`concepts.md`](docs/architecture/concepts.md) and the [overview](docs/architecture/README.md); a change to one updates both.
 - Update the Known Gaps list in [`docs/architecture/README.md`](docs/architecture/README.md#known-gaps) when a gap is closed or found.
-- When a change is archived, move its roadmap row to Done (linking the archive folder) and update the roadmap TL;DR, add its D-numbered decisions to [`docs/decisions/README.md`](docs/decisions/README.md), and run `sh scripts/docs/check-links.sh`.
+- When a change is archived, move its roadmap row to Done (linking the archive folder) and update the roadmap summary, add its D-numbered decisions to [`docs/decisions/README.md`](docs/decisions/README.md), and run `sh scripts/docs/check-links.sh`.
 - Run `sh scripts/docs/check-links.sh` after moving or renaming a doc; it lists every broken relative link in the living docs.
 
 ## Migration Numbers
@@ -37,7 +35,7 @@ The schema version is the count of migrations, so two branches that each add one
 | [`docs/guide.md`](docs/guide.md) | Using it: pairing, the page list, page types, answering, notifications, unattended reopen |
 | [`docs/operations.md`](docs/operations.md) | Install, plugin install, upgrade, back up, service commands, files and logs, troubleshooting, releasing |
 | [`docs/development.md`](docs/development.md) | Repo layout, prerequisites, build, every test command, conventions |
-| [`docs/architecture/`](docs/architecture/) | The system as built: purpose and scope, components, runtime, storage, flows, security, design choices, Known Gaps |
+| [`docs/architecture/`](docs/architecture/) | The architecture, concepts first: [`concepts.md`](docs/architecture/concepts.md) (roles, contracts, rules in neutral terms), `bindings/` (each component's contract and how Claude Code and macOS meet it), then the as-built pages: components, runtime, storage, flows, security, design choices, Known Gaps |
 | [`docs/roadmap.md`](docs/roadmap.md) | Status of every change, planned work and the long-range direction |
 | [`docs/decisions/`](docs/decisions/) | Decision records and the index of each change's numbered decisions |
 | [`docs/reference/`](docs/reference/) | Plain-language descriptions of how It behaves (the only place It is described) |

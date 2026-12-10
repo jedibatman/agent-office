@@ -1,14 +1,12 @@
 # Runtime
 
-## TL;DR
-
-- One long-lived process, `agent-office service run`, kept alive by a per-user LaunchAgent labelled `local.agent-office`. A background `agent-office wait` also lives until its session has held answers. Everything else is short-lived: other CLI calls, hooks, the notifier helper, `osascript`, and the unattended `claude` runs the service starts (up to 15 minutes).
-- Its files live in one owner-only home, `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HOME` says otherwise. Logs go to `~/Library/Logs/agent-office/service.log`.
-- It listens on two doors: an owner-only Unix socket for agents and hooks, and `127.0.0.1:4790` for the browser. It refuses ports 4700–4741, which It uses.
-- Live updates are one in-memory event bus. The socket and the browser both read it as Server-Sent Events; each browser holds one stream, shared by its tabs.
-- The only always-running timers are the 5 s lease sweep and the hourly prune; the rest run only while there is work (a run, a burst of events, an open stream).
+This page covers how the Office Service runs on today's bindings: its Supervisor, Private Home, channels, startup order, Change Feed and timers. The roles and rules are in [concepts](concepts.md), and what a platform must provide is in its [component contract](bindings/platform/README.md).
 
 ## Processes
+
+The Office Service is one long-running process per owner and home, kept alive by the Supervisor. Everything else is short-lived: the Agent Client runs once per command, the Host Integration runs it at each Lifecycle Signal, and the service starts helpers for an Owner Notification, a Consent Prompt and each Headless Resume ([roles](concepts.md#roles)).
+
+### Today's Binding
 
 | Process | Started By | Lives | Source |
 |---|---|---|---|
@@ -24,6 +22,10 @@
 
 ## The LaunchAgent
 
+The Supervisor starts the service when the owner logs in, starts it again after any exit (no more often than every few seconds), and gives it its environment and a place for its log ([platform contract](bindings/platform/README.md#what-it-must-provide)). Whether the service is alive is read from its Single-Instance Lock, not from a reply, so a slow service still reads as running.
+
+### Today's Binding
+
 `service install` writes `~/Library/LaunchAgents/local.agent-office.plist` (`render_plist` in [launchd.rs](../../crates/agent-office/src/launchd.rs)). It runs `<home>/bin/agent-office service run` with `RunAtLoad` and `KeepAlive`, a 10 s `ThrottleInterval`, `AGENT_OFFICE_HOME` set to the home, and stdout and stderr both going to `~/Library/Logs/agent-office/service.log`. The service logs at info level to stderr only (`init_logs` in [cli/service.rs](../../crates/agent-office/src/cli/service.rs)).
 
 Think of launchd as a babysitter: if the service exits for any reason, it is started again, at most once every 10 s.
@@ -32,9 +34,13 @@ Think of launchd as a babysitter: if the service exits for any reason, it is sta
 
 ## Files
 
+The Office Service keeps everything in its Private Home: a folder only the owner can read, where every file it creates is owner-only and private files are replaced in one step, so a reader never sees half a file. It also reads, but never writes, the Agent Host's own session records for the Liveness Check ([agent-host contract](bindings/agent-host/README.md#what-it-must-provide)).
+
+### Today's Binding
+
 [operations.md](../operations.md#files-and-logs) owns the user-facing list of these files; this one adds the code that owns each and how it is written.
 
-The home folder is mode 0700, and the service sets its umask to 0077, so everything it creates is owner-only ([paths.rs](../../crates/agent-office/src/paths.rs), `run` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs)).
+The home is `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HOME` names another. It is mode 0700, and the service sets its umask to 0077, so everything it creates is owner-only ([paths.rs](../../crates/agent-office/src/paths.rs), `run` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs)).
 
 **In the home:**
 
@@ -57,6 +63,10 @@ Private files are written to a temp file and renamed into place, so a reader nev
 **Read but not owned:** Claude Code's `<config dir>/sessions/*.json` and `<config dir>/projects/*/<session>.jsonl`, which the runner reads to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/service/liveness.rs)).
 
 ## Listeners
+
+The service listens on two channels and nothing else ([contracts](concepts.md#contracts)). The Agent Channel is owner-only and serves the Agent Client: every request must come from the service's own user and carry the current secret. The Owner Channel is a local-only HTTP listener that serves the Owner UI, behind the guards in [security.md](security.md).
+
+### Today's Binding
 
 **Unix socket** (`<home>/agent-office.sock`). Agents, hooks and the CLI use it. Every request must come from the same user (checked with `getpeereid`) and carry the current `X-Agent-Office-Token` ([auth.rs](../../crates/agent-office/src/service/auth.rs)). Routes are in `socket_router` in [agent_api.rs](../../crates/agent-office/src/service/agent_api.rs); the contract is in the [agent-socket-api spec](../../openspec/specs/agent-socket-api/spec.md).
 
@@ -93,6 +103,8 @@ On SIGTERM or SIGINT the service stops serving, sends SIGTERM to every running r
 **Agents.** `agent-office wait` opens `/events?session=<id>`, which counts it as a connected wait for that session in memory ([waiters.rs](../../crates/agent-office/src/service/waiters.rs)). It re-reads the held count only when one of its session's answers becomes held, or on `resync`. If the stream drops it reconnects for up to 30 s, reading the token afresh ([cli/wait.rs](../../crates/agent-office/src/cli/wait.rs)). The reopen runner and the notifier listen to the bus in-process.
 
 ## Timers and Sweeps
+
+Only the lease sweep and the prune always run; the others run only while there is work (a run, a burst of events, an open stream).
 
 | What | When | What It Does | Source |
 |---|---|---|---|
