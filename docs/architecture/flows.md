@@ -1,6 +1,6 @@
 # Flows
 
-This page covers the [flows](concepts.md#flows) in today's build: publish, the owner's answer, and the three ways an answer reaches the Agent Session (In-Turn Delivery, Wake, and an unattended reopen by the Reopen Policy through Headless Resume); then the answer lifecycle in the Answer Ledger, live state, delete, install with the Integration Installer, and Release Packaging. The roles, contracts and rules are in [concepts](concepts.md), and what each component must provide is in the [agent-host](bindings/agent-host/README.md) and [platform](bindings/platform/README.md) component contracts. The rest of the page is as built, on today's bindings.
+This page covers the [flows](concepts.md#flows) in today's build: publish, the owner's answer, and the three ways an answer reaches the Agent Session (In-Turn Delivery, Wake, and an unattended reopen by the Reopen Policy through Headless Resume); then replies and threads, the answer lifecycle in the Answer Ledger, live state, delete, install with the Integration Installer, and Release Packaging. The roles, contracts and rules are in [concepts](concepts.md), and what each component must provide is in the [agent-host](bindings/agent-host/README.md) and [platform](bindings/platform/README.md) component contracts. The rest of the page is as built, on today's bindings.
 
 ## Publish, Answer, Delivery
 
@@ -47,7 +47,7 @@ Step by step:
 5. **Wake.** When the session is open but idle, a running wait hears that one of its session's answers became held and exits, and the Agent Host wakes the Agent. A wait never claims, so it can't race In-Turn Delivery. Today's binding is below.
 6. **Take.** Every delivery, by `take` or by In-Turn Delivery, is claim, write, ack: a crash between the write and the ack delivers the answer again once its lease ends, so it is never lost. `agent-office take` claims up to its limit, prints one JSON line per answer, flushes, then acks. If the write fails the claims are released; while a write is blocked they are renewed every 10 s (`claim_write_ack` in [take.rs](../../crates/agent-office/src/cli/take.rs)).
 7. **In-turn delivery.** While a turn runs, the Host Integration delivers held answers at each Lifecycle Signal by the same claim, write, ack, and only to the session's main Agent. Today's binding is below.
-8. **Reply.** The agent sets `status` when it starts and `result` plus `closed: true` when done, with `agent-office state` (see Live State Patch). A closed page leaves Waiting on You.
+8. **Reply.** The agent sets `status` when it starts and `result` plus `closed: true` when done, with `agent-office state` (see Live State Patch). A closed page leaves Waiting on You. To answer a person's message or report comment in place, it replies in that message's thread (see [Replies](#replies)).
 
 ### Today's Binding
 
@@ -60,6 +60,15 @@ Step by step:
 - **Stop** delivers held answers by blocking the stop with them as the reason, adding a line to restart the wait. With nothing held, if the session owns pages and has no wait connected, it blocks once to tell the agent to start one (rechecking after 500 ms). If the turn already continued once for a Stop hook, it lets it end.
 - A subagent's hooks send their signal and deliver nothing; answers go to the main agent.
 - Every hook exits 0, even on error, and gives up before writing after 6 s, under the plugin's 10 s timeout.
+
+## Replies
+
+An agent answers a person's message, or a person's comment on a report, in place with a reply, and the owner can reply back. A reply is not an answer: it is never held, claimed or delivered, and it doesn't count toward Waiting on You or a reopen. Requirements: the [change's specs](../../openspec/changes/add-message-replies/specs/) until it is archived.
+
+- **Reply.** `agent-office reply <page> --to <answer-id> --text <file|-> [--client-id X] [--session S]` reads the text as UTF-8, drops the line breaks at its end, and posts `{session, to, client_id, text}` to `POST /pages/{id}/replies` ([cli/reply.rs](../../crates/agent-office/src/cli/reply.rs)). `Store::reply` checks, in order: the client id (a resend with the same session, target and text returns the same reply; other content is `client_id_reused`), the page and that the session owns it, the text (1 to 4,000 characters, not only white space), and the target: a person's message on the page, or a person's comment on a report ([replies.rs](../../crates/ao-core/src/replies.rs)). A reply to a reply-back joins the reply-back's thread. It stores the reply and queues `reply_added`; the CLI prints `{"id", "thread"}`. The log carries the route, page id and reply id, never the text.
+- **Reply back.** The owner's reply-back is a `message` whose `data` names the thread (`{text, thread}`), sent and delivered like any message (step 4 above checks the thread). The agent sees `thread` in its take or hook line, and replies to the reply-back's own `id` to stay in the thread.
+- **Read a thread.** `agent-office thread <page> <answer-id> [--session S]` calls `GET /pages/{id}/threads/{answer}?session=` and prints one JSON line per entry, in thread order: `{"id", "kind", "by_person", "made_ms", "text"}`, plus `to` on a reply and `anchor` on a comment ([cli/thread.rs](../../crates/agent-office/src/cli/thread.rs)). The answer may be the thread's first entry or a reply-back in it. `Store::read_thread` only reads: no status, no client id, no claim and no event. The log carries the route, page id and entry count.
+- **Who listens.** `reply_added` carries ids only. Nothing in the service acts on it: `wait`, the notifier and the reopen runner ignore it.
 
 ## Answer Lifecycle
 

@@ -15,7 +15,7 @@ Read the pages in table order. The concepts page names the roles, the contracts 
 | [bindings/platform/macos.md](bindings/platform/macos.md) | How macOS meets the platform contract, with each boundary's status in code |
 | [runtime.md](runtime.md) | Processes, the LaunchAgent, files, listeners, startup, live updates, timers |
 | [storage.md](storage.md) | SQLite settings, the store thread, tables, migrations, schema version, retention |
-| [flows.md](flows.md) | Publish to delivery, the answer lifecycle, unattended reopen, state, delete, install, release |
+| [flows.md](flows.md) | Publish to delivery, replies and threads, the answer lifecycle, unattended reopen, state, delete, install, release |
 | [security.md](security.md) | Threat model, socket and browser auth, CSP, report sanitising, logs |
 
 ## Roles in Context
@@ -135,7 +135,7 @@ The Rust code is two crates. `ao-core` is the data model and the store; `agent-o
 
 | Module | What It Does |
 |---|---|
-| [main.rs](../../crates/agent-office/src/main.rs), [cli/](../../crates/agent-office/src/cli/) | The `agent-office` command: `publish`, `state`, `delete`, `answer`, `answers`, `take`, `wait`, `open`, `hook`, and `service run, install, uninstall, status, check` |
+| [main.rs](../../crates/agent-office/src/main.rs), [cli/](../../crates/agent-office/src/cli/) | The `agent-office` command: `publish`, `state`, `delete`, `answer`, `reply`, `thread`, `answers`, `take`, `wait`, `open`, `hook`, and `service run, install, uninstall, status, check` |
 | [service/mod.rs](../../crates/agent-office/src/service/mod.rs) | `run`: startup order, listeners, timers, shutdown |
 | [service/store_thread.rs](../../crates/agent-office/src/service/store_thread.rs) | The thread that owns the `Store`; everything else sends it jobs |
 | [service/agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), [auth.rs](../../crates/agent-office/src/service/auth.rs) | Socket routes and their peer and token check; the TCP router |

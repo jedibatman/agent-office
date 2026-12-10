@@ -371,6 +371,8 @@ fn help_text_is_unchanged() {
                 "  state    Apply a JSON merge patch to a page's live state",
                 "  delete   Delete one of the session's pages; refused while it has answers not yet taken",
                 "  answer   Submit an answer, message or comment to a page (never person-made)",
+                "  reply    Reply to a person's message or report comment, in its thread",
+                "  thread   Print a thread: its first message or comment, then the replies and reply-backs",
                 "  take     Take the session's held answers: print them, then mark them taken",
                 "  wait     Wait until the session has held answers, without taking them",
                 "  answers  Show how many answers the session has held, and on which pages",
@@ -1773,4 +1775,328 @@ fn plugin_skill_examples_publish() {
             );
         }
     }
+}
+
+// ---- reply and thread ----
+
+/// Publishes a checks page `p1` and posts a person-made message to it;
+/// returns the browser cookie and the message's id.
+fn page_with_message(svc: &Service) -> (String, String) {
+    svc.publish("p1", SESSION);
+    let cookie = svc.pair_browser();
+    let message = svc.person_message(&cookie, "p1", 1, "m1");
+    (cookie, message)
+}
+
+/// Publishes an options page `opts` and submits an answer to it; returns
+/// the Submit's id.
+fn submit_on_options(svc: &Service) -> String {
+    let reply = svc.publish_page("opts", "options", options_data(), SESSION);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let reply = svc.post(
+        "/answers",
+        &json!({"page": "opts", "version": 1, "kind": "answer", "client_id": "s1",
+                "data": {"answers": {"q1": "a"}}}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    reply.body["id"].as_str().unwrap().to_owned()
+}
+
+/// Runs `agent-office reply` with `text` on stdin; returns its one line.
+fn reply_line(svc: &Service, page: &str, to: &str, text: &str) -> Value {
+    one_line(
+        &cli(svc)
+            .args(["reply", page, "--to", to, "--text", "-"])
+            .write_stdin(text.to_owned())
+            .assert()
+            .success()
+            .get_output()
+            .stdout,
+    )
+}
+
+fn reply_texts(svc: &Service) -> Vec<String> {
+    let db = common::db(&svc.home);
+    let mut stmt = db.prepare("SELECT text FROM replies ORDER BY seq").unwrap();
+    stmt.query_map([], |r| r.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// The refusal a command printed on stderr, after checking it exited 3
+/// with nothing on stdout.
+fn refusal(output: &std::process::Output) -> Value {
+    assert_eq!(output.status.code(), Some(3), "{output:?}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    serde_json::from_slice(&output.stderr).unwrap()
+}
+
+#[test]
+fn reply_prints_id_and_thread() {
+    let svc = Service::start();
+    let (_, message) = page_with_message(&svc);
+    let run = |svc: &Service| {
+        one_line(
+            &cli(svc)
+                .args(["reply", "p1", "--to", &message, "--client-id", "c1"])
+                .args(["--text", "-"])
+                .write_stdin("line one\nline two \r\n\n")
+                .assert()
+                .success()
+                .get_output()
+                .stdout,
+        )
+    };
+    let first = run(&svc);
+    let id = first["id"].as_str().unwrap().to_owned();
+    assert!(ulid::Ulid::from_string(&id).is_ok(), "{id}");
+    assert_eq!(first, json!({"id": id, "thread": message}));
+    // The same client id repeats the reply.
+    assert_eq!(run(&svc), first);
+    assert_eq!(reply_texts(&svc), ["line one\nline two "]);
+
+    // From a file, with the default client id (a new ULID): leading line
+    // breaks stay, only the final ones go.
+    let file = svc.tmp().join("reply.md");
+    std::fs::write(&file, "\n\nkept  \n\r\n").unwrap();
+    let out = cli(&svc)
+        .args(["reply", "p1", "--to", &message, "--text"])
+        .arg(&file)
+        .assert()
+        .success()
+        .get_output()
+        .stdout
+        .clone();
+    let second = one_line(&out);
+    assert_ne!(second["id"], first["id"]);
+    assert_eq!(second["thread"], message.as_str());
+    assert_eq!(reply_texts(&svc), ["line one\nline two ", "\n\nkept  "]);
+    let client_id: String = common::db(&svc.home)
+        .query_row(
+            "SELECT client_id FROM replies WHERE id = ?1",
+            [second["id"].as_str().unwrap()],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(ulid::Ulid::from_string(&client_id).is_ok(), "{client_id}");
+}
+
+#[test]
+fn reply_usage_errors_exit_2() {
+    let mut svc = Service::start();
+    // With the service stopped, any request would exit 4; each of these
+    // exits 2 before one is made.
+    svc.stop();
+    let to = ulid::Ulid::generate().to_string();
+    let missing = svc.tmp().join("missing.md");
+    let missing = missing.to_string_lossy().into_owned();
+    let latin1 = svc.tmp().join("latin1.md");
+    std::fs::write(&latin1, b"caf\xe9").unwrap();
+    let latin1 = latin1.to_string_lossy().into_owned();
+    let cases: [(&[&str], &str); 5] = [
+        (&["reply", "Bad Id", "--to", &to, "--text", "-"], "page id"),
+        (&["reply", "p1", "--text", "-"], "--to"),
+        (&["reply", "p1", "--to", &to], "--text"),
+        (&["reply", "p1", "--to", &to, "--text", &missing], "--text"),
+        (&["reply", "p1", "--to", &to, "--text", &latin1], "UTF-8"),
+    ];
+    for (args, says) in cases {
+        let output = cli(&svc)
+            .args(args)
+            .write_stdin("hi")
+            .assert()
+            .code(2)
+            .get_output()
+            .clone();
+        assert!(output.stdout.is_empty(), "{args:?}");
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(err.contains(says), "{args:?}: {err}");
+    }
+    let output = cli(&svc)
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .args(["reply", "p1", "--to", &to, "--text", "-"])
+        .write_stdin("hi")
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("no session id"));
+    // For contrast, a good command gets as far as the socket.
+    cli(&svc)
+        .args(["reply", "p1", "--to", &to, "--text", "-"])
+        .write_stdin("hi")
+        .assert()
+        .code(4);
+}
+
+#[test]
+fn reply_refusals_exit_3() {
+    let svc = Service::start();
+    let (cookie, message) = page_with_message(&svc);
+    let submit = submit_on_options(&svc);
+    svc.publish("theirs", "session-b");
+    let other = svc.person_message(&cookie, "theirs", 1, "m1");
+
+    let run = |page: &str, to: &str, text: &str, session: &str| {
+        cli(&svc)
+            .args([
+                "reply",
+                page,
+                "--to",
+                to,
+                "--text",
+                "-",
+                "--session",
+                session,
+            ])
+            .write_stdin(text.to_owned())
+            .output()
+            .unwrap()
+    };
+    let err = refusal(&run("opts", &submit, "hi", SESSION));
+    assert_eq!(
+        (err["code"].as_str(), err["detail"].as_str()),
+        (Some("invalid_data"), Some("invalid_data: to"))
+    );
+    let err = refusal(&run("p1", &message, " \n \n", SESSION));
+    assert_eq!(
+        (err["code"].as_str(), err["detail"].as_str()),
+        (Some("invalid_data"), Some("invalid_data: text"))
+    );
+    let err = refusal(&run("theirs", &other, "hi", SESSION));
+    assert_eq!(err["code"], "not_owner");
+    assert!(reply_texts(&svc).is_empty());
+}
+
+/// Runs `agent-office thread` and returns its lines.
+fn thread_lines(svc: &Service, page: &str, answer: &str) -> Vec<Value> {
+    lines(
+        &cli(svc)
+            .args(["thread", page, answer])
+            .assert()
+            .success()
+            .get_output()
+            .stdout,
+    )
+}
+
+#[test]
+fn thread_prints_entries_in_order() {
+    let svc = Service::start();
+    let (cookie, message) = page_with_message(&svc);
+    let first = reply_line(&svc, "p1", &message, "first reply");
+    // Entries are ordered by time; keep each a millisecond apart.
+    thread::sleep(Duration::from_millis(5));
+    let back = svc.browser(
+        "POST",
+        "/api/pages/p1/answers",
+        Some(&cookie),
+        &json!({"version": 1, "kind": "message", "client_id": "rb",
+                "data": {"text": "reply back", "thread": message}}),
+    );
+    assert_eq!(back.status, 200, "{}", back.text());
+    let back = back.json()["id"].as_str().unwrap().to_owned();
+    thread::sleep(Duration::from_millis(5));
+    let second = reply_line(&svc, "p1", &back, "second reply");
+    assert_eq!(second["thread"], message.as_str());
+
+    let entries = thread_lines(&svc, "p1", &back);
+    let ids: Vec<&str> = entries.iter().map(|e| e["id"].as_str().unwrap()).collect();
+    assert_eq!(
+        ids,
+        [
+            message.as_str(),
+            first["id"].as_str().unwrap(),
+            back.as_str(),
+            second["id"].as_str().unwrap(),
+        ]
+    );
+    let with_made = |entry: &Value, mut want: Value| {
+        want["made_ms"] = entry["made_ms"].clone();
+        assert!(entry["made_ms"].is_i64(), "{entry}");
+        assert_eq!(*entry, want);
+    };
+    with_made(
+        &entries[0],
+        json!({"id": message, "kind": "message", "by_person": true, "text": "from the owner"}),
+    );
+    with_made(
+        &entries[1],
+        json!({"id": first["id"], "kind": "reply", "by_person": false,
+               "text": "first reply", "to": message}),
+    );
+    with_made(
+        &entries[2],
+        json!({"id": back, "kind": "message", "by_person": true, "text": "reply back"}),
+    );
+    with_made(
+        &entries[3],
+        json!({"id": second["id"], "kind": "reply", "by_person": false,
+               "text": "second reply", "to": back}),
+    );
+    // Reading changes nothing: the reply-back is still Held.
+    assert_eq!(status_of(&svc, &back), "held");
+}
+
+#[test]
+fn thread_of_unreplied_message_prints_it_alone() {
+    let svc = Service::start();
+    let (_, message) = page_with_message(&svc);
+    let entries = thread_lines(&svc, "p1", &message);
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    let made_ms = entries[0]["made_ms"].as_i64().unwrap();
+    assert_eq!(
+        entries[0],
+        json!({"id": message, "kind": "message", "by_person": true, "made_ms": made_ms,
+               "text": "from the owner"})
+    );
+    assert_eq!(status_of(&svc, &message), "held");
+}
+
+#[test]
+fn thread_usage_errors_exit_2() {
+    let mut svc = Service::start();
+    svc.stop();
+    let answer = ulid::Ulid::generate().to_string();
+    let cases: [(&[&str], &str); 2] = [
+        (&["thread", "Bad Id", &answer], "page id"),
+        (&["thread", "p1"], "ANSWER"),
+    ];
+    for (args, says) in cases {
+        let output = cli(&svc).args(args).assert().code(2).get_output().clone();
+        assert!(output.stdout.is_empty(), "{args:?}");
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(err.contains(says), "{args:?}: {err}");
+    }
+    let output = cli(&svc)
+        .env_remove("CLAUDE_CODE_SESSION_ID")
+        .args(["thread", "p1", &answer])
+        .assert()
+        .code(2)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("no session id"));
+    // For contrast, a good command gets as far as the socket.
+    cli(&svc).args(["thread", "p1", &answer]).assert().code(4);
+}
+
+#[test]
+fn thread_refusals_exit_3() {
+    let svc = Service::start();
+    let (_, message) = page_with_message(&svc);
+    let submit = submit_on_options(&svc);
+    let run = |args: &[&str]| cli(&svc).args(args).output().unwrap();
+
+    let err = refusal(&run(&["thread", "opts", &submit]));
+    assert_eq!(
+        (err["code"].as_str(), err["detail"].as_str()),
+        (Some("invalid_data"), Some("invalid_data: answer"))
+    );
+    let err = refusal(&run(&["thread", "p1", &message, "--session", "session-b"]));
+    assert_eq!(err["code"], "not_owner");
+    let err = refusal(&run(&["thread", "nope", &message]));
+    assert_eq!(err["code"], "not_found");
 }
