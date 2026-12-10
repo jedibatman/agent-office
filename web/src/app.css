@@ -2221,8 +2221,9 @@ button.reply-chip-clear:hover:not(:disabled) {
   pointer-events: none;
 }
 
-/* While the pill shows, the page keeps room below its last control, so the pill never covers Send. */
-body:has(.reply-pill) .main {
+/* A page view always keeps room below its last control, so the pill never covers Send
+   and nothing shifts when the pill comes or goes. */
+body:has(.reply-pill-region) .main {
   padding-bottom: calc(var(--ao-spacing-2xl) + 3.5rem);
 }
 
