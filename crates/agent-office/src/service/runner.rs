@@ -37,10 +37,11 @@ use tokio::process::Command;
 use tokio::sync::{Mutex, broadcast};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use super::liveness::{Liveness, session_liveness, transcript_age_ms};
 use super::process::{can_signal, process_command_line, process_start_local_s};
 use super::store_thread::{StoreHandle, now_ms};
 use crate::cli::hook::delivery_text;
+use crate::host::Liveness;
+use crate::host::claude_code::liveness::{session_liveness, transcript_age_ms};
 use crate::paths;
 
 /// Most answers one run takes.
@@ -189,7 +190,7 @@ pub enum HoldBack {
     /// It has a live process.
     Live,
     /// Only a session file of an unknown shape says it is live (see
-    /// [`Liveness::LiveUnknownFile`]).
+    /// [`Liveness::OpenUnknownRecord`]).
     LiveUnknownFile,
     /// It has no transcript.
     NoTranscript,
@@ -1113,9 +1114,9 @@ fn outside_guards(
     }
     .ok_or(HoldBack::NoClaude)?;
     match session_liveness(&candidate.config_dir, &candidate.session) {
-        Liveness::NotLive => {}
-        Liveness::Live => return Err(HoldBack::Live),
-        Liveness::LiveUnknownFile => return Err(HoldBack::LiveUnknownFile),
+        Liveness::Closed => {}
+        Liveness::Open => return Err(HoldBack::Live),
+        Liveness::OpenUnknownRecord => return Err(HoldBack::LiveUnknownFile),
     }
     let age = transcript_age_ms(&candidate.config_dir, &candidate.session, SystemTime::now())
         .ok_or(HoldBack::NoTranscript)?;

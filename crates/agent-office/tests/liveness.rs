@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, SystemTime};
 
-use agent_office::service::liveness::{
-    Liveness, session_is_live, session_liveness, transcript_age_ms,
+use agent_office::host::Liveness;
+use agent_office::host::claude_code::liveness::{
+    session_is_live, session_liveness, transcript_age_ms,
 };
 use ao_core::model::SessionId;
 use serde_json::json;
@@ -308,18 +309,18 @@ fn liveness_says_when_an_unknown_file_holds_the_session() {
     let config = tempfile::tempdir().unwrap();
     assert_eq!(
         session_liveness(config.path(), &session()),
-        Liveness::NotLive
+        Liveness::Closed
     );
     // A file of an unknown shape named by the session.
     write_session_file(config.path(), ID, json!({ "process": 1 }));
     assert_eq!(
         session_liveness(config.path(), &session()),
-        Liveness::LiveUnknownFile
+        Liveness::OpenUnknownRecord
     );
     // A file that names the session and its live process outranks it,
     // whichever is read first.
     own_session_file(config.path(), std::process::id(), &own_start_time());
-    assert_eq!(session_liveness(config.path(), &session()), Liveness::Live);
+    assert_eq!(session_liveness(config.path(), &session()), Liveness::Open);
     fs::remove_file(config.path().join("sessions").join(format!("{ID}.json"))).unwrap();
-    assert_eq!(session_liveness(config.path(), &session()), Liveness::Live);
+    assert_eq!(session_liveness(config.path(), &session()), Liveness::Open);
 }

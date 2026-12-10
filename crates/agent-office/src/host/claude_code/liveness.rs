@@ -22,7 +22,8 @@ use std::time::{Duration, SystemTime};
 use ao_core::model::SessionId;
 use serde_json::Value;
 
-use super::process::{parse_start_time, pid_exists_or_eperm, process_start_time};
+use crate::host::Liveness;
+use crate::service::process::{parse_start_time, pid_exists_or_eperm, process_start_time};
 
 /// The largest session file read; a larger one counts as live.
 const MAX_SESSION_FILE: u64 = 64 * 1024;
@@ -52,44 +53,35 @@ const REREAD_AFTER: Duration = Duration::from_millis(50);
 ///
 /// Blocking: it reads files, may sleep 50 ms and runs `ps`.
 pub fn session_is_live(config_dir: &Path, session: &SessionId) -> bool {
-    session_liveness(config_dir, session) != Liveness::NotLive
+    session_liveness(config_dir, session) != Liveness::Closed
 }
 
-/// The verdict of [`session_is_live`], and why.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Liveness {
-    NotLive,
-    /// A file names the session and its process can't be shown gone, or
-    /// the folder or a file couldn't be read.
-    Live,
-    /// Only a file of an unknown shape holds it: one named by the session
-    /// or by a live pid. It holds until the file is removed or the pid
-    /// ends.
-    LiveUnknownFile,
-}
-
-/// [`session_is_live`] with its reason. A file of an unknown shape doesn't
+/// [`session_is_live`] with its reason: [`Liveness::Open`] when a file
+/// names the session and its process can't be shown gone, or the folder or
+/// a file couldn't be read; [`Liveness::OpenUnknownRecord`] when only a
+/// file of an unknown shape holds it (one named by the session or by a
+/// live pid), until the file is removed or the pid ends. A file of an unknown shape doesn't
 /// end the search: any other file that settles it as live wins, so the
 /// reason doesn't depend on the order the folder lists its files.
 pub fn session_liveness(config_dir: &Path, session: &SessionId) -> Liveness {
     let entries = match fs::read_dir(config_dir.join("sessions")) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Liveness::NotLive,
-        Err(_) => return Liveness::Live,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Liveness::Closed,
+        Err(_) => return Liveness::Open,
     };
-    let mut verdict = Liveness::NotLive;
+    let mut verdict = Liveness::Closed;
     for entry in entries {
         let Ok(entry) = entry else {
-            return Liveness::Live;
+            return Liveness::Open;
         };
         let path = entry.path();
         if path.extension().is_none_or(|ext| ext != "json") {
             continue;
         }
         match file_says_live(&path, session) {
-            Liveness::Live => return Liveness::Live,
-            Liveness::LiveUnknownFile => verdict = Liveness::LiveUnknownFile,
-            Liveness::NotLive => {}
+            Liveness::Open => return Liveness::Open,
+            Liveness::OpenUnknownRecord => verdict = Liveness::OpenUnknownRecord,
+            Liveness::Closed => {}
         }
     }
     verdict
@@ -100,34 +92,34 @@ pub fn session_liveness(config_dir: &Path, session: &SessionId) -> Liveness {
 fn file_says_live(path: &Path, session: &SessionId) -> Liveness {
     let file = match read_session_file(path) {
         SessionFile::Object(file) => file,
-        SessionFile::NotAFile => return Liveness::NotLive,
-        SessionFile::Unreadable => return Liveness::Live,
+        SessionFile::NotAFile => return Liveness::Closed,
+        SessionFile::Unreadable => return Liveness::Open,
         SessionFile::NotJson => {
             std::thread::sleep(REREAD_AFTER);
             match read_session_file(path) {
                 SessionFile::Object(file) => file,
-                SessionFile::NotAFile => return Liveness::NotLive,
-                SessionFile::Unreadable => return Liveness::Live,
+                SessionFile::NotAFile => return Liveness::Closed,
+                SessionFile::Unreadable => return Liveness::Open,
                 SessionFile::NotJson => return unknown_shape(path, session),
             }
         }
     };
     match file.get("sessionId").and_then(Value::as_str) {
         Some(id) if id == session.as_str() => {}
-        Some(_) => return Liveness::NotLive,
+        Some(_) => return Liveness::Closed,
         // The key may have been renamed: judge the file by its name.
         None => return unknown_shape(path, session),
     }
     // The file names this session; from here on, anything unclear is live.
     let pid = match file.get("pid").and_then(Value::as_i64) {
         Some(pid) if pid > 0 && pid <= i64::from(libc::pid_t::MAX) => pid as libc::pid_t,
-        _ => return Liveness::Live,
+        _ => return Liveness::Open,
     };
     if !pid_exists_or_eperm(pid) {
-        return Liveness::NotLive;
+        return Liveness::Closed;
     }
     let Some(recorded) = file.get("procStart").and_then(Value::as_str) else {
-        return Liveness::Live;
+        return Liveness::Open;
     };
     let (Some(recorded), Some(actual)) = (
         parse_start_time(recorded),
@@ -135,12 +127,12 @@ fn file_says_live(path: &Path, session: &SessionId) -> Liveness {
             .as_deref()
             .and_then(parse_start_time),
     ) else {
-        return Liveness::Live;
+        return Liveness::Open;
     };
     if same_process_start(recorded, actual) {
-        Liveness::Live
+        Liveness::Open
     } else {
-        Liveness::NotLive
+        Liveness::Closed
     }
 }
 
@@ -196,16 +188,16 @@ fn read_session_file(path: &Path) -> SessionFile {
 /// naming may have changed).
 fn unknown_shape(path: &Path, session: &SessionId) -> Liveness {
     let Some(stem) = path.file_stem().and_then(|stem| stem.to_str()) else {
-        return Liveness::NotLive;
+        return Liveness::Closed;
     };
     let live = stem == session.as_str()
         || stem
             .parse::<libc::pid_t>()
             .is_ok_and(|pid| pid > 0 && pid_exists_or_eperm(pid));
     if live {
-        Liveness::LiveUnknownFile
+        Liveness::OpenUnknownRecord
     } else {
-        Liveness::NotLive
+        Liveness::Closed
     }
 }
 

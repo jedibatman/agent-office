@@ -60,7 +60,7 @@ Private files are written to a temp file and renamed into place, so a reader nev
 
 **Outside the home:** the plist in `~/Library/LaunchAgents/`, the log in `~/Library/Logs/agent-office/`, and a symlink `~/.local/bin/agent-office` pointing at `<home>/bin/agent-office`. Install leaves anything else already at that symlink's path alone, with a warning (`install` in [launchd.rs](../../crates/agent-office/src/launchd.rs)). `service uninstall` removes the plist, the symlink (only if it is ours), the installed binary and the notifier helper; it keeps the database and `claude-plugin/` (`uninstall` in [launchd.rs](../../crates/agent-office/src/launchd.rs)).
 
-**Read but not owned:** Claude Code's `<config dir>/sessions/*.json` and `<config dir>/projects/*/<session>.jsonl`, which the runner reads to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/service/liveness.rs)).
+**Read but not owned:** Claude Code's `<config dir>/sessions/*.json` and `<config dir>/projects/*/<session>.jsonl`, which the runner reads to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs)).
 
 ## Listeners
 

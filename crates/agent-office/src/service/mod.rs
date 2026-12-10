@@ -7,7 +7,6 @@ pub mod auth;
 pub mod browser_api;
 pub mod browser_auth;
 pub mod dialog;
-pub mod liveness;
 pub mod lock;
 pub mod notify;
 pub mod process;

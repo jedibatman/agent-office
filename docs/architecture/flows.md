@@ -127,7 +127,7 @@ sequenceDiagram
 
 **Candidates** (`run_candidates` in [runs.rs](../../crates/ao-core/src/runs.rs)): the setting is on, the session has reported at least one hook, it has no open run, and it holds an eligible answer.
 
-**Guards, in order** ([runner.rs](../../crates/agent-office/src/service/runner.rs), [liveness.rs](../../crates/agent-office/src/service/liveness.rs)):
+**Guards, in order** ([runner.rs](../../crates/agent-office/src/service/runner.rs), [liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs)):
 
 1. The newest eligible answer is at least 3 s old.
 2. The session's last run started at least 5 minutes ago.
