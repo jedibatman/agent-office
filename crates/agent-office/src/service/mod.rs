@@ -10,6 +10,7 @@ pub mod dialog;
 pub mod liveness;
 pub mod lock;
 pub mod notify;
+pub mod process;
 pub mod runner;
 pub mod shell;
 pub mod store_thread;

@@ -37,7 +37,8 @@ use tokio::process::Command;
 use tokio::sync::{Mutex, broadcast};
 use tokio::time::{Instant, MissedTickBehavior};
 
-use super::liveness::{Liveness, process_start_local_s, session_liveness, transcript_age_ms};
+use super::liveness::{Liveness, session_liveness, transcript_age_ms};
+use super::process::{can_signal, process_command_line, process_start_local_s};
 use super::store_thread::{StoreHandle, now_ms};
 use crate::cli::hook::delivery_text;
 use crate::paths;
@@ -82,8 +83,6 @@ const FALLBACK_DIRS: [&str; 2] = ["/opt/homebrew/bin", "/usr/local/bin"];
 /// launchd's default `PATH`, after the fallback folders when the session
 /// reported none.
 const LAUNCHD_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
-/// Where `ps` lives on macOS.
-const PS: &str = "/bin/ps";
 
 /// The first lines of every run's input.
 pub const NOTE: &str = "agent-office reopened this conversation because answers arrived on \
@@ -1252,7 +1251,7 @@ pub fn end_orphan_runs(store: &Store, grace: Duration) -> Result<usize, Error> {
     let mut ended = 0;
     for run in store.open_runs()? {
         let Some(pid) = run.pid else { continue };
-        if pid_exists(pid)
+        if can_signal(pid)
             && leads_own_group(pid)
             && command_is_run(pid, &run.session)
             && process_started_near(pid, run.started_ms)
@@ -1312,29 +1311,10 @@ fn utc_offset_s(at_ms: i64) -> Option<i64> {
     }
 }
 
-fn pid_exists(pid: u32) -> bool {
-    let Ok(pid) = i32::try_from(pid) else {
-        return false;
-    };
-    // SAFETY: signal 0 only checks that the pid exists and may be
-    // signalled.
-    pid > 1 && unsafe { libc::kill(pid, 0) } == 0
-}
-
 /// Whether `ps` shows the pid running `--resume` for `session`.
 fn command_is_run(pid: u32, session: &SessionId) -> bool {
-    std::process::Command::new(PS)
-        .args(["-o", "command=", "-p", &pid.to_string()])
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .is_ok_and(|out| {
-            let command = String::from_utf8_lossy(&out.stdout);
-            out.status.success()
-                && command.contains("--resume")
-                && command.contains(session.as_str())
-        })
+    process_command_line(pid)
+        .is_some_and(|command| command.contains("--resume") && command.contains(session.as_str()))
 }
 
 #[cfg(test)]

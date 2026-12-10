@@ -383,7 +383,10 @@ fn operations_gives_user_scope_install() {
         "claude plugin marketplace update agent-office",
         "claude plugin update agent-office@agent-office --scope user",
     ] {
-        assert!(operations.contains(phrase), "docs/operations.md has `{phrase}`");
+        assert!(
+            operations.contains(phrase),
+            "docs/operations.md has `{phrase}`"
+        );
     }
     assert!(
         !operations.contains("claude plugin install agent-office@agent-office --scope project"),
