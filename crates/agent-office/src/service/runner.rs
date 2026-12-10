@@ -37,8 +37,8 @@ use tokio::time::{Instant, MissedTickBehavior};
 
 use super::process::{can_signal, is_executable, process_command_line, process_start_local_s};
 use super::store_thread::{StoreHandle, now_ms};
-use crate::cli::hook::delivery_text;
 use crate::host::Liveness;
+use crate::host::claude_code::delivery::delivery_text;
 use crate::host::claude_code::liveness::{session_liveness, transcript_age_ms};
 use crate::host::claude_code::resume::{find_claude, is_resume_command, resume_command};
 use crate::paths;

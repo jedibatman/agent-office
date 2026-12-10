@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ao_core::Claimed;
-use ao_core::model::{AnswerId, SessionId};
+use ao_core::model::SessionId;
 use ao_core::sessions::MAX_PATH_ENV_BYTES;
 use clap::{Args, ValueEnum};
 use serde::Deserialize;
@@ -28,8 +28,9 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::client::{Client, segment};
-use super::take::{Rendered, answer_line, claim_write_ack};
+use super::take::{Rendered, claim_write_ack};
 use super::{CliError, unattended, warn};
+use crate::host::claude_code::delivery::{MAX_ANSWERS, delivery_text};
 use crate::paths;
 
 /// The limit on each request a hook makes.
@@ -38,16 +39,10 @@ pub const REQUEST_LIMIT: Duration = Duration::from_secs(3);
 pub const PRE_WRITE_LIMIT: Duration = Duration::from_secs(6);
 /// After the write: the time for the one ack attempt.
 pub const ACK_LIMIT: Duration = Duration::from_secs(3);
-/// The longest delivery text, in UTF-16 code units (the length Claude
-/// Code's 10,000 cap counts).
-pub const MAX_TEXT_UNITS: usize = 9_000;
-/// The most answers one hook claims.
-pub const MAX_ANSWERS: usize = 8;
 /// How long Stop waits before reading the session's status again, so a
 /// `wait` started just before the stop isn't started twice.
 const NUDGE_RECHECK: Duration = Duration::from_millis(500);
 
-const OVERFLOW_LINE: &str = "More answers are held: run agent-office take.";
 /// Stop's last line before any overflow line: the background wait exited
 /// when the answers were held, and the next stop won't remind the agent.
 const RESTART_WAIT_LINE: &str = "After acting on these, start `agent-office wait` in the \
@@ -362,63 +357,6 @@ async fn deliver(
     let (acked, ()) = tokio::join!(ack, after);
     acked?;
     Ok(written)
-}
-
-/// The delivery text for `claimed`, and the answers it shows, in claim
-/// order. It is at most `MAX_TEXT_UNITS` UTF-16 units: a first line with
-/// the count, one JSON line per answer (as `take` prints it), `tail` if
-/// given, and a last line saying more are held when any answer is left
-/// out or the claim was `full` (more may be waiting). An answer whose line
-/// doesn't fit even alone is named by id on that last line.
-pub fn delivery_text(
-    claimed: &[Claimed],
-    full: bool,
-    tail: Option<&str>,
-) -> (String, Vec<AnswerId>) {
-    // An answer that can't be printed is left out, so it is released.
-    let lines: Vec<(AnswerId, String)> = claimed
-        .iter()
-        .filter_map(|c| Some((c.id, answer_line(c)?)))
-        .collect();
-    let (fitting, oversized): (Vec<_>, Vec<_>) = lines.iter().partition(|(_, line)| {
-        let tail = tail.map_or(0, |t| 1 + units(t));
-        units(&first_line(1)) + 1 + units(line) + tail <= MAX_TEXT_UNITS
-    });
-    let overflow = |left_out: bool| -> Option<String> {
-        if oversized.is_empty() && !left_out && !full {
-            return None;
-        }
-        let mut line = OVERFLOW_LINE.to_owned();
-        if !oversized.is_empty() {
-            let ids: Vec<String> = oversized.iter().map(|(id, _)| id.to_string()).collect();
-            line.push_str(&format!(" Too long to show here: {}.", ids.join(", ")));
-        }
-        Some(line)
-    };
-    for k in (0..=fitting.len()).rev() {
-        let mut parts: Vec<String> = Vec::new();
-        if k > 0 {
-            parts.push(first_line(k));
-            parts.extend(fitting[..k].iter().map(|(_, line)| line.clone()));
-        }
-        parts.extend(tail.map(str::to_owned));
-        parts.extend(overflow(k < fitting.len()));
-        let text = parts.join("\n");
-        if units(&text) <= MAX_TEXT_UNITS {
-            return (text, fitting[..k].iter().map(|(id, _)| *id).collect());
-        }
-    }
-    // Unreachable in practice: the overflow line alone always fits.
-    (OVERFLOW_LINE.to_owned(), Vec::new())
-}
-
-/// A text's length as Claude Code counts it: UTF-16 code units.
-fn units(text: &str) -> usize {
-    text.encode_utf16().count()
-}
-
-fn first_line(n: usize) -> String {
-    format!("agent-office: {n} answer(s) arrived. Each is separate; act on each id once.")
 }
 
 /// Runs `fut` until the pre-write deadline.
