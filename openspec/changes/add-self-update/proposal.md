@@ -2,26 +2,28 @@
 
 ## Why
 
-[`add-release-builds`](../archive/2026-12-06-add-release-builds/) publishes signed GitHub releases: a prerelease for merges to `main` and a stable release for each tag the owner pushes. Installing one is still a set of commands by hand. The owner's goal is that the installed app knows when an update is out and, if the owner has switched it on, installs it on its own (owner, 12/6/2026). This change is the second half of milestone M6.
+[`add-release-builds`](../archive/2026-12-06-add-release-builds/) publishes signed GitHub releases: a prerelease for merges to `main` and a stable release for each tag the owner pushes. Installing one is still a set of commands by hand. The owner's goal is that the installed app knows when an update is out and, if switched on, installs it on its own (owner, 12/6/2026), and that this works for anyone who installs Agent Office, with nothing extra installed: no `gh`, no GitHub account (owner, 12/11/2026). Releases move to one public repo first, in a separate change ("Open-source agent-office: clean public repo"). This change is the second half of milestone M6.
 
 ## What Changes
 
 - **Update settings.** Settings gains an Updates section: the running version, a channel (Stable or Prerelease), and a mode: Off, Notify (the default) or Install Automatically. Stored in the database (schema 9).
-- **Update check.** The service asks GitHub for releases through the owner's `gh` login, at start and every 6 hours, and on Check Now. It picks the newest release on the chosen channel that is newer than the running build.
-- **Update notice.** When one is found, a small Update Available notice shows in the header and one macOS notification is posted for that version (Notify mode).
-- **Install, guarded.** Install Now in Settings, `agent-office update` on the CLI, or Install Automatically, all run one installer: download, verify the checksum and the pinned code signature, check the new build against a copy of the database, keep a backup copy as a record, swap the files, and restart the service. There is no rollback (fail forward); every guard runs before the swap.
+- **Signed update feed.** After each release, CI writes a small manifest for its channel (version, download link, checksum, size), signs it with the project's Ed25519 key in minisign format, and uploads it to a fixed `update-feed` release.
+- **Update check.** The service fetches its channel's manifest and signature over HTTPS, at start, every 6 hours and on Check Now, and checks the signature against keys built into the binary before reading anything in it. No `gh`, no GitHub API, no token.
+- **Update notice.** When a newer version is found, a small Update Available notice shows in the header and one macOS notification is posted for that version (Notify mode).
+- **Install, guarded.** Install Now in Settings, `agent-office update` on the CLI, or Install Automatically, all run one installer: download over HTTPS, check the archive against the signed manifest's checksum and the pinned code signature, check the new build against a copy of the database, keep a backup copy as a record, swap the files, and restart the service. There is no rollback (fail forward); every guard runs before the swap.
+- **Last install.** Settings › Updates always shows how the last install went, in plain words.
 - **Quiet moments.** Automatic installs wait until no unattended run is going and no answer has been made for 10 minutes, and never replace a dev build.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `self-update`: the update setting, check, choice of release, installer and its guards, the stored install progress, the update error codes, and `agent-office update`.
+- `self-update`: the update setting, the signed manifest check, the installer and its guards, the stored install progress, the update error codes, and `agent-office update`.
 
 ### Modified Capabilities
 
 - `browser-api`: the update routes.
-- `browser-ui`: the Updates section in Settings, the `/settings/updates` route, the header notice, and the accessibility check over them.
+- `browser-ui`: the Updates section in Settings with its Last Install line, the `/settings/updates` route, the header notice, and the accessibility check over them.
 - `notifications`: update notifications, a second helper verb, and a click that opens Settings at Updates.
 - `live-updates`: the `update_changed` event.
 - `agent-socket-api`: the agent update routes and the status of update errors.
@@ -29,14 +31,17 @@
 - `service-lifecycle`: schema 9, `PATH` in the plist, the start-up steps for updates, exit code 75, and the new test hooks.
 - `claude-code-plugin`: the plugin is also brought to the binary's version at start.
 - `unattended-reopen`: no run starts while an install holds new runs.
+- `release-delivery`: the signed update feed, and pruning that spares it.
 
 ## Impact
 
 - **Rust, `ao-core`:** new `crates/ao-core/src/updates.rs`, migration `crates/ao-core/src/migrations/0009_updates.sql` (6 went to block pages, 7 to `add-agent-host-seam` and 8 to `add-message-replies`; recheck against `origin/main` before merging, per AGENTS.md), `Event::UpdateChanged` in `events.rs`. `ao_core::Error` is unchanged: update errors live in the binary crate.
-- **Rust, `agent-office`:** new `crates/agent-office/src/update/` (`mod.rs`, `config.rs`, `error.rs`, `choose.rs`, `check.rs`, `install.rs`, `auto.rs`, `notice.rs`, `start.rs`); `service/mod.rs` (start-up steps, the checker task, `run` returning how it stopped); `service/browser_api.rs` (update routes); `service/agent_api.rs` (agent routes `/updates/*`); `service/notify.rs` (`Notifier::post_update`); `service/runner.rs` (a `hold_new_runs` flag, apart from shutdown); `launchd.rs` (the plist carries `PATH`); `host/mod.rs` and `host/claude_code/plugin.rs` (`host::integration_version`); `cli/mod.rs` and new `cli/update.rs` (`update`); `cli/open.rs` (`--updates`); `cli/service.rs` (exit 75). `semver` and `sha2` become normal dependencies of `crates/agent-office`.
+- **Rust, `agent-office`:** new `crates/agent-office/src/update/` (`mod.rs`, `config.rs`, `error.rs`, `http.rs`, `manifest.rs`, `check.rs`, `install.rs`, `auto.rs`, `notice.rs`, `start.rs`); `service/mod.rs` (start-up steps, the checker task, `run` returning how it stopped); `service/browser_api.rs` (update routes); `service/agent_api.rs` (agent routes `/updates/*`); `service/notify.rs` (`Notifier::post_update`); `service/runner.rs` (a `hold_new_runs` flag, apart from shutdown); `launchd.rs` (the plist carries `PATH`); `host/mod.rs` and `host/claude_code/plugin.rs` (`host::integration_version`); `cli/mod.rs` and new `cli/update.rs` (`update`); `cli/open.rs` (`--updates`); `cli/service.rs` (exit 75). `semver` and `sha2` become normal dependencies of `crates/agent-office`, and `reqwest` 0.13 (rustls with the platform verifier) and `minisign-verify` are added; the `minisign` crate is a new dev-dependency. The cost is recorded in `design.md` (D3).
+- **Signing keys:** `macos/signing/update-keys.pub` (the public key, built into the binary); the secret key only in the public repo's Actions secrets and the owner's offline backup.
+- **Release scripts:** new `scripts/release/feed.sh` and its step in `.github/workflows/release.yml`; `scripts/release/prune.sh` spares `update-feed`; `scripts/release/test.sh` covers both.
 - **Notifier helper:** `macos/notifier/main.swift` gains the `post-update` verb.
-- **Web:** `web/src/views/Settings.vue` (Updates section), `web/src/App.vue` (the header notice, inline), `web/src/live.ts` (`useUpdates`), `web/src/types.ts` (`Updates`, `update_changed`), `web/src/api.ts`, `web/src/router.ts` (`/settings/updates`); e2e `web/e2e/updates.spec.ts` and `web/e2e/a11y.spec.ts`; `web/e2e/harness.ts` (the fake `gh` path).
-- **Test fixtures:** `crates/agent-office/tests/fixtures/fake-gh.sh`, release JSON under `crates/agent-office/tests/fixtures/releases/`.
+- **Web:** `web/src/views/Settings.vue` (Updates section), `web/src/App.vue` (the header notice, inline), `web/src/live.ts` (`useUpdates`), `web/src/types.ts` (`Updates`, `update_changed`), `web/src/api.ts`, `web/src/router.ts` (`/settings/updates`); e2e `web/e2e/updates.spec.ts` and `web/e2e/a11y.spec.ts`; `web/e2e/harness.ts` (`startFeed`, `updateEnv`).
+- **Test fixtures:** the feed server and `fake_release` in `crates/agent-office/tests/common/mod.rs`; signed feed fixtures and the test key pair under `crates/agent-office/tests/fixtures/feed/`; `fake-codesign.sh` and `fake-launchctl.sh` in `crates/agent-office/tests/fixtures/`.
 - **Docs** (per AGENTS.md, Keeping Docs Current): `docs/operations.md`, `docs/guide.md`, `docs/development.md`, `docs/architecture/` (`runtime.md`, `storage.md`, `flows.md`, `security.md`, `concepts.md`, `README.md` with its Known Gaps and purpose, `bindings/platform/README.md`, `bindings/platform/macos.md`, `bindings/agent-host/README.md`, `bindings/agent-host/claude-code.md`), `docs/roadmap.md`; `DESIGN.md` and `web/src/theme.css` only if a new component is added; `README.md` only if its pointer changes. At archive, its D-decisions go into `docs/decisions/README.md`.
-- **Outside the repo (owner's yes):** reinstall the service once so its plist carries `PATH`; the owner picks Prerelease and, when ready, Install Automatically.
-- **Ordering:** `add-release-builds`, `add-agent-host-seam` and `add-message-replies` are merged (main 042abe6). It follows the seam: `runner.rs` reaches the host through `AgentHost`, and nothing under either crate's `src/` outside `src/host/` may contain the text "claude" in any case (`crates/agent-office/tests/seam.rs`).
+- **Outside the repo (owner's yes):** generate the update signing key pair, store the secret and its password as Actions secrets with an offline backup (never on a page); reinstall the service once so its plist carries `PATH`; the owner picks Prerelease and, when ready, Install Automatically.
+- **Ordering:** `add-release-builds`, `add-agent-host-seam` and `add-message-replies` are merged (main 042abe6). This change starts after "Open-source agent-office: clean public repo" has published the public repo: `AGENT_OFFICE_REPO`, the build constant, names it, its Actions hold the signing secret, and the live checks need it and a signed feed. It follows the seam: `runner.rs` reaches the host through `AgentHost`, and nothing under either crate's `src/` outside `src/host/` may contain the text "claude" in any case (`crates/agent-office/tests/seam.rs`).

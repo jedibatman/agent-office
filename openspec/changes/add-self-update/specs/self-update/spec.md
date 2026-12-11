@@ -16,52 +16,79 @@ The service SHALL keep an update mode (`off`, `notify` or `auto`, default `notif
 - **THEN** both are listed
 
 ### Requirement: Update Check
-The service SHALL check GitHub's releases for the project through `gh`, 2 minutes after start, every 6 hours while the mode isn't `off`, and whenever asked. It SHALL never read, store or log the GitHub token. A failure SHALL record an error code (`gh_missing`, `gh_failed` or `bad_response`) and a one-line detail and keep what was last found; an asked-for check SHALL answer with that state rather than fail.
+The service SHALL check 2 minutes after start, every 6 hours unless the mode is `off`, and when asked, by fetching its channel's signed manifest from the `update-feed` release, with no GitHub API call or token. A 404 SHALL mean no release on that channel yet. A failure SHALL record `fetch_failed`, `bad_signature` or `bad_response` with a one-line detail holding no URL query, keeping what was last found; an asked-for check SHALL answer with that state.
 
-#### Scenario: gh missing (`check_records_gh_missing`)
-- **WHEN** `gh` is not on the service's `PATH`
-- **THEN** the check records `gh_missing` and the last found release stays
+#### Scenario: Fetch failure (`check_records_fetch_failed`)
+- **WHEN** the manifest fetch gets HTTP 503
+- **THEN** `last_error` is `fetch_failed` with a detail naming the status, and the last found release stays
 
 #### Scenario: Error keeps the last find (`check_keeps_last_found_on_error`)
-- **WHEN** a check finds `0.2.0-pre.4` and the next one gets JSON that doesn't parse
+- **WHEN** a check finds `0.2.0-pre.4` and the next one gets validly signed bytes that aren't JSON
 - **THEN** `last_error` is `bad_response` and the latest release is still `0.2.0-pre.4`
+
+#### Scenario: Nothing on the channel yet (`check_treats_missing_manifest_as_no_release`)
+- **WHEN** the channel's manifest answers 404
+- **THEN** no release is available and `last_error` is null
 
 #### Scenario: Timer off (`check_timer_stops_when_off`)
 - **WHEN** the mode is `off`
 - **THEN** no timed check runs, and Check Now still runs one
 
-### Requirement: Choosing a Release
-A check SHALL consider only published releases whose tag is `v` followed by semver and that carry this architecture's tarball, SHALL drop prereleases on the `stable` channel, and SHALL pick the highest version. Its release link SHALL start with `https://github.com/<repo>/releases/`, or the release is ignored. An update SHALL be available only when that version is above the running version and not set aside by a failed preflight.
+### Requirement: Signed Manifest
+Before parsing, a check SHALL verify the manifest's signature with a built-in key, else record `bad_signature`. The manifest SHALL hold schema 1, the channel asked for, a semver `version` (no prerelease on `stable`), `tag` `v<version>`, this architecture's `asset`, `url` `https://github.com/<repo>/releases/download/<tag>/<asset>`, a `sha256` and a `size` up to 256 MiB, else `bad_response`. An update SHALL be available only above the running version and when not set aside.
 
-#### Scenario: Stable ignores prereleases (`choose_stable_skips_prereleases`)
-- **WHEN** releases `v0.2.0-pre.4`, `v0.1.0` and a draft `v0.3.0` exist and the channel is `stable`
-- **THEN** the pick is `0.1.0`
+#### Scenario: Signature before parsing (`check_verifies_before_parsing`)
+- **WHEN** bytes that aren't JSON arrive with a signature from a key that isn't built in
+- **THEN** the check records `bad_signature`, not `bad_response`
 
-#### Scenario: Prerelease takes the highest (`choose_prerelease_takes_highest`)
-- **WHEN** the same releases exist and the channel is `prerelease`
-- **THEN** the pick is `0.2.0-pre.4`
+#### Scenario: Either rotation key (`embedded_keys_accept_either_key`)
+- **WHEN** the key file holds two keys and a manifest is signed with the second
+- **THEN** the signature verifies
 
-#### Scenario: Dev build sees any release (`choose_offers_release_over_dev_build`)
-- **WHEN** the running build is `0.0.0-dev+abc1234`
-- **THEN** any picked release is available
+#### Scenario: Wrong channel (`manifest_rejects_channel_mismatch`)
+- **WHEN** a validly signed `prerelease` manifest is served as the `stable` one
+- **THEN** the check records `bad_response` and nothing is available
 
-#### Scenario: Missing asset (`choose_ignores_release_without_asset`)
-- **WHEN** the highest release has no `aarch64-apple-darwin` tarball
-- **THEN** the next highest release that has one is picked
+#### Scenario: Prerelease on Stable (`manifest_stable_refuses_prerelease_version`)
+- **WHEN** a signed `stable` manifest names `0.2.0-pre.4`
+- **THEN** the check records `bad_response`
 
-#### Scenario: Foreign link (`choose_ignores_release_with_foreign_url`)
-- **WHEN** the highest release's page link points outside `https://github.com/<repo>/releases/`
-- **THEN** it is ignored and the next one is picked
+#### Scenario: Foreign link (`manifest_rejects_foreign_url`)
+- **WHEN** a signed manifest's `url` points outside `https://github.com/<repo>/releases/download/`
+- **THEN** the check records `bad_response`
 
-#### Scenario: Set-aside version (`choose_ignores_skipped_version`)
-- **WHEN** the highest release is in the set-aside list
+#### Scenario: Tag or asset mismatch (`manifest_rejects_mismatched_tag_or_asset`)
+- **WHEN** a signed manifest's `tag` or `asset` doesn't match its `version`
+- **THEN** the check records `bad_response`
+
+#### Scenario: Dev build sees any release (`manifest_offers_release_over_dev_build`)
+- **WHEN** the running build is `0.0.0-dev+abc1234` and the manifest names `0.1.0`
+- **THEN** the update is available
+
+#### Scenario: Not newer (`manifest_not_available_at_or_below_running`)
+- **WHEN** the manifest names the running version or an older one
+- **THEN** no update is available
+
+#### Scenario: Set-aside version (`manifest_ignores_skipped_version`)
+- **WHEN** the manifest's version is in the set-aside list
 - **THEN** no update is available for it
 
+### Requirement: Fetching Over HTTPS
+Every update fetch SHALL use HTTPS, refusing a redirect to anything else, with certificates checked by the operating system's trust store, and SHALL run no other program. The manifest and its signature SHALL each be limited to 30 s and 64 KiB, and the archive to 120 s and the manifest's `size`; a body past its cap SHALL stop the fetch.
+
+#### Scenario: Plain HTTP refused (`http_client_refuses_plain_http`)
+- **WHEN** the client built without test hooks is asked for an `http://` URL on a local server
+- **THEN** it fails and the server sees no request
+
+#### Scenario: Archive past its size (`download_stops_past_manifest_size`)
+- **WHEN** the archive served is one byte longer than the manifest's `size`
+- **THEN** the install stops with `download_failed`, nothing is replaced, and the partial file is removed
+
 ### Requirement: Verified Before Install
-Before anything is replaced, the installer SHALL check the tarball's checksum, refuse archive entries that are links or lie outside the release folder, check the binary and the notifier against the pinned code requirements, check that the new binary reports the expected version, and run the new binary's `service check` on a copy of the live database made on the store thread. Any failure SHALL stop the install with nothing replaced.
+Before anything is replaced, the installer SHALL check the archive's SHA-256 against the signed manifest's `sha256`, refuse archive entries that are links or lie outside the release folder, check the binary and the notifier against the pinned code requirements, check that the new binary reports the expected version, and run the new binary's `service check` on a copy of the live database made on the store thread. Any failure SHALL stop the install with nothing replaced.
 
 #### Scenario: Checksum (`install_refuses_checksum_mismatch`)
-- **WHEN** the downloaded tarball doesn't match its `.sha256`
+- **WHEN** the downloaded archive doesn't match the manifest's `sha256`
 - **THEN** the install stops with `checksum_mismatch` and the installed binary is unchanged
 
 #### Scenario: Wrong signature (`install_refuses_unpinned_signature`)
@@ -141,7 +168,7 @@ After the checks pass, the installer SHALL replace the notifier, then the binary
 - **THEN** it runs the release's own `service install`, prints the new version, and a record copy of the database exists
 
 #### Scenario: Service-side failure reaches the CLI (`update_cli_reports_service_verify_failure`)
-- **WHEN** `agent-office update` asks the running service and the download fails its signature check
+- **WHEN** `agent-office update` asks the running service and the download fails its code signature check
 - **THEN** the CLI prints `signature_mismatch` and exits 3, and nothing is replaced
 
 #### Scenario: CLI asks the running service (`update_cli_delegates_to_running_service`)
@@ -201,11 +228,11 @@ In `auto` mode the service SHALL install an available release only when the runn
 - **THEN** it posts "Update available" but never downloads or installs on its own
 
 ### Requirement: Install Gate and Refusals
-Install Now and `agent-office update` SHALL refuse before downloading, in this order: `update_running` while another install holds the lock, `run_open` while an unattended run is open, then `nothing_to_install` when nothing newer is available after a check (run first when none has found a release or `--to` is given). Once an install has passed its gate, checked again under the run hold, no unattended run SHALL start until it restarts the service or stops.
+Install Now and `agent-office update` SHALL refuse before downloading, in this order: `update_running` while another install holds the lock, `run_open` while an unattended run is open, any error of the install's own manifest check, then `nothing_to_install` when the manifest names nothing newer, or not the `--to` version. Once an install has passed its gate, checked again under the run hold, no unattended run SHALL start until it restarts the service or stops.
 
 #### Scenario: Refusal order (`install_refusals_in_order`)
-- **WHEN** an install is asked for with the lock held and a run open, then with only a run open, then with neither and nothing newer
-- **THEN** it refuses with `update_running`, then `run_open`, then `nothing_to_install`
+- **WHEN** an install is asked for with the lock held and a run open, then with only a run open, then with neither and a manifest signed by an unknown key, then with a good manifest naming nothing newer
+- **THEN** it refuses with `update_running`, then `run_open`, then `bad_signature`, then `nothing_to_install`
 
 #### Scenario: Store-only runs count (`gate_sees_store_only_runs`)
 - **WHEN** a run is opened only in the store, as `/test-hooks/open-run` does, with the runner's map empty
@@ -228,7 +255,7 @@ Install Now and `agent-office update` SHALL refuse before downloading, in this o
 - **THEN** it refuses with `update_running`
 
 ### Requirement: Update Command
-`agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest` and `available`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, and SHALL refuse any version at or below the installed one with `nothing_to_install`. The CLI and the agent routes SHALL NOT change the update mode, which only the browser sets.
+`agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest` and `available`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, but only when the channel's manifest names it, and SHALL refuse any other version, or one at or below the installed one, with `nothing_to_install`. The CLI and the agent routes SHALL NOT change the update mode, which only the browser sets.
 
 #### Scenario: Agents can't set the mode (`agent_settings_route_refuses_mode`)
 - **WHEN** a request on the agent socket's `/updates/settings` carries `mode`
@@ -247,14 +274,14 @@ Install Now and `agent-office update` SHALL refuse before downloading, in this o
 - **THEN** it exits 3 with `run_open` and nothing is downloaded
 
 ### Requirement: Update Error Codes
-Installer errors SHALL use the `{code, detail}` shape with these codes, HTTP statuses and CLI exit codes: `run_open`, `update_running` and `nothing_to_install` 409 and exit 3; `invalid_data`, `checksum_mismatch`, `bad_archive`, `signature_mismatch`, `wrong_version` and `preflight_failed` 422 and exit 3; `gh_missing` and `download_failed` 500 and exit 1; and, from the CLI only, `restart_timeout` exit 4. Store errors inside an install SHALL keep their own code and status.
+Installer errors SHALL use the `{code, detail}` shape: `run_open`, `update_running`, `nothing_to_install` 409, exit 3; `invalid_data`, `bad_signature`, `bad_response`, `checksum_mismatch`, `bad_archive`, `signature_mismatch`, `wrong_version`, `preflight_failed` 422, exit 3; `fetch_failed`, `download_failed` 500, exit 1; the CLI's own `restart_timeout` exit 4. Store errors inside an install SHALL keep their own code and status.
 
 #### Scenario: Fixed mapping (`update_error_codes_map_to_status_and_exit`)
 - **WHEN** each update error is mapped
 - **THEN** its code, HTTP status and exit code match the list
 
 ### Requirement: Service PATH
-The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with, so the service finds `gh` and the agent host's program. When the installed service starts and the plist on disk differs from what it would write, Settings SHALL say to run `agent-office service install` until it matches.
+The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with, so the service finds the agent host's program. When the installed service starts and the plist on disk differs from what it would write, Settings SHALL say to run `agent-office service install` until it matches.
 
 #### Scenario: PATH in the plist (`plist_carries_install_path`)
 - **WHEN** `service install` runs with `PATH=/opt/tools/bin:/usr/bin`
@@ -265,12 +292,27 @@ The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with
 - **THEN** the comparison reports it outdated, and a later check doesn't clear `plist_outdated`
 
 ### Requirement: Update Test Hooks
-`UpdateConfig` SHALL read `AGENT_OFFICE_UPDATE_FIRST_CHECK_MS`, `AGENT_OFFICE_UPDATE_CHECK_MS`, `AGENT_OFFICE_UPDATE_RELOOK_MS`, `AGENT_OFFICE_TEST_GH`, `AGENT_OFFICE_TEST_CODESIGN` and `AGENT_OFFICE_TEST_LAUNCHCTL` only with test hooks on, and nothing with them off. `AGENT_OFFICE_TEST_LAUNCHCTL` SHALL stand in for both `launchctl` and `lsregister`; with test hooks on, the update code SHALL never run the real ones.
+`UpdateConfig` SHALL read `AGENT_OFFICE_UPDATE_FIRST_CHECK_MS`, `AGENT_OFFICE_UPDATE_CHECK_MS`, `AGENT_OFFICE_UPDATE_RELOOK_MS`, `AGENT_OFFICE_TEST_FEED_URL`, `AGENT_OFFICE_TEST_UPDATE_PUBKEY`, `AGENT_OFFICE_TEST_CODESIGN` and `AGENT_OFFICE_TEST_LAUNCHCTL` only with test hooks on, and nothing with them off. `AGENT_OFFICE_TEST_LAUNCHCTL` SHALL stand in for both `launchctl` and `lsregister`; with test hooks on, the update code SHALL never run the real ones.
 
-#### Scenario: Timings can't change without test hooks (`update_overrides_need_test_hooks`)
-- **WHEN** the config is built from variables that set `AGENT_OFFICE_UPDATE_CHECK_MS=1` and `AGENT_OFFICE_TEST_GH`, with test hooks off
-- **THEN** it has the 6-hour interval and runs the real `gh`, while the same variables with test hooks on give 1 ms and the stand-in
+#### Scenario: Overrides need test hooks (`update_overrides_need_test_hooks`)
+- **WHEN** the config is built from variables that set `AGENT_OFFICE_UPDATE_CHECK_MS=1` and `AGENT_OFFICE_TEST_FEED_URL`, with test hooks off
+- **THEN** it has the 6-hour interval and the GitHub feed over HTTPS, while the same variables with test hooks on give 1 ms and the test feed
 
 #### Scenario: One stand-in for launchctl and lsregister (`swap_uses_launchctl_stand_in`)
 - **WHEN** a test service swaps in a release with `AGENT_OFFICE_TEST_LAUNCHCTL` set, and another with test hooks on and it unset
 - **THEN** the first stand-in logged `lsregister -f <home>/AgentOfficeNotifier.app`, and the second swap stops with `swap_failed` before the binary is replaced, running neither real tool
+
+### Requirement: Test Feed and Key
+`AGENT_OFFICE_TEST_FEED_URL` SHALL replace the `https://github.com/<repo>/releases/download/` prefix in each fetched URL only after the manifest rules pass against the real prefix, and SHALL allow plain HTTP. `AGENT_OFFICE_TEST_UPDATE_PUBKEY` SHALL name a public key accepted beside the built-in ones. A release build SHALL trust only the keys in `macos/signing/update-keys.pub`, over HTTPS.
+
+#### Scenario: Test key needs test hooks (`test_key_needs_test_hooks`)
+- **WHEN** a manifest signed with the test key is checked with `AGENT_OFFICE_TEST_UPDATE_PUBKEY` set, first with test hooks off and then on
+- **THEN** the first records `bad_signature` and the second verifies
+
+#### Scenario: Release keys exclude the test key (`release_keys_exclude_test_key`)
+- **WHEN** the built-in keys are listed
+- **THEN** none has the test key's key id
+
+#### Scenario: Committed fixtures current (`feed_fixtures_verify_with_test_key`)
+- **WHEN** the committed feed fixtures are checked with the test key
+- **THEN** `available` and `bad` verify, `bad-signature` doesn't, and `available`'s `sha256` and `size` match its archive

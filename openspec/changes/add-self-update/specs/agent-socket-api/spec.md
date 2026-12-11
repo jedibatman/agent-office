@@ -4,7 +4,7 @@
 Besides the routes in "Socket Routes", the socket SHALL serve `POST /updates/check` (returns `{version, latest, available}`), `POST /updates/settings` (takes only `{channel}`) and `POST /updates/install` (takes `{to?}`, returns `{restarting}`), with snake_case fields, behind the same owner checks; see `self-update`.
 
 #### Scenario: Update check over the socket (`update_check_route_answers_over_socket`)
-- **WHEN** the fake `gh` serves a newer release and a client posts `POST /updates/check` on the socket
+- **WHEN** the test feed names a newer release and a client posts `POST /updates/check` on the socket
 - **THEN** it gets `{version, latest, available: true}`
 
 #### Scenario: Agents can't set the mode (`agent_settings_route_refuses_mode`)

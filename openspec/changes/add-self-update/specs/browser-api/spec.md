@@ -4,7 +4,7 @@
 Behind the `browser-access` checks, loopback TCP SHALL serve `GET /api/updates` (the update setting and state), `POST /api/updates/settings` with `{mode?, channel?}`, `POST /api/updates/check` (runs a check, answers with the state, error included) and `POST /api/updates/install` (202 once the install holds the update lock, else 409 `update_running`, `run_open` or `nothing_to_install`). Unknown fields or values SHALL get 422 `invalid_data`. Each real change SHALL send `update_changed`.
 
 #### Scenario: State read (`api_updates_reports_state`)
-- **WHEN** the fake `gh` serves `0.1.1-pre.2` and a check has run on a dev build
+- **WHEN** the test feed's signed manifest names `0.1.1-pre.2` and a check has run on a dev build
 - **THEN** `GET /api/updates` returns exactly the fields `version`, `dev`, `mode`, `channel`, `channel_picked`, `last_check_ms`, `last_error`, `latest`, `available`, `installing`, `last_install` and `plist_outdated`, with `dev: true`, `mode: "notify"`, `channel_picked: false`, `latest.version: "0.1.1-pre.2"`, `available: true`, `installing: null` and `plist_outdated: false`
 
 #### Scenario: Settings (`api_updates_settings_sets_mode_and_channel`)
@@ -20,7 +20,7 @@ Behind the `browser-access` checks, loopback TCP SHALL serve `GET /api/updates` 
 - **THEN** it gets 409 `update_running`
 
 #### Scenario: Nothing to install (`api_updates_install_refuses_nothing_to_install`)
-- **WHEN** the fake `gh` serves no newer release and the browser posts Install
+- **WHEN** the test feed has no manifest for the channel and the browser posts Install
 - **THEN** it gets 409 `nothing_to_install`
 
 #### Scenario: Paired session needed (`api_updates_routes_need_paired_session`)

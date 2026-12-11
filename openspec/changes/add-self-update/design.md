@@ -2,20 +2,20 @@
 
 ## Context
 
-See `proposal.md` for why. Sources: [`add-release-builds`](../archive/2026-12-06-add-release-builds/) (its D1 owner choices, the version, signing, `service check` and plugin install), the roadmap's Direction section, the main specs `service-lifecycle`, `browser-api`, `browser-ui`, `live-updates`, `agent-socket-api`, `cli`, `claude-code-plugin`, `notifications` and `unattended-reopen`, the install code in `launchd.rs`, the runner in `service/runner.rs`, and the owner's answers on `release-updates-direction`. Nothing here comes from It.
+See `proposal.md` for why. Sources: [`add-release-builds`](../archive/2026-12-06-add-release-builds/) (its D1 owner choices, the version, signing, `service check` and plugin install), the roadmap's Direction section, the main specs `service-lifecycle`, `browser-api`, `browser-ui`, `live-updates`, `agent-socket-api`, `cli`, `claude-code-plugin`, `notifications` and `unattended-reopen`, the install code in `launchd.rs`, the runner in `service/runner.rs`, the release scripts in `scripts/release/`, the owner's answers on `release-updates-direction`, and the owner's redesign of delivery on 12/11/2026 (D1). Nothing here comes from It.
 
-**Shape of the change.** One installer used three ways (CLI, Install Now, automatic), a checker task in the service, two small tables, four browser routes, three agent routes, one event, a second notifier verb, a Settings section and a header notice.
+**Shape of the change.** One installer used three ways (CLI, Install Now, automatic), a checker task in the service that reads a signed manifest over HTTPS, two small tables, four browser routes, three agent routes, one event, a second notifier verb, a Settings section with a Last Install line, a header notice, and a CI step that signs and uploads the manifests.
 
 ## Goals / Non-Goals
 
 **Goals:**
-- The installed app knows when a newer release is out on its channel, within 6 hours or at once on Check Now.
+- The installed app knows when a newer release is out on its channel, within 6 hours or at once on Check Now, with nothing extra installed (no `gh`, no GitHub account).
 - One click, one command, or nothing at all (Install Automatically) installs it.
 - Every check that can stop a bad update runs before the swap, since nothing is rolled back.
 
 **Non-Goals:**
 - Rollback or downgrade (fail forward, owner 12/5/2026). Backups are a record only.
-- Updating from a public feed without `gh`, delta updates, or a separate updater app.
+- First install for other people (a follow-up change), Intel Macs, delta updates, or a separate updater app.
 - Updating agent sessions already open: they pick up the plugin on `/reload-plugins` or restart, as today.
 
 ## Plan Corrections (12/11/2026)
@@ -27,7 +27,7 @@ A drift review against main 042abe6 found the plan written 12/6/2026 behind the 
 3. The running version lives in `crates/agent-office/src/version.rs`; `ao_core::updates` takes whether the build is a prerelease or dev build as an argument (D2).
 4. The start-up integration check runs only for the installed binary in its own home, through `host::integration_version` (D4 step 8).
 5. Out-of-process service tests use debug-only test-hook timings; pure timer logic stays in in-process tests with a paused clock (D3, D5).
-6. e2e tests drive the real service with the fake `gh` (`AGENT_OFFICE_TEST_GH`) and fixture release JSON, not a fake-state route (D3).
+6. e2e tests drive the real service against fixture data, not a fake-state route (D3; since 12/11/2026 a local feed server with signed fixture manifests, `AGENT_OFFICE_TEST_FEED_URL`, in place of the fake `gh`).
 7. Update notifications use a second helper verb, `post-update`, whose click opens `/settings/updates` through `agent-office open --updates` (D8).
 8. Specs in force that this change contradicts get MODIFIED deltas (specs).
 9. Test files and names match the repo: `crates/ao-core/tests/db.rs`, `crates/ao-core/tests/updates.rs`, `crates/agent-office/tests/notify.rs`, `api_*` browser tests; bad bodies are 422 `invalid_data` (tasks).
@@ -36,14 +36,24 @@ A drift review against main 042abe6 found the plan written 12/6/2026 behind the 
 12. `service::run` returns how it stopped, so `service run` can exit 75 (D4 step 7).
 13. Web files: `useUpdates` in `web/src/live.ts`, the event in `web/src/types.ts`, the header notice inline in `web/src/App.vue` (D6).
 14. `semver` and `sha2` become normal dependencies of `crates/agent-office` (tasks 2, 3).
-15. Docs follow AGENTS.md's Keeping Docs Current; recovery text goes in `docs/operations.md`, not the README (D4, tasks 9).
+15. Docs follow AGENTS.md's Keeping Docs Current; recovery text goes in `docs/operations.md`, not the README (D4, tasks 10).
 16. Task 0.1's facts were rechecked on 12/11/2026 (tasks 0).
 
 ## Decisions
 
 ### D1. Owner Choices
 
-Recorded in `add-release-builds` D1 (12/6/2026). Those that shape this change: own updater; private repo through the owner's `gh` login; Notify by default with Install Automatically as a setting; this Mac on Prerelease; self-signed certificate; plugin inside the binary.
+Recorded in `add-release-builds` D1 (12/6/2026). Those that shape this change: own updater; private repo through the owner's `gh` login (reversed 12/11/2026, below); Notify by default with Install Automatically as a setting; this Mac on Prerelease; self-signed certificate; plugin inside the binary.
+
+**Delivery redesign (owner, 12/11/2026).** On the pages `add-self-update-delivery` (v1) and `add-self-update-home` (v1) the owner reversed the 12/6 "private repo through the owner's `gh` login" choice, which had been a row in `add-release-builds` D1's table rather than a question put to the owner:
+
+- Updates work for anyone with nothing extra installed: no `gh`, no GitHub account.
+- One public repo, cleaned first in a separate change ("Open-source agent-office: clean public repo"). Releases stay on GitHub Releases.
+- Proof of origin: an Ed25519-signed manifest in minisign format, plus the existing pinned code signature.
+- First install for other people is a follow-up, out of scope here. Apple silicon only.
+- Our own updater, using `minisign-verify` and `sha2`. The owner rejected `/usr/bin/curl` and the `self_update` crate.
+
+**Last Install line (owner, 12/11/2026).** On the page `add-self-update-decisions` (v1) the owner asked for a persistent Last Install line in Settings › Updates, with the wording in D6.
 
 **Plan approval (12/6/2026).** The owner approved the M6 plan on the page `add-release-builds-plan` (version v1) with: Q4 automatic installs at any quiet moment; Q5 no native dialog to turn on Install Automatically; Q6 agents may install with `agent-office update` (they can't change the mode). Approval covers implementing this change after `add-release-builds`, and archiving it on its branch once review is clean; every step outside the repo still gets its own yes.
 
@@ -52,7 +62,7 @@ Recorded in `add-release-builds` D1 (12/6/2026). Those that shape this change: o
 Migration `crates/ao-core/src/migrations/0009_updates.sql`, a plain migration (no rebuild, no backup file). 6 is block pages, 7 is `add-agent-host-seam`'s `records_dir` rename and 8 is `add-message-replies`; recheck the number against `origin/main` before merging (AGENTS.md, Migration Numbers).
 
 - `update_setting`, one row: `mode TEXT NOT NULL DEFAULT 'notify'` (`off`, `notify`, `auto`), `channel TEXT` (`stable`, `prerelease`, or NULL), `changed_ms`.
-- `update_state`, one row: `last_check_ms`, `last_error` (a code and a one-line detail), `latest_version`, `latest_tag`, `latest_url` (the release page), `notified_version`, `skipped_json` (versions whose preflight failed), `last_install_json` (`{from, to, outcome, ms}`), `installing_json` (`{to, started_ms}` or NULL).
+- `update_state`, one row: `last_check_ms`, `last_error` (a code and a one-line detail), `latest_version`, `latest_tag`, `latest_url` (the release page, `https://github.com/<repo>/releases/tag/<tag>`, built from the repo constant and the tag, never taken from the manifest), `notified_version`, `skipped_json` (versions whose preflight failed), `last_install_json` (`{from, to, outcome, ms}`; `to` is the version asked for or else the last one found, and null only when neither is known), `installing_json` (`{to, started_ms}` or NULL).
 
 **The running version.** `VERSION` lives in `crates/agent-office/src/version.rs`; `ao-core` doesn't know it. `ao_core::updates` takes `prerelease_build: bool` where it resolves the channel: a NULL channel reads as `prerelease` when the running build is a prerelease or dev build, `stable` otherwise. `crates/agent-office/src/update/mod.rs` computes the flag once with `semver` (a dev build, `0.0.0-dev+<commit>`, has a prerelease part) and the setting carries `channel_picked` (false while NULL).
 
@@ -65,17 +75,25 @@ An older build refuses schema 9 (the usual rule; fail forward).
 ### D3. Check
 
 - A service task: first check 2 minutes after start, then every 6 hours, and on Check Now. Mode Off still allows Check Now; the timer doesn't run.
-- It runs `gh api -H "Accept: application/vnd.github+json" "repos/<repo>/releases?per_page=50"`, with `<repo>` a build constant (`AGENT_OFFICE_REPO`, default `jedibatman/agent-office`), a 30 s limit, and the `PATH` from the plist (D7). Our code never reads, stores or logs the token; `gh` handles it.
-- **Choosing:** drop drafts and releases whose tag isn't `v<semver>` or that lack the tarball asset for this architecture; on Stable drop prereleases; drop a release whose page link doesn't start with `https://github.com/<repo>/releases/`; take the highest semver. It is available when above the running `VERSION` and not in `skipped`.
-- **Errors** set `last_error` without clearing what was last found: `gh_missing` (not on `PATH`), `gh_failed` (non-zero exit or past the limit; the first line of stderr, at most 200 characters), `bad_response` (JSON that doesn't parse). A check never fails its route: Check Now answers with the state, error included. No notification for errors; Settings shows them.
+- **The feed.** CI keeps one GitHub release with the fixed, non-semver tag `update-feed`, marked prerelease, holding `stable.json`, `prerelease.json` and a `.minisig` signature beside each (D11). A check is two plain HTTPS GETs and no GitHub API call: `https://github.com/<repo>/releases/download/update-feed/<channel>.json` and the same URL with `.minisig`, with `<repo>` the build constant `AGENT_OFFICE_REPO` (the public repo's slug, set by the clean-public-repo change). Nothing is signed in, so there is no token anywhere.
+- **Verify, then parse.** The signature is checked over the manifest's raw bytes with `minisign-verify` against the public keys built into the binary, before any parsing. Then the bytes must be a manifest `{schema: 1, channel, version, tag, url, asset, sha256, size, published_ms}` with: `channel` the one asked for (a mismatch is refused, so `prerelease.json` can't be served as `stable.json`); `version` semver, with no prerelease part on `stable`; `tag` exactly `v<version>`; `asset` exactly `agent-office-<version>-aarch64-apple-darwin.tar.gz`; `url` exactly `https://github.com/<repo>/releases/download/<tag>/<asset>`; `sha256` 64 hex digits; `size` positive and at most 256 MiB.
+- **Available** when the manifest's version is above the running `VERSION` and not in `skipped` (and not held back, D4 step 2). The `.sha256` release asset stays for people installing by hand; the updater checks only the manifest's `sha256`.
+- **No release yet.** A 404 for the channel's manifest means nothing is published on that channel yet (before the first stable tag, say): the latest is cleared and no error is recorded.
+- **Errors** set `last_error` without clearing what was last found: `fetch_failed` (a network error, any other HTTP status, or the 30 s limit), `bad_signature` (no built-in key verifies the signature, or the `.minisig` is missing), `bad_response` (the signed bytes aren't a valid manifest, by the rules above). The detail is one line of at most 200 characters naming the status or the error kind, never a URL with its query (GitHub's redirects carry signed queries; errors are stored through reqwest's `without_url`). A check never fails its route: Check Now answers with the state, error included. No notification for errors; Settings shows them.
 
-**Timings and stand-ins.** `update/config.rs` builds `UpdateConfig::from_vars(get, test_hooks)` the way `RunnerConfig::from_vars` does: with test hooks on (debug builds with `AGENT_OFFICE_TEST_HOOKS=1` only; `service::hooks_requested` becomes `pub(crate)`), it reads the positive millisecond counts `AGENT_OFFICE_UPDATE_FIRST_CHECK_MS`, `AGENT_OFFICE_UPDATE_CHECK_MS` and `AGENT_OFFICE_UPDATE_RELOOK_MS`, and the stand-in programs `AGENT_OFFICE_TEST_GH`, `AGENT_OFFICE_TEST_CODESIGN` and `AGENT_OFFICE_TEST_LAUNCHCTL`; with them off it reads nothing. Out-of-process tests (`tests/service.rs`, `tests/notify.rs`, `tests/browser_api.rs`, e2e) use these, since a paused tokio clock can't reach another process. Pure timer logic (`check_timer_stops_when_off`, the automatic loop in D5) is tested in-process with a paused clock.
+**HTTP.** `update/http.rs` holds a small `Http` trait (`get` into memory with a byte cap, `download` to a file with a byte cap, each with a time limit) and its real implementation on `reqwest` 0.13 with `default-features = false, features = ["rustls"]`: rustls with `rustls-platform-verifier`, so certificates are checked by macOS's own trust store and company root certificates work; HTTP/1.1 only. The client is built with `https_only(true)`, so a redirect to anything but HTTPS fails, follows at most 5 redirects, and uses reqwest's default proxy handling from the environment (`HTTPS_PROXY`, `NO_PROXY`); macOS's system proxy settings aren't read. Limits: 30 s for the manifest and for its signature, each body at most 64 KiB; 120 s for the archive, which may not exceed the manifest's `size` (reading stops at the first byte past it).
 
-**The fake `gh`.** `crates/agent-office/tests/fixtures/fake-gh.sh` stands in for `gh` in every out-of-process test. `gh api …` prints the file named by `AO_FAKE_GH_RELEASES` (or exits `AO_FAKE_GH_EXIT` with one stderr line when that is set); `gh release download <tag> … --dir <d>` sleeps `AO_FAKE_GH_DOWNLOAD_SLEEP` seconds when set, then copies `$AO_FAKE_GH_ASSETS/<tag>/*` into `<d>`, or exits 1 when that folder is missing; every call appends its argv to `AO_FAKE_GH_LOG` when set. Fixture release lists live in `crates/agent-office/tests/fixtures/releases/` (`available.json`, `none.json`, `bad.json`, the last not JSON).
+**Dependency cost.** `hyper`, `hyper-util`, `http` and `tokio` are already dependencies, so `reqwest` adds itself, `rustls`, `aws-lc-rs` (the default rustls crypto provider, whose `aws-lc-sys` compiles C, as `rusqlite`'s bundled SQLite already does), `rustls-platform-verifier` (with `security-framework` on macOS) and their helpers. `minisign-verify` has no dependencies; `sha2` moves from a dev-dependency. Task 2.1 records the real cost in a Dependency Cost note in this file: new crates in `Cargo.lock` (157 packages today), a clean release build's time and the release binary's size, before and after. If `aws-lc-sys` won't build on the release runner, `rustls-no-provider` with `ring` is the fallback; the choice is recorded with the numbers.
+
+**Keys.** `macos/signing/update-keys.pub` holds one or two minisign public keys (two only while rotating), one base64 line each; lines starting `untrusted comment:` and blank lines are ignored. `update/manifest.rs` embeds the file with `include_str!` and parses it once; a signature is good when any embedded key verifies it. The secret key lives only in the public repo's Actions secrets (`UPDATE_SIGNING_KEY` and `UPDATE_SIGNING_KEY_PASSWORD`) and in the owner's offline backup, never on a page.
+
+**Timings and stand-ins.** `update/config.rs` builds `UpdateConfig::from_vars(get, test_hooks)` the way `RunnerConfig::from_vars` does: with test hooks on (debug builds with `AGENT_OFFICE_TEST_HOOKS=1` only; `service::hooks_requested` becomes `pub(crate)`), it reads the positive millisecond counts `AGENT_OFFICE_UPDATE_FIRST_CHECK_MS`, `AGENT_OFFICE_UPDATE_CHECK_MS` and `AGENT_OFFICE_UPDATE_RELOOK_MS`, the feed overrides `AGENT_OFFICE_TEST_FEED_URL` and `AGENT_OFFICE_TEST_UPDATE_PUBKEY`, and the stand-in programs `AGENT_OFFICE_TEST_CODESIGN` and `AGENT_OFFICE_TEST_LAUNCHCTL`; with them off it reads nothing. Out-of-process tests (`tests/service.rs`, `tests/notify.rs`, `tests/browser_api.rs`, `tests/cli.rs`, e2e) use these, since a paused tokio clock can't reach another process. Pure timer logic (`check_timer_stops_when_off`, the automatic loop in D5) is tested in-process with a paused clock. Unit tests use a fake `Http`.
+
+**The test feed.** `AGENT_OFFICE_TEST_FEED_URL` (an `http://127.0.0.1:<port>/` base) replaces the prefix `https://github.com/<repo>/releases/download/` in every URL the update code fetches (manifest, signature and archive), after every rule above has been checked against the real prefix, so fixture manifests carry real GitHub URLs; with it set the client also allows plain HTTP. `AGENT_OFFICE_TEST_UPDATE_PUBKEY` names a public key file whose key is accepted beside the built-in ones. Both are read only under test hooks, which release builds never have, so a release build trusts only `update-keys.pub` over HTTPS. The committed test key pair is `crates/agent-office/tests/fixtures/feed/test-key.pub` and an unencrypted `test-key.key`, whose comment line says it is a test key that release builds never trust.
+
+**The feed fixtures.** `feed_server(dir)` in `crates/agent-office/tests/common/mod.rs` serves a folder over HTTP/1.1 on `127.0.0.1:0` from a thread, logs each request path (so a test can tell nothing was downloaded), answers 404 for missing files, and can delay or drop the archive (`slow`, `missing`). `fake_release(feed, version, check_exit)` writes `agent-office-<version>-aarch64-apple-darwin.tar.gz` into `v<version>/` in the release-delivery layout (`agent-office-<version>/bin/agent-office`, `agent-office-<version>/notifier/AgentOfficeNotifier.app`), then writes `update-feed/prerelease.json` naming it with its real `sha256` and `size`, signed with the test key through the `minisign` crate (a dev-dependency). Its binary is a shell script: `--version` prints the version, `service check` exits `check_exit`, and `service install` appends its argv to a log beside it and exits 0. Nothing in it is code-signed, so these tests always run with the fake `codesign`, `crates/agent-office/tests/fixtures/fake-codesign.sh` (exits `AO_FAKE_CODESIGN_EXIT`, default 0); only the ignored `real_codesign_rejects_adhoc_binary` checks a real code signature. The e2e suite uses committed fixtures under `crates/agent-office/tests/fixtures/feed/`: `available` (a signed `prerelease.json` for `0.1.1-pre.2` and its archive), `none` (no manifest), `bad` (validly signed bytes that aren't JSON) and `bad-signature` (signed by a throwaway key). The ignored test `regenerate_feed_fixtures` writes them; `feed_fixtures_verify_with_test_key` fails when they drift.
 
 **The fake `launchctl`.** `AGENT_OFFICE_TEST_LAUNCHCTL` names one program that stands in for both `launchctl` and `lsregister`: under test hooks the update code uses a `Launchctl` that runs it with argv `launchctl <args>` or `lsregister <args>`, and `crates/agent-office/tests/fixtures/fake-launchctl.sh` appends that argv to `AO_FAKE_LAUNCHCTL_LOG` and exits 0. With test hooks on and the stand-in unset, the swap stops with `swap_failed` before replacing anything, so no test ever runs the real tools.
-
-**The fake release.** `fake_release(dir, version, check_exit)` in `crates/agent-office/tests/common/mod.rs` writes `agent-office-<version>-aarch64-apple-darwin.tar.gz` and its `.sha256` into `dir/v<version>/`, in the release-delivery layout (`agent-office-<version>/bin/agent-office`, `agent-office-<version>/notifier/AgentOfficeNotifier.app`), ready for `AO_FAKE_GH_ASSETS`. Its binary is a shell script: `--version` prints the version, `service check` exits `check_exit`, and `service install` appends its argv to a log beside it and exits 0. Nothing in it is signed, so these tests always run with the fake `codesign` (`AGENT_OFFICE_TEST_CODESIGN`); only the ignored `real_codesign_rejects_adhoc_binary` checks a real signature.
 
 ### D4. Installer
 
@@ -83,18 +101,18 @@ An older build refuses schema 9 (the usual rule; fail forward).
 
 **One at a time.** `<home>/update.lock` is taken with a try-lock for the whole run; a second installer refuses with `update_running` rather than waiting. In the service, taking the lock sets `installing` (D2).
 
-**Who runs it.** The service, whenever it is running: Install Now, automatic installs and `agent-office update` all end up there (the CLI asks over the agent socket, D9). Only when the service isn't running does the CLI run steps 1–4 itself, holding `<home>/service.lock` as `service check` does so no service starts under it and writing the store directly (`skipped`, `last_install`), then write `update-state.json` (step 7's shape) and run the unpacked release's own `bin/agent-office service install`, which is exactly the manual install and also rewrites the plist. So the only installer that can meet an unattended run is the service's, under the hold in step 5. Install Now and `POST /updates/install` refuse early, before downloading, in this order: `update_running` (the lock's try-lock fails), `run_open` (the same open-runs function as step 5), then `nothing_to_install`; before that last test they run a check when none has found a release yet or `--to` is given. Step 5 checks the gate again under the hold.
+**Who runs it.** The service, whenever it is running: Install Now, automatic installs and `agent-office update` all end up there (the CLI asks over the agent socket, D9). Only when the service isn't running does the CLI run steps 1–4 itself, holding `<home>/service.lock` as `service check` does so no service starts under it and writing the store directly (`skipped`, `last_install`), then write `update-state.json` (step 7's shape) and run the unpacked release's own `bin/agent-office service install`, which is exactly the manual install and also rewrites the plist. So the only installer that can meet an unattended run is the service's, under the hold in step 5. Install Now and `POST /updates/install` refuse early, before downloading, in this order: `update_running` (the lock's try-lock fails), `run_open` (the same open-runs function as step 5), then the install's own check (D3; its `fetch_failed`, `bad_signature` or `bad_response` stops it), then `nothing_to_install`. Every install runs that check, so the archive's URL, `sha256` and `size` come from a manifest verified moments before, never from stored state; it also updates the check state as Check Now does. Step 5 checks the gate again under the hold.
 
 **Its own task.** Every install in the service runs in a task of its own (`tokio::spawn`, as `RunnerHandle::stop` does); Install Now, the agent route and the automatic loop wait on a `oneshot` for its answer, so a caller that gives up (the CLI at 300 s) or is dropped (axum drops a handler whose client went away) doesn't cancel it. The task holds an install guard whose `Drop` clears `hold_new_runs` and `installing` (with `last_install` in the same write, step outcome or `cancelled`) and frees the lock on every path but the restart, which disarms it; so even an aborted task leaves nothing set. `Drop` can't await, so it queues its store write on the store thread (`StoreHandle::queue`) without waiting for it. A caller that gives up doesn't stop the install, which runs on to its outcome (a restart leaves `installing` set by design, D2).
 
 **Deferrals.** An automatic install held back by an early refusal or by the gate records nothing in `last_install` and sends no event, so the 5-minute re-look doesn't churn the state.
 
-**Tools.** Production runs `/usr/bin/codesign` and `/usr/bin/tar` by absolute path and `gh` from `PATH`. Unit tests use traits (`Gh`, `Codesign`, and the existing `Launchctl`) with fakes. CLI and service tests use the stand-ins of D3 (the fake `gh`, the fake `launchctl`, a fake `codesign`) and the fake release, read only under the test hooks; the CLI's own path builds the same `UpdateConfig`.
+**Tools.** Production runs `/usr/bin/codesign` and `/usr/bin/tar` by absolute path and fetches with the `Http` client of D3; it runs no other program. Unit tests use traits (`Http`, `Codesign`, and the existing `Launchctl`) with fakes. CLI and service tests use the stand-ins of D3 (the feed server, the test key, the fake `launchctl`, the fake `codesign`) and the fake release, read only under the test hooks; the CLI's own path builds the same `UpdateConfig`.
 
 **Outcomes.** Every install that gets past the lock, except an automatic install stopped at the step 5 gate (see Deferrals), records `last_install` `{from, to, outcome, ms}`: `installed`, `not_applied`, `swap_failed`, `cancelled` (the install task was aborted), or the D10 code that stopped it.
 
-1. **Download:** remove `<home>/updates/<version>/` if present, then `gh release download <tag> --repo <AGENT_OFFICE_REPO> --pattern <asset> --pattern <asset>.sha256 --dir <home>/updates/<version>/` (120 s limit). `gh` not on `PATH` is `gh_missing`; a non-zero exit or the limit is `download_failed`.
-2. **Verify:** the checksum matches (`sha2`, else `checksum_mismatch`); the `tar -tvzf` listing holds only regular files and directories, every path relative and under `agent-office-<version>/`, none containing `..` (else `bad_archive`, before extracting); extract with `tar -xzf`; `codesign --verify --strict -R=<signing::AGENT_OFFICE_REQ>` on the binary and `-R=<signing::NOTIFIER_REQ>` on the notifier (else `signature_mismatch`); the new binary's `--version` prints the expected version (else `wrong_version`). A failure here holds that version back in memory until the next timed check, so automatic mode doesn't download it again every 5 minutes; it isn't set aside for good.
+1. **Download:** remove `<home>/updates/<version>/` if present, then fetch the manifest's `url` into `<home>/updates/<version>/<asset>` (120 s limit, HTTPS only, at most `size` bytes). A network error, an HTTP status other than 200, the limit or a body past `size` is `download_failed`.
+2. **Verify:** the archive's SHA-256 equals the manifest's `sha256` (`sha2`, else `checksum_mismatch`; a short body fails here too); the `tar -tvzf` listing holds only regular files and directories, every path relative and under `agent-office-<version>/`, none containing `..` (else `bad_archive`, before extracting); extract with `tar -xzf`; `codesign --verify --strict -R=<signing::AGENT_OFFICE_REQ>` on the binary and `-R=<signing::NOTIFIER_REQ>` on the notifier (else `signature_mismatch`); the new binary's `--version` prints the expected version (else `wrong_version`). A failure here holds that version back in memory until the next timed check, so automatic mode doesn't download it again every 5 minutes; it isn't set aside for good.
 3. **Preflight:** remove `<home>/updates/<version>/check/` if present, `Store::vacuum_into(<home>/updates/<version>/check/agent-office.sqlite)` on the store thread, then `<new> service check --home <that folder>`. A failure (`preflight_failed`) adds the version to `skipped` and stops; an automatic install never tries it again (`agent-office update --to <version>` can).
 4. **Record backup:** remove any file of the same name, then `Store::vacuum_into(<home>/backups/agent-office-pre-<version>.sqlite)`; keep the newest 3. On the CLI's own path the CLI holds `service.lock`, so its store connection is the only one. A record only; nothing restores it.
 5. **Gate and hold:** set a new runner flag, `hold_new_runs`, separate from `shutting_down` (which ends the candidate loop for good, leaves finishing runs open and changes how processes are signalled). `try_start` checks it where it already checks `shutting_down` and returns a hold-back with a recheck; clearing it wakes the candidate loop. Then copy the slots while holding the runs map lock, let it go, and take each slot's lock in turn, as `shutdown()` does, and check the gate (D5). A run is open when the runs map isn't empty (a run `try_start` has slotted but not yet recorded counts) or `Store::open_runs()` returns any; the store read matters because `/test-hooks/open-run` opens runs with `open_bare_run`, which never touches the map. `try_start` checks the flag again under the map lock. If the gate fails, clear the hold and stop (`run_open`, or for an automatic install, look again later). From here no unattended run can start.
@@ -124,12 +142,26 @@ Open `wait` connections are fine: they reconnect within 30 s, and answers are ke
 - Event `update_changed` over `/api/events`; the UI reloads `/api/updates`.
 - **Web files.** `web/src/types.ts`: an `Updates` type and `{ type: 'update_changed' }` in the `Event` union. `web/src/live.ts`: `useUpdates()`, like `useSettings()`, reading `/api/updates` again on `update_changed`. `web/src/api.ts`: the three POST calls. `web/src/router.ts`: `/settings/updates` (name `settings-updates`) shows the Settings view scrolled to its Updates section without moving focus.
 - **Settings › Updates** (`web/src/views/Settings.vue`): "Version <v>" (with "development build" for a dev build); Channel, a two-button group Stable / Prerelease; Updates, a three-choice radio group Off / Notify / Install Automatically, with one line of help each; "Last checked <relative time>" or the error; Check Now; when available, "<version> is available", a release link, and Install Now. While installing: "Installing <version>…" and the buttons disabled; the page reconnects on its own when the service comes back.
+- **Last Install line** (owner, 12/11/2026): always shown in Settings › Updates, in a polite live region (`role="status"`) that always takes its space, so nothing below it moves; never a toast. It reads "Last install: none yet", or "Last install, <relative time>: " then, by outcome (`{to}` reads "the update" when `to` is null):
+
+  | Outcome | Text |
+  |---|---|
+  | `installed` | Updated from {from} to {to}. |
+  | `not_applied` | Restarted, but {to} didn't take over. Still on {version}. |
+  | `swap_failed` | Couldn't put {to} in place. Still on {from}. Try Install Now again. |
+  | `fetch_failed`, `download_failed` | Couldn't download {to}. Try again later. |
+  | `checksum_mismatch`, `bad_archive`, `signature_mismatch`, `wrong_version`, `bad_signature` | {to} failed its download checks ({why}). Not installed. It will be tried again after the next check. |
+  | `preflight_failed` | {to} couldn't open a copy of your database. Not installed, and it won't be tried automatically again. To try anyway, run `agent-office update --to {to}`. |
+  | `run_open` | {to} wasn't installed because an unattended run started. Try again when it ends. |
+  | `cancelled` and any other code | Install of {to} stopped ({code}). |
+
+  `{why}` in plain words (planner's wording): `checksum_mismatch` "the download didn't match its checksum", `bad_archive` "the archive held unexpected files", `signature_mismatch` "its code signature didn't match", `wrong_version` "it reported a different version", `bad_signature` "the update list's signature didn't check out". `{version}` is the running version.
 - **Header notice:** inline in `web/src/App.vue`'s header, using `useUpdates()`: when `available` and mode isn't Off, a compact "Update <version>" link to `/settings/updates`. It appears without moving focus or scrolling (the hard rule).
 - Turning on Install Automatically needs no native dialog: it can only install a release signed with the pinned certificate.
 
 ### D7. `PATH` in the Plist
 
-`launchd::render_plist` gains a `path` argument and adds `PATH` to `EnvironmentVariables`: install passes the `PATH` `service install` was run with, or `/usr/bin:/bin:/usr/sbin:/sbin` without one. That's how the service finds `gh` and the agent host's program. At start, only for the installed binary (the same test as D4 step 8 (a)), the service renders the plist with its own `PATH` (which launchd took from the plist) and compares it with the file on disk; when they differ, or the plist lacks `PATH`, it sets `plist_outdated` (in memory, shown in Settings as "Run agent-office service install to finish updating") rather than fixing it. Unlike `last_error`, no check clears it. The comparison is a pure function in `launchd.rs`.
+`launchd::render_plist` gains a `path` argument and adds `PATH` to `EnvironmentVariables`: install passes the `PATH` `service install` was run with, or `/usr/bin:/bin:/usr/sbin:/sbin` without one. That's how the service finds the agent host's program (the updater runs no program from `PATH`). At start, only for the installed binary (the same test as D4 step 8 (a)), the service renders the plist with its own `PATH` (which launchd took from the plist) and compares it with the file on disk; when they differ, or the plist lacks `PATH`, it sets `plist_outdated` (in memory, shown in Settings as "Run agent-office service install to finish updating") rather than fixing it. Unlike `last_error`, no check clears it. The comparison is a pure function in `launchd.rs`.
 
 ### D8. Notifications
 
@@ -150,7 +182,7 @@ The helper ships in the same signed tarball as the binary, and D4 swaps both bef
 - `POST /updates/settings` takes only `{channel}`; any other field, `mode` included, is 422 `invalid_data`. Agents can't change the mode, which only the browser sets.
 - `POST /updates/install` `{to?}` runs D4 steps 1–5 before it answers, so verify and preflight failures reach the CLI: a refusal or failure as `{code, detail}` (D10), or `{restarting: <to>}`. The CLI allows it 300 s. Only after `restarting` does the CLI wait up to 60 s (`AGENT_OFFICE_TEST_UPDATE_WAIT_MS` in debug builds, like `open`'s `AGENT_OFFICE_TEST_LAUNCH_TIMEOUT_MS`) for `/ping` to answer with the new version, then print the outcome; no answer in time is `restart_timeout`, naming the version it waited for. With the service stopped, the CLI does the work itself (D4) and prints the outcome once the release's `service install` exits 0; the new service records `last_install` when it starts.
 
-`--check` runs a check and prints `{version, latest, available}`; with no flag it installs the available release; `--to <version>` installs that release even when a failed preflight put it in `skipped`, but never one at or below the installed version (the `/ping` version, or `<home>/bin/agent-office --version` when the service is stopped; not the CLI's own build), which is refused as `nothing_to_install`. Prints one JSON line with the outcome; errors go to stderr as `{code, detail}` with the D10 exit code.
+`--check` runs a check and prints `{version, latest, available}`; with no flag it installs the available release; `--to <version>` installs that release even when a failed preflight put it in `skipped`, but only when the channel's manifest names it (the feed holds one release per channel), and never one at or below the installed version (the `/ping` version, or `<home>/bin/agent-office --version` when the service is stopped; not the CLI's own build), either of which is refused as `nothing_to_install`. Prints one JSON line with the outcome; errors go to stderr as `{code, detail}` with the D10 exit code.
 
 `agent-office open --updates` (`cli/open.rs`) opens `http://127.0.0.1:<port>/settings/updates#pair=<code>`; it can't be given with a page id (exit 2).
 
@@ -164,16 +196,29 @@ The helper ships in the same signed tarball as the binary, and D4 swaps both bef
 | `update_running` | 409 | 3 | Lock (D4) |
 | `nothing_to_install` | 409 | 3 | Nothing available, or `--to` at or below the installed version (D9) |
 | `invalid_data` | 422 | 3 | Bad settings body (existing `ao_core::Error::InvalidData`) |
+| `bad_signature` | 422 | 3 | The install's check: no built-in key verifies the manifest (D3) |
+| `bad_response` | 422 | 3 | The install's check: the signed bytes aren't a valid manifest (D3) |
 | `checksum_mismatch` | 422 | 3 | Verify (D4 step 2) |
 | `bad_archive` | 422 | 3 | Verify (D4 step 2) |
 | `signature_mismatch` | 422 | 3 | Verify (D4 step 2) |
 | `wrong_version` | 422 | 3 | Verify (D4 step 2) |
 | `preflight_failed` | 422 | 3 | Preflight (D4 step 3) |
-| `gh_missing` | 500 | 1 | Download (D4 step 1) |
+| `fetch_failed` | 500 | 1 | The install's check: the manifest or its signature couldn't be fetched (D3) |
 | `download_failed` | 500 | 1 | Download (D4 step 1) |
 | `restart_timeout` | — | 4 | CLI only: no `/ping` with the new version in time (D9) |
 
-`gh_failed` and `bad_response` are check outcomes kept in `last_error` (D3), never route errors. `swap_failed`, `cancelled`, `installed` and `not_applied` are `last_install` outcomes only.
+A timed check or Check Now keeps `fetch_failed`, `bad_signature` and `bad_response` in `last_error` and never fails its route (D3); only an install's check turns them into route errors. `swap_failed`, `cancelled`, `installed` and `not_applied` are `last_install` outcomes only.
+
+### D11. Release Feed in CI
+
+A new script, `scripts/release/feed.sh`, runs as the last step of `.github/workflows/release.yml`, after "Publish the release" and "Prune old prereleases", only when the guard said publish:
+
+1. Write `<channel>.json` for the release just published: `{schema: 1, channel, version, tag: "v<version>", url, asset, sha256, size, published_ms}`, with `sha256` and `size` taken from `TARBALL` and `url` from `GITHUB_REPOSITORY`. A prerelease writes `prerelease.json`. A stable tag writes `stable.json`, and also `prerelease.json` (with `channel: "prerelease"`) when its version is above the one in the current `prerelease.json`, or when there is none, so the Prerelease channel never trails Stable. Versions here are only GitVersion's shapes, `X.Y.Z` and `X.Y.Z-pre.N`; the script compares them by semver rules itself.
+2. Sign each file with `minisign` from Homebrew, using the secret key and password from the Actions secrets `UPDATE_SIGNING_KEY` and `UPDATE_SIGNING_KEY_PASSWORD`, written to a `0600` file under `RUNNER_TEMP` and removed on exit (the workflow's cleanup step removes it too).
+3. Verify each signature with `minisign -V` against the first key in the committed `macos/signing/update-keys.pub`; any failure stops the job before uploading.
+4. Create the `update-feed` release (prerelease, not latest, with a note that it holds update manifests) if it doesn't exist, then upload each `.json` and its `.minisig` with `gh release upload --clobber`.
+
+`scripts/release/prune.sh` only ever considers prereleases whose tag is `v` followed by a version, so `update-feed` is never deleted, whatever its age. The feed step uses the workflow's `GH_TOKEN`, as publishing does; nothing on a Mac running Agent Office uses `gh` or a token. `scripts/release/test.sh` covers the manifest, the version comparison, verifying before uploading, and pruning, with its fake `gh` and a fake `minisign`.
 
 ## Planner's Calls
 
@@ -188,44 +233,70 @@ Decisions this design makes that the owner didn't state; the plan page asks abou
 - A dev build is never replaced automatically; it gets the notice (D5).
 - A channel not yet picked follows the running build (D2).
 
+**Coordinator's calls, 12/11/2026** (following the owner's redesign in D1):
+
+- The feed: the fixed `update-feed` release, one signed manifest per channel, the signature checked before parsing, the URL rule, no GitHub API calls, and the manifest's `sha256` as the one checked (D3).
+- HTTP through `reqwest` with rustls and the platform verifier, HTTPS only, proxies from the environment, 30 s and 120 s limits, the archive capped at the manifest's `size` (D3).
+- Public keys committed in `macos/signing/update-keys.pub` (up to two, for rotation) and built in; the secret only in Actions secrets and the owner's offline backup (D3).
+- CI signs, verifies and uploads the manifests last; a stable tag also moves `prerelease.json` forward; pruning never deletes `update-feed` (D11).
+- Error codes `fetch_failed` and `bad_signature` in place of `gh_missing` and `gh_failed` (D10).
+- Tests through an `Http` trait, a local feed server and a committed test key accepted only under test hooks (D3).
+
+**Planner's calls, 12/11/2026:**
+
+- A 404 for a channel's manifest means nothing is published on it yet, not an error (D3).
+- Every install runs its own check first, so it never installs from stored manifest data; `--to` can only install the version the channel's manifest names (D4, D9).
+- Size limits: manifest and signature 64 KiB each; a manifest's `size` at most 256 MiB (D3).
+- The plain words for each failed download check in the Last Install line, and "the update" when no version is known (D6).
+
 ## Global Constraints
 
-- Check interval 6 h; first check 2 min after start; quiet window 10 min; re-look 5 min; `gh api` limit 30 s; download limit 120 s; CLI install request 300 s; restart wait 60 s; backups kept 3; staged versions kept 2; exit code 75 for an update restart.
-- Test-hook overrides (debug builds with `AGENT_OFFICE_TEST_HOOKS=1` only): `AGENT_OFFICE_UPDATE_FIRST_CHECK_MS`, `AGENT_OFFICE_UPDATE_CHECK_MS`, `AGENT_OFFICE_UPDATE_RELOOK_MS`, `AGENT_OFFICE_TEST_GH`, `AGENT_OFFICE_TEST_CODESIGN`, `AGENT_OFFICE_TEST_LAUNCHCTL`; the CLI's `AGENT_OFFICE_TEST_UPDATE_WAIT_MS` in debug builds.
-- Repo slug from the build constant; architecture asset `aarch64-apple-darwin`.
-- Never log, store or show the token. No local paths on pages or in the UI (the Settings section shows versions and links only).
+- Check interval 6 h; first check 2 min after start; quiet window 10 min; re-look 5 min; manifest and signature fetch limit 30 s each; download limit 120 s; CLI install request 300 s; restart wait 60 s; backups kept 3; staged versions kept 2; exit code 75 for an update restart.
+- HTTPS only, redirects included; no GitHub API calls; manifest and signature bodies at most 64 KiB; the archive at most the manifest's `size`.
+- Test-hook overrides (debug builds with `AGENT_OFFICE_TEST_HOOKS=1` only): `AGENT_OFFICE_UPDATE_FIRST_CHECK_MS`, `AGENT_OFFICE_UPDATE_CHECK_MS`, `AGENT_OFFICE_UPDATE_RELOOK_MS`, `AGENT_OFFICE_TEST_FEED_URL`, `AGENT_OFFICE_TEST_UPDATE_PUBKEY`, `AGENT_OFFICE_TEST_CODESIGN`, `AGENT_OFFICE_TEST_LAUNCHCTL`; the CLI's `AGENT_OFFICE_TEST_UPDATE_WAIT_MS` in debug builds. A release build trusts only the keys in `macos/signing/update-keys.pub`.
+- Repo slug from the build constant `AGENT_OFFICE_REPO` (the public repo); architecture asset `aarch64-apple-darwin`.
+- The update signing secret never appears in the repo, a log, a page or chat. No local paths on pages or in the UI (the Settings section shows versions and links only). Stored and logged error details never carry a URL query.
 
 ## Interfaces
 
 | Group | Consumes | Produces |
 |---|---|---|
 | 1 Store | migrations | `0009_updates.sql`, `ao_core::updates` (`Store` methods taking `prerelease_build`), `Store::last_person_answer_ms`, `Store::vacuum_into`, `Event::UpdateChanged` (no fields) |
-| 2 Check | `version::VERSION`, store, `Gh` trait, `semver` | `update::config::UpdateConfig`, `update::choose`, `update::check`, checker task, fake `gh` and release fixtures |
-| 3 Verify and preflight | `signing`, `service check`, `sha2` | `update::error::UpdateError` (D10), `update::install::{download, verify, preflight, backup}`, `update.lock`, `installing` set and cleared |
-| 4 Swap and restart | `host::write_integration`, `host::refresh_integration`, new `host::integration_version` (met by `claude_code::plugin::installed_version`), `launchd::install_notifier`, `Launchctl::register_app`, the runner's hold | `update::install::run`, `update::start` (start-up steps), `update::auto` (gate and loop), `render_plist(home, logs, path)`, `plist_outdated`, `hold_new_runs`, `service::run` → `Stopped`, exit 75, the install task and its guard, the fake `launchctl` and the fake release, agent routes `POST /updates/check`, `/updates/settings`, `/updates/install`, browser `GET /api/updates` |
+| 2 Check | `version::VERSION`, store, `semver`, `reqwest`, `minisign-verify`, `macos/signing/update-keys.pub` | `update::config::UpdateConfig`, `update::http` (`Http` and its `reqwest` client), `update::manifest` (keys, signature, rules), `update::check`, checker task, feed server, test key, feed fixtures, `fake_release`, fake `codesign` and `launchctl` |
+| 3 Verify and preflight | `signing`, `service check`, `sha2`, `update::http` | `update::error::UpdateError` (D10), `update::install::{download, verify, preflight, backup}`, `update.lock`, `installing` set and cleared |
+| 4 Swap and restart | `host::write_integration`, `host::refresh_integration`, new `host::integration_version` (met by `claude_code::plugin::installed_version`), `launchd::install_notifier`, `Launchctl::register_app`, the runner's hold | `update::install::run`, `update::start` (start-up steps), `update::auto` (gate and loop), `render_plist(home, logs, path)`, `plist_outdated`, `hold_new_runs`, `service::run` → `Stopped`, exit 75, the install task and its guard, agent routes `POST /updates/check`, `/updates/settings`, `/updates/install`, browser `GET /api/updates` |
 | 5 CLI | 2–4 | `agent-office update` (`cli/update.rs`) |
 | 6 Browser API | 1–4 | `POST /api/updates/settings`, `/api/updates/check`, `/api/updates/install`, `update_changed` on `/api/events` |
-| 7 UI | 6 | `Updates` type, `useUpdates`, `/settings/updates`, Settings › Updates, header notice |
+| 7 UI | 6 | `Updates` type, `useUpdates`, `/settings/updates`, Settings › Updates with the Last Install line, header notice, e2e `startFeed` and `updateEnv` |
 | 8 Notifications | 1–4, `notify` | `Notifier::post_update`, helper verb `post-update`, `agent-office open --updates`, `update::notice` |
+| 9 Release feed | `release.yml`, `publish.sh`, `prune.sh`, `update-keys.pub`, the Actions secrets | `scripts/release/feed.sh`, the workflow's feed step, `prune.sh` sparing `update-feed`, tests in `scripts/release/test.sh` |
 
 ## Review Focus
 
-- No path where an unsigned, mismatched or failed-preflight build is swapped in.
+- No path where an unsigned, mismatched or failed-preflight build is swapped in, or where manifest bytes are parsed before their signature is checked.
+- No release build can trust the test key or fetch over plain HTTP.
 - No unattended run can open between the gate and the restart; the hold and `installing` are cleared on every path that doesn't restart.
 - The lock refuses a second installer; a retry of the same version starts clean.
 - Tarball extraction can't write outside its folder (no links, no absolute or `..` paths).
 - Restart: the new service clears `installing` and records the outcome exactly once; a missing or garbled `update-state.json` does nothing harmful.
 - A dev or test service never rewrites an installed integration or reports an outdated plist.
+- CI never uploads a manifest it hasn't verified, never leaves the secret key on disk, and never deletes `update-feed`.
 
 ## Risks / Trade-offs
 
-- **`gh` signed out or missing** stops checks; Settings shows why. No fallback (owner's pick).
-- **A bad release that passes every guard** leaves a broken service until a fix is released and installed by hand. The guards (signature, version, migration on a real copy) make this narrow.
+- **One secrets store holds both keys.** The update signing key and the code-signing certificate are both Actions secrets of the public repo, so a leak of those secrets defeats both checks. Two keys still guard against a mistake in either one alone, and rotation is a second key in `update-keys.pub` shipped in a release before the old one is dropped.
+- **A lost signing key** stops updates for installed builds. The owner's offline backup is the recovery; without it, each Mac installs a release carrying a new key by hand.
+- **An old signed manifest** replayed by a cache or an attacker can only hide an update: nothing at or below the running version is ever offered, so it can't downgrade.
+- **The upload window.** A check that lands while CI is replacing a manifest and its signature may see `bad_signature` or nothing once; the next check corrects it, and no install follows a failed check.
+- **macOS system proxy settings aren't read.** The LaunchAgent's environment holds only what the plist sets, so a Mac that reaches the internet only through a configured system proxy fails with `fetch_failed`.
+- **A bad release that passes every guard** leaves a broken service until a fix is released and installed by hand. The guards (manifest signature, checksum, code signature, version, migration on a real copy) make this narrow.
 - **The service restarts under open agent sessions.** Hooks and `wait` tolerate it today (30 s reconnect); the quiet gate avoids the busy moments.
 
 ## Assumptions
 
-- `gh auth token` works from the LaunchAgent (the login keychain is open in the owner's session). Checked live in group 10.
+- Release asset URLs on the public repo answer without a sign-in and serve a replaced asset within minutes. Checked live in group 11.
+- `minisign-verify` accepts the signatures the `minisign` tool makes by default (prehashed). Checked in task 9.1.
+- `minisign` signs in CI without a terminal, reading the key's password from standard input. Proved with a throwaway key in task 9.1 before the workflow step is written; if it can't, the step uses `rsign2` and this line is updated.
 - `VACUUM INTO` on the store's own connection, run on the store thread between other store calls, gives a consistent copy without blocking the service for long (the database is small).
 
 ## Review Record
@@ -238,3 +309,4 @@ Decisions this design makes that the owner didn't state; the plan page asks abou
 | 4 | Drift review vs main 042abe6 (12/11/2026) | 7 material, 11 minor | Plan Corrections (12/11/2026) 1–16 folded in: snake_case fields; stored `installing`; version argument; guarded start-up integration check through `host::integration_version`; test-hook timings and the fake `gh`; `post-update` helper verb and `/settings/updates`; MODIFIED deltas for every spec in force this change contradicts (schema 9 included); real test files and names; `UpdateError` with a code, status and exit table; plural agent routes; exit 75 through `Stopped`; real web files; dependencies; full docs list |
 | 5 | Fresh plan reviewer, 12/11/2026 | 8 material, 7 minor | Installs run in their own task behind a drop guard (cancelled callers leave no hold or `installing`); the gate reads `Store::open_runs()` and the runs map; `Store::last_person_answer_ms` (person-made only) and `Store::vacuum_into` in group 1; `GET /api/updates` moved to group 4; "Update available" also in auto mode on a dev build; one `launchctl`/`lsregister` stand-in; `fake_release` helper; refusal order and a check first; one write for clearing `installing` and `last_install`; MODIFIED deltas restored to the text in force and only appended to (Browser Routes and Start-Up Order are at 493 and 495 of the 500-character limit, so they keep their text and gain scenarios, with the new rules in `self-update`); group 5 at T3; notifier swapped before the binary; fake host program on a closed `PATH`; release link prefix; deferred automatic installs record nothing |
 | 6 | Same reviewer, confirmation pass | 0 material, 2 minor — No further material findings | Minors applied: the cancelled-caller test now expects the install to run on, only an aborted task clears the hold and `installing` (the guard's `Drop` queues its write without waiting); an automatic install stopped at the step 5 gate records no outcome |
+| 7 | Owner redesign of delivery, 12/11/2026 | Delivery reversed by the owner (no `gh`; one public repo; signed minisign manifest feed; `reqwest`); Last Install line added | D1 records the owner's choices and the reversal of the 12/6 `gh` row; D3 rewritten around the signed `update-feed` manifests, `reqwest` with rustls and the platform verifier, built-in keys, the local feed server and a test key accepted only under test hooks; D4 runs a check in every install and downloads over HTTPS capped at the manifest's `size`; D6 gains the Last Install line; D7 drops `gh`; D10 swaps `gh_missing` and `gh_failed` for `fetch_failed` and `bad_signature`; new D11 for the CI feed step and pruning; token wording and the `gh auth token` assumption removed; new task group 9 (Release Feed, T3) and an owner's-yes key step in group 0; specs updated, with a `release-delivery` delta |

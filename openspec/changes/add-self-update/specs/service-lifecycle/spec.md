@@ -127,8 +127,8 @@ These overrides SHALL be test hooks (debug builds with `AGENT_OFFICE_TEST_HOOKS=
 - **THEN** it has the 300,000 ms gap and no program override, while the same variables with test hooks on give a 1 ms gap and the override
 
 #### Scenario: Update timings can't change without test hooks (`update_overrides_need_test_hooks`)
-- **WHEN** the update config is built from variables that set `AGENT_OFFICE_UPDATE_CHECK_MS=1` and `AGENT_OFFICE_TEST_GH`, with test hooks off
-- **THEN** it has the 6-hour interval and the real `gh`, while the same variables with test hooks on give 1 ms and the stand-in
+- **WHEN** the update config is built from variables that set `AGENT_OFFICE_UPDATE_CHECK_MS=1` and `AGENT_OFFICE_TEST_FEED_URL`, with test hooks off
+- **THEN** it has the 6-hour interval and the GitHub feed over HTTPS, while the same variables with test hooks on give 1 ms and the test feed
 
 ### Requirement: Foreground Run
 `agent-office service run` SHALL run the service in the foreground. It SHALL exit 0 when stopped by SIGTERM or SIGINT, 75 when it stops to restart into an installed update (see `self-update`), and 1 when it fails.
