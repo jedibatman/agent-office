@@ -2,7 +2,7 @@ Review tier: T2 overall (release workflow and a one-way history rewrite; no serv
 
 ## 1. Licence (T0)
 
-- [ ] 1.1 `LICENSE` (MIT, "Copyright (c) 2026 jedibatman" (D1)); `Cargo.toml` `[workspace.package] license = "MIT"` with `license.workspace = true` in `crates/agent-office/Cargo.toml` and `crates/ao-core/Cargo.toml`; `web/package.json` `"license": "MIT"`. Test: `cargo metadata --format-version 1 --no-deps | jq -r '.packages[].license'` prints `MIT` for both crates; `cargo test` passes.
+- [x] 1.1 `LICENSE` (MIT, "Copyright (c) 2026 jedibatman" (D1)); `Cargo.toml` `[workspace.package] license = "MIT"` with `license.workspace = true` in `crates/agent-office/Cargo.toml` and `crates/ao-core/Cargo.toml`; `web/package.json` `"license": "MIT"`. Test: `cargo metadata --format-version 1 --no-deps | jq -r '.packages[].license'` prints `MIT` for both crates; `cargo test` passes.
 
 ## 2. Third-Party Notices (T1)
 

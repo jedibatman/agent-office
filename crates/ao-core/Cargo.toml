@@ -3,6 +3,7 @@ name = "ao-core"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
 
 [dependencies]
 pulldown-cmark = { version = "0.13.6", default-features = false }
