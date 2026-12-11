@@ -3,7 +3,7 @@
 ## Clean-Room Rule (Hard)
 - Build only from the system as described in [`docs/architecture/`](docs/architecture/) and the requirements in [`openspec/specs/`](openspec/specs/), public specifications, and the owner's own it-pages skill.
 - Never open, search, or quote the source code of It (itcan.do), the tool agent-office replaced, including any local checkout of it, its binary, or its repository on GitHub. Never copy its code, names, or wording. If a question seems to need It, stop and ask the owner.
-- The plain-language references on It that once lived in `docs/reference/` were withdrawn on 12/11/2026 ([`open-source-repo`](openspec/changes/open-source-repo/) D4), and with them the allowance of 12/4/2026 to observe It's UI. Archived changes that name those files point at nothing.
+- The plain-language references on It that once lived in `docs/reference/` were withdrawn on 12/11/2026 ([`open-source-repo`](openspec/changes/archive/2026-12-11-open-source-repo/) D4), and with them the allowance of 12/4/2026 to observe It's UI. Archived changes that name those files point at nothing.
 
 ## Conventions
 - Service and CLI: Rust. Browser UI: TypeScript. Claude Code integration: a plugin (hooks plus a skill).
