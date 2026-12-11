@@ -9,7 +9,7 @@ Install from a GitHub release (no login needed), run the release's `agent-office
 Releases are public. Find a version on the [releases page](https://github.com/jedibatman/agent-office/releases). The commands below use `0.1.0-pre.3` as the example version: put the version you picked in the URLs and file names, and use a fresh folder for each download.
 
 ```bash
-v=0.1.0-pre.3; mkdir -p <folder> && cd <folder> && for f in agent-office-$v-aarch64-apple-darwin.tar.gz agent-office-$v-aarch64-apple-darwin.tar.gz.sha256; do curl -fLO https://github.com/jedibatman/agent-office/releases/download/v$v/$f; done
+v=0.1.0-pre.3; mkdir -p <folder> && (cd <folder> && for f in agent-office-$v-aarch64-apple-darwin.tar.gz agent-office-$v-aarch64-apple-darwin.tar.gz.sha256; do curl -fLO https://github.com/jedibatman/agent-office/releases/download/v$v/$f; done)
 ```
 
 With `gh` installed and logged in, `gh release download v0.1.0-pre.3 --repo jedibatman/agent-office --dir <folder>` does the same.

@@ -16,7 +16,7 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 | `scripts/release/` | The release workflow's scripts and their tests |
 | `.github/workflows/release.yml` | The release workflow ([operations.md](operations.md#releasing)) |
 | `DESIGN.md` | The visual design system |
-| `docs/` | The guide, operations, development, [architecture](architecture/), roadmap, decisions and the plain-language references |
+| `docs/` | The guide, operations, development, [architecture](architecture/), roadmap and decisions |
 | `openspec/` | Specs (`openspec/specs/`) and changes (`openspec/changes/`, finished ones in `archive/`) |
 
 ## Prerequisites
@@ -61,7 +61,7 @@ The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doe
 | `pnpm --dir web e2e` | The browser tests (Playwright, Chromium). Build the UI and `cargo build` first: each test starts its own service from `target/debug/agent-office`, or the binary in `AO_BIN`. |
 | `pnpm --dir web design:lint` | `DESIGN.md` against its format |
 | `sh scripts/release/test.sh` | The release scripts (including `notices.sh`) and the workflow's path filter, with a fake `gh`, `git`, `cargo` and `pnpm` |
-| `sh scripts/release/notices.sh --check` | `THIRD-PARTY-NOTICES.md` matches the dependencies; after a dependency change, run it without `--check` and commit the file |
+| `sh scripts/release/notices.sh --check` | `THIRD-PARTY-NOTICES.md` matches the dependencies; after a dependency change, run it without `--check` and commit the file. Run it on Apple silicon: the web list includes a build tool made only for Apple silicon, so on an Intel Mac the check differs |
 | `sh scripts/docs/test.sh` | The docs link checker's own tests |
 | `sh scripts/docs/check-links.sh` | Every relative link in the living docs resolves; prints each broken one |
 
