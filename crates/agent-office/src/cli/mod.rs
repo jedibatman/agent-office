@@ -1,6 +1,6 @@
 //! The agent commands: `publish`, `state`, `delete`, `answer`, `reply`,
-//! `thread`, `take`, `wait`, `answers`, `open` and `hook`; the `service`
-//! commands live in [`service`].
+//! `thread`, `take`, `wait`, `answers`, `open`, `update` and `hook`; the
+//! `service` commands live in [`service`].
 //!
 //! Every command writes JSON lines with snake_case fields on stdout and
 //! exits 0 on success, 1 on a service error (5xx), 2 on a usage error,
@@ -18,6 +18,7 @@ pub mod service;
 pub mod state;
 pub mod take;
 pub mod thread;
+pub mod update;
 pub mod wait;
 
 use std::io::{Read, Write};
@@ -30,6 +31,7 @@ use serde_json::{Value, json};
 
 use crate::host;
 use crate::paths::{self, ServiceInfo};
+use crate::update::error::UpdateError;
 use client::Client;
 
 /// The commands agents and hooks run.
@@ -61,6 +63,9 @@ pub enum AgentCommand {
     Hook(host::HookArgs),
     /// Open the browser UI, paired, at the page list or one page.
     Open(open::OpenArgs),
+    /// Install the newest release on the update channel, or only check for
+    /// one.
+    Update(update::UpdateArgs),
 }
 
 /// Why a command failed, and so its exit code.
@@ -78,6 +83,9 @@ pub enum CliError {
     Output(String),
     /// Exit 1: the browser couldn't be opened.
     Launch(String),
+    /// An update refused or failed, with its own exit code (3, 1, or 4
+    /// for `restart_timeout`).
+    Update(UpdateError),
 }
 
 impl CliError {
@@ -87,6 +95,7 @@ impl CliError {
             CliError::Usage(_) => 2,
             CliError::Refused(_) => 3,
             CliError::Unreachable(_) => 4,
+            CliError::Update(e) => e.exit_code(),
         }
     }
 
@@ -102,6 +111,7 @@ impl CliError {
             CliError::Launch(detail) => {
                 json!({"code": "launch_failed", "detail": detail}).to_string()
             }
+            CliError::Update(e) => e.body().to_string(),
         }
     }
 }
@@ -186,6 +196,7 @@ async fn dispatch(command: AgentCommand) -> Result<(), CliError> {
         AgentCommand::Answers(args) => answer::run_answers(args, &client).await,
         AgentCommand::Hook(_) => unreachable!("`run` sends hooks to `host::run_integration_hook`"),
         AgentCommand::Open(args) => open::run(args, &client, &home).await,
+        AgentCommand::Update(args) => update::run(args, &client, &home).await,
     }
 }
 

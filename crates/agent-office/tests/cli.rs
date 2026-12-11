@@ -378,6 +378,7 @@ fn help_text_is_unchanged() {
                 "  answers  Show how many answers the session has held, and on which pages",
                 "  hook     Run a Claude Code hook: record it and deliver held answers. Always exits 0",
                 "  open     Open the browser UI, paired, at the page list or one page",
+                "  update   Install the newest release on the update channel, or only check for one",
                 "  service  Manage the service",
                 "  help     Print this message or the help of the given subcommand(s)",
                 "",
@@ -2180,4 +2181,290 @@ fn wait_ignores_reply_events() {
     let (code, out, err) = finish(child, Duration::from_secs(20));
     assert_eq!(code, 0, "{err}");
     assert_eq!(one_line(out.as_bytes()), json!({"held": 1}));
+}
+
+// ---- Update ----
+
+/// The release the update tests install.
+const NEW: &str = "0.1.1-pre.2";
+
+/// A feed folder holding a fake release of [`NEW`], and its server.
+fn feed_with_release() -> (tempfile::TempDir, common::FeedServer, common::FakeRelease) {
+    let feed = common::short_tmp();
+    let release = common::fake_release(feed.path(), NEW, 0);
+    let server = common::feed_server(feed.path());
+    (feed, server, release)
+}
+
+/// `agent-office update <args>` on `svc`'s home, under test hooks with the
+/// feed, the test key and the fake `codesign`, plus `extra`.
+fn update_cli(
+    svc: &Service,
+    server: &common::FeedServer,
+    args: &[&str],
+    extra: &[(&str, &str)],
+) -> std::process::Output {
+    cli(svc)
+        .envs(common::update_envs(server, extra))
+        .arg("update")
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// The `{code, detail}` a failed command wrote on stderr.
+fn error_of(out: &std::process::Output) -> Value {
+    serde_json::from_slice(&out.stderr)
+        .unwrap_or_else(|_| panic!("stderr: {}", String::from_utf8_lossy(&out.stderr)))
+}
+
+/// Whether the feed served any release archive.
+fn downloaded(server: &common::FeedServer) -> bool {
+    server.requests().iter().any(|r| r.ends_with(".tar.gz"))
+}
+
+/// `update_state`'s `last_install`, read from the database.
+fn last_install(home: &Path) -> Option<Value> {
+    let json: Option<String> = common::db(home)
+        .query_row(
+            "SELECT last_install_json FROM update_state WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    json.map(|j| serde_json::from_str(&j).unwrap())
+}
+
+/// Writes `<home>/bin/agent-office`, a script reporting `version`.
+fn installed_binary(home: &Path, version: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let bin = home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let binary = bin.join("agent-office");
+    std::fs::write(
+        &binary,
+        format!("#!/bin/sh\necho \"agent-office {version}\"\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn service_lock_held(home: &Path) -> bool {
+    agent_office::service::lock::is_held(&agent_office::paths::lock_path(home)).unwrap()
+}
+
+#[test]
+fn update_check_prints_without_installing() {
+    let (_feed, server, _release) = feed_with_release();
+    let svc = Service::new(&[]);
+    let out = update_cli(&svc, &server, &["--check"], &[]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        one_line(&out.stdout),
+        json!({
+            "version": agent_office::version::VERSION,
+            "latest": {
+                "version": NEW,
+                "url": agent_office::update::release_page(&format!("v{NEW}")),
+            },
+            "available": true,
+        })
+    );
+    assert!(
+        server
+            .requests()
+            .contains(&"/update-feed/prerelease.json".to_owned())
+    );
+    assert!(!downloaded(&server), "{:?}", server.requests());
+    assert!(!svc.home.join("updates").exists());
+    assert!(!svc.home.join("bin").exists());
+    // The check was recorded, and nothing else.
+    let latest: Option<String> = common::db(&svc.home)
+        .query_row(
+            "SELECT latest_version FROM update_state WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(latest.as_deref(), Some(NEW));
+    assert_eq!(last_install(&svc.home), None);
+    assert!(!service_lock_held(&svc.home));
+}
+
+#[test]
+fn update_channel_sets_channel_first() {
+    // The feed has only a prerelease manifest; a dev build follows the
+    // prerelease channel until one is picked.
+    let (_feed, server, _release) = feed_with_release();
+    let svc = Service::new(&[]);
+    let out = update_cli(&svc, &server, &["--check", "--channel", "stable"], &[]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        one_line(&out.stdout),
+        json!({
+            "version": agent_office::version::VERSION,
+            "latest": null,
+            "available": false,
+        })
+    );
+    let requests = server.requests();
+    assert!(
+        requests.contains(&"/update-feed/stable.json".to_owned()),
+        "{requests:?}"
+    );
+    assert!(
+        !requests.iter().any(|r| r.contains("prerelease")),
+        "{requests:?}"
+    );
+    let channel: Option<String> = common::db(&svc.home)
+        .query_row("SELECT channel FROM update_setting WHERE id = 1", [], |r| {
+            r.get(0)
+        })
+        .unwrap();
+    assert_eq!(channel.as_deref(), Some("stable"));
+}
+
+#[test]
+fn update_to_refuses_older_version() {
+    let (_feed, server, _release) = feed_with_release();
+    let svc = Service::new(&[]);
+    // The installed binary is newer than the release on offer.
+    installed_binary(&svc.home, "9.0.0");
+    let out = update_cli(&svc, &server, &["--to", NEW], &[]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+    assert_eq!(error_of(&out)["code"], "nothing_to_install");
+    assert!(!downloaded(&server), "{:?}", server.requests());
+    let recorded = last_install(&svc.home).expect("an outcome");
+    assert_eq!(recorded["outcome"], "nothing_to_install");
+    assert_eq!(recorded["from"], "9.0.0");
+    assert_eq!(recorded["to"], NEW);
+
+    // A version the channel doesn't name is refused the same way.
+    installed_binary(&svc.home, "0.1.0");
+    let out = update_cli(&svc, &server, &["--to", "0.1.1-pre.9"], &[]);
+    assert_eq!(out.status.code(), Some(3));
+    assert_eq!(error_of(&out)["code"], "nothing_to_install");
+    assert!(!downloaded(&server), "{:?}", server.requests());
+    assert!(!svc.home.join("update-state.json").exists());
+}
+
+#[test]
+fn update_cli_installs_and_reports_new_version() {
+    let (_feed, server, _release) = feed_with_release();
+    let svc = Service::new(&[]);
+    let out = update_cli(&svc, &server, &[], &[]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(one_line(&out.stdout), json!({"installed": NEW}));
+    assert!(downloaded(&server));
+    // The release's own binary ran its `service install`.
+    let log = svc.home.join(format!(
+        "updates/{NEW}/release/agent-office-{NEW}/bin/install.log"
+    ));
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), "service install\n");
+    // A record copy of the database was written.
+    assert!(
+        svc.home
+            .join(format!("backups/agent-office-pre-{NEW}.sqlite"))
+            .is_file()
+    );
+    // The new service records the outcome when it starts, from the state
+    // file; the CLI's own path never sets `installing`.
+    let state: Value =
+        serde_json::from_slice(&std::fs::read(svc.home.join("update-state.json")).unwrap())
+            .unwrap();
+    assert_eq!(state["to"], NEW);
+    assert_eq!(state["from"], agent_office::version::VERSION);
+    assert_eq!(state["auto"], false);
+    let installing: Option<String> = common::db(&svc.home)
+        .query_row(
+            "SELECT installing_json FROM update_state WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(installing, None);
+    assert_eq!(last_install(&svc.home), None);
+    assert!(!service_lock_held(&svc.home));
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn update_refuses_while_run_open() {
+    let (_feed, server, _release) = feed_with_release();
+    let envs = common::update_envs(&server, &[]);
+    let svc = Service::start_with(&common::env_refs(&envs));
+    let reply = svc.post("/test-hooks/open-run", &json!({"session": SESSION}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let out = update_cli(&svc, &server, &[], &[]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+    assert_eq!(error_of(&out)["code"], "run_open");
+    // Refused before the check: nothing was fetched.
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+}
+
+#[test]
+fn update_cli_reports_service_verify_failure() {
+    let (_feed, server, _release) = feed_with_release();
+    let envs = common::update_envs(&server, &[("AO_FAKE_CODESIGN_EXIT", "1")]);
+    let svc = Service::start_with(&common::env_refs(&envs));
+    let out = update_cli(&svc, &server, &[], &[]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+    assert_eq!(error_of(&out)["code"], "signature_mismatch");
+    // Nothing was replaced, and the service keeps serving.
+    assert!(!svc.home.join("bin/agent-office").exists());
+    assert!(!svc.home.join("update-state.json").exists());
+    assert_eq!(svc.get("/ping").status, 200);
+}
+
+#[test]
+fn update_cli_delegates_to_running_service() {
+    let (_feed, server, _release) = feed_with_release();
+    let logs = common::short_tmp();
+    let log = logs.path().join("launchctl.log");
+    let envs = common::update_envs(
+        &server,
+        &[
+            ("AGENT_OFFICE_TEST_LAUNCHCTL", common::FAKE_LAUNCHCTL),
+            ("AO_FAKE_LAUNCHCTL_LOG", log.to_str().unwrap()),
+        ],
+    );
+    let mut svc = Service::start_with(&common::env_refs(&envs));
+    let child = spawn(
+        &svc,
+        &["update"],
+        &[
+            ("AGENT_OFFICE_TEST_HOOKS", "1"),
+            ("AGENT_OFFICE_TEST_UPDATE_WAIT_MS", "500"),
+        ],
+    );
+    let (code, out, err) = finish(child, Duration::from_secs(30));
+    // The service ran the install and left to restart; nothing restarts it
+    // here, so the CLI's wait for the new version runs out.
+    let status = svc.wait_exit(Duration::from_secs(15));
+    assert_eq!(status.code(), Some(75), "{}", svc.log());
+    assert_eq!(code, 4, "{out}{err}");
+    assert!(out.is_empty(), "{out}");
+    let error: Value = serde_json::from_str(&err).unwrap_or_else(|_| panic!("{err}"));
+    assert_eq!(error["code"], "restart_timeout");
+    assert!(error["detail"].as_str().unwrap().contains(NEW), "{error}");
+    // The service swapped the new binary in.
+    assert!(svc.home.join("bin/agent-office").is_file());
 }

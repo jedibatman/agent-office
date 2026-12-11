@@ -760,7 +760,7 @@ impl<H: Http, C: Codesign> Installer<H, C> {
     /// --version`, or `None` (anything is newer) when that binary is
     /// missing or doesn't report a version. A service under test hooks,
     /// which has no installed binary, compares with its own version.
-    async fn installed_version(&self) -> Option<String> {
+    pub async fn installed_version(&self) -> Option<String> {
         if self.in_service && self.checker.config().test_hooks {
             return Some(VERSION.to_owned());
         }

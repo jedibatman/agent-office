@@ -202,6 +202,7 @@ fn ack_detail(e: &CliError) -> String {
         | CliError::Usage(detail)
         | CliError::Output(detail)
         | CliError::Launch(detail) => detail.clone(),
+        CliError::Update(e) => e.detail(),
     }
 }
 
