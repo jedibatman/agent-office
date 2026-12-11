@@ -1,0 +1,184 @@
+#!/bin/sh
+# Writes THIRD-PARTY-NOTICES.md at the repo root: every third-party package
+# the release ships, with its version and licence expression, then each
+# distinct licence text once, under the packages that ship it.
+#   Rust: packages reachable from the workspace members through normal
+#     dependencies, for aarch64-apple-darwin (`cargo metadata`). Proc-macros
+#     reached that way are listed; dev and build dependencies are not.
+#   Web: the web UI's production dependencies (`pnpm licenses list --prod`),
+#     so web/node_modules must be installed.
+# Texts come from each package's LICENSE*, LICENCE*, COPYING*, NOTICE* and
+# UNLICENSE* files, in any case. A package with none gets
+# licence-texts/<licence> (beside this script) with its authors as the
+# copyright line; with no such template the script exits 1 naming the
+# package. The file holds no paths or dates, so it is the same on any Mac.
+# Usage: sh scripts/release/notices.sh [--check]
+#   --check  writes to a temp file instead, prints the difference from the
+#            committed file and exits 1 when they differ.
+# Inputs (environment): NOTICES_ROOT (optional, for tests) the repo root.
+set -eu
+
+here=$(cd "$(dirname "$0")" && pwd)
+root=${NOTICES_ROOT:-$(cd "$here/../.." && pwd)}
+templates=$here/licence-texts
+out=$root/THIRD-PARTY-NOTICES.md
+
+check=no
+case "${1:-}" in
+    --check) check=yes ;;
+    '') ;;
+    *)
+        echo "usage: notices.sh [--check]" >&2
+        exit 2
+        ;;
+esac
+
+export LC_ALL=C
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+sep=$(printf '\037')
+
+cd "$root"
+cargo metadata --format-version 1 --locked --filter-platform aarch64-apple-darwin \
+    > "$tmp/cargo.json"
+pnpm --dir web licenses list --prod --json > "$tmp/pnpm.json"
+
+# One line per package: name, version, licence, folder, authors (emails and
+# URLs dropped), joined by the unit separator.
+jq -r '
+    (.resolve.nodes
+        | map({key: .id, value: [.deps[]
+            | select(any(.dep_kinds[]; .kind == null)) | .pkg]})
+        | from_entries) as $graph
+    | .workspace_members as $members
+    | ({seen: ($members | map({key: ., value: true}) | from_entries),
+        todo: $members}
+       | until(.todo == [];
+           .todo[0] as $id
+           | .todo |= .[1:]
+           | reduce ($graph[$id] // [])[] as $dep (.;
+               if .seen[$dep] then . else .seen[$dep] = true | .todo += [$dep] end))
+       | .seen | keys - $members) as $shipped
+    | .packages[]
+    | select(.id as $id | $shipped | index($id))
+    | [.name, .version, (.license // "unknown"),
+       (.manifest_path | sub("/[^/]*$"; "")),
+       (.authors | map(gsub(" *<[^>]*>"; "")) | join(", "))]
+    | join("\u001f")
+' "$tmp/cargo.json" | sort -u > "$tmp/rust.list"
+
+jq -r '
+    .[][] | . as $p
+    | range(0; .versions | length)
+    | [$p.name, $p.versions[.], ($p.license // "unknown"), $p.paths[.],
+       (if ($p.author | type) == "string"
+        then $p.author | gsub(" *<[^>]*>"; "") | gsub(" *\\([^)]*\\)"; "")
+        else "" end)]
+    | join("\u001f")
+' "$tmp/pnpm.json" | sort -u > "$tmp/web.list"
+
+# normalise: no carriage returns, no trailing spaces, no blank lines at
+# either end.
+normalise() {
+    tr -d '\r' | sed 's/[[:space:]]*$//' | awk '
+        { line[NR] = $0 }
+        NF { if (!first) first = NR; last = NR }
+        END { if (first) for (i = first; i <= last; i++) print line[i] }'
+}
+
+# keep <name version>: files the text in $tmp/text under its hash, and the
+# package among that text's users.
+keep() {
+    [ -s "$tmp/text" ] || return 0
+    h=$(shasum -a 256 < "$tmp/text" | cut -c1-64)
+    [ -e "$tmp/texts/$h" ] || cp "$tmp/text" "$tmp/texts/$h"
+    echo "$1" >> "$tmp/users/$h"
+}
+
+mkdir "$tmp/texts" "$tmp/users"
+missing=
+cat "$tmp/rust.list" "$tmp/web.list" > "$tmp/all.list"
+while IFS=$sep read -r name version licence dir authors; do
+    found=no
+    for f in "$dir"/*; do
+        [ -f "$f" ] || continue
+        base=$(basename "$f" | tr 'a-z' 'A-Z')
+        case "$base" in
+            LICENSE* | LICENCE* | COPYING* | NOTICE* | UNLICENSE*) ;;
+            *) continue ;;
+        esac
+        normalise < "$f" > "$tmp/text"
+        keep "$name $version"
+        found=yes
+    done
+    [ "$found" = no ] || continue
+    case "$licence" in
+        *[!A-Za-z0-9.+-]*) template= ;;
+        *) template=$templates/$licence ;;
+    esac
+    if [ -z "$template" ] || [ ! -f "$template" ]; then
+        missing="$missing
+  $name $version ($licence)"
+        continue
+    fi
+    awk -v holders="${authors:-the $name authors}" '{
+        i = index($0, "<copyright holders>")
+        if (i) $0 = substr($0, 1, i - 1) holders substr($0, i + 19)
+        print
+    }' "$template" | normalise > "$tmp/text"
+    keep "$name $version"
+done < "$tmp/all.list"
+
+if [ -n "$missing" ]; then
+    echo "notices: these packages ship no licence file, and scripts/release/licence-texts/ has no template for their licence:$missing" >&2
+    exit 1
+fi
+
+# rows <list>: the package table.
+rows() {
+    echo '| Package | Version | Licence |'
+    echo '|---|---|---|'
+    while IFS=$sep read -r name version licence dir authors; do
+        printf '| %s | %s | %s |\n' "$name" "$version" "$(echo "$licence" | sed 's/|/\\|/g')"
+    done < "$1"
+}
+
+{
+    echo '# Third-Party Notices'
+    echo
+    echo 'Agent Office carries code from the packages below. The Rust packages are the ones built into the `agent-office` binary for Apple silicon; the web packages are the web UI'"'"'s production dependencies, a superset of what its bundle holds. Each licence text follows once, under the packages that ship it.'
+    echo
+    echo 'Generated by `scripts/release/notices.sh`; rerun it after a dependency changes, and don'"'"'t edit this file by hand.'
+    echo
+    echo '## Rust Packages'
+    echo
+    rows "$tmp/rust.list"
+    echo
+    echo '## Web Packages'
+    echo
+    rows "$tmp/web.list"
+    echo
+    echo '## Licence Texts'
+    for h in $(for u in "$tmp"/users/*; do
+        printf '%s %s\n' "$(sort -u "$u" | head -n 1)" "$(basename "$u")"
+    done | sort | awk '{ print $NF }'); do
+        echo
+        echo "Used by $(sort -u "$tmp/users/$h" |
+            awk 'NR > 1 { printf ", " } { printf "`%s` %s", $1, $2 }')."
+        echo
+        echo '````text'
+        cat "$tmp/texts/$h"
+        echo '````'
+    done
+} > "$tmp/notices.md"
+
+if [ "$check" = yes ]; then
+    if diff -u "$out" "$tmp/notices.md"; then
+        echo "THIRD-PARTY-NOTICES.md is current"
+        exit 0
+    fi
+    echo "THIRD-PARTY-NOTICES.md is stale: run sh scripts/release/notices.sh and commit it" >&2
+    exit 1
+fi
+cp "$tmp/notices.md" "$out"
+echo "wrote THIRD-PARTY-NOTICES.md: $(wc -l < "$tmp/rust.list" | tr -d ' ') Rust and $(wc -l < "$tmp/web.list" | tr -d ' ') web packages, $(ls "$tmp/texts" | wc -l | tr -d ' ') licence texts"
