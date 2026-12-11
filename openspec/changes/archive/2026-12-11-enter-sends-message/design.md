@@ -18,10 +18,9 @@ The message box (`web/src/answer/MessageBox.vue`) is a `textarea` with a send bu
 
 ## Hands-On Check
 
-This check was run on 12/11/2026 on release v0.1.0-pre.678, built from main at 042abe6. It was installed with the owner's yes, after a database backup; no migration was needed, and the schema stayed at 8. The owner used a test page in their own browser, and the page was deleted afterwards.
-
-What was seen:
+Run 12/11/2026 on release v0.1.0-pre.678 (built from main at 042abe6, installed with the owner's yes after a database backup; no migration, the schema stayed at 8), in the owner's own browser on a test page, deleted afterwards. What was seen:
 
 - **Enter sends:** a one-line message, "a line", arrived as one line.
-- **New line, then Enter:** a second message arrived as two lines, "a line" and "with another". So the modifier key added the line break and Enter sent the message.
-- **Not reported one by one:** the hint, Undo after a new line, and Enter in an empty box. The owner ended the check there. The e2e tests cover these: `message_hint_names_the_keys`, `modified_enter_adds_a_new_line` and `enter_sends_the_message`.
+- **New line, then Enter:** a second message arrived as two lines, "a line" and "with another", which means a modifier added the break and Enter sent it.
+- **One more send:** a third one-line message, "okay we are done here", arrived the same way, and ended the check.
+- **Not reported one by one:** the hint, Undo after a new line, and Enter in an empty box. The e2e tests cover these: `message_hint_names_the_keys`, `modified_enter_adds_a_new_line` and `enter_sends_the_message`.

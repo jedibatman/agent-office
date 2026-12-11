@@ -15,4 +15,4 @@ Review tier: T1 (one browser component, no service or storage change).
 
 ## 4. After Merge
 
-- [x] 4.1 Done 12/11/2026: install the release with the owner's yes and check Enter in the owner's browser on a test page; recorded under Hands-On Check in `design.md`.
+- [x] 4.1 Done 12/11/2026, in part (see Hands-On Check in `design.md`: the hint, Undo and Enter in an empty box were not confirmed one by one): install the release with the owner's yes and check Enter in the owner's browser on a test page; recorded under Hands-On Check in `design.md`.
