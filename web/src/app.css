@@ -859,6 +859,18 @@ fieldset:disabled .choice {
   margin: var(--ao-spacing-xs) 0;
 }
 
+.message-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--ao-spacing-xs) var(--ao-spacing-md);
+}
+
+.message-hint {
+  color: var(--ao-muted);
+  font-size: 13px;
+}
+
 /* Threads (DESIGN.md Threads): a message or comment the agent replied to,
    its replies and your reply-backs indented under it on a left rule. */
 

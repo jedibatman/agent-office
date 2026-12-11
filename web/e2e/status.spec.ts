@@ -70,6 +70,68 @@ test('answer_status_goes_held_then_taken', async ({ page }) => {
   await expect(agentRow).toContainText('Held')
 })
 
+test('enter_sends_the_message', async ({ page }) => {
+  await publishFixture(svc, 'checks', fixture('checks'))
+  await pair(page, svc, '/pages/checks')
+  await messageBox(page).fill('Ship it')
+  await messageBox(page).press('Enter')
+  await expect(messageBox(page)).toHaveValue('')
+  await expect(sent(page).filter({ hasText: 'Ship it' })).toHaveCount(1)
+  // Enter in the empty box sends nothing and adds no line.
+  await messageBox(page).press('Enter')
+  await expect(messageBox(page)).toHaveValue('')
+  const taken = await take()
+  expect(taken).toHaveLength(1)
+  expect(taken[0]?.data).toEqual({ text: 'Ship it' })
+})
+
+test('modified_enter_adds_a_new_line', async ({ page }) => {
+  await publishFixture(svc, 'checks', fixture('checks'))
+  await pair(page, svc, '/pages/checks')
+  for (const mod of ['Meta', 'Control']) {
+    const box = messageBox(page)
+    await box.pressSequentially('one')
+    await box.press('Shift+Enter')
+    await box.pressSequentially('two')
+    await box.press(`${mod}+Enter`)
+    await box.pressSequentially('three')
+    await expect(box).toHaveValue('one\ntwo\nthree')
+    await expect(page.getByText('13 / 4,000')).toBeVisible()
+    // Shift with another modifier is a new line too, and Undo takes it back.
+    await box.press(`Shift+${mod}+Enter`)
+    await expect(box).toHaveValue('one\ntwo\nthree\n')
+    await box.press('ControlOrMeta+z')
+    await expect(box).toHaveValue('one\ntwo\nthree')
+    expect(await take()).toHaveLength(0)
+    await box.press('Enter')
+    await expect(box).toHaveValue('')
+    await expect(sent(page).filter({ hasText: 'three' })).toHaveCount(1)
+    const taken = await take()
+    expect(taken).toHaveLength(1)
+    expect(taken[0]?.data).toEqual({ text: 'one\ntwo\nthree' })
+  }
+})
+
+test('modified_enter_at_the_end_keeps_the_caret_in_view', async ({ page }) => {
+  await publishFixture(svc, 'checks', fixture('checks'))
+  await pair(page, svc, '/pages/checks')
+  const box = messageBox(page)
+  await box.fill(Array.from({ length: 8 }, (_, i) => `line ${i}`).join('\n'))
+  await box.press('End')
+  for (let i = 0; i < 3; i += 1) await box.press('Meta+Enter')
+  const atBottom = await box.evaluate((el: HTMLTextAreaElement) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1)
+  expect(atBottom).toBe(true)
+})
+
+test('message_hint_names_the_keys', async ({ page }) => {
+  await publishFixture(svc, 'checks', fixture('checks'))
+  await pair(page, svc, '/pages/checks')
+  const hint = page.locator('#message-hint')
+  await expect(hint).toBeVisible()
+  await expect(hint).toHaveText('Enter to send, Shift or Cmd with Enter for a new line')
+  await expect(messageBox(page)).toHaveAccessibleDescription('Enter to send, Shift or Cmd with Enter for a new line')
+})
+
 test('message_box_sends_message_answer', async ({ page }) => {
   await publishFixture(svc, 'checks', fixture('checks'))
   await pair(page, svc, '/pages/checks')

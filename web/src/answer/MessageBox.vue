@@ -2,6 +2,7 @@
 import { ulid } from 'ulid'
 import { computed, nextTick, ref } from 'vue'
 import type { PageWithAnswers } from '../types'
+import { messageKey } from './messageKeys'
 import { forget, send, useOutbox } from './outbox'
 import { outboxWord } from './status'
 
@@ -11,7 +12,9 @@ import { outboxWord } from './status'
 // accepts one for any version that still exists. Reply on a thread sets the
 // Replying To chip: the next message names that thread (`data.thread`) and
 // the chip clears once it is handed to the outbox. The chip describes the
-// text box, so a screen reader hears it on focus.
+// text box, so a screen reader hears it on focus. Enter sends, and Enter
+// with a modifier is a new line (`messageKeys.ts`); the hint beside the
+// counter says so and describes the box too.
 const props = defineProps<{ page: PageWithAnswers }>()
 
 /** M1's limit, counted as the service counts it: Unicode scalar values. */
@@ -73,6 +76,34 @@ function sendMessage(): void {
   text.value = ''
   chip.value = undefined
 }
+
+/**
+ * Enter sends and never adds a line, even when there is nothing to send.
+ * Enter with any modifier is a new line, which the box adds itself, so every
+ * mix of modifiers behaves the same. It goes through the browser's own
+ * editing, so Undo takes it back and `v-model` hears the input event;
+ * setting the text directly is only the fallback. The browser doesn't scroll
+ * to a caret moved this way, so a new line at the end scrolls the box to its
+ * bottom.
+ */
+function onKeydown(e: KeyboardEvent): void {
+  const action = messageKey(e)
+  if (action === 'default') return
+  e.preventDefault()
+  if (action === 'send') {
+    sendMessage()
+    return
+  }
+  const el = e.target as HTMLTextAreaElement
+  if (!document.execCommand('insertText', false, '\n')) {
+    el.setRangeText('\n', el.selectionStart, el.selectionEnd, 'end')
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  if (el.selectionEnd === el.value.length) el.scrollTop = el.scrollHeight
+}
+
+/** The ids that describe the text box: the chip while it is set, and the hint. */
+const describedBy = computed(() => (chip.value ? 'reply-chip-text message-hint' : 'message-hint'))
 </script>
 
 <template>
@@ -87,12 +118,16 @@ function sendMessage(): void {
       ref="box"
       v-model="text"
       aria-label="Message"
-      :aria-describedby="chip ? 'reply-chip-text' : undefined"
+      :aria-describedby="describedBy"
       rows="3"
       placeholder="Anything else the agent should know?"
+      @keydown="onKeydown"
     ></textarea>
     <div class="message-tools">
-      <span class="counter" :class="{ over }">{{ count.toLocaleString() }} / {{ LIMIT.toLocaleString() }}</span>
+      <span class="message-meta">
+        <span class="counter" :class="{ over }">{{ count.toLocaleString() }} / {{ LIMIT.toLocaleString() }}</span>
+        <span id="message-hint" class="message-hint">Enter to send, Shift or Cmd with Enter for a new line</span>
+      </span>
       <button type="button" :disabled="!canSend" @click="sendMessage">{{ chip ? 'Send Reply' : 'Send Message' }}</button>
     </div>
     <p v-if="over" class="problem" role="alert">Messages are limited to {{ LIMIT.toLocaleString() }} characters.</p>

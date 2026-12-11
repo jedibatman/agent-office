@@ -31,7 +31,7 @@ The table holds still while the pointer or keyboard focus is on it, and the grid
 - **Clear Closed Pages.** Lists the closed, unpinned pages it will delete, and apart from them the ones it keeps because an answer hasn't reached their session yet. The lists don't change while it's open. Confirming deletes only the pages listed; one an agent reopened, republished or you pinned since is kept, and one that gained an answer since is refused; both are named, and nothing is retried.
 - **Toasts.** When a page starts waiting on you, a short note shows at the bottom right for 10 seconds, with Open and Dismiss. It never takes focus or changes the page you're on; the pointer or focus on it keeps it showing. Pages already waiting when the tab loads, and the page you're looking at, get none.
 - **Agent indicator.** Working while the session's turn is going, Running Unattended while an unattended run is open, else Idle (a turn with no hook for 30 minutes reads Idle). It shows as a dot in rows and as a dot and a word in each page's made-by line, which also names the session and when the page last changed.
-- **Message.** The button in a page's header brings the message box into view and puts focus in it.
+- **Message.** The button in a page's header brings the message box into view and puts focus in it. In the box, Enter sends, and Shift, Cmd, Ctrl or Option with Enter starts a new line; a hint beside the counter says so.
 - **Try Again.** If a page can't be read, its error line has Try Again, which reads it again.
 
 ## Page Types

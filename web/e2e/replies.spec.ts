@@ -70,6 +70,23 @@ async function mark(page: Page): Promise<void> {
 }
 const stillMarked = (page: Page) => page.evaluate(() => (window as unknown as { __aoMark?: number }).__aoMark === 1)
 
+test('enter_sends_a_reply_with_the_chip', async ({ page }) => {
+  await publish(svc, 'talk', 'checks', 'Talk Page')
+  await pair(page, svc, '/pages/talk')
+  await say(page, 'Is it done?')
+  const [first] = await take()
+  await reply(svc, 'talk', first?.id ?? '', 'Nearly.')
+  await thread(page, 'Is it done?').getByRole('button', { name: 'Reply: Is it done?', exact: true }).click()
+  await expect(chip(page)).toBeVisible()
+  await messageBox(page).fill('Thanks')
+  await messageBox(page).press('Enter')
+  await expect(messageBox(page)).toHaveValue('')
+  await expect(chip(page)).toHaveCount(0)
+  await expect(thread(page, 'Is it done?')).toContainText('Thanks')
+  const [back] = await take()
+  expect(back?.data).toEqual({ text: 'Thanks', thread: first?.id })
+})
+
 test('reply_shows_under_its_message', async ({ page }) => {
   await publish(svc, 'talk', 'checks', 'Talk Page')
   await pair(page, svc, '/pages/talk')
@@ -178,7 +195,8 @@ test('reply_back_through_chip_reaches_agent_with_thread', async ({ page }) => {
   await send.click()
   await expect(chip(page)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Send Message', exact: true })).toBeVisible()
-  await expect(box).not.toHaveAttribute('aria-describedby')
+  // With the chip gone, only the key hint describes the box.
+  await expect(box).toHaveAttribute('aria-describedby', 'message-hint')
 
   // The reply-back shows inside the thread, as a message with its status.
   const back = t.getByRole('listitem').filter({ hasText: 'Main it is.' })
