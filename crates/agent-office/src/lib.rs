@@ -6,4 +6,5 @@ pub mod launchd;
 pub mod paths;
 pub mod service;
 pub mod signing;
+pub mod update;
 pub mod version;

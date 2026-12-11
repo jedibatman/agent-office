@@ -91,12 +91,12 @@ fn interval_override(var: &str, default: Duration) -> Duration {
 /// Test hooks are switched on by `AGENT_OFFICE_TEST_HOOKS=1`, and only in
 /// debug builds; a release build never reads the variable.
 #[cfg(debug_assertions)]
-fn hooks_requested() -> bool {
+pub(crate) fn hooks_requested() -> bool {
     std::env::var("AGENT_OFFICE_TEST_HOOKS").as_deref() == Ok("1")
 }
 
 #[cfg(not(debug_assertions))]
-fn hooks_requested() -> bool {
+pub(crate) fn hooks_requested() -> bool {
     false
 }
 
@@ -110,8 +110,8 @@ fn hooks_requested() -> bool {
 /// 5. bind TCP and write `service.json` with the actual port and pid;
 /// 6. start the store thread, whose first actions are ending the processes
 ///    of open runs left behind and closing those runs (6a), then the lease
-///    sweeper and the hourly prune, then the reopen runner and the
-///    notifier, then serve.
+///    sweeper and the hourly prune, then the reopen runner, the notifier
+///    and the update checker, then serve.
 ///
 /// On SIGTERM or SIGINT it SIGTERMs every running run's process group,
 /// SIGKILLs any still alive after the runner's grace, and returns; the next
@@ -202,6 +202,7 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
     });
     let runner = runner::spawn(store.clone(), bus.clone(), runner_config, host);
     notify::spawn_notifier(store.clone(), bus.clone(), notify::notifier_from_env(home));
+    let _update_checker = crate::update::check::spawn_checker(store.clone());
 
     let auth = Arc::new(auth::Auth {
         uid: auth::own_uid(),

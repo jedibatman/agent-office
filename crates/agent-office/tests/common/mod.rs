@@ -627,3 +627,254 @@ pub fn read_file(path: &Path) -> String {
     File::open(path).unwrap().read_to_string(&mut s).unwrap();
     s
 }
+
+// The update feed: a local server, the test key and fake releases.
+
+/// The committed feed fixtures and test key.
+pub fn feed_fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/feed")
+}
+
+/// The test public key file (`AGENT_OFFICE_TEST_UPDATE_PUBKEY`).
+pub fn test_key_pub() -> PathBuf {
+    feed_fixtures().join("test-key.pub")
+}
+
+/// Signs `bytes` with the committed test key, as a `.minisig` file's text.
+pub fn sign_with_test_key(bytes: &[u8]) -> String {
+    let text = fs::read_to_string(feed_fixtures().join("test-key.key")).unwrap();
+    let sk_box = minisign::SecretKeyBox::from_string(&text).unwrap();
+    let sk = minisign::SecretKey::from_unencrypted_box(sk_box).unwrap();
+    minisign::sign(None, &sk, bytes, None, None)
+        .unwrap()
+        .to_string()
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// What the feed server does with the requests it gets.
+#[derive(Default)]
+struct FeedState {
+    /// Every request path, in order.
+    requests: Vec<String>,
+    /// Paths answered only after a delay.
+    slow: std::collections::HashMap<String, Duration>,
+    /// Paths answered 404 even when the file exists.
+    missing: std::collections::HashSet<String>,
+    /// Paths answered without a `Content-Length` (the body ends when the
+    /// connection closes).
+    no_length: std::collections::HashSet<String>,
+}
+
+/// A folder served over HTTP/1.1 on `127.0.0.1`, from a thread.
+pub struct FeedServer {
+    pub port: u16,
+    state: std::sync::Arc<std::sync::Mutex<FeedState>>,
+}
+
+impl FeedServer {
+    /// The base URL, for `AGENT_OFFICE_TEST_FEED_URL`.
+    pub fn url(&self) -> String {
+        format!("http://127.0.0.1:{}/", self.port)
+    }
+
+    /// Every path requested so far, such as `/update-feed/prerelease.json`.
+    pub fn requests(&self) -> Vec<String> {
+        self.state.lock().unwrap().requests.clone()
+    }
+
+    /// Delays the answer for `path` by `delay`.
+    pub fn slow(&self, path: &str, delay: Duration) {
+        self.state
+            .lock()
+            .unwrap()
+            .slow
+            .insert(path.to_owned(), delay);
+    }
+
+    /// Answers 404 for `path`.
+    pub fn missing(&self, path: &str) {
+        self.state.lock().unwrap().missing.insert(path.to_owned());
+    }
+
+    /// Answers `path` without a `Content-Length`.
+    pub fn no_length(&self, path: &str) {
+        self.state.lock().unwrap().no_length.insert(path.to_owned());
+    }
+}
+
+/// Serves `dir`: a GET for `/<path>` answers the file at `dir/<path>`, or
+/// 404 when there is none. Each request is logged.
+pub fn feed_server(dir: &Path) -> FeedServer {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let state = std::sync::Arc::new(std::sync::Mutex::new(FeedState::default()));
+    let dir = dir.to_path_buf();
+    let shared = std::sync::Arc::clone(&state);
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(stream) = stream else { continue };
+            let dir = dir.clone();
+            let state = std::sync::Arc::clone(&shared);
+            thread::spawn(move || serve_feed_request(stream, &dir, &state));
+        }
+    });
+    FeedServer { port, state }
+}
+
+fn serve_feed_request(stream: TcpStream, dir: &Path, state: &std::sync::Mutex<FeedState>) {
+    let mut reader = BufReader::new(stream);
+    let mut request_line = String::new();
+    if reader.read_line(&mut request_line).is_err() {
+        return;
+    }
+    // Skip the headers.
+    loop {
+        let mut line = String::new();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => return,
+            Ok(_) if line == "\r\n" || line == "\n" => break,
+            Ok(_) => {}
+        }
+    }
+    let path = request_line
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or("/")
+        .to_owned();
+    let (delay, missing, no_length) = {
+        let mut state = state.lock().unwrap();
+        state.requests.push(path.clone());
+        (
+            state.slow.get(&path).copied(),
+            state.missing.contains(&path),
+            state.no_length.contains(&path),
+        )
+    };
+    if let Some(delay) = delay {
+        thread::sleep(delay);
+    }
+    let relative = path.trim_start_matches('/');
+    let body = if missing || relative.split('/').any(|part| part == "..") {
+        None
+    } else {
+        fs::read(dir.join(relative))
+            .ok()
+            .filter(|_| dir.join(relative).is_file())
+    };
+    let mut stream = reader.into_inner();
+    let _ = match body {
+        Some(body) if no_length => stream
+            .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+            .and_then(|()| stream.write_all(&body)),
+        Some(body) => stream
+            .write_all(
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .as_bytes(),
+            )
+            .and_then(|()| stream.write_all(&body)),
+        None => stream
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"),
+    };
+    let _ = stream.flush();
+}
+
+/// A fake release written into a feed folder.
+pub struct FakeRelease {
+    pub version: String,
+    pub archive: PathBuf,
+    pub sha256: String,
+    pub size: u64,
+}
+
+/// Writes `agent-office-<version>-aarch64-apple-darwin.tar.gz` into
+/// `<feed>/v<version>/` in the release layout, then
+/// `<feed>/update-feed/prerelease.json` naming it, signed with the test
+/// key. Its binary is a shell script: `--version` prints the version,
+/// `service check` exits `check_exit`, and `service install` appends its
+/// argv to `install.log` beside it and exits 0. Nothing in it is
+/// code-signed.
+pub fn fake_release(feed: &Path, version: &str, check_exit: i32) -> FakeRelease {
+    use std::os::unix::fs::PermissionsExt;
+
+    let staging = tempfile::tempdir().unwrap();
+    let top = staging.path().join(format!("agent-office-{version}"));
+    fs::create_dir_all(top.join("bin")).unwrap();
+    let binary = top.join("bin/agent-office");
+    fs::write(
+        &binary,
+        format!(
+            "#!/bin/sh\n\
+             # A fake agent-office {version} for the update tests.\n\
+             case \"$1 ${{2:-}}\" in\n\
+             \"--version \") echo \"agent-office {version}\"; exit 0 ;;\n\
+             \"service check\") exit {check_exit} ;;\n\
+             \"service install\") printf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/install.log\"; exit 0 ;;\n\
+             esac\n\
+             exit 2\n"
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+    let plist_dir = top.join("notifier/AgentOfficeNotifier.app/Contents");
+    fs::create_dir_all(&plist_dir).unwrap();
+    fs::write(plist_dir.join("Info.plist"), "fake notifier\n").unwrap();
+
+    let asset = agent_office::update::manifest::asset_name(version);
+    let tag = format!("v{version}");
+    let release_dir = feed.join(&tag);
+    fs::create_dir_all(&release_dir).unwrap();
+    let archive = release_dir.join(&asset);
+    let status = Command::new("/usr/bin/tar")
+        .env("COPYFILE_DISABLE", "1")
+        .args(["--uid", "0", "--gid", "0", "--numeric-owner", "-czf"])
+        .arg(&archive)
+        .arg("-C")
+        .arg(staging.path())
+        .arg(format!("agent-office-{version}"))
+        .status()
+        .unwrap();
+    assert!(status.success(), "tar failed");
+    let bytes = fs::read(&archive).unwrap();
+    let release = FakeRelease {
+        version: version.to_owned(),
+        sha256: sha256_hex(&bytes),
+        size: bytes.len() as u64,
+        archive,
+    };
+    let manifest = json!({
+        "schema": 1,
+        "channel": "prerelease",
+        "version": version,
+        "tag": tag,
+        "url": format!("{}{tag}/{asset}", agent_office::update::download_prefix()),
+        "asset": asset,
+        "sha256": release.sha256,
+        "size": release.size,
+        "published_ms": 1_765_000_000_000_i64,
+    });
+    write_signed_manifest(feed, "prerelease", &serde_json::to_vec(&manifest).unwrap());
+    release
+}
+
+/// Writes `<feed>/update-feed/<channel>.json` holding `bytes`, and its
+/// signature by the test key.
+pub fn write_signed_manifest(feed: &Path, channel: &str, bytes: &[u8]) {
+    let dir = feed.join("update-feed");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join(format!("{channel}.json")), bytes).unwrap();
+    fs::write(
+        dir.join(format!("{channel}.json.minisig")),
+        sign_with_test_key(bytes),
+    )
+    .unwrap();
+}
