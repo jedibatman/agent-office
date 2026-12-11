@@ -8,7 +8,7 @@ Branch review tier: T3 (downloads and runs new code, replaces the running servic
 
 Review tier: T0.
 
-- [ ] 0.1 Fetch and confirm the branch is on current `origin/main` with `add-release-builds` merged and archived; if `main` moved, merge it with one merge commit. Check no open PR or active change touches `service/mod.rs`, `browser_api.rs`, `notify.rs`, `launchd.rs`, `cli/mod.rs`, `host/`, `web/src/views/Settings.vue` or the migrations, and recheck that `0008` is still the next migration number
+- [ ] 0.1 Fetch and confirm the branch is on current `origin/main` with `add-release-builds` merged and archived; if `main` moved, merge it with one merge commit. Check no open PR or active change touches `service/mod.rs`, `browser_api.rs`, `notify.rs`, `launchd.rs`, `cli/mod.rs`, `host/`, `web/src/views/Settings.vue` or the migrations, and recheck that `0009` is still the next migration number
 - [ ] 0.2 Run the Acceptance Commands; record failures that also fail on `origin/main` as pre-existing under a Baseline heading in `design.md`
 
 ## 1. Store
@@ -16,7 +16,7 @@ Review tier: T0.
 Review tier: T2 (schema change).
 
 - [ ] 1.1 Write the failing tests in `crates/ao-core/src/updates.rs`: `update_setting_defaults_follow_build`, `set_update_mode_sends_event_once` (a repeat set sends nothing), `skipped_versions_round_trip`, and in the migration tests `migration_8_adds_update_tables`. Run `cargo test -p ao-core` and expect FAIL
-- [ ] 1.2 Add `crates/ao-core/src/migrations/0008_updates.sql`, `crates/ao-core/src/updates.rs` and `Event::UpdateChanged` per D2. Verify `cargo test` passes
+- [ ] 1.2 Add `crates/ao-core/src/migrations/0009_updates.sql`, `crates/ao-core/src/updates.rs` and `Event::UpdateChanged` per D2. Verify `cargo test` passes
 - [ ] 1.3 Commit "Store the update setting and state"
 
 ## 2. Check
