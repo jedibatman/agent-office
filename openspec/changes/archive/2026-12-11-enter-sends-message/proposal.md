@@ -1,6 +1,6 @@
 ## Why
 
-From the replies hands-on check on 12/10/2026 ([roadmap](../../../docs/roadmap.md#owner-requests-12102026), item 6): a message only goes once the owner clicks Send Message or Send Reply. Every chat tool the owner uses sends on Enter, so the click is friction each time. The owner asked for Enter to send, and "something like Cmd+Enter" for a new line.
+From the replies hands-on check on 12/10/2026 ([roadmap](../../../../docs/roadmap.md#owner-requests-12102026), item 6): a message only goes once the owner clicks Send Message or Send Reply. Every chat tool the owner uses sends on Enter, so the click is friction each time. The owner asked for Enter to send, and "something like Cmd+Enter" for a new line.
 
 ## What Changes
 

@@ -270,3 +270,15 @@ Agents reply to a person's message or report comment, and the reply shows under 
 | D16 | Agent replies are drawn as Markdown |
 | D17 | An agent can read a thread back |
 | D18 | The pill shows the oldest unseen reply first |
+
+### [`enter-sends-message`](../../openspec/changes/archive/2026-12-11-enter-sends-message/design.md)
+
+Enter sends from a page's message box, and Enter with a modifier adds a line.
+
+| Number | Decision |
+|---|---|
+| D1 | Enter sends; Shift, Cmd, Ctrl or Option with Enter adds a line |
+| D2 | Enter never adds a line, even when there is nothing to send |
+| D3 | Enter while an input method is composing is left to it |
+| D4 | The box adds every modified line itself, through the browser's editing |
+| D5 | The key decision is a pure, unit-tested function |
