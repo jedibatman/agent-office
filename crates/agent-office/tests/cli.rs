@@ -2466,6 +2466,7 @@ fn update_cli_refuses_home_without_service() {
     // Refused before the store is opened, the lock taken or anything fetched.
     assert!(server.requests().is_empty(), "{:?}", server.requests());
     assert!(!agent_office::paths::db_path(&svc.home).exists());
+    assert!(!agent_office::paths::lock_path(&svc.home).exists());
     assert!(launchctl_calls(&svc).is_empty());
 }
 

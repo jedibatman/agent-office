@@ -93,8 +93,17 @@ pub async fn run(args: UpdateArgs, client: &Client, home: &Path) -> Result<(), C
     if !home.is_dir() {
         return Err(no_service());
     }
-    match lock::acquire(&paths::lock_path(home)) {
-        Ok(service_lock) => stopped(args, home, service_lock).await,
+    let lock_path = paths::lock_path(home);
+    // A held lock means a running service; the probe creates no file.
+    if lock::is_held(&lock_path).map_err(|e| CliError::Update(UpdateError::Core(e.into())))? {
+        return running(args, client, home).await;
+    }
+    // Checked before the lock is taken, so a refusal creates nothing; it
+    // reads only files, and the lock still guards every step after it.
+    let targets = service_here(home).await?;
+    match lock::acquire(&lock_path) {
+        Ok(service_lock) => stopped(args, home, service_lock, targets).await,
+        // A service started since the probe.
         Err(ao_core::Error::AlreadyRunning) => running(args, client, home).await,
         Err(e) => Err(CliError::Update(e.into())),
     }
@@ -186,17 +195,23 @@ enum Own {
 
 /// Holds `service_lock` while the command's own steps run on the store,
 /// then lets it go (the service the release's install starts takes it)
-/// before running that install. Refuses a home without an installed
-/// service before anything else, recording nothing.
-async fn stopped(args: UpdateArgs, home: &Path, service_lock: ServiceLock) -> Result<(), CliError> {
-    let targets = service_here(home).await?;
+/// before running that install. `targets` are the installed service's,
+/// as [`service_here`] found them before the lock was taken.
+async fn stopped(
+    args: UpdateArgs,
+    home: &Path,
+    service_lock: ServiceLock,
+    targets: Targets,
+) -> Result<(), CliError> {
     owner_only();
     let grace = RunnerConfig::from_env().grace;
-    let opened = tokio::time::Instant::now();
     let (store, _bus, orphans) =
         store_thread::start_counting(paths::db_path(home), false, grace, host::default_host())
             .await
             .map_err(|e| CliError::Update(e.into()))?;
+    // After the orphans' SIGKILL timers started, so the wait below never
+    // ends before them.
+    let opened = tokio::time::Instant::now();
     let launchctl = install::launchctl_for(&update::config::UpdateConfig::from_env());
     let own = own_steps(args, home, &store, &targets, &launchctl).await;
     // Every write, queued ones included, has run before the lock goes; the
