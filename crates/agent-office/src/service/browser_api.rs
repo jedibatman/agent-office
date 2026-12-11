@@ -19,6 +19,10 @@
 //! - `GET /api/settings` and `POST /api/settings/unattended`: the
 //!   unattended setting. Turning it on takes the native dialog's Turn On;
 //!   this route is the only way to turn it on.
+//! - `GET /api/updates`, `POST /api/updates/settings`, `POST
+//!   /api/updates/check` and `POST /api/updates/install`: self-update's
+//!   state, the mode and channel (only the browser sets the mode), Check
+//!   Now and Install Now.
 //! - `GET /api/events`: the event stream, as on the socket.
 //!
 //! Errors and logs follow the socket's rules: `{code, detail}` and M1's
@@ -37,7 +41,9 @@ use ao_core::{Error, RunId, SubmitInput};
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use axum::response::sse::{Event as SseEvent, Sse};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use futures_util::Stream;
@@ -50,6 +56,8 @@ use super::agent_api::{
 };
 use super::dialog::{self, DialogResult};
 use super::store_thread::now_ms;
+use crate::update::UpdatesView;
+use crate::update::install::{Caller, Request};
 
 /// The browser routes, relative to `/api`. The TCP router nests them
 /// behind the cookie check and adds the JSON 404 fallbacks.
@@ -65,16 +73,135 @@ pub fn router() -> Router<AppState> {
         .route("/settings", get(get_settings))
         .route("/settings/unattended", post(set_unattended))
         .route("/updates", get(get_updates))
+        .route("/updates/settings", post(update_settings))
+        .route("/updates/check", post(update_check))
+        .route("/updates/install", post(update_install))
         .route("/events", get(events))
 }
 
 /// `GET /api/updates`: the update state (design D6).
-async fn get_updates(State(app): State<AppState>) -> ApiResult<crate::update::UpdatesView> {
+async fn get_updates(State(app): State<AppState>) -> ApiResult<UpdatesView> {
     app.updates
         .view()
         .await
         .map(Json)
         .map_err(|e| ApiError::new("api_updates", e))
+}
+
+/// The body of `POST /api/updates/settings`: either field or both.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateSettingsBody {
+    #[serde(default)]
+    mode: Option<ao_core::updates::UpdateMode>,
+    #[serde(default)]
+    channel: Option<ao_core::updates::UpdateChannel>,
+}
+
+/// Sets the update mode, the channel or both, and answers the state as
+/// `GET /api/updates` does. The browser is the only place the mode is
+/// set. A change sends `update_changed` after it commits; asking for what
+/// is already set changes nothing and sends nothing.
+async fn update_settings(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<UpdatesView> {
+    const ROUTE: &str = "api_update_settings";
+    let UpdateSettingsBody { mode, channel } = parse_body(ROUTE, body)?;
+    let prerelease_build = app.updates.installer().checker().prerelease_build();
+    let setting = app
+        .store
+        .call(move |s| s.set_update_setting(mode, channel, now_ms(), prerelease_build))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e))?;
+    tracing::info!(
+        route = ROUTE,
+        mode = %setting.mode,
+        channel = %setting.channel,
+        "update setting"
+    );
+    app.updates
+        .view()
+        .await
+        .map(Json)
+        .map_err(|e| ApiError::new(ROUTE, e))
+}
+
+/// The body of the update routes that take nothing: `{}`, or no body.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoFields {}
+
+/// Refuses a body with anything in it; an empty body is `{}`.
+fn no_fields(route: &'static str, body: Result<Bytes, BytesRejection>) -> Result<(), ApiError> {
+    if matches!(&body, Ok(bytes) if bytes.is_empty()) {
+        return Ok(());
+    }
+    let NoFields {} = parse_body(route, body)?;
+    Ok(())
+}
+
+/// Check Now: runs a check and answers the state as `GET /api/updates`
+/// does. A failed check is in `last_error`, never an error here.
+async fn update_check(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<UpdatesView> {
+    const ROUTE: &str = "api_update_check";
+    no_fields(ROUTE, body)?;
+    app.updates
+        .check_now()
+        .await
+        .map(Json)
+        .map_err(|e| ApiError::new(ROUTE, e))
+}
+
+/// `{to}`: the version an accepted install is putting in.
+#[derive(Serialize)]
+struct InstallStarted {
+    to: String,
+}
+
+/// Install Now: starts an install of the release the channel offers, in a
+/// task of its own, so it runs on whether or not the browser waits. 202
+/// with `{to}` once the early refusals have passed and `installing` is
+/// set; how it ends shows in `GET /api/updates` (`installing`, then
+/// `last_install`, or the service restarts). Before that, the first
+/// refusal: `update_running`, `run_open`, the install's check
+/// (`fetch_failed`, `bad_signature`, `bad_response`), then
+/// `nothing_to_install`, each as `{code, detail}`.
+async fn update_install(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    const ROUTE: &str = "api_update_install";
+    if let Err(e) = no_fields(ROUTE, body) {
+        return e.into_response();
+    }
+    let ticket = app.updates.install(Request {
+        to: None,
+        caller: Caller::Asked,
+    });
+    let started = |to: String| {
+        tracing::info!(route = ROUTE, to = %to, "install started");
+        (StatusCode::ACCEPTED, Json(InstallStarted { to })).into_response()
+    };
+    if let Ok(to) = ticket.started.await {
+        return started(to);
+    }
+    // `started` closed empty: the install stopped before `installing`
+    // was set, and `done` says why.
+    match ticket.done.await {
+        Ok(Err(e)) => e.into_response(),
+        Ok(Ok(to)) => started(to),
+        Err(_) => ApiError::new(
+            ROUTE,
+            Error::Io(std::io::Error::other(
+                "the install task ended without an answer",
+            )),
+        )
+        .into_response(),
+    }
 }
 
 /// A report body as HTML. `markdown` is rendered by pulldown-cmark with

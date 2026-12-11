@@ -85,9 +85,9 @@ Review tier: T3 (starts installs and runs a downloaded release's install).
 
 Review tier: T2 (new routes that start an install).
 
-- [ ] 6.1 Write the failing tests in `crates/agent-office/tests/browser_api.rs`, against a test service with the feed server and the test key: `api_updates_settings_sets_mode_and_channel` (bad values and unknown fields 422 `invalid_data`), `api_updates_install_refuses_while_run_open` (409 `run_open`), `api_updates_install_refuses_update_running` (the test holds `<home>/update.lock`; 409), `api_updates_install_refuses_nothing_to_install` (no manifest on the channel; 409), `api_updates_routes_need_paired_session` (401 without the cookie, 403 without the header), `api_update_changed_event_is_sent`. Run `cargo test` and expect FAIL
-- [ ] 6.2 Implement the three POST routes per D6 in `service/browser_api.rs` (snake_case fields, errors through `UpdateError`). Verify `cargo test` passes
-- [ ] 6.3 Commit "Add the update routes"
+- [x] 6.1 Write the failing tests in `crates/agent-office/tests/browser_api.rs`, against a test service with the feed server and the test key: `api_updates_settings_sets_mode_and_channel` (bad values and unknown fields 422 `invalid_data`), `api_updates_install_refuses_while_run_open` (409 `run_open`), `api_updates_install_refuses_update_running` (the test holds `<home>/update.lock`; 409), `api_updates_install_refuses_nothing_to_install` (no manifest on the channel; 409), `api_updates_routes_need_paired_session` (401 without the cookie, 403 without the header), `api_update_changed_event_is_sent`; added while building: `api_updates_check_answers_the_state`, `api_updates_install_reports_the_checks_refusal` (422 `bad_response`, 422 `bad_signature`, 500 `fetch_failed`) and `api_updates_install_answers_202_and_the_state_follows`. Run `cargo test` and expect FAIL
+- [x] 6.2 Implement the three POST routes per D6 in `service/browser_api.rs` (snake_case fields, errors through `UpdateError`). Verify `cargo test` passes
+- [x] 6.3 Commit "Add the update routes"
 
 ## 7. UI
 
