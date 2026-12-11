@@ -230,8 +230,11 @@ async fn healthz() -> Json<Value> {
     Json(json!({"ok": true}))
 }
 
-/// Parses a JSON body. A shape error names only the path, never the
-/// parser's text, which can echo values.
+/// Parses a JSON body, which must be one object and nothing after it: a
+/// body that starts with anything else, or has bytes after the object, is
+/// `invalid_data` at `body`. An empty body is left to the route's type. A
+/// shape error names only the path, never the parser's text, which can
+/// echo values.
 pub(crate) fn parse_body<T: DeserializeOwned>(
     route: &'static str,
     body: Result<Bytes, BytesRejection>,
@@ -247,8 +250,23 @@ pub(crate) fn parse_body<T: DeserializeOwned>(
         ApiError::new(route, error)
     })?;
     shapes::check_text_depth(&bytes, MAX_BODY_DEPTH).map_err(|e| ApiError::new(route, e))?;
+    let not_body = || {
+        ApiError::new(
+            route,
+            Error::InvalidData {
+                path: "body".into(),
+            },
+        )
+    };
+    if bytes
+        .iter()
+        .find(|b| !b.is_ascii_whitespace())
+        .is_some_and(|b| *b != b'{')
+    {
+        return Err(not_body());
+    }
     let de = &mut serde_json::Deserializer::from_slice(&bytes);
-    serde_path_to_error::deserialize(de).map_err(|e| {
+    let value = serde_path_to_error::deserialize(&mut *de).map_err(|e| {
         let path = e.path().to_string();
         let path = if path.is_empty() || path == "." {
             "body".to_owned()
@@ -256,7 +274,9 @@ pub(crate) fn parse_body<T: DeserializeOwned>(
             path
         };
         ApiError::new(route, Error::InvalidData { path })
-    })
+    })?;
+    de.end().map_err(|_| not_body())?;
+    Ok(value)
 }
 
 fn page_id(route: &'static str, id: &str) -> Result<PageId, ApiError> {

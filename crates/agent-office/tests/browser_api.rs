@@ -3022,6 +3022,35 @@ fn api_updates_settings_auto_needs_dialog() {
 }
 
 #[test]
+fn api_updates_settings_auto_while_dialog_open_keeps_mode() {
+    let rig = Rig::new(&[]);
+    rig.dialog("slow 2");
+    let first = {
+        let (port, opts) = (rig.port, rig.opts().json(&json!({"mode": "auto"})));
+        thread::spawn(move || send(port, "POST", "/api/updates/settings", &opts))
+    };
+    wait_for(Duration::from_secs(10), "the dialog to open", || {
+        (!rig.dialogs().is_empty()).then_some(())
+    });
+    // Another dialog is up: the mode is left as it was, with no second
+    // dialog, and the channel in the same body still applies.
+    let started = Instant::now();
+    let second = rig.post(
+        "/api/updates/settings",
+        &json!({"mode": "auto", "channel": "stable"}),
+    );
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(second.status, 200, "{}", second.text());
+    assert_eq!(second.json()["mode"], "notify");
+    assert_eq!(second.json()["channel"], "stable");
+
+    let first = first.join().unwrap();
+    assert_eq!(first.status, 200, "{}", first.text());
+    assert_eq!(first.json()["mode"], "auto");
+    assert_eq!(rig.dialogs().len(), 1);
+}
+
+#[test]
 fn api_updates_check_answers_the_state() {
     let (svc, server) = updates_service("available");
     let port = port(&svc);

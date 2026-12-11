@@ -29,9 +29,10 @@
 //! Prints one JSON line: `{mode}` for `--mode`; `{version, latest,
 //! available, mode, channel, last_error, last_install, plist_outdated}` for
 //! `--check` (`plist_outdated` is null with the service stopped, since only
-//! a running installed service compares its plist); else `{installed}`. Errors go to stderr as `{code, detail}`, exiting 3 for a
-//! refusal, 1 for a failure and 4 when the service didn't answer or didn't
-//! come back as the new version (`restart_timeout`).
+//! a running installed service compares its plist); else `{installed}`.
+//! Errors go to stderr as `{code, detail}`, exiting 3 for a refusal (and
+//! `not_confirmed`), 1 for a failure and 4 when the service didn't answer
+//! or didn't come back as the new version (`restart_timeout`).
 
 use std::fs;
 use std::path::{Path, PathBuf};

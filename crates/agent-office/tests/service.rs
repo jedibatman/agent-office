@@ -409,6 +409,13 @@ fn delete_refusals_over_socket() {
     assert_eq!(detail, "invalid_data: extra");
     let detail = refused(svc.delete("/pages/mine", &json!({})), 422, "invalid_data");
     assert_eq!(detail, "invalid_data: body");
+    // The body is one object: an array is refused whole.
+    let detail = refused(
+        svc.delete("/pages/mine", &json!([{"session": SESSION}])),
+        422,
+        "invalid_data",
+    );
+    assert_eq!(detail, "invalid_data: body");
     // Nothing was removed.
     for id in ["mine", "w", "held"] {
         assert_eq!(svc.get(&format!("/pages/{id}")).status, 200, "{id}");
@@ -2288,6 +2295,16 @@ fn mode_request_dropped_during_dialog_changes_nothing() {
 }
 
 #[test]
+fn agent_mode_route_without_stand_in_declines() {
+    // Test hooks on and no `AGENT_OFFICE_OSASCRIPT`: no program runs.
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let reply = svc.post("/updates/mode", &json!({"mode": "auto"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, mode_reply("notify", false, false));
+    assert_eq!(update_setting(&svc.home), ("notify".to_owned(), None));
+}
+
+#[test]
 fn agent_mode_route_auto_when_auto_shows_no_dialog() {
     let dialog = FakeDialog::new();
     dialog.answer("turn-on");
@@ -2317,10 +2334,31 @@ fn agent_mode_route_rejects_bad_body() {
         json!({"channel": "stable"}),
         json!({}),
         json!("auto"),
+        json!(["auto"]),
+        json!([{"mode": "auto"}]),
     ] {
         let reply = svc.post("/updates/mode", &body);
         assert_eq!(reply.status, 422, "{body}: {}", reply.body);
         assert_eq!(reply.body["code"], "invalid_data", "{body}");
+    }
+    // Bytes after the object are refused too.
+    for raw in [&br#"{"mode":"auto"}x"#[..], br#"{"mode":"auto"} {}"#] {
+        let stream = std::os::unix::net::UnixStream::connect(svc.socket()).unwrap();
+        let token = svc.token();
+        let (status, body) = http(
+            stream,
+            "POST",
+            "/updates/mode",
+            &[(TOKEN_HEADER, token.as_str())],
+            Some(raw),
+        )
+        .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(status, 422, "{body}");
+        assert_eq!(
+            body,
+            json!({"code": "invalid_data", "detail": "invalid_data: body"})
+        );
     }
     assert!(dialog.shown().is_empty(), "{:?}", dialog.shown());
     assert_eq!(update_setting(&svc.home), ("notify".to_owned(), None));
