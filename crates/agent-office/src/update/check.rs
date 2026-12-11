@@ -155,6 +155,12 @@ impl<H: Http> Checker<H> {
         &self.store
     }
 
+    /// Whether the running build counts as a prerelease, which decides the
+    /// channel until the owner picks one.
+    pub fn prerelease_build(&self) -> bool {
+        self.prerelease_build
+    }
+
     /// The versions held back until the next timed check.
     pub fn held_back(&self) -> &HeldBack {
         &self.held_back
@@ -248,19 +254,17 @@ pub async fn run_timer<T: Timed>(target: Arc<T>, first: Duration, every: Duratio
     }
 }
 
-/// Builds the service's checker from the environment and starts its timer.
-pub fn spawn_checker(store: StoreHandle) -> Arc<Checker<ReqwestHttp>> {
+/// Builds the service's checker from the environment; its timer is
+/// [`run_timer`], which the start-up code starts.
+pub fn build_checker(store: StoreHandle) -> Arc<Checker<ReqwestHttp>> {
     let config = UpdateConfig::from_env();
-    let checker = Arc::new(Checker::new(
+    Arc::new(Checker::new(
         store,
         ReqwestHttp::new(&config),
         config.clone(),
         TrustedKeys::for_config(&config),
         super::prerelease_build(),
-    ));
-    let (first, every) = (config.first_check, config.check_every);
-    tokio::spawn(run_timer(Arc::clone(&checker), first, every));
-    checker
+    ))
 }
 
 #[cfg(test)]

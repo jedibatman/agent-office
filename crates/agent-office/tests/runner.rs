@@ -19,7 +19,10 @@ use agent_office::cli::take::answer_line;
 use agent_office::service::runner::{CUT_OFF_NOTE, NOTE};
 use ao_core::Claimed;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, PageId};
-use common::{Service, db, short_tmp};
+use common::{
+    FAKE_CODESIGN, FAKE_LAUNCHCTL, Service, db, fake_release, feed_server, short_tmp, test_key_pub,
+    try_request,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -856,4 +859,97 @@ fn oversized_batch_narrows_to_an_answer_that_fits_alone() {
     assert_eq!(run.outcome.as_deref(), Some("done"));
     let other = ids.iter().find(|id| *id != given[0]).unwrap();
     assert_eq!(rig.status(other).0, "held");
+}
+
+// ---- The update hold ----
+
+#[test]
+fn no_run_opens_after_gate() {
+    // A release to install, and a stand-in `launchctl` that takes 3 s, so
+    // the install sits between its gate and the restart for a while.
+    let feed = short_tmp();
+    let release = fake_release(feed.path(), "0.1.1-pre.2", 0);
+    let server = feed_server(feed.path());
+    let log = feed.path().join("launchctl.log");
+    let (url, key, log_path) = (
+        server.url(),
+        test_key_pub().to_str().unwrap().to_owned(),
+        log.to_str().unwrap().to_owned(),
+    );
+    let mut rig = Rig::new(&[
+        ("AGENT_OFFICE_TEST_FEED_URL", &url),
+        ("AGENT_OFFICE_TEST_UPDATE_PUBKEY", &key),
+        ("AGENT_OFFICE_TEST_CODESIGN", FAKE_CODESIGN),
+        ("AGENT_OFFICE_TEST_LAUNCHCTL", FAKE_LAUNCHCTL),
+        ("AO_FAKE_LAUNCHCTL_LOG", &log_path),
+        ("AO_FAKE_LAUNCHCTL_SLEEP", "3"),
+    ]);
+    rig.mode("exit0");
+    // The install route answers once the swap is done, so ask from a thread.
+    let (socket, token) = (rig.svc.socket(), rig.svc.token());
+    let install = thread::spawn(move || {
+        try_request(
+            &socket,
+            "POST",
+            "/updates/install",
+            Some(&token),
+            Some(&json!({})),
+        )
+    });
+    // Past the gate: the swap is registering the new notifier.
+    wait_for(Duration::from_secs(30), "the swap to start", || {
+        fs::read_to_string(&log)
+            .ok()
+            .filter(|l| l.contains("lsregister -f"))
+    });
+    let a = rig.answer("after-gate");
+    rig.wait_held_back("update_hold", Duration::from_secs(10));
+
+    let reply = install.join().unwrap().unwrap();
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, json!({"restarting": release.version}));
+    let status = rig.svc.wait_exit(Duration::from_secs(15));
+    assert_eq!(status.code(), Some(75));
+    // No run started before the restart; the answer waits for the next start.
+    assert!(rig.runs().is_empty(), "{:?}", rig.runs());
+    assert_eq!(rig.status(&a).0, "held");
+    assert!(rig.started().is_empty());
+}
+
+#[test]
+fn cleared_hold_lets_runs_start_again() {
+    let rig = Rig::new(&[]);
+    rig.mode("sleep 2");
+    let first = rig.answer("first");
+    rig.wait_started(1, START);
+    let hold = |on: bool| {
+        let reply = rig.svc.post("/test-hooks/hold-runs", &json!({ "on": on }));
+        assert_eq!(reply.status, 200, "{}", reply.body);
+    };
+    hold(true);
+    let second = rig.answer("second");
+
+    // The run already going finishes and is closed normally under the hold.
+    let run = rig.wait_closed(1, CLOSE);
+    assert_eq!(run.outcome.as_deref(), Some("done"), "{run:?}");
+    assert_eq!(rig.status(&first).0, "taken");
+    // The waiting answer is held back by the hold, not started.
+    rig.wait_held_back("update_hold", Duration::from_secs(10));
+    assert_eq!(rig.runs().len(), 1);
+    assert_eq!(rig.status(&second).0, "held");
+
+    // Clearing the hold wakes the runner at once, well before its 5 s
+    // recheck.
+    rig.mode("exit0");
+    let cleared = Instant::now();
+    hold(false);
+    rig.wait_started(2, START);
+    assert!(
+        cleared.elapsed() < Duration::from_millis(2500),
+        "the run waited {:?} after the hold cleared",
+        cleared.elapsed()
+    );
+    let run = rig.wait_closed(2, CLOSE);
+    assert_eq!(run.answers, std::slice::from_ref(&second));
+    assert_eq!(rig.status(&second).0, "taken");
 }

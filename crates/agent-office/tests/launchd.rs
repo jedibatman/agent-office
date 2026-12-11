@@ -36,7 +36,7 @@ const BIN: &str = env!("CARGO_BIN_EXE_agent-office");
 fn plist_has_label_runatload_keepalive_throttle_and_logs() {
     let home = Path::new("/home/a & b/agent-office");
     let logs = Path::new("/logs/agent-office");
-    let plist = launchd::render_plist(home, logs);
+    let plist = launchd::render_plist(home, logs, "/opt/tools/bin:/usr/bin");
 
     // Plain text checks, including XML escaping of the home.
     assert!(plist.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
@@ -68,7 +68,10 @@ fn plist_has_label_runatload_keepalive_throttle_and_logs() {
                 "service",
                 "run",
             ],
-            "EnvironmentVariables": {"AGENT_OFFICE_HOME": "/home/a & b/agent-office"},
+            "EnvironmentVariables": {
+                "AGENT_OFFICE_HOME": "/home/a & b/agent-office",
+                "PATH": "/opt/tools/bin:/usr/bin",
+            },
             "RunAtLoad": true,
             "KeepAlive": true,
             "ThrottleInterval": 10,
@@ -76,6 +79,69 @@ fn plist_has_label_runatload_keepalive_throttle_and_logs() {
             "StandardErrorPath": "/logs/agent-office/service.log",
         })
     );
+}
+
+/// The plist's `EnvironmentVariables`, as macOS parses the file.
+fn plist_env(file: &Path) -> Value {
+    let out = StdCommand::new("plutil")
+        .args(["-convert", "json", "-o", "-"])
+        .arg(file)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
+    parsed["EnvironmentVariables"].clone()
+}
+
+#[test]
+fn plist_carries_install_path() {
+    let s = Setup::new();
+    let t = &s.targets;
+    // The fake host program comes first, so refreshing the integration
+    // never finds a real one.
+    let fake = s.fake_claude(0);
+    let path = std::env::join_paths([
+        fake.as_path(),
+        Path::new("/opt/tools/bin"),
+        Path::new("/usr/bin"),
+    ])
+    .unwrap();
+    launchd::install(t, &s.source, Some(&path), &mut FakeLaunchctl::default()).unwrap();
+    assert_eq!(plist_env(&t.plist())["PATH"], json!(path.to_str().unwrap()));
+
+    // Without a PATH, the system's folders.
+    launchd::install(t, &s.source, None, &mut FakeLaunchctl::default()).unwrap();
+    assert_eq!(plist_env(&t.plist())["PATH"], json!(launchd::DEFAULT_PATH));
+    assert_eq!(launchd::DEFAULT_PATH, "/usr/bin:/bin:/usr/sbin:/sbin");
+}
+
+#[test]
+fn service_flags_outdated_plist() {
+    let home = Path::new("/home/a/agent-office");
+    let logs = Path::new("/logs/agent-office");
+    let path = "/opt/tools/bin:/usr/bin";
+    let current = launchd::render_plist(home, logs, path);
+    assert!(!launchd::plist_outdated(Some(&current), home, logs, path));
+    // Missing, written for another PATH, or from a build that wrote none.
+    assert!(launchd::plist_outdated(None, home, logs, path));
+    let other = launchd::render_plist(home, logs, "/usr/bin");
+    assert!(launchd::plist_outdated(Some(&other), home, logs, path));
+    let without_path: String = current
+        .lines()
+        .filter(|l| !l.contains("<key>PATH</key>") && !l.contains(path))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert!(!without_path.contains("PATH"));
+    assert!(launchd::plist_outdated(
+        Some(&without_path),
+        home,
+        logs,
+        path
+    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -275,7 +341,7 @@ fn install_copies_binary_links_writes_plist_and_bootstraps() {
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     assert_eq!(
         fs::read_to_string(t.plist()).unwrap(),
-        launchd::render_plist(&t.home, &t.logs)
+        launchd::render_plist(&t.home, &t.logs, s.path_var().to_str().unwrap())
     );
     assert!(t.logs.is_dir());
     assert_eq!(

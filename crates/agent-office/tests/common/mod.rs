@@ -43,6 +43,8 @@ pub struct Service {
     pub home: PathBuf,
     envs: Vec<(String, String)>,
     child: Option<Child>,
+    /// The program run as the service; the built binary when `None`.
+    program: Option<PathBuf>,
 }
 
 impl Service {
@@ -70,7 +72,14 @@ impl Service {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
             child: None,
+            program: None,
         }
+    }
+
+    /// Runs `program` as the service instead of the built binary.
+    pub fn with_program(mut self, program: PathBuf) -> Self {
+        self.program = Some(program);
+        self
     }
 
     pub fn tmp(&self) -> &Path {
@@ -87,7 +96,11 @@ impl Service {
     /// Spawns `service run` on this home, appending its stderr to
     /// `<tmp>/<log>`. Does not wait.
     pub fn spawn(&self, log: &str) -> Child {
-        spawn_service(&self.home, &self.tmp.path().join(log), &self.envs)
+        let program = self
+            .program
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_agent-office")));
+        spawn_service_from(&program, &self.home, &self.tmp.path().join(log), &self.envs)
     }
 
     pub fn pid(&self) -> u32 {
@@ -128,6 +141,12 @@ impl Service {
         unsafe {
             libc::kill(pid, libc::SIGTERM);
         }
+        wait_exit(&mut child, limit)
+    }
+
+    /// Waits up to `limit` for the service to exit on its own.
+    pub fn wait_exit(&mut self, limit: Duration) -> ExitStatus {
+        let mut child = self.child.take().expect("the service is running");
         wait_exit(&mut child, limit)
     }
 
@@ -294,12 +313,27 @@ impl Drop for Service {
 }
 
 pub fn spawn_service(home: &Path, log: &Path, envs: &[(String, String)]) -> Child {
+    spawn_service_from(
+        Path::new(env!("CARGO_BIN_EXE_agent-office")),
+        home,
+        log,
+        envs,
+    )
+}
+
+/// [`spawn_service`] running `program` as the binary.
+pub fn spawn_service_from(
+    program: &Path,
+    home: &Path,
+    log: &Path,
+    envs: &[(String, String)],
+) -> Child {
     let log = OpenOptions::new()
         .create(true)
         .append(true)
         .open(log)
         .unwrap();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_agent-office"));
+    let mut cmd = Command::new(program);
     cmd.args(["service", "run"])
         .env("AGENT_OFFICE_HOME", home)
         .env("AGENT_OFFICE_PORT", "0")
@@ -629,6 +663,42 @@ pub fn read_file(path: &Path) -> String {
 }
 
 // The update feed: a local server, the test key and fake releases.
+
+/// The stand-in for `codesign` (`AGENT_OFFICE_TEST_CODESIGN`).
+pub const FAKE_CODESIGN: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/fake-codesign.sh"
+);
+/// The stand-in for `launchctl` and `lsregister`
+/// (`AGENT_OFFICE_TEST_LAUNCHCTL`).
+pub const FAKE_LAUNCHCTL: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/fake-launchctl.sh"
+);
+
+/// The variables a test service needs to install from `feed`: test hooks,
+/// the feed, the test key and the fake `codesign`, then `more`.
+pub fn update_envs(feed: &FeedServer, more: &[(&str, &str)]) -> Vec<(String, String)> {
+    let mut envs = vec![
+        ("AGENT_OFFICE_TEST_HOOKS".to_owned(), "1".to_owned()),
+        ("AGENT_OFFICE_TEST_FEED_URL".to_owned(), feed.url()),
+        (
+            "AGENT_OFFICE_TEST_UPDATE_PUBKEY".to_owned(),
+            test_key_pub().to_str().unwrap().to_owned(),
+        ),
+        (
+            "AGENT_OFFICE_TEST_CODESIGN".to_owned(),
+            FAKE_CODESIGN.to_owned(),
+        ),
+    ];
+    envs.extend(more.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())));
+    envs
+}
+
+/// `envs` as the pairs `Service::start_with` takes.
+pub fn env_refs(envs: &[(String, String)]) -> Vec<(&str, &str)> {
+    envs.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect()
+}
 
 /// The committed feed fixtures and test key.
 pub fn feed_fixtures() -> PathBuf {

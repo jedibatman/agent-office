@@ -55,6 +55,9 @@ pub enum UpdateError {
     WrongVersion,
     /// The new binary's `service check` failed on a copy of the database.
     PreflightFailed,
+    /// The new files couldn't be put in place; the old build keeps running.
+    /// Its code is the `swap_failed` outcome.
+    SwapFailed(String),
     /// The CLI's own: no `/ping` answered with the new version in time.
     RestartTimeout(String),
 }
@@ -76,6 +79,7 @@ impl UpdateError {
             Self::SignatureMismatch(_) => "signature_mismatch",
             Self::WrongVersion => "wrong_version",
             Self::PreflightFailed => "preflight_failed",
+            Self::SwapFailed(_) => outcome::SWAP_FAILED,
             Self::RestartTimeout(_) => "restart_timeout",
         }
     }
@@ -94,7 +98,9 @@ impl UpdateError {
             | Self::SignatureMismatch(_)
             | Self::WrongVersion
             | Self::PreflightFailed => StatusCode::UNPROCESSABLE_ENTITY,
-            Self::FetchFailed(_) | Self::DownloadFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
+            Self::FetchFailed(_) | Self::DownloadFailed(_) | Self::SwapFailed(_) => {
+                StatusCode::INTERNAL_SERVER_ERROR
+            }
             Self::RestartTimeout(_) => return None,
         })
     }
@@ -119,6 +125,7 @@ impl UpdateError {
             | Self::BadSignature(why)
             | Self::BadResponse(why)
             | Self::DownloadFailed(why)
+            | Self::SwapFailed(why)
             | Self::RestartTimeout(why) => why.clone(),
             Self::ChecksumMismatch => "the download didn't match its checksum".to_owned(),
             Self::BadArchive(why) | Self::SignatureMismatch(why) => (*why).to_owned(),
@@ -247,6 +254,7 @@ mod tests {
                 Some(500),
                 1,
             ),
+            (UpdateError::SwapFailed(s("x")), "swap_failed", Some(500), 1),
             (
                 UpdateError::RestartTimeout(s("0.2.0")),
                 "restart_timeout",
@@ -255,13 +263,8 @@ mod tests {
             ),
         ];
         let codes: Vec<&str> = rows.iter().map(|row| row.1).collect();
-        // No outcome reuses an error code.
-        for o in [
-            outcome::INSTALLED,
-            outcome::NOT_APPLIED,
-            outcome::SWAP_FAILED,
-            outcome::CANCELLED,
-        ] {
+        // No other outcome reuses an error code.
+        for o in [outcome::INSTALLED, outcome::NOT_APPLIED, outcome::CANCELLED] {
             assert!(!codes.contains(&o), "{o}");
         }
         for (error, code, status, exit) in rows {

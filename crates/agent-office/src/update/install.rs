@@ -1,17 +1,22 @@
-//! The installer, up to the swap (design D4 steps 1–4).
+//! The installer (design D4 steps 1–7).
 //!
-//! An install takes `<home>/update.lock` without waiting, runs its own
-//! check so the archive's URL, `sha256` and `size` come from a manifest
-//! verified moments before, and refuses early when there is nothing to
-//! install. Then it downloads the archive, verifies it (checksum, listing,
-//! the unpacked tree, both code signatures, the reported version), runs the
-//! new binary's `service check` on a copy of the database, and writes a
-//! record backup. Nothing is replaced here; [`Prepared`] carries the
-//! verified release on to the swap.
+//! An install takes `<home>/update.lock` without waiting, refuses when a
+//! run is open, runs its own check so the archive's URL, `sha256` and
+//! `size` come from a manifest verified moments before, and refuses early
+//! when there is nothing to install. Then it downloads the archive,
+//! verifies it (checksum, listing, the unpacked tree, both code signatures,
+//! the reported version), runs the new binary's `service check` on a copy
+//! of the database, and writes a record backup ([`Installer::prepare`]).
+//! In the service it then holds new runs back, checks the quiet-moment
+//! gate again under that hold, and swaps the files in: the notifier, then
+//! `update-state.json`, then the binary last ([`Installer::run`]). Each
+//! install in the service runs in a task of its own ([`spawn`]), which asks
+//! the service to restart once the new files are in place.
 //!
-//! An [`InstallGuard`] holds the lock for the whole run and records how it
-//! ended. If it is dropped before that (its task was aborted), it clears
-//! `installing` and records `cancelled`.
+//! An [`InstallGuard`] holds the lock (and, from the gate, the run hold)
+//! for the whole run and records how it ended. If it is dropped before that
+//! (its task was aborted), it clears the hold and `installing` and records
+//! `cancelled`.
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
@@ -19,12 +24,17 @@ use std::future::Future;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use ao_core::updates::{Installing, LastInstall};
+use futures_util::future::BoxFuture;
 use sha2::{Digest, Sha256};
+use tokio::sync::{Notify, oneshot};
+use tokio::task::JoinHandle;
 
+use super::auto::{self, Quiet, Wait};
 use super::check::Checker;
 use super::config::{
     BACKUPS_KEPT, CODESIGN_LIMIT, PREFLIGHT_LIMIT, TAR_LIMIT, UpdateConfig, VERSION_LIMIT,
@@ -32,8 +42,11 @@ use super::config::{
 use super::error::{UpdateError, outcome};
 use super::http::Http;
 use super::manifest::{self, Manifest};
+use super::start::{self, StateFile};
+use crate::launchd::{self, Launchctl, NOTIFIER_BUNDLE, StandInLaunchctl, SystemLaunchctl};
 use crate::paths;
 use crate::service::lock::{self, ServiceLock};
+use crate::service::runner::RunnerHandle;
 use crate::service::store_thread::{StoreHandle, now_ms};
 use crate::signing;
 use crate::version::VERSION;
@@ -66,7 +79,7 @@ pub fn installed_binary(home: &Path) -> PathBuf {
 }
 
 /// The one top folder a release archive holds.
-fn top_name(version: &str) -> String {
+pub(crate) fn top_name(version: &str) -> String {
     format!("agent-office-{version}")
 }
 
@@ -556,6 +569,9 @@ pub struct InstallGuard {
     /// an automatic one once `installing` is set.
     record: bool,
     armed: bool,
+    /// The run hold, once the gate has taken it; released when the guard
+    /// ends, on every path but the restart.
+    holding: Option<Arc<dyn RunHold>>,
 }
 
 impl InstallGuard {
@@ -579,11 +595,12 @@ impl InstallGuard {
     }
 
     /// Ends the install with `outcome` (an error code or an
-    /// [`outcome`] constant): clears `installing` and records
-    /// `last_install` in one write, when the end is recorded. The lock is
-    /// freed once that write has committed.
+    /// [`outcome`] constant): clears the run hold, then clears
+    /// `installing` and records `last_install` in one write, when the end
+    /// is recorded. The lock is freed once that write has committed.
     pub async fn finish(mut self, outcome: &str) -> Result<(), ao_core::Error> {
         self.armed = false;
+        self.release_hold();
         if !self.record {
             return Ok(());
         }
@@ -592,18 +609,38 @@ impl InstallGuard {
         Ok(())
     }
 
+    /// For an automatic install stopped at its gate: clears the run hold
+    /// and `installing`, and records nothing.
+    pub async fn clear(mut self) -> Result<(), ao_core::Error> {
+        self.armed = false;
+        self.release_hold();
+        if self.record {
+            self.store.run(|s| s.clear_installing()).await?;
+        }
+        Ok(())
+    }
+
     /// For the restart: records nothing, leaves `installing` set for the
-    /// next start to clear, and keeps the lock until the process exits.
+    /// next start to clear, and keeps the run hold and the lock until the
+    /// process exits.
     pub fn disarm(mut self) {
         self.armed = false;
+        self.holding = None;
         if let Some(lock) = self.lock.take() {
             std::mem::forget(lock);
+        }
+    }
+
+    fn release_hold(&mut self) {
+        if let Some(runs) = self.holding.take() {
+            runs.release();
         }
     }
 }
 
 impl Drop for InstallGuard {
     fn drop(&mut self) {
+        self.release_hold();
         if self.armed && self.record {
             let ended = self.last_install(outcome::CANCELLED);
             self.store.queue(move |s| {
@@ -632,20 +669,62 @@ pub struct Installer<H: Http, C: Codesign> {
     /// In the service, `installing` is set once the early refusals pass;
     /// the CLI's own path never sets it.
     in_service: bool,
+    /// The service's runs, which the gate holds back and counts.
+    runs: Arc<dyn RunHold>,
+    /// What registers the new notifier in the swap.
+    launchctl: LaunchctlFactory,
+    /// Whether the running build is a dev build (the automatic gate).
+    dev_build: bool,
 }
 
 impl<H: Http, C: Codesign> Installer<H, C> {
+    /// An installer with no runs to hold (the CLI's own path), the
+    /// `launchctl` its config calls for, and this build's kind.
     pub fn new(checker: Arc<Checker<H>>, codesign: C, home: PathBuf, in_service: bool) -> Self {
+        let launchctl = launchctl_for(checker.config());
         Self {
             checker,
             codesign,
             home,
             in_service,
+            runs: Arc::new(NoRuns),
+            launchctl,
+            dev_build: super::dev_build(),
         }
+    }
+
+    /// Holds back and counts `runs` at the gate.
+    pub fn with_runs(mut self, runs: Arc<dyn RunHold>) -> Self {
+        self.runs = runs;
+        self
+    }
+
+    /// Registers the new notifier through what `launchctl` makes.
+    pub fn with_launchctl(mut self, launchctl: LaunchctlFactory) -> Self {
+        self.launchctl = launchctl;
+        self
+    }
+
+    /// Takes the running build for a dev build, or not.
+    pub fn with_dev_build(mut self, dev_build: bool) -> Self {
+        self.dev_build = dev_build;
+        self
     }
 
     pub fn checker(&self) -> &Arc<Checker<H>> {
         &self.checker
+    }
+
+    pub fn home(&self) -> &Path {
+        &self.home
+    }
+
+    pub fn runs(&self) -> &Arc<dyn RunHold> {
+        &self.runs
+    }
+
+    pub fn dev_build(&self) -> bool {
+        self.dev_build
     }
 
     /// The version an install must be above: `<home>/bin/agent-office
@@ -676,6 +755,16 @@ impl<H: Http, C: Codesign> Installer<H, C> {
     /// version back until the next timed check; a failed preflight sets it
     /// aside.
     pub async fn prepare(&self, request: Request) -> Result<Prepared, UpdateError> {
+        self.prepare_with(request, None).await
+    }
+
+    /// [`Self::prepare`], sending the version on `started` once the early
+    /// refusals have passed and `installing` is set.
+    async fn prepare_with(
+        &self,
+        request: Request,
+        mut started: Option<oneshot::Sender<String>>,
+    ) -> Result<Prepared, UpdateError> {
         let lock = take_lock(&self.home).await?;
         let installed = self.installed_version().await;
         let mut guard = InstallGuard {
@@ -685,6 +774,7 @@ impl<H: Http, C: Codesign> Installer<H, C> {
             to: request.to.clone(),
             record: request.caller == Caller::Asked,
             armed: true,
+            holding: None,
         };
         let manifest = match self
             .early_refusals(&request, installed.as_deref(), &mut guard)
@@ -711,6 +801,9 @@ impl<H: Http, C: Codesign> Installer<H, C> {
                 return Err(stop(guard, e.into()).await);
             }
         }
+        if let Some(started) = started.take() {
+            let _ = started.send(version.clone());
+        }
         tracing::info!(to = %version, "installing an update");
         match self.steps(&manifest).await {
             Ok(release) => {
@@ -725,14 +818,18 @@ impl<H: Http, C: Codesign> Installer<H, C> {
         }
     }
 
-    /// The install's own check, then whether its manifest is something to
-    /// install. Notes in `guard` the version the install is for.
+    /// A run open (the same count as the gate's), then the install's own
+    /// check, then whether its manifest is something to install. Notes in
+    /// `guard` the version the install is for.
     async fn early_refusals(
         &self,
         request: &Request,
         installed: Option<&str>,
         guard: &mut InstallGuard,
     ) -> Result<Manifest, UpdateError> {
+        if run_open(self.runs.as_ref(), self.checker.store()).await? {
+            return Err(UpdateError::Core(ao_core::Error::RunOpen));
+        }
         let (state, fetched) = self.checker.check_and_record().await?;
         if guard.to.is_none() {
             guard.to = state.latest.as_ref().map(|l| l.version.clone());
@@ -773,6 +870,88 @@ impl<H: Http, C: Codesign> Installer<H, C> {
             }
             _ => Ok(manifest),
         }
+    }
+
+    /// The whole install in the service, steps 1–6: [`Self::prepare`]
+    /// (sending the version on `started` once `installing` is set), then
+    /// the gate under the run hold, then the swap. Answers the version
+    /// swapped in, for the restart; the guard is disarmed then, so the
+    /// hold, `installing` and the lock stay until the process exits. Any
+    /// other end clears the hold and `installing` and frees the lock.
+    pub async fn run(
+        &self,
+        request: Request,
+        started: Option<oneshot::Sender<String>>,
+    ) -> Result<String, UpdateError> {
+        let caller = request.caller;
+        let Prepared {
+            mut guard,
+            manifest,
+            release,
+        } = self.prepare_with(request, started).await?;
+        // Step 5: from here no unattended run can start.
+        self.runs.hold();
+        guard.holding = Some(Arc::clone(&self.runs));
+        let quiet = match self.quiet().await {
+            Ok(quiet) => quiet,
+            Err(e) => return Err(stop(guard, e).await),
+        };
+        if let Err(wait) = auto::gate(caller, &quiet) {
+            let e = wait_error(wait);
+            if caller == Caller::Auto {
+                tracing::info!(
+                    code = e.code(),
+                    "automatic install waits for a quiet moment"
+                );
+                if let Err(se) = guard.clear().await {
+                    tracing::error!(code = se.code(), "clearing the install failed");
+                }
+                return Err(e);
+            }
+            return Err(stop(guard, e).await);
+        }
+        // Step 6. It runs to its end without yielding, so an aborted task
+        // can't leave it half done.
+        let state = StateFile {
+            from: guard.from().to_owned(),
+            to: manifest.version.clone(),
+            started_ms: now_ms(),
+            auto: caller == Caller::Auto,
+        };
+        let swapped = without_yielding(|| swap(&self.home, &release, &state, &self.launchctl));
+        match swapped {
+            Ok(()) => {
+                tracing::info!(to = %state.to, "update swapped in; restarting");
+                guard.disarm();
+                Ok(state.to)
+            }
+            Err(e) => Err(stop(guard, e).await),
+        }
+    }
+
+    /// What the gate reads, under the hold.
+    async fn quiet(&self) -> Result<Quiet, UpdateError> {
+        let run_open = run_open(self.runs.as_ref(), self.checker.store()).await?;
+        let prerelease_build = self.checker.prerelease_build();
+        let (setting, last_person_answer_ms) = self
+            .checker
+            .store()
+            .run(move |s| {
+                Ok((
+                    s.update_setting(prerelease_build)?,
+                    s.last_person_answer_ms()?,
+                ))
+            })
+            .await?;
+        Ok(Quiet {
+            mode: setting.mode,
+            // Steps 1–4 found it newer and not held back.
+            available: true,
+            dev_build: self.dev_build,
+            run_open,
+            last_person_answer_ms,
+            now_ms: now_ms(),
+        })
     }
 
     /// Steps 1–4; the verified release folder.
@@ -818,6 +997,209 @@ impl<H: Http, C: Codesign> Installer<H, C> {
     }
 }
 
+/// What an install's gate holds back and counts: the service's unattended
+/// runs.
+pub trait RunHold: Send + Sync + 'static {
+    /// From now on no new run starts.
+    fn hold(&self);
+    /// New runs may start again; one waiting starts at once.
+    fn release(&self);
+    /// Whether a run is in flight, a start under way included.
+    fn in_flight(&self) -> BoxFuture<'_, bool>;
+}
+
+impl RunHold for RunnerHandle {
+    fn hold(&self) {
+        self.hold_new_runs();
+    }
+
+    fn release(&self) {
+        self.release_new_runs();
+    }
+
+    fn in_flight(&self) -> BoxFuture<'_, bool> {
+        Box::pin(RunnerHandle::in_flight(self))
+    }
+}
+
+/// No runs: the CLI's own path, which never swaps.
+struct NoRuns;
+
+impl RunHold for NoRuns {
+    fn hold(&self) {}
+
+    fn release(&self) {}
+
+    fn in_flight(&self) -> BoxFuture<'_, bool> {
+        Box::pin(async { false })
+    }
+}
+
+/// Whether an unattended run is open: one in flight in the runner, or one
+/// the store has open (`/test-hooks/open-run` opens runs the runner never
+/// sees).
+pub async fn run_open(runs: &dyn RunHold, store: &StoreHandle) -> Result<bool, ao_core::Error> {
+    if runs.in_flight().await {
+        return Ok(true);
+    }
+    Ok(!store.run(|s| s.open_runs()).await?.is_empty())
+}
+
+/// The error an install stops with at its gate.
+fn wait_error(wait: Wait) -> UpdateError {
+    match wait {
+        Wait::RunOpen => UpdateError::Core(ao_core::Error::RunOpen),
+        other => UpdateError::NothingToInstall(other.detail().to_owned()),
+    }
+}
+
+/// Makes the `Launchctl` the swap registers the notifier with: `None` when
+/// there is none to use.
+pub type LaunchctlFactory = Arc<dyn Fn() -> Option<Box<dyn Launchctl + Send>> + Send + Sync>;
+
+/// The real `launchctl` and `lsregister`, or under test hooks the stand-in
+/// `AGENT_OFFICE_TEST_LAUNCHCTL`; under test hooks without a stand-in,
+/// none, so the swap stops before replacing anything.
+pub fn launchctl_for(config: &UpdateConfig) -> LaunchctlFactory {
+    if config.test_hooks {
+        let program = config.launchctl.clone();
+        Arc::new(move || {
+            program
+                .clone()
+                .map(|p| Box::new(StandInLaunchctl::new(p)) as Box<dyn Launchctl + Send>)
+        })
+    } else {
+        Arc::new(
+            || Some(Box::new(SystemLaunchctl::for_current_user()) as Box<dyn Launchctl + Send>),
+        )
+    }
+}
+
+/// Runs `f`, which blocks, on this task: on a multi-thread runtime the
+/// worker hands its other tasks on first. The task can't be aborted inside
+/// it.
+fn without_yielding<T>(f: impl FnOnce() -> T) -> T {
+    match tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
+        Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(f),
+        _ => f(),
+    }
+}
+
+/// Step 6: the notifier from `release` swapped in and registered again,
+/// then `update-state.json` written, then the binary written last (mode
+/// 0755). If the binary can't be written, `update-state.json` is removed
+/// again, so the old binary runs on as before. Details hold no local path.
+fn swap(
+    home: &Path,
+    release: &Path,
+    state: &StateFile,
+    launchctl: &LaunchctlFactory,
+) -> Result<(), UpdateError> {
+    let failed = |why: &str| UpdateError::SwapFailed(why.to_owned());
+    let Some(mut launchctl) = launchctl() else {
+        tracing::warn!("no launchctl stand-in under test hooks: the swap stops");
+        return Err(failed("no launchctl stand-in under test hooks"));
+    };
+    let bundle = home.join(NOTIFIER_BUNDLE);
+    match launchd::install_notifier(&release.join("notifier").join(NOTIFIER_BUNDLE), &bundle) {
+        Ok(None) => {}
+        Ok(Some(_)) => tracing::warn!("the earlier notifier helper could not be removed"),
+        Err(e) => {
+            tracing::warn!(code = e.code(), "the new notifier couldn't be put in place");
+            return Err(failed("the new notifier couldn't be put in place"));
+        }
+    }
+    if let Err(e) = launchctl.register_app(&bundle) {
+        // As service install does: the helper is in place, and macOS reads
+        // it again on its own.
+        tracing::warn!(exit = ?e.exit, "registering the new notifier failed");
+    }
+    if let Err(e) = start::write_state_file(home, state) {
+        tracing::warn!(kind = ?e.kind(), "the update state file couldn't be written");
+        return Err(failed("the update state file couldn't be written"));
+    }
+    let binary = installed_binary(home);
+    let written = std::fs::read(release.join("bin").join("agent-office")).and_then(|bytes| {
+        // A test service's home has no `bin/` yet; an installed one does.
+        if let Some(bin) = binary.parent() {
+            std::fs::create_dir_all(bin)?;
+        }
+        paths::write_atomic(&binary, &bytes, 0o755)
+    });
+    if let Err(e) = written {
+        tracing::warn!(kind = ?e.kind(), "the new binary couldn't be written");
+        if let Err(re) = std::fs::remove_file(start::state_file_path(home)) {
+            tracing::error!(error = %re, "removing the update state file failed");
+        }
+        return Err(failed("the new binary couldn't be written"));
+    }
+    Ok(())
+}
+
+/// Asks the service to restart once an install has swapped in its files.
+#[derive(Debug, Clone, Default)]
+pub struct Restart(Arc<RestartInner>);
+
+#[derive(Debug, Default)]
+struct RestartInner {
+    asked: AtomicBool,
+    notify: Notify,
+}
+
+impl Restart {
+    pub fn request(&self) {
+        self.0.asked.store(true, Ordering::SeqCst);
+        self.0.notify.notify_one();
+    }
+
+    pub fn requested(&self) -> bool {
+        self.0.asked.load(Ordering::SeqCst)
+    }
+
+    /// Waits until a restart is asked for.
+    pub async fn wait(&self) {
+        while !self.requested() {
+            self.0.notify.notified().await;
+        }
+    }
+}
+
+/// An install running in its own task.
+pub struct Ticket {
+    /// The version, once the early refusals have passed and `installing`
+    /// is set. Closed without a value if the install stopped before that.
+    pub started: oneshot::Receiver<String>,
+    /// How it ended: the version swapped in (the service restarts), or why
+    /// it stopped.
+    pub done: oneshot::Receiver<Result<String, UpdateError>>,
+    pub task: JoinHandle<()>,
+}
+
+/// Runs `request` in a task of its own, so a caller that gives up or is
+/// dropped doesn't stop it. Once it has swapped the new files in, it asks
+/// `restart` for the restart.
+pub fn spawn<H: Http, C: Codesign>(
+    installer: Arc<Installer<H, C>>,
+    request: Request,
+    restart: Restart,
+) -> Ticket {
+    let (started_tx, started) = oneshot::channel();
+    let (done_tx, done) = oneshot::channel();
+    let task = tokio::spawn(async move {
+        let result = installer.run(request, Some(started_tx)).await;
+        let swapped = result.is_ok();
+        let _ = done_tx.send(result);
+        if swapped {
+            restart.request();
+        }
+    });
+    Ticket {
+        started,
+        done,
+        task,
+    }
+}
+
 /// How long a busy update lock is tried again before the install is
 /// refused with `update_running`. A child this process is spawning holds a
 /// copy of every open file for a moment, so a lock released just then still
@@ -825,7 +1207,7 @@ impl<H: Http, C: Codesign> Installer<H, C> {
 const LOCK_SETTLE: Duration = Duration::from_millis(200);
 
 /// Takes `<home>/update.lock` without waiting on an install that holds it.
-async fn take_lock(home: &Path) -> Result<ServiceLock, UpdateError> {
+pub(crate) async fn take_lock(home: &Path) -> Result<ServiceLock, UpdateError> {
     let path = lock_path(home);
     let deadline = tokio::time::Instant::now() + LOCK_SETTLE;
     loop {
@@ -851,31 +1233,155 @@ async fn stop(guard: InstallGuard, e: UpdateError) -> UpdateError {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::collections::HashMap;
     use std::os::unix::fs::PermissionsExt;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::time::Duration;
 
+    use ao_core::model::SessionId;
     use ao_core::updates::{UpdateChannel, UpdateMode};
     use ao_core::{Envelope, Event, EventBus};
     use tokio::sync::broadcast;
 
+    use super::super::auto::{Quiet, Wait, gate};
     use super::super::check::{Timed, manifest_url};
     use super::super::http::HttpError;
     use super::super::manifest::tests::{TestKey, bytes, manifest};
+    use super::super::start::{StateFile, state_file_path};
     use super::*;
+    use crate::launchd::{Launchctl, LaunchctlError, NOTIFIER_BUNDLE};
 
     /// The version installed in each test home.
-    const OLD: &str = "0.1.0";
+    pub(crate) const OLD: &str = "0.1.0";
     /// The version on offer.
-    const NEW: &str = "0.2.0";
+    pub(crate) const NEW: &str = "0.2.0";
+
+    /// A fake run hold: records the hold, and says runs are in flight as
+    /// told. With `opens_at_gate`, a run counts as in flight once the hold
+    /// is taken, as if one opened between the early refusal and the gate.
+    #[derive(Default)]
+    pub(crate) struct FakeRuns {
+        held: AtomicBool,
+        holds: AtomicU32,
+        pub(crate) in_flight: AtomicBool,
+        pub(crate) opens_at_gate: AtomicBool,
+        /// How many times the runs in flight were asked about.
+        pub(crate) looks: AtomicU32,
+        /// How long the count takes once the hold is taken.
+        pub(crate) gate_delay: Mutex<Option<Duration>>,
+    }
+
+    impl FakeRuns {
+        pub(crate) fn held(&self) -> bool {
+            self.held.load(Ordering::SeqCst)
+        }
+
+        pub(crate) fn holds(&self) -> u32 {
+            self.holds.load(Ordering::SeqCst)
+        }
+    }
+
+    impl RunHold for FakeRuns {
+        fn hold(&self) {
+            self.held.store(true, Ordering::SeqCst);
+            self.holds.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn release(&self) {
+            self.held.store(false, Ordering::SeqCst);
+        }
+
+        fn in_flight(&self) -> futures_util::future::BoxFuture<'_, bool> {
+            self.looks.fetch_add(1, Ordering::SeqCst);
+            let open = self.in_flight.load(Ordering::SeqCst)
+                || (self.opens_at_gate.load(Ordering::SeqCst) && self.held());
+            let delay = (*self.gate_delay.lock().unwrap()).filter(|_| self.held());
+            Box::pin(async move {
+                if let Some(delay) = delay {
+                    tokio::time::sleep(delay).await;
+                }
+                open
+            })
+        }
+    }
+
+    /// A fake `launchctl` for the swap: logs each call; `missing` makes the
+    /// factory give none (an unset stand-in), and `block` makes
+    /// `register_app` take that long.
+    #[derive(Clone, Default)]
+    pub(crate) struct FakeLaunch {
+        calls: Arc<Mutex<Vec<String>>>,
+        pub(crate) missing: Arc<AtomicBool>,
+        pub(crate) block: Arc<Mutex<Option<Duration>>>,
+    }
+
+    struct Recorder(FakeLaunch);
+
+    impl Launchctl for Recorder {
+        fn bootout(&mut self) -> Result<(), LaunchctlError> {
+            self.0.calls.lock().unwrap().push("bootout".into());
+            Ok(())
+        }
+
+        fn bootstrap(&mut self, plist: &Path) -> Result<(), LaunchctlError> {
+            self.0
+                .calls
+                .lock()
+                .unwrap()
+                .push(format!("bootstrap {}", plist.display()));
+            Ok(())
+        }
+
+        fn is_loaded(&mut self) -> bool {
+            false
+        }
+
+        fn register_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
+            let block = *self.0.block.lock().unwrap();
+            if let Some(block) = block {
+                std::thread::sleep(block);
+            }
+            self.0
+                .calls
+                .lock()
+                .unwrap()
+                .push(format!("register {}", bundle.display()));
+            Ok(())
+        }
+
+        fn unregister_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
+            self.0
+                .calls
+                .lock()
+                .unwrap()
+                .push(format!("unregister {}", bundle.display()));
+            Ok(())
+        }
+    }
+
+    impl FakeLaunch {
+        pub(crate) fn factory(&self) -> LaunchctlFactory {
+            let fake = self.clone();
+            Arc::new(move || {
+                if fake.missing.load(Ordering::SeqCst) {
+                    None
+                } else {
+                    Some(Box::new(Recorder(fake.clone())) as Box<dyn Launchctl + Send>)
+                }
+            })
+        }
+
+        pub(crate) fn calls(&self) -> Vec<String> {
+            self.calls.lock().unwrap().clone()
+        }
+    }
 
     /// A fake `Http` serving one feed: manifests by URL, archives by URL.
     /// A download past its cap writes the bytes up to the cap and leaves
     /// them, so the installer must remove the partial file itself.
     #[derive(Default)]
-    struct FeedHttp {
+    pub(crate) struct FeedHttp {
         gets: HashMap<String, Vec<u8>>,
         archives: HashMap<String, Vec<u8>>,
         requests: Mutex<Vec<String>>,
@@ -885,11 +1391,11 @@ mod tests {
     }
 
     impl FeedHttp {
-        fn requests(&self) -> usize {
+        pub(crate) fn requests(&self) -> usize {
             self.requests.lock().unwrap().len()
         }
 
-        fn downloads(&self) -> usize {
+        pub(crate) fn downloads(&self) -> usize {
             self.downloads.lock().unwrap().len()
         }
     }
@@ -925,7 +1431,7 @@ mod tests {
     /// A fake `Codesign`: passes or refuses everything, and logs each
     /// requirement it was asked about. Clones share their state.
     #[derive(Clone, Default)]
-    struct FakeCodesign {
+    pub(crate) struct FakeCodesign {
         refuse: Arc<AtomicBool>,
         asked: Arc<Mutex<Vec<String>>>,
     }
@@ -1036,17 +1542,19 @@ mod tests {
 
     /// A test home with an installed binary reporting [`OLD`], and its
     /// store.
-    struct Home {
+    pub(crate) struct Home {
         _dir: tempfile::TempDir,
-        home: PathBuf,
-        store: StoreHandle,
-        bus: EventBus,
+        pub(crate) home: PathBuf,
+        pub(crate) store: StoreHandle,
+        pub(crate) bus: EventBus,
         key: TestKey,
         /// Where each test release's binary logs its calls.
         log: PathBuf,
+        pub(crate) runs: Arc<FakeRuns>,
+        pub(crate) launch: FakeLaunch,
     }
 
-    async fn home() -> Home {
+    pub(crate) async fn home() -> Home {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
         std::fs::create_dir_all(home.join("bin")).unwrap();
@@ -1068,6 +1576,8 @@ mod tests {
             store,
             bus,
             key: TestKey::new(),
+            runs: Arc::new(FakeRuns::default()),
+            launch: FakeLaunch::default(),
         }
     }
 
@@ -1076,7 +1586,7 @@ mod tests {
             archive(&self.log, version, reports, check_exit, twist)
         }
 
-        fn good_archive(&self) -> Vec<u8> {
+        pub(crate) fn good_archive(&self) -> Vec<u8> {
             good_archive(&self.log)
         }
 
@@ -1089,19 +1599,31 @@ mod tests {
                 .collect()
         }
 
-        fn installed(&self) -> Vec<u8> {
+        pub(crate) fn installed(&self) -> Vec<u8> {
             std::fs::read(installed_binary(&self.home)).unwrap()
         }
 
         /// The installed binary, the same bytes as before.
-        fn assert_unchanged(&self, before: &[u8]) {
+        pub(crate) fn assert_unchanged(&self, before: &[u8]) {
             assert_eq!(self.installed(), before, "the installed binary changed");
         }
 
         /// A feed for `config` whose prerelease manifest names `version`
         /// with `archive`'s checksum and size, as `edit` leaves them.
-        fn feed(
+        pub(crate) fn feed(
             &self,
+            config: &UpdateConfig,
+            version: &str,
+            archive: &[u8],
+            edit: impl FnOnce(&mut Manifest),
+        ) -> FeedHttp {
+            self.feed_signed_by(&self.key, config, version, archive, edit)
+        }
+
+        /// [`Self::feed`] with the manifest signed by `key`.
+        fn feed_signed_by(
+            &self,
+            key: &TestKey,
             config: &UpdateConfig,
             version: &str,
             archive: &[u8],
@@ -1116,13 +1638,15 @@ mod tests {
             let at = |u: &str| config.fetch_url(u).unwrap();
             let mut http = FeedHttp::default();
             http.gets
-                .insert(at(&format!("{url}.minisig")), self.key.sign(&signed));
+                .insert(at(&format!("{url}.minisig")), key.sign(&signed));
             http.gets.insert(at(&url), signed);
             http.archives.insert(at(&m.url), archive.to_vec());
             http
         }
 
-        fn installer<C: Codesign>(
+        /// An installer for the service on this home, with the home's fake
+        /// run hold and `launchctl`, as a build that isn't a dev build.
+        pub(crate) fn installer<C: Codesign>(
             &self,
             config: UpdateConfig,
             http: FeedHttp,
@@ -1136,13 +1660,28 @@ mod tests {
                 true,
             ));
             Installer::new(checker, codesign, self.home.clone(), true)
+                .with_runs(Arc::clone(&self.runs) as Arc<dyn RunHold>)
+                .with_launchctl(self.launch.factory())
+                .with_dev_build(false)
         }
 
-        async fn state(&self) -> ao_core::updates::UpdateState {
+        pub(crate) async fn state(&self) -> ao_core::updates::UpdateState {
             self.store.run(|s| s.update_state()).await.unwrap()
         }
 
-        async fn set_mode(&self, mode: UpdateMode) {
+        /// An earlier notifier helper in the home.
+        fn old_notifier(&self) {
+            let contents = self.home.join(NOTIFIER_BUNDLE).join("Contents");
+            std::fs::create_dir_all(&contents).unwrap();
+            std::fs::write(contents.join("Info.plist"), "old notifier\n").unwrap();
+        }
+
+        fn notifier(&self) -> String {
+            std::fs::read_to_string(self.home.join(NOTIFIER_BUNDLE).join("Contents/Info.plist"))
+                .unwrap_or_default()
+        }
+
+        pub(crate) async fn set_mode(&self, mode: UpdateMode) {
             self.store
                 .run(move |s| s.set_update_setting(Some(mode), None, 1, true))
                 .await
@@ -1151,7 +1690,7 @@ mod tests {
     }
 
     /// The real feed, as a release build without test hooks has it.
-    fn release_config() -> UpdateConfig {
+    pub(crate) fn release_config() -> UpdateConfig {
         UpdateConfig::from_vars_in(|_| None, false, false)
     }
 
@@ -1180,7 +1719,7 @@ mod tests {
     }
 
     /// The `UpdateChanged` events received since the last call.
-    fn update_events(rx: &mut broadcast::Receiver<Envelope>) -> usize {
+    pub(crate) fn update_events(rx: &mut broadcast::Receiver<Envelope>) -> usize {
         let mut n = 0;
         while let Ok(envelope) = rx.try_recv() {
             if matches!(envelope.event, Event::UpdateChanged) {
@@ -1191,7 +1730,7 @@ mod tests {
     }
 
     /// Lets the store thread run what a dropped guard queued.
-    async fn settle(store: &StoreHandle) {
+    pub(crate) async fn settle(store: &StoreHandle) {
         store.run(|_| Ok(())).await.unwrap();
     }
 
@@ -1775,5 +2314,317 @@ mod tests {
         assert_eq!(state.last_install.unwrap().outcome, outcome::CANCELLED);
         // The lock is free.
         assert!(take_lock(&h.home).await.is_ok());
+    }
+
+    /// Runs `request` to its end in this task; the version swapped in.
+    async fn swap_ends<C: Codesign>(
+        installer: &Installer<FeedHttp, C>,
+        request: Request,
+    ) -> Result<String, UpdateError> {
+        installer.run(request, None).await
+    }
+
+    #[tokio::test]
+    async fn swap_replaces_binary_and_notifier() {
+        let h = home().await;
+        h.old_notifier();
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = Arc::new(h.installer(config, http, FakeCodesign::default()));
+        let restart = Restart::default();
+        let ticket = spawn(Arc::clone(&installer), asked(), restart.clone());
+        assert_eq!(ticket.done.await.unwrap().unwrap(), NEW);
+        ticket.task.await.unwrap();
+        assert!(restart.requested());
+
+        // The new binary, written whole with mode 0755, and the new
+        // notifier, registered again.
+        let release = version_dir(&h.home, NEW)
+            .join("release")
+            .join(top_name(NEW));
+        assert_eq!(
+            h.installed(),
+            std::fs::read(release.join("bin/agent-office")).unwrap()
+        );
+        let mode = std::fs::metadata(installed_binary(&h.home))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o755);
+        assert_eq!(h.notifier(), "fake notifier\n");
+        assert_eq!(
+            h.launch.calls(),
+            [format!(
+                "register {}",
+                h.home.join(NOTIFIER_BUNDLE).display()
+            )]
+        );
+        // What the next start reads.
+        let file: StateFile =
+            serde_json::from_slice(&std::fs::read(state_file_path(&h.home)).unwrap()).unwrap();
+        assert_eq!(
+            (file.from.as_str(), file.to.as_str(), file.auto),
+            (OLD, NEW, false)
+        );
+        // Left for the restart: `installing`, the hold and the lock.
+        assert_eq!(h.state().await.installing.unwrap().to, NEW);
+        assert!(h.runs.held());
+        assert!(matches!(
+            take_lock(&h.home).await,
+            Err(UpdateError::UpdateRunning)
+        ));
+    }
+
+    #[tokio::test]
+    async fn quiet_gate_rechecked_before_swap() {
+        let h = home().await;
+        h.old_notifier();
+        let before = h.installed();
+        // A run opens between the early refusal and the gate.
+        h.runs.opens_at_gate.store(true, Ordering::SeqCst);
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = h.installer(config, http, FakeCodesign::default());
+        let stopped = swap_ends(&installer, asked()).await.unwrap_err();
+        assert_eq!(stopped.code(), "run_open");
+
+        // The gate was checked under the hold, which is cleared again.
+        assert_eq!(h.runs.holds(), 1);
+        assert!(!h.runs.held());
+        // Nothing replaced.
+        h.assert_unchanged(&before);
+        assert_eq!(h.notifier(), "old notifier\n");
+        assert!(h.launch.calls().is_empty());
+        assert!(!state_file_path(&h.home).exists());
+        let state = h.state().await;
+        assert_eq!(state.installing, None);
+        assert_eq!(state.last_install.unwrap().outcome, "run_open");
+
+        // An automatic install stopped there records nothing.
+        h.set_mode(UpdateMode::Auto).await;
+        let recorded = h.state().await.last_install;
+        let stopped = swap_ends(&installer, auto()).await.unwrap_err();
+        assert_eq!(stopped.code(), "run_open");
+        assert!(!h.runs.held());
+        let state = h.state().await;
+        assert_eq!(state.installing, None);
+        assert_eq!(state.last_install, recorded);
+        h.assert_unchanged(&before);
+    }
+
+    #[tokio::test]
+    async fn swap_failure_clears_hold_and_keeps_running() {
+        let h = home().await;
+        let before = h.installed();
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = Arc::new(h.installer(config, http, FakeCodesign::default()));
+        // The binary's folder can't take the new file.
+        let bin = h.home.join("bin");
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o555)).unwrap();
+        let restart = Restart::default();
+        let ticket = spawn(Arc::clone(&installer), asked(), restart.clone());
+        let stopped = ticket.done.await.unwrap().unwrap_err();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        assert_eq!(stopped.code(), "swap_failed");
+
+        // The old binary is in place, the state file is gone, and the
+        // service keeps running with runs free to start.
+        h.assert_unchanged(&before);
+        assert!(!state_file_path(&h.home).exists());
+        assert!(!restart.requested());
+        assert!(!h.runs.held());
+        let state = h.state().await;
+        assert_eq!(state.installing, None);
+        assert_eq!(
+            state.last_install.unwrap().outcome,
+            super::super::error::outcome::SWAP_FAILED
+        );
+        // The lock is free again.
+        assert!(take_lock(&h.home).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn install_cancelled_clears_hold_and_installing() {
+        // A caller that goes away after the gate doesn't stop the install.
+        let h = home().await;
+        h.launch
+            .block
+            .lock()
+            .unwrap()
+            .replace(Duration::from_millis(300));
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = Arc::new(h.installer(config, http, FakeCodesign::default()));
+        let restart = Restart::default();
+        let Ticket {
+            started,
+            done,
+            task,
+        } = spawn(Arc::clone(&installer), asked(), restart.clone());
+        for _ in 0..500 {
+            if h.runs.holds() > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(h.runs.holds(), 1, "the install never reached its gate");
+        drop(started);
+        drop(done);
+        task.await.unwrap();
+        assert!(restart.requested());
+        assert_eq!(h.launch.calls().len(), 1);
+        assert_eq!(
+            h.installed(),
+            std::fs::read(
+                version_dir(&h.home, NEW)
+                    .join("release")
+                    .join(top_name(NEW))
+                    .join("bin/agent-office")
+            )
+            .unwrap()
+        );
+
+        // The install task itself aborted during the download.
+        let h = home().await;
+        let before = h.installed();
+        let config = release_config();
+        let mut http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        http.stall = true;
+        let installer = Arc::new(h.installer(config, http, FakeCodesign::default()));
+        let restart = Restart::default();
+        let ticket = spawn(Arc::clone(&installer), asked(), restart.clone());
+        for _ in 0..500 {
+            if installer.checker().http().downloads() > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(h.state().await.installing.unwrap().to, NEW);
+        ticket.task.abort();
+        assert!(
+            ticket.done.await.is_err(),
+            "an aborted install answers nothing"
+        );
+        settle(&h.store).await;
+        let state = h.state().await;
+        assert_eq!(state.installing, None);
+        assert_eq!(state.last_install.unwrap().outcome, outcome::CANCELLED);
+        assert!(!h.runs.held());
+        assert!(take_lock(&h.home).await.is_ok());
+        assert!(!restart.requested());
+        h.assert_unchanged(&before);
+
+        // And aborted under the hold, while its gate counts the runs: the
+        // hold is cleared too. (The swap itself runs to its end without
+        // yielding, so it can't be cut short.)
+        let h = home().await;
+        h.runs
+            .gate_delay
+            .lock()
+            .unwrap()
+            .replace(Duration::from_secs(5));
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = Arc::new(h.installer(config, http, FakeCodesign::default()));
+        let ticket = spawn(Arc::clone(&installer), asked(), Restart::default());
+        for _ in 0..500 {
+            if h.runs.held() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert!(h.runs.held());
+        ticket.task.abort();
+        let _ = ticket.task.await;
+        settle(&h.store).await;
+        assert!(!h.runs.held());
+        let state = h.state().await;
+        assert_eq!(state.installing, None);
+        assert_eq!(state.last_install.unwrap().outcome, outcome::CANCELLED);
+        assert!(h.launch.calls().is_empty());
+        assert!(!state_file_path(&h.home).exists());
+        assert!(take_lock(&h.home).await.is_ok());
+    }
+
+    #[tokio::test]
+    async fn install_refusals_in_order() {
+        let h = home().await;
+        let before = h.installed();
+        let config = release_config();
+        let archive = h.good_archive();
+        let good = || h.feed(&config, NEW, &archive, |_| {});
+
+        // The lock held and a run open: `update_running` first.
+        let held = lock::acquire(&lock_path(&h.home)).unwrap();
+        h.runs.in_flight.store(true, Ordering::SeqCst);
+        let installer = h.installer(config.clone(), good(), FakeCodesign::default());
+        stops_with(&installer, asked(), "update_running").await;
+        assert_eq!(installer.checker().http().requests(), 0);
+        drop(held);
+
+        // Only a run open: `run_open`, before any request.
+        stops_with(&installer, asked(), "run_open").await;
+        assert_eq!(installer.checker().http().requests(), 0);
+        assert!(!h.runs.held());
+        h.runs.in_flight.store(false, Ordering::SeqCst);
+
+        // A manifest signed by a key that isn't trusted: the check's error.
+        let stranger = TestKey::new();
+        let http = h.feed_signed_by(&stranger, &config, NEW, &archive, |_| {});
+        let installer = h.installer(config.clone(), http, FakeCodesign::default());
+        stops_with(&installer, asked(), "bad_signature").await;
+        assert_eq!(installer.checker().http().downloads(), 0);
+
+        // A good manifest naming nothing newer.
+        let http = h.feed(&config, OLD, &archive, |_| {});
+        let installer = h.installer(config.clone(), http, FakeCodesign::default());
+        stops_with(&installer, asked(), "nothing_to_install").await;
+        assert_eq!(installer.checker().http().downloads(), 0);
+        h.assert_unchanged(&before);
+        assert_eq!(h.runs.holds(), 0, "no refusal reached the gate");
+    }
+
+    #[tokio::test]
+    async fn gate_sees_store_only_runs() {
+        let h = home().await;
+        let runner = crate::service::runner::spawn(
+            h.store.clone(),
+            h.bus.clone(),
+            crate::service::runner::RunnerConfig::from_vars(|_| None, false),
+            crate::host::default_host(),
+        );
+        // A run in the store only, as `/test-hooks/open-run` opens one.
+        let session = SessionId::parse("bare-session").unwrap();
+        h.store
+            .run(move |s| s.open_bare_run(&session, now_ms()))
+            .await
+            .unwrap();
+        assert!(!runner.in_flight().await, "the runner's map is empty");
+        let runs: Arc<dyn RunHold> = Arc::new(runner.clone());
+        assert!(run_open(runs.as_ref(), &h.store).await.unwrap());
+
+        // The gate refuses on it.
+        let quiet = Quiet {
+            mode: UpdateMode::Auto,
+            available: true,
+            dev_build: false,
+            run_open: true,
+            last_person_answer_ms: None,
+            now_ms: now_ms(),
+        };
+        assert_eq!(gate(Caller::Asked, &quiet), Err(Wait::RunOpen));
+        assert_eq!(gate(Caller::Auto, &quiet), Err(Wait::RunOpen));
+
+        // And so does the early refusal, before any request.
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = h
+            .installer(config, http, FakeCodesign::default())
+            .with_runs(runs);
+        stops_with(&installer, asked(), "run_open").await;
+        assert_eq!(installer.checker().http().requests(), 0);
+        assert!(!runner.holding_new_runs());
+        runner.shutdown().await;
     }
 }

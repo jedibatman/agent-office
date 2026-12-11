@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -2016,4 +2017,337 @@ fn service_check_refuses_relative_home() {
     let reply: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert!(reply["detail"].as_str().unwrap().contains("absolute"));
     assert!(!tmp.path().join("rel").exists());
+}
+
+// ---- Updates ----
+
+/// The release the update tests install.
+const NEW: &str = "0.1.1-pre.2";
+const FAKE_HOST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-claude.sh");
+
+/// A feed folder holding a fake release of [`NEW`], and its server.
+fn feed_with_release() -> (tempfile::TempDir, FeedServer, FakeRelease) {
+    let feed = short_tmp();
+    let release = fake_release(feed.path(), NEW, 0);
+    let server = feed_server(feed.path());
+    (feed, server, release)
+}
+
+/// `update_state`'s `last_install`, read from the database.
+fn last_install(home: &std::path::Path) -> Option<Value> {
+    let json: Option<String> = db(home)
+        .query_row(
+            "SELECT last_install_json FROM update_state WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    json.map(|j| serde_json::from_str(&j).unwrap())
+}
+
+fn installing(home: &std::path::Path) -> Option<String> {
+    db(home)
+        .query_row(
+            "SELECT installing_json FROM update_state WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn agent_settings_route_refuses_mode() {
+    let svc = Service::start();
+    for body in [
+        json!({"mode": "auto"}),
+        json!({"channel": "stable", "mode": "off"}),
+        json!({"channel": "sometimes"}),
+    ] {
+        let reply = svc.post("/updates/settings", &body);
+        assert_eq!(reply.status, 422, "{body}: {}", reply.body);
+        assert_eq!(reply.body["code"], "invalid_data");
+    }
+    let stored = || -> (String, Option<String>) {
+        db(&svc.home)
+            .query_row(
+                "SELECT mode, channel FROM update_setting WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(stored(), ("notify".to_owned(), None));
+
+    // The channel alone is taken.
+    let reply = svc.post("/updates/settings", &json!({"channel": "stable"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(
+        reply.body,
+        json!({"mode": "notify", "channel": "stable", "channel_picked": true})
+    );
+    assert_eq!(stored(), ("notify".to_owned(), Some("stable".to_owned())));
+}
+
+#[test]
+fn update_check_route_answers_over_socket() {
+    let (_feed, server, _release) = feed_with_release();
+    let envs = update_envs(&server, &[]);
+    let svc = Service::start_with(&env_refs(&envs));
+    let reply = svc.post("/updates/check", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(
+        reply.body,
+        json!({
+            "version": agent_office::version::VERSION,
+            "latest": {
+                "version": NEW,
+                "url": agent_office::update::release_page(&format!("v{NEW}")),
+            },
+            "available": true,
+        })
+    );
+    assert!(
+        server
+            .requests()
+            .contains(&"/update-feed/prerelease.json".to_owned())
+    );
+}
+
+#[test]
+fn installing_cleared_at_start() {
+    let mut svc = Service::start();
+    svc.stop();
+    db(&svc.home)
+        .execute(
+            "UPDATE update_state SET installing_json = ?1 WHERE id = 1",
+            [r#"{"to":"0.2.0","started_ms":1}"#],
+        )
+        .unwrap();
+    svc.launch();
+    // Cleared before the first request (the readiness ping) was served.
+    assert_eq!(installing(&svc.home), None);
+    let cookie = svc.pair_browser();
+    let reply = svc.browser("GET", "/api/updates", Some(&cookie), &Value::Null);
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["installing"], Value::Null);
+    // Nothing else was recorded.
+    assert_eq!(last_install(&svc.home), None);
+}
+
+/// Writes `<home>/update-state.json` with `text`.
+fn write_state_file(svc: &Service, text: &str) {
+    fs::create_dir_all(&svc.home).unwrap();
+    fs::write(svc.home.join("update-state.json"), text).unwrap();
+}
+
+#[test]
+fn restart_records_outcome_once() {
+    let mut svc = Service::new(&[]);
+    let version = agent_office::version::VERSION;
+    write_state_file(
+        &svc,
+        &json!({"from": "0.1.0", "to": version, "started_ms": 5, "auto": false}).to_string(),
+    );
+    svc.launch();
+    assert!(!svc.home.join("update-state.json").exists());
+    let recorded = last_install(&svc.home).expect("an outcome");
+    assert_eq!(recorded["from"], "0.1.0");
+    assert_eq!(recorded["to"], version);
+    assert_eq!(recorded["outcome"], "installed");
+    assert_eq!(installing(&svc.home), None);
+
+    // A second start records nothing more.
+    svc.restart();
+    assert_eq!(last_install(&svc.home), Some(recorded));
+}
+
+#[test]
+fn restart_records_not_applied_for_other_version() {
+    let mut svc = Service::new(&[]);
+    write_state_file(
+        &svc,
+        &json!({"from": "0.1.0", "to": "9.9.9", "started_ms": 5, "auto": true}).to_string(),
+    );
+    svc.launch();
+    assert!(!svc.home.join("update-state.json").exists());
+    let recorded = last_install(&svc.home).expect("an outcome");
+    assert_eq!(recorded["to"], "9.9.9");
+    assert_eq!(recorded["outcome"], "not_applied");
+}
+
+#[test]
+fn restart_ignores_garbled_state_file() {
+    let mut svc = Service::new(&[]);
+    write_state_file(&svc, "{not json");
+    svc.launch();
+    assert!(!svc.home.join("update-state.json").exists());
+    assert_eq!(last_install(&svc.home), None);
+    assert_eq!(svc.get("/ping").status, 200);
+    svc.publish("p", SESSION);
+}
+
+#[test]
+fn swap_uses_launchctl_stand_in() {
+    let (_feed, server, release) = feed_with_release();
+    let logs = short_tmp();
+    let log = logs.path().join("launchctl.log");
+    let envs = update_envs(
+        &server,
+        &[
+            ("AGENT_OFFICE_TEST_LAUNCHCTL", FAKE_LAUNCHCTL),
+            ("AO_FAKE_LAUNCHCTL_LOG", log.to_str().unwrap()),
+        ],
+    );
+    let mut svc = Service::start_with(&env_refs(&envs));
+    let reply = svc.post("/updates/install", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, json!({"restarting": NEW}));
+    let status = svc.wait_exit(Duration::from_secs(15));
+    assert_eq!(status.code(), Some(75), "{}", svc.log());
+
+    let bundle = svc.home.join("AgentOfficeNotifier.app");
+    assert_eq!(
+        fs::read_to_string(&log).unwrap(),
+        format!("lsregister -f {}\n", bundle.display())
+    );
+    assert_eq!(
+        fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap(),
+        "fake notifier\n"
+    );
+    let unpacked = svc.home.join(format!(
+        "updates/{NEW}/release/agent-office-{NEW}/bin/agent-office"
+    ));
+    let installed = svc.home.join("bin/agent-office");
+    assert_eq!(fs::read(&installed).unwrap(), fs::read(&unpacked).unwrap());
+    assert_eq!(mode(&installed), 0o755);
+    let state: Value =
+        serde_json::from_slice(&fs::read(svc.home.join("update-state.json")).unwrap()).unwrap();
+    assert_eq!(state["to"], NEW);
+    assert_eq!(state["from"], agent_office::version::VERSION);
+    assert_eq!(state["auto"], false);
+    assert!(release.size > 0);
+
+    // With test hooks on and no stand-in, the swap stops before replacing
+    // anything, and runs neither real tool.
+    let envs = update_envs(&server, &[]);
+    let svc = Service::start_with(&env_refs(&envs));
+    fs::create_dir_all(svc.home.join("bin")).unwrap();
+    fs::write(svc.home.join("bin/agent-office"), "installed before").unwrap();
+    let reply = svc.post("/updates/install", &json!({}));
+    assert_eq!(reply.status, 500, "{}", reply.body);
+    assert_eq!(reply.body["code"], "swap_failed");
+    assert_eq!(
+        fs::read_to_string(svc.home.join("bin/agent-office")).unwrap(),
+        "installed before"
+    );
+    assert!(!svc.home.join("AgentOfficeNotifier.app").exists());
+    assert!(!svc.home.join("update-state.json").exists());
+    assert_eq!(last_install(&svc.home).unwrap()["outcome"], "swap_failed");
+    assert_eq!(installing(&svc.home), None);
+    // It keeps serving.
+    assert_eq!(svc.get("/ping").status, 200);
+}
+
+/// A service (not started) on a home whose host integration carries
+/// another version, with `PATH` set to a folder holding only the fake host
+/// program, then `/usr/bin:/bin`, so the real one can't run, and `HOME` set
+/// to an empty folder. With `installed_copy`, the service runs from a copy
+/// of the built binary at `<home>/bin/agent-office`. Returns the folder
+/// where the fake records what it was asked, and the folder holding it all.
+fn integration_home(installed_copy: bool) -> (Service, PathBuf, tempfile::TempDir) {
+    let outside = short_tmp();
+    let fake_bin = outside.path().join("fakebin");
+    fs::create_dir_all(&fake_bin).unwrap();
+    fs::copy(FAKE_HOST, fake_bin.join("claude")).unwrap();
+    fs::set_permissions(fake_bin.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+    let fake_dir = outside.path().join("fake");
+    fs::create_dir_all(&fake_dir).unwrap();
+    let user = outside.path().join("user");
+    fs::create_dir_all(&user).unwrap();
+    let path = format!("{}:/usr/bin:/bin", fake_bin.display());
+    let mut svc = Service::new(&[
+        ("PATH", path.as_str()),
+        ("HOME", user.to_str().unwrap()),
+        ("AO_FAKE_DIR", fake_dir.to_str().unwrap()),
+    ]);
+    let manifest = svc.home.join("claude-plugin/plugin/.claude-plugin");
+    fs::create_dir_all(&manifest).unwrap();
+    fs::write(manifest.join("plugin.json"), OLD_PLUGIN).unwrap();
+    if installed_copy {
+        let bin = svc.home.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_agent-office"), bin.join("agent-office")).unwrap();
+        svc = svc.with_program(bin.join("agent-office"));
+    }
+    (svc, fake_dir, outside)
+}
+
+const OLD_PLUGIN: &str = r#"{"name": "agent-office", "version": "0.0.1-old"}"#;
+
+fn plugin_json(home: &std::path::Path) -> String {
+    fs::read_to_string(home.join("claude-plugin/plugin/.claude-plugin/plugin.json")).unwrap()
+}
+
+/// What the fake host program recorded: one `<step>.argv` file per call.
+fn fake_host_calls(fake_dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(fake_dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".argv"))
+        .collect();
+    names.sort();
+    names
+        .iter()
+        .map(|n| {
+            fs::read_to_string(fake_dir.join(n))
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+#[test]
+fn start_rewrites_plugin_when_version_differs() {
+    let (mut svc, fake_dir, _outside) = integration_home(true);
+    let started = Instant::now();
+    svc.launch();
+    // Serving didn't wait for the integration.
+    assert!(started.elapsed() < Duration::from_secs(20));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let manifest: Value = serde_json::from_str(&plugin_json(&svc.home)).unwrap();
+        let calls = fake_host_calls(&fake_dir);
+        if manifest["version"] == agent_office::version::VERSION && calls.len() == 2 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the integration wasn't brought to version: {manifest} {calls:?}\n{}",
+            svc.log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mut calls = fake_host_calls(&fake_dir);
+    calls.sort();
+    assert_eq!(
+        calls,
+        [
+            "plugin marketplace update agent-office",
+            "plugin update agent-office@agent-office --scope user",
+        ]
+    );
+}
+
+#[test]
+fn start_leaves_integration_alone_outside_home_bin() {
+    // The same home and PATH, with the built binary run from the build
+    // folder.
+    let (mut svc, fake_dir, _outside) = integration_home(false);
+    svc.launch();
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(plugin_json(&svc.home), OLD_PLUGIN);
+    assert!(fake_host_calls(&fake_dir).is_empty());
+    assert_eq!(fs::read_dir(&fake_dir).unwrap().count(), 0, "the fake ran");
 }

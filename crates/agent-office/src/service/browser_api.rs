@@ -64,7 +64,17 @@ pub fn router() -> Router<AppState> {
         .route("/page-previews", post(page_previews))
         .route("/settings", get(get_settings))
         .route("/settings/unattended", post(set_unattended))
+        .route("/updates", get(get_updates))
         .route("/events", get(events))
+}
+
+/// `GET /api/updates`: the update state (design D6).
+async fn get_updates(State(app): State<AppState>) -> ApiResult<crate::update::UpdatesView> {
+    app.updates
+        .view()
+        .await
+        .map(Json)
+        .map_err(|e| ApiError::new("api_updates", e))
 }
 
 /// A report body as HTML. `markdown` is rendered by pulldown-cmark with

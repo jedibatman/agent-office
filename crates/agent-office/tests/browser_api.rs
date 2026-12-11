@@ -2824,3 +2824,61 @@ fn api_reply_back_message_is_person_made() {
     assert_eq!(refused.status, 422, "{}", refused.text());
     assert_eq!(refused.json()["detail"], "invalid_data: thread");
 }
+
+// ---- Updates ----
+
+#[test]
+fn api_updates_reports_state() {
+    let server = feed_server(&feed_fixtures().join("available"));
+    let envs = update_envs(&server, &[]);
+    let svc = Service::start_with(&env_refs(&envs));
+    let reply = svc.post("/updates/check", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+
+    let token = pair(&svc);
+    let reply = get(port(&svc), &token, "/api/updates");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    let mut fields: Vec<&str> = body
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        [
+            "available",
+            "channel",
+            "channel_picked",
+            "dev",
+            "installing",
+            "last_check_ms",
+            "last_error",
+            "last_install",
+            "latest",
+            "mode",
+            "plist_outdated",
+            "version",
+        ]
+    );
+    assert_eq!(body["version"], agent_office::version::VERSION);
+    assert_eq!(body["dev"], true);
+    assert_eq!(body["mode"], "notify");
+    assert_eq!(body["channel"], "prerelease");
+    assert_eq!(body["channel_picked"], false);
+    assert!(body["last_check_ms"].as_i64().unwrap() > 0);
+    assert_eq!(body["last_error"], Value::Null);
+    assert_eq!(
+        body["latest"],
+        json!({
+            "version": "0.1.1-pre.2",
+            "url": agent_office::update::release_page("v0.1.1-pre.2"),
+        })
+    );
+    assert_eq!(body["available"], true);
+    assert_eq!(body["installing"], Value::Null);
+    assert_eq!(body["last_install"], Value::Null);
+    assert_eq!(body["plist_outdated"], false);
+}

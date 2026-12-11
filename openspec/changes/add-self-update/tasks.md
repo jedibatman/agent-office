@@ -50,7 +50,7 @@ Review tier: T3.
 
 Review tier: T3.
 
-- [ ] 4.1 Write the failing tests:
+- [x] 4.1 Write the failing tests:
   - `crates/agent-office/tests/launchd.rs`: `plist_carries_install_path`, `service_flags_outdated_plist` (the pure comparison), and `plist_has_label_runatload_keepalive_throttle_and_logs` extended to `PATH`.
   - `crates/agent-office/src/update/install.rs`: `swap_replaces_binary_and_notifier` (temp home, fake launchctl; nothing is asserted about the integration, which the old service must not write), `quiet_gate_rechecked_before_swap` (a run opens between preflight and the gate: nothing replaced, `run_open`, hold cleared), `swap_failure_clears_hold_and_keeps_running` (the binary write fails: the old binary is still in place and `update-state.json` is gone), `install_cancelled_clears_hold_and_installing` (the waiting caller is dropped after the gate: the install runs on to its outcome; in a second run the install task is aborted during download: hold and `installing` cleared, `last_install` is `cancelled`, the lock free), `install_refusals_in_order` (with a manifest signed by an unknown key for the third refusal), `gate_sees_store_only_runs` (a real store with a run opened by `open_bare_run`, the runs map empty).
   - `crates/agent-office/src/update/auto.rs` (in-process, paused clock, fake installer): `auto_install_waits_for_open_run`, `auto_gate_waits_ten_quiet_minutes`, `auto_install_deferred_records_nothing`.
@@ -60,7 +60,7 @@ Review tier: T3.
   - `crates/agent-office/tests/browser_api.rs`: `api_updates_reports_state` (`GET /api/updates` lands in this group, so `installing_cleared_at_start` and the restart tests can read through it).
 
   Run `cargo test` and expect FAIL
-- [ ] 4.2 Implement:
+- [x] 4.2 Implement:
   - D7 in `launchd.rs`: `render_plist(home, logs, path)`, install passing its `PATH`, and the pure comparison that sets `plist_outdated` at start for the installed binary.
   - `hold_new_runs` in `service/runner.rs` (checked in `try_start` beside `shutting_down`, cleared to wake the candidate loop; the gate counts runs under the runs map and slot locks).
   - D4 steps 5–7 in `update/install.rs` (gate from `Store::open_runs()` and the runs map, shared with the early refusals in their order; notifier swapped first, then `update-state.json` written, then the binary written last with `paths::write_atomic` (mode 0755), removing `update-state.json` if that fails; the fake `launchctl` under test hooks, never the real tools), each install in its own spawned task that callers wait on through a `oneshot`, with the install guard also clearing `hold_new_runs`; and `service::run` returning `Result<Stopped, Error>` (`Signal` or `UpdateRestart`) instead of `Result<(), Error>`, with `run_foreground` in `cli/service.rs` exiting 75 for `UpdateRestart`.
@@ -71,7 +71,7 @@ Review tier: T3.
   - The agent routes `POST /updates/check`, `/updates/settings` (only `channel`; unknown fields 422) and `/updates/install` in `service/agent_api.rs`.
 
   Verify `cargo test` passes, `tests/seam.rs` included
-- [ ] 4.3 Commit "Swap in a verified update and restart"
+- [x] 4.3 Commit "Swap in a verified update and restart"
 
 ## 5. CLI
 

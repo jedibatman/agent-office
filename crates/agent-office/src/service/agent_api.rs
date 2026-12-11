@@ -38,6 +38,8 @@ use super::runner::RunnerHandle;
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
 use super::waiters::{WaitGuard, Waiters};
+use crate::update::Updates;
+use crate::update::install::{Caller, Request};
 
 /// The largest request body read. Page data and state are each limited to
 /// 512 KiB by the store; this leaves room for both plus whitespace.
@@ -61,6 +63,8 @@ pub struct AppState {
     pub runner: RunnerHandle,
     /// The program that shows the turn-on dialog.
     pub dialog: PathBuf,
+    /// Update checks and installs.
+    pub updates: Arc<Updates>,
 }
 
 /// The HTTP status for each error.
@@ -145,7 +149,10 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/signals", post(record_signal))
         .route("/sessions/{id}", get(session_status))
         .route("/pair-codes", post(pair_codes))
-        .route("/events", get(events));
+        .route("/events", get(events))
+        .route("/updates/check", post(update_check))
+        .route("/updates/settings", post(update_settings))
+        .route("/updates/install", post(update_install));
     #[cfg(debug_assertions)]
     let router = if state.store.hooks_enabled() {
         router
@@ -153,6 +160,7 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
             .route("/test-hooks/open-run", post(open_run))
             .route("/test-hooks/close-run", post(close_run))
             .route("/test-hooks/set-unattended", post(set_unattended))
+            .route("/test-hooks/hold-runs", post(hold_runs))
             .route(
                 "/test-hooks/fail-next-store-call",
                 post(fail_next_store_call),
@@ -984,6 +992,22 @@ async fn close_run(
     Ok(Json(json!({"ok": true})))
 }
 
+/// Holds new unattended runs back as an install's gate does, or clears
+/// that hold: `{on}`.
+#[cfg(debug_assertions)]
+async fn hold_runs(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let req: SetUnattendedRequest = parse_body("hold_runs", body)?;
+    if req.on {
+        app.runner.hold_new_runs();
+    } else {
+        app.runner.release_new_runs();
+    }
+    Ok(Json(json!({"on": app.runner.holding_new_runs()})))
+}
+
 #[cfg(debug_assertions)]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1005,4 +1029,85 @@ async fn set_unattended(
         .await
         .map(Json)
         .map_err(|e| ApiError::new(ROUTE, e))
+}
+
+// ---- Updates ----
+
+/// `POST /updates/check`: runs a check now; `{version, latest, available}`,
+/// where `latest` is `{version, url}` or null. A failed check is recorded,
+/// not an error here.
+async fn update_check(State(app): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let view = app
+        .updates
+        .check_now()
+        .await
+        .map_err(|e| ApiError::new("update_check", e))?;
+    Ok(Json(json!({
+        "version": view.version,
+        "latest": view.latest,
+        "available": view.available,
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateSettingsRequest {
+    channel: ao_core::updates::UpdateChannel,
+}
+
+/// `POST /updates/settings` `{channel}`: picks the channel. The mode is the
+/// owner's, set in the browser only, so it and any other field is
+/// `invalid_data`. Answers `{mode, channel, channel_picked}`.
+async fn update_settings(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    const ROUTE: &str = "update_settings";
+    let req: UpdateSettingsRequest = parse_body(ROUTE, body)?;
+    let prerelease_build = app.updates.installer().checker().prerelease_build();
+    let setting = app
+        .store
+        .call(move |s| s.set_update_setting(None, Some(req.channel), now_ms(), prerelease_build))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e))?;
+    Ok(Json(json!({
+        "mode": setting.mode,
+        "channel": setting.channel,
+        "channel_picked": setting.channel_picked,
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateInstallRequest {
+    #[serde(default)]
+    to: Option<String>,
+}
+
+/// `POST /updates/install` `{to?}`: runs the install in its own task and
+/// waits for it: `{restarting: <version>}` once the new files are in place
+/// (the service then restarts), or the `{code, detail}` it stopped with.
+async fn update_install(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    let req: UpdateInstallRequest = match parse_body("update_install", body) {
+        Ok(req) => req,
+        Err(e) => return e.into_response(),
+    };
+    let ticket = app.updates.install(Request {
+        to: req.to,
+        caller: Caller::Asked,
+    });
+    match ticket.done.await {
+        Ok(Ok(to)) => Json(json!({"restarting": to})).into_response(),
+        Ok(Err(e)) => e.into_response(),
+        Err(_) => ApiError::new(
+            "update_install",
+            Error::Io(std::io::Error::other(
+                "the install task ended without an answer",
+            )),
+        )
+        .into_response(),
+    }
 }
