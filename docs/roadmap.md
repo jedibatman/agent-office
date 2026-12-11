@@ -7,6 +7,7 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-f
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
 | M5 Switch over: trial week | [`switch-over-trial`](../openspec/changes/switch-over-trial/) | In progress (records kept on the `docs/switch-over-trial` branch) | `switch-over` (done) |
+| Menu bar app (one Mac app) | [`add-menu-bar-app`](../openspec/changes/add-menu-bar-app/) | Planning on its branch `feat/add-menu-bar-app` ([owner request](#owner-request-12112026)); carries the self-update start guard (owner, 12/16/2026) | `add-self-update` (done) |
 | Code and diff blocks | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 2): syntax colouring and diffs | Block pages |
 | Comments on any line | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 3): every page type, code lines included; a popover anchored to the finished selection, threads kept out of the message list | Replies on messages (done); code and diff blocks |
 | Recovery after an agent-host restart | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 4): starts with a hands-on restart check | None |
@@ -27,6 +28,10 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-f
 2. Phone access over the local network.
 3. Other agent apps, starting with Codex through its app-server. Nothing should block them.
 4. An adapter for MCP Apps and elicitation.
+
+### Owner Request (12/11/2026)
+
+**Controls belong in a menu bar app.** While planning self-update's screens, the owner decided that update controls, and controls like them, belong in a macOS menu bar app that is effectively the agent service, not in browser screens: "The service already runs the CLI in server mode, so a menu bar app is the next step." `add-self-update` was replanned to ship its engine with no screen, and the menu bar app is planned in `add-menu-bar-app`: the notifier helper grown into a menu with the Waiting on You count, updates and their settings, and Unattended Reopen, paired on the browser's channel, with the service's own Confirm on your Mac dialog kept for every turn-on. Quitting it stops Agent Office. Asked for the ideal end state rather than a split into smaller changes, the plan also makes Agent Office one app in `~/Applications`: opening it starts Agent Office and shows the menu, and a self-update replaces the whole app at once. Other platforms can add their own status menu later through an optional platform capability.
 
 ### Owner Requests (12/10/2026)
 
