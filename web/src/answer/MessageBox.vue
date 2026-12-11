@@ -81,8 +81,10 @@ function sendMessage(): void {
  * Enter sends and never adds a line, even when there is nothing to send.
  * Enter with any modifier is a new line, which the box adds itself, so every
  * mix of modifiers behaves the same. It goes through the browser's own
- * editing, so Undo takes it back, the caret stays in view and `v-model` hears
- * the input event; setting the text directly is only the fallback.
+ * editing, so Undo takes it back and `v-model` hears the input event;
+ * setting the text directly is only the fallback. The browser doesn't scroll
+ * to a caret moved this way, so a new line at the end scrolls the box to its
+ * bottom.
  */
 function onKeydown(e: KeyboardEvent): void {
   const action = messageKey(e)
@@ -97,6 +99,7 @@ function onKeydown(e: KeyboardEvent): void {
     el.setRangeText('\n', el.selectionStart, el.selectionEnd, 'end')
     el.dispatchEvent(new Event('input', { bubbles: true }))
   }
+  if (el.selectionEnd === el.value.length) el.scrollTop = el.scrollHeight
 }
 
 /** The ids that describe the text box: the chip while it is set, and the hint. */

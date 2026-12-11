@@ -112,6 +112,17 @@ test('modified_enter_adds_a_new_line', async ({ page }) => {
   }
 })
 
+test('modified_enter_at_the_end_keeps_the_caret_in_view', async ({ page }) => {
+  await publishFixture(svc, 'checks', fixture('checks'))
+  await pair(page, svc, '/pages/checks')
+  const box = messageBox(page)
+  await box.fill(Array.from({ length: 8 }, (_, i) => `line ${i}`).join('\n'))
+  await box.press('End')
+  for (let i = 0; i < 3; i += 1) await box.press('Meta+Enter')
+  const atBottom = await box.evaluate((el: HTMLTextAreaElement) => el.scrollTop + el.clientHeight >= el.scrollHeight - 1)
+  expect(atBottom).toBe(true)
+})
+
 test('message_hint_names_the_keys', async ({ page }) => {
   await publishFixture(svc, 'checks', fixture('checks'))
   await pair(page, svc, '/pages/checks')
