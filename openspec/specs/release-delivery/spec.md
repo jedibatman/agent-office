@@ -96,5 +96,5 @@ The release tarball SHALL carry `agent-office-<version>/LICENSE` and `agent-offi
 - **THEN** it exits 1 and prints the difference; against a fresh file it exits 0
 
 #### Scenario: A failing tool stops the script (`notices_stop_when_a_tool_fails`)
-- **WHEN** `cargo metadata` or `pnpm licenses list` exits non-zero, or prints output that isn't the JSON expected, lists no packages or gives a package no folder
+- **WHEN** `cargo metadata` or `pnpm licenses list` exits non-zero, or prints output that isn't the JSON expected, lists no packages, gives a package no folder, or leaves out `vite` or `@vitejs/plugin-vue` from the full list
 - **THEN** `notices.sh` exits non-zero and leaves `THIRD-PARTY-NOTICES.md` as it was
