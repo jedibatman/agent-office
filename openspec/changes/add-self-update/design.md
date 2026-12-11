@@ -373,7 +373,7 @@ Added in this revision (the reviser's calls, for the planner to confirm):
 ## Assumptions
 
 - Release asset URLs on the public repo answer without a sign-in and serve a replaced asset within minutes. Checked live in group 11.
-- `minisign-verify` accepts the signatures the `minisign` tool makes by default (prehashed). Checked in task 9.1.
+- `minisign-verify` accepts the signatures the `minisign` tool makes by default (prehashed). Checked in task 9.1 (12/11/2026, `minisign` 2.0.1 with an Ed25519 key made with `-E`, since 2.x defaults to SLH-DSA).
 - `minisign` signs in CI without a terminal, reading the key's password from standard input. Proved with a throwaway key in task 9.1 before the workflow step is written; if it can't, the step uses `rsign2` and this line is updated.
 - `VACUUM INTO` on the store's own connection, run on the store thread between other store calls, gives a consistent copy without blocking the service for long (the database is small).
 
