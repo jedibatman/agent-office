@@ -35,7 +35,8 @@ esac
 
 export LC_ALL=C
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT HUP INT TERM
+trap 'rm -rf "$tmp"' EXIT
+trap 'exit 1' HUP INT TERM
 sep=$(printf '\037')
 
 cd "$root"
@@ -44,7 +45,8 @@ cargo metadata --format-version 1 --locked --filter-platform aarch64-apple-darwi
 pnpm --dir web licenses list --prod --json > "$tmp/pnpm.json"
 
 # One line per package: name, version, licence, folder, authors (emails and
-# URLs dropped), joined by the unit separator.
+# URLs dropped), joined by the unit separator. jq writes to a file first, so
+# its failure stops the script rather than hiding behind sort's status.
 jq -r '
     (.resolve.nodes
         | map({key: .id, value: [.deps[]
@@ -65,7 +67,8 @@ jq -r '
        (.manifest_path | sub("/[^/]*$"; "")),
        (.authors | map(gsub(" *<[^>]*>"; "")) | join(", "))]
     | join("\u001f")
-' "$tmp/cargo.json" | sort -u > "$tmp/rust.list"
+' "$tmp/cargo.json" > "$tmp/rust.raw"
+sort -u "$tmp/rust.raw" > "$tmp/rust.list"
 
 jq -r '
     .[][] | . as $p
@@ -75,7 +78,17 @@ jq -r '
         then $p.author | gsub(" *<[^>]*>"; "") | gsub(" *\\([^)]*\\)"; "")
         else "" end)]
     | join("\u001f")
-' "$tmp/pnpm.json" | sort -u > "$tmp/web.list"
+' "$tmp/pnpm.json" > "$tmp/web.raw"
+sort -u "$tmp/web.raw" > "$tmp/web.list"
+
+if [ ! -s "$tmp/rust.list" ]; then
+    echo "notices: cargo metadata gave no Rust packages" >&2
+    exit 1
+fi
+if [ ! -s "$tmp/web.list" ]; then
+    echo "notices: pnpm licenses list gave no web packages" >&2
+    exit 1
+fi
 
 # normalise: no carriage returns, no trailing spaces, no blank lines at
 # either end.

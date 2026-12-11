@@ -22,6 +22,14 @@ The release tarball SHALL carry `agent-office-<version>/LICENSE` and `agent-offi
 - **WHEN** a package ships no licence file and its licence has a template
 - **THEN** the template's text appears for it with its authors as the copyright line; with no template the script exits 1 naming the package (`notices_fail_without_text`)
 
+#### Scenario: A package that names no authors is still credited (`notices_name_authors_when_none_given`)
+- **WHEN** a package ships no licence file, its licence has a template, and it names no authors
+- **THEN** the template's copyright line reads "the <name> authors"
+
 #### Scenario: A stale file fails the check (`notices_check_fails_when_stale`)
 - **WHEN** a dependency changes and `notices.sh --check` runs against the old file
 - **THEN** it exits 1 and prints the difference; against a fresh file it exits 0
+
+#### Scenario: A failing tool stops the script (`notices_stop_when_a_tool_fails`)
+- **WHEN** `cargo metadata` or `pnpm licenses list` exits non-zero, or prints output that isn't the JSON expected or lists no packages
+- **THEN** `notices.sh` exits non-zero and leaves `THIRD-PARTY-NOTICES.md` as it was
