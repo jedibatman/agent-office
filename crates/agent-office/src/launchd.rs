@@ -342,7 +342,7 @@ pub fn run_limited(mut cmd: Command, what: &str, limit: Duration) -> Result<(), 
 }
 
 /// Waits, up to [`UNLOAD_WAIT`], until a booted-out job is gone.
-fn wait_until_unloaded(launchctl: &mut dyn Launchctl) {
+pub fn wait_until_unloaded(launchctl: &mut dyn Launchctl) {
     let mut waited = Duration::ZERO;
     while waited < UNLOAD_WAIT && launchctl.is_loaded() {
         launchctl.sleep(UNLOAD_POLL);
@@ -353,7 +353,10 @@ fn wait_until_unloaded(launchctl: &mut dyn Launchctl) {
 /// `bootstrap`, retried after each wait in [`BOOTSTRAP_BACKOFF`] while it
 /// fails with one of [`RETRYABLE_BOOTSTRAP_EXITS`]. Any other failure is
 /// returned at once.
-fn bootstrap_with_retry(launchctl: &mut dyn Launchctl, plist: &Path) -> Result<(), LaunchctlError> {
+pub fn bootstrap_with_retry(
+    launchctl: &mut dyn Launchctl,
+    plist: &Path,
+) -> Result<(), LaunchctlError> {
     let mut waits = BOOTSTRAP_BACKOFF.iter();
     loop {
         match launchctl.bootstrap(plist) {
@@ -439,6 +442,23 @@ pub fn render_plist(home: &Path, logs: &Path, path: &str) -> String {
 /// rendered it differently.
 pub fn plist_outdated(on_disk: Option<&str>, home: &Path, logs: &Path, path: &str) -> bool {
     on_disk != Some(render_plist(home, logs, path).as_str())
+}
+
+/// The home a plist's service runs on: its `AGENT_OFFICE_HOME`, as
+/// [`render_plist`] writes it. `None` when the plist doesn't carry one.
+pub fn plist_home(text: &str) -> Option<PathBuf> {
+    let after = &text[text.find("<key>AGENT_OFFICE_HOME</key>")?..];
+    let value = &after[after.find("<string>")? + "<string>".len()..];
+    let value = &value[..value.find("</string>")?];
+    Some(PathBuf::from(xml_unescape(value)))
+}
+
+fn xml_unescape(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 fn xml_escape(text: &str) -> String {
@@ -909,6 +929,15 @@ fn on_path(dir: &Path, path_var: Option<&OsStr>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn plist_home_reads_what_render_plist_wrote() {
+        for home in ["/tmp/a b/home", "/tmp/x&y<'\">"] {
+            let text = render_plist(Path::new(home), Path::new("/tmp/logs"), DEFAULT_PATH);
+            assert_eq!(plist_home(&text), Some(PathBuf::from(home)));
+        }
+        assert_eq!(plist_home("<plist><dict></dict></plist>"), None);
+    }
+
     use super::*;
 
     #[test]

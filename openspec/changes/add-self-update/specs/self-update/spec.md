@@ -297,6 +297,10 @@ Install Now and `agent-office update` SHALL refuse before downloading, in this o
 - **WHEN** `agent-office update --to` names a version at or below the installed binary's
 - **THEN** it exits 3 with `nothing_to_install` and downloads nothing
 
+#### Scenario: No installed service here (`update_cli_refuses_home_without_service`)
+- **WHEN** `agent-office update` runs with the service stopped on a home that is missing, has no installed binary, or whose LaunchAgent is missing or runs another home
+- **THEN** it exits 3 with `nothing_to_install` before fetching anything, and creates and records nothing
+
 #### Scenario: Run open (`update_refuses_while_run_open`)
 - **WHEN** `agent-office update` asks the running service while an unattended run is open
 - **THEN** it exits 3 with `run_open` and nothing is downloaded

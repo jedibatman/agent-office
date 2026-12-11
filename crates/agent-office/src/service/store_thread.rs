@@ -38,12 +38,25 @@ pub async fn start(
     orphan_grace: Duration,
     host: Arc<dyn AgentHost>,
 ) -> Result<(StoreHandle, EventBus), Error> {
+    let (store, bus, _ended) = start_counting(db, hooks_enabled, orphan_grace, host).await?;
+    Ok((store, bus))
+}
+
+/// [`start`], also answering how many processes of runs left open it
+/// ended. Their SIGKILL comes `orphan_grace` later, from a thread of this
+/// process, so a short-lived caller that ended any stays alive that long.
+pub async fn start_counting(
+    db: PathBuf,
+    hooks_enabled: bool,
+    orphan_grace: Duration,
+    host: Arc<dyn AgentHost>,
+) -> Result<(StoreHandle, EventBus, usize), Error> {
     let (jobs, rx) = mpsc::channel::<Job>();
-    let (ready_tx, ready_rx) = oneshot::channel::<Result<EventBus, Error>>();
+    let (ready_tx, ready_rx) = oneshot::channel::<Result<(EventBus, usize), Error>>();
     std::thread::Builder::new()
         .name("store".into())
         .spawn(move || {
-            let store = match Store::open(&db).and_then(|mut s| {
+            let (store, ended) = match Store::open(&db).and_then(|mut s| {
                 s.set_label_rule(host.label_rule());
                 let ended = super::runner::end_orphan_runs(&s, orphan_grace, host.as_ref())?;
                 if ended > 0 {
@@ -53,15 +66,15 @@ pub async fn start(
                 if closed > 0 {
                     tracing::info!(closed, "closed runs left open by an earlier start");
                 }
-                Ok(s)
+                Ok((s, ended))
             }) {
-                Ok(store) => store,
+                Ok(opened) => opened,
                 Err(e) => {
                     let _ = ready_tx.send(Err(e));
                     return;
                 }
             };
-            let _ = ready_tx.send(Ok(store.bus().clone()));
+            let _ = ready_tx.send(Ok((store.bus().clone(), ended)));
             for job in rx {
                 // A panicking call drops its reply sender (the caller sees
                 // an internal error) and the thread keeps serving. Its
@@ -71,7 +84,7 @@ pub async fn start(
                 }
             }
         })?;
-    let bus = ready_rx.await.map_err(|_| gone())??;
+    let (bus, ended) = ready_rx.await.map_err(|_| gone())??;
     #[cfg(not(debug_assertions))]
     let _ = hooks_enabled;
     Ok((
@@ -81,6 +94,7 @@ pub async fn start(
             hooks: std::sync::Arc::new(hooks::Hooks::new(hooks_enabled)),
         },
         bus,
+        ended,
     ))
 }
 

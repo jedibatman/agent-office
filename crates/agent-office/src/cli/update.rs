@@ -6,13 +6,17 @@
 //! swapped in answers `{restarting}`; the command then waits for `/ping` to
 //! answer with that version.
 //!
-//! With the service stopped, the command takes `service.lock` itself, so no
-//! service starts under it, opens the store and runs the installer's steps
-//! 1–4 (download, verify, preflight, record backup), writes
-//! `update-state.json`, and lets the lock go. Then it runs the release's
-//! own `bin/agent-office service install`, which puts the new binary in
-//! place and starts the new service; that service records how the install
-//! ended when it starts.
+//! With the service stopped, the command works only on a home with an
+//! installed service: `<home>/bin/agent-office` reports a version and the
+//! LaunchAgent plist runs a service on this home. It takes `service.lock`
+//! itself, so no service starts under it, opens the store and runs the
+//! installer's steps 1–4 (download, verify, preflight, record backup). Then
+//! it boots the LaunchAgent job out, so launchd can't start the old binary
+//! once the lock goes, writes `update-state.json`, and lets the lock go.
+//! Last it runs the release's own `bin/agent-office service install`, which
+//! puts the new binary in place and starts the new service; that service
+//! records how the install ended when it starts. If that install fails, the
+//! old plist is bootstrapped again so the old service comes back.
 //!
 //! Prints one JSON line: `{version, latest, available}` for `--check`, else
 //! `{installed}`. Errors go to stderr as `{code, detail}`, exiting 3 for a
@@ -20,7 +24,6 @@
 //! come back as the new version (`restart_timeout`).
 
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -33,19 +36,35 @@ use serde_json::{Value, json};
 use super::client::Client;
 use super::{CliError, emit};
 use crate::host;
+use crate::launchd::{self, Targets};
 use crate::paths;
 use crate::service::lock::{self, ServiceLock};
 use crate::service::runner::RunnerConfig;
 use crate::service::store_thread::{self, StoreHandle, now_ms};
+use crate::update::config::VERSION_LIMIT;
 use crate::update::error::{UpdateError, outcome};
-use crate::update::install::{Caller, Installer, Prepared, ProgramCodesign, Request};
+use crate::update::install::{
+    self, Caller, Installer, Prepared, ProgramCodesign, Request, installed_binary,
+};
 use crate::update::start::{self, StateFile};
 use crate::update::{self, LatestView, check, manifest};
 use crate::version::VERSION;
 
 /// How long the service may take to answer an install request: it runs
-/// the download, the checks and the preflight before it answers.
-pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(300);
+/// the check, the download, the checks and the preflight before it
+/// answers. Their limits add up to 500 s (the installed binary's version
+/// 10, the manifest and its signature 30 each, the archive 120, three `tar`
+/// runs 60 each, two `codesign` checks 30 each, the new binary's version 10
+/// and its `service check` 60), so a request that runs out means the
+/// service stopped answering.
+pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(540);
+
+/// How long the service may take to answer a check: the manifest and its
+/// signature, 30 s each, and a margin.
+pub const CHECK_TIMEOUT: Duration = Duration::from_secs(70);
+
+/// Why the command's own path refuses a home.
+const NO_SERVICE: &str = "no installed service in this home";
 
 /// How long the command waits for the service to come back as the new
 /// version once it has answered `{restarting}`.
@@ -70,11 +89,9 @@ pub struct UpdateArgs {
 }
 
 pub async fn run(args: UpdateArgs, client: &Client, home: &Path) -> Result<(), CliError> {
-    // A home no service has started on has no lock file yet.
-    if !home.exists() {
-        owner_only();
-        fs::create_dir_all(home).map_err(io)?;
-        fs::set_permissions(home, fs::Permissions::from_mode(0o700)).map_err(io)?;
+    // No service has run on a home that doesn't exist.
+    if !home.is_dir() {
+        return Err(no_service());
     }
     match lock::acquire(&paths::lock_path(home)) {
         Ok(service_lock) => stopped(args, home, service_lock).await,
@@ -92,7 +109,10 @@ async fn running(args: UpdateArgs, client: &Client, home: &Path) -> Result<(), C
             .await?;
     }
     if args.check {
-        let reply = client.post("/updates/check", &json!({})).await?;
+        let reply = Client::new(home)?
+            .with_timeout(CHECK_TIMEOUT)
+            .post("/updates/check", &json!({}))
+            .await?;
         return emit(&reply);
     }
     let body = match &args.to {
@@ -105,7 +125,12 @@ async fn running(args: UpdateArgs, client: &Client, home: &Path) -> Result<(), C
         .await?;
     let to = reply["restarting"]
         .as_str()
-        .ok_or_else(|| CliError::Service(json!({"code": "unexpected_reply"})))?
+        .ok_or_else(|| {
+            CliError::Service(json!({
+                "code": "unexpected_reply",
+                "detail": "the install reply named no version",
+            }))
+        })?
         .to_owned();
     wait_for_version(client, &to, restart_wait()).await?;
     emit(&json!({ "installed": to }))
@@ -153,40 +178,92 @@ fn restart_wait() -> Duration {
 enum Own {
     /// `--check`: the line to print.
     Checked(Value),
-    /// Steps 1–4 passed and `update-state.json` is written: the verified
-    /// release folder, whose `service install` comes next, and its version.
+    /// Steps 1–4 passed, the job is booted out and `update-state.json` is
+    /// written: the verified release folder, whose `service install` comes
+    /// next, and its version.
     Ready { release: PathBuf, to: String },
 }
 
 /// Holds `service_lock` while the command's own steps run on the store,
 /// then lets it go (the service the release's install starts takes it)
-/// before running that install.
+/// before running that install. Refuses a home without an installed
+/// service before anything else, recording nothing.
 async fn stopped(args: UpdateArgs, home: &Path, service_lock: ServiceLock) -> Result<(), CliError> {
+    let targets = service_here(home).await?;
     owner_only();
-    let (store, _bus) = store_thread::start(
-        paths::db_path(home),
-        false,
-        RunnerConfig::from_env().grace,
-        host::default_host(),
-    )
-    .await
-    .map_err(|e| CliError::Update(e.into()))?;
-    let own = own_steps(args, home, &store).await;
+    let grace = RunnerConfig::from_env().grace;
+    let opened = tokio::time::Instant::now();
+    let (store, _bus, orphans) =
+        store_thread::start_counting(paths::db_path(home), false, grace, host::default_host())
+            .await
+            .map_err(|e| CliError::Update(e.into()))?;
+    let launchctl = install::launchctl_for(&update::config::UpdateConfig::from_env());
+    let own = own_steps(args, home, &store, &targets, &launchctl).await;
     // Every write, queued ones included, has run before the lock goes; the
     // installer's handles on the store are gone with `own_steps`.
     let _ = store.run(|_| Ok(())).await;
     drop(store);
     drop(service_lock);
-    match own.map_err(CliError::Update)? {
-        Own::Checked(line) => emit(&line),
-        Own::Ready { release, to } => {
-            service_install(&release).await?;
-            emit(&json!({ "installed": to }))
-        }
+    let result = match own.map_err(CliError::Update) {
+        Ok(Own::Checked(line)) => emit(&line),
+        Ok(Own::Ready { release, to }) => match service_install(&release).await {
+            Ok(()) => emit(&json!({ "installed": to })),
+            Err(e) => {
+                bootstrap_again(&launchctl, &targets);
+                Err(e)
+            }
+        },
+        Err(e) => Err(e),
+    };
+    // Opening the store ended the processes of runs left open, as a
+    // service start does; their SIGKILL comes from this process after the
+    // grace, so it stays alive until then.
+    if orphans > 0 {
+        tokio::time::sleep_until(opened + grace).await;
+    }
+    result
+}
+
+/// The service's install targets when this home has an installed service:
+/// `<home>/bin/agent-office` reports a version, and the LaunchAgent plist
+/// exists and runs a service on this home. Anything else is
+/// `nothing_to_install`, since the release's `service install` would make
+/// a service here or move the one LaunchAgent to this home.
+async fn service_here(home: &Path) -> Result<Targets, CliError> {
+    install::binary_version(&installed_binary(home), VERSION_LIMIT, None)
+        .await
+        .ok_or_else(no_service)?;
+    let targets = Targets::from_env().map_err(|e| CliError::Update(e.into()))?;
+    let plist_home = fs::read_to_string(targets.plist())
+        .ok()
+        .and_then(|text| launchd::plist_home(&text))
+        .ok_or_else(no_service)?;
+    if !same_dir(&plist_home, home) {
+        return Err(no_service());
+    }
+    Ok(targets)
+}
+
+/// Whether two paths name the same folder, links resolved where they can
+/// be.
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
     }
 }
 
-async fn own_steps(args: UpdateArgs, home: &Path, store: &StoreHandle) -> Result<Own, UpdateError> {
+fn no_service() -> CliError {
+    CliError::Update(UpdateError::NothingToInstall(NO_SERVICE.to_owned()))
+}
+
+async fn own_steps(
+    args: UpdateArgs,
+    home: &Path,
+    store: &StoreHandle,
+    targets: &Targets,
+    launchctl: &install::LaunchctlFactory,
+) -> Result<Own, UpdateError> {
     let prerelease_build = update::prerelease_build();
     if let Some(channel) = &args.channel {
         let channel: UpdateChannel = channel.parse()?;
@@ -227,6 +304,19 @@ async fn own_steps(args: UpdateArgs, home: &Path, store: &StoreHandle) -> Result
             caller: Caller::Asked,
         })
         .await?;
+    // So launchd can't start the old binary once the lock goes. Not loaded
+    // is fine, as in `service install`.
+    let Some(mut job) = launchctl() else {
+        tracing::warn!("no launchctl stand-in under test hooks: the install stops");
+        if let Err(se) = guard.finish(outcome::SWAP_FAILED).await {
+            tracing::error!(code = se.code(), "recording the install's end failed");
+        }
+        return Err(UpdateError::SwapFailed(
+            "no launchctl stand-in under test hooks".to_owned(),
+        ));
+    };
+    let _ = job.bootout();
+    launchd::wait_until_unloaded(job.as_mut());
     let state = StateFile {
         from: guard.from().to_owned(),
         to: manifest.version.clone(),
@@ -238,6 +328,7 @@ async fn own_steps(args: UpdateArgs, home: &Path, store: &StoreHandle) -> Result
         if let Err(se) = guard.finish(outcome::SWAP_FAILED).await {
             tracing::error!(code = se.code(), "recording the install's end failed");
         }
+        bootstrap_again(launchctl, targets);
         return Err(UpdateError::SwapFailed(
             "the update state file couldn't be written".to_owned(),
         ));
@@ -249,6 +340,20 @@ async fn own_steps(args: UpdateArgs, home: &Path, store: &StoreHandle) -> Result
         release,
         to: state.to,
     })
+}
+
+/// Loads the LaunchAgent plist again after the job was booted out and the
+/// install didn't go through, so the service on disk comes back. Best
+/// effort: a failure only warns.
+fn bootstrap_again(launchctl: &install::LaunchctlFactory, targets: &Targets) {
+    let Some(mut job) = launchctl() else { return };
+    if let Err(e) = launchd::bootstrap_with_retry(job.as_mut(), &targets.plist()) {
+        tracing::warn!(exit = ?e.exit, "bootstrapping the service again failed");
+        super::warn(
+            &json!({"warning": "the service couldn't be started again; run agent-office service install"})
+                .to_string(),
+        );
+    }
 }
 
 /// Runs `<release>/bin/agent-office service install`, the manual install,
@@ -285,8 +390,4 @@ fn owner_only() {
     unsafe {
         libc::umask(0o077);
     }
-}
-
-fn io(e: std::io::Error) -> CliError {
-    CliError::Update(UpdateError::Core(ao_core::Error::Io(e)))
 }

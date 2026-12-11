@@ -894,8 +894,11 @@ pub struct FakeRelease {
 /// `<feed>/update-feed/prerelease.json` naming it, signed with the test
 /// key. Its binary is a shell script: `--version` prints the version,
 /// `service check` exits `check_exit`, and `service install` appends its
-/// argv to `install.log` beside it and exits 0. Nothing in it is
-/// code-signed.
+/// argv to `install.log` beside it (and `release service install` to
+/// `$AO_FAKE_LAUNCHCTL_LOG` when set, so a test sees it among the
+/// `launchctl` calls), appends to `lock.log` beside it whether
+/// `$AGENT_OFFICE_HOME/service.lock` was free (`0`) or held, and exits
+/// `$AO_FAKE_INSTALL_EXIT` (0 when unset). Nothing in it is code-signed.
 pub fn fake_release(feed: &Path, version: &str, check_exit: i32) -> FakeRelease {
     use std::os::unix::fs::PermissionsExt;
 
@@ -911,7 +914,11 @@ pub fn fake_release(feed: &Path, version: &str, check_exit: i32) -> FakeRelease 
              case \"$1 ${{2:-}}\" in\n\
              \"--version \") echo \"agent-office {version}\"; exit 0 ;;\n\
              \"service check\") exit {check_exit} ;;\n\
-             \"service install\") printf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/install.log\"; exit 0 ;;\n\
+             \"service install\")\n\
+               printf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/install.log\"\n\
+               if [ -n \"${{AO_FAKE_LAUNCHCTL_LOG:-}}\" ]; then echo 'release service install' >> \"$AO_FAKE_LAUNCHCTL_LOG\"; fi\n\
+               /usr/bin/lockf -k -s -t 0 \"${{AGENT_OFFICE_HOME:-}}/service.lock\" true; echo $? >> \"$(dirname \"$0\")/lock.log\"\n\
+               exit \"${{AO_FAKE_INSTALL_EXIT:-0}}\" ;;\n\
              esac\n\
              exit 2\n"
         ),

@@ -2196,26 +2196,56 @@ fn feed_with_release() -> (tempfile::TempDir, common::FeedServer, common::FakeRe
     (feed, server, release)
 }
 
+/// The user folder the update tests give as `HOME`, so the LaunchAgent
+/// plist the command reads is a test one.
+fn user_home(svc: &Service) -> std::path::PathBuf {
+    svc.tmp().join("user")
+}
+
+/// Where the fake `launchctl` (and the fake release's `service install`)
+/// log their calls.
+fn launchctl_log(svc: &Service) -> std::path::PathBuf {
+    svc.tmp().join("launchctl.log")
+}
+
+fn launchctl_calls(svc: &Service) -> Vec<String> {
+    std::fs::read_to_string(launchctl_log(svc))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_owned)
+        .collect()
+}
+
 /// `agent-office update <args>` on `svc`'s home, under test hooks with the
-/// feed, the test key and the fake `codesign`, plus `extra`.
+/// feed, the test key, the fake `codesign` and `launchctl`, a test `HOME`,
+/// plus `extra`.
 fn update_cli(
     svc: &Service,
     server: &common::FeedServer,
     args: &[&str],
     extra: &[(&str, &str)],
 ) -> std::process::Output {
+    let user = user_home(svc);
+    let log = launchctl_log(svc);
+    let mut more = vec![
+        ("HOME", user.to_str().unwrap()),
+        ("AGENT_OFFICE_TEST_LAUNCHCTL", common::FAKE_LAUNCHCTL),
+        ("AO_FAKE_LAUNCHCTL_LOG", log.to_str().unwrap()),
+    ];
+    more.extend_from_slice(extra);
     cli(svc)
-        .envs(common::update_envs(server, extra))
+        .envs(common::update_envs(server, &more))
         .arg("update")
         .args(args)
         .output()
         .unwrap()
 }
 
-/// The `{code, detail}` a failed command wrote on stderr.
+/// The `{code, detail}` a failed command wrote on stderr (its last line).
 fn error_of(out: &std::process::Output) -> Value {
-    serde_json::from_slice(&out.stderr)
-        .unwrap_or_else(|_| panic!("stderr: {}", String::from_utf8_lossy(&out.stderr)))
+    let err = String::from_utf8_lossy(&out.stderr);
+    serde_json::from_str(err.lines().last().unwrap_or_default())
+        .unwrap_or_else(|_| panic!("stderr: {err}"))
 }
 
 /// Whether the feed served any release archive.
@@ -2249,14 +2279,45 @@ fn installed_binary(home: &Path, version: &str) {
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+/// Writes the test user's LaunchAgent plist for a service on `home`.
+fn launch_agent(svc: &Service, home: &Path) -> std::path::PathBuf {
+    let dir = user_home(svc).join("Library/LaunchAgents");
+    std::fs::create_dir_all(&dir).unwrap();
+    let plist = dir.join(format!("{}.plist", agent_office::launchd::LABEL));
+    let text = agent_office::launchd::render_plist(
+        home,
+        &svc.tmp().join("logs"),
+        agent_office::launchd::DEFAULT_PATH,
+    );
+    std::fs::write(&plist, text).unwrap();
+    plist
+}
+
+/// An installed service on `svc`'s home, stopped: the binary reporting
+/// `version` and the LaunchAgent plist.
+fn installed_service(svc: &Service, version: &str) -> std::path::PathBuf {
+    installed_binary(&svc.home, version);
+    launch_agent(svc, &svc.home)
+}
+
 fn service_lock_held(home: &Path) -> bool {
     agent_office::service::lock::is_held(&agent_office::paths::lock_path(home)).unwrap()
+}
+
+fn bootout_line() -> String {
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    format!(
+        "launchctl bootout gui/{uid}/{}",
+        agent_office::launchd::LABEL
+    )
 }
 
 #[test]
 fn update_check_prints_without_installing() {
     let (_feed, server, _release) = feed_with_release();
     let svc = Service::new(&[]);
+    installed_service(&svc, "0.1.0");
     let out = update_cli(&svc, &server, &["--check"], &[]);
     assert_eq!(
         out.status.code(),
@@ -2267,7 +2328,7 @@ fn update_check_prints_without_installing() {
     assert_eq!(
         one_line(&out.stdout),
         json!({
-            "version": agent_office::version::VERSION,
+            "version": "0.1.0",
             "latest": {
                 "version": NEW,
                 "url": agent_office::update::release_page(&format!("v{NEW}")),
@@ -2282,7 +2343,7 @@ fn update_check_prints_without_installing() {
     );
     assert!(!downloaded(&server), "{:?}", server.requests());
     assert!(!svc.home.join("updates").exists());
-    assert!(!svc.home.join("bin").exists());
+    assert!(launchctl_calls(&svc).is_empty());
     // The check was recorded, and nothing else.
     let latest: Option<String> = common::db(&svc.home)
         .query_row(
@@ -2302,6 +2363,7 @@ fn update_channel_sets_channel_first() {
     // prerelease channel until one is picked.
     let (_feed, server, _release) = feed_with_release();
     let svc = Service::new(&[]);
+    installed_service(&svc, "0.1.0");
     let out = update_cli(&svc, &server, &["--check", "--channel", "stable"], &[]);
     assert_eq!(
         out.status.code(),
@@ -2311,11 +2373,7 @@ fn update_channel_sets_channel_first() {
     );
     assert_eq!(
         one_line(&out.stdout),
-        json!({
-            "version": agent_office::version::VERSION,
-            "latest": null,
-            "available": false,
-        })
+        json!({"version": "0.1.0", "latest": null, "available": false})
     );
     let requests = server.requests();
     assert!(
@@ -2335,11 +2393,20 @@ fn update_channel_sets_channel_first() {
 }
 
 #[test]
+fn update_check_with_to_exits_2() {
+    let svc = Service::new(&[]);
+    cli(&svc)
+        .args(["update", "--check", "--to", NEW])
+        .assert()
+        .code(2);
+}
+
+#[test]
 fn update_to_refuses_older_version() {
     let (_feed, server, _release) = feed_with_release();
     let svc = Service::new(&[]);
     // The installed binary is newer than the release on offer.
-    installed_binary(&svc.home, "9.0.0");
+    installed_service(&svc, "9.0.0");
     let out = update_cli(&svc, &server, &["--to", NEW], &[]);
     assert_eq!(out.status.code(), Some(3));
     assert!(out.stdout.is_empty());
@@ -2357,12 +2424,56 @@ fn update_to_refuses_older_version() {
     assert_eq!(error_of(&out)["code"], "nothing_to_install");
     assert!(!downloaded(&server), "{:?}", server.requests());
     assert!(!svc.home.join("update-state.json").exists());
+    assert!(launchctl_calls(&svc).is_empty());
+}
+
+#[test]
+fn update_cli_refuses_home_without_service() {
+    let (_feed, server, _release) = feed_with_release();
+    let refused = |svc: &Service, why: &str| {
+        let out = update_cli(svc, &server, &[], &[]);
+        assert_eq!(out.status.code(), Some(3), "{why}");
+        assert!(out.stdout.is_empty(), "{why}");
+        let error = error_of(&out);
+        assert_eq!(error["code"], "nothing_to_install", "{why}");
+        assert_eq!(
+            error["detail"], "no installed service in this home",
+            "{why}"
+        );
+    };
+
+    // No home at all: nothing is created.
+    let svc = Service::new(&[]);
+    refused(&svc, "missing home");
+    assert!(!svc.home.exists());
+
+    // A home with no installed binary.
+    std::fs::create_dir_all(&svc.home).unwrap();
+    launch_agent(&svc, &svc.home);
+    refused(&svc, "no binary");
+
+    // An installed binary, but the LaunchAgent runs a service elsewhere.
+    installed_binary(&svc.home, "0.1.0");
+    let elsewhere = svc.tmp().join("other-home");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    launch_agent(&svc, &elsewhere);
+    refused(&svc, "plist for another home");
+
+    // An installed binary and no LaunchAgent at all.
+    std::fs::remove_dir_all(user_home(&svc)).unwrap();
+    refused(&svc, "no plist");
+
+    // Refused before the store is opened, the lock taken or anything fetched.
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+    assert!(!agent_office::paths::db_path(&svc.home).exists());
+    assert!(launchctl_calls(&svc).is_empty());
 }
 
 #[test]
 fn update_cli_installs_and_reports_new_version() {
     let (_feed, server, _release) = feed_with_release();
     let svc = Service::new(&[]);
+    installed_service(&svc, "0.1.0");
     let out = update_cli(&svc, &server, &[], &[]);
     assert_eq!(
         out.status.code(),
@@ -2372,11 +2483,23 @@ fn update_cli_installs_and_reports_new_version() {
     );
     assert_eq!(one_line(&out.stdout), json!({"installed": NEW}));
     assert!(downloaded(&server));
-    // The release's own binary ran its `service install`.
-    let log = svc.home.join(format!(
-        "updates/{NEW}/release/agent-office-{NEW}/bin/install.log"
-    ));
-    assert_eq!(std::fs::read_to_string(&log).unwrap(), "service install\n");
+    // The job was booted out before the release's own `service install`
+    // ran, and that ran once `service.lock` was free.
+    assert_eq!(
+        launchctl_calls(&svc),
+        [bootout_line(), "release service install".to_owned()]
+    );
+    let bin = svc
+        .home
+        .join(format!("updates/{NEW}/release/agent-office-{NEW}/bin"));
+    assert_eq!(
+        std::fs::read_to_string(bin.join("install.log")).unwrap(),
+        "service install\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(bin.join("lock.log")).unwrap(),
+        "0\n"
+    );
     // A record copy of the database was written.
     assert!(
         svc.home
@@ -2389,7 +2512,7 @@ fn update_cli_installs_and_reports_new_version() {
         serde_json::from_slice(&std::fs::read(svc.home.join("update-state.json")).unwrap())
             .unwrap();
     assert_eq!(state["to"], NEW);
-    assert_eq!(state["from"], agent_office::version::VERSION);
+    assert_eq!(state["from"], "0.1.0");
     assert_eq!(state["auto"], false);
     let installing: Option<String> = common::db(&svc.home)
         .query_row(
@@ -2401,6 +2524,34 @@ fn update_cli_installs_and_reports_new_version() {
     assert_eq!(installing, None);
     assert_eq!(last_install(&svc.home), None);
     assert!(!service_lock_held(&svc.home));
+}
+
+#[test]
+fn update_cli_install_failure_restarts_old_service() {
+    let (_feed, server, _release) = feed_with_release();
+    let svc = Service::new(&[]);
+    let plist = installed_service(&svc, "0.1.0");
+    let out = update_cli(&svc, &server, &[], &[("AO_FAKE_INSTALL_EXIT", "1")]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(error_of(&out)["code"], "swap_failed");
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    assert_eq!(
+        launchctl_calls(&svc),
+        [
+            bootout_line(),
+            "release service install".to_owned(),
+            format!("launchctl bootstrap gui/{uid} {}", plist.display()),
+        ]
+    );
+    // The state file stays for the next start to record; nothing recorded
+    // `swap_failed`.
+    let state: Value =
+        serde_json::from_slice(&std::fs::read(svc.home.join("update-state.json")).unwrap())
+            .unwrap();
+    assert_eq!(state["to"], NEW);
+    assert_eq!(last_install(&svc.home), None);
 }
 
 #[cfg(debug_assertions)]
