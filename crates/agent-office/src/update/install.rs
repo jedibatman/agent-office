@@ -605,7 +605,17 @@ impl InstallGuard {
             return Ok(());
         }
         let ended = self.last_install(outcome);
-        self.store.run(move |s| s.finish_install(ended)).await?;
+        let retry = ended.clone();
+        if let Err(e) = self.store.run(move |s| s.finish_install(ended)).await {
+            // Queued as `Drop` does, so `installing` doesn't stay set until
+            // the next start.
+            self.store.queue(move |s| {
+                if let Err(e) = s.finish_install(retry) {
+                    tracing::error!(code = e.code(), "recording the install's end failed again");
+                }
+            });
+            return Err(e);
+        }
         Ok(())
     }
 
@@ -614,8 +624,15 @@ impl InstallGuard {
     pub async fn clear(mut self) -> Result<(), ao_core::Error> {
         self.armed = false;
         self.release_hold();
-        if self.record {
-            self.store.run(|s| s.clear_installing()).await?;
+        if self.record
+            && let Err(e) = self.store.run(|s| s.clear_installing()).await
+        {
+            self.store.queue(|s| {
+                if let Err(e) = s.clear_installing() {
+                    tracing::error!(code = e.code(), "clearing installing failed again");
+                }
+            });
+            return Err(e);
         }
         Ok(())
     }
@@ -675,6 +692,9 @@ pub struct Installer<H: Http, C: Codesign> {
     launchctl: LaunchctlFactory,
     /// Whether the running build is a dev build (the automatic gate).
     dev_build: bool,
+    /// Whether the swap needs the service to be running as
+    /// `<home>/bin/agent-office`, the binary launchd starts again.
+    needs_installed_run: bool,
 }
 
 impl<H: Http, C: Codesign> Installer<H, C> {
@@ -682,15 +702,24 @@ impl<H: Http, C: Codesign> Installer<H, C> {
     /// `launchctl` its config calls for, and this build's kind.
     pub fn new(checker: Arc<Checker<H>>, codesign: C, home: PathBuf, in_service: bool) -> Self {
         let launchctl = launchctl_for(checker.config());
+        let needs_installed_run = !checker.config().test_hooks;
         Self {
             checker,
             codesign,
             home,
             in_service,
+            needs_installed_run,
             runs: Arc::new(NoRuns),
             launchctl,
             dev_build: super::dev_build(),
         }
+    }
+
+    /// Whether the swap refuses unless the service runs as the installed
+    /// binary (outside test hooks, it does).
+    pub fn with_needs_installed_run(mut self, needs: bool) -> Self {
+        self.needs_installed_run = needs;
+        self
     }
 
     /// Holds back and counts `runs` at the gate.
@@ -918,7 +947,17 @@ impl<H: Http, C: Codesign> Installer<H, C> {
             started_ms: now_ms(),
             auto: caller == Caller::Auto,
         };
-        let swapped = without_yielding(|| swap(&self.home, &release, &state, &self.launchctl));
+        let swapped = if self.needs_installed_run && !start::running_installed(&self.home) {
+            tracing::warn!(
+                "not running as the installed binary: nothing would restart the new one"
+            );
+            Err(UpdateError::SwapFailed(
+                "the service isn't running as the installed binary, so nothing would start the new one"
+                    .to_owned(),
+            ))
+        } else {
+            without_yielding(|| swap(&self.home, &release, &state, &self.launchctl))
+        };
         match swapped {
             Ok(()) => {
                 tracing::info!(to = %state.to, "update swapped in; restarting");
@@ -1075,9 +1114,10 @@ pub fn launchctl_for(config: &UpdateConfig) -> LaunchctlFactory {
     }
 }
 
-/// Runs `f`, which blocks, on this task: on a multi-thread runtime the
-/// worker hands its other tasks on first. The task can't be aborted inside
-/// it.
+/// Runs `f`, which blocks, on this task. Having no `.await` inside is what
+/// keeps an abort out: a task is only cancelled at an await. On a
+/// multi-thread runtime `block_in_place` also hands the worker's other
+/// tasks on, so they aren't starved meanwhile.
 fn without_yielding<T>(f: impl FnOnce() -> T) -> T {
     match tokio::runtime::Handle::try_current().map(|h| h.runtime_flavor()) {
         Ok(tokio::runtime::RuntimeFlavor::MultiThread) => tokio::task::block_in_place(f),
@@ -1663,6 +1703,7 @@ pub(crate) mod tests {
                 .with_runs(Arc::clone(&self.runs) as Arc<dyn RunHold>)
                 .with_launchctl(self.launch.factory())
                 .with_dev_build(false)
+                .with_needs_installed_run(false)
         }
 
         pub(crate) async fn state(&self) -> ao_core::updates::UpdateState {
@@ -2626,5 +2667,29 @@ pub(crate) mod tests {
         assert_eq!(installer.checker().http().requests(), 0);
         assert!(!runner.holding_new_runs());
         runner.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn swap_refused_when_not_running_as_installed_binary() {
+        // Outside test hooks the service must be the installed binary, or
+        // nothing would start the new one; this test process isn't.
+        let h = home().await;
+        h.old_notifier();
+        let before = h.installed();
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = h
+            .installer(config, http, FakeCodesign::default())
+            .with_needs_installed_run(true);
+        let stopped = swap_ends(&installer, asked()).await.unwrap_err();
+        assert_eq!(stopped.code(), "swap_failed");
+        h.assert_unchanged(&before);
+        assert_eq!(h.notifier(), "old notifier\n");
+        assert!(h.launch.calls().is_empty());
+        assert!(!state_file_path(&h.home).exists());
+        assert!(!h.runs.held());
+        let state = h.state().await;
+        assert_eq!(state.installing, None);
+        assert_eq!(state.last_install.unwrap().outcome, outcome::SWAP_FAILED);
     }
 }

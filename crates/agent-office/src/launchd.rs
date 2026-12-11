@@ -25,6 +25,9 @@ pub const LABEL: &str = "local.agent-office";
 pub const THROTTLE_SECS: u32 = 10;
 /// The `PATH` the plist carries when install ran without one.
 pub const DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+/// How long `lsregister -f` may take before it is killed; a timeout fails
+/// the registration, which callers treat as a warning.
+pub const REGISTER_LIMIT: Duration = Duration::from_secs(30);
 
 /// How long install waits for a booted-out service to be gone.
 pub const UNLOAD_WAIT: Duration = Duration::from_secs(5);
@@ -177,7 +180,7 @@ impl Launchctl for SystemLaunchctl {
     fn register_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
         let mut cmd = Command::new(LSREGISTER);
         cmd.arg("-f").arg(bundle);
-        run_system(cmd, "lsregister -f")
+        run_limited(cmd, "lsregister -f", REGISTER_LIMIT)
     }
 
     /// `lsregister -u <bundle>`
@@ -261,7 +264,7 @@ impl Launchctl for StandInLaunchctl {
     fn register_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
         let mut cmd = self.command("lsregister");
         cmd.arg("-f").arg(bundle);
-        run_system(cmd, "lsregister -f")
+        run_limited(cmd, "lsregister -f", REGISTER_LIMIT)
     }
 
     fn unregister_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
@@ -291,6 +294,51 @@ fn run_system(mut cmd: Command, what: &str) -> Result<(), LaunchctlError> {
             String::from_utf8_lossy(&out.stderr).trim()
         ),
     })
+}
+
+/// [`run_system`] with a time limit: the tool is killed at `limit`, which
+/// fails the call.
+pub fn run_limited(mut cmd: Command, what: &str, limit: Duration) -> Result<(), LaunchctlError> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| LaunchctlError {
+            exit: None,
+            detail: format!("{what} could not be run: {e}"),
+        })?;
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => {
+                return Err(LaunchctlError {
+                    exit: status.code(),
+                    detail: format!("{what} failed ({status})"),
+                });
+            }
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(LaunchctlError {
+                    exit: None,
+                    detail: format!("{what} took longer than {} s", limit.as_secs()),
+                });
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(LaunchctlError {
+                    exit: None,
+                    detail: format!("{what} could not be waited on: {e}"),
+                });
+            }
+        }
+    }
 }
 
 /// Waits, up to [`UNLOAD_WAIT`], until a booted-out job is gone.
@@ -862,6 +910,20 @@ fn on_path(dir: &Path, path_var: Option<&OsStr>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn run_limited_kills_a_tool_past_its_limit() {
+        let mut slow = Command::new("/bin/sleep");
+        slow.arg("5");
+        let started = std::time::Instant::now();
+        let e = run_limited(slow, "sleep", Duration::from_millis(200)).unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(e.exit, None);
+        assert!(e.detail.contains("took longer"), "{}", e.detail);
+        assert!(run_limited(Command::new("/usr/bin/true"), "true", REGISTER_LIMIT).is_ok());
+        let e = run_limited(Command::new("/usr/bin/false"), "false", REGISTER_LIMIT).unwrap_err();
+        assert_eq!(e.exit, Some(1));
+    }
 
     #[test]
     fn fold_removes_dot_and_dot_dot() {

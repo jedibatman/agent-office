@@ -271,7 +271,7 @@ Install Now and `agent-office update` SHALL refuse before downloading, in this o
 - **THEN** no run starts before the restart
 
 #### Scenario: Hold cleared (`cleared_hold_lets_runs_start_again`)
-- **WHEN** the install stops after its gate while a run finishes and an answer waits
+- **WHEN** new runs are held as an install's gate holds them (through `/test-hooks/hold-runs`) while a run finishes and an answer waits, and the hold is then cleared
 - **THEN** the finishing run is closed normally and the waiting answer starts its run once the hold clears
 
 #### Scenario: Second installer (`second_installer_refuses_update_running`)
@@ -302,7 +302,7 @@ Install Now and `agent-office update` SHALL refuse before downloading, in this o
 - **THEN** it exits 3 with `run_open` and nothing is downloaded
 
 ### Requirement: Update Error Codes
-Installer errors SHALL use the `{code, detail}` shape: `run_open`, `update_running`, `nothing_to_install` 409, exit 3; `invalid_data`, `bad_signature`, `bad_response`, `checksum_mismatch`, `bad_archive`, `signature_mismatch`, `wrong_version`, `preflight_failed` 422, exit 3; `fetch_failed`, `download_failed` 500, exit 1; the CLI's own `restart_timeout` exit 4. Store errors inside an install SHALL keep their own code and status.
+Installer errors SHALL use the `{code, detail}` shape: `run_open`, `update_running`, `nothing_to_install` 409, exit 3; `invalid_data`, `bad_signature`, `bad_response`, `checksum_mismatch`, `bad_archive`, `signature_mismatch`, `wrong_version`, `preflight_failed` 422, exit 3; `fetch_failed`, `download_failed`, `swap_failed` 500, exit 1; the CLI's own `restart_timeout` exit 4. Store errors inside an install SHALL keep their own code and status.
 
 #### Scenario: Fixed mapping (`update_error_codes_map_to_status_and_exit`)
 - **WHEN** each update error is mapped

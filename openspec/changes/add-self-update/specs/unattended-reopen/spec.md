@@ -40,5 +40,5 @@ A run SHALL be started only for Held answers that pass the eligibility predicate
 - **THEN** no run starts
 
 #### Scenario: Held by an update (`no_run_opens_after_gate`, `cleared_hold_lets_runs_start_again`)
-- **WHEN** an eligible answer arrives while an update install holds new runs, and the install then stops
+- **WHEN** an eligible answer arrives while new runs are held as an update install holds them, and the hold then clears
 - **THEN** no run starts during the hold, and the run starts once the hold clears
