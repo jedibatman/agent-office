@@ -26,7 +26,7 @@ The check-links tests in 4.1–4.3 pass once groups 1–2 add `LICENSE`, the not
 
 - [ ] 5.1 Re-run the rewrite on old `origin/main` as it is at step 6 of D11, if it moved since `35709af`, and rebase this branch onto it; update the Commit Map. Test: `git rev-list --count main` equals the old count; GitVersion gives the same version on both tips.
 - [ ] 5.2 Run the private folder's `scan.sh` on the new clone (`main`, tags, this branch): no removed path, no replaced string (case-insensitive, messages included), no real local path, gitleaks clean. Record the result here.
-- [ ] 5.3 Full suite on this branch's tip: `cargo test`, `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/release/test.sh`, `sh scripts/release/notices.sh --check`, `sh scripts/docs/test.sh`, `sh scripts/docs/check-links.sh`, `openspec validate --all --strict`. Record results here.
+- [x] 5.3 Full suite on this branch's tip: `cargo test`, `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/release/test.sh`, `sh scripts/release/notices.sh --check`, `sh scripts/docs/test.sh`, `sh scripts/docs/check-links.sh`, `openspec validate --all --strict`. Record results here. Result (12/11/2026, at e826fbc): `cargo test` 644 passed, 0 failed; typecheck exit 0; `pnpm --dir web test` 286 passed; `pnpm --dir web e2e` 215 passed; `design:lint` 0 errors, 16 warnings (unchanged); `scripts/release/test.sh` all passed (21); `notices.sh --check` exit 0; `scripts/docs/test.sh` all passed; `check-links.sh` exit 0; `openspec validate --all --strict` 19 passed.
 
 ## 6. Outward Steps Before the Pull Request (owner's yes on one page per D11)
 
