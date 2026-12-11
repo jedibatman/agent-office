@@ -57,6 +57,8 @@ Recorded in `add-release-builds` D1 (12/6/2026). Those that shape this change: o
 
 **Plan approval (12/6/2026).** The owner approved the M6 plan on the page `add-release-builds-plan` (version v1) with: Q4 automatic installs at any quiet moment; Q5 no native dialog to turn on Install Automatically; Q6 agents may install with `agent-office update` (they can't change the mode). Approval covers implementing this change after `add-release-builds`, and archiving it on its branch once review is clean; every step outside the repo still gets its own yes.
 
+**Plan approval (12/11/2026).** The owner approved this plan on the page `add-self-update-plan` (version v1): Q7 yes (secrets in a protected `release` environment plus a `v*` tag ruleset, applied in task 0.3 with its own yes); sequencing: start building now and move the branch onto the public repo before the pull request. Approval covers implementing this change and archiving it on its branch once review is clean; every step outside the repo still gets its own yes.
+
 ### D2. Settings and State (Schema 9)
 
 Migration `crates/ao-core/src/migrations/0009_updates.sql`, a plain migration (no rebuild, no backup file). 6 is block pages, 7 is `add-agent-host-seam`'s `records_dir` rename and 8 is `add-message-replies`; recheck the number against `origin/main` before merging (AGENTS.md, Migration Numbers).
