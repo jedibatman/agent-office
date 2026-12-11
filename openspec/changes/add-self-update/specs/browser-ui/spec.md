@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Updates in Settings
-Settings SHALL have an Updates section showing the running version (marked as a development build when it is one), a Stable or Prerelease channel switch, an Off, Notify or Install Automatically choice, when it last checked or the last error, and Check Now. When an update is available it SHALL name the version, link its release, and offer Install Now; while installing it SHALL say so and disable its buttons. It SHALL follow `update_changed` live.
+Settings SHALL have an Updates section showing the running version (marked as a development build when it is one), a Stable or Prerelease channel switch, an Off, Notify or Install Automatically choice, when it last checked or the last error, and Check Now. When an update is available it SHALL name the version, link its release, and offer Install Now; while installing it SHALL say so and mark its buttons `aria-disabled`, keeping focus where it is. It SHALL follow `update_changed` live.
 
 #### Scenario: Available update (`settings_shows_available_update`)
 - **WHEN** Settings opens on a dev build while the test feed's signed manifest names `0.1.1-pre.2`
@@ -17,7 +17,7 @@ Settings SHALL have an Updates section showing the running version (marked as a 
 
 #### Scenario: Installing (`install_now_disables_buttons`)
 - **WHEN** you press Install Now and the test feed takes a few seconds to fail the download
-- **THEN** the section shows "Installing 0.1.1-pre.2…" with its buttons disabled, and enables them again once the install stops
+- **THEN** the section shows "Installing 0.1.1-pre.2…" with its buttons `aria-disabled` and focus still on Install Now, and enables them again once the install stops
 
 #### Scenario: Live reload of updates (`use_updates_reloads_on_update_changed`)
 - **WHEN** `useUpdates` sees `update_changed` and then `setting_changed`

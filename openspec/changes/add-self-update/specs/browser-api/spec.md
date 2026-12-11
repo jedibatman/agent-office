@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Update Routes
-Behind the `browser-access` checks, loopback TCP SHALL serve `GET /api/updates` (the update setting and state), `POST /api/updates/settings` with `{mode?, channel?}`, `POST /api/updates/check` (runs a check, answers with the state, error included) and `POST /api/updates/install` (202 once the install holds the update lock, else 409 `update_running`, `run_open` or `nothing_to_install`). Unknown fields or values SHALL get 422 `invalid_data`. Each real change SHALL send `update_changed`.
+Behind the `browser-access` checks, loopback TCP SHALL serve `GET /api/updates` (the update setting and state), `POST /api/updates/settings` with `{mode?, channel?}`, `POST /api/updates/check` (answers with the state, error included) and `POST /api/updates/install`. Unknown fields or values SHALL get 422 `invalid_data`. Each real change SHALL send `update_changed`.
 
 #### Scenario: State read (`api_updates_reports_state`)
 - **WHEN** the test feed's signed manifest names `0.1.1-pre.2` and a check has run on a dev build
@@ -10,6 +10,17 @@ Behind the `browser-access` checks, loopback TCP SHALL serve `GET /api/updates` 
 #### Scenario: Settings (`api_updates_settings_sets_mode_and_channel`)
 - **WHEN** the browser posts `{mode: "auto", channel: "stable"}`, then `{mode: "sometimes"}`, then `{color: "red"}`
 - **THEN** the first is stored and read back with `channel_picked: true`, and the other two get 422 `invalid_data` and change nothing
+
+#### Scenario: Paired session needed (`api_updates_routes_need_paired_session`)
+- **WHEN** each update route is called without the cookie, and again without the `X-Agent-Office` header
+- **THEN** they get 401 and 403
+
+#### Scenario: Event (`api_update_changed_event_is_sent`)
+- **WHEN** a client is subscribed to `GET /api/events` and the browser changes the mode
+- **THEN** it receives an `update_changed` envelope
+
+### Requirement: Update Install Route
+`POST /api/updates/install` SHALL answer 202 once the early refusals in `self-update` pass and `installing` is set. Before that it SHALL answer with the first refusal's code and status: 409 `update_running`, 409 `run_open`, the install's check as 500 `fetch_failed`, 422 `bad_signature` or 422 `bad_response`, then 409 `nothing_to_install`.
 
 #### Scenario: Run open (`api_updates_install_refuses_while_run_open`)
 - **WHEN** an update is available, a test hook opens an unattended run, and the browser posts Install
@@ -22,14 +33,6 @@ Behind the `browser-access` checks, loopback TCP SHALL serve `GET /api/updates` 
 #### Scenario: Nothing to install (`api_updates_install_refuses_nothing_to_install`)
 - **WHEN** the test feed has no manifest for the channel and the browser posts Install
 - **THEN** it gets 409 `nothing_to_install`
-
-#### Scenario: Paired session needed (`api_updates_routes_need_paired_session`)
-- **WHEN** each update route is called without the cookie, and again without the `X-Agent-Office` header
-- **THEN** they get 401 and 403
-
-#### Scenario: Event (`api_update_changed_event_is_sent`)
-- **WHEN** a client is subscribed to `GET /api/events` and the browser changes the mode
-- **THEN** it receives an `update_changed` envelope
 
 ## MODIFIED Requirements
 

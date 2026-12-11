@@ -39,7 +39,7 @@ The helper app SHALL be a bundle with id `local.agent-office.notify`, signed ad 
 - **WHEN** a notification is clicked while the helper isn't running
 - **THEN** the browser opens that page
 
-#### Scenario: Update click target (`notifier_handles_post_update_verb`; manual check, task 10.3)
+#### Scenario: Update click target (`notifier_handles_post_update_verb`; manual check, task 11.3)
 - **WHEN** the helper's source is read, and an update notification is clicked live
 - **THEN** the source accepts `post-update <title> <body>` and runs `open --updates` for it, and the click opens Settings at Updates
 

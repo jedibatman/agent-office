@@ -74,22 +74,38 @@ Before parsing, a check SHALL verify the manifest's signature with a built-in ke
 - **THEN** no update is available for it
 
 ### Requirement: Fetching Over HTTPS
-Every update fetch SHALL use HTTPS, refusing a redirect to anything else, with certificates checked by the operating system's trust store, and SHALL run no other program. The manifest and its signature SHALL each be limited to 30 s and 64 KiB, and the archive to 120 s and the manifest's `size`; a body past its cap SHALL stop the fetch.
+Every update fetch SHALL use HTTPS, refusing a redirect to anything else, with certificates checked by the operating system's trust store and proxies from the environment or macOS's manual settings, and SHALL run no other program. The manifest and its signature SHALL each be limited to 30 s and 64 KiB, and the archive to 120 s and the manifest's `size`; a body past its cap SHALL stop the fetch.
 
 #### Scenario: Plain HTTP refused (`http_client_refuses_plain_http`)
 - **WHEN** the client built without test hooks is asked for an `http://` URL on a local server
 - **THEN** it fails and the server sees no request
+
+#### Scenario: Body past its cap (`http_get_stops_past_cap`)
+- **WHEN** the real client fetches a body one byte longer than its cap from the feed server
+- **THEN** the fetch fails
+
+#### Scenario: Download past its cap (`http_download_stops_past_cap_and_removes_file`)
+- **WHEN** the real client downloads a file one byte longer than its cap
+- **THEN** the download fails and no file is left behind
+
+#### Scenario: Time limit (`http_times_out`)
+- **WHEN** the feed server stalls past a time limit shortened under test hooks
+- **THEN** the fetch fails with a timeout
 
 #### Scenario: Archive past its size (`download_stops_past_manifest_size`)
 - **WHEN** the archive served is one byte longer than the manifest's `size`
 - **THEN** the install stops with `download_failed`, nothing is replaced, and the partial file is removed
 
 ### Requirement: Verified Before Install
-Before anything is replaced, the installer SHALL check the archive's SHA-256 against the signed manifest's `sha256`, refuse archive entries that are links or lie outside the release folder, check the binary and the notifier against the pinned code requirements, check that the new binary reports the expected version, and run the new binary's `service check` on a copy of the live database made on the store thread. Any failure SHALL stop the install with nothing replaced.
+Before anything is replaced, the installer SHALL check the archive's SHA-256 against the manifest's `sha256`, refuse links, hard links and paths outside the one release folder (listed or extracted), check the binary and the notifier against the pinned code requirements and the binary's reported version, and run the new binary's `service check` on a copy of the live database made on the store thread. Any failure SHALL stop the install with nothing replaced.
 
 #### Scenario: Checksum (`install_refuses_checksum_mismatch`)
 - **WHEN** the downloaded archive doesn't match the manifest's `sha256`
 - **THEN** the install stops with `checksum_mismatch` and the installed binary is unchanged
+
+#### Scenario: Extracted tree checked (`install_checks_extracted_tree`)
+- **WHEN** the extracted tree holds a file with a second hard link, or a second top folder
+- **THEN** the install stops with `bad_archive` and the installed binary is unchanged
 
 #### Scenario: Wrong signature (`install_refuses_unpinned_signature`)
 - **WHEN** the downloaded binary is signed ad hoc
@@ -138,11 +154,11 @@ Before the swap, the installer SHALL write a copy of the live database to `<home
 - **THEN** only the newest three backups remain
 
 ### Requirement: Install Progress Is Stored
-An install in the service SHALL record `installing` when it takes the update lock, and SHALL clear it on every path that doesn't restart; every start SHALL clear it before anything reads the update state. Clearing `installing` and recording `last_install` SHALL be one write, sending one `UpdateChanged` after it commits. Every install past the lock SHALL record its outcome, except an automatic install stopped at the step 5 gate. Dropping its caller SHALL NOT stop an install.
+An install in the service SHALL set `installing` once its early refusals pass and clear it on every path that doesn't restart; every start SHALL clear it before anything reads the update state. Clearing it and recording `last_install` SHALL be one write and one `UpdateChanged`. Install Now and `agent-office update` SHALL record every outcome past the lock; an automatic install, only those past both gates. Dropping its caller SHALL NOT stop an install.
 
 #### Scenario: Failure clears it (`install_failure_clears_installing`)
 - **WHEN** an install stops with `signature_mismatch`
-- **THEN** `installing` is null, `last_install` records `signature_mismatch`, and two `UpdateChanged` events were sent, one per committed change
+- **THEN** `installing` is null, `last_install` records `signature_mismatch`, and three `UpdateChanged` events were sent, one per committed change: the check's, setting `installing`, and the end
 
 #### Scenario: Cancelled caller or task (`install_cancelled_clears_hold_and_installing`)
 - **WHEN** the caller of an install is dropped after the gate, and in a second run the install task itself is aborted during download
@@ -153,7 +169,7 @@ An install in the service SHALL record `installing` when it takes the update loc
 - **THEN** `GET /api/updates` reports `installing: null` from the first request
 
 ### Requirement: Swap and Restart
-After the checks pass, the installer SHALL replace the notifier, then the binary by a rename (last, so a failure leaves the old binary in place), write `update-state.json` (`{from, to, started_ms, auto}`), and leave through the normal shutdown path with exit code 75 so the supervisor starts the new binary. If any of these fails it SHALL record `swap_failed`, clear its hold and keep running. Nothing SHALL be rolled back.
+After the checks pass, the installer SHALL replace the notifier, write `update-state.json` (`{from, to, started_ms, auto}`), then write the binary through a temp file renamed into place (last, so a failure leaves the old binary in place and removes `update-state.json`), and leave through the normal shutdown path with exit code 75 so the supervisor starts the new binary. If any of these fails it SHALL record `swap_failed`, clear its hold and keep running. Nothing SHALL be rolled back.
 
 #### Scenario: Swap (`swap_replaces_binary_and_notifier`)
 - **WHEN** a verified release is swapped in a temp home with a fake launchctl
@@ -186,6 +202,10 @@ A starting service SHALL read `update-state.json` once, before serving: it SHALL
 - **WHEN** the service starts with `update-state.json` naming a version other than its own
 - **THEN** it records `not_applied` and removes the file
 
+#### Scenario: Garbled file (`restart_ignores_garbled_state_file`)
+- **WHEN** the service starts with an `update-state.json` that isn't valid JSON
+- **THEN** it records nothing, removes the file and serves normally
+
 ### Requirement: Update Start-Up Steps
 On the store thread, after open runs are closed and before any request or the sweeper, the service SHALL clear `installing` and record any update outcome. After the notifier starts, it SHALL in turn post the notice for an automatic install that just finished, compare the plist, start the integration check in the background, and start the update checker and the automatic-install loop. Serving SHALL NOT wait for the integration check.
 
@@ -205,7 +225,7 @@ At every start, when the running executable is `<home>/bin/agent-office` and the
 - **THEN** the integration is unchanged and no host program runs
 
 ### Requirement: Quiet Moments for Automatic Install
-In `auto` mode the service SHALL install an available release only when the running build isn't a dev build, no unattended run is open (in the store or in the runner), and no person-made answer was made in the last 10 minutes, looking again every 5 minutes otherwise. An automatic install held back at its gate or at an early refusal SHALL record nothing in `last_install`.
+In `auto` mode the service SHALL install an available release only when the running build isn't a dev build, no unattended run is open (in the store or in the runner), and no person-made answer was made in the last 10 minutes, looking again every 5 minutes otherwise. The loop SHALL check this gate from stored state before calling the installer, so a deferral takes no lock, makes no request, records nothing and sends no event.
 
 #### Scenario: Waits for a run (`auto_install_waits_for_open_run`)
 - **WHEN** an update is available in `auto` mode while an unattended run is open
@@ -221,18 +241,22 @@ In `auto` mode the service SHALL install an available release only when the runn
 
 #### Scenario: Deferral records nothing (`auto_install_deferred_records_nothing`)
 - **WHEN** the automatic loop is held back by an open run on three re-looks
-- **THEN** `last_install` is unchanged and no `UpdateChanged` is sent
+- **THEN** `last_install` is unchanged, no `UpdateChanged` is sent, the update lock is never taken and no request is made
 
 #### Scenario: Never over a dev build (`auto_install_skips_dev_build`)
 - **WHEN** the running build is a dev build in `auto` mode
 - **THEN** it posts "Update available" but never downloads or installs on its own
 
 ### Requirement: Install Gate and Refusals
-Install Now and `agent-office update` SHALL refuse before downloading, in this order: `update_running` while another install holds the lock, `run_open` while an unattended run is open, any error of the install's own manifest check, then `nothing_to_install` when the manifest names nothing newer, or not the `--to` version. Once an install has passed its gate, checked again under the run hold, no unattended run SHALL start until it restarts the service or stops.
+Install Now and `agent-office update` SHALL refuse before downloading, in this order: `update_running` while another install holds the lock, `run_open` while an unattended run is open, any error of the install's own manifest check, then `nothing_to_install` when the manifest names nothing above the installed binary's version, or not the `--to` version. Once an install has passed its gate, checked again under the run hold, no unattended run SHALL start until it restarts the service or stops.
 
 #### Scenario: Refusal order (`install_refusals_in_order`)
 - **WHEN** an install is asked for with the lock held and a run open, then with only a run open, then with neither and a manifest signed by an unknown key, then with a good manifest naming nothing newer
 - **THEN** it refuses with `update_running`, then `run_open`, then `bad_signature`, then `nothing_to_install`
+
+#### Scenario: Compared with the installed binary (`install_compares_with_installed_binary`)
+- **WHEN** a dev service without test hooks is asked to install `0.2.0` while `<home>/bin/agent-office` reports `0.3.0`
+- **THEN** it refuses with `nothing_to_install` and downloads nothing
 
 #### Scenario: Store-only runs count (`gate_sees_store_only_runs`)
 - **WHEN** a run is opened only in the store, as `/test-hooks/open-run` does, with the runner's map empty
@@ -256,6 +280,10 @@ Install Now and `agent-office update` SHALL refuse before downloading, in this o
 
 ### Requirement: Update Command
 `agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest` and `available`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, but only when the channel's manifest names it, and SHALL refuse any other version, or one at or below the installed one, with `nothing_to_install`. The CLI and the agent routes SHALL NOT change the update mode, which only the browser sets.
+
+#### Scenario: Channel first (`update_channel_sets_channel_first`)
+- **WHEN** `agent-office update --check --channel stable` runs on a prerelease channel
+- **THEN** the channel is stored as `stable` before the check, which fetches `stable.json`
 
 #### Scenario: Agents can't set the mode (`agent_settings_route_refuses_mode`)
 - **WHEN** a request on the agent socket's `/updates/settings` carries `mode`
@@ -292,7 +320,7 @@ The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with
 - **THEN** the comparison reports it outdated, and a later check doesn't clear `plist_outdated`
 
 ### Requirement: Update Test Hooks
-`UpdateConfig` SHALL read `AGENT_OFFICE_UPDATE_FIRST_CHECK_MS`, `AGENT_OFFICE_UPDATE_CHECK_MS`, `AGENT_OFFICE_UPDATE_RELOOK_MS`, `AGENT_OFFICE_TEST_FEED_URL`, `AGENT_OFFICE_TEST_UPDATE_PUBKEY`, `AGENT_OFFICE_TEST_CODESIGN` and `AGENT_OFFICE_TEST_LAUNCHCTL` only with test hooks on, and nothing with them off. `AGENT_OFFICE_TEST_LAUNCHCTL` SHALL stand in for both `launchctl` and `lsregister`; with test hooks on, the update code SHALL never run the real ones.
+`UpdateConfig` SHALL read the timings `AGENT_OFFICE_UPDATE_FIRST_CHECK_MS`, `_CHECK_MS`, `_RELOOK_MS`, `_FETCH_MS` and `_DOWNLOAD_MS`, and `AGENT_OFFICE_TEST_FEED_URL`, `AGENT_OFFICE_TEST_UPDATE_PUBKEY`, `AGENT_OFFICE_TEST_CODESIGN` and `AGENT_OFFICE_TEST_LAUNCHCTL` only with test hooks on, and nothing with them off. `AGENT_OFFICE_TEST_LAUNCHCTL` SHALL stand in for both `launchctl` and `lsregister`; with test hooks on, the update code SHALL never run the real ones.
 
 #### Scenario: Overrides need test hooks (`update_overrides_need_test_hooks`)
 - **WHEN** the config is built from variables that set `AGENT_OFFICE_UPDATE_CHECK_MS=1` and `AGENT_OFFICE_TEST_FEED_URL`, with test hooks off
@@ -303,7 +331,7 @@ The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with
 - **THEN** the first stand-in logged `lsregister -f <home>/AgentOfficeNotifier.app`, and the second swap stops with `swap_failed` before the binary is replaced, running neither real tool
 
 ### Requirement: Test Feed and Key
-`AGENT_OFFICE_TEST_FEED_URL` SHALL replace the `https://github.com/<repo>/releases/download/` prefix in each fetched URL only after the manifest rules pass against the real prefix, and SHALL allow plain HTTP. `AGENT_OFFICE_TEST_UPDATE_PUBKEY` SHALL name a public key accepted beside the built-in ones. A release build SHALL trust only the keys in `macos/signing/update-keys.pub`, over HTTPS.
+`AGENT_OFFICE_TEST_FEED_URL` SHALL replace the `https://github.com/<repo>/releases/download/` prefix in each fetched URL only after the manifest rules pass against the real prefix, and SHALL allow plain HTTP with no proxy. `AGENT_OFFICE_TEST_UPDATE_PUBKEY` SHALL name a public key accepted beside the built-in ones. A release build SHALL trust only the keys in `macos/signing/update-keys.pub`, over HTTPS.
 
 #### Scenario: Test key needs test hooks (`test_key_needs_test_hooks`)
 - **WHEN** a manifest signed with the test key is checked with `AGENT_OFFICE_TEST_UPDATE_PUBKEY` set, first with test hooks off and then on
@@ -316,3 +344,14 @@ The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with
 #### Scenario: Committed fixtures current (`feed_fixtures_verify_with_test_key`)
 - **WHEN** the committed feed fixtures are checked with the test key
 - **THEN** `available` and `bad` verify, `bad-signature` doesn't, and `available`'s `sha256` and `size` match its archive
+
+### Requirement: Test Hooks Fail Closed
+With test hooks on, the update code SHALL reach nothing real: with `AGENT_OFFICE_TEST_FEED_URL` unset a check or install SHALL make no request and record `fetch_failed` with the detail "no test feed", and with `AGENT_OFFICE_TEST_CODESIGN` unset the code-signature check SHALL fail with `signature_mismatch` without running `codesign`.
+
+#### Scenario: No test feed (`test_hooks_without_feed_make_no_request`)
+- **WHEN** a check runs with test hooks on and `AGENT_OFFICE_TEST_FEED_URL` unset
+- **THEN** the fake `Http` gets no call and `last_error` is `fetch_failed` with the detail "no test feed"
+
+#### Scenario: No codesign stand-in (`test_hooks_without_codesign_never_run_it`)
+- **WHEN** an install verifies with test hooks on and `AGENT_OFFICE_TEST_CODESIGN` unset
+- **THEN** it stops with `signature_mismatch` and no program was run
