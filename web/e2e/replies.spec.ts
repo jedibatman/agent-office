@@ -194,7 +194,8 @@ test('reply_back_through_chip_reaches_agent_with_thread', async ({ page }) => {
   await send.click()
   await expect(chip(page)).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Send Message', exact: true })).toBeVisible()
-  await expect(box).not.toHaveAttribute('aria-describedby')
+  // With the chip gone, only the key hint describes the box.
+  await expect(box).toHaveAttribute('aria-describedby', 'message-hint')
 
   // The reply-back shows inside the thread, as a message with its status.
   const back = t.getByRole('listitem').filter({ hasText: 'Main it is.' })

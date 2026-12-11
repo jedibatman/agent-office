@@ -737,7 +737,7 @@ test('thread_controls_work_from_keyboard', async ({ page }) => {
   await page.keyboard.press('Enter')
   await expect(box).toBeFocused()
   expect(await focusMark(page)).toBe('ok')
-  await expect(box).toHaveAccessibleDescription('Replying To Bottom note')
+  await expect(box).toHaveAccessibleDescription('Replying To Bottom note Enter to send, Shift or Cmd with Enter for a new line')
 
   // Clear, just before the box: focus comes back to the box, and the chip is gone.
   const clear = page.locator('.reply-chip').getByRole('button', { name: 'Clear' })
@@ -746,7 +746,8 @@ test('thread_controls_work_from_keyboard', async ({ page }) => {
   await expect(box).toBeFocused()
   expect(await focusMark(page)).toBe('ok')
   await expect(page.locator('.reply-chip')).toHaveCount(0)
-  await expect(box).not.toHaveAttribute('aria-describedby')
+  // With the chip gone, only the key hint describes the box.
+  await expect(box).toHaveAttribute('aria-describedby', 'message-hint')
 
   // A reply far above raises the pill; Show is the next stop after the message box.
   await expect(page.getByText('Top question')).not.toBeInViewport()
