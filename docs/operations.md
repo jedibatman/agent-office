@@ -198,6 +198,8 @@ Then `/reload-plugins` or restart open sessions.
 
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds, signs and publishes releases. Its decisions live in `scripts/release/` ([`guard.sh`](../scripts/release/guard.sh), [`publish.sh`](../scripts/release/publish.sh), [`prune.sh`](../scripts/release/prune.sh), [`notices.sh`](../scripts/release/notices.sh)), which `sh scripts/release/test.sh` tests. The pipeline step by step is in [architecture/flows.md](architecture/flows.md#release-pipeline).
 
+Releases are signed with a self-signed certificate. Its public half is committed in [`macos/signing/`](../macos/signing/), with the code requirements pinned to it. The private key (a `.p12`) and its password live in the owner's 1Password, nowhere else readable. The repo secrets `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` are set from there, and GitHub never shows them again. If the key is lost, make a new certificate and change all three files in `macos/signing/` together; `cargo test` checks that they match.
+
 - **Prereleases.** A merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`. `THIRD-PARTY-NOTICES.md` counts as more than docs, so a merge that only refreshes the notices still publishes. In a burst of merges only the newest gets one: a run still waiting is replaced by a newer push.
 - **Stable releases.** Pushing a `vX.Y.Z` tag on a commit of `main` publishes a stable release with exactly that number. The tag is the only way to make one.
 - **Versions.** They come from git through GitVersion ([`GitVersion.yml`](../GitVersion.yml)). Prereleases count toward the next patch after the last stable tag. A build from source without a stamped version reports `0.0.0-dev+<commit>`.

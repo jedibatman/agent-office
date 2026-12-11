@@ -302,3 +302,4 @@ A clean public repo: rewritten history, a licence, notices, and the repo recreat
 | D11 | The order of the outward steps |
 | D12 | The tip lands as this change's pull request |
 | D13 | The old clone follows the new repo, with the owner's yes |
+| D14 | A new signing certificate, its key kept only in 1Password |

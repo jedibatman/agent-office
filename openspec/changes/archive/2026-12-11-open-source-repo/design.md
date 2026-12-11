@@ -47,6 +47,7 @@ GitHub keeps every pull request's commits (`refs/pull/*`) after a force-push, so
   The repo stays private until step 9, so nothing half-done is ever public.
 - **D12: the tip lands as this change's pull request** in the new repo, on top of the rewritten `main`. Between steps 6 and 8, `main` has broken links to the removed files; it is private then.
 - **D13: the old clone follows the new repo, with the owner's yes.** After the merge: delete its 14 old local tags and fetch the new ones; move the main checkout's `main` to the new `origin/main` (it has no work of its own); delete this session's own old branches. Other sessions' branches and worktrees are left to them.
+- **D14 (12/11/2026, owner, signing page): a new signing certificate, its key only in 1Password.** The certificate of 12/6/2026 had its private key only in the old repo's secrets, which can't be read back, so it is replaced. The new one has the same name and type, is valid to 12/8/2036 and has SHA-1 `d4dd2049c64c136a15b4ce9b446431ebec489641`. Its `.p12` was signed through the CI keychain steps on this Mac and checked against the new requirement, while the old requirement refused it. The `.p12` and its password were stored in the owner's 1Password Private vault with the `op` CLI, read back byte for byte, and the local copies deleted. Step 5's secrets are set from 1Password. Nothing shipped checks the old pin; self-update, still to come, reads the committed files. Releases up to pre.678 stay signed with the old certificate.
 
 ## Commit Map
 
