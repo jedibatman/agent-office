@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Update Notifications
-In `notify` mode, or in `auto` mode on a dev build (which never installs on its own), the service SHALL post one notification per newly available version, titled "Update available", its body naming the version and saying to run `agent-office update`. In `auto` mode it SHALL post "Agent Office updated" with the version after an automatic install succeeds, and "Update held back" with "<version> failed its check" when a version fails its preflight. A click on any of them SHALL open nothing.
+In `notify` mode, or `auto` on a dev build (which never installs on its own), the service SHALL post one notification per newly available version, titled "Update available", its body naming the version and saying to run `agent-office update`. After an automatic install it SHALL post "Agent Office updated" when it took, "Update held back" when its preflight failed, and "Update didn't take" when its swap failed or didn't take; an asked install, none. A click on any of them SHALL open nothing.
 
 #### Scenario: Once per version (`update_notification_once_per_version`)
 - **WHEN** two checks in a row find the same available version in `notify` mode
@@ -14,6 +14,14 @@ In `notify` mode, or in `auto` mode on a dev build (which never installs on its 
 #### Scenario: Preflight failure in auto mode (`failed_preflight_notifies_in_auto_mode`)
 - **WHEN** an automatic install stops with `preflight_failed`
 - **THEN** one "Update held back" notification names the version
+
+#### Scenario: Swap didn't take (`auto_swap_failed_sets_aside_and_notifies`, `auto_not_applied_sets_aside_and_notifies`)
+- **WHEN** an automatic install stops with `swap_failed`, or the start after one records `not_applied`
+- **THEN** one "Update didn't take" notification names the version and the running version and says to run `agent-office update --to <version>`
+
+#### Scenario: Manual installs post nothing at start (`after_restart_notices_only_automatic_installs`)
+- **WHEN** the service starts with no `update-state.json`, or one from an install that wasn't automatic
+- **THEN** no update notice is posted
 
 #### Scenario: Update notice opens nothing (`notifier_handles_post_update_verb`; manual check, task 11.3)
 - **WHEN** the helper's source is read, and an update notification is clicked live

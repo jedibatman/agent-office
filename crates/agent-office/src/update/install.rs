@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use ao_core::updates::{Installing, LastInstall};
+use ao_core::updates::{Installing, LastInstall, UpdateState};
 use futures_util::future::BoxFuture;
 use sha2::{Digest, Sha256};
 use tokio::sync::{Notify, oneshot};
@@ -560,6 +560,8 @@ pub struct Request {
 /// with [`InstallGuard::finish`]; dropped without that (its task was
 /// aborted), it queues one store write that clears `installing` and
 /// records `cancelled`, without waiting. The lock is freed when it drops.
+/// An automatic install whose swap failed also sets its version aside in
+/// that write, so no automatic install tries it again.
 pub struct InstallGuard {
     store: StoreHandle,
     lock: Option<ServiceLock>,
@@ -568,6 +570,8 @@ pub struct InstallGuard {
     /// Whether the end is recorded: always for an asked install, and for
     /// an automatic one once `installing` is set.
     record: bool,
+    /// An automatic install.
+    auto: bool,
     armed: bool,
     /// The run hold, once the gate has taken it; released when the guard
     /// ends, on every path but the restart.
@@ -605,12 +609,16 @@ impl InstallGuard {
             return Ok(());
         }
         let ended = self.last_install(outcome);
-        let retry = ended.clone();
-        if let Err(e) = self.store.run(move |s| s.finish_install(ended)).await {
+        let aside = self
+            .to
+            .clone()
+            .filter(|_| self.auto && outcome == outcome::SWAP_FAILED);
+        let retry = (ended.clone(), aside.clone());
+        if let Err(e) = self.store.run(move |s| end_install(s, ended, aside)).await {
             // Queued as `Drop` does, so `installing` doesn't stay set until
             // the next start.
             self.store.queue(move |s| {
-                if let Err(e) = s.finish_install(retry) {
+                if let Err(e) = end_install(s, retry.0, retry.1) {
                     tracing::error!(code = e.code(), "recording the install's end failed again");
                 }
             });
@@ -666,6 +674,19 @@ impl Drop for InstallGuard {
                 }
             });
         }
+    }
+}
+
+/// Ends an install in one write: clears `installing`, records `ended`, and
+/// sets `aside` aside when given.
+fn end_install(
+    s: &ao_core::Store,
+    ended: LastInstall,
+    aside: Option<String>,
+) -> Result<UpdateState, ao_core::Error> {
+    match aside {
+        Some(version) => s.finish_install_setting_aside(ended, &version),
+        None => s.finish_install(ended),
     }
 }
 
@@ -802,6 +823,7 @@ impl<H: Http, C: Codesign> Installer<H, C> {
             from: installed.clone().unwrap_or_else(|| VERSION.to_owned()),
             to: request.to.clone(),
             record: request.caller == Caller::Asked,
+            auto: request.caller == Caller::Auto,
             armed: true,
             holding: None,
         };

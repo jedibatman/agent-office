@@ -10,6 +10,12 @@
 //!   ([`after_restart`]).
 //! - "Update held back", when an automatic install fails its preflight
 //!   ([`held_back`]).
+//! - "Update didn't take", when an automatic install's swap failed
+//!   (`swap_failed`) or the start after it still runs the old version
+//!   (`not_applied`), either of which also sets the version aside
+//!   ([`didnt_take`], [`after_restart`]).
+//!
+//! An install someone asked for posts nothing: they see its result.
 //!
 //! A click on any of them opens nothing. Logs name the notice and the
 //! version, never its text.
@@ -21,13 +27,14 @@ use ao_core::updates::{UpdateMode, UpdateState};
 use super::check::{Checker, Timed};
 use super::http::Http;
 use super::manifest;
-use super::start::StateFile;
+use super::start::Restarted;
 use crate::service::notify::Notifier;
 use crate::version::VERSION;
 
 pub const AVAILABLE_TITLE: &str = "Update available";
 pub const UPDATED_TITLE: &str = "Agent Office updated";
 pub const HELD_BACK_TITLE: &str = "Update held back";
+pub const DIDNT_TAKE_TITLE: &str = "Update didn't take";
 
 /// The body of "Update available" for `version`.
 pub fn available_body(version: &str) -> String {
@@ -37,6 +44,14 @@ pub fn available_body(version: &str) -> String {
 /// The body of "Update held back" for `version`.
 pub fn held_back_body(version: &str) -> String {
     format!("{version} failed its check")
+}
+
+/// The body of "Update didn't take" for `to`, with the service still on
+/// `running`.
+pub fn didnt_take_body(to: &str, running: &str) -> String {
+    format!(
+        "{to} couldn't be installed; still on {running}. Run agent-office update --to {to} to try again."
+    )
 }
 
 /// The version an "Update available" notice is due for: in `notify` mode,
@@ -115,25 +130,26 @@ impl<H: Http> Timed for Noticed<H> {
     }
 }
 
-/// At start: when an automatic install made this start (`restarted` is
-/// the state file naming this version), posts "Agent Office updated" in
-/// the background.
-pub fn after_restart(notifier: &Arc<dyn Notifier>, restarted: Option<StateFile>) {
-    let Some(state) = restarted.filter(|s| s.auto) else {
+/// At start, after an automatic install (`restarted` names its state
+/// file): "Agent Office updated" when this is the version it installed,
+/// else "Update didn't take". Nothing after a manual install or none.
+pub async fn after_restart(notifier: Arc<dyn Notifier>, restarted: Option<Restarted>) {
+    let Some(restarted) = restarted.filter(|r| r.file.auto) else {
         return;
     };
-    let notifier = Arc::clone(notifier);
-    tokio::spawn(async move {
-        let version = state.to;
-        post(
-            &notifier,
-            "updated",
-            &version,
-            UPDATED_TITLE,
-            version.clone(),
-        )
-        .await;
-    });
+    let to = restarted.file.to;
+    if restarted.installed {
+        post(&notifier, "updated", &to, UPDATED_TITLE, to.clone()).await;
+    } else {
+        didnt_take(&notifier, &to).await;
+    }
+}
+
+/// Posts "Update didn't take" for `to`, which an automatic install
+/// couldn't put in place; the service runs on this build.
+pub async fn didnt_take(notifier: &Arc<dyn Notifier>, to: &str) {
+    let body = didnt_take_body(to, VERSION);
+    post(notifier, "didnt_take", to, DIDNT_TAKE_TITLE, body).await;
 }
 
 /// Posts "Update held back" for `version`, whose preflight failed in an
@@ -172,7 +188,10 @@ mod tests {
     use super::super::auto::AutoInstall;
     use super::super::install::tests::{FakeCodesign, NEW, Twist, home, release_config};
     use super::super::install::{Caller, Request, Restart};
+    use super::super::start::{Restarted, StateFile};
+    use super::{after_restart, didnt_take_body};
     use crate::service::notify::Notifier;
+    use crate::version::VERSION;
 
     /// A notifier that keeps each update notice's title and body.
     #[derive(Default)]
@@ -236,6 +255,87 @@ mod tests {
         assert_eq!(
             available_due(UpdateMode::Notify, false, &state, "0.2.0"),
             None
+        );
+    }
+
+    #[tokio::test]
+    async fn auto_swap_failed_sets_aside_and_notifies() {
+        let h = home().await;
+        h.set_mode(UpdateMode::Auto).await;
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        // This test process isn't the installed binary, so the swap fails.
+        let installer = Arc::new(
+            h.installer(config, http, FakeCodesign::default())
+                .with_needs_installed_run(true),
+        );
+        let recorder = Arc::new(Recorder::default());
+        let restart = Restart::default();
+        let updates = Updates::new(Arc::clone(&installer), restart.clone())
+            .with_notifier(Arc::clone(&recorder) as Arc<dyn Notifier>);
+
+        AutoInstall::install(&updates).await;
+        let notice = (
+            "Update didn't take".to_owned(),
+            format!(
+                "{NEW} couldn't be installed; still on {VERSION}. Run agent-office update --to {NEW} to try again."
+            ),
+        );
+        assert_eq!(recorder.posts(), std::slice::from_ref(&notice));
+        let state = h.state().await;
+        assert_eq!(state.skipped, [NEW.to_owned()]);
+        assert_eq!(state.last_install.unwrap().outcome, "swap_failed");
+        assert_eq!(state.installing, None);
+        assert!(!restart.requested());
+
+        // The next re-look doesn't try it again.
+        let downloads = installer.checker().http().downloads();
+        AutoInstall::install(&updates).await;
+        assert_eq!(installer.checker().http().downloads(), downloads);
+        assert_eq!(recorder.posts(), [notice]);
+    }
+
+    #[tokio::test]
+    async fn after_restart_notices_only_automatic_installs() {
+        let file = |to: &str, auto: bool| StateFile {
+            from: "0.1.0".into(),
+            to: to.into(),
+            started_ms: 5,
+            auto,
+        };
+        let recorder = Arc::new(Recorder::default());
+        let notifier = Arc::clone(&recorder) as Arc<dyn Notifier>;
+        // No state file, or a manual install that took or didn't: nothing.
+        after_restart(Arc::clone(&notifier), None).await;
+        for installed in [true, false] {
+            let restarted = Restarted {
+                file: file(if installed { VERSION } else { NEW }, false),
+                installed,
+            };
+            after_restart(Arc::clone(&notifier), Some(restarted)).await;
+        }
+        assert!(recorder.posts().is_empty());
+
+        // An automatic install: updated, or didn't take.
+        let took = Restarted {
+            file: file(VERSION, true),
+            installed: true,
+        };
+        after_restart(Arc::clone(&notifier), Some(took)).await;
+        let missed = Restarted {
+            file: file(NEW, true),
+            installed: false,
+        };
+        after_restart(notifier, Some(missed)).await;
+        assert_eq!(
+            recorder.posts(),
+            [
+                ("Agent Office updated".to_owned(), VERSION.to_owned()),
+                (
+                    "Update didn't take".to_owned(),
+                    didnt_take_body(NEW, VERSION)
+                ),
+            ]
         );
     }
 

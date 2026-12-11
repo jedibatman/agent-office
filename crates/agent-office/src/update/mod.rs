@@ -241,7 +241,7 @@ impl<H: Http, C: Codesign> AutoInstall for Updates<H, C> {
     }
 
     /// Runs an automatic install; when it fails its preflight, posts
-    /// "Update held back".
+    /// "Update held back", and when its swap fails, "Update didn't take".
     async fn install(&self) {
         let Ticket { started, done, .. } = self.install(Request {
             to: None,
@@ -254,10 +254,14 @@ impl<H: Http, C: Codesign> AutoInstall for Updates<H, C> {
             Ok(Ok(to)) => tracing::info!(to = %to, "automatic install swapped in"),
             Ok(Err(e)) => {
                 tracing::info!(code = e.code(), "automatic install stopped");
-                if matches!(e, UpdateError::PreflightFailed)
-                    && let Some(version) = version
-                {
-                    notice::held_back(&self.notifier, &version).await;
+                match (&e, version) {
+                    (UpdateError::PreflightFailed, Some(version)) => {
+                        notice::held_back(&self.notifier, &version).await;
+                    }
+                    (UpdateError::SwapFailed(_), Some(version)) => {
+                        notice::didnt_take(&self.notifier, &version).await;
+                    }
+                    _ => {}
                 }
             }
             Err(_) => tracing::warn!("automatic install task ended without an answer"),

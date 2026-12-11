@@ -132,11 +132,15 @@ Before anything is replaced, the installer SHALL check the archive's SHA-256 aga
 - **THEN** it downloads into an emptied folder, makes fresh database copies, and succeeds
 
 ### Requirement: Failed Versions Held Back
-A version whose `service check` failed SHALL be set aside, so no automatic install tries it again. A version that failed any other check SHALL be held back until the next timed check.
+A version whose `service check` failed SHALL be set aside, so no automatic install tries it again; so SHALL a version an automatic install couldn't swap in (`swap_failed`) or that didn't take after the restart (`not_applied`), in the same write that records the outcome. `agent-office update --to <version>` can still install a set-aside version. A version that failed any other check SHALL be held back until the next timed check.
 
 #### Scenario: Preflight fails (`install_sets_aside_failed_preflight`)
 - **WHEN** the new binary's `service check` exits 1 on the database copy
 - **THEN** nothing is replaced, the install stops with `preflight_failed`, the version is set aside, and later automatic installs skip it
+
+#### Scenario: Automatic swap didn't take (`auto_swap_failed_sets_aside_and_notifies`, `auto_not_applied_sets_aside_and_notifies`)
+- **WHEN** an automatic install stops with `swap_failed`, or the start after one records `not_applied`
+- **THEN** the version is set aside and the next re-look doesn't try it again
 
 #### Scenario: Other failure (`failed_verify_holds_until_next_check`)
 - **WHEN** a version fails its signature check in `auto` mode

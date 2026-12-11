@@ -294,6 +294,32 @@ fn update_changes_emit_events_after_commit() {
         [Event::UpdateChanged, Event::UpdateChanged]
     );
 
+    // An automatic install whose swap didn't take ends and sets its
+    // version aside in one write: one event.
+    home.store
+        .start_install(Installing {
+            to: "0.2.0-pre.5".into(),
+            started_ms: 600,
+        })
+        .unwrap();
+    let failed = LastInstall {
+        from: "0.1.0".into(),
+        to: Some("0.2.0-pre.5".into()),
+        outcome: "swap_failed".into(),
+        ms: 700,
+    };
+    let state = home
+        .store
+        .finish_install_setting_aside(failed.clone(), "0.2.0-pre.5")
+        .unwrap();
+    assert_eq!(state.installing, None);
+    assert_eq!(state.last_install, Some(failed));
+    assert!(state.skipped.contains(&"0.2.0-pre.5".to_owned()));
+    assert_eq!(
+        events(&mut rx),
+        [Event::UpdateChanged, Event::UpdateChanged]
+    );
+
     // Clearing `installing` when it isn't set, or noting a version already
     // noted, changes nothing and sends nothing.
     home.store.clear_installing().unwrap();

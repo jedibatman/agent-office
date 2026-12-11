@@ -3,8 +3,8 @@
 //! Before anything is served, [`before_serving`] clears `installing`,
 //! records how the last swap ended from `<home>/update-state.json` and
 //! deletes that file, and prunes `<home>/updates/`. After the notifier has
-//! started, [`after_notifier`] posts "Agent Office updated" when an
-//! automatic install made this start (D8), compares the plist (D7), brings
+//! started, [`after_notifier`] posts how an automatic install ended when
+//! one made this start (D8), compares the plist (D7), brings
 //! the installed integration to this version in the background when this
 //! is the installed binary, and starts the checker (with its notices) and
 //! the automatic loop.
@@ -45,6 +45,14 @@ pub struct StateFile {
     pub auto: bool,
 }
 
+/// What a start found in `update-state.json`: the file, and whether this
+/// build is the version it installed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Restarted {
+    pub file: StateFile,
+    pub installed: bool,
+}
+
 pub fn state_file_path(home: &Path) -> PathBuf {
     home.join("update-state.json")
 }
@@ -58,11 +66,12 @@ pub fn write_state_file(home: &Path, state: &StateFile) -> io::Result<()> {
 
 /// On the store thread, before any request: clears `installing` and, when
 /// `update-state.json` is there, records `installed` if this build is its
-/// `to`, else `not_applied` (one write), then deletes the file. A garbled
-/// file records nothing and is deleted too. Then keeps the newest
-/// [`UPDATES_KEPT`] folders in `<home>/updates/`. Answers the state file
-/// when this start is the version it installed.
-pub async fn before_serving(store: &StoreHandle, home: &Path) -> Result<Option<StateFile>, Error> {
+/// `to`, else `not_applied` (one write; an automatic install that didn't
+/// take also sets its version aside in it), then deletes the file. A
+/// garbled file records nothing and is deleted too. Then keeps the newest
+/// [`UPDATES_KEPT`] folders in `<home>/updates/`. Answers what the file
+/// held, for the after-install notice.
+pub async fn before_serving(store: &StoreHandle, home: &Path) -> Result<Option<Restarted>, Error> {
     let path = state_file_path(home);
     let bytes = match fs::read(&path) {
         Ok(bytes) => Some(bytes),
@@ -93,11 +102,20 @@ pub async fn before_serving(store: &StoreHandle, home: &Path) -> Result<Option<S
     if let Some(ended) = &ended {
         tracing::info!(to = ?ended.to, outcome = %ended.outcome, "update restart recorded");
     }
+    let restarted = file.map(|file| Restarted {
+        installed: file.to == VERSION,
+        file,
+    });
+    let aside = restarted
+        .as_ref()
+        .filter(|r| r.file.auto && !r.installed)
+        .map(|r| r.file.to.clone());
     store
         .run(move |s| {
-            match ended {
-                Some(ended) => s.finish_install(ended),
-                None => s.clear_installing(),
+            match (ended, aside) {
+                (Some(ended), Some(version)) => s.finish_install_setting_aside(ended, &version),
+                (Some(ended), None) => s.finish_install(ended),
+                (None, _) => s.clear_installing(),
             }
             .map(|_| ())
         })
@@ -111,7 +129,7 @@ pub async fn before_serving(store: &StoreHandle, home: &Path) -> Result<Option<S
     if let Err(e) = prune_updates(&home.join("updates"), UPDATES_KEPT) {
         tracing::warn!(kind = ?e.kind(), "pruning old update folders failed");
     }
-    Ok(file.filter(|f| f.to == VERSION))
+    Ok(restarted)
 }
 
 /// Keeps the newest `kept` version folders in `dir`, by version; removes
@@ -165,9 +183,8 @@ fn plist_outdated() -> bool {
 }
 
 /// After the notifier: builds the service's [`Updates`] posting through
-/// `notifier`, posts "Agent Office updated" in the background when
-/// `restarted` (what [`before_serving`] answered) came from an automatic
-/// install, compares the plist and checks the integration (both only when
+/// `notifier`, posts how an automatic install ended in the background when
+/// `restarted` (what [`before_serving`] answered) came from one, compares the plist and checks the integration (both only when
 /// this is the installed binary; the integration in the background), then
 /// starts the checker's timer, which posts "Update available" when due,
 /// and the automatic loop.
@@ -176,7 +193,7 @@ pub fn after_notifier(
     home: &Path,
     runner: RunnerHandle,
     notifier: Arc<dyn Notifier>,
-    restarted: Option<StateFile>,
+    restarted: Option<Restarted>,
 ) -> Arc<Updates> {
     let checker = check::build_checker(store);
     let config = checker.config().clone();
@@ -187,7 +204,7 @@ pub fn after_notifier(
     let updates = Arc::new(
         Updates::new(Arc::new(installer), Restart::default()).with_notifier(Arc::clone(&notifier)),
     );
-    notice::after_restart(&notifier, restarted);
+    tokio::spawn(notice::after_restart(Arc::clone(&notifier), restarted));
     if running_installed(home) {
         if plist_outdated() {
             tracing::warn!("the LaunchAgent plist is out of date; run service install");

@@ -207,6 +207,23 @@ impl Store {
         })
     }
 
+    /// [`Self::finish_install`], also setting `version` aside in the same
+    /// write, for an automatic install whose swap failed or didn't take, so
+    /// no automatic install tries it again.
+    pub fn finish_install_setting_aside(
+        &self,
+        outcome: LastInstall,
+        version: &str,
+    ) -> Result<UpdateState, Error> {
+        self.change_state(|state| {
+            state.installing = None;
+            state.last_install = Some(outcome);
+            if !state.skipped.iter().any(|v| v == version) {
+                state.skipped.push(version.to_string());
+            }
+        })
+    }
+
     /// Clears `installing`, as every start does before anything reads the
     /// state. Nothing changes when it isn't set.
     pub fn clear_installing(&self) -> Result<UpdateState, Error> {

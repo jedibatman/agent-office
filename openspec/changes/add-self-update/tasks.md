@@ -125,6 +125,7 @@ Review tier: T1.
   Run `cargo test` and expect FAIL
 - [x] 8.2 Implement D8: the `post-update` verb in `macos/notifier/main.swift` (usage line and header comment too; no `page` entry, so the existing click handler opens nothing for it); `Notifier::post_update` with `AppNotifier` and `NoNotifier` in `service/notify.rs`; `update/notice.rs`; the header comment of `tests/fixtures/fake-notifier.sh` naming both verbs. Build the helper with `macos/notifier/build.sh` as `docs/development.md` describes. Verify `cargo test` passes
 - [x] 8.3 Commit "Notify about updates"
+- [x] 8.4 Fold the group 8 review (12/11/2026): in an automatic install, `swap_failed` and `not_applied` set the version aside and post "Update didn't take" (`auto_swap_failed_sets_aside_and_notifies`, `auto_not_applied_sets_aside_and_notifies`, `after_restart_notices_only_automatic_installs`); `update_notification_passed_as_arguments` checks the log line; `docs/architecture/security.md` names `post-update`. Commit "Fold the group 8 review"
 
 ## 9. Release Feed
 

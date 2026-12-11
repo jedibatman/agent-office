@@ -312,9 +312,14 @@ fn update_notification_passed_as_arguments() {
     let (_feed, _server, rig) = feed_rig(&[]);
     wait_for("an update notice", || !rig.update_posts().is_empty());
     assert_eq!(rig.posts(), [available_notice()]);
-    // The log names the version, never the notice's text.
+    // The log names the notice and the version, never its text.
     let log = rig.svc.log();
-    assert!(log.contains(NEW), "{log}");
+    assert!(
+        log.lines().any(|l| l.contains("posting an update notice")
+            && l.contains(r#"notice="available""#)
+            && l.contains(NEW)),
+        "{log}"
+    );
     assert!(!log.contains("is out"), "{log}");
 }
 
@@ -354,4 +359,50 @@ fn auto_install_notifies_after_restart() {
             version.to_owned(),
         ]]
     );
+}
+
+#[test]
+fn auto_not_applied_sets_aside_and_notifies() {
+    // The feed offers a version that an automatic install put in place,
+    // but the start after it still runs this build.
+    const MISSED: &str = "9.9.9";
+    let feed = short_tmp();
+    fake_release(feed.path(), MISSED, 0);
+    let server = feed_server(feed.path());
+    let envs = update_envs(&server, &[]);
+    let rig = Rig::prepared(Some(FAKE), &env_refs(&envs), |home| {
+        fs::create_dir_all(home).unwrap();
+        let state = json!({"from": "0.1.0", "to": MISSED, "started_ms": 5, "auto": true});
+        fs::write(home.join("update-state.json"), state.to_string()).unwrap();
+    });
+    wait_for("the failure notice", || !rig.update_posts().is_empty());
+    let version = agent_office::version::VERSION;
+    assert_eq!(
+        rig.posts(),
+        [vec![
+            "post-update".to_owned(),
+            "Update didn't take".to_owned(),
+            format!(
+                "{MISSED} couldn't be installed; still on {version}. Run agent-office update --to {MISSED} to try again."
+            ),
+        ]]
+    );
+    let (last_install, skipped): (String, String) = common::db(&rig.svc.home)
+        .query_row(
+            "SELECT last_install_json, skipped_json FROM update_state WHERE id = 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let last_install: Value = serde_json::from_str(&last_install).unwrap();
+    assert_eq!(last_install["outcome"], "not_applied");
+    let skipped: Value = serde_json::from_str(&skipped).unwrap();
+    assert_eq!(skipped, json!([MISSED]));
+
+    // Set aside: the feed still names it, but it isn't on offer, so no
+    // automatic install would try it again.
+    let reply = rig.svc.post("/updates/check", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body["latest"]["version"], MISSED);
+    assert_eq!(reply.body["available"], false);
 }
