@@ -182,19 +182,16 @@ async fn update_install(
         to: None,
         caller: Caller::Asked,
     });
-    let started = |to: String| {
-        tracing::info!(route = ROUTE, to = %to, "install started");
-        (StatusCode::ACCEPTED, Json(InstallStarted { to })).into_response()
-    };
     if let Ok(to) = ticket.started.await {
-        return started(to);
+        tracing::info!(route = ROUTE, to = %to, "install started");
+        return (StatusCode::ACCEPTED, Json(InstallStarted { to })).into_response();
     }
     // `started` closed empty: the install stopped before `installing`
-    // was set, and `done` says why.
+    // was set, and `done` says why. An install never succeeds without
+    // sending `started`, so anything else is a task that ended unanswered.
     match ticket.done.await {
         Ok(Err(e)) => e.into_response(),
-        Ok(Ok(to)) => started(to),
-        Err(_) => ApiError::new(
+        _ => ApiError::new(
             ROUTE,
             Error::Io(std::io::Error::other(
                 "the install task ended without an answer",

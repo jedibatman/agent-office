@@ -2986,6 +2986,16 @@ fn api_updates_check_answers_the_state() {
     assert_eq!(reply.status, 200, "{}", reply.text());
     assert_eq!(reply.json()["last_error"]["code"], "bad_response");
 
+    // No body at all is the same as `{}`.
+    let reply = send(
+        port,
+        "POST",
+        "/api/updates/check",
+        &Opts::new(port).cookie(&token),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["last_error"]["code"], "bad_response");
+
     let reply = post(port, &token, "/api/updates/check", &json!({"now": true}));
     assert_eq!(reply.status, 422, "{}", reply.text());
     assert_eq!(reply.json()["code"], "invalid_data");
@@ -3077,9 +3087,19 @@ fn api_updates_install_answers_202_and_the_state_follows() {
     let port = port(&svc);
     let token = pair(&svc);
     let mut events = Events::open_tcp(port, &token);
+    // A slow download keeps the install running while the state is read.
+    server.slow(
+        "/v0.1.1-pre.2/agent-office-0.1.1-pre.2-aarch64-apple-darwin.tar.gz",
+        Duration::from_secs(1),
+    );
     let reply = post(port, &token, "/api/updates/install", &json!({}));
     assert_eq!(reply.status, 202, "{}", reply.text());
     assert_eq!(reply.json(), json!({"to": "0.1.1-pre.2"}));
+    // `installing` is set by the time the 202 arrives.
+    let state = updates(port, &token);
+    assert_eq!(state["installing"]["to"], "0.1.1-pre.2", "{state}");
+    assert!(state["installing"]["started_ms"].as_i64().unwrap() > 0);
+    assert_eq!(state["last_install"], Value::Null);
     // No `launchctl` stand-in, so the swap stops before replacing
     // anything; the service keeps running and records the end.
     let deadline = Instant::now() + Duration::from_secs(30);
