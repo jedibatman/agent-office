@@ -32,8 +32,8 @@ The check-links tests in 4.1–4.3 pass once groups 1–2 add `LICENSE`, the not
 
 - [ ] 6.1 Back up the old repo (D9) into the backup folder; remove the mirror's remote; `git bundle verify`; check the counts.
 - [ ] 6.2 Install the private folder's `pre-push` as `.git/hooks/pre-push` in the old clone and the new one (D6). Test: pushes to a local bare test remote are refused for an old-history branch, a replayed commit carrying a replaced string, and a commit adding `docs/reference/x.md`, and allowed for this branch.
-- [ ] 6.3 Delete the old repo; read back that `gh repo view` fails.
-- [ ] 6.4 Create the new private repo with Actions off; read back.
+- [ ] 6.3 Freshness gate (old `main` still `35709af`, newest PR 38, run count as backed up), then delete the old repo with a temporary `delete_repo` scope, removed afterwards; read back that `gh repo view` fails.
+- [ ] 6.4 Create the new empty private repo and turn Actions off with `gh api -X PUT …/actions/permissions -F enabled=false`; read back `enabled: false`.
 - [ ] 6.5 The owner sets both secrets; read back their names with `gh secret list`.
 - [ ] 6.6 Push `main` and the 14 tags; read back `git ls-remote`.
 - [ ] 6.7 Push this branch and open its pull request; read back.
