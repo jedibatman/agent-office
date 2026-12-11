@@ -130,8 +130,9 @@ const RESTART_FLUSH: Duration = Duration::from_millis(300);
 ///    of open runs left behind and closing those runs (6a), then clearing
 ///    `installing` and recording how the last update swap ended, then the
 ///    lease sweeper and the hourly prune, then the reopen runner, the
-///    notifier, the update start-up checks, the update checker and the
-///    automatic installs, then serve.
+///    notifier, the update start-up checks (with the after-install notice),
+///    the update checker (with its notices) and the automatic installs,
+///    then serve.
 ///
 /// On SIGTERM, SIGINT or an update restart it SIGTERMs every running run's
 /// process group, SIGKILLs any still alive after the runner's grace, and
@@ -198,7 +199,7 @@ async fn serve(
         Arc::clone(&host),
     )
     .await?;
-    let _restarted = crate::update::start::before_serving(&store, home).await?;
+    let restarted = crate::update::start::before_serving(&store, home).await?;
     spawn_timer(store.clone(), config.sweep, "lease_sweep", |s| {
         let expired = s.expire_leases(now_ms())?;
         if expired > 0 {
@@ -227,8 +228,15 @@ async fn serve(
         answers.and(browser).and(runs)
     });
     let runner = runner::spawn(store.clone(), bus.clone(), runner_config, host);
-    notify::spawn_notifier(store.clone(), bus.clone(), notify::notifier_from_env(home));
-    let updates = crate::update::start::after_notifier(store.clone(), home, runner.clone());
+    let notifier = notify::notifier_from_env(home);
+    notify::spawn_notifier(store.clone(), bus.clone(), Arc::clone(&notifier));
+    let updates = crate::update::start::after_notifier(
+        store.clone(),
+        home,
+        runner.clone(),
+        notifier,
+        restarted,
+    );
     let restart = updates.restart().clone();
 
     let auth = Arc::new(auth::Auth {

@@ -1493,7 +1493,7 @@ pub(crate) mod tests {
 
     /// How a test release differs from a good one.
     #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Twist {
+    pub(crate) enum Twist {
         None,
         Symlink,
         DotDot,
@@ -1622,7 +1622,13 @@ pub(crate) mod tests {
     }
 
     impl Home {
-        fn archive(&self, version: &str, reports: &str, check_exit: i32, twist: Twist) -> Vec<u8> {
+        pub(crate) fn archive(
+            &self,
+            version: &str,
+            reports: &str,
+            check_exit: i32,
+            twist: Twist,
+        ) -> Vec<u8> {
             archive(&self.log, version, reports, check_exit, twist)
         }
 

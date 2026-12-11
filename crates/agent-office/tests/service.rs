@@ -2602,3 +2602,64 @@ fn start_leaves_integration_alone_outside_home_bin() {
     assert!(fake_host_calls(&fake_dir).is_empty());
     assert_eq!(fs::read_dir(&fake_dir).unwrap().count(), 0, "the fake ran");
 }
+
+#[test]
+fn auto_install_skips_dev_build() {
+    // Every test service is a dev build.
+    assert!(agent_office::update::dev_build());
+    let (_feed, server, release) = feed_with_release();
+    let notices = short_tmp();
+    let record = notices.path().join("posts");
+    let fake_notifier = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/fake-notifier.sh"
+    );
+    let envs = update_envs(
+        &server,
+        &[
+            ("AGENT_OFFICE_UPDATE_FIRST_CHECK_MS", "100"),
+            ("AGENT_OFFICE_UPDATE_RELOOK_MS", "100"),
+            ("AGENT_OFFICE_NOTIFIER", fake_notifier),
+            ("AO_NOTIFY_LOG", record.to_str().unwrap()),
+        ],
+    );
+    let mut svc = Service::new(&env_refs(&envs));
+    fs::create_dir_all(&svc.home).unwrap();
+    db(&svc.home)
+        .execute("UPDATE update_setting SET mode = 'auto' WHERE id = 1", [])
+        .unwrap();
+    svc.launch();
+
+    let posts = || -> Vec<Value> {
+        fs::read_to_string(&record)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    };
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while posts().is_empty() {
+        assert!(Instant::now() < deadline, "no notice\n{}", svc.log());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Many re-looks later, nothing was downloaded or installed.
+    std::thread::sleep(Duration::from_millis(1000));
+    let asset = release.archive.file_name().unwrap().to_str().unwrap();
+    let requests = server.requests();
+    assert!(
+        requests.iter().any(|p| p == "/update-feed/prerelease.json"),
+        "{requests:?}"
+    );
+    assert!(!requests.iter().any(|p| p.ends_with(asset)), "{requests:?}");
+    assert_eq!(
+        posts(),
+        [json!([
+            "post-update",
+            "Update available",
+            format!("Agent Office {NEW} is out. Run agent-office update to install it.")
+        ])]
+    );
+    assert_eq!(last_install(&svc.home), None);
+    assert_eq!(update_setting(&svc.home).0, "auto");
+    assert_eq!(svc.get("/ping").status, 200);
+}

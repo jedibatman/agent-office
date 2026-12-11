@@ -116,15 +116,15 @@ Review tier: T3 (the owner's gate in front of automatic installs; changes the sh
 
 Review tier: T1.
 
-- [ ] 8.1 Write the failing tests:
+- [x] 8.1 Write the failing tests:
   - `crates/agent-office/tests/notify.rs`, with the recording fake helper, the feed server and the test key: `update_notification_once_per_version`, `update_notification_passed_as_arguments` (the body is "Agent Office 0.1.1-pre.2 is out. Run agent-office update to install it."), `auto_install_notifies_after_restart` (the home is seeded with `update-state.json` naming the running version with `auto: true`).
   - `crates/agent-office/src/update/notice.rs`, with a fake `Notifier`: `failed_preflight_notifies_in_auto_mode` (in-process, since a test service is a dev build and never installs on its own).
   - `crates/agent-office/tests/service.rs`: `auto_install_skips_dev_build` (mode `auto` set in the database before start, short first check and re-look: the feed server's log shows no archive request, and the fake helper got one `post-update`).
   - `crates/agent-office/tests/notifier_bundle.rs`: `notifier_handles_post_update_verb` (`macos/notifier/main.swift` accepts `post-update <title> <body>` and gives that notification no `page` entry, so its click opens nothing).
 
   Run `cargo test` and expect FAIL
-- [ ] 8.2 Implement D8: the `post-update` verb in `macos/notifier/main.swift` (usage line and header comment too; no `page` entry, so the existing click handler opens nothing for it); `Notifier::post_update` with `AppNotifier` and `NoNotifier` in `service/notify.rs`; `update/notice.rs`; the header comment of `tests/fixtures/fake-notifier.sh` naming both verbs. Build the helper with `macos/notifier/build.sh` as `docs/development.md` describes. Verify `cargo test` passes
-- [ ] 8.3 Commit "Notify about updates"
+- [x] 8.2 Implement D8: the `post-update` verb in `macos/notifier/main.swift` (usage line and header comment too; no `page` entry, so the existing click handler opens nothing for it); `Notifier::post_update` with `AppNotifier` and `NoNotifier` in `service/notify.rs`; `update/notice.rs`; the header comment of `tests/fixtures/fake-notifier.sh` naming both verbs. Build the helper with `macos/notifier/build.sh` as `docs/development.md` describes. Verify `cargo test` passes
+- [x] 8.3 Commit "Notify about updates"
 
 ## 9. Release Feed
 

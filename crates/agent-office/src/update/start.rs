@@ -3,9 +3,11 @@
 //! Before anything is served, [`before_serving`] clears `installing`,
 //! records how the last swap ended from `<home>/update-state.json` and
 //! deletes that file, and prunes `<home>/updates/`. After the notifier has
-//! started, [`after_notifier`] compares the plist (D7), brings the
-//! installed integration to this version in the background when this is
-//! the installed binary, and starts the checker and the automatic loop.
+//! started, [`after_notifier`] posts "Agent Office updated" when an
+//! automatic install made this start (D8), compares the plist (D7), brings
+//! the installed integration to this version in the background when this
+//! is the installed binary, and starts the checker (with its notices) and
+//! the automatic loop.
 
 use std::fs;
 use std::io;
@@ -21,9 +23,11 @@ use super::auto;
 use super::check;
 use super::error::outcome;
 use super::install::{Installer, ProgramCodesign, Restart, RunHold, installed_binary};
+use super::notice::{self, Noticed};
 use crate::host;
 use crate::launchd::{self, Targets};
 use crate::paths;
+use crate::service::notify::Notifier;
 use crate::service::runner::RunnerHandle;
 use crate::service::store_thread::{StoreHandle, now_ms};
 use crate::version::VERSION;
@@ -160,17 +164,30 @@ fn plist_outdated() -> bool {
     launchd::plist_outdated(on_disk.as_deref(), &targets.home, &targets.logs, &path)
 }
 
-/// After the notifier: builds the service's [`Updates`], compares the plist
-/// and checks the integration (both only when this is the installed
-/// binary; the integration in the background), then starts the checker's
-/// timer and the automatic loop.
-pub fn after_notifier(store: StoreHandle, home: &Path, runner: RunnerHandle) -> Arc<Updates> {
+/// After the notifier: builds the service's [`Updates`] posting through
+/// `notifier`, posts "Agent Office updated" in the background when
+/// `restarted` (what [`before_serving`] answered) came from an automatic
+/// install, compares the plist and checks the integration (both only when
+/// this is the installed binary; the integration in the background), then
+/// starts the checker's timer, which posts "Update available" when due,
+/// and the automatic loop.
+pub fn after_notifier(
+    store: StoreHandle,
+    home: &Path,
+    runner: RunnerHandle,
+    notifier: Arc<dyn Notifier>,
+    restarted: Option<StateFile>,
+) -> Arc<Updates> {
     let checker = check::build_checker(store);
     let config = checker.config().clone();
     let codesign = ProgramCodesign::for_config(&config);
     let installer = Installer::new(Arc::clone(&checker), codesign, home.to_owned(), true)
         .with_runs(Arc::new(runner) as Arc<dyn RunHold>);
-    let updates = Arc::new(Updates::new(Arc::new(installer), Restart::default()));
+    let dev_build = installer.dev_build();
+    let updates = Arc::new(
+        Updates::new(Arc::new(installer), Restart::default()).with_notifier(Arc::clone(&notifier)),
+    );
+    notice::after_restart(&notifier, restarted);
     if running_installed(home) {
         if plist_outdated() {
             tracing::warn!("the LaunchAgent plist is out of date; run service install");
@@ -179,7 +196,7 @@ pub fn after_notifier(store: StoreHandle, home: &Path, runner: RunnerHandle) -> 
         refresh_integration(home);
     }
     tokio::spawn(check::run_timer(
-        Arc::clone(&checker),
+        Arc::new(Noticed::new(checker, notifier, dev_build)),
         config.first_check,
         config.check_every,
     ));

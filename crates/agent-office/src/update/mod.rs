@@ -8,8 +8,9 @@
 //! it found in the store. [`install`] verifies a release and checks it
 //! against a copy of the database before anything is replaced, stopping
 //! with an [`error::UpdateError`], then swaps it in at a quiet moment
-//! ([`auto`]) and has the service restart. [`start`] is what every start
-//! does about updates. [`config`] holds the timings and the test hooks.
+//! ([`auto`]) and has the service restart. [`notice`] decides which update
+//! notifications to post. [`start`] is what every start does about
+//! updates. [`config`] holds the timings and the test hooks.
 //! [`Updates`] is the service's handle on all of it.
 
 pub mod auto;
@@ -19,6 +20,7 @@ pub mod error;
 pub mod http;
 pub mod install;
 pub mod manifest;
+pub mod notice;
 pub mod start;
 
 use std::sync::Arc;
@@ -28,8 +30,10 @@ use ao_core::updates::{Installing, LastError, LastInstall, UpdateChannel, Update
 use serde::Serialize;
 
 use self::auto::{AutoInstall, Quiet};
+use self::error::UpdateError;
 use self::http::{Http, ReqwestHttp};
 use self::install::{Caller, Codesign, Installer, ProgramCodesign, Request, Restart, Ticket};
+use crate::service::notify::{NoNotifier, Notifier};
 use crate::service::store_thread::now_ms;
 use crate::version::VERSION;
 
@@ -106,10 +110,11 @@ pub struct UpdatesView {
 }
 
 /// The service's handle on updates: the installer, the restart it asks
-/// for, and whether the plist is out of date.
+/// for, what posts its notices, and whether the plist is out of date.
 pub struct Updates<H: Http = ReqwestHttp, C: Codesign = ProgramCodesign> {
     installer: Arc<Installer<H, C>>,
     restart: Restart,
+    notifier: Arc<dyn Notifier>,
     /// Set at start when the plist differs from what install would write;
     /// only a reinstall clears it.
     plist_outdated: AtomicBool,
@@ -120,8 +125,19 @@ impl<H: Http, C: Codesign> Updates<H, C> {
         Self {
             installer,
             restart,
+            notifier: Arc::new(NoNotifier::default()),
             plist_outdated: AtomicBool::new(false),
         }
+    }
+
+    /// Posts its notices through `notifier` (none are posted without one).
+    pub fn with_notifier(mut self, notifier: Arc<dyn Notifier>) -> Self {
+        self.notifier = notifier;
+        self
+    }
+
+    pub fn notifier(&self) -> &Arc<dyn Notifier> {
+        &self.notifier
     }
 
     pub fn installer(&self) -> &Arc<Installer<H, C>> {
@@ -224,14 +240,26 @@ impl<H: Http, C: Codesign> AutoInstall for Updates<H, C> {
         })
     }
 
+    /// Runs an automatic install; when it fails its preflight, posts
+    /// "Update held back".
     async fn install(&self) {
-        let ticket = self.install(Request {
+        let Ticket { started, done, .. } = self.install(Request {
             to: None,
             caller: Caller::Auto,
         });
-        match ticket.done.await {
+        // Closed without a version when the install stopped early; either
+        // way it is settled before `done`.
+        let version = started.await.ok();
+        match done.await {
             Ok(Ok(to)) => tracing::info!(to = %to, "automatic install swapped in"),
-            Ok(Err(e)) => tracing::info!(code = e.code(), "automatic install stopped"),
+            Ok(Err(e)) => {
+                tracing::info!(code = e.code(), "automatic install stopped");
+                if matches!(e, UpdateError::PreflightFailed)
+                    && let Some(version) = version
+                {
+                    notice::held_back(&self.notifier, &version).await;
+                }
+            }
             Err(_) => tracing::warn!("automatic install task ended without an answer"),
         }
     }

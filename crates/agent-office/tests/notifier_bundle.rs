@@ -1,4 +1,5 @@
-//! The notifier helper bundle: its app icon and its version stamp.
+//! The notifier helper bundle: its verbs, its app icon and its version
+//! stamp.
 
 use std::path::PathBuf;
 
@@ -6,6 +7,40 @@ fn notifier_file(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .join("../../macos/notifier")
         .join(name)
+}
+
+/// The update verb, `post-update <title> <body>`, posts with no `page`
+/// entry, so the click handler, which opens only a notification's page,
+/// opens nothing for it.
+#[test]
+fn notifier_handles_post_update_verb() {
+    let source = std::fs::read_to_string(notifier_file("main.swift"))
+        .unwrap_or_else(|e| panic!("can't read main.swift: {e}"));
+    assert!(
+        source.contains("agent-office-notifier post-update <title> <body>"),
+        "the usage names the update verb"
+    );
+    assert!(
+        source.contains(r#"args.first == "post-update""#),
+        "the update verb is handled"
+    );
+    let post_update = source
+        .split_once("func postUpdate(")
+        .map(|(_, rest)| rest)
+        .expect("main.swift has postUpdate");
+    let post_update = post_update
+        .split_once("\n    func ")
+        .map_or(post_update, |(body, _)| body);
+    assert!(
+        post_update.contains("content.title = title") && post_update.contains("content.body"),
+        "it posts the given title and body"
+    );
+    assert!(
+        !post_update.contains("userInfo"),
+        "an update notice carries no page"
+    );
+    // The click opens only a page named in the notification.
+    assert!(source.contains(r#"userInfo["page"] as? String"#));
 }
 
 /// The notifier's app id. It moved from `local.agent-office.notifier` on
