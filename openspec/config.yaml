@@ -3,8 +3,8 @@ schema: spec-driven
 # Constraints an agent cannot infer from the code. Keep this short.
 context: |
   Clean room: follow AGENTS.md. Never open, search or quote the source, binary or repository of It (itcan.do).
-  Sources: docs/architecture/ (concepts.md, then bindings/, then the as-built pages), openspec/specs/ (requirements in force) and the
-  plain-language references in docs/reference/. Data shapes start from the owner's it-pages skill examples.
+  Sources: docs/architecture/ (concepts.md, then bindings/, then the as-built pages) and openspec/specs/ (requirements in force).
+  Data shapes start from the owner's it-pages skill examples.
   Service and CLI: Rust. Browser UI: TypeScript. Claude Code integration: a plugin (hooks plus a skill).
   macOS only. Personal use on one Mac; not a multi-user or networked product.
   No absolute local paths in commits, docs or code comments. Commits and tags are never signed.

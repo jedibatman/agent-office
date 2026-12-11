@@ -8,7 +8,7 @@ Status: see the [roadmap](docs/roadmap.md).
 
 ## Install From a Release
 
-Download a release with `gh`, check it, unpack it and run its `agent-office service install`; register the Claude Code plugin once; then run `agent-office open` to pair your browser. The steps are in [operations.md](docs/operations.md#install-from-a-release).
+Download a release from the [releases page](https://github.com/jedibatman/agent-office/releases) (no login needed), check it, unpack it and run its `agent-office service install`; register the Claude Code plugin once; then run `agent-office open` to pair your browser. The steps are in [operations.md](docs/operations.md#install-from-a-release).
 
 ## Docs
 
@@ -21,6 +21,10 @@ Download a release with `gh`, check it, unpack it and run its `agent-office serv
 | [Roadmap](docs/roadmap.md) | Status of every change, and where it is heading |
 | [Decisions](docs/decisions/) | Recorded decisions and an index of each change's numbered decisions |
 | [Specs](openspec/specs/) | Requirements in force, by capability |
-| [References](docs/reference/) | Plain-language notes on how It, the tool Agent Office replaces, behaves |
 | [DESIGN.md](DESIGN.md) | The visual design system |
 | [AGENTS.md](AGENTS.md) | Rules for agents working in this repo, and the full docs map |
+| [SECURITY.md](SECURITY.md) | Reporting a security problem privately |
+
+## Licence
+
+MIT; see [LICENSE](LICENSE). The release binary also carries third-party code, listed with its licences in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

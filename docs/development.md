@@ -60,7 +60,8 @@ The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doe
 | `pnpm --dir web test` | The UI's unit tests (Vitest), including the `DESIGN.md` and `theme.css` match |
 | `pnpm --dir web e2e` | The browser tests (Playwright, Chromium). Build the UI and `cargo build` first: each test starts its own service from `target/debug/agent-office`, or the binary in `AO_BIN`. |
 | `pnpm --dir web design:lint` | `DESIGN.md` against its format |
-| `sh scripts/release/test.sh` | The release scripts and the workflow's path filter, with a fake `gh` and `git` |
+| `sh scripts/release/test.sh` | The release scripts (including `notices.sh`) and the workflow's path filter, with a fake `gh`, `git`, `cargo` and `pnpm` |
+| `sh scripts/release/notices.sh --check` | `THIRD-PARTY-NOTICES.md` matches the dependencies; after a dependency change, run it without `--check` and commit the file |
 | `sh scripts/docs/test.sh` | The docs link checker's own tests |
 | `sh scripts/docs/check-links.sh` | Every relative link in the living docs resolves; prints each broken one |
 
@@ -72,6 +73,6 @@ The release workflow doesn't run these tests before it publishes, so run them be
 
 - **Plans.** Each piece of work is an OpenSpec change in `openspec/changes/`: a proposal, a design, spec deltas and a task list. Keep its tasks ticked as work lands, and archive it on its branch before it merges. Specs that are in force live in [`openspec/specs/`](../openspec/specs/).
 - **Roadmap.** [`docs/roadmap.md`](roadmap.md) maps milestones to changes and is the one place status lives.
-- **Agent instructions.** [`AGENTS.md`](../AGENTS.md) at the repo root holds the rules agents follow here (`CLAUDE.md` only imports it), with a map of where each doc lives and the rules for keeping docs current, including the clean-room rule: It (itcan.do) is learned only from the plain-language references in [`docs/reference/`](reference/), never from its code.
+- **Agent instructions.** [`AGENTS.md`](../AGENTS.md) at the repo root holds the rules agents follow here (`CLAUDE.md` only imports it), with a map of where each doc lives and the rules for keeping docs current, including the clean-room rule: never open It's (itcan.do) code.
 - **Languages.** Service and CLI in Rust, browser UI in TypeScript, Claude Code integration as a plugin (hooks plus a skill).
 - **Commits.** No absolute paths from your own machine (your home folder and below) in commits, docs or code comments; use repo-relative paths. Commits and tags are never signed.

@@ -1,16 +1,18 @@
 # Agent Office Operations
 
-Install from a GitHub release with `gh`, run the release's `agent-office service install`, and register the Claude Code plugin once from `<home>/claude-plugin`; every later `service install` keeps it current. To upgrade, back up the database, then run the new release's `service install`; there is no downgrade, so fix forward. Files live in the home (`~/Library/Application Support/agent-office`) and the log in `~/Library/Logs/agent-office/service.log`. Troubleshooting and releasing are at the end.
+Install from a GitHub release (no login needed), run the release's `agent-office service install`, and register the Claude Code plugin once from `<home>/claude-plugin`; every later `service install` keeps it current. To upgrade, back up the database, then run the new release's `service install`; there is no downgrade, so fix forward. Files live in the home (`~/Library/Application Support/agent-office`) and the log in `~/Library/Logs/agent-office/service.log`. Troubleshooting and releasing are at the end.
 
 ## Install From a Release
 
 `<home>` below is the service's folder: `$AGENT_OFFICE_HOME` when you set it (an absolute path), else `~/Library/Application Support/agent-office`.
 
-The repo is private, so downloads go through your `gh` login. Find a version with `gh release list --repo jedibatman/agent-office`. The commands below use `0.1.0-pre.3` as the example version: put the version you downloaded in the file names, and use a fresh folder for each download.
+Releases are public. Find a version on the [releases page](https://github.com/jedibatman/agent-office/releases). The commands below use `0.1.0-pre.3` as the example version: put the version you picked in the URLs and file names, and use a fresh folder for each download.
 
 ```bash
-gh release download v0.1.0-pre.3 --repo jedibatman/agent-office --pattern 'agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz*' --dir <folder>
+cd <folder> && curl -fLO https://github.com/jedibatman/agent-office/releases/download/v0.1.0-pre.3/agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz && curl -fLO https://github.com/jedibatman/agent-office/releases/download/v0.1.0-pre.3/agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz.sha256
 ```
+
+With `gh` installed, `gh release download v0.1.0-pre.3 --repo jedibatman/agent-office --dir <folder>` does the same.
 
 ```bash
 cd <folder> && shasum -a 256 -c agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz.sha256 && tar -xzf agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz
@@ -209,4 +211,6 @@ git tag v0.1.0 origin/main
 git push origin v0.1.0
 ```
 
-Each release holds `agent-office-<version>-aarch64-apple-darwin.tar.gz` and its `.sha256`. The tarball holds the binary (with the web UI and the plugin inside) and the notifier app, both signed with the project's certificate in [`macos/signing/`](../macos/signing/).
+Each release holds `agent-office-<version>-aarch64-apple-darwin.tar.gz` and its `.sha256`. The tarball holds the binary (with the web UI and the plugin inside) and the notifier app, both signed with the project's certificate in [`macos/signing/`](../macos/signing/), plus [`LICENSE`](../LICENSE) and [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).
+
+**Third-party notices.** The workflow refuses to publish when `THIRD-PARTY-NOTICES.md` is out of date. After any change to `Cargo.lock` or `web/pnpm-lock.yaml` (a Dependabot update included), run `sh scripts/release/notices.sh` and commit the result before merging; `sh scripts/release/notices.sh --check` says whether it is current.

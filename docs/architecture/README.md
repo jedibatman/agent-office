@@ -62,7 +62,7 @@ flowchart LR
 
 ### Why It Exists
 
-Agent Office is a small, local replacement for It, a tool the owner used for the same job. It's behaviour is described, in plain words and without its code, in [`docs/reference/`](../reference/). Four things drove the switch:
+Agent Office is a small, local replacement for It, a tool the owner used for the same job. Four things drove the switch:
 
 - **The licence.** It's licence terms don't fit the owner's long-term use, and most of the owner's pages are work pages.
 - **The name.** "It" is hard to say, search for and talk about.
@@ -239,7 +239,6 @@ Things in the code that look like accidents rather than choices. Each is a candi
 - **The schema version is a count.** `SCHEMA_VERSION` is the number of migrations, kept in `PRAGMA user_version` ([db.rs](../../crates/ao-core/src/db.rs)). Consequence: two branches that each add a migration claim the same number, and a database migrated by one looks up to date to the other; the planned `add-self-update` change first wanted number 6, which block pages took ([storage.md](storage.md)).
 - **No tests run before a release is published.** The release workflow builds, signs, smoke-tests (version, signatures, `service check`) and publishes, but runs neither `cargo test` nor the web tests, and it is the repo's only workflow ([release.yml](../../.github/workflows/release.yml)). Consequence: a merge to `main` that breaks a test still ships a prerelease.
 - **`sessions` and `deleted_pages` are never pruned.** The hourly prune covers answers, browser sessions, pairing codes and runs only; a `deleted_pages` row goes only when its id is published again ([service/mod.rs](../../crates/agent-office/src/service/mod.rs), [pages.rs](../../crates/ao-core/src/pages.rs)). Consequence: both tables grow for as long as the database lives.
-- **Third-party notices are incomplete.** [THIRD-PARTY-NOTICES.md](../../web/THIRD-PARTY-NOTICES.md) names only Lucide, though the web bundle also ships Vue, vue-router, DOMPurify, marked and ulid ([package.json](../../web/package.json)). Consequence: the licences of most bundled code aren't reproduced.
 - **Threads grow without bound on pages that are never deleted.** Thread entries and replies are never pruned, only deleted with their page (`prune` in [answers.rs](../../crates/ao-core/src/answers.rs)). Consequence: the Work Status board, which is never deleted, keeps every thread forever, and its page read grows with them, at an assumed 11 MB a year ([storage.md](storage.md#retention)). The owner accepted this on 12/10/2026; folding old threads would be a later change. A looping agent isn't limited either: nothing caps its replies, and the only recovery is deleting the page.
 - **Code comments cite "design Dn" without naming the change.** For example [answers.rs](../../crates/ao-core/src/answers.rs), [sessions.rs](../../crates/ao-core/src/sessions.rs), [runner.rs](../../crates/agent-office/src/service/runner.rs), [sanitize.ts](../../web/src/report/sanitize.ts) and files in [web/src/blocks/](../../web/src/blocks/) and [web/src/list/](../../web/src/list/). Consequence: a reader can't tell which archived change's design a comment means.
 
