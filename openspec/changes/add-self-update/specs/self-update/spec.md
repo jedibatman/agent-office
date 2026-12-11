@@ -111,15 +111,15 @@ Before the swap, the installer SHALL write a copy of the live database to `<home
 - **THEN** only the newest three backups remain
 
 ### Requirement: Install Progress Is Stored
-An install in the service SHALL record `installing` (`{to, started_ms}`) when it takes the update lock, and SHALL clear it on every path that doesn't restart; every start SHALL clear it before anything reads the update state. Clearing `installing` and recording `last_install` SHALL be one write, sending one `UpdateChanged` after it commits. Every install past the lock SHALL record its outcome. A caller that gives up or is dropped SHALL NOT leave `installing` or the run hold set.
+An install in the service SHALL record `installing` when it takes the update lock, and SHALL clear it on every path that doesn't restart; every start SHALL clear it before anything reads the update state. Clearing `installing` and recording `last_install` SHALL be one write, sending one `UpdateChanged` after it commits. Every install past the lock SHALL record its outcome, except an automatic install stopped at the step 5 gate. Dropping its caller SHALL NOT stop an install.
 
 #### Scenario: Failure clears it (`install_failure_clears_installing`)
 - **WHEN** an install stops with `signature_mismatch`
 - **THEN** `installing` is null, `last_install` records `signature_mismatch`, and two `UpdateChanged` events were sent, one per committed change
 
-#### Scenario: Cancelled caller (`install_cancelled_clears_hold_and_installing`)
-- **WHEN** the caller of an install is dropped after the gate, and in a second run the install task is aborted during download
-- **THEN** each time the hold and `installing` end up cleared and the update lock is free
+#### Scenario: Cancelled caller or task (`install_cancelled_clears_hold_and_installing`)
+- **WHEN** the caller of an install is dropped after the gate, and in a second run the install task itself is aborted during download
+- **THEN** the first install runs on to its own outcome as if the caller were still there, and after the abort the hold and `installing` are cleared, `last_install` records `cancelled`, and the update lock is free
 
 #### Scenario: Cleared at start (`installing_cleared_at_start`)
 - **WHEN** the service starts with `installing` left set in the database
