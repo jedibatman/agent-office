@@ -1,8 +1,9 @@
 #!/bin/sh
 # Tests for the release scripts (guard.sh, publish.sh, prune.sh, notices.sh)
-# and for the workflow's `paths` filter, notices check and packing. A fake `gh`, `git`, `cargo` and
-# `pnpm` on PATH record their arguments (one `gh|arg|arg` line per call) and
-# serve fixtures; no network, no real repository. Run from anywhere: `sh scripts/release/test.sh`.
+# and for the workflow's `paths` filter, notices check and packing. A fake
+# `gh`, `git`, `cargo` and `pnpm` on PATH record their arguments (one
+# `gh|arg|arg` line per call) and serve fixtures; no network, no real
+# repository. Run from anywhere: `sh scripts/release/test.sh`.
 # Prints PASS or FAIL for each test and exits 1 when any failed.
 set -u
 
@@ -45,6 +46,7 @@ printf '$tool' >> "\$FAKE_LOG"
 for a in "\$@"; do printf '|%s' "\$a" >> "\$FAKE_LOG"; done
 printf '\n' >> "\$FAKE_LOG"
 cat "\$FAKE_$(echo "$tool" | tr a-z A-Z)_OUT"
+exit "\${FAKE_$(echo "$tool" | tr a-z A-Z)_STATUS:-0}"
 FAKE
 done
 chmod +x "$work/bin/gh" "$work/bin/git" "$work/bin/cargo" "$work/bin/pnpm"
@@ -256,7 +258,8 @@ workflow_tag_publishes_stable() {
 # member ws depends on alpha (normal, and dev too) and plain (normal), on
 # devdep (dev) and builddep (build); alpha depends on the proc-macro beta;
 # devdep depends on devchild. beta and the web package wtwo ship the same
-# text; plain ships none. ALPHA_VERSION and PLAIN_LICENCE vary the graph.
+# text; plain ships none. ALPHA_VERSION, PLAIN_LICENCE and PLAIN_AUTHORS (a
+# JSON list's insides) vary the graph.
 notices_fixtures() {
     nf=$work/nf
     rm -rf "$nf"
@@ -274,13 +277,14 @@ notices_fixtures() {
     echo 'wone first licence text' > "$nf/pkg/wone1/license.md"
     echo 'wone second licence text' > "$nf/pkg/wone2/Licence"
     mkdir "$nf/pkg/wone2/LICENSES"
+    plain_authors=${PLAIN_AUTHORS-'"Jane Doe <jane@example.com>", "Joe Bloggs"'}
     cat > "$nf/cargo.json" <<JSON
 {
   "packages": [
     {"id": "ws#0.1.0", "name": "ws", "version": "0.1.0", "license": "MIT", "authors": [], "manifest_path": "$nf/pkg/ws/Cargo.toml"},
     {"id": "alpha#${ALPHA_VERSION:-1.0.0}", "name": "alpha", "version": "${ALPHA_VERSION:-1.0.0}", "license": "MIT", "authors": ["A <a@example.com>"], "manifest_path": "$nf/pkg/alpha/Cargo.toml"},
     {"id": "beta#2.0.0", "name": "beta", "version": "2.0.0", "license": "Apache-2.0", "authors": [], "manifest_path": "$nf/pkg/beta/Cargo.toml"},
-    {"id": "plain#0.3.0", "name": "plain", "version": "0.3.0", "license": "${PLAIN_LICENCE:-MIT}", "authors": ["Jane Doe <jane@example.com>", "Joe Bloggs"], "manifest_path": "$nf/pkg/plain/Cargo.toml"},
+    {"id": "plain#0.3.0", "name": "plain", "version": "0.3.0", "license": "${PLAIN_LICENCE:-MIT}", "authors": [$plain_authors], "manifest_path": "$nf/pkg/plain/Cargo.toml"},
     {"id": "devdep#1.0.0", "name": "devdep", "version": "1.0.0", "license": "MIT", "authors": [], "manifest_path": "$nf/pkg/devdep/Cargo.toml"},
     {"id": "builddep#1.0.0", "name": "builddep", "version": "1.0.0", "license": "MIT", "authors": [], "manifest_path": "$nf/pkg/builddep/Cargo.toml"},
     {"id": "devchild#1.0.0", "name": "devchild", "version": "1.0.0", "license": "MIT", "authors": [], "manifest_path": "$nf/pkg/devchild/Cargo.toml"}
@@ -313,12 +317,14 @@ JSON
 
 # notices [--check]: runs notices.sh like `run` does, on the fixtures, with
 # $work/nf/root as the repo root. The file it writes is $notices_file.
+# CARGO_STATUS and PNPM_STATUS set the fakes' exit statuses.
 notices() {
     n=$((n + 1))
     : > "$work/log"
     env -i PATH="$work/bin:$jq_dir:/usr/bin:/bin" HOME="$work" \
         FAKE_LOG="$work/log" NOTICES_ROOT="$work/nf/root" \
         FAKE_CARGO_OUT="$work/nf/cargo.json" FAKE_PNPM_OUT="$work/nf/pnpm.json" \
+        FAKE_CARGO_STATUS="${CARGO_STATUS:-0}" FAKE_PNPM_STATUS="${PNPM_STATUS:-0}" \
         sh "$here/notices.sh" "$@" > "$work/run_out" 2>&1
     rc=$?
 }
@@ -371,6 +377,15 @@ notices_fill_missing_text_from_template() {
     [ "$users" = 'Used by `plain` 0.3.0.' ] || return 1
     ! mentions '<copyright holders>' || return 1
     ! mentions 'jane@example.com' || return 1
+}
+
+notices_name_authors_when_none_given() {
+    PLAIN_AUTHORS='' notices_fixtures
+    notices
+    [ "$rc" -eq 0 ] || return 1
+    has 'Copyright (c) the plain authors' || return 1
+    users=$(grep -B 5 -x 'Copyright (c) the plain authors' "$notices_file" | grep '^Used by')
+    [ "$users" = 'Used by `plain` 0.3.0.' ] || return 1
 }
 
 notices_fail_without_text() {
@@ -446,6 +461,33 @@ workflow_skips_docs_only_push() {
     done
 }
 
+# stopped <what>: notices.sh failed and left the committed file alone.
+stopped() {
+    [ "$rc" -ne 0 ] || { echo "$1: exited 0"; return 1; }
+    [ "$(cat "$notices_file")" = old ] || { echo "$1: file changed"; return 1; }
+}
+
+notices_stop_when_a_tool_fails() {
+    notices_fixtures
+    echo old > "$notices_file"
+    CARGO_STATUS=1 notices
+    stopped 'cargo exits 1' || return 1
+    PNPM_STATUS=1 notices
+    stopped 'pnpm exits 1' || return 1
+    for bad in 'not json' '{}'; do
+        notices_fixtures
+        echo old > "$notices_file"
+        echo "$bad" > "$work/nf/cargo.json"
+        notices
+        stopped "cargo prints $bad" || return 1
+        notices_fixtures
+        echo old > "$notices_file"
+        echo "$bad" > "$work/nf/pnpm.json"
+        notices
+        stopped "pnpm prints $bad" || return 1
+    done
+}
+
 # --- the workflow's notices check and packing ------------------------------
 
 # step_of <name>: prints the workflow step with that exact name, up to the
@@ -503,8 +545,10 @@ for t in \
     notices_list_every_shipped_package \
     notices_print_each_licence_text_once \
     notices_fill_missing_text_from_template \
+    notices_name_authors_when_none_given \
     notices_fail_without_text \
     notices_check_fails_when_stale \
+    notices_stop_when_a_tool_fails \
     workflow_packs_licence_and_notices; do
     ( "$t" > "$work/out" 2>&1 )
     status=$?
