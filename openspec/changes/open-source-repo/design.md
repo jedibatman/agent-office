@@ -1,0 +1,102 @@
+## Context
+
+`jedibatman/agent-office` was a private repo with 681 commits on `main`, 14 prerelease tags (`v0.1.0-pre.368` to `v0.1.0-pre.678`), 37 merged pull requests and 14 releases. The public-readiness scan of 12/11/2026 and an independent second scan found:
+
+- **Must go:** three files in `docs/reference/` that described It's internals in detail (first in the first commit), and the deleted design spec (`docs/specs/2026-12-03-agent-office-design.md`), which summarised them.
+- **Should go:** It's licence terms; It's internals stated in `docs/architecture/README.md` (the "weight" bullet) and `docs/architecture/runtime.md` (It's ports); the owner's work systems in test fixtures, browser tests and the switch-over plans; the owner's first name in one fixture.
+- **Clean:** no secrets (gitleaks over all commits, PR texts, release notes and workflow logs), every commit on the owner's noreply address, no real local paths, no large files.
+- **Missing:** a licence, complete third-party notices, and docs that work without a `gh` login.
+
+GitHub keeps every pull request's commits (`refs/pull/*`) after a force-push, so rewriting the repo in place would leave the removed files reachable. The clean history goes into a new repo.
+
+## Global Constraints
+
+- Release numbers come from GitVersion's commit count on `main` (`GitVersion.yml`: ContinuousDelivery, label `pre`), not from tags. Today's tip gives `0.1.0-pre.681` before and after the rewrite. The installed service is `0.1.0-pre.678`; every new release must sort above it.
+- The release workflow runs on pushes to `main` that change more than docs, and on `vX.Y.Z` tags; never on pull requests. Its secrets are `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD`.
+- `scripts/release/prune.sh` deletes the newest-20 overflow of prerelease releases with their tags, so no rule may protect `v*` tags from deletion. The 14 moved tags have no release, so pruning never removes them.
+- Clean room (AGENTS.md): never open It's code. Commits unsigned. No absolute local paths in the repo, commits or pages.
+- The replacement list names the very words being removed, so it never enters the new repo. It, the rewrite script and the scan script are kept with the backup on this Mac (the private folder), never in the repo, a commit or a page.
+
+## Decisions
+
+- **D1 (12/11/2026, owner): MIT.** One short file anyone understands; every bundled dependency allows it. The independent reviewer preferred MIT OR Apache-2.0 for the patent grant; the owner picked MIT. Copyright line: see Open Questions.
+- **D2 (12/11/2026, owner): delete the old repo and recreate it under the same name.** The owner picked this over renaming the old one to an archive. Deleting loses the 37 pull requests, issues and 14 releases on GitHub, so a full backup comes first (D9), and the delete gets its own confirm on the outward-steps page. GitHub's 90-day restore of a deleted repo can't put it back once a new repo holds the name, so the backup is the only record.
+- **D3 (12/11/2026, owner): tags only.** The 14 tags move to their rewritten commits; the old releases and tarballs don't. The first public release is this change's merge.
+- **D4 (12/11/2026, owner): `docs/reference/` and the design spec leave every commit.** That is all four reference files, `it-ux.md` included (the owner picked dropping it over rewording it), and `docs/specs/2026-12-03-agent-office-design.md`. Archived changes still name these files as plain text; `AGENTS.md` says they were withdrawn.
+- **D5 (12/11/2026, owner): replace in every file of every commit,** with `--replace-text`, so fixtures and the tests that read them change together:
+  - It's licence terms become "It's licence terms don't fit the owner's long-term use".
+  - The "weight" bullet becomes "It runs more machinery than the owner's narrow use needs, and on a loaded Mac it answered slowly."; It's port layout in `runtime.md` becomes "It uses ports in that range."
+  - Work names become CloudConsole, Secrets Library, Tracker Write, `hydrate.py`, `infra-deploy`, "the team's projects", `example.com` links, "Visitor sign-in", "Staging stays on the private network", `lab-05` and `work-dev-workflow`. "Lab-01" to "Lab-04" stay.
+  - The owner's first name in the checks fixture becomes "the owner".
+- **D6 (12/11/2026, owner): this Mac's `origin` keeps following the name, guarded.** All worktrees share one `origin`; once the new repo takes the name, a push of any branch made before the rewrite would upload the old history. A `pre-push` hook, installed in the old clone's shared `.git/hooks` and in the new clone, refuses a push when any commit it sends descends from the old first commit (`9f6d545`), adds a path under `docs/reference/` or `docs/specs/`, or matches the private replacement list (case-insensitive) in its message or diff. The content checks catch a replayed branch (rebase, cherry-pick, squash) that carries old text; the trial branch's own commits do. Branches move by replaying their own commits (`git rebase --onto origin/main 35709af <branch>`), then the scan runs on them. Limits: `--no-verify` skips the hook, and a clone elsewhere has none. The backup mirror's remote is removed, so it can neither push nor be overwritten by a fetch, and the scratch rewrites are deleted once the push is done.
+- **D7 (12/11/2026, owner): settings.** Issues on; Projects, Wiki and Discussions off; secret scanning, push protection, Dependabot alerts and security updates, and private vulnerability reporting on, with `SECURITY.md`; fork pull request workflows need approval for all outside contributors; the workflow token is read-only by default and Actions can't create or approve pull requests; only GitHub's actions and the three in use (GitTools, Swatinem, pnpm), pinned by full SHA; a rule on `main` against force-push and deletion; merge commits only; branches deleted on merge.
+- **D8: keep every commit.** `--prune-empty never --prune-degenerate never`, so `main` keeps all 681 commits and GitVersion's numbering carries on. Verified: the rewritten tip gives `0.1.0-pre.681`, as today.
+- **D9: back up before anything outward.** Into a folder outside the repo (see Open Questions): a `git clone --mirror` of the old repo (with `refs/pull/*`) with its remote removed, and a `git bundle create --all` of it; every release's assets and notes; the pull requests and issues with their comments and reviews as JSON (`gh`); the Actions run logs; the labels; the repo, Actions-permission and security settings as JSON; the private folder (replacement list, rewrite and scan scripts, `commit-map`). `git bundle verify` and counts (37 PRs, 14 releases and their assets, 10 labels, the run logs) close it.
+- **D10: notices are generated and checked.** `scripts/release/notices.sh` writes `THIRD-PARTY-NOTICES.md` from `cargo metadata` (packages reachable through normal dependencies from the workspace members, for `aarch64-apple-darwin`; proc-macros reached that way are listed, build and dev dependencies are not) and `pnpm licenses list --prod` (all production packages, a superset of what the bundle holds): one entry per package with its version and licence expression, then each distinct licence text once with the packages that use it. A package that ships no licence file gets the standard text for its licence from `scripts/release/licence-texts/<SPDX id>` with its authors as the copyright line (today `include_dir` and `include_dir_macros`, MIT); with no template the script fails. The file holds no paths, so it is the same on every machine. `notices.sh --check` fails when the committed file differs; the release workflow runs it before building (when it will publish), and since there is no pull request CI, it is in the local checks run before every merge. It folds in `web/THIRD-PARTY-NOTICES.md` (Lucide).
+- **D11: the order of outward steps.** Each needs the owner's yes on one page, with a read-back after each:
+  1. Back up the old repo (D9).
+  2. Install the pre-push hook (D6).
+  3. Delete the old repo (needs the `delete_repo` scope; the owner grants it or deletes by hand).
+  4. Create a new private `jedibatman/agent-office` with Actions off.
+  5. The owner sets the two signing secrets (an agent can't enter them).
+  6. Push the rewritten `main` and the 14 tags.
+  7. Push this change's branch and open its pull request.
+  8. Turn Actions on with D7's limits, then merge, which publishes the first prerelease; check it.
+  9. Apply the rest of D7, make the repo public, turn on secret scanning and push protection.
+  10. Read back everything; gitleaks over the public refs.
+  The repo stays private until step 9, so nothing half-done is ever public.
+- **D12: the tip lands as this change's pull request** in the new repo, on top of the rewritten `main`. Between steps 6 and 8, `main` has broken links to the removed files; it is private then.
+- **D13: the old clone follows the new repo, with the owner's yes.** After the merge: delete its 14 old local tags and fetch the new ones; move the main checkout's `main` to the new `origin/main` (it has no work of its own); delete this session's own old branches. Other sessions' branches and worktrees are left to them.
+
+## Commit Map
+
+filter-repo's `commit-map` maps every old id to its new one; the backup keeps it. The ids other work needs:
+
+| Old | New | What |
+|---|---|---|
+| `35709af` | `03ec080` | `main` at the rewrite (old `origin/main`) |
+| `9f6d545` | `4c31cc0` | The first commit |
+
+If old `main` moves before step 6, the rewrite runs again on the new tip, and this table and the branch move with it.
+
+## Interfaces
+
+- **Group 1 (licence) produces** `LICENSE` and the `license` fields; group 2 consumes them (the notices name the project's own licence nowhere, but the tarball packs `LICENSE`).
+- **Group 2 (notices) produces** `scripts/release/notices.sh` (`--check` exits 1 when stale, printing a diff) and `THIRD-PARTY-NOTICES.md`; group 3 consumes both in `release.yml`.
+- **Group 4 (docs)** consumes the outward order (D11) for `docs/operations.md`.
+
+## Review Focus
+
+- The removed material is gone from every commit and tag (`git log -p --all` greps for each replaced string and removed path, gitleaks), and the replacement list is nowhere in the new repo.
+- Every test still passes on the rewritten tip, and the tip after this change.
+- The notices list every package in the shipped binary; `--check` really fails when stale.
+- The tarball carries `LICENSE` and the notices, and the release still verifies.
+- No living doc still sends readers to `docs/reference/`.
+
+## Risks / Trade-offs
+
+- **Deleting is final on GitHub after 90 days.** The backup is the record; it lives only on this Mac.
+- **A branch from before the rewrite pushed by mistake.** The hook stops it in this clone; a clone elsewhere (none known) wouldn't have the hook.
+- **Old links.** Links to old PRs (`#1`–`#38`) in merge messages now point at the new repo's numbers.
+- **Old main moves before the switch.** Re-run the rewrite; the change's branch rebases onto the new tip.
+- **Dependency changes and the notices.** A Dependabot security update or any dependency change makes the notices stale, and the release then fails after merge. Rerun `notices.sh` before merging; tests in CI before merge stay a Known Gap.
+- **The old clone after the switch.** Its 14 old tags block `git fetch` of the moved ones, and its `main` stays on the old history. D13 cleans it up.
+
+## Assumptions
+
+- No other clone of the repo exists off this Mac.
+- The owner has the `.p12` and its password to set the secrets again.
+- Nothing downloads old release tarballs (self-update hasn't shipped).
+
+## Open Questions
+
+- The copyright line in `LICENSE`.
+- Where It's UI notes live now that `it-ux.md` leaves the repo, and how the clean-room rule reads.
+- The backup folder.
+
+## Review Record
+
+| Round | Reviewer | Material Findings | Changes |
+|---|---|---|---|
+| Discovery | Independent subagent, same questions, no answers given | More work names and It internals to scrub; tarball ships no notices; Actions limits and a `main` rule | Folded into D5, D7, D10 |
+| 1 | Fresh plan reviewer | M1 a lowercase work name left in a fixture; M2 these plan files quoted removed words and described the references' origin; M3 the guard checked ancestry only (replayed commits, the mirror, earlier rewrites); M4 task 4.1's test couldn't pass; M5 two crates ship no licence file | M1 case-insensitive rule, rewrite rerun, case-insensitive scan; M2 reworded; M3 content checks in the hook, mirror remote removed, scratch rewrites deleted; M4 files named, test scoped; M5 licence-text templates. Minor: counts derived, D9 completed, D13 added, prune note fixed |

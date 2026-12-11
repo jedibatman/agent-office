@@ -7,6 +7,7 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-f
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
 | M5 Switch over: trial week | [`switch-over-trial`](../openspec/changes/switch-over-trial/) | In progress (records kept on the `docs/switch-over-trial` branch) | `switch-over` (done) |
+| Clean public repo | [`open-source-repo`](../openspec/changes/open-source-repo/) | Planning: a clean public repo with a licence, before self-update | None; `add-self-update` waits on it (its downloads need public releases) |
 | M6 Self-update | [`add-self-update`](../openspec/changes/add-self-update/) | Not started | `add-release-builds` (done); `add-agent-host-seam` (done: its module layout); migrations 7 and 8 are taken (`add-agent-host-seam`, `add-message-replies`), so its migration takes the next free number ([storage.md](architecture/storage.md#schema-version-and-the-concurrent-branch-hazard)) |
 | Code and diff blocks | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 2): syntax colouring and diffs | Block pages |
 | Comments on any line | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 3): every page type, code lines included; a popover anchored to the finished selection, threads kept out of the message list | Replies on messages (done); code and diff blocks |
