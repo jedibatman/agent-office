@@ -9,10 +9,10 @@ Install from a GitHub release (no login needed), run the release's `agent-office
 Releases are public. Find a version on the [releases page](https://github.com/jedibatman/agent-office/releases). The commands below use `0.1.0-pre.3` as the example version: put the version you picked in the URLs and file names, and use a fresh folder for each download.
 
 ```bash
-cd <folder> && curl -fLO https://github.com/jedibatman/agent-office/releases/download/v0.1.0-pre.3/agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz && curl -fLO https://github.com/jedibatman/agent-office/releases/download/v0.1.0-pre.3/agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz.sha256
+v=0.1.0-pre.3; mkdir -p <folder> && cd <folder> && for f in agent-office-$v-aarch64-apple-darwin.tar.gz agent-office-$v-aarch64-apple-darwin.tar.gz.sha256; do curl -fLO https://github.com/jedibatman/agent-office/releases/download/v$v/$f; done
 ```
 
-With `gh` installed, `gh release download v0.1.0-pre.3 --repo jedibatman/agent-office --dir <folder>` does the same.
+With `gh` installed and logged in, `gh release download v0.1.0-pre.3 --repo jedibatman/agent-office --dir <folder>` does the same.
 
 ```bash
 cd <folder> && shasum -a 256 -c agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz.sha256 && tar -xzf agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz
@@ -196,7 +196,7 @@ Then `/reload-plugins` or restart open sessions.
 
 ## Releasing
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) builds, signs and publishes releases. Its decisions live in `scripts/release/` ([`guard.sh`](../scripts/release/guard.sh), [`publish.sh`](../scripts/release/publish.sh), [`prune.sh`](../scripts/release/prune.sh)), which `sh scripts/release/test.sh` tests. The pipeline step by step is in [architecture/flows.md](architecture/flows.md#release-pipeline).
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) builds, signs and publishes releases. Its decisions live in `scripts/release/` ([`guard.sh`](../scripts/release/guard.sh), [`publish.sh`](../scripts/release/publish.sh), [`prune.sh`](../scripts/release/prune.sh), [`notices.sh`](../scripts/release/notices.sh)), which `sh scripts/release/test.sh` tests. The pipeline step by step is in [architecture/flows.md](architecture/flows.md#release-pipeline).
 
 - **Prereleases.** A merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`. In a burst of merges only the newest gets one: a run still waiting is replaced by a newer push.
 - **Stable releases.** Pushing a `vX.Y.Z` tag on a commit of `main` publishes a stable release with exactly that number. The tag is the only way to make one.

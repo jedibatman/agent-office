@@ -73,6 +73,6 @@ The release workflow doesn't run these tests before it publishes, so run them be
 
 - **Plans.** Each piece of work is an OpenSpec change in `openspec/changes/`: a proposal, a design, spec deltas and a task list. Keep its tasks ticked as work lands, and archive it on its branch before it merges. Specs that are in force live in [`openspec/specs/`](../openspec/specs/).
 - **Roadmap.** [`docs/roadmap.md`](roadmap.md) maps milestones to changes and is the one place status lives.
-- **Agent instructions.** [`AGENTS.md`](../AGENTS.md) at the repo root holds the rules agents follow here (`CLAUDE.md` only imports it), with a map of where each doc lives and the rules for keeping docs current, including the clean-room rule: never open It's (itcan.do) code.
+- **Agent instructions.** [`AGENTS.md`](../AGENTS.md) at the repo root holds the rules agents follow here (`CLAUDE.md` only imports it), with a map of where each doc lives and the rules for keeping docs current, including the clean-room rule: never open, search or quote the code, binary or repository of It (itcan.do).
 - **Languages.** Service and CLI in Rust, browser UI in TypeScript, Claude Code integration as a plugin (hooks plus a skill).
 - **Commits.** No absolute paths from your own machine (your home folder and below) in commits, docs or code comments; use repo-relative paths. Commits and tags are never signed.

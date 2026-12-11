@@ -189,7 +189,7 @@ An upgrade is the same command from a newer binary. The new service applies any 
 3. Install the web UI's packages, check that [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) is current ([notices.sh](../../scripts/release/notices.sh) `--check`), build the web UI, then `cargo build --release --locked` with `AGENT_OFFICE_VERSION` set ([build.rs](../../crates/agent-office/build.rs) embeds `web/dist` and fails a release build without it).
 4. Import the signing certificate into a temporary keychain, sign the binary with identifier `local.agent-office`, and build and sign the notifier ([build.sh](../../macos/notifier/build.sh)).
 5. Smoke test: `--version` matches, both signatures satisfy the pinned requirements in [macos/signing/](../../macos/signing/), and `service check` on a fresh home reports a schema equal to the migration count and integrity `ok`.
-6. Pack `agent-office-<version>-aarch64-apple-darwin.tar.gz` (binary in `bin/`, the notifier in `notifier/`, `LICENSE` and the notices beside them) with a SHA-256 file, and check the unpacked copy's signatures and its licence files again.
+6. Pack `agent-office-<version>-aarch64-apple-darwin.tar.gz` (binary in `bin/`, the notifier in `notifier/`, `LICENSE` and the notices beside them) with a SHA-256 file, and check the unpacked copy's signatures again and its licence files against the committed ones.
 7. [publish.sh](../../scripts/release/publish.sh) creates the GitHub release; [prune.sh](../../scripts/release/prune.sh) keeps the newest 20 prereleases and never touches stable ones. The temporary keychain is always removed.
 
 No test suite runs in this workflow (see [Known Gaps](README.md#known-gaps)). Requirements: [release-delivery spec](../../openspec/specs/release-delivery/spec.md).
