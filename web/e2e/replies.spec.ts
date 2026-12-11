@@ -82,6 +82,7 @@ test('enter_sends_a_reply_with_the_chip', async ({ page }) => {
   await messageBox(page).press('Enter')
   await expect(messageBox(page)).toHaveValue('')
   await expect(chip(page)).toHaveCount(0)
+  await expect(thread(page, 'Is it done?')).toContainText('Thanks')
   const [back] = await take()
   expect(back?.data).toEqual({ text: 'Thanks', thread: first?.id })
 })

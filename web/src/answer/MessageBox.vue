@@ -79,18 +79,21 @@ function sendMessage(): void {
 
 /**
  * Enter sends and never adds a line, even when there is nothing to send.
- * Enter with a modifier is a new line: the browser adds Shift+Enter's itself,
- * and the box adds the others at the caret, telling `v-model` with an input
- * event.
+ * Enter with any modifier is a new line, which the box adds itself, so every
+ * mix of modifiers behaves the same. It goes through the browser's own
+ * editing, so Undo takes it back, the caret stays in view and `v-model` hears
+ * the input event; setting the text directly is only the fallback.
  */
 function onKeydown(e: KeyboardEvent): void {
   const action = messageKey(e)
+  if (action === 'default') return
+  e.preventDefault()
   if (action === 'send') {
-    e.preventDefault()
     sendMessage()
-  } else if (action === 'newline' && !e.shiftKey) {
-    e.preventDefault()
-    const el = e.target as HTMLTextAreaElement
+    return
+  }
+  const el = e.target as HTMLTextAreaElement
+  if (!document.execCommand('insertText', false, '\n')) {
     el.setRangeText('\n', el.selectionStart, el.selectionEnd, 'end')
     el.dispatchEvent(new Event('input', { bubbles: true }))
   }

@@ -1,6 +1,6 @@
 # Agent Office Roadmap
 
-M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-first architecture docs, the agent-host seam in code and replies on messages are done and archived. Open now: the M5 trial week and M6's self-update. Planned: the rest of the owner's requests of 12/10/2026 (code and diff blocks, comments on any line, recovery after an agent-host restart, fewer browser tabs, Enter to send), named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
+M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-first architecture docs, the agent-host seam in code and replies on messages are done and archived. Open now: the M5 trial week, M6's self-update and Enter to send. Planned: the rest of the owner's requests of 12/10/2026 (code and diff blocks, comments on any line, recovery after an agent-host restart, fewer browser tabs), named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
 
 ## In Progress and Planned
 
@@ -12,7 +12,7 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-f
 | Comments on any line | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 3): every page type, code lines included; a popover anchored to the finished selection, threads kept out of the message list | Replies on messages (done); code and diff blocks |
 | Recovery after an agent-host restart | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 4): starts with a hands-on restart check | None |
 | Fewer browser tabs | Not yet proposed | Parked ([owner requests](#owner-requests-12102026), 5) | None |
-| Enter sends a message | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 6): Enter sends, Cmd+Enter or similar adds a new line | None |
+| Enter sends a message | [`enter-sends-message`](../openspec/changes/enter-sends-message/) | In progress ([owner requests](#owner-requests-12102026), 6): Enter sends, Shift, Cmd, Ctrl or Option with Enter adds a new line | None |
 | Named migrations | Not yet proposed | Planned | None (decided in `restructure-docs` D6) |
 | Report diagrams (Mermaid) | Not yet proposed | Planned: starts with a spike under the real CSP | Report charts |
 | Open-ended pages 2: mixed pages | Not yet proposed | Planned: columns, tabs, chart and stat blocks (code blocks moved to their own row) | Block pages; report charts |

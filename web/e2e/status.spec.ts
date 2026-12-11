@@ -97,9 +97,15 @@ test('modified_enter_adds_a_new_line', async ({ page }) => {
     await box.pressSequentially('three')
     await expect(box).toHaveValue('one\ntwo\nthree')
     await expect(page.getByText('13 / 4,000')).toBeVisible()
+    // Shift with another modifier is a new line too, and Undo takes it back.
+    await box.press(`Shift+${mod}+Enter`)
+    await expect(box).toHaveValue('one\ntwo\nthree\n')
+    await box.press('ControlOrMeta+z')
+    await expect(box).toHaveValue('one\ntwo\nthree')
     expect(await take()).toHaveLength(0)
     await box.press('Enter')
     await expect(box).toHaveValue('')
+    await expect(sent(page).filter({ hasText: 'three' })).toHaveCount(1)
     const taken = await take()
     expect(taken).toHaveLength(1)
     expect(taken[0]?.data).toEqual({ text: 'one\ntwo\nthree' })
@@ -111,9 +117,8 @@ test('message_hint_names_the_keys', async ({ page }) => {
   await pair(page, svc, '/pages/checks')
   const hint = page.locator('#message-hint')
   await expect(hint).toBeVisible()
-  await expect(hint).toContainText('Enter to send')
-  await expect(hint).toContainText('new line')
-  await expect(messageBox(page)).toHaveAccessibleDescription(/Enter to send/)
+  await expect(hint).toHaveText('Enter to send, Shift or Cmd with Enter for a new line')
+  await expect(messageBox(page)).toHaveAccessibleDescription('Enter to send, Shift or Cmd with Enter for a new line')
 })
 
 test('message_box_sends_message_answer', async ({ page }) => {
