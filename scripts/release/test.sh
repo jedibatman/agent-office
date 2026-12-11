@@ -518,6 +518,15 @@ notices_stop_when_a_tool_fails() {
         > "$work/nf/pnpm.json"
     notices
     stopped 'pnpm gives no path' || return 1
+    # A bundled dev package missing from pnpm's full list.
+    for gone in vite @vitejs/plugin-vue; do
+        notices_fixtures
+        echo old > "$notices_file"
+        jq --arg n "$gone" '.MIT |= map(select(.name != $n))' "$work/nf/pnpm-all.json" \
+            > "$work/nf/pnpm-all.tmp" && mv "$work/nf/pnpm-all.tmp" "$work/nf/pnpm-all.json"
+        notices
+        stopped "the full list has no $gone" || return 1
+    done
 }
 
 # --- the workflow's notices check and packing ------------------------------
