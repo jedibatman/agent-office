@@ -32,7 +32,7 @@ The service SHALL check 2 minutes after start, every 6 hours unless the mode is 
 
 #### Scenario: Timer off (`check_timer_stops_when_off`)
 - **WHEN** the mode is `off`
-- **THEN** no timed check runs, and Check Now still runs one
+- **THEN** no timed check runs, and an asked-for check still runs one
 
 ### Requirement: Signed Manifest
 Before parsing, a check SHALL verify the manifest's signature with a built-in key, else record `bad_signature`. The manifest SHALL hold schema 1, the channel asked for, a semver `version` (no prerelease on `stable`), `tag` `v<version>`, this architecture's `asset`, `url` `https://github.com/<repo>/releases/download/<tag>/<asset>`, a `sha256` and a `size` up to 256 MiB, else `bad_response`. An update SHALL be available only above the running version and when not set aside.
@@ -154,7 +154,7 @@ Before the swap, the installer SHALL write a copy of the live database to `<home
 - **THEN** only the newest three backups remain
 
 ### Requirement: Install Progress Is Stored
-An install in the service SHALL set `installing` once its early refusals pass and clear it on every path that doesn't restart; every start SHALL clear it before anything reads the update state. Clearing it and recording `last_install` SHALL be one write and one `UpdateChanged`. Install Now and `agent-office update` SHALL record every outcome past the lock; an automatic install, only those past both gates. Dropping its caller SHALL NOT stop an install.
+An install in the service SHALL set `installing` once its early refusals pass and clear it on every path that doesn't restart; every start SHALL clear it before anything reads the update state. Clearing it and recording `last_install` SHALL be one write and one `UpdateChanged`. An asked-for install (`agent-office update` or the install routes) SHALL record every outcome past the lock; an automatic install, only those past both gates. Dropping its caller SHALL NOT stop an install.
 
 #### Scenario: Failure clears it (`install_failure_clears_installing`)
 - **WHEN** an install stops with `signature_mismatch`
@@ -248,7 +248,7 @@ In `auto` mode the service SHALL install an available release only when the runn
 - **THEN** it posts "Update available" but never downloads or installs on its own
 
 ### Requirement: Install Gate and Refusals
-Install Now and `agent-office update` SHALL refuse before downloading, in this order: `update_running` while another install holds the lock, `run_open` while an unattended run is open, any error of the install's own manifest check, then `nothing_to_install` when the manifest names nothing above the installed binary's version, or not the `--to` version. Once an install has passed its gate, checked again under the run hold, no unattended run SHALL start until it restarts the service or stops.
+An asked-for install SHALL refuse before downloading, in this order: `update_running` while another install holds the lock, `run_open` while an unattended run is open, any error of the install's own manifest check, then `nothing_to_install` when the manifest names nothing above the installed binary's version, or not the `--to` version. Once an install has passed its gate, checked again under the run hold, no unattended run SHALL start until it restarts the service or stops.
 
 #### Scenario: Refusal order (`install_refusals_in_order`)
 - **WHEN** an install is asked for with the lock held and a run open, then with only a run open, then with neither and a manifest signed by an unknown key, then with a good manifest naming nothing newer
@@ -279,19 +279,23 @@ Install Now and `agent-office update` SHALL refuse before downloading, in this o
 - **THEN** it refuses with `update_running`
 
 ### Requirement: Update Command
-`agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest` and `available`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, but only when the channel's manifest names it, and SHALL refuse any other version, or one at or below the installed one, with `nothing_to_install`. The CLI and the agent routes SHALL NOT change the update mode, which only the browser sets.
+`agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest`, `available`, `mode`, `channel`, `last_error`, `last_install` and `plist_outdated`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, but only when the channel's manifest names it, and SHALL refuse any other version, or one at or below the installed one, with `nothing_to_install`.
 
 #### Scenario: Channel first (`update_channel_sets_channel_first`)
 - **WHEN** `agent-office update --check --channel stable` runs on a prerelease channel
 - **THEN** the channel is stored as `stable` before the check, which fetches `stable.json`
 
-#### Scenario: Agents can't set the mode (`agent_settings_route_refuses_mode`)
+#### Scenario: The channel route refuses the mode (`agent_settings_route_refuses_mode`)
 - **WHEN** a request on the agent socket's `/updates/settings` carries `mode`
 - **THEN** it gets 422 `invalid_data` and the mode is unchanged
 
 #### Scenario: Check only (`update_check_prints_without_installing`)
 - **WHEN** `agent-office update --check` runs with a newer release out
 - **THEN** it prints `available: true` and installs nothing
+
+#### Scenario: Check shows the mode and last install (`update_check_prints_mode_and_last_install`)
+- **WHEN** `agent-office update --check` runs after a failed install, once against the running service and once with it stopped
+- **THEN** both lines carry the mode, the channel and that `last_install`, and the stopped one has `plist_outdated: null`
 
 #### Scenario: Older version refused (`update_to_refuses_older_version`)
 - **WHEN** `agent-office update --to` names a version at or below the installed binary's
@@ -305,15 +309,65 @@ Install Now and `agent-office update` SHALL refuse before downloading, in this o
 - **WHEN** `agent-office update` asks the running service while an unattended run is open
 - **THEN** it exits 3 with `run_open` and nothing is downloaded
 
+### Requirement: Update Mode From the CLI
+`agent-office update --mode off|notify|auto` SHALL set the mode through the running service's `POST /updates/mode`, after `--channel` when both are given, and SHALL be a usage error with `--check` or `--to`. With the service stopped it SHALL exit 4 and store nothing. When the owner doesn't confirm `auto`, it SHALL exit 3 with `not_confirmed` and the mode SHALL stay as it was.
+
+#### Scenario: Confirmed (`update_mode_auto_confirmed_prints_mode`)
+- **WHEN** `agent-office update --mode auto` runs against a service in `notify` mode and the fake dialog answers Turn On
+- **THEN** it prints `{"mode": "auto"}` and the mode is `auto`
+
+#### Scenario: Declined (`update_mode_auto_declined_exits_3`)
+- **WHEN** the fake dialog answers Cancel
+- **THEN** it exits 3 with `not_confirmed` and the mode is unchanged
+
+#### Scenario: Off and Notify need no dialog (`update_mode_notify_applies_without_dialog`)
+- **WHEN** `agent-office update --mode off` and then `--mode notify` run
+- **THEN** each mode is stored and no dialog is shown
+
+#### Scenario: Channel first (`update_mode_with_channel_sets_channel_first`)
+- **WHEN** `agent-office update --channel stable --mode notify` runs on the prerelease channel
+- **THEN** the channel is stored as `stable`, then the mode
+
+#### Scenario: Service stopped (`update_mode_with_service_stopped_exits_4`)
+- **WHEN** `agent-office update --channel stable --mode auto` runs with no service
+- **THEN** it exits 4, opens no database and stores nothing
+
+#### Scenario: Not with check or to (`update_mode_with_check_or_to_exits_2`)
+- **WHEN** `--mode` is given with `--check`, and again with `--to`
+- **THEN** each exits 2 and asks the service for nothing
+
+### Requirement: Turning On Automatic Installs Needs the Owner
+Setting the mode to `auto` from another mode, through the agent route `POST /updates/mode` or the browser's settings route, SHALL show the native dialog that turns Unattended reopen on (same script, limits and one dialog at a time, with its own message) and store `auto` only on its Turn On; Cancel, giving up, a dialog already open or an error SHALL leave the mode unchanged. `off`, `notify`, and `auto` while already `auto`, SHALL apply with no dialog.
+
+#### Scenario: Turn On stores auto (`agent_mode_route_auto_needs_turn_on`)
+- **WHEN** `{mode: "auto"}` is posted to the mode route in `notify` mode and the fake dialog answers Turn On
+- **THEN** the answer is `{mode: "auto", confirmed: true}`, the dialog got the update message as an argv item, and one `UpdateChanged` is sent
+
+#### Scenario: Declined keeps the mode (`agent_mode_route_auto_declined_keeps_mode`)
+- **WHEN** the fake dialog answers Cancel
+- **THEN** the answer is `{mode: "notify", confirmed: false}` and no `UpdateChanged` is sent
+
+#### Scenario: No dialog off the auto path (`agent_mode_route_sets_off_and_notify_without_dialog`, `agent_mode_route_auto_when_auto_shows_no_dialog`)
+- **WHEN** the mode route sets `off`, then `notify`, and later `auto` while already `auto`
+- **THEN** no dialog is shown, and each real change sends one `UpdateChanged`
+
+#### Scenario: Bad body (`agent_mode_route_rejects_bad_body`)
+- **WHEN** the mode route gets `{mode: "sometimes"}`, then `{mode: "auto", channel: "stable"}`
+- **THEN** both get 422 `invalid_data` and nothing changes
+
+#### Scenario: One dialog across both uses (`one_dialog_open_across_both_uses`, `confirm_passes_its_message_as_argv`)
+- **WHEN** the unattended dialog is open and an update confirm is asked for, and separately an update confirm runs alone
+- **THEN** the first declines at once without a second dialog, and the second passes the update message only as argv after `--`
+
 ### Requirement: Update Error Codes
-Installer errors SHALL use the `{code, detail}` shape: `run_open`, `update_running`, `nothing_to_install` 409, exit 3; `invalid_data`, `bad_signature`, `bad_response`, `checksum_mismatch`, `bad_archive`, `signature_mismatch`, `wrong_version`, `preflight_failed` 422, exit 3; `fetch_failed`, `download_failed`, `swap_failed` 500, exit 1; the CLI's own `restart_timeout` exit 4. Store errors inside an install SHALL keep their own code and status.
+Installer errors SHALL use the `{code, detail}` shape: `run_open`, `update_running`, `nothing_to_install` 409, exit 3; `invalid_data`, `bad_signature`, `bad_response`, `checksum_mismatch`, `bad_archive`, `signature_mismatch`, `wrong_version`, `preflight_failed` 422, exit 3; `fetch_failed`, `download_failed`, `swap_failed` 500, exit 1; the CLI's own `restart_timeout` exit 4 and `not_confirmed` exit 3. Store errors inside an install SHALL keep their own code and status.
 
 #### Scenario: Fixed mapping (`update_error_codes_map_to_status_and_exit`)
 - **WHEN** each update error is mapped
 - **THEN** its code, HTTP status and exit code match the list
 
 ### Requirement: Service PATH
-The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with, so the service finds the agent host's program. When the installed service starts and the plist on disk differs from what it would write, Settings SHALL say to run `agent-office service install` until it matches.
+The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with, so the service finds the agent host's program. When the installed service starts and the plist on disk differs from what it would write, the service SHALL report `plist_outdated` in `GET /api/updates` and `agent-office update --check` until it matches.
 
 #### Scenario: PATH in the plist (`plist_carries_install_path`)
 - **WHEN** `service install` runs with `PATH=/opt/tools/bin:/usr/bin`

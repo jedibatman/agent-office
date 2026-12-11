@@ -1,15 +1,19 @@
 ## ADDED Requirements
 
 ### Requirement: Update Socket Routes
-Besides the routes in "Socket Routes", the socket SHALL serve `POST /updates/check` (returns `{version, latest, available}`), `POST /updates/settings` (takes only `{channel}`) and `POST /updates/install` (takes `{to?}`, returns `{restarting}`), with snake_case fields, behind the same owner checks; see `self-update`.
+Besides the routes in "Socket Routes", the socket SHALL serve `POST /updates/check` (returns `{version, latest, available, mode, channel, last_error, last_install, plist_outdated}`), `POST /updates/settings` (takes only `{channel}`), `POST /updates/mode` (takes `{mode}`, returns `{mode, confirmed}`) and `POST /updates/install` (takes `{to?}`, returns `{restarting}`), with snake_case fields, behind the same owner checks; see `self-update`.
 
 #### Scenario: Update check over the socket (`update_check_route_answers_over_socket`)
 - **WHEN** the test feed names a newer release and a client posts `POST /updates/check` on the socket
-- **THEN** it gets `{version, latest, available: true}`
+- **THEN** it gets `available: true` with the version, the latest release, the mode, the channel, the last error, the last install and `plist_outdated`
 
-#### Scenario: Agents can't set the mode (`agent_settings_route_refuses_mode`)
+#### Scenario: The channel route refuses the mode (`agent_settings_route_refuses_mode`)
 - **WHEN** a request on `POST /updates/settings` carries `mode`
 - **THEN** it gets 422 `invalid_data` and the mode is unchanged
+
+#### Scenario: Mode route needs the owner for auto (`agent_mode_route_auto_needs_turn_on`)
+- **WHEN** a client posts `{mode: "auto"}` to `POST /updates/mode` while the mode is `notify` and the fake dialog answers Turn On
+- **THEN** it gets `{mode: "auto", confirmed: true}` and one dialog was shown
 
 ## MODIFIED Requirements
 

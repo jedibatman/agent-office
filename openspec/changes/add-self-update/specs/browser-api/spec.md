@@ -1,15 +1,19 @@
 ## ADDED Requirements
 
 ### Requirement: Update Routes
-Behind the `browser-access` checks, loopback TCP SHALL serve `GET /api/updates` (the update setting and state), `POST /api/updates/settings` with `{mode?, channel?}`, `POST /api/updates/check` (answers with the state, error included) and `POST /api/updates/install`. Unknown fields or values SHALL get 422 `invalid_data`. Each real change SHALL send `update_changed`.
+Behind the `browser-access` checks, loopback TCP SHALL serve `GET /api/updates` (the update setting and state), `POST /api/updates/settings` with `{mode?, channel?}`, `POST /api/updates/check` (answers with the state, error included) and `POST /api/updates/install`. Unknown fields or values SHALL get 422 `invalid_data`. Each real change SHALL send `update_changed`. `mode: "auto"` SHALL take the owner's confirm as `self-update` requires.
 
 #### Scenario: State read (`api_updates_reports_state`)
 - **WHEN** the test feed's signed manifest names `0.1.1-pre.2` and a check has run on a dev build
 - **THEN** `GET /api/updates` returns exactly the fields `version`, `dev`, `mode`, `channel`, `channel_picked`, `last_check_ms`, `last_error`, `latest`, `available`, `installing`, `last_install` and `plist_outdated`, with `dev: true`, `mode: "notify"`, `channel_picked: false`, `latest.version: "0.1.1-pre.2"`, `available: true`, `installing: null` and `plist_outdated: false`
 
 #### Scenario: Settings (`api_updates_settings_sets_mode_and_channel`)
-- **WHEN** the browser posts `{mode: "auto", channel: "stable"}`, then `{mode: "sometimes"}`, then `{color: "red"}`
+- **WHEN** the fake dialog answers Turn On and the browser posts `{mode: "auto", channel: "stable"}`, then `{mode: "sometimes"}`, then `{color: "red"}`
 - **THEN** the first is stored and read back with `channel_picked: true`, and the other two get 422 `invalid_data` and change nothing
+
+#### Scenario: Auto declined (`api_updates_settings_auto_needs_dialog`)
+- **WHEN** the mode is `notify`, the fake dialog answers Cancel, and the browser posts `{mode: "auto", channel: "stable"}`
+- **THEN** the mode stays `notify`, the channel is stored as `stable`, and the answer has the shape of `GET /api/updates`
 
 #### Scenario: Paired session needed (`api_updates_routes_need_paired_session`)
 - **WHEN** each update route is called without the cookie, and again without the `X-Agent-Office` header
