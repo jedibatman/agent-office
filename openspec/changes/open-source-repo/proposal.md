@@ -18,13 +18,13 @@ None.
 
 ### Modified Capabilities
 
-- `release-delivery`: two new requirements, Release Carries the Licence and Notices, and Third-Party Notices Stay Current. Release Contents is unchanged.
+- `release-delivery`: two new requirements, Release Carries the Licence and Notices, and Third-Party Notices Stay Current; Release Workflow modified so a change to `THIRD-PARTY-NOTICES.md` builds. Release Contents is unchanged.
 
 ## Impact
 
 - **History:** every commit on `main` gets a new id. `design.md` records how old ids map to new ones (filter-repo's `commit-map`).
 - **New files:** `LICENSE`, `THIRD-PARTY-NOTICES.md` (replacing `web/THIRD-PARTY-NOTICES.md`), `SECURITY.md`, `scripts/release/notices.sh`, and its tests in `scripts/release/test.sh`.
-- **Changed:** `Cargo.toml`, `crates/*/Cargo.toml`, `web/package.json`, `.github/workflows/release.yml` (notices check, packing), `AGENTS.md`, `README.md`, `openspec/config.yaml`, `docs/operations.md`, `docs/development.md`, `docs/architecture/README.md` (Known Gaps), `docs/architecture/flows.md` (release pipeline), `docs/roadmap.md`, `docs/decisions/README.md`.
+- **Changed:** `Cargo.toml`, `crates/*/Cargo.toml`, `web/package.json`, `.github/workflows/release.yml` (notices check, packing, push paths), `AGENTS.md`, `README.md`, `openspec/config.yaml`, `docs/operations.md`, `docs/development.md`, `docs/architecture/README.md` (Known Gaps), `docs/architecture/flows.md` (release pipeline), `docs/roadmap.md`, `docs/decisions/README.md`.
 - **Outside the repo, each with the owner's yes:** the backup, the pre-push hook, deleting the old repo, creating the new one, secrets, pushes, settings and visibility.
 - **Other work:** `feat/add-self-update` and `docs/switch-over-trial` are local branches on the old history. They move across by replaying their own commits onto the new `main`; `docs/switch-over-trial` first drops its table of real It page titles, and its task 2.7 loses `it-ux.md`. A note in the shared session notes says how.
 - No service, CLI, plugin, UI or schema change.
