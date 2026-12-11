@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Update Socket Routes
-Besides the routes in "Socket Routes", the socket SHALL serve `POST /updates/check` (returns `{version, latest, available, mode, channel, last_error, last_install, plist_outdated}`), `POST /updates/settings` (takes only `{channel}`), `POST /updates/mode` (takes `{mode}`, returns `{mode, confirmed}`) and `POST /updates/install` (takes `{to?}`, returns `{restarting}`), with snake_case fields, behind the same owner checks; see `self-update`.
+Besides the routes in "Socket Routes", the socket SHALL serve `POST /updates/check` (returns `{version, latest, available, mode, channel, last_error, last_install, plist_outdated}`), `POST /updates/settings` (takes only `{channel}`), `POST /updates/mode` (takes `{mode}`, returns `{mode, confirmed, dialog_open}`) and `POST /updates/install` (takes `{to?}`, returns `{restarting}`), with snake_case fields, behind the same owner checks; see `self-update`.
 
 #### Scenario: Update check over the socket (`update_check_route_answers_over_socket`)
 - **WHEN** the test feed names a newer release and a client posts `POST /updates/check` on the socket
@@ -13,7 +13,7 @@ Besides the routes in "Socket Routes", the socket SHALL serve `POST /updates/che
 
 #### Scenario: Mode route needs the owner for auto (`agent_mode_route_auto_needs_turn_on`)
 - **WHEN** a client posts `{mode: "auto"}` to `POST /updates/mode` while the mode is `notify` and the fake dialog answers Turn On
-- **THEN** it gets `{mode: "auto", confirmed: true}` and one dialog was shown
+- **THEN** it gets `{mode: "auto", confirmed: true, dialog_open: false}` and one dialog was shown
 
 ## MODIFIED Requirements
 

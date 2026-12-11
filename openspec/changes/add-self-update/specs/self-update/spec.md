@@ -345,15 +345,23 @@ Setting the mode to `auto` from another mode, through the agent route `POST /upd
 
 #### Scenario: Declined keeps the mode (`agent_mode_route_auto_declined_keeps_mode`)
 - **WHEN** the fake dialog answers Cancel
-- **THEN** the answer is `{mode: "notify", confirmed: false}` and no `UpdateChanged` is sent
+- **THEN** the answer is `{mode: "notify", confirmed: false, dialog_open: false}` and no `UpdateChanged` is sent
 
 #### Scenario: No dialog off the auto path (`agent_mode_route_sets_off_and_notify_without_dialog`, `agent_mode_route_auto_when_auto_shows_no_dialog`)
 - **WHEN** the mode route sets `off`, then `notify`, and later `auto` while already `auto`
 - **THEN** no dialog is shown, and each real change sends one `UpdateChanged`
 
+#### Scenario: Another dialog open (`agent_mode_route_reports_dialog_open`)
+- **WHEN** a second `{mode: "auto"}` arrives while the first one's dialog is on screen
+- **THEN** it gets `{mode: "notify", confirmed: false, dialog_open: true}` and no second dialog is shown
+
+#### Scenario: Dropped request (`mode_request_dropped_during_dialog_changes_nothing`)
+- **WHEN** the client of a `{mode: "auto"}` request goes away while its dialog is open, and the owner then presses Turn On
+- **THEN** the mode stays as it was and no `UpdateChanged` is sent
+
 #### Scenario: Bad body (`agent_mode_route_rejects_bad_body`)
 - **WHEN** the mode route gets `{mode: "sometimes"}`, then `{mode: "auto", channel: "stable"}`
-- **THEN** both get 422 `invalid_data` and nothing changes
+- **THEN** both get 422 `invalid_data`, nothing changes and no dialog is shown
 
 #### Scenario: One dialog across both uses (`one_dialog_open_across_both_uses`, `confirm_passes_its_message_as_argv`)
 - **WHEN** the unattended dialog is open and an update confirm is asked for, and separately an update confirm runs alone
@@ -404,7 +412,7 @@ The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with
 - **THEN** `available` and `bad` verify, `bad-signature` doesn't, and `available`'s `sha256` and `size` match its archive
 
 ### Requirement: Test Hooks Fail Closed
-With test hooks on, the update code SHALL reach nothing real: with `AGENT_OFFICE_TEST_FEED_URL` unset a check or install SHALL make no request and record `fetch_failed` with the detail "no test feed", and with `AGENT_OFFICE_TEST_CODESIGN` unset the code-signature check SHALL fail with `signature_mismatch` without running `codesign`. A debug build without test hooks SHALL likewise make no request, recording `fetch_failed` with "no feed in debug builds".
+With test hooks on, nothing real SHALL be reached: with `AGENT_OFFICE_TEST_FEED_URL` unset a check or install SHALL make no request and record `fetch_failed` ("no test feed"); with `AGENT_OFFICE_TEST_CODESIGN` unset the signature check SHALL fail (`signature_mismatch`) without running `codesign`; with `AGENT_OFFICE_OSASCRIPT` unset any confirm dialog SHALL decline without starting a program. A debug build without hooks SHALL make no request, recording `fetch_failed` ("no feed in debug builds").
 
 #### Scenario: No test feed (`test_hooks_without_feed_make_no_request`)
 - **WHEN** a check runs with test hooks on and `AGENT_OFFICE_TEST_FEED_URL` unset
@@ -417,3 +425,7 @@ With test hooks on, the update code SHALL reach nothing real: with `AGENT_OFFICE
 #### Scenario: No codesign stand-in (`test_hooks_without_codesign_never_run_it`)
 - **WHEN** an install verifies with test hooks on and `AGENT_OFFICE_TEST_CODESIGN` unset
 - **THEN** it stops with `signature_mismatch` and no program was run
+
+#### Scenario: No dialog stand-in (`test_hooks_without_osascript_decline`)
+- **WHEN** test hooks are on, `AGENT_OFFICE_OSASCRIPT` is unset, and a confirm dialog is asked for
+- **THEN** it declines and no program is started
