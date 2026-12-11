@@ -494,6 +494,7 @@ fn names_session(event: &Event) -> Option<&SessionId> {
         Event::SettingChanged { .. }
         | Event::PagePinned { .. }
         | Event::ReplyAdded { .. }
+        | Event::UpdateChanged
         | Event::Resync => None,
     }
 }

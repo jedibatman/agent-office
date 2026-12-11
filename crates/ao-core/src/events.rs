@@ -66,6 +66,9 @@ pub enum Event {
         thread: AnswerId,
         session: SessionId,
     },
+    /// The update setting or the update state changed. It carries nothing:
+    /// a client reads the update state again.
+    UpdateChanged,
     /// Sent only to a subscriber that fell behind: read a fresh snapshot.
     Resync,
 }

@@ -13,6 +13,7 @@ pub mod sessions;
 pub mod settings;
 pub mod shapes;
 pub mod store;
+pub mod updates;
 
 pub use answers::{Claimed, SubmitInput};
 pub use browser::{SecretHash, SessionCheck, hash_secret};
