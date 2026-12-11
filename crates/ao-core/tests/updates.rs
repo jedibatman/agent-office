@@ -278,7 +278,9 @@ fn update_changes_emit_events_after_commit() {
     );
     assert_eq!(events(&mut rx), [Event::UpdateChanged]);
 
-    // A write of the update state that rolls back sends nothing.
+    // A write of the update state that rolls back sends nothing. The
+    // trigger fails before emit; the commit-then-send ordering itself is
+    // covered by `committed_transaction_sends_after_commit` in store.rs.
     let raw = home.raw();
     raw.execute_batch(
         "CREATE TRIGGER refuse BEFORE UPDATE ON update_state \
@@ -329,6 +331,7 @@ fn last_person_answer_ms_ignores_agent_answers() {
             .unwrap()
     };
     let person = submit("c-person", true);
+    let earlier = submit("c-earlier", true);
     let agent = submit("c-agent", false);
     let raw = home.raw();
     let set_made = |id: String, ms: i64| {
@@ -339,6 +342,7 @@ fn last_person_answer_ms_ignores_agent_answers() {
         .unwrap();
     };
     set_made(person.to_string(), 1000);
+    set_made(earlier.to_string(), 500);
     set_made(agent.to_string(), 2000);
 
     assert_eq!(home.store.last_person_answer_ms().unwrap(), Some(1000));

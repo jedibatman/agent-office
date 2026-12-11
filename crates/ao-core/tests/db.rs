@@ -1642,4 +1642,14 @@ fn migration_0009_adds_update_tables() {
         conn.execute("UPDATE update_setting SET channel = 'nightly'", [])
             .is_err()
     );
+    // The error's code and detail, and the latest release's fields, are
+    // set together or not at all.
+    assert!(
+        conn.execute("UPDATE update_state SET last_error_code = 'x'", [])
+            .is_err()
+    );
+    assert!(
+        conn.execute("UPDATE update_state SET latest_version = '1.0.0'", [])
+            .is_err()
+    );
 }
