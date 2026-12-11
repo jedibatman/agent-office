@@ -1,4 +1,12 @@
-//! `agent-office update [--check] [--channel stable|prerelease] [--to <version>]`.
+//! `agent-office update [--check] [--channel stable|prerelease] [--to <version>]
+//! [--mode off|notify|auto]`.
+//!
+//! `--mode` only sets the update mode, through the running service's
+//! `/updates/mode` (after `--channel` through `/updates/settings`), since
+//! turning on automatic installs takes the owner's Turn On in the dialog
+//! the service shows. It never checks or installs, so it can't be given
+//! with `--check` or `--to`. With the service stopped, or no home, it exits
+//! 4 and opens nothing. A mode not confirmed is `not_confirmed`, exit 3.
 //!
 //! With the service running (it holds `<home>/service.lock`), the command
 //! asks it over the socket: `--channel` through `/updates/settings`, then
@@ -18,8 +26,10 @@
 //! records how the install ended when it starts. If that install fails, the
 //! old plist is bootstrapped again so the old service comes back.
 //!
-//! Prints one JSON line: `{version, latest, available}` for `--check`, else
-//! `{installed}`. Errors go to stderr as `{code, detail}`, exiting 3 for a
+//! Prints one JSON line: `{mode}` for `--mode`; `{version, latest,
+//! available, mode, channel, last_error, last_install, plist_outdated}` for
+//! `--check` (`plist_outdated` is null with the service stopped, since only
+//! a running installed service compares its plist); else `{installed}`. Errors go to stderr as `{code, detail}`, exiting 3 for a
 //! refusal, 1 for a failure and 4 when the service didn't answer or didn't
 //! come back as the new version (`restart_timeout`).
 
@@ -63,8 +73,24 @@ pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(540);
 /// signature, 30 s each, and a margin.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(70);
 
+/// How long the service may take to answer a mode request: the dialog's
+/// 70 s outer limit and a margin.
+pub const MODE_TIMEOUT: Duration = Duration::from_secs(80);
+
 /// Why the command's own path refuses a home.
 const NO_SERVICE: &str = "no installed service in this home";
+
+/// Why `--mode` needs the running service.
+const MODE_NEEDS_SERVICE: &str =
+    "the update mode is set through the running service, which shows the confirm dialog";
+
+/// Why `--mode auto` didn't apply: the dialog wasn't answered Turn On.
+const MODE_DECLINED: &str = "Install Automatically wasn't turned on: it needs your Turn On \
+     in the confirm dialog on the Mac";
+
+/// Why `--mode auto` didn't apply: another dialog was on screen.
+const MODE_DIALOG_OPEN: &str = "another confirm dialog is already open on the Mac; \
+     try again once it's closed";
 
 /// How long the command waits for the service to come back as the new
 /// version once it has answered `{restarting}`.
@@ -78,6 +104,15 @@ pub struct UpdateArgs {
     /// Only check for a newer release and print what was found.
     #[arg(long, conflicts_with = "to")]
     check: bool,
+    /// Set the update mode through the running service. Install
+    /// Automatically (`auto`) applies only once you press Turn On in the
+    /// dialog it shows on your Mac.
+    #[arg(
+        long,
+        value_parser = ["off", "notify", "auto"],
+        conflicts_with_all = ["check", "to"]
+    )]
+    mode: Option<String>,
     /// Pick the update channel before anything else runs.
     #[arg(long, value_parser = ["stable", "prerelease"])]
     channel: Option<String>,
@@ -89,6 +124,10 @@ pub struct UpdateArgs {
 }
 
 pub async fn run(args: UpdateArgs, client: &Client, home: &Path) -> Result<(), CliError> {
+    // First, so `--mode` never reaches the command's own path.
+    if let Some(mode) = &args.mode {
+        return set_mode(args.channel.as_deref(), mode, client, home).await;
+    }
     // No service has run on a home that doesn't exist.
     if !home.is_dir() {
         return Err(no_service());
@@ -107,6 +146,44 @@ pub async fn run(args: UpdateArgs, client: &Client, home: &Path) -> Result<(), C
         Err(ao_core::Error::AlreadyRunning) => running(args, client, home).await,
         Err(e) => Err(CliError::Update(e.into())),
     }
+}
+
+// ---- The mode ----
+
+/// `--mode`: the channel first when given, then the mode, both through the
+/// running service. Nothing is opened when the service isn't running.
+async fn set_mode(
+    channel: Option<&str>,
+    mode: &str,
+    client: &Client,
+    home: &Path,
+) -> Result<(), CliError> {
+    let running = home.is_dir()
+        && lock::is_held(&paths::lock_path(home))
+            .map_err(|e| CliError::Update(UpdateError::Core(e.into())))?;
+    if !running {
+        return Err(CliError::Unreachable(MODE_NEEDS_SERVICE.to_owned()));
+    }
+    if let Some(channel) = channel {
+        client
+            .post("/updates/settings", &json!({ "channel": channel }))
+            .await?;
+    }
+    let reply = Client::new(home)?
+        .with_timeout(MODE_TIMEOUT)
+        .post("/updates/mode", &json!({ "mode": mode }))
+        .await?;
+    if reply["confirmed"] == true {
+        return emit(&json!({ "mode": reply["mode"] }));
+    }
+    let detail = if reply["dialog_open"] == true {
+        MODE_DIALOG_OPEN
+    } else {
+        MODE_DECLINED
+    };
+    Err(CliError::Update(UpdateError::NotConfirmed(
+        detail.to_owned(),
+    )))
 }
 
 // ---- The service is running ----
@@ -303,10 +380,19 @@ async fn own_steps(
             version: l.version,
             url: l.url,
         });
+        let setting = store
+            .run(move |s| s.update_setting(prerelease_build))
+            .await?;
+        // Only a running installed service compares its plist.
         return Ok(Own::Checked(json!({
             "version": version,
             "latest": latest,
             "available": available,
+            "mode": setting.mode,
+            "channel": setting.channel,
+            "last_error": state.last_error,
+            "last_install": state.last_install,
+            "plist_outdated": null,
         })));
     }
     let Prepared {

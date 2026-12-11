@@ -60,6 +60,8 @@ pub enum UpdateError {
     SwapFailed(String),
     /// The CLI's own: no `/ping` answered with the new version in time.
     RestartTimeout(String),
+    /// The CLI's own: `--mode auto` wasn't confirmed in the dialog.
+    NotConfirmed(String),
 }
 
 impl UpdateError {
@@ -81,12 +83,13 @@ impl UpdateError {
             Self::PreflightFailed => "preflight_failed",
             Self::SwapFailed(_) => outcome::SWAP_FAILED,
             Self::RestartTimeout(_) => "restart_timeout",
+            Self::NotConfirmed(_) => "not_confirmed",
         }
     }
 
     /// The HTTP status: 409 for a state conflict, 422 for a release a
     /// guard refused, 500 for a tool that failed. `None` for the CLI's own
-    /// `restart_timeout`, which no route answers with.
+    /// `restart_timeout` and `not_confirmed`, which no route answers with.
     pub fn status(&self) -> Option<StatusCode> {
         Some(match self {
             Self::Core(e) => crate::service::agent_api::status_for(e),
@@ -101,17 +104,18 @@ impl UpdateError {
             Self::FetchFailed(_) | Self::DownloadFailed(_) | Self::SwapFailed(_) => {
                 StatusCode::INTERNAL_SERVER_ERROR
             }
-            Self::RestartTimeout(_) => return None,
+            Self::RestartTimeout(_) | Self::NotConfirmed(_) => return None,
         })
     }
 
-    /// The CLI's exit code: 3 for a refusal (4xx), 1 for a failure (5xx),
-    /// 4 when the service didn't come back.
+    /// The CLI's exit code: 3 for a refusal (4xx, and `not_confirmed`), 1
+    /// for a failure (5xx), 4 when the service didn't come back.
     pub fn exit_code(&self) -> u8 {
-        match self.status() {
-            None => 4,
-            Some(status) if status.is_client_error() => 3,
-            Some(_) => 1,
+        match (self, self.status()) {
+            (Self::NotConfirmed(_), _) => 3,
+            (_, None) => 4,
+            (_, Some(status)) if status.is_client_error() => 3,
+            (_, Some(_)) => 1,
         }
     }
 
@@ -126,7 +130,8 @@ impl UpdateError {
             | Self::BadResponse(why)
             | Self::DownloadFailed(why)
             | Self::SwapFailed(why)
-            | Self::RestartTimeout(why) => why.clone(),
+            | Self::RestartTimeout(why)
+            | Self::NotConfirmed(why) => why.clone(),
             Self::ChecksumMismatch => "the download didn't match its checksum".to_owned(),
             Self::BadArchive(why) | Self::SignatureMismatch(why) => (*why).to_owned(),
             Self::WrongVersion => "the new binary reported a different version".to_owned(),
@@ -261,6 +266,7 @@ mod tests {
                 None,
                 4,
             ),
+            (UpdateError::NotConfirmed(s("x")), "not_confirmed", None, 3),
         ];
         let codes: Vec<&str> = rows.iter().map(|row| row.1).collect();
         // No other outcome reuses an error code.

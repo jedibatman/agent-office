@@ -15,6 +15,7 @@ use ao_core::hash_secret;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, DeleteBy, PageId, PageType, SessionId};
 use ao_core::replies::{Replied, ReplyInput, ThreadRead};
 use ao_core::sessions::Signal;
+use ao_core::updates::UpdateMode;
 use ao_core::{Error, EventBus, PublishInput, SessionStatus, SubmitInput, shapes};
 use axum::body::Bytes;
 use axum::extract::path::ErrorKind;
@@ -34,6 +35,7 @@ use tokio_stream::wrappers::BroadcastStream;
 use super::auth::{self, Auth};
 use super::browser_api;
 use super::browser_auth::{self, Guard};
+use super::dialog::{self, Confirm};
 use super::runner::RunnerHandle;
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
@@ -61,8 +63,9 @@ pub struct AppState {
     pub waiters: Waiters,
     /// Stops unattended runs (the browser's Stop route).
     pub runner: RunnerHandle,
-    /// The program that shows the turn-on dialog.
-    pub dialog: PathBuf,
+    /// The program that shows the confirm dialog; none under test hooks
+    /// without a stand-in, so every confirm declines.
+    pub dialog: Option<PathBuf>,
     /// Update checks and installs.
     pub updates: Arc<Updates>,
 }
@@ -152,6 +155,7 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/events", get(events))
         .route("/updates/check", post(update_check))
         .route("/updates/settings", post(update_settings))
+        .route("/updates/mode", post(update_mode))
         .route("/updates/install", post(update_install));
     #[cfg(debug_assertions)]
     let router = if state.store.hooks_enabled() {
@@ -1033,9 +1037,10 @@ async fn set_unattended(
 
 // ---- Updates ----
 
-/// `POST /updates/check`: runs a check now; `{version, latest, available}`,
-/// where `latest` is `{version, url}` or null. A failed check is recorded,
-/// not an error here.
+/// `POST /updates/check`: runs a check now; `{version, latest, available,
+/// mode, channel, last_error, last_install, plist_outdated}`, each shaped as
+/// in `GET /api/updates`. A failed check is in `last_error`, not an error
+/// here.
 async fn update_check(State(app): State<AppState>) -> Result<Json<Value>, ApiError> {
     let view = app
         .updates
@@ -1046,6 +1051,11 @@ async fn update_check(State(app): State<AppState>) -> Result<Json<Value>, ApiErr
         "version": view.version,
         "latest": view.latest,
         "available": view.available,
+        "mode": view.mode,
+        "channel": view.channel,
+        "last_error": view.last_error,
+        "last_install": view.last_install,
+        "plist_outdated": view.plist_outdated,
     })))
 }
 
@@ -1055,9 +1065,10 @@ struct UpdateSettingsRequest {
     channel: ao_core::updates::UpdateChannel,
 }
 
-/// `POST /updates/settings` `{channel}`: picks the channel. The mode is the
-/// owner's, set in the browser only, so it and any other field is
-/// `invalid_data`. Answers `{mode, channel, channel_picked}`.
+/// `POST /updates/settings` `{channel}`: picks the channel. The mode has its
+/// own route, `/updates/mode`, so turning on automatic installs can't skip
+/// the dialog here: `mode` and any other field is `invalid_data`. Answers
+/// `{mode, channel, channel_picked}`.
 async fn update_settings(
     State(app): State<AppState>,
     body: Result<Bytes, BytesRejection>,
@@ -1074,6 +1085,61 @@ async fn update_settings(
         "mode": setting.mode,
         "channel": setting.channel,
         "channel_picked": setting.channel_picked,
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateModeRequest {
+    mode: UpdateMode,
+}
+
+/// `POST /updates/mode` `{mode}`: sets the update mode, answering `{mode,
+/// confirmed, dialog_open}` with the mode in force afterwards. `off` and
+/// `notify` apply at once. `auto` from another mode shows the confirm
+/// dialog and is stored only on its Turn On; anything else leaves the mode
+/// as it was (`confirmed: false`, and `dialog_open: true` when another
+/// dialog was already on screen). The body is checked whole before any
+/// dialog shows. The store write runs here, after the dialog, so a request
+/// dropped while its dialog is open stores nothing.
+async fn update_mode(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    const ROUTE: &str = "update_mode";
+    let UpdateModeRequest { mode: asked } = parse_body(ROUTE, body)?;
+    let prerelease_build = app.updates.installer().checker().prerelease_build();
+    let fail = |e| ApiError::new(ROUTE, e);
+    let set = |mode| {
+        app.store
+            .call(move |s| s.set_update_setting(Some(mode), None, now_ms(), prerelease_build))
+    };
+    let read = || app.store.call(move |s| s.update_setting(prerelease_build));
+    let (setting, confirmed, dialog_open) = if asked == UpdateMode::Auto {
+        let current = read().await.map_err(fail)?;
+        if current.mode == UpdateMode::Auto {
+            (current, true, false)
+        } else {
+            match dialog::confirm(app.dialog.as_deref(), dialog::UPDATE_MESSAGE).await {
+                Confirm::TurnOn => (set(UpdateMode::Auto).await.map_err(fail)?, true, false),
+                Confirm::Declined => (read().await.map_err(fail)?, false, false),
+                Confirm::Busy => (read().await.map_err(fail)?, false, true),
+            }
+        }
+    } else {
+        (set(asked).await.map_err(fail)?, true, false)
+    };
+    tracing::info!(
+        route = ROUTE,
+        asked = %asked,
+        mode = %setting.mode,
+        confirmed,
+        "update mode"
+    );
+    Ok(Json(json!({
+        "mode": setting.mode,
+        "confirmed": confirmed,
+        "dialog_open": dialog_open,
     })))
 }
 

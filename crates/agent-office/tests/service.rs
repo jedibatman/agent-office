@@ -2104,6 +2104,11 @@ fn update_check_route_answers_over_socket() {
                 "url": agent_office::update::release_page(&format!("v{NEW}")),
             },
             "available": true,
+            "mode": "notify",
+            "channel": "prerelease",
+            "last_error": null,
+            "last_install": null,
+            "plist_outdated": false,
         })
     );
     assert!(
@@ -2111,6 +2116,214 @@ fn update_check_route_answers_over_socket() {
             .requests()
             .contains(&"/update-feed/prerelease.json".to_owned())
     );
+
+    // The error and the last install are the stored ones.
+    let reply = svc.post("/updates/install", &json!({}));
+    assert_eq!(reply.status, 500, "{}", reply.body);
+    assert_eq!(reply.body["code"], "swap_failed");
+    server.missing("/update-feed/prerelease.json.minisig");
+    let reply = svc.post("/updates/check", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(
+        reply.body["last_error"]["code"], "bad_signature",
+        "{}",
+        reply.body
+    );
+    let last = &reply.body["last_install"];
+    assert_eq!(last["outcome"], "swap_failed", "{}", reply.body);
+    assert_eq!(last["to"], NEW);
+    assert_eq!(last["from"], agent_office::version::VERSION);
+    assert!(last["ms"].as_i64().unwrap() > 0);
+}
+
+// ---- The update mode ----
+
+/// The `{mode, confirmed, dialog_open}` a mode request answers.
+fn mode_reply(mode: &str, confirmed: bool, dialog_open: bool) -> Value {
+    json!({"mode": mode, "confirmed": confirmed, "dialog_open": dialog_open})
+}
+
+/// The argv of a dialog showing the update message.
+fn update_dialog() -> Vec<String> {
+    use agent_office::service::dialog::{TITLE, UPDATE_MESSAGE, dialog_args};
+    dialog_args(UPDATE_MESSAGE, TITLE)
+}
+
+/// Publishes a page and checks that the next event on `events` is its
+/// `page_changed`, so no `update_changed` was sent before it.
+fn no_update_event(svc: &Service, events: &mut Events, page: &str) {
+    svc.publish(page, SESSION);
+    let event = events.next().data["event"].clone();
+    assert_eq!(event["type"], "page_changed", "{event}");
+}
+
+fn next_update_event(events: &mut Events) {
+    assert_eq!(
+        events.next().data["event"],
+        json!({"type": "update_changed"})
+    );
+}
+
+#[test]
+fn agent_mode_route_sets_off_and_notify_without_dialog() {
+    let dialog = FakeDialog::new();
+    // Turn On, so a dialog shown in error would change the mode.
+    dialog.answer("turn-on");
+    let svc = dialog_service(&dialog, &[]);
+    let mut events = svc.events();
+    for mode in ["off", "notify"] {
+        let reply = svc.post("/updates/mode", &json!({"mode": mode}));
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        assert_eq!(reply.body, mode_reply(mode, true, false));
+        assert_eq!(update_setting(&svc.home).0, mode);
+        next_update_event(&mut events);
+    }
+    // The mode it already has: no change, no event.
+    let reply = svc.post("/updates/mode", &json!({"mode": "notify"}));
+    assert_eq!(reply.body, mode_reply("notify", true, false));
+    no_update_event(&svc, &mut events, "p");
+    assert!(dialog.shown().is_empty(), "{:?}", dialog.shown());
+}
+
+#[test]
+fn agent_mode_route_auto_needs_turn_on() {
+    let dialog = FakeDialog::new();
+    dialog.answer("turn-on");
+    let svc = dialog_service(&dialog, &[]);
+    let mut events = svc.events();
+    let reply = svc.post("/updates/mode", &json!({"mode": "auto"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, mode_reply("auto", true, false));
+    assert_eq!(dialog.shown(), vec![update_dialog()]);
+    assert_eq!(update_setting(&svc.home), ("auto".to_owned(), None));
+    next_update_event(&mut events);
+    no_update_event(&svc, &mut events, "p");
+}
+
+#[test]
+fn agent_mode_route_auto_declined_keeps_mode() {
+    let dialog = FakeDialog::new();
+    dialog.answer("cancel");
+    let svc = dialog_service(&dialog, &[]);
+    let mut events = svc.events();
+    let reply = svc.post("/updates/mode", &json!({"mode": "auto"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, mode_reply("notify", false, false));
+    assert_eq!(dialog.shown(), vec![update_dialog()]);
+    assert_eq!(update_setting(&svc.home), ("notify".to_owned(), None));
+    no_update_event(&svc, &mut events, "p");
+}
+
+/// Waits up to 10 s for the fake to have shown `count` dialogs.
+fn wait_shown(dialog: &FakeDialog, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while dialog.shown().len() < count {
+        assert!(Instant::now() < deadline, "the dialog never opened");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn agent_mode_route_reports_dialog_open() {
+    let dialog = FakeDialog::new();
+    dialog.answer("slow 2");
+    let svc = dialog_service(&dialog, &[]);
+    let first = {
+        let (socket, token) = (svc.socket(), svc.token());
+        std::thread::spawn(move || {
+            try_request(
+                &socket,
+                "POST",
+                "/updates/mode",
+                Some(&token),
+                Some(&json!({"mode": "auto"})),
+            )
+            .unwrap()
+        })
+    };
+    wait_shown(&dialog, 1);
+    let started = Instant::now();
+    let second = svc.post("/updates/mode", &json!({"mode": "auto"}));
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(second.status, 200, "{}", second.body);
+    assert_eq!(second.body, mode_reply("notify", false, true));
+
+    let first = first.join().unwrap();
+    assert_eq!(first.status, 200, "{}", first.body);
+    assert_eq!(first.body, mode_reply("auto", true, false));
+    // The fake ran once.
+    assert_eq!(dialog.shown(), vec![update_dialog()]);
+}
+
+#[test]
+fn mode_request_dropped_during_dialog_changes_nothing() {
+    use std::io::Write;
+    let dialog = FakeDialog::new();
+    dialog.answer("slow 2");
+    let svc = dialog_service(&dialog, &[]);
+    let mut events = svc.events();
+    let started = Instant::now();
+    let mut stream = std::os::unix::net::UnixStream::connect(svc.socket()).unwrap();
+    let body = json!({"mode": "auto"}).to_string();
+    write!(
+        stream,
+        "POST /updates/mode HTTP/1.1\r\nHost: localhost\r\n{TOKEN_HEADER}: {}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        svc.token(),
+        body.len()
+    )
+    .unwrap();
+    stream.flush().unwrap();
+    wait_shown(&dialog, 1);
+    std::thread::sleep(Duration::from_millis(500).saturating_sub(started.elapsed()));
+    // The client goes away while the dialog is open.
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+    drop(stream);
+
+    // Past the fake's Turn On.
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(update_setting(&svc.home), ("notify".to_owned(), None));
+    no_update_event(&svc, &mut events, "p");
+    assert_eq!(dialog.shown().len(), 1);
+}
+
+#[test]
+fn agent_mode_route_auto_when_auto_shows_no_dialog() {
+    let dialog = FakeDialog::new();
+    dialog.answer("turn-on");
+    let svc = dialog_service(&dialog, &[]);
+    let reply = svc.post("/updates/mode", &json!({"mode": "auto"}));
+    assert_eq!(reply.body, mode_reply("auto", true, false));
+    assert_eq!(dialog.shown().len(), 1);
+
+    let mut events = svc.events();
+    dialog.answer("cancel");
+    let reply = svc.post("/updates/mode", &json!({"mode": "auto"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, mode_reply("auto", true, false));
+    assert_eq!(dialog.shown().len(), 1, "a second dialog was shown");
+    assert_eq!(update_setting(&svc.home).0, "auto");
+    no_update_event(&svc, &mut events, "p");
+}
+
+#[test]
+fn agent_mode_route_rejects_bad_body() {
+    let dialog = FakeDialog::new();
+    dialog.answer("turn-on");
+    let svc = dialog_service(&dialog, &[]);
+    for body in [
+        json!({"mode": "sometimes"}),
+        json!({"mode": "auto", "channel": "stable"}),
+        json!({"channel": "stable"}),
+        json!({}),
+        json!("auto"),
+    ] {
+        let reply = svc.post("/updates/mode", &body);
+        assert_eq!(reply.status, 422, "{body}: {}", reply.body);
+        assert_eq!(reply.body["code"], "invalid_data", "{body}");
+    }
+    assert!(dialog.shown().is_empty(), "{:?}", dialog.shown());
+    assert_eq!(update_setting(&svc.home), ("notify".to_owned(), None));
 }
 
 #[test]

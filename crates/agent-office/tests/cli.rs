@@ -2334,6 +2334,11 @@ fn update_check_prints_without_installing() {
                 "url": agent_office::update::release_page(&format!("v{NEW}")),
             },
             "available": true,
+            "mode": "notify",
+            "channel": "prerelease",
+            "last_error": null,
+            "last_install": null,
+            "plist_outdated": null,
         })
     );
     assert!(
@@ -2373,7 +2378,16 @@ fn update_channel_sets_channel_first() {
     );
     assert_eq!(
         one_line(&out.stdout),
-        json!({"version": "0.1.0", "latest": null, "available": false})
+        json!({
+            "version": "0.1.0",
+            "latest": null,
+            "available": false,
+            "mode": "notify",
+            "channel": "stable",
+            "last_error": null,
+            "last_install": null,
+            "plist_outdated": null,
+        })
     );
     let requests = server.requests();
     assert!(
@@ -2619,4 +2633,223 @@ fn update_cli_delegates_to_running_service() {
     assert!(error["detail"].as_str().unwrap().contains(NEW), "{error}");
     // The service swapped the new binary in.
     assert!(svc.home.join("bin/agent-office").is_file());
+}
+
+#[test]
+fn update_check_prints_mode_and_last_install() {
+    let (_feed, server, _release) = feed_with_release();
+    let dialog = common::FakeDialog::new();
+    let mut svc = common::dialog_service(&dialog, &common::update_envs(&server, &[]));
+    let reply = svc.post("/updates/mode", &json!({"mode": "off"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    // A failed install: the service has no `launchctl` stand-in.
+    let reply = svc.post("/updates/install", &json!({}));
+    assert_eq!(reply.body["code"], "swap_failed", "{}", reply.body);
+    let recorded = last_install(&svc.home).expect("an outcome");
+
+    let out = update_cli(&svc, &server, &["--check"], &[]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let line = one_line(&out.stdout);
+    assert_eq!(line["version"], agent_office::version::VERSION);
+    assert_eq!(line["mode"], "off");
+    assert_eq!(line["channel"], "prerelease");
+    assert_eq!(line["last_error"], Value::Null);
+    assert_eq!(line["last_install"], recorded);
+    assert_eq!(line["last_install"]["outcome"], "swap_failed");
+    assert_eq!(line["plist_outdated"], false);
+
+    // The same line from the command's own path, with the service stopped.
+    svc.stop();
+    installed_service(&svc, "0.1.0");
+    let out = update_cli(&svc, &server, &["--check"], &[]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let line = one_line(&out.stdout);
+    assert_eq!(line["version"], "0.1.0");
+    assert_eq!(line["mode"], "off");
+    assert_eq!(line["channel"], "prerelease");
+    assert_eq!(line["last_error"], Value::Null);
+    assert_eq!(line["last_install"], recorded);
+    assert_eq!(line["plist_outdated"], Value::Null);
+}
+
+// ---- update --mode ----
+
+/// `agent-office update <args>` against `svc`, with no test hooks: the
+/// mode goes through the running service, which shows the fake dialog.
+fn mode_cli(svc: &Service, args: &[&str]) -> std::process::Output {
+    cli(svc).arg("update").args(args).output().unwrap()
+}
+
+fn update_dialog() -> Vec<String> {
+    use agent_office::service::dialog::{TITLE, UPDATE_MESSAGE, dialog_args};
+    dialog_args(UPDATE_MESSAGE, TITLE)
+}
+
+#[test]
+fn update_mode_auto_confirmed_prints_mode() {
+    let dialog = common::FakeDialog::new();
+    dialog.answer("turn-on");
+    let svc = common::dialog_service(&dialog, &[]);
+    let out = mode_cli(&svc, &["--mode", "auto"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(one_line(&out.stdout), json!({"mode": "auto"}));
+    assert_eq!(common::update_setting(&svc.home).0, "auto");
+    assert_eq!(dialog.shown(), vec![update_dialog()]);
+}
+
+#[test]
+fn update_mode_auto_declined_exits_3() {
+    let dialog = common::FakeDialog::new();
+    dialog.answer("cancel");
+    let svc = common::dialog_service(&dialog, &[]);
+    let out = mode_cli(&svc, &["--mode", "auto"]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+    let error = error_of(&out);
+    assert_eq!(error["code"], "not_confirmed");
+    assert!(
+        error["detail"].as_str().unwrap().contains("Turn On"),
+        "{error}"
+    );
+    assert_eq!(common::update_setting(&svc.home).0, "notify");
+    assert_eq!(dialog.shown().len(), 1);
+}
+
+#[test]
+fn update_mode_dialog_open_says_so() {
+    let dialog = common::FakeDialog::new();
+    dialog.answer("slow 2");
+    let svc = common::dialog_service(&dialog, &[]);
+    let first = spawn(&svc, &["update", "--mode", "auto"], &[]);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while dialog.shown().is_empty() {
+        assert!(Instant::now() < deadline, "the dialog never opened");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let out = mode_cli(&svc, &["--mode", "auto"]);
+    assert_eq!(out.status.code(), Some(3));
+    assert!(out.stdout.is_empty());
+    let error = error_of(&out);
+    assert_eq!(error["code"], "not_confirmed");
+    assert!(
+        error["detail"].as_str().unwrap().contains("already open"),
+        "{error}"
+    );
+
+    let (code, out, err) = finish(first, Duration::from_secs(30));
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(one_line(out.as_bytes()), json!({"mode": "auto"}));
+    assert_eq!(dialog.shown().len(), 1);
+}
+
+#[test]
+fn update_mode_notify_applies_without_dialog() {
+    let dialog = common::FakeDialog::new();
+    dialog.answer("turn-on");
+    let svc = common::dialog_service(&dialog, &[]);
+    for mode in ["off", "notify"] {
+        let out = mode_cli(&svc, &["--mode", mode]);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(one_line(&out.stdout), json!({"mode": mode}));
+        assert_eq!(common::update_setting(&svc.home).0, mode);
+    }
+    assert!(dialog.shown().is_empty(), "{:?}", dialog.shown());
+}
+
+#[test]
+fn update_mode_with_channel_sets_channel_first() {
+    let dialog = common::FakeDialog::new();
+    let svc = common::dialog_service(&dialog, &[]);
+    let out = mode_cli(&svc, &["--channel", "stable", "--mode", "notify"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(one_line(&out.stdout), json!({"mode": "notify"}));
+    assert_eq!(
+        common::update_setting(&svc.home),
+        ("notify".to_owned(), Some("stable".to_owned()))
+    );
+
+    // The channel is stored before the mode is asked for, so a declined
+    // `auto` still leaves it.
+    dialog.answer("cancel");
+    let out = mode_cli(&svc, &["--channel", "prerelease", "--mode", "auto"]);
+    assert_eq!(out.status.code(), Some(3));
+    assert_eq!(error_of(&out)["code"], "not_confirmed");
+    assert_eq!(
+        common::update_setting(&svc.home),
+        ("notify".to_owned(), Some("prerelease".to_owned()))
+    );
+}
+
+#[test]
+fn update_mode_with_service_stopped_exits_4() {
+    // A home a service ran on, now stopped.
+    let mut svc = Service::start();
+    svc.stop();
+    let out = mode_cli(&svc, &["--channel", "stable", "--mode", "auto"]);
+    assert_eq!(out.status.code(), Some(4));
+    assert!(out.stdout.is_empty());
+    let error = error_of(&out);
+    assert_eq!(error["code"], "unreachable");
+    assert!(
+        error["detail"]
+            .as_str()
+            .unwrap()
+            .contains("running service"),
+        "{error}"
+    );
+    assert_eq!(
+        common::update_setting(&svc.home),
+        ("notify".to_owned(), None)
+    );
+    assert!(!service_lock_held(&svc.home));
+
+    // No home at all: still 4, and nothing is created.
+    let svc = Service::new(&[]);
+    let out = mode_cli(&svc, &["--mode", "notify"]);
+    assert_eq!(out.status.code(), Some(4));
+    assert_eq!(error_of(&out)["code"], "unreachable");
+    assert!(!svc.home.exists());
+}
+
+#[test]
+fn update_mode_with_check_or_to_exits_2() {
+    let dialog = common::FakeDialog::new();
+    dialog.answer("turn-on");
+    let svc = common::dialog_service(&dialog, &[]);
+    for args in [
+        &["--mode", "auto", "--check"][..],
+        &["--mode", "auto", "--to", NEW][..],
+        &["--mode", "sometimes"][..],
+    ] {
+        let out = mode_cli(&svc, args);
+        assert_eq!(out.status.code(), Some(2), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+    }
+    assert!(dialog.shown().is_empty(), "{:?}", dialog.shown());
+    assert_eq!(common::update_setting(&svc.home).0, "notify");
 }

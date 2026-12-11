@@ -662,6 +662,85 @@ pub fn read_file(path: &Path) -> String {
     s
 }
 
+// The confirm dialog's stand-in.
+
+/// The stand-in for `osascript` (`AGENT_OFFICE_OSASCRIPT`).
+pub const FAKE_DIALOG: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/fake-osascript.sh"
+);
+
+/// The fake dialog for a test service: its mode file and log in a folder
+/// of their own (see `fake-osascript.sh`). With no answer set it cancels.
+pub struct FakeDialog {
+    dir: TempDir,
+}
+
+impl FakeDialog {
+    pub fn new() -> Self {
+        Self { dir: short_tmp() }
+    }
+
+    fn log(&self) -> PathBuf {
+        self.dir.path().join("dialog.log")
+    }
+
+    fn mode_file(&self) -> PathBuf {
+        self.dir.path().join("dialog.mode")
+    }
+
+    /// The variables that make a service show this fake instead of a real
+    /// dialog: test hooks on, `AGENT_OFFICE_OSASCRIPT`, `AO_DIALOG_LOG` and
+    /// `AO_DIALOG_MODE`.
+    pub fn envs(&self) -> Vec<(String, String)> {
+        let text = |p: PathBuf| p.to_str().unwrap().to_owned();
+        vec![
+            ("AGENT_OFFICE_TEST_HOOKS".to_owned(), "1".to_owned()),
+            ("AGENT_OFFICE_OSASCRIPT".to_owned(), FAKE_DIALOG.to_owned()),
+            ("AO_DIALOG_LOG".to_owned(), text(self.log())),
+            ("AO_DIALOG_MODE".to_owned(), text(self.mode_file())),
+        ]
+    }
+
+    /// Sets what the fake does next: `turn-on`, `cancel` or `slow <s>`.
+    pub fn answer(&self, mode: &str) {
+        fs::write(self.mode_file(), mode).unwrap();
+    }
+
+    /// The argv of each dialog shown, in order.
+    pub fn shown(&self) -> Vec<Vec<String>> {
+        fs::read_to_string(self.log())
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    }
+}
+
+impl Default for FakeDialog {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A service with the fake dialog, plus `more`, started and ready.
+pub fn dialog_service(dialog: &FakeDialog, more: &[(String, String)]) -> Service {
+    let mut envs = dialog.envs();
+    envs.extend_from_slice(more);
+    Service::start_with(&env_refs(&envs))
+}
+
+/// The stored update mode and channel (`None` until one is picked).
+pub fn update_setting(home: &Path) -> (String, Option<String>) {
+    db(home)
+        .query_row(
+            "SELECT mode, channel FROM update_setting WHERE id = 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap()
+}
+
 // The update feed: a local server, the test key and fake releases.
 
 /// The stand-in for `codesign` (`AGENT_OFFICE_TEST_CODESIGN`).

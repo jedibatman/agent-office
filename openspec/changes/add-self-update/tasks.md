@@ -93,7 +93,7 @@ Review tier: T2 (new routes that start an install).
 
 Review tier: T3 (the owner's gate in front of automatic installs; changes the shared dialog that guards unattended reopen). Replaces the earlier UI group, whose web work was dropped (design D1, replan 12/11/2026).
 
-- [ ] 7.1 Write the failing tests, with the fake dialog `tests/fixtures/fake-osascript.sh` through `AGENT_OFFICE_OSASCRIPT` (its mode file and log set the way `tests/browser_api.rs`'s `Rig` sets them), the feed server and the test key:
+- [x] 7.1 Write the failing tests, with the fake dialog `tests/fixtures/fake-osascript.sh` through `AGENT_OFFICE_OSASCRIPT` (its mode file and log set the way `tests/browser_api.rs`'s `Rig` sets them), the feed server and the test key:
   - `crates/agent-office/tests/common/mod.rs`: a shared fake-dialog helper (like `Rig`'s in `tests/browser_api.rs`) that gives a service `AGENT_OFFICE_OSASCRIPT`, `AO_DIALOG_LOG` and `AO_DIALOG_MODE`, sets the next answer and reads back the dialogs shown; `tests/service.rs` and `tests/cli.rs` use it.
   - `crates/agent-office/src/service/dialog.rs`: change `osascript_override_needs_test_hooks` to expect no program with test hooks on and the variable unset or empty (design D9, fails closed); add `test_hooks_without_osascript_decline` (`confirm` declines and starts no program).
   - `crates/agent-office/tests/dialog.rs`: `confirm_passes_its_message_as_argv` (the update message reaches the fake as the argv item after `--`, the script lines and title unchanged), `one_dialog_open_across_both_uses` (a slow unattended dialog is open: an update confirm returns `Busy` at once without running the fake again, and `confirm_unattended` still reads it as declined). The other existing dialog tests stay unchanged and must still pass.
@@ -103,14 +103,14 @@ Review tier: T3 (the owner's gate in front of automatic installs; changes the sh
   - `crates/agent-office/tests/cli.rs`, with a test service started the way `tests/service.rs` starts one: `update_mode_auto_confirmed_prints_mode` (prints `{"mode": "auto"}`), `update_mode_auto_declined_exits_3` (stderr `not_confirmed`, mode unchanged), `update_mode_dialog_open_says_so` (a first `--mode auto` holds a slow dialog: a second exits 3 `not_confirmed` with the dialog-open detail), `update_mode_notify_applies_without_dialog`, `update_mode_with_channel_sets_channel_first`; with no service: `update_mode_with_service_stopped_exits_4` (exit 4 `unreachable`, the database untouched, `--channel` not stored; also with a home folder that doesn't exist), and `update_mode_with_check_or_to_exits_2`; and `update_check_prints_mode_and_last_install` (running service, and the stopped path with `plist_outdated: null`).
 
   Run `cargo test` and expect FAIL
-- [ ] 7.2 Implement design D9 and D6:
+- [x] 7.2 Implement design D9 and D6:
   - `service/dialog.rs`: `confirm(program, message)` returning `TurnOn`, `Declined` or `Busy`, running the same script, title, limits and parse under the one `OPEN` lock; `confirm_unattended` calls it with `MESSAGE` and reads `Busy` as declined; add the update message constant; `dialog_program` returns no program under test hooks with `AGENT_OFFICE_OSASCRIPT` unset or empty, and `confirm` then declines without starting anything (this applies to unattended's dialog too).
   - `service/agent_api.rs`: `POST /updates/mode` per D9 (the body validated whole before any dialog; the store write after the dialog in the handler, so a dropped request stores nothing; `dialog_open` from `Busy`; `AppState::dialog` already holds the program) (logs the route, the mode asked for, the mode in force and `confirmed`); `/updates/check` answering the extra fields from the state view; fix the `update_settings` doc comment that says the mode is set in the browser only.
   - `service/browser_api.rs`: `POST /api/updates/settings` validates the whole body, stores any `channel` first, then shows the dialog for `auto` from another mode and stores the mode only on Turn On.
   - `cli/update.rs`: `--mode` (`conflicts_with_all = ["check", "to"]`, values `off`, `notify`, `auto`), its branch first in `run`, before the `home.is_dir()` check, so with the service stopped or no home it always exits 4 (`CliError::Unreachable`, nothing opened); the 80 s request limit; `not_confirmed` on `confirmed: false` (exit 3, CLI-only, beside `restart_timeout`), with its own detail when `dialog_open` is true; the stopped path's `--check` line reading `mode`, `channel`, `last_error` and `last_install` from the store, with `plist_outdated: null`; the module's doc comment.
 
   Verify `cargo test` passes, `tests/seam.rs` included
-- [ ] 7.3 Commit "Set the update mode from the CLI"
+- [x] 7.3 Commit "Set the update mode from the CLI"
 
 ## 8. Notifications
 

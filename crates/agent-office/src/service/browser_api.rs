@@ -21,7 +21,8 @@
 //!   this route is the only way to turn it on.
 //! - `GET /api/updates`, `POST /api/updates/settings`, `POST
 //!   /api/updates/check` and `POST /api/updates/install`: self-update's
-//!   state, the mode and channel (only the browser sets the mode), Check
+//!   state, the mode and channel (turning on automatic installs takes the
+//!   native dialog's Turn On, as on the socket's `/updates/mode`), Check
 //!   Now and Install Now.
 //! - `GET /api/events`: the event stream, as on the socket.
 //!
@@ -54,7 +55,7 @@ use serde_json::Value;
 use super::agent_api::{
     ApiError, ApiResult, AppState, Submitted, event_stream, parse_body, path_page_id,
 };
-use super::dialog::{self, DialogResult};
+use super::dialog::{self, Confirm, DialogResult};
 use super::store_thread::now_ms;
 use crate::update::UpdatesView;
 use crate::update::install::{Caller, Request};
@@ -99,9 +100,12 @@ struct UpdateSettingsBody {
 }
 
 /// Sets the update mode, the channel or both, and answers the state as
-/// `GET /api/updates` does. The browser is the only place the mode is
-/// set. A change sends `update_changed` after it commits; asking for what
-/// is already set changes nothing and sends nothing.
+/// `GET /api/updates` does, so the caller sees whether the mode changed.
+/// `auto` while the mode is something else first stores any `channel`,
+/// then shows the native dialog and stores `auto` only on its Turn On;
+/// otherwise the mode is left as it was. Other values need no dialog. A
+/// change sends `update_changed` after it commits; asking for what is
+/// already set changes nothing and sends nothing.
 async fn update_settings(
     State(app): State<AppState>,
     body: Result<Bytes, BytesRejection>,
@@ -109,15 +113,31 @@ async fn update_settings(
     const ROUTE: &str = "api_update_settings";
     let UpdateSettingsBody { mode, channel } = parse_body(ROUTE, body)?;
     let prerelease_build = app.updates.installer().checker().prerelease_build();
-    let setting = app
-        .store
-        .call(move |s| s.set_update_setting(mode, channel, now_ms(), prerelease_build))
-        .await
-        .map_err(|e| ApiError::new(ROUTE, e))?;
+    let fail = |e| ApiError::new(ROUTE, e);
+    let store = |mode, channel| {
+        app.store
+            .call(move |s| s.set_update_setting(mode, channel, now_ms(), prerelease_build))
+    };
+    let auto = Some(ao_core::updates::UpdateMode::Auto);
+    let (setting, confirmed) = if mode == auto {
+        // The channel first, so it applies whatever the dialog does.
+        let before = store(None, channel).await.map_err(fail)?;
+        if before.mode == ao_core::updates::UpdateMode::Auto {
+            (before, true)
+        } else {
+            match dialog::confirm(app.dialog.as_deref(), dialog::UPDATE_MESSAGE).await {
+                Confirm::TurnOn => (store(auto, None).await.map_err(fail)?, true),
+                Confirm::Declined | Confirm::Busy => (before, false),
+            }
+        }
+    } else {
+        (store(mode, channel).await.map_err(fail)?, true)
+    };
     tracing::info!(
         route = ROUTE,
         mode = %setting.mode,
         channel = %setting.channel,
+        confirmed,
         "update setting"
     );
     app.updates
@@ -705,7 +725,7 @@ async fn set_unattended(
                 confirmed: true,
             }));
         }
-        match dialog::confirm_unattended(&app.dialog).await {
+        match dialog::confirm_unattended(app.dialog.as_deref()).await {
             DialogResult::TurnOn => (
                 app.store
                     .call(|s| s.set_unattended(true, now_ms()))

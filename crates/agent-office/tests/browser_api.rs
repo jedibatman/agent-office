@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use agent_office::service::dialog::{MESSAGE, TITLE, dialog_args};
+use agent_office::service::dialog::{MESSAGE, TITLE, UPDATE_MESSAGE, dialog_args};
 use common::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -1681,10 +1681,6 @@ fn api_pin_logs_route_and_page_only() {
 
 // ---- The unattended setting, Stop and page status ----
 
-const FAKE_DIALOG: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/fake-osascript.sh"
-);
 const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-claude.sh");
 /// The session the runner reopens in the Stop tests.
 const RUN_SID: &str = "run-session-1";
@@ -2915,32 +2911,33 @@ fn downloaded(server: &FeedServer) -> bool {
 
 #[test]
 fn api_updates_settings_sets_mode_and_channel() {
-    let svc = Service::start();
-    let port = port(&svc);
-    let token = pair(&svc);
+    let rig = Rig::new(&[]);
+    let (port, token) = (rig.port, rig.token.as_str());
+    rig.dialog("turn-on");
     let reply = post(
         port,
-        &token,
+        token,
         "/api/updates/settings",
         &json!({"mode": "auto", "channel": "stable"}),
     );
     assert_eq!(reply.status, 200, "{}", reply.text());
     assert_eq!(reply.json()["mode"], "auto");
-    let stored = updates(port, &token);
+    let stored = updates(port, token);
     assert_eq!(stored["mode"], "auto");
     assert_eq!(stored["channel"], "stable");
     assert_eq!(stored["channel_picked"], true);
     assert_eq!(reply.json(), stored, "the reply is the state as stored");
+    assert_eq!(rig.dialogs(), vec![dialog_args(UPDATE_MESSAGE, TITLE)]);
 
     // Either field alone changes only that one.
     let reply = post(
         port,
-        &token,
+        token,
         "/api/updates/settings",
         &json!({"mode": "off"}),
     );
     assert_eq!(reply.status, 200, "{}", reply.text());
-    let stored = updates(port, &token);
+    let stored = updates(port, token);
     assert_eq!(stored["mode"], "off");
     assert_eq!(stored["channel"], "stable");
 
@@ -2951,7 +2948,7 @@ fn api_updates_settings_sets_mode_and_channel() {
         (json!({"mode": "auto", "to": "0.2.0"}), "to"),
         (json!("auto"), "body"),
     ] {
-        let reply = post(port, &token, "/api/updates/settings", &body);
+        let reply = post(port, token, "/api/updates/settings", &body);
         assert_eq!(reply.status, 422, "{body}: {}", reply.text());
         assert_eq!(reply.json()["code"], "invalid_data", "{body}");
         assert!(
@@ -2960,9 +2957,68 @@ fn api_updates_settings_sets_mode_and_channel() {
             reply.text()
         );
     }
-    let after = updates(port, &token);
+    let after = updates(port, token);
     assert_eq!(after["mode"], "off");
     assert_eq!(after["channel"], "stable");
+    // `off` and the refused bodies showed no dialog.
+    assert_eq!(rig.dialogs().len(), 1);
+}
+
+#[test]
+fn api_updates_settings_auto_needs_dialog() {
+    let rig = Rig::new(&[]);
+    let (port, token) = (rig.port, rig.token.as_str());
+    let mut events = Events::open_tcp(port, token);
+
+    // Cancel: the mode stays, the channel in the same body is stored.
+    rig.dialog("cancel");
+    let reply = post(
+        port,
+        token,
+        "/api/updates/settings",
+        &json!({"mode": "auto", "channel": "stable"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let stored = updates(port, token);
+    assert_eq!(reply.json(), stored, "the GET's shape");
+    assert_eq!(stored["mode"], "notify");
+    assert_eq!(stored["channel"], "stable");
+    assert_eq!(stored["channel_picked"], true);
+    assert_eq!(rig.dialogs(), vec![dialog_args(UPDATE_MESSAGE, TITLE)]);
+    // One event, for the channel.
+    wait_event(&mut events, |e| e["type"] == "update_changed");
+
+    // Turn On: `auto` is stored.
+    rig.dialog("turn-on");
+    let reply = post(
+        port,
+        token,
+        "/api/updates/settings",
+        &json!({"mode": "auto"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["mode"], "auto");
+    assert_eq!(updates(port, token)["mode"], "auto");
+    assert_eq!(rig.dialogs().len(), 2);
+    wait_event(&mut events, |e| e["type"] == "update_changed");
+
+    // Already `auto`: no dialog. `notify` needs none either.
+    rig.dialog("cancel");
+    let reply = post(
+        port,
+        token,
+        "/api/updates/settings",
+        &json!({"mode": "auto"}),
+    );
+    assert_eq!(reply.json()["mode"], "auto");
+    let reply = post(
+        port,
+        token,
+        "/api/updates/settings",
+        &json!({"mode": "notify"}),
+    );
+    assert_eq!(reply.json()["mode"], "notify");
+    assert_eq!(rig.dialogs().len(), 2);
 }
 
 #[test]
