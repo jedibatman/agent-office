@@ -1,19 +1,55 @@
 ## ADDED Requirements
 
 ### Requirement: Updates in Settings
-Settings SHALL have an Updates section showing the running version (marked as a development build when it is one), a Stable or Prerelease channel switch, an Off, Notify or Install Automatically choice, when it last checked or the last error, and Check Now. When an update is available it SHALL name the version, link its release, and offer Install Now; while installing it SHALL say so and disable its buttons.
+Settings SHALL have an Updates section showing the running version (marked as a development build when it is one), a Stable or Prerelease channel switch, an Off, Notify or Install Automatically choice, when it last checked or the last error, and Check Now. When an update is available it SHALL name the version, link its release, and offer Install Now; while installing it SHALL say so and disable its buttons. It SHALL follow `update_changed` live.
 
 #### Scenario: Available update (`settings_shows_available_update`)
-- **WHEN** Settings opens while `0.1.1-pre.2` is available over a running `0.1.1-pre.1`
-- **THEN** it shows "Version 0.1.1-pre.1", the version available, a release link and Install Now
+- **WHEN** Settings opens on a dev build while the fake `gh` serves `0.1.1-pre.2`
+- **THEN** it shows the running version marked as a development build, "0.1.1-pre.2 is available", a release link and Install Now
 
 #### Scenario: Change mode (`settings_changes_update_mode`)
 - **WHEN** you pick Install Automatically
 - **THEN** the service's mode is `auto` and every open tab shows it without reloading
 
+#### Scenario: Check error (`settings_shows_check_error`)
+- **WHEN** the fake `gh` serves a release list that isn't JSON and you press Check Now
+- **THEN** the section shows the `bad_response` error in place of the last-checked time
+
+#### Scenario: Installing (`install_now_disables_buttons`)
+- **WHEN** you press Install Now and the fake `gh` takes a few seconds to download
+- **THEN** the section shows "Installing 0.1.1-pre.2…" with its buttons disabled, and enables them again once the install stops
+
+#### Scenario: Live reload of updates (`use_updates_reloads_on_update_changed`)
+- **WHEN** `useUpdates` sees `update_changed` and then `setting_changed`
+- **THEN** it reads `/api/updates` again once, for the first only
+
 ### Requirement: Update Notice
-When an update is available and the mode isn't Off, the header SHALL show a link naming the version that opens Settings at Updates. It SHALL appear without moving focus or scrolling the view.
+When an update is available and the mode isn't Off, the header SHALL show a link naming the version that opens `/settings/updates`. It SHALL appear without moving focus or scrolling the view.
 
 #### Scenario: Notice appears in place (`update_notice_never_moves_focus`)
 - **WHEN** a check finds an update while focus is in a page's message box
 - **THEN** the header shows the notice and focus and scroll are unchanged
+
+### Requirement: Updates Accessibility Check
+Besides the screens in "Accessibility Check", the end-to-end suite SHALL check the Settings view with its Updates section showing an available update, and the header's update notice, with axe in light and in dark, and fail on any finding of serious or critical impact. The Updates controls SHALL be reachable and usable from the keyboard with a visible focus mark.
+
+#### Scenario: Axe on updates (`a11y_no_serious_violations_light_and_dark`)
+- **WHEN** Settings with an available update, and the header notice, are checked in light and in dark
+- **THEN** axe reports no serious or critical violations
+
+## MODIFIED Requirements
+
+### Requirement: Settings View
+The UI SHALL have a Settings view at `/settings`, linked from the header, with the unattended switch and the Updates section. `/settings/updates` SHALL show the same view scrolled to its Updates section, without moving focus. Turning the unattended switch on SHALL show "Confirm in the dialog on your Mac" until the reply, then the result; turning it off SHALL need no confirm.
+
+#### Scenario: Turn on and off (`settings_view_turns_unattended_on_and_off`)
+- **WHEN** you press Turn On with a fake dialog that confirms, then Turn Off
+- **THEN** the view reads on, then off, and a second tab's Settings view follows live
+
+#### Scenario: Declined (`settings_view_shows_not_turned_on`)
+- **WHEN** you press Turn On with a fake dialog that cancels
+- **THEN** the view reads "Not turned on" and the setting is off
+
+#### Scenario: Updates route (`settings_updates_route_shows_updates`)
+- **WHEN** you open `/settings/updates` in a short window
+- **THEN** the Settings view shows with its Updates section in view and focus on the document body

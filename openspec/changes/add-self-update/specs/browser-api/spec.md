@@ -1,0 +1,45 @@
+## ADDED Requirements
+
+### Requirement: Update Routes
+Behind the `browser-access` checks, loopback TCP SHALL serve `GET /api/updates` (the update setting and state), `POST /api/updates/settings` with `{mode?, channel?}`, `POST /api/updates/check` (runs a check, answers with the state, error included) and `POST /api/updates/install` (202 once the install holds the update lock, else 409 `update_running`, `nothing_to_install` or `run_open`). Unknown fields or values SHALL get 422 `invalid_data`. Each real change SHALL send `update_changed`.
+
+#### Scenario: State read (`api_updates_reports_state`)
+- **WHEN** the fake `gh` serves `0.1.1-pre.2` and a check has run on a dev build
+- **THEN** `GET /api/updates` returns exactly the fields `version`, `dev`, `mode`, `channel`, `channel_picked`, `last_check_ms`, `last_error`, `latest`, `available`, `installing`, `last_install` and `plist_outdated`, with `dev: true`, `mode: "notify"`, `channel_picked: false`, `latest.version: "0.1.1-pre.2"`, `available: true`, `installing: null` and `plist_outdated: false`
+
+#### Scenario: Settings (`api_updates_settings_sets_mode_and_channel`)
+- **WHEN** the browser posts `{mode: "auto", channel: "stable"}`, then `{mode: "sometimes"}`, then `{color: "red"}`
+- **THEN** the first is stored and read back with `channel_picked: true`, and the other two get 422 `invalid_data` and change nothing
+
+#### Scenario: Run open (`api_updates_install_refuses_while_run_open`)
+- **WHEN** an update is available, a test hook opens an unattended run, and the browser posts Install
+- **THEN** it gets 409 `run_open` and nothing is downloaded
+
+#### Scenario: Another install running (`api_updates_install_refuses_update_running`)
+- **WHEN** the test holds `<home>/update.lock` and the browser posts Install
+- **THEN** it gets 409 `update_running`
+
+#### Scenario: Nothing to install (`api_updates_install_refuses_nothing_to_install`)
+- **WHEN** the fake `gh` serves no newer release and the browser posts Install
+- **THEN** it gets 409 `nothing_to_install`
+
+#### Scenario: Paired session needed (`api_updates_routes_need_paired_session`)
+- **WHEN** each update route is called without the cookie, and again without the `X-Agent-Office` header
+- **THEN** they get 401 and 403
+
+#### Scenario: Event (`api_update_changed_event_is_sent`)
+- **WHEN** a client is subscribed to `GET /api/events` and the browser changes the mode
+- **THEN** it receives an `update_changed` envelope
+
+## MODIFIED Requirements
+
+### Requirement: Browser Routes
+Loopback TCP SHALL serve these JSON routes with snake_case fields, each behind the `browser-access` checks: `POST /api/pair`, `GET /api/pages`, `GET` and `DELETE /api/pages/{id}`, `GET /api/pages/{id}/versions/{v}`, `POST /api/pages/{id}/answers`, `GET /api/events`, and the update routes under `/api/updates`. An unknown `/api` route or method SHALL get 404 `not_found` after the checks. Bodies over 64 KiB SHALL get 413 `too_large`. Errors SHALL use M1's `{code, detail}` shape and status table.
+
+#### Scenario: Unknown API route (`unknown_api_route_is_404_after_auth`)
+- **WHEN** a request with a valid cookie asks for `GET /api/nope` and `DELETE /api/pages` (no id), and another without a cookie asks for `GET /api/nope`
+- **THEN** the first two get 404 `not_found` and the last 401 `unauthorized`
+
+#### Scenario: Big body (`api_body_over_64_kib_is_413`)
+- **WHEN** a submit body is larger than 64 KiB
+- **THEN** it gets 413 `too_large` and nothing is stored

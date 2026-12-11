@@ -1,18 +1,30 @@
 ## ADDED Requirements
 
 ### Requirement: Update Setting
-The service SHALL keep an update mode (`off`, `notify` or `auto`, default `notify`) and a channel (`stable` or `prerelease`). Until the owner picks a channel, it SHALL read as `prerelease` for a prerelease or dev build and `stable` otherwise.
+The service SHALL keep an update mode (`off`, `notify` or `auto`, default `notify`) and a channel (`stable` or `prerelease`). Until the owner picks a channel, it SHALL read as `prerelease` for a prerelease or dev build and `stable` otherwise, and SHALL report that it isn't picked yet. A change that alters the stored setting SHALL send one `UpdateChanged` after it commits; a change to the value already stored SHALL send nothing.
 
 #### Scenario: Defaults (`update_setting_defaults_follow_build`)
-- **WHEN** a new database is opened by a prerelease build
-- **THEN** the mode is `notify` and the channel reads `prerelease`, not yet picked
+- **WHEN** a new database is read as a prerelease build and then as a stable build
+- **THEN** the mode is `notify`, the channel reads `prerelease` and then `stable`, and `channel_picked` is false both times
+
+#### Scenario: One event per real change (`set_update_mode_sends_event_once`)
+- **WHEN** the mode is set to `auto` twice in a row
+- **THEN** subscribers receive one `UpdateChanged`, after the first write commits
+
+#### Scenario: Set-aside versions kept (`skipped_versions_round_trip`)
+- **WHEN** two versions are added to the set-aside list and the state is read back
+- **THEN** both are listed
 
 ### Requirement: Update Check
-The service SHALL check GitHub's releases for the project through `gh`, 2 minutes after start, every 6 hours while the mode isn't `off`, and whenever asked. It SHALL never read, store or log the GitHub token. A failure SHALL record an error code and a one-line detail and keep what was last found.
+The service SHALL check GitHub's releases for the project through `gh`, 2 minutes after start, every 6 hours while the mode isn't `off`, and whenever asked. It SHALL never read, store or log the GitHub token. A failure SHALL record an error code (`gh_missing`, `gh_failed` or `bad_response`) and a one-line detail and keep what was last found; an asked-for check SHALL answer with that state rather than fail.
 
 #### Scenario: gh missing (`check_records_gh_missing`)
 - **WHEN** `gh` is not on the service's `PATH`
 - **THEN** the check records `gh_missing` and the last found release stays
+
+#### Scenario: Error keeps the last find (`check_keeps_last_found_on_error`)
+- **WHEN** a check finds `0.2.0-pre.4` and the next one gets JSON that doesn't parse
+- **THEN** `last_error` is `bad_response` and the latest release is still `0.2.0-pre.4`
 
 #### Scenario: Timer off (`check_timer_stops_when_off`)
 - **WHEN** the mode is `off`
@@ -33,16 +45,40 @@ A check SHALL consider only published releases whose tag is `v` followed by semv
 - **WHEN** the running build is `0.0.0-dev+abc1234`
 - **THEN** any picked release is available
 
+#### Scenario: Missing asset (`choose_ignores_release_without_asset`)
+- **WHEN** the highest release has no `aarch64-apple-darwin` tarball
+- **THEN** the next highest release that has one is picked
+
+#### Scenario: Set-aside version (`choose_ignores_skipped_version`)
+- **WHEN** the highest release is in the set-aside list
+- **THEN** no update is available for it
+
 ### Requirement: Verified Before Install
-Before anything is replaced, the installer SHALL check the tarball's checksum, refuse archive entries outside the release folder, check the binary and the notifier against the pinned code requirements, check that the new binary reports the expected version, and run the new binary's `service check` on a copy of the live database. Any failure SHALL stop the install with nothing replaced.
+Before anything is replaced, the installer SHALL check the tarball's checksum, refuse archive entries that are links or lie outside the release folder, check the binary and the notifier against the pinned code requirements, check that the new binary reports the expected version, and run the new binary's `service check` on a copy of the live database. Any failure SHALL stop the install with nothing replaced.
+
+#### Scenario: Checksum (`install_refuses_checksum_mismatch`)
+- **WHEN** the downloaded tarball doesn't match its `.sha256`
+- **THEN** the install stops with `checksum_mismatch` and the installed binary is unchanged
 
 #### Scenario: Wrong signature (`install_refuses_unpinned_signature`)
 - **WHEN** the downloaded binary is signed ad hoc
 - **THEN** the install stops with `signature_mismatch` and the installed binary is unchanged
 
+#### Scenario: Real codesign (`real_codesign_rejects_adhoc_binary`, ignored, run by hand)
+- **WHEN** the real `codesign` checks an ad hoc signed binary against the pinned requirement
+- **THEN** it fails
+
 #### Scenario: Escaping path (`install_refuses_path_outside_release_folder`)
 - **WHEN** the tarball lists an entry containing `..`
 - **THEN** the install stops with `bad_archive` before extracting
+
+#### Scenario: Link entry (`install_refuses_link_entries`)
+- **WHEN** the tarball lists a symlink
+- **THEN** the install stops with `bad_archive` before extracting
+
+#### Scenario: Wrong version (`install_refuses_wrong_reported_version`)
+- **WHEN** the new binary's `--version` prints another version
+- **THEN** the install stops with `wrong_version` and the installed binary is unchanged
 
 #### Scenario: Clean retry (`install_retries_same_version_cleanly`)
 - **WHEN** an install of a version stopped after downloading and is run again
@@ -53,18 +89,40 @@ A version whose `service check` failed SHALL be set aside, so no automatic insta
 
 #### Scenario: Preflight fails (`install_sets_aside_failed_preflight`)
 - **WHEN** the new binary's `service check` exits 1 on the database copy
-- **THEN** nothing is replaced, the version is set aside, and later automatic installs skip it
+- **THEN** nothing is replaced, the install stops with `preflight_failed`, the version is set aside, and later automatic installs skip it
 
 #### Scenario: Other failure (`failed_verify_holds_until_next_check`)
 - **WHEN** a version fails its signature check in `auto` mode
 - **THEN** it isn't downloaded again until the next timed check
 
-### Requirement: Swap and Restart
-After the checks pass, the installer SHALL keep a copy of the database as a record (the newest 3 kept), replace the binary with a rename, replace the notifier, and restart the service on the new binary. The new service SHALL bring the plugin to its own version at start (rewriting `<home>/claude-plugin/` and asking Claude Code to refresh it when the plugin there carries another version), and SHALL record the install's outcome once. Nothing SHALL be rolled back.
+### Requirement: Record Backups
+Before the swap, the installer SHALL write a copy of the live database to `<home>/backups/agent-office-pre-<version>.sqlite` with `VACUUM INTO`, replacing a file of the same name, and SHALL keep the newest 3. Nothing SHALL restore from them.
 
-#### Scenario: Start brings the plugin to the binary's version (`start_rewrites_plugin_when_version_differs`)
-- **WHEN** the service starts and `<home>/claude-plugin/` holds a plugin of another version
-- **THEN** the plugin is rewritten at the service's own version and Claude Code is asked to refresh it
+#### Scenario: Newest three (`backup_keeps_newest_three`)
+- **WHEN** four installs each write a record backup
+- **THEN** only the newest three backups remain
+
+### Requirement: Install Progress Is Stored
+An install in the service SHALL record `installing` (`{to, started_ms}`) in the store when it takes the update lock, and SHALL clear it on every path that doesn't restart the service. Every service start SHALL clear it before anything else reads the update state. Each change SHALL send `UpdateChanged` after it commits. Every install past the lock SHALL record its outcome in `last_install`.
+
+#### Scenario: Failure clears it (`install_failure_clears_installing`)
+- **WHEN** an install stops with `signature_mismatch`
+- **THEN** `installing` is null, `last_install` records `signature_mismatch`, and two `UpdateChanged` events were sent, one per committed change
+
+#### Scenario: Cleared at start (`installing_cleared_at_start`)
+- **WHEN** the service starts with `installing` left set in the database
+- **THEN** `GET /api/updates` reports `installing: null` from the first request
+
+### Requirement: Swap and Restart
+After the checks pass, the installer SHALL replace the binary with a rename, replace the notifier, write `update-state.json` (`{from, to, started_ms, auto}`), and leave through the normal shutdown path with exit code 75 so the supervisor starts the new binary. If any of these fails it SHALL record `swap_failed`, clear its hold and keep running. Nothing SHALL be rolled back.
+
+#### Scenario: Swap (`swap_replaces_binary_and_notifier`)
+- **WHEN** a verified release is swapped in a temp home with a fake launchctl
+- **THEN** `<home>/bin/agent-office` and the notifier are the new ones and the notifier was registered again
+
+#### Scenario: Swap failure (`swap_failure_clears_hold_and_keeps_running`)
+- **WHEN** the rename of the binary fails
+- **THEN** `last_install` records `swap_failed`, the hold and `installing` are cleared, and the service keeps serving
 
 #### Scenario: CLI install with the service stopped (`update_cli_installs_and_reports_new_version`)
 - **WHEN** `agent-office update` installs an available release while the service isn't running
@@ -76,22 +134,59 @@ After the checks pass, the installer SHALL keep a copy of the database as a reco
 
 #### Scenario: CLI asks the running service (`update_cli_delegates_to_running_service`)
 - **WHEN** `agent-office update` runs while the service is running
-- **THEN** the service runs the install and exits with code 75, and the CLI waits for `/ping` to answer with the new version
+- **THEN** the service runs the install and exits with code 75, and the CLI waits for `/ping` to answer with the new version, reporting `restart_timeout` with that version when nothing restarts it
+
+### Requirement: Install Outcome Recorded at Start
+A starting service SHALL read `update-state.json` once, before serving: it SHALL record `installed` in `last_install` when its own version is `to`, else `not_applied`, and delete the file. A missing file SHALL record nothing; a garbled one SHALL record nothing and be deleted.
 
 #### Scenario: Outcome recorded once (`restart_records_outcome_once`)
 - **WHEN** the new service starts with `update-state.json` naming its own version
-- **THEN** it records success and removes the file, and a second start records nothing
+- **THEN** it records `installed` and removes the file, and a second start records nothing
+
+#### Scenario: Other version (`restart_records_not_applied_for_other_version`)
+- **WHEN** the service starts with `update-state.json` naming a version other than its own
+- **THEN** it records `not_applied` and removes the file
+
+### Requirement: Update Start-Up Steps
+After the notifier starts, the service SHALL in turn post the notice for an automatic install that just finished, compare the plist, start the integration check in the background, and start the update checker and the automatic-install loop. Serving SHALL NOT wait for the integration check.
+
+#### Scenario: Start-up order (`installing_cleared_at_start`, `auto_install_notifies_after_restart`, `start_rewrites_plugin_when_version_differs`)
+- **WHEN** the service starts with `installing` set and an `update-state.json` from an automatic install of its own version, as the installed binary with an integration of another version
+- **THEN** the first request reads `installing: null`, one "Agent Office updated" notice is posted, and the integration is rewritten without delaying the first request
+
+### Requirement: Integration Brought to Version at Start
+At every start, when the running executable is `<home>/bin/agent-office` and the agent host's integration installed in that home carries a version other than the binary's, the service SHALL write its own integration and ask the agent host to refresh it, logging any warnings and without delaying serving. A service run from anywhere else SHALL leave the integration alone.
+
+#### Scenario: Installed binary rewrites it (`start_rewrites_plugin_when_version_differs`)
+- **WHEN** a copy of the built binary in the temp home's `bin/` starts, the home's integration carries another version, and a fake host program is on `PATH`
+- **THEN** the integration is rewritten at the binary's version and the fake was asked to refresh it
+
+#### Scenario: Dev run leaves it alone (`start_leaves_integration_alone_outside_home_bin`)
+- **WHEN** the service starts from the build folder and the home's integration carries another version
+- **THEN** the integration is unchanged and no host program runs
 
 ### Requirement: Quiet Moments for Automatic Install
 In `auto` mode the service SHALL install an available release only when the running build isn't a dev build, no unattended run is open, and no answer was made in the last 10 minutes, looking again every 5 minutes otherwise. Install Now and `agent-office update` SHALL refuse with `run_open` while an unattended run is open. Once an install has passed its gate, no unattended run SHALL start until it restarts the service or stops. A second install SHALL refuse with `update_running` while one runs.
 
 #### Scenario: Waits for a run (`auto_install_waits_for_open_run`)
 - **WHEN** an update is available in `auto` mode while an unattended run is open
-- **THEN** nothing is installed until the run has ended and 10 minutes pass with no answer
+- **THEN** nothing is installed while the run is open, and the first re-look after it closes installs
+
+#### Scenario: Waits for quiet answers (`auto_gate_waits_ten_quiet_minutes`)
+- **WHEN** an answer was made 9 minutes ago and none since
+- **THEN** the gate refuses, and a minute later it allows
+
+#### Scenario: Gate checked again under the hold (`quiet_gate_rechecked_before_swap`)
+- **WHEN** a run opens between preflight and the gate
+- **THEN** nothing is replaced, the install stops with `run_open`, and the hold is cleared
 
 #### Scenario: Held after the gate (`no_run_opens_after_gate`)
 - **WHEN** an answer that would start an unattended run arrives after an install has passed its gate
-- **THEN** no run starts before the restart, and if the install stops instead, the run can start
+- **THEN** no run starts before the restart
+
+#### Scenario: Hold cleared (`cleared_hold_lets_runs_start_again`)
+- **WHEN** the install stops after its gate while a run finishes and an answer waits
+- **THEN** the finishing run is closed normally and the waiting answer starts its run once the hold clears
 
 #### Scenario: Second installer (`second_installer_refuses_update_running`)
 - **WHEN** an install is asked for while another holds the lock
@@ -99,26 +194,48 @@ In `auto` mode the service SHALL install an available release only when the runn
 
 #### Scenario: Never over a dev build (`auto_install_skips_dev_build`)
 - **WHEN** the running build is a dev build in `auto` mode
-- **THEN** it notifies but never installs on its own
+- **THEN** it notifies but never downloads or installs on its own
 
 ### Requirement: Update Command
-`agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest` and `available`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, and SHALL refuse any version at or below the installed one. The CLI SHALL NOT change the update mode, which only the browser sets.
+`agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest` and `available`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, and SHALL refuse any version at or below the installed one with `nothing_to_install`. The CLI and the agent routes SHALL NOT change the update mode, which only the browser sets.
 
 #### Scenario: Agents can't set the mode (`agent_settings_route_refuses_mode`)
-- **WHEN** a request on the agent socket's `/update/settings` carries `mode`
-- **THEN** it is refused and the mode is unchanged
+- **WHEN** a request on the agent socket's `/updates/settings` carries `mode`
+- **THEN** it gets 422 `invalid_data` and the mode is unchanged
 
 #### Scenario: Check only (`update_check_prints_without_installing`)
 - **WHEN** `agent-office update --check` runs with a newer release out
 - **THEN** it prints `available: true` and installs nothing
 
+#### Scenario: Older version refused (`update_to_refuses_older_version`)
+- **WHEN** `agent-office update --to` names a version at or below the installed binary's
+- **THEN** it exits 3 with `nothing_to_install` and downloads nothing
+
+#### Scenario: Run open (`update_refuses_while_run_open`)
+- **WHEN** `agent-office update` asks the running service while an unattended run is open
+- **THEN** it exits 3 with `run_open` and nothing is downloaded
+
+### Requirement: Update Error Codes
+Installer errors SHALL use the `{code, detail}` shape with these codes, HTTP statuses and CLI exit codes: `run_open`, `update_running` and `nothing_to_install` 409 and exit 3; `invalid_data`, `checksum_mismatch`, `bad_archive`, `signature_mismatch`, `wrong_version` and `preflight_failed` 422 and exit 3; `gh_missing` and `download_failed` 500 and exit 1; and, from the CLI only, `restart_timeout` exit 4. Store errors inside an install SHALL keep their own code and status.
+
+#### Scenario: Fixed mapping (`update_error_codes_map_to_status_and_exit`)
+- **WHEN** each update error is mapped
+- **THEN** its code, HTTP status and exit code match the list
+
 ### Requirement: Service PATH
-The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with, so the service finds `gh` and `claude`. When the plist on disk differs from what the running build would write, Settings SHALL say to run `agent-office service install` until it matches.
+The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with, so the service finds `gh` and the agent host's program. When the installed service starts and the plist on disk differs from what it would write, Settings SHALL say to run `agent-office service install` until it matches.
 
 #### Scenario: PATH in the plist (`plist_carries_install_path`)
 - **WHEN** `service install` runs with `PATH=/opt/tools/bin:/usr/bin`
 - **THEN** the plist's `EnvironmentVariables` holds that `PATH`
 
 #### Scenario: Outdated plist (`service_flags_outdated_plist`)
-- **WHEN** the service starts and the plist on disk differs from what it would write
-- **THEN** `/api/updates` reports `plistOutdated: true`, and a later check doesn't clear it
+- **WHEN** the plist on disk lacks `PATH` or differs from what the build would write
+- **THEN** the comparison reports it outdated, and a later check doesn't clear `plist_outdated`
+
+### Requirement: Update Test Hooks
+`UpdateConfig` SHALL read `AGENT_OFFICE_UPDATE_FIRST_CHECK_MS`, `AGENT_OFFICE_UPDATE_CHECK_MS`, `AGENT_OFFICE_UPDATE_RELOOK_MS`, `AGENT_OFFICE_TEST_GH`, `AGENT_OFFICE_TEST_CODESIGN` and `AGENT_OFFICE_TEST_LAUNCHCTL` only with test hooks on, and nothing with them off.
+
+#### Scenario: Timings can't change without test hooks (`update_overrides_need_test_hooks`)
+- **WHEN** the config is built from variables that set `AGENT_OFFICE_UPDATE_CHECK_MS=1` and `AGENT_OFFICE_TEST_GH`, with test hooks off
+- **THEN** it has the 6-hour interval and runs the real `gh`, while the same variables with test hooks on give 1 ms and the stand-in

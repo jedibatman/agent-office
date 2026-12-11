@@ -16,17 +16,27 @@
 
 ### New Capabilities
 
-- `self-update`: the update setting, check, choice of release, installer and its guards, and `agent-office update`.
+- `self-update`: the update setting, check, choice of release, installer and its guards, the stored install progress, the update error codes, and `agent-office update`.
 
 ### Modified Capabilities
 
-- `browser-ui`: the Updates section in Settings and the header notice.
-- `notifications`: update notifications.
+- `browser-api`: the update routes.
+- `browser-ui`: the Updates section in Settings, the `/settings/updates` route, the header notice, and the accessibility check over them.
+- `notifications`: update notifications, a second helper verb, and a click that opens Settings at Updates.
+- `live-updates`: the `update_changed` event.
+- `agent-socket-api`: the agent update routes and the status of update errors.
+- `cli`: `agent-office open --updates` (and the new `update` command in `self-update`).
+- `service-lifecycle`: schema 9, `PATH` in the plist, the start-up steps for updates, exit code 75, and the new test hooks.
+- `claude-code-plugin`: the plugin is also brought to the binary's version at start.
+- `unattended-reopen`: no run starts while an install holds new runs.
 
 ## Impact
 
-- **Rust:** new `crates/ao-core/src/updates.rs` and migration `0009_updates.sql` (6 went to block pages, 7 to `add-agent-host-seam` and 8 to `add-message-replies`; recheck against `origin/main` before merging); new `crates/agent-office/src/update/` (check, choose, install); `service/mod.rs` (the checker task and the post-restart record), `service/browser_api.rs` (update routes), `service/notify.rs`, `service/runner.rs` (a new `hold_new_runs` flag, apart from shutdown), `service/agent_api.rs` (update routes for the CLI), `launchd.rs` (the plist carries the install's `PATH`), `host/mod.rs` (a plain function for the start-up plugin check, D4 step 8), `cli/update.rs` (`update`).
-- **Web:** `web/src/views/Settings.vue`, a header notice component, `api.ts`, `events.ts`, `types.ts`.
-- **Docs:** README (Updates), roadmap (M6).
+- **Rust, `ao-core`:** new `crates/ao-core/src/updates.rs`, migration `crates/ao-core/src/migrations/0009_updates.sql` (6 went to block pages, 7 to `add-agent-host-seam` and 8 to `add-message-replies`; recheck against `origin/main` before merging, per AGENTS.md), `Event::UpdateChanged` in `events.rs`. `ao_core::Error` is unchanged: update errors live in the binary crate.
+- **Rust, `agent-office`:** new `crates/agent-office/src/update/` (`mod.rs`, `config.rs`, `error.rs`, `choose.rs`, `check.rs`, `install.rs`, `auto.rs`, `notice.rs`, `start.rs`); `service/mod.rs` (start-up steps, the checker task, `run` returning how it stopped); `service/browser_api.rs` (update routes); `service/agent_api.rs` (agent routes `/updates/*`); `service/notify.rs` (`Notifier::post_update`); `service/runner.rs` (a `hold_new_runs` flag, apart from shutdown); `launchd.rs` (the plist carries `PATH`); `host/mod.rs` and `host/claude_code/plugin.rs` (`host::integration_version`); `cli/mod.rs` and new `cli/update.rs` (`update`); `cli/open.rs` (`--updates`); `cli/service.rs` (exit 75). `semver` and `sha2` become normal dependencies of `crates/agent-office`.
+- **Notifier helper:** `macos/notifier/main.swift` gains the `post-update` verb.
+- **Web:** `web/src/views/Settings.vue` (Updates section), `web/src/App.vue` (the header notice, inline), `web/src/live.ts` (`useUpdates`), `web/src/types.ts` (`Updates`, `update_changed`), `web/src/api.ts`, `web/src/router.ts` (`/settings/updates`); e2e `web/e2e/updates.spec.ts` and `web/e2e/a11y.spec.ts`; `web/e2e/harness.ts` (the fake `gh` path).
+- **Test fixtures:** `crates/agent-office/tests/fixtures/fake-gh.sh`, release JSON under `crates/agent-office/tests/fixtures/releases/`.
+- **Docs** (per AGENTS.md, Keeping Docs Current): `docs/operations.md`, `docs/guide.md`, `docs/development.md`, `docs/architecture/` (`runtime.md`, `storage.md`, `flows.md`, `security.md`, `concepts.md`, `README.md` with its Known Gaps and purpose, `bindings/platform/README.md`, `bindings/platform/macos.md`, `bindings/agent-host/README.md`, `bindings/agent-host/claude-code.md`), `docs/roadmap.md`; `DESIGN.md` and `web/src/theme.css` only if a new component is added; `README.md` only if its pointer changes. At archive, its D-decisions go into `docs/decisions/README.md`.
 - **Outside the repo (owner's yes):** reinstall the service once so its plist carries `PATH`; the owner picks Prerelease and, when ready, Install Automatically.
-- **Ordering:** after `add-release-builds` merges and its cut-over is done (needs `VERSION`, `signing.rs`, `service check`, the plugin install, now `host/claude_code/plugin.rs` behind `host::write_integration` and `host::refresh_integration`, and real releases to test against). It rebases onto `add-agent-host-seam`'s module layout: `runner.rs` reaches the host through `AgentHost`, and no `.rs` file under either crate's `src/`, outside `src/host/`, may name Claude Code.
+- **Ordering:** `add-release-builds`, `add-agent-host-seam` and `add-message-replies` are merged (main 042abe6). It follows the seam: `runner.rs` reaches the host through `AgentHost`, and nothing under either crate's `src/` outside `src/host/` may contain the text "claude" in any case (`crates/agent-office/tests/seam.rs`).
