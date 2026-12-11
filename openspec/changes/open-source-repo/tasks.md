@@ -18,7 +18,7 @@ Review tier: T2 overall (release workflow and a one-way history rewrite; no serv
 - [ ] 4.1 `AGENTS.md`: the clean-room rule without in-repo references (per Open Questions), the docs map without `docs/reference/`, and a line that the earlier references were withdrawn on 12/11/2026, so archived changes that name them point at nothing. `openspec/config.yaml` context: the same. `README.md`: licence line, the download line without `gh`, docs map without References. `docs/architecture/README.md` "Why It Exists": no link to `docs/reference/`. `docs/development.md` (Agent instructions bullet): no `docs/reference/`. `openspec/changes/switch-over-trial/tasks.md` 2.7: the parity note uses the owner's It UI notes kept outside the repo (its session is told). Test: `sh scripts/docs/check-links.sh` exits 0; `git grep -n -E 'docs/reference|it-ux' -- ':!openspec/changes/archive' ':!openspec/changes/open-source-repo'` finds only the withdrawal line in `AGENTS.md`.
 - [ ] 4.2 `docs/operations.md`: downloads without a `gh` login (`curl -fLO` from `https://github.com/jedibatman/agent-office/releases/download/...`, versions on the releases page), the release folder's `LICENSE` and notices, and Releasing names the notices check. `docs/development.md`: `notices.sh` in the Tests table and when to rerun it (after a dependency change). `docs/architecture/flows.md` (Release Pipeline): the notices check and the packed files. Test: `sh scripts/docs/check-links.sh` exits 0.
 - [ ] 4.3 `SECURITY.md`: report privately through GitHub's private vulnerability reporting; what's in scope (the service, CLI, web UI, plugin, release pipeline). `docs/architecture/README.md` Known Gaps: remove "Third-party notices are incomplete". Test: `sh scripts/docs/check-links.sh` exits 0.
-- [ ] 4.4 `docs/roadmap.md`: a row for `open-source-repo`, then Done on archive with the summary line; `docs/decisions/README.md`: D1–D12. Test: `openspec validate --all --strict`.
+- [ ] 4.4 `docs/roadmap.md`: a row for `open-source-repo`, then Done on archive with the summary line; `docs/decisions/README.md`: D1–D13. Test: `openspec validate --all --strict`.
 
 ## 5. History and Scans (T2; done before the pull request)
 
@@ -41,5 +41,5 @@ Review tier: T2 overall (release workflow and a one-way history rewrite; no serv
 - [ ] 7.2 The rest of D7, public, secret scanning and push protection on; read back every setting.
 - [ ] 7.3 gitleaks and the removed-material check on a fresh clone of the public repo.
 
-- [ ] 7.4 Clean up the old clone with the owner's yes (D13); delete the scratch rewrites.
+- [ ] 7.4 Clean up the old clone with the owner's yes (D13); delete the last scratch rewrite (deleted once the push is done, per D6).
 - [ ] 7.5 Shared session notes: the new slug, the Commit Map, the guard, and how `feat/add-self-update` and `docs/switch-over-trial` move across (`git rebase --onto origin/main 35709af <branch>`; the trial branch drops its table of real It page titles first). Message the `add-self-update` session with the slug and the commit for old `origin/main`.

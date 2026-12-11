@@ -100,3 +100,6 @@ If old `main` moves before step 6, the rewrite runs again on the new tip, and th
 |---|---|---|---|
 | Discovery | Independent subagent, same questions, no answers given | More work names and It internals to scrub; tarball ships no notices; Actions limits and a `main` rule | Folded into D5, D7, D10 |
 | 1 | Fresh plan reviewer | M1 a lowercase work name left in a fixture; M2 these plan files quoted removed words and described the references' origin; M3 the guard checked ancestry only (replayed commits, the mirror, earlier rewrites); M4 task 4.1's test couldn't pass; M5 two crates ship no licence file | M1 case-insensitive rule, rewrite rerun, case-insensitive scan; M2 reworded; M3 content checks in the hook, mirror remote removed, scratch rewrites deleted; M4 files named, test scoped; M5 licence-text templates. Minor: counts derived, D9 completed, D13 added, prune note fixed |
+| 2 | Same reviewer, confirmation pass | None material. Minor: a `grep` error let a push through; annotated tag messages unscanned; the path check was case-sensitive and skipped merges; D1–D13 in task 4.4 | All fixed in the hook and the scan |
+
+Plan review closed: no further material findings.
