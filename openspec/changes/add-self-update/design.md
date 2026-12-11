@@ -306,6 +306,10 @@ Decisions this design makes that the owner didn't state; the plan page asks abou
 - `minisign` signs in CI without a terminal, reading the key's password from standard input. Proved with a throwaway key in task 9.1 before the workflow step is written; if it can't, the step uses `rsign2` and this line is updated.
 - `VACUUM INTO` on the store's own connection, run on the store thread between other store calls, gives a consistent copy without blocking the service for long (the database is small).
 
+## Baseline
+
+Run 12/11/2026 on the branch at main 042abe6 (task 0.2): every Acceptance Command passed (cargo test, 286 web unit tests, 215 e2e tests, release script tests, link check, `openspec validate --all --strict` 18 of 18). No pre-existing failures. `main` has since moved to 35709af (a docs-only PR, no overlap).
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
