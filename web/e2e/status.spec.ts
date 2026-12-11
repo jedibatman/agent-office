@@ -70,6 +70,52 @@ test('answer_status_goes_held_then_taken', async ({ page }) => {
   await expect(agentRow).toContainText('Held')
 })
 
+test('enter_sends_the_message', async ({ page }) => {
+  await publishFixture(svc, 'checks', fixture('checks'))
+  await pair(page, svc, '/pages/checks')
+  await messageBox(page).fill('Ship it')
+  await messageBox(page).press('Enter')
+  await expect(messageBox(page)).toHaveValue('')
+  await expect(sent(page).filter({ hasText: 'Ship it' })).toHaveCount(1)
+  // Enter in the empty box sends nothing and adds no line.
+  await messageBox(page).press('Enter')
+  await expect(messageBox(page)).toHaveValue('')
+  const taken = await take()
+  expect(taken).toHaveLength(1)
+  expect(taken[0]?.data).toEqual({ text: 'Ship it' })
+})
+
+test('modified_enter_adds_a_new_line', async ({ page }) => {
+  await publishFixture(svc, 'checks', fixture('checks'))
+  await pair(page, svc, '/pages/checks')
+  for (const mod of ['Meta', 'Control']) {
+    const box = messageBox(page)
+    await box.pressSequentially('one')
+    await box.press('Shift+Enter')
+    await box.pressSequentially('two')
+    await box.press(`${mod}+Enter`)
+    await box.pressSequentially('three')
+    await expect(box).toHaveValue('one\ntwo\nthree')
+    await expect(page.getByText('13 / 4,000')).toBeVisible()
+    expect(await take()).toHaveLength(0)
+    await box.press('Enter')
+    await expect(box).toHaveValue('')
+    const taken = await take()
+    expect(taken).toHaveLength(1)
+    expect(taken[0]?.data).toEqual({ text: 'one\ntwo\nthree' })
+  }
+})
+
+test('message_hint_names_the_keys', async ({ page }) => {
+  await publishFixture(svc, 'checks', fixture('checks'))
+  await pair(page, svc, '/pages/checks')
+  const hint = page.locator('#message-hint')
+  await expect(hint).toBeVisible()
+  await expect(hint).toContainText('Enter to send')
+  await expect(hint).toContainText('new line')
+  await expect(messageBox(page)).toHaveAccessibleDescription(/Enter to send/)
+})
+
 test('message_box_sends_message_answer', async ({ page }) => {
   await publishFixture(svc, 'checks', fixture('checks'))
   await pair(page, svc, '/pages/checks')

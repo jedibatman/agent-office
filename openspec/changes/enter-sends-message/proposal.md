@@ -22,6 +22,6 @@ None.
 
 ## Impact
 
-- `web/src/answer/MessageBox.vue`, a new `web/src/answer/messageKeys.ts` with its unit test, `web/src/app.css`, and `web/e2e/status.spec.ts`.
+- `web/src/answer/MessageBox.vue`, a new `web/src/answer/messageKeys.ts` with its unit test, `web/src/app.css`, `web/e2e/status.spec.ts` and `web/e2e/replies.spec.ts`.
 - Docs: `docs/guide.md` (Message), `DESIGN.md` (the message box hint).
 - No service, CLI, plugin or schema change.

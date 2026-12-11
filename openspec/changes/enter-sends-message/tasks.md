@@ -2,12 +2,12 @@ Review tier: T1 (one browser component, no service or storage change).
 
 ## 1. Key Handling
 
-- [ ] 1.1 `web/src/answer/messageKeys.ts`: `messageKey(e)` returns `send`, `newline` or `default` (D1–D3). Test first in `web/src/answer/messageKeys.test.ts`: `plain_enter_sends`, `modified_enter_is_a_new_line` (Shift, Meta, Ctrl, Alt), `composing_enter_is_left_alone` (`isComposing`, `keyCode` 229), `other_keys_are_left_alone`.
-- [ ] 1.2 `web/src/answer/MessageBox.vue`: on `keydown`, `send` prevents the default and calls `sendMessage`; `newline` with Meta, Ctrl or Alt inserts `\n` at the caret with `setRangeText` and fires `input` (D4); Shift is left to the browser. The hint (`#message-hint`) sits beside the counter, and the text box's `aria-describedby` lists the chip and the hint. `web/src/app.css` styles the hint. e2e in `web/e2e/status.spec.ts`: `enter_sends_the_message`, `modified_enter_adds_a_new_line`, `enter_sends_a_reply_with_the_chip`, `message_hint_names_the_keys`; `message_box_sends_message_answer` and `web/e2e/replies.spec.ts` still pass.
+- [x] 1.1 `web/src/answer/messageKeys.ts`: `messageKey(e)` returns `send`, `newline` or `default` (D1–D3). Test first in `web/src/answer/messageKeys.test.ts`: `plain_enter_sends`, `modified_enter_is_a_new_line` (Shift, Meta, Ctrl, Alt), `composing_enter_is_left_alone` (`isComposing`, `keyCode` 229), `other_keys_are_left_alone`.
+- [ ] 1.2 `web/src/answer/MessageBox.vue`: on `keydown`, `send` prevents the default and calls `sendMessage`; `newline` with Meta, Ctrl or Alt inserts `\n` at the caret with `setRangeText` and fires `input` (D4); Shift is left to the browser. The hint (`#message-hint`) sits beside the counter, and the text box's `aria-describedby` lists the chip and the hint. `web/src/app.css` styles the hint. e2e in `web/e2e/status.spec.ts`: `enter_sends_the_message`, `modified_enter_adds_a_new_line`, `message_hint_names_the_keys`, and in `web/e2e/replies.spec.ts` `enter_sends_a_reply_with_the_chip`; `message_box_sends_message_answer` and `web/e2e/replies.spec.ts` still pass.
 
 ## 2. Docs
 
-- [ ] 2.1 `docs/guide.md` (Message) and `DESIGN.md` (the message box hint) name the keys. `pnpm --dir web design:lint` reports 0 errors.
+- [x] 2.1 `docs/guide.md` (Message) and `DESIGN.md` (the message box hint) name the keys. `pnpm --dir web design:lint` reports 0 errors.
 
 ## 3. Acceptance
 

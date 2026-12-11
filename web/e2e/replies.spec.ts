@@ -70,6 +70,22 @@ async function mark(page: Page): Promise<void> {
 }
 const stillMarked = (page: Page) => page.evaluate(() => (window as unknown as { __aoMark?: number }).__aoMark === 1)
 
+test('enter_sends_a_reply_with_the_chip', async ({ page }) => {
+  await publish(svc, 'talk', 'checks', 'Talk Page')
+  await pair(page, svc, '/pages/talk')
+  await say(page, 'Is it done?')
+  const [first] = await take()
+  await reply(svc, 'talk', first?.id ?? '', 'Nearly.')
+  await thread(page, 'Is it done?').getByRole('button', { name: 'Reply: Is it done?', exact: true }).click()
+  await expect(chip(page)).toBeVisible()
+  await messageBox(page).fill('Thanks')
+  await messageBox(page).press('Enter')
+  await expect(messageBox(page)).toHaveValue('')
+  await expect(chip(page)).toHaveCount(0)
+  const [back] = await take()
+  expect(back?.data).toEqual({ text: 'Thanks', thread: first?.id })
+})
+
 test('reply_shows_under_its_message', async ({ page }) => {
   await publish(svc, 'talk', 'checks', 'Talk Page')
   await pair(page, svc, '/pages/talk')
