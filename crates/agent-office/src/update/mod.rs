@@ -1,14 +1,20 @@
-//! Self-update: finding a newer release on the signed update feed.
+//! Self-update: finding a newer release on the signed update feed and
+//! installing it.
 //!
 //! The feed is one GitHub release, `update-feed`, holding a minisign-signed
 //! manifest per channel. [`check`] fetches the channel's manifest and its
 //! signature over HTTPS ([`http`]), verifies the signature against the
 //! built-in keys before parsing anything ([`manifest`]), and records what
-//! it found in the store. [`config`] holds the timings and the test hooks.
+//! it found in the store. [`install`] verifies a release and checks it
+//! against a copy of the database before anything is replaced, stopping
+//! with an [`error::UpdateError`]. [`config`] holds the timings and the
+//! test hooks.
 
 pub mod check;
 pub mod config;
+pub mod error;
 pub mod http;
+pub mod install;
 pub mod manifest;
 
 use crate::version::VERSION;

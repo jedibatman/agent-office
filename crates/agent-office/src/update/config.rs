@@ -19,6 +19,8 @@ pub const DOWNLOAD_LIMIT: Duration = Duration::from_secs(120);
 pub const MANIFEST_CAP: u64 = 64 * 1024;
 /// The largest archive a manifest may name.
 pub const MAX_ARCHIVE_SIZE: u64 = 256 * 1024 * 1024;
+/// How many record backups of the database are kept.
+pub const BACKUPS_KEPT: usize = 3;
 
 /// Why nothing is fetched under test hooks without a test feed.
 pub const NO_TEST_FEED: &str = "no test feed";

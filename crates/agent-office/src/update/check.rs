@@ -15,6 +15,7 @@ use ao_core::updates::{
 use super::config::{MANIFEST_CAP, UpdateConfig};
 pub use super::config::{NO_DEBUG_FEED, NO_TEST_FEED};
 use super::http::{Http, HttpError, ReqwestHttp};
+use super::install::HeldBack;
 use super::manifest::{self, Manifest, ManifestError, TrustedKeys};
 use super::{FEED_TAG, download_prefix, release_page};
 use crate::service::store_thread::{StoreHandle, now_ms};
@@ -115,6 +116,9 @@ pub struct Checker<H: Http> {
     config: UpdateConfig,
     keys: TrustedKeys,
     prerelease_build: bool,
+    /// Versions that failed a download check, held back from automatic
+    /// installs until the next timed check.
+    held_back: HeldBack,
     /// Held for a whole check, so checks run one at a time.
     running: tokio::sync::Mutex<()>,
 }
@@ -133,6 +137,7 @@ impl<H: Http> Checker<H> {
             config,
             keys,
             prerelease_build,
+            held_back: HeldBack::default(),
             running: tokio::sync::Mutex::new(()),
         }
     }
@@ -141,11 +146,39 @@ impl<H: Http> Checker<H> {
         &self.config
     }
 
+    /// The client checks fetch with, which installs download with too.
+    pub fn http(&self) -> &H {
+        &self.http
+    }
+
+    pub fn store(&self) -> &StoreHandle {
+        &self.store
+    }
+
+    /// Whether the running build is a prerelease or dev build.
+    pub fn prerelease_build(&self) -> bool {
+        self.prerelease_build
+    }
+
+    /// The versions held back until the next timed check.
+    pub fn held_back(&self) -> &HeldBack {
+        &self.held_back
+    }
+
     /// Runs one check on the channel in force and records it, one check at
     /// a time. A failed check is recorded in `last_error`, not returned;
     /// only a store failure is an error. A release found on a channel that
     /// is no longer in force when the check is recorded is dropped.
     pub async fn check_now(&self) -> Result<UpdateState, Error> {
+        Ok(self.check_and_record().await?.0)
+    }
+
+    /// [`Self::check_now`], also giving what the fetch found: the manifest
+    /// an install takes its archive's URL, `sha256` and `size` from. A
+    /// release dropped because the channel changed reads as `Ok(None)`.
+    pub async fn check_and_record(
+        &self,
+    ) -> Result<(UpdateState, Result<Option<Manifest>, LastError>), Error> {
         let _running = self.running.lock().await;
         let prerelease_build = self.prerelease_build;
         let setting = self
@@ -159,16 +192,18 @@ impl<H: Http> Checker<H> {
             Ok(None) => tracing::info!("update check found nothing on the channel"),
             Err(e) => tracing::warn!(code = %e.code, "update check failed"),
         }
-        let outcome = outcome(fetched);
-        self.store
+        let recorded = outcome(fetched.clone());
+        let (state, dropped) = self
+            .store
             .run(move |s| {
-                let found = matches!(outcome, CheckOutcome::Found(_));
+                let found = matches!(recorded, CheckOutcome::Found(_));
                 if found && s.update_setting(prerelease_build)?.channel != channel {
-                    return s.update_state();
+                    return Ok((s.update_state()?, true));
                 }
-                s.record_check(outcome, now_ms())
+                Ok((s.record_check(recorded, now_ms())?, false))
             })
-            .await
+            .await?;
+        Ok((state, if dropped { Ok(None) } else { fetched }))
     }
 }
 
@@ -196,7 +231,9 @@ impl<H: Http> Timed for Checker<H> {
         }
     }
 
+    /// A timed check also ends every hold-back.
     async fn check(&self) {
+        self.held_back.clear();
         if let Err(e) = self.check_now().await {
             tracing::error!(code = e.code(), "recording the update check failed");
         }
