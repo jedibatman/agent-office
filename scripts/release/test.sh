@@ -39,14 +39,20 @@ case "$1" in
     *) : ;;
 esac
 FAKE
+# The fake cargo and pnpm print FAKE_<TOOL>_OUT and exit with
+# FAKE_<TOOL>_STATUS; without --prod, pnpm prints FAKE_PNPM_ALL_OUT.
 for tool in cargo pnpm; do
+    up=$(echo "$tool" | tr a-z A-Z)
     cat > "$work/bin/$tool" <<FAKE
 #!/bin/sh
 printf '$tool' >> "\$FAKE_LOG"
 for a in "\$@"; do printf '|%s' "\$a" >> "\$FAKE_LOG"; done
 printf '\n' >> "\$FAKE_LOG"
-cat "\$FAKE_$(echo "$tool" | tr a-z A-Z)_OUT"
-exit "\${FAKE_$(echo "$tool" | tr a-z A-Z)_STATUS:-0}"
+case " \$* " in
+    *" --prod "*) cat "\$FAKE_${up}_OUT" ;;
+    *) cat "\${FAKE_${up}_ALL_OUT:-\$FAKE_${up}_OUT}" ;;
+esac
+exit "\${FAKE_${up}_STATUS:-0}"
 FAKE
 done
 chmod +x "$work/bin/gh" "$work/bin/git" "$work/bin/cargo" "$work/bin/pnpm"
@@ -258,13 +264,16 @@ workflow_tag_publishes_stable() {
 # member ws depends on alpha (normal, and dev too) and plain (normal), on
 # devdep (dev) and builddep (build); alpha depends on the proc-macro beta;
 # devdep depends on devchild. beta and the web package wtwo ship the same
-# text; plain ships none. ALPHA_VERSION, PLAIN_LICENCE and PLAIN_AUTHORS (a
-# JSON list's insides) vary the graph.
+# text; plain ships only a blank LICENSE. pnpm's full list adds the dev
+# packages vite and @vitejs/plugin-vue (bundled) and vitest (not).
+# ALPHA_VERSION, PLAIN_LICENCE and PLAIN_AUTHORS (a JSON list's insides)
+# vary the graph.
 notices_fixtures() {
     nf=$work/nf
     rm -rf "$nf"
     mkdir -p "$nf/root"
-    for p in ws alpha beta plain devdep builddep devchild wone1 wone2 wtwo; do
+    for p in ws alpha beta plain devdep builddep devchild wone1 wone2 wtwo \
+        vite plugin-vue vitest; do
         mkdir -p "$nf/pkg/$p"
         echo "$p readme" > "$nf/pkg/$p/README.md"
     done
@@ -277,6 +286,10 @@ notices_fixtures() {
     echo 'wone first licence text' > "$nf/pkg/wone1/license.md"
     echo 'wone second licence text' > "$nf/pkg/wone2/Licence"
     mkdir "$nf/pkg/wone2/LICENSES"
+    printf '  \n\t\n' > "$nf/pkg/plain/LICENSE"
+    echo 'vite licence text' > "$nf/pkg/vite/LICENSE.md"
+    echo 'plugin-vue licence text' > "$nf/pkg/plugin-vue/LICENSE"
+    echo 'vitest licence text' > "$nf/pkg/vitest/LICENSE"
     plain_authors=${PLAIN_AUTHORS-'"Jane Doe <jane@example.com>", "Joe Bloggs"'}
     cat > "$nf/cargo.json" <<JSON
 {
@@ -313,6 +326,11 @@ JSON
   "MIT": [{"name": "wone", "versions": ["1.2.3", "2.0.0"], "paths": ["$nf/pkg/wone1", "$nf/pkg/wone2"], "license": "MIT", "author": "Web One <one@example.com> (https://example.com)"}]
 }
 JSON
+    jq '.MIT += [
+        {name: "vite", versions: ["8.0.0"], paths: ["'"$nf"'/pkg/vite"], license: "MIT", author: "V"},
+        {name: "@vitejs/plugin-vue", versions: ["6.0.0"], paths: ["'"$nf"'/pkg/plugin-vue"], license: "MIT", author: "V"},
+        {name: "vitest", versions: ["5.0.0"], paths: ["'"$nf"'/pkg/vitest"], license: "MIT", author: "V"}]
+    ' "$nf/pnpm.json" > "$nf/pnpm-all.json"
 }
 
 # notices [--check]: runs notices.sh like `run` does, on the fixtures, with
@@ -324,6 +342,7 @@ notices() {
     env -i PATH="$work/bin:$jq_dir:/usr/bin:/bin" HOME="$work" \
         FAKE_LOG="$work/log" NOTICES_ROOT="$work/nf/root" \
         FAKE_CARGO_OUT="$work/nf/cargo.json" FAKE_PNPM_OUT="$work/nf/pnpm.json" \
+        FAKE_PNPM_ALL_OUT="$work/nf/pnpm-all.json" \
         FAKE_CARGO_STATUS="${CARGO_STATUS:-0}" FAKE_PNPM_STATUS="${PNPM_STATUS:-0}" \
         sh "$here/notices.sh" "$@" > "$work/run_out" 2>&1
     rc=$?
@@ -338,6 +357,7 @@ notices_list_every_shipped_package() {
     [ "$rc" -eq 0 ] || return 1
     logged 'cargo|metadata|--format-version|1|--locked|--filter-platform|aarch64-apple-darwin' || return 1
     logged 'pnpm|--dir|web|licenses|list|--prod|--json' || return 1
+    logged 'pnpm|--dir|web|licenses|list|--json' || return 1
     has '| alpha | 1.0.0 | MIT |' || return 1
     has '| beta | 2.0.0 | Apache-2.0 |' || return 1
     has '| plain | 0.3.0 | MIT |' || return 1
@@ -347,7 +367,12 @@ notices_list_every_shipped_package() {
     has 'alpha licence text' || return 1
     has 'wone first licence text' || return 1
     has 'wone second licence text' || return 1
-    for gone in ws devdep builddep devchild; do
+    # Of the dev packages, only those whose code lands in the bundle.
+    has '| vite | 8.0.0 | MIT |' || return 1
+    has '| @vitejs/plugin-vue | 6.0.0 | MIT |' || return 1
+    has 'vite licence text' || return 1
+    has 'plugin-vue licence text' || return 1
+    for gone in ws devdep builddep devchild vitest; do
         ! mentions "| $gone |" || { echo "$gone should not be listed"; return 1; }
         ! mentions "$gone licence text" || { echo "$gone text should not be there"; return 1; }
     done
@@ -456,7 +481,7 @@ workflow_skips_docs_only_push() {
         ! builds "$f" || { echo "$f should not build"; return 1; }
     done
     for f in plugin/skills/agent-office/SKILL.md crates/agent-office/src/lib.rs \
-        macos/notifier/build.sh .github/workflows/release.yml; do
+        macos/notifier/build.sh .github/workflows/release.yml THIRD-PARTY-NOTICES.md; do
         builds "$f" || { echo "$f should build"; return 1; }
     done
 }
@@ -486,6 +511,13 @@ notices_stop_when_a_tool_fails() {
         notices
         stopped "pnpm prints $bad" || return 1
     done
+    # A web package with no folder.
+    notices_fixtures
+    echo old > "$notices_file"
+    echo '{"MIT": [{"name": "nopath", "versions": ["1.0.0"], "license": "MIT", "author": "N"}]}' \
+        > "$work/nf/pnpm.json"
+    notices
+    stopped 'pnpm gives no path' || return 1
 }
 
 # --- the workflow's notices check and packing ------------------------------
