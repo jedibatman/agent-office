@@ -210,7 +210,9 @@ pub fn available(latest: &str, running: &str, skipped: &[String]) -> bool {
     ) else {
         return false;
     };
-    latest_v > running_v && !skipped.iter().any(|s| s == latest)
+    // Build metadata doesn't make a release newer.
+    latest_v.cmp_precedence(&running_v) == std::cmp::Ordering::Greater
+        && !skipped.iter().any(|s| s == latest)
 }
 
 /// `text` if it is one short word, else a stand-in, so a detail never
@@ -400,12 +402,12 @@ pub(crate) mod tests {
         let signed = bytes(&m);
         let signature = key.sign(&signed);
 
-        let plain = TrustedKeys::for_config(&UpdateConfig::from_vars(get, false));
+        let plain = TrustedKeys::for_config(&UpdateConfig::from_vars_in(get, false, true));
         assert_eq!(
             read(&plain, &signed, &signature, UpdateChannel::Prerelease),
             Err(ManifestError::BadSignature)
         );
-        let hooked = TrustedKeys::for_config(&UpdateConfig::from_vars(get, true));
+        let hooked = TrustedKeys::for_config(&UpdateConfig::from_vars_in(get, true, true));
         assert_eq!(
             read(&hooked, &signed, &signature, UpdateChannel::Prerelease),
             Ok(m)
@@ -534,6 +536,7 @@ pub(crate) mod tests {
         assert!(!available("0.2.0-pre.4", "0.2.0", &[]));
         assert!(!available("0.2.0-pre.4", "0.2.0-pre.5", &[]));
         assert!(available("0.2.0-pre.5", "0.2.0-pre.4", &[]));
+        assert!(!available("0.2.0+b", "0.2.0+a", &[]));
     }
 
     #[test]

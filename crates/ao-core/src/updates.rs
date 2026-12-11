@@ -116,7 +116,9 @@ impl Store {
     /// channel stores it, even one equal to what the build resolves to, so
     /// it no longer follows the build. A change records `now_ms` and sends
     /// one `UpdateChanged`; asking for what is already stored changes
-    /// nothing and sends nothing.
+    /// nothing and sends nothing. When the channel in force changes, the
+    /// release the old channel found is cleared in the same write, so it is
+    /// never offered on the new one.
     pub fn set_update_setting(
         &self,
         mode: Option<UpdateMode>,
@@ -128,8 +130,9 @@ impl Store {
         let (stored_mode, stored_channel, _) = read_stored_setting(&tx)?;
         let next_mode = mode.unwrap_or(stored_mode);
         let next_channel = channel.or(stored_channel);
+        let before = read_setting(&tx, prerelease_build)?;
         if (next_mode, next_channel) == (stored_mode, stored_channel) {
-            return read_setting(&tx, prerelease_build);
+            return Ok(before);
         }
         tx.execute(
             "UPDATE update_setting SET mode = ?1, channel = ?2, changed_ms = ?3 WHERE id = 1",
@@ -140,6 +143,12 @@ impl Store {
             ],
         )?;
         let next = read_setting(&tx, prerelease_build)?;
+        if next.channel != before.channel {
+            let mut state = read_state(&tx)?;
+            if state.latest.take().is_some() {
+                write_state(&tx, &state)?;
+            }
+        }
         tx.emit(Event::UpdateChanged);
         tx.commit()?;
         Ok(next)

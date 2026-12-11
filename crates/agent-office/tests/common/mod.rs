@@ -670,6 +670,8 @@ struct FeedState {
     /// Paths answered without a `Content-Length` (the body ends when the
     /// connection closes).
     no_length: std::collections::HashSet<String>,
+    /// Paths answered with a 302 to another path.
+    redirects: std::collections::HashMap<String, String>,
 }
 
 /// A folder served over HTTP/1.1 on `127.0.0.1`, from a thread.
@@ -701,6 +703,15 @@ impl FeedServer {
     /// Answers 404 for `path`.
     pub fn missing(&self, path: &str) {
         self.state.lock().unwrap().missing.insert(path.to_owned());
+    }
+
+    /// Answers `path` with a 302 whose `Location` is `to` (a path).
+    pub fn redirect(&self, path: &str, to: &str) {
+        self.state
+            .lock()
+            .unwrap()
+            .redirects
+            .insert(path.to_owned(), to.to_owned());
     }
 
     /// Answers `path` without a `Content-Length`.
@@ -748,17 +759,29 @@ fn serve_feed_request(stream: TcpStream, dir: &Path, state: &std::sync::Mutex<Fe
         .nth(1)
         .unwrap_or("/")
         .to_owned();
-    let (delay, missing, no_length) = {
+    let (delay, missing, no_length, redirect) = {
         let mut state = state.lock().unwrap();
         state.requests.push(path.clone());
         (
             state.slow.get(&path).copied(),
             state.missing.contains(&path),
             state.no_length.contains(&path),
+            state.redirects.get(&path).cloned(),
         )
     };
     if let Some(delay) = delay {
         thread::sleep(delay);
+    }
+    if let Some(to) = redirect {
+        let mut stream = reader.into_inner();
+        let _ = stream.write_all(
+            format!(
+                "HTTP/1.1 302 Found\r\nLocation: {to}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        let _ = stream.flush();
+        return;
     }
     let relative = path.trim_start_matches('/');
     let body = if missing || relative.split('/').any(|part| part == "..") {

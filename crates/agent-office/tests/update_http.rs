@@ -121,6 +121,39 @@ async fn http_download_stops_past_cap_and_removes_file() {
 }
 
 #[tokio::test]
+async fn http_follows_at_most_five_redirects() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("file"), "here").unwrap();
+    let server = feed_server(dir.path());
+    // Five hops reach the file; six are refused.
+    for hop in 0..4 {
+        server.redirect(&format!("/five{hop}"), &format!("/five{}", hop + 1));
+    }
+    server.redirect("/five4", "/file");
+    for hop in 0..5 {
+        server.redirect(&format!("/six{hop}"), &format!("/six{}", hop + 1));
+    }
+    server.redirect("/six5", "/file");
+    let config = hooked(&server.url(), &[]);
+    let http = ReqwestHttp::new(&config);
+    assert_eq!(
+        http.get(&format!("{}five0", server.url()), 1024, config.fetch_limit)
+            .await,
+        Ok(b"here".to_vec())
+    );
+    let refused = http
+        .get(&format!("{}six0", server.url()), 1024, config.fetch_limit)
+        .await;
+    assert_eq!(refused, Err(HttpError::Redirect));
+    assert!(!refused.unwrap_err().to_string().contains("://"));
+    // Only the five-hop chain reached the file.
+    assert_eq!(
+        server.requests().iter().filter(|p| *p == "/file").count(),
+        1
+    );
+}
+
+#[tokio::test]
 async fn http_times_out() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("slow"), "late").unwrap();

@@ -115,6 +115,8 @@ pub struct Checker<H: Http> {
     config: UpdateConfig,
     keys: TrustedKeys,
     prerelease_build: bool,
+    /// Held for a whole check, so checks run one at a time.
+    running: tokio::sync::Mutex<()>,
 }
 
 impl<H: Http> Checker<H> {
@@ -131,6 +133,7 @@ impl<H: Http> Checker<H> {
             config,
             keys,
             prerelease_build,
+            running: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -138,16 +141,19 @@ impl<H: Http> Checker<H> {
         &self.config
     }
 
-    /// Runs one check on the channel in force and records it. A failed
-    /// check is recorded in `last_error`, not returned; only a store
-    /// failure is an error.
+    /// Runs one check on the channel in force and records it, one check at
+    /// a time. A failed check is recorded in `last_error`, not returned;
+    /// only a store failure is an error. A release found on a channel that
+    /// is no longer in force when the check is recorded is dropped.
     pub async fn check_now(&self) -> Result<UpdateState, Error> {
+        let _running = self.running.lock().await;
         let prerelease_build = self.prerelease_build;
         let setting = self
             .store
             .run(move |s| s.update_setting(prerelease_build))
             .await?;
-        let fetched = fetch_manifest(&self.http, &self.config, &self.keys, setting.channel).await;
+        let channel = setting.channel;
+        let fetched = fetch_manifest(&self.http, &self.config, &self.keys, channel).await;
         match &fetched {
             Ok(Some(m)) => tracing::info!(version = %m.version, "update check found a release"),
             Ok(None) => tracing::info!("update check found nothing on the channel"),
@@ -155,7 +161,13 @@ impl<H: Http> Checker<H> {
         }
         let outcome = outcome(fetched);
         self.store
-            .run(move |s| s.record_check(outcome, now_ms()))
+            .run(move |s| {
+                let found = matches!(outcome, CheckOutcome::Found(_));
+                if found && s.update_setting(prerelease_build)?.channel != channel {
+                    return s.update_state();
+                }
+                s.record_check(outcome, now_ms())
+            })
             .await
     }
 }
@@ -273,6 +285,11 @@ mod tests {
     /// The real feed, as a release build without test hooks has it.
     fn release_config() -> UpdateConfig {
         UpdateConfig::from_vars_in(|_| None, false, false)
+    }
+
+    /// A debug build with test hooks on, and the variables `get` gives.
+    fn hooked(get: impl Fn(&str) -> Option<String>) -> UpdateConfig {
+        UpdateConfig::from_vars_in(get, true, true)
     }
 
     /// A fake feed serving `m` signed by `key` on `channel`.
@@ -409,7 +426,7 @@ mod tests {
         let key = TestKey::new();
         let m = manifest("0.2.0", UpdateChannel::Stable);
         let http = signed_feed(&key, &m, UpdateChannel::Stable);
-        let config = UpdateConfig::from_vars(|_| None, true);
+        let config = hooked(|_| None);
         let fetched = fetch_manifest(&http, &config, &key.keys(), UpdateChannel::Stable).await;
         assert_eq!(
             fetched,
@@ -454,10 +471,8 @@ mod tests {
                 "http://127.0.0.1:9/update-feed/stable.json".into(),
                 Ok(signed),
             );
-        let config = UpdateConfig::from_vars(
-            |k| (k == "AGENT_OFFICE_TEST_FEED_URL").then(|| "http://127.0.0.1:9/".into()),
-            true,
-        );
+        let config =
+            hooked(|k| (k == "AGENT_OFFICE_TEST_FEED_URL").then(|| "http://127.0.0.1:9/".into()));
         let fetched = fetch_manifest(&http, &config, &key.keys(), UpdateChannel::Stable).await;
         // The manifest keeps its real GitHub URL.
         assert_eq!(fetched, Ok(Some(m)));
@@ -484,6 +499,74 @@ mod tests {
 
         async fn check(&self) {
             self.checks.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn check_timer_first_check_after_two_minutes() {
+        let target = Arc::new(FakeTarget {
+            mode: Mutex::new(UpdateMode::Notify),
+            checks: AtomicU32::new(0),
+        });
+        tokio::spawn(run_timer(
+            Arc::clone(&target),
+            Duration::from_secs(120),
+            Duration::from_secs(6 * 3600),
+        ));
+        tokio::time::sleep(Duration::from_secs(119)).await;
+        assert_eq!(target.checks.load(Ordering::SeqCst), 0);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(target.checks.load(Ordering::SeqCst), 1);
+    }
+
+    /// A check whose channel changed while it was fetching records nothing
+    /// it found.
+    #[tokio::test]
+    async fn check_drops_a_find_after_a_channel_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let (store, _bus) = crate::service::store_thread::start(
+            dir.path().join("db.sqlite"),
+            false,
+            Duration::from_millis(10),
+            crate::host::default_host(),
+        )
+        .await
+        .unwrap();
+        let key = TestKey::new();
+        let m = manifest("0.2.0-pre.4", UpdateChannel::Prerelease);
+        let http = ChannelSwitch {
+            inner: signed_feed(&key, &m, UpdateChannel::Prerelease),
+            store: store.clone(),
+        };
+        let checker = Checker::new(store, http, release_config(), key.keys(), true);
+        let state = checker.check_now().await.unwrap();
+        assert_eq!(state.latest, None);
+        assert_eq!(state.last_check_ms, None);
+    }
+
+    /// A fake `Http` that picks the Stable channel during the first fetch.
+    struct ChannelSwitch {
+        inner: FakeHttp,
+        store: StoreHandle,
+    }
+
+    impl Http for ChannelSwitch {
+        async fn get(&self, url: &str, cap: u64, limit: Duration) -> Result<Vec<u8>, HttpError> {
+            self.store
+                .run(|s| s.set_update_setting(None, Some(UpdateChannel::Stable), 1, true))
+                .await
+                .unwrap();
+            self.inner.get(url, cap, limit).await
+        }
+
+        async fn download(
+            &self,
+            url: &str,
+            to: &std::path::Path,
+            cap: u64,
+            limit: Duration,
+        ) -> Result<u64, HttpError> {
+            self.inner.download(url, to, cap, limit).await
         }
     }
 

@@ -84,6 +84,8 @@ impl UpdateConfig {
         test_hooks: bool,
         debug_build: bool,
     ) -> Self {
+        // A release build has no test hooks, whatever it is told.
+        let test_hooks = test_hooks && debug_build;
         let ms = |var: &str, default: Duration| -> Duration {
             if !test_hooks {
                 return default;
@@ -181,7 +183,7 @@ mod tests {
         assert_eq!(plain.codesign, None);
         assert_eq!(plain.launchctl, None);
 
-        let hooked = UpdateConfig::from_vars(get, true);
+        let hooked = UpdateConfig::from_vars_in(get, true, true);
         assert_eq!(hooked.check_every, Duration::from_millis(1));
         assert_eq!(hooked.fetch_limit, Duration::from_millis(5));
         assert_eq!(hooked.feed, Feed::Test("http://127.0.0.1:9/".into()));
@@ -202,17 +204,20 @@ mod tests {
         // Unset overrides keep their defaults.
         assert_eq!(hooked.first_check, Duration::from_secs(120));
         assert_eq!(hooked.download_limit, Duration::from_secs(120));
+        // A release build ignores test hooks it is told it has.
+        assert_eq!(UpdateConfig::from_vars_in(get, true, false), plain);
     }
 
     #[test]
     fn test_hooks_without_a_feed_fetch_nothing() {
-        let config = UpdateConfig::from_vars(|_| None, true);
+        let config = UpdateConfig::from_vars_in(|_| None, true, true);
         assert_eq!(config.feed, Feed::Unset(NO_TEST_FEED));
         let real = format!("{}update-feed/stable.json", download_prefix());
         assert_eq!(config.fetch_url(&real), Err(NO_TEST_FEED));
         // A test feed only ever stands in for the real prefix.
-        let test = UpdateConfig::from_vars(
+        let test = UpdateConfig::from_vars_in(
             |k| (k == "AGENT_OFFICE_TEST_FEED_URL").then(|| "http://127.0.0.1:9".into()),
+            true,
             true,
         );
         assert!(test.fetch_url("https://example.com/x").is_err());

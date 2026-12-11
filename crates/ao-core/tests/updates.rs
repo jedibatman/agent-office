@@ -152,6 +152,37 @@ fn set_update_mode_sends_event_once() {
 }
 
 #[test]
+fn channel_change_clears_latest() {
+    let home = Home::new();
+    let s = &home.store;
+    s.record_check(CheckOutcome::Found(release("0.2.0-pre.4")), 1)
+        .unwrap();
+    s.set_notified_version("0.2.0-pre.4").unwrap();
+    // Picking the channel the build already follows changes nothing found.
+    s.set_update_setting(None, Some(UpdateChannel::Prerelease), 2, true)
+        .unwrap();
+    assert_eq!(
+        s.update_state().unwrap().latest.unwrap().version,
+        "0.2.0-pre.4"
+    );
+    // A real change drops what the old channel found, in the same write.
+    let mut rx = s.subscribe();
+    s.set_update_setting(None, Some(UpdateChannel::Stable), 3, true)
+        .unwrap();
+    assert_eq!(events(&mut rx), vec![Event::UpdateChanged]);
+    let state = s.update_state().unwrap();
+    assert_eq!(state.latest, None);
+    assert_eq!(state.last_check_ms, Some(1));
+    assert_eq!(state.notified_version.as_deref(), Some("0.2.0-pre.4"));
+    // A mode change alone keeps what was found.
+    s.record_check(CheckOutcome::Found(release("0.2.0")), 4)
+        .unwrap();
+    s.set_update_setting(Some(UpdateMode::Off), None, 5, true)
+        .unwrap();
+    assert_eq!(s.update_state().unwrap().latest.unwrap().version, "0.2.0");
+}
+
+#[test]
 fn skipped_versions_round_trip() {
     let home = Home::new();
     assert!(home.store.update_state().unwrap().skipped.is_empty());
