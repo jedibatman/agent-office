@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Update Notifications
-In `notify` mode the service SHALL post one notification per newly available version, titled "Update available" with "Agent Office <version>" as its body. In `auto` mode it SHALL post "Agent Office updated" with the version after an automatic install succeeds, and "Update held back" with "<version> failed its check" when a version fails its preflight. Clicking any of them SHALL open Settings at Updates.
+In `notify` mode, or in `auto` mode on a dev build (which never installs on its own), the service SHALL post one notification per newly available version, titled "Update available" with "Agent Office <version>" as its body. In `auto` mode it SHALL post "Agent Office updated" with the version after an automatic install succeeds, and "Update held back" with "<version> failed its check" when a version fails its preflight. Clicking any of them SHALL open Settings at Updates.
 
 #### Scenario: Once per version (`update_notification_once_per_version`)
 - **WHEN** two checks in a row find the same available version in `notify` mode
@@ -18,7 +18,7 @@ In `notify` mode the service SHALL post one notification per newly available ver
 ## MODIFIED Requirements
 
 ### Requirement: Notifications Run the Helper Without a Shell
-The service SHALL post through the installed helper's executable, never through a shell: a page notice with argv `post <page-id> <title>`, and an update notice with argv `post-update <title> <body>`. It SHALL log only the page id for a page notice, and only the kind and version for an update notice. With no helper installed it SHALL log one warning and post nothing.
+The service SHALL post through the installed helper's executable with argv `post <page-id> <title>`, never through a shell, and SHALL log only the page id. With no helper installed it SHALL log one warning and post nothing. An update notice SHALL use argv `post-update <title> <body>` the same way and log only its kind and version.
 
 #### Scenario: Title with shell text (`notification_title_passed_as_one_argument`)
 - **WHEN** a page titled `x"; touch pwned; "` enters Waiting on You with a recording fake helper
@@ -33,7 +33,7 @@ The service SHALL post through the installed helper's executable, never through 
 - **THEN** nothing is posted and the log has one warning
 
 ### Requirement: Clicking Opens the Page
-The helper app SHALL be a bundle with id `local.agent-office.notify`, signed ad hoc in a source build and with the project's certificate in a release, installed at `<home>/AgentOfficeNotifier.app`. A click SHALL run `agent-office open <page-id>` for a page notice, or `agent-office open --updates` for an update notice, from `<bundle's parent>/bin/` when that file is executable, else from `<user home>/.local/bin/`.
+The helper app SHALL be a bundle with id `local.agent-office.notify`, signed ad hoc in a source build and with the project's certificate in a release, installed at `<home>/AgentOfficeNotifier.app`. A click on its notification SHALL run `agent-office open <page-id>` from `<bundle's parent>/bin/` when that file is executable, else from `<user home>/.local/bin/`, opening that page in the default browser. A click on an update notification SHALL run `agent-office open --updates` the same way.
 
 #### Scenario: Click opens the page (manual check, task 10.2 case 7)
 - **WHEN** a notification is clicked while the helper isn't running

@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Update Routes
-Behind the `browser-access` checks, loopback TCP SHALL serve `GET /api/updates` (the update setting and state), `POST /api/updates/settings` with `{mode?, channel?}`, `POST /api/updates/check` (runs a check, answers with the state, error included) and `POST /api/updates/install` (202 once the install holds the update lock, else 409 `update_running`, `nothing_to_install` or `run_open`). Unknown fields or values SHALL get 422 `invalid_data`. Each real change SHALL send `update_changed`.
+Behind the `browser-access` checks, loopback TCP SHALL serve `GET /api/updates` (the update setting and state), `POST /api/updates/settings` with `{mode?, channel?}`, `POST /api/updates/check` (runs a check, answers with the state, error included) and `POST /api/updates/install` (202 once the install holds the update lock, else 409 `update_running`, `run_open` or `nothing_to_install`). Unknown fields or values SHALL get 422 `invalid_data`. Each real change SHALL send `update_changed`.
 
 #### Scenario: State read (`api_updates_reports_state`)
 - **WHEN** the fake `gh` serves `0.1.1-pre.2` and a check has run on a dev build
@@ -34,11 +34,15 @@ Behind the `browser-access` checks, loopback TCP SHALL serve `GET /api/updates` 
 ## MODIFIED Requirements
 
 ### Requirement: Browser Routes
-Loopback TCP SHALL serve these JSON routes with snake_case fields, each behind the `browser-access` checks: `POST /api/pair`, `GET /api/pages`, `GET` and `DELETE /api/pages/{id}`, `GET /api/pages/{id}/versions/{v}`, `POST /api/pages/{id}/answers`, `GET /api/events`, and the update routes under `/api/updates`. An unknown `/api` route or method SHALL get 404 `not_found` after the checks. Bodies over 64 KiB SHALL get 413 `too_large`. Errors SHALL use M1's `{code, detail}` shape and status table.
+Loopback TCP SHALL serve these JSON routes with snake_case fields, each behind the checks in `browser-access`: `POST /api/pair`, `GET /api/pages`, `GET /api/pages/{id}`, `GET /api/pages/{id}/versions/{v}`, `POST /api/pages/{id}/answers`, `DELETE /api/pages/{id}` and `GET /api/events`. An unknown `/api` route or method SHALL get 404 `not_found` after the checks. Request bodies over 64 KiB SHALL get 413 `too_large`. Errors SHALL use M1's `{code, detail}` shape and its error-to-status table.
 
 #### Scenario: Unknown API route (`unknown_api_route_is_404_after_auth`)
 - **WHEN** a request with a valid cookie asks for `GET /api/nope` and `DELETE /api/pages` (no id), and another without a cookie asks for `GET /api/nope`
 - **THEN** the first two get 404 `not_found` and the last 401 `unauthorized`
+
+#### Scenario: Update routes behind the same checks (`api_updates_routes_need_paired_session`)
+- **WHEN** each route in "Update Routes" is called without the cookie
+- **THEN** it gets 401 `unauthorized`, like the routes listed here
 
 #### Scenario: Big body (`api_body_over_64_kib_is_413`)
 - **WHEN** a submit body is larger than 64 KiB

@@ -40,7 +40,7 @@ Besides the screens in "Accessibility Check", the end-to-end suite SHALL check t
 ## MODIFIED Requirements
 
 ### Requirement: Settings View
-The UI SHALL have a Settings view at `/settings`, linked from the header, with the unattended switch and the Updates section. `/settings/updates` SHALL show the same view scrolled to its Updates section, without moving focus. Turning the unattended switch on SHALL show "Confirm in the dialog on your Mac" until the reply, then the result; turning it off SHALL need no confirm.
+The UI SHALL have a Settings view at `/settings`, linked from the header, with the unattended switch. Turning it on SHALL show "Confirm in the dialog on your Mac" until the reply, then the result; turning it off SHALL need no confirm. It SHALL also hold the Updates section, and `/settings/updates` SHALL show the same view scrolled to that section without moving focus.
 
 #### Scenario: Turn on and off (`settings_view_turns_unattended_on_and_off`)
 - **WHEN** you press Turn On with a fake dialog that confirms, then Turn Off

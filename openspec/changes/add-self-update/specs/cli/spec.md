@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Open Command
-`agent-office open [<page-id> | --updates] [--print]` SHALL ask the service for a pairing code over the socket, build `http://127.0.0.1:<port>/#pair=<code>` (or `/pages/<page-id>#pair=<code>`, or with `--updates` `/settings/updates#pair=<code>`) with the port from `service.json`, open it in the default browser and print `{"opened": true}`. It SHALL need no session. A page id outside `[a-z0-9-]{1,64}`, or a page id given with `--updates`, SHALL exit 2. The usual exit codes apply.
+`agent-office open [<page-id>] [--print]` SHALL ask the service for a pairing code over the socket, build `http://127.0.0.1:<port>/#pair=<code>` (or `/pages/<page-id>#pair=<code>`) with the port from `service.json`, open it in the default browser and print `{"opened": true}`. It SHALL need no session. A page id outside `[a-z0-9-]{1,64}` SHALL exit 2. The usual exit codes apply. With `--updates` it SHALL open `/settings/updates#pair=<code>` instead; `--updates` with a page id SHALL exit 2.
 
 #### Scenario: Bad page id (`open_bad_page_id_exits_2`)
 - **WHEN** `agent-office open 'Bad Id'` runs

@@ -82,7 +82,7 @@ Migration 8 SHALL add the `replies` table and its indexes as a plain migration, 
 - **THEN** the schema version is 9, every earlier row reads back unchanged, `replies` exists with its columns, its unique client id per page, both indexes and its foreign keys to `pages` and `answers`, `PRAGMA foreign_key_check` is empty, and no `.pre-v8` file exists
 
 ### Requirement: Launchd Install
-`agent-office service install` SHALL be safe to run twice. It SHALL copy the binary to a temp file in `<home>/bin/` and rename it into place as `<home>/bin/agent-office`, symlink `~/.local/bin/agent-office` to it (warning if `~/.local/bin` is not on `PATH`), write the LaunchAgent plist with the `PATH` install ran with (or `/usr/bin:/bin:/usr/sbin:/sbin` without one), then `launchctl bootout` (errors ignored) and `bootstrap gui/<uid>`.
+`agent-office service install` SHALL be safe to run twice. It SHALL copy the binary to a temp file in `<home>/bin/` and rename it into place as `<home>/bin/agent-office`, symlink `~/.local/bin/agent-office` to it (warning if `~/.local/bin` is not on `PATH`), write the LaunchAgent plist, then `launchctl bootout` (errors ignored) and `bootstrap gui/<uid>`. The plist SHALL carry in `EnvironmentVariables` the `PATH` install ran with, or `/usr/bin:/bin:/usr/sbin:/sbin` without one.
 
 #### Scenario: Plist contents (`plist_has_label_runatload_keepalive_throttle_and_logs`)
 - **WHEN** the plist is rendered for a home, a logs folder and a `PATH`
@@ -101,7 +101,7 @@ Migration 8 SHALL add the `replies` table and its indexes as a plain migration, 
 - **THEN** the new binary is written to a temp file in `<home>/bin/` and renamed into place, never overwritten in place
 
 ### Requirement: Start-Up Order
-On start the service SHALL take the lock, remove a stale socket, write the token atomically, bind the socket (0600), bind TCP, write `service.json`, and start the store thread, the 5 s lease sweeper and the hourly prune. The store thread SHALL first end the processes of open runs from before and close them (`service-restarted`), then clear `installing` and record any update outcome, before any request or the sweeper. Then the runner, the notifier and the update steps (`self-update`) SHALL start.
+On start the service SHALL: take the lock; remove any stale socket; write the token atomically; bind the socket (0600); bind TCP and write `service.json`; start the store thread, the lease sweeper (every 5 s) and the hourly prune. The store thread's first action SHALL be ending the processes of open runs left behind (see `unattended-reopen`) and then closing open runs (outcome `service-restarted`), before any request or the sweeper. The reopen runner and the notifier SHALL start after that.
 
 #### Scenario: Open runs closed before serving (`startup_closes_open_runs`)
 - **WHEN** the service starts with an open run left in the database
@@ -120,7 +120,7 @@ On start the service SHALL take the lock, remove a stale socket, write the token
 - **THEN** it records the install's outcome once and removes the file
 
 ### Requirement: Runner and Notifier Test Hooks
-These overrides SHALL be test hooks (debug builds with `AGENT_OFFICE_TEST_HOOKS=1` only): the program paths `AGENT_OFFICE_RESUME_PROGRAM`, `AGENT_OFFICE_OSASCRIPT`, `AGENT_OFFICE_NOTIFIER`, `AGENT_OFFICE_TEST_GH`, `AGENT_OFFICE_TEST_CODESIGN` and `AGENT_OFFICE_TEST_LAUNCHCTL`; the runner timings `AGENT_OFFICE_RUN_<X>_MS` for `QUIET`, `SETTLE`, `GAP`, `CAP`, `GRACE`, `RENEW` and `SPAWN_DELAY`; and the update timings `AGENT_OFFICE_UPDATE_<X>_MS` for `FIRST_CHECK`, `CHECK` and `RELOOK`.
+These overrides SHALL be test hooks (debug builds with `AGENT_OFFICE_TEST_HOOKS=1` only): `AGENT_OFFICE_RESUME_PROGRAM`, `AGENT_OFFICE_OSASCRIPT` and `AGENT_OFFICE_NOTIFIER` (program paths), and `AGENT_OFFICE_RUN_QUIET_MS`, `AGENT_OFFICE_RUN_SETTLE_MS`, `AGENT_OFFICE_RUN_GAP_MS`, `AGENT_OFFICE_RUN_CAP_MS`, `AGENT_OFFICE_RUN_GRACE_MS`, `AGENT_OFFICE_RUN_RENEW_MS` and `AGENT_OFFICE_RUN_SPAWN_DELAY_MS` (timings). So SHALL the update hooks listed in `self-update`.
 
 #### Scenario: Run limits can't be loosened without test hooks (`run_overrides_need_test_hooks`)
 - **WHEN** the runner's config is built from variables that set `AGENT_OFFICE_RUN_GAP_MS=1` and `AGENT_OFFICE_RESUME_PROGRAM`, with test hooks off
