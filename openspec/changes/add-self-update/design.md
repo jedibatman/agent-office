@@ -26,14 +26,14 @@ Recorded in `add-release-builds` D1 (12/6/2026). Those that shape this change: o
 
 **Plan approval (12/6/2026).** The owner approved the M6 plan on the page `add-release-builds-plan` (version v1) with: Q4 automatic installs at any quiet moment; Q5 no native dialog to turn on Install Automatically; Q6 agents may install with `agent-office update` (they can't change the mode). Approval covers implementing this change after `add-release-builds`, and archiving it on its branch once review is clean; every step outside the repo still gets its own yes.
 
-### D2. Settings and State (Schema 8)
+### D2. Settings and State (Schema 9)
 
-Migration `0008_updates.sql` (6 is block pages and 7 is `add-agent-host-seam`'s `records_dir` rename; recheck the number against `origin/main` before merging):
+Migration `0009_updates.sql` (6 is block pages, 7 is `add-agent-host-seam`'s `records_dir` rename and 8 is `add-message-replies`; recheck the number against `origin/main` before merging):
 
 - `update_setting`, one row: `mode TEXT NOT NULL DEFAULT 'notify'` (`off`, `notify`, `auto`), `channel TEXT` (`stable`, `prerelease`, or NULL), `changed_ms`.
 - `update_state`, one row: `last_check_ms`, `last_error` (a code and a one-line detail), `latest_version`, `latest_tag`, `latest_url` (the release page), `notified_version`, `skipped_json` (versions whose preflight failed), `last_install_json` (`{from, to, outcome, ms}`).
 
-A NULL channel means "not picked yet" and reads as `prerelease` when the running build is a prerelease or dev build, `stable` otherwise. `ao_core::updates` reads and writes both rows and sends `UpdateChanged` on every real change. An older build refuses schema 8 (the usual rule; fail forward).
+A NULL channel means "not picked yet" and reads as `prerelease` when the running build is a prerelease or dev build, `stable` otherwise. `ao_core::updates` reads and writes both rows and sends `UpdateChanged` on every real change. An older build refuses schema 9 (the usual rule; fail forward).
 
 ### D3. Check
 
