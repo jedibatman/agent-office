@@ -1,6 +1,6 @@
 #!/bin/sh
 # Tests for the release scripts (guard.sh, publish.sh, prune.sh, notices.sh)
-# and for the workflow's `paths` filter. A fake `gh`, `git`, `cargo` and
+# and for the workflow's `paths` filter, notices check and packing. A fake `gh`, `git`, `cargo` and
 # `pnpm` on PATH record their arguments (one `gh|arg|arg` line per call) and
 # serve fixtures; no network, no real repository. Run from anywhere: `sh scripts/release/test.sh`.
 # Prints PASS or FAIL for each test and exits 1 when any failed.
@@ -446,6 +446,46 @@ workflow_skips_docs_only_push() {
     done
 }
 
+# --- the workflow's notices check and packing ------------------------------
+
+# step_of <name>: prints the workflow step with that exact name, up to the
+# next step.
+step_of() {
+    awk -v name="      - name: $1" '
+        $0 == name { on = 1; print; next }
+        on && /^      - name: / { exit }
+        on { print }
+    ' "$root/.github/workflows/release.yml"
+}
+
+# line_of <text>: the line number where the workflow first has <text>.
+line_of() { grep -n -F -m 1 -- "$1" "$root/.github/workflows/release.yml" | cut -d: -f1; }
+
+workflow_packs_licence_and_notices() {
+    check=$(step_of 'Check the third-party notices (notices_are_current)')
+    [ -n "$check" ] || { echo "no notices check step"; return 1; }
+    echo "$check" | grep -F -x -q '        id: notices_are_current' || return 1
+    echo "$check" | grep -F -x -q "        if: steps.guard.outputs.publish == 'true'" || return 1
+    echo "$check" | grep -F -x -q '        run: sh scripts/release/notices.sh --check' || return 1
+    # After the web install, before the build.
+    at=$(line_of '      - name: Check the third-party notices (notices_are_current)')
+    [ "$(line_of 'pnpm --dir web install --frozen-lockfile')" -lt "$at" ] || return 1
+    [ "$at" -lt "$(line_of '      - name: Build the binary')" ] || return 1
+
+    pack=$(step_of 'Pack the release')
+    for f in LICENSE THIRD-PARTY-NOTICES.md; do
+        echo "$pack" | grep -F -x -q "          cp $f \"\$stage/\$name/$f\"" ||
+            { echo "no copy of $f"; return 1; }
+        echo "$pack" | grep -F -x -q "          cmp $f \"\$check/\$name/$f\"" ||
+            { echo "no comparison of $f"; return 1; }
+    done
+    echo "$pack" | grep -F -q '(release_carries_licence_and_notices)' || return 1
+    # The comparison is of the unpacked copy, so it comes after unpacking.
+    unpack=$(echo "$pack" | grep -n -F 'tar -xzf' | cut -d: -f1)
+    compare=$(echo "$pack" | grep -n -F 'cmp LICENSE' | cut -d: -f1)
+    [ -n "$unpack" ] && [ "$unpack" -lt "$compare" ] || return 1
+}
+
 for t in \
     workflow_fails_on_tag_version_mismatch \
     workflow_skips_rerun_of_existing_release \
@@ -464,7 +504,8 @@ for t in \
     notices_print_each_licence_text_once \
     notices_fill_missing_text_from_template \
     notices_fail_without_text \
-    notices_check_fails_when_stale; do
+    notices_check_fails_when_stale \
+    workflow_packs_licence_and_notices; do
     ( "$t" > "$work/out" 2>&1 )
     status=$?
     report "$t" "$status"

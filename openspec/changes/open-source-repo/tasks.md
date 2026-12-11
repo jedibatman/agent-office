@@ -11,7 +11,7 @@ Review tier: T2 overall (release workflow and a one-way history rewrite; no serv
 
 ## 3. Release Workflow (T2)
 
-- [ ] 3.1 `.github/workflows/release.yml`: a step `Check the third-party notices (notices_are_current)`, gated on `steps.guard.outputs.publish == 'true'`, after the web install and before the build, running `sh scripts/release/notices.sh --check`; the Pack step copies `LICENSE` and `THIRD-PARTY-NOTICES.md` into `agent-office-<version>/`, and its check of the unpacked copy (`release_carries_licence_and_notices`) compares both with the committed files. Test: `sh scripts/release/test.sh` passes; a new test there, `workflow_packs_licence_and_notices`, reads the workflow and finds both copies and the check step.
+- [x] 3.1 `.github/workflows/release.yml`: a step `Check the third-party notices (notices_are_current)`, gated on `steps.guard.outputs.publish == 'true'`, after the web install and before the build, running `sh scripts/release/notices.sh --check`; the Pack step copies `LICENSE` and `THIRD-PARTY-NOTICES.md` into `agent-office-<version>/`, and its check of the unpacked copy (`release_carries_licence_and_notices`) compares both with the committed files. Test: `sh scripts/release/test.sh` passes; a new test there, `workflow_packs_licence_and_notices`, reads the workflow and finds both copies and the check step.
 
 ## 4. Docs and Repo Files (T1)
 
