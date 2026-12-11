@@ -15,3 +15,13 @@ The message box (`web/src/answer/MessageBox.vue`) is a `textarea` with a send bu
 - A new line added with a modifier in the middle of a long text can leave the caret below the box's visible lines until the next key is typed. Typing at the end, the usual case, scrolls.
 
 - Someone who expects Enter to add a line break will send a half-written message. The hint names the keys, and nothing else on the page changes.
+
+## Hands-On Check
+
+This check was run on 12/11/2026 on release v0.1.0-pre.678, built from main at 042abe6. It was installed with the owner's yes, after a database backup; no migration was needed, and the schema stayed at 8. The owner used a test page in their own browser, and the page was deleted afterwards.
+
+What was seen:
+
+- **Enter sends:** a one-line message, "a line", arrived as one line.
+- **New line, then Enter:** a second message arrived as two lines, "a line" and "with another". So the modifier key added the line break and Enter sent the message.
+- **Not reported one by one:** the hint, Undo after a new line, and Enter in an empty box. The owner ended the check there. The e2e tests cover these: `message_hint_names_the_keys`, `modified_enter_adds_a_new_line` and `enter_sends_the_message`.

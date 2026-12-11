@@ -12,3 +12,7 @@ Review tier: T1 (one browser component, no service or storage change).
 ## 3. Acceptance
 
 - [x] 3.1 `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh`, `openspec validate enter-sends-message --strict`.
+
+## 4. After Merge
+
+- [x] 4.1 Done 12/11/2026: install the release with the owner's yes and check Enter in the owner's browser on a test page; recorded under Hands-On Check in `design.md`.
