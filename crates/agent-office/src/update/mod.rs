@@ -234,6 +234,7 @@ impl<H: Http, C: Codesign> AutoInstall for Updates<H, C> {
             mode: setting.mode,
             available,
             dev_build: self.installer.dev_build(),
+            installed_run: self.installer.installed_run(),
             run_open,
             last_person_answer_ms,
             now_ms: now_ms(),

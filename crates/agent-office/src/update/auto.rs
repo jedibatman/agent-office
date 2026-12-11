@@ -3,7 +3,8 @@
 //!
 //! An install someone asked for waits only for open runs. An automatic one
 //! also needs the mode to be `auto`, a version available and not held back,
-//! a build that isn't a dev build, and ten minutes since the last answer a
+//! a build that isn't a dev build, a service running as the installed
+//! binary (where that is needed), and ten minutes since the last answer a
 //! person made. The loop checks the gate from stored state every re-look
 //! before it calls the installer, so a deferral takes no lock, makes no
 //! request, records nothing and sends no event; the installer checks it
@@ -27,6 +28,10 @@ pub struct Quiet {
     /// A newer version is on offer, not set aside or held back.
     pub available: bool,
     pub dev_build: bool,
+    /// The service runs as the installed binary, which launchd starts
+    /// again after the swap (always true where that isn't needed, as under
+    /// test hooks).
+    pub installed_run: bool,
     /// An unattended run is open (the store or the runner's map).
     pub run_open: bool,
     /// When a person last made an answer.
@@ -40,6 +45,7 @@ pub enum Wait {
     NotAuto,
     NothingAvailable,
     DevBuild,
+    NotInstalledBinary,
     RunOpen,
     RecentAnswer,
 }
@@ -51,6 +57,9 @@ impl Wait {
             Wait::NotAuto => "automatic installs are off",
             Wait::NothingAvailable => "no newer version is available",
             Wait::DevBuild => "a dev build doesn't install updates on its own",
+            Wait::NotInstalledBinary => {
+                "the service isn't running as the installed binary, so nothing would start the new one"
+            }
             Wait::RunOpen => "an unattended run is open",
             Wait::RecentAnswer => "an answer was made in the last 10 minutes",
         }
@@ -68,6 +77,11 @@ pub fn gate(caller: Caller, q: &Quiet) -> Result<(), Wait> {
         }
         if q.dev_build {
             return Err(Wait::DevBuild);
+        }
+        // A setup problem, not the release's fault: wait, before anything
+        // is downloaded, and set nothing aside.
+        if !q.installed_run {
+            return Err(Wait::NotInstalledBinary);
         }
     }
     if q.run_open {
@@ -152,6 +166,7 @@ mod tests {
                 mode: UpdateMode::Auto,
                 available: true,
                 dev_build: false,
+                installed_run: true,
                 run_open: self.run_open.load(Ordering::SeqCst),
                 last_person_answer_ms: *self.last_answer_ms.lock().unwrap(),
                 now_ms: BASE_MS + self.started.elapsed().as_millis() as i64,
@@ -176,6 +191,7 @@ mod tests {
             mode: UpdateMode::Auto,
             available: true,
             dev_build: false,
+            installed_run: true,
             run_open: false,
             last_person_answer_ms: last_answer_ms,
             now_ms,
@@ -245,16 +261,25 @@ mod tests {
         );
         assert_eq!(
             refused(Quiet {
+                installed_run: false,
+                ..base
+            }),
+            Err(Wait::NotInstalledBinary)
+        );
+        assert_eq!(
+            refused(Quiet {
                 run_open: true,
                 ..base
             }),
             Err(Wait::RunOpen)
         );
-        // An asked install minds only the runs.
+        // An asked install minds only the runs (its swap refuses when the
+        // service isn't the installed binary).
         let asked = Quiet {
             mode: UpdateMode::Off,
             available: false,
             dev_build: true,
+            installed_run: false,
             ..base
         };
         assert_eq!(gate(Caller::Asked, &asked), Ok(()));

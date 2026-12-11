@@ -184,8 +184,11 @@ mod tests {
     use ao_core::model::PageId;
     use ao_core::updates::{UpdateMode, UpdateState};
 
+    use std::os::unix::fs::PermissionsExt;
+
     use super::super::Updates;
     use super::super::auto::AutoInstall;
+    use super::super::auto::{Wait, gate};
     use super::super::install::tests::{FakeCodesign, NEW, Twist, home, release_config};
     use super::super::install::{Caller, Request, Restart};
     use super::super::start::{Restarted, StateFile};
@@ -264,17 +267,17 @@ mod tests {
         h.set_mode(UpdateMode::Auto).await;
         let config = release_config();
         let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
-        // This test process isn't the installed binary, so the swap fails.
-        let installer = Arc::new(
-            h.installer(config, http, FakeCodesign::default())
-                .with_needs_installed_run(true),
-        );
+        let installer = Arc::new(h.installer(config, http, FakeCodesign::default()));
         let recorder = Arc::new(Recorder::default());
         let restart = Restart::default();
         let updates = Updates::new(Arc::clone(&installer), restart.clone())
             .with_notifier(Arc::clone(&recorder) as Arc<dyn Notifier>);
 
+        // The binary's folder can't take the new file, so the swap fails.
+        let bin = h.home.join("bin");
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o555)).unwrap();
         AutoInstall::install(&updates).await;
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
         let notice = (
             "Update didn't take".to_owned(),
             format!(
@@ -293,6 +296,37 @@ mod tests {
         AutoInstall::install(&updates).await;
         assert_eq!(installer.checker().http().downloads(), downloads);
         assert_eq!(recorder.posts(), [notice]);
+    }
+
+    #[tokio::test]
+    async fn auto_install_waits_when_not_running_installed() {
+        // Not running as the installed binary is a setup problem, not the
+        // release's fault: the automatic gate waits before downloading, and
+        // nothing is set aside, recorded or posted.
+        let h = home().await;
+        h.set_mode(UpdateMode::Auto).await;
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = Arc::new(
+            h.installer(config, http, FakeCodesign::default())
+                .with_needs_installed_run(true),
+        );
+        installer.checker().check_now().await.unwrap();
+        let recorder = Arc::new(Recorder::default());
+        let updates = Updates::new(Arc::clone(&installer), Restart::default())
+            .with_notifier(Arc::clone(&recorder) as Arc<dyn Notifier>);
+        let quiet = AutoInstall::quiet(&updates).await.unwrap();
+        assert_eq!(gate(Caller::Auto, &quiet), Err(Wait::NotInstalledBinary));
+
+        // Should an automatic install get past the loop anyway, the gate
+        // under the hold stops it the same way.
+        let before = h.state().await;
+        AutoInstall::install(&updates).await;
+        let after = h.state().await;
+        assert!(after.skipped.is_empty());
+        assert_eq!(after.last_install, before.last_install);
+        assert_eq!(after.installing, None);
+        assert!(recorder.posts().is_empty());
     }
 
     #[tokio::test]

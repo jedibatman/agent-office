@@ -132,7 +132,7 @@ Before anything is replaced, the installer SHALL check the archive's SHA-256 aga
 - **THEN** it downloads into an emptied folder, makes fresh database copies, and succeeds
 
 ### Requirement: Failed Versions Held Back
-A version whose `service check` failed SHALL be set aside, so no automatic install tries it again; so SHALL a version an automatic install couldn't swap in (`swap_failed`) or that didn't take after the restart (`not_applied`), in the same write that records the outcome. `agent-office update --to <version>` can still install a set-aside version. A version that failed any other check SHALL be held back until the next timed check.
+A version whose `service check` failed SHALL be set aside, so no automatic install tries it again; so SHALL a version an automatic install's swap failed on (`swap_failed`) or that didn't take after the restart (`not_applied`), in the same write that records the outcome. `agent-office update --to <version>` can still install a set-aside version. A version that failed any other check SHALL be held back until the next timed check.
 
 #### Scenario: Preflight fails (`install_sets_aside_failed_preflight`)
 - **WHEN** the new binary's `service check` exits 1 on the database copy
@@ -229,7 +229,7 @@ At every start, when the running executable is `<home>/bin/agent-office` and the
 - **THEN** the integration is unchanged and no host program runs
 
 ### Requirement: Quiet Moments for Automatic Install
-In `auto` mode the service SHALL install an available release only when the running build isn't a dev build, no unattended run is open (in the store or in the runner), and no person-made answer was made in the last 10 minutes, looking again every 5 minutes otherwise. The loop SHALL check this gate from stored state before calling the installer, so a deferral takes no lock, makes no request, records nothing and sends no event.
+In `auto` mode the service SHALL install an available release only when the running build isn't a dev build and runs as the installed binary (outside test hooks), no unattended run is open (in the store or in the runner), and no person-made answer was made in the last 10 minutes, looking again every 5 minutes otherwise. The loop SHALL check this gate from stored state before calling the installer, so a deferral takes no lock, makes no request, records nothing and sends no event.
 
 #### Scenario: Waits for a run (`auto_install_waits_for_open_run`)
 - **WHEN** an update is available in `auto` mode while an unattended run is open
@@ -246,6 +246,10 @@ In `auto` mode the service SHALL install an available release only when the runn
 #### Scenario: Deferral records nothing (`auto_install_deferred_records_nothing`)
 - **WHEN** the automatic loop is held back by an open run on three re-looks
 - **THEN** `last_install` is unchanged, no `UpdateChanged` is sent, the update lock is never taken and no request is made
+
+#### Scenario: Not the installed binary (`auto_install_waits_when_not_running_installed`)
+- **WHEN** an update is available in `auto` mode and the service isn't running as the installed binary
+- **THEN** the gate waits before anything is downloaded, and nothing is set aside, recorded or posted
 
 #### Scenario: Never over a dev build (`auto_install_skips_dev_build`)
 - **WHEN** the running build is a dev build in `auto` mode

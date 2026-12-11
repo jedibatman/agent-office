@@ -777,6 +777,12 @@ impl<H: Http, C: Codesign> Installer<H, C> {
         self.dev_build
     }
 
+    /// Whether the service runs as the installed binary, which launchd
+    /// starts again after the swap; true where that isn't needed.
+    pub fn installed_run(&self) -> bool {
+        !self.needs_installed_run || start::running_installed(&self.home)
+    }
+
     /// The version an install must be above: `<home>/bin/agent-office
     /// --version`, or `None` (anything is newer) when that binary is
     /// missing or doesn't report a version. A service under test hooks,
@@ -969,7 +975,7 @@ impl<H: Http, C: Codesign> Installer<H, C> {
             started_ms: now_ms(),
             auto: caller == Caller::Auto,
         };
-        let swapped = if self.needs_installed_run && !start::running_installed(&self.home) {
+        let swapped = if !self.installed_run() {
             tracing::warn!(
                 "not running as the installed binary: nothing would restart the new one"
             );
@@ -1009,6 +1015,7 @@ impl<H: Http, C: Codesign> Installer<H, C> {
             // Steps 1–4 found it newer and not held back.
             available: true,
             dev_build: self.dev_build,
+            installed_run: self.installed_run(),
             run_open,
             last_person_answer_ms,
             now_ms: now_ms(),
@@ -2509,6 +2516,8 @@ pub(crate) mod tests {
             state.last_install.unwrap().outcome,
             super::super::error::outcome::SWAP_FAILED
         );
+        // An asked install never sets a version aside.
+        assert!(state.skipped.is_empty());
         // The lock is free again.
         assert!(take_lock(&h.home).await.is_ok());
     }
@@ -2678,6 +2687,7 @@ pub(crate) mod tests {
             mode: UpdateMode::Auto,
             available: true,
             dev_build: false,
+            installed_run: true,
             run_open: true,
             last_person_answer_ms: None,
             now_ms: now_ms(),
@@ -2719,5 +2729,6 @@ pub(crate) mod tests {
         let state = h.state().await;
         assert_eq!(state.installing, None);
         assert_eq!(state.last_install.unwrap().outcome, outcome::SWAP_FAILED);
+        assert!(state.skipped.is_empty());
     }
 }
