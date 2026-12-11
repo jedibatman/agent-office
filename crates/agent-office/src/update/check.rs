@@ -116,7 +116,7 @@ pub struct Checker<H: Http> {
     config: UpdateConfig,
     keys: TrustedKeys,
     prerelease_build: bool,
-    /// Versions that failed a download check, held back from automatic
+    /// Versions whose download or download checks failed, held back from automatic
     /// installs until the next timed check.
     held_back: HeldBack,
     /// Held for a whole check, so checks run one at a time.
@@ -153,11 +153,6 @@ impl<H: Http> Checker<H> {
 
     pub fn store(&self) -> &StoreHandle {
         &self.store
-    }
-
-    /// Whether the running build is a prerelease or dev build.
-    pub fn prerelease_build(&self) -> bool {
-        self.prerelease_build
     }
 
     /// The versions held back until the next timed check.

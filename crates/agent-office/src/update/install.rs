@@ -16,17 +16,19 @@
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::future::Future;
-use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Output, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use ao_core::updates::{Installing, LastInstall};
 use sha2::{Digest, Sha256};
 
 use super::check::Checker;
-use super::config::{BACKUPS_KEPT, UpdateConfig};
+use super::config::{
+    BACKUPS_KEPT, CODESIGN_LIMIT, PREFLIGHT_LIMIT, TAR_LIMIT, UpdateConfig, VERSION_LIMIT,
+};
 use super::error::{UpdateError, outcome};
 use super::http::Http;
 use super::manifest::{self, Manifest};
@@ -68,8 +70,8 @@ fn top_name(version: &str) -> String {
     format!("agent-office-{version}")
 }
 
-/// Versions that failed a download check (D4 step 2), held back from
-/// automatic installs in memory until the next timed check.
+/// Versions whose download or download checks failed (D4 steps 1–2), held
+/// back from automatic installs in memory until the next timed check.
 #[derive(Debug, Clone, Default)]
 pub struct HeldBack(Arc<Mutex<HashSet<String>>>);
 
@@ -137,19 +139,32 @@ impl Codesign for ProgramCodesign {
             &requirement,
             path.as_os_str(),
         ];
-        matches!(run(program, &args).await, Ok(out) if out.status.success())
+        matches!(
+            run(program, &args, CODESIGN_LIMIT, None).await,
+            Ok(out) if out.status.success()
+        )
     }
 }
 
-/// Runs `program` with `args`, never through a shell, and waits for it. It
-/// is killed if the waiting task is dropped.
-async fn run(program: impl AsRef<OsStr>, args: &[&OsStr]) -> std::io::Result<Output> {
-    tokio::process::Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .kill_on_drop(true)
-        .output()
+/// Runs `program` with `args`, never through a shell, and waits for it at
+/// most `limit` (past it, the error is `TimedOut`). It is killed when it
+/// runs past `limit` or the waiting task is dropped. With `sandbox`, it runs
+/// in that folder with `AGENT_OFFICE_HOME` pointing there, so a new binary
+/// never touches the live home.
+async fn run(
+    program: impl AsRef<OsStr>,
+    args: &[&OsStr],
+    limit: Duration,
+    sandbox: Option<&Path>,
+) -> std::io::Result<Output> {
+    let mut command = tokio::process::Command::new(program);
+    command.args(args).stdin(Stdio::null()).kill_on_drop(true);
+    if let Some(dir) = sandbox {
+        command.env("AGENT_OFFICE_HOME", dir).current_dir(dir);
+    }
+    tokio::time::timeout(limit, command.output())
         .await
+        .unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into()))
 }
 
 /// The version in `--version` output, `agent-office <semver>`.
@@ -160,10 +175,17 @@ fn reported_version(stdout: &[u8]) -> Option<String> {
     Some(version.to_owned())
 }
 
-/// The version `binary --version` reports, or `None` when it can't run or
-/// prints something else.
-pub async fn binary_version(binary: &Path) -> Option<String> {
-    let out = run(binary, &[OsStr::new("--version")]).await.ok()?;
+/// The version `binary --version` reports within `limit`, or `None` when
+/// it can't run, runs too long or prints something else. With `sandbox` it
+/// runs there (see [`run`]).
+pub async fn binary_version(
+    binary: &Path,
+    limit: Duration,
+    sandbox: Option<&Path>,
+) -> Option<String> {
+    let out = run(binary, &[OsStr::new("--version")], limit, sandbox)
+        .await
+        .ok()?;
     if !out.status.success() {
         return None;
     }
@@ -229,13 +251,15 @@ async fn sha256_file(path: &Path) -> std::io::Result<String> {
     tokio::task::spawn_blocking(move || {
         let mut file = std::fs::File::open(&path)?;
         let mut hasher = Sha256::new();
+        // `Sha256` doesn't implement `io::Write` here, so read in chunks.
         let mut buf = vec![0u8; 64 * 1024];
         loop {
-            let n = file.read(&mut buf)?;
-            if n == 0 {
-                break;
+            match std::io::Read::read(&mut file, &mut buf) {
+                Ok(0) => break,
+                Ok(n) => hasher.update(&buf[..n]),
+                Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(e),
             }
-            hasher.update(&buf[..n]);
         }
         Ok(hasher
             .finalize()
@@ -268,7 +292,14 @@ fn listed_path_refused(name: &str, top: &str) -> Option<&'static str> {
 async fn check_listing(archive: &Path, top: &str) -> Result<(), UpdateError> {
     const UNREADABLE: &str = "the archive's listing couldn't be read";
     let list = |flags: &'static str| async move {
-        match run(TAR, &[OsStr::new(flags), archive.as_os_str()]).await {
+        match run(
+            TAR,
+            &[OsStr::new(flags), archive.as_os_str()],
+            TAR_LIMIT,
+            None,
+        )
+        .await
+        {
             Ok(out) if out.status.success() => String::from_utf8(out.stdout)
                 .map_err(|_| UpdateError::BadArchive("an entry's name isn't UTF-8")),
             _ => Err(UpdateError::BadArchive(UNREADABLE)),
@@ -341,9 +372,28 @@ fn walk(dir: &Path) -> Result<(), &'static str> {
 /// (`checksum_mismatch`); its listing, before unpacking, and the unpacked
 /// tree (`bad_archive`); the binary's and the notifier's code signatures
 /// against the pinned requirements (`signature_mismatch`); and the
-/// version the new binary reports (`wrong_version`). The new binary runs
-/// only after its signature passed.
+/// version the new binary reports (`wrong_version`), run in an emptied
+/// `<home>/updates/<version>/check/`. The new binary runs only after its
+/// signature passed. On any failure `release/` and `check/` are removed.
 pub async fn verify<C: Codesign>(
+    codesign: &C,
+    manifest: &Manifest,
+    archive: &Path,
+    home: &Path,
+) -> Result<PathBuf, UpdateError> {
+    let result = verify_unpacked(codesign, manifest, archive, home).await;
+    if result.is_err() {
+        let dir = version_dir(home, &manifest.version);
+        for leftover in [dir.join("release"), dir.join("check")] {
+            if remove_dir_if_present(&leftover).await.is_err() {
+                tracing::warn!("couldn't remove a failed update's files");
+            }
+        }
+    }
+    result
+}
+
+async fn verify_unpacked<C: Codesign>(
     codesign: &C,
     manifest: &Manifest,
     archive: &Path,
@@ -367,10 +417,11 @@ pub async fn verify<C: Codesign>(
             OsStr::new("-C"),
             into.as_os_str(),
         ],
+        TAR_LIMIT,
+        None,
     )
-    .await
-    .map_err(io)?;
-    if !unpacked.status.success() {
+    .await;
+    if !matches!(unpacked, Ok(ref out) if out.status.success()) {
         return Err(UpdateError::BadArchive("the archive couldn't be unpacked"));
     }
     let (tree, tree_top) = (into.clone(), top.clone());
@@ -392,7 +443,10 @@ pub async fn verify<C: Codesign>(
             "the notifier's code signature didn't match",
         ));
     }
-    if binary_version(&binary).await.as_deref() != Some(version.as_str()) {
+    let sandbox = version_dir(home, version).join("check");
+    fresh_dir(&sandbox).await?;
+    let reported = binary_version(&binary, VERSION_LIMIT, Some(&sandbox)).await;
+    if reported.as_deref() != Some(version.as_str()) {
         return Err(UpdateError::WrongVersion);
     }
     Ok(release)
@@ -400,7 +454,8 @@ pub async fn verify<C: Codesign>(
 
 /// Step 3: copies the database on the store thread into an emptied
 /// `<home>/updates/<version>/check/` and runs `<binary> service check` on
-/// that copy. A failure is `preflight_failed`.
+/// that copy, in that folder with `AGENT_OFFICE_HOME` pointing there. A
+/// failure, or a run past its time limit, is `preflight_failed`.
 pub async fn preflight(
     store: &StoreHandle,
     binary: &Path,
@@ -417,7 +472,7 @@ pub async fn preflight(
         OsStr::new("--home"),
         check.as_os_str(),
     ];
-    match run(binary, &args).await {
+    match run(binary, &args, PREFLIGHT_LIMIT, Some(&check)).await {
         Ok(out) if out.status.success() => Ok(()),
         _ => Err(UpdateError::PreflightFailed),
     }
@@ -605,7 +660,7 @@ impl<H: Http, C: Codesign> Installer<H, C> {
         if !tokio::fs::try_exists(&binary).await.unwrap_or(false) {
             return None;
         }
-        let version = binary_version(&binary).await;
+        let version = binary_version(&binary, VERSION_LIMIT, None).await;
         if version.is_none() {
             tracing::warn!("the installed binary didn't report its version");
         }
@@ -617,14 +672,11 @@ impl<H: Http, C: Codesign> Installer<H, C> {
     /// `nothing_to_install`), sets `installing` in the service, then
     /// downloads, verifies, preflights and backs up. A stop past the lock
     /// is recorded in `last_install` (for an automatic install, only once
-    /// `installing` is set). A step 2 failure holds the version back until
-    /// the next timed check; a failed preflight sets it aside.
+    /// `installing` is set). A failed download or step 2 check holds the
+    /// version back until the next timed check; a failed preflight sets it
+    /// aside.
     pub async fn prepare(&self, request: Request) -> Result<Prepared, UpdateError> {
-        let lock = match lock::acquire(&lock_path(&self.home)) {
-            Ok(lock) => lock,
-            Err(ao_core::Error::AlreadyRunning) => return Err(UpdateError::UpdateRunning),
-            Err(e) => return Err(UpdateError::Core(e)),
-        };
+        let lock = take_lock(&self.home).await?;
         let installed = self.installed_version().await;
         let mut guard = InstallGuard {
             store: self.checker.store().clone(),
@@ -647,6 +699,9 @@ impl<H: Http, C: Codesign> Installer<H, C> {
                 to: version.clone(),
                 started_ms: now_ms(),
             };
+            // Recorded from here, before the write is awaited: if the task
+            // is aborted while it commits, the guard still clears it.
+            guard.record = true;
             let set = self
                 .checker
                 .store()
@@ -655,7 +710,6 @@ impl<H: Http, C: Codesign> Installer<H, C> {
             if let Err(e) = set {
                 return Err(stop(guard, e.into()).await);
             }
-            guard.record = true;
         }
         tracing::info!(to = %version, "installing an update");
         match self.steps(&manifest).await {
@@ -725,28 +779,30 @@ impl<H: Http, C: Codesign> Installer<H, C> {
     async fn steps(&self, manifest: &Manifest) -> Result<PathBuf, UpdateError> {
         let version = &manifest.version;
         let store = self.checker.store();
+        let held = |e: UpdateError| {
+            if matches!(
+                e,
+                UpdateError::DownloadFailed(_)
+                    | UpdateError::ChecksumMismatch
+                    | UpdateError::BadArchive(_)
+                    | UpdateError::SignatureMismatch(_)
+                    | UpdateError::WrongVersion
+            ) {
+                self.checker.held_back().hold(version);
+            }
+            e
+        };
         let archive = download(
             self.checker.http(),
             self.checker.config(),
             manifest,
             &self.home,
         )
-        .await?;
-        let release = match verify(&self.codesign, manifest, &archive, &self.home).await {
-            Ok(release) => release,
-            Err(e) => {
-                if matches!(
-                    e,
-                    UpdateError::ChecksumMismatch
-                        | UpdateError::BadArchive(_)
-                        | UpdateError::SignatureMismatch(_)
-                        | UpdateError::WrongVersion
-                ) {
-                    self.checker.held_back().hold(version);
-                }
-                return Err(e);
-            }
-        };
+        .await
+        .map_err(held)?;
+        let release = verify(&self.codesign, manifest, &archive, &self.home)
+            .await
+            .map_err(held)?;
         let binary = release.join("bin").join("agent-office");
         if let Err(e) = preflight(store, &binary, &self.home, version).await {
             if matches!(e, UpdateError::PreflightFailed) {
@@ -759,6 +815,28 @@ impl<H: Http, C: Codesign> Installer<H, C> {
         }
         backup(store, &self.home, version).await?;
         Ok(release)
+    }
+}
+
+/// How long a busy update lock is tried again before the install is
+/// refused with `update_running`. A child this process is spawning holds a
+/// copy of every open file for a moment, so a lock released just then still
+/// reads as taken; a real install holds it far longer than this.
+const LOCK_SETTLE: Duration = Duration::from_millis(200);
+
+/// Takes `<home>/update.lock` without waiting on an install that holds it.
+async fn take_lock(home: &Path) -> Result<ServiceLock, UpdateError> {
+    let path = lock_path(home);
+    let deadline = tokio::time::Instant::now() + LOCK_SETTLE;
+    loop {
+        match lock::acquire(&path) {
+            Ok(lock) => return Ok(lock),
+            Err(ao_core::Error::AlreadyRunning) if tokio::time::Instant::now() < deadline => {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+            Err(ao_core::Error::AlreadyRunning) => return Err(UpdateError::UpdateRunning),
+            Err(e) => return Err(UpdateError::Core(e)),
+        }
     }
 }
 
@@ -802,6 +880,8 @@ mod tests {
         archives: HashMap<String, Vec<u8>>,
         requests: Mutex<Vec<String>>,
         downloads: Mutex<Vec<String>>,
+        /// Downloads never finish.
+        stall: bool,
     }
 
     impl FeedHttp {
@@ -829,6 +909,9 @@ mod tests {
         ) -> Result<u64, HttpError> {
             self.requests.lock().unwrap().push(url.to_owned());
             self.downloads.lock().unwrap().push(url.to_owned());
+            if self.stall {
+                std::future::pending::<()>().await;
+            }
             let body = self.archives.get(url).ok_or(HttpError::Status(404))?;
             let n = body.len().min(cap as usize);
             std::fs::write(to, &body[..n]).map_err(|_| HttpError::Write)?;
@@ -869,12 +952,14 @@ mod tests {
         Symlink,
         DotDot,
         SecondTop,
+        Fifo,
     }
 
     /// A release archive for `version` in the release layout. Its binary
-    /// is a script reporting `reports`, whose `service check` logs its
-    /// arguments beside it and exits `check_exit`.
-    fn archive(version: &str, reports: &str, check_exit: i32, twist: Twist) -> Vec<u8> {
+    /// is a script that appends every call to `log` (its arguments, its
+    /// `AGENT_OFFICE_HOME` and its working folder, split by ` | `), reports
+    /// `reports` for `--version`, and exits `check_exit` for `service check`.
+    fn archive(log: &Path, version: &str, reports: &str, check_exit: i32, twist: Twist) -> Vec<u8> {
         let staging = tempfile::tempdir().unwrap();
         let top_name = top_name(version);
         let top = staging.path().join(&top_name);
@@ -884,11 +969,13 @@ mod tests {
             &binary,
             format!(
                 "#!/bin/sh\n\
+                 printf '%s | %s | %s\\n' \"$*\" \"${{AGENT_OFFICE_HOME:-}}\" \"$(pwd -P)\" >> '{log}'\n\
                  case \"$1 ${{2:-}}\" in\n\
                  \"--version \") echo \"agent-office {reports}\"; exit 0 ;;\n\
-                 \"service check\") printf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/check.log\"; exit {check_exit} ;;\n\
+                 \"service check\") exit {check_exit} ;;\n\
                  esac\n\
-                 exit 2\n"
+                 exit 2\n",
+                log = log.display()
             ),
         )
         .unwrap();
@@ -913,6 +1000,13 @@ mod tests {
                     args.push(format!(",^extra,{top_name}/../extra,"));
                 }
             }
+            Twist::Fifo => {
+                let made = std::process::Command::new("/usr/bin/mkfifo")
+                    .arg(top.join("bin/pipe"))
+                    .status()
+                    .unwrap();
+                assert!(made.success());
+            }
         }
         let out = staging.path().join("release.tar.gz");
         let status = std::process::Command::new(TAR)
@@ -929,8 +1023,8 @@ mod tests {
         std::fs::read(out).unwrap()
     }
 
-    fn good_archive() -> Vec<u8> {
-        archive(NEW, NEW, 0, Twist::None)
+    fn good_archive(log: &Path) -> Vec<u8> {
+        archive(log, NEW, NEW, 0, Twist::None)
     }
 
     fn sha256_hex(bytes: &[u8]) -> String {
@@ -948,6 +1042,8 @@ mod tests {
         store: StoreHandle,
         bus: EventBus,
         key: TestKey,
+        /// Where each test release's binary logs its calls.
+        log: PathBuf,
     }
 
     async fn home() -> Home {
@@ -966,6 +1062,7 @@ mod tests {
         .await
         .unwrap();
         Home {
+            log: dir.path().join("binary.log"),
             _dir: dir,
             home,
             store,
@@ -975,6 +1072,23 @@ mod tests {
     }
 
     impl Home {
+        fn archive(&self, version: &str, reports: &str, check_exit: i32, twist: Twist) -> Vec<u8> {
+            archive(&self.log, version, reports, check_exit, twist)
+        }
+
+        fn good_archive(&self) -> Vec<u8> {
+            good_archive(&self.log)
+        }
+
+        /// The calls the test releases' binaries logged.
+        fn calls(&self) -> Vec<String> {
+            std::fs::read_to_string(&self.log)
+                .unwrap_or_default()
+                .lines()
+                .map(str::to_owned)
+                .collect()
+        }
+
         fn installed(&self) -> Vec<u8> {
             std::fs::read(installed_binary(&self.home)).unwrap()
         }
@@ -1099,7 +1213,7 @@ mod tests {
         let before = h.installed();
         let config = release_config();
         let codesign = FakeCodesign::default();
-        let http = h.feed(&config, NEW, &good_archive(), |_| {});
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
         let installer = h.installer(config, http, codesign.clone());
         let prepared = installer.prepare(asked()).await.unwrap();
 
@@ -1120,12 +1234,21 @@ mod tests {
                 signing::NOTIFIER_REQ.to_owned()
             ]
         );
-        // The preflight ran on the copy, not the live database.
+        // The new binary ran twice, both times in the check folder with
+        // its home there; the preflight ran on the copy, not the live
+        // database.
         let check = version_dir(&h.home, NEW).join("check");
-        let log = std::fs::read_to_string(prepared.release.join("bin/check.log")).unwrap();
+        let inside = format!(
+            "{} | {}",
+            check.display(),
+            check.canonicalize().unwrap().display()
+        );
         assert_eq!(
-            log.trim(),
-            format!("service check --home {}", check.display())
+            h.calls(),
+            [
+                format!("--version | {inside}"),
+                format!("service check --home {} | {inside}", check.display()),
+            ]
         );
         assert!(paths::db_path(&check).exists());
         assert!(backup_path(&h.home, NEW).exists());
@@ -1147,7 +1270,7 @@ mod tests {
         let h = home().await;
         let before = h.installed();
         let config = release_config();
-        let http = h.feed(&config, NEW, &good_archive(), |m| {
+        let http = h.feed(&config, NEW, &h.good_archive(), |m| {
             m.sha256 = "ab".repeat(32)
         });
         let installer = h.installer(config, http, FakeCodesign::default());
@@ -1162,7 +1285,7 @@ mod tests {
         let h = home().await;
         let before = h.installed();
         let config = release_config();
-        let archive = good_archive();
+        let archive = h.good_archive();
         let http = h.feed(&config, NEW, &archive, |m| m.size -= 1);
         let installer = h.installer(config, http, FakeCodesign::default());
         stops_with(&installer, asked(), "download_failed").await;
@@ -1176,6 +1299,15 @@ mod tests {
             "download_failed"
         );
         h.assert_unchanged(&before);
+
+        // Held back: automatic installs don't download it again until the
+        // next timed check.
+        assert!(installer.checker().held_back().is_held(NEW));
+        stops_with(&installer, auto(), "nothing_to_install").await;
+        assert_eq!(installer.checker().http().downloads(), 1);
+        installer.checker().check().await;
+        stops_with(&installer, auto(), "download_failed").await;
+        assert_eq!(installer.checker().http().downloads(), 2);
     }
 
     #[tokio::test]
@@ -1183,7 +1315,7 @@ mod tests {
         let h = home().await;
         let before = h.installed();
         let config = release_config();
-        let http = h.feed(&config, NEW, &archive(NEW, NEW, 0, Twist::DotDot), |_| {});
+        let http = h.feed(&config, NEW, &h.archive(NEW, NEW, 0, Twist::DotDot), |_| {});
         let installer = h.installer(config, http, FakeCodesign::default());
         stops_with(&installer, asked(), "bad_archive").await;
         // Refused before unpacking.
@@ -1197,12 +1329,22 @@ mod tests {
         let h = home().await;
         let before = h.installed();
         let config = release_config();
-        let http = h.feed(&config, NEW, &archive(NEW, NEW, 0, Twist::Symlink), |_| {});
-        let codesign = FakeCodesign::default();
-        let installer = h.installer(config, http, codesign.clone());
-        stops_with(&installer, asked(), "bad_archive").await;
-        assert!(!version_dir(&h.home, NEW).join("release").exists());
-        assert!(codesign.asked.lock().unwrap().is_empty());
+        for twist in [Twist::Symlink, Twist::Fifo] {
+            let http = h.feed(&config, NEW, &h.archive(NEW, NEW, 0, twist), |_| {});
+            let codesign = FakeCodesign::default();
+            let installer = h.installer(config.clone(), http, codesign.clone());
+            match installer.prepare(asked()).await {
+                Err(UpdateError::BadArchive(why)) => {
+                    assert_eq!(why, "an entry is a link or a special file")
+                }
+                Err(e) => panic!("expected bad_archive, got {e}"),
+                Ok(_) => panic!("expected bad_archive"),
+            }
+            // Refused from the listing, before unpacking.
+            assert!(!version_dir(&h.home, NEW).join("release").exists());
+            assert!(codesign.asked.lock().unwrap().is_empty());
+        }
+        assert!(h.calls().is_empty());
         h.assert_unchanged(&before);
     }
 
@@ -1241,7 +1383,7 @@ mod tests {
         let http = h.feed(
             &config,
             NEW,
-            &archive(NEW, NEW, 0, Twist::SecondTop),
+            &h.archive(NEW, NEW, 0, Twist::SecondTop),
             |_| {},
         );
         let installer = h.installer(config, http, FakeCodesign::default());
@@ -1254,7 +1396,7 @@ mod tests {
         let h = home().await;
         let before = h.installed();
         let config = release_config();
-        let http = h.feed(&config, NEW, &good_archive(), |_| {});
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
         let codesign = FakeCodesign::refusing();
         let installer = h.installer(config, http, codesign.clone());
         stops_with(&installer, asked(), "signature_mismatch").await;
@@ -1262,8 +1404,10 @@ mod tests {
             *codesign.asked.lock().unwrap(),
             vec![signing::AGENT_OFFICE_REQ.to_owned()]
         );
-        // The unverified binary never ran.
+        // The unverified binary never ran, and what was unpacked is gone.
+        assert!(h.calls().is_empty(), "{:?}", h.calls());
         assert!(!version_dir(&h.home, NEW).join("check").exists());
+        assert!(!version_dir(&h.home, NEW).join("release").exists());
         h.assert_unchanged(&before);
     }
 
@@ -1272,10 +1416,17 @@ mod tests {
         let h = home().await;
         let before = h.installed();
         let config = release_config();
-        let http = h.feed(&config, NEW, &archive(NEW, "0.2.1", 0, Twist::None), |_| {});
+        let http = h.feed(
+            &config,
+            NEW,
+            &h.archive(NEW, "0.2.1", 0, Twist::None),
+            |_| {},
+        );
         let installer = h.installer(config, http, FakeCodesign::default());
         stops_with(&installer, asked(), "wrong_version").await;
+        assert_eq!(h.calls().len(), 1, "only --version ran");
         assert!(!version_dir(&h.home, NEW).join("check").exists());
+        assert!(!version_dir(&h.home, NEW).join("release").exists());
         h.assert_unchanged(&before);
     }
 
@@ -1285,7 +1436,7 @@ mod tests {
         let before = h.installed();
         h.set_mode(UpdateMode::Auto).await;
         let config = release_config();
-        let http = h.feed(&config, NEW, &archive(NEW, NEW, 1, Twist::None), |_| {});
+        let http = h.feed(&config, NEW, &h.archive(NEW, NEW, 1, Twist::None), |_| {});
         let installer = h.installer(config, http, FakeCodesign::default());
         stops_with(&installer, asked(), "preflight_failed").await;
         let state = h.state().await;
@@ -1306,9 +1457,10 @@ mod tests {
     #[tokio::test]
     async fn failed_verify_holds_until_next_check() {
         let h = home().await;
+        let before = h.installed();
         h.set_mode(UpdateMode::Auto).await;
         let config = release_config();
-        let http = h.feed(&config, NEW, &good_archive(), |_| {});
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
         let installer = h.installer(config, http, FakeCodesign::refusing());
         let downloads = || installer.checker().http().downloads();
 
@@ -1329,13 +1481,14 @@ mod tests {
         assert!(!installer.checker().held_back().is_held(NEW));
         stops_with(&installer, auto(), "signature_mismatch").await;
         assert_eq!(downloads(), 2);
+        h.assert_unchanged(&before);
     }
 
     #[tokio::test]
     async fn install_retries_same_version_cleanly() {
         let h = home().await;
         let config = release_config();
-        let http = h.feed(&config, NEW, &good_archive(), |_| {});
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
         let codesign = FakeCodesign::refusing();
         let installer = h.installer(config, http, codesign.clone());
         stops_with(&installer, asked(), "signature_mismatch").await;
@@ -1398,7 +1551,7 @@ mod tests {
         let h = home().await;
         let before = h.installed();
         let config = release_config();
-        let http = h.feed(&config, NEW, &good_archive(), |_| {});
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
         let installer = h.installer(config, http, FakeCodesign::refusing());
         let mut events = h.bus.subscribe();
         stops_with(&installer, asked(), "signature_mismatch").await;
@@ -1420,7 +1573,7 @@ mod tests {
         // An early refusal is one write after the check's: `installing`
         // was never set.
         let config = release_config();
-        let http = h.feed(&config, OLD, &good_archive(), |_| {});
+        let http = h.feed(&config, OLD, &h.good_archive(), |_| {});
         let installer = h.installer(config, http, FakeCodesign::default());
         stops_with(&installer, asked(), "nothing_to_install").await;
         assert_eq!(update_events(&mut events), 2);
@@ -1434,7 +1587,7 @@ mod tests {
         assert_eq!(config.codesign, None);
         let codesign = ProgramCodesign::for_config(&config);
         assert_eq!(codesign.program(), None);
-        let http = h.feed(&config, NEW, &good_archive(), |_| {});
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
         let installer = h.installer(config, http, codesign);
         stops_with(&installer, asked(), "signature_mismatch").await;
         assert!(!version_dir(&h.home, NEW).join("check").exists());
@@ -1457,7 +1610,7 @@ mod tests {
         // A dev service without test hooks, offered 0.2.0.
         let config = release_config();
         assert!(!config.test_hooks);
-        let http = h.feed(&config, "0.2.0", &good_archive(), |_| {});
+        let http = h.feed(&config, "0.2.0", &h.good_archive(), |_| {});
         let installer = h.installer(config, http, FakeCodesign::default());
         stops_with(&installer, asked(), "nothing_to_install").await;
         assert_eq!(installer.checker().http().downloads(), 0);
@@ -1478,7 +1631,7 @@ mod tests {
 
         // Under test hooks the service compares with its own version.
         let config = hooked_config();
-        let http = h.feed(&config, "0.2.0", &good_archive(), |_| {});
+        let http = h.feed(&config, "0.2.0", &h.good_archive(), |_| {});
         let installer = h.installer(config, http, FakeCodesign::default());
         assert_eq!(
             installer.installed_version().await.as_deref(),
@@ -1490,7 +1643,7 @@ mod tests {
     async fn second_installer_refuses_update_running() {
         let h = home().await;
         let config = release_config();
-        let http = h.feed(&config, NEW, &good_archive(), |_| {});
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
         let installer = h.installer(config, http, FakeCodesign::default());
         let first = installer.prepare(asked()).await.unwrap();
         let requests = installer.checker().http().requests();
@@ -1507,8 +1660,8 @@ mod tests {
         drop(again);
     }
 
-    #[tokio::test]
-    async fn reported_version_reads_version_output() {
+    #[test]
+    fn reported_version_reads_version_output() {
         assert_eq!(
             reported_version(b"agent-office 0.2.0\n").as_deref(),
             Some("0.2.0")
@@ -1519,6 +1672,10 @@ mod tests {
         );
         assert_eq!(reported_version(b"something 0.2.0"), None);
         assert_eq!(reported_version(b"agent-office not-a-version"), None);
+    }
+
+    #[test]
+    fn listed_paths_stay_in_release_folder() {
         for (name, refused) in [
             ("agent-office-0.2.0/", None),
             ("agent-office-0.2.0/bin/agent-office", None),
@@ -1570,5 +1727,53 @@ mod tests {
         assert!(plain.success(), "the ad hoc signature itself should verify");
         let real = ProgramCodesign::for_config(&release_config());
         assert!(!real.verify(&binary, signing::AGENT_OFFICE_REQ).await);
+        // The same check passes a binary that meets its requirement.
+        assert!(
+            real.verify(Path::new("/bin/ls"), "identifier \"com.apple.ls\"")
+                .await
+        );
+    }
+
+    #[tokio::test]
+    async fn binary_version_stops_at_its_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("agent-office");
+        std::fs::write(&binary, "#!/bin/sh\nexec /bin/sleep 30\n").unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let started = std::time::Instant::now();
+        let reported = binary_version(&binary, Duration::from_millis(200), None).await;
+        assert_eq!(reported, None);
+        assert!(started.elapsed() < Duration::from_secs(10));
+    }
+
+    #[tokio::test]
+    async fn aborted_auto_install_clears_installing() {
+        let h = home().await;
+        let config = release_config();
+        let mut http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        http.stall = true;
+        let installer = Arc::new(h.installer(config, http, FakeCodesign::default()));
+        let task = tokio::spawn({
+            let installer = Arc::clone(&installer);
+            async move { installer.prepare(auto()).await.map(|p| p.manifest.version) }
+        });
+        // Wait until the download has started, then abort the task.
+        for _ in 0..500 {
+            if installer.checker().http().downloads() > 0 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(installer.checker().http().downloads(), 1);
+        assert_eq!(h.state().await.installing.unwrap().to, NEW);
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        settle(&h.store).await;
+
+        let state = h.state().await;
+        assert_eq!(state.installing, None);
+        assert_eq!(state.last_install.unwrap().outcome, outcome::CANCELLED);
+        // The lock is free.
+        assert!(take_lock(&h.home).await.is_ok());
     }
 }

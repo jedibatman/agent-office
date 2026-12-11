@@ -21,6 +21,14 @@ pub const MANIFEST_CAP: u64 = 64 * 1024;
 pub const MAX_ARCHIVE_SIZE: u64 = 256 * 1024 * 1024;
 /// How many record backups of the database are kept.
 pub const BACKUPS_KEPT: usize = 3;
+/// The time limit for a binary's `--version`, the installed one or the new.
+pub const VERSION_LIMIT: Duration = Duration::from_secs(10);
+/// The time limit for each `codesign` check.
+pub const CODESIGN_LIMIT: Duration = Duration::from_secs(30);
+/// The time limit for each `tar` listing or unpacking.
+pub const TAR_LIMIT: Duration = Duration::from_secs(60);
+/// The time limit for the new binary's `service check`.
+pub const PREFLIGHT_LIMIT: Duration = Duration::from_secs(60);
 
 /// Why nothing is fetched under test hooks without a test feed.
 pub const NO_TEST_FEED: &str = "no test feed";
