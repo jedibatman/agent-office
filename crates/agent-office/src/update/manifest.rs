@@ -11,9 +11,9 @@ use serde::{Deserialize, Serialize};
 use super::config::{MAX_ARCHIVE_SIZE, UpdateConfig};
 use super::{ARCH, download_prefix};
 
-/// The built-in public keys, one minisign public key per line (two only
-/// while rotating). Lines starting `untrusted comment:` and blank lines
-/// aren't keys, so a file holding only a comment trusts no manifest.
+/// The built-in public keys, one Ed25519 minisign public key per line (two
+/// only while rotating). Lines starting `untrusted comment:` and blank
+/// lines aren't keys, so a file holding only a comment trusts no manifest.
 pub const KEYS_FILE: &str = include_str!("../../../../macos/signing/update-keys.pub");
 
 /// The prefix minisign gives comment lines.
@@ -41,8 +41,9 @@ static EMBEDDED: LazyLock<TrustedKeys> = LazyLock::new(|| match TrustedKeys::par
 });
 
 impl TrustedKeys {
-    /// Parses a key file: each line is a base64 minisign public key, a
-    /// comment or blank. Any other line is an error.
+    /// Parses a key file: each line is a base64 Ed25519 minisign public
+    /// key, a comment or blank. Any other line, a key of another algorithm
+    /// included, is an error.
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut keys = Vec::new();
         for (n, line) in text.lines().enumerate() {
@@ -55,6 +56,9 @@ impl TrustedKeys {
                 .map_err(|_| format!("line {} isn't a public key", n + 1))?;
             let key = PublicKey::from_base64(line)
                 .map_err(|_| format!("line {} isn't a public key", n + 1))?;
+            if bytes[..2] != *b"Ed" {
+                return Err(format!("line {} isn't an Ed25519 public key", n + 1));
+            }
             let mut id = [0u8; 8];
             id.copy_from_slice(&bytes[2..10]);
             keys.push(TrustedKey { id, key });
@@ -325,6 +329,20 @@ pub(crate) mod tests {
             TrustedKeys::parse(KEYS_FILE).unwrap().ids()
         );
         assert!(TrustedKeys::parse("not a key\n").is_err());
+    }
+
+    #[test]
+    fn embedded_keys_must_be_ed25519() {
+        // The committed file holds Ed25519 keys only.
+        assert!(TrustedKeys::parse(KEYS_FILE).is_ok());
+        // A key of another algorithm (minisign's post-quantum default) is
+        // refused, even beside a good one.
+        let other = KeyPair::generate_unencrypted_keypair(KeyAlgorithm::SlhDsa).unwrap();
+        let good = TestKey::new();
+        let file = format!("{}\n{}\n", good.line(), other.pk.to_base64());
+        let err = TrustedKeys::parse(&file).unwrap_err();
+        assert!(err.contains("Ed25519"), "{err}");
+        assert!(TrustedKeys::parse(&good.line()).is_ok());
     }
 
     #[test]

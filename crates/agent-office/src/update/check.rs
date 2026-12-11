@@ -13,6 +13,7 @@ use ao_core::updates::{
 };
 
 use super::config::{MANIFEST_CAP, UpdateConfig};
+pub use super::config::{NO_DEBUG_FEED, NO_TEST_FEED};
 use super::http::{Http, HttpError, ReqwestHttp};
 use super::manifest::{self, Manifest, ManifestError, TrustedKeys};
 use super::{FEED_TAG, download_prefix, release_page};
@@ -20,9 +21,6 @@ use crate::service::store_thread::{StoreHandle, now_ms};
 
 /// The longest error detail stored.
 const DETAIL_MAX: usize = 200;
-
-/// The detail recorded when test hooks are on and no test feed is set.
-pub const NO_TEST_FEED: &str = "no test feed";
 
 /// The manifest URL for `channel`, on the real feed.
 pub fn manifest_url(channel: UpdateChannel) -> String {
@@ -49,8 +47,9 @@ fn fetch_failed(what: &str, e: &HttpError) -> LastError {
 }
 
 /// Fetches and reads `channel`'s manifest. `Ok(None)` means the channel
-/// has nothing published yet (the manifest answered 404). Under test hooks
-/// without a test feed, nothing is fetched and the check fails.
+/// has nothing published yet (the manifest answered 404). With no feed
+/// (test hooks without a test feed, or a debug build without test hooks),
+/// nothing is fetched and the check fails with `fetch_failed`.
 pub async fn fetch_manifest<H: Http>(
     http: &H,
     config: &UpdateConfig,
@@ -58,11 +57,12 @@ pub async fn fetch_manifest<H: Http>(
     channel: UpdateChannel,
 ) -> Result<Option<Manifest>, LastError> {
     let url = manifest_url(channel);
-    let (Some(manifest_at), Some(signature_at)) = (
+    let (manifest_at, signature_at) = match (
         config.fetch_url(&url),
         config.fetch_url(&format!("{url}.minisig")),
-    ) else {
-        return Err(failed("fetch_failed", NO_TEST_FEED));
+    ) {
+        (Ok(manifest_at), Ok(signature_at)) => (manifest_at, signature_at),
+        (Err(why), _) | (_, Err(why)) => return Err(failed("fetch_failed", why)),
     };
     let bytes = match http
         .get(&manifest_at, MANIFEST_CAP, config.fetch_limit)
@@ -270,9 +270,9 @@ mod tests {
         }
     }
 
-    /// The real feed, as a build without test hooks has it.
+    /// The real feed, as a release build without test hooks has it.
     fn release_config() -> UpdateConfig {
-        UpdateConfig::from_vars(|_| None, false)
+        UpdateConfig::from_vars_in(|_| None, false, false)
     }
 
     /// A fake feed serving `m` signed by `key` on `channel`.
@@ -416,6 +416,25 @@ mod tests {
             Err(LastError {
                 code: "fetch_failed".into(),
                 detail: NO_TEST_FEED.into(),
+            })
+        );
+        assert!(http.calls().is_empty());
+    }
+
+    #[cfg(debug_assertions)]
+    #[tokio::test]
+    async fn debug_build_without_hooks_makes_no_request() {
+        let key = TestKey::new();
+        let m = manifest("0.2.0", UpdateChannel::Stable);
+        let http = signed_feed(&key, &m, UpdateChannel::Stable);
+        // As this debug build's service builds it with test hooks off.
+        let config = UpdateConfig::from_vars(|_| None, false);
+        let fetched = fetch_manifest(&http, &config, &key.keys(), UpdateChannel::Stable).await;
+        assert_eq!(
+            fetched,
+            Err(LastError {
+                code: "fetch_failed".into(),
+                detail: NO_DEBUG_FEED.into(),
             })
         );
         assert!(http.calls().is_empty());

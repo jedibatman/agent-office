@@ -346,11 +346,15 @@ The service's LaunchAgent SHALL carry the `PATH` that `service install` ran with
 - **THEN** `available` and `bad` verify, `bad-signature` doesn't, and `available`'s `sha256` and `size` match its archive
 
 ### Requirement: Test Hooks Fail Closed
-With test hooks on, the update code SHALL reach nothing real: with `AGENT_OFFICE_TEST_FEED_URL` unset a check or install SHALL make no request and record `fetch_failed` with the detail "no test feed", and with `AGENT_OFFICE_TEST_CODESIGN` unset the code-signature check SHALL fail with `signature_mismatch` without running `codesign`.
+With test hooks on, the update code SHALL reach nothing real: with `AGENT_OFFICE_TEST_FEED_URL` unset a check or install SHALL make no request and record `fetch_failed` with the detail "no test feed", and with `AGENT_OFFICE_TEST_CODESIGN` unset the code-signature check SHALL fail with `signature_mismatch` without running `codesign`. A debug build without test hooks SHALL likewise make no request, recording `fetch_failed` with "no feed in debug builds".
 
 #### Scenario: No test feed (`test_hooks_without_feed_make_no_request`)
 - **WHEN** a check runs with test hooks on and `AGENT_OFFICE_TEST_FEED_URL` unset
 - **THEN** the fake `Http` gets no call and `last_error` is `fetch_failed` with the detail "no test feed"
+
+#### Scenario: Debug build without test hooks (`debug_build_without_hooks_makes_no_request`)
+- **WHEN** a debug build checks with test hooks off
+- **THEN** the fake `Http` gets no call and `last_error` is `fetch_failed` with the detail "no feed in debug builds"
 
 #### Scenario: No codesign stand-in (`test_hooks_without_codesign_never_run_it`)
 - **WHEN** an install verifies with test hooks on and `AGENT_OFFICE_TEST_CODESIGN` unset
