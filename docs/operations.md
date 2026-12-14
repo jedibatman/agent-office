@@ -1,6 +1,6 @@
 # Agent Office Operations
 
-Install from a GitHub release (no login needed), run the release's `agent-office service install`, and register the Claude Code plugin once from `<home>/claude-plugin`; every later `service install` keeps it current. To upgrade, back up the database, then run the new release's `service install`; there is no downgrade, so fix forward. Files live in the home (`~/Library/Application Support/agent-office`) and the log in `~/Library/Logs/agent-office/service.log`. Troubleshooting and releasing are at the end.
+Install from a GitHub release (no login needed), run the release's `agent-office service install`, and register the Claude Code plugin once from `<home>/claude-plugin`; every later `service install` keeps it current. After that the service updates itself: it checks a signed update feed every 6 hours, tells you when a newer release is out, and `agent-office update` installs it, or the service installs it on its own once you turn that on. There is no downgrade, so fix forward. Files live in the home (`~/Library/Application Support/agent-office`) and the log in `~/Library/Logs/agent-office/service.log`. Troubleshooting and releasing are at the end.
 
 ## Install From a Release
 
@@ -29,7 +29,7 @@ cd <folder> && shasum -a 256 -c agent-office-0.1.0-pre.3-aarch64-apple-darwin.ta
 3. Copies the notifier helper from beside the binary (`agent-office-<version>/notifier/` in a release) to `<home>/AgentOfficeNotifier.app` and registers it with macOS. With no helper there it warns and keeps any helper installed earlier.
 4. Writes the Claude Code plugin to `<home>/claude-plugin/`, at the binary's own version.
 5. Writes the LaunchAgent `~/Library/LaunchAgents/local.agent-office.plist` and restarts the service.
-6. Asks Claude Code to refresh the plugin (see [Upgrade](#upgrade)).
+6. Asks Claude Code to refresh the plugin (see [Upgrading by Hand](#upgrading-by-hand)).
 
 Warnings go to stderr as `{"warning": ...}` lines; install goes on past them. Check what is running with `agent-office --version` and `agent-office service status`, which reports the running service's `version`. Then pair your browser with `agent-office open` (see [guide.md](guide.md#getting-started)).
 
@@ -66,6 +66,63 @@ claude plugin marketplace remove agent-office --scope user
 
 ## Upgrade
 
+The service finds and installs new releases itself, with nothing extra installed: no `gh`, no GitHub account, no token. There is no update screen yet. Update controls on screen come with the planned menu bar app (`add-menu-bar-app`); until then you see updates in notifications and act on them with `agent-office update`.
+
+### Modes and Channels
+
+| Mode | What Happens |
+|---|---|
+| `notify` (the default) | The service checks 2 minutes after it starts and every 6 hours, and posts one "Update available" notification per new version. You install with `agent-office update`. |
+| `auto` (Install Automatically) | Checks the same way and installs a new release on its own at a quiet moment: no unattended run open and no answer from you in the last 10 minutes. Until then it looks again every 5 minutes. A build from source (`0.0.0-dev+<commit>`) never installs on its own; it gets the notification instead. |
+| `off` | No timed checks and no notifications. `agent-office update --check` and `agent-office update` still work. |
+
+The `stable` channel follows `vX.Y.Z` releases. The `prerelease` channel follows the newest release of either kind, so it never trails stable. Until you pick one, the channel follows the build you run: a prerelease build follows `prerelease`, a stable build `stable`. Before the first stable release, the stable channel offers nothing, and a check says so without an error.
+
+### The `update` Command
+
+| Command | What It Does |
+|---|---|
+| `agent-office update --check` | Checks now and prints `{version, latest, available, mode, channel, last_error, last_install, plist_outdated}`. Installs nothing. |
+| `agent-office update` | Installs the release the channel offers when it is newer than the installed one, and prints `{"installed": "<version>"}` once the new version is running. |
+| `agent-office update --to <version>` | Installs that version, even one set aside after a failed preflight. It must be the version the channel offers, and newer than the installed one. |
+| `agent-office update --mode off\|notify\|auto` | Sets the mode through the running service and prints `{mode}`. It never checks or installs, so it can't be combined with `--check` or `--to`. |
+
+`--channel stable|prerelease` combines with any of these and stores the channel before anything else runs.
+
+With the service running, the command asks the service, which runs the install; the command waits up to 60 seconds for the service to come back as the new version. With the service stopped, the command does the install itself, but only on a home with an installed service, and ends by running the new release's own `service install`. `--mode` always needs the running service, since the service shows the dialog.
+
+**Turning on Install Automatically.** `agent-office update --mode auto` shows a dialog on the Mac: "Let Agent Office install signed updates on its own when you're not busy? It restarts itself to finish each one." Only its Turn On button switches automatic installs on. Cancel, no answer in 60 seconds, or another confirm dialog already open leaves the mode as it was, and the command exits 3 with `not_confirmed`. An agent can run the command, and so ask, but only your click turns it on. `off` and `notify` apply at once, with no dialog.
+
+Errors go to stderr as `{code, detail}`, with these exit codes:
+
+| Exit Code | Meaning |
+|---|---|
+| 0 | Done |
+| 1 | The install failed: `fetch_failed`, `download_failed` or `swap_failed` |
+| 2 | Bad arguments, such as `--check` with `--to`, or `--mode` with either |
+| 3 | Refused: `update_running`, `run_open`, `nothing_to_install`, `bad_signature`, `bad_response`, a failed guard (`checksum_mismatch`, `bad_archive`, `signature_mismatch`, `wrong_version`, `preflight_failed`), or `not_confirmed` |
+| 4 | The service can't be reached (`unreachable`, which `--mode` also gives with the service stopped), or it didn't come back as the new version in time (`restart_timeout`) |
+
+### What an Install Checks
+
+Every install runs a fresh check first, then these guards, in order. Nothing is replaced until all of them pass.
+
+1. **The manifest.** Its signature must verify against a public key built into the binary, before the manifest is read at all. Then it must name the channel asked for, a `v<version>` tag, the standard asset name and its GitHub release URL, a SHA-256 and a size of at most 256 MiB.
+2. **The download.** HTTPS only, redirects included, within 120 seconds, and stopped at the first byte past the manifest's size.
+3. **The archive.** Its SHA-256 must match the manifest. It must hold only plain files and folders under one `agent-office-<version>/` folder: no links, no hard links, no absolute or `..` paths.
+4. **The code signatures.** The binary and the notifier must meet the code requirements pinned to the project's certificate, and the binary must report the expected version.
+5. **The preflight.** The new binary's `service check` migrates and checks a copy of your database. A failure sets that version aside: automatic installs never try it again, and only `--to` can.
+6. **A record backup** of the database goes in `<home>/backups/` (see [Record Backups](#record-backups)).
+7. **No unattended run open** (`run_open` otherwise). From here no new run can start until the restart.
+
+Then the service puts the new notifier and binary in place and exits with code 75, and launchd starts the new binary. The new service records how the install went (`last_install` in `--check`), brings the plugin up to its own version and asks Claude Code to refresh it. Open agent sessions reconnect on their own, and need `/reload-plugins` or a restart for the new plugin. Reload any open Agent Office tabs.
+
+Nothing is rolled back. If a new build has a problem, fix forward with a newer release ([A New Build Keeps Crashing](#a-new-build-keeps-crashing)).
+
+### Upgrading by Hand
+
+The manual steps still work, for example on a Mac whose service won't start:
+
 1. Download and check the new release as in [Install From a Release](#install-from-a-release).
 2. [Back up](#back-up) the database. An upgrade may move the schema, and older builds refuse a newer one.
 3. Run the new release's `agent-office service install`.
@@ -96,6 +153,10 @@ sqlite3 -bail agent-office.sqlite ".backup agent-office.sqlite.backup-$(date +%Y
 
 Never copy the database file by hand while a `-wal` file is beside it: the copy would miss recent writes. Use SQLite's `.backup`.
 
+### Record Backups
+
+Every update writes a consistent copy of the database to `<home>/backups/agent-office-pre-<version>.sqlite` before it replaces anything, named for the version it installs. The newest 3 are kept. They are a record, like the `.pre-vN` copy: nothing restores them, and a build older than the copy's schema refuses it.
+
 ### The `.pre-vN` Copy
 
 A migration that rebuilds a table first copies the database to `agent-office.sqlite.pre-vN` beside it, where `N` is the schema version the migration brings it to (see `backup_before_rebuilds` in [`db.rs`](../crates/ao-core/src/db.rs)). Today only the move to schema 6 (block pages) rebuilds a table, so you may have `agent-office.sqlite.pre-v6`. A copy already there is kept, never replaced. If you need the same migration to run again and want a fresh copy, rename the old one with today's date first:
@@ -107,7 +168,7 @@ mv agent-office.sqlite.pre-v6 "agent-office.sqlite.pre-v6-$(date +%Y-%m-%d)"
 
 ### No Downgrade
 
-A build refuses a database whose schema is newer than its own. There is no supported downgrade: if a new build has a problem, fix forward with a newer one. Your backup and the `.pre-vN` copy are a record, not a way back. How migrations and the schema version work is in [architecture/storage.md](architecture/storage.md).
+A build refuses a database whose schema is newer than its own. There is no supported downgrade: if a new build has a problem, fix forward with a newer one. Your backup, the record backups and the `.pre-vN` copy are a record, not a way back. How migrations and the schema version work is in [architecture/storage.md](architecture/storage.md).
 
 ## Service Commands
 
@@ -133,7 +194,7 @@ The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `
 | 3 | The service refused the request; `{code, detail}` on stderr |
 | 4 | The service can't be reached |
 
-`hook` always exits 0, so a hook never fails a Claude Code turn.
+`hook` always exits 0, so a hook never fails a Claude Code turn. `agent-office update` is covered in [The `update` Command](#the-update-command).
 
 ## Files and Logs
 
@@ -147,6 +208,10 @@ The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `
 | `<home>/agent-office.sock`, `<home>/socket-token` | The agents' socket and its token, new on every start |
 | `<home>/service.json` | The port the service bound and its pid |
 | `<home>/service.lock` | Held while the service runs |
+| `<home>/update.lock` | Held while an update installs |
+| `<home>/updates/<version>/` | A downloaded release, unpacked and checked there; the newest 2 are kept |
+| `<home>/backups/` | The [record backups](#record-backups), one per update; the newest 3 are kept |
+| `<home>/update-state.json` | Written just before an update swaps the binary; the next start records how the update ended and deletes it |
 | `~/.local/bin/agent-office` | A link to the installed binary |
 | `~/Library/LaunchAgents/local.agent-office.plist` | The LaunchAgent |
 | `~/Library/Logs/agent-office/service.log` | The service log |
@@ -183,9 +248,25 @@ The log says `database schema is newer than this build`. A newer build has alrea
 
 The log says the migration stopped because rows "refer to missing rows". The database is unchanged. Rename the `.pre-vN` copy with today's date (see [The `.pre-vN` Copy](#the-pre-vn-copy)) before trying again, so the next try writes a fresh one.
 
+### An Update Check Fails
+
+`agent-office update --check` shows the last check's error as `last_error`, `{code, detail}`; the detail names the HTTP status or the kind of error. A failed check posts no notification, keeps what the last good check found, and the next check runs as usual.
+
+- **`fetch_failed`.** The manifest or its signature couldn't be fetched within 30 seconds, or GitHub answered with an unexpected status. Check the network. The service runs under launchd, whose plist sets no proxy variables, so it uses macOS's manual proxy settings (System Settings › Network › Details › Proxies). The command's own path, with the service stopped, also uses `HTTPS_PROXY` and `NO_PROXY` from your shell. Proxy auto-configuration (PAC), auto-discovery, the bypass list and proxies that need a sign-in aren't supported.
+- **`bad_signature`.** No key built into this build verifies the manifest's signature, or the signature file is missing. Once, it can be a check that landed while a release was replacing the feed; the next check corrects it. If it stays, the feed is signed with a key this build doesn't carry: install a newer release by hand ([Upgrading by Hand](#upgrading-by-hand)).
+- **`bad_response`.** The manifest is signed but isn't a valid manifest. Nothing installs from it; report it.
+
+### The Plist Is Out of Date
+
+`agent-office update --check` shows `plist_outdated: true`. The LaunchAgent plist on disk differs from what this build writes, for example it lacks `PATH`. An update can't rewrite the plist of the job it runs under. Run `agent-office service install`. It may warn that no notifier helper was found beside the binary; it keeps the installed one, so that warning is harmless here.
+
+### A New Build Keeps Crashing
+
+The log shows the service starting and stopping every 10 seconds since an update. Nothing rolls back. Install a newer release by hand ([Upgrading by Hand](#upgrading-by-hand)). An older release works only if its schema is the same as the database's, since older builds refuse a newer schema. Until a fixed release is out, `agent-office service uninstall` stops the loop; if that command itself fails, `launchctl bootout gui/$(id -u)/local.agent-office` does.
+
 ### The Plugin Looks Out of Date
 
-Claude Code runs its own cached copy of the plugin. Its folder is the `installPath` for `agent-office@agent-office` in `~/.claude/plugins/installed_plugins.json`. Compare that copy's `skills/agent-office/` with `<home>/claude-plugin/plugin/skills/agent-office/`. If they differ after the update commands in [Upgrade](#upgrade), uninstall and install again:
+Claude Code runs its own cached copy of the plugin. Its folder is the `installPath` for `agent-office@agent-office` in `~/.claude/plugins/installed_plugins.json`. Compare that copy's `skills/agent-office/` with `<home>/claude-plugin/plugin/skills/agent-office/`. If they differ after the update commands in [Upgrading by Hand](#upgrading-by-hand), uninstall and install again:
 
 ```bash
 claude plugin uninstall agent-office@agent-office --scope user
@@ -198,12 +279,12 @@ Then `/reload-plugins` or restart open sessions.
 
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) builds, signs and publishes releases. Its decisions live in `scripts/release/` ([`guard.sh`](../scripts/release/guard.sh), [`publish.sh`](../scripts/release/publish.sh), [`prune.sh`](../scripts/release/prune.sh), [`notices.sh`](../scripts/release/notices.sh)), which `sh scripts/release/test.sh` tests. The pipeline step by step is in [architecture/flows.md](architecture/flows.md#release-pipeline). To publish without a new push, for example after a run that failed before it started, run `gh workflow run release.yml --ref main`. It builds `main`'s newest commit, even a docs-only one. On another branch or a prerelease tag the guard refuses; on a `vX.Y.Z` tag it acts as that tag's push, which recovers a stable release whose run failed to start.
 
-Releases are signed with a self-signed certificate. Its public half is committed in [`macos/signing/`](../macos/signing/), with the code requirements pinned to it. The private key (a `.p12`) and its password live in the owner's 1Password, nowhere else readable. The repo secrets `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` are set from there, and GitHub never shows them again. If the key is lost, make a new self-signed certificate with the same name ("Agent Office Code Signing", which the workflow signs by) and the code-signing key usages, and change all three files in `macos/signing/` together; `cargo test` checks that they match.
+Releases are signed with a self-signed certificate. Its public half is committed in [`macos/signing/`](../macos/signing/), with the code requirements pinned to it. The private key (a `.p12`) and its password live in the owner's 1Password, nowhere else readable. The secrets `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` of the GitHub `release` environment are set from there, and GitHub never shows them again. If the key is lost, make a new self-signed certificate with the same name ("Agent Office Code Signing", which the workflow signs by) and the code-signing key usages, and change all three files in `macos/signing/` together; `cargo test` checks that they match.
 
 - **Prereleases.** A merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`. `THIRD-PARTY-NOTICES.md` counts as more than docs, so a merge that only refreshes the notices still publishes. In a burst of merges only the newest gets one: a run still waiting is replaced by a newer push.
 - **Stable releases.** Pushing a `vX.Y.Z` tag on a commit of `main` publishes a stable release with exactly that number. The tag is the only way to make one.
 - **Versions.** They come from git through GitVersion ([`GitVersion.yml`](../GitVersion.yml)). Prereleases count toward the next patch after the last stable tag. A build from source without a stamped version reports `0.0.0-dev+<commit>`.
-- **Pruning.** The workflow keeps the newest 20 prereleases and never deletes a stable release.
+- **Pruning.** The workflow keeps the newest 20 prereleases and never deletes a stable release or the `update-feed` release.
 - **A failed run.** If a release run fails while uploading, delete the draft release it left, then re-run the workflow.
 
 To make a stable release:
@@ -216,3 +297,15 @@ git push origin v0.1.0
 Each release holds `agent-office-<version>-aarch64-apple-darwin.tar.gz` and its `.sha256`. The tarball holds the binary (with the web UI and the plugin inside) and the notifier app, both signed with the project's certificate in [`macos/signing/`](../macos/signing/), plus [`LICENSE`](../LICENSE) and [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).
 
 **Third-party notices.** The workflow refuses to publish when `THIRD-PARTY-NOTICES.md` is out of date. After any change to `Cargo.lock` or `web/pnpm-lock.yaml` (a Dependabot update included), run `sh scripts/release/notices.sh` and commit the result before merging; `sh scripts/release/notices.sh --check` says whether it is current.
+
+### The Update Feed
+
+Installed builds learn of new releases from one GitHub release tagged `update-feed`. It holds `stable.json` (the newest stable release), `prerelease.json` (the newest release of either kind) and a `.minisig` signature beside each. A check is two plain HTTPS downloads of a manifest and its signature; it calls no GitHub API and needs no sign-in.
+
+After the `release` job, the workflow's `feed` job runs [`feed.sh`](../scripts/release/feed.sh). It rebuilds both manifests from the published releases, signs any that changed, verifies each new signature against [`update-keys.pub`](../macos/signing/update-keys.pub), and only then uploads them. It runs whenever the `release` job published, or found the release already out from the same commit, so re-running the workflow repairs a feed whose upload failed; a run with nothing new signs and uploads nothing. Feed jobs share one queue, and a newer one replaces one still waiting, so in a burst of releases a cancelled `feed` job is expected and harmless: the job that runs rebuilds the feed from every published release.
+
+**Never delete `update-feed`.** Every installed build reads it. Pruning only looks at releases tagged `v` and a version, so it never touches it. If it is deleted by hand, checks find nothing until the next `feed` job creates it again.
+
+**The update signing key.** The manifests are signed with an Ed25519 minisign key. Its public half is in [`macos/signing/update-keys.pub`](../macos/signing/update-keys.pub) and is built into every binary. The secret key was made with `minisign -G -E`: minisign 2.x makes an SLH-DSA key by default, which the updater refuses. It lives in two places only: a password-protected key file kept off the repo, with an offline backup the owner keeps, and the GitHub `release` environment's secrets `UPDATE_SIGNING_KEY` (the key file's contents) and `UPDATE_SIGNING_KEY_PASSWORD`. Only the `feed` job's signing step gets them; the key file it writes in the runner's temp folder is removed when the job ends. The `release` environment can be used only from `main` and `v*` tags, and a tag ruleset limits who can push `v*` tags, so neither a pull request nor another branch can reach this key or the code-signing secrets.
+
+To rotate the key, make a new pair the same way and add its public key as a second line in `update-keys.pub`. Ship a release carrying both keys, and once installed builds have it, switch the two secrets to the new key. Drop the old line in a later release. A build accepts a manifest that any of its keys verifies, and `feed.sh` accepts a signature any listed key verifies. If the secret key is lost with no backup, installed builds can't verify new manifests (`bad_signature`), and each Mac must install a release carrying a new key by hand.

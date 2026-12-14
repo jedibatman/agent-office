@@ -141,7 +141,7 @@ Review tier: T3 (signs what every install trusts; handles the signing secret).
 
 Review tier: T0.
 
-- [ ] 10.1 Per AGENTS.md, Keeping Docs Current:
+- [x] 10.1 Per AGENTS.md, Keeping Docs Current:
   - `docs/operations.md`: the summary line at the top; Upgrade rewritten around self-update (modes, channels, `agent-office update` with `--check`, `--channel`, `--to` and `--mode`, the confirm dialog for Install Automatically, its exit codes including `not_confirmed`, what the guards check, no rollback, nothing extra to install, and that update controls on screen come with the planned menu bar app, `add-menu-bar-app`); Back Up gains the record backups in `<home>/backups/`; Files and Logs gains `update.lock`, `updates/`, `backups/` and `update-state.json`; Troubleshooting gains `fetch_failed` (network, proxy), `bad_signature`, `bad_response`, an outdated plist ("run `agent-office service install`"), and recovering a crash-looping build by hand from a release; Releasing gains the `feed` job (and re-running the workflow to repair the feed), the update signing key (where the secret lives, the `release` environment and tag ruleset, its offline backup, rotating with a second key in `update-keys.pub`), and that `update-feed` must never be deleted.
   - `docs/guide.md`: updates from the owner's side: the update notification and the after-install notices (under Notifications), `agent-office update --check` for the mode, channel and last install, `--mode` and the dialog on the Mac (an agent can ask, only the owner's Turn On switches automatic installs on), and a pointer to the planned menu bar app. There is no Settings section to document.
   - `docs/development.md`: the update test hooks and stand-ins (the feed server, the test key and `regenerate_feed_fixtures`, the fake `codesign` and `launchctl`, `fake_release`, and the fake dialog now also standing in for the update confirm), and the new tests in `scripts/release/test.sh`.
@@ -157,7 +157,7 @@ Review tier: T0.
   - `docs/roadmap.md`: the M6 row and the summary, noting that update controls on screen wait for `add-menu-bar-app`.
 
   Run `sh scripts/docs/check-links.sh`
-- [ ] 10.2 Commit "Document updates"
+- [x] 10.2 Commit "Document updates"
 
 ## 11. After the Merge: Live Checks
 

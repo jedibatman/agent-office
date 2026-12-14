@@ -1,6 +1,6 @@
 # Storage
 
-This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, Owner Access and the unattended setting, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Two session-table columns, `records_dir` and `path_env`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
+This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, Owner Access, the unattended setting and the self-update setting and state, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Two session-table columns, `records_dir` and `path_env`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
 
 ## Engine and Settings
 
@@ -131,6 +131,25 @@ erDiagram
     int on_ms
     int changed_ms
   }
+  update_setting {
+    int id PK "always 1"
+    string mode "off, notify, auto"
+    string channel "stable, prerelease or null"
+    int changed_ms
+  }
+  update_state {
+    int id PK "always 1"
+    int last_check_ms
+    string last_error_code
+    string last_error_detail
+    string latest_version
+    string latest_tag
+    string latest_url
+    string notified_version
+    string skipped_json
+    string last_install_json
+    string installing_json
+  }
 ```
 
 Every table is `STRICT`. Times are integer milliseconds UTC, and JSON is stored as text.
@@ -147,6 +166,8 @@ What each table is for (definitions in [migrations/](../../crates/ao-core/src/mi
 - **`deleted_pages`:** the last version of each deleted id, so publishing it again carries on from there and nothing aimed at the old page lands on the new one.
 - **`browser_sessions`** and **`pair_codes`:** only SHA-256 hashes, never the secrets ([browser.rs](../../crates/ao-core/src/browser.rs)).
 - **`unattended_setting`:** one row, off until the owner turns it on ([settings.rs](../../crates/ao-core/src/settings.rs)).
+- **`update_setting`:** one row: the update `mode` (`notify` until changed; `auto` is stored only after the owner's Turn On in the confirm dialog) and the `channel`, NULL until picked, which then reads as the running build's kind ([updates.rs](../../crates/ao-core/src/updates.rs)).
+- **`update_state`:** one row: when the last check ran and the error it met (a code and a one-line detail, never a URL query), the latest release found on the channel (version, tag and release page, which is built from the repo and the tag, never taken from the manifest), the version last announced (`notified_version`, so each gets one notice), the versions set aside after a failed preflight or a failed automatic install (`skipped_json`), the last install's `{from, to, outcome, ms}` and the install under way (`installing_json`, `{to, started_ms}`, cleared at every start). Each real change is one write that sends `update_changed`; a write that changes nothing sends nothing. A channel change clears the latest release in the same write ([updates.rs](../../crates/ao-core/src/updates.rs)).
 
 ## Migrations and the Rebuild Backup
 
@@ -162,6 +183,7 @@ The migrations are SQL files compiled into the binary and listed in `MIGRATIONS`
 | [0006_blocks_type.sql](../../crates/ao-core/src/migrations/0006_blocks_type.sql) | 6: rebuilds `pages` to add `blocks` to its type `CHECK` |
 | [0007_records_dir.sql](../../crates/ao-core/src/migrations/0007_records_dir.sql) | 7: renames `sessions.config_dir` to `records_dir`, keeping every row |
 | [0008_replies.sql](../../crates/ao-core/src/migrations/0008_replies.sql) | 8: `replies` and its two indexes; plain, so no rebuild and no backup |
+| [0009_updates.sql](../../crates/ao-core/src/migrations/0009_updates.sql) | 9: `update_setting` and `update_state`, one row each; plain |
 
 `migrate` runs all plain migrations together in one immediate transaction. A migration marked `rebuild` (only 0006 so far) runs alone after them, with foreign keys turned off around its transaction, and runs `PRAGMA foreign_key_check` before it commits; any dangling row rolls it back and the error says to rename the backup before trying again. Each transaction reads `user_version` again first, so two processes opening the same file never apply a migration twice (`migrate`, `rebuild`, `ForeignKeysOff` in [db.rs](../../crates/ao-core/src/db.rs)).
 
@@ -171,9 +193,9 @@ A database whose `user_version` is higher than this build's is refused with "dat
 
 ## Schema Version and the Concurrent-Branch Hazard
 
-`SCHEMA_VERSION` is `MIGRATIONS.len()`, 8 today, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
+`SCHEMA_VERSION` is `MIGRATIONS.len()`, 9 today, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
 
-The version is a position in a list, not a name. Two branches that each append a migration both call theirs the next number, like two people taking the same ticket at a deli counter. A database migrated by one branch then looks up to date to the other, which never runs its own migration. This has already happened on paper: the planned `add-self-update` change was written to add `0006_updates.sql` after `0006_blocks_type.sql` was already on `main`, and now plans `0008_updates.sql`, since `add-agent-host-seam` took 7; `add-message-replies` has since taken 8 with `0008_replies.sql`, so `add-self-update` must renumber to 9 before it merges.
+The version is a position in a list, not a name. Two branches that each append a migration both call theirs the next number, like two people taking the same ticket at a deli counter. A database migrated by one branch then looks up to date to the other, which never runs its own migration. This happened on paper while `add-self-update` was planned: it was written to add `0006_updates.sql`, a number block pages had already taken, and moved twice more as `add-agent-host-seam` took 7 and `add-message-replies` took 8, before it landed as `0009_updates.sql`.
 
 Until named migrations replace the count, a branch that adds a migration must check its number against `main` before merging. This is listed in [Known Gaps](README.md#known-gaps).
 
@@ -193,6 +215,7 @@ Until named migrations replace the count, a branch that adds a migration must ch
 | `sessions` | Never pruned | No delete anywhere in [sessions.rs](../../crates/ao-core/src/sessions.rs) |
 | `deleted_pages` | Its id is published again; otherwise never | `publish` in [pages.rs](../../crates/ao-core/src/pages.rs) |
 | `unattended_setting` | Always one row | [0004_unattended.sql](../../crates/ao-core/src/migrations/0004_unattended.sql) |
+| `update_setting`, `update_state` | Always one row each. The set-aside versions are never pruned; the list grows by one for each release whose preflight or automatic install fails | [0009_updates.sql](../../crates/ao-core/src/migrations/0009_updates.sql) |
 
 Threads grow without bound on a page that is never deleted, above all the Work Status board. At 10 threads a day of 3 entries of about 1 KB each, that is about 30 KB a day, or 11 MB a year, in the store and in that page's read. The owner accepted this on 12/10/2026; folding old threads would be a later change. It is listed in [Known Gaps](README.md#known-gaps).
 

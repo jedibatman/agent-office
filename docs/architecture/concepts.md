@@ -38,7 +38,7 @@ flowchart LR
   feed --> attention
   feed --> reopen
   OFFICE -->|"Liveness Check and Headless Resume"| HOST
-  OFFICE -->|"notify, ask consent, open the browser"| platform
+  OFFICE -->|"notify, ask consent, open the browser, fetch releases"| platform
   platform -->|"Owner Notification and Consent Prompt"| owner
 ```
 
@@ -106,7 +106,7 @@ The Owner UI talks to the Office Service only on the Owner Channel.
 
 ### Office Service to Platform
 
-The Office Service needs the Platform to give it a private home, carry both channels, hold its single-instance lock, open the browser, pass a child process its arguments with no shell between, and lay out the install. Where the Platform offers them, the service also relies on it for supervision, owner notification, the consent prompt, ending a group of processes together, and release packaging. Each capability is spelled out in the [platform component contract](bindings/platform/README.md).
+The Office Service needs the Platform to give it a private home, carry both channels, hold its single-instance lock, open the browser, pass a child process its arguments with no shell between, and lay out the install. Where the Platform offers them, the service also relies on it for supervision, owner notification, the consent prompt, ending a group of processes together, and release packaging. Self-update relies on three more: fetching a published release and its signed manifest, checking a release's signature against the project's own identity, and a supervised restart, so the service can exit on purpose and come back as the new build. Turning on automatic installs needs the consent prompt, as turning on unattended reopen does. Each capability is spelled out in the [platform component contract](bindings/platform/README.md).
 
 ## Rules That Hold Everywhere
 
@@ -173,6 +173,7 @@ The as-built steps are in [flows.md](flows.md#publish-answer-delivery), and the 
   - *The session is closed:* the answers stay held. The Reopen Policy may resume the session if both keys are in place (see below).
   - In each case the Agent then sets the page's status and result, and closes it when it is done.
 - **Unattended reopen.** The Reopen Policy looks for sessions holding answers that pass both keys. It checks its guards (the answer has settled, meaning the session's newest answer is a few seconds old so a burst goes in one run; enough time since the last run; a free run slot; the folder exists; the Agent Host is installed; the session is closed and quiet). Then it opens a run and claims the answers in one step, and resumes the session headless. A run that succeeds acks its answers. One that fails or times out releases them, and an answer is set aside after three such runs. The owner's [Stop](#glossary) ends the run and sets aside that session's held answers, and those claimed since the run began, on all its pages, not only the run's own; later answers can start a new run. As-built steps: [unattended reopen](flows.md#unattended-reopen).
+- **Self-update.** The Office Service checks for a newer release now and then. It reads the manifest only after its signature verifies against a key built into the service, and tells the owner through an Owner Notification. It installs when the owner or an agent asks, or on its own at a quiet moment once the owner has said yes in the Consent Prompt. Before anything is replaced, the release must match the manifest, pass the Platform's signature check, and open a copy of the store; no unattended run may be open. Then the service swaps itself and exits, the Supervisor starts the new build, and the new build records how the install went and brings the Host Integration up to its own version. Nothing is rolled back. As-built steps: [self-update](flows.md#self-update).
 - **Pairing.** The owner, or a click on an Owner Notification, asks the Agent Client to open the Owner UI. The Agent Client gets a one-use code from Owner Access, and the Platform's Browser Opener opens the UI with the code in the address. The Owner UI trades the code for a browser session. As-built steps: [pairing](security.md#pairing-and-the-session-cookie).
 
 ## Glossary

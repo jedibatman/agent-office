@@ -7,12 +7,12 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 | Path | What It Holds |
 |---|---|
 | `crates/ao-core/` | The store: models, page shapes, answers, sessions, runs, migrations (`src/migrations/`) and events |
-| `crates/agent-office/` | The `agent-office` binary: the CLI (`src/cli/`), the service (`src/service/`), the LaunchAgent install (`src/launchd.rs`), and the agent-host seam (`src/host/mod.rs`) with the Claude Code binding in `src/host/claude_code/`: hooks, delivery text, headless resume, the liveness check and the embedded plugin. No `.rs` file under either crate's `src/`, outside `src/host/`, may name Claude Code; `tests/seam.rs` checks that. |
+| `crates/agent-office/` | The `agent-office` binary: the CLI (`src/cli/`), the service (`src/service/`), self-update (`src/update/`), the LaunchAgent install (`src/launchd.rs`), and the agent-host seam (`src/host/mod.rs`) with the Claude Code binding in `src/host/claude_code/`: hooks, delivery text, headless resume, the liveness check and the embedded plugin. No `.rs` file under either crate's `src/`, outside `src/host/`, may name Claude Code; `tests/seam.rs` checks that. |
 | `web/` | The browser UI (Vue 3, Vite), its unit tests beside the code and its Playwright tests in `web/e2e/` |
 | `plugin/` | The Claude Code plugin: hooks and the `agent-office` skill. The binary embeds it at build time. |
 | `.claude-plugin/marketplace.json` | A marketplace file that lists `plugin/` from a checkout. Installs use `<home>/claude-plugin` instead ([operations.md](operations.md#install-the-claude-code-plugin)). |
 | `macos/notifier/` | The notifier helper (Swift), its build, icon and version scripts |
-| `macos/signing/` | The release signing certificate and the code requirements releases are checked against |
+| `macos/signing/` | The release signing certificate, the code requirements releases are checked against, and the update signing public keys (`update-keys.pub`) |
 | `scripts/release/` | The release workflow's scripts and their tests |
 | `.github/workflows/release.yml` | The release workflow ([operations.md](operations.md#releasing)) |
 | `DESIGN.md` | The visual design system |
@@ -60,12 +60,24 @@ The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doe
 | `pnpm --dir web test` | The UI's unit tests (Vitest), including the `DESIGN.md` and `theme.css` match |
 | `pnpm --dir web e2e` | The browser tests (Playwright, Chromium). Build the UI and `cargo build` first: each test starts its own service from `target/debug/agent-office`, or the binary in `AO_BIN`. |
 | `pnpm --dir web design:lint` | `DESIGN.md` against its format |
-| `sh scripts/release/test.sh` | The release scripts (including `notices.sh`) and the workflow's path filter, with a fake `gh`, `git`, `cargo` and `pnpm` |
+| `sh scripts/release/test.sh` | The release scripts (including `notices.sh` and `feed.sh`), the workflow's path filter and its `feed` job, with a fake `gh`, `git`, `cargo`, `pnpm` and `minisign` |
 | `sh scripts/release/notices.sh --check` | `THIRD-PARTY-NOTICES.md` matches the dependencies; after a dependency change, run it without `--check` and commit the file. Run it on Apple silicon: the web list includes a build tool made only for Apple silicon, so on an Intel Mac the check differs |
 | `sh scripts/docs/test.sh` | The docs link checker's own tests |
 | `sh scripts/docs/check-links.sh` | Every relative link in the living docs resolves; prints each broken one |
 
 Tests swap the service's outside programs for stand-ins through test hooks, which work only in debug builds with `AGENT_OFFICE_TEST_HOOKS=1`. `AGENT_OFFICE_RESUME_PROGRAM` names the program a reopen run starts in place of the agent host's (`claude`); `AGENT_OFFICE_OSASCRIPT` and `AGENT_OFFICE_NOTIFIER` do the same for the dialog and the notifier, and `AGENT_OFFICE_RUN_*_MS` shorten the runner's timings. A test that expects a run must give its records folder an empty `sessions/` folder, or the run is held back with `no_session_records`.
+
+The dialog stand-in, [`fake-osascript.sh`](../crates/agent-office/tests/fixtures/fake-osascript.sh), answers both confirm dialogs, unattended reopen's and the one in front of Install Automatically; `dialog_service` in [`tests/common/mod.rs`](../crates/agent-office/tests/common/mod.rs) starts a service with it. With test hooks on and `AGENT_OFFICE_OSASCRIPT` unset, a dialog declines without running anything.
+
+**Update tests.** Under test hooks nothing reaches the real feed, `codesign` or `launchctl`; with a stand-in unset, the step fails closed. The pieces, mostly in [`tests/common/mod.rs`](../crates/agent-office/tests/common/mod.rs):
+
+- **The feed server.** `feed_server(dir)` serves a folder over plain HTTP on `127.0.0.1` and logs each request. `AGENT_OFFICE_TEST_FEED_URL` points the update code at it in place of `https://github.com/<repo>/releases/download/`. Without it, a check makes no request and records `fetch_failed` "no test feed".
+- **The test key.** [`tests/fixtures/feed/`](../crates/agent-office/tests/fixtures/feed/) holds a committed test key pair, which `AGENT_OFFICE_TEST_UPDATE_PUBKEY` makes trusted beside the built-in keys. Release builds never read that variable. The same folder holds fixed feeds (`available`, `none`, `bad`, `bad-signature`) signed with the test key. `feed_fixtures_verify_with_test_key` fails when they drift; rewrite them with `cargo test -p agent-office --test feed_fixtures -- --ignored regenerate_feed_fixtures`, which a change to `AGENT_OFFICE_REPO` also needs.
+- **The fake release.** `fake_release(feed, version, check_exit)` writes a release tarball and a signed `prerelease.json` naming it. Its binary is a shell script: `--version` prints the version, `service check` exits `check_exit`, and `service install` logs its arguments.
+- **`codesign` and `launchctl`.** `AGENT_OFFICE_TEST_CODESIGN` and `AGENT_OFFICE_TEST_LAUNCHCTL` name [`fake-codesign.sh`](../crates/agent-office/tests/fixtures/fake-codesign.sh) (exits `AO_FAKE_CODESIGN_EXIT`) and [`fake-launchctl.sh`](../crates/agent-office/tests/fixtures/fake-launchctl.sh) (stands in for `launchctl` and `lsregister`, logging to `AO_FAKE_LAUNCHCTL_LOG`). The fake release is unsigned, so every test that installs it sets the fake `codesign`. Only the ignored `real_codesign_rejects_adhoc_binary` runs the real one.
+- **Timings.** `AGENT_OFFICE_UPDATE_FIRST_CHECK_MS`, `AGENT_OFFICE_UPDATE_CHECK_MS`, `AGENT_OFFICE_UPDATE_RELOOK_MS`, `AGENT_OFFICE_UPDATE_FETCH_MS` and `AGENT_OFFICE_UPDATE_DOWNLOAD_MS` shorten the service's update timers and limits, and `AGENT_OFFICE_TEST_UPDATE_WAIT_MS` the CLI's wait for the restarted service.
+
+`sh scripts/release/test.sh` covers the update feed too: `feed.sh` rebuilding both manifests, comparing versions as semver, skipping unchanged manifests, refusing a legacy signature, an empty tarball or another repo, accepting any listed key, and uploading only after every signature verifies; the guard's `released` output on a re-run; `prune.sh` never deleting `update-feed`; and the workflow giving the signing secret to the `feed` job alone.
 
 The release workflow doesn't run these tests before it publishes, so run them before you merge.
 
