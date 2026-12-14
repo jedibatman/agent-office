@@ -22,7 +22,7 @@ Every build SHALL carry one semver version. A build given `AGENT_OFFICE_VERSION`
 - **THEN** the build fails
 
 ### Requirement: Release Workflow
-A push to `main` that changes more than docs (where files under `plugin/` and `THIRD-PARTY-NOTICES.md` are never docs) SHALL publish a GitHub prerelease `v<version>` (for the newest push of a burst: a run still waiting is replaced by a newer push), and a pushed `vX.Y.Z` tag SHALL publish a stable release, each built on Apple Silicon from that commit and smoke-tested before it is published.
+A push to `main` that changes more than docs (where files under `plugin/` and `THIRD-PARTY-NOTICES.md` are never docs) SHALL publish a GitHub prerelease `v<version>` (for the newest push of a burst: a run still waiting is replaced by a newer push), and a pushed `vX.Y.Z` tag SHALL publish a stable release, each built on Apple Silicon from that commit and smoke-tested before it is published. A run started by hand SHALL publish only from `main` or a `vX.Y.Z` tag.
 
 #### Scenario: Merge publishes a prerelease (`workflow_main_push_publishes_prerelease`)
 - **WHEN** a merge that changes code lands on `main`
@@ -35,6 +35,10 @@ A push to `main` that changes more than docs (where files under `plugin/` and `T
 #### Scenario: Docs only (`workflow_skips_docs_only_push`)
 - **WHEN** a merge changes only files under `docs/`, `openspec/` or Markdown files outside `plugin/`, other than `THIRD-PARTY-NOTICES.md`
 - **THEN** no build runs, while a change to `plugin/skills/agent-office/SKILL.md` or `THIRD-PARTY-NOTICES.md` still builds
+
+#### Scenario: Started by hand (`workflow_runs_by_hand_only_from_main`)
+- **WHEN** the owner starts the workflow by hand on `main`, on another branch, or on a prerelease tag
+- **THEN** on `main` it publishes as a push would, building the newest commit even if it changed only docs; on the other branch or the prerelease tag it fails and publishes nothing
 
 ### Requirement: Release Workflow Guards
 The release workflow SHALL fail without publishing when a tag's version differs from GitVersion's, and SHALL publish nothing when the release already exists. After a prerelease it SHALL delete prereleases older than the newest 20, with their tags, and SHALL never delete a stable release.

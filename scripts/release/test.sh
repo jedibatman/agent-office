@@ -191,6 +191,27 @@ guard_lets_a_new_version_through() {
     output_is publish=true || return 1
 }
 
+workflow_runs_by_hand_only_from_main() {
+    # The workflow can be started by hand.
+    grep -x -q '  workflow_dispatch:' "$root/.github/workflows/release.yml" || return 1
+    # A hand-started run on another branch publishes nothing.
+    run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=feature VERSION=0.1.1-pre.3
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'only from main' "$work/run_out" || return 1
+    ! output_is publish=true || return 1
+    ! logged '|release|' || return 1
+    # On main it goes through like a push.
+    run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main VERSION=0.1.1-pre.3
+    [ "$rc" -eq 0 ] || return 1
+    output_is publish=true || return 1
+    # On a prerelease tag (which a push never triggers) it publishes nothing.
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.1.1-pre.3 VERSION=0.1.1-pre.3
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'a prerelease' "$work/run_out" || return 1
+    ! output_is publish=true || return 1
+    ! logged '|release|' || return 1
+}
+
 # --- prune ---------------------------------------------------------------
 
 workflow_keeps_newest_twenty_prereleases() {
@@ -579,6 +600,7 @@ for t in \
     workflow_tag_must_be_on_main \
     workflow_fails_on_unreleased_tag_elsewhere \
     guard_lets_a_new_version_through \
+    workflow_runs_by_hand_only_from_main \
     workflow_keeps_newest_twenty_prereleases \
     workflow_main_push_publishes_prerelease \
     workflow_tag_publishes_stable \

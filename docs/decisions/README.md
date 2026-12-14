@@ -12,7 +12,7 @@ Recorded decisions live in two places, decision records in this folder and the n
 
 Oldest change first. Each change has one line on what it decided, then its numbers. Decisions are listed by title; numbers that only label an area or task group share one row. Archived changes are frozen, so their decisions read as they were made; what the code does today is in [`docs/architecture/`](../architecture/), and decisions made only in code are under Design Choices in the [architecture overview](../architecture/README.md#design-choices-as-built).
 
-The numbers come from `grep -nE '^(### D[0-9]+|- \*\*D[0-9]+)' openspec/changes/archive/*/design.md`. Two archived changes have none: `add-wake-spike` has no numbered decisions (its outcome is record 0001), and `fix-notifier-icon-registration` has no `design.md`.
+The numbers come from `grep -nE '^(### D[0-9]+|- \*\*D[0-9]+)' openspec/changes/archive/*/design.md`. Three archived changes have none: `add-wake-spike` has no numbered decisions (its outcome is record 0001), and `fix-notifier-icon-registration` and `add-manual-release-run` have no `design.md`.
 
 
 ### [`add-core-service`](../../openspec/changes/archive/2026-12-03-add-core-service/design.md)

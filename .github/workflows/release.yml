@@ -15,6 +15,9 @@ on:
       - 'plugin/**'
       - 'THIRD-PARTY-NOTICES.md'
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  # Started by hand (gh workflow run release.yml), it runs like a push to the
+  # branch chosen; guard.sh publishes only from main.
+  workflow_dispatch:
 
 # One group per ref, never cancelling a run in progress. At most one run
 # waits per ref: a newer push to main replaces a waiting main run (so in a
