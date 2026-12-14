@@ -1032,13 +1032,48 @@ workflow_feed_job_alone_holds_signing_secret() {
     [ "$(step_of 'Sign and publish the update feed' | grep -c 'secrets\.UPDATE_SIGNING_KEY')" -eq 2 ] ||
         return 1
     step_of 'Sign and publish the update feed' |
-        grep -F -x -q '        run: sh scripts/release/feed.sh' || return 1
+        grep -F -x -q '        run: PATH="$RUNNER_TEMP/minisign/bin:$PATH" sh scripts/release/feed.sh' ||
+        return 1
     # No build in the feed job, and the key file goes whatever happened.
     ! echo "$job" | grep -q -E 'cargo|pnpm|rust-cache' || return 1
-    echo "$job" | grep -F -x -q '        run: brew install minisign' || return 1
     step_of 'Remove the update signing key' | grep -F -x -q '        if: always()' || return 1
     step_of 'Remove the update signing key' |
         grep -F -q 'rm -f "$RUNNER_TEMP/agent-office-update.key"' || return 1
+}
+
+# The feed job's minisign is a pinned release, checked against a pinned
+# SHA-256 before it is unpacked or run, in a step that holds no secret.
+workflow_feed_job_pins_minisign() {
+    wf=$root/.github/workflows/release.yml
+    ! grep -q 'brew install' "$wf" || { echo "minisign from Homebrew"; return 1; }
+    step=$(step_of 'Install minisign')
+    [ -n "$step" ] || { echo "no Install minisign step"; return 1; }
+    echo "$step" | grep -q -E "^          MINISIGN_VERSION: '[0-9]+\.[0-9]+\.[0-9]+'\$" ||
+        { echo "no pinned version"; return 1; }
+    echo "$step" | grep -q -E '^          MINISIGN_SHA256: [0-9a-f]{64}$' ||
+        { echo "no pinned checksum"; return 1; }
+    ! echo "$step" | grep -q 'secrets\.' || { echo "a secret in the install step"; return 1; }
+    echo "$step" | grep -F -q 'https://github.com/jedisct1/minisign/releases/download/$MINISIGN_VERSION/' ||
+        return 1
+    echo "$step" | grep -F -q -- "--proto '=https' --proto-redir '=https'" || return 1
+    # Download, then the checksum (failing closed), then unpack, then run.
+    at() { echo "$step" | grep -n -F -m 1 -- "$1" | cut -d: -f1; }
+    fetch=$(at 'curl ')
+    sum=$(at 'got=$(shasum -a 256 "$zip"')
+    cmp=$(at 'if [ "$got" != "$MINISIGN_SHA256" ]; then')
+    fail=$(at 'exit 1')
+    unpack=$(at 'unzip ')
+    use=$(at '"$dir/bin/minisign"')
+    for n in "$fetch" "$sum" "$cmp" "$fail" "$unpack" "$use"; do
+        [ -n "$n" ] || { echo "install step lacks a part"; return 1; }
+    done
+    [ "$fetch" -lt "$sum" ] && [ "$sum" -lt "$cmp" ] && [ "$cmp" -lt "$fail" ] &&
+        [ "$fail" -lt "$unpack" ] && [ "$unpack" -lt "$use" ] ||
+        { echo "the checksum isn't checked before minisign is unpacked and run"; return 1; }
+    # Installed before the step that signs, in the feed job.
+    [ "$(line_of '      - name: Install minisign')" -lt \
+        "$(line_of '      - name: Sign and publish the update feed')" ] || return 1
+    [ "$(line_of '      - name: Install minisign')" -gt "$(line_of '  feed:')" ] || return 1
 }
 
 for t in \
@@ -1066,6 +1101,7 @@ for t in \
     feed_refuses_other_repo \
     feed_versions_compare_as_semver \
     workflow_feed_job_alone_holds_signing_secret \
+    workflow_feed_job_pins_minisign \
     workflow_main_push_publishes_prerelease \
     workflow_tag_publishes_stable \
     workflow_skips_docs_only_push \

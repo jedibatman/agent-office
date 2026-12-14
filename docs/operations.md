@@ -1,6 +1,6 @@
 # Agent Office Operations
 
-Install from a GitHub release (no login needed), run the release's `agent-office service install`, and register the Claude Code plugin once from `<home>/claude-plugin`; every later `service install` keeps it current. After that the service updates itself: it checks a signed update feed every 6 hours, tells you when a newer release is out, and `agent-office update` installs it, or the service installs it on its own once you turn that on. There is no downgrade, so fix forward. Files live in the home (`~/Library/Application Support/agent-office`) and the log in `~/Library/Logs/agent-office/service.log`. Troubleshooting and releasing are at the end.
+Install from a GitHub release (no login needed), run the release's `agent-office service install`, and register the Claude Code plugin once from `<home>/claude-plugin`; every later `service install` keeps it current. After that the service updates itself: it checks a signed update feed every 6 hours the Mac is awake, tells you when a newer release is out, and `agent-office update` installs it, or the service installs it on its own once you turn that on. There is no downgrade, so fix forward. Files live in the home (`~/Library/Application Support/agent-office`) and the log in `~/Library/Logs/agent-office/service.log`. Troubleshooting and releasing are at the end.
 
 ## Install From a Release
 
@@ -66,14 +66,14 @@ claude plugin marketplace remove agent-office --scope user
 
 ## Upgrade
 
-The service finds and installs new releases itself, with nothing extra installed: no `gh`, no GitHub account, no token. There is no update screen yet. Update controls on screen come with the planned menu bar app (`add-menu-bar-app`); until then you see updates in notifications and act on them with `agent-office update`.
+The service finds and installs new releases itself, with nothing extra installed: no `gh`, no GitHub account, no token. Builds from `0.1.0-pre.710` and older have no updater: upgrade those by hand once ([Upgrading by Hand](#upgrading-by-hand)), and the service updates itself from then on. There is no update screen yet. Update controls on screen come with the planned menu bar app (`add-menu-bar-app`); until then you see updates in notifications and act on them with `agent-office update`.
 
 ### Modes and Channels
 
 | Mode | What Happens |
 |---|---|
-| `notify` (the default) | The service checks 2 minutes after it starts and every 6 hours, and posts one "Update available" notification per new version. You install with `agent-office update`. |
-| `auto` (Install Automatically) | Checks the same way and installs a new release on its own at a quiet moment: no unattended run open and no answer from you in the last 10 minutes. Until then it looks again every 5 minutes. A build from source (`0.0.0-dev+<commit>`) never installs on its own; it gets the notification instead. |
+| `notify` (the default) | The service checks 2 minutes after it starts and every 6 hours after that, counting only time the Mac is awake (a Mac that sleeps a lot checks less often), and posts one "Update available" notification per new version. You install with `agent-office update`. |
+| `auto` (Install Automatically) | Checks the same way and installs a new release on its own at a quiet moment: no unattended run open and no answer from you in the last 10 minutes. Until then it looks again every 5 minutes. If an install fails once the download has started, or the quiet-moment check just before the swap stops it, that version waits for the next timed check. One whose preflight fails, or that couldn't be put in place, is set aside: only `--to` installs it. A build from source (`0.0.0-dev+<commit>`) never installs on its own; it gets the notification instead. |
 | `off` | No timed checks and no notifications. `agent-office update --check` and `agent-office update` still work. |
 
 The `stable` channel follows `vX.Y.Z` releases. The `prerelease` channel follows the newest release of either kind, so it never trails stable. Until you pick one, the channel follows the build you run: a prerelease build follows `prerelease`, a stable build `stable`. Before the first stable release, the stable channel offers nothing, and a check says so without an error.
@@ -83,13 +83,15 @@ The `stable` channel follows `vX.Y.Z` releases. The `prerelease` channel follows
 | Command | What It Does |
 |---|---|
 | `agent-office update --check` | Checks now and prints `{version, latest, available, mode, channel, last_error, last_install, plist_outdated}`. Installs nothing. |
-| `agent-office update` | Installs the release the channel offers when it is newer than the installed one, and prints `{"installed": "<version>"}` once the new version is running. |
-| `agent-office update --to <version>` | Installs that version, even one set aside after a failed preflight. It must be the version the channel offers, and newer than the installed one. |
+| `agent-office update` | Installs the release the channel offers when it is newer than the installed one, and prints `{"installed": "<version>"}`: with the service running, once the new version answers; with it stopped, once the release's `service install` has finished. |
+| `agent-office update --to <version>` | Installs that version, even one set aside after a failed preflight. `<version>` must be a version, such as `0.2.0` or `0.2.0-pre.5`; anything else is a usage error. It must be the version the channel offers, and newer than the installed one. |
 | `agent-office update --mode off\|notify\|auto` | Sets the mode through the running service and prints `{mode}`. It never checks or installs, so it can't be combined with `--check` or `--to`. |
 
 `--channel stable|prerelease` combines with any of these and stores the channel before anything else runs.
 
-With the service running, the command asks the service, which runs the install; the command waits up to 60 seconds for the service to come back as the new version. With the service stopped, the command does the install itself, but only on a home with an installed service, and ends by running the new release's own `service install`. `--mode` always needs the running service, since the service shows the dialog.
+With the service running, the command asks the service, which runs the install; the command waits up to 60 seconds for the service to come back as the new version. With the service stopped, the command does the install itself, but only on a home with an installed service, and ends by running the new release's own `service install`; the new service records how it went when it starts. On that path only the installed `agent-office`, or a build of the same version, may act: any other build is refused with `nothing_to_install` ("run the installed agent-office") before it opens the database, `--check` included, so a newer build run from elsewhere can't migrate the database under the installed one. `--mode` always needs the running service, since the service shows the dialog.
+
+A refusal that installs nothing (`update_running`, `nothing_to_install`) leaves `last_install` as it was.
 
 **Turning on Install Automatically.** `agent-office update --mode auto` shows a dialog on the Mac: "Let Agent Office install signed updates on its own when you're not busy? It restarts itself to finish each one." Only its Turn On button switches automatic installs on. Cancel, no answer in 60 seconds, or another confirm dialog already open leaves the mode as it was, and the command exits 3 with `not_confirmed`. An agent can run the command, and so ask, but only your click turns it on. `off` and `notify` apply at once, with no dialog.
 
@@ -99,7 +101,7 @@ Errors go to stderr as `{code, detail}`, with these exit codes:
 |---|---|
 | 0 | Done |
 | 1 | The install failed: `fetch_failed`, `download_failed` or `swap_failed` |
-| 2 | Bad arguments, such as `--check` with `--to`, or `--mode` with either |
+| 2 | Bad arguments, such as `--check` with `--to`, `--mode` with either, or a `--to` that isn't a version |
 | 3 | Refused: `update_running`, `run_open`, `nothing_to_install`, `bad_signature`, `bad_response`, a failed guard (`checksum_mismatch`, `bad_archive`, `signature_mismatch`, `wrong_version`, `preflight_failed`), or `not_confirmed` |
 | 4 | The service can't be reached (`unreachable`, which `--mode` also gives with the service stopped), or it didn't come back as the new version in time (`restart_timeout`) |
 
@@ -111,7 +113,7 @@ Every install runs a fresh check first, then these guards, in order. Nothing is 
 2. **The download.** HTTPS only, redirects included, within 120 seconds, and stopped at the first byte past the manifest's size.
 3. **The archive.** Its SHA-256 must match the manifest. It must hold only plain files and folders under one `agent-office-<version>/` folder: no links, no hard links, no absolute or `..` paths.
 4. **The code signatures.** The binary and the notifier must meet the code requirements pinned to the project's certificate, and the binary must report the expected version.
-5. **The preflight.** The new binary's `service check` migrates and checks a copy of your database. A failure sets that version aside: automatic installs never try it again, and only `--to` can.
+5. **The preflight.** The new binary's `service check` migrates and checks a copy of your database in `<home>/updates/<version>/check/`; the copy is removed once the check ends. A failure sets that version aside: automatic installs never try it again, and only `--to` can.
 6. **A record backup** of the database goes in `<home>/backups/` (see [Record Backups](#record-backups)).
 7. **No unattended run open** (`run_open` otherwise). From here no new run can start until the restart.
 
@@ -209,7 +211,7 @@ The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `
 | `<home>/service.json` | The port the service bound and its pid |
 | `<home>/service.lock` | Held while the service runs |
 | `<home>/update.lock` | Held while an update installs |
-| `<home>/updates/<version>/` | A downloaded release, unpacked and checked there; the newest 2 are kept |
+| `<home>/updates/<version>/` | A downloaded release, unpacked and checked there; the newest 2 are kept. The database copy the preflight uses is removed once it ends |
 | `<home>/backups/` | The [record backups](#record-backups), one per update; the newest 3 are kept |
 | `<home>/update-state.json` | Written just before an update swaps the binary; the next start records how the update ended and deletes it |
 | `~/.local/bin/agent-office` | A link to the installed binary |
@@ -277,15 +279,16 @@ Then `/reload-plugins` or restart open sessions.
 
 ## Releasing
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) builds, signs and publishes releases. Its decisions live in `scripts/release/` ([`guard.sh`](../scripts/release/guard.sh), [`publish.sh`](../scripts/release/publish.sh), [`prune.sh`](../scripts/release/prune.sh), [`notices.sh`](../scripts/release/notices.sh), [`feed.sh`](../scripts/release/feed.sh)), which `sh scripts/release/test.sh` tests. The pipeline step by step is in [architecture/flows.md](architecture/flows.md#release-pipeline). To publish without a new push, for example after a run that failed before it started, run `gh workflow run release.yml --ref main`. It builds `main`'s newest commit, even a docs-only one. On another branch or a prerelease tag the guard refuses; on a `vX.Y.Z` tag it acts as that tag's push, which recovers a stable release whose run failed to start.
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) builds, signs and publishes releases. Its decisions live in `scripts/release/` ([`guard.sh`](../scripts/release/guard.sh), [`publish.sh`](../scripts/release/publish.sh), [`prune.sh`](../scripts/release/prune.sh), [`notices.sh`](../scripts/release/notices.sh), [`feed.sh`](../scripts/release/feed.sh)), which `sh scripts/release/test.sh` tests. The pipeline step by step is in [architecture/flows.md](architecture/flows.md#release-pipeline). To publish without a new push, for example after a run that failed before it started, run `gh workflow run release.yml --ref main`. It builds `main`'s newest commit, even a docs-only one. On another branch the `release` environment, which admits only `main` and `v*` tags, refuses the run before any step (the guard would refuse too); on a prerelease tag the guard refuses; on a `vX.Y.Z` tag it acts as that tag's push, which recovers a stable release whose run failed to start.
 
-Releases are signed with a self-signed certificate. Its public half is committed in [`macos/signing/`](../macos/signing/), with the code requirements pinned to it. The private key (a `.p12`) and its password live in the owner's 1Password, nowhere else readable. The secrets `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` of the GitHub `release` environment are set from there, and GitHub never shows them again. If the key is lost, make a new self-signed certificate with the same name ("Agent Office Code Signing", which the workflow signs by) and the code-signing key usages, and change the certificate and the two `.req` files in `macos/signing/` together; `cargo test` checks that they match.
+Releases are signed with a self-signed certificate. Its public half is committed in [`macos/signing/`](../macos/signing/), with the code requirements pinned to it. The private key (a `.p12`) and its password live in the owner's 1Password, nowhere else readable. The secrets `MACOS_CODESIGN_P12_BASE64` and `MACOS_CODESIGN_P12_PASSWORD` of the GitHub `release` environment are set from there, and GitHub never shows them again. If the key is lost, make a new self-signed certificate with the same name ("Agent Office Code Signing", which the workflow signs by) and the code-signing key usages, and change the certificate and the two `.req` files in `macos/signing/` together; `cargo test` checks that they match. Every installed build checks a new release against the requirements built into it, so after a certificate change each one refuses updates (`signature_mismatch`) until a release with the new certificate is installed on it by hand ([Upgrading by Hand](#upgrading-by-hand)).
 
 - **Prereleases.** A merge to `main` that changes more than docs publishes a GitHub prerelease, `vX.Y.Z-pre.N`. `THIRD-PARTY-NOTICES.md` counts as more than docs, so a merge that only refreshes the notices still publishes. In a burst of merges only the newest gets one: a run still waiting is replaced by a newer push.
 - **Stable releases.** Pushing a `vX.Y.Z` tag on a commit of `main` publishes a stable release with exactly that number. The tag is the only way to make one.
 - **Versions.** They come from git through GitVersion ([`GitVersion.yml`](../GitVersion.yml)). Prereleases count toward the next patch after the last stable tag. A build from source without a stamped version reports `0.0.0-dev+<commit>`, or plain `0.0.0-dev` when git gives no commit.
 - **Pruning.** The workflow keeps the newest 20 prereleases, deleting older ones with their tags, and never deletes a stable release or the `update-feed` release.
 - **A failed run.** If a release run fails while uploading, delete the draft release it left, then re-run the workflow.
+- **Pulling a bad release.** Delete it with `gh release delete v<version> --repo jedibatman/agent-office`. The feed still names it, so installs of it stop at `download_failed` until the next release's `feed` job rebuilds the feed without it. Don't re-run the deleted release's workflow run: its guard would publish it again. A Mac that already installed it needs a newer release (fix forward).
 
 To make a stable release:
 
@@ -306,6 +309,13 @@ After the `release` job, the workflow's `feed` job runs [`feed.sh`](../scripts/r
 
 **Never delete `update-feed`.** Every installed build reads it. Pruning only looks at releases tagged `v` and a version, so it never touches it. If it is deleted by hand, checks find nothing until the next `feed` job creates it again.
 
-**The update signing key.** The manifests are signed with an Ed25519 minisign key. Its public half is in [`macos/signing/update-keys.pub`](../macos/signing/update-keys.pub) and is built into every binary. The secret key was made with `minisign -G -E`: minisign 2.x makes an SLH-DSA key by default, which the updater refuses. It lives in two places only: a password-protected key file kept off the repo, with an offline backup the owner keeps, and the GitHub `release` environment's secrets `UPDATE_SIGNING_KEY` (the key file's contents) and `UPDATE_SIGNING_KEY_PASSWORD`. Only the `feed` job's signing step gets them; the key file it writes in the runner's temp folder is removed when the job ends. The `release` environment admits only runs on `main` or a `v*` tag, so a pull request (one from a fork included) or another branch's run can't read this key or the code-signing secrets. Two tag rulesets guard the release tags: `Release tags: no move` stops any `v*` tag from being moved, and `Release tags: keep stable` stops a stable `v*` tag from being deleted (prerelease tags, `v*-pre.*`, are left out, so pruning can delete them); admins can bypass both. Creating tags isn't restricted, since the workflow creates each prerelease's tag, so anyone who can write to the repo can push to `main` or a tag and reach these secrets. Write access is the trust line; today only the owner has it.
+**The update signing key.** The manifests are signed with an Ed25519 minisign key. Its public half is in [`macos/signing/update-keys.pub`](../macos/signing/update-keys.pub) and is built into every binary. The secret key was made with `minisign -G -E`: minisign 2.x makes an SLH-DSA key by default, which the updater refuses. It lives in two places only: a password-protected key file kept off the repo, with an offline backup the owner keeps, and the GitHub `release` environment's secrets `UPDATE_SIGNING_KEY` (the key file's contents) and `UPDATE_SIGNING_KEY_PASSWORD`. Only the `feed` job's signing step gets them; the key file it writes in the runner's temp folder is removed when the job ends. The `release` environment admits only runs on `main` or a `v*` tag, so a pull request (one from a fork included) or a run on another branch can't read this key or the code-signing secrets; but a `v*` tag pushed on any commit runs that commit's own workflow with them in reach, before the guard refuses a tag off `main`. Two tag rulesets guard the release tags: `Release tags: no move` stops any `v*` tag from being moved, and `Release tags: keep stable` stops a stable `v*` tag from being deleted (prerelease tags, `v*-pre.*`, are left out, so pruning can delete them); admins can bypass both. Creating tags isn't restricted, since the workflow creates each prerelease's tag, so anyone who can write to the repo can push to `main` or a tag and reach these secrets. Write access is the trust line; today only the owner has it.
 
 To rotate the key, make a new pair the same way and add its public key as a second line in `update-keys.pub`. Ship a release carrying both keys, and once installed builds have it, switch the two secrets to the new key. Drop the old line in a later release. A build accepts a manifest that any of its keys verifies, and `feed.sh` accepts a signature any listed key verifies. If the secret key is lost with no backup, installed builds can't verify new manifests (`bad_signature`), and each Mac must install a release carrying a new key by hand.
+
+**The pinned minisign.** The `feed` job doesn't install minisign from a package manager. Its `Install minisign` step downloads minisign 2.0.1's macOS build from the publisher's GitHub release ([`jedisct1/minisign`](https://github.com/jedisct1/minisign/releases)) and checks the zip against a SHA-256 pinned in [`release.yml`](../.github/workflows/release.yml) before it is unpacked or run, in a step that holds no secret; a mismatch fails the job. To bump it:
+
+1. Download the new `minisign-<version>-macos.zip` and its `.minisig` into an empty folder.
+2. Verify them with a minisign you already trust against the publisher's release key, from minisign's README: `minisign -Vm minisign-<version>-macos.zip -P RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3`.
+3. Unpack it, and with a throwaway `minisign -G -E` key check that `minisign -S` still signs an Ed25519 key's file prehashed: the second line of the `.minisig`, base64-decoded, starts with `ED`. `feed.sh` refuses any other signature anyway, so a bad bump fails the job before anything is uploaded.
+4. Set `MINISIGN_VERSION` and `MINISIGN_SHA256` (`shasum -a 256` of the zip) in that step together, and run `sh scripts/release/test.sh`, which checks the pin's shape and that the checksum is checked before minisign runs.
