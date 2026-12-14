@@ -22,7 +22,7 @@ Review tier: none until the PR (records only); fixes are their own changes.
 - [ ] 2.4 The `sessions/` folder check (D3), run by the owner; record it
 - [ ] 2.5 The clock-across-a-sleep check, both cases (D3), putting the unattended-reopen setting back afterwards; record it
 - [ ] 2.6 Case 8 (D3), if `switch-over` D1.8 holds, putting the unattended-reopen setting back afterwards; record it, or record that the owner dropped it
-- [ ] 2.7 A visual parity note per pattern (`docs/reference/it-ux.md` §12, page patterns row); gaps become their own changes
+- [ ] 2.7 A visual parity note per pattern; gaps become their own changes. Its source, the UX reference in `docs/reference/`, was withdrawn on 12/11/2026 ([`open-source-repo`](../archive/2026-12-11-open-source-repo/) D4); this task needs a new source or the owner's call to drop it
 - [ ] 2.8 At the end: mark each criterion (D2) met or not in the Trial Log; each unmet one gets its fix change
 
 ## 3. Decision

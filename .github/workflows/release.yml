@@ -13,6 +13,7 @@ on:
       - '!openspec/**'
       - '!**/*.md'
       - 'plugin/**'
+      - 'THIRD-PARTY-NOTICES.md'
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 # One group per ref, never cancelling a run in progress. At most one run
@@ -98,6 +99,13 @@ jobs:
           pnpm --dir web install --frozen-lockfile
           pnpm --dir web build
 
+      # The committed notices must match the dependencies being built
+      # (`notices.sh` reads web/node_modules, so this follows the install).
+      - name: Check the third-party notices (notices_are_current)
+        id: notices_are_current
+        if: steps.guard.outputs.publish == 'true'
+        run: sh scripts/release/notices.sh --check
+
       - name: Build the binary
         if: steps.guard.outputs.publish == 'true'
         run: cargo build --release --locked
@@ -161,6 +169,8 @@ jobs:
           mkdir -p "$stage/$name/bin" "$stage/$name/notifier" "$dist"
           cp target/release/agent-office "$stage/$name/bin/agent-office"
           cp -R target/notifier/AgentOfficeNotifier.app "$stage/$name/notifier/"
+          cp LICENSE "$stage/$name/LICENSE"
+          cp THIRD-PARTY-NOTICES.md "$stage/$name/THIRD-PARTY-NOTICES.md"
           COPYFILE_DISABLE=1 tar -czf "$dist/$tarball" -C "$stage" "$name"
           (cd "$dist" && shasum -a 256 "$tarball" > "$tarball.sha256")
           # The unpacked copy must still satisfy the pinned requirements.
@@ -170,6 +180,10 @@ jobs:
           tar -xzf "$dist/$tarball" -C "$check"
           codesign --verify --strict -R="$(cat macos/signing/agent-office.req)" "$check/$name/bin/agent-office"
           codesign --verify --strict -R="$(cat macos/signing/notifier.req)" "$check/$name/notifier/AgentOfficeNotifier.app"
+          # The licence and notices travel with the binary, unchanged
+          # (release_carries_licence_and_notices).
+          cmp LICENSE "$check/$name/LICENSE"
+          cmp THIRD-PARTY-NOTICES.md "$check/$name/THIRD-PARTY-NOTICES.md"
           echo "TARBALL=$dist/$tarball" >> "$GITHUB_ENV"
 
       - name: Publish the release

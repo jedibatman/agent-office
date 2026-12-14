@@ -282,3 +282,24 @@ Enter sends from a page's message box, and Enter with a modifier adds a line.
 | D3 | Enter while an input method is composing is left to it |
 | D4 | The box adds every modified line itself, through the browser's editing |
 | D5 | The key decision is a pure, unit-tested function |
+
+### [`open-source-repo`](../../openspec/changes/archive/2026-12-11-open-source-repo/design.md)
+
+A clean public repo: rewritten history, a licence, notices, and the repo recreated under the same name.
+
+| Number | Decision |
+|---|---|
+| D1 | MIT, "Copyright (c) 2026 jedibatman" |
+| D2 | Delete the old repo and recreate it under the same name |
+| D3 | Tags move to the rewritten commits; old releases don't |
+| D4 | `docs/reference/` and the design spec leave every commit; the It study ends |
+| D5 | Replaced wording in every file of every commit |
+| D6 | `origin` follows the name, guarded by a `pre-push` hook |
+| D7 | Repo settings for a public repo |
+| D8 | Keep every commit, so version numbers carry on |
+| D9 | Back up the old repo before anything outward |
+| D10 | Third-party notices are generated and checked in each release |
+| D11 | The order of the outward steps |
+| D12 | The tip lands as this change's pull request |
+| D13 | The old clone follows the new repo, with the owner's yes |
+| D14 | A new signing certificate, its key kept only in 1Password |
