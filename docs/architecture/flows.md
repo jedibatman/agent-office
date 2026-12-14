@@ -182,7 +182,7 @@ An upgrade is the same command from a newer binary. The new service applies any 
 
 ## Release Pipeline
 
-[release.yml](../../.github/workflows/release.yml) runs on a push to `main` that changes more than docs, OpenSpec files or Markdown (anything under `plugin/` counts, and so does `THIRD-PARTY-NOTICES.md`, so a notices refresh after a failed check ships), and on a pushed `vX.Y.Z` tag. It can also be started by hand (`gh workflow run release.yml`), which acts as a push to the branch chosen; the guard publishes only from `main`. One run per ref at a time; a newer `main` push replaces a waiting one.
+[release.yml](../../.github/workflows/release.yml) runs on a push to `main` that changes more than docs, OpenSpec files or Markdown (anything under `plugin/` counts, and so does `THIRD-PARTY-NOTICES.md`, so a notices refresh after a failed check ships), and on a pushed `vX.Y.Z` tag. It can also be started by hand (`gh workflow run release.yml`), which acts as a push to the ref chosen (without the paths filter); the guard publishes only from `main` or a `vX.Y.Z` tag. One run per ref at a time; a newer `main` push replaces a waiting one.
 
 1. GitVersion works out the version: a prerelease (`-pre.N`) on `main`, a stable version on a tag.
 2. [guard.sh](../../scripts/release/guard.sh) decides whether to publish. Among its checks, it fails if a tag doesn't match the version or isn't on `main`, if a draft release is left over, or if the version's tag or release belongs to another commit; it skips quietly if the release already exists for this commit, or if `main` carries a stable version whose tag run will publish it.

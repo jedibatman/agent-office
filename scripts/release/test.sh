@@ -204,6 +204,12 @@ workflow_runs_by_hand_only_from_main() {
     run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main VERSION=0.1.1-pre.3
     [ "$rc" -eq 0 ] || return 1
     output_is publish=true || return 1
+    # On a prerelease tag (which a push never triggers) it publishes nothing.
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.1.1-pre.3 VERSION=0.1.1-pre.3
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'a prerelease' "$work/run_out" || return 1
+    ! output_is publish=true || return 1
+    ! logged '|release|' || return 1
 }
 
 # --- prune ---------------------------------------------------------------

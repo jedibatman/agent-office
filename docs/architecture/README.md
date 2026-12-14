@@ -153,7 +153,7 @@ Outside the crates:
 - **Web UI** ([web/src/](../../web/src/)): Vue 3 and vue-router. [main.ts](../../web/src/main.ts) pairs and mounts; [router.ts](../../web/src/router.ts) has the list, Waiting on You, page and settings routes; [live.ts](../../web/src/live.ts), [share.ts](../../web/src/share.ts) and [events.ts](../../web/src/events.ts) keep views current; [answer/](../../web/src/answer/) stages and sends answers through [outbox.ts](../../web/src/answer/outbox.ts); [pages/](../../web/src/pages/), [blocks/](../../web/src/blocks/) and [report/](../../web/src/report/) draw the page types. `build.rs` embeds `web/dist` into the binary.
 - **Plugin** ([plugin/](../../plugin/)): [hooks.json](../../plugin/hooks/hooks.json) runs `agent-office hook <event>` on SessionStart, UserPromptSubmit, PostToolUse and Stop; [SKILL.md](../../plugin/skills/agent-office/SKILL.md) teaches agents the page types and answer rules. The binary carries it and `service install` writes it out.
 - **Notifier** ([macos/notifier/](../../macos/notifier/)): a small Swift app, bundle id `local.agent-office.notify`, that posts a notification and, when clicked, runs `agent-office open <page-id>` ([main.swift](../../macos/notifier/main.swift)).
-- **Release tooling** ([release.yml](../../.github/workflows/release.yml), [scripts/release/](../../scripts/release/)): builds, signs, smoke-tests and publishes a GitHub release on each code merge to `main` and on each `vX.Y.Z` tag.
+- **Release tooling** ([release.yml](../../.github/workflows/release.yml), [scripts/release/](../../scripts/release/)): builds, signs, smoke-tests and publishes a GitHub release on each code merge to `main` and on each `vX.Y.Z` tag, or when started by hand.
 
 ## Runtime Topology
 

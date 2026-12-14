@@ -8,7 +8,8 @@
 #   GITHUB_OUTPUT      (optional) where `publish=true|false` is written
 #   GH_TOKEN           for `gh`
 # Exits 1 (publishing nothing) when: a branch run (a push or a run started
-# by hand) is on a branch other than main; a tag's version differs from VERSION; a
+# by hand) is on a branch other than main; a tag run (pushed or by hand) is
+# for a prerelease version; a tag's version differs from VERSION; a
 # tag's commit is not on origin/main; a main push's version is stable but the
 # commit carries no tag for it (a config drift, not a push to defer); a draft
 # release v$VERSION is left over from a failed run; or v$VERSION (a release or
@@ -32,6 +33,12 @@ decide() {
 }
 
 if [ "$GITHUB_REF_TYPE" = tag ]; then
+    case "$VERSION" in
+        *-*)
+            echo "the tag $GITHUB_REF_NAME is for $VERSION, a prerelease; only a vX.Y.Z tag publishes" >&2
+            exit 1
+            ;;
+    esac
     if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
         echo "the tag $GITHUB_REF_NAME does not match the version $VERSION GitVersion worked out for this commit" >&2
         exit 1
