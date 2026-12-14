@@ -1,9 +1,10 @@
 #!/bin/sh
-# Tests for the release scripts (guard.sh, publish.sh, prune.sh, notices.sh)
-# and for the workflow's `paths` filter, notices check and packing. A fake
-# `gh`, `git`, `cargo` and `pnpm` on PATH record their arguments (one
-# `gh|arg|arg` line per call) and serve fixtures; no network, no real
-# repository. Run from anywhere: `sh scripts/release/test.sh`.
+# Tests for the release scripts (guard.sh, publish.sh, prune.sh, feed.sh,
+# notices.sh) and for the workflow's `paths` filter, notices check, packing
+# and feed job. A fake `gh`, `git`, `cargo`, `pnpm` and `minisign` on PATH
+# record their arguments (one `gh|arg|arg` line per call) and serve
+# fixtures; no network, no real repository, no real key. Run from anywhere:
+# `sh scripts/release/test.sh`.
 # Prints PASS or FAIL for each test and exits 1 when any failed.
 set -u
 
@@ -21,10 +22,92 @@ cat > "$work/bin/gh" <<'FAKE'
     for a in "$@"; do printf '|%s' "$a"; done
     printf '\n'
 } >> "$FAKE_LOG"
+# FAKE_ASSETS, when set, is a folder per release tag holding its assets:
+# `release view` finds a release that has one, `create` makes one, `upload`
+# copies into it and `download` copies out of it (failing, as gh does, when
+# the release or the asset isn't there).
 case "$1 $2" in
-    "release view") [ "${FAKE_EXISTS:-no}" = yes ] ;;
+    "release view")
+        [ "${FAKE_EXISTS:-no}" = yes ] ||
+            { [ -n "${FAKE_ASSETS:-}" ] && [ -d "$FAKE_ASSETS/$3" ]; } ;;
     "release list") cat "$FAKE_RELEASES" ;;
+    "release create")
+        if [ -n "${FAKE_ASSETS:-}" ]; then mkdir -p "$FAKE_ASSETS/$3"; fi ;;
+    "release upload")
+        tag=$3
+        shift 3
+        for f in "$@"; do
+            case "$f" in
+                -*) break ;;
+                *) cp "$f" "$FAKE_ASSETS/$tag/" || exit 1 ;;
+            esac
+        done ;;
+    "release download")
+        tag=$3
+        shift 3
+        pattern=
+        dir=.
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --pattern) pattern=$2; shift ;;
+                --dir) dir=$2; shift ;;
+            esac
+            shift
+        done
+        [ -d "$FAKE_ASSETS/$tag" ] || { echo "release not found" >&2; exit 1; }
+        if [ -n "$pattern" ]; then
+            [ -f "$FAKE_ASSETS/$tag/$pattern" ] || { echo "no assets match" >&2; exit 1; }
+            cp "$FAKE_ASSETS/$tag/$pattern" "$dir/"
+        else
+            [ -n "$(ls -A "$FAKE_ASSETS/$tag")" ] || { echo "no assets" >&2; exit 1; }
+            cp "$FAKE_ASSETS/$tag/"* "$dir/"
+        fi ;;
     *) : ;;
+esac
+FAKE
+# The fake minisign stands in for `-S` (sign) and `-V` (verify). Signing
+# needs the secret key file to hold FAKE_MINISIGN_SECRET and the password on
+# standard input to be FAKE_MINISIGN_PASSWORD; it logs the key file's mode
+# and writes a signature naming the file's hash and FAKE_MINISIGN_PUB (the
+# public key of that secret). Verifying passes only for that public key and
+# an unchanged file.
+cat > "$work/bin/minisign" <<'FAKE'
+#!/bin/sh
+{
+    printf 'minisign'
+    for a in "$@"; do printf '|%s' "$a"; done
+    printf '\n'
+} >> "$FAKE_LOG"
+mode=
+key=
+skey=
+msg=
+sig=
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -S | -V) mode=$1 ;;
+        -P) key=$2; shift ;;
+        -s) skey=$2; shift ;;
+        -m) msg=$2; shift ;;
+        -x) sig=$2; shift ;;
+    esac
+    shift
+done
+[ -n "$sig" ] || sig="$msg.minisig"
+hash=$(shasum -a 256 < "$msg" | cut -c1-64)
+case "$mode" in
+    -S)
+        IFS= read -r password || true
+        [ "$password" = "$FAKE_MINISIGN_PASSWORD" ] || { echo "wrong password" >&2; exit 1; }
+        [ "$(cat "$skey")" = "$FAKE_MINISIGN_SECRET" ] || { echo "not a secret key" >&2; exit 1; }
+        echo "keymode|$(ls -l "$skey" | cut -c1-10)" >> "$FAKE_LOG"
+        printf 'fake signature by %s of %s\n' "$FAKE_MINISIGN_PUB" "$hash" > "$sig"
+        ;;
+    -V)
+        [ -f "$sig" ] && [ "$(cat "$sig")" = "fake signature by $key of $hash" ] ||
+            { echo "Signature verification failed" >&2; exit 1; }
+        ;;
+    *) exit 2 ;;
 esac
 FAKE
 cat > "$work/bin/git" <<'FAKE'
@@ -55,7 +138,8 @@ esac
 exit "\${FAKE_${up}_STATUS:-0}"
 FAKE
 done
-chmod +x "$work/bin/gh" "$work/bin/git" "$work/bin/cargo" "$work/bin/pnpm"
+chmod +x "$work/bin/gh" "$work/bin/git" "$work/bin/cargo" "$work/bin/pnpm" \
+    "$work/bin/minisign"
 
 jq_dir=$(dirname "$(command -v jq)")
 failed=0
@@ -136,6 +220,8 @@ workflow_main_push_of_stable_version_defers_to_tag() {
         FAKE_TAGS_AT="v0.1.9 v0.2.0"
     [ "$rc" -eq 0 ] || return 1
     output_is publish=false || return 1
+    # Nothing is out from this run, so the feed job doesn't run.
+    output_is released=false || return 1
     ! logged '|release|create' || return 1
 }
 
@@ -186,9 +272,31 @@ guard_lets_a_new_version_through() {
     run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main VERSION=0.1.1-pre.3
     [ "$rc" -eq 0 ] || return 1
     output_is publish=true || return 1
+    output_is released=true || return 1
     run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0
     [ "$rc" -eq 0 ] || return 1
     output_is publish=true || return 1
+    output_is released=true || return 1
+}
+
+guard_reports_released_on_rerun() {
+    # A re-run of a release already out on this commit publishes nothing
+    # but lets the feed job run, so it can repair the feed.
+    run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main VERSION=0.1.1-pre.2 \
+        FAKE_EXISTS=yes FAKE_TAG_SHA=aaaa1111
+    [ "$rc" -eq 0 ] || return 1
+    output_is publish=false || return 1
+    output_is released=true || return 1
+    run guard.sh GITHUB_REF_TYPE=tag GITHUB_REF_NAME=v0.2.0 VERSION=0.2.0 \
+        FAKE_EXISTS=yes FAKE_TAG_SHA=aaaa1111
+    [ "$rc" -eq 0 ] || return 1
+    output_is publish=false || return 1
+    output_is released=true || return 1
+    # A refusal writes neither.
+    run guard.sh GITHUB_REF_TYPE=branch GITHUB_REF_NAME=main VERSION=0.1.1-pre.2 \
+        FAKE_EXISTS=yes FAKE_TAG_SHA=bbbb2222
+    [ "$rc" -ne 0 ] || return 1
+    ! grep -q released "$work/gh_output" || return 1
 }
 
 workflow_runs_by_hand_only_from_main() {
@@ -245,6 +353,270 @@ workflow_keeps_newest_twenty_prereleases() {
     run prune.sh FAKE_RELEASES="$work/fewer.json"
     [ "$rc" -eq 0 ] || return 1
     ! logged '|release|delete|' || return 1
+}
+
+prune_never_deletes_update_feed() {
+    # update-feed is the oldest prerelease, beside 20 v<version> ones.
+    {
+        echo '['
+        echo '{"tagName":"update-feed","isPrerelease":true,"createdAt":"2026-10-15T10:00:00Z"},'
+        d=21
+        while [ "$d" -ge 2 ]; do
+            printf '{"tagName":"v0.1.1-pre.%d","isPrerelease":true,"createdAt":"2026-11-%02dT10:00:00Z"},\n' "$d" "$d"
+            d=$((d - 1))
+        done
+        echo '{"tagName":"v0.1.0","isPrerelease":false,"createdAt":"2026-10-01T10:00:00Z"}'
+        echo ']'
+    } > "$work/releases.json"
+    run prune.sh FAKE_RELEASES="$work/releases.json"
+    [ "$rc" -eq 0 ] || return 1
+    ! logged '|release|delete|' || return 1
+    # With 21 v<version> prereleases, the oldest of those goes, not the feed.
+    jq '. + [{"tagName":"v0.1.1-pre.1","isPrerelease":true,"createdAt":"2026-11-01T10:00:00Z"}]' \
+        "$work/releases.json" > "$work/more.json"
+    run prune.sh FAKE_RELEASES="$work/more.json"
+    [ "$rc" -eq 0 ] || return 1
+    [ "$(grep -c '|release|delete|' "$work/log")" -eq 1 ] || return 1
+    logged 'gh|release|delete|v0.1.1-pre.1|' || return 1
+    ! logged 'update-feed' || return 1
+}
+
+# --- feed ----------------------------------------------------------------
+
+# The fake key pair: the secret (two lines, like minisign's), its password,
+# its public key, and another public key that verifies nothing it signs.
+feed_secret=$(printf 'untrusted comment: fake secret key\nFAKESECRETKEYBYTES')
+feed_password='fake password 1'
+feed_pub=RWQgoodgoodgoodgoodgoodgoodgoodgoodgoodgoodgoodgoodgoodgoo
+feed_other=RWQotherotherotherotherotherotherotherotherotherotherothe
+feed_keyfile=$work/runner/agent-office-update.key
+
+# feed_setup [<public key> ...]: no releases, no feed, and a key file
+# holding the keys given (default: the signer's).
+feed_setup() {
+    rm -rf "$work/assets" "$work/runner"
+    mkdir -p "$work/assets" "$work/runner"
+    echo '[]' > "$work/feed_releases.json"
+    [ $# -gt 0 ] || set -- "$feed_pub"
+    {
+        echo 'untrusted comment: fake update keys'
+        for k in "$@"; do printf '%s\n\n' "$k"; done
+    } > "$work/keys.pub"
+}
+
+# feed_release <tag> <published at> [draft]: a release with its tarball.
+feed_release() {
+    v=${1#v}
+    mkdir -p "$work/assets/$1"
+    printf 'tarball of %s\n' "$v" > "$work/assets/$1/agent-office-$v-aarch64-apple-darwin.tar.gz"
+    jq --arg t "$1" --arg at "$2" --argjson draft "${3:-false}" \
+        '. + [{tagName: $t, isDraft: $draft, isPrerelease: ($t | contains("-")),
+               createdAt: $at, publishedAt: $at}]' \
+        "$work/feed_releases.json" > "$work/feed_releases.tmp"
+    mv "$work/feed_releases.tmp" "$work/feed_releases.json"
+}
+
+# feed [VAR=value ...]: runs feed.sh on the fixtures as owner/repo.
+feed() {
+    run feed.sh AGENT_OFFICE_REPO=owner/repo RUNNER_TEMP="$work/runner" \
+        FAKE_RELEASES="$work/feed_releases.json" FAKE_ASSETS="$work/assets" \
+        UPDATE_KEYS_FILE="$work/keys.pub" \
+        UPDATE_SIGNING_KEY="$feed_secret" UPDATE_SIGNING_KEY_PASSWORD="$feed_password" \
+        FAKE_MINISIGN_SECRET="$feed_secret" FAKE_MINISIGN_PASSWORD="$feed_password" \
+        FAKE_MINISIGN_PUB="$feed_pub" "$@"
+}
+
+# names <channel> <version>: the published <channel>.json names <version>
+# and has a signature beside it.
+names() {
+    f=$work/assets/update-feed/$1.json
+    [ -f "$f" ] || { echo "no $1.json"; return 1; }
+    [ -f "$f.minisig" ] || { echo "no $1.json.minisig"; return 1; }
+    jq -e --arg c "$1" --arg v "$2" '.channel == $c and .version == $v' "$f" > /dev/null ||
+        { echo "$1.json is $(cat "$f")"; return 1; }
+}
+
+# The secret never shows in an argument or the output, and no key file is
+# left behind.
+no_secret_left() {
+    ! grep -F -q 'FAKESECRETKEYBYTES' "$work/log" "$work/run_out" || return 1
+    ! grep -F -q "$feed_password" "$work/log" "$work/run_out" || return 1
+    [ ! -e "$feed_keyfile" ] || { echo "key file left behind"; return 1; }
+}
+
+feed_writes_prerelease_manifest() {
+    feed_setup
+    feed_release v0.1.0 2026-11-01T10:00:00Z
+    feed_release v0.2.0-pre.4 2026-12-01T10:00:00Z
+    # A draft and a tag that isn't a version are not releases to offer.
+    feed_release v0.2.0-pre.5 2026-12-02T10:00:00Z true
+    jq '. + [{tagName: "update-feed", isDraft: false, isPrerelease: true,
+              createdAt: "2026-12-03T10:00:00Z", publishedAt: "2026-12-03T10:00:00Z"}]' \
+        "$work/feed_releases.json" > "$work/feed_releases.tmp"
+    mv "$work/feed_releases.tmp" "$work/feed_releases.json"
+    feed
+    [ "$rc" -eq 0 ] || return 1
+    names prerelease 0.2.0-pre.4 || return 1
+    names stable 0.1.0 || return 1
+    asset=agent-office-0.2.0-pre.4-aarch64-apple-darwin.tar.gz
+    tarball=$work/assets/v0.2.0-pre.4/$asset
+    sha=$(shasum -a 256 < "$tarball" | cut -c1-64)
+    size=$(wc -c < "$tarball" | tr -d ' ')
+    jq -e --arg sha "$sha" --argjson size "$size" --arg asset "$asset" '
+        .schema == 1 and .tag == "v0.2.0-pre.4" and .asset == $asset
+        and .url == "https://github.com/owner/repo/releases/download/v0.2.0-pre.4/\($asset)"
+        and .sha256 == $sha and .size == $size and .published_ms == 1796119200000
+        and (keys | length) == 9' \
+        "$work/assets/update-feed/prerelease.json" > /dev/null ||
+        { cat "$work/assets/update-feed/prerelease.json"; return 1; }
+    # The feed release is made as a prerelease that is never "latest", and
+    # the manifests go up with their signatures, replacing what was there.
+    logged 'gh|release|create|update-feed|' || return 1
+    logged '|--prerelease|' || return 1
+    logged '|--latest=false|' || return 1
+    logged 'gh|release|upload|update-feed|' || return 1
+    logged '|--clobber' || return 1
+    # The key was written private, read through -s, the password on stdin.
+    logged 'keymode|-rw-------' || return 1
+    logged "minisign|-S|-s|$feed_keyfile|" || return 1
+    no_secret_left || return 1
+}
+
+feed_stable_tag_moves_prerelease_forward() {
+    feed_setup
+    feed_release v0.2.0-pre.4 2026-12-01T10:00:00Z
+    feed_release v0.2.0 2026-12-02T10:00:00Z
+    feed
+    [ "$rc" -eq 0 ] || return 1
+    names stable 0.2.0 || return 1
+    names prerelease 0.2.0 || return 1
+}
+
+feed_stable_tag_keeps_newer_prerelease() {
+    feed_setup
+    feed_release v0.2.0-pre.4 2026-12-01T10:00:00Z
+    feed_release v0.2.1-pre.1 2026-12-02T10:00:00Z
+    feed_release v0.2.0 2026-12-03T10:00:00Z
+    feed
+    [ "$rc" -eq 0 ] || return 1
+    names stable 0.2.0 || return 1
+    names prerelease 0.2.1-pre.1 || return 1
+}
+
+feed_rebuild_skips_unchanged_manifests() {
+    feed_setup
+    feed_release v0.1.0 2026-11-01T10:00:00Z
+    feed_release v0.2.0-pre.4 2026-12-01T10:00:00Z
+    feed
+    [ "$rc" -eq 0 ] || return 1
+    first=$(cat "$work/assets/update-feed/prerelease.json")
+    # Again with nothing new: nothing is signed or uploaded, and the key is
+    # never written.
+    feed
+    [ "$rc" -eq 0 ] || return 1
+    ! logged 'minisign|-S' || return 1
+    ! logged 'keymode|' || return 1
+    ! logged '|release|upload' || return 1
+    ! logged '|release|create' || return 1
+    [ "$(cat "$work/assets/update-feed/prerelease.json")" = "$first" ] || return 1
+    # A published signature that no longer verifies is replaced, alone.
+    echo 'stale' > "$work/assets/update-feed/prerelease.json.minisig"
+    feed
+    [ "$rc" -eq 0 ] || return 1
+    [ "$(grep -c 'minisign|-S' "$work/log")" -eq 1 ] || return 1
+    logged '|-m|' || return 1
+    grep 'minisign|-S' "$work/log" | grep -F -q 'prerelease.json' || return 1
+    names prerelease 0.2.0-pre.4 || return 1
+    # A new prerelease changes only prerelease.json.
+    feed_release v0.2.0-pre.5 2026-12-02T10:00:00Z
+    feed
+    [ "$rc" -eq 0 ] || return 1
+    [ "$(grep -c 'minisign|-S' "$work/log")" -eq 1 ] || return 1
+    ! grep 'gh|release|upload' "$work/log" | grep -F -q 'stable.json' || return 1
+    names prerelease 0.2.0-pre.5 || return 1
+    names stable 0.1.0 || return 1
+    no_secret_left || return 1
+}
+
+feed_uploads_only_after_verify() {
+    # The key file holds only a key the secret doesn't match.
+    feed_setup "$feed_other"
+    feed_release v0.2.0-pre.4 2026-12-01T10:00:00Z
+    feed
+    [ "$rc" -ne 0 ] || return 1
+    logged "minisign|-V|-P|$feed_other|" || return 1
+    ! logged '|release|upload' || return 1
+    ! logged '|release|create' || return 1
+    [ ! -e "$work/assets/update-feed" ] || return 1
+    no_secret_left || return 1
+    # When it does verify, every check comes before the upload.
+    feed_setup
+    feed_release v0.1.0 2026-11-01T10:00:00Z
+    feed_release v0.2.0-pre.4 2026-12-01T10:00:00Z
+    feed
+    [ "$rc" -eq 0 ] || return 1
+    last_verify=$(grep -n 'minisign|-V' "$work/log" | tail -1 | cut -d: -f1)
+    upload=$(grep -n 'gh|release|upload' "$work/log" | head -1 | cut -d: -f1)
+    [ -n "$last_verify" ] && [ -n "$upload" ] && [ "$last_verify" -lt "$upload" ] || return 1
+    # A key file with no key stops it before anything is signed.
+    feed_setup
+    echo 'untrusted comment: nothing here' > "$work/keys.pub"
+    feed_release v0.2.0-pre.4 2026-12-01T10:00:00Z
+    feed
+    [ "$rc" -ne 0 ] || return 1
+    ! logged 'minisign|-S' || return 1
+    ! logged '|release|upload' || return 1
+}
+
+feed_verifies_against_any_listed_key() {
+    # Two keys while rotating; the secret matches the second.
+    feed_setup "$feed_other" "$feed_pub"
+    feed_release v0.2.0-pre.4 2026-12-01T10:00:00Z
+    feed
+    [ "$rc" -eq 0 ] || return 1
+    logged "minisign|-V|-P|$feed_other|" || return 1
+    logged "minisign|-V|-P|$feed_pub|" || return 1
+    names prerelease 0.2.0-pre.4 || return 1
+}
+
+feed_refuses_other_repo() {
+    feed_setup
+    feed_release v0.2.0-pre.4 2026-12-01T10:00:00Z
+    feed AGENT_OFFICE_REPO=someone/else
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'someone/else' "$work/run_out" || return 1
+    # Before it lists, signs or writes anything.
+    [ ! -s "$work/log" ] || return 1
+    [ ! -e "$feed_keyfile" ] || return 1
+    feed AGENT_OFFICE_REPO=
+    [ "$rc" -ne 0 ] || return 1
+    [ ! -s "$work/log" ] || return 1
+}
+
+feed_versions_compare_as_semver() {
+    # 0.2.0-pre.10 is newer than 0.2.0-pre.9, whatever the dates say.
+    feed_setup
+    feed_release v0.2.0-pre.10 2026-12-01T10:00:00Z
+    feed_release v0.2.0-pre.9 2026-12-02T10:00:00Z
+    feed
+    [ "$rc" -eq 0 ] || return 1
+    names prerelease 0.2.0-pre.10 || return 1
+    [ ! -e "$work/assets/update-feed/stable.json" ] || return 1
+    # 0.2.0 is newer than 0.2.0-pre.9.
+    feed_setup
+    feed_release v0.2.0 2026-11-01T10:00:00Z
+    feed_release v0.2.0-pre.9 2026-12-01T10:00:00Z
+    feed
+    [ "$rc" -eq 0 ] || return 1
+    names prerelease 0.2.0 || return 1
+    names stable 0.2.0 || return 1
+    # 0.10.0 is newer than 0.9.0.
+    feed_setup
+    feed_release v0.10.0 2026-11-01T10:00:00Z
+    feed_release v0.9.0 2026-12-01T10:00:00Z
+    feed
+    [ "$rc" -eq 0 ] || return 1
+    names stable 0.10.0 || return 1
 }
 
 # --- publish -------------------------------------------------------------
@@ -590,6 +962,44 @@ workflow_packs_licence_and_notices() {
     [ -n "$unpack" ] && [ "$unpack" -lt "$compare" ] || return 1
 }
 
+# job_of <name>: prints the workflow job with that name, up to the next job.
+job_of() {
+    awk -v name="  $1:" '
+        $0 == name { on = 1; print; next }
+        on && /^  [a-z]/ { exit }
+        on { print }
+    ' "$root/.github/workflows/release.yml"
+}
+
+workflow_feed_job_alone_holds_signing_secret() {
+    wf=$root/.github/workflows/release.yml
+    grep -F -x -q '  AGENT_OFFICE_REPO: jedibatman/agent-office' "$wf" || return 1
+    job_of release | grep -F -x -q '    environment: release' || return 1
+    job_of release | grep -F -x -q '      released: ${{ steps.guard.outputs.released }}' || return 1
+    job=$(job_of feed)
+    [ -n "$job" ] || { echo "no feed job"; return 1; }
+    for line in '    needs: release' \
+        "    if: needs.release.outputs.released == 'true'" \
+        '    runs-on: macos-15' \
+        '    environment: release' \
+        '      group: update-feed' \
+        '      cancel-in-progress: false'; do
+        echo "$job" | grep -F -x -q -- "$line" || { echo "feed job lacks: $line"; return 1; }
+    done
+    # The secrets appear in the feed step only.
+    [ "$(grep -c 'secrets\.UPDATE_SIGNING_KEY' "$wf")" -eq 2 ] || return 1
+    [ "$(step_of 'Sign and publish the update feed' | grep -c 'secrets\.UPDATE_SIGNING_KEY')" -eq 2 ] ||
+        return 1
+    step_of 'Sign and publish the update feed' |
+        grep -F -x -q '        run: sh scripts/release/feed.sh' || return 1
+    # No build in the feed job, and the key file goes whatever happened.
+    ! echo "$job" | grep -q -E 'cargo|pnpm|rust-cache' || return 1
+    echo "$job" | grep -F -x -q '        run: brew install minisign' || return 1
+    step_of 'Remove the update signing key' | grep -F -x -q '        if: always()' || return 1
+    step_of 'Remove the update signing key' |
+        grep -F -q 'rm -f "$RUNNER_TEMP/agent-office-update.key"' || return 1
+}
+
 for t in \
     workflow_fails_on_tag_version_mismatch \
     workflow_skips_rerun_of_existing_release \
@@ -600,8 +1010,19 @@ for t in \
     workflow_tag_must_be_on_main \
     workflow_fails_on_unreleased_tag_elsewhere \
     guard_lets_a_new_version_through \
+    guard_reports_released_on_rerun \
     workflow_runs_by_hand_only_from_main \
     workflow_keeps_newest_twenty_prereleases \
+    prune_never_deletes_update_feed \
+    feed_writes_prerelease_manifest \
+    feed_stable_tag_moves_prerelease_forward \
+    feed_stable_tag_keeps_newer_prerelease \
+    feed_rebuild_skips_unchanged_manifests \
+    feed_uploads_only_after_verify \
+    feed_verifies_against_any_listed_key \
+    feed_refuses_other_repo \
+    feed_versions_compare_as_semver \
+    workflow_feed_job_alone_holds_signing_secret \
     workflow_main_push_publishes_prerelease \
     workflow_tag_publishes_stable \
     workflow_skips_docs_only_push \

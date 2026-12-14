@@ -1,6 +1,7 @@
 #!/bin/sh
 # Deletes prereleases older than the newest 20 (by creation date), with
-# their tags. Stable releases are never touched.
+# their tags. Only releases tagged v<version> count, so the update feed's
+# release (`update-feed`) is never deleted. Stable releases are never touched.
 # Inputs (environment): GITHUB_REPOSITORY (owner/name), GH_TOKEN, and
 # optionally KEEP (default 20).
 set -eu
@@ -11,7 +12,7 @@ keep=${KEEP:-20}
 releases=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 \
     --json tagName,isPrerelease,createdAt)
 old=$(printf '%s' "$releases" | jq -r --argjson keep "$keep" '
-    [.[] | select(.isPrerelease)]
+    [.[] | select(.isPrerelease and (.tagName | test("^v[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$")))]
     | sort_by(.createdAt) | reverse
     | .[$keep:][] | .tagName')
 

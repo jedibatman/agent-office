@@ -1,7 +1,9 @@
 # Builds, signs, smoke-tests and publishes a release. A merge to main that
 # changes more than docs is a prerelease; a pushed vX.Y.Z tag is stable.
-# The decisions (version checks, the "already published" checks, publishing,
-# pruning) live in scripts/release/, which scripts/release/test.sh tests.
+# Then the `feed` job signs and uploads the update manifests that installed
+# builds read. The decisions (version checks, the "already published"
+# checks, publishing, pruning, the feed) live in scripts/release/, which
+# scripts/release/test.sh tests.
 name: Release
 
 on:
@@ -32,11 +34,21 @@ permissions:
 
 env:
   DO_NOT_TRACK: '1'
+  # The repo whose releases and update feed the build follows: the build
+  # bakes it in, and feed.sh refuses to run in any other repo.
+  AGENT_OFFICE_REPO: jedibatman/agent-office
 
 jobs:
   release:
     runs-on: macos-15
     timeout-minutes: 30
+    # The signing secrets live in this environment, which only main and v*
+    # tags may use.
+    environment: release
+    outputs:
+      # True when v$VERSION is out from this commit (published now, or by
+      # an earlier run), so the feed job runs.
+      released: ${{ steps.guard.outputs.released }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -212,3 +224,36 @@ jobs:
             security delete-keychain "$KC" || true
           fi
           rm -f "$KC" "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/keychains.list"
+
+  # Rebuilds stable.json and prerelease.json from the published releases,
+  # signs what changed, verifies it against the committed public keys and
+  # only then uploads it to the update-feed release. Re-running the workflow
+  # repairs a failed upload. The only job given the update signing secret.
+  feed:
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    runs-on: macos-15
+    timeout-minutes: 15
+    environment: release
+    concurrency:
+      group: update-feed
+      cancel-in-progress: false
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install minisign
+        run: brew install minisign
+
+      - name: Sign and publish the update feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY_PASSWORD: ${{ secrets.UPDATE_SIGNING_KEY_PASSWORD }}
+        run: sh scripts/release/feed.sh
+
+      - name: Remove the update signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/agent-office-update.key"
