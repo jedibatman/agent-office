@@ -1,6 +1,6 @@
 # Agent Office Roadmap
 
-M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-first architecture docs, the agent-host seam in code, replies on messages, Enter to send, the clean public repo, releases started by hand and M6's self-update are done and archived. Self-update still waits on its live checks on an installed release, and update controls on screen wait for the planned menu bar app, `add-menu-bar-app`. Open now: the M5 trial week.
+M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-first architecture docs, the agent-host seam in code, replies on messages, Enter to send, the clean public repo, releases started by hand and M6's self-update are done and archived. Self-update still waits on its live checks on an installed release, and update controls on screen wait for the planned menu bar app, `add-menu-bar-app`. Open now: the M5 trial week. Planned: the rest of the owner's requests of 12/10/2026 (code and diff blocks, comments on any line, recovery after an agent-host restart, fewer browser tabs), named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
 
 ## In Progress and Planned
 
