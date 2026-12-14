@@ -54,7 +54,7 @@ flowchart LR
   feed --> attention
   feed --> reopen
   OFFICE -->|"Liveness Check and Headless Resume"| HOST
-  OFFICE -->|"notify, ask consent, open the browser"| platform
+  OFFICE -->|"notify, ask consent, open the browser, fetch releases"| platform
   platform -->|"Owner Notification and Consent Prompt"| owner
 ```
 
@@ -85,7 +85,7 @@ Each goal below is met by the code today.
 
 ### Non-Goals and Anti-Goals
 
-Not built, and not planned for this version: several Macs sharing pages, showing a page on a chosen display, embeds, camera, microphone, file uploads, telemetry, a tour, and importing old It pages. Self-update was a non-goal at first; the owner lifted that on 12/6/2026 and it is now planned work. Longer-range ideas (pages agents write themselves, phone access, other agent apps, an MCP adapter) live in the roadmap, `docs/roadmap.md`.
+Not built, and not planned for this version: several Macs sharing pages, showing a page on a chosen display, embeds, camera, microphone, file uploads, telemetry, a tour, and importing old It pages. Self-update is built: the service checks a signed feed and installs new releases ([flows.md](flows.md#self-update)). Longer-range ideas (pages agents write themselves, phone access, other agent apps, an MCP adapter) live in the roadmap, `docs/roadmap.md`.
 
 The tool has failed, even if it works, if any of these happen:
 
@@ -131,28 +131,30 @@ The Rust code is two crates. `ao-core` is the data model and the store; `agent-o
 | [runs.rs](../../crates/ao-core/src/runs.rs) | Unattended runs: candidates, opening under limits, Stop, closing |
 | [browser.rs](../../crates/ao-core/src/browser.rs) | Pairing codes and browser sessions, stored as hashes |
 | [settings.rs](../../crates/ao-core/src/settings.rs) | The one unattended setting |
+| [updates.rs](../../crates/ao-core/src/updates.rs) | The update setting and state: mode, channel, what the last check found, set-aside versions, the last install and the one under way |
 | [shapes.rs](../../crates/ao-core/src/shapes.rs) | Data, state and answer shape checks per page type, and size limits |
 
 | Module | What It Does |
 |---|---|
-| [main.rs](../../crates/agent-office/src/main.rs), [cli/](../../crates/agent-office/src/cli/) | The `agent-office` command: `publish`, `state`, `delete`, `answer`, `reply`, `thread`, `answers`, `take`, `wait`, `open`, `hook`, and `service run, install, uninstall, status, check` |
+| [main.rs](../../crates/agent-office/src/main.rs), [cli/](../../crates/agent-office/src/cli/) | The `agent-office` command: `publish`, `state`, `delete`, `answer`, `reply`, `thread`, `answers`, `take`, `wait`, `open`, `hook`, `update`, and `service run, install, uninstall, status, check` |
 | [service/mod.rs](../../crates/agent-office/src/service/mod.rs) | `run`: startup order, listeners, timers, shutdown |
 | [service/store_thread.rs](../../crates/agent-office/src/service/store_thread.rs) | The thread that owns the `Store`; everything else sends it jobs |
 | [service/agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), [auth.rs](../../crates/agent-office/src/service/auth.rs) | Socket routes and their peer and token check; the TCP router |
 | [service/browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [browser_auth.rs](../../crates/agent-office/src/service/browser_auth.rs), [shell.rs](../../crates/agent-office/src/service/shell.rs) | Browser routes, the Host and Origin guard, pairing and the cookie, the embedded UI and security headers |
 | [service/runner.rs](../../crates/agent-office/src/service/runner.rs) | Reopen runner and its guards |
 | [service/process.rs](../../crates/agent-office/src/service/process.rs) | Pid checks, a process's start time and command line from `ps`, and whether a file can be run; shared by the runner and the agent-host binding |
-| [service/notify.rs](../../crates/agent-office/src/service/notify.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs), [waiters.rs](../../crates/agent-office/src/service/waiters.rs), [lock.rs](../../crates/agent-office/src/service/lock.rs) | Notifications, the turn-on dialog, connected-wait counts, the single-instance lock |
+| [service/notify.rs](../../crates/agent-office/src/service/notify.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs), [waiters.rs](../../crates/agent-office/src/service/waiters.rs), [lock.rs](../../crates/agent-office/src/service/lock.rs) | Notifications, the confirm dialog, connected-wait counts, the single-instance lock |
+| [update/](../../crates/agent-office/src/update/) | Self-update: the HTTPS client, the signed manifest, the checker, the installer and its guards, the quiet-moment gate, update notices and what each start does |
 | [host/mod.rs](../../crates/agent-office/src/host/mod.rs) | The agent-host seam: the `AgentHost` trait the service uses, and the plain functions the CLI and the installer call |
 | [host/claude_code/](../../crates/agent-office/src/host/claude_code/) | The Claude Code binding: the `hook` command, the delivery text, the environment reads, headless resume, the liveness check, the embedded plugin and its install ([binding page](bindings/agent-host/claude-code.md)) |
 | [launchd.rs](../../crates/agent-office/src/launchd.rs), [paths.rs](../../crates/agent-office/src/paths.rs) | Install and uninstall, file locations |
-| [build.rs](../../crates/agent-office/build.rs), [version.rs](../../crates/agent-office/src/version.rs), [signing.rs](../../crates/agent-office/src/signing.rs) | Embeds the built UI, stamps the version, holds the pinned code-signing requirements |
+| [build.rs](../../crates/agent-office/build.rs), [version.rs](../../crates/agent-office/src/version.rs), [signing.rs](../../crates/agent-office/src/signing.rs) | Embeds the built UI, stamps the version and the repo the update feed comes from, holds the pinned code-signing requirements |
 
 Outside the crates:
 
 - **Web UI** ([web/src/](../../web/src/)): Vue 3 and vue-router. [main.ts](../../web/src/main.ts) pairs and mounts; [router.ts](../../web/src/router.ts) has the list, Waiting on You, page and settings routes; [live.ts](../../web/src/live.ts), [share.ts](../../web/src/share.ts) and [events.ts](../../web/src/events.ts) keep views current; [answer/](../../web/src/answer/) stages and sends answers through [outbox.ts](../../web/src/answer/outbox.ts); [pages/](../../web/src/pages/), [blocks/](../../web/src/blocks/) and [report/](../../web/src/report/) draw the page types. `build.rs` embeds `web/dist` into the binary.
 - **Plugin** ([plugin/](../../plugin/)): [hooks.json](../../plugin/hooks/hooks.json) runs `agent-office hook <event>` on SessionStart, UserPromptSubmit, PostToolUse and Stop; [SKILL.md](../../plugin/skills/agent-office/SKILL.md) teaches agents the page types and answer rules. The binary carries it and `service install` writes it out.
-- **Notifier** ([macos/notifier/](../../macos/notifier/)): a small Swift app, bundle id `local.agent-office.notify`, that posts a notification and, when clicked, runs `agent-office open <page-id>` ([main.swift](../../macos/notifier/main.swift)).
+- **Notifier** ([macos/notifier/](../../macos/notifier/)): a small Swift app, bundle id `local.agent-office.notify`, that posts a notification and, when one for a page is clicked, runs `agent-office open <page-id>`; an update notice (`post-update`) opens nothing ([main.swift](../../macos/notifier/main.swift)).
 - **Release tooling** ([release.yml](../../.github/workflows/release.yml), [scripts/release/](../../scripts/release/)): builds, signs, smoke-tests and publishes a GitHub release on each code merge to `main` and on each `vX.Y.Z` tag, or when started by hand.
 
 ## Runtime Topology
@@ -236,7 +238,9 @@ These are what the code does, not decisions the owner recorded. Each has a conse
 
 Things in the code that look like accidents rather than choices. Each is a candidate follow-up.
 
-- **The schema version is a count.** `SCHEMA_VERSION` is the number of migrations, kept in `PRAGMA user_version` ([db.rs](../../crates/ao-core/src/db.rs)). Consequence: two branches that each add a migration claim the same number, and a database migrated by one looks up to date to the other; the planned `add-self-update` change first wanted number 6, which block pages took ([storage.md](storage.md)).
+- **The schema version is a count.** `SCHEMA_VERSION` is the number of migrations, kept in `PRAGMA user_version` ([db.rs](../../crates/ao-core/src/db.rs)). Consequence: two branches that each add a migration claim the same number, and a database migrated by one looks up to date to the other, as `add-self-update` did before landing as 9 ([storage.md](storage.md)).
+- **Some proxy setups can't reach the update feed.** The updater uses `HTTPS_PROXY` and `NO_PROXY` when set, else macOS's manual proxy settings ([update/http.rs](../../crates/agent-office/src/update/http.rs)). Consequence: proxy auto-configuration (PAC), auto-discovery, the bypass list and proxies that need a sign-in aren't supported, and a Mac behind one gets `fetch_failed` on every check.
+- **No update screen.** Updates are seen and acted on only through notifications and `agent-office update`; the browser routes and the `update_changed` event have no screen yet. Consequence: an automatic install's outcome shows as a notification only when it succeeds, fails its preflight or doesn't take; anything else is visible only in `agent-office update --check`. The planned menu bar app (`add-menu-bar-app`) takes this over.
 - **No tests run before a release is published.** The release workflow builds, signs, smoke-tests (version, signatures, `service check`) and publishes, but runs neither `cargo test` nor the web tests, and it is the repo's only workflow ([release.yml](../../.github/workflows/release.yml)). Consequence: a merge to `main` that breaks a test still ships a prerelease.
 - **`sessions` and `deleted_pages` are never pruned.** The hourly prune covers answers, browser sessions, pairing codes and runs only; a `deleted_pages` row goes only when its id is published again ([service/mod.rs](../../crates/agent-office/src/service/mod.rs), [pages.rs](../../crates/ao-core/src/pages.rs)). Consequence: both tables grow for as long as the database lives.
 - **A dependency change can stop the next release.** The release workflow refuses to publish when `THIRD-PARTY-NOTICES.md` is stale ([notices.sh](../../scripts/release/notices.sh)), but nothing runs before a merge, and Dependabot's security updates change lockfiles. Consequence: a dependency update merged without rerunning `notices.sh` leaves `main` without a release until a follow-up commit refreshes the file.

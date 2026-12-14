@@ -184,6 +184,8 @@ pub enum HoldBack {
     StoreError,
     /// The service is shutting down.
     ShuttingDown,
+    /// An update install has passed its gate and holds new runs back.
+    UpdateHold,
 }
 
 impl HoldBack {
@@ -203,6 +205,7 @@ impl HoldBack {
             HoldBack::Quiet => "quiet",
             HoldBack::StoreError => "store_error",
             HoldBack::ShuttingDown => "shutting_down",
+            HoldBack::UpdateHold => "update_hold",
         }
     }
 
@@ -222,7 +225,8 @@ impl HoldBack {
             | HoldBack::NotOpened
             | HoldBack::Quiet
             | HoldBack::StoreError
-            | HoldBack::ShuttingDown => TIMING_RECHECK,
+            | HoldBack::ShuttingDown
+            | HoldBack::UpdateHold => TIMING_RECHECK,
         }
     }
 }
@@ -374,6 +378,12 @@ struct Shared {
     /// The runner's open runs, by session.
     runs: StdMutex<HashMap<SessionId, Arc<Slot>>>,
     shutting_down: AtomicBool,
+    /// Set by an update install from its gate until it stops (or for good,
+    /// when it restarts the service): no new run starts. Unlike
+    /// `shutting_down`, runs already going finish and close as usual.
+    hold_new_runs: AtomicBool,
+    /// Wakes the candidate loop when the hold is cleared.
+    wake: tokio::sync::Notify,
 }
 
 /// Stops runs and shuts the runner down.
@@ -399,6 +409,8 @@ pub fn spawn(
         host,
         runs: StdMutex::new(HashMap::new()),
         shutting_down: AtomicBool::new(false),
+        hold_new_runs: AtomicBool::new(false),
+        wake: tokio::sync::Notify::new(),
     });
     // Subscribed before the first look, so nothing in between is missed.
     let events = bus.subscribe();
@@ -423,6 +435,50 @@ impl RunnerHandle {
         tokio::spawn(async move { stop_run(&shared, &session).await })
             .await
             .unwrap_or_else(|_| Err(Error::Io(std::io::Error::other("the stop task failed"))))
+    }
+
+    /// Holds new runs back for an update install: from now on no run
+    /// starts until [`Self::release_new_runs`]. Runs already going are left
+    /// alone. Checked with [`Self::in_flight`] afterwards, this is the
+    /// update gate: once both are done, no run is open or opening.
+    pub fn hold_new_runs(&self) {
+        self.shared.hold_new_runs.store(true, Ordering::SeqCst);
+    }
+
+    /// Ends the hold and wakes the candidate loop, so an answer held back by
+    /// it starts its run without waiting for the recheck.
+    pub fn release_new_runs(&self) {
+        self.shared.hold_new_runs.store(false, Ordering::SeqCst);
+        self.shared.wake.notify_one();
+    }
+
+    /// Whether new runs are held back.
+    pub fn holding_new_runs(&self) -> bool {
+        self.shared.hold_new_runs.load(Ordering::SeqCst)
+    }
+
+    /// Whether the runner has a run in flight: one it has slotted, whether
+    /// or not the store has opened it yet. The slots are copied under the
+    /// runs map's lock, then each slot's lock is taken in turn (as
+    /// `shutdown` does), so a start under way when this is called has either
+    /// opened its run or given up by the time the map is read again.
+    pub async fn in_flight(&self) -> bool {
+        let shared = &self.shared;
+        let slots: Vec<Arc<Slot>> = shared
+            .runs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect();
+        for slot in slots {
+            drop(slot.state.lock().await);
+        }
+        !shared
+            .runs
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
     }
 
     /// For service exit: from now on runs are left open for the next start
@@ -494,6 +550,7 @@ fn names_session(event: &Event) -> Option<&SessionId> {
         Event::SettingChanged { .. }
         | Event::PagePinned { .. }
         | Event::ReplyAdded { .. }
+        | Event::UpdateChanged
         | Event::Resync => None,
     }
 }
@@ -553,6 +610,7 @@ async fn candidate_loop(shared: Arc<Shared>, mut events: broadcast::Receiver<Env
             },
             () = tokio::time::sleep_until(recheck.unwrap_or_else(Instant::now)),
                 if recheck.is_some() => true,
+            () = shared.wake.notified() => true,
         };
     }
 }
@@ -652,6 +710,9 @@ impl Shared {
         if self.shutting_down.load(Ordering::SeqCst) {
             return Err(HoldBack::ShuttingDown);
         }
+        if self.hold_new_runs.load(Ordering::SeqCst) {
+            return Err(HoldBack::UpdateHold);
+        }
         let now = now_ms();
         let config = &self.config;
         if candidate.newest_made_ms.saturating_add(config.settle_ms) > now {
@@ -694,12 +755,16 @@ impl Shared {
         });
         let starting = slot.state.lock().await;
         {
-            // Checked again under the map's lock, which shutdown takes after
-            // setting the flag: either shutdown sees this slot and waits for
-            // the open, or this sees the flag and opens nothing.
+            // Checked again under the map's lock, which shutdown and the
+            // update gate take after setting their flag: either they see
+            // this slot and wait for the open, or this sees the flag and
+            // opens nothing.
             let mut runs = self.runs.lock().unwrap_or_else(PoisonError::into_inner);
             if self.shutting_down.load(Ordering::SeqCst) {
                 return Err(HoldBack::ShuttingDown);
+            }
+            if self.hold_new_runs.load(Ordering::SeqCst) {
+                return Err(HoldBack::UpdateHold);
             }
             runs.insert(candidate.session.clone(), Arc::clone(&slot));
         }
@@ -1311,6 +1376,8 @@ mod tests {
             host: crate::host::default_host(),
             runs: StdMutex::new(HashMap::new()),
             shutting_down: AtomicBool::new(true),
+            hold_new_runs: AtomicBool::new(false),
+            wake: tokio::sync::Notify::new(),
         });
         let candidate = RunCandidate {
             session: SessionId("s1".into()),
@@ -1322,8 +1389,19 @@ mod tests {
         };
         let mut open = 0;
         assert_eq!(
-            shared.try_start(candidate, &mut open).await,
+            shared.try_start(candidate.clone(), &mut open).await,
             Err(HoldBack::ShuttingDown)
+        );
+        assert_eq!(open, 0);
+        assert!(shared.runs.lock().unwrap().is_empty());
+        assert!(store.run(|s| s.open_runs()).await.unwrap().is_empty());
+
+        // The update hold holds it back the same way.
+        shared.shutting_down.store(false, Ordering::SeqCst);
+        shared.hold_new_runs.store(true, Ordering::SeqCst);
+        assert_eq!(
+            shared.try_start(candidate, &mut open).await,
+            Err(HoldBack::UpdateHold)
         );
         assert_eq!(open, 0);
         assert!(shared.runs.lock().unwrap().is_empty());
@@ -1393,6 +1471,8 @@ mod tests {
             host: host.clone(),
             runs: StdMutex::new(HashMap::new()),
             shutting_down: AtomicBool::new(false),
+            hold_new_runs: AtomicBool::new(false),
+            wake: tokio::sync::Notify::new(),
         });
         let candidate = RunCandidate {
             session: SessionId("s1".into()),

@@ -8,9 +8,16 @@
 //! build's version; otherwise the build is a dev build, `0.0.0-dev+<short
 //! commit>` (or `0.0.0-dev` when git can't say). Either way it is exported
 //! to the crate as `AO_VERSION`.
+//!
+//! `AGENT_OFFICE_REPO`, when set, must be a GitHub `owner/name` slug and
+//! names the repo whose releases and update feed the build follows;
+//! otherwise it is [`DEFAULT_REPO`]. It is exported as `AO_REPO`.
 
 use std::path::Path;
 use std::process::Command;
+
+/// The repo the build follows when `AGENT_OFFICE_REPO` isn't set.
+const DEFAULT_REPO: &str = "jedibatman/agent-office";
 
 /// The version to stamp: the validated `AGENT_OFFICE_VERSION`, else the
 /// dev version.
@@ -32,6 +39,28 @@ fn version() -> String {
     }
 }
 
+/// The validated `AGENT_OFFICE_REPO`, else [`DEFAULT_REPO`].
+fn repo() -> String {
+    match std::env::var("AGENT_OFFICE_REPO") {
+        Ok(slug) => {
+            let part_ok = |p: &str| {
+                !p.is_empty()
+                    && !p.starts_with('.')
+                    && p.chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+            };
+            match slug.split_once('/') {
+                Some((owner, name)) if part_ok(owner) && part_ok(name) => slug,
+                _ => panic!("AGENT_OFFICE_REPO is not an owner/name slug ({slug:?})"),
+            }
+        }
+        Err(std::env::VarError::NotUnicode(_)) => {
+            panic!("AGENT_OFFICE_REPO is not an owner/name slug: it is not UTF-8")
+        }
+        Err(std::env::VarError::NotPresent) => DEFAULT_REPO.to_owned(),
+    }
+}
+
 /// `git rev-parse --short HEAD`, or `None` when git fails or says nothing
 /// usable.
 fn short_commit() -> Option<String> {
@@ -49,6 +78,8 @@ fn main() {
     // The plugin is embedded, so a change to it must rebuild the crate.
     println!("cargo:rerun-if-changed=../../plugin");
     println!("cargo:rustc-env=AO_VERSION={}", version());
+    println!("cargo:rerun-if-env-changed=AGENT_OFFICE_REPO");
+    println!("cargo:rustc-env=AO_REPO={}", repo());
     println!("cargo:rustc-check-cfg=cfg(ao_ui)");
     println!("cargo:rerun-if-changed=../../web/dist");
     let manifest = std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR");

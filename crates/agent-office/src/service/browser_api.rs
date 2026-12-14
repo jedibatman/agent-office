@@ -19,6 +19,11 @@
 //! - `GET /api/settings` and `POST /api/settings/unattended`: the
 //!   unattended setting. Turning it on takes the native dialog's Turn On;
 //!   this route is the only way to turn it on.
+//! - `GET /api/updates`, `POST /api/updates/settings`, `POST
+//!   /api/updates/check` and `POST /api/updates/install`: self-update's
+//!   state, the mode and channel (turning on automatic installs takes the
+//!   native dialog's Turn On, as on the socket's `/updates/mode`), Check
+//!   Now and Install Now.
 //! - `GET /api/events`: the event stream, as on the socket.
 //!
 //! Errors and logs follow the socket's rules: `{code, detail}` and M1's
@@ -37,7 +42,9 @@ use ao_core::{Error, RunId, SubmitInput};
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{Path, State};
+use axum::http::StatusCode;
 use axum::response::sse::{Event as SseEvent, Sse};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use futures_util::Stream;
@@ -48,8 +55,10 @@ use serde_json::Value;
 use super::agent_api::{
     ApiError, ApiResult, AppState, Submitted, event_stream, parse_body, path_page_id,
 };
-use super::dialog::{self, DialogResult};
+use super::dialog::{self, Confirm, DialogResult};
 use super::store_thread::now_ms;
+use crate::update::UpdatesView;
+use crate::update::install::{Caller, Request};
 
 /// The browser routes, relative to `/api`. The TCP router nests them
 /// behind the cookie check and adds the JSON 404 fallbacks.
@@ -64,7 +73,152 @@ pub fn router() -> Router<AppState> {
         .route("/page-previews", post(page_previews))
         .route("/settings", get(get_settings))
         .route("/settings/unattended", post(set_unattended))
+        .route("/updates", get(get_updates))
+        .route("/updates/settings", post(update_settings))
+        .route("/updates/check", post(update_check))
+        .route("/updates/install", post(update_install))
         .route("/events", get(events))
+}
+
+/// `GET /api/updates`: the update state (design D6).
+async fn get_updates(State(app): State<AppState>) -> ApiResult<UpdatesView> {
+    app.updates
+        .view()
+        .await
+        .map(Json)
+        .map_err(|e| ApiError::new("api_updates", e))
+}
+
+/// The body of `POST /api/updates/settings`: either field or both.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateSettingsBody {
+    #[serde(default)]
+    mode: Option<ao_core::updates::UpdateMode>,
+    #[serde(default)]
+    channel: Option<ao_core::updates::UpdateChannel>,
+}
+
+/// Sets the update mode, the channel or both, and answers the state as
+/// `GET /api/updates` does, so the caller sees whether the mode changed.
+/// `auto` while the mode is something else first stores any `channel`,
+/// then shows the native dialog and stores `auto` only on its Turn On;
+/// otherwise the mode is left as it was. Other values need no dialog. A
+/// change sends `update_changed` after it commits; asking for what is
+/// already set changes nothing and sends nothing.
+async fn update_settings(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<UpdatesView> {
+    const ROUTE: &str = "api_update_settings";
+    let UpdateSettingsBody { mode, channel } = parse_body(ROUTE, body)?;
+    let prerelease_build = app.updates.installer().checker().prerelease_build();
+    let fail = |e| ApiError::new(ROUTE, e);
+    let store = |mode, channel| {
+        app.store
+            .call(move |s| s.set_update_setting(mode, channel, now_ms(), prerelease_build))
+    };
+    let auto = Some(ao_core::updates::UpdateMode::Auto);
+    let (setting, confirmed) = if mode == auto {
+        // The channel first, so it applies whatever the dialog does.
+        let before = store(None, channel).await.map_err(fail)?;
+        if before.mode == ao_core::updates::UpdateMode::Auto {
+            (before, true)
+        } else {
+            match dialog::confirm(app.dialog.as_deref(), dialog::UPDATE_MESSAGE).await {
+                Confirm::TurnOn => (store(auto, None).await.map_err(fail)?, true),
+                Confirm::Declined | Confirm::Busy => (before, false),
+            }
+        }
+    } else {
+        (store(mode, channel).await.map_err(fail)?, true)
+    };
+    tracing::info!(
+        route = ROUTE,
+        mode = %setting.mode,
+        channel = %setting.channel,
+        confirmed,
+        "update setting"
+    );
+    app.updates
+        .view()
+        .await
+        .map(Json)
+        .map_err(|e| ApiError::new(ROUTE, e))
+}
+
+/// The body of the update routes that take nothing: `{}`, or no body.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NoFields {}
+
+/// Refuses a body with anything in it; an empty body is `{}`.
+fn no_fields(route: &'static str, body: Result<Bytes, BytesRejection>) -> Result<(), ApiError> {
+    if matches!(&body, Ok(bytes) if bytes.is_empty()) {
+        return Ok(());
+    }
+    let NoFields {} = parse_body(route, body)?;
+    Ok(())
+}
+
+/// Check Now: runs a check and answers the state as `GET /api/updates`
+/// does. A failed check is in `last_error`, never an error here.
+async fn update_check(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<UpdatesView> {
+    const ROUTE: &str = "api_update_check";
+    no_fields(ROUTE, body)?;
+    app.updates
+        .check_now()
+        .await
+        .map(Json)
+        .map_err(|e| ApiError::new(ROUTE, e))
+}
+
+/// `{to}`: the version an accepted install is putting in.
+#[derive(Serialize)]
+struct InstallStarted {
+    to: String,
+}
+
+/// Install Now: starts an install of the release the channel offers, in a
+/// task of its own, so it runs on whether or not the browser waits. 202
+/// with `{to}` once the early refusals have passed and `installing` is
+/// set; how it ends shows in `GET /api/updates` (`installing`, then
+/// `last_install`, or the service restarts). Before that, the first
+/// refusal: `update_running`, `run_open`, the install's check
+/// (`fetch_failed`, `bad_signature`, `bad_response`), then
+/// `nothing_to_install`, each as `{code, detail}`.
+async fn update_install(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    const ROUTE: &str = "api_update_install";
+    if let Err(e) = no_fields(ROUTE, body) {
+        return e.into_response();
+    }
+    let ticket = app.updates.install(Request {
+        to: None,
+        caller: Caller::Asked,
+    });
+    if let Ok(to) = ticket.started.await {
+        tracing::info!(route = ROUTE, to = %to, "install started");
+        return (StatusCode::ACCEPTED, Json(InstallStarted { to })).into_response();
+    }
+    // `started` closed empty: the install stopped before `installing`
+    // was set, and `done` says why. An install never succeeds without
+    // sending `started`, so anything else is a task that ended unanswered.
+    match ticket.done.await {
+        Ok(Err(e)) => e.into_response(),
+        _ => ApiError::new(
+            ROUTE,
+            Error::Io(std::io::Error::other(
+                "the install task ended without an answer",
+            )),
+        )
+        .into_response(),
+    }
 }
 
 /// A report body as HTML. `markdown` is rendered by pulldown-cmark with
@@ -571,7 +725,7 @@ async fn set_unattended(
                 confirmed: true,
             }));
         }
-        match dialog::confirm_unattended(&app.dialog).await {
+        match dialog::confirm_unattended(app.dialog.as_deref()).await {
             DialogResult::TurnOn => (
                 app.store
                     .call(|s| s.set_unattended(true, now_ms()))

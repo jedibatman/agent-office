@@ -44,7 +44,7 @@ A page SHALL be eligible for unattended reopen only while its current version wa
 - **THEN** it reads `unattended_requested: false` and its answers never start a run
 
 ### Requirement: What Can Start a Run
-A run SHALL be started only for Held answers that pass the eligibility predicate: the page is eligible, the answer was made on a version that was current and requested at that moment, by a person, after the setting's `on_ms`, and after the page's last Stop. The setting SHALL be on, and the session SHALL have reported at least one hook.
+A run SHALL be started only for Held answers that pass the eligibility predicate: the page is eligible, the answer was made on a version that was current and requested at that moment, by a person, after the setting's `on_ms`, and after the page's last Stop. The setting SHALL be on, and the session SHALL have reported at least one hook. No run SHALL start while an update install holds new runs (see `self-update`); a candidate held back by it SHALL be looked at again once the hold clears.
 
 #### Scenario: Agent-made answer (`agent_made_answer_never_starts_a_run`)
 - **WHEN** an agent-made answer is held on an eligible page of a closed session with the setting on
@@ -81,6 +81,10 @@ A run SHALL be started only for Held answers that pass the eligibility predicate
 #### Scenario: Session without hooks (`session_without_hooks_is_never_reopened`)
 - **WHEN** an eligible answer is held for a session that has only ever published
 - **THEN** no run starts
+
+#### Scenario: Held by an update (`no_run_opens_after_gate`, `cleared_hold_lets_runs_start_again`)
+- **WHEN** an eligible answer arrives while new runs are held as an update install holds them, and the hold then clears
+- **THEN** no run starts during the hold, and the run starts once the hold clears
 
 ### Requirement: Run Limits
 At most 2 runs SHALL be open at once, at most 1 per session, and a session SHALL NOT start a run within 5 minutes of its previous run's start. These checks SHALL be made in the same transaction that opens the run.

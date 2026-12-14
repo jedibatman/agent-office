@@ -18,7 +18,7 @@ use super::client::Client;
 use super::{CliError, warn};
 use crate::launchd::{self, SystemLaunchctl, Targets};
 use crate::paths::{self, ServiceInfo};
-use crate::service::lock;
+use crate::service::{Stopped, UPDATE_RESTART_EXIT, lock};
 
 /// How long `status` gives `/ping` to answer.
 pub const PING_TIMEOUT: Duration = Duration::from_secs(10);
@@ -89,7 +89,8 @@ pub fn run(command: ServiceCommand) -> ExitCode {
 fn run_foreground() -> ExitCode {
     init_logs();
     match paths::home().and_then(|home| crate::service::run(&home)) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(Stopped::Signal) => ExitCode::SUCCESS,
+        Ok(Stopped::UpdateRestart) => ExitCode::from(UPDATE_RESTART_EXIT),
         Err(e) => {
             tracing::error!(code = e.code(), "service stopped");
             warn(&error_line(&e));

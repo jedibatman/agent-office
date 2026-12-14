@@ -7,6 +7,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -407,6 +408,13 @@ fn delete_refusals_over_socket() {
     );
     assert_eq!(detail, "invalid_data: extra");
     let detail = refused(svc.delete("/pages/mine", &json!({})), 422, "invalid_data");
+    assert_eq!(detail, "invalid_data: body");
+    // The body is one object: an array is refused whole.
+    let detail = refused(
+        svc.delete("/pages/mine", &json!([{"session": SESSION}])),
+        422,
+        "invalid_data",
+    );
     assert_eq!(detail, "invalid_data: body");
     // Nothing was removed.
     for id in ["mine", "w", "held"] {
@@ -2016,4 +2024,688 @@ fn service_check_refuses_relative_home() {
     let reply: Value = serde_json::from_slice(&out.stderr).unwrap();
     assert!(reply["detail"].as_str().unwrap().contains("absolute"));
     assert!(!tmp.path().join("rel").exists());
+}
+
+// ---- Updates ----
+
+/// The release the update tests install.
+const NEW: &str = "0.1.1-pre.2";
+const FAKE_HOST: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-claude.sh");
+
+/// A feed folder holding a fake release of [`NEW`], and its server.
+fn feed_with_release() -> (tempfile::TempDir, FeedServer, FakeRelease) {
+    let feed = short_tmp();
+    let release = fake_release(feed.path(), NEW, 0);
+    let server = feed_server(feed.path());
+    (feed, server, release)
+}
+
+/// `update_state`'s `last_install`, read from the database.
+fn last_install(home: &std::path::Path) -> Option<Value> {
+    let json: Option<String> = db(home)
+        .query_row(
+            "SELECT last_install_json FROM update_state WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    json.map(|j| serde_json::from_str(&j).unwrap())
+}
+
+fn installing(home: &std::path::Path) -> Option<String> {
+    db(home)
+        .query_row(
+            "SELECT installing_json FROM update_state WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn agent_settings_route_refuses_mode() {
+    let svc = Service::start();
+    for body in [
+        json!({"mode": "auto"}),
+        json!({"channel": "stable", "mode": "off"}),
+        json!({"channel": "sometimes"}),
+    ] {
+        let reply = svc.post("/updates/settings", &body);
+        assert_eq!(reply.status, 422, "{body}: {}", reply.body);
+        assert_eq!(reply.body["code"], "invalid_data");
+    }
+    let stored = || -> (String, Option<String>) {
+        db(&svc.home)
+            .query_row(
+                "SELECT mode, channel FROM update_setting WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap()
+    };
+    assert_eq!(stored(), ("notify".to_owned(), None));
+
+    // The channel alone is taken.
+    let reply = svc.post("/updates/settings", &json!({"channel": "stable"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(
+        reply.body,
+        json!({"mode": "notify", "channel": "stable", "channel_picked": true})
+    );
+    assert_eq!(stored(), ("notify".to_owned(), Some("stable".to_owned())));
+}
+
+#[test]
+fn update_check_route_answers_over_socket() {
+    let (_feed, server, _release) = feed_with_release();
+    let envs = update_envs(&server, &[]);
+    let svc = Service::start_with(&env_refs(&envs));
+    let reply = svc.post("/updates/check", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(
+        reply.body,
+        json!({
+            "version": agent_office::version::VERSION,
+            "latest": {
+                "version": NEW,
+                "url": agent_office::update::release_page(&format!("v{NEW}")),
+            },
+            "available": true,
+            "mode": "notify",
+            "channel": "prerelease",
+            "last_error": null,
+            "last_install": null,
+            "plist_outdated": false,
+        })
+    );
+    assert!(
+        server
+            .requests()
+            .contains(&"/update-feed/prerelease.json".to_owned())
+    );
+
+    // The error and the last install are the stored ones.
+    let reply = svc.post("/updates/install", &json!({}));
+    assert_eq!(reply.status, 500, "{}", reply.body);
+    assert_eq!(reply.body["code"], "swap_failed");
+    server.missing("/update-feed/prerelease.json.minisig");
+    let reply = svc.post("/updates/check", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(
+        reply.body["last_error"]["code"], "bad_signature",
+        "{}",
+        reply.body
+    );
+    let last = &reply.body["last_install"];
+    assert_eq!(last["outcome"], "swap_failed", "{}", reply.body);
+    assert_eq!(last["to"], NEW);
+    assert_eq!(last["from"], agent_office::version::VERSION);
+    assert!(last["ms"].as_i64().unwrap() > 0);
+}
+
+// ---- The update mode ----
+
+/// The `{mode, confirmed, dialog_open}` a mode request answers.
+fn mode_reply(mode: &str, confirmed: bool, dialog_open: bool) -> Value {
+    json!({"mode": mode, "confirmed": confirmed, "dialog_open": dialog_open})
+}
+
+/// The argv of a dialog showing the update message.
+fn update_dialog() -> Vec<String> {
+    use agent_office::service::dialog::{TITLE, UPDATE_MESSAGE, dialog_args};
+    dialog_args(UPDATE_MESSAGE, TITLE)
+}
+
+/// Publishes a page and checks that the next event on `events` is its
+/// `page_changed`, so no `update_changed` was sent before it.
+fn no_update_event(svc: &Service, events: &mut Events, page: &str) {
+    svc.publish(page, SESSION);
+    let event = events.next().data["event"].clone();
+    assert_eq!(event["type"], "page_changed", "{event}");
+}
+
+fn next_update_event(events: &mut Events) {
+    assert_eq!(
+        events.next().data["event"],
+        json!({"type": "update_changed"})
+    );
+}
+
+#[test]
+fn agent_mode_route_sets_off_and_notify_without_dialog() {
+    let dialog = FakeDialog::new();
+    // Turn On, so a dialog shown in error would change the mode.
+    dialog.answer("turn-on");
+    let svc = dialog_service(&dialog, &[]);
+    let mut events = svc.events();
+    for mode in ["off", "notify"] {
+        let reply = svc.post("/updates/mode", &json!({"mode": mode}));
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        assert_eq!(reply.body, mode_reply(mode, true, false));
+        assert_eq!(update_setting(&svc.home).0, mode);
+        next_update_event(&mut events);
+    }
+    // The mode it already has: no change, no event.
+    let reply = svc.post("/updates/mode", &json!({"mode": "notify"}));
+    assert_eq!(reply.body, mode_reply("notify", true, false));
+    no_update_event(&svc, &mut events, "p");
+    assert!(dialog.shown().is_empty(), "{:?}", dialog.shown());
+}
+
+#[test]
+fn agent_mode_route_auto_needs_turn_on() {
+    let dialog = FakeDialog::new();
+    dialog.answer("turn-on");
+    let svc = dialog_service(&dialog, &[]);
+    let mut events = svc.events();
+    let reply = svc.post("/updates/mode", &json!({"mode": "auto"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, mode_reply("auto", true, false));
+    assert_eq!(dialog.shown(), vec![update_dialog()]);
+    assert_eq!(update_setting(&svc.home), ("auto".to_owned(), None));
+    next_update_event(&mut events);
+    no_update_event(&svc, &mut events, "p");
+}
+
+#[test]
+fn agent_mode_route_auto_declined_keeps_mode() {
+    let dialog = FakeDialog::new();
+    dialog.answer("cancel");
+    let svc = dialog_service(&dialog, &[]);
+    let mut events = svc.events();
+    let reply = svc.post("/updates/mode", &json!({"mode": "auto"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, mode_reply("notify", false, false));
+    assert_eq!(dialog.shown(), vec![update_dialog()]);
+    assert_eq!(update_setting(&svc.home), ("notify".to_owned(), None));
+    no_update_event(&svc, &mut events, "p");
+}
+
+/// Waits up to 10 s for the fake to have shown `count` dialogs.
+fn wait_shown(dialog: &FakeDialog, count: usize) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while dialog.shown().len() < count {
+        assert!(Instant::now() < deadline, "the dialog never opened");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn agent_mode_route_reports_dialog_open() {
+    let dialog = FakeDialog::new();
+    dialog.answer("slow 2");
+    let svc = dialog_service(&dialog, &[]);
+    let first = {
+        let (socket, token) = (svc.socket(), svc.token());
+        std::thread::spawn(move || {
+            try_request(
+                &socket,
+                "POST",
+                "/updates/mode",
+                Some(&token),
+                Some(&json!({"mode": "auto"})),
+            )
+            .unwrap()
+        })
+    };
+    wait_shown(&dialog, 1);
+    let started = Instant::now();
+    let second = svc.post("/updates/mode", &json!({"mode": "auto"}));
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(second.status, 200, "{}", second.body);
+    assert_eq!(second.body, mode_reply("notify", false, true));
+
+    let first = first.join().unwrap();
+    assert_eq!(first.status, 200, "{}", first.body);
+    assert_eq!(first.body, mode_reply("auto", true, false));
+    // The fake ran once.
+    assert_eq!(dialog.shown(), vec![update_dialog()]);
+}
+
+#[test]
+fn mode_request_dropped_during_dialog_changes_nothing() {
+    use std::io::Write;
+    let dialog = FakeDialog::new();
+    dialog.answer("slow 2");
+    let svc = dialog_service(&dialog, &[]);
+    let mut events = svc.events();
+    let started = Instant::now();
+    let mut stream = std::os::unix::net::UnixStream::connect(svc.socket()).unwrap();
+    let body = json!({"mode": "auto"}).to_string();
+    write!(
+        stream,
+        "POST /updates/mode HTTP/1.1\r\nHost: localhost\r\n{TOKEN_HEADER}: {}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        svc.token(),
+        body.len()
+    )
+    .unwrap();
+    stream.flush().unwrap();
+    wait_shown(&dialog, 1);
+    std::thread::sleep(Duration::from_millis(500).saturating_sub(started.elapsed()));
+    // The client goes away while the dialog is open.
+    let _ = stream.shutdown(std::net::Shutdown::Both);
+    drop(stream);
+
+    // Past the fake's Turn On.
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(update_setting(&svc.home), ("notify".to_owned(), None));
+    no_update_event(&svc, &mut events, "p");
+    assert_eq!(dialog.shown().len(), 1);
+}
+
+#[test]
+fn agent_mode_route_without_stand_in_declines() {
+    // Test hooks on and no `AGENT_OFFICE_OSASCRIPT`: no program runs.
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let reply = svc.post("/updates/mode", &json!({"mode": "auto"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, mode_reply("notify", false, false));
+    assert_eq!(update_setting(&svc.home), ("notify".to_owned(), None));
+}
+
+#[test]
+fn agent_mode_route_auto_when_auto_shows_no_dialog() {
+    let dialog = FakeDialog::new();
+    dialog.answer("turn-on");
+    let svc = dialog_service(&dialog, &[]);
+    let reply = svc.post("/updates/mode", &json!({"mode": "auto"}));
+    assert_eq!(reply.body, mode_reply("auto", true, false));
+    assert_eq!(dialog.shown().len(), 1);
+
+    let mut events = svc.events();
+    dialog.answer("cancel");
+    let reply = svc.post("/updates/mode", &json!({"mode": "auto"}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, mode_reply("auto", true, false));
+    assert_eq!(dialog.shown().len(), 1, "a second dialog was shown");
+    assert_eq!(update_setting(&svc.home).0, "auto");
+    no_update_event(&svc, &mut events, "p");
+}
+
+#[test]
+fn agent_mode_route_rejects_bad_body() {
+    let dialog = FakeDialog::new();
+    dialog.answer("turn-on");
+    let svc = dialog_service(&dialog, &[]);
+    for body in [
+        json!({"mode": "sometimes"}),
+        json!({"mode": "auto", "channel": "stable"}),
+        json!({"channel": "stable"}),
+        json!({}),
+        json!("auto"),
+        json!(["auto"]),
+        json!([{"mode": "auto"}]),
+    ] {
+        let reply = svc.post("/updates/mode", &body);
+        assert_eq!(reply.status, 422, "{body}: {}", reply.body);
+        assert_eq!(reply.body["code"], "invalid_data", "{body}");
+    }
+    // Bytes after the object are refused too.
+    for raw in [&br#"{"mode":"auto"}x"#[..], br#"{"mode":"auto"} {}"#] {
+        let stream = std::os::unix::net::UnixStream::connect(svc.socket()).unwrap();
+        let token = svc.token();
+        let (status, body) = http(
+            stream,
+            "POST",
+            "/updates/mode",
+            &[(TOKEN_HEADER, token.as_str())],
+            Some(raw),
+        )
+        .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(status, 422, "{body}");
+        assert_eq!(
+            body,
+            json!({"code": "invalid_data", "detail": "invalid_data: body"})
+        );
+    }
+    assert!(dialog.shown().is_empty(), "{:?}", dialog.shown());
+    assert_eq!(update_setting(&svc.home), ("notify".to_owned(), None));
+}
+
+#[test]
+fn agent_install_route_refuses_bad_to() {
+    let (_feed, server, _release) = feed_with_release();
+    let envs = update_envs(&server, &[]);
+    let svc = Service::start_with(&env_refs(&envs));
+    let long = format!("1.0.0-{}", "a".repeat(60));
+    for to in [json!("not-a-version"), json!(""), json!(long), json!(3)] {
+        let reply = svc.post("/updates/install", &json!({ "to": to }));
+        assert_eq!(reply.status, 422, "{to}: {}", reply.body);
+        assert_eq!(
+            reply.body,
+            json!({"code": "invalid_data", "detail": "invalid_data: to"}),
+            "{to}"
+        );
+    }
+    // Refused before the lock: nothing fetched, nothing recorded.
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+    assert!(!svc.home.join("update.lock").exists());
+    assert_eq!(last_install(&svc.home), None);
+}
+
+#[test]
+fn trailing_bytes_after_body_are_invalid_data() {
+    // A route from before self-update refuses bytes after the object too.
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    for raw in [&b"{}x"[..], b"{} {}", b"[]"] {
+        let stream = std::os::unix::net::UnixStream::connect(svc.socket()).unwrap();
+        let token = svc.token();
+        let (status, body) = http(
+            stream,
+            "PATCH",
+            "/pages/p/state?if_revision=0",
+            &[(TOKEN_HEADER, token.as_str())],
+            Some(raw),
+        )
+        .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(status, 422, "{}: {body}", String::from_utf8_lossy(raw));
+        assert_eq!(
+            body,
+            json!({"code": "invalid_data", "detail": "invalid_data: body"})
+        );
+    }
+}
+
+#[test]
+fn installing_cleared_at_start() {
+    let mut svc = Service::start();
+    svc.stop();
+    db(&svc.home)
+        .execute(
+            "UPDATE update_state SET installing_json = ?1 WHERE id = 1",
+            [r#"{"to":"0.2.0","started_ms":1}"#],
+        )
+        .unwrap();
+    svc.launch();
+    // Cleared before the first request (the readiness ping) was served.
+    assert_eq!(installing(&svc.home), None);
+    let cookie = svc.pair_browser();
+    let reply = svc.browser("GET", "/api/updates", Some(&cookie), &Value::Null);
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["installing"], Value::Null);
+    // Nothing else was recorded.
+    assert_eq!(last_install(&svc.home), None);
+}
+
+/// Writes `<home>/update-state.json` with `text`.
+fn write_state_file(svc: &Service, text: &str) {
+    fs::create_dir_all(&svc.home).unwrap();
+    fs::write(svc.home.join("update-state.json"), text).unwrap();
+}
+
+#[test]
+fn restart_records_outcome_once() {
+    let mut svc = Service::new(&[]);
+    let version = agent_office::version::VERSION;
+    write_state_file(
+        &svc,
+        &json!({"from": "0.1.0", "to": version, "started_ms": 5, "auto": false}).to_string(),
+    );
+    svc.launch();
+    assert!(!svc.home.join("update-state.json").exists());
+    let recorded = last_install(&svc.home).expect("an outcome");
+    assert_eq!(recorded["from"], "0.1.0");
+    assert_eq!(recorded["to"], version);
+    assert_eq!(recorded["outcome"], "installed");
+    assert_eq!(installing(&svc.home), None);
+
+    // A second start records nothing more.
+    svc.restart();
+    assert_eq!(last_install(&svc.home), Some(recorded));
+}
+
+#[test]
+fn restart_records_not_applied_for_other_version() {
+    let mut svc = Service::new(&[]);
+    write_state_file(
+        &svc,
+        &json!({"from": "0.1.0", "to": "9.9.9", "started_ms": 5, "auto": true}).to_string(),
+    );
+    svc.launch();
+    assert!(!svc.home.join("update-state.json").exists());
+    let recorded = last_install(&svc.home).expect("an outcome");
+    assert_eq!(recorded["to"], "9.9.9");
+    assert_eq!(recorded["outcome"], "not_applied");
+}
+
+#[test]
+fn restart_ignores_garbled_state_file() {
+    let mut svc = Service::new(&[]);
+    write_state_file(&svc, "{not json");
+    svc.launch();
+    assert!(!svc.home.join("update-state.json").exists());
+    assert_eq!(last_install(&svc.home), None);
+    assert_eq!(svc.get("/ping").status, 200);
+    svc.publish("p", SESSION);
+}
+
+#[test]
+fn swap_uses_launchctl_stand_in() {
+    let (_feed, server, release) = feed_with_release();
+    let logs = short_tmp();
+    let log = logs.path().join("launchctl.log");
+    let envs = update_envs(
+        &server,
+        &[
+            ("AGENT_OFFICE_TEST_LAUNCHCTL", FAKE_LAUNCHCTL),
+            ("AO_FAKE_LAUNCHCTL_LOG", log.to_str().unwrap()),
+        ],
+    );
+    let mut svc = Service::start_with(&env_refs(&envs));
+    let reply = svc.post("/updates/install", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body, json!({"restarting": NEW}));
+    let status = svc.wait_exit(Duration::from_secs(15));
+    assert_eq!(status.code(), Some(75), "{}", svc.log());
+
+    let bundle = svc.home.join("AgentOfficeNotifier.app");
+    assert_eq!(
+        fs::read_to_string(&log).unwrap(),
+        format!("lsregister -f {}\n", bundle.display())
+    );
+    assert_eq!(
+        fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap(),
+        "fake notifier\n"
+    );
+    let unpacked = svc.home.join(format!(
+        "updates/{NEW}/release/agent-office-{NEW}/bin/agent-office"
+    ));
+    let installed = svc.home.join("bin/agent-office");
+    assert_eq!(fs::read(&installed).unwrap(), fs::read(&unpacked).unwrap());
+    assert_eq!(mode(&installed), 0o755);
+    let state: Value =
+        serde_json::from_slice(&fs::read(svc.home.join("update-state.json")).unwrap()).unwrap();
+    assert_eq!(state["to"], NEW);
+    assert_eq!(state["from"], agent_office::version::VERSION);
+    assert_eq!(state["auto"], false);
+    assert!(release.size > 0);
+
+    // With test hooks on and no stand-in, the swap stops before replacing
+    // anything, and runs neither real tool.
+    let envs = update_envs(&server, &[]);
+    let svc = Service::start_with(&env_refs(&envs));
+    fs::create_dir_all(svc.home.join("bin")).unwrap();
+    fs::write(svc.home.join("bin/agent-office"), "installed before").unwrap();
+    let reply = svc.post("/updates/install", &json!({}));
+    assert_eq!(reply.status, 500, "{}", reply.body);
+    assert_eq!(reply.body["code"], "swap_failed");
+    assert_eq!(
+        fs::read_to_string(svc.home.join("bin/agent-office")).unwrap(),
+        "installed before"
+    );
+    assert!(!svc.home.join("AgentOfficeNotifier.app").exists());
+    assert!(!svc.home.join("update-state.json").exists());
+    assert_eq!(last_install(&svc.home).unwrap()["outcome"], "swap_failed");
+    assert_eq!(installing(&svc.home), None);
+    // It keeps serving.
+    assert_eq!(svc.get("/ping").status, 200);
+}
+
+/// A service (not started) on a home whose host integration carries
+/// another version, with `PATH` set to a folder holding only the fake host
+/// program, then `/usr/bin:/bin`, so the real one can't run, and `HOME` set
+/// to an empty folder. With `installed_copy`, the service runs from a copy
+/// of the built binary at `<home>/bin/agent-office`. Returns the folder
+/// where the fake records what it was asked, and the folder holding it all.
+fn integration_home(installed_copy: bool) -> (Service, PathBuf, tempfile::TempDir) {
+    let outside = short_tmp();
+    let fake_bin = outside.path().join("fakebin");
+    fs::create_dir_all(&fake_bin).unwrap();
+    fs::copy(FAKE_HOST, fake_bin.join("claude")).unwrap();
+    fs::set_permissions(fake_bin.join("claude"), fs::Permissions::from_mode(0o755)).unwrap();
+    let fake_dir = outside.path().join("fake");
+    fs::create_dir_all(&fake_dir).unwrap();
+    let user = outside.path().join("user");
+    fs::create_dir_all(&user).unwrap();
+    let path = format!("{}:/usr/bin:/bin", fake_bin.display());
+    let mut svc = Service::new(&[
+        ("PATH", path.as_str()),
+        ("HOME", user.to_str().unwrap()),
+        ("AO_FAKE_DIR", fake_dir.to_str().unwrap()),
+    ]);
+    let manifest = svc.home.join("claude-plugin/plugin/.claude-plugin");
+    fs::create_dir_all(&manifest).unwrap();
+    fs::write(manifest.join("plugin.json"), OLD_PLUGIN).unwrap();
+    if installed_copy {
+        let bin = svc.home.join("bin");
+        fs::create_dir_all(&bin).unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_agent-office"), bin.join("agent-office")).unwrap();
+        svc = svc.with_program(bin.join("agent-office"));
+    }
+    (svc, fake_dir, outside)
+}
+
+const OLD_PLUGIN: &str = r#"{"name": "agent-office", "version": "0.0.1-old"}"#;
+
+fn plugin_json(home: &std::path::Path) -> String {
+    fs::read_to_string(home.join("claude-plugin/plugin/.claude-plugin/plugin.json")).unwrap()
+}
+
+/// What the fake host program recorded: one `<step>.argv` file per call.
+fn fake_host_calls(fake_dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(fake_dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".argv"))
+        .collect();
+    names.sort();
+    names
+        .iter()
+        .map(|n| {
+            fs::read_to_string(fake_dir.join(n))
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .collect()
+}
+
+#[test]
+fn start_rewrites_plugin_when_version_differs() {
+    let (mut svc, fake_dir, _outside) = integration_home(true);
+    let started = Instant::now();
+    svc.launch();
+    // Serving didn't wait for the integration.
+    assert!(started.elapsed() < Duration::from_secs(20));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let manifest: Value = serde_json::from_str(&plugin_json(&svc.home)).unwrap();
+        let calls = fake_host_calls(&fake_dir);
+        if manifest["version"] == agent_office::version::VERSION && calls.len() == 2 {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the integration wasn't brought to version: {manifest} {calls:?}\n{}",
+            svc.log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mut calls = fake_host_calls(&fake_dir);
+    calls.sort();
+    assert_eq!(
+        calls,
+        [
+            "plugin marketplace update agent-office",
+            "plugin update agent-office@agent-office --scope user",
+        ]
+    );
+}
+
+#[test]
+fn start_leaves_integration_alone_outside_home_bin() {
+    // The same home and PATH, with the built binary run from the build
+    // folder.
+    let (mut svc, fake_dir, _outside) = integration_home(false);
+    svc.launch();
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(plugin_json(&svc.home), OLD_PLUGIN);
+    assert!(fake_host_calls(&fake_dir).is_empty());
+    assert_eq!(fs::read_dir(&fake_dir).unwrap().count(), 0, "the fake ran");
+}
+
+#[test]
+fn auto_install_skips_dev_build() {
+    // Every test service is a dev build.
+    assert!(agent_office::update::dev_build());
+    let (_feed, server, release) = feed_with_release();
+    let notices = short_tmp();
+    let record = notices.path().join("posts");
+    let fake_notifier = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/fake-notifier.sh"
+    );
+    let envs = update_envs(
+        &server,
+        &[
+            ("AGENT_OFFICE_UPDATE_FIRST_CHECK_MS", "100"),
+            ("AGENT_OFFICE_UPDATE_RELOOK_MS", "100"),
+            ("AGENT_OFFICE_NOTIFIER", fake_notifier),
+            ("AO_NOTIFY_LOG", record.to_str().unwrap()),
+        ],
+    );
+    let mut svc = Service::new(&env_refs(&envs));
+    fs::create_dir_all(&svc.home).unwrap();
+    db(&svc.home)
+        .execute("UPDATE update_setting SET mode = 'auto' WHERE id = 1", [])
+        .unwrap();
+    svc.launch();
+
+    let posts = || -> Vec<Value> {
+        fs::read_to_string(&record)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect()
+    };
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while posts().is_empty() {
+        assert!(Instant::now() < deadline, "no notice\n{}", svc.log());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    // Many re-looks later, nothing was downloaded or installed.
+    std::thread::sleep(Duration::from_millis(1000));
+    let asset = release.archive.file_name().unwrap().to_str().unwrap();
+    let requests = server.requests();
+    assert!(
+        requests.iter().any(|p| p == "/update-feed/prerelease.json"),
+        "{requests:?}"
+    );
+    assert!(!requests.iter().any(|p| p.ends_with(asset)), "{requests:?}");
+    assert_eq!(
+        posts(),
+        [json!([
+            "post-update",
+            "Update available",
+            format!("Agent Office {NEW} is out. Run agent-office update to install it.")
+        ])]
+    );
+    assert_eq!(last_install(&svc.home), None);
+    assert_eq!(update_setting(&svc.home).0, "auto");
+    assert_eq!(svc.get("/ping").status, 200);
 }

@@ -53,6 +53,15 @@ pub fn write(home: &Path) -> io::Result<()> {
     built
 }
 
+/// The version of the plugin installed in `home`: `version` in
+/// `<home>/claude-plugin/plugin/.claude-plugin/plugin.json`. `None` when
+/// nothing is installed there or the manifest names no version.
+pub fn installed_version(home: &Path) -> Option<String> {
+    let path = home.join(FOLDER).join("plugin").join(MANIFEST);
+    let manifest: Value = serde_json::from_slice(&fs::read(path).ok()?).ok()?;
+    manifest.get("version")?.as_str().map(str::to_owned)
+}
+
 /// Whether `name` is one of the names `write` gives its work folder:
 /// `claude-plugin.tmp-<pid>`.
 pub fn is_temp(name: &str) -> bool {
@@ -635,5 +644,41 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_secs(3));
         assert!(!mark.exists(), "the script's child outlived the timeout");
         assert!(SystemClaude::find(Some(std::ffi::OsStr::new("/nonexistent"))).is_none());
+    }
+
+    #[test]
+    fn installed_version_reads_plugin_json() {
+        let home = tempfile::tempdir().unwrap();
+        // Nothing installed.
+        assert_eq!(installed_version(home.path()), None);
+        assert_eq!(crate::host::integration_version(home.path()), None);
+
+        let manifest = home.path().join("claude-plugin/plugin/.claude-plugin");
+        fs::create_dir_all(&manifest).unwrap();
+        fs::write(
+            manifest.join("plugin.json"),
+            r#"{"name": "agent-office", "version": "0.1.0-pre.9"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            crate::host::integration_version(home.path()).as_deref(),
+            Some("0.1.0-pre.9")
+        );
+
+        // A manifest without a version, or that isn't JSON, reads as none.
+        fs::write(manifest.join("plugin.json"), r#"{"name": "agent-office"}"#).unwrap();
+        assert_eq!(installed_version(home.path()), None);
+        fs::write(manifest.join("plugin.json"), "not json").unwrap();
+        assert_eq!(installed_version(home.path()), None);
+
+        // What install writes reads back as this build's version.
+        write(home.path()).unwrap();
+        assert_eq!(
+            installed_version(home.path()).as_deref(),
+            Some(crate::version::VERSION)
+        );
+
+        fs::remove_dir_all(home.path().join("claude-plugin")).unwrap();
+        assert_eq!(crate::host::integration_version(home.path()), None);
     }
 }

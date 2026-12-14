@@ -4,7 +4,8 @@
 //!
 //! The notifier handles changes one round at a time, in order, so a test
 //! that needs to know earlier changes were handled publishes a sentinel
-//! page and waits for its notification.
+//! page and waits for its notification. Update notices come from a local
+//! feed server with the test key, never the real feed.
 
 mod common;
 
@@ -13,7 +14,9 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use common::{SESSION, Service, short_tmp};
+use common::{
+    FeedServer, SESSION, Service, env_refs, fake_release, feed_server, short_tmp, update_envs,
+};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -35,6 +38,15 @@ impl Rig {
     }
 
     fn with_notifier(notifier: Option<&str>, extra: &[(&str, &str)]) -> Self {
+        Self::prepared(notifier, extra, |_| {})
+    }
+
+    /// A rig whose home `prepare` sets up before the service starts.
+    fn prepared(
+        notifier: Option<&str>,
+        extra: &[(&str, &str)],
+        prepare: impl FnOnce(&Path),
+    ) -> Self {
         let tmp = short_tmp();
         let record = tmp.path().join("posts");
         let record = record.to_str().unwrap().to_owned();
@@ -44,7 +56,9 @@ impl Rig {
             envs.push(("AGENT_OFFICE_NOTIFIER", program));
         }
         envs.extend_from_slice(extra);
-        let svc = Service::start_with(&envs);
+        let mut svc = Service::new(&envs);
+        prepare(&svc.home);
+        svc.launch();
         Self { svc, tmp }
     }
 
@@ -58,6 +72,14 @@ impl Rig {
             .unwrap_or_default()
             .lines()
             .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}")))
+            .collect()
+    }
+
+    /// The update notices posted, in order.
+    fn update_posts(&self) -> Vec<Vec<String>> {
+        self.posts()
+            .into_iter()
+            .filter(|p| p[0] == "post-update")
             .collect()
     }
 
@@ -248,4 +270,139 @@ fn missing_notifier_posts_nothing_and_warns_once() {
     assert_eq!(warnings.len(), 1, "{log}");
     assert!(!rig.record().exists(), "nothing was posted");
     assert!(!log.contains("First") && !log.contains("Second"));
+}
+
+// ---- Update notices ----
+
+/// The release the feed offers.
+const NEW: &str = "0.1.1-pre.2";
+
+/// A feed offering [`NEW`], and a service on it whose first check runs at
+/// once, with `extra`.
+fn feed_rig(extra: &[(&str, &str)]) -> (TempDir, FeedServer, Rig) {
+    let feed = short_tmp();
+    fake_release(feed.path(), NEW, 0);
+    let server = feed_server(feed.path());
+    let mut more = vec![("AGENT_OFFICE_UPDATE_FIRST_CHECK_MS", "100")];
+    more.extend_from_slice(extra);
+    let envs = update_envs(&server, &more);
+    let rig = Rig::new(&env_refs(&envs));
+    (feed, server, rig)
+}
+
+/// How many times the feed served the channel's manifest.
+fn manifest_fetches(server: &FeedServer) -> usize {
+    server
+        .requests()
+        .iter()
+        .filter(|p| p.as_str() == "/update-feed/prerelease.json")
+        .count()
+}
+
+fn available_notice() -> Vec<String> {
+    vec![
+        "post-update".to_owned(),
+        "Update available".to_owned(),
+        format!("Agent Office {NEW} is out. Run agent-office update to install it."),
+    ]
+}
+
+#[test]
+fn update_notification_passed_as_arguments() {
+    let (_feed, _server, rig) = feed_rig(&[]);
+    wait_for("an update notice", || !rig.update_posts().is_empty());
+    assert_eq!(rig.posts(), [available_notice()]);
+    // The log names the notice and the version, never its text.
+    let log = rig.svc.log();
+    assert!(
+        log.lines().any(|l| l.contains("posting an update notice")
+            && l.contains(r#"notice="available""#)
+            && l.contains(NEW)),
+        "{log}"
+    );
+    assert!(!log.contains("is out"), "{log}");
+}
+
+#[test]
+fn update_notification_once_per_version() {
+    let (_feed, server, rig) = feed_rig(&[("AGENT_OFFICE_UPDATE_CHECK_MS", "200")]);
+    // Each timed check posts (or not) before the next one fetches, so a
+    // third fetch means two checks have found the version and been handled.
+    wait_for("three checks", || manifest_fetches(&server) >= 3);
+    assert_eq!(rig.update_posts(), [available_notice()]);
+    let notified: Option<String> = common::db(&rig.svc.home)
+        .query_row(
+            "SELECT notified_version FROM update_state WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(notified.as_deref(), Some(NEW));
+}
+
+#[test]
+fn auto_install_notifies_after_restart() {
+    let version = agent_office::version::VERSION;
+    let rig = Rig::prepared(Some(FAKE), &[], |home| {
+        fs::create_dir_all(home).unwrap();
+        let state = json!({"from": "0.1.0", "to": version, "started_ms": 5, "auto": true});
+        fs::write(home.join("update-state.json"), state.to_string()).unwrap();
+    });
+    wait_for("the after-install notice", || {
+        !rig.update_posts().is_empty()
+    });
+    assert_eq!(
+        rig.posts(),
+        [vec![
+            "post-update".to_owned(),
+            "Agent Office updated".to_owned(),
+            version.to_owned(),
+        ]]
+    );
+}
+
+#[test]
+fn auto_not_applied_sets_aside_and_notifies() {
+    // The feed offers a version that an automatic install put in place,
+    // but the start after it still runs this build.
+    const MISSED: &str = "9.9.9";
+    let feed = short_tmp();
+    fake_release(feed.path(), MISSED, 0);
+    let server = feed_server(feed.path());
+    let envs = update_envs(&server, &[]);
+    let rig = Rig::prepared(Some(FAKE), &env_refs(&envs), |home| {
+        fs::create_dir_all(home).unwrap();
+        let state = json!({"from": "0.1.0", "to": MISSED, "started_ms": 5, "auto": true});
+        fs::write(home.join("update-state.json"), state.to_string()).unwrap();
+    });
+    wait_for("the failure notice", || !rig.update_posts().is_empty());
+    let version = agent_office::version::VERSION;
+    assert_eq!(
+        rig.posts(),
+        [vec![
+            "post-update".to_owned(),
+            "Update didn't take".to_owned(),
+            format!(
+                "{MISSED} couldn't be installed; still on {version}. Run agent-office update --to {MISSED} to try again."
+            ),
+        ]]
+    );
+    let (last_install, skipped): (String, String) = common::db(&rig.svc.home)
+        .query_row(
+            "SELECT last_install_json, skipped_json FROM update_state WHERE id = 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    let last_install: Value = serde_json::from_str(&last_install).unwrap();
+    assert_eq!(last_install["outcome"], "not_applied");
+    let skipped: Value = serde_json::from_str(&skipped).unwrap();
+    assert_eq!(skipped, json!([MISSED]));
+
+    // Set aside: the feed still names it, but it isn't on offer, so no
+    // automatic install would try it again.
+    let reply = rig.svc.post("/updates/check", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body["latest"]["version"], MISSED);
+    assert_eq!(reply.body["available"], false);
 }

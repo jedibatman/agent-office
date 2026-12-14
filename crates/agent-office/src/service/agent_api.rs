@@ -15,6 +15,7 @@ use ao_core::hash_secret;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, DeleteBy, PageId, PageType, SessionId};
 use ao_core::replies::{Replied, ReplyInput, ThreadRead};
 use ao_core::sessions::Signal;
+use ao_core::updates::UpdateMode;
 use ao_core::{Error, EventBus, PublishInput, SessionStatus, SubmitInput, shapes};
 use axum::body::Bytes;
 use axum::extract::path::ErrorKind;
@@ -34,10 +35,13 @@ use tokio_stream::wrappers::BroadcastStream;
 use super::auth::{self, Auth};
 use super::browser_api;
 use super::browser_auth::{self, Guard};
+use super::dialog::{self, Confirm};
 use super::runner::RunnerHandle;
 use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
 use super::waiters::{WaitGuard, Waiters};
+use crate::update::Updates;
+use crate::update::install::{self, Caller, Request};
 
 /// The largest request body read. Page data and state are each limited to
 /// 512 KiB by the store; this leaves room for both plus whitespace.
@@ -59,8 +63,11 @@ pub struct AppState {
     pub waiters: Waiters,
     /// Stops unattended runs (the browser's Stop route).
     pub runner: RunnerHandle,
-    /// The program that shows the turn-on dialog.
-    pub dialog: PathBuf,
+    /// The program that shows the confirm dialog; none under test hooks
+    /// without a stand-in, so every confirm declines.
+    pub dialog: Option<PathBuf>,
+    /// Update checks and installs.
+    pub updates: Arc<Updates>,
 }
 
 /// The HTTP status for each error.
@@ -145,7 +152,11 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/signals", post(record_signal))
         .route("/sessions/{id}", get(session_status))
         .route("/pair-codes", post(pair_codes))
-        .route("/events", get(events));
+        .route("/events", get(events))
+        .route("/updates/check", post(update_check))
+        .route("/updates/settings", post(update_settings))
+        .route("/updates/mode", post(update_mode))
+        .route("/updates/install", post(update_install));
     #[cfg(debug_assertions)]
     let router = if state.store.hooks_enabled() {
         router
@@ -153,6 +164,7 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
             .route("/test-hooks/open-run", post(open_run))
             .route("/test-hooks/close-run", post(close_run))
             .route("/test-hooks/set-unattended", post(set_unattended))
+            .route("/test-hooks/hold-runs", post(hold_runs))
             .route(
                 "/test-hooks/fail-next-store-call",
                 post(fail_next_store_call),
@@ -218,8 +230,11 @@ async fn healthz() -> Json<Value> {
     Json(json!({"ok": true}))
 }
 
-/// Parses a JSON body. A shape error names only the path, never the
-/// parser's text, which can echo values.
+/// Parses a JSON body, which must be one object and nothing after it: a
+/// body that starts with anything else, or has bytes after the object, is
+/// `invalid_data` at `body`. An empty body is left to the route's type. A
+/// shape error names only the path, never the parser's text, which can
+/// echo values.
 pub(crate) fn parse_body<T: DeserializeOwned>(
     route: &'static str,
     body: Result<Bytes, BytesRejection>,
@@ -235,8 +250,23 @@ pub(crate) fn parse_body<T: DeserializeOwned>(
         ApiError::new(route, error)
     })?;
     shapes::check_text_depth(&bytes, MAX_BODY_DEPTH).map_err(|e| ApiError::new(route, e))?;
+    let not_body = || {
+        ApiError::new(
+            route,
+            Error::InvalidData {
+                path: "body".into(),
+            },
+        )
+    };
+    if bytes
+        .iter()
+        .find(|b| !b.is_ascii_whitespace())
+        .is_some_and(|b| *b != b'{')
+    {
+        return Err(not_body());
+    }
     let de = &mut serde_json::Deserializer::from_slice(&bytes);
-    serde_path_to_error::deserialize(de).map_err(|e| {
+    let value = serde_path_to_error::deserialize(&mut *de).map_err(|e| {
         let path = e.path().to_string();
         let path = if path.is_empty() || path == "." {
             "body".to_owned()
@@ -244,7 +274,9 @@ pub(crate) fn parse_body<T: DeserializeOwned>(
             path
         };
         ApiError::new(route, Error::InvalidData { path })
-    })
+    })?;
+    de.end().map_err(|_| not_body())?;
+    Ok(value)
 }
 
 fn page_id(route: &'static str, id: &str) -> Result<PageId, ApiError> {
@@ -984,6 +1016,22 @@ async fn close_run(
     Ok(Json(json!({"ok": true})))
 }
 
+/// Holds new unattended runs back as an install's gate does, or clears
+/// that hold: `{on}`.
+#[cfg(debug_assertions)]
+async fn hold_runs(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    let req: SetUnattendedRequest = parse_body("hold_runs", body)?;
+    if req.on {
+        app.runner.hold_new_runs();
+    } else {
+        app.runner.release_new_runs();
+    }
+    Ok(Json(json!({"on": app.runner.holding_new_runs()})))
+}
+
 #[cfg(debug_assertions)]
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1005,4 +1053,154 @@ async fn set_unattended(
         .await
         .map(Json)
         .map_err(|e| ApiError::new(ROUTE, e))
+}
+
+// ---- Updates ----
+
+/// `POST /updates/check`: runs a check now; `{version, latest, available,
+/// mode, channel, last_error, last_install, plist_outdated}`, each shaped as
+/// in `GET /api/updates`. A failed check is in `last_error`, not an error
+/// here.
+async fn update_check(State(app): State<AppState>) -> Result<Json<Value>, ApiError> {
+    let view = app
+        .updates
+        .check_now()
+        .await
+        .map_err(|e| ApiError::new("update_check", e))?;
+    Ok(Json(json!({
+        "version": view.version,
+        "latest": view.latest,
+        "available": view.available,
+        "mode": view.mode,
+        "channel": view.channel,
+        "last_error": view.last_error,
+        "last_install": view.last_install,
+        "plist_outdated": view.plist_outdated,
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateSettingsRequest {
+    channel: ao_core::updates::UpdateChannel,
+}
+
+/// `POST /updates/settings` `{channel}`: picks the channel. The mode has its
+/// own route, `/updates/mode`, so turning on automatic installs can't skip
+/// the dialog here: `mode` and any other field is `invalid_data`. Answers
+/// `{mode, channel, channel_picked}`.
+async fn update_settings(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    const ROUTE: &str = "update_settings";
+    let req: UpdateSettingsRequest = parse_body(ROUTE, body)?;
+    let prerelease_build = app.updates.installer().checker().prerelease_build();
+    let setting = app
+        .store
+        .call(move |s| s.set_update_setting(None, Some(req.channel), now_ms(), prerelease_build))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e))?;
+    Ok(Json(json!({
+        "mode": setting.mode,
+        "channel": setting.channel,
+        "channel_picked": setting.channel_picked,
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateModeRequest {
+    mode: UpdateMode,
+}
+
+/// `POST /updates/mode` `{mode}`: sets the update mode, answering `{mode,
+/// confirmed, dialog_open}` with the mode in force afterwards. `off` and
+/// `notify` apply at once. `auto` from another mode shows the confirm
+/// dialog and is stored only on its Turn On; anything else leaves the mode
+/// as it was (`confirmed: false`, and `dialog_open: true` when another
+/// dialog was already on screen). The body is checked whole before any
+/// dialog shows. The store write runs here, after the dialog, so a request
+/// dropped while its dialog is open stores nothing.
+async fn update_mode(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Value>, ApiError> {
+    const ROUTE: &str = "update_mode";
+    let UpdateModeRequest { mode: asked } = parse_body(ROUTE, body)?;
+    let prerelease_build = app.updates.installer().checker().prerelease_build();
+    let fail = |e| ApiError::new(ROUTE, e);
+    let set = |mode| {
+        app.store
+            .call(move |s| s.set_update_setting(Some(mode), None, now_ms(), prerelease_build))
+    };
+    let read = || app.store.call(move |s| s.update_setting(prerelease_build));
+    let (setting, confirmed, dialog_open) = if asked == UpdateMode::Auto {
+        let current = read().await.map_err(fail)?;
+        if current.mode == UpdateMode::Auto {
+            (current, true, false)
+        } else {
+            match dialog::confirm(app.dialog.as_deref(), dialog::UPDATE_MESSAGE).await {
+                Confirm::TurnOn => (set(UpdateMode::Auto).await.map_err(fail)?, true, false),
+                Confirm::Declined => (read().await.map_err(fail)?, false, false),
+                Confirm::Busy => (read().await.map_err(fail)?, false, true),
+            }
+        }
+    } else {
+        (set(asked).await.map_err(fail)?, true, false)
+    };
+    tracing::info!(
+        route = ROUTE,
+        asked = %asked,
+        mode = %setting.mode,
+        confirmed,
+        "update mode"
+    );
+    Ok(Json(json!({
+        "mode": setting.mode,
+        "confirmed": confirmed,
+        "dialog_open": dialog_open,
+    })))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct UpdateInstallRequest {
+    #[serde(default)]
+    to: Option<String>,
+}
+
+/// `POST /updates/install` `{to?}`: runs the install in its own task and
+/// waits for it: `{restarting: <version>}` once the new files are in place
+/// (the service then restarts), or the `{code, detail}` it stopped with.
+/// A `to` that isn't a semver version of at most 64 bytes is 422
+/// `invalid_data` at `to`, before anything else.
+async fn update_install(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
+    const ROUTE: &str = "update_install";
+    let req: UpdateInstallRequest = match parse_body(ROUTE, body) {
+        Ok(req) => req,
+        Err(e) => return e.into_response(),
+    };
+    // Checked before the lock, so a bad version is never recorded.
+    if req.to.as_deref().is_some_and(|to| !install::valid_to(to)) {
+        return ApiError::new(ROUTE, Error::InvalidData { path: "to".into() }).into_response();
+    }
+    let ticket = app.updates.install(Request {
+        to: req.to,
+        caller: Caller::Asked,
+    });
+    match ticket.done.await {
+        Ok(Ok(to)) => Json(json!({"restarting": to})).into_response(),
+        Ok(Err(e)) => e.into_response(),
+        Err(_) => ApiError::new(
+            ROUTE,
+            Error::Io(std::io::Error::other(
+                "the install task ended without an answer",
+            )),
+        )
+        .into_response(),
+    }
 }

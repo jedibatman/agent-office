@@ -91,17 +91,35 @@ fn interval_override(var: &str, default: Duration) -> Duration {
 /// Test hooks are switched on by `AGENT_OFFICE_TEST_HOOKS=1`, and only in
 /// debug builds; a release build never reads the variable.
 #[cfg(debug_assertions)]
-fn hooks_requested() -> bool {
+pub(crate) fn hooks_requested() -> bool {
     std::env::var("AGENT_OFFICE_TEST_HOOKS").as_deref() == Ok("1")
 }
 
 #[cfg(not(debug_assertions))]
-fn hooks_requested() -> bool {
+pub(crate) fn hooks_requested() -> bool {
     false
 }
 
-/// Runs the service in the foreground until it is killed, or until SIGTERM
-/// or SIGINT, after which it returns `Ok` (the process exits 0). Start-up
+/// How the service stopped.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stopped {
+    /// SIGTERM or SIGINT.
+    Signal,
+    /// An update was swapped in; launchd starts the new binary.
+    UpdateRestart,
+}
+
+/// The exit code for [`Stopped::UpdateRestart`] (`EX_TEMPFAIL`): launchd's
+/// KeepAlive starts the new binary.
+pub const UPDATE_RESTART_EXIT: u8 = 75;
+
+/// How long the service keeps serving after an install asks for the
+/// restart, so the install's answer reaches its caller.
+const RESTART_FLUSH: Duration = Duration::from_millis(300);
+
+/// Runs the service in the foreground until it is killed, until SIGTERM or
+/// SIGINT ([`Stopped::Signal`], the process exits 0), or until an update
+/// has been swapped in ([`Stopped::UpdateRestart`], exit 75). Start-up
 /// order:
 /// 1. take the lock on `<home>/service.lock`, or fail with `AlreadyRunning`;
 /// 2. remove any stale socket;
@@ -109,14 +127,17 @@ fn hooks_requested() -> bool {
 /// 4. bind the socket, mode 0600;
 /// 5. bind TCP and write `service.json` with the actual port and pid;
 /// 6. start the store thread, whose first actions are ending the processes
-///    of open runs left behind and closing those runs (6a), then the lease
-///    sweeper and the hourly prune, then the reopen runner and the
-///    notifier, then serve.
+///    of open runs left behind and closing those runs (6a), then clearing
+///    `installing` and recording how the last update swap ended, then the
+///    lease sweeper and the hourly prune, then the reopen runner, the
+///    notifier, the update start-up checks (with the after-install notice),
+///    the update checker (with its notices) and the automatic installs,
+///    then serve.
 ///
-/// On SIGTERM or SIGINT it SIGTERMs every running run's process group,
-/// SIGKILLs any still alive after the runner's grace, and returns; the next
-/// start closes those runs as `service-restarted`.
-pub fn run(home: &Path) -> Result<(), Error> {
+/// On SIGTERM, SIGINT or an update restart it SIGTERMs every running run's
+/// process group, SIGKILLs any still alive after the runner's grace, and
+/// returns; the next start closes those runs as `service-restarted`.
+pub fn run(home: &Path) -> Result<Stopped, Error> {
     let config = Config::from_env()?;
     let socket = paths::socket_path(home)?;
     // Everything the service creates is owner-only.
@@ -141,7 +162,12 @@ pub fn run(home: &Path) -> Result<(), Error> {
     served
 }
 
-async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Result<(), Error> {
+async fn serve(
+    home: &Path,
+    socket: &Path,
+    token: String,
+    config: Config,
+) -> Result<Stopped, Error> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
     let unix = UnixListener::bind(socket)?;
@@ -173,6 +199,7 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
         Arc::clone(&host),
     )
     .await?;
+    let restarted = crate::update::start::before_serving(&store, home).await?;
     spawn_timer(store.clone(), config.sweep, "lease_sweep", |s| {
         let expired = s.expire_leases(now_ms())?;
         if expired > 0 {
@@ -201,7 +228,16 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
         answers.and(browser).and(runs)
     });
     let runner = runner::spawn(store.clone(), bus.clone(), runner_config, host);
-    notify::spawn_notifier(store.clone(), bus.clone(), notify::notifier_from_env(home));
+    let notifier = notify::notifier_from_env(home);
+    notify::spawn_notifier(store.clone(), bus.clone(), Arc::clone(&notifier));
+    let updates = crate::update::start::after_notifier(
+        store.clone(),
+        home,
+        runner.clone(),
+        notifier,
+        restarted,
+    );
+    let restart = updates.restart().clone();
 
     let auth = Arc::new(auth::Auth {
         uid: auth::own_uid(),
@@ -213,6 +249,7 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
         waiters: waiters::Waiters::default(),
         runner: runner.clone(),
         dialog: dialog::dialog_program_from_env(),
+        updates,
     };
     let tcp_app = agent_api::tcp_router(state.clone(), port);
     let socket_app =
@@ -223,9 +260,13 @@ async fn serve(home: &Path, socket: &Path, token: String, config: Config) -> Res
             tokio::try_join!(async { axum::serve(unix, socket_app).await }, async {
                 axum::serve(tcp, tcp_app).await
             },)
-        } => served.map(|_| ()),
-        _ = terminate.recv() => Ok(()),
-        _ = interrupt.recv() => Ok(()),
+        } => served.map(|_| Stopped::Signal),
+        _ = terminate.recv() => Ok(Stopped::Signal),
+        _ = interrupt.recv() => Ok(Stopped::Signal),
+        () = async {
+            restart.wait().await;
+            tokio::time::sleep(RESTART_FLUSH).await;
+        } => Ok(Stopped::UpdateRestart),
     };
     tracing::info!("service stopping");
     runner.shutdown().await;

@@ -5,7 +5,8 @@
 #   GITHUB_REF_NAME    the branch or tag name
 #   GITHUB_SHA         the commit being built
 #   GITHUB_REPOSITORY  owner/name
-#   GITHUB_OUTPUT      (optional) where `publish=true|false` is written
+#   GITHUB_OUTPUT      (optional) where `publish=true|false` and
+#                      `released=true|false` are written
 #   GH_TOKEN           for `gh`
 # Exits 1 (publishing nothing) when: a branch run (a push or a run started
 # by hand) is on a branch other than main; a tag run (pushed or by hand) is
@@ -16,6 +17,9 @@
 # a bare tag) belongs to another commit. Exits 0 with publish=false when
 # there is nothing to do: a main push whose version is stable and tagged (the
 # tag's own run publishes it), or a re-run of a release that is already out.
+# `released=true` means v$VERSION is out from this commit once the run
+# succeeds (it publishes now or already has), so the feed job runs; a re-run
+# therefore repairs the feed.
 # Needs the full history and the tags, so git can answer from local refs.
 set -eu
 
@@ -25,10 +29,11 @@ set -eu
 : "${GITHUB_SHA:?GITHUB_SHA is not set}"
 : "${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}"
 
+# decide <publish> <released> <reason>
 decide() {
-    echo "publish=$1: $2"
+    echo "publish=$1 released=$2: $3"
     if [ -n "${GITHUB_OUTPUT:-}" ]; then
-        echo "publish=$1" >> "$GITHUB_OUTPUT"
+        printf 'publish=%s\nreleased=%s\n' "$1" "$2" >> "$GITHUB_OUTPUT"
     fi
 }
 
@@ -56,7 +61,7 @@ else
         *-pre.*) ;;
         *)
             if git tag --points-at "$GITHUB_SHA" | grep -x -q -F "v$VERSION"; then
-                decide false "$VERSION is a stable version; the run for its tag publishes it"
+                decide false false "$VERSION is a stable version; the run for its tag publishes it"
                 exit 0
             fi
             echo "the version is $VERSION, which is not a prerelease, but $GITHUB_SHA has no tag v$VERSION; check GitVersion.yml" >&2
@@ -82,7 +87,7 @@ if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; the
         exit 1
     fi
     if [ "$tagged" = "$GITHUB_SHA" ]; then
-        decide false "v$VERSION is already published from this commit"
+        decide false true "v$VERSION is already published from this commit"
         exit 0
     fi
     echo "a release v$VERSION already exists on commit $tagged, not $GITHUB_SHA" >&2
@@ -95,4 +100,4 @@ if [ -n "$tagged" ] && [ "$tagged" != "$GITHUB_SHA" ]; then
     exit 1
 fi
 
-decide true "v$VERSION is new"
+decide true true "v$VERSION is new"

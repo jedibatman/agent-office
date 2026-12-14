@@ -122,6 +122,12 @@ pub fn refresh_integration(path_var: Option<&OsStr>) -> Vec<String> {
     claude_code::plugin::install_refresh(path_var)
 }
 
+/// The version of the host's integration installed in `home`, or `None`
+/// when none is installed there.
+pub fn integration_version(home: &Path) -> Option<String> {
+    claude_code::plugin::installed_version(home)
+}
+
 /// Removes the work folders a cut-short [`write_integration`] left in
 /// `home`, and returns them; the integration itself is kept.
 pub fn remove_integration_leftovers(home: &Path) -> io::Result<Vec<PathBuf>> {

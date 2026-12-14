@@ -8,7 +8,11 @@
 //! the set with what it read. So a page notifies again only after it left
 //! and came back.
 //!
-//! Logs hold page ids and exit codes only, never titles.
+//! Update notices (`post-update`) go through the same helper; what to post
+//! is decided in `update::notice`.
+//!
+//! Logs hold page ids and exit codes only, never titles; an update notice
+//! logs only that it is one.
 
 use std::collections::HashSet;
 use std::io;
@@ -39,19 +43,32 @@ const HELPER_POLL: Duration = Duration::from_millis(50);
 /// The helper's exit code when notifications are switched off for it.
 const EXIT_SWITCHED_OFF: i32 = 3;
 
-/// Posts one notification for a page.
+/// Posts notifications through the helper.
 pub trait Notifier: Send + Sync {
+    /// One notification for a page.
     fn post(&self, page: &PageId, title: &str) -> io::Result<()>;
+    /// An update notice with the given title and body. A click on it opens
+    /// nothing.
+    fn post_update(&self, title: &str, body: &str) -> io::Result<()>;
 }
 
-/// Runs the helper app's executable with argv `post <page-id> <title>`,
-/// never through a shell, and waits for it to exit: it caps itself at
-/// 10 s, and is killed if still running after [`HELPER_LIMIT`]. An exit
-/// code other than 0 is logged; 3 means notifications are switched off
-/// for it in System Settings.
+/// Runs the helper app's executable with argv `post <page-id> <title>` or
+/// `post-update <title> <body>`, never through a shell, and waits for it
+/// to exit: it caps itself at 10 s, and is killed if still running after
+/// [`HELPER_LIMIT`]. An exit code other than 0 is logged; 3 means
+/// notifications are switched off for it in System Settings.
 pub struct AppNotifier {
     program: PathBuf,
     limit: Duration,
+}
+
+/// How a helper run ended.
+enum Ran {
+    Posted,
+    TimedOut,
+    SwitchedOff,
+    Failed(i32),
+    Killed,
 }
 
 impl AppNotifier {
@@ -63,14 +80,11 @@ impl AppNotifier {
     pub fn with_limit(program: PathBuf, limit: Duration) -> Self {
         Self { program, limit }
     }
-}
 
-impl Notifier for AppNotifier {
-    fn post(&self, page: &PageId, title: &str) -> io::Result<()> {
+    /// Runs the helper with `args` until it exits or its limit passes.
+    fn run(&self, args: [&str; 3]) -> io::Result<Ran> {
         let mut child = Command::new(&self.program)
-            .arg("post")
-            .arg(&page.0)
-            .arg(title)
+            .args(args)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -83,20 +97,48 @@ impl Notifier for AppNotifier {
             if Instant::now() >= deadline {
                 let _ = child.kill();
                 let _ = child.wait();
-                tracing::warn!(page = %page, "notifier helper timed out");
-                return Ok(());
+                return Ok(Ran::TimedOut);
             }
             std::thread::sleep(HELPER_POLL);
         };
-        match status.code() {
-            Some(0) => {}
-            Some(EXIT_SWITCHED_OFF) => tracing::warn!(
+        Ok(match status.code() {
+            Some(0) => Ran::Posted,
+            Some(EXIT_SWITCHED_OFF) => Ran::SwitchedOff,
+            Some(code) => Ran::Failed(code),
+            None => Ran::Killed,
+        })
+    }
+}
+
+impl Notifier for AppNotifier {
+    fn post(&self, page: &PageId, title: &str) -> io::Result<()> {
+        match self.run(["post", &page.0, title])? {
+            Ran::Posted => {}
+            Ran::TimedOut => tracing::warn!(page = %page, "notifier helper timed out"),
+            Ran::SwitchedOff => tracing::warn!(
                 page = %page,
                 code = EXIT_SWITCHED_OFF,
                 "notifications are switched off for the helper in System Settings"
             ),
-            Some(code) => tracing::warn!(page = %page, code, "notifier helper failed"),
-            None => tracing::warn!(page = %page, "notifier helper was killed"),
+            Ran::Failed(code) => tracing::warn!(page = %page, code, "notifier helper failed"),
+            Ran::Killed => tracing::warn!(page = %page, "notifier helper was killed"),
+        }
+        Ok(())
+    }
+
+    fn post_update(&self, title: &str, body: &str) -> io::Result<()> {
+        match self.run(["post-update", title, body])? {
+            Ran::Posted => {}
+            Ran::TimedOut => tracing::warn!(kind = "update", "notifier helper timed out"),
+            Ran::SwitchedOff => tracing::warn!(
+                kind = "update",
+                code = EXIT_SWITCHED_OFF,
+                "notifications are switched off for the helper in System Settings"
+            ),
+            Ran::Failed(code) => {
+                tracing::warn!(kind = "update", code, "notifier helper failed");
+            }
+            Ran::Killed => tracing::warn!(kind = "update", "notifier helper was killed"),
         }
         Ok(())
     }
@@ -108,12 +150,22 @@ pub struct NoNotifier {
     warned: AtomicBool,
 }
 
-impl Notifier for NoNotifier {
-    fn post(&self, _page: &PageId, _title: &str) -> io::Result<()> {
+impl NoNotifier {
+    fn drop_post(&self) -> io::Result<()> {
         if !self.warned.swap(true, Ordering::SeqCst) {
             tracing::warn!("no notifier helper is installed; notifications are not shown");
         }
         Ok(())
+    }
+}
+
+impl Notifier for NoNotifier {
+    fn post(&self, _page: &PageId, _title: &str) -> io::Result<()> {
+        self.drop_post()
+    }
+
+    fn post_update(&self, _title: &str, _body: &str) -> io::Result<()> {
+        self.drop_post()
     }
 }
 

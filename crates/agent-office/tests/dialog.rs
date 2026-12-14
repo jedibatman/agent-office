@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use agent_office::service::dialog::{
-    DialogResult, MESSAGE, SCRIPT, TITLE, confirm_unattended, dialog_args, parse_dialog_output,
+    Confirm, DialogResult, MESSAGE, SCRIPT, TITLE, UPDATE_MESSAGE, confirm, confirm_unattended,
+    dialog_args, parse_dialog_output,
 };
 
 #[test]
@@ -90,7 +91,10 @@ async fn confirm_unattended_reads_the_dialog_result() {
         "turn-on",
         &format!("printf '%s\\n' \"$@\" > '{}'\n{TURN_ON}", args.display()),
     );
-    assert_eq!(confirm_unattended(&turn_on).await, DialogResult::TurnOn);
+    assert_eq!(
+        confirm_unattended(Some(&turn_on)).await,
+        DialogResult::TurnOn
+    );
     let recorded = fs::read_to_string(&args).unwrap();
     assert_eq!(
         recorded.lines().collect::<Vec<_>>(),
@@ -98,19 +102,28 @@ async fn confirm_unattended_reads_the_dialog_result() {
     );
 
     let cancel = fake_dialog(dir.path(), "cancel", &format!("{TURN_ON}\nexit 1"));
-    assert_eq!(confirm_unattended(&cancel).await, DialogResult::Declined);
+    assert_eq!(
+        confirm_unattended(Some(&cancel)).await,
+        DialogResult::Declined
+    );
 
     let missing = dir.path().join("missing");
-    assert_eq!(confirm_unattended(&missing).await, DialogResult::Declined);
+    assert_eq!(
+        confirm_unattended(Some(&missing)).await,
+        DialogResult::Declined
+    );
 
     let slow = fake_dialog(dir.path(), "slow", &format!("sleep 2\n{TURN_ON}"));
     let first = tokio::spawn({
         let slow = slow.clone();
-        async move { confirm_unattended(&slow).await }
+        async move { confirm_unattended(Some(&slow)).await }
     });
     tokio::time::sleep(Duration::from_millis(300)).await;
     let started = Instant::now();
-    assert_eq!(confirm_unattended(&turn_on).await, DialogResult::Declined);
+    assert_eq!(
+        confirm_unattended(Some(&turn_on)).await,
+        DialogResult::Declined
+    );
     assert!(started.elapsed() < Duration::from_millis(500));
     assert_eq!(first.await.unwrap(), DialogResult::TurnOn);
 }
@@ -123,15 +136,116 @@ async fn dropped_dialog_request_keeps_the_lock() {
     let turn_on = fake_dialog(dir.path(), "turn-on", TURN_ON);
 
     // The request goes away while its dialog is still on screen.
-    let dropped = tokio::time::timeout(Duration::from_millis(200), confirm_unattended(&slow)).await;
+    let dropped =
+        tokio::time::timeout(Duration::from_millis(200), confirm_unattended(Some(&slow))).await;
     assert!(dropped.is_err());
 
     // The dialog is still showing, so a second request is declined at once.
     let started = Instant::now();
-    assert_eq!(confirm_unattended(&turn_on).await, DialogResult::Declined);
+    assert_eq!(
+        confirm_unattended(Some(&turn_on)).await,
+        DialogResult::Declined
+    );
     assert!(started.elapsed() < Duration::from_millis(500));
 
     // Once the first dialog exits, the lock is free again.
     tokio::time::sleep(Duration::from_millis(4_000)).await;
-    assert_eq!(confirm_unattended(&turn_on).await, DialogResult::TurnOn);
+    assert_eq!(
+        confirm_unattended(Some(&turn_on)).await,
+        DialogResult::TurnOn
+    );
+}
+
+#[tokio::test]
+async fn confirm_passes_its_message_as_argv() {
+    let _serial = DIALOG_TESTS.lock().await;
+    assert_eq!(
+        UPDATE_MESSAGE,
+        "Let Agent Office install signed updates on its own when you're not busy? \
+         It restarts itself to finish each one."
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let args = dir.path().join("args");
+    let turn_on = fake_dialog(
+        dir.path(),
+        "turn-on",
+        &format!("printf '%s\\n' \"$@\" > '{}'\n{TURN_ON}", args.display()),
+    );
+    assert_eq!(
+        confirm(Some(&turn_on), UPDATE_MESSAGE).await,
+        Confirm::TurnOn
+    );
+    let recorded = fs::read_to_string(&args).unwrap();
+    let recorded: Vec<&str> = recorded.lines().collect();
+    // The same script lines and title; only the message differs, and it
+    // is the argv item after `--`.
+    assert_eq!(recorded, dialog_args(UPDATE_MESSAGE, TITLE));
+    assert_eq!(
+        recorded[..7],
+        ["-e", SCRIPT[0], "-e", SCRIPT[1], "-e", SCRIPT[2], "--"]
+    );
+    assert_eq!(recorded[7..], [UPDATE_MESSAGE, TITLE]);
+
+    let cancel = fake_dialog(dir.path(), "cancel", &format!("{TURN_ON}\nexit 1"));
+    assert_eq!(
+        confirm(Some(&cancel), UPDATE_MESSAGE).await,
+        Confirm::Declined
+    );
+}
+
+#[tokio::test]
+async fn one_dialog_open_across_both_uses() {
+    let _serial = DIALOG_TESTS.lock().await;
+    let dir = tempfile::tempdir().unwrap();
+    let ran = dir.path().join("ran");
+    let slow = fake_dialog(dir.path(), "slow", &format!("sleep 2\n{TURN_ON}"));
+    let counting = fake_dialog(
+        dir.path(),
+        "counting",
+        &format!("echo ran >> '{}'\n{TURN_ON}", ran.display()),
+    );
+
+    // The unattended dialog is on screen.
+    let first = tokio::spawn({
+        let slow = slow.clone();
+        async move { confirm_unattended(Some(&slow)).await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // An update confirm is busy at once, and runs nothing.
+    let started = Instant::now();
+    assert_eq!(
+        confirm(Some(&counting), UPDATE_MESSAGE).await,
+        Confirm::Busy
+    );
+    assert!(started.elapsed() < Duration::from_millis(500));
+    // The unattended dialog still reads a busy lock as declined.
+    assert_eq!(
+        confirm_unattended(Some(&counting)).await,
+        DialogResult::Declined
+    );
+    assert!(started.elapsed() < Duration::from_millis(500));
+    assert!(!ran.exists(), "a second dialog ran");
+    assert_eq!(first.await.unwrap(), DialogResult::TurnOn);
+
+    // And the other way round: an update dialog on screen holds the
+    // unattended one off.
+    let first = tokio::spawn({
+        let slow = slow.clone();
+        async move { confirm(Some(&slow), UPDATE_MESSAGE).await }
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(
+        confirm_unattended(Some(&counting)).await,
+        DialogResult::Declined
+    );
+    assert!(!ran.exists(), "a second dialog ran");
+    assert_eq!(first.await.unwrap(), Confirm::TurnOn);
+
+    // Once both have exited, the lock is free again.
+    assert_eq!(
+        confirm(Some(&counting), UPDATE_MESSAGE).await,
+        Confirm::TurnOn
+    );
+    assert_eq!(fs::read_to_string(&ran).unwrap(), "ran\n");
 }

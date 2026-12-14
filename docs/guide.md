@@ -1,6 +1,6 @@
 # Agent Office Guide
 
-Coding agents publish pages; you answer them in your browser; the answers go back to the session that asked. Run a release's `service install` once, register the plugin once, then `agent-office open` to pair your browser. Pages wait for you in Waiting on You, notifications tell you when one starts waiting, and with Unattended Reopen turned on, a closed session can pick up your answers without you watching. Installing, upgrading and fixing problems are in [operations.md](operations.md).
+Coding agents publish pages; you answer them in your browser; the answers go back to the session that asked. Run a release's `service install` once, register the plugin once, then `agent-office open` to pair your browser. Pages wait for you in Waiting on You, notifications tell you when one starts waiting, and with Unattended Reopen turned on, a closed session can pick up your answers without you watching. The service checks for new releases and tells you, and `agent-office update` installs them. Installing, upgrading and fixing problems are in [operations.md](operations.md).
 
 ## Getting Started
 
@@ -63,6 +63,33 @@ An agent deletes a page its session owns with `agent-office delete <id>` (`--for
 When a page starts waiting on you, the service posts a macOS notification titled "Waiting on you", with the page's title as its body. Clicking it opens the page. Pages already waiting when the service starts don't notify, and a page notifies again only after it stops waiting and starts again. There is no switch in Agent Office; mute or style them in macOS's own settings.
 
 After the first install, open System Settings › Notifications, find Agent Office (the helper's name there) and switch it on. macOS may never ask, and the helper's posts fail until it is on. If notifications don't show, see [operations.md](operations.md#notifications-dont-show).
+
+Updates post their own notifications (see [Updates](#updates)). Clicking one opens nothing.
+
+- **Update available:** "Agent Office <version> is out. Run agent-office update to install it." Once per version, in Notify mode, and in Install Automatically on a build from source, which never installs on its own.
+- **Agent Office updated**, with the version: an automatic install finished and the new build is running.
+- **Update held back:** an automatic install's new build failed its check against a copy of your database. That version won't be tried automatically again.
+- **Update didn't take:** an automatic install couldn't put the new build in place, or the service came back still on the old build. The body gives the `agent-office update --to <version>` command that tries again.
+
+An install you start yourself posts none of these; the command prints how it went.
+
+## Updates
+
+The service checks for a newer release 2 minutes after it starts and every 6 hours after that; time the Mac spends asleep doesn't count. There is no update screen yet: update controls on screen come with the planned menu bar app (`add-menu-bar-app`). Until then you see updates in [notifications](#notifications) and use the CLI:
+
+```sh
+agent-office update --check       # what's installed, what's out, and how the last install went
+agent-office update               # install the release on offer
+agent-office update --mode auto   # let updates install on their own
+```
+
+`--check` prints one JSON line: the running `version`, the `latest` release found and whether it is `available`, the `mode` and `channel`, the last check's error (`last_error`), the last install (`last_install`, with `from`, `to` and `outcome`), and whether the LaunchAgent plist needs a `service install` (`plist_outdated`).
+
+**Modes.** Notify (`notify`, the default) tells you about a new release. Install Automatically (`auto`) installs it at a quiet moment: no unattended run open and no answer from you for 10 minutes. If an automatic install fails, that version waits for the next check before it is tried again; one whose new build failed its check against your database, or couldn't be put in place, isn't tried automatically again. Off (`off`) stops the timed checks and the notifications.
+
+**Turning on Install Automatically.** `agent-office update --mode auto` shows a dialog on your Mac. Only its Turn On button switches it on; Cancel, or no answer in 60 seconds, leaves the mode as it was. An agent can run the command, and so ask, but only your click turns it on. Switching to `notify` or `off` needs no confirm.
+
+An install restarts the service. Agent sessions and their waits reconnect on their own; reload open Agent Office tabs. Channels, what each install checks, exit codes and fixing problems are in [operations.md](operations.md#upgrade).
 
 ## Unattended Reopen
 

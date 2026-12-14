@@ -23,6 +23,11 @@ use crate::paths;
 pub const LABEL: &str = "local.agent-office";
 /// Seconds launchd waits before starting the service again after it exits.
 pub const THROTTLE_SECS: u32 = 10;
+/// The `PATH` the plist carries when install ran without one.
+pub const DEFAULT_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
+/// How long `lsregister -f` may take before it is killed; a timeout fails
+/// the registration, which callers treat as a warning.
+pub const REGISTER_LIMIT: Duration = Duration::from_secs(30);
 
 /// How long install waits for a booted-out service to be gone.
 pub const UNLOAD_WAIT: Duration = Duration::from_secs(5);
@@ -175,7 +180,7 @@ impl Launchctl for SystemLaunchctl {
     fn register_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
         let mut cmd = Command::new(LSREGISTER);
         cmd.arg("-f").arg(bundle);
-        run_system(cmd, "lsregister -f")
+        run_limited(cmd, "lsregister -f", REGISTER_LIMIT)
     }
 
     /// `lsregister -u <bundle>`
@@ -214,6 +219,61 @@ impl Launchctl for SystemLaunchctl {
     }
 }
 
+/// A stand-in program for both `launchctl` and `lsregister`, for tests
+/// under test hooks: it runs `<program> launchctl <args>` or `<program>
+/// lsregister <args>`, so the real tools never run.
+pub struct StandInLaunchctl {
+    program: PathBuf,
+    domain: String,
+}
+
+impl StandInLaunchctl {
+    pub fn new(program: PathBuf) -> Self {
+        // SAFETY: getuid has no preconditions and cannot fail.
+        let uid = unsafe { libc::getuid() };
+        Self {
+            program,
+            domain: format!("gui/{uid}"),
+        }
+    }
+
+    fn command(&self, tool: &str) -> Command {
+        let mut cmd = Command::new(&self.program);
+        cmd.arg(tool);
+        cmd
+    }
+}
+
+impl Launchctl for StandInLaunchctl {
+    fn bootout(&mut self) -> Result<(), LaunchctlError> {
+        let mut cmd = self.command("launchctl");
+        cmd.arg("bootout").arg(format!("{}/{LABEL}", self.domain));
+        run_system(cmd, "launchctl bootout")
+    }
+
+    fn bootstrap(&mut self, plist: &Path) -> Result<(), LaunchctlError> {
+        let mut cmd = self.command("launchctl");
+        cmd.arg("bootstrap").arg(&self.domain).arg(plist);
+        run_system(cmd, "launchctl bootstrap")
+    }
+
+    fn is_loaded(&mut self) -> bool {
+        false
+    }
+
+    fn register_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
+        let mut cmd = self.command("lsregister");
+        cmd.arg("-f").arg(bundle);
+        run_limited(cmd, "lsregister -f", REGISTER_LIMIT)
+    }
+
+    fn unregister_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
+        let mut cmd = self.command("lsregister");
+        cmd.arg("-u").arg(bundle);
+        run_system(cmd, "lsregister -u")
+    }
+}
+
 /// Runs a system tool, `what` naming it in errors ("launchctl bootout").
 fn run_system(mut cmd: Command, what: &str) -> Result<(), LaunchctlError> {
     let out = cmd
@@ -236,8 +296,53 @@ fn run_system(mut cmd: Command, what: &str) -> Result<(), LaunchctlError> {
     })
 }
 
+/// [`run_system`] with a time limit: the tool is killed at `limit`, which
+/// fails the call.
+pub fn run_limited(mut cmd: Command, what: &str, limit: Duration) -> Result<(), LaunchctlError> {
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| LaunchctlError {
+            exit: None,
+            detail: format!("{what} could not be run: {e}"),
+        })?;
+    let deadline = std::time::Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(status)) => {
+                return Err(LaunchctlError {
+                    exit: status.code(),
+                    detail: format!("{what} failed ({status})"),
+                });
+            }
+            Ok(None) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(LaunchctlError {
+                    exit: None,
+                    detail: format!("{what} took longer than {} s", limit.as_secs()),
+                });
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(LaunchctlError {
+                    exit: None,
+                    detail: format!("{what} could not be waited on: {e}"),
+                });
+            }
+        }
+    }
+}
+
 /// Waits, up to [`UNLOAD_WAIT`], until a booted-out job is gone.
-fn wait_until_unloaded(launchctl: &mut dyn Launchctl) {
+pub fn wait_until_unloaded(launchctl: &mut dyn Launchctl) {
     let mut waited = Duration::ZERO;
     while waited < UNLOAD_WAIT && launchctl.is_loaded() {
         launchctl.sleep(UNLOAD_POLL);
@@ -248,7 +353,10 @@ fn wait_until_unloaded(launchctl: &mut dyn Launchctl) {
 /// `bootstrap`, retried after each wait in [`BOOTSTRAP_BACKOFF`] while it
 /// fails with one of [`RETRYABLE_BOOTSTRAP_EXITS`]. Any other failure is
 /// returned at once.
-fn bootstrap_with_retry(launchctl: &mut dyn Launchctl, plist: &Path) -> Result<(), LaunchctlError> {
+pub fn bootstrap_with_retry(
+    launchctl: &mut dyn Launchctl,
+    plist: &Path,
+) -> Result<(), LaunchctlError> {
     let mut waits = BOOTSTRAP_BACKOFF.iter();
     loop {
         match launchctl.bootstrap(plist) {
@@ -266,12 +374,23 @@ fn bootstrap_with_retry(launchctl: &mut dyn Launchctl, plist: &Path) -> Result<(
     }
 }
 
-/// The LaunchAgent plist for a service on `home`, logging to `logs`.
+/// The `PATH` a plist carries for `path_var`, the `PATH` install ran with:
+/// that one, or [`DEFAULT_PATH`] when it is unset or empty.
+pub fn plist_path(path_var: Option<&OsStr>) -> String {
+    path_var.filter(|p| !p.is_empty()).map_or_else(
+        || DEFAULT_PATH.to_owned(),
+        |p| p.to_string_lossy().into_owned(),
+    )
+}
+
+/// The LaunchAgent plist for a service on `home`, logging to `logs`, with
+/// `path` as its `PATH`.
 ///
 /// It runs `<home>/bin/agent-office service run` at load and keeps it
 /// alive, at most once every 10 s. `AGENT_OFFICE_HOME` is set to `home`, so
-/// a service installed for a home other than the default runs on that home.
-pub fn render_plist(home: &Path, logs: &Path) -> String {
+/// a service installed for a home other than the default runs on that home;
+/// `PATH` is how the service finds the agent host's program.
+pub fn render_plist(home: &Path, logs: &Path, path: &str) -> String {
     let binary = home.join("bin").join(BIN_NAME);
     let log = logs.join(LOG_NAME);
     let s = |p: &Path| xml_escape(&p.to_string_lossy());
@@ -292,6 +411,8 @@ pub fn render_plist(home: &Path, logs: &Path) -> String {
 	<dict>
 		<key>AGENT_OFFICE_HOME</key>
 		<string>{home}</string>
+		<key>PATH</key>
+		<string>{path}</string>
 	</dict>
 	<key>RunAtLoad</key>
 	<true/>
@@ -309,9 +430,35 @@ pub fn render_plist(home: &Path, logs: &Path) -> String {
         label = LABEL,
         binary = s(&binary),
         home = s(home),
+        path = xml_escape(path),
         throttle = THROTTLE_SECS,
         log = s(&log),
     )
+}
+
+/// Whether the plist on disk (`on_disk`, `None` when there is none) differs
+/// from what install would write now for `home`, `logs` and `path`: it is
+/// missing, carries another `PATH` or none, or was written by a build that
+/// rendered it differently.
+pub fn plist_outdated(on_disk: Option<&str>, home: &Path, logs: &Path, path: &str) -> bool {
+    on_disk != Some(render_plist(home, logs, path).as_str())
+}
+
+/// The home a plist's service runs on: its `AGENT_OFFICE_HOME`, as
+/// [`render_plist`] writes it. `None` when the plist doesn't carry one.
+pub fn plist_home(text: &str) -> Option<PathBuf> {
+    let after = &text[text.find("<key>AGENT_OFFICE_HOME</key>")?..];
+    let value = &after[after.find("<string>")? + "<string>".len()..];
+    let value = &value[..value.find("</string>")?];
+    Some(PathBuf::from(xml_unescape(value)))
+}
+
+fn xml_unescape(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 fn xml_escape(text: &str) -> String {
@@ -374,7 +521,8 @@ pub struct UninstallReport {
 ///    fails, warns and goes on, leaving any installed helper alone.
 /// 4. Writes the agent host's integration ([`host::write_integration`]);
 ///    a failure warns.
-/// 5. Writes the plist (temp file and rename), then boots out any loaded
+/// 5. Writes the plist (temp file and rename), carrying `path_var` as its
+///    `PATH` ([`plist_path`]), then boots out any loaded
 ///    service (errors ignored), waits up to 5 s for it to be gone, and
 ///    bootstraps the plist, retrying while launchd is still busy with the
 ///    old job.
@@ -465,7 +613,8 @@ pub fn install(
     fs::create_dir_all(&t.logs)?;
     fs::create_dir_all(&t.launch_agents)?;
     let plist = t.plist();
-    paths::write_atomic(&plist, render_plist(&t.home, &t.logs).as_bytes(), 0o644)?;
+    let plist_text = render_plist(&t.home, &t.logs, &plist_path(path_var));
+    paths::write_atomic(&plist, plist_text.as_bytes(), 0o644)?;
     // Not loaded is fine: this may be the first install.
     let _ = launchctl.bootout();
     wait_until_unloaded(launchctl);
@@ -780,7 +929,30 @@ fn on_path(dir: &Path, path_var: Option<&OsStr>) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn plist_home_reads_what_render_plist_wrote() {
+        for home in ["/tmp/a b/home", "/tmp/x&y<'\">"] {
+            let text = render_plist(Path::new(home), Path::new("/tmp/logs"), DEFAULT_PATH);
+            assert_eq!(plist_home(&text), Some(PathBuf::from(home)));
+        }
+        assert_eq!(plist_home("<plist><dict></dict></plist>"), None);
+    }
+
     use super::*;
+
+    #[test]
+    fn run_limited_kills_a_tool_past_its_limit() {
+        let mut slow = Command::new("/bin/sleep");
+        slow.arg("5");
+        let started = std::time::Instant::now();
+        let e = run_limited(slow, "sleep", Duration::from_millis(200)).unwrap_err();
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(e.exit, None);
+        assert!(e.detail.contains("took longer"), "{}", e.detail);
+        assert!(run_limited(Command::new("/usr/bin/true"), "true", REGISTER_LIMIT).is_ok());
+        let e = run_limited(Command::new("/usr/bin/false"), "false", REGISTER_LIMIT).unwrap_err();
+        assert_eq!(e.exit, Some(1));
+    }
 
     #[test]
     fn fold_removes_dot_and_dot_dot() {

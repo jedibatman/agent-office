@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use agent_office::service::dialog::{MESSAGE, TITLE, dialog_args};
+use agent_office::service::dialog::{MESSAGE, TITLE, UPDATE_MESSAGE, dialog_args};
 use common::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -1621,6 +1621,29 @@ fn api_pin_refuses_bad_body_and_unknown_page() {
 }
 
 #[test]
+fn api_body_must_be_one_object() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    for raw in [
+        &br#"{"pinned":true}x"#[..],
+        br#"{"pinned":true} {}"#,
+        br#"[{"pinned":true}]"#,
+    ] {
+        let mut opts = Opts::new(port).cookie(&token);
+        opts.body = Some(raw.to_vec());
+        let reply = send(port, "PUT", "/api/pages/p/pin", &opts);
+        assert_eq!(reply.status, 422, "{}", reply.text());
+        assert_eq!(
+            reply.json(),
+            json!({"code": "invalid_data", "detail": "invalid_data: body"})
+        );
+    }
+    assert_eq!(pinned_count(&svc), 0);
+}
+
+#[test]
 fn api_pin_needs_cookie_header_and_origin() {
     let svc = Service::start();
     let port = port(&svc);
@@ -1681,10 +1704,6 @@ fn api_pin_logs_route_and_page_only() {
 
 // ---- The unattended setting, Stop and page status ----
 
-const FAKE_DIALOG: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/fake-osascript.sh"
-);
 const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-claude.sh");
 /// The session the runner reopens in the Stop tests.
 const RUN_SID: &str = "run-session-1";
@@ -2823,4 +2842,456 @@ fn api_reply_back_message_is_person_made() {
     let refused = back("rb2", &unreplied);
     assert_eq!(refused.status, 422, "{}", refused.text());
     assert_eq!(refused.json()["detail"], "invalid_data: thread");
+}
+
+// ---- Updates ----
+
+#[test]
+fn api_updates_reports_state() {
+    let server = feed_server(&feed_fixtures().join("available"));
+    let envs = update_envs(&server, &[]);
+    let svc = Service::start_with(&env_refs(&envs));
+    let reply = svc.post("/updates/check", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+
+    let token = pair(&svc);
+    let reply = get(port(&svc), &token, "/api/updates");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    let mut fields: Vec<&str> = body
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        [
+            "available",
+            "channel",
+            "channel_picked",
+            "dev",
+            "installing",
+            "last_check_ms",
+            "last_error",
+            "last_install",
+            "latest",
+            "mode",
+            "plist_outdated",
+            "version",
+        ]
+    );
+    assert_eq!(body["version"], agent_office::version::VERSION);
+    assert_eq!(body["dev"], true);
+    assert_eq!(body["mode"], "notify");
+    assert_eq!(body["channel"], "prerelease");
+    assert_eq!(body["channel_picked"], false);
+    assert!(body["last_check_ms"].as_i64().unwrap() > 0);
+    assert_eq!(body["last_error"], Value::Null);
+    assert_eq!(
+        body["latest"],
+        json!({
+            "version": "0.1.1-pre.2",
+            "url": agent_office::update::release_page("v0.1.1-pre.2"),
+        })
+    );
+    assert_eq!(body["available"], true);
+    assert_eq!(body["installing"], Value::Null);
+    assert_eq!(body["last_install"], Value::Null);
+    assert_eq!(body["plist_outdated"], false);
+}
+
+/// `POST <path>` with the session cookie and `body`.
+fn post(port: u16, token: &str, path: &str, body: &Value) -> Raw {
+    send(
+        port,
+        "POST",
+        path,
+        &Opts::new(port).cookie(token).json(body),
+    )
+}
+
+/// The update state as the browser reads it.
+fn updates(port: u16, token: &str) -> Value {
+    let reply = get(port, token, "/api/updates");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    reply.json()
+}
+
+/// A service whose test feed serves the fixture `name`, and the feed.
+fn updates_service(name: &str) -> (Service, FeedServer) {
+    let server = feed_server(&feed_fixtures().join(name));
+    let envs = update_envs(&server, &[]);
+    let svc = Service::start_with(&env_refs(&envs));
+    (svc, server)
+}
+
+/// Whether the feed was asked for a release archive.
+fn downloaded(server: &FeedServer) -> bool {
+    server.requests().iter().any(|r| r.ends_with(".tar.gz"))
+}
+
+#[test]
+fn api_updates_settings_sets_mode_and_channel() {
+    let rig = Rig::new(&[]);
+    let (port, token) = (rig.port, rig.token.as_str());
+    rig.dialog("turn-on");
+    let reply = post(
+        port,
+        token,
+        "/api/updates/settings",
+        &json!({"mode": "auto", "channel": "stable"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["mode"], "auto");
+    let stored = updates(port, token);
+    assert_eq!(stored["mode"], "auto");
+    assert_eq!(stored["channel"], "stable");
+    assert_eq!(stored["channel_picked"], true);
+    assert_eq!(reply.json(), stored, "the reply is the state as stored");
+    assert_eq!(rig.dialogs(), vec![dialog_args(UPDATE_MESSAGE, TITLE)]);
+
+    // Either field alone changes only that one.
+    let reply = post(
+        port,
+        token,
+        "/api/updates/settings",
+        &json!({"mode": "off"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let stored = updates(port, token);
+    assert_eq!(stored["mode"], "off");
+    assert_eq!(stored["channel"], "stable");
+
+    for (body, path) in [
+        (json!({"mode": "sometimes"}), "mode"),
+        (json!({"channel": "nightly"}), "channel"),
+        (json!({"color": "red"}), "color"),
+        (json!({"mode": "auto", "to": "0.2.0"}), "to"),
+        (json!("auto"), "body"),
+    ] {
+        let reply = post(port, token, "/api/updates/settings", &body);
+        assert_eq!(reply.status, 422, "{body}: {}", reply.text());
+        assert_eq!(reply.json()["code"], "invalid_data", "{body}");
+        assert!(
+            reply.json()["detail"].as_str().unwrap().contains(path),
+            "{body}: {}",
+            reply.text()
+        );
+    }
+    let after = updates(port, token);
+    assert_eq!(after["mode"], "off");
+    assert_eq!(after["channel"], "stable");
+    // `off` and the refused bodies showed no dialog.
+    assert_eq!(rig.dialogs().len(), 1);
+}
+
+#[test]
+fn api_updates_settings_auto_needs_dialog() {
+    let rig = Rig::new(&[]);
+    let (port, token) = (rig.port, rig.token.as_str());
+    let mut events = Events::open_tcp(port, token);
+
+    // Cancel: the mode stays, the channel in the same body is stored.
+    rig.dialog("cancel");
+    let reply = post(
+        port,
+        token,
+        "/api/updates/settings",
+        &json!({"mode": "auto", "channel": "stable"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let stored = updates(port, token);
+    assert_eq!(reply.json(), stored, "the GET's shape");
+    assert_eq!(stored["mode"], "notify");
+    assert_eq!(stored["channel"], "stable");
+    assert_eq!(stored["channel_picked"], true);
+    assert_eq!(rig.dialogs(), vec![dialog_args(UPDATE_MESSAGE, TITLE)]);
+    // One event, for the channel.
+    wait_event(&mut events, |e| e["type"] == "update_changed");
+
+    // Turn On: `auto` is stored.
+    rig.dialog("turn-on");
+    let reply = post(
+        port,
+        token,
+        "/api/updates/settings",
+        &json!({"mode": "auto"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["mode"], "auto");
+    assert_eq!(updates(port, token)["mode"], "auto");
+    assert_eq!(rig.dialogs().len(), 2);
+    wait_event(&mut events, |e| e["type"] == "update_changed");
+
+    // Already `auto`: no dialog. `notify` needs none either.
+    rig.dialog("cancel");
+    let reply = post(
+        port,
+        token,
+        "/api/updates/settings",
+        &json!({"mode": "auto"}),
+    );
+    assert_eq!(reply.json()["mode"], "auto");
+    let reply = post(
+        port,
+        token,
+        "/api/updates/settings",
+        &json!({"mode": "notify"}),
+    );
+    assert_eq!(reply.json()["mode"], "notify");
+    assert_eq!(rig.dialogs().len(), 2);
+}
+
+#[test]
+fn api_updates_settings_auto_while_dialog_open_keeps_mode() {
+    let rig = Rig::new(&[]);
+    rig.dialog("slow 2");
+    let first = {
+        let (port, opts) = (rig.port, rig.opts().json(&json!({"mode": "auto"})));
+        thread::spawn(move || send(port, "POST", "/api/updates/settings", &opts))
+    };
+    wait_for(Duration::from_secs(10), "the dialog to open", || {
+        (!rig.dialogs().is_empty()).then_some(())
+    });
+    // Another dialog is up: the mode is left as it was, with no second
+    // dialog, and the channel in the same body still applies.
+    let started = Instant::now();
+    let second = rig.post(
+        "/api/updates/settings",
+        &json!({"mode": "auto", "channel": "stable"}),
+    );
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert_eq!(second.status, 200, "{}", second.text());
+    assert_eq!(second.json()["mode"], "notify");
+    assert_eq!(second.json()["channel"], "stable");
+
+    let first = first.join().unwrap();
+    assert_eq!(first.status, 200, "{}", first.text());
+    assert_eq!(first.json()["mode"], "auto");
+    assert_eq!(rig.dialogs().len(), 1);
+}
+
+#[test]
+fn api_updates_check_answers_the_state() {
+    let (svc, server) = updates_service("available");
+    let port = port(&svc);
+    let token = pair(&svc);
+    let reply = post(port, &token, "/api/updates/check", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let body = reply.json();
+    assert_eq!(body["latest"]["version"], "0.1.1-pre.2");
+    assert_eq!(body["available"], true);
+    assert_eq!(body, updates(port, &token), "the GET's shape");
+    assert!(!downloaded(&server), "{:?}", server.requests());
+
+    // A failed check is in the state, not an error.
+    let (svc, _server) = updates_service("bad");
+    let port = crate::port(&svc);
+    let token = pair(&svc);
+    let reply = post(port, &token, "/api/updates/check", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["last_error"]["code"], "bad_response");
+
+    // No body at all is the same as `{}`.
+    let reply = send(
+        port,
+        "POST",
+        "/api/updates/check",
+        &Opts::new(port).cookie(&token),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json()["last_error"]["code"], "bad_response");
+
+    let reply = post(port, &token, "/api/updates/check", &json!({"now": true}));
+    assert_eq!(reply.status, 422, "{}", reply.text());
+    assert_eq!(reply.json()["code"], "invalid_data");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn api_updates_install_refuses_while_run_open() {
+    let (svc, server) = updates_service("available");
+    let port = port(&svc);
+    let token = pair(&svc);
+    let reply = svc.post("/test-hooks/open-run", &json!({"session": SESSION}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let reply = post(port, &token, "/api/updates/install", &json!({}));
+    assert_eq!(reply.status, 409, "{}", reply.text());
+    assert_eq!(reply.json()["code"], "run_open");
+    // Refused before the check: nothing was fetched.
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+    let state = updates(port, &token);
+    assert_eq!(state["installing"], Value::Null);
+    assert_eq!(state["last_install"]["outcome"], "run_open");
+}
+
+#[test]
+fn api_updates_install_refuses_update_running() {
+    let (svc, server) = updates_service("available");
+    let port = port(&svc);
+    let token = pair(&svc);
+    let _held = agent_office::service::lock::acquire(&svc.home.join("update.lock")).unwrap();
+    let reply = post(port, &token, "/api/updates/install", &json!({}));
+    assert_eq!(reply.status, 409, "{}", reply.text());
+    assert_eq!(reply.json()["code"], "update_running");
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+    // `update_running` records nothing.
+    let state = updates(port, &token);
+    assert_eq!(state["installing"], Value::Null);
+    assert_eq!(state["last_install"], Value::Null);
+}
+
+#[test]
+fn api_updates_install_refuses_nothing_to_install() {
+    let (svc, server) = updates_service("none");
+    let port = port(&svc);
+    let token = pair(&svc);
+    let reply = post(port, &token, "/api/updates/install", &json!({}));
+    assert_eq!(reply.status, 409, "{}", reply.text());
+    assert_eq!(reply.json()["code"], "nothing_to_install");
+    assert!(!downloaded(&server), "{:?}", server.requests());
+    assert_eq!(updates(port, &token)["installing"], Value::Null);
+}
+
+#[test]
+fn api_updates_install_reports_the_checks_refusal() {
+    for (fixture, status, code) in [
+        ("bad", 422, "bad_response"),
+        ("bad-signature", 422, "bad_signature"),
+    ] {
+        let (svc, server) = updates_service(fixture);
+        let port = port(&svc);
+        let token = pair(&svc);
+        let reply = post(port, &token, "/api/updates/install", &json!({}));
+        assert_eq!(reply.status, status, "{fixture}: {}", reply.text());
+        assert_eq!(reply.json()["code"], code, "{fixture}");
+        assert!(!downloaded(&server), "{fixture}: {:?}", server.requests());
+    }
+    // No feed under test hooks: the check can't fetch.
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let port = port(&svc);
+    let token = pair(&svc);
+    let reply = post(port, &token, "/api/updates/install", &json!({}));
+    assert_eq!(reply.status, 500, "{}", reply.text());
+    assert_eq!(reply.json()["code"], "fetch_failed");
+
+    // The browser asks for no version: a body with fields is refused
+    // before anything runs.
+    let reply = post(
+        port,
+        &token,
+        "/api/updates/install",
+        &json!({"to": "0.1.1-pre.2"}),
+    );
+    assert_eq!(reply.status, 422, "{}", reply.text());
+    assert_eq!(reply.json()["code"], "invalid_data");
+}
+
+#[test]
+fn api_updates_install_answers_202_and_the_state_follows() {
+    let (svc, server) = updates_service("available");
+    let port = port(&svc);
+    let token = pair(&svc);
+    let mut events = Events::open_tcp(port, &token);
+    // A slow download keeps the install running while the state is read.
+    server.slow(
+        "/v0.1.1-pre.2/agent-office-0.1.1-pre.2-aarch64-apple-darwin.tar.gz",
+        Duration::from_secs(1),
+    );
+    let reply = post(port, &token, "/api/updates/install", &json!({}));
+    assert_eq!(reply.status, 202, "{}", reply.text());
+    assert_eq!(reply.json(), json!({"to": "0.1.1-pre.2"}));
+    // `installing` is set by the time the 202 arrives.
+    let state = updates(port, &token);
+    assert_eq!(state["installing"]["to"], "0.1.1-pre.2", "{state}");
+    assert!(state["installing"]["started_ms"].as_i64().unwrap() > 0);
+    assert_eq!(state["last_install"], Value::Null);
+    // No `launchctl` stand-in, so the swap stops before replacing
+    // anything; the service keeps running and records the end.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let state = loop {
+        wait_event(&mut events, |e| e["type"] == "update_changed");
+        let state = updates(port, &token);
+        if state["last_install"].is_object() {
+            break state;
+        }
+        assert!(Instant::now() < deadline, "{state}");
+    };
+    assert!(downloaded(&server), "{:?}", server.requests());
+    assert_eq!(state["installing"], Value::Null);
+    assert_eq!(state["last_install"]["to"], "0.1.1-pre.2");
+    assert_eq!(state["last_install"]["outcome"], "swap_failed");
+    assert!(!svc.home.join("bin/agent-office").exists());
+}
+
+#[test]
+fn api_updates_routes_need_paired_session() {
+    let (svc, server) = updates_service("available");
+    let port = port(&svc);
+    let token = pair(&svc);
+    for (method, path, body) in [
+        ("GET", "/api/updates", None),
+        (
+            "POST",
+            "/api/updates/settings",
+            Some(json!({"mode": "auto"})),
+        ),
+        ("POST", "/api/updates/check", Some(json!({}))),
+        ("POST", "/api/updates/install", Some(json!({}))),
+    ] {
+        let mut good = Opts::new(port).cookie(&token);
+        if let Some(body) = &body {
+            good = good.json(body);
+        }
+        let mut no_cookie = good.clone();
+        no_cookie.cookie = None;
+        let mut no_header = good.clone();
+        no_header.custom = None;
+        for (what, opts, status, code) in [
+            ("no cookie", no_cookie, 401, "unauthorized"),
+            ("no header", no_header, 403, "forbidden"),
+        ] {
+            let reply = send(port, method, path, &opts);
+            assert_eq!(reply.status, status, "{path} {what}: {}", reply.text());
+            assert_eq!(reply.json()["code"], code, "{path} {what}");
+        }
+    }
+    // Nothing got through: no check ran and the mode is as it was.
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+    let state = updates(port, &token);
+    assert_eq!(state["mode"], "notify");
+    assert_eq!(state["last_check_ms"], Value::Null);
+}
+
+#[test]
+fn api_update_changed_event_is_sent() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let token = pair(&svc);
+    let mut events = Events::open_tcp(port, &token);
+    let reply = post(
+        port,
+        &token,
+        "/api/updates/settings",
+        &json!({"mode": "off"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(
+        events.next().data["event"],
+        json!({"type": "update_changed"})
+    );
+
+    // Asking for the mode it already has changes nothing and sends
+    // nothing: the next event is the page's.
+    let reply = post(
+        port,
+        &token,
+        "/api/updates/settings",
+        &json!({"mode": "off"}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    publish(&svc, "p", "checks", json!({}));
+    assert_eq!(events.next().data["event"]["type"], "page_changed");
 }

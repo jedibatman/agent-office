@@ -178,7 +178,26 @@ Either way `delete_page` removes the page, its versions, state, replies and answ
 5. Write the plist, boot out any loaded service, wait up to 5 s for it to go, and bootstrap the new one, retrying while launchd is still busy.
 6. Once the service has started, run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`; failures only warn (`host::refresh_integration`, which calls `refresh` in [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
 
-An upgrade is the same command from a newer binary. The new service applies any pending migrations when it opens the database, writing a `.pre-v<N>` copy first if one rebuilds a table ([storage.md](storage.md)). The owner's steps are in [operations.md](../operations.md#upgrade). Requirements: [service-lifecycle spec](../../openspec/specs/service-lifecycle/spec.md), [claude-code-plugin spec](../../openspec/specs/claude-code-plugin/spec.md).
+An upgrade by hand is the same command from a newer binary. The new service applies any pending migrations when it opens the database, writing a `.pre-v<N>` copy first if one rebuilds a table ([storage.md](storage.md)). The owner's steps are in [operations.md](../operations.md#upgrade). Requirements: [service-lifecycle spec](../../openspec/specs/service-lifecycle/spec.md), [claude-code-plugin spec](../../openspec/specs/claude-code-plugin/spec.md).
+
+### Self-Update
+
+The service checks the update feed 2 minutes after it starts, then every 6 hours of awake time (the timer doesn't run while the Mac sleeps), and when asked (`agent-office update --check`, or the browser API's check route). A check downloads `<channel>.json` and its `.minisig` from the `update-feed` release over HTTPS, verifies the signature against the keys built into the binary before reading the manifest, then checks the manifest's fields and records what it found; a 404 means nothing is published on that channel yet. Errors (`fetch_failed`, `bad_signature`, `bad_response`) go in `last_error` and never fail the check's route ([update/check.rs](../../crates/agent-office/src/update/check.rs), [update/manifest.rs](../../crates/agent-office/src/update/manifest.rs)). In `notify` mode a newly found version posts "Update available" once.
+
+An install starts from `agent-office update`, the browser API's install route, or, in `auto` mode, the automatic loop once the quiet-moment gate passes (`auto` mode, a release available and not held back, not a dev build, running as the installed binary, no unattended run open, no person-made answer for 10 minutes; [update/auto.rs](../../crates/agent-office/src/update/auto.rs)). With the service running, every install runs in the service, in a task of its own, so a caller that gives up doesn't stop it ([update/install.rs](../../crates/agent-office/src/update/install.rs)):
+
+1. **Early refusals.** Take `update.lock` without waiting (`update_running`), refuse while an unattended run is open (`run_open`), run a fresh check, and refuse when the manifest's version isn't above the installed binary's (`nothing_to_install`); when that binary reports no version, the service compares with its own. Only then is `installing` set.
+2. **Download** the manifest's `url` into `<home>/updates/<version>/`, HTTPS only, within 120 s and at most the manifest's `size` (`download_failed`).
+3. **Verify.** The SHA-256 matches the manifest (`checksum_mismatch`); the `tar` listing holds only files and folders under `agent-office-<version>/` with no absolute or `..` path, and the unpacked tree holds no link, no hard link and nothing outside that one folder (`bad_archive`); `codesign --verify --strict` against the pinned requirements for the binary and the notifier (`signature_mismatch`); the new binary's `--version` (`wrong_version`).
+4. **Preflight.** Copy the database with `VACUUM INTO` into `<home>/updates/<version>/check/` and run the new binary's `service check` on the copy, which is removed once the check ends. A failure sets the version aside (`preflight_failed`).
+5. **Record backup** to `<home>/backups/agent-office-pre-<version>.sqlite`, keeping the newest 3.
+6. **Gate and hold.** Hold new unattended runs, then check again that none is open; if one is, let go and stop (`run_open`).
+7. **Swap.** Put the new notifier in place and register it, write `update-state.json`, then write the new binary over `<home>/bin/agent-office` in one rename. A failure leaves the old binary in place (`swap_failed`), and the service keeps running.
+8. **Restart.** Shut down as on a signal and exit 75; launchd starts the new binary. At start it records `installed` or `not_applied` from `update-state.json`, posts the after-install notice for an automatic install, and brings the plugin up to its own version.
+
+Every install records `last_install` `{from, to, outcome, ms}`, except `update_running` and `nothing_to_install`, which install nothing and leave it as it was, and an automatic install that was refused early or stopped at the gate, which records nothing. An automatic install that ends in `preflight_failed`, `swap_failed` or `not_applied` also sets its version aside, so it isn't retried every 5 minutes; `agent-office update --to <version>` still can. Any other failure once the download has started, and a stop at the gate under the hold, holds the version back from automatic installs until the next timed check. A `to` that isn't a version is refused with 422 `invalid_data` before any of this. Nothing is rolled back.
+
+With the service stopped, `agent-office update` does steps 1 to 5 itself, on a home with an installed service only, holding `service.lock` so no service starts under it. Before it opens the database, for an install and for `--check`, it refuses with `nothing_to_install` ("run the installed agent-office") unless it is the installed binary or reports the same version, so another build can't migrate the database under the installed service. Then it boots the LaunchAgent out, writes `update-state.json`, lets the lock go and runs the release's own `bin/agent-office service install`, which puts the new binary in place and starts it. If that install fails, it bootstraps the old plist again so the old service comes back ([cli/update.rs](../../crates/agent-office/src/cli/update.rs)). Requirements: the `self-update` spec.
 
 ## Release Pipeline
 
@@ -190,6 +209,20 @@ An upgrade is the same command from a newer binary. The new service applies any 
 4. Import the signing certificate into a temporary keychain, sign the binary with identifier `local.agent-office`, and build and sign the notifier ([build.sh](../../macos/notifier/build.sh)).
 5. Smoke test: `--version` matches, both signatures satisfy the pinned requirements in [macos/signing/](../../macos/signing/), and `service check` on a fresh home reports a schema equal to the migration count and integrity `ok`.
 6. Pack `agent-office-<version>-aarch64-apple-darwin.tar.gz` (binary in `bin/`, the notifier in `notifier/`, `LICENSE` and the notices beside them) with a SHA-256 file, and check the unpacked copy's signatures again and its licence files against the committed ones.
-7. [publish.sh](../../scripts/release/publish.sh) creates the GitHub release; [prune.sh](../../scripts/release/prune.sh) keeps the newest 20 prereleases and never touches stable ones. The temporary keychain is always removed.
+7. [publish.sh](../../scripts/release/publish.sh) creates the GitHub release; [prune.sh](../../scripts/release/prune.sh) keeps the newest 20 prereleases, never touches stable ones, and looks only at tags of the form `v<version>`, so it never deletes `update-feed`. The temporary keychain is always removed.
+8. The guard's `released` output is true when the release is out from this commit, published now or by an earlier run. Then a separate `feed` job runs, on a fresh runner with no build, one at a time across the repo.
 
 No test suite runs in this workflow (see [Known Gaps](README.md#known-gaps)). Requirements: [release-delivery spec](../../openspec/specs/release-delivery/spec.md).
+
+### The Update Feed
+
+The `feed` job first installs a pinned minisign release, checked against the SHA-256 in [release.yml](../../.github/workflows/release.yml) before it is unpacked or run, in a step with no secret. Then it runs [feed.sh](../../scripts/release/feed.sh), the only step given the update signing secret:
+
+1. Refuse to run unless `GITHUB_REPOSITORY` equals `AGENT_OFFICE_REPO`, the repo the build bakes in.
+2. List the published releases tagged `vX.Y.Z` or `vX.Y.Z-pre.N` and pick, by semver, the newest stable one for `stable.json` and the newest of either kind for `prerelease.json`. With no stable release yet, no `stable.json` is written.
+3. Download each picked tarball and write its manifest: `{schema: 1, channel, version, tag, url, asset, sha256, size, published_ms}`, with `sha256` and `size` taken from the bytes and `published_ms` from the release, so an unchanged feed rebuilds to the same bytes.
+4. Skip a manifest equal to the published one whose signature still verifies. Sign the rest with `minisign -S`, the secret key in a `0600` file under the runner's temp folder that is removed on exit (and by an `always()` step).
+5. Verify each new signature with `minisign -V` against the keys in [update-keys.pub](../../macos/signing/update-keys.pub), any one passing, and require a prehashed Ed25519 signature; any failure stops the job before anything is uploaded.
+6. Create the `update-feed` release (a prerelease, not latest) if it is missing, then upload the changed manifests and their `.minisig` files with `--clobber`.
+
+Re-running the workflow repairs a failed upload, since the job rebuilds both manifests from what is published.

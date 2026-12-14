@@ -1,7 +1,9 @@
 # Builds, signs, smoke-tests and publishes a release. A merge to main that
 # changes more than docs is a prerelease; a pushed vX.Y.Z tag is stable.
-# The decisions (version checks, the "already published" checks, publishing,
-# pruning) live in scripts/release/, which scripts/release/test.sh tests.
+# Then the `feed` job signs and uploads the update manifests that installed
+# builds read. The decisions (version checks, the "already published"
+# checks, publishing, pruning, the feed) live in scripts/release/, which
+# scripts/release/test.sh tests.
 name: Release
 
 on:
@@ -16,7 +18,9 @@ on:
       - 'THIRD-PARTY-NOTICES.md'
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   # Started by hand (gh workflow run release.yml), it runs like a push to the
-  # branch chosen; guard.sh publishes only from main.
+  # ref chosen. On any branch but main the `release` environment, which only
+  # main and v* tags may use, refuses the job before a step runs; guard.sh
+  # also publishes only from main.
   workflow_dispatch:
 
 # One group per ref, never cancelling a run in progress. At most one run
@@ -32,11 +36,21 @@ permissions:
 
 env:
   DO_NOT_TRACK: '1'
+  # The repo whose releases and update feed the build follows: the build
+  # bakes it in, and feed.sh refuses to run in any other repo.
+  AGENT_OFFICE_REPO: jedibatman/agent-office
 
 jobs:
   release:
     runs-on: macos-15
     timeout-minutes: 30
+    # The signing secrets live in this environment, which only main and v*
+    # tags may use.
+    environment: release
+    outputs:
+      # True when v$VERSION is out from this commit (published now, or by
+      # an earlier run), so the feed job runs.
+      released: ${{ steps.guard.outputs.released }}
     steps:
       - name: Check out the repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -212,3 +226,57 @@ jobs:
             security delete-keychain "$KC" || true
           fi
           rm -f "$KC" "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/keychains.list"
+
+  # Rebuilds stable.json and prerelease.json from the published releases,
+  # signs what changed, verifies it against the committed public keys and
+  # only then uploads it to the update-feed release. Re-running the workflow
+  # repairs a failed upload. The only job given the update signing secret.
+  feed:
+    needs: release
+    if: needs.release.outputs.released == 'true'
+    runs-on: macos-15
+    timeout-minutes: 15
+    environment: release
+    concurrency:
+      group: update-feed
+      cancel-in-progress: false
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # minisign comes from its publisher's GitHub release, pinned by
+      # version and SHA-256. The archive is checked before it is unpacked or
+      # run, in a step with no secret; a mismatch fails the job. To bump it,
+      # see Releasing in docs/operations.md.
+      - name: Install minisign
+        env:
+          MINISIGN_VERSION: '2.0.1'
+          MINISIGN_SHA256: ee31659a00637be255009ebfe056a3cd99d7fce08bc4e48dfdabf7e89c95aea6
+        run: |
+          dir="$RUNNER_TEMP/minisign"
+          zip="$dir/minisign-$MINISIGN_VERSION-macos.zip"
+          rm -rf "$dir"
+          mkdir -p "$dir/bin"
+          curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$zip" \
+            "https://github.com/jedisct1/minisign/releases/download/$MINISIGN_VERSION/minisign-$MINISIGN_VERSION-macos.zip"
+          got=$(shasum -a 256 "$zip" | cut -c1-64)
+          if [ "$got" != "$MINISIGN_SHA256" ]; then
+            echo "minisign $MINISIGN_VERSION has SHA-256 $got, not the pinned $MINISIGN_SHA256" >&2
+            exit 1
+          fi
+          unzip -q "$zip" minisign -d "$dir/bin"
+          test "$("$dir/bin/minisign" -v)" = "minisign $MINISIGN_VERSION"
+
+      - name: Sign and publish the update feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY_PASSWORD: ${{ secrets.UPDATE_SIGNING_KEY_PASSWORD }}
+        # The pinned minisign is on PATH for this step only.
+        run: PATH="$RUNNER_TEMP/minisign/bin:$PATH" sh scripts/release/feed.sh
+
+      - name: Remove the update signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/agent-office-update.key"
