@@ -303,3 +303,21 @@ A clean public repo: rewritten history, a licence, notices, and the repo recreat
 | D12 | The tip lands as this change's pull request |
 | D13 | The old clone follows the new repo, with the owner's yes |
 | D14 | A new signing certificate, its key kept only in 1Password |
+
+### [`add-self-update`](../../openspec/changes/archive/2026-12-14-add-self-update/design.md)
+
+The installed service checks a signed update feed and installs new releases itself, guarded, with no `gh` and no account.
+
+| Number | Decision |
+|---|---|
+| D1 | Owner choices: Notify by default, Install Automatically behind the owner's confirm; one public repo; a signed feed, no `gh`; no update screen until the menu bar app |
+| D2 | Settings and install progress in two tables (schema 9) |
+| D3 | Check over HTTPS 2 minutes after start and every 6 hours; verify the signature before reading the manifest |
+| D4 | One installer for every caller; every guard runs before the swap; no rollback |
+| D5 | Automatic installs wait for a quiet moment and never replace a dev build |
+| D6 | The browser update routes stay as the API for the menu bar app; no screens |
+| D7 | The LaunchAgent plist carries `PATH` |
+| D8 | Update notifications through a second helper verb |
+| D9 | `agent-office update` with `--check`, `--channel`, `--to` and `--mode` |
+| D10 | Update errors get their own stable codes, status and exit codes |
+| D11 | A separate `feed` job signs both channel manifests with a pinned `minisign`, in the `release` environment |
