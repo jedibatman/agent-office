@@ -83,7 +83,7 @@ agent-office update               # install the release on offer
 agent-office update --mode auto   # let updates install on their own
 ```
 
-`--check` prints one JSON line: the running `version`, the `latest` release found and whether it is `available`, the `mode` and `channel`, the last check's error (`last_error`), and the last install (`last_install`, with `from`, `to` and `outcome`).
+`--check` prints one JSON line: the running `version`, the `latest` release found and whether it is `available`, the `mode` and `channel`, the last check's error (`last_error`), the last install (`last_install`, with `from`, `to` and `outcome`), and whether the LaunchAgent plist needs a `service install` (`plist_outdated`).
 
 **Modes.** Notify (`notify`, the default) tells you about a new release. Install Automatically (`auto`) installs it at a quiet moment: no unattended run open and no answer from you for 10 minutes. Off (`off`) stops the timed checks and the notifications.
 

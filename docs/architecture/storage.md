@@ -195,7 +195,7 @@ A database whose `user_version` is higher than this build's is refused with "dat
 
 `SCHEMA_VERSION` is `MIGRATIONS.len()`, 9 today, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
 
-The version is a position in a list, not a name. Two branches that each append a migration both call theirs the next number, like two people taking the same ticket at a deli counter. A database migrated by one branch then looks up to date to the other, which never runs its own migration. This happened on paper while `add-self-update` was planned: it was written to add `0006_updates.sql`, a number block pages had already taken, and moved twice more as `add-agent-host-seam` took 7 and `add-message-replies` took 8, before it landed as `0009_updates.sql`.
+The version is a position in a list, not a name. Two branches that each append a migration both call theirs the next number, like two people taking the same ticket at a deli counter. A database migrated by one branch then looks up to date to the other, which never runs its own migration. A branch has to renumber when `main` takes its number first, as `add-self-update` did before landing as 9.
 
 Until named migrations replace the count, a branch that adds a migration must check its number against `main` before merging. This is listed in [Known Gaps](README.md#known-gaps).
 

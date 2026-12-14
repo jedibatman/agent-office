@@ -85,7 +85,7 @@ Each goal below is met by the code today.
 
 ### Non-Goals and Anti-Goals
 
-Not built, and not planned for this version: several Macs sharing pages, showing a page on a chosen display, embeds, camera, microphone, file uploads, telemetry, a tour, and importing old It pages. Self-update was a non-goal at first; the owner lifted that on 12/6/2026, and it is built: the service checks a signed feed and installs new releases ([flows.md](flows.md#self-update)). Longer-range ideas (pages agents write themselves, phone access, other agent apps, an MCP adapter) live in the roadmap, `docs/roadmap.md`.
+Not built, and not planned for this version: several Macs sharing pages, showing a page on a chosen display, embeds, camera, microphone, file uploads, telemetry, a tour, and importing old It pages. Self-update is built: the service checks a signed feed and installs new releases ([flows.md](flows.md#self-update)). Longer-range ideas (pages agents write themselves, phone access, other agent apps, an MCP adapter) live in the roadmap, `docs/roadmap.md`.
 
 The tool has failed, even if it works, if any of these happen:
 
@@ -238,7 +238,7 @@ These are what the code does, not decisions the owner recorded. Each has a conse
 
 Things in the code that look like accidents rather than choices. Each is a candidate follow-up.
 
-- **The schema version is a count.** `SCHEMA_VERSION` is the number of migrations, kept in `PRAGMA user_version` ([db.rs](../../crates/ao-core/src/db.rs)). Consequence: two branches that each add a migration claim the same number, and a database migrated by one looks up to date to the other; `add-self-update` first wanted number 6, which block pages took, and renumbered twice before it landed as 9 ([storage.md](storage.md)).
+- **The schema version is a count.** `SCHEMA_VERSION` is the number of migrations, kept in `PRAGMA user_version` ([db.rs](../../crates/ao-core/src/db.rs)). Consequence: two branches that each add a migration claim the same number, and a database migrated by one looks up to date to the other, as `add-self-update` did before landing as 9 ([storage.md](storage.md)).
 - **Some proxy setups can't reach the update feed.** The updater uses `HTTPS_PROXY` and `NO_PROXY` when set, else macOS's manual proxy settings ([update/http.rs](../../crates/agent-office/src/update/http.rs)). Consequence: proxy auto-configuration (PAC), auto-discovery, the bypass list and proxies that need a sign-in aren't supported, and a Mac behind one gets `fetch_failed` on every check.
 - **No update screen.** Updates are seen and acted on only through notifications and `agent-office update`; the browser routes and the `update_changed` event have no screen yet. Consequence: an automatic install's outcome shows as a notification only when it succeeds, fails its preflight or doesn't take; anything else is visible only in `agent-office update --check`. The planned menu bar app (`add-menu-bar-app`) takes this over.
 - **No tests run before a release is published.** The release workflow builds, signs, smoke-tests (version, signatures, `service check`) and publishes, but runs neither `cargo test` nor the web tests, and it is the repo's only workflow ([release.yml](../../.github/workflows/release.yml)). Consequence: a merge to `main` that breaks a test still ships a prerelease.
