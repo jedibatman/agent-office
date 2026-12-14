@@ -44,6 +44,12 @@ if [ -z "$keys" ]; then
     exit 1
 fi
 
+# prehashed <file>: <file>.minisig is a prehashed Ed25519 signature (`ED`),
+# the only kind the updater accepts; `minisign -V` also takes legacy `Ed`.
+prehashed() {
+    [ "$(sed -n 2p "$1.minisig" | base64 --decode 2> /dev/null | head -c 2)" = ED ]
+}
+
 # verifies <file>: <file>.minisig verifies against a listed key.
 verifies() {
     for key in $keys; do
@@ -91,12 +97,12 @@ for channel in stable prerelease; do
     if [ ! -f "$tarball" ]; then
         gh release download "$tag" --repo "$repo" --pattern "$asset" --dir "$work/assets"
     fi
-    sha256=$(shasum -a 256 < "$tarball" | cut -c1-64)
     size=$(wc -c < "$tarball" | tr -d ' ')
     if [ "$size" -le 0 ] || [ "$size" -gt 268435456 ]; then
         echo "$asset is $size bytes; the updater takes 1 byte to 256 MiB" >&2
         exit 1
     fi
+    sha256=$(shasum -a 256 < "$tarball" | cut -c1-64)
     manifest=$work/new/$channel.json
     jq -n -c -S \
         --arg channel "$channel" --arg version "$version" --arg tag "$tag" \
@@ -108,7 +114,7 @@ for channel in stable prerelease; do
          published_ms: (($at | sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) * 1000)}' \
         > "$manifest"
     old=$work/published/$channel.json
-    if [ -f "$old" ] && [ -f "$old.minisig" ] && cmp -s "$manifest" "$old" && verifies "$old"; then
+    if [ -f "$old" ] && [ -f "$old.minisig" ] && cmp -s "$manifest" "$old" && verifies "$old" && prehashed "$old"; then
         echo "$channel: $version, unchanged"
     else
         echo "$channel: $version, to be signed"
@@ -138,6 +144,10 @@ uploads=
 for channel in $changed; do
     if ! verifies "$work/new/$channel.json"; then
         echo "the new $channel.json signature verifies against no key in $keys_file; nothing uploaded" >&2
+        exit 1
+    fi
+    if ! prehashed "$work/new/$channel.json"; then
+        echo "the new $channel.json signature isn't prehashed Ed25519; nothing uploaded" >&2
         exit 1
     fi
     uploads="$uploads $channel.json $channel.json.minisig"

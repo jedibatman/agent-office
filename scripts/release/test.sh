@@ -69,8 +69,9 @@ FAKE
 # needs the secret key file to hold FAKE_MINISIGN_SECRET and the password on
 # standard input to be FAKE_MINISIGN_PASSWORD; it logs the key file's mode
 # and writes a signature naming the file's hash and FAKE_MINISIGN_PUB (the
-# public key of that secret). Verifying passes only for that public key and
-# an unchanged file.
+# public key of that secret), its second line the base64 of the algorithm
+# (FAKE_MINISIGN_ALG, default `ED`, prehashed) and key bytes, as minisign's
+# is. Verifying passes only for that public key and an unchanged file.
 cat > "$work/bin/minisign" <<'FAKE'
 #!/bin/sh
 {
@@ -101,10 +102,15 @@ case "$mode" in
         [ "$password" = "$FAKE_MINISIGN_PASSWORD" ] || { echo "wrong password" >&2; exit 1; }
         [ "$(cat "$skey")" = "$FAKE_MINISIGN_SECRET" ] || { echo "not a secret key" >&2; exit 1; }
         echo "keymode|$(ls -l "$skey" | cut -c1-10)" >> "$FAKE_LOG"
-        printf 'fake signature by %s of %s\n' "$FAKE_MINISIGN_PUB" "$hash" > "$sig"
+        {
+            printf 'untrusted comment: fake signature by %s of %s\n' "$FAKE_MINISIGN_PUB" "$hash"
+            printf '%sfakekeyidfakesignaturebytes' "${FAKE_MINISIGN_ALG:-ED}" | base64
+            printf 'trusted comment: fake\nZmFrZQ==\n'
+        } > "$sig"
         ;;
     -V)
-        [ -f "$sig" ] && [ "$(cat "$sig")" = "fake signature by $key of $hash" ] ||
+        [ -f "$sig" ] &&
+            [ "$(sed -n 1p "$sig")" = "untrusted comment: fake signature by $key of $hash" ] ||
             { echo "Signature verification failed" >&2; exit 1; }
         ;;
     *) exit 2 ;;
@@ -568,6 +574,41 @@ feed_uploads_only_after_verify() {
     ! logged '|release|upload' || return 1
 }
 
+feed_refuses_legacy_signature() {
+    # minisign -V takes a legacy (not prehashed) signature; the updater doesn't.
+    feed_setup
+    feed_release v0.2.0-pre.4 2026-12-01T10:00:00Z
+    feed FAKE_MINISIGN_ALG=Ed
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'prehashed' "$work/run_out" || return 1
+    logged 'minisign|-S' || return 1
+    ! logged '|release|upload' || return 1
+    ! logged '|release|create' || return 1
+    no_secret_left || return 1
+}
+
+feed_refuses_empty_tarball() {
+    feed_setup
+    feed_release v0.2.0-pre.4 2026-12-01T10:00:00Z
+    tarball=$work/assets/v0.2.0-pre.4/agent-office-0.2.0-pre.4-aarch64-apple-darwin.tar.gz
+    : > "$tarball"
+    feed
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'is 0 bytes' "$work/run_out" || return 1
+    ! logged 'minisign|-S' || return 1
+    ! logged '|release|upload' || return 1
+    no_secret_left || return 1
+    # One byte over 256 MiB (a sparse file) fails the same way.
+    rm -f "$tarball"
+    dd if=/dev/zero of="$tarball" bs=1 count=0 seek=268435457 2> /dev/null
+    feed
+    [ "$rc" -ne 0 ] || return 1
+    grep -q 'is 268435457 bytes' "$work/run_out" || return 1
+    ! logged 'minisign|-S' || return 1
+    ! logged '|release|upload' || return 1
+    no_secret_left || return 1
+}
+
 feed_verifies_against_any_listed_key() {
     # Two keys while rotating; the secret matches the second.
     feed_setup "$feed_other" "$feed_pub"
@@ -1019,6 +1060,8 @@ for t in \
     feed_stable_tag_keeps_newer_prerelease \
     feed_rebuild_skips_unchanged_manifests \
     feed_uploads_only_after_verify \
+    feed_refuses_legacy_signature \
+    feed_refuses_empty_tarball \
     feed_verifies_against_any_listed_key \
     feed_refuses_other_repo \
     feed_versions_compare_as_semver \
