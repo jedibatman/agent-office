@@ -7,7 +7,8 @@
 #   GITHUB_REPOSITORY  owner/name
 #   GITHUB_OUTPUT      (optional) where `publish=true|false` is written
 #   GH_TOKEN           for `gh`
-# Exits 1 (publishing nothing) when: a tag's version differs from VERSION; a
+# Exits 1 (publishing nothing) when: a branch run (a push or a run started
+# by hand) is on a branch other than main; a tag's version differs from VERSION; a
 # tag's commit is not on origin/main; a main push's version is stable but the
 # commit carries no tag for it (a config drift, not a push to defer); a draft
 # release v$VERSION is left over from a failed run; or v$VERSION (a release or
@@ -40,6 +41,10 @@ if [ "$GITHUB_REF_TYPE" = tag ]; then
         exit 1
     fi
 else
+    if [ "$GITHUB_REF_NAME" != main ]; then
+        echo "a release runs only from main, not $GITHUB_REF_NAME" >&2
+        exit 1
+    fi
     case "$VERSION" in
         *-pre.*) ;;
         *)
