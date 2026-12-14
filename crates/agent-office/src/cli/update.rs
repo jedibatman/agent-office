@@ -16,7 +16,10 @@
 //!
 //! With the service stopped, the command works only on a home with an
 //! installed service: `<home>/bin/agent-office` reports a version and the
-//! LaunchAgent plist runs a service on this home. It takes `service.lock`
+//! LaunchAgent plist runs a service on this home. Outside test hooks it
+//! also has to be that binary, or a build of the version it reports, since
+//! opening the store migrates it; any other build is refused with
+//! `nothing_to_install` before anything is opened. It takes `service.lock`
 //! itself, so no service starts under it, opens the store and runs the
 //! installer's steps 1–4 (download, verify, preflight, record backup). Then
 //! it boots the LaunchAgent job out, so launchd can't start the old binary
@@ -62,13 +65,16 @@ use crate::update::{self, LatestView, check, manifest};
 use crate::version::VERSION;
 
 /// How long the service may take to answer an install request: it runs
-/// the check, the download, the checks and the preflight before it
-/// answers. Their limits add up to 500 s (the installed binary's version
-/// 10, the manifest and its signature 30 each, the archive 120, three `tar`
-/// runs 60 each, two `codesign` checks 30 each, the new binary's version 10
-/// and its `service check` 60), so a request that runs out means the
-/// service stopped answering.
-pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(540);
+/// the check, the download, the checks, the preflight and the swap before
+/// it answers. Their waits add up to 590 s: the installed binary's version
+/// 10; up to 60 waiting for a timed check already fetching; the manifest
+/// and its signature 30 each; the archive 120; three `tar` runs 60 each;
+/// two `codesign` checks 30 each; the new binary's version 10; its
+/// `service check` 60; and `lsregister` 30 in the swap. The two database
+/// copies (`VACUUM INTO`, for the preflight and the record backup) have no
+/// limit of their own; the 50 s left is for them. A request that runs out
+/// means the service stopped answering.
+pub const INSTALL_TIMEOUT: Duration = Duration::from_secs(640);
 
 /// How long the service may take to answer a check: the manifest and its
 /// signature, 30 s each, and a margin.
@@ -80,6 +86,9 @@ pub const MODE_TIMEOUT: Duration = Duration::from_secs(80);
 
 /// Why the command's own path refuses a home.
 const NO_SERVICE: &str = "no installed service in this home";
+
+/// Why the command's own path refuses another build.
+const NOT_INSTALLED_BUILD: &str = "run the installed agent-office";
 
 /// Why `--mode` needs the running service.
 const MODE_NEEDS_SERVICE: &str =
@@ -120,8 +129,20 @@ pub struct UpdateArgs {
     /// Install this version: it must be the one the channel offers and newer
     /// than the installed one. Installs it even when it was set aside after
     /// a failed check.
-    #[arg(long, value_name = "VERSION")]
+    #[arg(long, value_name = "VERSION", value_parser = parse_to)]
     to: Option<String>,
+}
+
+/// `--to`: a semver version of at most 64 bytes, else a usage error.
+fn parse_to(to: &str) -> Result<String, String> {
+    if install::valid_to(to) {
+        Ok(to.to_owned())
+    } else {
+        Err(format!(
+            "expected a semver version of at most {} bytes",
+            install::MAX_TO_LEN
+        ))
+    }
 }
 
 pub async fn run(args: UpdateArgs, client: &Client, home: &Path) -> Result<(), CliError> {
@@ -140,7 +161,15 @@ pub async fn run(args: UpdateArgs, client: &Client, home: &Path) -> Result<(), C
     }
     // Checked before the lock is taken, so a refusal creates nothing; it
     // reads only files, and the lock still guards every step after it.
-    let targets = service_here(home).await?;
+    let (targets, installed) = service_here(home).await?;
+    // The own path opens the live store with this build, which migrates
+    // it to this build's schema; another build (a newer CLI run from
+    // elsewhere) could leave a database the installed service refuses.
+    if !installed_build(home, &installed) {
+        return Err(CliError::Update(UpdateError::NothingToInstall(
+            NOT_INSTALLED_BUILD.to_owned(),
+        )));
+    }
     match lock::acquire(&lock_path) {
         Ok(service_lock) => stopped(args, home, service_lock, targets).await,
         // A service started since the probe.
@@ -317,13 +346,14 @@ async fn stopped(
     result
 }
 
-/// The service's install targets when this home has an installed service:
-/// `<home>/bin/agent-office` reports a version, and the LaunchAgent plist
-/// exists and runs a service on this home. Anything else is
-/// `nothing_to_install`, since the release's `service install` would make
-/// a service here or move the one LaunchAgent to this home.
-async fn service_here(home: &Path) -> Result<Targets, CliError> {
-    install::binary_version(&installed_binary(home), VERSION_LIMIT, None)
+/// The service's install targets and the installed binary's version when
+/// this home has an installed service: `<home>/bin/agent-office` reports a
+/// version, and the LaunchAgent plist exists and runs a service on this
+/// home. Anything else is `nothing_to_install`, since the release's
+/// `service install` would make a service here or move the one
+/// LaunchAgent to this home.
+async fn service_here(home: &Path) -> Result<(Targets, String), CliError> {
+    let installed = install::binary_version(&installed_binary(home), VERSION_LIMIT, None)
         .await
         .ok_or_else(no_service)?;
     let targets = Targets::from_env().map_err(|e| CliError::Update(e.into()))?;
@@ -334,7 +364,19 @@ async fn service_here(home: &Path) -> Result<Targets, CliError> {
     if !same_dir(&plist_home, home) {
         return Err(no_service());
     }
-    Ok(targets)
+    Ok((targets, installed))
+}
+
+/// Whether this process may run the own path on `home`: it is
+/// `<home>/bin/agent-office` (canonicalised, as the service's swap
+/// requires), or it carries the version that binary reports (`installed`).
+/// Under test hooks, whose tests run the build from `target/` against a
+/// stand-in installed binary, any build may, as the service's swap rule
+/// has it.
+fn installed_build(home: &Path, installed: &str) -> bool {
+    update::config::UpdateConfig::from_env().test_hooks
+        || installed == VERSION
+        || start::running_installed(home)
 }
 
 /// Whether two paths name the same folder, links resolved where they can

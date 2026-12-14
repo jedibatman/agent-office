@@ -83,7 +83,8 @@ pub(crate) fn top_name(version: &str) -> String {
     format!("agent-office-{version}")
 }
 
-/// Versions whose download or download checks failed (D4 steps 1–2), held
+/// Versions an install stopped on after its download started (D4 steps
+/// 1–4), or an automatic install stopped on at its gate (step 5), held
 /// back from automatic installs in memory until the next timed check.
 #[derive(Debug, Clone, Default)]
 pub struct HeldBack(Arc<Mutex<HashSet<String>>>);
@@ -468,7 +469,9 @@ async fn verify_unpacked<C: Codesign>(
 /// Step 3: copies the database on the store thread into an emptied
 /// `<home>/updates/<version>/check/` and runs `<binary> service check` on
 /// that copy, in that folder with `AGENT_OFFICE_HOME` pointing there. A
-/// failure, or a run past its time limit, is `preflight_failed`.
+/// failure, or a run past its time limit, is `preflight_failed`. Once the
+/// check has run, pass or fail, the folder and the copy in it are removed
+/// (a failure to remove only warns).
 pub async fn preflight(
     store: &StoreHandle,
     binary: &Path,
@@ -485,7 +488,11 @@ pub async fn preflight(
         OsStr::new("--home"),
         check.as_os_str(),
     ];
-    match run(binary, &args, PREFLIGHT_LIMIT, Some(&check)).await {
+    let checked = run(binary, &args, PREFLIGHT_LIMIT, Some(&check)).await;
+    if remove_dir_if_present(&check).await.is_err() {
+        tracing::warn!("removing the preflight's database copy failed");
+    }
+    match checked {
         Ok(out) if out.status.success() => Ok(()),
         _ => Err(UpdateError::PreflightFailed),
     }
@@ -545,6 +552,16 @@ pub enum Caller {
     /// The automatic loop: an early refusal records nothing, and a
     /// version set aside or held back is never installed.
     Auto,
+}
+
+/// The longest version an install may be asked for by name.
+pub const MAX_TO_LEN: usize = 64;
+
+/// Whether `to` may be asked for by name (the agent route's `to`, the
+/// CLI's `--to`): a semver version of at most [`MAX_TO_LEN`] bytes, so
+/// nothing else reaches the lock or `last_install`.
+pub fn valid_to(to: &str) -> bool {
+    to.len() <= MAX_TO_LEN && semver::Version::parse(to).is_ok()
 }
 
 /// An install request.
@@ -784,22 +801,26 @@ impl<H: Http, C: Codesign> Installer<H, C> {
     }
 
     /// The version an install must be above: `<home>/bin/agent-office
-    /// --version`, or `None` (anything is newer) when that binary is
-    /// missing or doesn't report a version. A service under test hooks,
-    /// which has no installed binary, compares with its own version.
+    /// --version`. When that binary is missing or doesn't report a
+    /// version, the service compares with its own version (it swaps only
+    /// when it runs as that binary), and the CLI's own path takes anything
+    /// as newer (`None`). A service under test hooks, which has no
+    /// installed binary, always compares with its own version.
     pub async fn installed_version(&self) -> Option<String> {
         if self.in_service && self.checker.config().test_hooks {
             return Some(VERSION.to_owned());
         }
         let binary = installed_binary(&self.home);
-        if !tokio::fs::try_exists(&binary).await.unwrap_or(false) {
-            return None;
-        }
-        let version = binary_version(&binary, VERSION_LIMIT, None).await;
-        if version.is_none() {
-            tracing::warn!("the installed binary didn't report its version");
-        }
-        version
+        let version = if tokio::fs::try_exists(&binary).await.unwrap_or(false) {
+            let version = binary_version(&binary, VERSION_LIMIT, None).await;
+            if version.is_none() {
+                tracing::warn!("the installed binary didn't report its version");
+            }
+            version
+        } else {
+            None
+        };
+        version.or_else(|| self.in_service.then(|| VERSION.to_owned()))
     }
 
     /// Steps 1–4 for `request`, holding the update lock throughout:
@@ -807,8 +828,9 @@ impl<H: Http, C: Codesign> Installer<H, C> {
     /// `nothing_to_install`), sets `installing` in the service, then
     /// downloads, verifies, preflights and backs up. A stop past the lock
     /// is recorded in `last_install` (for an automatic install, only once
-    /// `installing` is set). A failed download or step 2 check holds the
-    /// version back until the next timed check; a failed preflight sets it
+    /// `installing` is set), except `nothing_to_install`, which records
+    /// nothing. Any stop once the download has started holds the version
+    /// back until the next timed check; a failed preflight also sets it
     /// aside.
     pub async fn prepare(&self, request: Request) -> Result<Prepared, UpdateError> {
         self.prepare_with(request, None).await
@@ -838,7 +860,15 @@ impl<H: Http, C: Codesign> Installer<H, C> {
             .await
         {
             Ok(manifest) => manifest,
-            Err(e) => return Err(stop(guard, e).await),
+            Err(e) => {
+                // Like `update_running`, not an install: a routine
+                // `agent-office update` mustn't overwrite how the last one
+                // went.
+                if matches!(e, UpdateError::NothingToInstall(_)) {
+                    guard.record = false;
+                }
+                return Err(stop(guard, e).await);
+            }
         };
         let version = manifest.version.clone();
         if self.in_service {
@@ -871,7 +901,13 @@ impl<H: Http, C: Codesign> Installer<H, C> {
                     release,
                 })
             }
-            Err(e) => Err(stop(guard, e).await),
+            Err(e) => {
+                // A local failure (the store, a copy, the disk) would fail
+                // the same way at every re-look, so whatever stopped it, the
+                // automatic loop waits for the next timed check.
+                self.checker.held_back().hold(&version);
+                Err(stop(guard, e).await)
+            }
         }
     }
 
@@ -951,11 +987,19 @@ impl<H: Http, C: Codesign> Installer<H, C> {
         guard.holding = Some(Arc::clone(&self.runs));
         let quiet = match self.quiet().await {
             Ok(quiet) => quiet,
-            Err(e) => return Err(stop(guard, e).await),
+            Err(e) => {
+                if caller == Caller::Auto {
+                    self.checker.held_back().hold(&manifest.version);
+                }
+                return Err(stop(guard, e).await);
+            }
         };
         if let Err(wait) = auto::gate(caller, &quiet) {
             let e = wait_error(wait);
             if caller == Caller::Auto {
+                // Downloaded and checked already: rather than repeat all of
+                // that every re-look, wait for the next timed check.
+                self.checker.held_back().hold(&manifest.version);
                 tracing::info!(
                     code = e.code(),
                     "automatic install waits for a quiet moment"
@@ -1026,30 +1070,14 @@ impl<H: Http, C: Codesign> Installer<H, C> {
     async fn steps(&self, manifest: &Manifest) -> Result<PathBuf, UpdateError> {
         let version = &manifest.version;
         let store = self.checker.store();
-        let held = |e: UpdateError| {
-            if matches!(
-                e,
-                UpdateError::DownloadFailed(_)
-                    | UpdateError::ChecksumMismatch
-                    | UpdateError::BadArchive(_)
-                    | UpdateError::SignatureMismatch(_)
-                    | UpdateError::WrongVersion
-            ) {
-                self.checker.held_back().hold(version);
-            }
-            e
-        };
         let archive = download(
             self.checker.http(),
             self.checker.config(),
             manifest,
             &self.home,
         )
-        .await
-        .map_err(held)?;
-        let release = verify(&self.codesign, manifest, &archive, &self.home)
-            .await
-            .map_err(held)?;
+        .await?;
+        let release = verify(&self.codesign, manifest, &archive, &self.home).await?;
         let binary = release.join("bin").join("agent-office");
         if let Err(e) = preflight(store, &binary, &self.home, version).await {
             if matches!(e, UpdateError::PreflightFailed) {
@@ -1856,7 +1884,9 @@ pub(crate) mod tests {
         let inside = format!(
             "{} | {}",
             check.display(),
-            check.canonicalize().unwrap().display()
+            version_dir(&h.home.canonicalize().unwrap(), NEW)
+                .join("check")
+                .display()
         );
         assert_eq!(
             h.calls(),
@@ -1865,7 +1895,8 @@ pub(crate) mod tests {
                 format!("service check --home {} | {inside}", check.display()),
             ]
         );
-        assert!(paths::db_path(&check).exists());
+        // The copy is gone once the preflight is done.
+        assert!(!check.exists());
         assert!(backup_path(&h.home, NEW).exists());
         let installing = h.state().await.installing.unwrap();
         assert_eq!(installing.to, NEW);
@@ -2100,6 +2131,107 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn auto_install_failing_after_download_is_held() {
+        let h = home().await;
+        let before = h.installed();
+        h.set_mode(UpdateMode::Auto).await;
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = Arc::new(h.installer(config, http, FakeCodesign::default()));
+        let updates = super::super::Updates::new(Arc::clone(&installer), Restart::default());
+        let downloads = || installer.checker().http().downloads();
+        // The record backup can't be written: a local failure, not the
+        // release's.
+        std::fs::write(h.home.join("backups"), "not a folder").unwrap();
+
+        stops_with(&installer, auto(), "io").await;
+        assert_eq!(downloads(), 1);
+        assert!(installer.checker().held_back().is_held(NEW));
+        // The loop's own gate sees nothing to install, and an install that
+        // gets past it anyway is refused before downloading.
+        let quiet = super::super::auto::AutoInstall::quiet(&updates)
+            .await
+            .unwrap();
+        assert_eq!(gate(Caller::Auto, &quiet), Err(Wait::NothingAvailable));
+        stops_with(&installer, auto(), "nothing_to_install").await;
+        assert_eq!(downloads(), 1);
+
+        // The next timed check ends the hold.
+        installer.checker().check().await;
+        assert!(!installer.checker().held_back().is_held(NEW));
+        stops_with(&installer, auto(), "io").await;
+        assert_eq!(downloads(), 2);
+        h.assert_unchanged(&before);
+    }
+
+    #[tokio::test]
+    async fn auto_gate_stop_holds_version() {
+        let h = home().await;
+        let before = h.installed();
+        h.set_mode(UpdateMode::Auto).await;
+        // A run opens between the early refusal and the gate.
+        h.runs.opens_at_gate.store(true, Ordering::SeqCst);
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = h.installer(config, http, FakeCodesign::default());
+        let stopped = swap_ends(&installer, auto()).await.unwrap_err();
+        assert_eq!(stopped.code(), "run_open");
+        assert!(installer.checker().held_back().is_held(NEW));
+        h.runs.opens_at_gate.store(false, Ordering::SeqCst);
+        stops_with(&installer, auto(), "nothing_to_install").await;
+        assert_eq!(installer.checker().http().downloads(), 1);
+        h.assert_unchanged(&before);
+    }
+
+    #[tokio::test]
+    async fn service_floor_falls_back_to_own_version() {
+        let h = home().await;
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = h.installer(config, http, FakeCodesign::default());
+        let cli = Installer::new(
+            Arc::clone(installer.checker()),
+            FakeCodesign::default(),
+            h.home.clone(),
+            false,
+        );
+        // The installed binary reports no version, then is missing.
+        std::fs::write(installed_binary(&h.home), "#!/bin/sh\necho garbage\n").unwrap();
+        assert_eq!(
+            installer.installed_version().await.as_deref(),
+            Some(VERSION)
+        );
+        assert_eq!(cli.installed_version().await, None);
+        std::fs::remove_file(installed_binary(&h.home)).unwrap();
+        assert_eq!(
+            installer.installed_version().await.as_deref(),
+            Some(VERSION)
+        );
+        assert_eq!(cli.installed_version().await, None);
+    }
+
+    #[tokio::test]
+    async fn preflight_removes_database_copy() {
+        let h = home().await;
+        let check = version_dir(&h.home, NEW).join("check");
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = h.installer(config, http, FakeCodesign::default());
+        let prepared = installer.prepare(asked()).await.unwrap();
+        assert!(!check.exists(), "the copy stayed after a passing preflight");
+        drop(prepared);
+        settle(&h.store).await;
+
+        let h = home().await;
+        let check = version_dir(&h.home, NEW).join("check");
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.archive(NEW, NEW, 1, Twist::None), |_| {});
+        let installer = h.installer(config, http, FakeCodesign::default());
+        stops_with(&installer, asked(), "preflight_failed").await;
+        assert!(!check.exists(), "the copy stayed after a failed preflight");
+    }
+
+    #[tokio::test]
     async fn install_retries_same_version_cleanly() {
         let h = home().await;
         let config = release_config();
@@ -2120,16 +2252,13 @@ pub(crate) mod tests {
         let prepared = installer.prepare(asked()).await.unwrap();
         assert_eq!(installer.checker().http().downloads(), 2);
         assert!(!dir.join("stale").exists());
-        for copy in [
-            paths::db_path(&dir.join("check")),
-            backup_path(&h.home, NEW),
-        ] {
-            let conn = rusqlite::Connection::open(&copy).unwrap();
-            let schema: u32 = conn
-                .query_row("PRAGMA user_version", [], |r| r.get(0))
-                .unwrap();
-            assert!(schema > 0, "{} isn't a fresh copy", copy.display());
-        }
+        assert!(!dir.join("check").exists());
+        let copy = backup_path(&h.home, NEW);
+        let conn = rusqlite::Connection::open(&copy).unwrap();
+        let schema: u32 = conn
+            .query_row("PRAGMA user_version", [], |r| r.get(0))
+            .unwrap();
+        assert!(schema > 0, "{} isn't a fresh copy", copy.display());
         drop(prepared);
     }
 
@@ -2188,10 +2317,22 @@ pub(crate) mod tests {
         // An early refusal is one write after the check's: `installing`
         // was never set.
         let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = h.installer(config, http, FakeCodesign::default());
+        h.runs.in_flight.store(true, Ordering::SeqCst);
+        stops_with(&installer, asked(), "run_open").await;
+        h.runs.in_flight.store(false, Ordering::SeqCst);
+        assert_eq!(update_events(&mut events), 1);
+        assert_eq!(h.state().await.last_install.unwrap().outcome, "run_open");
+
+        // Nothing to install records nothing, as `update_running` doesn't:
+        // only the check's write.
+        let config = release_config();
         let http = h.feed(&config, OLD, &h.good_archive(), |_| {});
         let installer = h.installer(config, http, FakeCodesign::default());
         stops_with(&installer, asked(), "nothing_to_install").await;
-        assert_eq!(update_events(&mut events), 2);
+        assert_eq!(update_events(&mut events), 1);
+        assert_eq!(h.state().await.last_install.unwrap().outcome, "run_open");
     }
 
     #[tokio::test]
@@ -2229,11 +2370,7 @@ pub(crate) mod tests {
         let installer = h.installer(config, http, FakeCodesign::default());
         stops_with(&installer, asked(), "nothing_to_install").await;
         assert_eq!(installer.checker().http().downloads(), 0);
-        let last = h.state().await.last_install.unwrap();
-        assert_eq!(
-            (last.from.as_str(), last.outcome.as_str()),
-            ("0.3.0", "nothing_to_install")
-        );
+        assert_eq!(h.state().await.last_install, None);
         h.assert_unchanged(&before);
 
         // `--to` must name what the manifest offers.

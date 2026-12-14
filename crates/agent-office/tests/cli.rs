@@ -2426,10 +2426,8 @@ fn update_to_refuses_older_version() {
     assert!(out.stdout.is_empty());
     assert_eq!(error_of(&out)["code"], "nothing_to_install");
     assert!(!downloaded(&server), "{:?}", server.requests());
-    let recorded = last_install(&svc.home).expect("an outcome");
-    assert_eq!(recorded["outcome"], "nothing_to_install");
-    assert_eq!(recorded["from"], "9.0.0");
-    assert_eq!(recorded["to"], NEW);
+    // Nothing to install isn't an install: it records nothing.
+    assert_eq!(last_install(&svc.home), None);
 
     // A version the channel doesn't name is refused the same way.
     installed_binary(&svc.home, "0.1.0");
@@ -2439,6 +2437,62 @@ fn update_to_refuses_older_version() {
     assert!(!downloaded(&server), "{:?}", server.requests());
     assert!(!svc.home.join("update-state.json").exists());
     assert!(launchctl_calls(&svc).is_empty());
+}
+
+#[test]
+fn update_to_refuses_bad_version_as_usage_error() {
+    let svc = Service::new(&[]);
+    let long = format!("1.0.0-{}", "a".repeat(60));
+    for to in ["not-a-version", "", long.as_str()] {
+        cli(&svc).args(["update", "--to", to]).assert().code(2);
+    }
+    assert!(!svc.home.exists());
+}
+
+#[test]
+fn update_cli_refuses_other_build_on_stopped_path() {
+    // Outside test hooks, the stopped path runs only as the installed
+    // binary or a build of the same version, since it opens (and may
+    // migrate) the live database with its own build.
+    let svc = Service::new(&[]);
+    let plain = |args: &[&str]| {
+        cli(&svc)
+            .env_remove("AGENT_OFFICE_TEST_HOOKS")
+            .env("HOME", user_home(&svc))
+            .arg("update")
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    installed_service(&svc, "0.1.0");
+    for args in [&[][..], &["--check"]] {
+        let out = plain(args);
+        assert_eq!(out.status.code(), Some(3), "{args:?}");
+        assert!(out.stdout.is_empty(), "{args:?}");
+        assert_eq!(
+            error_of(&out),
+            json!({"code": "nothing_to_install", "detail": "run the installed agent-office"}),
+            "{args:?}"
+        );
+    }
+    // Refused before the store is opened or the lock taken.
+    assert!(!agent_office::paths::db_path(&svc.home).exists());
+    assert!(!agent_office::paths::lock_path(&svc.home).exists());
+
+    // The installed binary reporting this build's version passes; with no
+    // feed in a debug build, the check records `fetch_failed`.
+    installed_binary(&svc.home, agent_office::version::VERSION);
+    let out = plain(&["--check"]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        one_line(&out.stdout)["version"],
+        agent_office::version::VERSION
+    );
 }
 
 #[test]

@@ -1621,6 +1621,29 @@ fn api_pin_refuses_bad_body_and_unknown_page() {
 }
 
 #[test]
+fn api_body_must_be_one_object() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+    for raw in [
+        &br#"{"pinned":true}x"#[..],
+        br#"{"pinned":true} {}"#,
+        br#"[{"pinned":true}]"#,
+    ] {
+        let mut opts = Opts::new(port).cookie(&token);
+        opts.body = Some(raw.to_vec());
+        let reply = send(port, "PUT", "/api/pages/p/pin", &opts);
+        assert_eq!(reply.status, 422, "{}", reply.text());
+        assert_eq!(
+            reply.json(),
+            json!({"code": "invalid_data", "detail": "invalid_data: body"})
+        );
+    }
+    assert_eq!(pinned_count(&svc), 0);
+}
+
+#[test]
 fn api_pin_needs_cookie_header_and_origin() {
     let svc = Service::start();
     let port = port(&svc);

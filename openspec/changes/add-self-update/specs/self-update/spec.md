@@ -132,7 +132,7 @@ Before anything is replaced, the installer SHALL check the archive's SHA-256 aga
 - **THEN** it downloads into an emptied folder, makes fresh database copies, and succeeds
 
 ### Requirement: Failed Versions Held Back
-A version whose `service check` failed SHALL be set aside, so no automatic install tries it again; so SHALL a version an automatic install's swap failed on (`swap_failed`) or that didn't take after the restart (`not_applied`), in the same write that records the outcome. `agent-office update --to <version>` can still install a set-aside version. A version that failed any other check SHALL be held back until the next timed check.
+A version whose `service check` failed SHALL be set aside, so no automatic install tries it again; so SHALL a version an automatic install's swap failed on (`swap_failed`) or that didn't take after the restart (`not_applied`), in the same write that records the outcome. `agent-office update --to <version>` can still install a set-aside version. Any other stop once the download has started, and an automatic install's stop at its gate, SHALL hold the version back until the next timed check.
 
 #### Scenario: Preflight fails (`install_sets_aside_failed_preflight`)
 - **WHEN** the new binary's `service check` exits 1 on the database copy
@@ -146,23 +146,35 @@ A version whose `service check` failed SHALL be set aside, so no automatic insta
 - **WHEN** a version fails its signature check in `auto` mode
 - **THEN** it isn't downloaded again until the next timed check
 
+#### Scenario: Local failure (`auto_install_failing_after_download_is_held`)
+- **WHEN** an automatic install stops because its record backup can't be written
+- **THEN** the loop's gate sees nothing available and nothing is downloaded again until the next timed check
+
+#### Scenario: Gate stop (`auto_gate_stop_holds_version`)
+- **WHEN** an automatic install stops with `run_open` at the gate under the run hold
+- **THEN** the version isn't downloaded again until the next timed check
+
 ### Requirement: Record Backups
-Before the swap, the installer SHALL write a copy of the live database to `<home>/backups/agent-office-pre-<version>.sqlite`, replacing a file of the same name, and SHALL keep the newest 3. Every copy SHALL be made by `VACUUM INTO` on the store's own connection, on the store thread (`Store::vacuum_into`). Nothing SHALL restore from them.
+Before the swap, the installer SHALL write a copy of the live database to `<home>/backups/agent-office-pre-<version>.sqlite`, replacing a file of the same name, and SHALL keep the newest 3. Every copy SHALL be made by `VACUUM INTO` on the store's own connection, on the store thread (`Store::vacuum_into`). Nothing SHALL restore from them. The preflight's copy SHALL be removed once its check has run, pass or fail.
 
 #### Scenario: Copy through the store (`vacuum_into_writes_a_consistent_copy`)
 - **WHEN** `Store::vacuum_into` writes a copy while the store holds a page
 - **THEN** the copy opens as a database at the same schema holding that page
+
+#### Scenario: Preflight copy removed (`preflight_removes_database_copy`)
+- **WHEN** the preflight passes, and in a second run fails
+- **THEN** both times `<home>/updates/<version>/check/` is gone afterwards
 
 #### Scenario: Newest three (`backup_keeps_newest_three`)
 - **WHEN** four installs each write a record backup
 - **THEN** only the newest three backups remain
 
 ### Requirement: Install Progress Is Stored
-An install in the service SHALL set `installing` once its early refusals pass and clear it on every path that doesn't restart; every start SHALL clear it before anything reads the update state. Clearing it and recording `last_install` SHALL be one write and one `UpdateChanged`. An asked-for install (`agent-office update` or the install routes) SHALL record every outcome past the lock; an automatic install, only those past both gates. Dropping its caller SHALL NOT stop an install.
+An install in the service SHALL set `installing` once its early refusals pass and clear it on every path that doesn't restart; every start SHALL clear it before anything reads the update state. Clearing it and recording `last_install` SHALL be one write and one `UpdateChanged`. An asked-for install (the CLI or the install routes) SHALL record every outcome past the lock but `nothing_to_install`; an automatic install, only those past both gates. Dropping its caller SHALL NOT stop an install.
 
 #### Scenario: Failure clears it (`install_failure_clears_installing`)
-- **WHEN** an install stops with `signature_mismatch`
-- **THEN** `installing` is null, `last_install` records `signature_mismatch`, and three `UpdateChanged` events were sent, one per committed change: the check's, setting `installing`, and the end
+- **WHEN** an install stops with `signature_mismatch`, then another is refused with `run_open`, then another with `nothing_to_install`
+- **THEN** after the first `installing` is null, `last_install` records `signature_mismatch`, and three `UpdateChanged` events were sent (the check's, setting `installing`, the end); the second sends one and records `run_open`; the third sends only its check's and leaves `last_install` as it was
 
 #### Scenario: Cancelled caller or task (`install_cancelled_clears_hold_and_installing`)
 - **WHEN** the caller of an install is dropped after the gate, and in a second run the install task itself is aborted during download
@@ -229,7 +241,7 @@ At every start, when the running executable is `<home>/bin/agent-office` and the
 - **THEN** the integration is unchanged and no host program runs
 
 ### Requirement: Quiet Moments for Automatic Install
-In `auto` mode the service SHALL install an available release only when the running build isn't a dev build and runs as the installed binary (outside test hooks), no unattended run is open (in the store or in the runner), and no person-made answer was made in the last 10 minutes, looking again every 5 minutes otherwise. The loop SHALL check this gate from stored state before calling the installer, so a deferral takes no lock, makes no request, records nothing and sends no event.
+In `auto` mode the service SHALL install an available release only when the build isn't a dev build and runs as the installed binary (outside test hooks), no unattended run is open (store or runner), and no person-made answer was made in the last 10 minutes, looking again every 5 minutes otherwise. The loop SHALL check this gate from stored state before calling the installer, reading only the mode outside `auto`, so a deferral takes no lock, makes no request, records nothing and sends no event.
 
 #### Scenario: Waits for a run (`auto_install_waits_for_open_run`)
 - **WHEN** an update is available in `auto` mode while an unattended run is open
@@ -250,6 +262,10 @@ In `auto` mode the service SHALL install an available release only when the runn
 #### Scenario: Not the installed binary (`auto_install_waits_when_not_running_installed`)
 - **WHEN** an update is available in `auto` mode and the service isn't running as the installed binary
 - **THEN** the gate waits before anything is downloaded, and nothing is set aside, recorded or posted
+
+#### Scenario: Only the mode outside auto (`quiet_reads_only_the_mode_unless_auto`)
+- **WHEN** the loop looks in `off` and `notify` mode
+- **THEN** the gate refuses on the mode and the runs are never read
 
 #### Scenario: Never over a dev build (`auto_install_skips_dev_build`)
 - **WHEN** the running build is a dev build in `auto` mode
@@ -286,6 +302,13 @@ An asked-for install SHALL refuse before downloading, in this order: `update_run
 - **WHEN** an install is asked for while another holds the lock
 - **THEN** it refuses with `update_running`
 
+### Requirement: Install Floor
+An install SHALL be above the version `<home>/bin/agent-office --version` reports. When that binary is missing or reports none, the service SHALL compare with its own version, since it swaps only when it runs as that binary, and the CLI's own path SHALL take any release as newer.
+
+#### Scenario: Floor without an installed version (`service_floor_falls_back_to_own_version`)
+- **WHEN** `<home>/bin/agent-office` reports no version, or is missing
+- **THEN** the service compares with its own version, and the CLI's own path takes any release as newer
+
 ### Requirement: Update Command
 `agent-office update` SHALL install the available release; `--check` SHALL only check and print `version`, `latest`, `available`, `mode`, `channel`, `last_error`, `last_install` and `plist_outdated`; `--channel` SHALL pick the channel first; `--to <version>` SHALL install that release even when it was set aside, but only when the channel's manifest names it, and SHALL refuse any other version, or one at or below the installed one, with `nothing_to_install`.
 
@@ -316,6 +339,17 @@ An asked-for install SHALL refuse before downloading, in this order: `update_run
 #### Scenario: Run open (`update_refuses_while_run_open`)
 - **WHEN** `agent-office update` asks the running service while an unattended run is open
 - **THEN** it exits 3 with `run_open` and nothing is downloaded
+
+### Requirement: Update Command Input and Build
+`--to` SHALL take only a semver version of at most 64 bytes, else exit 2. With the service stopped and test hooks off, the command SHALL run only as `<home>/bin/agent-office` or a build whose version that binary reports, `--check` included; any other build SHALL be refused with `nothing_to_install` before the store is opened, since opening it migrates it.
+
+#### Scenario: Bad version (`update_to_refuses_bad_version_as_usage_error`)
+- **WHEN** `--to` is not a version, empty, or longer than 64 bytes
+- **THEN** the command exits 2 and creates nothing
+
+#### Scenario: Another build (`update_cli_refuses_other_build_on_stopped_path`)
+- **WHEN** a build other than the installed one runs `agent-office update` or `--check` with the service stopped and test hooks off, and again once the installed binary reports this build's version
+- **THEN** the first exits 3 with `nothing_to_install` "run the installed agent-office" before the store or lock is created, and the second checks
 
 ### Requirement: Update Mode From the CLI
 `agent-office update --mode off|notify|auto` SHALL set the mode through the running service's `POST /updates/mode`, after `--channel` when both are given, and SHALL be a usage error with `--check` or `--to`. With the service stopped it SHALL exit 4 and store nothing. When the owner doesn't confirm `auto`, it SHALL exit 3 with `not_confirmed` and the mode SHALL stay as it was.

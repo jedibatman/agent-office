@@ -51,6 +51,10 @@ Loopback TCP SHALL serve these JSON routes with snake_case fields, each behind t
 - **WHEN** each route in "Update Routes" is called without the cookie
 - **THEN** it gets 401 `unauthorized`, like the routes listed here
 
+#### Scenario: One object only (`api_body_must_be_one_object`)
+- **WHEN** `PUT /api/pages/{id}/pin` gets a body with bytes after the object, a second object, or an array, as `agent-socket-api`'s Error Shape refuses
+- **THEN** each gets 422 `{"code": "invalid_data", "detail": "invalid_data: body"}` and nothing is pinned
+
 #### Scenario: Big body (`api_body_over_64_kib_is_413`)
 - **WHEN** a submit body is larger than 64 KiB
 - **THEN** it gets 413 `too_large` and nothing is stored

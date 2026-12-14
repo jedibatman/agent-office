@@ -2365,6 +2365,52 @@ fn agent_mode_route_rejects_bad_body() {
 }
 
 #[test]
+fn agent_install_route_refuses_bad_to() {
+    let (_feed, server, _release) = feed_with_release();
+    let envs = update_envs(&server, &[]);
+    let svc = Service::start_with(&env_refs(&envs));
+    let long = format!("1.0.0-{}", "a".repeat(60));
+    for to in [json!("not-a-version"), json!(""), json!(long), json!(3)] {
+        let reply = svc.post("/updates/install", &json!({ "to": to }));
+        assert_eq!(reply.status, 422, "{to}: {}", reply.body);
+        assert_eq!(
+            reply.body,
+            json!({"code": "invalid_data", "detail": "invalid_data: to"}),
+            "{to}"
+        );
+    }
+    // Refused before the lock: nothing fetched, nothing recorded.
+    assert!(server.requests().is_empty(), "{:?}", server.requests());
+    assert!(!svc.home.join("update.lock").exists());
+    assert_eq!(last_install(&svc.home), None);
+}
+
+#[test]
+fn trailing_bytes_after_body_are_invalid_data() {
+    // A route from before self-update refuses bytes after the object too.
+    let svc = Service::start();
+    svc.publish("p", SESSION);
+    for raw in [&b"{}x"[..], b"{} {}", b"[]"] {
+        let stream = std::os::unix::net::UnixStream::connect(svc.socket()).unwrap();
+        let token = svc.token();
+        let (status, body) = http(
+            stream,
+            "PATCH",
+            "/pages/p/state?if_revision=0",
+            &[(TOKEN_HEADER, token.as_str())],
+            Some(raw),
+        )
+        .unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(status, 422, "{}: {body}", String::from_utf8_lossy(raw));
+        assert_eq!(
+            body,
+            json!({"code": "invalid_data", "detail": "invalid_data: body"})
+        );
+    }
+}
+
+#[test]
 fn installing_cleared_at_start() {
     let mut svc = Service::start();
     svc.stop();

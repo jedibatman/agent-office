@@ -198,21 +198,37 @@ impl<H: Http, C: Codesign> Updates<H, C> {
 }
 
 impl<H: Http, C: Codesign> AutoInstall for Updates<H, C> {
+    /// Outside `auto` mode, only the mode is read: the gate refuses on it
+    /// alone, so the other reads would run every re-look for nothing.
     async fn quiet(&self) -> Option<Quiet> {
         let checker = self.installer.checker();
         let prerelease_build = checker.prerelease_build();
         let read = checker
             .store()
             .run(move |s| {
+                let setting = s.update_setting(prerelease_build)?;
+                if setting.mode != UpdateMode::Auto {
+                    return Ok((setting, None));
+                }
                 Ok((
-                    s.update_setting(prerelease_build)?,
-                    s.update_state()?,
-                    s.last_person_answer_ms()?,
+                    setting,
+                    Some((s.update_state()?, s.last_person_answer_ms()?)),
                 ))
             })
             .await;
         let (setting, state, last_person_answer_ms) = match read {
-            Ok(read) => read,
+            Ok((setting, Some((state, last)))) => (setting, state, last),
+            Ok((setting, None)) => {
+                return Some(Quiet {
+                    mode: setting.mode,
+                    available: false,
+                    dev_build: self.installer.dev_build(),
+                    installed_run: false,
+                    run_open: false,
+                    last_person_answer_ms: None,
+                    now_ms: now_ms(),
+                });
+            }
             Err(e) => {
                 tracing::error!(code = e.code(), "reading the update state failed");
                 return None;
@@ -288,6 +304,28 @@ mod tests {
         assert_eq!(view.latest.unwrap().version, install::tests::NEW);
         assert!(view.plist_outdated, "a check cleared it");
         assert!(updates.view().await.unwrap().plist_outdated);
+    }
+
+    #[tokio::test]
+    async fn quiet_reads_only_the_mode_unless_auto() {
+        use std::sync::atomic::Ordering;
+
+        let h = install::tests::home().await;
+        let config = install::tests::release_config();
+        let http = h.feed(&config, install::tests::NEW, &h.good_archive(), |_| {});
+        let installer =
+            std::sync::Arc::new(h.installer(config, http, install::tests::FakeCodesign::default()));
+        let updates = Updates::new(installer, install::Restart::default());
+        for mode in [UpdateMode::Off, UpdateMode::Notify] {
+            h.set_mode(mode).await;
+            let quiet = updates.quiet().await.unwrap();
+            assert_eq!(quiet.mode, mode);
+            assert_eq!(auto::gate(Caller::Auto, &quiet), Err(auto::Wait::NotAuto));
+        }
+        assert_eq!(h.runs.looks.load(Ordering::SeqCst), 0, "the runs were read");
+        h.set_mode(UpdateMode::Auto).await;
+        assert_eq!(updates.quiet().await.unwrap().mode, UpdateMode::Auto);
+        assert_eq!(h.runs.looks.load(Ordering::SeqCst), 1);
     }
 
     #[test]

@@ -41,7 +41,7 @@ use super::shell;
 use super::store_thread::{StoreHandle, now_ms};
 use super::waiters::{WaitGuard, Waiters};
 use crate::update::Updates;
-use crate::update::install::{Caller, Request};
+use crate::update::install::{self, Caller, Request};
 
 /// The largest request body read. Page data and state are each limited to
 /// 512 KiB by the store; this leaves room for both plus whitespace.
@@ -1173,14 +1173,21 @@ struct UpdateInstallRequest {
 /// `POST /updates/install` `{to?}`: runs the install in its own task and
 /// waits for it: `{restarting: <version>}` once the new files are in place
 /// (the service then restarts), or the `{code, detail}` it stopped with.
+/// A `to` that isn't a semver version of at most 64 bytes is 422
+/// `invalid_data` at `to`, before anything else.
 async fn update_install(
     State(app): State<AppState>,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    let req: UpdateInstallRequest = match parse_body("update_install", body) {
+    const ROUTE: &str = "update_install";
+    let req: UpdateInstallRequest = match parse_body(ROUTE, body) {
         Ok(req) => req,
         Err(e) => return e.into_response(),
     };
+    // Checked before the lock, so a bad version is never recorded.
+    if req.to.as_deref().is_some_and(|to| !install::valid_to(to)) {
+        return ApiError::new(ROUTE, Error::InvalidData { path: "to".into() }).into_response();
+    }
     let ticket = app.updates.install(Request {
         to: req.to,
         caller: Caller::Asked,
@@ -1189,7 +1196,7 @@ async fn update_install(
         Ok(Ok(to)) => Json(json!({"restarting": to})).into_response(),
         Ok(Err(e)) => e.into_response(),
         Err(_) => ApiError::new(
-            "update_install",
+            ROUTE,
             Error::Io(std::io::Error::other(
                 "the install task ended without an answer",
             )),
