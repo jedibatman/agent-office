@@ -18,7 +18,9 @@ on:
       - 'THIRD-PARTY-NOTICES.md'
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
   # Started by hand (gh workflow run release.yml), it runs like a push to the
-  # branch chosen; guard.sh publishes only from main.
+  # ref chosen. On any branch but main the `release` environment, which only
+  # main and v* tags may use, refuses the job before a step runs; guard.sh
+  # also publishes only from main.
   workflow_dispatch:
 
 # One group per ref, never cancelling a run in progress. At most one run
@@ -244,15 +246,36 @@ jobs:
         with:
           persist-credentials: false
 
+      # minisign comes from its publisher's GitHub release, pinned by
+      # version and SHA-256. The archive is checked before it is unpacked or
+      # run, in a step with no secret; a mismatch fails the job. To bump it,
+      # see Releasing in docs/operations.md.
       - name: Install minisign
-        run: brew install minisign
+        env:
+          MINISIGN_VERSION: '2.0.1'
+          MINISIGN_SHA256: ee31659a00637be255009ebfe056a3cd99d7fce08bc4e48dfdabf7e89c95aea6
+        run: |
+          dir="$RUNNER_TEMP/minisign"
+          zip="$dir/minisign-$MINISIGN_VERSION-macos.zip"
+          rm -rf "$dir"
+          mkdir -p "$dir/bin"
+          curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$zip" \
+            "https://github.com/jedisct1/minisign/releases/download/$MINISIGN_VERSION/minisign-$MINISIGN_VERSION-macos.zip"
+          got=$(shasum -a 256 "$zip" | cut -c1-64)
+          if [ "$got" != "$MINISIGN_SHA256" ]; then
+            echo "minisign $MINISIGN_VERSION has SHA-256 $got, not the pinned $MINISIGN_SHA256" >&2
+            exit 1
+          fi
+          unzip -q "$zip" minisign -d "$dir/bin"
+          test "$("$dir/bin/minisign" -v)" = "minisign $MINISIGN_VERSION"
 
       - name: Sign and publish the update feed
         env:
           GH_TOKEN: ${{ github.token }}
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
           UPDATE_SIGNING_KEY_PASSWORD: ${{ secrets.UPDATE_SIGNING_KEY_PASSWORD }}
-        run: sh scripts/release/feed.sh
+        # The pinned minisign is on PATH for this step only.
+        run: PATH="$RUNNER_TEMP/minisign/bin:$PATH" sh scripts/release/feed.sh
 
       - name: Remove the update signing key
         if: always()
