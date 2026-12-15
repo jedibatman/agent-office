@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// The card grid's shape until the first listing arrives (design.md D3):
+// The card grid's shape until the first listing arrives (add-card-layout D3):
 // six tiles of blocks (preview, title, meta and footer), hidden from
 // assistive technology, which hears "Loading pages" instead.
 </script>

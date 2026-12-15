@@ -1,14 +1,14 @@
-// When a list row's page card opens and closes (design.md D7). Only the
-// person opens one: their pointer resting on the row (not on its Pin or
-// Delete), their focus resting on its title link, or their click on its
-// type, state or agent cell, which also keeps it open. Only a real move of
-// the pointer starts the rest: a row that arrives under a still pointer
-// (an agent published a page) opens nothing. It closes when the
-// pointer has left the row and the card for a moment (unless kept open),
-// when focus leaves both, on Escape, on a click outside, when the list
-// scrolls, and from its close button. One card is open at a time, app-wide.
-// Nothing here moves focus, except putting it back on the title link when
-// Escape or the close button shuts a card that held it.
+// When a list row's page card opens and closes (add-visual-identity D7). Only
+// the person opens one: their pointer resting on the row (not on its Pin or
+// Delete), their focus resting on its title link, or their click on its type,
+// state or agent cell, which also keeps it open. Only a real move of the
+// pointer starts the rest: a row that arrives under a still pointer (an agent
+// published a page) opens nothing. It closes when the pointer has left the row
+// and the card for a moment (unless kept open), when focus leaves both, on
+// Escape, on a click outside, when the list scrolls, and from its close
+// button. One card is open at a time, app-wide. Nothing here moves focus,
+// except putting it back on the title link when Escape or the close button
+// shuts a card that held it.
 
 import { type Ref, computed, onScopeDispose, shallowRef, useId, watch } from 'vue'
 import { realMove, trackPointer } from '../ui/pointer'

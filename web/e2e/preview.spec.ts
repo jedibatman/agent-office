@@ -14,7 +14,7 @@ import {
   watchForScript,
 } from './harness'
 
-// Page cards in the list and the finder's preview pane (design.md D7-D9).
+// Page cards in the list and the finder's preview pane (add-visual-identity D7–D9).
 
 let svc: Service
 

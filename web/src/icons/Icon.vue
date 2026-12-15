@@ -5,8 +5,8 @@ import { ICONS, type IconName } from './map'
 /**
  * A Lucide icon drawn as SVG elements from its icon node, never from an
  * HTML string. Without a label it is decoration (`aria-hidden`); with one it
- * is a named image. Sizes per design.md D5: 16 in rows, toolbar and buttons,
- * 18 in the top bar, 20 in page headers.
+ * is a named image. Sizes per add-visual-identity D5: 16 in rows, toolbar and
+ * buttons, 18 in the top bar, 20 in page headers.
  */
 export default defineComponent({
   name: 'Icon',

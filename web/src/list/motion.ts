@@ -1,4 +1,4 @@
-// The card grid's click guard (design.md D5): how long a tile that moved
+// The card grid's click guard (add-card-layout D5): how long a tile that moved
 // or arrived ignores pointer clicks after a release.
 
 /** A tile that moved or arrived ignores pointer clicks this long after its move ends. */

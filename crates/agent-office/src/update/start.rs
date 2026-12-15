@@ -1,10 +1,10 @@
-//! What every start does about updates (design D4 step 8).
+//! What every start does about updates (add-self-update D4 step 8).
 //!
 //! Before anything is served, [`before_serving`] clears `installing`,
 //! records how the last swap ended from `<home>/update-state.json` and
 //! deletes that file, and prunes `<home>/updates/`. After the notifier has
 //! started, [`after_notifier`] posts how an automatic install ended when
-//! one made this start (D8), compares the plist (D7), brings
+//! one made this start (add-self-update D8), compares the plist (D7), brings
 //! the installed integration to this version in the background when this
 //! is the installed binary, and starts the checker (with its notices) and
 //! the automatic loop.

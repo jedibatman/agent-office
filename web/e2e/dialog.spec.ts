@@ -17,13 +17,13 @@ import {
   stopService,
 } from './harness'
 
-// Confirm steps are modal dialogs (design.md D12): a backdrop, the page
-// behind inert, focus on Cancel, Tab kept inside, Escape and Cancel close,
-// a backdrop click does nothing, and focus goes back to the opener (or the
-// list view's heading after a row delete). Only the person opens one. The
-// Turn On waiting modal (D15) shows while the fake Mac dialog is up. The
-// service runs the fake dialog and the fake `claude`: nothing real shows
-// or starts.
+// Confirm steps are modal dialogs (add-visual-identity D12): a backdrop, the
+// page behind inert, focus on Cancel, Tab kept inside, Escape and Cancel
+// close, a backdrop click does nothing, and focus goes back to the opener (or
+// the list view's heading after a row delete). Only the person opens one. The
+// Turn On waiting modal (add-visual-identity D15) shows while the fake Mac
+// dialog is up. The service runs the fake dialog and the fake `claude`:
+// nothing real shows or starts.
 
 let svc: Service
 

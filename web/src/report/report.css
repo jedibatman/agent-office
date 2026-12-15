@@ -158,7 +158,7 @@ mark {
   background-color: var(--ao-highlight);
 }
 
-/* A comment's range may run across a chart; only the report text around it is painted (D7). */
+/* A comment's range may run across a chart; only the report text around it is painted (add-report-charts D7). */
 [data-ao-chart]::highlight(ao-comment),
 [data-ao-chart] *::highlight(ao-comment) {
   background-color: transparent;
@@ -171,7 +171,7 @@ mark {
  * class; text stays in text tokens. No rule here is set from markup: the
  * markup a chart draws has no style attribute.
  */
-/* A chart host: drawn by the UI, so comments never quote or select it (D7). */
+/* A chart host: drawn by the UI, so comments never quote or select it (add-report-charts D7). */
 [data-ao-chart] {
   display: block;
   user-select: none;
@@ -403,7 +403,7 @@ mark {
   outline-offset: 2px;
 }
 
-/* The table's values can be selected and copied; a comment still can't start or end there (D7). */
+/* The table's values can be selected and copied; a comment still can't start or end there (add-report-charts D7). */
 .ao-chart-table-box {
   user-select: text;
   max-height: 20rem;

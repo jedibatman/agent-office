@@ -1,4 +1,4 @@
-// Carrying staged block values to a new version (design D7). A value
+// Carrying staged block values to a new version (add-block-pages D7). A value
 // carries while its input is still there, unchanged (`showIf` included),
 // and the value still fits it; a `rows` value carries whole or not at all.
 // New or changed content clears the inputs after it in its group, nested

@@ -8,11 +8,11 @@ import { ageText } from '../text/age'
 import type { OwnerStatus, PageSummary } from '../types'
 import PagePreview from './PagePreview.vue'
 
-// What a page card says (design.md D7), shared by the list's card and the
-// finder's preview pane: type, title, state, owner, agent state and last
-// activity, changed age, undelivered answers, pinned, and the live preview.
-// It reads the page through the page store and follows it live; until the
-// read lands, and if it fails, the listing's summary stands in. Live
+// What a page card says (add-visual-identity D7), shared by the list's card
+// and the finder's preview pane: type, title, state, owner, agent state and
+// last activity, changed age, undelivered answers, pinned, and the live
+// preview. It reads the page through the page store and follows it live; until
+// the read lands, and if it fails, the listing's summary stands in. Live
 // changes only change its text.
 const props = defineProps<{
   page: PageSummary

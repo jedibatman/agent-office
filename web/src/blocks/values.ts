@@ -1,5 +1,5 @@
 // Staged block values as the page reads them: with each `number`, `date`
-// and `toggle` default filled in where nothing is staged (design D2,
+// and `toggle` default filled in where nothing is staged (add-block-pages D2,
 // Builder Decisions). Visibility, the checks and the payload all read
 // values through `effectiveValues`, so a default counts the same everywhere.
 

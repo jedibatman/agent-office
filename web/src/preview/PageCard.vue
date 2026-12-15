@@ -6,15 +6,15 @@ import type { OwnerStatus, PageSummary } from '../types'
 import CardDetails from './CardDetails.vue'
 import { cardPlace } from './rowCard'
 
-// A list row's page card (design.md D7): a popover in the top layer that
-// lives inside the row's title cell, so the table stays whole. It is drawn
-// only while open, and placed from the title cell's box as it opens:
-// beside the row when the window has room, else below it (or above, if
-// there is more room there), never over the row it describes. Live
-// changes to its page change its text, never its place; it is placed again
-// only when its row may have moved (a held list released, `cardMoved`) or
-// the window is resized. The row decides when it opens and closes
-// (`rowCard.ts`); a card kept open by a click has a close button.
+// A list row's page card (add-visual-identity D7): a popover in the top layer
+// that lives inside the row's title cell, so the table stays whole. It is
+// drawn only while open, and placed from the title cell's box as it opens:
+// beside the row when the window has room, else below it (or above, if there
+// is more room there), never over the row it describes. Live changes to its
+// page change its text, never its place; it is placed again only when its row
+// may have moved (a held list released, `cardMoved`) or the window is resized.
+// The row decides when it opens and closes (`rowCard.ts`); a card kept open by
+// a click has a close button.
 const props = defineProps<{
   page: PageSummary
   owner?: OwnerStatus

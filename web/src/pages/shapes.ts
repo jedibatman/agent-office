@@ -100,7 +100,7 @@ export type Cell = string | number | null
 /** A show-if literal: compared by JSON type, numbers by value. */
 export type Literal = string | number | boolean
 
-/** When a block is shown: one test on one earlier input (design D4). */
+/** When a block is shown: one test on one earlier input (add-block-pages D4). */
 export type ShowIf = { input: string } & (
   | { equals: Literal }
   | { in: Literal[] }

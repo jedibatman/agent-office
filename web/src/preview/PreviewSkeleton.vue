@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// The preview frame's shape while its read is on its way (design.md D13): a
-// heading and two cards in the skeleton blocks, at the frame's own size. It
-// sits inside the frame, which is hidden from assistive technology.
+// The preview frame's shape while its read is on its way (add-visual-identity
+// D13): a heading and two cards in the skeleton blocks, at the frame's own
+// size. It sits inside the frame, which is hidden from assistive technology.
 </script>
 
 <template>

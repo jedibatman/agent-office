@@ -1,4 +1,4 @@
-//! The installer (design D4 steps 1–7).
+//! The installer (add-self-update D4 steps 1–7).
 //!
 //! An install takes `<home>/update.lock` without waiting, refuses when a
 //! run is open, runs its own check so the archive's URL, `sha256` and
@@ -83,9 +83,9 @@ pub(crate) fn top_name(version: &str) -> String {
     format!("agent-office-{version}")
 }
 
-/// Versions an install stopped on after its download started (D4 steps
-/// 1–4), or an automatic install stopped on at its gate (step 5), held
-/// back from automatic installs in memory until the next timed check.
+/// Versions an install stopped on after its download started (add-self-update
+/// D4 steps 1–4), or an automatic install stopped on at its gate (step 5),
+/// held back from automatic installs in memory until the next timed check.
 #[derive(Debug, Clone, Default)]
 pub struct HeldBack(Arc<Mutex<HashSet<String>>>);
 

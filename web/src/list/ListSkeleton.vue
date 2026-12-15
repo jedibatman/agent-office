@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import ListHead from './ListHead.vue'
 
-// The list's shape until the first listing arrives (design.md D13): the
-// heading row and six striped rows of blocks, hidden from assistive
+// The list's shape until the first listing arrives (add-visual-identity D13):
+// the heading row and six striped rows of blocks, hidden from assistive
 // technology, which hears "Loading pages" instead.
 </script>
 

@@ -67,7 +67,7 @@ function rule(css: string, selector: string): string {
   return at?.split('{')[1] ?? ''
 }
 
-/** Every Blueprint colour token (design.md D3). */
+/** Every Blueprint colour token (add-visual-identity D3). */
 const TOKENS = [
   'bg',
   'surface',
@@ -101,7 +101,7 @@ const MODES = ['light', 'dark'] as const
 type Mode = (typeof MODES)[number]
 type Palette = Record<string, string>
 
-/** The pairs design.md D3 lists, as [foreground, background, minimum ratio]. */
+/** The pairs add-visual-identity D3 lists, as [foreground, background, minimum ratio]. */
 const BACKGROUNDS = ['bg', 'surface', 'stripe', 'stripe-hover']
 const PAIRS: [string, string, number][] = [
   ...['ink', 'muted', 'primary', 'danger', 'caution'].flatMap((fg) => BACKGROUNDS.map((bg): [string, string, number] => [fg, bg, 4.5])),
@@ -189,7 +189,7 @@ describe('design tokens', () => {
   })
 
   it('design_tokens_meet_contrast', () => {
-    // Every pair in design.md D3. A new colour adds its pairs here and raises this count.
+    // Every pair in add-visual-identity D3. A new colour adds its pairs here and raises this count.
     expect(PAIRS).toHaveLength(52)
     const failures: string[] = []
     for (const mode of MODES) {
@@ -247,7 +247,7 @@ describe('design tokens', () => {
 
   it('design_md_has_series_colours', () => {
     const hex = /^#[0-9a-f]{6}$/i
-    // The validated palette (add-report-charts design D8), in its fixed order.
+    // The validated palette (add-report-charts D8), in its fixed order.
     const expected: Record<string, string[]> = {
       light: ['#257de0', '#d9581a', '#00967a', '#b98200', '#d6508c', '#008a17', '#6a4ce2', '#e03a3b'],
       dark: ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'],

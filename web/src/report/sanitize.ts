@@ -11,7 +11,7 @@
 import DOMPurify from 'dompurify'
 import { safeHref } from '../text/links'
 
-/** The tags a report may keep (design D10). */
+/** The tags a report may keep (add-browser-ui D10). */
 const ALLOWED_TAGS = [
   'p', 'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code',
   'em', 'strong', 'b', 'i', 'u', 's', 'del', 'ins', 'sub', 'sup', 'a', 'table', 'thead', 'tbody', 'tfoot',

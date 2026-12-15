@@ -1,7 +1,8 @@
-// A blocks page's items for carry-over (design D7, Builder Decisions): each
-// input is an item keyed `i:<id>`, its whole definition; each content block
-// is one keyed `c:<id>`, or `c:<parent key>/<index>` without an id. A group
-// is its own fields only, so an edit inside it marks only what changed.
+// A blocks page's items for carry-over (add-block-pages D7, Builder
+// Decisions): each input is an item keyed `i:<id>`, its whole definition; each
+// content block is one keyed `c:<id>`, or `c:<parent key>/<index>` without an
+// id. A group is its own fields only, so an edit inside it marks only what
+// changed.
 
 import type { OutlineEntry } from '../answer/types'
 import type { Block, ContentBlock } from '../pages/shapes'

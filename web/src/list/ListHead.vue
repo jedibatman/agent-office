@@ -1,6 +1,6 @@
 <template>
-  <!-- The heading row of a page table (design.md D6). Headings don't sort:
-       sorting stays in the toolbar. -->
+  <!-- The heading row of a page table (add-visual-identity D6). Headings
+       don't sort: sorting stays in the toolbar. -->
   <div role="rowgroup" class="list-head">
     <div role="row" class="row-head">
       <span role="columnheader"><span class="sr-only">Type</span></span>

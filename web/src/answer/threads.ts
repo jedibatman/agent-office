@@ -37,7 +37,7 @@ const entryTime = (e: ThreadEntry) => (e.kind === 'reply' ? e.reply.made_ms : e.
 /**
  * The page's answers and replies as rows, oldest first by each row's first
  * entry. A reply whose thread isn't listed has nowhere to show and is left
- * out (the service keeps every thread's first entry, D3).
+ * out (the service keeps every thread's first entry, add-message-replies D3).
  */
 export function groupThreads(answers: AnswerView[], replies: ReplyView[]): AnswerRow[] {
   const starts = new Map(answers.filter(canStart).map((a) => [a.id, a]))

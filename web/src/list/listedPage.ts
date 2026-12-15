@@ -1,4 +1,4 @@
-// What a list row and a card grid tile share (design.md D3): the fields
+// What a list row and a card grid tile share (add-card-layout D3): the fields
 // they show, the Pin toggle and its failure line, focus inside them, and
 // the guard that keeps a gone page's controls from acting. Each draws
 // these its own way; the behaviour lives here once.

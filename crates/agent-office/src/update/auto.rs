@@ -1,5 +1,5 @@
-//! Quiet moments (design D5): the one gate every install passes, and the
-//! automatic loop.
+//! Quiet moments (add-self-update D5): the one gate every install passes, and
+//! the automatic loop.
 //!
 //! An install someone asked for waits only for open runs. An automatic one
 //! also needs the mode to be `auto`, a version available and not held back,

@@ -1,4 +1,4 @@
-//! Update notices (design D8): what to post, and when.
+//! Update notices (add-self-update D8): what to post, and when.
 //!
 //! - "Update available", in `notify` mode, or in `auto` mode on a dev build
 //!   (which never installs on its own): once per version, after a timed

@@ -15,12 +15,12 @@ import { isBlank, visibleInputs } from './showIf'
 import { blockWork, checkValue, rowsAtFault, unanswered } from './validate'
 import { blockInputs } from './values'
 
-// A blocks page's body (design D6): its blocks in order, each through its
-// own component, shown as the staged values (defaults applied) say; then
+// A blocks page's body (add-block-pages D6): its blocks in order, each through
+// its own component, shown as the staged values (defaults applied) say; then
 // the page note. `interactive: false` (a preview) draws the same controls
-// disabled with no listeners. `problem` is what the view's last Submit
-// found first: from then on every shown input says what it still needs,
-// and that input is brought into view (its folded groups opened).
+// disabled with no listeners. `problem` is what the view's last Submit found
+// first: from then on every shown input says what it still needs, and that
+// input is brought into view (its folded groups opened).
 const props = withDefaults(
   defineProps<{
     page: PageWithAnswers
