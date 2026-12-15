@@ -6,7 +6,8 @@ import { SESSION, type Service, fixture, hook, pair, publish, publishFixture, st
 
 // The Blueprint shell (add-visual-identity D3–D5): the top bar, controls and
 // focus rings take their colours from the tokens in DESIGN.md, motion stops
-// under reduced motion, and the app icon is linked from /assets/.
+// under reduced motion, and the app icon is linked from /assets/
+// (add-visual-identity D14).
 
 let svc: Service
 
