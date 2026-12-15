@@ -87,4 +87,5 @@ The release workflow doesn't run these tests before it publishes, so run them be
 - **Roadmap.** [`docs/roadmap.md`](roadmap.md) maps milestones to changes and is the one place status lives.
 - **Agent instructions.** [`AGENTS.md`](../AGENTS.md) at the repo root holds the rules agents follow here (`CLAUDE.md` only imports it), with a map of where each doc lives and the rules for keeping docs current, including the clean-room rule: never open, search or quote the code, binary or repository of It (itcan.do).
 - **Languages.** Service and CLI in Rust, browser UI in TypeScript, Claude Code integration as a plugin (hooks plus a skill).
+- **Design citations.** A code comment that cites a design decision names its change: `(add-card-layout D5)`, not `(design D5)`.
 - **Commits.** No absolute paths from your own machine (your home folder and below) in commits, docs or code comments; use repo-relative paths. Commits and tags are never signed.
