@@ -80,7 +80,7 @@ pub fn router() -> Router<AppState> {
         .route("/events", get(events))
 }
 
-/// `GET /api/updates`: the update state (design D6).
+/// `GET /api/updates`: the update state (add-self-update D6).
 async fn get_updates(State(app): State<AppState>) -> ApiResult<UpdatesView> {
     app.updates
         .view()

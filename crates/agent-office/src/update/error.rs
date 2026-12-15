@@ -1,6 +1,6 @@
 //! Why an install stopped: one code each, with a fixed HTTP status and CLI
-//! exit code (design D10), and the outcomes `last_install` records that
-//! aren't errors.
+//! exit code (add-self-update D10), and the outcomes `last_install` records
+//! that aren't errors.
 //!
 //! Store errors inside an install keep their own code and status
 //! ([`UpdateError::Core`]); `run_open` and `invalid_data` are those.

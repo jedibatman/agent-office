@@ -91,7 +91,7 @@ pub struct LatestView {
     pub url: String,
 }
 
-/// The update state the browser reads (`GET /api/updates`, design D6).
+/// The update state the browser reads (`GET /api/updates`, add-self-update D6).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UpdatesView {
     pub version: &'static str,

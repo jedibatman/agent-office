@@ -4,7 +4,7 @@ import type { IconName } from '../icons/map'
 import Tip from '../icons/Tip.vue'
 import { type Layout, layout, setLayout } from './layout'
 
-// The Layout switch (design.md D2): two toggle buttons, List and Cards,
+// The Layout switch (add-card-layout D2): two toggle buttons, List and Cards,
 // over the layout this browser keeps. Pressing the pressed one does
 // nothing; focus stays on the button pressed.
 const CHOICES: readonly { value: Layout; name: string; icon: IconName }[] = [

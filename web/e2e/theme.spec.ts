@@ -4,9 +4,10 @@ import { type Browser, type Locator, type Page, expect, test } from '@playwright
 import { parse } from 'yaml'
 import { SESSION, type Service, fixture, hook, pair, publish, publishFixture, startService, stopService } from './harness'
 
-// The Blueprint shell (design.md D3–D5): the top bar, controls and focus
-// rings take their colours from the tokens in DESIGN.md, motion stops under
-// reduced motion, and the app icon is linked from /assets/.
+// The Blueprint shell (add-visual-identity D3–D5): the top bar, controls and
+// focus rings take their colours from the tokens in DESIGN.md, motion stops
+// under reduced motion, and the app icon is linked from /assets/
+// (add-visual-identity D14).
 
 let svc: Service
 

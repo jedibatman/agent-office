@@ -1,5 +1,5 @@
 // The browser's checks on a block page before Submit: each value against its
-// input as design D3 says (the service's `check_block_value` and
+// input as add-block-pages D3 says (the service's `check_block_value` and
 // `check_rows_value`: types, bounds, steps, calendar dates, lengths in code
 // points), and the first visible input, in reading order, that is required
 // and unanswered or holds a bad value. The service is still the judge.

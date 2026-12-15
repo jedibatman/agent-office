@@ -6,11 +6,11 @@ import ConfirmDialog from '../ui/ConfirmDialog.vue'
 import Skeleton from '../ui/Skeleton.vue'
 
 // The unattended setting. Turning it on asks the native dialog on the Mac,
-// so the view waits for that reply, with a modal pointing there (design.md
-// D15); turning it off needs no confirm. The modal's Close dismisses only
-// the modal: the Mac's dialog still decides. The setting shown is always
-// the one read from the service: a reply only adds the result line, and a
-// reload or a return to this tab reads again.
+// so the view waits for that reply, with a modal pointing there
+// (add-visual-identity D15); turning it off needs no confirm. The modal's
+// Close dismisses only the modal: the Mac's dialog still decides. The setting
+// shown is always the one read from the service: a reply only adds the result
+// line, and a reload or a return to this tab reads again.
 const { settings, reload, error } = useSettings()
 
 const on = computed(() => settings.value?.unattended.on)

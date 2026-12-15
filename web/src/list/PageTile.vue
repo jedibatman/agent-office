@@ -12,7 +12,7 @@ import type { OwnerStatus, PageSummary } from '../types'
 import { type PinAct, useListedPage } from './listedPage'
 import { useNearScreen } from './nearScreen'
 
-// One page in the card grid (design.md D3, D6), a list item: its live
+// One page in the card grid (add-card-layout D3, D6), a list item: its live
 // preview, the title link (two lines at most, whole in its name), a line
 // saying how many answers are undelivered, the repo and age, then type,
 // Waiting or Closed, the agent, Pin and Delete, each in a fixed place.
@@ -25,7 +25,7 @@ import { useNearScreen } from './nearScreen'
 // placeholder. Until `movedUntil` (on the `performance.now()` clock), set by
 // the list when the tile moved or arrived, a pointer click on it does
 // nothing, so a click aimed at another page can't land on one that slid
-// under the pointer; keys always work (design.md D5).
+// under the pointer; keys always work (add-card-layout D5).
 const props = defineProps<{
   page: PageSummary
   owner?: OwnerStatus

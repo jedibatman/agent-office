@@ -339,7 +339,7 @@ onBeforeUnmount(() => {
       :tabindex="expanded ? 0 : undefined"
       :hidden="!expanded"
     >
-      <!-- Every series, drawn or not: the table is the accessible copy of the data (D5). -->
+      <!-- Every series, drawn or not: the table is the accessible copy of the data (add-report-charts D5). -->
       <ChartTable v-if="expanded" :spec="spec" :series="series" />
     </div>
   </figure>

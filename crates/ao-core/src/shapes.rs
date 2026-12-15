@@ -1135,7 +1135,7 @@ impl<'a> BlockWalk<'a> {
     }
 
     /// The condition names an earlier input, and its test fits that input
-    /// (design D4's table).
+    /// (add-block-pages D4's table).
     fn show_if(&self, show_if: &ShowIf, at: &str) -> Result<(), Error> {
         let Some(input) = self.earlier.get(show_if.input.as_str()) else {
             return Err(invalid(format!("{at}.input")));
@@ -2099,9 +2099,9 @@ fn check_decisions(page: &DecisionsData, answer: &DecisionsAnswer) -> Result<(),
     Ok(())
 }
 
-/// A blocks answer, after its shape, in design D3's order: (2) every key is
-/// an input on the version, Other text only for a `choice` with `other` on
-/// and never beside a value; (3) each value fits its input, and Other text
+/// A blocks answer, after its shape, in add-block-pages D3's order: (2) every
+/// key is an input on the version, Other text only for a `choice` with `other`
+/// on and never beside a value; (3) each value fits its input, and Other text
 /// is 1 to 4,000 code points; (4) no hidden input has a value or Other text;
 /// (5) every visible required input has one; (6) a note only when the page
 /// allows it. Types come before visibility, so a badly typed value is named
@@ -2179,8 +2179,8 @@ fn block_inputs(blocks: &[Block]) -> Vec<(&str, &Block)> {
     out
 }
 
-/// Design D3's check 3 for one value: its input's type and bounds. `at` is
-/// the value's path, `values["id"]`; a blank value fails there.
+/// add-block-pages D3's check 3 for one value: its input's type and bounds.
+/// `at` is the value's path, `values["id"]`; a blank value fails there.
 fn check_block_value(input: &Block, value: &Value, at: &str) -> Result<(), Error> {
     let fits = match input {
         Block::Choice(c) => value
@@ -2260,8 +2260,8 @@ fn is_text_within(text: &str, max: usize) -> bool {
     (1..=max).contains(&text.chars().count())
 }
 
-/// The ids of the inputs shown for these values (design D4). One pass in
-/// reading order: a block is shown when every group around it is shown and
+/// The ids of the inputs shown for these values (add-block-pages D4). One pass
+/// in reading order: a block is shown when every group around it is shown and
 /// its own `showIf` holds. A condition on an input that is hidden, absent or
 /// blank (`null`, `""`, `[]`, `{}`) sees no value, so `equals`, `in` and
 /// `includes` fail and `answered: false` holds. Other text answers a choice

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// A view's shape while its data is on its way (design.md D13), in the
+// A view's shape while its data is on its way (add-visual-identity D13), in the
 // list skeleton's blocks: the page view's header and three cards, the
 // finder's five rows, or one line. The shape is hidden from assistive
 // technology, which hears `label` instead (the finder has its own status

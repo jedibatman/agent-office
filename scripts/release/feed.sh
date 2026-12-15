@@ -1,6 +1,6 @@
 #!/bin/sh
 # Rebuilds the signed update feed from the published releases and uploads
-# what changed to the `update-feed` release (design D11 of add-self-update).
+# what changed to the `update-feed` release (add-self-update D11).
 # stable.json names the newest stable release, prerelease.json the newest of
 # either kind; a manifest whose bytes match the published one, under a
 # signature that still verifies, is left alone, so a re-run with nothing new

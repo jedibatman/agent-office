@@ -591,9 +591,9 @@ test('card_gone_page_greys_and_keeps_focus', async ({ page }) => {
   await expect(changesLine(page)).toBeVisible()
 })
 
-// Hold and motion (design.md D4, D5): the grid follows changes under a still
-// pointer and from a mouse click's focus, holds only for keyboard focus or an
-// open confirm, and shows its changes as short slides.
+// Hold and motion (add-card-layout D4, D5): the grid follows changes under a
+// still pointer and from a mouse click's focus, holds only for keyboard focus
+// or an open confirm, and shows its changes as short slides.
 
 const CLOSED = { closed: true }
 const showNow = (page: Page) => heldList(page).getByRole('button', { name: 'Show Now', exact: true })

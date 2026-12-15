@@ -1127,7 +1127,7 @@ impl Drop for DropGuard {
             };
             if let Err(e) = done {
                 // The run stays open, and its answers Claimed, until the
-                // next start closes it (design D4).
+                // next start closes it (add-unattended-reopen D4).
                 tracing::error!(run = %run, code = e.code(), "run end not recorded");
             }
         });

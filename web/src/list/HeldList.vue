@@ -55,21 +55,21 @@ import { TILE_CLICK_GUARD_MS, TILE_MOVE_MS } from './motion'
 // the list when that row is gone. A row's Delete opens one modal confirm
 // step, kept outside the rows; when it closes with its page gone, the
 // view's heading takes focus (`focusHeading`). `layout` picks how each
-// section is drawn (design.md D4): a table of rows, or a list of tiles in
+// section is drawn (add-card-layout D4): a table of rows, or a list of tiles in
 // the card grid; the hold, acts, the confirm step and focus restore are
 // the same for both. In Cards every page shown has its preview watched, so
-// its data stays live whether or not its tile draws it (D7).
+// its data stays live whether or not its tile draws it (add-card-layout D7).
 //
 // `holdOnPointer` (the table) keeps the rule above. Without it (the card
-// grid, D4 and D5) only keyboard focus inside (`:focus-visible` when it
-// arrived) or the open confirm step holds; the pointer and a mouse click's
-// focus don't, so listings apply as they come. Focus a mouse click left
-// inside is put back quietly if an unheld update drops it. In Cards the
-// tiles and sections slide, fade in and fade out (`TransitionGroup`); a
-// leaving one is taken out of flow at its last box, inert and without its
-// `data-row`, so neither a focus restore nor a click reaches it; and a tile
-// that moved or arrived ignores pointer clicks for its move plus
-// `TILE_CLICK_GUARD_MS`. Nothing here scrolls.
+// grid, add-card-layout D4 and D5) only keyboard focus inside
+// (`:focus-visible` when it arrived) or the open confirm step holds; the
+// pointer and a mouse click's focus don't, so listings apply as they come.
+// Focus a mouse click left inside is put back quietly if an unheld update
+// drops it. In Cards the tiles and sections slide, fade in and fade out
+// (`TransitionGroup`); a leaving one is taken out of flow at its last box,
+// inert and without its `data-row`, so neither a focus restore nor a click
+// reaches it; and a tile that moved or arrived ignores pointer clicks for its
+// move plus `TILE_CLICK_GUARD_MS`. Nothing here scrolls.
 const props = defineProps<{ listing: Listing; sections: HeldSection[]; layout: Layout; holdOnPointer: boolean }>()
 const emit = defineEmits<{ focusHeading: [] }>()
 defineSlots<{ empty(props: { section: string }): unknown }>()

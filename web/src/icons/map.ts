@@ -39,8 +39,9 @@ import {
 import type { PageType } from '../types'
 
 /**
- * Every icon the UI draws, by what it means (design.md D5). Components name
- * an icon here, never a Lucide export, so a change of picture is one line.
+ * Every icon the UI draws, by what it means (add-visual-identity D5).
+ * Components name an icon here, never a Lucide export, so a change of picture
+ * is one line.
  */
 export const ICONS = {
   // Page types.

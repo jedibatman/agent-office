@@ -2,7 +2,7 @@
 //! exactly once.
 //!
 //! An answer belongs to a session through its page. It moves Held → Claimed
-//! → Taken, or to SetAside, as the transition table in `design.md` (D3)
+//! → Taken, or to SetAside, as the transition table in add-core-service D3
 //! lays out. Every claim gets its own random token and a lease; renew, ack
 //! and release work only with the current token, so a claimer whose lease
 //! ran out can never take or free an answer someone else now holds.

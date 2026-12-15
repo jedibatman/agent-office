@@ -1,7 +1,7 @@
 <script lang="ts">
 /** Rest on a highlighted row before the pane previews it (design.md Global Constraints). */
 export const FINDER_PREVIEW_DELAY_MS = 120
-/** Below this viewport width the preview pane is hidden (design.md D9). */
+/** Below this viewport width the preview pane is hidden (add-visual-identity D9). */
 const PANE_MEDIA = '(min-width: 52rem)'
 </script>
 

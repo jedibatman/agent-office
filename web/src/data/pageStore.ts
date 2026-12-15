@@ -1,4 +1,4 @@
-// The page store (design.md D10): previews of pages, shared by every
+// The page store (add-visual-identity D10): previews of pages, shared by every
 // component that shows one, read in batches through `POST /api/page-previews`.
 //
 // Components watch an id and release it when done. Ids asked for are queued

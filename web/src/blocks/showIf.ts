@@ -1,6 +1,7 @@
-// Which inputs are shown for a set of values (design D4), the same rule as
-// the service's `visible_inputs` in `ao-core`'s `shapes.rs`; the shared cases
-// in `crates/ao-core/tests/fixtures/show_if_cases.json` hold both to it.
+// Which inputs are shown for a set of values (add-block-pages D4), the same
+// rule as the service's `visible_inputs` in `ao-core`'s `shapes.rs`; the
+// shared cases in `crates/ao-core/tests/fixtures/show_if_cases.json` hold both
+// to it.
 
 import type { Block, BlockValue, Literal, ShowIf } from '../pages/shapes'
 

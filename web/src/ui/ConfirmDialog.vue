@@ -2,12 +2,12 @@
 import { onBeforeUnmount, ref, useId } from 'vue'
 import { focusInOrLost } from '../text/focus'
 
-// The frame of every confirm step (design.md D12): a native <dialog> shown
-// with showModal(), so the backdrop, the inert page behind and the top
-// layer come from the browser. Focus starts on Cancel; Tab and Shift-Tab
-// wrap inside; Escape and Cancel close it; a click on the backdrop does
-// nothing; on close focus goes back to the control that opened it (or to
-// `restoreTo`), if focus was still in the dialog or nowhere.
+// The frame of every confirm step (add-visual-identity D12): a native <dialog>
+// shown with showModal(), so the backdrop, the inert page behind and the top
+// layer come from the browser. Focus starts on Cancel; Tab and Shift-Tab wrap
+// inside; Escape and Cancel close it; a click on the backdrop does nothing; on
+// close focus goes back to the control that opened it (or to `restoreTo`), if
+// focus was still in the dialog or nowhere.
 //
 // It opens only through `open()`, which its owner calls from the person's
 // own click or key handler; no watcher, event or timer calls it.

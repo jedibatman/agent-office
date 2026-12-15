@@ -1,8 +1,8 @@
-// Whether an element is on screen or within one screen of it (design.md D7),
-// so a card grid draws previews only where you are or are about to scroll.
-// Every caller shares one `IntersectionObserver` on the viewport, widened by
-// a screen above and below; it is made on the first element and let go when
-// the last one is.
+// Whether an element is on screen or within one screen of it (add-card-layout
+// D7), so a card grid draws previews only where you are or are about to
+// scroll. Every caller shares one `IntersectionObserver` on the viewport,
+// widened by a screen above and below; it is made on the first element and let
+// go when the last one is.
 
 import { type Ref, onScopeDispose, ref, watch } from 'vue'
 

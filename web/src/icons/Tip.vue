@@ -8,14 +8,14 @@ import { computed, onScopeDispose, ref, watch } from 'vue'
 import { keyboardFocus } from '../text/focus'
 import { realMove, trackPointer } from '../ui/pointer'
 
-// A tooltip for the control or cell in the slot (design.md D5). It shows
-// after the pointer rests on it, or at once when the control takes keyboard
-// focus; it hides when the pointer leaves, focus leaves, or Escape is
-// pressed, and it stays while the pointer is on the tip itself (WCAG
-// 1.4.13). The rest starts only on a real move of the pointer over it, so
-// a control sliding in under a still pointer (a card grid tile) shows
-// nothing. It repeats the accessible name the slot already carries, so it
-// is hidden from assistive technology and never the only copy of anything.
+// A tooltip for the control or cell in the slot (add-visual-identity D5). It
+// shows after the pointer rests on it, or at once when the control takes
+// keyboard focus; it hides when the pointer leaves, focus leaves, or Escape is
+// pressed, and it stays while the pointer is on the tip itself (WCAG 1.4.13).
+// The rest starts only on a real move of the pointer over it, so a control
+// sliding in under a still pointer (a card grid tile) shows nothing. It
+// repeats the accessible name the slot already carries, so it is hidden from
+// assistive technology and never the only copy of anything.
 defineProps<{ text: string }>()
 trackPointer()
 
