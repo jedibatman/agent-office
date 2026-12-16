@@ -5,7 +5,7 @@ The Agent Office menu in the macOS menu bar: how it starts and pairs, how it rea
 ## ADDED Requirements
 
 ### Requirement: Menu App Runs Under Its Own LaunchAgent
-The app's main executable SHALL accept a third verb, `menu`, which runs it as a long-running menu bar app; `post` and `post-update` SHALL behave as before, and a launch with no arguments SHALL follow `mac-app`, "Opening the App". The menu SHALL be started by the LaunchAgent `local.agent-office.menu` (`service-lifecycle`), and SHALL exit 0 only after Quit, 75 when it must be started again from a new bundle, and 1 on a fatal error.
+The app's main executable SHALL accept a third verb, `menu`, which runs it as a long-running menu bar app; `post` and `post-update` SHALL behave as before, and a launch with no arguments SHALL follow `mac-app`, "Opening the App". The menu SHALL be started by the LaunchAgent `local.agent-office.menu` (`service-lifecycle`), and SHALL exit 0 only after Quit, 75 when it must be started again from a new bundle, and 1 on a fatal error or any other quit, so its LaunchAgent starts it again.
 
 #### Scenario: Verbs (`testVerbParsing`)
 - **WHEN** the argument parser gets `menu`, `post p t`, `post-update t b`, no arguments, `-psn_0_1`, and `bogus`
@@ -49,7 +49,7 @@ Every request SHALL carry `Cookie: ao_session=<token>` and `X-Agent-Office: 1`, 
 - **THEN** the next request carries the new token
 
 ### Requirement: The Menu Stays Current From the Event Stream
-The menu SHALL open `GET /api/events` before it reads, then read `GET /api/pages`, `GET /api/settings` and `GET /api/updates`, and read all three again on every event and on `resync`, at most once every 500 ms. When the stream ends it SHALL reopen it after 1 s, backing off to 5 s, and read everything again once it is open.
+The menu SHALL open `GET /api/events` before it reads, then read `GET /api/pages`, `GET /api/settings` and `GET /api/updates`, and read all three again on every event and on `resync`, at most once every 500 ms. When the stream ends it SHALL reopen it after 1 s, backing off to 5 s (60 s after a stream refused as unauthorized even after a fresh pairing), and read everything again once it is open.
 
 #### Scenario: Stream parsing (`testEventStreamParsesEnvelopesAndResync`)
 - **WHEN** the parser is fed a keep-alive comment, an event split across two chunks, and a `resync` envelope
