@@ -276,6 +276,94 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(last[1].header("Origin"), "http://127.0.0.1:47902")
     }
 
+    func testStreamEndChecksBeforeNextRequest() async throws {
+        let stream = StubStream()
+        StubProtocol.reset { request in
+            switch request.path {
+            case "/api/pair": return pairReply(token: secret("a"))
+            case "/api/events": return .stream(stream)
+            default: return .json("{}")
+            }
+        }
+        let client = fixture.client()
+        let events = try await client.events()
+        stream.finish()
+        for try await _ in events {}
+        // The stream ended: whatever answers the port next isn't trusted
+        // until the socket says the service is up.
+        fixture.pingFails.update { $0 = true }
+        do {
+            _ = try await client.get(.pages)
+            XCTFail("the socket ping failed")
+        } catch {}
+        XCTAssertEqual(apiRequests().map(\.path), ["/api/events"], "nothing went out with the token")
+        XCTAssertEqual(fixture.socketRequests("/ping").count, 1)
+    }
+
+    func testTimeoutChecksBeforeNextRequest() async throws {
+        let replies = Box(0)
+        StubProtocol.reset { request in
+            switch request.path {
+            case "/api/pair": return pairReply(token: secret("a"))
+            case "/api/pages":
+                return replies.update { $0 += 1; return $0 } == 2 ? .fail(.timedOut) : .json("{}")
+            default: return .json("{}")
+            }
+        }
+        let client = fixture.client()
+        _ = try await client.get(.pages)
+        do {
+            _ = try await client.get(.pages)
+            XCTFail("timed out")
+        } catch let error as ClientError {
+            XCTAssertEqual(error, .timedOut)
+        }
+        XCTAssertEqual(fixture.socketRequests("/ping").count, 0)
+        _ = try await client.get(.pages)
+        XCTAssertEqual(fixture.socketRequests("/ping").count, 1, "a timeout is checked over the socket first")
+    }
+
+    func testPairUsesPortReadAfterCode() async throws {
+        StubProtocol.reset { request in
+            request.path == "/api/pair" ? pairReply(token: secret("a")) : .json("{}")
+        }
+        let fixture = self.fixture!
+        // The service restarts on another port while the code is fetched:
+        // the code goes to the port named after the socket answered.
+        let client = OwnerClient(home: fixture.home, protocolClasses: [StubProtocol.self], pairCode: {
+            try fixture.movePort(to: 47_903)
+            return secret("p")
+        })
+        try await client.pair()
+        let pair = try XCTUnwrap(StubProtocol.requests.first)
+        XCTAssertEqual(pair.path, "/api/pair")
+        XCTAssertEqual(pair.url.port, 47_903)
+        XCTAssertEqual(pair.header("Origin"), "http://127.0.0.1:47903")
+    }
+
+    func testCancelledRequestIsNotLoggedButChecksAgain() async throws {
+        let hang = StubStream()
+        let replies = Box(0)
+        StubProtocol.reset { request in
+            switch request.path {
+            case "/api/pair": return pairReply(token: secret("a"))
+            case "/api/pages": return replies.update { $0 += 1; return $0 } == 2 ? .stream(hang) : .json("{}")
+            default: return .json("{}")
+            }
+        }
+        let lines = Box<[String]>([])
+        Log.setSink { line in lines.update { $0.append(line) } }
+        let client = fixture.client()
+        _ = try await client.get(.pages)
+        let read = Task { try await client.get(.pages) }
+        try await Task.sleep(for: .milliseconds(200))
+        read.cancel()
+        _ = await read.result
+        XCTAssertFalse(lines.get().contains { $0.contains("request_failed") }, "\(lines.get())")
+        _ = try await client.get(.pages)
+        XCTAssertEqual(fixture.socketRequests("/ping").count, 1, "a cancelled request is checked again")
+    }
+
     func testCancellingEventsClosesConnection() async throws {
         let stream = StubStream()
         StubProtocol.reset { request in

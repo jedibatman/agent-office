@@ -373,12 +373,15 @@ public actor OwnerClient {
     }
 
     /// The error to report for a failed request, logged by its code. A
-    /// service that can't be reached is checked over the socket again
-    /// before the next request.
+    /// service that can't be reached, a timeout or a cancelled request is
+    /// checked over the socket again before the next request. A cancelled
+    /// request (the follower cancels its reads on every reconnect) isn't a
+    /// failure, so it isn't logged.
     private func failed(_ error: Error) -> ClientError {
         let failure = ClientError.from(error)
-        if failure == .unreachable || failure == .timedOut { verified = false }
-        Log.event(.requestFailed, code: failure.logCode)
+        let cancelled = Task.isCancelled || error is CancellationError || (error as? URLError)?.code == .cancelled
+        if failure == .unreachable || failure == .timedOut || cancelled { verified = false }
+        if !cancelled { Log.event(.requestFailed, code: failure.logCode) }
         return failure
     }
 
