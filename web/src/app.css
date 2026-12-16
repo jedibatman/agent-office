@@ -1720,11 +1720,10 @@ button.reply-chip-clear:hover:not(:disabled) {
   grid-column: auto;
 }
 
-/* As tall as the setting row it stands in for. */
+/* Stands in for the setting's state line. */
 .skeleton-line-row {
   display: flex;
   align-items: center;
-  min-height: 32px;
 }
 
 .skeleton-line-row .skeleton-text {
