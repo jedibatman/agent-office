@@ -75,7 +75,7 @@ The service finds and installs new releases itself, with nothing extra installed
 | Mode | What Happens |
 |---|---|
 | `notify` (the default) | The service checks 2 minutes after it starts and every 6 hours after that, counting only time the Mac is awake (a Mac that sleeps a lot checks less often), and posts one "Update available" notification per new version. You install with `agent-office update`. |
-| `auto` (Install Automatically) | Checks the same way and installs a new release on its own at a quiet moment: no unattended run open and no answer from you in the last 10 minutes. Until then it looks again every 5 minutes. If an install fails once the download has started, or the quiet-moment check just before the swap stops it, that version waits for the next timed check. One whose preflight fails, or that couldn't be put in place, is set aside: only `--to` installs it. A build from source (`0.0.0-dev+<commit>`) never installs on its own; it gets the notification instead. |
+| `auto` (Install Automatically) | Checks the same way and installs a new release on its own at a quiet moment: no unattended run open and no answer from you in the last 10 minutes. Until then it looks again every 5 minutes. If an install fails once the download has started, or the quiet-moment check just before the swap stops it, that version waits for the next timed check. One whose preflight fails, that couldn't be put in place, or that didn't start and was put back, is set aside: only `--to` installs it. A build from source (`0.0.0-dev+<commit>`) never installs on its own; it gets the notification instead. |
 | `off` | No timed checks and no notifications. `agent-office update --check` and `agent-office update` still work. |
 
 The `stable` channel follows `vX.Y.Z` releases. The `prerelease` channel follows the newest release of either kind, so it never trails stable. Until you pick one, the channel follows the build you run: a prerelease build follows `prerelease`, a stable build `stable`. Before the first stable release, the stable channel offers nothing, and a check says so without an error.
@@ -119,9 +119,19 @@ Every install runs a fresh check first, then these guards, in order. Nothing is 
 6. **A record backup** of the database goes in `<home>/backups/` (see [Record Backups](#record-backups)).
 7. **No unattended run open** (`run_open` otherwise). From here no new run can start until the restart.
 
-Then the service swaps the new app into `~/Applications` in one rename, removes the old one, and exits with code 75, and launchd starts the new app's `agent-office`. If `~/Applications` can't be written, the install stops with `swap_failed` before anything changes. The new service records how the install went (`last_install` in `--check`), brings the plugin up to its own version and asks Claude Code to refresh it. Open agent sessions reconnect on their own, and need `/reload-plugins` or a restart for the new plugin. Reload any open Agent Office tabs.
+Then the service swaps the new app into `~/Applications` in one rename, keeps the old one in `<home>/updates/previous/`, and exits with code 75, and launchd starts the new app's `agent-office`. If `~/Applications` can't be written, the install stops with `swap_failed` before anything changes. The new service records how the install went (`last_install` in `--check`), removes the kept app, brings the plugin up to its own version and asks Claude Code to refresh it. Open agent sessions reconnect on their own, and need `/reload-plugins` or a restart for the new plugin. Reload any open Agent Office tabs.
 
-Nothing is rolled back. If a new build has a problem, fix forward with a newer release ([A New Build Keeps Crashing](#a-new-build-keeps-crashing)).
+The database is never rolled back. If the new build can't start at all, the old app may be put back ([When an Update Doesn't Start](#when-an-update-doesnt-start)); any other problem is fixed forward with a newer release ([A New Build Keeps Crashing](#a-new-build-keeps-crashing)).
+
+### When an Update Doesn't Start
+
+Until a new build first serves, the build that installed it keeps the old app in `<home>/updates/previous/Agent Office.app`. If the new build fails before serving (an error or a crash as it opens or migrates the database, or a third start in a row that dies before serving), it checks the database's schema version, read-only:
+
+- **The schema is unchanged** (the usual case: a failed migration changes nothing). The new build puts the old app back in `~/Applications` and exits with code 75, and launchd starts the old build. The old build records `not_applied`, sets the version aside so nothing installs it again on its own, and posts one "Update didn't take": "Update to {version} didn't start, so {old version} is back." This happens for an install you asked for too. `agent-office update --to <version>` tries it again.
+- **The schema moved** (a migration got part of the way). Putting the old app back would leave it refusing a newer schema, so the new build stays, posts one "Update couldn't start", and launchd keeps restarting it every 10 seconds. Recover with a manual install of a working release ([Upgrading by Hand](#upgrading-by-hand)) that accepts the database's schema; it starts cleanly and clears the failure. Until then, `agent-office service uninstall` stops the restarts.
+- **The old app couldn't be put back** (for example `~/Applications` isn't writable): the same "Update couldn't start" notice, and the same recovery.
+
+If the database is busy and its schema can't be read, nothing is decided until the next start. A lock clash with another service, a taken port, or a stop by you (Quit, `service stop`, logging out) never counts as a failed start. The database itself is never restored: the [record backups](#record-backups) stay a record. This protects only updates installed by a build that has it, and a build killed before its own code runs (a code-signing kill) is caught by the install's checks instead.
 
 ### Upgrading by Hand
 
@@ -215,7 +225,8 @@ The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `
 | `<home>/update.lock` | Held while an update installs |
 | `<home>/updates/<version>/` | A downloaded release, unpacked and checked there; the newest 2 are kept. The database copy the preflight uses is removed once it ends |
 | `<home>/backups/` | The [record backups](#record-backups), one per update; the newest 3 are kept |
-| `<home>/update-state.json` | Written just before an update swaps the app; the next start records how the update ended and deletes it |
+| `<home>/update-state.json` | Written just before an update swaps the app; the next start that serves records how the update ended and deletes it. Until then the new build counts its failed starts in it ([When an Update Doesn't Start](#when-an-update-doesnt-start)) |
+| `<home>/updates/previous/` | The app an update replaced, kept until the new build serves so it can be put back. `service install` and `service uninstall` remove it |
 | `~/Applications/Agent Office.app` | The app: `Contents/MacOS/agent-office` is the installed binary (service and command line), `Contents/MacOS/Agent Office` posts notifications |
 | `~/.local/bin/agent-office` | A link to the installed binary |
 | `~/Library/LaunchAgents/local.agent-office.plist` | The LaunchAgent |
@@ -265,7 +276,7 @@ The log says the migration stopped because rows "refer to missing rows". The dat
 
 ### A New Build Keeps Crashing
 
-The log shows the service starting and stopping every 10 seconds since an update. Nothing rolls back. Install a newer release by hand ([Upgrading by Hand](#upgrading-by-hand)). An older release works only if its schema is the same as the database's, since older builds refuse a newer schema. Until a fixed release is out, `agent-office service uninstall` stops the loop; if that command itself fails, `launchctl bootout gui/$(id -u)/local.agent-office` does.
+The log shows the service starting and stopping every 10 seconds since an update. A build that fails before serving is put back on its own when the schema is unchanged ([When an Update Doesn't Start](#when-an-update-doesnt-start)); one that serves and crashes later, or that moved the schema, is not. Install a newer release by hand ([Upgrading by Hand](#upgrading-by-hand)). An older release works only if its schema is the same as the database's, since older builds refuse a newer schema. Until a fixed release is out, `agent-office service uninstall` stops the loop; if that command itself fails, `launchctl bootout gui/$(id -u)/local.agent-office` does.
 
 ### The Plugin Looks Out of Date
 
