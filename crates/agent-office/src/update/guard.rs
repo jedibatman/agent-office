@@ -158,6 +158,21 @@ impl Armed {
     }
 }
 
+/// Keeping the previous app failed part-way, so what is left at the kept
+/// path can't be trusted: drops `from_schema` from the state file, so the
+/// guard never arms on it.
+pub fn never_arm(home: &Path) {
+    let Some(mut state) = start::read_state_file(home) else {
+        return;
+    };
+    if state.from_schema.take().is_none() {
+        return;
+    }
+    if let Err(e) = start::write_state_file(home, &state) {
+        tracing::warn!(kind = ?e.kind(), code = "guard_never_arm_failed", "the state file couldn't be rewritten without from_schema");
+    }
+}
+
 /// Arms the guard for a service on `home` (the applications folder from
 /// [`Targets::for_home`], under `HOME`); see [`arm`].
 pub fn arm_home(home: &Path) -> Option<Armed> {
@@ -467,6 +482,30 @@ mod tests {
 
     fn info(path: &Path) -> String {
         fs::read_to_string(path.join("Contents/Info.plist")).unwrap_or_default()
+    }
+
+    #[test]
+    fn never_arm_drops_from_schema_so_the_guard_stays_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let state = StateFile {
+            from: "0.0.1".into(),
+            to: VERSION.into(),
+            from_schema: Some(9),
+            ..StateFile::default()
+        };
+        start::write_state_file(home, &state).unwrap();
+        app(&previous_app(home), "left over");
+        never_arm(home);
+        let after = start::read_state_file(home).unwrap();
+        assert_eq!(after.from_schema, None);
+        assert_eq!(after.to, VERSION);
+        let targets = Targets::for_home(home.to_owned()).unwrap();
+        assert!(
+            arm(&targets).is_none(),
+            "a partial kept copy must never arm"
+        );
+        never_arm(dir.path().join("missing").as_path());
     }
 
     #[test]

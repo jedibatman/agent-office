@@ -1405,7 +1405,7 @@ fn swap(
 /// from the release folder; from the applications folder's temp name (a
 /// home on another volume) it is copied, then removed there. Nothing at
 /// `earlier` (a first install) keeps nothing. A failure only warns, and the
-/// install goes on without a kept copy (the guard then never arms); an
+/// install goes on without a kept copy (and [`super::guard::never_arm`]); an
 /// earlier kept copy that can't be removed is never added to. What is
 /// left goes as before: one in the release folder when that version's
 /// folder is pruned, one under the temp name with the next `service
@@ -1415,6 +1415,7 @@ fn keep_earlier(home: &Path, earlier: &Path) {
     if let Err(e) = launchd::remove_any(&previous) {
         // Never move or copy into what is left of it.
         tracing::warn!(kind = ?e.kind(), "an earlier kept app couldn't be removed; going on without one");
+        super::guard::never_arm(home);
         discard(earlier);
         return;
     }
@@ -1433,6 +1434,7 @@ fn keep_earlier(home: &Path, earlier: &Path) {
     });
     if let Err(e) = moved {
         tracing::warn!(kind = ?e.kind(), "the earlier app couldn't be kept; going on without it");
+        super::guard::never_arm(home);
     }
     discard(earlier);
 }

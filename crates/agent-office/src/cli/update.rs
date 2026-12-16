@@ -517,6 +517,7 @@ fn keep_installed_app(targets: &Targets, cross: bool) -> bool {
     let installed = targets.app();
     if let Err(e) = launchd::remove_any(&previous) {
         tracing::warn!(kind = ?e.kind(), "an earlier kept app couldn't be removed; going on without one");
+        update::guard::never_arm(&targets.home);
         return false;
     }
     if !installed.is_dir() {
@@ -531,8 +532,9 @@ fn keep_installed_app(targets: &Targets, cross: bool) -> bool {
     }
     if let Err(e) = launchd::copy_tree(&installed, &kept) {
         tracing::warn!(kind = ?e.kind(), "the installed app couldn't be kept; going on without it");
-        // A copy that may be partial is never put back.
+        // A copy that may be partial is never put back, nor armed on.
         let _ = launchd::remove_any(&previous);
+        update::guard::never_arm(&targets.home);
         return false;
     }
     // Kept whole; whatever is left in place, the release's install swaps
