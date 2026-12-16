@@ -25,7 +25,10 @@ This shows the roles from the [concepts page](concepts.md#roles) and how they re
 ```mermaid
 flowchart LR
   owner["Owner"]
-  ui["Owner UI"]
+  subgraph UI["Owner UI"]
+    browserapp["Browser app"]
+    statusmenu["Status menu"]
+  end
   client["Agent Client"]
   platform["Platform"]
   subgraph HOST["Agent Host"]
@@ -43,8 +46,9 @@ flowchart LR
     reopen["Reopen Policy"]
     access["Owner Access"]
   end
-  owner -->|"reads and answers"| ui
-  ui -->|"Owner Channel"| OFFICE
+  owner -->|"reads and answers"| browserapp
+  owner -->|"sees what waits, acts on settings"| statusmenu
+  UI -->|"Owner Channel"| OFFICE
   agent -->|"runs"| client
   integration -->|"runs"| client
   client -->|"Agent Channel"| OFFICE
@@ -78,7 +82,7 @@ Each goal below is met by the code today.
 3. Every page has a box for a message to its agent (`AnswerKind::Message`).
 4. Answers are held until the asking session takes them, however late ([answers.rs](../../crates/ao-core/src/answers.rs)).
 5. An answer is tied to the version the owner saw, stored once per client id, and refused if the page has moved on (`Store::submit_answer`).
-6. A Waiting on You list shows every open question, and a macOS notification appears when a page starts waiting ([notify.rs](../../crates/agent-office/src/service/notify.rs)).
+6. A Waiting on You list shows every open question, the menu bar shows how many wait, and a macOS notification appears when a page starts waiting ([notify.rs](../../crates/agent-office/src/service/notify.rs), [MenuModel.swift](../../macos/notifier/Sources/AgentOfficeKit/MenuModel.swift)).
 7. A page can ask for its closed session to be reopened unattended once the owner has turned that on ([runner.rs](../../crates/agent-office/src/service/runner.rs)).
 8. Pages, answer status and lists update live, with no reload and no polling; a reconnecting browser catches up ([events.rs](../../crates/ao-core/src/events.rs), [live.ts](../../web/src/live.ts)).
 9. It stays responsive on a heavily loaded Mac and uses little memory when idle (see Performance Targets).
@@ -116,7 +120,9 @@ While It and Agent Office ran side by side, a page lived in exactly one tool, so
 
 ## Component Map
 
-The Rust code is two crates. `ao-core` is the data model and the store; `agent-office` is the binary. The store engine (SQLite) and the web app with its live-update stream are portable choices, not bindings: they would stay the same under another agent host or platform. The plugin belongs to today's agent host, and the notifier and the release tooling to today's platform ([binding pages](bindings/)).
+The Rust code is two crates. `ao-core` is the data model and the store; `agent-office` is the binary. The store engine (SQLite) and the web app with its live-update stream are portable choices, not bindings: they would stay the same under another agent host or platform. The plugin belongs to today's agent host, and the Mac app's own code (the notifier and the status menu) and the release tooling to today's platform ([binding pages](bindings/)).
+
+Everything installed ships as one Mac app, `~/Applications/Agent Office.app`: `Contents/MacOS/agent-office` is the Rust binary (service and CLI), and `Contents/MacOS/Agent Office`, the app's main program, is the Swift helper that posts notifications and is also the status menu. The home holds only data.
 
 | Module | What It Does |
 |---|---|
@@ -136,7 +142,7 @@ The Rust code is two crates. `ao-core` is the data model and the store; `agent-o
 
 | Module | What It Does |
 |---|---|
-| [main.rs](../../crates/agent-office/src/main.rs), [cli/](../../crates/agent-office/src/cli/) | The `agent-office` command: `publish`, `state`, `delete`, `answer`, `reply`, `thread`, `answers`, `take`, `wait`, `open`, `hook`, `update`, and `service run, install, uninstall, status, check` |
+| [main.rs](../../crates/agent-office/src/main.rs), [cli/](../../crates/agent-office/src/cli/) | The `agent-office` command: `publish`, `state`, `delete`, `answer`, `reply`, `thread`, `answers`, `take`, `wait`, `open`, `hook`, `update`, `menu`, and `service run, install, uninstall, start, stop, status, check` |
 | [service/mod.rs](../../crates/agent-office/src/service/mod.rs) | `run`: startup order, listeners, timers, shutdown |
 | [service/store_thread.rs](../../crates/agent-office/src/service/store_thread.rs) | The thread that owns the `Store`; everything else sends it jobs |
 | [service/agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), [auth.rs](../../crates/agent-office/src/service/auth.rs) | Socket routes and their peer and token check; the TCP router |
@@ -144,22 +150,22 @@ The Rust code is two crates. `ao-core` is the data model and the store; `agent-o
 | [service/runner.rs](../../crates/agent-office/src/service/runner.rs) | Reopen runner and its guards |
 | [service/process.rs](../../crates/agent-office/src/service/process.rs) | Pid checks, a process's start time and command line from `ps`, and whether a file can be run; shared by the runner and the agent-host binding |
 | [service/notify.rs](../../crates/agent-office/src/service/notify.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs), [waiters.rs](../../crates/agent-office/src/service/waiters.rs), [lock.rs](../../crates/agent-office/src/service/lock.rs) | Notifications, the confirm dialog, connected-wait counts, the single-instance lock |
-| [update/](../../crates/agent-office/src/update/) | Self-update: the HTTPS client, the signed manifest, the checker, the installer and its guards, the quiet-moment gate, update notices and what each start does |
+| [update/](../../crates/agent-office/src/update/) | Self-update: the HTTPS client, the signed manifest, the checker, the installer and its guards, the quiet-moment gate, update notices, what each start does, and the start guard that puts back a build that can't start ([guard.rs](../../crates/agent-office/src/update/guard.rs)) |
 | [host/mod.rs](../../crates/agent-office/src/host/mod.rs) | The agent-host seam: the `AgentHost` trait the service uses, and the plain functions the CLI and the installer call |
 | [host/claude_code/](../../crates/agent-office/src/host/claude_code/) | The Claude Code binding: the `hook` command, the delivery text, the environment reads, headless resume, the liveness check, the embedded plugin and its install ([binding page](bindings/agent-host/claude-code.md)) |
-| [launchd.rs](../../crates/agent-office/src/launchd.rs), [paths.rs](../../crates/agent-office/src/paths.rs) | Install and uninstall, file locations |
+| [launchd.rs](../../crates/agent-office/src/launchd.rs), [paths.rs](../../crates/agent-office/src/paths.rs) | Install and uninstall of the app and both LaunchAgents, `service start` and `stop`, the menu's job, file locations |
 | [build.rs](../../crates/agent-office/build.rs), [version.rs](../../crates/agent-office/src/version.rs), [signing.rs](../../crates/agent-office/src/signing.rs) | Embeds the built UI, stamps the version and the repo the update feed comes from, holds the pinned code-signing requirements |
 
 Outside the crates:
 
 - **Web UI** ([web/src/](../../web/src/)): Vue 3 and vue-router. [main.ts](../../web/src/main.ts) pairs and mounts; [router.ts](../../web/src/router.ts) has the list, Waiting on You, page and settings routes; [live.ts](../../web/src/live.ts), [share.ts](../../web/src/share.ts) and [events.ts](../../web/src/events.ts) keep views current; [answer/](../../web/src/answer/) stages and sends answers through [outbox.ts](../../web/src/answer/outbox.ts); [pages/](../../web/src/pages/), [blocks/](../../web/src/blocks/) and [report/](../../web/src/report/) draw the page types. `build.rs` embeds `web/dist` into the binary.
 - **Plugin** ([plugin/](../../plugin/)): [hooks.json](../../plugin/hooks/hooks.json) runs `agent-office hook <event>` on SessionStart, UserPromptSubmit, PostToolUse and Stop; [SKILL.md](../../plugin/skills/agent-office/SKILL.md) teaches agents the page types and answer rules. The binary carries it and `service install` writes it out.
-- **Notifier** ([macos/notifier/](../../macos/notifier/)): a small Swift app, bundle id `local.agent-office.notify`, that posts a notification and, when one for a page is clicked, runs `agent-office open <page-id>`; an update notice (`post-update`) opens nothing ([main.swift](../../macos/notifier/Sources/agent-office-notifier/main.swift)).
+- **Mac app** ([macos/notifier/](../../macos/notifier/)): a Swift package whose product is the app's main program, bundle id `local.agent-office.notify`. Its verbs: `post` and `post-update` post a notification; `menu` runs the status menu under its own LaunchAgent; no arguments is an open from Spotlight, Finder or the Dock (or a click while no menu runs), which runs `agent-office service start` ([main.swift](../../macos/notifier/Sources/agent-office-notifier/main.swift)). The logic (pairing, the Owner Channel client, the event stream, the menu's model, title cleaning, the relaunch rule, the log) is the `AgentOfficeKit` library, unit-tested with `swift test`; `MenuController.swift` is the AppKit glue around it. [build.sh](../../macos/notifier/build.sh) builds it and assembles `target/app/Agent Office.app` with the Rust binary inside, signing the inner binary first, then the app.
 - **Release tooling** ([release.yml](../../.github/workflows/release.yml), [scripts/release/](../../scripts/release/)): builds, signs, smoke-tests and publishes a GitHub release on each code merge to `main` and on each `vX.Y.Z` tag, or when started by hand.
 
 ## Runtime Topology
 
-This is the as-built view of the roles in [Roles in Context](#roles-in-context), on today's bindings, showing the processes and how they talk: agents and hooks reach the service through the CLI on the socket, browsers reach it on loopback TCP, and committed changes flow out as events.
+This is the as-built view of the roles in [Roles in Context](#roles-in-context), on today's bindings, showing the processes and how they talk: agents and hooks reach the service through the CLI on the socket, browsers and the status menu reach it on loopback TCP, and committed changes flow out as events.
 
 ```mermaid
 flowchart LR
@@ -177,12 +183,15 @@ flowchart LR
     notifier["Notifier task"]
   end
   browser["Browser tabs"]
-  helper["Notifier helper app"]
+  menu["Status menu, kept alive by launchd"]
+  helper["Notifier (post)"]
   run["claude --resume run"]
   agent -->|"runs"| cli
   hooks -->|"run"| cli
   cli -->|"token and same user"| sock
   browser -->|"cookie and guard"| tcp
+  menu -->|"pairs: token and same user"| sock
+  menu -->|"session token and guard"| tcp
   sock --> store
   tcp --> store
   store -->|"after commit"| bus
@@ -192,6 +201,7 @@ flowchart LR
   bus --> notifier
   notifier -->|"post"| helper
   helper -->|"on click runs open"| cli
+  menu -->|"runs open, service start and stop"| cli
   runner -->|"spawns"| run
   run -->|"runs"| cli
 ```
@@ -213,7 +223,7 @@ Agent Office is the product's name; `agent-office` is the command, the binary an
 - **Claim:** a fenced hold on a held answer: a random token and a 30 s lease. Only the token's holder can renew, ack or release it; an expired lease returns the answer to `held` ([answers.rs](../../crates/ao-core/src/answers.rs)).
 - **Run (a Headless Resume started by the Reopen Policy):** one unattended `claude --resume` the service starts for a closed session, with the answers it claimed and how it ended ([runs.rs](../../crates/ao-core/src/runs.rs)).
 - **Person-made:** an answer saved through the browser route, the only route that sets `made_by_person`; a submit over the socket is never person-made, and a `made_by_person` field in it is ignored (`made_by_person` on `Answer` in [model.rs](../../crates/ao-core/src/model.rs), `submit` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), `SubmitRequest` in [agent_api.rs](../../crates/agent-office/src/service/agent_api.rs)). Only person-made answers count for Waiting on You and can start an unattended run.
-- **Pairing (part of Owner Access):** how a browser gets in. `agent-office open` gets a one-use code from the socket and opens the UI with it in the URL fragment; the UI trades it for a session cookie that lasts 30 days from its last use ([security.md](security.md#pairing-and-the-session-cookie)).
+- **Pairing (part of Owner Access):** how a browser or the status menu gets in. `agent-office open` gets a one-use code from the socket and opens the UI with it in the URL fragment; the UI trades it for a session cookie that lasts 30 days from its last use. The status menu gets its own code from the socket and trades it at once, holding the session token in memory only ([security.md](security.md#pairing-and-the-session-cookie)).
 - **Staged work and the outbox (in the Owner UI):** what the owner has picked on a page but not sent is staged work, kept per page in the browser's local storage and carried to a new version where the item is unchanged ([staged.ts](../../web/src/answer/staged.ts)). Once sent, an answer, message or comment sits in the outbox, in memory and one per tab, which retries network errors and 5xx replies with the same client id until the service saves it once or refuses it ([outbox.ts](../../web/src/answer/outbox.ts)).
 - **Waiting on You:** question pages that aren't closed and whose current version has no person-made `answer` that is held, claimed or taken. It is a query, not a stored list (`Store::waiting_on_you`).
 - **Work board:** the shared Work Status page, id `work-status`, type `work`, where each session keeps its own row in state. An agent needs `--force` to delete a work page ([SKILL.md](../../plugin/skills/agent-office/SKILL.md), `DeleteBy` in [model.rs](../../crates/ao-core/src/model.rs)).
@@ -232,7 +242,9 @@ These are what the code does, not decisions the owner recorded. Each has a conse
 - **Reliance on Claude Code's own files.** Before a reopen, the Claude Code binding reads the undocumented `<records folder>/sessions/*.json` files and the transcript's change time to tell whether a session is closed ([liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs)). Consequence: a file it can't read counts as live, and a missing `sessions` folder holds runs back, so a format change or a moved folder stops runs rather than forking a live session.
 - **Hooks run the first `agent-office` on `PATH`** ([hooks.json](../../plugin/hooks/hooks.json)). Consequence: an older binary earlier on `PATH` runs the hooks instead of the installed one.
 - **The code isn't split along the roles.** On purpose: the use is narrow, with one agent host and one platform, so the code has no layer per role in [concepts.md](concepts.md). The [binding pages](bindings/) report, per capability, whether a real boundary exists in code. Two seams are explicit: the agent host, behind the `AgentHost` trait and the functions in [host/mod.rs](../../crates/agent-office/src/host/mod.rs), and Owner Notification, behind the `Notifier` trait in [notify.rs](../../crates/agent-office/src/service/notify.rs). What still touches code outside the agent-host binding is listed on its [binding page](bindings/agent-host/claude-code.md#where-the-binding-reaches-into-core). Consequence: a second agent host would be a new module under `host/`; a second platform would first have to cut the platform's seams.
-- **Install restarts the service.** `service install` boots out the loaded service and bootstraps it again (`install` in [launchd.rs](../../crates/agent-office/src/launchd.rs)). Consequence: open unattended runs are ended and recorded as `service-restarted`, background waits reconnect within 30 s, and browsers re-read on the new `boot`.
+- **Install restarts the service.** `service install` boots out the loaded service and the menu and bootstraps both again (`install` in [launchd.rs](../../crates/agent-office/src/launchd.rs)). Consequence: open unattended runs are ended and recorded as `service-restarted`, background waits reconnect within 30 s, and browsers and the menu re-read on the new `boot`.
+- **One app in `~/Applications`.** The service binary, the notifier and the menu are one bundle, keeping the notifier's old id `local.agent-office.notify` ([launchd.rs](../../crates/agent-office/src/launchd.rs), [Info.plist](../../macos/notifier/Info.plist)). Consequence: install and self-update replace everything in one rename and need no admin rights, so nothing is ever half swapped; Notification Center keeps its entry and the signing pins stay. Dragging the app to the Trash leaves both LaunchAgents pointing at nothing, so `service uninstall` is the way out.
+- **Quit stops Agent Office.** The menu's Quit runs `agent-office service stop` and exits 0, and its LaunchAgent restarts it only after a crash or a non-zero exit ([MenuController.swift](../../macos/notifier/Sources/agent-office-notifier/MenuController.swift), `render_menu_plist` in [launchd.rs](../../crates/agent-office/src/launchd.rs)). Consequence: after Quit nothing runs until the owner opens the app, runs `agent-office service start`, or logs in again; meanwhile agents can't publish or take answers.
 
 ## Known Gaps
 
@@ -240,7 +252,8 @@ Things in the code that look like accidents rather than choices. Each is a candi
 
 - **The schema version is a count.** `SCHEMA_VERSION` is the number of migrations, kept in `PRAGMA user_version` ([db.rs](../../crates/ao-core/src/db.rs)). Consequence: two branches that each add a migration claim the same number, and a database migrated by one looks up to date to the other, as `add-self-update` did before landing as 9 ([storage.md](storage.md)).
 - **Some proxy setups can't reach the update feed.** The updater uses `HTTPS_PROXY` and `NO_PROXY` when set, else macOS's manual proxy settings ([update/http.rs](../../crates/agent-office/src/update/http.rs)). Consequence: proxy auto-configuration (PAC), auto-discovery, the bypass list and proxies that need a sign-in aren't supported, and a Mac behind one gets `fetch_failed` on every check.
-- **No update screen.** Updates are seen and acted on only through notifications and `agent-office update`; the browser routes and the `update_changed` event have no screen yet. Consequence: an automatic install's outcome shows as a notification only when it succeeds, fails its preflight or doesn't take; anything else is visible only in `agent-office update --check`. The planned menu bar app (`add-menu-bar-app`) takes this over.
+- **The menu's AppKit glue has no automated test.** The menu's logic lives in `AgentOfficeKit` and is unit-tested, but `MenuController.swift` and the no-argument launch in [main.swift](../../macos/notifier/Sources/agent-office-notifier/main.swift) (the status item, item actions, the confirm states, Quit, notification clicks, the version relaunch, and which process macOS hands a click or an open to) are checked by hand only. Consequence: a regression there shows up only in use or in the hands-on check.
+- **The start guard can't be tried live without a broken release.** Its tests use test builds that fail on purpose (`AGENT_OFFICE_TEST_FAIL_START`, test hooks only) and a test app ([guard.rs](../../crates/agent-office/src/update/guard.rs)). Consequence: putting a build back on the owner's Mac is proved only by tests until a real release fails to start; it also protects only updates installed by a build that has the guard.
 - **No tests run before a release is published.** The release workflow builds, signs, smoke-tests (version, signatures, `service check`) and publishes, but runs neither `cargo test` nor the web tests, and it is the repo's only workflow ([release.yml](../../.github/workflows/release.yml)). Consequence: a merge to `main` that breaks a test still ships a prerelease.
 - **`sessions` and `deleted_pages` are never pruned.** The hourly prune covers answers, browser sessions, pairing codes and runs only; a `deleted_pages` row goes only when its id is published again ([service/mod.rs](../../crates/agent-office/src/service/mod.rs), [pages.rs](../../crates/ao-core/src/pages.rs)). Consequence: both tables grow for as long as the database lives.
 - **A dependency change can stop the next release.** The release workflow refuses to publish when `THIRD-PARTY-NOTICES.md` is stale ([notices.sh](../../scripts/release/notices.sh)), but nothing runs before a merge, and Dependabot's security updates change lockfiles. Consequence: a dependency update merged without rerunning `notices.sh` leaves `main` without a release until a follow-up commit refreshes the file.
