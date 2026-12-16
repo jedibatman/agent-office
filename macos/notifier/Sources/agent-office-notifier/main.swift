@@ -1,7 +1,7 @@
 // The main executable of Agent Office.app (`Contents/MacOS/Agent Office`),
 // beside the service and CLI binary `Contents/MacOS/agent-office`: it posts
 // "Waiting on you" notifications and, when one is clicked, opens its page
-// with `agent-office open <page-id>`, run from beside it (AgentOfficeKit's
+// with `agent-office open -- <page-id>`, run from beside it (AgentOfficeKit's
 // `cliPath`). It also posts update notices with the title and body it is
 // given; those carry no page, so a click on one opens nothing. Its verbs are
 // parsed by AgentOfficeKit's `Verb` (Sources/AgentOfficeKit/Verb.swift).
@@ -110,7 +110,8 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
         {
             let open = Process()
             open.executableURL = URL(fileURLWithPath: cli())
-            open.arguments = ["open", page]
+            // After "--": a page id may start with "-", and is never a flag.
+            open.arguments = ["open", "--", page]
             do {
                 try open.run()
                 open.waitUntilExit()

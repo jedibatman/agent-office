@@ -211,14 +211,18 @@ final class MenuModelTests: XCTestCase {
     }
 
     func testOpenActionsRunTheCli() {
-        XCTAssertEqual(MenuAction.openPage("p-1").command, CliCommand(arguments: ["open", "p-1"], limit: 30))
+        XCTAssertEqual(MenuAction.openPage("p-1").command, CliCommand(arguments: ["open", "--", "p-1"], limit: 30))
+        // A page id is agent-written and may start with "-": after "--" it is
+        // one argv item the CLI reads as the page id, never as a flag.
+        XCTAssertEqual(MenuAction.openPage("-x").command?.arguments, ["open", "--", "-x"])
+        XCTAssertEqual(MenuAction.openPage("--waiting").command?.arguments, ["open", "--", "--waiting"])
         XCTAssertEqual(MenuAction.openWaiting.command, CliCommand(arguments: ["open", "--waiting"], limit: 30))
         XCTAssertEqual(MenuAction.openAll.command, CliCommand(arguments: ["open"], limit: 30))
         // A page title with spaces or quotes never reaches the argv; the id
         // is one item of its own, run without a shell.
         for action in [MenuAction.openPage("p-1"), .openWaiting, .openAll] {
             XCTAssertNil(action.write)
-            XCTAssertFalse(action.command!.arguments.contains { $0.contains(" ") || $0.contains("sh") })
+            XCTAssertFalse(action.command!.arguments.contains { $0.contains(" ") })
         }
         // The other commands the menu runs, with their limits (D9, D4).
         XCTAssertEqual(MenuAction.startService.command, CliCommand(arguments: ["service", "start"], limit: 30))

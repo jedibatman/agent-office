@@ -4,7 +4,7 @@
 
 /// What a click asks for.
 public enum ClickRoute: Equatable, Sendable {
-    /// Run `agent-office open <page-id>`.
+    /// Run `agent-office open -- <page-id>`.
     case openPage(String)
     /// Open the status menu.
     case showMenu

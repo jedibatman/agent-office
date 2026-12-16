@@ -19,7 +19,7 @@ public enum LaunchTrigger: Equatable, Sendable {
 public enum LaunchOutcome: Equatable, Sendable {
     /// Ask the menu to open itself, then exit.
     case showMenu
-    /// Run `agent-office open <page-id>`, then exit.
+    /// Run `agent-office open -- <page-id>`, then exit.
     case openPage(String)
     /// Nothing more (a click that asks for nothing): exit.
     case finish

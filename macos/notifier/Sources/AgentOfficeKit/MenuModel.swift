@@ -107,7 +107,9 @@ public enum MenuAction: Equatable, Sendable {
     /// The command it runs, if it runs one.
     public var command: CliCommand? {
         switch self {
-        case .openPage(let page): return .open(page)
+        // After "--", so an agent-written id that starts with "-" is the
+        // page id, never a flag.
+        case .openPage(let page): return .open("--", page)
         case .openWaiting: return .open("--waiting")
         case .openAll: return .open()
         case .startService: return .serviceStart

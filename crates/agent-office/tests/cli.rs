@@ -1406,6 +1406,38 @@ fn open_print_without_page_uses_root() {
     assert!(!svc.tmp().join("opener-args").exists());
 }
 
+/// A page id is agent-written and may start with "-": after `--` it is the
+/// page id, never a flag (design D3, "Page ids after --").
+#[cfg(debug_assertions)]
+#[test]
+fn open_takes_a_page_id_after_double_dash() {
+    let svc = Service::start();
+    let opener = opener(&svc, 0);
+    let output = cli(&svc)
+        .env("AGENT_OFFICE_TEST_OPENER", &opener)
+        .args(["open", "--print", "--", "-abc"])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let line = one_line(&output.stdout);
+    let prefix = format!("http://127.0.0.1:{}/pages/-abc#pair=", port(&svc));
+    code_after(line["url"].as_str().unwrap(), &prefix);
+    assert!(!svc.tmp().join("opener-args").exists());
+
+    // A flag's name after `--` is a page id too, not the flag.
+    let output = cli(&svc)
+        .env("AGENT_OFFICE_TEST_OPENER", &opener)
+        .args(["open", "--print", "--", "--waiting"])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let line = one_line(&output.stdout);
+    let prefix = format!("http://127.0.0.1:{}/pages/--waiting#pair=", port(&svc));
+    code_after(line["url"].as_str().unwrap(), &prefix);
+}
+
 /// A release build has no `--print`: clap refuses it as an unknown argument
 /// (exit 2), so nothing is asked of the service and nothing is launched.
 #[cfg(not(debug_assertions))]
