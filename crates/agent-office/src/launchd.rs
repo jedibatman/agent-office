@@ -589,7 +589,10 @@ const NOT_IN_APP: &str = "service install runs only from the agent-office inside
 ///    Leftover temp copies from a cut-short install are removed first. A
 ///    running service or notifier keeps its open files. Warns when the app
 ///    carries `com.apple.quarantine`.
-/// 3. Has LaunchServices register the app (a failure warns).
+/// 3. Removes the app an update kept, `<home>/updates/previous/` (a
+///    failure warns), unless `update-state.json` names this build as `to`
+///    with `from_schema` (the CLI's own path installing its update). Has
+///    LaunchServices register the app (a failure warns).
 /// 4. Symlinks `~/.local/bin/agent-office` to the installed binary: a link
 ///    to the older layout's binary is replaced; anything else that isn't
 ///    already our link is left alone with a warning. Warns too when
@@ -625,6 +628,18 @@ pub fn install(
     fs::set_permissions(&t.home, fs::Permissions::from_mode(0o700))?;
     let mut warnings = Vec::new();
     place_app(t, &source_app, &mut warnings)?;
+    // A manual install ends any pending update, so the app an update kept
+    // goes, except for the CLI's own path, which runs this release's
+    // install for its update and still needs it.
+    if !crate::update::guard::keeps_previous_for_install(&t.home) {
+        let previous = crate::update::guard::previous_dir(&t.home);
+        if let Err(e) = remove_any(&previous) {
+            warnings.push(format!(
+                "the app an update kept in {} could not be removed ({e}); uninstall removes it",
+                previous.display()
+            ));
+        }
+    }
     let installed = t.app();
     if let Some(marked) = [source_app.as_path(), installed.as_path()]
         .into_iter()
@@ -831,7 +846,8 @@ fn quarantined(path: &Path) -> bool {
 /// symlink only if it points to the installed binary or the older layout's;
 /// the app, when it is a real folder, after LaunchServices is told to
 /// forget it (errors ignored), and any temp copies of it in
-/// `~/Applications`; the older layout ([`remove_legacy`]); and the work
+/// `~/Applications`; the older layout ([`remove_legacy`]); the app an
+/// update kept, `<home>/updates/previous/`; and the work
 /// folders a cut-short write of the agent host's integration left
 /// ([`host::remove_integration_leftovers`]; the integration itself is
 /// kept). Nothing else, in `~/Applications` or the home (the database
@@ -880,6 +896,12 @@ pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Uninstall
     }
 
     remove_legacy(t, launchctl, &mut report)?;
+    // The app an update kept for the start guard.
+    let previous = crate::update::guard::previous_dir(&t.home);
+    if fs::symlink_metadata(&previous).is_ok() {
+        remove_any(&previous)?;
+        report.removed.push(previous);
+    }
     // Work folders a cut-short integration write left.
     report
         .removed

@@ -13,9 +13,15 @@
 //! - "Update didn't take", when an automatic install's swap failed
 //!   (`swap_failed`) or the start after it still runs the old version
 //!   (`not_applied`), either of which also sets the version aside
-//!   ([`didnt_take`], [`after_restart`]).
+//!   ([`didnt_take`], [`after_restart`]); and, with its own body, at the
+//!   start of the old build after the start guard put it back
+//!   ([`reverted_body`]), automatic or asked for.
+//! - "Update couldn't start", from the start guard, when the new build
+//!   couldn't start and couldn't be put back ([`couldnt_start_body`]).
 //!
-//! An install someone asked for posts nothing: they see its result.
+//! Otherwise an install someone asked for posts nothing: they see its
+//! result. A start whose state file records `start_failed` posts no update
+//! notice.
 //!
 //! A click on any of them opens nothing. Logs name the notice and the
 //! version, never its text.
@@ -35,6 +41,7 @@ pub const AVAILABLE_TITLE: &str = "Update available";
 pub const UPDATED_TITLE: &str = "Agent Office updated";
 pub const HELD_BACK_TITLE: &str = "Update held back";
 pub const DIDNT_TAKE_TITLE: &str = "Update didn't take";
+pub const COULDNT_START_TITLE: &str = "Update couldn't start";
 
 /// The body of "Update available" for `version`.
 pub fn available_body(version: &str) -> String {
@@ -51,6 +58,21 @@ pub fn held_back_body(version: &str) -> String {
 pub fn didnt_take_body(to: &str, running: &str) -> String {
     format!(
         "{to} couldn't be installed; still on {running}. Run agent-office update --to {to} to try again."
+    )
+}
+
+/// The body of "Update didn't take" after the start guard put `from` back
+/// in place of `to`.
+pub fn reverted_body(to: &str, from: &str) -> String {
+    format!(
+        "Update to {to} didn't start, so {from} is back. It won't be installed again automatically; run agent-office update --to {to} to try it again."
+    )
+}
+
+/// The body of "Update couldn't start" for `to`.
+pub fn couldnt_start_body(to: &str) -> String {
+    format!(
+        "Update to {to} couldn't start and can't be undone automatically. Run agent-office service install from a working release."
     )
 }
 
@@ -130,13 +152,25 @@ impl<H: Http> Timed for Noticed<H> {
     }
 }
 
-/// At start, after an automatic install (`restarted` names its state
-/// file): "Agent Office updated" when this is the version it installed,
-/// else "Update didn't take". Nothing after a manual install or none.
+/// At start, from the state file `restarted` names: nothing when it
+/// records `start_failed`; "Update didn't take" with [`reverted_body`] when
+/// the start guard put this build back, automatic or asked for; else, after
+/// an automatic install, "Agent Office updated" when this is the version it
+/// installed, else "Update didn't take". Nothing after a manual install or
+/// none.
 pub async fn after_restart(notifier: Arc<dyn Notifier>, restarted: Option<Restarted>) {
-    let Some(restarted) = restarted.filter(|r| r.file.auto) else {
+    let Some(restarted) = restarted.filter(|r| r.file.start_failed.is_none()) else {
         return;
     };
+    if !restarted.installed && restarted.file.reverted.is_some() {
+        let (to, from) = (&restarted.file.to, &restarted.file.from);
+        let body = reverted_body(to, from);
+        post(&notifier, "reverted", to, DIDNT_TAKE_TITLE, body).await;
+        return;
+    }
+    if !restarted.file.auto {
+        return;
+    }
     let to = restarted.file.to;
     if restarted.installed {
         post(&notifier, "updated", &to, UPDATED_TITLE, to.clone()).await;
@@ -336,6 +370,7 @@ mod tests {
             to: to.into(),
             started_ms: 5,
             auto,
+            ..StateFile::default()
         };
         let recorder = Arc::new(Recorder::default());
         let notifier = Arc::clone(&recorder) as Arc<dyn Notifier>;
@@ -371,6 +406,62 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn after_restart_follows_the_start_guard() {
+        use super::super::start::{Reverted, StartFailed};
+
+        let recorder = Arc::new(Recorder::default());
+        let notifier = Arc::clone(&recorder) as Arc<dyn Notifier>;
+        let file = |auto: bool| StateFile {
+            from: VERSION.into(),
+            to: NEW.into(),
+            started_ms: 5,
+            auto,
+            from_schema: Some(9),
+            starts: 1,
+            ..StateFile::default()
+        };
+        // Put back by the guard: one "Update didn't take" with its own
+        // body, for an asked install and an automatic one alike.
+        for auto in [false, true] {
+            let restarted = Restarted {
+                file: StateFile {
+                    reverted: Some(Reverted {
+                        reason: "io".into(),
+                    }),
+                    ..file(auto)
+                },
+                installed: false,
+            };
+            after_restart(Arc::clone(&notifier), Some(restarted)).await;
+        }
+        let reverted = (
+            "Update didn't take".to_owned(),
+            format!(
+                "Update to {NEW} didn't start, so {VERSION} is back. It won't be installed again automatically; run agent-office update --to {NEW} to try it again."
+            ),
+        );
+        assert_eq!(recorder.posts(), [reverted.clone(), reverted]);
+
+        // With `start_failed`, nothing, whatever else the file says.
+        let failed = StartFailed {
+            reason: "revert_failed".into(),
+            schema: Some(9),
+            notified: true,
+        };
+        for installed in [false, true] {
+            let restarted = Restarted {
+                file: StateFile {
+                    start_failed: Some(failed.clone()),
+                    ..file(true)
+                },
+                installed,
+            };
+            after_restart(Arc::clone(&notifier), Some(restarted)).await;
+        }
+        assert_eq!(recorder.posts().len(), 2);
     }
 
     #[tokio::test]

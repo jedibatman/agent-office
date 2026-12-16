@@ -2613,6 +2613,13 @@ fn update_cli_install_failure_restarts_old_service() {
         [
             bootout_line(),
             "release service install".to_owned(),
+            bootout_line(),
+            format!(
+                "lsregister -f {}",
+                user_home(&svc)
+                    .join("Applications/Agent Office.app")
+                    .display()
+            ),
             format!("launchctl bootstrap gui/{uid} {}", plist.display()),
         ]
     );
@@ -2623,6 +2630,111 @@ fn update_cli_install_failure_restarts_old_service() {
             .unwrap();
     assert_eq!(state["to"], NEW);
     assert_eq!(last_install(&svc.home), None);
+}
+
+/// `<home>/updates/previous/Agent Office.app`, where an install keeps the
+/// app it replaces.
+fn kept_app(home: &Path) -> std::path::PathBuf {
+    home.join("updates/previous/Agent Office.app")
+}
+
+#[test]
+fn update_cli_keeps_previous_app() {
+    let (_feed, server, _release) = feed_with_release();
+    let svc = Service::new(&[]);
+    installed_service(&svc, "0.1.0");
+    let installed = std::fs::read(common::installed_binary(&svc.home)).unwrap();
+    let out = update_cli(&svc, &server, &[], &[]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    // The installed app was moved into the home before the release's own
+    // install ran, so that install found nothing in its place.
+    assert_eq!(
+        std::fs::read(kept_app(&svc.home).join("Contents/MacOS/agent-office")).unwrap(),
+        installed
+    );
+    assert!(!common::installed_binary(&svc.home).exists());
+    let state: Value =
+        serde_json::from_slice(&std::fs::read(svc.home.join("update-state.json")).unwrap())
+            .unwrap();
+    assert_eq!(state["to"], NEW);
+    assert_eq!(state["from_schema"], ao_core::db::SCHEMA_VERSION);
+    assert_eq!(state["starts"], 0);
+}
+
+#[test]
+fn update_cli_restores_app_when_release_install_fails() {
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    for places in [false, true] {
+        let (_feed, server, _release) = feed_with_release();
+        let svc = Service::new(&[]);
+        let plist = installed_service(&svc, "0.1.0");
+        let binary = common::installed_binary(&svc.home);
+        let installed = std::fs::read(&binary).unwrap();
+        let peek = binary.to_str().unwrap().to_owned();
+        let mut extra = vec![
+            ("AO_FAKE_INSTALL_EXIT", "1"),
+            ("AO_FAKE_LAUNCHCTL_PEEK", peek.as_str()),
+        ];
+        if places {
+            extra.push(("AO_FAKE_INSTALL_PLACES", "1"));
+        }
+        let out = update_cli(&svc, &server, &[], &extra);
+        assert_eq!(out.status.code(), Some(1), "places: {places}");
+        assert_eq!(error_of(&out)["code"], "swap_failed");
+        // The old app is back before the plist is bootstrapped again, and
+        // the job was booted out first (the release's install may have
+        // loaded it).
+        let old_line = "peek echo \"agent-office 0.1.0\"".to_owned();
+        // What the release's install left in place.
+        let left = if places {
+            format!("peek # A fake agent-office {NEW} for the update tests.")
+        } else {
+            "peek ".to_owned()
+        };
+        let calls = launchctl_calls(&svc);
+        assert_eq!(
+            calls,
+            [
+                bootout_line(),
+                old_line.clone(),
+                "release service install".to_owned(),
+                bootout_line(),
+                left,
+                // Put back and registered again.
+                format!(
+                    "lsregister -f {}",
+                    user_home(&svc)
+                        .join("Applications/Agent Office.app")
+                        .display()
+                ),
+                old_line.clone(),
+                format!("launchctl bootstrap gui/{uid} {}", plist.display()),
+                old_line,
+            ],
+            "places: {places}"
+        );
+        assert_eq!(
+            std::fs::read(&binary).unwrap(),
+            installed,
+            "places: {places}"
+        );
+        // The failed app and the kept copy are gone.
+        assert!(
+            !svc.home.join("updates/previous").exists(),
+            "places: {places}"
+        );
+        let apps: Vec<String> = std::fs::read_dir(user_home(&svc).join("Applications"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(apps, ["Agent Office.app"], "places: {places}");
+    }
 }
 
 #[cfg(debug_assertions)]

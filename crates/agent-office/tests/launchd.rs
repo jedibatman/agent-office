@@ -1362,3 +1362,55 @@ fn install_refreshes_the_plugin_only_after_the_service_started() {
     assert!(s.targets.home.join("claude-plugin/plugin").is_dir());
     assert!(s.claude_calls().is_empty(), "{:?}", s.claude_calls());
 }
+
+#[test]
+fn release_install_keeps_previous_for_its_own_update() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    let kept = t.home.join("updates/previous/Agent Office.app");
+    let keep = || build_app(&kept, b"previous", b"previous");
+    let state = |to: &str| {
+        json!({"from": "0.1.0", "to": to, "started_ms": 5, "auto": false,
+               "from_schema": 9, "starts": 0})
+    };
+    let write_state = |state: Value| {
+        fs::write(t.home.join("update-state.json"), state.to_string()).unwrap();
+    };
+
+    // The CLI's own path ran this install for its update: the state file
+    // names this build as `to` with `from_schema`. The kept copy stays,
+    // and the new service arms.
+    keep();
+    write_state(state(agent_office::version::VERSION));
+    s.install(&mut FakeLaunchctl::default());
+    assert!(kept.is_dir());
+    let armed = agent_office::update::guard::arm(t).expect("armed");
+    assert_eq!(armed.starts(), 1);
+
+    // Any other manual install ends the pending update: the kept copy goes.
+    write_state(state("9.9.9"));
+    s.install(&mut FakeLaunchctl::default());
+    assert!(!t.home.join("updates/previous").exists());
+    keep();
+    let mut without_schema = state(agent_office::version::VERSION);
+    without_schema["from_schema"] = Value::Null;
+    write_state(without_schema);
+    s.install(&mut FakeLaunchctl::default());
+    assert!(!t.home.join("updates/previous").exists());
+    keep();
+    fs::remove_file(t.home.join("update-state.json")).unwrap();
+    s.install(&mut FakeLaunchctl::default());
+    assert!(!t.home.join("updates/previous").exists());
+
+    // Uninstall always removes it.
+    keep();
+    write_state(state(agent_office::version::VERSION));
+    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert!(!t.home.join("updates/previous").exists());
+    assert!(
+        report.removed.contains(&t.home.join("updates/previous")),
+        "{:?}",
+        report.removed
+    );
+}

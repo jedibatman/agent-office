@@ -17,6 +17,7 @@ pub mod waiters;
 
 use std::fs;
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,6 +29,7 @@ use tokio::time::MissedTickBehavior;
 
 use crate::host;
 use crate::paths::{self, ServiceInfo};
+use crate::update::guard;
 pub use agent_api::status_for;
 use store_thread::{StoreHandle, now_ms};
 
@@ -107,10 +109,13 @@ pub enum Stopped {
     Signal,
     /// An update was swapped in; launchd starts the new binary.
     UpdateRestart,
+    /// This build couldn't start and the start guard put the previous app
+    /// back; launchd starts the old binary.
+    Reverted,
 }
 
-/// The exit code for [`Stopped::UpdateRestart`] (`EX_TEMPFAIL`): launchd's
-/// KeepAlive starts the new binary.
+/// The exit code for [`Stopped::UpdateRestart`] and [`Stopped::Reverted`]
+/// (`EX_TEMPFAIL`): launchd's KeepAlive starts the binary now in place.
 pub const UPDATE_RESTART_EXIT: u8 = 75;
 
 /// How long the service keeps serving after an install asks for the
@@ -118,21 +123,29 @@ pub const UPDATE_RESTART_EXIT: u8 = 75;
 const RESTART_FLUSH: Duration = Duration::from_millis(300);
 
 /// Runs the service in the foreground until it is killed, until SIGTERM or
-/// SIGINT ([`Stopped::Signal`], the process exits 0), or until an update
-/// has been swapped in ([`Stopped::UpdateRestart`], exit 75). Start-up
-/// order:
+/// SIGINT ([`Stopped::Signal`], the process exits 0), until an update
+/// has been swapped in ([`Stopped::UpdateRestart`], exit 75), or until the
+/// start guard has put the previous app back ([`Stopped::Reverted`], exit
+/// 75). Start-up order:
 /// 1. take the lock on `<home>/service.lock`, or fail with `AlreadyRunning`;
 /// 2. remove any stale socket;
 /// 3. write the socket token atomically;
 /// 4. bind the socket, mode 0600;
 /// 5. bind TCP and write `service.json` with the actual port and pid;
-/// 6. start the store thread, whose first actions are ending the processes
-///    of open runs left behind and closing those runs (6a), then clearing
-///    `installing` and recording how the last update swap ended, then the
-///    lease sweeper and the hourly prune, then the reopen runner, the
-///    notifier, the update start-up checks (with the after-install notice),
-///    the update checker (with its notices) and the automatic installs,
-///    then serve.
+/// 6. arm the start guard ([`guard::arm_home`]) and, on the 3rd unserved
+///    start, try its revert;
+/// 7. start the store thread, whose first actions are ending the processes
+///    of open runs left behind and closing those runs (7a), then clearing
+///    `installing` and recording how the last update swap ended, then
+///    removing the kept previous app, then the lease sweeper and the hourly
+///    prune, then the reopen runner, the notifier, the update start-up
+///    checks (with the after-install notice), the update checker (with its
+///    notices) and the automatic installs, then serve.
+///
+/// From step 6 until the update outcome is recorded, a SIGTERM or SIGINT
+/// stops the start and takes its count back, and an error or a panic, while
+/// armed, goes to the guard ([`guard::after_failure`]) with `service.lock`
+/// still held.
 ///
 /// On SIGTERM, SIGINT or an update restart it SIGTERMs every running run's
 /// process group, SIGKILLs any still alive after the runner's grace, and
@@ -156,10 +169,72 @@ pub fn run(home: &Path) -> Result<Stopped, Error> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()?;
-    let served = runtime.block_on(serve(home, &socket, token, config));
+    let armed = guard::Slot::default();
+    let served = catch_unwind(AssertUnwindSafe(|| {
+        runtime.block_on(serve(home, &socket, token, config, &armed))
+    }));
     // Don't wait on blocking work (a liveness check) past a moment.
     runtime.shutdown_timeout(Duration::from_secs(1));
-    served
+    // Only a start armed in this process, and not yet serving, reaches the
+    // guard; the lock is still held.
+    match (served, armed.take()) {
+        (Ok(Ok(stopped)), _) => Ok(stopped),
+        (Ok(Err(e)), Some(armed)) => match guard::after_failure(armed, e.code()) {
+            guard::Ended::Reverted => Ok(Stopped::Reverted),
+            guard::Ended::Failed => Err(e),
+        },
+        (Ok(Err(e)), None) => Err(e),
+        (Err(_), Some(armed)) => match guard::after_failure(armed, guard::PANIC) {
+            guard::Ended::Reverted => Ok(Stopped::Reverted),
+            guard::Ended::Failed => Err(Error::Io(std::io::Error::other("the start panicked"))),
+        },
+        (Err(panic), None) => resume_unwind(panic),
+    }
+}
+
+/// What the start-up before serving came to.
+enum Started {
+    /// The store is open and the update outcome recorded.
+    Ready {
+        store: StoreHandle,
+        bus: ao_core::EventBus,
+        restarted: Option<crate::update::start::Restarted>,
+    },
+    /// The start guard put the previous app back on its counter.
+    Reverted,
+}
+
+/// Steps 6 and 7 up to recording the update outcome: the guard's counter
+/// (with `armed` set when it armed), the store, and the outcome. A test
+/// build may fail here on purpose ([`guard::fail_point`]).
+async fn start_store(
+    home: &Path,
+    config: &Config,
+    host: Arc<dyn host::AgentHost>,
+    grace: Duration,
+    armed: &guard::Slot,
+) -> Result<Started, Error> {
+    if let Some(ended) = armed.with(guard::after_unserved_starts).flatten() {
+        // Settled here: the failure path has nothing more to do.
+        armed.take();
+        return match ended {
+            guard::Ended::Reverted => Ok(Started::Reverted),
+            guard::Ended::Failed => Err(Error::Io(std::io::Error::other(
+                "the previous app couldn't be put back",
+            ))),
+        };
+    }
+    let fail = guard::fail_point();
+    guard::trip(fail, guard::FailPoint::BeforeOpen)?;
+    guard::trip(fail, guard::FailPoint::Panic)?;
+    let (store, bus) = store_thread::start(paths::db_path(home), config.hooks, grace, host).await?;
+    guard::trip(fail, guard::FailPoint::AfterMigrate)?;
+    let restarted = crate::update::start::before_serving(&store, home).await?;
+    Ok(Started::Ready {
+        store,
+        bus,
+        restarted,
+    })
 }
 
 async fn serve(
@@ -167,6 +242,7 @@ async fn serve(
     socket: &Path,
     token: String,
     config: Config,
+    armed: &guard::Slot,
 ) -> Result<Stopped, Error> {
     let mut terminate = signal(SignalKind::terminate())?;
     let mut interrupt = signal(SignalKind::interrupt())?;
@@ -189,17 +265,30 @@ async fn serve(
     let json = serde_json::to_vec(&info).map_err(std::io::Error::other)?;
     paths::write_private(&paths::service_json_path(home), &json)?;
 
+    // After the lock and the port bind, so neither a lock clash nor a
+    // taken port counts as a failed start.
+    if let Some(guarded) = guard::arm_home(home) {
+        armed.set(guarded);
+    }
     let runner_config = runner::RunnerConfig::from_env();
     // The host exists before the store thread, whose orphan cleanup uses it.
     let host = host::default_host();
-    let (store, bus) = store_thread::start(
-        paths::db_path(home),
-        config.hooks,
-        runner_config.grace,
-        Arc::clone(&host),
-    )
-    .await?;
-    let restarted = crate::update::start::before_serving(&store, home).await?;
+    let started = tokio::select! {
+        started = start_store(home, &config, Arc::clone(&host), runner_config.grace, armed) => started?,
+        _ = terminate.recv() => return Ok(stopped_before_serving(armed)),
+        _ = interrupt.recv() => return Ok(stopped_before_serving(armed)),
+    };
+    let (store, bus, restarted) = match started {
+        Started::Ready {
+            store,
+            bus,
+            restarted,
+        } => (store, bus, restarted),
+        Started::Reverted => return Ok(Stopped::Reverted),
+    };
+    // Serving from here: a failure is fail-forward, and the kept app goes.
+    armed.take();
+    guard::served(home);
     spawn_timer(store.clone(), config.sweep, "lease_sweep", |s| {
         let expired = s.expire_leases(now_ms())?;
         if expired > 0 {
@@ -271,6 +360,16 @@ async fn serve(
     tracing::info!("service stopping");
     runner.shutdown().await;
     Ok(served?)
+}
+
+/// A signal stopped the start before serving: an armed start takes its
+/// count back.
+fn stopped_before_serving(armed: &guard::Slot) -> Stopped {
+    tracing::info!("stopped before serving");
+    if let Some(armed) = armed.take() {
+        armed.take_back();
+    }
+    Stopped::Signal
 }
 
 /// Removes a socket left by an earlier run. Only a socket is removed; the

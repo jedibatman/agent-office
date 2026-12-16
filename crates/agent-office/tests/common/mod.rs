@@ -992,8 +992,10 @@ pub struct FakeRelease {
 /// argv to `install.log` beside it (and `release service install` to
 /// `$AO_FAKE_LAUNCHCTL_LOG` when set, so a test sees it among the
 /// `launchctl` calls), appends to `lock.log` beside it whether
-/// `$AGENT_OFFICE_HOME/service.lock` was free (`0`) or held, and exits
-/// `$AO_FAKE_INSTALL_EXIT` (0 when unset). Nothing in it is code-signed.
+/// `$AGENT_OFFICE_HOME/service.lock` was free (`0`) or held, copies its
+/// app to `$HOME/Applications/Agent Office.app` when
+/// `$AO_FAKE_INSTALL_PLACES` is set, and exits `$AO_FAKE_INSTALL_EXIT` (0
+/// when unset). Nothing in it is code-signed.
 pub fn fake_release(feed: &Path, version: &str, check_exit: i32) -> FakeRelease {
     use std::os::unix::fs::PermissionsExt;
 
@@ -1014,6 +1016,10 @@ pub fn fake_release(feed: &Path, version: &str, check_exit: i32) -> FakeRelease 
                printf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/install.log\"\n\
                if [ -n \"${{AO_FAKE_LAUNCHCTL_LOG:-}}\" ]; then echo 'release service install' >> \"$AO_FAKE_LAUNCHCTL_LOG\"; fi\n\
                /usr/bin/lockf -k -s -t 0 \"${{AGENT_OFFICE_HOME:-}}/service.lock\" true; echo $? >> \"$(dirname \"$0\")/lock.log\"\n\
+               if [ -n \"${{AO_FAKE_INSTALL_PLACES:-}}\" ]; then\n\
+                 app=$(cd \"$(dirname \"$0\")/../..\" && pwd)\n\
+                 mkdir -p \"$HOME/Applications\" && cp -R \"$app\" \"$HOME/Applications/Agent Office.app\"\n\
+               fi\n\
                exit \"${{AO_FAKE_INSTALL_EXIT:-0}}\" ;;\n\
              esac\n\
              exit 2\n"

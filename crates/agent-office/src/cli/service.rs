@@ -85,12 +85,15 @@ pub fn run(command: ServiceCommand) -> ExitCode {
     }
 }
 
-/// `service run`: the service in the foreground, logging to stderr.
+/// `service run`: the service in the foreground, logging to stderr. Exits
+/// 0 after a signal stop, 75 after an update swap or once the start guard
+/// has put the previous app back (launchd starts whatever is now in place),
+/// and 1 on any failure, the guard's included.
 fn run_foreground() -> ExitCode {
     init_logs();
     match paths::home().and_then(|home| crate::service::run(&home)) {
         Ok(Stopped::Signal) => ExitCode::SUCCESS,
-        Ok(Stopped::UpdateRestart) => ExitCode::from(UPDATE_RESTART_EXIT),
+        Ok(Stopped::UpdateRestart | Stopped::Reverted) => ExitCode::from(UPDATE_RESTART_EXIT),
         Err(e) => {
             tracing::error!(code = e.code(), "service stopped");
             warn(&error_line(&e));

@@ -25,11 +25,15 @@
 //! itself, so no service starts under it, opens the store and runs the
 //! installer's steps 1–4 (download, verify, preflight, record backup). Then
 //! it boots the LaunchAgent job out, so launchd can't start the old binary
-//! once the lock goes, writes `update-state.json`, and lets the lock go.
-//! Last it runs the release app's own `agent-office service install`, which
-//! puts the new app in place and starts the new service; that service
-//! records how the install ended when it starts. If that install fails, the
-//! old plist is bootstrapped again so the old service comes back.
+//! once the lock goes, writes `update-state.json` (with `from_schema` and
+//! `starts: 0`, for the start guard), moves the installed app to
+//! `<home>/updates/previous/Agent Office.app` (copying it across volumes,
+//! or going on without a kept copy), and lets the lock go. Last it runs the
+//! release app's own `agent-office service install`, which puts the new
+//! app in place and starts the new service; that service records how the
+//! install ended when it starts. If that install fails, the job is booted
+//! out again, the kept app put back, and the old plist bootstrapped again
+//! so the old service comes back.
 //!
 //! Prints one JSON line: `{mode}` for `--mode`; `{version, latest,
 //! available, mode, channel, last_error, last_install, plist_outdated}` for
@@ -296,10 +300,15 @@ fn restart_wait() -> Duration {
 enum Own {
     /// `--check`: the line to print.
     Checked(Value),
-    /// Steps 1–4 passed, the job is booted out and `update-state.json` is
-    /// written: the verified release folder, whose `service install` comes
-    /// next, and its version.
-    Ready { release: PathBuf, to: String },
+    /// Steps 1–4 passed, the job is booted out, `update-state.json` is
+    /// written and the installed app moved aside: the verified release
+    /// folder, whose `service install` comes next, its version, and whether
+    /// the installed app was kept (and so is to be put back on a failure).
+    Ready {
+        release: PathBuf,
+        to: String,
+        kept: bool,
+    },
 }
 
 /// Holds `service_lock` while the command's own steps run on the store,
@@ -330,10 +339,10 @@ async fn stopped(
     drop(service_lock);
     let result = match own.map_err(CliError::Update) {
         Ok(Own::Checked(line)) => emit(&line),
-        Ok(Own::Ready { release, to }) => match service_install(&release).await {
+        Ok(Own::Ready { release, to, kept }) => match service_install(&release).await {
             Ok(()) => emit(&json!({ "installed": to })),
             Err(e) => {
-                bootstrap_again(&launchctl, &targets);
+                bootstrap_again(&launchctl, &targets, kept);
                 Err(e)
             }
         },
@@ -468,31 +477,82 @@ async fn own_steps(
         to: manifest.version.clone(),
         started_ms: now_ms(),
         auto: false,
+        from_schema: update::guard::schema_now(home),
+        starts: 0,
+        ..StateFile::default()
     };
     if let Err(e) = start::write_state_file(home, &state) {
         tracing::warn!(kind = ?e.kind(), "the update state file couldn't be written");
         if let Err(se) = guard.finish(outcome::SWAP_FAILED).await {
             tracing::error!(code = se.code(), "recording the install's end failed");
         }
-        bootstrap_again(launchctl, targets);
+        bootstrap_again(launchctl, targets, false);
         return Err(UpdateError::SwapFailed(
             "the update state file couldn't be written".to_owned(),
         ));
     }
+    let kept = keep_installed_app(targets);
     // The new service records how this ended, from the state file. The
     // update lock stays held until this process exits.
     guard.disarm();
     Ok(Own::Ready {
         release,
         to: state.to,
+        kept,
     })
 }
 
+/// Moves the installed app to `<home>/updates/previous/Agent Office.app`
+/// for the start guard, replacing any copy kept before: one rename, or
+/// across volumes a copy and then the removal of the installed app. Whether
+/// it was kept; when it wasn't, the install goes on without a kept copy
+/// (fail-forward), and the installed app stays wherever it still is.
+fn keep_installed_app(targets: &Targets) -> bool {
+    let previous = update::guard::previous_dir(&targets.home);
+    let kept = update::guard::previous_app(&targets.home);
+    let installed = targets.app();
+    if let Err(e) = launchd::remove_any(&previous) {
+        tracing::warn!(kind = ?e.kind(), "an earlier kept app couldn't be removed; going on without one");
+        return false;
+    }
+    if !installed.is_dir() {
+        return false;
+    }
+    if let Err(e) = fs::create_dir_all(&previous) {
+        tracing::warn!(kind = ?e.kind(), "the installed app couldn't be kept; going on without it");
+        return false;
+    }
+    if fs::rename(&installed, &kept).is_ok() {
+        return true;
+    }
+    if let Err(e) = launchd::copy_tree(&installed, &kept) {
+        tracing::warn!(kind = ?e.kind(), "the installed app couldn't be kept; going on without it");
+        // A copy that may be partial is never put back.
+        let _ = launchd::remove_any(&previous);
+        return false;
+    }
+    // Kept whole; whatever is left in place, the release's install swaps
+    // out.
+    if let Err(e) = launchd::remove_any(&installed) {
+        tracing::warn!(kind = ?e.kind(), "the installed app couldn't be removed after keeping it");
+    }
+    true
+}
+
 /// Loads the LaunchAgent plist again after the job was booted out and the
-/// install didn't go through, so the service on disk comes back. Best
-/// effort: a failure only warns.
-fn bootstrap_again(launchctl: &install::LaunchctlFactory, targets: &Targets) {
+/// install didn't go through, so the service on disk comes back: first boots
+/// the job out again and waits until it is unloaded (the release's install
+/// may have loaded it), then, when the installed app was `kept`, puts it
+/// back (a swap when the release's install placed a new app, a rename
+/// otherwise), so the plist has its program. Best effort: a failure only
+/// warns.
+fn bootstrap_again(launchctl: &install::LaunchctlFactory, targets: &Targets, kept: bool) {
     let Some(mut job) = launchctl() else { return };
+    let _ = job.bootout();
+    launchd::wait_until_unloaded(job.as_mut());
+    if kept && let Err(e) = update::guard::put_back(targets, Some(job.as_mut())) {
+        tracing::warn!(kind = ?e.kind(), "the kept app couldn't be put back");
+    }
     if let Err(e) = launchd::bootstrap_with_retry(job.as_mut(), &targets.plist()) {
         tracing::warn!(exit = ?e.exit, "bootstrapping the service again failed");
         super::warn(

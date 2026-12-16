@@ -1085,12 +1085,16 @@ impl<H: Http, C: Codesign> Installer<H, C> {
             return Err(stop(guard, e).await);
         }
         // Step 6. The swap itself runs to its end without yielding, so an
-        // aborted task can't leave it half done.
+        // aborted task can't leave it half done. The schema the store has
+        // now is what the start guard compares with (D15).
         let state = StateFile {
             from: guard.from().to_owned(),
             to: manifest.version.clone(),
             started_ms: now_ms(),
             auto: caller == Caller::Auto,
+            from_schema: super::guard::schema_now(&self.home),
+            starts: 0,
+            ..StateFile::default()
         };
         let swapped = if !self.installed_run() {
             tracing::warn!(
@@ -1301,7 +1305,7 @@ fn without_yielding<T>(f: impl FnOnce() -> T) -> T {
 /// Whether `path` and `folder` (or, while it doesn't exist, its nearest
 /// existing parent) are on the same volume, so one rename moves between
 /// them.
-fn same_volume(path: &Path, folder: &Path) -> bool {
+pub(crate) fn same_volume(path: &Path, folder: &Path) -> bool {
     let Ok(from) = std::fs::metadata(path) else {
         return false;
     };
@@ -1364,7 +1368,8 @@ async fn stage_in_applications<C: Codesign>(
 ///    `update-state.json` is removed again and the old app runs on;
 /// 3. has LaunchServices register the new app through `launchctl` (a
 ///    failure warns);
-/// 4. removes the earlier app, now at `app`'s path ([`discard_earlier`]).
+/// 4. keeps the earlier app, now at `app`'s path, in the home for the start
+///    guard ([`keep_earlier`]).
 ///
 /// Details hold no local path.
 fn swap(
@@ -1390,17 +1395,41 @@ fn swap(
         // again on its own.
         tracing::warn!(exit = ?e.exit, "registering the new app failed");
     }
-    discard_earlier(app);
+    keep_earlier(&targets.home, app);
     Ok(())
 }
 
-/// The last step of the swap: removes the earlier app, which the swap left
-/// at `earlier` (nothing there after a first install is fine). A failure
-/// only warns, since the new app is in place: one left in the release
-/// folder goes when that version's folder is pruned, and one left in the
-/// applications folder under its temp name goes with the next
-/// `service install` or `service uninstall`.
-fn discard_earlier(earlier: &Path) {
+/// The last step of the swap: keeps the earlier app, which the swap left
+/// at `earlier`, at `<home>/updates/previous/Agent Office.app` for the
+/// start guard (D15), replacing any copy kept before. It moves by rename
+/// from the release folder; from the applications folder's temp name (a
+/// home on another volume) it is copied, then removed there. Nothing at
+/// `earlier` (a first install) keeps nothing. A failure only warns, and the
+/// install goes on without a kept copy (the guard then never arms); what is
+/// left goes as before: one in the release folder when that version's
+/// folder is pruned, one under the temp name with the next `service
+/// install` or `service uninstall`.
+fn keep_earlier(home: &Path, earlier: &Path) {
+    let previous = super::guard::previous_dir(home);
+    if let Err(e) = launchd::remove_any(&previous) {
+        tracing::warn!(kind = ?e.kind(), "an earlier kept app couldn't be removed");
+    }
+    if std::fs::symlink_metadata(earlier).is_err() {
+        return;
+    }
+    let kept = super::guard::previous_app(home);
+    let moved = std::fs::create_dir_all(&previous).and_then(|()| {
+        std::fs::rename(earlier, &kept).or_else(|_| {
+            let copied = launchd::copy_tree(earlier, &kept);
+            if copied.is_err() {
+                let _ = launchd::remove_any(&kept);
+            }
+            copied
+        })
+    });
+    if let Err(e) = moved {
+        tracing::warn!(kind = ?e.kind(), "the earlier app couldn't be kept; going on without it");
+    }
     if let Err(e) = launchd::remove_any(earlier) {
         tracing::warn!(kind = ?e.kind(), "the earlier app couldn't be removed");
     }
@@ -2791,12 +2820,17 @@ pub(crate) mod tests {
             h.launch.calls(),
             [format!("register {}", h.targets.app().display())]
         );
-        // The old app, which the swap left at the release's path, is gone,
-        // and nothing else was put in the applications folder.
+        // The old app, which the swap left at the release's path, is kept
+        // in the home, and nothing else was put in the applications folder.
         let release = version_dir(&h.home, NEW)
             .join("release")
             .join(top_name(NEW));
         assert!(!release.join(APP_NAME).exists());
+        let kept = h.home.join("updates/previous").join(APP_NAME);
+        assert_eq!(
+            std::fs::read_to_string(kept.join("Contents/Info.plist")).unwrap(),
+            "old app\n"
+        );
         assert!(h.hidden_apps().is_empty(), "{:?}", h.hidden_apps());
         // What the next start reads.
         let file: StateFile =
@@ -2805,6 +2839,8 @@ pub(crate) mod tests {
             (file.from.as_str(), file.to.as_str(), file.auto),
             (OLD, NEW, false)
         );
+        assert_eq!(file.from_schema, Some(ao_core::db::SCHEMA_VERSION));
+        assert_eq!(file.starts, 0);
         // Left for the restart: `installing`, the hold and the lock.
         assert_eq!(h.state().await.installing.unwrap().to, NEW);
         assert!(h.runs.held());
@@ -2812,6 +2848,46 @@ pub(crate) mod tests {
             take_lock(&h.home).await,
             Err(UpdateError::UpdateRunning)
         ));
+    }
+
+    #[tokio::test]
+    async fn swap_keeps_previous_app_in_home() {
+        for cross in [false, true] {
+            let h = home().await;
+            // An earlier kept copy is replaced.
+            let kept = h.home.join("updates/previous").join(APP_NAME);
+            std::fs::create_dir_all(kept.join("Contents")).unwrap();
+            std::fs::write(kept.join("Contents/Info.plist"), "older app\n").unwrap();
+            let old_binary = h.installed();
+            let config = release_config();
+            let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+            let installer = h
+                .installer(config, http, FakeCodesign::default())
+                .with_cross_volume(cross);
+            assert_eq!(swap_ends(&installer, asked()).await.unwrap(), NEW);
+
+            assert_eq!(h.app_info(), "fake app\n", "cross: {cross}");
+            assert_eq!(
+                std::fs::read_to_string(kept.join("Contents/Info.plist")).unwrap(),
+                "old app\n",
+                "cross: {cross}"
+            );
+            assert_eq!(
+                std::fs::read(kept.join(APP_BINARY)).unwrap(),
+                old_binary,
+                "cross: {cross}"
+            );
+            // No other copy of it is left in the applications folder.
+            assert!(
+                h.hidden_apps().is_empty(),
+                "cross: {cross}: {:?}",
+                h.hidden_apps()
+            );
+            let file: StateFile =
+                serde_json::from_slice(&std::fs::read(state_file_path(&h.home)).unwrap()).unwrap();
+            assert_eq!(file.from_schema, Some(ao_core::db::SCHEMA_VERSION));
+            assert_eq!(file.starts, 0);
+        }
     }
 
     #[tokio::test]
@@ -2903,7 +2979,8 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn swap_goes_through_a_checked_copy_across_volumes() {
         // The new app ends up installed from its copy in the applications
-        // folder; the earlier app, left at the copy's temp name, is gone.
+        // folder; the earlier app, left at the copy's temp name, is gone
+        // from there (kept in the home).
         let h = home().await;
         let config = release_config();
         let http = h.feed(&config, NEW, &h.good_archive(), |_| {});

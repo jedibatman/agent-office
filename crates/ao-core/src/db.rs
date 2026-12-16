@@ -82,6 +82,19 @@ pub fn open(path: &Path) -> Result<Connection, Error> {
     Ok(conn)
 }
 
+/// Reads `PRAGMA user_version` of the database at `path` without changing
+/// anything: a read-only connection (so WAL is honoured), with the 5000 ms
+/// busy timeout, and no migration. Any failure (no file, a busy or locked
+/// database, a recovery in progress) is an error.
+pub fn read_user_version(path: &Path) -> Result<u32, Error> {
+    let conn = Connection::open_with_flags(
+        path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(BUSY_TIMEOUT)?;
+    user_version(&conn)
+}
+
 fn user_version(conn: &Connection) -> Result<u32, Error> {
     Ok(conn.query_row("PRAGMA user_version", [], |r| r.get(0))?)
 }
@@ -330,5 +343,21 @@ mod tests {
         conn.execute_batch("BEGIN").unwrap();
         assert!(ForeignKeysOff::new(&conn).is_err());
         assert!(foreign_keys(&conn));
+    }
+
+    #[test]
+    fn read_user_version_reads_without_creating_or_migrating() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("db.sqlite");
+        assert!(read_user_version(&path).is_err());
+        assert!(!path.exists(), "a read created the file");
+        drop(open(&path).unwrap());
+        assert_eq!(read_user_version(&path).unwrap(), SCHEMA_VERSION);
+        let older = Connection::open(&path).unwrap();
+        older
+            .pragma_update(None, "user_version", SCHEMA_VERSION - 1)
+            .unwrap();
+        drop(older);
+        assert_eq!(read_user_version(&path).unwrap(), SCHEMA_VERSION - 1);
     }
 }
