@@ -594,6 +594,12 @@ final class MenuModelTests: XCTestCase {
         gone.finished(.installUpdate, .failure(.refused(status: 409, code: "run_open")))
         gone.absorb(Snapshot(pages: Fixture.pages([]), settings: Fixture.settings(unattended: false), updates: Fixture.updates()))
         XCTAssertEqual(MenuModel.build(gone, now: now).updatesSection.dropFirst().first?.title, "Up to date")
+        // A view with nothing available ends it.
+        XCTAssertNil(gone.installRefusal)
+        // The version in the refusal is one plain line.
+        var odd = Fixture.state(updates: Fixture.updates(latest: "0.2.0\n\u{202E}x", available: true))
+        odd.finished(.installUpdate, .failure(.refused(status: 500, code: "download_failed")))
+        XCTAssertEqual(MenuModel.build(odd, now: now).updatesSection.dropFirst().first?.title, "Install of 0.2.0 x stopped (download_failed).")
         // An accepted install clears it.
         state.finished(.installUpdate, .success(OwnerReply(status: 202, body: Data(#"{"to":"0.2.0"}"#.utf8))))
         XCTAssertNil(state.installRefusal)
@@ -659,11 +665,20 @@ final class MenuModelTests: XCTestCase {
         XCTAssertFalse((section.first { $0.title == "Updates" && $0.submenu != nil }?.submenu ?? []).contains { $0.isChecked })
         XCTAssertFalse((section.first { $0.title == "Channel" }?.submenu ?? []).contains { $0.isChecked })
         XCTAssertEqual(MenuModel.build(newer, now: now).first?.title, "Agent Office 0.3.0 · Running")
-        // Only a version: the relaunch check runs; the old view is kept.
-        XCTAssertTrue(newer.absorb(Snapshot(pages: Fixture.pages([]), settings: Fixture.settings(unattended: false), updates: Data(#"{"version":"0.4.0"}"#.utf8))))
-        XCTAssertEqual(newer.serviceVersion, "0.4.0")
+        // Only the same version: the relaunch check runs; the view is kept.
+        let onlyVersion = { (v: String) in
+            Snapshot(pages: Fixture.pages([]), settings: Fixture.settings(unattended: false), updates: Data(#"{"version":"\#(v)"}"#.utf8))
+        }
+        XCTAssertTrue(newer.absorb(onlyVersion("0.3.0")))
         XCTAssertEqual(newer.updates?.version, "0.3.0")
-        XCTAssertEqual(MenuModel.build(newer, now: now).first?.title, "Agent Office 0.4.0 · Running")
+        // Only another version: the old view is dropped, so no stale Install
+        // Now or Last Install line is shown for the new service.
+        XCTAssertTrue(newer.absorb(onlyVersion("0.4.0")))
+        XCTAssertEqual(newer.serviceVersion, "0.4.0")
+        XCTAssertNil(newer.updates)
+        let dropped = MenuModel.build(newer, now: now)
+        XCTAssertEqual(dropped.first?.title, "Agent Office 0.4.0 · Running")
+        XCTAssertTrue(dropped.updatesSection.isEmpty)
 
         // A bad read keeps what was read before and reports no read.
         XCTAssertFalse(state.absorb(Snapshot(pages: Data("[]".utf8), settings: Data("{}".utf8), updates: Data("{}".utf8))))

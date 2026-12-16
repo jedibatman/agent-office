@@ -102,8 +102,8 @@ Drawn by `NSStatusItem` and `NSMenu`, so macOS draws it in its own look, light o
 2. When Not Running: **Start Service** (D9). Every other section is hidden; only Quit stays.
 3. Section "Waiting on You (N)": the waiting pages, newest `updated_ms` first, at most 5, each its cleaned title (D8) with its age ("4m", "1h", "2d") as a second column; a click runs `agent-office open -- <id>`. Then **Open Waiting on You…** (`agent-office open --waiting`, the browser's `/waiting` view) and **Open All Pages…** (`agent-office open`). With nothing waiting, the section shows "Nothing waiting" and Open All Pages….
 4. Section "Updates":
-   - Status line: "Installing <to>…" while `installing`; else "<version> is available" (in the caution colour) when `available`; else "Couldn't check: <detail>" when `last_error` is set; else "Up to date".
-   - **Install Now** when `available` and not installing; it posts the install and shows a refusal's code in the status line in plain words ("An unattended run is open; try again when it ends." for `run_open`, "Another install is running." for `update_running`, else "Install of <version> stopped (<code>)."). 
+   - Status line: "Installing <to>…" while `installing`; else "<version> is available" (in the caution colour) when `available`; else "Couldn't check: <detail>" when `last_error` is set (the detail cleaned as D8 cleans titles, cut at 80 characters); else "Up to date".
+   - **Install Now** when `available` and not installing; it posts the install and, while an update is available, shows a refusal's code in the status line in plain words ("An unattended run is open; try again when it ends." for `run_open`, "Another install is running." for `update_running`, else "Install of <version> stopped (<code>)."). 
    - **Check Now**, with "checked <relative time>" from `last_check_ms`.
    - The Last Install line, a disabled two-line item, in the words of `add-self-update` D6 ("Last install: none yet", or "Last install, <relative time>: " and the outcome text), from `AgentOfficeKit.LastInstallText`.
    - When `plist_outdated`: "Run agent-office service install to finish updating".
@@ -115,7 +115,7 @@ While installing, Install Now, Check Now and the Updates and Channel submenus ar
 
 ### D8. Page Titles in the Menu
 
-Titles are agent-written text. `AgentOfficeKit.cleanTitle` turns any run of whitespace (newlines and tabs included) into one space, drops control characters and Unicode bidi controls (U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), trims, and cuts at 50 characters with "…". They are set as plain `NSMenuItem` titles, never attributed or parsed. The app logs no title, page data or token (rule 12): its log lines hold event names, route names, status codes and outcomes only.
+Titles are agent-written text. `AgentOfficeKit.cleanTitle` turns any run of whitespace (newlines and tabs included) into one space, drops control characters and Unicode bidi controls (U+200E, U+200F, U+202A–U+202E, U+2066–U+2069), trims, and cuts at 50 characters with "…"; a title that cleans to nothing shows the page id. They are set as plain `NSMenuItem` titles, never attributed or parsed. The app logs no title, page data or token (rule 12): its log lines hold event names, route names, status codes and outcomes only.
 
 ### D9. Quit Stops Agent Office; Start Service Brings It Back
 
@@ -143,7 +143,7 @@ While the menu runs, macOS hands a click on the app's notification to it, as the
 
 ### D12. Following a Self-Update
 
-A self-update swaps a new app over the one the menu runs from (D14), and the service restarts a moment later, so for a while the app on disk is newer than the running service. So after every successful read of `GET /api/updates`, the app reads its bundle's `Info.plist` afresh from disk and calls `shouldRelaunch(running:onDisk:service:)` with three versions: its `AgentOfficeVersion` at launch, the one on disk now, and the service's `version`. It exits 75 only when all three are set, the one on disk equals the service's, and the running one doesn't; its LaunchAgent then starts the new bundle, which matches and stays. An app on disk that doesn't match the service (before the restart, or after one that ran the old binary) never triggers a relaunch, so the menu can't restart itself in a loop. A source build with no `AgentOfficeVersion` never exits for this. `build.sh` already stamps `AgentOfficeVersion` when `AGENT_OFFICE_VERSION` is set (`stamp-version.sh`); the release workflow sets it.
+A self-update swaps a new app over the one the menu runs from (D14), and the service restarts a moment later, so for a while the app on disk is newer than the running service. So after every read of `GET /api/updates` that names the service's `version` (read on its own, so a newer service's reply that the rest of the model can't decode still counts; an update view kept from another version is then dropped), the app reads its bundle's `Info.plist` afresh from disk and calls `shouldRelaunch(running:onDisk:service:)` with three versions: its `AgentOfficeVersion` at launch, the one on disk now, and the service's `version`. It exits 75 only when all three are set, the one on disk equals the service's, and the running one doesn't; its LaunchAgent then starts the new bundle, which matches and stays. An app on disk that doesn't match the service (before the restart, or after one that ran the old binary) never triggers a relaunch, so the menu can't restart itself in a loop. A source build with no `AgentOfficeVersion` never exits for this. `build.sh` already stamps `AgentOfficeVersion` when `AGENT_OFFICE_VERSION` is set (`stamp-version.sh`); the release workflow sets it.
 
 ### D13. Build and Tests
 

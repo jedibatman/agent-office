@@ -96,7 +96,7 @@ The Waiting on You section SHALL list at most 5 waiting pages, newest `updated_m
 - **THEN** the actions are `open -- <id>`, `open --waiting` and `open`, each a separate argv item and none through a shell
 
 ### Requirement: Updates Section Status
-The Updates section SHALL show a status line, the first that applies of "Installing <to>…", "<version> is available", "Couldn't check: <detail>" and "Up to date", when it last checked, the Last Install line in the words `add-self-update` set for it, and "Run agent-office service install to finish updating" when `plist_outdated`. A refused install SHALL show its reason in the status line.
+The Updates section SHALL show a status line, the first that applies of "Installing <to>…", "<version> is available", "Couldn't check: <detail>" and "Up to date", when it last checked, the Last Install line in the words `add-self-update` set for it, and "Run agent-office service install to finish updating" when `plist_outdated`. While an update is available, a refused install SHALL show its reason in the status line.
 
 #### Scenario: Status lines (`testUpdateStatusLines`)
 - **WHEN** the model is built for installing `0.2.0`, for `0.2.0` available with a `fetch_failed` error, for a `fetch_failed` error with no update known, and for up to date with no error
@@ -140,7 +140,7 @@ While a turn-on request is out, its item SHALL read "Confirm on your Mac…" and
 - **THEN** the bodies are `{"mode":"off"}`, `{"mode":"notify"}`, `{"channel":"stable"}`, `{"channel":"prerelease"}` and `{"on":false}`, each with a 30 s limit and none shown as pending
 
 ### Requirement: Page Titles Are Cleaned
-Every page title shown in the menu SHALL have each run of whitespace turned into one space, control characters and the Unicode bidi controls U+200E, U+200F, U+202A–U+202E and U+2066–U+2069 removed, be trimmed, and be cut to 50 characters with "…". Titles SHALL be set as plain menu item titles, never parsed as markup.
+Every page title shown in the menu SHALL have each run of whitespace turned into one space, control characters and the Unicode bidi controls U+200E, U+200F, U+202A–U+202E and U+2066–U+2069 removed, be trimmed, and be cut to 50 characters with "…"; a title that cleans to nothing SHALL show the page id. A check's error detail SHALL be cleaned the same way and cut to 80. Titles SHALL be set as plain menu item titles, never parsed as markup.
 
 #### Scenario: Cleaning (`testCleanTitleRemovesControlsAndBidiAndCuts`)
 - **WHEN** `cleanTitle` gets a title with a newline, a tab, U+202E, U+0007 and 80 characters
@@ -165,7 +165,7 @@ While Not Running, Start Service SHALL run `agent-office service start` and show
 - **THEN** the menu shows Starting, then Running
 
 ### Requirement: The Menu Follows a Self-Update
-After each successful read of `GET /api/updates`, the menu SHALL read its bundle's `AgentOfficeVersion` from disk afresh and exit 75, so its LaunchAgent starts the new app, only when the version it launched with, the one on disk and the service's `version` are all set, the one on disk equals the service's, and the one it launched with doesn't. Otherwise it SHALL keep running.
+After each read of `GET /api/updates` that names the service's `version`, the menu SHALL read its bundle's `AgentOfficeVersion` from disk afresh and exit 75, so its LaunchAgent starts the new app, only when the version it launched with, the one on disk and the service's `version` are all set, the one on disk equals the service's, and the one it launched with doesn't. Otherwise it SHALL keep running.
 
 #### Scenario: Relaunch rule (`testVersionMismatchRequestsRelaunch`)
 - **WHEN** `shouldRelaunch` is asked for (running, on disk, service) = (`0.1.0`, `0.2.0`, `0.2.0`), (`0.2.0`, `0.2.0`, `0.2.0`), (`0.1.0`, `0.2.0`, `0.1.0`), (none, `0.2.0`, `0.2.0`) and (`0.1.0`, none, `0.2.0`)

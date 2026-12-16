@@ -237,7 +237,7 @@ public enum MenuModel {
         if let to = updates.installing?.to {
             entries.append(.text("Installing \(cleanLine(to))…"))
         } else if let code = state.installRefusal, updates.available {
-            entries.append(.text(installRefusalText(code: code, version: updates.latest?.version)))
+            entries.append(.text(installRefusalText(code: code, version: updates.latest.map { cleanLine($0.version) })))
         } else if updates.available, let latest = updates.latest {
             entries.append(.text("\(cleanLine(latest.version)) is available", caution: true))
         } else if let error = updates.lastError {

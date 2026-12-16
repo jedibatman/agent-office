@@ -254,7 +254,7 @@ public struct MenuState: Equatable, Sendable {
     public var pendingUnattended = false
     /// The code of the last refused Install Now, until the next Install Now
     /// or Check Now, an accepted install, or a read with an install under
-    /// way. Shown only while an update is available.
+    /// way or nothing available.
     public var installRefusal: String?
 
     public init(service: ServiceState = .notRunning, bundleVersion: String?) {
@@ -269,21 +269,28 @@ public struct MenuState: Equatable, Sendable {
     /// what was read before. Returns whether `GET /api/updates` named the
     /// service's version (`serviceVersion`), after which the menu checks
     /// `shouldRelaunch`; that holds even when the full view didn't decode.
+    /// When it didn't, a view kept from another version is dropped, so the
+    /// Updates section never describes a service that has gone.
     @discardableResult
     public mutating func absorb(_ snapshot: Snapshot) -> Bool {
         if let pages = decode(PagesReply.self, snapshot.pages) { waiting = pages.waitingPages }
         if let settings = decode(SettingsReply.self, snapshot.settings) { unattended = settings.unattended.on }
         guard let service = decode(ServiceVersion.self, snapshot.updates) else { return false }
         serviceVersion = service.version
-        if let view = decode(UpdatesView.self, snapshot.updates) { take(view) }
+        if let view = decode(UpdatesView.self, snapshot.updates) {
+            take(view)
+        } else if updates?.version != service.version {
+            updates = nil
+        }
         return true
     }
 
-    /// A fresh update view; an install under way ends the last refusal.
+    /// A fresh update view. An install under way, or nothing available,
+    /// ends the last refusal.
     private mutating func take(_ view: UpdatesView) {
         updates = view
         serviceVersion = view.version
-        if view.installing != nil { installRefusal = nil }
+        if view.installing != nil || !view.available { installRefusal = nil }
     }
 
     /// A write was sent: a turn-on now waits on the service's dialog; Install
