@@ -1008,6 +1008,29 @@ pub fn service_installed(t: &Targets) -> bool {
         .is_some_and(|home| same_dir(&home, &t.home))
 }
 
+/// The error `uninstall` refuses with before anything is booted out or
+/// removed when the service's plist names another home than `t`'s, so an
+/// uninstall run for a scratch home never takes this user's service and app
+/// away. No plist, or one that can't be read or names no home, is not
+/// refused: uninstall then clears what is left.
+fn not_another_homes_service(t: &Targets) -> Result<(), Error> {
+    let Some(other) = fs::read_to_string(t.plist())
+        .ok()
+        .and_then(|text| plist_home(&text))
+        .filter(|home| !same_dir(home, &t.home))
+    else {
+        return Ok(());
+    };
+    Err(Error::Io(io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        format!(
+            "the installed service runs on {}, not {}; nothing was uninstalled",
+            other.display(),
+            t.home.display()
+        ),
+    )))
+}
+
 /// [`service_installed`], or the error `start`, `stop` and `start_menu`
 /// refuse with before any `launchctl` call, so a command run for another
 /// home never touches this user's jobs.
@@ -1192,8 +1215,10 @@ fn quarantined(path: &Path) -> bool {
 /// folders a cut-short write of the agent host's integration left
 /// ([`host::remove_integration_leftovers`]; the integration itself is
 /// kept). Nothing else, in `~/Applications` or the home (the database
-/// included), is ever removed.
+/// included), is ever removed. Refused, with nothing run or removed, when
+/// the service's plist names another home ([`not_another_homes_service`]).
 pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<UninstallReport, Error> {
+    not_another_homes_service(t)?;
     let mut report = UninstallReport::default();
     // The menu's job first, so it never sees the service go.
     let _ = launchctl.bootout_label(MENU_LABEL);

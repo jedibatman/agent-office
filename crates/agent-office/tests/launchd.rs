@@ -1142,6 +1142,34 @@ fn uninstall_removes_a_relative_link_to_our_binary() {
 }
 
 #[test]
+fn uninstall_refuses_another_homes_service() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    // An uninstall run for another home (`AGENT_OFFICE_HOME` set to a
+    // scratch folder) while this home's service is installed.
+    let other = Targets {
+        home: s.tmp.path().join("other-home"),
+        ..t.clone()
+    };
+    let before = tree(&t.launch_agents);
+    let mut lc = FakeLaunchctl::default();
+    let err = launchd::uninstall(&other, &mut lc).unwrap_err();
+    assert_eq!(err.code(), "io");
+    let detail = std::error::Error::source(&err).map_or_else(|| err.to_string(), |c| c.to_string());
+    assert!(detail.contains("nothing was uninstalled"), "{detail}");
+    assert!(lc.calls.is_empty(), "{:?}", lc.calls);
+    assert_eq!(tree(&t.launch_agents), before);
+    assert!(t.installed_binary().is_file());
+    assert!(fs::symlink_metadata(t.link()).is_ok());
+
+    // Run for its own home, it goes through.
+    launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert!(!t.plist().exists());
+    assert!(fs::symlink_metadata(t.app()).is_err());
+}
+
+#[test]
 fn uninstall_with_nothing_installed_succeeds() {
     let s = Setup::new();
     let report = launchd::uninstall(&s.targets, &mut FakeLaunchctl::default()).unwrap();

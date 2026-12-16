@@ -140,6 +140,8 @@ fn install() -> Result<serde_json::Value, Error> {
     Ok(serde_json::to_value(&report).map_err(std::io::Error::other)?)
 }
 
+/// `service uninstall`: the removal report. Refused (exit 1) when the
+/// service's plist names another home.
 fn uninstall() -> Result<serde_json::Value, Error> {
     let targets = Targets::from_env()?;
     let report = launchd::uninstall(&targets, &mut SystemLaunchctl::for_current_user())?;
