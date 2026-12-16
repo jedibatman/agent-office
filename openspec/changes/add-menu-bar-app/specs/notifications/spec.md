@@ -1,5 +1,32 @@
 ## ADDED Requirements
 
+### Requirement: Update Notices
+In `notify` mode, or `auto` on a dev build, the service SHALL post one "Update available" per new version, saying to run `agent-office update`. After an automatic install it SHALL post "Agent Office updated" when it took, "Update held back" when its preflight failed, and "Update didn't take" when its swap failed or didn't take; an asked install, none, unless it was put back; none with `start_failed` set (`self-update` posts "Update couldn't start"). A click on any SHALL open the status menu.
+
+#### Scenario: Once per version (`update_notification_once_per_version`)
+- **WHEN** two checks in a row find the same available version in `notify` mode
+- **THEN** one notification is posted
+
+#### Scenario: After automatic install (`auto_install_notifies_after_restart`)
+- **WHEN** the service starts with `update-state.json` naming its own version from an automatic install
+- **THEN** one "Agent Office updated" notification names the version
+
+#### Scenario: Preflight failure in auto mode (`failed_preflight_notifies_in_auto_mode`)
+- **WHEN** an automatic install stops with `preflight_failed`
+- **THEN** one "Update held back" notification names the version
+
+#### Scenario: Swap didn't take (`auto_swap_failed_sets_aside_and_notifies`, `auto_not_applied_sets_aside_and_notifies`)
+- **WHEN** an automatic install stops with `swap_failed`, or the start after one records `not_applied`
+- **THEN** one "Update didn't take" notification names the version and the running version and says to run `agent-office update --to <version>`
+
+#### Scenario: Manual installs post nothing at start (`after_restart_notices_only_automatic_installs`)
+- **WHEN** the service starts with no `update-state.json`, or one from an install that wasn't automatic and wasn't put back
+- **THEN** no update notice is posted
+
+#### Scenario: Update notice opens the menu (`notifier_handles_post_update_verb`, `testNotificationClickRouting`; manual check, Hands-On Check 7)
+- **WHEN** the helper's source is read, the click router is tested, and an update notification is clicked live
+- **THEN** the source accepts `post-update <title> <body>` and gives that notification no page, and the click opens the status menu
+
 ### Requirement: The Running Menu Takes Notification Clicks
 While the helper runs as the status menu, it SHALL handle a click on the app's notifications: a page notification SHALL run `agent-office open <page-id>` as the short-lived helper does, and an update notification (no page) SHALL open the menu. With no menu running, a click SHALL start Agent Office first (`mac-app`, "Opening the App").
 
@@ -22,8 +49,13 @@ A click on the app's page notification SHALL run `agent-office open <page-id>` w
 - **WHEN** the helper resolves the CLI from an app whose `Contents/MacOS/agent-office` is executable, and from one without it
 - **THEN** it returns that file, and then `<user home>/.local/bin/agent-office`
 
+
 ## REMOVED Requirements
 
 ### Requirement: Clicking Opens the Page
 **Reason**: The helper is no longer a bundle in the home with the CLI in `<bundle's parent>/bin/`; it is the app's main executable.
 **Migration**: "A Click Opens the Page From the App" here, and `mac-app`: "One App Holds Agent Office" for the bundle id and signing.
+
+### Requirement: Update Notifications
+**Reason**: A click on an update notice now opens the status menu instead of nothing.
+**Migration**: "Update Notices" here keeps every other rule and scenario.

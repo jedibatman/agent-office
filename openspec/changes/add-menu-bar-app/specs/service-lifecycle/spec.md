@@ -65,6 +65,17 @@ Automated tests SHALL NOT call `launchctl` or `lsregister` and SHALL NOT write u
 - **WHEN** the launchd tests run
 - **THEN** they check the rendered plist text without running `launchctl` or touching the real home folders
 
+### Requirement: Foreground Run
+`agent-office service run` SHALL run the service in the foreground. It SHALL exit 0 when stopped by SIGTERM or SIGINT, 75 when it stops to restart into an installed update or after putting the previous app back (see `self-update`), and 1 when it fails.
+
+#### Scenario: Run in the foreground (`second_service_refuses_to_start`; every service test spawns `service run`)
+- **WHEN** `service run` is started in a shell
+- **THEN** the service runs until stopped, holding the lock
+
+#### Scenario: Update restart exit code (`update_cli_delegates_to_running_service`)
+- **WHEN** the service passes an install's gate and swaps in the new files
+- **THEN** `service run` exits 75
+
 ## REMOVED Requirements
 
 ### Requirement: Launchd Install

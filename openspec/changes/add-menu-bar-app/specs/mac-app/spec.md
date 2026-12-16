@@ -92,19 +92,8 @@ A launch with no arguments SHALL run `agent-office service start`, then open the
 - **WHEN** Agent Office is opened from Spotlight after Quit, and again while it runs
 - **THEN** the first starts the service and the menu, the second opens the menu, and no extra process stays running
 
-### Requirement: Updates Replace the Whole App
-A self-update SHALL check the unpacked `Agent Office.app` with `notifier.req` and its `agent-office` with `agent-office.req` and run that binary's `--version`, then write `update-state.json` and swap that checked app into `~/Applications` in one rename (copied and checked again first when on another volume); when the swap fails it SHALL remove `update-state.json` again. A failed swap SHALL leave the old app whole and be `swap_failed`.
-
-#### Scenario: One swap (`update_swaps_the_whole_app`)
-- **WHEN** an install of a fake release in the app layout passes its checks under test hooks
-- **THEN** the installed app is the new one, the old one is gone, `update-state.json` names the new version, and the stand-in logged `lsregister -f` for the app
-
-#### Scenario: Swap fails (`failed_app_swap_leaves_old_app`)
-- **WHEN** the swap's rename fails
-- **THEN** the old app is untouched, `update-state.json` is gone and the outcome is `swap_failed`
-
 ### Requirement: Release Holds the App
-A release SHALL hold `agent-office-<version>-aarch64-apple-darwin.tar.gz`, holding only `agent-office-<version>/Agent Office.app`, and its `.sha256` file. The app's `agent-office` SHALL embed the web UI and the plugin. Running `Agent Office.app/Contents/MacOS/agent-office service install` from the unpacked tarball SHALL install exactly as a source build's install does.
+A release SHALL hold `agent-office-<version>-aarch64-apple-darwin.tar.gz`, holding `agent-office-<version>/Agent Office.app` beside the licence and notices, and its `.sha256` file. The app's `agent-office` SHALL embed the web UI and the plugin. Running `Agent Office.app/Contents/MacOS/agent-office service install` from the unpacked tarball SHALL install exactly as a source build's install does.
 
 #### Scenario: Install from the tarball (`install_from_release_layout`)
 - **WHEN** install runs from an unpacked release in temp folders

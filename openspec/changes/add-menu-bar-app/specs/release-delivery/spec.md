@@ -1,3 +1,12 @@
+## MODIFIED Requirements
+
+### Requirement: Release Carries the Licence and Notices
+The release tarball SHALL carry `agent-office-<version>/LICENSE` and `agent-office-<version>/THIRD-PARTY-NOTICES.md`, identical to the committed files, beside the app.
+
+#### Scenario: Licence and notices travel with the binary (`release_carries_licence_and_notices`)
+- **WHEN** the workflow unpacks the tarball it built to check it
+- **THEN** `LICENSE` and `THIRD-PARTY-NOTICES.md` are in the release folder, the same as the committed files
+
 ## REMOVED Requirements
 
 ### Requirement: Release Contents
