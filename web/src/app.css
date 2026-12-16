@@ -1123,8 +1123,7 @@ button.reply-chip-clear:hover:not(:disabled) {
   gap: var(--ao-spacing-sm);
 }
 
-.run-row,
-.setting-row {
+.run-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

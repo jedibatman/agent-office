@@ -2,7 +2,7 @@
 
 import { ref } from 'vue'
 import type { PageData } from './answer/types'
-import type { ErrorBody, PreviewsReply, Settings, StopReply, UnattendedReply } from './types'
+import type { ErrorBody, PreviewsReply, Settings, StopReply } from './types'
 
 /** A refusal or failure: the HTTP status (0 for a network error) and the service's code. */
 export class ApiError extends Error {
@@ -67,14 +67,6 @@ export function readSettings(): Promise<Settings> {
 /** `POST /api/page-previews`: up to 50 pages without their answers, in one read. */
 export function readPreviews(ids: string[]): Promise<PreviewsReply> {
   return api<PreviewsReply>('POST', '/api/page-previews', { ids })
-}
-
-/**
- * Turns the unattended setting on or off. On waits for the dialog on the
- * Mac (up to a minute) and is carried out only for its Turn On.
- */
-export function setUnattended(on: boolean): Promise<UnattendedReply> {
-  return api<UnattendedReply>('POST', '/api/settings/unattended', { on })
 }
 
 /**

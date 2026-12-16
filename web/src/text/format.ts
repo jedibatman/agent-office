@@ -7,6 +7,12 @@ export function shortDate(ymd: string): string {
   return m ? `${Number(m[2])}/${Number(m[3])}/${m[1]}` : ymd
 }
 
+/** Epoch ms as the local date, `m/d/yyyy`. */
+export function localDate(ms: number): string {
+  const d = new Date(ms)
+  return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`
+}
+
 /** A timestamp (ISO text or epoch ms) as local `m/d/yyyy h:mm am`; text that isn't a time as given. */
 export function shortTime(when: string | number): string {
   const d = new Date(when)

@@ -85,9 +85,9 @@ Review tier: T2 (runs commands that stop and start the service; AppKit glue chec
 
 Review tier: T1 (one view, read-only).
 
-- [ ] 8.1 `web/e2e/dialog.spec.ts`: remove `turn_on_shows_waiting_modal_while_mac_dialog_is_up`. `web/e2e/a11y.spec.ts`: remove the step that presses Turn On on `/settings` and checks the waiting modal; keep its scan of Settings. `web/e2e/unattended.spec.ts`: replace `settings_view_turns_unattended_on_and_off` and `settings_view_shows_not_turned_on` with `settings_view_shows_unattended_read_only` (it turns the setting on through `POST /api/settings/unattended` with the harness's fake dialog); keep `settings_view_rereads_on_refocus` and update it for the read-only text. Run the e2e steps and expect FAIL.
-- [ ] 8.2 `web/src/views/Settings.vue` per D10: no switch, the read-only line and the menu bar hint; drop the now-unused turn-on state and the Turn On waiting modal it opens, and `setUnattended` in `web/src/api.ts` with its unit tests if nothing else calls it (`pnpm --dir web typecheck` shows). Test: the e2e steps pass.
-- [ ] 8.3 `docs/guide.md`: Settings and Unattended Reopen sections say it is changed from the menu. Test: `sh scripts/docs/check-links.sh` passes. Commit "Show Unattended Reopen read-only in Settings".
+- [x] 8.1 `web/e2e/dialog.spec.ts`: remove `turn_on_shows_waiting_modal_while_mac_dialog_is_up`. `web/e2e/a11y.spec.ts`: remove the step that presses Turn On on `/settings` and checks the waiting modal; keep its scan of Settings. `web/e2e/unattended.spec.ts`: replace `settings_view_turns_unattended_on_and_off` and `settings_view_shows_not_turned_on` with `settings_view_shows_unattended_read_only` (it turns the setting on through `POST /api/settings/unattended` with the harness's fake dialog); keep `settings_view_rereads_on_refocus` and update it for the read-only text. Run the e2e steps and expect FAIL.
+- [x] 8.2 `web/src/views/Settings.vue` per D10: no switch, the read-only line and the menu bar hint; drop the now-unused turn-on state and the Turn On waiting modal it opens, and `setUnattended` in `web/src/api.ts` with its unit tests if nothing else calls it (`pnpm --dir web typecheck` shows). Test: the e2e steps pass.
+- [x] 8.3 `docs/guide.md`: Settings and Unattended Reopen sections say it is changed from the menu. Test: `sh scripts/docs/check-links.sh` passes. Commit "Show Unattended Reopen read-only in Settings".
 
 ## 9. Architecture Docs
 

@@ -26,8 +26,8 @@ import {
 // Axe injects its own script, so the axe test's contexts bypass the CSP;
 // the CSP itself is checked exactly in live.spec.ts
 // (`csp_header_is_exact_on_the_shell`). The
-// service runs the fake Mac dialog and the fake `claude`, for the Stop
-// and Turn On modals: nothing real shows or starts.
+// service runs the fake `claude`, for the Stop confirm, and the fake Mac
+// dialog: nothing real shows or starts.
 
 let svc: Service
 
@@ -354,18 +354,10 @@ test('a11y_no_serious_violations_light_and_dark', async ({ browser }) => {
     await page.keyboard.press('Escape')
     await expect(stop).toHaveCount(0)
 
-    // The Turn On waiting modal, while the fake Mac dialog is up.
-    expect((await socket(svc, 'POST', '/test-hooks/set-unattended', { on: false })).status).toBe(200)
+    // The Settings view, read-only.
     await page.goto(`${svc.origin}/settings`)
-    await expect(page.locator('.setting-state')).toHaveText('Off')
-    writeFileSync(join(svc.tmp, 'dialog.mode'), 'slow 5')
-    await page.getByRole('button', { name: 'Turn On', exact: true }).click()
-    const waiting = page.getByRole('dialog', { name: 'Confirm on your Mac' })
-    await expect(waiting).toBeVisible()
-    await check(page, at('the Turn On waiting modal'))
-    await waiting.getByRole('button', { name: 'Close', exact: true }).click()
-    await expect(waiting).toHaveCount(0)
-    await expect(page.locator('.setting-state')).toHaveText('On', { timeout: 10_000 })
+    await expect(page.locator('.setting-state')).toHaveText(/^On since /)
+    await check(page, at('the Settings view'))
 
     await page.context().close()
   }

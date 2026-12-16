@@ -57,14 +57,14 @@ test.afterEach(async () => {
   await stopService(svc)
 })
 
-const CONFIRMING = 'Confirm in the dialog on your Mac'
-const NOT_ON = 'Not turned on'
+const MENU_HINT = 'Change it from the Agent Office menu in the menu bar.'
 const MARK = 'Unattended reopen requested'
 const OFF_HINT = '(off in Settings)'
 const STOP_ASK = 'Stop this run? The answers it started with, and any still waiting for this session, are set aside.'
 
+const settingCard = (page: Page) => page.locator('.setting')
 const settingState = (page: Page) => page.locator('.setting-state')
-const settingResult = (page: Page) => page.locator('.setting-result')
+const settingHint = (page: Page) => page.locator('.setting-hint')
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const pageHead = (page: Page) => page.locator('.page-head')
 const banner = (page: Page) => page.locator('.run-banner')
@@ -110,11 +110,30 @@ function groupAlive(pgid: number): boolean {
   }
 }
 
-/** `GET /api/settings` as the paired browser sends it. */
-function readSetting(page: Page): Promise<boolean> {
+/**
+ * `POST /api/settings/unattended` as the paired browser would send it, the
+ * route the menu uses; the fake dialog answers a turn-on.
+ */
+function postSetting(page: Page, on: boolean): Promise<{ on: boolean; confirmed: boolean }> {
+  return page.evaluate(async (on) => {
+    const res = await fetch('/api/settings/unattended', {
+      method: 'POST',
+      headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ on }),
+    })
+    return (await res.json()) as { on: boolean; confirmed: boolean }
+  }, on)
+}
+
+/** The day the setting was last turned on, read in the browser, as the view shows it (m/d/yyyy, local). */
+function onSince(page: Page): Promise<string> {
   return page.evaluate(async () => {
     const res = await fetch('/api/settings', { headers: { 'X-Agent-Office': '1' }, credentials: 'same-origin' })
-    return ((await res.json()) as { unattended: { on: boolean } }).unattended.on
+    const ms = ((await res.json()) as { unattended: { on_ms: number | null } }).unattended.on_ms
+    if (ms === null) return 'no on_ms'
+    const d = new Date(ms)
+    return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`
   })
 }
 
@@ -127,52 +146,31 @@ async function mark(page: Page): Promise<void> {
 
 const stillMarked = (page: Page) => page.evaluate(() => (window as unknown as { __aoMark?: number }).__aoMark === 1)
 
-test('settings_view_turns_unattended_on_and_off', async ({ page, context }) => {
+test('settings_view_shows_unattended_read_only', async ({ page }) => {
   await pair(page, svc, '/')
   // Linked from the header.
   await page.getByRole('banner').getByRole('link', { name: 'Settings', exact: true }).click()
   await expect(page).toHaveURL(`${svc.origin}/settings`)
   await expect(settingState(page)).toHaveText('Off')
+  await expect(settingHint(page)).toHaveText(MENU_HINT)
+  // Read-only: no switch and no button to change it.
+  await expect(settingCard(page).getByRole('button')).toHaveCount(0)
+  await expect(settingCard(page).getByRole('switch')).toHaveCount(0)
+  await mark(page)
 
-  const other = await context.newPage()
-  await other.goto(`${svc.origin}/settings`)
-  await expect(settingState(other)).toHaveText('Off')
-
-  // The fake dialog waits a second, then answers Turn On.
-  dialogMode('slow 1')
-  await button(page, 'Turn On').click()
-  await expect(settingResult(page)).toHaveText(CONFIRMING)
-  await expect(settingResult(page)).toHaveText('On')
-  await expect(settingState(page)).toHaveText('On')
-  await expect(button(page, 'Turn Off')).toBeVisible()
-  await expect(settingState(other)).toHaveText('On')
-  expect(await readSetting(page)).toBe(true)
+  // Turned on through the route, as the menu does, with the fake dialog confirming.
+  dialogMode('turn-on')
+  expect(await postSetting(page, true)).toEqual({ on: true, confirmed: true })
   expect(dialogCount()).toBe(1)
+  await expect(settingState(page)).toHaveText(`On since ${await onSince(page)}`)
+  await expect(settingHint(page)).toHaveText(MENU_HINT)
+  await expect(settingCard(page).getByRole('button')).toHaveCount(0)
 
-  // Off needs no dialog, and the other tab follows.
-  await button(page, 'Turn Off').click()
+  // And off again, with no dialog.
+  expect(await postSetting(page, false)).toEqual({ on: false, confirmed: true })
   await expect(settingState(page)).toHaveText('Off')
-  await expect(settingState(other)).toHaveText('Off')
-  await expect(button(other, 'Turn On')).toBeVisible()
-  expect(await readSetting(page)).toBe(false)
   expect(dialogCount()).toBe(1)
-
-  // A reload reads the setting again.
-  await socket(svc, 'POST', '/test-hooks/set-unattended', { on: true })
-  await other.reload()
-  await expect(settingState(other)).toHaveText('On')
-})
-
-test('settings_view_shows_not_turned_on', async ({ page }) => {
-  await pair(page, svc, '/settings')
-  await expect(settingState(page)).toHaveText('Off')
-  dialogMode('cancel')
-  await button(page, 'Turn On').click()
-  await expect(settingResult(page)).toHaveText(NOT_ON)
-  await expect(settingState(page)).toHaveText('Off')
-  await expect(button(page, 'Turn On')).toBeVisible()
-  expect(await readSetting(page)).toBe(false)
-  expect(dialogCount()).toBe(1)
+  expect(await stillMarked(page)).toBe(true)
 })
 
 test('settings_view_rereads_on_refocus', async ({ page }) => {
@@ -186,7 +184,8 @@ test('settings_view_rereads_on_refocus', async ({ page }) => {
   await page.waitForTimeout(300)
   await expect(settingState(page)).toHaveText('Off')
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-  await expect(settingState(page)).toHaveText('On')
+  await expect(settingState(page)).toHaveText(`On since ${await onSince(page)}`)
+  await expect(settingHint(page)).toHaveText(MENU_HINT)
 })
 
 test('page_shows_unattended_mark_and_off_hint', async ({ page, context }) => {
@@ -209,12 +208,14 @@ test('page_shows_unattended_mark_and_off_hint', async ({ page, context }) => {
   await expect(hint).toHaveAttribute('href', '/settings')
   await mark(page)
 
-  // Turned on in another tab: the hint goes, the mark stays, with no reload.
+  // Turned on from another tab through the route, as the menu does: the
+  // hint goes, the mark stays, with no reload.
   const other = await context.newPage()
   await other.goto(`${svc.origin}/settings`)
+  await expect(settingState(other)).toHaveText('Off')
   dialogMode('turn-on')
-  await button(other, 'Turn On').click()
-  await expect(settingState(other)).toHaveText('On')
+  expect(await postSetting(other, true)).toEqual({ on: true, confirmed: true })
+  await expect(settingState(other)).toHaveText(/^On since /)
   await expect(hint).toHaveCount(0)
   await expect(pageHead(page)).toContainText(MARK)
   expect(await stillMarked(page)).toBe(true)
