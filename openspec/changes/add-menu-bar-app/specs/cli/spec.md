@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Service Stop Command
-`agent-office service stop` SHALL boot the service's LaunchAgent job out and wait up to 5 s for it to unload, printing `{"stopped": true}`, or `{"stopped": false}` when the job wasn't loaded. It SHALL leave the menu job alone. A bootout that fails while the job is loaded SHALL exit 1.
+`agent-office service stop` SHALL boot the service's LaunchAgent job out and wait up to 5 s for it to unload, printing `{"stopped": true}`, or `{"stopped": false}` when the job wasn't loaded. It SHALL leave the menu job alone. A bootout that fails while the job is loaded SHALL exit 1, and so SHALL a home with no service plist naming it, before any launchctl call.
 
 #### Scenario: Stop (`service_stop_boots_out_and_waits`)
 - **WHEN** `launchd::stop` runs with a fake `Launchctl` whose service job is loaded and unloads after two polls
@@ -18,6 +18,10 @@
 #### Scenario: Not loaded (`service_stop_when_not_loaded_reports_false`)
 - **WHEN** the job isn't loaded
 - **THEN** it reports not stopped, calls no bootout and succeeds
+
+#### Scenario: Another home (`service_stop_refuses_another_home`)
+- **WHEN** there is no service plist, or it names another home
+- **THEN** `launchd::stop` fails naming `agent-office service install` and calls no launchctl verb
 
 ### Requirement: Service Start Command
 `agent-office service start` SHALL bootstrap the service plist when the service job isn't loaded and `kickstart` it when it is; then load the menu job when needed and `kickstart` it without `-k`; then wait up to 15 s for `/ping`, printing `{"state": "running", "version"}`. A missing service plist (detail: run `agent-office service install`) or a failed service launchctl call SHALL exit 1; a failed menu-job call SHALL only warn on stderr; no `/ping` answer in time SHALL exit 4.
@@ -47,7 +51,7 @@
 - **THEN** it exits 4
 
 ### Requirement: Menu Command
-`agent-office menu` SHALL load the menu job when it isn't loaded and `kickstart` it without `-k`, so a running menu is left alone, and print `{"menu": "started"}`.
+`agent-office menu` SHALL load the menu job when it isn't loaded and `kickstart` it without `-k`, so a running menu is left alone, and print `{"menu": "started"}`. A bootstrap that fails while the job is then loaded SHALL count as loaded. A home with no service plist naming it SHALL exit 1 (detail: run `agent-office service install`), writing and running nothing.
 
 #### Scenario: Menu (`menu_command_loads_and_kickstarts_without_kill`)
 - **WHEN** `launchd::start_menu` runs with the menu job loaded, and again with it not loaded
@@ -56,6 +60,14 @@
 #### Scenario: Printed (`menu_command_prints_started`)
 - **WHEN** `agent-office menu` runs with the stand-in
 - **THEN** it prints `{"menu": "started"}` and exits 0
+
+#### Scenario: Another home (`menu_command_refuses_another_home`)
+- **WHEN** `agent-office menu` runs while the service plist names another home
+- **THEN** it exits 1 naming `agent-office service install`, the stand-in records no call, and the menu plist is untouched
+
+#### Scenario: Loaded meanwhile (`menu_command_tolerates_a_concurrent_bootstrap`)
+- **WHEN** the stand-in fails the menu's bootstrap and then reports the job loaded
+- **THEN** it kickstarts the menu, prints `{"menu": "started"}` and exits 0
 
 ## MODIFIED Requirements
 

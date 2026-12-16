@@ -372,7 +372,7 @@ async fn service_here(home: &Path) -> Result<(Targets, String), CliError> {
         .ok()
         .and_then(|text| launchd::plist_home(&text))
         .ok_or_else(no_service)?;
-    if !same_dir(&plist_home, home) {
+    if !launchd::same_dir(&plist_home, home) {
         return Err(no_service());
     }
     Ok((targets, installed))
@@ -388,15 +388,6 @@ fn installed_build(targets: &Targets, installed: &str) -> bool {
     update::config::UpdateConfig::from_env().test_hooks
         || installed == VERSION
         || start::running_installed(targets)
-}
-
-/// Whether two paths name the same folder, links resolved where they can
-/// be.
-fn same_dir(a: &Path, b: &Path) -> bool {
-    match (fs::canonicalize(a), fs::canonicalize(b)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => a == b,
-    }
 }
 
 fn no_service() -> CliError {

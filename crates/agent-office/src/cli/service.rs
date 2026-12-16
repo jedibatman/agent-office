@@ -165,9 +165,11 @@ fn warn_codes(codes: &[String]) {
 }
 
 /// `service stop`: `{"stopped": true}`, or `false` when the service's job
-/// wasn't loaded.
+/// wasn't loaded. Refused (exit 1) unless the service is installed for this
+/// home.
 fn stop() -> Result<serde_json::Value, Error> {
-    let stopped = launchd::stop(launchctl()?.as_mut())?;
+    let targets = Targets::from_env()?;
+    let stopped = launchd::stop(&targets, launchctl()?.as_mut())?;
     Ok(json!({ "stopped": stopped }))
 }
 

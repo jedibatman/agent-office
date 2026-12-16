@@ -995,7 +995,11 @@ fn install_removes_its_copy_when_the_app_cannot_be_swapped() {
         hidden_in(&t.applications).is_empty(),
         "no temp copy is left"
     );
-    assert_eq!(lc.bootstraps(), 0);
+    assert!(
+        !lc.calls.iter().any(|c| c.starts_with("bootstrap")),
+        "{:?}",
+        lc.calls
+    );
 }
 
 /// Clears the immutable flag when dropped, so the temp dir can be removed
@@ -1706,12 +1710,15 @@ fn ensure_menu_job_skips_without_app_executable() {
 
 #[test]
 fn service_stop_boots_out_and_waits() {
+    let s = Setup::new();
+    let t = installed(&s);
+    service_plist(t);
     // Loaded at the first check, then for two polls after the bootout.
     let mut lc = FakeLaunchctl {
         loaded_checks: 3,
         ..Default::default()
     };
-    assert!(launchd::stop(&mut lc).unwrap());
+    assert!(launchd::stop(t, &mut lc).unwrap());
     assert_eq!(
         lc.calls,
         [
@@ -1730,17 +1737,47 @@ fn service_stop_boots_out_and_waits() {
         fail_bootout: true,
         ..Default::default()
     };
-    assert!(launchd::stop(&mut lc).is_err());
+    assert!(launchd::stop(t, &mut lc).is_err());
 }
 
 #[test]
 fn service_stop_when_not_loaded_reports_false() {
+    let s = Setup::new();
+    let t = installed(&s);
+    service_plist(t);
     let mut lc = FakeLaunchctl {
         fail_bootout: true,
         ..Default::default()
     };
-    assert!(!launchd::stop(&mut lc).unwrap());
+    assert!(!launchd::stop(t, &mut lc).unwrap());
     assert_eq!(lc.calls, ["is_loaded"]);
+}
+
+#[test]
+fn service_stop_refuses_another_home() {
+    let s = Setup::new();
+    let t = installed(&s);
+    // No service plist, then one naming another home: not this home's
+    // service, so nothing is asked of launchd.
+    for step in ["no plist", "another home"] {
+        let mut lc = FakeLaunchctl {
+            loaded_checks: usize::MAX,
+            ..Default::default()
+        };
+        let err = launchd::stop(t, &mut lc).unwrap_err();
+        assert_eq!(err.code(), "io", "{step}");
+        let detail =
+            std::error::Error::source(&err).map_or_else(|| err.to_string(), |c| c.to_string());
+        assert!(
+            detail.contains("agent-office service install"),
+            "{step}: {detail}"
+        );
+        assert!(lc.calls.is_empty(), "{step}: {:?}", lc.calls);
+        service_plist(&Targets {
+            home: s.tmp.path().join("other-home"),
+            ..t.clone()
+        });
+    }
 }
 
 #[test]
@@ -1857,7 +1894,7 @@ fn service_start_without_plist_exits_1() {
 fn menu_command_loads_and_kickstarts_without_kill() {
     let s = Setup::new();
     let t = installed(&s);
-    fs::create_dir_all(&t.launch_agents).unwrap();
+    service_plist(t);
     fs::write(t.menu_plist(), launchd::render_menu_plist(t)).unwrap();
 
     // Loaded: only kickstarted, without kill.

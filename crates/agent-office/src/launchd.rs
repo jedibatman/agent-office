@@ -931,11 +931,16 @@ fn load_menu(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<(), MenuFailu
             detail: format!("{} could not be written: {e}", plist.display()),
         })?;
     }
-    if !launchctl.is_label_loaded(MENU_LABEL) {
-        bootstrap_with_retry(launchctl, &plist).map_err(|e| MenuFailure {
+    if !launchctl.is_label_loaded(MENU_LABEL)
+        && let Err(e) = bootstrap_with_retry(launchctl, &plist)
+        // Another caller (the service's start-up, or a CLI command) may
+        // have loaded it meanwhile: loaded is what was wanted.
+        && !launchctl.is_label_loaded(MENU_LABEL)
+    {
+        return Err(MenuFailure {
             code: MENU_BOOTSTRAP_FAILED,
             detail: e.detail,
-        })?;
+        });
     }
     Ok(())
 }
@@ -963,15 +968,7 @@ pub fn ensure_menu_job(t: &Targets, launchctl: &mut dyn Launchctl) -> Vec<String
 /// returned warning code, since the service is what agents need. Waiting
 /// for the service to answer is the caller's.
 pub fn start(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Vec<String>, Error> {
-    if !service_installed(t) {
-        return Err(Error::Io(io::Error::new(
-            io::ErrorKind::NotFound,
-            format!(
-                "no service is installed for {}: run agent-office service install",
-                t.home.display()
-            ),
-        )));
-    }
+    own_service(t)?;
     if launchctl.is_loaded() {
         launchctl.kickstart(LABEL, false)?;
     } else {
@@ -997,9 +994,25 @@ pub fn service_installed(t: &Targets) -> bool {
         .is_some_and(|home| same_dir(&home, &t.home))
 }
 
+/// [`service_installed`], or the error `start`, `stop` and `start_menu`
+/// refuse with before any `launchctl` call, so a command run for another
+/// home never touches this user's jobs.
+fn own_service(t: &Targets) -> Result<(), Error> {
+    if service_installed(t) {
+        return Ok(());
+    }
+    Err(Error::Io(io::Error::new(
+        io::ErrorKind::NotFound,
+        format!(
+            "no service is installed for {}: run agent-office service install",
+            t.home.display()
+        ),
+    )))
+}
+
 /// Whether two paths name the same folder, links resolved where they can
 /// be.
-fn same_dir(a: &Path, b: &Path) -> bool {
+pub fn same_dir(a: &Path, b: &Path) -> bool {
     match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
@@ -1008,8 +1021,10 @@ fn same_dir(a: &Path, b: &Path) -> bool {
 
 /// `service stop`: boots the service's job out and waits up to
 /// [`UNLOAD_WAIT`] for it to go. `false` when it wasn't loaded, and then
-/// nothing is booted out. The menu's job is left alone.
-pub fn stop(launchctl: &mut dyn Launchctl) -> Result<bool, Error> {
+/// nothing is booted out. The menu's job is left alone. Refused, with no
+/// `launchctl` call, unless the service's plist names `t`'s home.
+pub fn stop(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<bool, Error> {
+    own_service(t)?;
     if !launchctl.is_loaded() {
         return Ok(false);
     }
@@ -1019,9 +1034,12 @@ pub fn stop(launchctl: &mut dyn Launchctl) -> Result<bool, Error> {
 }
 
 /// `menu`: loads the menu's job of `t` as [`ensure_menu_job`] does and
-/// kickstarts it without kill, so a running menu is left alone. Any
-/// failure, a missing app executable included, is the error.
+/// kickstarts it without kill, so a running menu is left alone. Refused,
+/// with nothing written or run, unless the service's plist names `t`'s
+/// home, so a run for another home never rewrites this user's menu plist.
+/// Any failure, a missing app executable included, is the error.
 pub fn start_menu(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<(), Error> {
+    own_service(t)?;
     load_menu(t, launchctl).map_err(|f| Error::Io(io::Error::other(f.detail)))?;
     launchctl.kickstart(MENU_LABEL, false)?;
     Ok(())

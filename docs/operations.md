@@ -198,15 +198,15 @@ Each command except `run` prints one JSON line on stdout and exits 0, or prints 
 | `agent-office service install` | Installs the app in `~/Applications` and the LaunchAgent, and starts the service; safe to repeat. Runs only from the `agent-office` inside an app. |
 | `agent-office service uninstall` | Stops the menu bar app and removes its LaunchAgent, then stops the service and removes its LaunchAgent, the `~/.local/bin` link and the app (and an older layout's binary and helper). Pages, answers, the database and `<home>/claude-plugin/` are kept. |
 | `agent-office service start` | Starts the installed service (loading its LaunchAgent if needed) and the menu bar app, leaving a running one alone, then waits up to 15 seconds for the service to answer. Prints `{"state": "running", "version"}`. Exits 1 when no service is installed for this home (run `service install`) or `launchctl` fails for the service, and 4 when it doesn't answer in time. A menu that can't be started is a `{"warning": <code>}` on stderr. |
-| `agent-office service stop` | Stops the service until the next `service start` or login. Prints `{"stopped": true}`, or `{"stopped": false}` when it wasn't running. Leaves the menu bar app alone. |
-| `agent-office menu` | Starts the menu bar app, leaving a running one alone. Prints `{"menu": "started"}`. |
+| `agent-office service stop` | Stops the service until the next `service start` or login. Prints `{"stopped": true}`, or `{"stopped": false}` when its job wasn't loaded. Leaves the menu bar app alone. Exits 1 when no service is installed for this home, or `launchctl` fails. |
+| `agent-office menu` | Starts the menu bar app, leaving a running one alone. Prints `{"menu": "started"}`. Exits 1 when no service is installed for this home, the app has no main executable, or `launchctl` fails. |
 | `agent-office service status` | Reports `state` (`running`, `running (slow)` or `not running`), `pid` and the running service's `version`. |
 | `agent-office service check --home <absolute folder>` | Migrates and checks a home's database (integrity and foreign keys) without starting the service. The folder must be an absolute path and is created if missing. Refused while a service holds that home. |
 | `agent-office service run` | Runs the service in the foreground, logging to stderr. The LaunchAgent runs this. |
 
 `running (slow)` means the service holds its lock but didn't answer a ping within 10 seconds: it is starting, or stuck. Check the log.
 
-Every start of the installed service writes the menu's plist again when it is missing or out of date, and loads the menu's job when it isn't loaded; a loaded menu, one you quit included, is left alone.
+Every start of the installed service writes the menu's plist again when it is missing or out of date, and loads the menu's job when it isn't loaded; a loaded menu, one you quit included, is left alone. A job that is already loaded keeps the definition it was loaded with until the next login or `service install`.
 
 `agent-office open --waiting` opens the browser at the Waiting on You view instead of the page list; it can't be given with a page id (exit 2).
 

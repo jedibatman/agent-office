@@ -3142,6 +3142,7 @@ fn gui_target(label: &str) -> String {
 #[test]
 fn service_stop_prints_stopped() {
     let svc = Service::new(&[]);
+    launch_agent(&svc, &svc.home);
     // Loaded, then still there at the first poll, then gone.
     let answers = print_answers(&svc, &[0, 0]);
     let out = launchd_cli(
@@ -3169,6 +3170,7 @@ fn service_stop_prints_stopped() {
 #[test]
 fn service_stop_bootout_failure_exits_1() {
     let svc = Service::new(&[]);
+    launch_agent(&svc, &svc.home);
     let answers = print_answers(&svc, &[0]);
     let out = launchd_cli(
         &svc,
@@ -3281,8 +3283,68 @@ fn service_start_ping_timeout_exits_4() {
 #[test]
 fn menu_command_prints_started() {
     let svc = Service::new(&[]);
+    launch_agent(&svc, &svc.home);
     app_executable(&svc);
     let out = launchd_cli(&svc, &["menu"], &[]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(one_line(&out.stdout), json!({"menu": "started"}));
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    assert_eq!(
+        launchctl_calls(&svc),
+        [
+            format!(
+                "launchctl bootstrap gui/{uid} {}",
+                menu_plist(&svc).display()
+            ),
+            format!(
+                "launchctl kickstart {}",
+                gui_target("local.agent-office.menu")
+            ),
+        ]
+    );
+}
+
+#[test]
+fn menu_command_refuses_another_home() {
+    let svc = Service::new(&[]);
+    // The test user's service runs on another home.
+    launch_agent(&svc, &svc.tmp().join("other-home"));
+    app_executable(&svc);
+    std::fs::write(menu_plist(&svc), "the owner's menu").unwrap();
+    let out = launchd_cli(&svc, &["menu"], &[]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let detail = error_of(&out)["detail"].as_str().unwrap().to_owned();
+    assert!(detail.contains("agent-office service install"), "{detail}");
+    assert!(launchctl_calls(&svc).is_empty());
+    assert_eq!(
+        std::fs::read_to_string(menu_plist(&svc)).unwrap(),
+        "the owner's menu"
+    );
+}
+
+#[test]
+fn menu_command_tolerates_a_concurrent_bootstrap() {
+    // The service's own start-up loaded the menu between this command's
+    // check and its bootstrap: the bootstrap fails, the job is loaded.
+    let svc = Service::new(&[]);
+    launch_agent(&svc, &svc.home);
+    app_executable(&svc);
+    let answers = print_answers(&svc, &[113, 0]);
+    let out = launchd_cli(
+        &svc,
+        &["menu"],
+        &[
+            ("AO_FAKE_LAUNCHCTL_PRINT", answers.as_str()),
+            ("AO_FAKE_LAUNCHCTL_FAIL", "bootstrap"),
+        ],
+    );
     assert_eq!(
         out.status.code(),
         Some(0),
