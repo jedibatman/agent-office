@@ -28,7 +28,7 @@ use ao_core::{Envelope, Error, Event, EventBus};
 use tokio::sync::{broadcast, oneshot};
 
 use super::store_thread::StoreHandle;
-use crate::launchd::Targets;
+use crate::launchd::{self, Targets};
 
 /// How long to wait for more changes before reading Waiting on You.
 pub const COALESCE: Duration = Duration::from_millis(500);
@@ -172,16 +172,26 @@ impl Notifier for NoNotifier {
 
 /// The notifier for a service on `home`: the `AGENT_OFFICE_NOTIFIER`
 /// program when test hooks are on, else the installed app's main
-/// executable (under the user's `HOME`), else [`NoNotifier`].
+/// executable when the installed service runs on `home`
+/// ([`installed_notifier`]), else [`NoNotifier`].
 pub fn notifier_from_env(home: &Path) -> Arc<dyn Notifier> {
     let installed = Targets::for_home(home.to_owned())
         .ok()
-        .map(|t| t.app_executable());
+        .and_then(|t| installed_notifier(&t));
     notifier_from_vars(
         installed.as_deref(),
         |k| std::env::var(k).ok(),
         super::hooks_requested(),
     )
+}
+
+/// The installed app's main executable, for a service on `t`'s home only
+/// when the service's plist names that home
+/// ([`launchd::service_installed`]): a dev or test service on another
+/// home never posts through the owner's app, whose clicks open pages on
+/// the installed home.
+pub fn installed_notifier(t: &Targets) -> Option<PathBuf> {
+    launchd::service_installed(t).then(|| t.app_executable())
 }
 
 /// [`notifier_from_env`] with the installed app's main executable
@@ -372,5 +382,30 @@ mod tests {
             notifier_program(app, get, true),
             Some(PathBuf::from("/fake/notifier"))
         );
+    }
+
+    /// A service on another home than the installed service's (a dev or
+    /// test service) never posts through the owner's app.
+    #[test]
+    fn installed_app_notifies_only_for_the_installed_home() {
+        let tmp = tempfile::tempdir().unwrap();
+        let user = tmp.path().join("user");
+        let t = Targets::for_user(&user, tmp.path().join("home"));
+        let installed = t.app_executable();
+        std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
+        std::fs::write(&installed, b"").unwrap();
+        std::fs::create_dir_all(&t.launch_agents).unwrap();
+
+        // No service plist at all.
+        assert_eq!(installed_notifier(&t), None);
+
+        // The plist names another home.
+        let other = Targets::for_user(&user, tmp.path().join("other"));
+        std::fs::write(t.plist(), crate::launchd::render_plist(&other, "/usr/bin")).unwrap();
+        assert_eq!(installed_notifier(&t), None);
+
+        // The plist names this home.
+        std::fs::write(t.plist(), crate::launchd::render_plist(&t, "/usr/bin")).unwrap();
+        assert_eq!(installed_notifier(&t), Some(installed));
     }
 }

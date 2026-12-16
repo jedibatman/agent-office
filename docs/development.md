@@ -70,6 +70,8 @@ The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doe
 
 Tests swap the service's outside programs for stand-ins through test hooks, which work only in debug builds with `AGENT_OFFICE_TEST_HOOKS=1`. `AGENT_OFFICE_RESUME_PROGRAM` names the program a reopen run starts in place of the agent host's (`claude`); `AGENT_OFFICE_OSASCRIPT` and `AGENT_OFFICE_NOTIFIER` do the same for the dialog and the notifier, and `AGENT_OFFICE_RUN_*_MS` shorten the runner's timings. A test that expects a run must give its records folder an empty `sessions/` folder, or the run is held back with `no_session_records`.
 
+A dev or test service posts notifications through the installed app only when it runs on the installed service's home (the service's plist names it); on any other home, such as a `cargo run -- service run` on a scratch home, it posts nothing unless `AGENT_OFFICE_NOTIFIER` names a stand-in. The browser tests also run their services with `HOME` set to a folder in their temporary folder.
+
 The dialog stand-in, [`fake-osascript.sh`](../crates/agent-office/tests/fixtures/fake-osascript.sh), answers both confirm dialogs, unattended reopen's and the one in front of Install Automatically; `dialog_service` in [`tests/common/mod.rs`](../crates/agent-office/tests/common/mod.rs) starts a service with it. With test hooks on and `AGENT_OFFICE_OSASCRIPT` unset, a dialog declines without running anything.
 
 **Update tests.** Under test hooks nothing reaches the real feed, `codesign` or `launchctl`; with a stand-in unset, the step fails closed. The pieces, mostly in [`tests/common/mod.rs`](../crates/agent-office/tests/common/mod.rs):
