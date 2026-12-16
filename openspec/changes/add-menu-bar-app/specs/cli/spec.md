@@ -20,7 +20,7 @@
 - **THEN** it reports not stopped, calls no bootout and succeeds
 
 ### Requirement: Service Start Command
-`agent-office service start` SHALL bootstrap the service plist when the service job isn't loaded and `kickstart` it when it is; then load the menu job when it isn't loaded (as the service does at start) and `kickstart` it without `-k`; then wait up to 15 s for `/ping`, printing `{"state": "running", "version"}`. A missing service plist SHALL exit 1 with a detail saying to run `agent-office service install`; a failed launchctl call SHALL exit 1; no `/ping` answer in time SHALL exit 4.
+`agent-office service start` SHALL bootstrap the service plist when the service job isn't loaded and `kickstart` it when it is; then load the menu job when it isn't loaded (as the service does at start) and `kickstart` it without `-k`; then wait up to 15 s for `/ping`, printing `{"state": "running", "version"}`. A missing service plist SHALL exit 1 with a detail saying to run `agent-office service install`; a failed launchctl call for the service SHALL exit 1, while one for the menu job SHALL only print `{"warning": <code>}` on stderr; no `/ping` answer in time SHALL exit 4.
 
 #### Scenario: Unloaded (`service_start_bootstraps_when_unloaded`)
 - **WHEN** `launchd::start` runs with the service job not loaded
