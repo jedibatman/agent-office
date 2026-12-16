@@ -380,6 +380,7 @@ fn help_text_is_unchanged() {
                 "  open     Open the browser UI, paired, at the page list or one page",
                 "  update   Install the newest release on the update channel, or only check for one",
                 "  service  Manage the service",
+                "  menu     Start the menu bar app, leaving a running one alone",
                 "  help     Print this message or the help of the given subcommand(s)",
                 "",
                 "Options:",
@@ -1497,6 +1498,41 @@ fn open_launcher_timeout_exits_1() {
         err,
         json!({"code": "launch_failed", "detail": "the launcher timed out"})
     );
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn open_print_waiting_targets_waiting_view() {
+    let svc = Service::start();
+    let opener = opener(&svc, 0);
+    let output = cli(&svc)
+        .env("AGENT_OFFICE_TEST_OPENER", &opener)
+        .args(["open", "--waiting", "--print"])
+        .assert()
+        .success()
+        .get_output()
+        .clone();
+    let line = one_line(&output.stdout);
+    let prefix = format!("http://127.0.0.1:{}/waiting#pair=", port(&svc));
+    let code = code_after(line["url"].as_str().unwrap(), &prefix);
+    assert_eq!(pair_code_hashes(&svc), vec![sha256_hex(code)]);
+    assert!(!svc.tmp().join("opener-args").exists());
+}
+
+#[test]
+fn open_waiting_with_page_id_exits_2() {
+    let svc = Service::start();
+    for args in [
+        ["open", "some-page", "--waiting"],
+        ["open", "--waiting", "some-page"],
+    ] {
+        let output = cli(&svc).args(args).assert().code(2).get_output().clone();
+        assert!(output.stdout.is_empty(), "{args:?}");
+        let err = String::from_utf8_lossy(&output.stderr);
+        assert!(err.contains("--waiting"), "{args:?}: {err}");
+    }
+    // The service was asked for nothing.
+    assert!(pair_code_hashes(&svc).is_empty());
 }
 
 #[test]
@@ -3055,4 +3091,218 @@ fn update_mode_with_check_or_to_exits_2() {
     }
     assert!(dialog.shown().is_empty(), "{:?}", dialog.shown());
     assert_eq!(common::update_setting(&svc.home).0, "notify");
+}
+
+// ---- `service start`, `service stop` and `menu` ----
+
+/// `agent-office <args>` on `svc`'s home under test hooks, with the test
+/// user as `HOME`, the fake `launchctl` logging to `launchctl.log`, and
+/// `extra`. The real `launchctl` never runs.
+fn launchd_cli(svc: &Service, args: &[&str], extra: &[(&str, &str)]) -> std::process::Output {
+    cli(svc)
+        .env("HOME", user_home(svc))
+        .env("AGENT_OFFICE_TEST_HOOKS", "1")
+        .env("AGENT_OFFICE_TEST_LAUNCHCTL", common::FAKE_LAUNCHCTL)
+        .env("AO_FAKE_LAUNCHCTL_LOG", launchctl_log(svc))
+        .envs(extra.iter().copied())
+        .args(args)
+        .output()
+        .unwrap()
+}
+
+/// A file of answers for the fake `launchctl print`, one exit status a
+/// line (0: loaded); once they run out, the job is not loaded.
+fn print_answers(svc: &Service, answers: &[i32]) -> String {
+    let file = svc.tmp().join("print-answers");
+    let text: String = answers.iter().map(|a| format!("{a}\n")).collect();
+    std::fs::write(&file, text).unwrap();
+    file.to_str().unwrap().to_owned()
+}
+
+/// The test user's installed app's main executable, a script that does
+/// nothing.
+fn app_executable(svc: &Service) {
+    use std::os::unix::fs::PermissionsExt;
+    let exe = user_home(svc).join("Applications/Agent Office.app/Contents/MacOS/Agent Office");
+    std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
+    std::fs::write(&exe, "#!/bin/sh\nexit 0\n").unwrap();
+    std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn menu_plist(svc: &Service) -> std::path::PathBuf {
+    user_home(svc).join("Library/LaunchAgents/local.agent-office.menu.plist")
+}
+
+fn gui_target(label: &str) -> String {
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    format!("gui/{uid}/{label}")
+}
+
+#[test]
+fn service_stop_prints_stopped() {
+    let svc = Service::new(&[]);
+    // Loaded, then still there at the first poll, then gone.
+    let answers = print_answers(&svc, &[0, 0]);
+    let out = launchd_cli(
+        &svc,
+        &["service", "stop"],
+        &[("AO_FAKE_LAUNCHCTL_PRINT", answers.as_str())],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(one_line(&out.stdout), json!({"stopped": true}));
+    assert_eq!(launchctl_calls(&svc), [bootout_line()]);
+
+    // Not loaded: nothing booted out.
+    std::fs::remove_file(launchctl_log(&svc)).unwrap();
+    let out = launchd_cli(&svc, &["service", "stop"], &[]);
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(one_line(&out.stdout), json!({"stopped": false}));
+    assert!(launchctl_calls(&svc).is_empty());
+}
+
+#[test]
+fn service_stop_bootout_failure_exits_1() {
+    let svc = Service::new(&[]);
+    let answers = print_answers(&svc, &[0]);
+    let out = launchd_cli(
+        &svc,
+        &["service", "stop"],
+        &[
+            ("AO_FAKE_LAUNCHCTL_PRINT", answers.as_str()),
+            ("AO_FAKE_LAUNCHCTL_FAIL", "bootout"),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert_eq!(error_of(&out)["code"], "io");
+    assert_eq!(launchctl_calls(&svc), [bootout_line()]);
+
+    // Under test hooks without the stand-in, nothing runs at all.
+    let out = cli(&svc)
+        .env("HOME", user_home(&svc))
+        .env("AGENT_OFFICE_TEST_HOOKS", "1")
+        .env_remove("AGENT_OFFICE_TEST_LAUNCHCTL")
+        .args(["service", "stop"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+}
+
+#[test]
+fn service_start_prints_running_version() {
+    let svc = Service::start();
+    let plist = launch_agent(&svc, &svc.home);
+    app_executable(&svc);
+    let out = launchd_cli(&svc, &["service", "start"], &[]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        one_line(&out.stdout),
+        json!({"state": "running", "version": agent_office::version::VERSION})
+    );
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    assert_eq!(
+        launchctl_calls(&svc),
+        [
+            format!("launchctl bootstrap gui/{uid} {}", plist.display()),
+            format!(
+                "launchctl bootstrap gui/{uid} {}",
+                menu_plist(&svc).display()
+            ),
+            format!(
+                "launchctl kickstart {}",
+                gui_target("local.agent-office.menu")
+            ),
+        ]
+    );
+    assert!(menu_plist(&svc).is_file());
+
+    // Both loaded: each is kickstarted, never killed.
+    std::fs::remove_file(launchctl_log(&svc)).unwrap();
+    let answers = print_answers(&svc, &[0, 0]);
+    let out = launchd_cli(
+        &svc,
+        &["service", "start"],
+        &[("AO_FAKE_LAUNCHCTL_PRINT", answers.as_str())],
+    );
+    assert_eq!(out.status.code(), Some(0));
+    assert_eq!(
+        launchctl_calls(&svc),
+        [
+            format!("launchctl kickstart {}", gui_target("local.agent-office")),
+            format!(
+                "launchctl kickstart {}",
+                gui_target("local.agent-office.menu")
+            ),
+        ]
+    );
+}
+
+#[test]
+fn service_start_ping_timeout_exits_4() {
+    let svc = Service::new(&[]);
+    std::fs::create_dir_all(&svc.home).unwrap();
+    launch_agent(&svc, &svc.home);
+    app_executable(&svc);
+    let started = Instant::now();
+    let out = launchd_cli(
+        &svc,
+        &["service", "start"],
+        &[("AGENT_OFFICE_TEST_START_WAIT_MS", "300")],
+    );
+    assert_eq!(out.status.code(), Some(4));
+    assert!(out.stdout.is_empty());
+    assert_eq!(error_of(&out)["code"], "unreachable");
+    assert!(started.elapsed() < Duration::from_secs(10));
+
+    // Without the service plist: exit 1, naming install, nothing run.
+    std::fs::remove_file(launchctl_log(&svc)).unwrap();
+    std::fs::remove_file(user_home(&svc).join("Library/LaunchAgents/local.agent-office.plist"))
+        .unwrap();
+    let out = launchd_cli(&svc, &["service", "start"], &[]);
+    assert_eq!(out.status.code(), Some(1));
+    let detail = error_of(&out)["detail"].as_str().unwrap().to_owned();
+    assert!(detail.contains("agent-office service install"), "{detail}");
+    assert!(launchctl_calls(&svc).is_empty());
+}
+
+#[test]
+fn menu_command_prints_started() {
+    let svc = Service::new(&[]);
+    app_executable(&svc);
+    let out = launchd_cli(&svc, &["menu"], &[]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(one_line(&out.stdout), json!({"menu": "started"}));
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    assert_eq!(
+        launchctl_calls(&svc),
+        [
+            format!(
+                "launchctl bootstrap gui/{uid} {}",
+                menu_plist(&svc).display()
+            ),
+            format!(
+                "launchctl kickstart {}",
+                gui_target("local.agent-office.menu")
+            ),
+        ]
+    );
 }

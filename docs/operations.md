@@ -29,7 +29,8 @@ The release holds one app, `Agent Office.app`: its `agent-office` is the service
 3. Moves an older layout: it removes `<home>/bin/agent-office` and `<home>/AgentOfficeNotifier.app`, and points a link that ran the old binary at the app.
 4. Writes the Claude Code plugin to `<home>/claude-plugin/`, at the binary's own version.
 5. Writes the LaunchAgent `~/Library/LaunchAgents/local.agent-office.plist` and restarts the service.
-6. Asks Claude Code to refresh the plugin (see [Upgrading by Hand](#upgrading-by-hand)).
+6. Writes the menu bar app's LaunchAgent `~/Library/LaunchAgents/local.agent-office.menu.plist` and restarts the menu. A failure here only warns: the service runs without the menu, and loads it again at its next start.
+7. Asks Claude Code to refresh the plugin (see [Upgrading by Hand](#upgrading-by-hand)).
 
 **Moving from an older layout.** Releases before the one app installed `<home>/bin/agent-office` and `<home>/AgentOfficeNotifier.app`. An updater from those releases can't install an app release: it stops with `signature_mismatch`. Move by hand once, as soon as the first app release is out: download it and run its `service install` as above. Until then, `agent-office update --mode off` stops the older updater from trying; once the app is installed, set the mode back with `agent-office update --mode notify` (or `--mode auto`).
 
@@ -190,19 +191,26 @@ A build refuses a database whose schema is newer than its own. There is no suppo
 
 ## Service Commands
 
-Each command except `run` prints one JSON line on stdout and exits 0, or prints `{code, detail}` on stderr and exits 1 (see [`cli/service.rs`](../crates/agent-office/src/cli/service.rs)).
+Each command except `run` prints one JSON line on stdout and exits 0, or prints `{code, detail}` on stderr and exits 1; `service start` also exits 4 (see [`cli/service.rs`](../crates/agent-office/src/cli/service.rs)).
 
 | Command | What It Does |
 |---|---|
 | `agent-office service install` | Installs the app in `~/Applications` and the LaunchAgent, and starts the service; safe to repeat. Runs only from the `agent-office` inside an app. |
-| `agent-office service uninstall` | Stops the service and removes the LaunchAgent, the `~/.local/bin` link and the app (and an older layout's binary and helper). Pages, answers, the database and `<home>/claude-plugin/` are kept. |
+| `agent-office service uninstall` | Stops the menu bar app and removes its LaunchAgent, then stops the service and removes its LaunchAgent, the `~/.local/bin` link and the app (and an older layout's binary and helper). Pages, answers, the database and `<home>/claude-plugin/` are kept. |
+| `agent-office service start` | Starts the installed service (loading its LaunchAgent if needed) and the menu bar app, leaving a running one alone, then waits up to 15 seconds for the service to answer. Prints `{"state": "running", "version"}`. Exits 1 when no service is installed for this home (run `service install`) or `launchctl` fails for the service, and 4 when it doesn't answer in time. A menu that can't be started is a `{"warning": <code>}` on stderr. |
+| `agent-office service stop` | Stops the service until the next `service start` or login. Prints `{"stopped": true}`, or `{"stopped": false}` when it wasn't running. Leaves the menu bar app alone. |
+| `agent-office menu` | Starts the menu bar app, leaving a running one alone. Prints `{"menu": "started"}`. |
 | `agent-office service status` | Reports `state` (`running`, `running (slow)` or `not running`), `pid` and the running service's `version`. |
 | `agent-office service check --home <absolute folder>` | Migrates and checks a home's database (integrity and foreign keys) without starting the service. The folder must be an absolute path and is created if missing. Refused while a service holds that home. |
 | `agent-office service run` | Runs the service in the foreground, logging to stderr. The LaunchAgent runs this. |
 
 `running (slow)` means the service holds its lock but didn't answer a ping within 10 seconds: it is starting, or stuck. Check the log.
 
-To remove Agent Office, run `agent-office service uninstall`, not the Trash: dragging the app to the Trash leaves the LaunchAgent starting a binary that is gone, and the link pointing at nothing. Then delete the home yourself if you want your pages gone too.
+Every start of the installed service writes the menu's plist again when it is missing or out of date, and loads the menu's job when it isn't loaded; a loaded menu, one you quit included, is left alone.
+
+`agent-office open --waiting` opens the browser at the Waiting on You view instead of the page list; it can't be given with a page id (exit 2).
+
+To remove Agent Office, run `agent-office service uninstall`, not the Trash: dragging the app to the Trash leaves both LaunchAgents starting programs that are gone, and the link pointing at nothing. Then delete the home yourself if you want your pages gone too.
 
 The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `take`, `wait`, `answers`, `open`, `hook`) are for agents and hooks. They exit with these codes (see [`cli/mod.rs`](../crates/agent-office/src/cli/mod.rs)):
 
@@ -233,8 +241,10 @@ The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `
 | `<home>/updates/previous/` | The app an update replaced, kept until the new build serves so it can be put back. `service install` and `service uninstall` remove it |
 | `~/Applications/Agent Office.app` | The app: `Contents/MacOS/agent-office` is the installed binary (service and command line), `Contents/MacOS/Agent Office` posts notifications |
 | `~/.local/bin/agent-office` | A link to the installed binary |
-| `~/Library/LaunchAgents/local.agent-office.plist` | The LaunchAgent |
+| `~/Library/LaunchAgents/local.agent-office.plist` | The service's LaunchAgent |
+| `~/Library/LaunchAgents/local.agent-office.menu.plist` | The menu bar app's LaunchAgent |
 | `~/Library/Logs/agent-office/service.log` | The service log |
+| `~/Library/Logs/agent-office/menu.log` | The menu bar app's log |
 
 The home holds only data, and is owner-only. The browser UI is at `http://127.0.0.1:4790`, or the port in `AGENT_OFFICE_PORT` when the service started with it. Which process writes each file, and the service's listeners, startup and timers, are in [architecture/runtime.md](architecture/runtime.md).
 

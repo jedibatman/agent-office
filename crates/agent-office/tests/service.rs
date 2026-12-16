@@ -3411,3 +3411,123 @@ fn start_guard_overrides_need_test_hooks() {
         assert_eq!(svc.get("/ping").status, 200, "{fail}");
     }
 }
+
+// ---- The menu's LaunchAgent at start ----
+
+/// A test user's install for a service on `home`: the app (its main
+/// executable a script that does nothing, its `agent-office` `binary`) and
+/// the service's plist naming `plist_home`. Returns the menu plist's path.
+fn menu_rig(
+    home: &std::path::Path,
+    binary: Option<&std::path::Path>,
+    plist_home: &std::path::Path,
+) -> PathBuf {
+    let user = user_home(home);
+    let t = agent_office::launchd::Targets::for_user(&user, plist_home.to_owned());
+    let macos = t.app().join("Contents/MacOS");
+    fs::create_dir_all(&macos).unwrap();
+    fs::write(t.app_executable(), "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(t.app_executable(), fs::Permissions::from_mode(0o755)).unwrap();
+    match binary {
+        Some(build) => std::os::unix::fs::symlink(build, t.installed_binary()).unwrap(),
+        None => {
+            fs::write(t.installed_binary(), "#!/bin/sh\nexit 0\n").unwrap();
+            fs::set_permissions(t.installed_binary(), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    fs::create_dir_all(&t.launch_agents).unwrap();
+    fs::write(
+        t.plist(),
+        agent_office::launchd::render_plist(&t, agent_office::launchd::DEFAULT_PATH),
+    )
+    .unwrap();
+    t.menu_plist()
+}
+
+/// The variables of a test service with the fake `launchctl` logging to
+/// `<logs>/launchctl.log` and the fake notifier.
+fn menu_envs(logs: &std::path::Path) -> Vec<(String, String)> {
+    vec![
+        ("AGENT_OFFICE_TEST_HOOKS".to_owned(), "1".to_owned()),
+        (
+            "AGENT_OFFICE_TEST_LAUNCHCTL".to_owned(),
+            FAKE_LAUNCHCTL.to_owned(),
+        ),
+        (
+            "AO_FAKE_LAUNCHCTL_LOG".to_owned(),
+            logs.join("launchctl.log").to_str().unwrap().to_owned(),
+        ),
+        ("AGENT_OFFICE_NOTIFIER".to_owned(), FAKE_NOTIFIER.to_owned()),
+        (
+            "AO_NOTIFY_LOG".to_owned(),
+            logs.join("posts").to_str().unwrap().to_owned(),
+        ),
+    ]
+}
+
+#[test]
+fn dev_service_never_touches_menu_job() {
+    let logs = short_tmp();
+    let envs = menu_envs(logs.path());
+    let mut svc = Service::new(&env_refs(&envs));
+    // An install for this home whose `agent-office` is another program:
+    // this build, run from `target/`, isn't the installed binary.
+    let menu_plist = menu_rig(&svc.home, None, &svc.home);
+    svc.launch();
+    // Past the start-up, where an installed service loads the menu.
+    svc.publish("p", SESSION);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        !logs.path().join("launchctl.log").exists(),
+        "{}",
+        fs::read_to_string(logs.path().join("launchctl.log")).unwrap_or_default()
+    );
+    assert!(!menu_plist.exists());
+}
+
+#[test]
+fn installed_service_loads_menu_job_only_in_its_own_home() {
+    let build = PathBuf::from(env!("CARGO_BIN_EXE_agent-office"));
+    let log_of =
+        |logs: &std::path::Path| fs::read_to_string(logs.join("launchctl.log")).unwrap_or_default();
+
+    // The installed binary, but the plist names another home: not this
+    // home's service, so the menu is left alone.
+    let logs = short_tmp();
+    let envs = menu_envs(logs.path());
+    let mut svc = Service::new(&env_refs(&envs));
+    let other = svc.tmp().join("other-home");
+    let menu_plist = menu_rig(&svc.home, Some(&build), &other);
+    svc.launch();
+    svc.publish("p", SESSION);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(log_of(logs.path()), "");
+    assert!(!menu_plist.exists());
+    drop(svc);
+
+    // The installed binary in its own home: the menu plist is written and
+    // its job bootstrapped, through the stand-in.
+    let logs = short_tmp();
+    let envs = menu_envs(logs.path());
+    let mut svc = Service::new(&env_refs(&envs));
+    let menu_plist = menu_rig(&svc.home, Some(&build), &svc.home);
+    svc.launch();
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let want = format!("launchctl bootstrap gui/{uid} {}\n", menu_plist.display());
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while log_of(logs.path()) != want {
+        assert!(
+            Instant::now() < deadline,
+            "{:?} {}",
+            log_of(logs.path()),
+            svc.log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let t = agent_office::launchd::Targets::for_user(&user_home(&svc.home), svc.home.clone());
+    assert_eq!(
+        fs::read_to_string(&menu_plist).unwrap(),
+        agent_office::launchd::render_menu_plist(&t)
+    );
+}

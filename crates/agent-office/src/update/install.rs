@@ -1647,6 +1647,28 @@ pub(crate) mod tests {
             Ok(())
         }
 
+        fn bootout_label(&mut self, label: &str) -> Result<(), LaunchctlError> {
+            self.0
+                .calls
+                .lock()
+                .unwrap()
+                .push(format!("bootout {label}"));
+            Ok(())
+        }
+
+        fn is_label_loaded(&mut self, _label: &str) -> bool {
+            false
+        }
+
+        fn kickstart(&mut self, label: &str, _kill: bool) -> Result<(), LaunchctlError> {
+            self.0
+                .calls
+                .lock()
+                .unwrap()
+                .push(format!("kickstart {label}"));
+            Ok(())
+        }
+
         fn bootstrap(&mut self, plist: &Path) -> Result<(), LaunchctlError> {
             self.0
                 .calls

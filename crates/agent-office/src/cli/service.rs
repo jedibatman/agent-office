@@ -1,8 +1,10 @@
-//! `agent-office service run | install | uninstall | status | check`.
+//! `agent-office service run | install | uninstall | start | stop | status
+//! | check`, and `agent-office menu`.
 //!
 //! `run` runs the service in the foreground. The others print one JSON line
 //! on stdout and exit 0. Any failure prints `{code, detail}` on stderr and
-//! exits 1.
+//! exits 1, except `start`, which exits 4 when the service doesn't answer
+//! in time.
 
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -16,9 +18,11 @@ use serde_json::json;
 
 use super::client::Client;
 use super::{CliError, warn};
-use crate::launchd::{self, SystemLaunchctl, Targets};
+use crate::launchd::{self, Launchctl, SystemLaunchctl, Targets};
 use crate::paths::{self, ServiceInfo};
-use crate::service::{Stopped, UPDATE_RESTART_EXIT, lock};
+use crate::service::{Stopped, UPDATE_RESTART_EXIT, hooks_requested, lock};
+use crate::update::config::UpdateConfig;
+use crate::update::install::launchctl_for;
 
 /// How long `status` gives `/ping` to answer.
 pub const PING_TIMEOUT: Duration = Duration::from_secs(10);
@@ -31,6 +35,12 @@ pub enum ServiceCommand {
     Install,
     /// Stop the LaunchAgent and remove it; your pages and answers are kept.
     Uninstall,
+    /// Start the installed service and the menu bar app, and wait until the
+    /// service answers.
+    Start,
+    /// Stop the service until the next start or login; the menu bar app is
+    /// left alone.
+    Stop,
     /// Show whether the service is running.
     Status,
     /// Check a home's database (migrate, integrity, foreign keys) without
@@ -70,6 +80,8 @@ pub fn run(command: ServiceCommand) -> ExitCode {
         ServiceCommand::Run => return run_foreground(),
         ServiceCommand::Install => install(),
         ServiceCommand::Uninstall => uninstall(),
+        ServiceCommand::Start => return start_command(),
+        ServiceCommand::Stop => stop(),
         ServiceCommand::Status => status_command(),
         ServiceCommand::Check { home } => check(&home),
     };
@@ -132,6 +144,128 @@ fn uninstall() -> Result<serde_json::Value, Error> {
     let targets = Targets::from_env()?;
     let report = launchd::uninstall(&targets, &mut SystemLaunchctl::for_current_user())?;
     Ok(serde_json::to_value(&report).map_err(std::io::Error::other)?)
+}
+
+/// The `launchctl` that `start`, `stop` and `menu` use: the real one, or
+/// under test hooks the stand-in `AGENT_OFFICE_TEST_LAUNCHCTL`, and none at
+/// all when that is unset.
+fn launchctl() -> Result<Box<dyn Launchctl + Send>, Error> {
+    launchctl_for(&UpdateConfig::from_env())().ok_or_else(|| {
+        Error::Io(std::io::Error::other(
+            "under test hooks, AGENT_OFFICE_TEST_LAUNCHCTL must name the launchctl stand-in",
+        ))
+    })
+}
+
+/// Prints each warning code on stderr as `{"warning": <code>}`.
+fn warn_codes(codes: &[String]) {
+    for code in codes {
+        warn(&json!({ "warning": code }).to_string());
+    }
+}
+
+/// `service stop`: `{"stopped": true}`, or `false` when the service's job
+/// wasn't loaded.
+fn stop() -> Result<serde_json::Value, Error> {
+    let stopped = launchd::stop(launchctl()?.as_mut())?;
+    Ok(json!({ "stopped": stopped }))
+}
+
+/// `service start`: starts the service and the menu ([`launchd::start`]),
+/// then waits up to 15 s for `/ping` and prints `{"state": "running",
+/// "version"}`. Exit 1 when the service isn't installed for this home or a
+/// launchctl call for it fails, 4 when it doesn't answer in time.
+fn start_command() -> ExitCode {
+    let started = (|| {
+        let home = paths::home()?;
+        let targets = Targets::for_home(home.clone())?;
+        let warnings = launchd::start(&targets, launchctl()?.as_mut())?;
+        Ok::<_, Error>((home, warnings))
+    })();
+    let (home, warnings) = match started {
+        Ok(started) => started,
+        Err(e) => {
+            warn(&error_line(&e));
+            return ExitCode::from(1);
+        }
+    };
+    warn_codes(&warnings);
+    let answered = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| CliError::Output(e.to_string()))
+        .and_then(|runtime| runtime.block_on(wait_for_ping(&home, start_wait())));
+    let line = match answered {
+        Ok(version) => json!({ "state": State::Running, "version": version }),
+        Err(e) => {
+            warn(&e.report());
+            return ExitCode::from(e.exit_code());
+        }
+    };
+    match super::emit(&line) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(_) => ExitCode::from(1),
+    }
+}
+
+/// [`launchd::START_WAIT`], or under test hooks
+/// `AGENT_OFFICE_TEST_START_WAIT_MS` when set.
+fn start_wait() -> Duration {
+    if hooks_requested()
+        && let Some(ms) = std::env::var("AGENT_OFFICE_TEST_START_WAIT_MS")
+            .ok()
+            .and_then(|v| v.parse::<u64>().ok())
+            .filter(|ms| *ms > 0)
+    {
+        return Duration::from_millis(ms);
+    }
+    launchd::START_WAIT
+}
+
+/// How often `service start` asks `/ping` while it waits.
+const START_POLL: Duration = Duration::from_millis(200);
+
+/// Asks the service on `home` for `/ping` until it answers or `limit`
+/// passes; the version it answers with, if any. No answer in time is
+/// [`CliError::Unreachable`] (exit 4).
+async fn wait_for_ping(home: &Path, limit: Duration) -> Result<Option<String>, CliError> {
+    let deadline = tokio::time::Instant::now() + limit;
+    let client = Client::new(home)?;
+    loop {
+        let left = deadline.saturating_duration_since(tokio::time::Instant::now());
+        match client.ping(left.min(PING_TIMEOUT)).await {
+            Ok(body) => return Ok(body["version"].as_str().map(str::to_owned)),
+            Err(CliError::Refused(_) | CliError::Service(_)) => return Ok(None),
+            Err(_) if tokio::time::Instant::now() + START_POLL < deadline => {
+                tokio::time::sleep(START_POLL).await;
+            }
+            Err(_) => {
+                return Err(CliError::Unreachable(format!(
+                    "the service didn't answer within {} ms",
+                    limit.as_millis()
+                )));
+            }
+        }
+    }
+}
+
+/// `agent-office menu`: starts the menu bar app's job, leaving a running
+/// menu alone ([`launchd::start_menu`]), and prints `{"menu": "started"}`.
+pub fn menu() -> ExitCode {
+    let started = (|| {
+        let targets = Targets::from_env()?;
+        launchd::start_menu(&targets, launchctl()?.as_mut())
+    })();
+    match started {
+        Ok(()) => match super::emit(&json!({"menu": "started"})) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(_) => ExitCode::from(1),
+        },
+        Err(e) => {
+            warn(&error_line(&e));
+            ExitCode::from(1)
+        }
+    }
 }
 
 fn status_command() -> Result<serde_json::Value, Error> {

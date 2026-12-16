@@ -8,7 +8,7 @@
 
 mod common;
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::ffi::OsString;
 use std::fs;
 use std::io::Read;
@@ -28,6 +28,8 @@ use serde_json::{Value, json};
 use tempfile::TempDir;
 
 const BIN: &str = env!("CARGO_BIN_EXE_agent-office");
+/// The menu's plist file name.
+const MENU_PLIST: &str = "local.agent-office.menu.plist";
 
 // ---------------------------------------------------------------------------
 // The targets and the plist
@@ -202,6 +204,11 @@ struct FakeLaunchctl {
     loaded_checks: usize,
     /// Whether `register_app` fails.
     fail_register: bool,
+    /// How many `is_label_loaded` checks say each label's job is still
+    /// there (`usize::MAX`: always); a label not named is not loaded.
+    label_checks: HashMap<String, usize>,
+    /// Plists whose bootstrap fails with exit 1.
+    fail_bootstrap_of: Vec<PathBuf>,
 }
 
 impl Launchctl for FakeLaunchctl {
@@ -218,6 +225,12 @@ impl Launchctl for FakeLaunchctl {
 
     fn bootstrap(&mut self, plist: &Path) -> Result<(), LaunchctlError> {
         self.calls.push(format!("bootstrap {}", plist.display()));
+        if self.fail_bootstrap_of.iter().any(|p| p == plist) {
+            return Err(LaunchctlError {
+                exit: Some(1),
+                detail: "bootstrap failed: 1".into(),
+            });
+        }
         match self.bootstrap_failures.pop_front() {
             Some(exit) => Err(LaunchctlError {
                 exit: Some(exit),
@@ -234,6 +247,35 @@ impl Launchctl for FakeLaunchctl {
             return true;
         }
         false
+    }
+
+    fn bootout_label(&mut self, label: &str) -> Result<(), LaunchctlError> {
+        self.calls.push(format!("bootout_label {label}"));
+        if self.fail_bootout {
+            return Err(LaunchctlError {
+                exit: Some(3),
+                detail: "not loaded".into(),
+            });
+        }
+        Ok(())
+    }
+
+    fn is_label_loaded(&mut self, label: &str) -> bool {
+        self.calls.push(format!("is_label_loaded {label}"));
+        match self.label_checks.get_mut(label) {
+            Some(n) if *n == usize::MAX => true,
+            Some(n) if *n > 0 => {
+                *n -= 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn kickstart(&mut self, label: &str, kill: bool) -> Result<(), LaunchctlError> {
+        let k = if kill { "-k " } else { "" };
+        self.calls.push(format!("kickstart {k}{label}"));
+        Ok(())
     }
 
     fn sleep(&mut self, wait: Duration) {
@@ -268,10 +310,19 @@ fn present(path: &Path) -> &'static str {
 }
 
 impl FakeLaunchctl {
+    /// A fake whose job for `label` is loaded for every check.
+    fn with_loaded(label: &str) -> Self {
+        Self {
+            label_checks: HashMap::from([(label.to_owned(), usize::MAX)]),
+            ..Default::default()
+        }
+    }
+
+    /// The bootstraps of the service's plist (the menu's are left out).
     fn bootstraps(&self) -> usize {
         self.calls
             .iter()
-            .filter(|c| c.starts_with("bootstrap"))
+            .filter(|c| c.starts_with("bootstrap") && !c.ends_with(MENU_PLIST))
             .count()
     }
 
@@ -427,7 +478,8 @@ fn install_copies_app_into_applications() {
     );
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
     assert!(s.source_app.is_dir(), "the build is untouched");
-    // Registered once in place, before the service was bootstrapped.
+    // Registered once in place, before the service was bootstrapped, and
+    // the menu's job after it.
     assert_eq!(
         lc.calls,
         [
@@ -435,6 +487,9 @@ fn install_copies_app_into_applications() {
             "bootout".to_owned(),
             "is_loaded".to_owned(),
             format!("bootstrap {}", t.plist().display()),
+            format!("bootout_label {}", launchd::MENU_LABEL),
+            format!("is_label_loaded {}", launchd::MENU_LABEL),
+            format!("bootstrap {}", t.menu_plist().display()),
         ]
     );
 
@@ -686,14 +741,26 @@ fn install_links_and_loads_both_jobs() {
         fs::metadata(&t.home).unwrap().permissions().mode() & 0o777,
         0o700
     );
-    // The service's job was booted out, then bootstrapped. (The menu's job
-    // joins it with the menu LaunchAgent.)
+    assert_eq!(
+        fs::read_to_string(t.menu_plist()).unwrap(),
+        launchd::render_menu_plist(t)
+    );
+    // Each job was booted out, then bootstrapped: the service's first.
     let bootout = lc.position("bootout").unwrap();
     let bootstrap = lc
         .position(&format!("bootstrap {}", t.plist().display()))
         .unwrap();
+    let menu_bootout = lc
+        .position(&format!("bootout_label {}", launchd::MENU_LABEL))
+        .unwrap();
+    let menu_bootstrap = lc
+        .position(&format!("bootstrap {}", t.menu_plist().display()))
+        .unwrap();
     assert!(bootout < bootstrap, "{:?}", lc.calls);
+    assert!(bootstrap < menu_bootout, "{:?}", lc.calls);
+    assert!(menu_bootout < menu_bootstrap, "{:?}", lc.calls);
     assert!(lc.sleeps.is_empty());
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
 
     // Again: our link is kept as it is.
     let report = s.install(&mut FakeLaunchctl::default());
@@ -964,15 +1031,18 @@ fn uninstall_removes_app_and_keeps_data() {
         ..Default::default()
     };
     let report = launchd::uninstall(t, &mut lc).unwrap();
+    // The menu's job first, then the service's, then the app.
     assert_eq!(
         lc.calls,
         [
+            format!("bootout_label {}", launchd::MENU_LABEL),
             "bootout".to_owned(),
             format!("unregister {} present", t.app().display()),
             format!("unregister {} present", t.legacy_bundle().display()),
         ]
     );
     assert!(lc.sleeps.is_empty());
+    assert!(!t.menu_plist().exists());
     assert!(!t.plist().exists());
     assert!(fs::symlink_metadata(t.link()).is_err());
     assert!(fs::symlink_metadata(t.app()).is_err());
@@ -985,7 +1055,10 @@ fn uninstall_removes_app_and_keeps_data() {
     assert!(other_app.is_dir());
     assert!(t.logs.is_dir(), "logs are kept");
     assert!(s.source_app.is_dir(), "the build is untouched");
-    assert_eq!(&report.removed[..3], [t.plist(), t.link(), t.app()]);
+    assert_eq!(
+        &report.removed[..4],
+        [t.menu_plist(), t.plist(), t.link(), t.app()]
+    );
     assert!(report.removed.contains(&leftover), "{:?}", report.removed);
     assert!(
         report.removed.contains(&t.legacy_bundle()),
@@ -1413,4 +1486,406 @@ fn release_install_keeps_previous_for_its_own_update() {
         "{:?}",
         report.removed
     );
+}
+
+// ---------------------------------------------------------------------------
+// The menu's LaunchAgent, and starting and stopping
+
+#[test]
+fn menu_plist_has_label_runatload_keepalive_on_failure_and_aqua() {
+    let user = Path::new("/home/a & b");
+    let t = Targets {
+        logs: PathBuf::from("/logs/agent-office"),
+        ..targets_for(user)
+    };
+    assert_eq!(launchd::MENU_LABEL, "local.agent-office.menu");
+    assert_eq!(
+        t.menu_plist(),
+        user.join("Library/LaunchAgents/local.agent-office.menu.plist")
+    );
+    assert_eq!(t.menu_log(), PathBuf::from("/logs/agent-office/menu.log"));
+    let plist = launchd::render_menu_plist(&t);
+    assert!(!plist.contains("a & b"), "paths are escaped");
+
+    let tmp = TempDir::new().unwrap();
+    let file = tmp.path().join(MENU_PLIST);
+    fs::write(&file, &plist).unwrap();
+    assert_eq!(
+        parse_plist(&file),
+        json!({
+            "Label": "local.agent-office.menu",
+            "ProgramArguments": [
+                "/home/a & b/Applications/Agent Office.app/Contents/MacOS/Agent Office",
+                "menu",
+            ],
+            "AssociatedBundleIdentifiers": ["local.agent-office.notify"],
+            "EnvironmentVariables": {
+                "AGENT_OFFICE_HOME": "/home/a & b/Library/Application Support/agent-office",
+            },
+            "RunAtLoad": true,
+            "KeepAlive": {"SuccessfulExit": false},
+            "ThrottleInterval": 10,
+            "LimitLoadToSessionType": "Aqua",
+            "ProcessType": "Interactive",
+            "StandardOutPath": "/logs/agent-office/menu.log",
+            "StandardErrorPath": "/logs/agent-office/menu.log",
+        })
+    );
+}
+
+#[test]
+fn install_writes_and_bootstraps_menu_job() {
+    let s = Setup::new();
+    let t = &s.targets;
+    let mut lc = FakeLaunchctl::default();
+    let report = s.install(&mut lc);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(
+        fs::read_to_string(t.menu_plist()).unwrap(),
+        launchd::render_menu_plist(t)
+    );
+    assert_eq!(fs::metadata(t.menu_plist()).unwrap().mode() & 0o777, 0o644);
+    let service = lc
+        .position(&format!("bootstrap {}", t.plist().display()))
+        .unwrap();
+    let menu = lc
+        .position(&format!("bootstrap {}", t.menu_plist().display()))
+        .unwrap();
+    assert!(service < menu, "{:?}", lc.calls);
+    // Nothing is kickstarted: RunAtLoad starts it.
+    assert!(
+        !lc.calls.iter().any(|c| c.starts_with("kickstart")),
+        "{:?}",
+        lc.calls
+    );
+
+    // A loaded menu is booted out and waited for before its bootstrap.
+    let mut lc = FakeLaunchctl {
+        label_checks: HashMap::from([(launchd::MENU_LABEL.to_owned(), 2)]),
+        ..Default::default()
+    };
+    s.install(&mut lc);
+    let bootout = lc
+        .position(&format!("bootout_label {}", launchd::MENU_LABEL))
+        .unwrap();
+    let menu = lc
+        .position(&format!("bootstrap {}", t.menu_plist().display()))
+        .unwrap();
+    assert!(bootout < menu, "{:?}", lc.calls);
+    assert_eq!(lc.sleeps, [launchd::UNLOAD_POLL; 2]);
+}
+
+#[test]
+fn menu_bootstrap_failure_only_warns() {
+    let s = Setup::new();
+    let t = &s.targets;
+    let mut lc = FakeLaunchctl {
+        fail_bootstrap_of: vec![t.menu_plist()],
+        ..Default::default()
+    };
+    let report = s.install(&mut lc);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(report.warnings[0].contains("menu"), "{:?}", report.warnings);
+    assert_eq!(lc.bootstraps(), 1, "the service started");
+    assert!(t.menu_plist().is_file());
+}
+
+#[test]
+fn uninstall_removes_menu_job_first() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    assert!(t.menu_plist().is_file());
+    let mut lc = FakeLaunchctl::with_loaded(launchd::MENU_LABEL);
+    lc.loaded_checks = usize::MAX;
+    let report = launchd::uninstall(t, &mut lc).unwrap();
+    assert_eq!(
+        lc.calls[..2],
+        [
+            format!("bootout_label {}", launchd::MENU_LABEL),
+            "bootout".to_owned()
+        ]
+    );
+    assert_eq!(report.removed[0], t.menu_plist());
+    let unregister = lc
+        .position(&format!("unregister {} present", t.app().display()))
+        .unwrap();
+    assert!(unregister > 1, "{:?}", lc.calls);
+    assert!(!t.menu_plist().exists());
+    assert!(fs::symlink_metadata(t.app()).is_err());
+}
+
+/// Targets with the app installed (its main executable included).
+fn installed(s: &Setup) -> &Targets {
+    build_app(&s.targets.app(), b"binary", b"menu");
+    &s.targets
+}
+
+/// The service's plist, as install writes it for this home.
+fn service_plist(t: &Targets) {
+    fs::create_dir_all(&t.launch_agents).unwrap();
+    fs::write(t.plist(), launchd::render_plist(t, launchd::DEFAULT_PATH)).unwrap();
+}
+
+#[test]
+fn ensure_menu_job_writes_missing_plist_and_bootstraps() {
+    let s = Setup::new();
+    let t = installed(&s);
+    let mut lc = FakeLaunchctl::default();
+    let warnings = launchd::ensure_menu_job(t, &mut lc);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        fs::read_to_string(t.menu_plist()).unwrap(),
+        launchd::render_menu_plist(t)
+    );
+    assert_eq!(
+        lc.calls,
+        [
+            format!("is_label_loaded {}", launchd::MENU_LABEL),
+            format!("bootstrap {}", t.menu_plist().display()),
+        ]
+    );
+}
+
+#[test]
+fn ensure_menu_job_leaves_loaded_job_alone() {
+    let s = Setup::new();
+    let t = installed(&s);
+    fs::create_dir_all(&t.launch_agents).unwrap();
+    fs::write(t.menu_plist(), launchd::render_menu_plist(t)).unwrap();
+    let inode = fs::metadata(t.menu_plist()).unwrap().ino();
+    let mut lc = FakeLaunchctl::with_loaded(launchd::MENU_LABEL);
+    let warnings = launchd::ensure_menu_job(t, &mut lc);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        fs::metadata(t.menu_plist()).unwrap().ino(),
+        inode,
+        "rewritten"
+    );
+    assert_eq!(
+        lc.calls,
+        [format!("is_label_loaded {}", launchd::MENU_LABEL)]
+    );
+}
+
+#[test]
+fn ensure_menu_job_rewrites_changed_plist() {
+    let s = Setup::new();
+    let t = installed(&s);
+    fs::create_dir_all(&t.launch_agents).unwrap();
+    fs::write(t.menu_plist(), "<plist>an older menu</plist>").unwrap();
+    let mut lc = FakeLaunchctl::with_loaded(launchd::MENU_LABEL);
+    let warnings = launchd::ensure_menu_job(t, &mut lc);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(
+        fs::read_to_string(t.menu_plist()).unwrap(),
+        launchd::render_menu_plist(t)
+    );
+    // The loaded job isn't restarted: it reads the plist at its next load.
+    assert_eq!(
+        lc.calls,
+        [format!("is_label_loaded {}", launchd::MENU_LABEL)]
+    );
+}
+
+#[test]
+fn ensure_menu_job_skips_without_app_executable() {
+    let s = Setup::new();
+    let t = &s.targets;
+    // No app at all, then an app whose main executable isn't executable.
+    for step in ["no app", "not executable"] {
+        let mut lc = FakeLaunchctl::default();
+        let warnings = launchd::ensure_menu_job(t, &mut lc);
+        assert_eq!(warnings.len(), 1, "{step}: {warnings:?}");
+        assert!(lc.calls.is_empty(), "{step}: {:?}", lc.calls);
+        assert!(!t.menu_plist().exists(), "{step}");
+        build_app(&t.app(), b"binary", b"menu");
+        fs::set_permissions(t.app_executable(), fs::Permissions::from_mode(0o644)).unwrap();
+    }
+}
+
+#[test]
+fn service_stop_boots_out_and_waits() {
+    // Loaded at the first check, then for two polls after the bootout.
+    let mut lc = FakeLaunchctl {
+        loaded_checks: 3,
+        ..Default::default()
+    };
+    assert!(launchd::stop(&mut lc).unwrap());
+    assert_eq!(
+        lc.calls,
+        [
+            "is_loaded",
+            "bootout",
+            "is_loaded",
+            "is_loaded",
+            "is_loaded"
+        ]
+    );
+    assert_eq!(lc.sleeps, [launchd::UNLOAD_POLL; 2]);
+
+    // A bootout that fails while the job is loaded is an error.
+    let mut lc = FakeLaunchctl {
+        loaded_checks: 1,
+        fail_bootout: true,
+        ..Default::default()
+    };
+    assert!(launchd::stop(&mut lc).is_err());
+}
+
+#[test]
+fn service_stop_when_not_loaded_reports_false() {
+    let mut lc = FakeLaunchctl {
+        fail_bootout: true,
+        ..Default::default()
+    };
+    assert!(!launchd::stop(&mut lc).unwrap());
+    assert_eq!(lc.calls, ["is_loaded"]);
+}
+
+#[test]
+fn service_start_bootstraps_when_unloaded() {
+    let s = Setup::new();
+    let t = installed(&s);
+    service_plist(t);
+    let mut lc = FakeLaunchctl::default();
+    let warnings = launchd::start(t, &mut lc).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!(lc.bootstraps(), 1);
+    assert!(
+        lc.position(&format!("bootstrap {}", t.plist().display()))
+            .is_some()
+    );
+    assert!(
+        lc.position(&format!("kickstart {}", launchd::LABEL))
+            .is_none(),
+        "{:?}",
+        lc.calls
+    );
+}
+
+#[test]
+fn service_start_kickstarts_when_loaded() {
+    let s = Setup::new();
+    let t = installed(&s);
+    service_plist(t);
+    let mut lc = FakeLaunchctl {
+        loaded_checks: usize::MAX,
+        ..Default::default()
+    };
+    launchd::start(t, &mut lc).unwrap();
+    assert_eq!(lc.bootstraps(), 0, "{:?}", lc.calls);
+    let kick = lc
+        .position(&format!("kickstart {}", launchd::LABEL))
+        .unwrap();
+    // The service first, then the menu.
+    let menu = lc
+        .position(&format!("kickstart {}", launchd::MENU_LABEL))
+        .unwrap();
+    assert!(kick < menu, "{:?}", lc.calls);
+}
+
+#[test]
+fn service_start_loads_and_kickstarts_menu() {
+    let s = Setup::new();
+    let t = installed(&s);
+    service_plist(t);
+    // A menu that quit: loaded, not running.
+    let mut lc = FakeLaunchctl::with_loaded(launchd::MENU_LABEL);
+    launchd::start(t, &mut lc).unwrap();
+    assert_eq!(
+        lc.calls.last().unwrap(),
+        &format!("kickstart {}", launchd::MENU_LABEL),
+        "kickstarted without kill"
+    );
+    assert!(
+        lc.position(&format!("bootstrap {}", t.menu_plist().display()))
+            .is_none()
+    );
+
+    // Not loaded: loaded (its plist written) and kickstarted.
+    fs::remove_file(t.menu_plist()).unwrap();
+    let mut lc = FakeLaunchctl::default();
+    launchd::start(t, &mut lc).unwrap();
+    let bootstrap = lc
+        .position(&format!("bootstrap {}", t.menu_plist().display()))
+        .unwrap();
+    let kick = lc
+        .position(&format!("kickstart {}", launchd::MENU_LABEL))
+        .unwrap();
+    assert!(bootstrap < kick, "{:?}", lc.calls);
+    assert!(t.menu_plist().is_file());
+
+    // Without the app's main executable the service still starts, the menu
+    // is left out, and one warning says so.
+    fs::remove_file(t.app_executable()).unwrap();
+    let mut lc = FakeLaunchctl::default();
+    let warnings = launchd::start(t, &mut lc).unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert_eq!(lc.bootstraps(), 1);
+    assert!(
+        !lc.calls.iter().any(|c| c.contains(launchd::MENU_LABEL)),
+        "{:?}",
+        lc.calls
+    );
+}
+
+#[test]
+fn service_start_without_plist_exits_1() {
+    let s = Setup::new();
+    let t = installed(&s);
+    let mut lc = FakeLaunchctl::default();
+    let err = launchd::start(t, &mut lc).unwrap_err();
+    // The CLI prints it as `{code, detail}` and exits 1.
+    assert_eq!(err.code(), "io");
+    let detail = std::error::Error::source(&err).map_or_else(|| err.to_string(), |c| c.to_string());
+    assert!(detail.contains("agent-office service install"), "{detail}");
+    assert!(lc.calls.is_empty(), "{:?}", lc.calls);
+
+    // A plist for another home is not this home's service.
+    let other = Targets {
+        home: s.tmp.path().join("other-home"),
+        ..t.clone()
+    };
+    service_plist(&other);
+    let err = launchd::start(t, &mut lc).unwrap_err();
+    assert_eq!(err.code(), "io");
+    assert!(lc.calls.is_empty(), "{:?}", lc.calls);
+}
+
+#[test]
+fn menu_command_loads_and_kickstarts_without_kill() {
+    let s = Setup::new();
+    let t = installed(&s);
+    fs::create_dir_all(&t.launch_agents).unwrap();
+    fs::write(t.menu_plist(), launchd::render_menu_plist(t)).unwrap();
+
+    // Loaded: only kickstarted, without kill.
+    let mut lc = FakeLaunchctl::with_loaded(launchd::MENU_LABEL);
+    launchd::start_menu(t, &mut lc).unwrap();
+    assert_eq!(
+        lc.calls,
+        [
+            format!("is_label_loaded {}", launchd::MENU_LABEL),
+            format!("kickstart {}", launchd::MENU_LABEL),
+        ]
+    );
+
+    // Not loaded: bootstrapped, then kickstarted.
+    let mut lc = FakeLaunchctl::default();
+    launchd::start_menu(t, &mut lc).unwrap();
+    assert_eq!(
+        lc.calls,
+        [
+            format!("is_label_loaded {}", launchd::MENU_LABEL),
+            format!("bootstrap {}", t.menu_plist().display()),
+            format!("kickstart {}", launchd::MENU_LABEL),
+        ]
+    );
+
+    // No app executable: an error, and nothing run.
+    fs::remove_file(t.app_executable()).unwrap();
+    let mut lc = FakeLaunchctl::default();
+    assert!(launchd::start_menu(t, &mut lc).is_err());
+    assert!(lc.calls.is_empty(), "{:?}", lc.calls);
 }

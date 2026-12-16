@@ -24,6 +24,8 @@ enum Command {
     /// Manage the service.
     #[command(subcommand)]
     Service(ServiceCommand),
+    /// Start the menu bar app, leaving a running one alone.
+    Menu,
 }
 
 fn main() -> ExitCode {
@@ -31,5 +33,6 @@ fn main() -> ExitCode {
     match cli.command {
         Command::Agent(command) => cli::run(command),
         Command::Service(command) => cli::service::run(command),
+        Command::Menu => cli::service::menu(),
     }
 }

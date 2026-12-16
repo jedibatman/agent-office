@@ -1,7 +1,9 @@
 //! The install: one app, `~/Applications/Agent Office.app`, holding the
 //! service and CLI binary (`Contents/MacOS/agent-office`) and the notifier
-//! (`Contents/MacOS/Agent Office`), and a per-user LaunchAgent that keeps
-//! the app's `agent-office service run` going.
+//! and menu (`Contents/MacOS/Agent Office`), and two per-user LaunchAgents:
+//! one keeps the app's `agent-office service run` going, the other runs its
+//! menu bar app (`Agent Office menu`). Starting and stopping them
+//! (`service start`, `service stop`, `menu`) live here too.
 //!
 //! Every path install and uninstall touch comes from a [`Targets`], and
 //! every `launchctl` and `lsregister` call goes through the [`Launchctl`]
@@ -21,8 +23,10 @@ use serde::Serialize;
 use crate::host;
 use crate::paths;
 
-/// The launchd label.
+/// The service's launchd label.
 pub const LABEL: &str = "local.agent-office";
+/// The menu's launchd label.
+pub const MENU_LABEL: &str = "local.agent-office.menu";
 /// Seconds launchd waits before starting the service again after it exits.
 pub const THROTTLE_SECS: u32 = 10;
 /// The `PATH` the plist carries when install ran without one.
@@ -63,6 +67,10 @@ const LEGACY_BUNDLE: &str = "AgentOfficeNotifier.app";
 const QUARANTINE: &str = "com.apple.quarantine";
 /// One log file for stdout and stderr; the service logs to stderr only.
 const LOG_NAME: &str = "service.log";
+/// The menu's log file, for its stdout and stderr.
+const MENU_LOG_NAME: &str = "menu.log";
+/// How long `service start` waits for the service to answer `/ping`.
+pub const START_WAIT: Duration = Duration::from_secs(15);
 
 /// Where install and uninstall read and write.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -138,6 +146,16 @@ impl Targets {
         self.launch_agents.join(format!("{LABEL}.plist"))
     }
 
+    /// `~/Library/LaunchAgents/local.agent-office.menu.plist`.
+    pub fn menu_plist(&self) -> PathBuf {
+        self.launch_agents.join(format!("{MENU_LABEL}.plist"))
+    }
+
+    /// `~/Library/Logs/agent-office/menu.log`.
+    pub fn menu_log(&self) -> PathBuf {
+        self.logs.join(MENU_LOG_NAME)
+    }
+
     /// `~/.local/bin/agent-office`, the symlink that puts the bare name on
     /// `PATH`.
     pub fn link(&self) -> PathBuf {
@@ -180,15 +198,26 @@ impl From<LaunchctlError> for Error {
     }
 }
 
-/// The system calls install and uninstall make (`launchctl`, and
-/// LaunchServices for the notifier helper), and the waits between them.
+/// The system calls install, uninstall, start and stop make (`launchctl`,
+/// and LaunchServices for the app), and the waits between them.
 pub trait Launchctl {
     /// Stops and unloads the service. Fails when it isn't loaded.
-    fn bootout(&mut self) -> Result<(), LaunchctlError>;
-    /// Loads the plist and, through RunAtLoad, starts the service.
+    fn bootout(&mut self) -> Result<(), LaunchctlError> {
+        self.bootout_label(LABEL)
+    }
+    /// Loads the plist and, through RunAtLoad, starts its job.
     fn bootstrap(&mut self, plist: &Path) -> Result<(), LaunchctlError>;
-    /// Whether the job is still loaded.
-    fn is_loaded(&mut self) -> bool;
+    /// Whether the service's job is still loaded.
+    fn is_loaded(&mut self) -> bool {
+        self.is_label_loaded(LABEL)
+    }
+    /// Stops and unloads the job `label`. Fails when it isn't loaded.
+    fn bootout_label(&mut self, label: &str) -> Result<(), LaunchctlError>;
+    /// Whether the job `label` is loaded.
+    fn is_label_loaded(&mut self, label: &str) -> bool;
+    /// Starts the loaded job `label` if it isn't running; with `kill`, kills
+    /// a running one first so it starts again.
+    fn kickstart(&mut self, label: &str, kill: bool) -> Result<(), LaunchctlError>;
     /// Waits between calls; tests replace it so they don't wait.
     fn sleep(&mut self, wait: Duration) {
         std::thread::sleep(wait);
@@ -222,8 +251,8 @@ impl SystemLaunchctl {
         Self::new(unsafe { libc::getuid() })
     }
 
-    fn service_target(&self) -> String {
-        format!("{}/{LABEL}", self.domain)
+    fn target(&self, label: &str) -> String {
+        format!("{}/{label}", self.domain)
     }
 }
 
@@ -242,10 +271,10 @@ impl Launchctl for SystemLaunchctl {
         run_system(cmd, "lsregister -u")
     }
 
-    /// `launchctl bootout gui/<uid>/local.agent-office`
-    fn bootout(&mut self) -> Result<(), LaunchctlError> {
+    /// `launchctl bootout gui/<uid>/<label>`
+    fn bootout_label(&mut self, label: &str) -> Result<(), LaunchctlError> {
         let mut cmd = Command::new("launchctl");
-        cmd.arg("bootout").arg(self.service_target());
+        cmd.arg("bootout").arg(self.target(label));
         run_system(cmd, "launchctl bootout")
     }
 
@@ -256,24 +285,40 @@ impl Launchctl for SystemLaunchctl {
         run_system(cmd, "launchctl bootstrap")
     }
 
-    /// `launchctl print gui/<uid>/local.agent-office`, which exits non-zero
-    /// once the job is gone. If `launchctl` can't be run, the job counts as
-    /// gone, and `bootstrap` reports the real problem.
-    fn is_loaded(&mut self) -> bool {
-        Command::new("launchctl")
-            .arg("print")
-            .arg(self.service_target())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .is_ok_and(|status| status.success())
+    /// `launchctl print gui/<uid>/<label>`, which exits non-zero once the
+    /// job is gone. If `launchctl` can't be run, the job counts as gone,
+    /// and `bootstrap` reports the real problem.
+    fn is_label_loaded(&mut self, label: &str) -> bool {
+        let mut cmd = Command::new("launchctl");
+        cmd.arg("print").arg(self.target(label));
+        succeeds(cmd)
     }
+
+    /// `launchctl kickstart [-k] gui/<uid>/<label>`
+    fn kickstart(&mut self, label: &str, kill: bool) -> Result<(), LaunchctlError> {
+        let mut cmd = Command::new("launchctl");
+        cmd.arg("kickstart");
+        if kill {
+            cmd.arg("-k");
+        }
+        cmd.arg(self.target(label));
+        run_system(cmd, "launchctl kickstart")
+    }
+}
+
+/// Whether `cmd` runs and exits 0, its output discarded.
+fn succeeds(mut cmd: Command) -> bool {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success())
 }
 
 /// A stand-in program for both `launchctl` and `lsregister`, for tests
 /// under test hooks: it runs `<program> launchctl <args>` or `<program>
-/// lsregister <args>`, so the real tools never run.
+/// lsregister <args>`, so the real tools never run. A job is loaded when
+/// `<program> launchctl print <target>` exits 0.
 pub struct StandInLaunchctl {
     program: PathBuf,
     domain: String,
@@ -297,9 +342,9 @@ impl StandInLaunchctl {
 }
 
 impl Launchctl for StandInLaunchctl {
-    fn bootout(&mut self) -> Result<(), LaunchctlError> {
+    fn bootout_label(&mut self, label: &str) -> Result<(), LaunchctlError> {
         let mut cmd = self.command("launchctl");
-        cmd.arg("bootout").arg(format!("{}/{LABEL}", self.domain));
+        cmd.arg("bootout").arg(format!("{}/{label}", self.domain));
         run_system(cmd, "launchctl bootout")
     }
 
@@ -309,8 +354,20 @@ impl Launchctl for StandInLaunchctl {
         run_system(cmd, "launchctl bootstrap")
     }
 
-    fn is_loaded(&mut self) -> bool {
-        false
+    fn is_label_loaded(&mut self, label: &str) -> bool {
+        let mut cmd = self.command("launchctl");
+        cmd.arg("print").arg(format!("{}/{label}", self.domain));
+        succeeds(cmd)
+    }
+
+    fn kickstart(&mut self, label: &str, kill: bool) -> Result<(), LaunchctlError> {
+        let mut cmd = self.command("launchctl");
+        cmd.arg("kickstart");
+        if kill {
+            cmd.arg("-k");
+        }
+        cmd.arg(format!("{}/{label}", self.domain));
+        run_system(cmd, "launchctl kickstart")
     }
 
     fn register_app(&mut self, bundle: &Path) -> Result<(), LaunchctlError> {
@@ -393,10 +450,22 @@ pub fn run_limited(mut cmd: Command, what: &str, limit: Duration) -> Result<(), 
     }
 }
 
-/// Waits, up to [`UNLOAD_WAIT`], until a booted-out job is gone.
+/// Waits, up to [`UNLOAD_WAIT`], until the booted-out service is gone.
 pub fn wait_until_unloaded(launchctl: &mut dyn Launchctl) {
+    wait_until_gone(launchctl, |l| l.is_loaded());
+}
+
+/// Waits, up to [`UNLOAD_WAIT`], until the booted-out job `label` is gone.
+pub fn wait_until_label_unloaded(launchctl: &mut dyn Launchctl, label: &str) {
+    wait_until_gone(launchctl, |l| l.is_label_loaded(label));
+}
+
+fn wait_until_gone(
+    launchctl: &mut dyn Launchctl,
+    mut loaded: impl FnMut(&mut dyn Launchctl) -> bool,
+) {
     let mut waited = Duration::ZERO;
-    while waited < UNLOAD_WAIT && launchctl.is_loaded() {
+    while waited < UNLOAD_WAIT && loaded(launchctl) {
         launchctl.sleep(UNLOAD_POLL);
         waited += UNLOAD_POLL;
     }
@@ -504,6 +573,67 @@ pub fn plist_outdated(on_disk: Option<&str>, t: &Targets, path: &str) -> bool {
     on_disk != Some(render_plist(t, path).as_str())
 }
 
+/// The LaunchAgent plist for the menu of `t`.
+///
+/// It runs the installed app's main executable with the verb `menu` at load
+/// and starts it again after a crash or a non-zero exit (a version change
+/// exits 75), at most once every 10 s, but never after a clean exit, so
+/// Quit leaves it stopped. It runs only in the owner's graphical session,
+/// as an interactive process, on the home `t` names, and logs to
+/// `menu.log`. It carries no per-install value, so the service may write
+/// it again at any start ([`ensure_menu_job`]).
+pub fn render_menu_plist(t: &Targets) -> String {
+    let s = |p: &Path| xml_escape(&p.to_string_lossy());
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>{label}</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>{program}</string>
+		<string>menu</string>
+	</array>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>{app_id}</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>AGENT_OFFICE_HOME</key>
+		<string>{home}</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<dict>
+		<key>SuccessfulExit</key>
+		<false/>
+	</dict>
+	<key>ThrottleInterval</key>
+	<integer>{throttle}</integer>
+	<key>LimitLoadToSessionType</key>
+	<string>Aqua</string>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+	<key>StandardOutPath</key>
+	<string>{log}</string>
+	<key>StandardErrorPath</key>
+	<string>{log}</string>
+</dict>
+</plist>
+"#,
+        label = MENU_LABEL,
+        app_id = APP_ID,
+        program = s(&t.app_executable()),
+        home = s(&t.home),
+        throttle = THROTTLE_SECS,
+        log = s(&t.menu_log()),
+    )
+}
+
 /// The home a plist's service runs on: its `AGENT_OFFICE_HOME`, as
 /// [`render_plist`] writes it. `None` when the plist doesn't carry one.
 pub fn plist_home(text: &str) -> Option<PathBuf> {
@@ -607,7 +737,11 @@ const NOT_IN_APP: &str = "service install runs only from the agent-office inside
 ///    service (errors ignored), waits up to 5 s for it to be gone, and
 ///    bootstraps the plist, retrying while launchd is still busy with the
 ///    old job.
-/// 8. Once the service has started, and only if step 6 wrote the
+/// 8. Then the menu's job the same way ([`render_menu_plist`]): writes its
+///    plist, boots out a loaded menu (errors ignored), waits for it to be
+///    gone, and bootstraps it. Any failure here, or an app without its main
+///    executable, warns, since the service is what agents need.
+/// 9. Once the service has started, and only if step 6 wrote the
 ///    integration, has the agent host refresh it
 ///    ([`host::refresh_integration`], with `path_var`); a failure warns.
 pub fn install(
@@ -707,6 +841,9 @@ pub fn install(
     let _ = launchctl.bootout();
     wait_until_unloaded(launchctl);
     bootstrap_with_retry(launchctl, &plist)?;
+    if let Err(warning) = install_menu(t, launchctl) {
+        warnings.push(warning);
+    }
     if integration_written {
         warnings.extend(host::refresh_integration(path_var));
     }
@@ -717,6 +854,177 @@ pub fn install(
         link,
         warnings,
     })
+}
+
+/// Step 8 of [`install`]: the menu's job. An error is the warning to give.
+fn install_menu(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<(), String> {
+    let exe = t.app_executable();
+    if !is_executable(&exe) {
+        return Err(format!(
+            "the menu bar app was not installed: {} is not an executable file",
+            exe.display()
+        ));
+    }
+    let plist = t.menu_plist();
+    write_menu_plist(t, &render_menu_plist(t)).map_err(|e| {
+        format!(
+            "the menu bar app's plist could not be written to {} ({e}); the service is running without it",
+            plist.display()
+        )
+    })?;
+    // Not loaded is fine: this may be the first install.
+    let _ = launchctl.bootout_label(MENU_LABEL);
+    wait_until_label_unloaded(launchctl, MENU_LABEL);
+    bootstrap_with_retry(launchctl, &plist).map_err(|e| {
+        format!(
+            "the menu bar app could not be started ({}); the service is running, and loads it again when it next starts",
+            e.detail
+        )
+    })
+}
+
+/// Writes the menu's plist `text` (temp file and rename), making the
+/// LaunchAgents and logs folders first.
+fn write_menu_plist(t: &Targets, text: &str) -> io::Result<()> {
+    fs::create_dir_all(&t.logs)?;
+    fs::create_dir_all(&t.launch_agents)?;
+    paths::write_atomic(&t.menu_plist(), text.as_bytes(), 0o644)
+}
+
+/// Whether `path` is a file (links followed) with an execute bit set.
+fn is_executable(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+
+/// Warning codes for the menu's job, in plain words with no detail, so
+/// the service can log them as they are.
+pub const MENU_APP_MISSING: &str = "menu_app_missing";
+pub const MENU_PLIST_FAILED: &str = "menu_plist_write_failed";
+pub const MENU_BOOTSTRAP_FAILED: &str = "menu_bootstrap_failed";
+pub const MENU_KICKSTART_FAILED: &str = "menu_kickstart_failed";
+
+/// Why the menu's job couldn't be loaded: a code from the `MENU_*` set and
+/// a detail for a person.
+struct MenuFailure {
+    code: &'static str,
+    detail: String,
+}
+
+/// Loads the menu's job of `t`: writes its plist when it is missing or
+/// differs from [`render_menu_plist`], then bootstraps the job when it
+/// isn't loaded. A loaded job is left alone (it may have exited cleanly
+/// after a Quit). Writes and loads nothing when the app's main executable
+/// isn't an executable file, so launchd never retries a missing program.
+fn load_menu(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<(), MenuFailure> {
+    let exe = t.app_executable();
+    if !is_executable(&exe) {
+        return Err(MenuFailure {
+            code: MENU_APP_MISSING,
+            detail: format!("{} is not an executable file", exe.display()),
+        });
+    }
+    let plist = t.menu_plist();
+    let text = render_menu_plist(t);
+    if fs::read_to_string(&plist).ok().as_deref() != Some(text.as_str()) {
+        write_menu_plist(t, &text).map_err(|e| MenuFailure {
+            code: MENU_PLIST_FAILED,
+            detail: format!("{} could not be written: {e}", plist.display()),
+        })?;
+    }
+    if !launchctl.is_label_loaded(MENU_LABEL) {
+        bootstrap_with_retry(launchctl, &plist).map_err(|e| MenuFailure {
+            code: MENU_BOOTSTRAP_FAILED,
+            detail: e.detail,
+        })?;
+    }
+    Ok(())
+}
+
+/// What the installed service runs at every start, after the notifier:
+/// [`load_menu`], with any failure returned as one of the `MENU_*` codes
+/// (no detail, so it can be logged as it is). The caller decides that this
+/// is the installed binary in its own home.
+pub fn ensure_menu_job(t: &Targets, launchctl: &mut dyn Launchctl) -> Vec<String> {
+    load_menu(t, launchctl)
+        .err()
+        .map(|f| f.code.to_owned())
+        .into_iter()
+        .collect()
+}
+
+/// `service start`: starts the service of `t` and its menu.
+///
+/// The service's plist must be there and name this home, else nothing runs
+/// and the error says to run `agent-office service install`. A loaded
+/// service is kickstarted (a running one is left alone), else its plist is
+/// bootstrapped; a failure here is the error. Then the menu is loaded as
+/// [`ensure_menu_job`] does and kickstarted without kill, so a menu that
+/// quit comes back and a running one is left alone; a menu failure is a
+/// returned warning code, since the service is what agents need. Waiting
+/// for the service to answer is the caller's.
+pub fn start(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Vec<String>, Error> {
+    if !service_installed(t) {
+        return Err(Error::Io(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!(
+                "no service is installed for {}: run agent-office service install",
+                t.home.display()
+            ),
+        )));
+    }
+    if launchctl.is_loaded() {
+        launchctl.kickstart(LABEL, false)?;
+    } else {
+        bootstrap_with_retry(launchctl, &t.plist())?;
+    }
+    let mut warnings = Vec::new();
+    match load_menu(t, launchctl) {
+        Ok(()) => {
+            if launchctl.kickstart(MENU_LABEL, false).is_err() {
+                warnings.push(MENU_KICKSTART_FAILED.to_owned());
+            }
+        }
+        Err(f) => warnings.push(f.code.to_owned()),
+    }
+    Ok(warnings)
+}
+
+/// Whether the service's plist of `t` is there and names `t`'s home.
+pub fn service_installed(t: &Targets) -> bool {
+    fs::read_to_string(t.plist())
+        .ok()
+        .and_then(|text| plist_home(&text))
+        .is_some_and(|home| same_dir(&home, &t.home))
+}
+
+/// Whether two paths name the same folder, links resolved where they can
+/// be.
+fn same_dir(a: &Path, b: &Path) -> bool {
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => a == b,
+    }
+}
+
+/// `service stop`: boots the service's job out and waits up to
+/// [`UNLOAD_WAIT`] for it to go. `false` when it wasn't loaded, and then
+/// nothing is booted out. The menu's job is left alone.
+pub fn stop(launchctl: &mut dyn Launchctl) -> Result<bool, Error> {
+    if !launchctl.is_loaded() {
+        return Ok(false);
+    }
+    launchctl.bootout()?;
+    wait_until_unloaded(launchctl);
+    Ok(true)
+}
+
+/// `menu`: loads the menu's job of `t` as [`ensure_menu_job`] does and
+/// kickstarts it without kill, so a running menu is left alone. Any
+/// failure, a missing app executable included, is the error.
+pub fn start_menu(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<(), Error> {
+    load_menu(t, launchctl).map_err(|f| Error::Io(io::Error::other(f.detail)))?;
+    launchctl.kickstart(MENU_LABEL, false)?;
+    Ok(())
 }
 
 /// Step 2 of [`install`]: puts `source_app` (canonical) at the installed
@@ -841,8 +1149,9 @@ fn quarantined(path: &Path) -> bool {
     size >= 0
 }
 
-/// Uninstalls Agent Office: boots the service out (errors ignored, since it
-/// may not be loaded), then removes the plist; the `~/.local/bin/agent-office`
+/// Uninstalls Agent Office: boots the menu's job out and removes its plist,
+/// then boots the service out and removes its plist (bootout errors
+/// ignored, since either may not be loaded); the `~/.local/bin/agent-office`
 /// symlink only if it points to the installed binary or the older layout's;
 /// the app, when it is a real folder, after LaunchServices is told to
 /// forget it (errors ignored), and any temp copies of it in
@@ -853,8 +1162,16 @@ fn quarantined(path: &Path) -> bool {
 /// kept). Nothing else, in `~/Applications` or the home (the database
 /// included), is ever removed.
 pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<UninstallReport, Error> {
-    let _ = launchctl.bootout();
     let mut report = UninstallReport::default();
+    // The menu's job first, so it never sees the service go.
+    let _ = launchctl.bootout_label(MENU_LABEL);
+    let menu_plist = t.menu_plist();
+    match fs::remove_file(&menu_plist) {
+        Ok(()) => report.removed.push(menu_plist),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let _ = launchctl.bootout();
 
     let plist = t.plist();
     match fs::remove_file(&plist) {

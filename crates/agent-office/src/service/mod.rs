@@ -28,8 +28,12 @@ use tokio::signal::unix::{SignalKind, signal};
 use tokio::time::MissedTickBehavior;
 
 use crate::host;
+use crate::launchd;
 use crate::paths::{self, ServiceInfo};
+use crate::update::config::UpdateConfig;
 use crate::update::guard;
+use crate::update::install::launchctl_for;
+use crate::update::start::running_installed;
 pub use agent_api::status_for;
 use store_thread::{StoreHandle, now_ms};
 
@@ -140,7 +144,9 @@ const RESTART_FLUSH: Duration = Duration::from_millis(300);
 ///    removing the kept previous app, then the lease sweeper and the hourly
 ///    prune, then the reopen runner, the notifier, the update start-up
 ///    checks (with the after-install notice), the update checker (with its
-///    notices) and the automatic installs, then serve.
+///    notices) and the automatic installs, then the menu's LaunchAgent
+///    (the installed binary in its own home only, in the background), then
+///    serve.
 ///
 /// From step 6 until the update outcome is recorded, a SIGTERM or SIGINT
 /// stops the start and takes its count back, and an error or a panic, while
@@ -327,6 +333,7 @@ async fn serve(
         restarted,
     );
     let restart = updates.restart().clone();
+    spawn_menu_job(home);
 
     let auth = Arc::new(auth::Auth {
         uid: auth::own_uid(),
@@ -360,6 +367,30 @@ async fn serve(
     tracing::info!("service stopping");
     runner.shutdown().await;
     Ok(served?)
+}
+
+/// After the notifier, when this is the installed binary in its own home
+/// (the service's plist names this home): loads the menu's LaunchAgent in
+/// the background ([`launchd::ensure_menu_job`]), logging any warning by
+/// its code. Dev and test services never touch it. Under test hooks the
+/// `launchctl` stand-in is used, and nothing runs without one.
+fn spawn_menu_job(home: &Path) {
+    let Ok(targets) = launchd::Targets::for_home(home.to_owned()) else {
+        return;
+    };
+    if !(running_installed(&targets) && launchd::service_installed(&targets)) {
+        return;
+    }
+    let launchctl = launchctl_for(&UpdateConfig::from_env());
+    tokio::task::spawn_blocking(move || {
+        let Some(mut launchctl) = launchctl() else {
+            tracing::warn!(code = "no_launchctl", "menu job not loaded");
+            return;
+        };
+        for code in launchd::ensure_menu_job(&targets, launchctl.as_mut()) {
+            tracing::warn!(code = %code, "menu job not loaded");
+        }
+    });
 }
 
 /// A signal stopped the start before serving: an armed start takes its
