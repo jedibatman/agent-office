@@ -15,6 +15,8 @@
 //   on the service's own dialog, shown as "Confirm on your Mac…" (D5).
 // - Quit asks first, runs `service stop`, and exits 0 so its LaunchAgent
 //   leaves it stopped; a failed stop shows the error and keeps running (D9).
+//   Any other quit (Activity Monitor, a script, logout) exits 1, so the
+//   LaunchAgent starts the menu again while the service runs.
 // - A notification click opens its page or the menu (`ClickRouter`, D11).
 // - After a read of `GET /api/updates`, it exits 75 when the bundle on disk
 //   is the service's version and not the one it launched with (D12).
@@ -110,6 +112,17 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try? await Task.sleep(for: .seconds(ServiceStateMachine.pollInterval))
             }
         }
+    }
+
+    /// A quit that isn't the menu's own Quit, which exits 0 itself without
+    /// going through here: a quit Apple Event from Activity Monitor or a
+    /// script, or logout. It skipped the confirm and `service stop`, so it
+    /// exits 1 and the LaunchAgent (`KeepAlive` while not a successful exit)
+    /// starts the menu again; at logout launchd stops the session's jobs
+    /// anyway (D9).
+    func applicationWillTerminate(_ notification: Notification) {
+        Log.event(.quitElsewhere)
+        exit(1)
     }
 
     /// Opening the app while the menu runs (Spotlight, Finder, the Dock):

@@ -323,6 +323,55 @@ final class ClientTests: XCTestCase {
         XCTAssertEqual(fixture.socketRequests("/ping").count, 1, "a timeout is checked over the socket first")
     }
 
+    /// Requests that all find the port unchecked share one socket check,
+    /// whether it passes or fails.
+    func testConcurrentRequestsShareOneCheck() async throws {
+        let stream = StubStream()
+        let pagesFail = Box(false)
+        StubProtocol.reset { request in
+            switch request.path {
+            case "/api/pair": return pairReply(token: secret("a"))
+            case "/api/events": return .stream(stream)
+            case "/api/pages": return pagesFail.get() ? .fail(.cannotConnectToHost) : .json("{}")
+            default: return .json("{}")
+            }
+        }
+        let client = fixture.client()
+        let events = try await client.events()
+        stream.finish()
+        for try await _ in events {}
+        fixture.pingDelay.update { $0 = 300_000 }
+
+        // The stream ended: the follower's three reads check once.
+        async let pages = client.get(.pages)
+        async let settings = client.get(.settings)
+        async let updates = client.get(.updates)
+        _ = try await (pages, settings, updates)
+        XCTAssertEqual(fixture.socketRequests("/ping").count, 1)
+
+        // Unreachable, then a check that fails: all three see it, once.
+        pagesFail.update { $0 = true }
+        do {
+            _ = try await client.get(.pages)
+            XCTFail("unreachable")
+        } catch {}
+        fixture.pingFails.update { $0 = true }
+        let sent = StubProtocol.requests.count
+        async let a: Void = Self.expectFailure { _ = try await client.get(.pages) }
+        async let b: Void = Self.expectFailure { _ = try await client.get(.settings) }
+        async let c: Void = Self.expectFailure { _ = try await client.post(.checkUpdates) }
+        _ = await (a, b, c)
+        XCTAssertEqual(fixture.socketRequests("/ping").count, 2)
+        XCTAssertEqual(StubProtocol.requests.count, sent, "no request went out with the token")
+    }
+
+    private static func expectFailure(_ body: () async throws -> Void) async {
+        do {
+            try await body()
+            XCTFail("the socket check failed")
+        } catch {}
+    }
+
     func testPairUsesPortReadAfterCode() async throws {
         StubProtocol.reset { request in
             request.path == "/api/pair" ? pairReply(token: secret("a")) : .json("{}")
@@ -638,6 +687,57 @@ final class ClientTests: XCTestCase {
             XCTAssertEqual(paths.filter { $0 == read }.count, 2, "\(read) in \(paths)")
         }
         XCTAssertEqual(snapshots.get(), 2)
+    }
+
+    /// A stream refused even after a fresh pairing waits the long interval
+    /// before pairing again, so the follower doesn't pair every 5 s.
+    func testFollowerBacksOffAfterUnauthorized() async throws {
+        StubProtocol.reset { request in
+            switch request.path {
+            case "/api/pair": return pairReply(token: secret("a"))
+            case "/api/events": return .json("{\"code\":\"unauthorized\",\"detail\":\"unauthorized\"}", status: 401)
+            default: return .json("{}")
+            }
+        }
+        let ended = try await followBriefly()
+        XCTAssertEqual(ended, [.unauthorized])
+        XCTAssertEqual(StubProtocol.requests.filter { $0.path == "/api/events" }.count, 2)
+        XCTAssertEqual(fixture.socketRequests("/pair-codes").count, 2)
+        XCTAssertEqual(FollowerTiming.standard.unauthorizedReconnect, .seconds(60))
+    }
+
+    /// Other failures keep the short reconnect.
+    func testFollowerRetriesOtherFailuresSoon() async throws {
+        StubProtocol.reset { request in
+            switch request.path {
+            case "/api/pair": return pairReply(token: secret("a"))
+            case "/api/events": return .json("{\"code\":\"unavailable\"}", status: 503)
+            default: return .json("{}")
+            }
+        }
+        let ended = try await followBriefly()
+        XCTAssertGreaterThanOrEqual(ended.count, 3, "\(ended)")
+        XCTAssert(ended.allSatisfy { $0 == .refused(status: 503, code: nil) }, "\(ended)")
+    }
+
+    /// Runs a follower for 800 ms with 10 ms reconnects and a 30 s wait
+    /// after `unauthorized`; the errors its stream ended with.
+    private func followBriefly() async throws -> [ClientError] {
+        var timing = FollowerTiming()
+        timing.firstReconnect = .milliseconds(10)
+        timing.maxReconnect = .milliseconds(10)
+        timing.unauthorizedReconnect = .seconds(30)
+        let ended = Box<[ClientError]>([])
+        let follower = Follower(client: fixture.client(), timing: timing)
+        let run = Task {
+            await follower.run { event in
+                if case .streamEnded(let error) = event { ended.update { $0.append(error) } }
+            }
+        }
+        try await Task.sleep(for: .milliseconds(800))
+        run.cancel()
+        await run.value
+        return ended.get()
     }
 
     func testTurnOnsPostOnlyTheirRoute() async throws {

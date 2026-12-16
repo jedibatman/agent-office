@@ -105,6 +105,10 @@ public struct FollowerTiming: Sendable {
     public var firstReconnect: Duration = .seconds(1)
     /// The longest wait; each failed open doubles the wait up to it.
     public var maxReconnect: Duration = .seconds(5)
+    /// The wait after a stream refused as `unauthorized` even after a fresh
+    /// pairing: each reconnect pairs again, adding a browser session, so it
+    /// isn't tried every 5 s.
+    public var unauthorizedReconnect: Duration = .seconds(60)
 
     public init() {}
     public static let standard = FollowerTiming()
@@ -114,7 +118,8 @@ public struct FollowerTiming: Sendable {
 /// Event Stream"): opens `GET /api/events` first; once it answers, reads
 /// pages, settings and updates, and reads all three again on every event
 /// (`resync` included), at most once every 500 ms. When the stream ends it
-/// waits 1 s, backing off to 5 s, then reopens and reads everything again.
+/// waits 1 s, backing off to 5 s, then reopens and reads everything again;
+/// after a stream refused as `unauthorized` it waits 60 s.
 public struct Follower: Sendable {
     public let client: OwnerClient
     public let timing: FollowerTiming
@@ -142,6 +147,10 @@ public struct Follower: Sendable {
                 let failure = ClientError.from(error)
                 Log.event(.streamEnded, code: failure.logCode, status: failure.status)
                 await handler(.streamEnded(failure))
+                if failure == .unauthorized {
+                    try? await Task.sleep(for: timing.unauthorizedReconnect)
+                    continue
+                }
             }
             try? await Task.sleep(for: wait)
             wait = min(wait * 2, timing.maxReconnect)
