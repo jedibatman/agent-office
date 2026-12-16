@@ -15,8 +15,10 @@
 //! answer with that version.
 //!
 //! With the service stopped, the command works only on a home with an
-//! installed service: `<home>/bin/agent-office` reports a version and the
-//! LaunchAgent plist runs a service on this home. Outside test hooks it
+//! installed service: the installed binary
+//! (`~/Applications/Agent Office.app/Contents/MacOS/agent-office`) reports
+//! a version and the LaunchAgent plist runs a service on this home.
+//! Outside test hooks it
 //! also has to be that binary, or a build of the version it reports, since
 //! opening the store migrates it; any other build is refused with
 //! `nothing_to_install` before anything is opened. It takes `service.lock`
@@ -24,8 +26,8 @@
 //! installer's steps 1–4 (download, verify, preflight, record backup). Then
 //! it boots the LaunchAgent job out, so launchd can't start the old binary
 //! once the lock goes, writes `update-state.json`, and lets the lock go.
-//! Last it runs the release's own `bin/agent-office service install`, which
-//! puts the new binary in place and starts the new service; that service
+//! Last it runs the release app's own `agent-office service install`, which
+//! puts the new app in place and starts the new service; that service
 //! records how the install ended when it starts. If that install fails, the
 //! old plist is bootstrapped again so the old service comes back.
 //!
@@ -58,7 +60,7 @@ use crate::service::store_thread::{self, StoreHandle, now_ms};
 use crate::update::config::VERSION_LIMIT;
 use crate::update::error::{UpdateError, outcome};
 use crate::update::install::{
-    self, Caller, Installer, Prepared, ProgramCodesign, Request, installed_binary,
+    self, Caller, Installer, Prepared, ProgramCodesign, Request, release_binary,
 };
 use crate::update::start::{self, StateFile};
 use crate::update::{self, LatestView, check, manifest};
@@ -165,7 +167,7 @@ pub async fn run(args: UpdateArgs, client: &Client, home: &Path) -> Result<(), C
     // The own path opens the live store with this build, which migrates
     // it to this build's schema; another build (a newer CLI run from
     // elsewhere) could leave a database the installed service refuses.
-    if !installed_build(home, &installed) {
+    if !installed_build(&targets, &installed) {
         return Err(CliError::Update(UpdateError::NothingToInstall(
             NOT_INSTALLED_BUILD.to_owned(),
         )));
@@ -347,16 +349,16 @@ async fn stopped(
 }
 
 /// The service's install targets and the installed binary's version when
-/// this home has an installed service: `<home>/bin/agent-office` reports a
-/// version, and the LaunchAgent plist exists and runs a service on this
-/// home. Anything else is `nothing_to_install`, since the release's
+/// this home has an installed service: the installed binary
+/// ([`Targets::installed_binary`]) reports a version, and the LaunchAgent
+/// plist exists and runs a service on this home. Anything else is `nothing_to_install`, since the release's
 /// `service install` would make a service here or move the one
 /// LaunchAgent to this home.
 async fn service_here(home: &Path) -> Result<(Targets, String), CliError> {
-    let installed = install::binary_version(&installed_binary(home), VERSION_LIMIT, None)
+    let targets = Targets::for_home(home.to_owned()).map_err(|e| CliError::Update(e.into()))?;
+    let installed = install::binary_version(&targets.installed_binary(), VERSION_LIMIT, None)
         .await
         .ok_or_else(no_service)?;
-    let targets = Targets::from_env().map_err(|e| CliError::Update(e.into()))?;
     let plist_home = fs::read_to_string(targets.plist())
         .ok()
         .and_then(|text| launchd::plist_home(&text))
@@ -367,16 +369,16 @@ async fn service_here(home: &Path) -> Result<(Targets, String), CliError> {
     Ok((targets, installed))
 }
 
-/// Whether this process may run the own path on `home`: it is
-/// `<home>/bin/agent-office` (canonicalised, as the service's swap
-/// requires), or it carries the version that binary reports (`installed`).
+/// Whether this process may run the own path for `targets`: it is the
+/// installed binary (canonicalised, as the service's swap requires), or it
+/// carries the version that binary reports (`installed`).
 /// Under test hooks, whose tests run the build from `target/` against a
 /// stand-in installed binary, any build may, as the service's swap rule
 /// has it.
-fn installed_build(home: &Path, installed: &str) -> bool {
+fn installed_build(targets: &Targets, installed: &str) -> bool {
     update::config::UpdateConfig::from_env().test_hooks
         || installed == VERSION
-        || start::running_installed(home)
+        || start::running_installed(targets)
 }
 
 /// Whether two paths name the same folder, links resolved where they can
@@ -500,12 +502,13 @@ fn bootstrap_again(launchctl: &install::LaunchctlFactory, targets: &Targets) {
     }
 }
 
-/// Runs `<release>/bin/agent-office service install`, the manual install,
+/// Runs the release app's `agent-office service install`, the manual
+/// install, which copies the app into place,
 /// with this command's environment. Its report line is not passed on; its
 /// warnings on stderr are. A failure is `swap_failed`, and
 /// `update-state.json` stays for the next start to record.
 async fn service_install(release: &Path) -> Result<(), CliError> {
-    let binary = release.join("bin").join("agent-office");
+    let binary = release_binary(release);
     let out = tokio::process::Command::new(&binary)
         .args(["service", "install"])
         .stdin(Stdio::null())

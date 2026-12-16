@@ -8,7 +8,7 @@ Status: see the [roadmap](docs/roadmap.md).
 
 ## Install From a Release
 
-Download a release from the [releases page](https://github.com/jedibatman/agent-office/releases) (no login needed), check it, unpack it and run its `agent-office service install`; register the Claude Code plugin once; then run `agent-office open` to pair your browser. The steps are in [operations.md](docs/operations.md#install-from-a-release).
+Download a release from the [releases page](https://github.com/jedibatman/agent-office/releases) with `curl` or `gh release download` (no login needed), check it, unpack it and run the `agent-office service install` inside its `Agent Office.app`, which installs the app in `~/Applications`; register the Claude Code plugin once; then run `agent-office open` to pair your browser. Remove it with `agent-office service uninstall`, not the Trash. The steps are in [operations.md](docs/operations.md#install-from-a-release).
 
 ## Docs
 

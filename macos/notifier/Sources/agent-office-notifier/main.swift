@@ -1,8 +1,10 @@
-// The agent-office notifier: posts "Waiting on you" notifications and, when
-// one is clicked, opens its page with `agent-office open <page-id>`. It also
-// posts update notices with the title and body it is given; those carry no
-// page, so a click on one opens nothing. Its verbs are parsed by
-// AgentOfficeKit's `Verb` (Sources/AgentOfficeKit/Verb.swift).
+// The main executable of Agent Office.app (`Contents/MacOS/Agent Office`),
+// beside the service and CLI binary `Contents/MacOS/agent-office`: it posts
+// "Waiting on you" notifications and, when one is clicked, opens its page
+// with `agent-office open <page-id>`, run from beside it (AgentOfficeKit's
+// `cliPath`). It also posts update notices with the title and body it is
+// given; those carry no page, so a click on one opens nothing. Its verbs are
+// parsed by AgentOfficeKit's `Verb` (Sources/AgentOfficeKit/Verb.swift).
 //
 //   agent-office-notifier post <page-id> <title>
 //   agent-office-notifier post-update <title> <body>
@@ -26,17 +28,11 @@ import Foundation
 
 let waitLimit: TimeInterval = 10
 
-/// The CLI to open a page with, and the service home to give it:
-/// `<bundle's parent>/bin/agent-office` when it is executable (the installed
-/// layout, where the bundle's parent is the home), else
-/// `~/.local/bin/agent-office` with no home given (it finds its own).
-func cli() -> (path: String, home: String?) {
-    let parent = Bundle.main.bundleURL.deletingLastPathComponent()
-    let installed = parent.appendingPathComponent("bin/agent-office").path
-    if FileManager.default.isExecutableFile(atPath: installed) { return (installed, parent.path) }
-    let fallback = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".local/bin/agent-office").path
-    return (fallback, nil)
+/// The CLI to open a page with: the app's own `agent-office`, else the one
+/// on `~/.local/bin`. It finds its home itself.
+func cli() -> String {
+    let executable = Bundle.main.executableURL ?? URL(fileURLWithPath: CommandLine.arguments[0])
+    return cliPath(executableURL: executable, userHome: FileManager.default.homeDirectoryForCurrentUser)
 }
 
 final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
@@ -112,17 +108,9 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             let page = response.notification.request.content.userInfo["page"] as? String,
             isPageId(page)
         {
-            let (path, home) = cli()
             let open = Process()
-            open.executableURL = URL(fileURLWithPath: path)
+            open.executableURL = URL(fileURLWithPath: cli())
             open.arguments = ["open", page]
-            if let home = home {
-                // The installed CLI opens the page of the home it sits in,
-                // even one set by AGENT_OFFICE_HOME at install.
-                var env = ProcessInfo.processInfo.environment
-                env["AGENT_OFFICE_HOME"] = home
-                open.environment = env
-            }
             do {
                 try open.run()
                 open.waitUntilExit()

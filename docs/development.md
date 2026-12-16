@@ -11,7 +11,7 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 | `web/` | The browser UI (Vue 3, Vite), its unit tests beside the code and its Playwright tests in `web/e2e/` |
 | `plugin/` | The Claude Code plugin: hooks and the `agent-office` skill. The binary embeds it at build time. |
 | `.claude-plugin/marketplace.json` | A marketplace file that lists `plugin/` from a checkout. Installs use `<home>/claude-plugin` instead ([operations.md](operations.md#install-the-claude-code-plugin)). |
-| `macos/notifier/` | The notifier helper, a Swift package (`Package.swift`: the `AgentOfficeKit` library and its tests, and the `agent-office-notifier` executable), its build, icon and version scripts |
+| `macos/notifier/` | The app's main program (the notifier), a Swift package (`Package.swift`: the `AgentOfficeKit` library and its tests, and the `agent-office-notifier` executable), the app's `Info.plist`, its build, check, icon and version scripts |
 | `macos/signing/` | The release signing certificate, the code requirements releases are checked against, and the update signing public keys (`update-keys.pub`) |
 | `scripts/release/` | The release workflow's scripts and their tests |
 | `.github/workflows/release.yml` | The release workflow ([operations.md](operations.md#releasing)) |
@@ -37,11 +37,13 @@ cargo build --release
 macos/notifier/build.sh
 ```
 
-The last step builds the notifier helper's Swift package with `swift build` (in `${CARGO_TARGET_DIR:-target}/notifier/swiftpm`) and assembles it into `${CARGO_TARGET_DIR:-target}/notifier/AgentOfficeNotifier.app`, signed ad hoc. Build it before `service install`, which looks for it in a `notifier/` folder beside the binary's folder. Then install your build:
+The last step makes the one app, `${CARGO_TARGET_DIR:-target}/app/Agent Office.app`, so run `cargo build --release` first: it builds the Swift package with `swift build` (in `${CARGO_TARGET_DIR:-target}/notifier/swiftpm`) as `Contents/MacOS/Agent Office`, copies `$AGENT_OFFICE_BIN` (default `target/release/agent-office`; it exits 1 when that is missing) to `Contents/MacOS/agent-office`, and signs that binary (as `local.agent-office`) and then the app, ad hoc unless `CODESIGN_IDENTITY` is set. `sh macos/notifier/check-app.sh "target/app/Agent Office.app"` checks the result: the ids, `LSUIElement`, both executables, the icons and both signatures. `service install` refuses a bare `target/release/agent-office`, so install your build from the app, which copies it to `~/Applications`:
 
 ```sh
-target/release/agent-office service install
+"target/app/Agent Office.app/Contents/MacOS/agent-office" service install
 ```
+
+Don't open the built app with `open` or a double-click: it carries the installed app's id, so macOS would register the build in its place.
 
 `pnpm --dir web dev` runs Vite's dev server, which forwards `/api` to a running service (`AGENT_OFFICE_PORT`, else 4790). Its headers are not the product's CSP.
 
@@ -74,7 +76,7 @@ The dialog stand-in, [`fake-osascript.sh`](../crates/agent-office/tests/fixtures
 
 - **The feed server.** `feed_server(dir)` serves a folder over plain HTTP on `127.0.0.1` and logs each request. `AGENT_OFFICE_TEST_FEED_URL` points the update code at it in place of `https://github.com/<repo>/releases/download/`. Without it, a check makes no request and records `fetch_failed` "no test feed".
 - **The test key.** [`tests/fixtures/feed/`](../crates/agent-office/tests/fixtures/feed/) holds a committed test key pair, which `AGENT_OFFICE_TEST_UPDATE_PUBKEY` makes trusted beside the built-in keys. Release builds never read that variable. The same folder holds fixed feeds (`available`, `none`, `bad`, `bad-signature`) signed with the test key. `feed_fixtures_verify_with_test_key` fails when they drift; rewrite them with `cargo test -p agent-office --test feed_fixtures -- --ignored regenerate_feed_fixtures`, which a change to `AGENT_OFFICE_REPO` also needs.
-- **The fake release.** `fake_release(feed, version, check_exit)` writes a release tarball and a signed `prerelease.json` naming it. Its binary is a shell script: `--version` prints the version, `service check` exits `check_exit`, and `service install` logs its arguments.
+- **The fake release.** `fake_release(feed, version, check_exit)` writes a release tarball holding one `Agent Office.app`, and a signed `prerelease.json` naming it. The app's `agent-office` is a shell script: `--version` prints the version, `service check` exits `check_exit`, and `service install` logs its arguments. Test services run with `HOME` set to a test folder beside their home, so an update's swap goes into that folder's `Applications`, never the real one.
 - **`codesign` and `launchctl`.** `AGENT_OFFICE_TEST_CODESIGN` and `AGENT_OFFICE_TEST_LAUNCHCTL` name [`fake-codesign.sh`](../crates/agent-office/tests/fixtures/fake-codesign.sh) (exits `AO_FAKE_CODESIGN_EXIT`) and [`fake-launchctl.sh`](../crates/agent-office/tests/fixtures/fake-launchctl.sh) (stands in for `launchctl` and `lsregister`, logging to `AO_FAKE_LAUNCHCTL_LOG`). The fake release is unsigned, so every test that installs it sets the fake `codesign`. Only the ignored `real_codesign_rejects_adhoc_binary` runs the real one.
 - **Timings.** `AGENT_OFFICE_UPDATE_FIRST_CHECK_MS`, `AGENT_OFFICE_UPDATE_CHECK_MS`, `AGENT_OFFICE_UPDATE_RELOOK_MS`, `AGENT_OFFICE_UPDATE_FETCH_MS` and `AGENT_OFFICE_UPDATE_DOWNLOAD_MS` shorten the service's update timers and limits, and `AGENT_OFFICE_TEST_UPDATE_WAIT_MS` the CLI's wait for the restarted service.
 

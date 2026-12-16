@@ -1,5 +1,6 @@
 //! Notifications: one native notification for each page that starts
-//! waiting on you, posted through the notifier helper app.
+//! waiting on you, posted through the installed app's main executable
+//! (`Agent Office.app/Contents/MacOS/Agent Office`), the notifier.
 //!
 //! One task keeps the set of pages known to be waiting. It reads that set
 //! once at start, before any request is served, and posts nothing for it.
@@ -27,14 +28,14 @@ use ao_core::{Envelope, Error, Event, EventBus};
 use tokio::sync::{broadcast, oneshot};
 
 use super::store_thread::StoreHandle;
-use crate::launchd::NOTIFIER_BUNDLE;
+use crate::launchd::Targets;
 
 /// How long to wait for more changes before reading Waiting on You.
 pub const COALESCE: Duration = Duration::from_millis(500);
 /// Most characters of a page title a notification shows.
 pub const MAX_BODY_CHARS: usize = 120;
-/// The helper's executable inside its bundle.
-pub const NOTIFIER_EXECUTABLE: &str = "Contents/MacOS/agent-office-notifier";
+/// The notifier inside the app: the app's main executable.
+pub const NOTIFIER_EXECUTABLE: &str = crate::launchd::APP_EXECUTABLE;
 /// How long a helper may run before the service kills it. The helper caps
 /// itself at 10 s; this covers one that hangs before it gets that far.
 pub const HELPER_LIMIT: Duration = Duration::from_secs(15);
@@ -170,38 +171,45 @@ impl Notifier for NoNotifier {
 }
 
 /// The notifier for a service on `home`: the `AGENT_OFFICE_NOTIFIER`
-/// program when test hooks are on, else the helper installed at
-/// `<home>/AgentOfficeNotifier.app`, else [`NoNotifier`].
+/// program when test hooks are on, else the installed app's main
+/// executable (under the user's `HOME`), else [`NoNotifier`].
 pub fn notifier_from_env(home: &Path) -> Arc<dyn Notifier> {
-    notifier_from_vars(home, |k| std::env::var(k).ok(), super::hooks_requested())
+    let installed = Targets::for_home(home.to_owned())
+        .ok()
+        .map(|t| t.app_executable());
+    notifier_from_vars(
+        installed.as_deref(),
+        |k| std::env::var(k).ok(),
+        super::hooks_requested(),
+    )
 }
 
-/// [`notifier_from_env`] with the variables `get` gives; with test hooks
-/// off, nothing is read.
+/// [`notifier_from_env`] with the installed app's main executable
+/// `installed` and the variables `get` gives; with test hooks off, nothing
+/// is read.
 pub fn notifier_from_vars(
-    home: &Path,
+    installed: Option<&Path>,
     get: impl Fn(&str) -> Option<String>,
     test_hooks: bool,
 ) -> Arc<dyn Notifier> {
-    match notifier_program(home, get, test_hooks) {
+    match notifier_program(installed, get, test_hooks) {
         Some(program) => Arc::new(AppNotifier::new(program)),
         None => Arc::new(NoNotifier::default()),
     }
 }
 
 /// The helper program [`notifier_from_vars`] runs: `AGENT_OFFICE_NOTIFIER`
-/// when test hooks are on and it is set, else the installed helper's
-/// executable when it is a file, else none.
+/// when test hooks are on and it is set, else `installed` when it is a
+/// file, else none.
 pub fn notifier_program(
-    home: &Path,
+    installed: Option<&Path>,
     get: impl Fn(&str) -> Option<String>,
     test_hooks: bool,
 ) -> Option<PathBuf> {
     if test_hooks && let Some(program) = get("AGENT_OFFICE_NOTIFIER").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(program));
     }
-    let installed = home.join(NOTIFIER_BUNDLE).join(NOTIFIER_EXECUTABLE);
-    installed.is_file().then_some(installed)
+    installed.filter(|p| p.is_file()).map(Path::to_owned)
 }
 
 /// The notification body for `title`: its first 120 characters.
@@ -336,25 +344,32 @@ mod tests {
     #[test]
     fn notifier_override_needs_test_hooks() {
         let tmp = tempfile::tempdir().unwrap();
-        let home = tmp.path();
+        let t = Targets::for_user(&tmp.path().join("user"), tmp.path().join("home"));
+        let installed = t.app_executable();
+        assert_eq!(
+            installed,
+            tmp.path()
+                .join("user/Applications/Agent Office.app/Contents/MacOS/Agent Office")
+        );
+        let app = Some(installed.as_path());
         let get = |k: &str| (k == "AGENT_OFFICE_NOTIFIER").then(|| "/fake/notifier".to_owned());
         let none = |_: &str| None;
 
-        // No bundle installed: only test hooks bring in the override.
-        assert_eq!(notifier_program(home, get, false), None);
+        // No app installed: only test hooks bring in the override.
+        assert_eq!(notifier_program(app, get, false), None);
+        assert_eq!(notifier_program(None, get, false), None);
         assert_eq!(
-            notifier_program(home, get, true),
+            notifier_program(app, get, true),
             Some(PathBuf::from("/fake/notifier"))
         );
 
-        // With a bundle installed, it is used unless test hooks override it.
-        let installed = home.join(NOTIFIER_BUNDLE).join(NOTIFIER_EXECUTABLE);
+        // With the app installed, it is used unless test hooks override it.
         std::fs::create_dir_all(installed.parent().unwrap()).unwrap();
         std::fs::write(&installed, b"").unwrap();
-        assert_eq!(notifier_program(home, get, false), Some(installed.clone()));
-        assert_eq!(notifier_program(home, none, true), Some(installed));
+        assert_eq!(notifier_program(app, get, false), Some(installed.clone()));
+        assert_eq!(notifier_program(app, none, true), Some(installed.clone()));
         assert_eq!(
-            notifier_program(home, get, true),
+            notifier_program(app, get, true),
             Some(PathBuf::from("/fake/notifier"))
         );
     }

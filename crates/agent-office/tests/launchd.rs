@@ -1,10 +1,10 @@
 //! `service install`, `uninstall` and `status`.
 //!
-//! These tests never call `launchctl` and never write under the real
-//! `~/Library` or `~/.local/bin`: the plist is checked through the pure
-//! `render_plist`, install and uninstall run against target paths in a
-//! temporary folder with a fake `launchctl`, and `status` runs on a
-//! temporary home.
+//! These tests never call `launchctl` or `lsregister` and never write under
+//! the real `~/Library`, `~/Applications` or `~/.local/bin`: the plist is
+//! checked through the pure `render_plist`, install and uninstall run
+//! against target paths in a temporary folder with a fake `launchctl` and a
+//! fake app tree, and `status` runs on a temporary home.
 
 mod common;
 
@@ -30,46 +30,83 @@ use tempfile::TempDir;
 const BIN: &str = env!("CARGO_BIN_EXE_agent-office");
 
 // ---------------------------------------------------------------------------
-// The plist
+// The targets and the plist
+
+/// Targets for a user folder `user`, with the home in its usual place.
+fn targets_for(user: &Path) -> Targets {
+    Targets::for_user(user, user.join("Library/Application Support/agent-office"))
+}
+
+#[test]
+fn installed_binary_is_inside_the_app() {
+    let user = Path::new("/u/a b");
+    let t = targets_for(user);
+    assert_eq!(t.applications, user.join("Applications"));
+    assert_eq!(t.app(), user.join("Applications/Agent Office.app"));
+    assert_eq!(
+        t.installed_binary(),
+        user.join("Applications/Agent Office.app/Contents/MacOS/agent-office")
+    );
+    assert_eq!(
+        t.app_executable(),
+        user.join("Applications/Agent Office.app/Contents/MacOS/Agent Office")
+    );
+    assert_eq!(
+        t.home,
+        user.join("Library/Application Support/agent-office")
+    );
+    assert_eq!(t.logs, user.join("Library/Logs/agent-office"));
+    assert_eq!(t.launch_agents, user.join("Library/LaunchAgents"));
+    assert_eq!(t.local_bin, user.join(".local/bin"));
+    assert_eq!(t.link(), user.join(".local/bin/agent-office"));
+    // The older layout, which install moves.
+    assert_eq!(t.legacy_bin(), t.home.join("bin/agent-office"));
+    assert_eq!(t.legacy_bundle(), t.home.join("AgentOfficeNotifier.app"));
+    // No target lies under `<home>/bin`, or in the home at all.
+    for target in [
+        t.app(),
+        t.installed_binary(),
+        t.app_executable(),
+        t.plist(),
+        t.link(),
+    ] {
+        assert!(!target.starts_with(&t.home), "{}", target.display());
+    }
+}
 
 #[test]
 fn plist_has_label_runatload_keepalive_throttle_and_logs() {
-    let home = Path::new("/home/a & b/agent-office");
-    let logs = Path::new("/logs/agent-office");
-    let plist = launchd::render_plist(home, logs, "/opt/tools/bin:/usr/bin");
+    let user = Path::new("/home/a & b");
+    let t = Targets {
+        logs: PathBuf::from("/logs/agent-office"),
+        ..targets_for(user)
+    };
+    let plist = launchd::render_plist(&t, "/opt/tools/bin:/usr/bin");
 
-    // Plain text checks, including XML escaping of the home.
+    // Plain text checks, including XML escaping of the paths.
     assert!(plist.starts_with("<?xml version=\"1.0\" encoding=\"UTF-8\"?>"));
     assert!(plist.contains("<string>local.agent-office</string>"));
-    assert!(plist.contains("<string>/home/a &amp; b/agent-office/bin/agent-office</string>"));
+    assert!(plist.contains(
+        "<string>/home/a &amp; b/Applications/Agent Office.app/Contents/MacOS/agent-office</string>"
+    ));
     assert!(!plist.contains("a & b"));
 
     // Structural checks: let macOS parse it.
     let tmp = TempDir::new().unwrap();
     let file = tmp.path().join("local.agent-office.plist");
     fs::write(&file, &plist).unwrap();
-    let out = StdCommand::new("plutil")
-        .args(["-convert", "json", "-o", "-"])
-        .arg(&file)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(
-        parsed,
+        parse_plist(&file),
         json!({
             "Label": "local.agent-office",
             "ProgramArguments": [
-                "/home/a & b/agent-office/bin/agent-office",
+                "/home/a & b/Applications/Agent Office.app/Contents/MacOS/agent-office",
                 "service",
                 "run",
             ],
+            "AssociatedBundleIdentifiers": ["local.agent-office.notify"],
             "EnvironmentVariables": {
-                "AGENT_OFFICE_HOME": "/home/a & b/agent-office",
+                "AGENT_OFFICE_HOME": "/home/a & b/Library/Application Support/agent-office",
                 "PATH": "/opt/tools/bin:/usr/bin",
             },
             "RunAtLoad": true,
@@ -81,8 +118,8 @@ fn plist_has_label_runatload_keepalive_throttle_and_logs() {
     );
 }
 
-/// The plist's `EnvironmentVariables`, as macOS parses the file.
-fn plist_env(file: &Path) -> Value {
+/// The plist at `file`, as macOS parses it.
+fn parse_plist(file: &Path) -> Value {
     let out = StdCommand::new("plutil")
         .args(["-convert", "json", "-o", "-"])
         .arg(file)
@@ -93,8 +130,12 @@ fn plist_env(file: &Path) -> Value {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let parsed: Value = serde_json::from_slice(&out.stdout).unwrap();
-    parsed["EnvironmentVariables"].clone()
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// The plist's `EnvironmentVariables`, as macOS parses the file.
+fn plist_env(file: &Path) -> Value {
+    parse_plist(file)["EnvironmentVariables"].clone()
 }
 
 #[test]
@@ -121,33 +162,35 @@ fn plist_carries_install_path() {
 
 #[test]
 fn service_flags_outdated_plist() {
-    let home = Path::new("/home/a/agent-office");
-    let logs = Path::new("/logs/agent-office");
+    let t = targets_for(Path::new("/home/a"));
     let path = "/opt/tools/bin:/usr/bin";
-    let current = launchd::render_plist(home, logs, path);
-    assert!(!launchd::plist_outdated(Some(&current), home, logs, path));
+    let current = launchd::render_plist(&t, path);
+    assert!(!launchd::plist_outdated(Some(&current), &t, path));
     // Missing, written for another PATH, or from a build that wrote none.
-    assert!(launchd::plist_outdated(None, home, logs, path));
-    let other = launchd::render_plist(home, logs, "/usr/bin");
-    assert!(launchd::plist_outdated(Some(&other), home, logs, path));
+    assert!(launchd::plist_outdated(None, &t, path));
+    let other = launchd::render_plist(&t, "/usr/bin");
+    assert!(launchd::plist_outdated(Some(&other), &t, path));
     let without_path: String = current
         .lines()
         .filter(|l| !l.contains("<key>PATH</key>") && !l.contains(path))
         .map(|l| format!("{l}\n"))
         .collect();
     assert!(!without_path.contains("PATH"));
-    assert!(launchd::plist_outdated(
-        Some(&without_path),
-        home,
-        logs,
-        path
-    ));
+    assert!(launchd::plist_outdated(Some(&without_path), &t, path));
+    // One that ran the binary from the older layout.
+    let older = current.replace(
+        &t.installed_binary().display().to_string(),
+        &t.legacy_bin().display().to_string(),
+    );
+    assert_ne!(older, current);
+    assert!(launchd::plist_outdated(Some(&older), &t, path));
 }
 
 // ---------------------------------------------------------------------------
 // Install and uninstall, against temporary targets and a fake launchctl
 
-/// Records every call and wait; never runs `launchctl` and never sleeps.
+/// Records every call and wait; never runs `launchctl` or `lsregister` and
+/// never sleeps.
 #[derive(Default)]
 struct FakeLaunchctl {
     calls: Vec<String>,
@@ -231,51 +274,49 @@ impl FakeLaunchctl {
             .filter(|c| c.starts_with("bootstrap"))
             .count()
     }
+
+    fn position(&self, call: &str) -> Option<usize> {
+        self.calls.iter().position(|c| c == call)
+    }
 }
 
 struct Setup {
     tmp: TempDir,
     targets: Targets,
+    /// A built app, as `build.sh` leaves it.
+    source_app: PathBuf,
+    /// Its `Contents/MacOS/agent-office`, the binary install runs as.
     source: PathBuf,
+}
+
+/// Writes a fake app at `app`: its `Info.plist`, the main executable
+/// holding `menu`, and the `agent-office` binary holding `binary`.
+fn build_app(app: &Path, binary: &[u8], menu: &[u8]) {
+    let macos = app.join("Contents/MacOS");
+    fs::create_dir_all(&macos).unwrap();
+    fs::create_dir_all(app.join("Contents/Resources")).unwrap();
+    fs::write(app.join("Contents/Info.plist"), b"<plist/>").unwrap();
+    fs::write(app.join("Contents/Resources/AppIcon.icns"), b"icns").unwrap();
+    for (name, bytes) in [("agent-office", binary), ("Agent Office", menu)] {
+        let exe = macos.join(name);
+        fs::write(&exe, bytes).unwrap();
+        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+    }
 }
 
 impl Setup {
     fn new() -> Self {
         let tmp = TempDir::new().unwrap();
-        let user = tmp.path().join("user");
-        let targets = Targets {
-            home: user.join("Library/Application Support/agent-office"),
-            logs: user.join("Library/Logs/agent-office"),
-            launch_agents: user.join("Library/LaunchAgents"),
-            local_bin: user.join(".local/bin"),
-        };
-        let source = tmp.path().join("build/agent-office");
-        fs::create_dir_all(source.parent().unwrap()).unwrap();
-        fs::write(&source, b"binary v1").unwrap();
-        let s = Self {
+        let targets = targets_for(&tmp.path().join("user"));
+        let source_app = tmp.path().join("build/Agent Office.app");
+        build_app(&source_app, b"binary v1", b"menu v1");
+        let source = source_app.join("Contents/MacOS/agent-office");
+        Self {
             tmp,
             targets,
+            source_app,
             source,
-        };
-        s.build_notifier(b"notifier v1");
-        s
-    }
-
-    /// `<exe dir>/../notifier/AgentOfficeNotifier.app`, beside the source.
-    fn notifier_source(&self) -> PathBuf {
-        self.tmp.path().join("notifier/AgentOfficeNotifier.app")
-    }
-
-    /// A notifier bundle beside the source binary, its executable holding
-    /// `bytes`.
-    fn build_notifier(&self, bytes: &[u8]) {
-        let bundle = self.notifier_source();
-        let macos = bundle.join("Contents/MacOS");
-        fs::create_dir_all(&macos).unwrap();
-        fs::write(bundle.join("Contents/Info.plist"), b"<plist/>").unwrap();
-        let exe = macos.join("agent-office-notifier");
-        fs::write(&exe, bytes).unwrap();
-        fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+        }
     }
 
     /// A `PATH` value that includes `~/.local/bin` and a fake `claude`.
@@ -313,75 +354,267 @@ impl Setup {
     }
 
     fn install(&self, lc: &mut FakeLaunchctl) -> launchd::InstallReport {
-        launchd::install(&self.targets, &self.source, Some(&self.path_var()), lc).unwrap()
+        self.install_from(&self.source, lc)
+    }
+
+    fn install_from(&self, source: &Path, lc: &mut FakeLaunchctl) -> launchd::InstallReport {
+        launchd::install(&self.targets, source, Some(&self.path_var()), lc).unwrap()
+    }
+
+    /// The older layout: `<home>/bin/agent-office`, an install's temp
+    /// file beside it, `<home>/AgentOfficeNotifier.app` and a temp copy of
+    /// it.
+    fn legacy_layout(&self) {
+        let t = &self.targets;
+        let bin = t.legacy_bin();
+        fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        fs::write(&bin, b"old binary").unwrap();
+        fs::write(bin.with_file_name(".agent-office.4242.tmp"), b"partial").unwrap();
+        for bundle in [
+            t.legacy_bundle(),
+            t.home.join(".AgentOfficeNotifier.app.4242.tmp"),
+        ] {
+            fs::create_dir_all(bundle.join("Contents/MacOS")).unwrap();
+            fs::write(bundle.join("Contents/Info.plist"), b"<plist/>").unwrap();
+        }
     }
 }
 
-fn bin_dir_entries(t: &Targets) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(t.bin_dir())
+/// The names in `dir` that start with a dot (temp names).
+fn hidden_in(dir: &Path) -> Vec<String> {
+    fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names
+        .filter(|n| n.starts_with('.'))
+        .collect()
+}
+
+/// The files under `dir`, relative to it, with their contents.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                walk(root, &path, out);
+            } else {
+                let rel = path.strip_prefix(root).unwrap().to_owned();
+                out.push((rel, fs::read(&path).unwrap()));
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(dir, dir, &mut out);
+    out.sort();
+    out
 }
 
 #[test]
-fn install_copies_binary_links_writes_plist_and_bootstraps() {
+fn install_copies_app_into_applications() {
     let s = Setup::new();
     let t = &s.targets;
     let mut lc = FakeLaunchctl::default();
     let report = s.install(&mut lc);
 
-    assert_eq!(fs::read(t.binary()).unwrap(), b"binary v1");
-    assert_eq!(fs::metadata(t.binary()).unwrap().mode() & 0o777, 0o755);
-    assert_eq!(bin_dir_entries(t), ["agent-office"], "no temp file is left");
-    assert_eq!(fs::read_link(t.link()).unwrap(), t.binary());
-    assert_eq!(report.link, LinkOutcome::Created);
+    assert_eq!(tree(&t.app()), tree(&s.source_app));
+    assert_eq!(report.app, t.app());
+    assert_eq!(report.binary, t.installed_binary());
+    for exe in [t.installed_binary(), t.app_executable()] {
+        assert_eq!(fs::metadata(&exe).unwrap().mode() & 0o777, 0o755);
+    }
+    assert!(
+        hidden_in(&t.applications).is_empty(),
+        "no temp copy is left"
+    );
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert!(s.source_app.is_dir(), "the build is untouched");
+    // Registered once in place, before the service was bootstrapped.
+    assert_eq!(
+        lc.calls,
+        [
+            format!("register {} present", t.app().display()),
+            "bootout".to_owned(),
+            "is_loaded".to_owned(),
+            format!("bootstrap {}", t.plist().display()),
+        ]
+    );
+
+    // A newer build replaces it by rename: a running service keeps its
+    // open file, and no temp copy is left.
+    let mut running = fs::File::open(t.installed_binary()).unwrap();
+    let old_inode = running.metadata().unwrap().ino();
+    build_app(&s.source_app, b"binary v2", b"menu v2");
+    s.install(&mut FakeLaunchctl::default());
+    assert_eq!(fs::read(t.installed_binary()).unwrap(), b"binary v2");
+    assert_eq!(fs::read(t.app_executable()).unwrap(), b"menu v2");
+    assert_ne!(fs::metadata(t.installed_binary()).unwrap().ino(), old_inode);
+    let mut old = Vec::new();
+    running.read_to_end(&mut old).unwrap();
+    assert_eq!(old, b"binary v1", "the open file was not overwritten");
+    assert!(
+        hidden_in(&t.applications).is_empty(),
+        "no temp copy is left"
+    );
+
+    // Leftover temp copies from a cut-short install are swept; look-alikes
+    // stay.
+    let leftover = t.applications.join(".Agent Office.app.4242.tmp");
+    build_app(&leftover, b"partial", b"partial");
+    let not_a_pid = t.applications.join(".Agent Office.app.12a.tmp");
+    fs::create_dir_all(&not_a_pid).unwrap();
+    s.install(&mut FakeLaunchctl::default());
+    assert!(!leftover.exists());
+    assert!(not_a_pid.is_dir());
+
+    // A failed registration warns, and install goes on.
+    let mut lc = FakeLaunchctl {
+        fail_register: true,
+        ..Default::default()
+    };
+    let report = s.install(&mut lc);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("LaunchServices"),
+        "{:?}",
+        report.warnings
+    );
+    assert_eq!(lc.bootstraps(), 1, "install goes on");
+}
+
+#[test]
+fn install_in_place_copies_nothing() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    let inode = fs::metadata(t.installed_binary()).unwrap().ino();
+    fs::remove_file(t.plist()).unwrap();
+    fs::remove_file(t.link()).unwrap();
+
+    let mut lc = FakeLaunchctl::default();
+    let report = s.install_from(&t.installed_binary(), &mut lc);
+    assert_eq!(fs::metadata(t.installed_binary()).unwrap().ino(), inode);
+    assert!(hidden_in(&t.applications).is_empty());
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    // The plist, link and job, as usual.
+    assert!(t.plist().is_file());
+    assert_eq!(fs::read_link(t.link()).unwrap(), t.installed_binary());
+    assert_eq!(report.link, LinkOutcome::Created);
+    assert!(
+        lc.position(&format!("register {} present", t.app().display()))
+            < lc.position(&format!("bootstrap {}", t.plist().display()))
+    );
+    assert_eq!(lc.bootstraps(), 1);
+}
+
+#[test]
+fn install_via_link_uses_installed_app() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    let inode = fs::metadata(t.installed_binary()).unwrap().ino();
+
+    // `agent-office service install` run through `~/.local/bin`.
+    let mut lc = FakeLaunchctl::default();
+    let report = s.install_from(&t.link(), &mut lc);
+    assert_eq!(fs::metadata(t.installed_binary()).unwrap().ino(), inode);
+    assert!(hidden_in(&t.applications).is_empty());
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(report.link, LinkOutcome::AlreadyOurs);
+    assert_eq!(lc.bootstraps(), 1);
+}
+
+#[test]
+fn install_from_bare_binary_exits_1() {
+    let s = Setup::new();
+    let t = &s.targets;
+    let bare = s.tmp.path().join("target/release/agent-office");
+    fs::create_dir_all(bare.parent().unwrap()).unwrap();
+    fs::write(&bare, b"binary").unwrap();
+    // Not in `Contents/MacOS/` of an app, nor in an app at all.
+    let resources = s.source_app.join("Contents/Resources/agent-office");
+    fs::write(&resources, b"binary").unwrap();
+    let not_an_app = s
+        .tmp
+        .path()
+        .join("build/Agent Office/Contents/MacOS/agent-office");
+    fs::create_dir_all(not_an_app.parent().unwrap()).unwrap();
+    fs::write(&not_an_app, b"binary").unwrap();
+
+    for source in [&bare, &resources, &not_an_app] {
+        let mut lc = FakeLaunchctl::default();
+        let err = launchd::install(t, source, Some(&s.path_var()), &mut lc).unwrap_err();
+        // The CLI prints it as `{code, detail}` and exits 1.
+        assert_eq!(err.code(), "io");
+        let detail =
+            std::error::Error::source(&err).map_or_else(|| err.to_string(), |c| c.to_string());
+        assert!(detail.contains("macos/notifier/build.sh"), "{detail}");
+        // Nothing written, nothing run.
+        assert!(lc.calls.is_empty(), "{:?}", lc.calls);
+        for dir in [
+            &t.home,
+            &t.applications,
+            &t.launch_agents,
+            &t.local_bin,
+            &t.logs,
+        ] {
+            assert!(!dir.exists(), "{} was made", dir.display());
+        }
+    }
+}
+
+#[test]
+fn install_warns_on_quarantined_app() {
+    let s = Setup::new();
+    let t = &s.targets;
+    let set = StdCommand::new("/usr/bin/xattr")
+        .args(["-w", "com.apple.quarantine", "0081;00000000;Safari;"])
+        .arg(&s.source_app)
+        .status()
+        .unwrap();
+    assert!(set.success());
+    let mut lc = FakeLaunchctl::default();
+    let report = s.install(&mut lc);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("com.apple.quarantine"),
+        "{:?}",
+        report.warnings
+    );
+    assert!(t.installed_binary().is_file());
+    assert_eq!(lc.bootstraps(), 1, "it installs as usual");
+}
+
+#[test]
+fn install_links_and_loads_both_jobs() {
+    let s = Setup::new();
+    let t = &s.targets;
+    let mut lc = FakeLaunchctl::default();
+    let report = s.install(&mut lc);
+
+    assert_eq!(fs::read_link(t.link()).unwrap(), t.installed_binary());
+    assert_eq!(report.link, LinkOutcome::Created);
     assert_eq!(
         fs::read_to_string(t.plist()).unwrap(),
-        launchd::render_plist(&t.home, &t.logs, s.path_var().to_str().unwrap())
+        launchd::render_plist(t, s.path_var().to_str().unwrap())
     );
+    assert_eq!(report.plist, t.plist());
     assert!(t.logs.is_dir());
     assert_eq!(
         fs::metadata(&t.home).unwrap().permissions().mode() & 0o777,
         0o700
     );
-    assert_eq!(
-        lc.calls,
-        [
-            format!("register {} present", t.notifier_bundle().display()),
-            "bootout".to_owned(),
-            "is_loaded".to_owned(),
-            format!("bootstrap {}", t.plist().display())
-        ]
-    );
+    // The service's job was booted out, then bootstrapped. (The menu's job
+    // joins it with the menu LaunchAgent.)
+    let bootout = lc.position("bootout").unwrap();
+    let bootstrap = lc
+        .position(&format!("bootstrap {}", t.plist().display()))
+        .unwrap();
+    assert!(bootout < bootstrap, "{:?}", lc.calls);
     assert!(lc.sleeps.is_empty());
-}
 
-#[test]
-fn install_replaces_the_binary_by_rename_never_in_place() {
-    let s = Setup::new();
-    let t = &s.targets;
-    s.install(&mut FakeLaunchctl::default());
-
-    // A running service keeps the old file open.
-    let mut running = fs::File::open(t.binary()).unwrap();
-    let old_inode = running.metadata().unwrap().ino();
-
-    fs::write(&s.source, b"binary v2").unwrap();
-    let mut lc = FakeLaunchctl::default();
-    let report = s.install(&mut lc);
-
-    assert_eq!(fs::read(t.binary()).unwrap(), b"binary v2");
-    assert_ne!(fs::metadata(t.binary()).unwrap().ino(), old_inode);
-    let mut old = Vec::new();
-    running.read_to_end(&mut old).unwrap();
-    assert_eq!(old, b"binary v1", "the open file was not overwritten");
-    assert_eq!(bin_dir_entries(t), ["agent-office"]);
+    // Again: our link is kept as it is.
+    let report = s.install(&mut FakeLaunchctl::default());
     assert_eq!(report.link, LinkOutcome::AlreadyOurs);
-    assert_eq!(lc.bootstraps(), 1);
+    assert_eq!(fs::read_link(t.link()).unwrap(), t.installed_binary());
 }
 
 #[test]
@@ -463,7 +696,7 @@ fn install_fails_at_once_on_a_bootstrap_error_not_worth_retrying() {
 }
 
 #[test]
-fn install_leaves_someone_elses_link_alone_and_warns() {
+fn install_keeps_foreign_link() {
     let s = Setup::new();
     let t = &s.targets;
     fs::create_dir_all(&t.local_bin).unwrap();
@@ -486,6 +719,7 @@ fn install_leaves_someone_elses_link_alone_and_warns() {
     let report = s.install(&mut FakeLaunchctl::default());
     assert_eq!(report.link, LinkOutcome::LeftAlone);
     assert_eq!(fs::read(t.link()).unwrap(), b"mine");
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
 }
 
 #[test]
@@ -514,85 +748,70 @@ fn seed_home(t: &Targets) {
     fs::write(paths::lock_path(&t.home), b"").unwrap();
 }
 
-#[test]
-fn uninstall_removes_plist_link_and_bin_but_never_the_database() {
-    let s = Setup::new();
-    let t = &s.targets;
-    seed_home(t);
-    s.install(&mut FakeLaunchctl::default());
-
-    let mut lc = FakeLaunchctl {
-        fail_bootout: true,
-        ..Default::default()
-    };
-    let report = launchd::uninstall(t, &mut lc).unwrap();
-
-    assert_eq!(
-        lc.calls,
-        [
-            "bootout".to_owned(),
-            format!("unregister {} present", t.notifier_bundle().display())
-        ]
-    );
-    assert!(lc.sleeps.is_empty());
-    assert!(!t.plist().exists());
-    assert!(fs::symlink_metadata(t.link()).is_err());
-    assert!(!t.bin_dir().exists());
+/// The home's data, untouched.
+fn assert_data_kept(t: &Targets) {
     assert_eq!(fs::read(paths::db_path(&t.home)).unwrap(), b"pages");
     assert!(paths::service_json_path(&t.home).exists());
     assert!(paths::lock_path(&t.home).exists());
-    assert!(t.logs.is_dir(), "logs are kept");
-    assert_eq!(
-        report.removed,
-        [
-            t.plist(),
-            t.link(),
-            t.binary(),
-            t.bin_dir(),
-            t.notifier_bundle()
-        ]
-    );
-    assert!(report.left_alone.is_empty());
 }
 
 #[test]
-fn uninstall_removes_only_our_files_from_bin() {
+fn install_moves_legacy_layout() {
     let s = Setup::new();
     let t = &s.targets;
-    s.install(&mut FakeLaunchctl::default());
-    // A temp file from an install that was cut short, and someone's file.
-    let temp = t.bin_dir().join(".agent-office.4242.tmp");
-    fs::write(&temp, b"partial").unwrap();
-    let theirs = t.bin_dir().join("notes.txt");
-    fs::write(&theirs, b"keep me").unwrap();
+    seed_home(t);
+    s.legacy_layout();
+    fs::create_dir_all(&t.local_bin).unwrap();
+    symlink(t.legacy_bin(), t.link()).unwrap();
 
-    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
-    assert!(!t.binary().exists());
-    assert!(!temp.exists());
-    assert_eq!(fs::read(&theirs).unwrap(), b"keep me");
+    let mut lc = FakeLaunchctl::default();
+    let report = s.install(&mut lc);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    // The old bundle was unregistered after the app was in place, and
+    // before the job was loaded.
+    let register = lc
+        .position(&format!("register {} present", t.app().display()))
+        .unwrap();
+    let unregister = lc
+        .position(&format!(
+            "unregister {} present",
+            t.legacy_bundle().display()
+        ))
+        .unwrap();
+    let bootstrap = lc
+        .position(&format!("bootstrap {}", t.plist().display()))
+        .unwrap();
     assert!(
-        t.bin_dir().is_dir(),
-        "the folder stays while it holds something"
+        register < unregister && unregister < bootstrap,
+        "{:?}",
+        lc.calls
     );
-    assert_eq!(
-        report.removed,
-        [t.plist(), t.link(), t.binary(), temp, t.notifier_bundle()]
-    );
-    assert_eq!(report.left_alone, [t.bin_dir()]);
-}
+    // Gone: the binary, its temp file and its folder, the bundle and its
+    // temp copy.
+    assert!(!t.legacy_bin().parent().unwrap().exists());
+    assert!(fs::symlink_metadata(t.legacy_bundle()).is_err());
+    assert!(hidden_in(&t.home).is_empty(), "{:?}", hidden_in(&t.home));
+    // The link points into the app; the data is still there.
+    assert_eq!(fs::read_link(t.link()).unwrap(), t.installed_binary());
+    assert_eq!(report.link, LinkOutcome::Replaced);
+    assert_data_kept(t);
 
-#[test]
-fn uninstall_leaves_a_bin_that_is_not_a_folder() {
-    let s = Setup::new();
-    let t = &s.targets;
-    fs::create_dir_all(&t.home).unwrap();
+    // Someone's file in `<home>/bin` keeps the folder and the file.
+    s.legacy_layout();
+    let theirs = t.legacy_bin().with_file_name("notes.txt");
+    fs::write(&theirs, b"keep me").unwrap();
+    s.install(&mut FakeLaunchctl::default());
+    assert!(!t.legacy_bin().exists());
+    assert_eq!(fs::read(&theirs).unwrap(), b"keep me");
+    assert!(fs::symlink_metadata(t.legacy_bundle()).is_err());
+
+    // A `<home>/bin` that is a link to elsewhere is left alone.
+    fs::remove_dir_all(t.legacy_bin().parent().unwrap()).unwrap();
     let elsewhere = s.tmp.path().join("elsewhere");
     fs::create_dir_all(&elsewhere).unwrap();
     fs::write(elsewhere.join("agent-office"), b"not ours").unwrap();
-    symlink(&elsewhere, t.bin_dir()).unwrap();
-
-    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
-    assert_eq!(report.left_alone, [t.bin_dir()]);
+    symlink(&elsewhere, t.legacy_bin().parent().unwrap()).unwrap();
+    s.install(&mut FakeLaunchctl::default());
     assert_eq!(
         fs::read(elsewhere.join("agent-office")).unwrap(),
         b"not ours"
@@ -600,184 +819,32 @@ fn uninstall_leaves_a_bin_that_is_not_a_folder() {
 }
 
 #[test]
-fn uninstall_leaves_a_link_that_points_elsewhere() {
+fn install_removes_its_copy_when_the_app_cannot_be_swapped() {
     let s = Setup::new();
     let t = &s.targets;
     s.install(&mut FakeLaunchctl::default());
-    fs::remove_file(t.link()).unwrap();
-    // Same file name, different folder.
-    let other = s.tmp.path().join("bin/agent-office");
-    symlink(&other, t.link()).unwrap();
-
-    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
-    assert_eq!(fs::read_link(t.link()).unwrap(), other);
-    assert_eq!(report.left_alone, [t.link()]);
-    assert!(!t.bin_dir().exists());
-
-    // A regular file at the link path is left alone too.
-    fs::remove_file(t.link()).unwrap();
-    fs::write(t.link(), b"mine").unwrap();
-    launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
-    assert_eq!(fs::read(t.link()).unwrap(), b"mine");
-}
-
-#[test]
-fn uninstall_removes_a_relative_link_to_our_binary() {
-    let s = Setup::new();
-    let t = &s.targets;
-    s.install(&mut FakeLaunchctl::default());
-    fs::remove_file(t.link()).unwrap();
-    // `~/.local/bin` -> `../../Library/Application Support/agent-office/bin/agent-office`
-    symlink(
-        "../../Library/Application Support/agent-office/bin/agent-office",
-        t.link(),
-    )
-    .unwrap();
-
-    launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
-    assert!(fs::symlink_metadata(t.link()).is_err());
-}
-
-#[test]
-fn uninstall_with_nothing_installed_succeeds() {
-    let s = Setup::new();
-    let report = launchd::uninstall(&s.targets, &mut FakeLaunchctl::default()).unwrap();
-    assert!(report.removed.is_empty());
-    assert!(!s.targets.home.exists(), "uninstall creates nothing");
-}
-
-/// The files under `dir`, relative to it, with their contents.
-fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    fn walk(root: &Path, dir: &Path, out: &mut Vec<(PathBuf, Vec<u8>)>) {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            if path.is_dir() {
-                walk(root, &path, out);
-            } else {
-                let rel = path.strip_prefix(root).unwrap().to_owned();
-                out.push((rel, fs::read(&path).unwrap()));
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(dir, dir, &mut out);
-    out.sort();
-    out
-}
-
-/// The names in the home that start with a dot (temp names).
-fn hidden_in_home(t: &Targets) -> Vec<String> {
-    fs::read_dir(&t.home)
-        .unwrap()
-        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|n| n.starts_with('.'))
-        .collect()
-}
-
-#[test]
-fn install_places_notifier_bundle_by_rename() {
-    let s = Setup::new();
-    let t = &s.targets;
-    let report = s.install(&mut FakeLaunchctl::default());
-    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    let bundle = t.notifier_bundle();
-    assert_eq!(bundle, t.home.join("AgentOfficeNotifier.app"));
-    assert_eq!(tree(&bundle), tree(&s.notifier_source()));
-    let exe = bundle.join("Contents/MacOS/agent-office-notifier");
-    assert_eq!(fs::metadata(&exe).unwrap().mode() & 0o777, 0o755);
-    assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
-
-    // A newer build replaces it by rename: a helper that is running keeps
-    // its old file.
-    let mut running = fs::File::open(&exe).unwrap();
-    s.build_notifier(b"notifier v2");
-    s.install(&mut FakeLaunchctl::default());
-    assert_eq!(fs::read(&exe).unwrap(), b"notifier v2");
-    let mut old = Vec::new();
-    running.read_to_end(&mut old).unwrap();
-    assert_eq!(old, b"notifier v1");
-    assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
-
-    // With none beside the binary: one warning, and the earlier bundle
-    // stays as it was.
-    fs::remove_dir_all(s.notifier_source()).unwrap();
-    let mut lc = FakeLaunchctl::default();
-    let report = s.install(&mut lc);
-    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-    assert!(
-        report.warnings[0].contains("AgentOfficeNotifier.app")
-            && report.warnings[0].contains("kept"),
-        "{:?}",
-        report.warnings
-    );
-    assert_eq!(fs::read(&exe).unwrap(), b"notifier v2");
-    assert_eq!(lc.bootstraps(), 1, "install goes on");
-
-    // With none installed either, it says notifications stay off.
-    let fresh = Setup::new();
-    fs::remove_dir_all(fresh.notifier_source()).unwrap();
-    let report = fresh.install(&mut FakeLaunchctl::default());
-    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-    assert!(
-        report.warnings[0].contains("stay off"),
-        "{:?}",
-        report.warnings
-    );
-}
-
-#[test]
-fn install_goes_on_when_notifier_copy_fails() {
-    let s = Setup::new();
-    let t = &s.targets;
-    s.install(&mut FakeLaunchctl::default());
-    let exe = t
-        .notifier_bundle()
-        .join("Contents/MacOS/agent-office-notifier");
-    // A newer helper that can't be read, so copying it fails part-way.
-    s.build_notifier(b"notifier v2");
-    let unreadable = s.notifier_source().join("Contents/Info.plist");
-    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
-    fs::write(&s.source, b"binary v2").unwrap();
+    build_app(&s.source_app, b"binary v2", b"menu v2");
+    // An immutable app can't be swapped.
+    let unlock = Unlock(t.app());
+    let locked = StdCommand::new("/usr/bin/chflags")
+        .arg("uchg")
+        .arg(t.app())
+        .status()
+        .unwrap();
+    assert!(locked.success());
     let mut lc = FakeLaunchctl::default();
     let result = launchd::install(t, &s.source, Some(&s.path_var()), &mut lc);
-    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o644)).unwrap();
-    let report = result.expect("a failed helper copy doesn't abort install");
-    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    drop(unlock);
     assert!(
-        report.warnings[0].contains("AgentOfficeNotifier.app"),
-        "{:?}",
-        report.warnings
+        result.is_err(),
+        "install stops when the app can't be placed"
     );
-    // The rest of install went on, and the earlier helper is kept.
-    assert_eq!(fs::read(t.binary()).unwrap(), b"binary v2");
-    assert_eq!(lc.bootstraps(), 1);
-    assert_eq!(fs::read(&exe).unwrap(), b"notifier v1");
-    assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
-
-    // With no earlier helper, the warning doesn't say one was kept.
-    let fresh = Setup::new();
-    let unreadable = fresh.notifier_source().join("Contents/Info.plist");
-    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
-    let result = launchd::install(
-        &fresh.targets,
-        &fresh.source,
-        Some(&fresh.path_var()),
-        &mut FakeLaunchctl::default(),
-    );
-    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o644)).unwrap();
-    let report = result.unwrap();
-    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    assert_eq!(fs::read(t.installed_binary()).unwrap(), b"binary v1");
     assert!(
-        report.warnings[0].contains("AgentOfficeNotifier.app")
-            && !report.warnings[0].contains("kept"),
-        "{:?}",
-        report.warnings
-    );
-    assert!(fs::symlink_metadata(fresh.targets.notifier_bundle()).is_err());
-    assert!(
-        hidden_in_home(&fresh.targets).is_empty(),
+        hidden_in(&t.applications).is_empty(),
         "no temp copy is left"
     );
+    assert_eq!(lc.bootstraps(), 0);
 }
 
 /// Clears the immutable flag when dropped, so the temp dir can be removed
@@ -794,180 +861,125 @@ impl Drop for Unlock {
 }
 
 #[test]
-fn install_removes_its_copy_when_the_earlier_helper_cannot_move() {
-    let s = Setup::new();
-    let t = &s.targets;
-    s.install(&mut FakeLaunchctl::default());
-    let exe = t
-        .notifier_bundle()
-        .join("Contents/MacOS/agent-office-notifier");
-    s.build_notifier(b"notifier v2");
-    // An immutable bundle can't be renamed aside.
-    let unlock = Unlock(t.notifier_bundle());
-    let locked = StdCommand::new("/usr/bin/chflags")
-        .arg("uchg")
-        .arg(t.notifier_bundle())
-        .status()
-        .unwrap();
-    assert!(locked.success());
-    let mut lc = FakeLaunchctl::default();
-    let result = launchd::install(t, &s.source, Some(&s.path_var()), &mut lc);
-    drop(unlock);
-    let report = result.expect("a helper that can't move doesn't abort install");
-    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-    assert!(
-        report.warnings[0].contains("AgentOfficeNotifier.app")
-            && report.warnings[0].contains("kept"),
-        "{:?}",
-        report.warnings
-    );
-    assert_eq!(lc.bootstraps(), 1);
-    assert_eq!(fs::read(&exe).unwrap(), b"notifier v1");
-    assert!(hidden_in_home(t).is_empty(), "no temp copy is left");
-}
-
-#[test]
-fn uninstall_removes_notifier_bundle_only() {
+fn uninstall_removes_app_and_keeps_data() {
     let s = Setup::new();
     let t = &s.targets;
     seed_home(t);
     s.install(&mut FakeLaunchctl::default());
-    assert!(t.notifier_bundle().is_dir());
-    // Someone's file in the home.
+    // A temp copy a cut-short install left, and an older layout.
+    let leftover = t.applications.join(".Agent Office.app.4242.tmp");
+    build_app(&leftover, b"partial", b"partial");
+    s.legacy_layout();
+    // Someone's things beside ours.
     fs::write(t.home.join("notes.txt"), b"keep me").unwrap();
+    let other_app = t.applications.join("Other.app");
+    fs::create_dir_all(&other_app).unwrap();
 
-    let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
-    assert!(fs::symlink_metadata(t.notifier_bundle()).is_err());
-    assert!(report.removed.contains(&t.notifier_bundle()));
-    assert_eq!(fs::read(paths::db_path(&t.home)).unwrap(), b"pages");
-    assert!(paths::service_json_path(&t.home).exists());
-    assert!(paths::lock_path(&t.home).exists());
+    let mut lc = FakeLaunchctl {
+        fail_bootout: true,
+        ..Default::default()
+    };
+    let report = launchd::uninstall(t, &mut lc).unwrap();
+    assert_eq!(
+        lc.calls,
+        [
+            "bootout".to_owned(),
+            format!("unregister {} present", t.app().display()),
+            format!("unregister {} present", t.legacy_bundle().display()),
+        ]
+    );
+    assert!(lc.sleeps.is_empty());
+    assert!(!t.plist().exists());
+    assert!(fs::symlink_metadata(t.link()).is_err());
+    assert!(fs::symlink_metadata(t.app()).is_err());
+    assert!(!leftover.exists());
+    assert!(!t.legacy_bin().parent().unwrap().exists());
+    assert!(fs::symlink_metadata(t.legacy_bundle()).is_err());
+    assert!(hidden_in(&t.home).is_empty(), "{:?}", hidden_in(&t.home));
+    assert_data_kept(t);
     assert_eq!(fs::read(t.home.join("notes.txt")).unwrap(), b"keep me");
-    assert!(s.notifier_source().is_dir(), "the build is untouched");
+    assert!(other_app.is_dir());
+    assert!(t.logs.is_dir(), "logs are kept");
+    assert!(s.source_app.is_dir(), "the build is untouched");
+    assert_eq!(&report.removed[..3], [t.plist(), t.link(), t.app()]);
+    assert!(report.removed.contains(&leftover), "{:?}", report.removed);
+    assert!(
+        report.removed.contains(&t.legacy_bundle()),
+        "{:?}",
+        report.removed
+    );
+    assert!(report.left_alone.is_empty(), "{:?}", report.left_alone);
 
-    // A bundle path that is a link is left alone.
+    // An app path that is a link is left alone, and never unregistered.
     let elsewhere = s.tmp.path().join("elsewhere.app");
     fs::create_dir_all(&elsewhere).unwrap();
-    symlink(&elsewhere, t.notifier_bundle()).unwrap();
+    symlink(&elsewhere, t.app()).unwrap();
     let mut lc = FakeLaunchctl::default();
     let report = launchd::uninstall(t, &mut lc).unwrap();
-    assert_eq!(report.left_alone, [t.notifier_bundle()]);
+    assert_eq!(report.left_alone, [t.app()]);
     assert!(elsewhere.is_dir());
     assert!(
         !lc.calls.iter().any(|c| c.starts_with("unregister")),
-        "a link is never unregistered: {:?}",
-        lc.calls
-    );
-}
-
-#[test]
-fn install_registers_the_new_notifier_with_launchservices() {
-    let s = Setup::new();
-    let t = &s.targets;
-    let mut lc = FakeLaunchctl::default();
-    s.install(&mut lc);
-    let register = format!("register {} present", t.notifier_bundle().display());
-    let at = lc.calls.iter().position(|c| *c == register);
-    let bootstrap = lc.calls.iter().position(|c| c.starts_with("bootstrap"));
-    assert!(
-        matches!((at, bootstrap), (Some(r), Some(b)) if r < b),
-        "registered once the copy is in place, before the bootstrap: {:?}",
-        lc.calls
-    );
-    assert_eq!(
-        lc.calls
-            .iter()
-            .filter(|c| c.starts_with("register"))
-            .count(),
-        1
-    );
-}
-
-#[test]
-fn install_warns_and_goes_on_when_registration_fails() {
-    let s = Setup::new();
-    let t = &s.targets;
-    let mut lc = FakeLaunchctl {
-        fail_register: true,
-        ..Default::default()
-    };
-    let report = s.install(&mut lc);
-    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
-    assert!(
-        report.warnings[0].contains("LaunchServices"),
-        "{:?}",
-        report.warnings
-    );
-    assert!(t.notifier_bundle().is_dir(), "the new helper is kept");
-    assert_eq!(lc.bootstraps(), 1, "install goes on");
-}
-
-#[test]
-fn install_without_a_notifier_registers_nothing() {
-    let s = Setup::new();
-    fs::remove_dir_all(s.notifier_source()).unwrap();
-    let mut lc = FakeLaunchctl::default();
-    s.install(&mut lc);
-    assert!(
-        !lc.calls.iter().any(|c| c.starts_with("register")),
         "{:?}",
         lc.calls
     );
-    assert_eq!(lc.bootstraps(), 1);
 }
 
 #[test]
-fn uninstall_unregisters_the_notifier_before_removing_it() {
+fn uninstall_leaves_a_link_that_points_elsewhere() {
     let s = Setup::new();
     let t = &s.targets;
     s.install(&mut FakeLaunchctl::default());
-    let mut lc = FakeLaunchctl::default();
-    launchd::uninstall(t, &mut lc).unwrap();
-    assert!(
-        lc.calls.contains(&format!(
-            "unregister {} present",
-            t.notifier_bundle().display()
-        )),
-        "{:?}",
-        lc.calls
-    );
-    assert!(fs::symlink_metadata(t.notifier_bundle()).is_err());
-
-    // Nothing installed: nothing to unregister.
-    let mut lc = FakeLaunchctl::default();
-    launchd::uninstall(t, &mut lc).unwrap();
-    assert!(
-        !lc.calls.iter().any(|c| c.starts_with("unregister")),
-        "{:?}",
-        lc.calls
-    );
-}
-
-#[test]
-fn uninstall_removes_leftover_notifier_temp_copies() {
-    let s = Setup::new();
-    let t = &s.targets;
-    seed_home(t);
-    s.install(&mut FakeLaunchctl::default());
-    // Copies an install that was cut short left behind, and look-alikes.
-    let tmp_copy = t.home.join(".AgentOfficeNotifier.app.4242.tmp");
-    let old_copy = t.home.join(".AgentOfficeNotifier.app.4243.old");
-    for dir in [&tmp_copy, &old_copy] {
-        fs::create_dir_all(dir.join("Contents/MacOS")).unwrap();
-        fs::write(dir.join("Contents/Info.plist"), b"<plist/>").unwrap();
-    }
-    let not_a_pid = t.home.join(".AgentOfficeNotifier.app.12a.tmp");
-    fs::create_dir_all(&not_a_pid).unwrap();
-    let a_file = t.home.join(".AgentOfficeNotifier.app.4244.tmp");
-    fs::write(&a_file, b"not a folder").unwrap();
+    fs::remove_file(t.link()).unwrap();
+    // Same file name, different folder.
+    let other = s.tmp.path().join("bin/agent-office");
+    symlink(&other, t.link()).unwrap();
 
     let report = launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
-    assert!(!tmp_copy.exists() && !old_copy.exists());
-    assert!(report.removed.contains(&tmp_copy), "{:?}", report.removed);
-    assert!(report.removed.contains(&old_copy), "{:?}", report.removed);
-    assert!(not_a_pid.is_dir());
-    assert_eq!(fs::read(&a_file).unwrap(), b"not a folder");
-    assert_eq!(fs::read(paths::db_path(&t.home)).unwrap(), b"pages");
+    assert_eq!(fs::read_link(t.link()).unwrap(), other);
+    assert_eq!(report.left_alone, [t.link()]);
+    assert!(fs::symlink_metadata(t.app()).is_err());
+
+    // A regular file at the link path is left alone too.
+    fs::remove_file(t.link()).unwrap();
+    fs::write(t.link(), b"mine").unwrap();
+    launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert_eq!(fs::read(t.link()).unwrap(), b"mine");
+
+    // A link to the older layout's binary is ours.
+    fs::remove_file(t.link()).unwrap();
+    symlink(t.legacy_bin(), t.link()).unwrap();
+    launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert!(fs::symlink_metadata(t.link()).is_err());
+}
+
+#[test]
+fn uninstall_removes_a_relative_link_to_our_binary() {
+    let s = Setup::new();
+    let t = &s.targets;
+    s.install(&mut FakeLaunchctl::default());
+    fs::remove_file(t.link()).unwrap();
+    // `~/.local/bin` -> `../../Applications/Agent Office.app/Contents/MacOS/agent-office`
+    symlink(
+        "../../Applications/Agent Office.app/Contents/MacOS/agent-office",
+        t.link(),
+    )
+    .unwrap();
+
+    launchd::uninstall(t, &mut FakeLaunchctl::default()).unwrap();
+    assert!(fs::symlink_metadata(t.link()).is_err());
+}
+
+#[test]
+fn uninstall_with_nothing_installed_succeeds() {
+    let s = Setup::new();
+    let report = launchd::uninstall(&s.targets, &mut FakeLaunchctl::default()).unwrap();
+    assert!(report.removed.is_empty());
+    assert!(!s.targets.home.exists(), "uninstall creates nothing");
+    assert!(
+        !s.targets.applications.exists(),
+        "uninstall creates nothing"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1174,19 +1186,29 @@ fn install_refreshes_the_plugin_through_claude() {
 
 #[test]
 fn install_from_release_layout() {
-    // The tarball's layout: <tmp>/bin/agent-office, <tmp>/notifier/...
+    // The tarball's layout: <tmp>/agent-office-<v>/Agent Office.app, beside
+    // the licence and notices.
     let s = Setup::new();
     let root = s.tmp.path().join("agent-office-9.9.9");
-    fs::create_dir_all(root.join("bin")).unwrap();
-    fs::rename(s.tmp.path().join("notifier"), root.join("notifier")).unwrap();
-    let source = root.join("bin/agent-office");
-    fs::write(&source, b"release binary").unwrap();
+    let app = root.join("Agent Office.app");
+    build_app(&app, b"release binary", b"release menu");
+    fs::write(root.join("LICENSE"), b"licence").unwrap();
+    fs::write(root.join("THIRD-PARTY-NOTICES.md"), b"notices").unwrap();
+    let source = app.join("Contents/MacOS/agent-office");
 
     let mut lc = FakeLaunchctl::default();
     let report = launchd::install(&s.targets, &source, Some(&s.path_var()), &mut lc).unwrap();
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-    assert_eq!(fs::read(s.targets.binary()).unwrap(), b"release binary");
-    assert!(s.targets.notifier_bundle().is_dir());
+    assert_eq!(tree(&s.targets.app()), tree(&app));
+    assert_eq!(
+        fs::read(s.targets.installed_binary()).unwrap(),
+        b"release binary"
+    );
+    assert_eq!(
+        fs::read_link(s.targets.link()).unwrap(),
+        s.targets.installed_binary()
+    );
+    assert!(s.targets.plist().is_file());
     assert!(
         s.targets
             .home

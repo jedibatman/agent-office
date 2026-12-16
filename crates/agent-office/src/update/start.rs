@@ -22,7 +22,7 @@ use super::Updates;
 use super::auto;
 use super::check;
 use super::error::outcome;
-use super::install::{Installer, ProgramCodesign, Restart, RunHold, installed_binary};
+use super::install::{Installer, ProgramCodesign, Restart, RunHold};
 use super::notice::{self, Noticed};
 use crate::host;
 use crate::launchd::{self, Targets};
@@ -161,25 +161,23 @@ fn prune_updates(dir: &Path, kept: usize) -> io::Result<()> {
     Ok(())
 }
 
-/// Whether the running executable is `<home>/bin/agent-office`, both
+/// Whether the running executable is the installed binary of `t`
+/// ([`Targets::installed_binary`], inside the installed app), both
 /// canonicalised: dev runs and test services started from the build folder
 /// aren't.
-pub fn running_installed(home: &Path) -> bool {
+pub fn running_installed(t: &Targets) -> bool {
     let Ok(exe) = std::env::current_exe().and_then(fs::canonicalize) else {
         return false;
     };
-    fs::canonicalize(installed_binary(home)).is_ok_and(|installed| installed == exe)
+    fs::canonicalize(t.installed_binary()).is_ok_and(|installed| installed == exe)
 }
 
-/// Whether the plist on disk is other than what install would write now,
-/// with the `PATH` this service was started with.
-fn plist_outdated() -> bool {
-    let Ok(targets) = Targets::from_env() else {
-        return false;
-    };
-    let on_disk = fs::read_to_string(targets.plist()).ok();
+/// Whether the plist on disk is other than what install would write now
+/// for `t`, with the `PATH` this service was started with.
+fn plist_outdated(t: &Targets) -> bool {
+    let on_disk = fs::read_to_string(t.plist()).ok();
     let path = launchd::plist_path(std::env::var_os("PATH").as_deref());
-    launchd::plist_outdated(on_disk.as_deref(), &targets.home, &targets.logs, &path)
+    launchd::plist_outdated(on_disk.as_deref(), t, &path)
 }
 
 /// After the notifier: builds the service's [`Updates`] posting through
@@ -205,8 +203,9 @@ pub fn after_notifier(
         Updates::new(Arc::new(installer), Restart::default()).with_notifier(Arc::clone(&notifier)),
     );
     tokio::spawn(notice::after_restart(Arc::clone(&notifier), restarted));
-    if running_installed(home) {
-        if plist_outdated() {
+    let targets = Targets::for_home(home.to_owned()).ok();
+    if let Some(targets) = targets.as_ref().filter(|t| running_installed(t)) {
+        if plist_outdated(targets) {
             tracing::warn!("the LaunchAgent plist is out of date; run service install");
             updates.set_plist_outdated(true);
         }

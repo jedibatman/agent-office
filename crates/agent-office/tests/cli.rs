@@ -2265,12 +2265,14 @@ fn last_install(home: &Path) -> Option<Value> {
     json.map(|j| serde_json::from_str(&j).unwrap())
 }
 
-/// Writes `<home>/bin/agent-office`, a script reporting `version`.
+/// Writes the test user's installed app's `agent-office`, a script
+/// reporting `version`.
 fn installed_binary(home: &Path, version: &str) {
     use std::os::unix::fs::PermissionsExt;
-    let bin = home.join("bin");
-    std::fs::create_dir_all(&bin).unwrap();
-    let binary = bin.join("agent-office");
+    // An installed service's home exists; the binary is outside it.
+    std::fs::create_dir_all(home).unwrap();
+    let binary = common::installed_binary(home);
+    std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
     std::fs::write(
         &binary,
         format!("#!/bin/sh\necho \"agent-office {version}\"\n"),
@@ -2284,11 +2286,11 @@ fn launch_agent(svc: &Service, home: &Path) -> std::path::PathBuf {
     let dir = user_home(svc).join("Library/LaunchAgents");
     std::fs::create_dir_all(&dir).unwrap();
     let plist = dir.join(format!("{}.plist", agent_office::launchd::LABEL));
-    let text = agent_office::launchd::render_plist(
-        home,
-        &svc.tmp().join("logs"),
-        agent_office::launchd::DEFAULT_PATH,
-    );
+    let targets = agent_office::launchd::Targets {
+        logs: svc.tmp().join("logs"),
+        ..agent_office::launchd::Targets::for_user(&user_home(svc), home.to_owned())
+    };
+    let text = agent_office::launchd::render_plist(&targets, agent_office::launchd::DEFAULT_PATH);
     std::fs::write(&plist, text).unwrap();
     plist
 }
@@ -2558,9 +2560,9 @@ fn update_cli_installs_and_reports_new_version() {
         launchctl_calls(&svc),
         [bootout_line(), "release service install".to_owned()]
     );
-    let bin = svc
-        .home
-        .join(format!("updates/{NEW}/release/agent-office-{NEW}/bin"));
+    let bin = svc.home.join(format!(
+        "updates/{NEW}/release/agent-office-{NEW}/Agent Office.app/Contents/MacOS"
+    ));
     assert_eq!(
         std::fs::read_to_string(bin.join("install.log")).unwrap(),
         "service install\n"
@@ -2649,7 +2651,7 @@ fn update_cli_reports_service_verify_failure() {
     assert!(out.stdout.is_empty());
     assert_eq!(error_of(&out)["code"], "signature_mismatch");
     // Nothing was replaced, and the service keeps serving.
-    assert!(!svc.home.join("bin/agent-office").exists());
+    assert!(!common::installed_binary(&svc.home).exists());
     assert!(!svc.home.join("update-state.json").exists());
     assert_eq!(svc.get("/ping").status, 200);
 }
@@ -2685,8 +2687,8 @@ fn update_cli_delegates_to_running_service() {
     let error: Value = serde_json::from_str(&err).unwrap_or_else(|_| panic!("{err}"));
     assert_eq!(error["code"], "restart_timeout");
     assert!(error["detail"].as_str().unwrap().contains(NEW), "{error}");
-    // The service swapped the new binary in.
-    assert!(svc.home.join("bin/agent-office").is_file());
+    // The service swapped the new app in, in the test user's folder.
+    assert!(common::installed_binary(&svc.home).is_file());
 }
 
 #[test]

@@ -273,11 +273,11 @@ mod tests {
         let updates = Updates::new(Arc::clone(&installer), restart.clone())
             .with_notifier(Arc::clone(&recorder) as Arc<dyn Notifier>);
 
-        // The binary's folder can't take the new file, so the swap fails.
-        let bin = h.home.join("bin");
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // The applications folder can't take the new app, so the swap fails.
+        let apps = h.targets.applications.clone();
+        std::fs::set_permissions(&apps, std::fs::Permissions::from_mode(0o555)).unwrap();
         AutoInstall::install(&updates).await;
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::set_permissions(&apps, std::fs::Permissions::from_mode(0o755)).unwrap();
         let notice = (
             "Update didn't take".to_owned(),
             format!(

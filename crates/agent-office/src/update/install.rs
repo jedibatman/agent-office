@@ -8,8 +8,9 @@
 //! the reported version), runs the new binary's `service check` on a copy
 //! of the database, and writes a record backup ([`Installer::prepare`]).
 //! In the service it then holds new runs back, checks the quiet-moment
-//! gate again under that hold, and swaps the files in: the notifier, then
-//! `update-state.json`, then the binary last ([`Installer::run`]). Each
+//! gate again under that hold, writes `update-state.json` and swaps the
+//! whole new `Agent Office.app` into `~/Applications` in one rename
+//! ([`Installer::run`]). Each
 //! install in the service runs in a task of its own ([`spawn`]), which asks
 //! the service to restart once the new files are in place.
 //!
@@ -43,7 +44,9 @@ use super::error::{UpdateError, outcome};
 use super::http::Http;
 use super::manifest::{self, Manifest};
 use super::start::{self, StateFile};
-use crate::launchd::{self, Launchctl, NOTIFIER_BUNDLE, StandInLaunchctl, SystemLaunchctl};
+use crate::launchd::{
+    self, APP_BINARY, APP_NAME, Launchctl, StandInLaunchctl, SystemLaunchctl, Targets,
+};
 use crate::paths;
 use crate::service::lock::{self, ServiceLock};
 use crate::service::runner::RunnerHandle;
@@ -73,9 +76,15 @@ pub fn backup_path(home: &Path, version: &str) -> PathBuf {
         .join(format!("agent-office-pre-{version}.sqlite"))
 }
 
-/// `<home>/bin/agent-office`, the installed binary.
-pub fn installed_binary(home: &Path) -> PathBuf {
-    home.join("bin").join("agent-office")
+/// The app in a verified release folder,
+/// `<home>/updates/<version>/release/agent-office-<version>/Agent Office.app`.
+pub fn release_app(release: &Path) -> PathBuf {
+    release.join(APP_NAME)
+}
+
+/// The `agent-office` binary inside the app of a verified release folder.
+pub fn release_binary(release: &Path) -> PathBuf {
+    release_app(release).join(APP_BINARY)
 }
 
 /// The one top folder a release archive holds.
@@ -359,6 +368,29 @@ pub fn check_tree(into: &Path, top: &str) -> Result<(), &'static str> {
     walk(&root)
 }
 
+/// Sets the modes under an unpacked (and checked) release folder `dir` as
+/// an app's: folders 0755, files 0755 when any execute bit is set, else
+/// 0644. No setuid, setgid or sticky bit survives.
+fn app_modes(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o755))?;
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        let meta = std::fs::symlink_metadata(&path)?;
+        if meta.is_dir() {
+            app_modes(&path)?;
+        } else if meta.is_file() {
+            let mode = if meta.permissions().mode() & 0o111 != 0 {
+                0o755
+            } else {
+                0o644
+            };
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode))?;
+        }
+    }
+    Ok(())
+}
+
 fn walk(dir: &Path) -> Result<(), &'static str> {
     const UNREADABLE: &str = "the unpacked release couldn't be read";
     for entry in std::fs::read_dir(dir).map_err(|_| UNREADABLE)? {
@@ -384,8 +416,9 @@ fn walk(dir: &Path) -> Result<(), &'static str> {
 /// into an emptied `<home>/updates/<version>/release/`, returning the
 /// release folder. In order: the archive's SHA-256 against the manifest's
 /// (`checksum_mismatch`); its listing, before unpacking, and the unpacked
-/// tree (`bad_archive`); the binary's and the notifier's code signatures
-/// against the pinned requirements (`signature_mismatch`); and the
+/// tree (`bad_archive`); the code signatures of the app's `agent-office`
+/// binary, then of the whole app, against the pinned requirements
+/// (`signature_mismatch`); and the
 /// version the new binary reports (`wrong_version`), run in an emptied
 /// `<home>/updates/<version>/check/`. The new binary runs only after its
 /// signature passed. On any failure `release/` and `check/` are removed.
@@ -439,24 +472,18 @@ async fn verify_unpacked<C: Codesign>(
         return Err(UpdateError::BadArchive("the archive couldn't be unpacked"));
     }
     let (tree, tree_top) = (into.clone(), top.clone());
-    tokio::task::spawn_blocking(move || check_tree(&tree, &tree_top))
-        .await
-        .map_err(|e| io(std::io::Error::other(e)))?
-        .map_err(UpdateError::BadArchive)?;
+    tokio::task::spawn_blocking(move || {
+        check_tree(&tree, &tree_top).map_err(UpdateError::BadArchive)?;
+        // The service unpacks under umask 077; the app goes into
+        // `~/Applications` with the modes `service install` gives it.
+        app_modes(&tree.join(&tree_top)).map_err(io)
+    })
+    .await
+    .map_err(|e| io(std::io::Error::other(e)))??;
 
     let release = into.join(&top);
-    let binary = release.join("bin").join("agent-office");
-    if !codesign.verify(&binary, signing::AGENT_OFFICE_REQ).await {
-        return Err(UpdateError::SignatureMismatch(
-            "the binary's code signature didn't match",
-        ));
-    }
-    let notifier = release.join("notifier").join("AgentOfficeNotifier.app");
-    if !codesign.verify(&notifier, signing::NOTIFIER_REQ).await {
-        return Err(UpdateError::SignatureMismatch(
-            "the notifier's code signature didn't match",
-        ));
-    }
+    verify_app(codesign, &release_app(&release)).await?;
+    let binary = release_binary(&release);
     let sandbox = version_dir(home, version).join("check");
     fresh_dir(&sandbox).await?;
     let reported = binary_version(&binary, VERSION_LIMIT, Some(&sandbox)).await;
@@ -464,6 +491,26 @@ async fn verify_unpacked<C: Codesign>(
         return Err(UpdateError::WrongVersion);
     }
     Ok(release)
+}
+
+/// Checks the code signatures of `app`'s `agent-office` binary against
+/// [`signing::AGENT_OFFICE_REQ`], then of the whole app against
+/// [`signing::NOTIFIER_REQ`] (the app's id is the notifier's).
+async fn verify_app<C: Codesign>(codesign: &C, app: &Path) -> Result<(), UpdateError> {
+    if !codesign
+        .verify(&app.join(APP_BINARY), signing::AGENT_OFFICE_REQ)
+        .await
+    {
+        return Err(UpdateError::SignatureMismatch(
+            "the binary's code signature didn't match",
+        ));
+    }
+    if !codesign.verify(app, signing::NOTIFIER_REQ).await {
+        return Err(UpdateError::SignatureMismatch(
+            "the app's code signature didn't match",
+        ));
+    }
+    Ok(())
 }
 
 /// Step 3: copies the database on the store thread into an emptied
@@ -726,13 +773,16 @@ pub struct Installer<H: Http, C: Codesign> {
     in_service: bool,
     /// The service's runs, which the gate holds back and counts.
     runs: Arc<dyn RunHold>,
-    /// What registers the new notifier in the swap.
+    /// What registers the new app in the swap.
     launchctl: LaunchctlFactory,
     /// Whether the running build is a dev build (the automatic gate).
     dev_build: bool,
-    /// Whether the swap needs the service to be running as
-    /// `<home>/bin/agent-office`, the binary launchd starts again.
+    /// Whether the swap needs the service to be running as the installed
+    /// binary, the one launchd starts again.
     needs_installed_run: bool,
+    /// Where the app is installed (under the user's `HOME`); `None` when
+    /// `HOME` isn't set, and then nothing is swapped.
+    targets: Option<Targets>,
 }
 
 impl<H: Http, C: Codesign> Installer<H, C> {
@@ -741,9 +791,11 @@ impl<H: Http, C: Codesign> Installer<H, C> {
     pub fn new(checker: Arc<Checker<H>>, codesign: C, home: PathBuf, in_service: bool) -> Self {
         let launchctl = launchctl_for(checker.config());
         let needs_installed_run = !checker.config().test_hooks;
+        let targets = Targets::for_home(home.clone()).ok();
         Self {
             checker,
             codesign,
+            targets,
             home,
             in_service,
             needs_installed_run,
@@ -766,7 +818,13 @@ impl<H: Http, C: Codesign> Installer<H, C> {
         self
     }
 
-    /// Registers the new notifier through what `launchctl` makes.
+    /// Installs into `targets` instead of the user's.
+    pub fn with_targets(mut self, targets: Targets) -> Self {
+        self.targets = Some(targets);
+        self
+    }
+
+    /// Registers the new app through what `launchctl` makes.
     pub fn with_launchctl(mut self, launchctl: LaunchctlFactory) -> Self {
         self.launchctl = launchctl;
         self
@@ -797,11 +855,12 @@ impl<H: Http, C: Codesign> Installer<H, C> {
     /// Whether the service runs as the installed binary, which launchd
     /// starts again after the swap; true where that isn't needed.
     pub fn installed_run(&self) -> bool {
-        !self.needs_installed_run || start::running_installed(&self.home)
+        !self.needs_installed_run || self.targets.as_ref().is_some_and(start::running_installed)
     }
 
-    /// The version an install must be above: `<home>/bin/agent-office
-    /// --version`. When that binary is missing or doesn't report a
+    /// The version an install must be above: the installed binary's
+    /// (inside the installed app) `--version`. When that binary is missing
+    /// or doesn't report a
     /// version, the service compares with its own version (it swaps only
     /// when it runs as that binary), and the CLI's own path takes anything
     /// as newer (`None`). A service under test hooks, which has no
@@ -810,8 +869,10 @@ impl<H: Http, C: Codesign> Installer<H, C> {
         if self.in_service && self.checker.config().test_hooks {
             return Some(VERSION.to_owned());
         }
-        let binary = installed_binary(&self.home);
-        let version = if tokio::fs::try_exists(&binary).await.unwrap_or(false) {
+        let binary = self.targets.as_ref().map(Targets::installed_binary);
+        let version = if let Some(binary) = binary
+            && tokio::fs::try_exists(&binary).await.unwrap_or(false)
+        {
             let version = binary_version(&binary, VERSION_LIMIT, None).await;
             if version.is_none() {
                 tracing::warn!("the installed binary didn't report its version");
@@ -1011,8 +1072,8 @@ impl<H: Http, C: Codesign> Installer<H, C> {
             }
             return Err(stop(guard, e).await);
         }
-        // Step 6. It runs to its end without yielding, so an aborted task
-        // can't leave it half done.
+        // Step 6. The swap itself runs to its end without yielding, so an
+        // aborted task can't leave it half done.
         let state = StateFile {
             from: guard.from().to_owned(),
             to: manifest.version.clone(),
@@ -1027,8 +1088,16 @@ impl<H: Http, C: Codesign> Installer<H, C> {
                 "the service isn't running as the installed binary, so nothing would start the new one"
                     .to_owned(),
             ))
+        } else if let Some(targets) = &self.targets {
+            match self.app_to_swap(&release, targets).await {
+                Ok(app) => without_yielding(|| swap(targets, &app, &state, &self.launchctl)),
+                Err(e) => Err(e),
+            }
         } else {
-            without_yielding(|| swap(&self.home, &release, &state, &self.launchctl))
+            tracing::warn!("HOME isn't set: there is no applications folder to swap into");
+            Err(UpdateError::SwapFailed(
+                "HOME isn't set, so there is no applications folder".to_owned(),
+            ))
         };
         match swapped {
             Ok(()) => {
@@ -1037,6 +1106,18 @@ impl<H: Http, C: Codesign> Installer<H, C> {
                 Ok(state.to)
             }
             Err(e) => Err(stop(guard, e).await),
+        }
+    }
+
+    /// The verified app to swap in: the release's own when it is on the
+    /// applications folder's volume (one rename can move it), else a copy
+    /// in the applications folder checked again ([`stage_in_applications`]).
+    async fn app_to_swap(&self, release: &Path, targets: &Targets) -> Result<PathBuf, UpdateError> {
+        let app = release_app(release);
+        if same_volume(&app, &targets.applications) {
+            Ok(app)
+        } else {
+            stage_in_applications(&self.codesign, &app, targets).await
         }
     }
 
@@ -1078,7 +1159,7 @@ impl<H: Http, C: Codesign> Installer<H, C> {
         )
         .await?;
         let release = verify(&self.codesign, manifest, &archive, &self.home).await?;
-        let binary = release.join("bin").join("agent-office");
+        let binary = release_binary(&release);
         if let Err(e) = preflight(store, &binary, &self.home, version).await {
             if matches!(e, UpdateError::PreflightFailed) {
                 let v = version.clone();
@@ -1182,13 +1263,79 @@ fn without_yielding<T>(f: impl FnOnce() -> T) -> T {
     }
 }
 
-/// Step 6: the notifier from `release` swapped in and registered again,
-/// then `update-state.json` written, then the binary written last (mode
-/// 0755). If the binary can't be written, `update-state.json` is removed
-/// again, so the old binary runs on as before. Details hold no local path.
+/// Whether `path` and `folder` (or, while it doesn't exist, its nearest
+/// existing parent) are on the same volume, so one rename moves between
+/// them.
+fn same_volume(path: &Path, folder: &Path) -> bool {
+    let Ok(from) = std::fs::metadata(path) else {
+        return false;
+    };
+    folder
+        .ancestors()
+        .find_map(|dir| std::fs::metadata(dir).ok())
+        .is_some_and(|to| to.dev() == from.dev())
+}
+
+/// Copies the verified `app` into the applications folder of `targets`
+/// under a temp name (`.Agent Office.app.<pid>.tmp`, which install and
+/// uninstall sweep), then checks the copy's signatures again
+/// ([`verify_app`]), for a home on another volume than the applications
+/// folder. Any failure removes the copy and is `swap_failed`; nothing in
+/// place has changed.
+async fn stage_in_applications<C: Codesign>(
+    codesign: &C,
+    app: &Path,
+    targets: &Targets,
+) -> Result<PathBuf, UpdateError> {
+    let temp = targets
+        .applications
+        .join(format!(".{APP_NAME}.{}.tmp", std::process::id()));
+    let (from, to, apps) = (app.to_owned(), temp.clone(), targets.applications.clone());
+    let copied = tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(&apps)?;
+        launchd::remove_any(&to)?;
+        launchd::copy_tree(&from, &to)
+    })
+    .await
+    .map_err(std::io::Error::other)
+    .and_then(|r| r);
+    let checked = match copied {
+        Ok(()) => verify_app(codesign, &temp).await.map_err(|e| {
+            tracing::warn!(
+                code = e.code(),
+                "the copy in the applications folder failed its check"
+            );
+            UpdateError::SwapFailed("the new app's copy failed its signature check".to_owned())
+        }),
+        Err(e) => {
+            tracing::warn!(kind = ?e.kind(), "the new app couldn't be copied to the applications folder");
+            Err(UpdateError::SwapFailed(
+                "the new app couldn't be copied to the applications folder".to_owned(),
+            ))
+        }
+    };
+    if checked.is_err() && launchd::remove_any(&temp).is_err() {
+        tracing::warn!("the new app's copy couldn't be removed");
+    }
+    checked.map(|()| temp)
+}
+
+/// Step 6, for the verified `app` (the release's, or its checked copy in
+/// the applications folder), with no `.await` inside:
+///
+/// 1. refuses (`swap_failed`) when the applications folder can't be
+///    written, before anything changes;
+/// 2. writes `update-state.json`;
+/// 3. swaps `app` into place in one rename ([`launchd::swap_into_place`]):
+///    the installed app moves to `app`'s path. If that fails,
+///    `update-state.json` is removed again and the old app runs on;
+/// 4. has LaunchServices register the new app (a failure warns);
+/// 5. removes the earlier app, now at `app`'s path ([`discard_earlier`]).
+///
+/// Details hold no local path.
 fn swap(
-    home: &Path,
-    release: &Path,
+    targets: &Targets,
+    app: &Path,
     state: &StateFile,
     launchctl: &LaunchctlFactory,
 ) -> Result<(), UpdateError> {
@@ -1197,40 +1344,50 @@ fn swap(
         tracing::warn!("no launchctl stand-in under test hooks: the swap stops");
         return Err(failed("no launchctl stand-in under test hooks"));
     };
-    let bundle = home.join(NOTIFIER_BUNDLE);
-    match launchd::install_notifier(&release.join("notifier").join(NOTIFIER_BUNDLE), &bundle) {
-        Ok(None) => {}
-        Ok(Some(_)) => tracing::warn!("the earlier notifier helper could not be removed"),
-        Err(e) => {
-            tracing::warn!(code = e.code(), "the new notifier couldn't be put in place");
-            return Err(failed("the new notifier couldn't be put in place"));
-        }
+    if !writable(&targets.applications) {
+        tracing::warn!("the applications folder can't be written: the swap stops");
+        return Err(failed("the applications folder can't be written"));
     }
-    if let Err(e) = launchctl.register_app(&bundle) {
-        // As service install does: the helper is in place, and macOS reads
-        // it again on its own.
-        tracing::warn!(exit = ?e.exit, "registering the new notifier failed");
-    }
-    if let Err(e) = start::write_state_file(home, state) {
+    if let Err(e) = start::write_state_file(&targets.home, state) {
         tracing::warn!(kind = ?e.kind(), "the update state file couldn't be written");
         return Err(failed("the update state file couldn't be written"));
     }
-    let binary = installed_binary(home);
-    let written = std::fs::read(release.join("bin").join("agent-office")).and_then(|bytes| {
-        // A test service's home has no `bin/` yet; an installed one does.
-        if let Some(bin) = binary.parent() {
-            std::fs::create_dir_all(bin)?;
-        }
-        paths::write_atomic(&binary, &bytes, 0o755)
-    });
-    if let Err(e) = written {
-        tracing::warn!(kind = ?e.kind(), "the new binary couldn't be written");
-        if let Err(re) = std::fs::remove_file(start::state_file_path(home)) {
+    if let Err(e) = launchd::swap_into_place(app, &targets.app()) {
+        tracing::warn!(kind = ?e.kind(), "the new app couldn't be put in place");
+        if let Err(re) = std::fs::remove_file(start::state_file_path(&targets.home)) {
             tracing::error!(error = %re, "removing the update state file failed");
         }
-        return Err(failed("the new binary couldn't be written"));
+        return Err(failed("the new app couldn't be put in place"));
     }
+    if let Err(e) = launchctl.register_app(&targets.app()) {
+        // As service install does: the app is in place, and macOS reads it
+        // again on its own.
+        tracing::warn!(exit = ?e.exit, "registering the new app failed");
+    }
+    discard_earlier(app);
     Ok(())
+}
+
+/// The last step of the swap: removes the earlier app, which the swap left
+/// at `earlier` (nothing there after a first install is fine). A failure
+/// only warns: the new app is in place, and install and the next update's
+/// unpack sweep what is left.
+fn discard_earlier(earlier: &Path) {
+    if let Err(e) = launchd::remove_any(earlier) {
+        tracing::warn!(kind = ?e.kind(), "the earlier app couldn't be removed");
+    }
+}
+
+/// Whether `folder` exists, or can be made, and can be written.
+fn writable(folder: &Path) -> bool {
+    if std::fs::create_dir_all(folder).is_err() {
+        return false;
+    }
+    let Ok(path) = std::ffi::CString::new(folder.as_os_str().as_encoded_bytes()) else {
+        return false;
+    };
+    // SAFETY: a valid NUL-terminated path.
+    unsafe { libc::access(path.as_ptr(), libc::W_OK) == 0 }
 }
 
 /// Asks the service to restart once an install has swapped in its files.
@@ -1347,7 +1504,7 @@ pub(crate) mod tests {
     use super::super::manifest::tests::{TestKey, bytes, manifest};
     use super::super::start::{StateFile, state_file_path};
     use super::*;
-    use crate::launchd::{Launchctl, LaunchctlError, NOTIFIER_BUNDLE};
+    use crate::launchd::{APP_NAME, Launchctl, LaunchctlError, Targets};
 
     /// The version installed in each test home.
     pub(crate) const OLD: &str = "0.1.0";
@@ -1558,7 +1715,8 @@ pub(crate) mod tests {
         Fifo,
     }
 
-    /// A release archive for `version` in the release layout. Its binary
+    /// A release archive for `version` in the release layout: one
+    /// `Agent Office.app` whose `Info.plist` reads `fake app`. Its binary
     /// is a script that appends every call to `log` (its arguments, its
     /// `AGENT_OFFICE_HOME` and its working folder, split by ` | `), reports
     /// `reports` for `--version`, and exits `check_exit` for `service check`.
@@ -1566,8 +1724,9 @@ pub(crate) mod tests {
         let staging = tempfile::tempdir().unwrap();
         let top_name = top_name(version);
         let top = staging.path().join(&top_name);
-        std::fs::create_dir_all(top.join("bin")).unwrap();
-        let binary = top.join("bin/agent-office");
+        let macos = top.join(APP_NAME).join("Contents/MacOS");
+        std::fs::create_dir_all(&macos).unwrap();
+        let binary = macos.join("agent-office");
         std::fs::write(
             &binary,
             format!(
@@ -1583,16 +1742,17 @@ pub(crate) mod tests {
         )
         .unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let contents = top.join("notifier/AgentOfficeNotifier.app/Contents");
-        std::fs::create_dir_all(&contents).unwrap();
-        std::fs::write(contents.join("Info.plist"), "fake notifier\n").unwrap();
+        let menu = macos.join("Agent Office");
+        std::fs::write(&menu, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&menu, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(top.join(APP_NAME).join("Contents/Info.plist"), "fake app\n").unwrap();
 
         let mut args: Vec<String> = Vec::new();
         let mut names = vec![top_name.clone()];
         match twist {
             Twist::None => {}
             Twist::Symlink => {
-                std::os::unix::fs::symlink("agent-office", top.join("bin/link")).unwrap();
+                std::os::unix::fs::symlink("agent-office", macos.join("link")).unwrap();
             }
             Twist::DotDot | Twist::SecondTop => {
                 std::fs::create_dir_all(staging.path().join("extra")).unwrap();
@@ -1605,7 +1765,7 @@ pub(crate) mod tests {
             }
             Twist::Fifo => {
                 let made = std::process::Command::new("/usr/bin/mkfifo")
-                    .arg(top.join("bin/pipe"))
+                    .arg(macos.join("pipe"))
                     .status()
                     .unwrap();
                 assert!(made.success());
@@ -1637,11 +1797,13 @@ pub(crate) mod tests {
             .collect()
     }
 
-    /// A test home with an installed binary reporting [`OLD`], and its
-    /// store.
+    /// A test home, its store, and test folders for the user's
+    /// (`targets`) holding an installed app whose binary reports [`OLD`]
+    /// and whose `Info.plist` reads `old app`.
     pub(crate) struct Home {
         _dir: tempfile::TempDir,
         pub(crate) home: PathBuf,
+        pub(crate) targets: Targets,
         pub(crate) store: StoreHandle,
         pub(crate) bus: EventBus,
         key: TestKey,
@@ -1654,10 +1816,13 @@ pub(crate) mod tests {
     pub(crate) async fn home() -> Home {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().join("home");
-        std::fs::create_dir_all(home.join("bin")).unwrap();
-        let binary = installed_binary(&home);
+        std::fs::create_dir_all(&home).unwrap();
+        let targets = Targets::for_user(&dir.path().join("user"), home.clone());
+        let binary = targets.installed_binary();
+        std::fs::create_dir_all(binary.parent().unwrap()).unwrap();
         std::fs::write(&binary, format!("#!/bin/sh\necho \"agent-office {OLD}\"\n")).unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        std::fs::write(targets.app().join("Contents/Info.plist"), "old app\n").unwrap();
         let (store, bus) = crate::service::store_thread::start(
             paths::db_path(&home),
             false,
@@ -1670,6 +1835,7 @@ pub(crate) mod tests {
             log: dir.path().join("binary.log"),
             _dir: dir,
             home,
+            targets,
             store,
             bus,
             key: TestKey::new(),
@@ -1703,7 +1869,22 @@ pub(crate) mod tests {
         }
 
         pub(crate) fn installed(&self) -> Vec<u8> {
-            std::fs::read(installed_binary(&self.home)).unwrap()
+            std::fs::read(self.targets.installed_binary()).unwrap()
+        }
+
+        /// The installed app's `Info.plist`.
+        pub(crate) fn app_info(&self) -> String {
+            std::fs::read_to_string(self.targets.app().join("Contents/Info.plist"))
+                .unwrap_or_default()
+        }
+
+        /// The names in the applications folder that start with a dot.
+        fn hidden_apps(&self) -> Vec<String> {
+            std::fs::read_dir(&self.targets.applications)
+                .unwrap()
+                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                .filter(|n| n.starts_with('.'))
+                .collect()
         }
 
         /// The installed binary, the same bytes as before.
@@ -1763,6 +1944,7 @@ pub(crate) mod tests {
                 true,
             ));
             Installer::new(checker, codesign, self.home.clone(), true)
+                .with_targets(self.targets.clone())
                 .with_runs(Arc::clone(&self.runs) as Arc<dyn RunHold>)
                 .with_launchctl(self.launch.factory())
                 .with_dev_build(false)
@@ -1771,18 +1953,6 @@ pub(crate) mod tests {
 
         pub(crate) async fn state(&self) -> ao_core::updates::UpdateState {
             self.store.run(|s| s.update_state()).await.unwrap()
-        }
-
-        /// An earlier notifier helper in the home.
-        fn old_notifier(&self) {
-            let contents = self.home.join(NOTIFIER_BUNDLE).join("Contents");
-            std::fs::create_dir_all(&contents).unwrap();
-            std::fs::write(contents.join("Info.plist"), "old notifier\n").unwrap();
-        }
-
-        fn notifier(&self) -> String {
-            std::fs::read_to_string(self.home.join(NOTIFIER_BUNDLE).join("Contents/Info.plist"))
-                .unwrap_or_default()
         }
 
         pub(crate) async fn set_mode(&self, mode: UpdateMode) {
@@ -2000,7 +2170,7 @@ pub(crate) mod tests {
         // let through.
         let dir = tempfile::tempdir().unwrap();
         let top = top_name(NEW);
-        let bin = dir.path().join(&top).join("bin");
+        let bin = dir.path().join(&top).join(APP_NAME).join("Contents/MacOS");
         std::fs::create_dir_all(&bin).unwrap();
         std::fs::write(bin.join("agent-office"), "x").unwrap();
         assert_eq!(check_tree(dir.path(), &top), Ok(()));
@@ -2194,15 +2364,16 @@ pub(crate) mod tests {
             FakeCodesign::default(),
             h.home.clone(),
             false,
-        );
+        )
+        .with_targets(h.targets.clone());
         // The installed binary reports no version, then is missing.
-        std::fs::write(installed_binary(&h.home), "#!/bin/sh\necho garbage\n").unwrap();
+        std::fs::write(h.targets.installed_binary(), "#!/bin/sh\necho garbage\n").unwrap();
         assert_eq!(
             installer.installed_version().await.as_deref(),
             Some(VERSION)
         );
         assert_eq!(cli.installed_version().await, None);
-        std::fs::remove_file(installed_binary(&h.home)).unwrap();
+        std::fs::remove_file(h.targets.installed_binary()).unwrap();
         assert_eq!(
             installer.installed_version().await.as_deref(),
             Some(VERSION)
@@ -2358,7 +2529,7 @@ pub(crate) mod tests {
     async fn install_compares_with_installed_binary() {
         let h = home().await;
         std::fs::write(
-            installed_binary(&h.home),
+            h.targets.installed_binary(),
             "#!/bin/sh\necho \"agent-office 0.3.0\"\n",
         )
         .unwrap();
@@ -2427,10 +2598,40 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn unpacked_app_gets_app_modes() {
+        // Unpacked under umask 077, or carrying odd bits from the archive.
+        let dir = tempfile::tempdir().unwrap();
+        let macos = dir.path().join("top").join(APP_NAME).join("Contents/MacOS");
+        std::fs::create_dir_all(&macos).unwrap();
+        let mode = |p: &Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o7777;
+        let set = |p: &Path, m: u32| {
+            std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+        };
+        let (exe, setuid, plist) = (
+            macos.join("agent-office"),
+            macos.join("Agent Office"),
+            macos.parent().unwrap().join("Info.plist"),
+        );
+        for (file, m) in [(&exe, 0o700), (&setuid, 0o4755), (&plist, 0o600)] {
+            std::fs::write(file, "x").unwrap();
+            set(file, m);
+        }
+        set(&macos, 0o700);
+        app_modes(&dir.path().join("top")).unwrap();
+        assert_eq!(mode(&exe), 0o755);
+        assert_eq!(mode(&setuid), 0o755);
+        assert_eq!(mode(&plist), 0o644);
+        assert_eq!(mode(&macos), 0o755);
+    }
+
+    #[test]
     fn listed_paths_stay_in_release_folder() {
         for (name, refused) in [
             ("agent-office-0.2.0/", None),
-            ("agent-office-0.2.0/bin/agent-office", None),
+            (
+                "agent-office-0.2.0/Agent Office.app/Contents/MacOS/agent-office",
+                None,
+            ),
             ("/agent-office-0.2.0/x", Some("an entry's path is absolute")),
             (
                 "agent-office-0.2.0/../x",
@@ -2540,7 +2741,6 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn swap_replaces_binary_and_notifier() {
         let h = home().await;
-        h.old_notifier();
         let config = release_config();
         let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
         let installer = Arc::new(h.installer(config, http, FakeCodesign::default()));
@@ -2550,28 +2750,26 @@ pub(crate) mod tests {
         ticket.task.await.unwrap();
         assert!(restart.requested());
 
-        // The new binary, written whole with mode 0755, and the new
-        // notifier, registered again.
+        // The checked app, swapped in whole (binary, main executable and
+        // Info.plist) and registered again.
+        assert_eq!(h.app_info(), "fake app\n");
+        let binary = String::from_utf8(h.installed()).unwrap();
+        assert!(binary.contains(&format!("agent-office {NEW}")), "{binary}");
+        for exe in [h.targets.installed_binary(), h.targets.app_executable()] {
+            let mode = std::fs::metadata(&exe).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o755, "{}", exe.display());
+        }
+        assert_eq!(
+            h.launch.calls(),
+            [format!("register {}", h.targets.app().display())]
+        );
+        // The old app, which the swap left at the release's path, is gone,
+        // and nothing else was put in the applications folder.
         let release = version_dir(&h.home, NEW)
             .join("release")
             .join(top_name(NEW));
-        assert_eq!(
-            h.installed(),
-            std::fs::read(release.join("bin/agent-office")).unwrap()
-        );
-        let mode = std::fs::metadata(installed_binary(&h.home))
-            .unwrap()
-            .permissions()
-            .mode();
-        assert_eq!(mode & 0o777, 0o755);
-        assert_eq!(h.notifier(), "fake notifier\n");
-        assert_eq!(
-            h.launch.calls(),
-            [format!(
-                "register {}",
-                h.home.join(NOTIFIER_BUNDLE).display()
-            )]
-        );
+        assert!(!release.join(APP_NAME).exists());
+        assert!(h.hidden_apps().is_empty(), "{:?}", h.hidden_apps());
         // What the next start reads.
         let file: StateFile =
             serde_json::from_slice(&std::fs::read(state_file_path(&h.home)).unwrap()).unwrap();
@@ -2591,7 +2789,6 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn quiet_gate_rechecked_before_swap() {
         let h = home().await;
-        h.old_notifier();
         let before = h.installed();
         // A run opens between the early refusal and the gate.
         h.runs.opens_at_gate.store(true, Ordering::SeqCst);
@@ -2606,7 +2803,7 @@ pub(crate) mod tests {
         assert!(!h.runs.held());
         // Nothing replaced.
         h.assert_unchanged(&before);
-        assert_eq!(h.notifier(), "old notifier\n");
+        assert_eq!(h.app_info(), "old app\n");
         assert!(h.launch.calls().is_empty());
         assert!(!state_file_path(&h.home).exists());
         let state = h.state().await;
@@ -2627,36 +2824,110 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn swap_failure_clears_hold_and_keeps_running() {
-        let h = home().await;
-        let before = h.installed();
-        let config = release_config();
-        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
-        let installer = Arc::new(h.installer(config, http, FakeCodesign::default()));
-        // The binary's folder can't take the new file.
-        let bin = h.home.join("bin");
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o555)).unwrap();
-        let restart = Restart::default();
-        let ticket = spawn(Arc::clone(&installer), asked(), restart.clone());
-        let stopped = ticket.done.await.unwrap().unwrap_err();
-        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
-        assert_eq!(stopped.code(), "swap_failed");
+        // The applications folder isn't writable, so the swap is refused;
+        // then the rename of an app that can't be moved fails.
+        for case in ["applications not writable", "rename fails"] {
+            let h = home().await;
+            let before = h.installed();
+            let config = release_config();
+            let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+            let installer = Arc::new(h.installer(config, http, FakeCodesign::default()));
+            let apps = h.targets.applications.clone();
+            let _unlock = Unlock(h.targets.app());
+            if case == "rename fails" {
+                let locked = std::process::Command::new("/usr/bin/chflags")
+                    .arg("uchg")
+                    .arg(h.targets.app())
+                    .status()
+                    .unwrap();
+                assert!(locked.success());
+            } else {
+                std::fs::set_permissions(&apps, std::fs::Permissions::from_mode(0o555)).unwrap();
+            }
+            let restart = Restart::default();
+            let ticket = spawn(Arc::clone(&installer), asked(), restart.clone());
+            let stopped = ticket.done.await.unwrap().unwrap_err();
+            std::fs::set_permissions(&apps, std::fs::Permissions::from_mode(0o755)).unwrap();
+            drop(_unlock);
+            assert_eq!(stopped.code(), "swap_failed", "{case}");
 
-        // The old binary is in place, the state file is gone, and the
-        // service keeps running with runs free to start.
-        h.assert_unchanged(&before);
-        assert!(!state_file_path(&h.home).exists());
-        assert!(!restart.requested());
-        assert!(!h.runs.held());
-        let state = h.state().await;
-        assert_eq!(state.installing, None);
-        assert_eq!(
-            state.last_install.unwrap().outcome,
-            super::super::error::outcome::SWAP_FAILED
+            // The old app is whole, the state file is gone, and the
+            // service keeps running with runs free to start.
+            h.assert_unchanged(&before);
+            assert_eq!(h.app_info(), "old app\n", "{case}");
+            assert!(h.hidden_apps().is_empty(), "{case}: {:?}", h.hidden_apps());
+            assert!(!state_file_path(&h.home).exists(), "{case}");
+            assert!(!restart.requested());
+            assert!(!h.runs.held());
+            let state = h.state().await;
+            assert_eq!(state.installing, None);
+            assert_eq!(
+                state.last_install.unwrap().outcome,
+                super::super::error::outcome::SWAP_FAILED
+            );
+            // An asked install never sets a version aside.
+            assert!(state.skipped.is_empty());
+            // The lock is free again.
+            assert!(take_lock(&h.home).await.is_ok());
+        }
+    }
+
+    /// Clears the immutable flag when dropped, so the temp dir can be
+    /// removed even if the test fails.
+    pub(crate) struct Unlock(pub(crate) PathBuf);
+
+    impl Drop for Unlock {
+        fn drop(&mut self) {
+            let _ = std::process::Command::new("/usr/bin/chflags")
+                .arg("nouchg")
+                .arg(&self.0)
+                .status();
+        }
+    }
+
+    #[tokio::test]
+    async fn cross_volume_copy_is_checked_again() {
+        // When the home is on another volume, the checked app is copied
+        // into the applications folder under a temp name, and that copy is
+        // checked again before anything is swapped.
+        let h = home().await;
+        let release = h.home.join("release");
+        let app = release.join(APP_NAME);
+        std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        std::fs::write(app.join("Contents/Info.plist"), "fake app\n").unwrap();
+        std::fs::write(app.join("Contents/MacOS/agent-office"), "new").unwrap();
+
+        let codesign = FakeCodesign::default();
+        let copy = stage_in_applications(&codesign, &app, &h.targets)
+            .await
+            .unwrap();
+        assert_eq!(copy.parent(), Some(h.targets.applications.as_path()));
+        assert!(
+            copy.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(".Agent Office.app.")
         );
-        // An asked install never sets a version aside.
-        assert!(state.skipped.is_empty());
-        // The lock is free again.
-        assert!(take_lock(&h.home).await.is_ok());
+        assert_eq!(
+            std::fs::read(copy.join("Contents/MacOS/agent-office")).unwrap(),
+            b"new"
+        );
+        assert_eq!(
+            *codesign.asked.lock().unwrap(),
+            vec![
+                signing::AGENT_OFFICE_REQ.to_owned(),
+                signing::NOTIFIER_REQ.to_owned()
+            ]
+        );
+        std::fs::remove_dir_all(&copy).unwrap();
+
+        // A copy that fails its check is removed, and nothing is swapped.
+        let refused = stage_in_applications(&FakeCodesign::refusing(), &app, &h.targets)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), "swap_failed");
+        assert!(h.hidden_apps().is_empty(), "{:?}", h.hidden_apps());
+        assert_eq!(h.app_info(), "old app\n");
     }
 
     #[tokio::test]
@@ -2689,16 +2960,7 @@ pub(crate) mod tests {
         task.await.unwrap();
         assert!(restart.requested());
         assert_eq!(h.launch.calls().len(), 1);
-        assert_eq!(
-            h.installed(),
-            std::fs::read(
-                version_dir(&h.home, NEW)
-                    .join("release")
-                    .join(top_name(NEW))
-                    .join("bin/agent-office")
-            )
-            .unwrap()
-        );
+        assert_eq!(h.app_info(), "fake app\n");
 
         // The install task itself aborted during the download.
         let h = home().await;
@@ -2849,7 +3111,6 @@ pub(crate) mod tests {
         // Outside test hooks the service must be the installed binary, or
         // nothing would start the new one; this test process isn't.
         let h = home().await;
-        h.old_notifier();
         let before = h.installed();
         let config = release_config();
         let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
@@ -2859,7 +3120,7 @@ pub(crate) mod tests {
         let stopped = swap_ends(&installer, asked()).await.unwrap_err();
         assert_eq!(stopped.code(), "swap_failed");
         h.assert_unchanged(&before);
-        assert_eq!(h.notifier(), "old notifier\n");
+        assert_eq!(h.app_info(), "old app\n");
         assert!(h.launch.calls().is_empty());
         assert!(!state_file_path(&h.home).exists());
         assert!(!h.runs.held());

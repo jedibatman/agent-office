@@ -2502,21 +2502,36 @@ fn swap_uses_launchctl_stand_in() {
     let status = svc.wait_exit(Duration::from_secs(15));
     assert_eq!(status.code(), Some(75), "{}", svc.log());
 
-    let bundle = svc.home.join("AgentOfficeNotifier.app");
+    // The app went into the test user's applications folder, never the
+    // real one, and was registered through the stand-in.
+    let installed = common::installed_binary(&svc.home);
+    let app = installed.ancestors().nth(3).unwrap().to_owned();
+    assert_eq!(
+        app,
+        common::user_home(&svc.home).join("Applications/Agent Office.app")
+    );
     assert_eq!(
         fs::read_to_string(&log).unwrap(),
-        format!("lsregister -f {}\n", bundle.display())
+        format!("lsregister -f {}\n", app.display())
     );
     assert_eq!(
-        fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap(),
-        "fake notifier\n"
+        fs::read_to_string(app.join("Contents/Info.plist")).unwrap(),
+        "fake app\n"
     );
-    let unpacked = svc.home.join(format!(
-        "updates/{NEW}/release/agent-office-{NEW}/bin/agent-office"
-    ));
-    let installed = svc.home.join("bin/agent-office");
-    assert_eq!(fs::read(&installed).unwrap(), fs::read(&unpacked).unwrap());
+    let binary = fs::read_to_string(&installed).unwrap();
+    assert!(
+        binary.contains(&format!("fake agent-office {NEW}")),
+        "{binary}"
+    );
     assert_eq!(mode(&installed), 0o755);
+    // The old one the swap left at the release's path is gone.
+    assert!(
+        !svc.home
+            .join(format!(
+                "updates/{NEW}/release/agent-office-{NEW}/Agent Office.app"
+            ))
+            .exists()
+    );
     let state: Value =
         serde_json::from_slice(&fs::read(svc.home.join("update-state.json")).unwrap()).unwrap();
     assert_eq!(state["to"], NEW);
@@ -2528,16 +2543,14 @@ fn swap_uses_launchctl_stand_in() {
     // anything, and runs neither real tool.
     let envs = update_envs(&server, &[]);
     let svc = Service::start_with(&env_refs(&envs));
-    fs::create_dir_all(svc.home.join("bin")).unwrap();
-    fs::write(svc.home.join("bin/agent-office"), "installed before").unwrap();
+    let installed = common::installed_binary(&svc.home);
+    fs::create_dir_all(installed.parent().unwrap()).unwrap();
+    fs::write(&installed, "installed before").unwrap();
     let reply = svc.post("/updates/install", &json!({}));
     assert_eq!(reply.status, 500, "{}", reply.body);
     assert_eq!(reply.body["code"], "swap_failed");
-    assert_eq!(
-        fs::read_to_string(svc.home.join("bin/agent-office")).unwrap(),
-        "installed before"
-    );
-    assert!(!svc.home.join("AgentOfficeNotifier.app").exists());
+    assert_eq!(fs::read_to_string(&installed).unwrap(), "installed before");
+    assert!(!installed.with_file_name("Agent Office").exists());
     assert!(!svc.home.join("update-state.json").exists());
     assert_eq!(last_install(&svc.home).unwrap()["outcome"], "swap_failed");
     assert_eq!(installing(&svc.home), None);
@@ -2549,8 +2562,9 @@ fn swap_uses_launchctl_stand_in() {
 /// another version, with `PATH` set to a folder holding only the fake host
 /// program, then `/usr/bin:/bin`, so the real one can't run, and `HOME` set
 /// to an empty folder. With `installed_copy`, the service runs from a copy
-/// of the built binary at `<home>/bin/agent-office`. Returns the folder
-/// where the fake records what it was asked, and the folder holding it all.
+/// of the built binary as the installed app's `agent-office` in that
+/// folder's `Applications`. Returns the folder where the fake records what
+/// it was asked, and the folder holding it all.
 fn integration_home(installed_copy: bool) -> (Service, PathBuf, tempfile::TempDir) {
     let outside = short_tmp();
     let fake_bin = outside.path().join("fakebin");
@@ -2571,10 +2585,10 @@ fn integration_home(installed_copy: bool) -> (Service, PathBuf, tempfile::TempDi
     fs::create_dir_all(&manifest).unwrap();
     fs::write(manifest.join("plugin.json"), OLD_PLUGIN).unwrap();
     if installed_copy {
-        let bin = svc.home.join("bin");
-        fs::create_dir_all(&bin).unwrap();
-        fs::copy(env!("CARGO_BIN_EXE_agent-office"), bin.join("agent-office")).unwrap();
-        svc = svc.with_program(bin.join("agent-office"));
+        let binary = user.join("Applications/Agent Office.app/Contents/MacOS/agent-office");
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_agent-office"), &binary).unwrap();
+        svc = svc.with_program(binary);
     }
     (svc, fake_dir, outside)
 }

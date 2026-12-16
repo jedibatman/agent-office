@@ -1,9 +1,11 @@
-//! The launchd install: a per-user LaunchAgent that keeps
-//! `agent-office service run` going, and the copy of the binary it runs.
+//! The install: one app, `~/Applications/Agent Office.app`, holding the
+//! service and CLI binary (`Contents/MacOS/agent-office`) and the notifier
+//! (`Contents/MacOS/Agent Office`), and a per-user LaunchAgent that keeps
+//! the app's `agent-office service run` going.
 //!
 //! Every path install and uninstall touch comes from a [`Targets`], and
-//! every `launchctl` call goes through the [`Launchctl`] trait, so tests run
-//! both against a temporary folder and a fake.
+//! every `launchctl` and `lsregister` call goes through the [`Launchctl`]
+//! trait, so tests run both against a temporary folder and a fake.
 
 use std::ffi::OsStr;
 use std::fs;
@@ -45,17 +47,28 @@ pub const BOOTSTRAP_BACKOFF: [Duration; 4] = [
 pub const RETRYABLE_BOOTSTRAP_EXITS: [i32; 3] = [5, 36, 37];
 
 const BIN_NAME: &str = "agent-office";
-/// The notifier helper's bundle name, beside the build's binary folder
-/// (`<exe dir>/../notifier/`) and in the home.
-pub const NOTIFIER_BUNDLE: &str = "AgentOfficeNotifier.app";
+/// The app's folder name, in `~/Applications`, in a build's `target/app/`
+/// and in a release.
+pub const APP_NAME: &str = "Agent Office.app";
+/// The app's id, which its `Info.plist` and the notifier's signing pin name.
+pub const APP_ID: &str = "local.agent-office.notify";
+/// The service and CLI binary, inside the app.
+pub const APP_BINARY: &str = "Contents/MacOS/agent-office";
+/// The app's main executable (the notifier and menu), inside the app.
+pub const APP_EXECUTABLE: &str = "Contents/MacOS/Agent Office";
+/// The notifier helper's bundle in the home, in the older layout.
+const LEGACY_BUNDLE: &str = "AgentOfficeNotifier.app";
+/// The attribute a browser download carries, which makes Gatekeeper check
+/// the app when it is opened.
+const QUARANTINE: &str = "com.apple.quarantine";
 /// One log file for stdout and stderr; the service logs to stderr only.
 const LOG_NAME: &str = "service.log";
 
 /// Where install and uninstall read and write.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Targets {
-    /// The service home. Install adds `bin/` and the notifier helper to
-    /// it; nothing else in it is ever touched.
+    /// The service home. It holds only data; install never writes a binary
+    /// or a bundle into it, and removes the older layout's.
     pub home: PathBuf,
     /// The logs folder, `~/Library/Logs/agent-office`.
     pub logs: PathBuf,
@@ -63,29 +76,61 @@ pub struct Targets {
     pub launch_agents: PathBuf,
     /// `~/.local/bin`.
     pub local_bin: PathBuf,
+    /// `~/Applications`, which holds the app.
+    pub applications: PathBuf,
 }
 
 impl Targets {
     /// The real targets: the home from [`paths::home`] and the rest under
     /// the user's `HOME`.
     pub fn from_env() -> Result<Self, Error> {
-        let user = paths::user_home()?;
-        Ok(Self {
-            home: paths::home()?,
+        Ok(Self::for_user(&paths::user_home()?, paths::home()?))
+    }
+
+    /// The targets for a service on `home`, the rest under the user's
+    /// `HOME`.
+    pub fn for_home(home: PathBuf) -> Result<Self, Error> {
+        Ok(Self::for_user(&paths::user_home()?, home))
+    }
+
+    /// The targets for a service on `home`, the rest under the user folder
+    /// `user`.
+    pub fn for_user(user: &Path, home: PathBuf) -> Self {
+        Self {
+            home,
             logs: user.join("Library/Logs/agent-office"),
             launch_agents: user.join("Library/LaunchAgents"),
             local_bin: user.join(".local/bin"),
-        })
+            applications: user.join("Applications"),
+        }
     }
 
-    /// `<home>/bin`.
-    pub fn bin_dir(&self) -> PathBuf {
-        self.home.join("bin")
+    /// `~/Applications/Agent Office.app`, the installed app.
+    pub fn app(&self) -> PathBuf {
+        self.applications.join(APP_NAME)
     }
 
-    /// `<home>/bin/agent-office`, the binary launchd runs.
-    pub fn binary(&self) -> PathBuf {
-        self.bin_dir().join(BIN_NAME)
+    /// The installed binary, `~/Applications/Agent Office.app/Contents/MacOS/agent-office`:
+    /// the one launchd runs, the one `~/.local/bin` links to, and the one
+    /// every "is this the installed binary" rule compares with.
+    pub fn installed_binary(&self) -> PathBuf {
+        self.app().join(APP_BINARY)
+    }
+
+    /// The installed app's main executable, `Contents/MacOS/Agent Office`:
+    /// the notifier.
+    pub fn app_executable(&self) -> PathBuf {
+        self.app().join(APP_EXECUTABLE)
+    }
+
+    /// `<home>/bin/agent-office`, the binary of the older layout.
+    pub fn legacy_bin(&self) -> PathBuf {
+        self.home.join("bin").join(BIN_NAME)
+    }
+
+    /// `<home>/AgentOfficeNotifier.app`, the notifier of the older layout.
+    pub fn legacy_bundle(&self) -> PathBuf {
+        self.home.join(LEGACY_BUNDLE)
     }
 
     /// `~/Library/LaunchAgents/local.agent-office.plist`.
@@ -98,11 +143,18 @@ impl Targets {
     pub fn link(&self) -> PathBuf {
         self.local_bin.join(BIN_NAME)
     }
+}
 
-    /// `<home>/AgentOfficeNotifier.app`, the installed notifier helper.
-    pub fn notifier_bundle(&self) -> PathBuf {
-        self.home.join(NOTIFIER_BUNDLE)
-    }
+/// The app holding `binary` (a canonical path): the folder ending in `.app`
+/// whose `Contents/MacOS/` holds it. `None` for a binary anywhere else.
+pub fn containing_app(binary: &Path) -> Option<PathBuf> {
+    let macos = binary.parent()?;
+    let contents = macos.parent()?;
+    let app = contents.parent()?;
+    let named = |p: &Path, name: &str| p.file_name().is_some_and(|n| n == name);
+    let is_app = app.extension().is_some_and(|e| e == "app")
+        && app.file_stem().is_some_and(|s| !s.is_empty());
+    (named(macos, "MacOS") && named(contents, "Contents") && is_app).then(|| app.to_owned())
 }
 
 /// A failed `launchctl` call.
@@ -383,16 +435,19 @@ pub fn plist_path(path_var: Option<&OsStr>) -> String {
     )
 }
 
-/// The LaunchAgent plist for a service on `home`, logging to `logs`, with
-/// `path` as its `PATH`.
+/// The LaunchAgent plist for the service of `t`, with `path` as its
+/// `PATH`.
 ///
-/// It runs `<home>/bin/agent-office service run` at load and keeps it
-/// alive, at most once every 10 s. `AGENT_OFFICE_HOME` is set to `home`, so
-/// a service installed for a home other than the default runs on that home;
-/// `PATH` is how the service finds the agent host's program.
-pub fn render_plist(home: &Path, logs: &Path, path: &str) -> String {
-    let binary = home.join("bin").join(BIN_NAME);
-    let log = logs.join(LOG_NAME);
+/// It runs the installed app's `agent-office service run` at load and keeps
+/// it alive, at most once every 10 s. `AGENT_OFFICE_HOME` is set to the
+/// home, so a service installed for a home other than the default runs on
+/// that home; `PATH` is how the service finds the agent host's program.
+/// `AssociatedBundleIdentifiers` names the app, so macOS can show the job as
+/// Agent Office's. It logs to `service.log` in the logs folder.
+pub fn render_plist(t: &Targets, path: &str) -> String {
+    let binary = t.installed_binary();
+    let home = &t.home;
+    let log = t.logs.join(LOG_NAME);
     let s = |p: &Path| xml_escape(&p.to_string_lossy());
     format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
@@ -406,6 +461,10 @@ pub fn render_plist(home: &Path, logs: &Path, path: &str) -> String {
 		<string>{binary}</string>
 		<string>service</string>
 		<string>run</string>
+	</array>
+	<key>AssociatedBundleIdentifiers</key>
+	<array>
+		<string>{app_id}</string>
 	</array>
 	<key>EnvironmentVariables</key>
 	<dict>
@@ -428,6 +487,7 @@ pub fn render_plist(home: &Path, logs: &Path, path: &str) -> String {
 </plist>
 "#,
         label = LABEL,
+        app_id = APP_ID,
         binary = s(&binary),
         home = s(home),
         path = xml_escape(path),
@@ -437,11 +497,11 @@ pub fn render_plist(home: &Path, logs: &Path, path: &str) -> String {
 }
 
 /// Whether the plist on disk (`on_disk`, `None` when there is none) differs
-/// from what install would write now for `home`, `logs` and `path`: it is
-/// missing, carries another `PATH` or none, or was written by a build that
-/// rendered it differently.
-pub fn plist_outdated(on_disk: Option<&str>, home: &Path, logs: &Path, path: &str) -> bool {
-    on_disk != Some(render_plist(home, logs, path).as_str())
+/// from what install would write now for `t` and `path`: it is missing,
+/// carries another `PATH` or none, or was written by a build that rendered
+/// it differently.
+pub fn plist_outdated(on_disk: Option<&str>, t: &Targets, path: &str) -> bool {
+    on_disk != Some(render_plist(t, path).as_str())
 }
 
 /// The home a plist's service runs on: its `AGENT_OFFICE_HOME`, as
@@ -484,12 +544,18 @@ pub enum LinkOutcome {
     Created,
     /// Our symlink was already there.
     AlreadyOurs,
+    /// A symlink to the older layout's binary was there; it now points
+    /// into the app.
+    Replaced,
     /// Something else was there, and it was left alone.
     LeftAlone,
 }
 
 #[derive(Debug, Serialize)]
 pub struct InstallReport {
+    /// The installed app.
+    pub app: PathBuf,
+    /// The installed binary inside it, which launchd runs.
     pub binary: PathBuf,
     pub plist: PathBuf,
     pub link: LinkOutcome,
@@ -506,27 +572,39 @@ pub struct UninstallReport {
     pub left_alone: Vec<PathBuf>,
 }
 
-/// Installs the service from the binary at `source`. Safe to run again.
+/// Why install refuses a binary that isn't inside an app.
+const NOT_IN_APP: &str = "service install runs only from the agent-office inside Agent Office.app \
+     (Contents/MacOS/agent-office): build the app with macos/notifier/build.sh, or unpack a release";
+
+/// Installs Agent Office from the app holding the binary at `source` (the
+/// running executable). Safe to run again.
 ///
-/// 1. Copies `source` to a temp file in `<home>/bin/` and renames it into
-///    place as `<home>/bin/agent-office`, so a running binary is never
-///    overwritten in place.
-/// 2. Symlinks `~/.local/bin/agent-office` to it, unless something else is
-///    already there, which is left alone with a warning. Warns too when
+/// 1. Finds that app from `source`'s canonical path, so a run through the
+///    `~/.local/bin` link finds the installed app. A binary that isn't in
+///    an app's `Contents/MacOS/` is refused before anything is written.
+/// 2. Unless that app is the installed one, copies it to
+///    `~/Applications/.Agent Office.app.<pid>.tmp` and puts it in place in
+///    one step (`renamex_np` with `RENAME_SWAP`, or a plain rename when
+///    none is installed), then removes the old copy, now at the temp name.
+///    Leftover temp copies from a cut-short install are removed first. A
+///    running service or notifier keeps its open files. Warns when the app
+///    carries `com.apple.quarantine`.
+/// 3. Has LaunchServices register the app (a failure warns).
+/// 4. Symlinks `~/.local/bin/agent-office` to the installed binary: a link
+///    to the older layout's binary is replaced; anything else that isn't
+///    already our link is left alone with a warning. Warns too when
 ///    `~/.local/bin` isn't on `path_var`.
-/// 3. Copies the notifier helper `<exe dir>/../notifier/AgentOfficeNotifier.app`,
-///    when there is one, to a temp name in the home and renames it into
-///    place as `<home>/AgentOfficeNotifier.app`, then has LaunchServices
-///    register it again (a failure warns); with none, or when the copy
-///    fails, warns and goes on, leaving any installed helper alone.
-/// 4. Writes the agent host's integration ([`host::write_integration`]);
+/// 5. Moves the older layout ([`remove_legacy`]): `<home>/bin/agent-office`
+///    and `<home>/AgentOfficeNotifier.app`, which LaunchServices is told to
+///    forget first. A failure warns.
+/// 6. Writes the agent host's integration ([`host::write_integration`]);
 ///    a failure warns.
-/// 5. Writes the plist (temp file and rename), carrying `path_var` as its
+/// 7. Writes the plist (temp file and rename), carrying `path_var` as its
 ///    `PATH` ([`plist_path`]), then boots out any loaded
 ///    service (errors ignored), waits up to 5 s for it to be gone, and
 ///    bootstraps the plist, retrying while launchd is still busy with the
 ///    old job.
-/// 6. Once the service has started, and only if step 4 wrote the
+/// 8. Once the service has started, and only if step 6 wrote the
 ///    integration, has the agent host refresh it
 ///    ([`host::refresh_integration`], with `path_var`); a failure warns.
 pub fn install(
@@ -535,16 +613,41 @@ pub fn install(
     path_var: Option<&OsStr>,
     launchctl: &mut dyn Launchctl,
 ) -> Result<InstallReport, Error> {
+    let exe = fs::canonicalize(source)?;
+    let Some(source_app) = containing_app(&exe) else {
+        return Err(Error::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            NOT_IN_APP,
+        )));
+    };
+
     fs::create_dir_all(&t.home)?;
     fs::set_permissions(&t.home, fs::Permissions::from_mode(0o700))?;
-    fs::create_dir_all(t.bin_dir())?;
-    let binary = t.binary();
-    let bytes = fs::read(source)?;
-    paths::write_atomic(&binary, &bytes, 0o755)?;
-
     let mut warnings = Vec::new();
+    place_app(t, &source_app, &mut warnings)?;
+    if [source_app.as_path(), t.app().as_path()]
+        .iter()
+        .any(|app| quarantined(app))
+    {
+        warnings.push(format!(
+            "{} carries {QUARANTINE} (it was downloaded in a browser), so macOS may refuse to open it; \
+             remove it with `xattr -dr {QUARANTINE} \"{}\"`, or download releases with `gh release download`",
+            source_app.display(),
+            t.app().display()
+        ));
+    }
+    // The copy replaced the app under the same id, so LaunchServices would
+    // keep its earlier record (and icon).
+    if let Err(e) = launchctl.register_app(&t.app()) {
+        warnings.push(format!(
+            "{APP_NAME} could not be registered with LaunchServices ({}); notifications may show an earlier icon, and install went on",
+            e.detail
+        ));
+    }
+
+    let binary = t.installed_binary();
     fs::create_dir_all(&t.local_bin)?;
-    let link = link_binary(&t.link(), &binary)?;
+    let link = link_binary(&t.link(), &binary, &t.legacy_bin())?;
     if link == LinkOutcome::LeftAlone {
         warnings.push(format!(
             "{} is not a link to {} (it is {}); it was left alone, so `agent-office` on PATH may run something else",
@@ -560,48 +663,17 @@ pub fn install(
         ));
     }
 
-    let notifier = source
-        .parent()
-        .map(|dir| dir.join("..").join("notifier").join(NOTIFIER_BUNDLE));
-    match notifier.filter(|n| n.is_dir()) {
-        // A helper that can't be copied is a warning, like a missing one,
-        // so install never stops halfway over it.
-        Some(bundle) => match install_notifier(&bundle, &t.notifier_bundle()) {
-            Ok(removal_warning) => {
-                warnings.extend(removal_warning);
-                // The copy replaced the bundle under the same id, so
-                // LaunchServices would keep its earlier record (and icon).
-                if let Err(e) = launchctl.register_app(&t.notifier_bundle()) {
-                    warnings.push(format!(
-                        "{NOTIFIER_BUNDLE} could not be registered with LaunchServices ({}); notifications may show an earlier icon, and install went on",
-                        e.detail
-                    ));
-                }
-            }
-            Err(e) => {
-                let left = if fs::symlink_metadata(t.notifier_bundle()).is_ok() {
-                    "the earlier helper was kept"
-                } else {
-                    "none is installed, so notifications stay off"
-                };
-                warnings.push(format!(
-                    "{NOTIFIER_BUNDLE} could not be installed in {} ({e}); {left}, and install went on",
-                    t.home.display()
-                ));
-            }
-        },
-        None if fs::symlink_metadata(t.notifier_bundle()).is_ok() => warnings.push(format!(
-            "no {NOTIFIER_BUNDLE} was found beside the binary (build it with macos/notifier/build.sh); the installed helper was kept"
-        )),
-        None => warnings.push(format!(
-            "no {NOTIFIER_BUNDLE} was found beside the binary (build it with macos/notifier/build.sh); notifications stay off"
-        )),
+    if let Err(e) = remove_legacy(t, launchctl, &mut UninstallReport::default()) {
+        warnings.push(format!(
+            "the older layout in {} could not be removed fully ({e}); uninstall removes it",
+            t.home.display()
+        ));
     }
 
     // The integration the agent host runs is the one this binary carries.
-    // A failure is a warning, like the notifier's, so install never stops
-    // halfway over it. The host is asked to refresh it only once the
-    // service has started, so a failed start isn't held up by the host.
+    // A failure is a warning, so install never stops halfway over it. The
+    // host is asked to refresh it only once the service has started, so a
+    // failed start isn't held up by the host.
     let integration_written = match host::write_integration(&t.home) {
         Ok(()) => true,
         Err(warning) => {
@@ -613,7 +685,7 @@ pub fn install(
     fs::create_dir_all(&t.logs)?;
     fs::create_dir_all(&t.launch_agents)?;
     let plist = t.plist();
-    let plist_text = render_plist(&t.home, &t.logs, &plist_path(path_var));
+    let plist_text = render_plist(t, &plist_path(path_var));
     paths::write_atomic(&plist, plist_text.as_bytes(), 0o644)?;
     // Not loaded is fine: this may be the first install.
     let _ = launchctl.bootout();
@@ -623,6 +695,7 @@ pub fn install(
         warnings.extend(host::refresh_integration(path_var));
     }
     Ok(InstallReport {
+        app: t.app(),
         binary,
         plist,
         link,
@@ -630,19 +703,114 @@ pub fn install(
     })
 }
 
-/// Uninstalls the service: boots it out (errors ignored, since it may not
-/// be loaded), then removes the plist, the `~/.local/bin/agent-office`
-/// symlink only if it points to `<home>/bin/agent-office`, in
-/// `<home>/bin` only our binary and install's temp files, then the folder
-/// itself if that leaves it empty, and last the notifier helper
-/// `<home>/AgentOfficeNotifier.app` when it is a real folder (after
-/// LaunchServices is told to forget it, errors ignored), with any
-/// copies of it install left behind (real folders named
-/// `.AgentOfficeNotifier.app.<pid>.tmp` or `.old`), and the work folders a
-/// cut-short write of the agent host's integration left
+/// Step 2 of [`install`]: puts `source_app` (canonical) at the installed
+/// app's path, unless it is already the installed app. A failure to copy
+/// or place it is an error, and leaves the installed app as it was; a
+/// failure to remove an old copy warns.
+fn place_app(t: &Targets, source_app: &Path, warnings: &mut Vec<String>) -> Result<(), Error> {
+    for leftover in app_temps(&t.applications)? {
+        if let Err(e) = remove_any(&leftover) {
+            warnings.push(format!(
+                "a copy a cut-short install left could not be removed from {} ({e})",
+                leftover.display()
+            ));
+        }
+    }
+    let installed = t.app();
+    if fs::canonicalize(&installed).is_ok_and(|app| app == source_app) {
+        return Ok(());
+    }
+    fs::create_dir_all(&t.applications)?;
+    let temp = t
+        .applications
+        .join(format!(".{APP_NAME}.{}.tmp", std::process::id()));
+    remove_any(&temp)?;
+    if let Err(e) = copy_tree(source_app, &temp).and_then(|()| swap_into_place(&temp, &installed)) {
+        let _ = remove_any(&temp);
+        return Err(e.into());
+    }
+    // `temp` now holds the earlier app, if there was one.
+    if let Err(e) = remove_any(&temp) {
+        warnings.push(format!(
+            "the earlier app could not be removed from {} ({e}); the next install or uninstall removes it",
+            temp.display()
+        ));
+    }
+    Ok(())
+}
+
+/// Puts the folder `from` at `to`: when `to` exists the two trade places in
+/// one step, so `from` then holds what was at `to`; else a plain rename.
+pub fn swap_into_place(from: &Path, to: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(to) {
+        Ok(_) => paths::rename_swap(from, to),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => fs::rename(from, to),
+        Err(e) => Err(e),
+    }
+}
+
+/// The temp copies of the app install and the update swap leave in
+/// `applications` when cut short: real folders named
+/// `.Agent Office.app.<pid>.tmp`.
+pub fn app_temps(applications: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut temps = Vec::new();
+    let entries = match fs::read_dir(applications) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(temps),
+        Err(e) => return Err(e),
+    };
+    for entry in entries {
+        let entry = entry?;
+        if is_app_temp(&entry.file_name().to_string_lossy()) && entry.file_type()?.is_dir() {
+            temps.push(entry.path());
+        }
+    }
+    temps.sort();
+    Ok(temps)
+}
+
+/// `.Agent Office.app.<pid>.tmp`.
+fn is_app_temp(name: &str) -> bool {
+    name.strip_prefix('.')
+        .and_then(|rest| rest.strip_prefix(APP_NAME))
+        .and_then(|rest| rest.strip_prefix('.'))
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+        .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether `path` itself carries the quarantine attribute.
+fn quarantined(path: &Path) -> bool {
+    let (Ok(path), Ok(name)) = (
+        std::ffi::CString::new(path.as_os_str().as_encoded_bytes()),
+        std::ffi::CString::new(QUARANTINE),
+    ) else {
+        return false;
+    };
+    // SAFETY: both are valid NUL-terminated strings; a null buffer of
+    // size 0 only asks for the value's size.
+    let size = unsafe {
+        libc::getxattr(
+            path.as_ptr(),
+            name.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+            0,
+            libc::XATTR_NOFOLLOW,
+        )
+    };
+    size >= 0
+}
+
+/// Uninstalls Agent Office: boots the service out (errors ignored, since it
+/// may not be loaded), then removes the plist; the `~/.local/bin/agent-office`
+/// symlink only if it points to the installed binary or the older layout's;
+/// the app, when it is a real folder, after LaunchServices is told to
+/// forget it (errors ignored), and any temp copies of it in
+/// `~/Applications`; the older layout ([`remove_legacy`]); and the work
+/// folders a cut-short write of the agent host's integration left
 /// ([`host::remove_integration_leftovers`]; the integration itself is
-/// kept). Nothing else, in `<home>/bin` or the rest of the home (the
-/// database included), is ever removed.
+/// kept). Nothing else, in `~/Applications` or the home (the database
+/// included), is ever removed.
 pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<UninstallReport, Error> {
     let _ = launchctl.bootout();
     let mut report = UninstallReport::default();
@@ -656,7 +824,11 @@ pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Uninstall
 
     let link = t.link();
     match fs::symlink_metadata(&link) {
-        Ok(meta) if meta.file_type().is_symlink() && points_to(&link, &t.binary()) => {
+        Ok(meta)
+            if meta.file_type().is_symlink()
+                && (points_to(&link, &t.installed_binary())
+                    || points_to(&link, &t.legacy_bin())) =>
+        {
             fs::remove_file(&link)?;
             report.removed.push(link);
         }
@@ -665,42 +837,24 @@ pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Uninstall
         Err(e) => return Err(e.into()),
     }
 
-    remove_bin(t, &mut report)?;
-
-    let bundle = t.notifier_bundle();
-    match fs::symlink_metadata(&bundle) {
+    let app = t.app();
+    match fs::symlink_metadata(&app) {
         Ok(meta) if meta.is_dir() => {
-            // So no stale record is left behind; it may never have been
-            // registered, so errors are ignored.
-            let _ = launchctl.unregister_app(&bundle);
-            fs::remove_dir_all(&bundle)?;
-            report.removed.push(bundle);
+            // So no stale record is left behind; errors are ignored.
+            let _ = launchctl.unregister_app(&app);
+            fs::remove_dir_all(&app)?;
+            report.removed.push(app);
         }
-        Ok(_) => report.left_alone.push(bundle),
+        Ok(_) => report.left_alone.push(app),
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
-
-    // Copies an install of the helper left when it was cut short.
-    let mut copies: Vec<PathBuf> = Vec::new();
-    match fs::read_dir(&t.home) {
-        Ok(entries) => {
-            for entry in entries {
-                let entry = entry?;
-                let name = entry.file_name();
-                if is_notifier_temp(&name.to_string_lossy()) && entry.file_type()?.is_dir() {
-                    copies.push(entry.path());
-                }
-            }
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.into()),
-    }
-    copies.sort();
-    for copy in copies {
+    for copy in app_temps(&t.applications)? {
         fs::remove_dir_all(&copy)?;
         report.removed.push(copy);
     }
+
+    remove_legacy(t, launchctl, &mut report)?;
     // Work folders a cut-short integration write left.
     report
         .removed
@@ -708,68 +862,9 @@ pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Uninstall
     Ok(report)
 }
 
-/// The names install gives the helper's copies while it swaps them:
-/// `.AgentOfficeNotifier.app.<pid>.tmp` and `.AgentOfficeNotifier.app.<pid>.old`.
-fn is_notifier_temp(name: &str) -> bool {
-    name.strip_prefix('.')
-        .and_then(|rest| rest.strip_prefix(NOTIFIER_BUNDLE))
-        .and_then(|rest| rest.strip_prefix('.'))
-        .and_then(|rest| {
-            rest.strip_suffix(".tmp")
-                .or_else(|| rest.strip_suffix(".old"))
-        })
-        .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// Copies the bundle at `source` to a temp name beside `dest` and renames
-/// it into place. A bundle already at `dest` is first renamed aside and
-/// removed after, so a helper that is running keeps its files. Failing to
-/// remove that old copy is a warning, returned, not an error: the new
-/// helper is in place and install goes on.
-pub fn install_notifier(source: &Path, dest: &Path) -> Result<Option<String>, Error> {
-    let dir = dest
-        .parent()
-        .ok_or_else(|| io::Error::other("the notifier path has no folder"))?;
-    let pid = std::process::id();
-    let temp = dir.join(format!(".{NOTIFIER_BUNDLE}.{pid}.tmp"));
-    let old = dir.join(format!(".{NOTIFIER_BUNDLE}.{pid}.old"));
-    remove_any(&temp)?;
-    remove_any(&old)?;
-    if let Err(e) = copy_tree(source, &temp) {
-        let _ = remove_any(&temp);
-        return Err(e.into());
-    }
-    let moved_aside = match fs::symlink_metadata(dest) {
-        Ok(_) => {
-            if let Err(e) = fs::rename(dest, &old) {
-                let _ = remove_any(&temp);
-                return Err(e.into());
-            }
-            true
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => false,
-        Err(e) => return Err(e.into()),
-    };
-    if let Err(e) = fs::rename(&temp, dest) {
-        // Put the earlier helper back.
-        if moved_aside {
-            let _ = fs::rename(&old, dest);
-        }
-        let _ = remove_any(&temp);
-        return Err(e.into());
-    }
-    if moved_aside && let Err(e) = remove_any(&old) {
-        return Ok(Some(format!(
-            "the earlier notifier helper could not be removed from {} ({e}); uninstall removes it",
-            old.display()
-        )));
-    }
-    Ok(None)
-}
-
 /// Copies the folder `from` to `to` (which must not exist): folders,
 /// files with their modes, and symlinks as symlinks.
-fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
+pub fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
     fs::create_dir(to)?;
     for entry in fs::read_dir(from)? {
         let entry = entry?;
@@ -789,7 +884,7 @@ fn copy_tree(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Removes whatever is at `path` (a folder with its contents, a file or a
 /// symlink); nothing there is fine.
-fn remove_any(path: &Path) -> io::Result<()> {
+pub fn remove_any(path: &Path) -> io::Result<()> {
     match fs::symlink_metadata(path) {
         Ok(meta) if meta.is_dir() => fs::remove_dir_all(path),
         Ok(_) => fs::remove_file(path),
@@ -798,11 +893,55 @@ fn remove_any(path: &Path) -> io::Result<()> {
     }
 }
 
-/// Removes our files from `<home>/bin`, then the folder if it is empty.
-/// A `<home>/bin` that isn't a real folder (a symlink or a file), or that
-/// still holds something else, is left alone.
-fn remove_bin(t: &Targets, report: &mut UninstallReport) -> Result<(), Error> {
-    let bin = t.bin_dir();
+/// Removes the older layout from the home: the notifier helper
+/// `<home>/AgentOfficeNotifier.app` when it is a real folder (after
+/// LaunchServices is told to forget it, errors ignored) and the copies of
+/// it an install left (real folders named `.AgentOfficeNotifier.app.<pid>.tmp`
+/// or `.old`); then in `<home>/bin` only the binary and install's temp
+/// files, and the folder itself if that leaves it empty. A `<home>/bin`
+/// that isn't a real folder, or that still holds something else, is left
+/// alone. Nothing else in the home is touched.
+pub fn remove_legacy(
+    t: &Targets,
+    launchctl: &mut dyn Launchctl,
+    report: &mut UninstallReport,
+) -> Result<(), Error> {
+    let bundle = t.legacy_bundle();
+    match fs::symlink_metadata(&bundle) {
+        Ok(meta) if meta.is_dir() => {
+            let _ = launchctl.unregister_app(&bundle);
+            fs::remove_dir_all(&bundle)?;
+            report.removed.push(bundle);
+        }
+        Ok(_) => report.left_alone.push(bundle),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+
+    let mut copies: Vec<PathBuf> = Vec::new();
+    match fs::read_dir(&t.home) {
+        Ok(entries) => {
+            for entry in entries {
+                let entry = entry?;
+                let name = entry.file_name();
+                if is_notifier_temp(&name.to_string_lossy()) && entry.file_type()?.is_dir() {
+                    copies.push(entry.path());
+                }
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    copies.sort();
+    for copy in copies {
+        fs::remove_dir_all(&copy)?;
+        report.removed.push(copy);
+    }
+
+    let binary = t.legacy_bin();
+    let Some(bin) = binary.parent().map(Path::to_owned) else {
+        return Ok(());
+    };
     match fs::symlink_metadata(&bin) {
         Ok(meta) if meta.is_dir() => {}
         Ok(_) => {
@@ -812,8 +951,6 @@ fn remove_bin(t: &Targets, report: &mut UninstallReport) -> Result<(), Error> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e.into()),
     }
-
-    let binary = t.binary();
     match fs::symlink_metadata(&binary) {
         Ok(meta) if !meta.is_dir() => {
             fs::remove_file(&binary)?;
@@ -823,13 +960,11 @@ fn remove_bin(t: &Targets, report: &mut UninstallReport) -> Result<(), Error> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
-
     let mut temps: Vec<PathBuf> = Vec::new();
     for entry in fs::read_dir(&bin)? {
         let entry = entry?;
         let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if is_install_temp(&name) && entry.file_type()?.is_file() {
+        if is_install_temp(&name.to_string_lossy()) && entry.file_type()?.is_file() {
             temps.push(entry.path());
         }
     }
@@ -838,7 +973,6 @@ fn remove_bin(t: &Targets, report: &mut UninstallReport) -> Result<(), Error> {
         fs::remove_file(&temp)?;
         report.removed.push(temp);
     }
-
     match fs::remove_dir(&bin) {
         Ok(()) => report.removed.push(bin),
         Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => report.left_alone.push(bin),
@@ -848,8 +982,22 @@ fn remove_bin(t: &Targets, report: &mut UninstallReport) -> Result<(), Error> {
     Ok(())
 }
 
-/// The temp files `paths::write_atomic` leaves when an install of the
-/// binary is cut short: `.agent-office.<pid>.tmp`.
+/// The names the older layout's install gave the helper's copies while it
+/// swapped them: `.AgentOfficeNotifier.app.<pid>.tmp` and `.old`.
+fn is_notifier_temp(name: &str) -> bool {
+    name.strip_prefix('.')
+        .and_then(|rest| rest.strip_prefix(LEGACY_BUNDLE))
+        .and_then(|rest| rest.strip_prefix('.'))
+        .and_then(|rest| {
+            rest.strip_suffix(".tmp")
+                .or_else(|| rest.strip_suffix(".old"))
+        })
+        .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The temp files `paths::write_atomic` left in `<home>/bin` when an
+/// install of the older layout's binary was cut short:
+/// `.agent-office.<pid>.tmp`.
 fn is_install_temp(name: &str) -> bool {
     name.strip_prefix(".agent-office.")
         .and_then(|rest| rest.strip_suffix(".tmp"))
@@ -869,9 +1017,10 @@ fn describe(path: &Path) -> String {
     }
 }
 
-/// Makes `link` a symlink to `binary` when nothing is there. Anything that
-/// is there and isn't already our symlink is left alone.
-fn link_binary(link: &Path, binary: &Path) -> io::Result<LinkOutcome> {
+/// Makes `link` a symlink to `binary` when nothing is there, and replaces
+/// a symlink to the older layout's binary `legacy` (temp link and rename).
+/// Anything else that is there and isn't already our symlink is left alone.
+fn link_binary(link: &Path, binary: &Path, legacy: &Path) -> io::Result<LinkOutcome> {
     match fs::symlink_metadata(link) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             symlink(binary, link)?;
@@ -880,6 +1029,16 @@ fn link_binary(link: &Path, binary: &Path) -> io::Result<LinkOutcome> {
         Err(e) => Err(e),
         Ok(meta) if meta.file_type().is_symlink() && points_to(link, binary) => {
             Ok(LinkOutcome::AlreadyOurs)
+        }
+        Ok(meta) if meta.file_type().is_symlink() && points_to(link, legacy) => {
+            let temp = link.with_file_name(format!(".agent-office.{}.link", std::process::id()));
+            let _ = fs::remove_file(&temp);
+            symlink(binary, &temp)?;
+            if let Err(e) = fs::rename(&temp, link) {
+                let _ = fs::remove_file(&temp);
+                return Err(e);
+            }
+            Ok(LinkOutcome::Replaced)
         }
         Ok(_) => Ok(LinkOutcome::LeftAlone),
     }
@@ -932,7 +1091,8 @@ mod tests {
     #[test]
     fn plist_home_reads_what_render_plist_wrote() {
         for home in ["/tmp/a b/home", "/tmp/x&y<'\">"] {
-            let text = render_plist(Path::new(home), Path::new("/tmp/logs"), DEFAULT_PATH);
+            let t = Targets::for_user(Path::new("/tmp/user"), PathBuf::from(home));
+            let text = render_plist(&t, DEFAULT_PATH);
             assert_eq!(plist_home(&text), Some(PathBuf::from(home)));
         }
         assert_eq!(plist_home("<plist><dict></dict></plist>"), None);
@@ -986,6 +1146,38 @@ mod tests {
         assert!(!is_notifier_temp("AgentOfficeNotifier.app.123.tmp"));
         assert!(!is_notifier_temp("AgentOfficeNotifier.app"));
         assert!(!is_notifier_temp(".AgentOfficeNotifier.app.123.tmp.keep"));
+    }
+
+    #[test]
+    fn app_temp_names_match_only_our_pattern() {
+        assert!(is_app_temp(".Agent Office.app.123.tmp"));
+        assert!(!is_app_temp(".Agent Office.app..tmp"));
+        assert!(!is_app_temp(".Agent Office.app.12a.tmp"));
+        assert!(!is_app_temp("Agent Office.app.123.tmp"));
+        assert!(!is_app_temp("Agent Office.app"));
+        assert!(!is_app_temp(".Agent Office.app.123.tmp.keep"));
+    }
+
+    #[test]
+    fn containing_app_needs_contents_macos_of_an_app() {
+        let app = Path::new("/x/Agent Office.app");
+        assert_eq!(
+            containing_app(&app.join("Contents/MacOS/agent-office")),
+            Some(app.to_owned())
+        );
+        assert_eq!(
+            containing_app(Path::new("/x/Other.app/Contents/MacOS/agent-office")),
+            Some(PathBuf::from("/x/Other.app"))
+        );
+        for bare in [
+            "/x/target/release/agent-office",
+            "/x/Agent Office.app/Contents/Resources/agent-office",
+            "/x/Agent Office/Contents/MacOS/agent-office",
+            "/x/.app/Contents/MacOS/agent-office",
+            "/agent-office",
+        ] {
+            assert_eq!(containing_app(Path::new(bare)), None, "{bare}");
+        }
     }
 
     #[test]

@@ -1,6 +1,6 @@
 # Agent Office Operations
 
-Install from a GitHub release (no login needed), run the release's `agent-office service install`, and register the Claude Code plugin once from `<home>/claude-plugin`; every later `service install` keeps it current. After that the service updates itself: it checks a signed update feed every 6 hours the Mac is awake, tells you when a newer release is out, and `agent-office update` installs it, or the service installs it on its own once you turn that on. There is no downgrade, so fix forward. Files live in the home (`~/Library/Application Support/agent-office`) and the log in `~/Library/Logs/agent-office/service.log`. Troubleshooting and releasing are at the end.
+Install from a GitHub release (no login needed): run the `agent-office service install` inside the release's `Agent Office.app`, which puts the app in `~/Applications`, and register the Claude Code plugin once from `<home>/claude-plugin`; every later `service install` keeps it current. After that the service updates itself: it checks a signed update feed every 6 hours the Mac is awake, tells you when a newer release is out, and `agent-office update` installs it, or the service installs it on its own once you turn that on. There is no downgrade, so fix forward. The app is `~/Applications/Agent Office.app`; your data lives in the home (`~/Library/Application Support/agent-office`) and the log in `~/Library/Logs/agent-office/service.log`. Troubleshooting and releasing are at the end.
 
 ## Install From a Release
 
@@ -12,24 +12,26 @@ Releases are public. Find a version on the [releases page](https://github.com/je
 v=0.1.0-pre.3; mkdir -p <folder> && (cd <folder> && for f in agent-office-$v-aarch64-apple-darwin.tar.gz agent-office-$v-aarch64-apple-darwin.tar.gz.sha256; do curl -fLO https://github.com/jedibatman/agent-office/releases/download/v$v/$f; done)
 ```
 
-With `gh` installed and logged in, `gh release download v0.1.0-pre.3 --repo jedibatman/agent-office --dir <folder>` does the same.
+With `gh` installed and logged in, `gh release download v0.1.0-pre.3 --repo jedibatman/agent-office --dir <folder>` does the same. Download with one of these, not a browser: a browser marks the download with `com.apple.quarantine`, and macOS may then refuse to open the app. `service install` warns when the app carries that mark and prints the `xattr -dr com.apple.quarantine` command that clears it.
 
 ```bash
 cd <folder> && shasum -a 256 -c agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz.sha256 && tar -xzf agent-office-0.1.0-pre.3-aarch64-apple-darwin.tar.gz
 ```
 
 ```bash
-<folder>/agent-office-<version>/bin/agent-office service install
+"<folder>/agent-office-<version>/Agent Office.app/Contents/MacOS/agent-office" service install
 ```
 
-`service install` does these steps, and is safe to repeat (see `install` in [`launchd.rs`](../crates/agent-office/src/launchd.rs)):
+The release holds one app, `Agent Office.app`: its `agent-office` is the service and the command line, and its main program posts the notifications. `service install` runs only from the `agent-office` inside an app; a bare binary is refused (exit 1) before anything is written. It does these steps, and is safe to repeat (see `install` in [`launchd.rs`](../crates/agent-office/src/launchd.rs)):
 
-1. Copies the binary to `<home>/bin/agent-office`.
-2. Links `~/.local/bin/agent-office` to it, unless something else is already there, which it leaves alone with a warning. It warns too when `~/.local/bin` isn't on your `PATH`.
-3. Copies the notifier helper from beside the binary (`agent-office-<version>/notifier/` in a release) to `<home>/AgentOfficeNotifier.app` and registers it with macOS. With no helper there it warns and keeps any helper installed earlier.
+1. Copies the app to `~/Applications/Agent Office.app`, replacing an earlier copy in one step, so a running service keeps going until it restarts. Run from the installed app (for example as `agent-office service install` through the link), it copies nothing. It registers the app with macOS.
+2. Links `~/.local/bin/agent-office` to the app's `agent-office`, unless something else is already there, which it leaves alone with a warning. It warns too when `~/.local/bin` isn't on your `PATH`.
+3. Moves an older layout: it removes `<home>/bin/agent-office` and `<home>/AgentOfficeNotifier.app`, and points a link that ran the old binary at the app.
 4. Writes the Claude Code plugin to `<home>/claude-plugin/`, at the binary's own version.
 5. Writes the LaunchAgent `~/Library/LaunchAgents/local.agent-office.plist` and restarts the service.
 6. Asks Claude Code to refresh the plugin (see [Upgrading by Hand](#upgrading-by-hand)).
+
+**Moving from an older layout.** Releases before the one app installed `<home>/bin/agent-office` and `<home>/AgentOfficeNotifier.app`. An updater from those releases can't install an app release: it stops with `signature_mismatch`. Move by hand once, as soon as the first app release is out: download it and run its `service install` as above. Until then, `agent-office update --mode off` stops the older updater from trying.
 
 Warnings go to stderr as `{"warning": ...}` lines; install goes on past them. Check what is running with `agent-office --version` and `agent-office service status`, which reports the running service's `version`. Then pair your browser with `agent-office open` (see [guide.md](guide.md#getting-started)).
 
@@ -112,12 +114,12 @@ Every install runs a fresh check first, then these guards, in order. Nothing is 
 1. **The manifest.** Its signature must verify against a public key built into the binary, before the manifest is read at all. Then it must name the channel asked for, a `v<version>` tag, the standard asset name and its GitHub release URL, a SHA-256 and a size of at most 256 MiB.
 2. **The download.** HTTPS only, redirects included, within 120 seconds, and stopped at the first byte past the manifest's size.
 3. **The archive.** Its SHA-256 must match the manifest. It must hold only plain files and folders under one `agent-office-<version>/` folder: no links, no hard links, no absolute or `..` paths.
-4. **The code signatures.** The binary and the notifier must meet the code requirements pinned to the project's certificate, and the binary must report the expected version.
+4. **The code signatures.** The app's `agent-office`, then the whole app, must meet the code requirements pinned to the project's certificate, and that `agent-office` must report the expected version.
 5. **The preflight.** The new binary's `service check` migrates and checks a copy of your database in `<home>/updates/<version>/check/`; the copy is removed once the check ends. A failure sets that version aside: automatic installs never try it again, and only `--to` can.
 6. **A record backup** of the database goes in `<home>/backups/` (see [Record Backups](#record-backups)).
 7. **No unattended run open** (`run_open` otherwise). From here no new run can start until the restart.
 
-Then the service puts the new notifier and binary in place and exits with code 75, and launchd starts the new binary. The new service records how the install went (`last_install` in `--check`), brings the plugin up to its own version and asks Claude Code to refresh it. Open agent sessions reconnect on their own, and need `/reload-plugins` or a restart for the new plugin. Reload any open Agent Office tabs.
+Then the service swaps the new app into `~/Applications` in one rename, removes the old one, and exits with code 75, and launchd starts the new app's `agent-office`. If `~/Applications` can't be written, the install stops with `swap_failed` before anything changes. The new service records how the install went (`last_install` in `--check`), brings the plugin up to its own version and asks Claude Code to refresh it. Open agent sessions reconnect on their own, and need `/reload-plugins` or a restart for the new plugin. Reload any open Agent Office tabs.
 
 Nothing is rolled back. If a new build has a problem, fix forward with a newer release ([A New Build Keeps Crashing](#a-new-build-keeps-crashing)).
 
@@ -127,7 +129,7 @@ The manual steps still work, for example on a Mac whose service won't start:
 
 1. Download and check the new release as in [Install From a Release](#install-from-a-release).
 2. [Back up](#back-up) the database. An upgrade may move the schema, and older builds refuse a newer one.
-3. Run the new release's `agent-office service install`.
+3. Run the `agent-office service install` inside the new release's `Agent Office.app`.
 4. Reload any open Agent Office tabs.
 
 Step 3 refreshes the plugin too. After the service starts, install runs:
@@ -141,7 +143,7 @@ A missing `claude` or a failed step is only a warning. On a first install, befor
 
 ## Back Up
 
-Keep a release folder: `service uninstall` removes the installed binary, and restarting needs that folder's `service install`.
+Keep a release folder: `service uninstall` removes the app, and restarting needs that folder's `service install`.
 
 Stop the service, then copy the database through SQLite:
 
@@ -151,7 +153,7 @@ cd ~/"Library/Application Support/agent-office"   # or $AGENT_OFFICE_HOME
 sqlite3 -bail agent-office.sqlite ".backup agent-office.sqlite.backup-$(date +%Y-%m-%d)"
 ```
 
-`service uninstall` keeps your pages and answers, but removes the installed binary and the `~/.local/bin/agent-office` link. Start the service again from a release folder with `<folder>/agent-office-<version>/bin/agent-office service install`; in an upgrade, that is the next step.
+`service uninstall` keeps your pages and answers, but removes the app and the `~/.local/bin/agent-office` link. Start the service again from a release folder with `"<folder>/agent-office-<version>/Agent Office.app/Contents/MacOS/agent-office" service install`; in an upgrade, that is the next step.
 
 Never copy the database file by hand while a `-wal` file is beside it: the copy would miss recent writes. Use SQLite's `.backup`.
 
@@ -178,13 +180,15 @@ Each command except `run` prints one JSON line on stdout and exits 0, or prints 
 
 | Command | What It Does |
 |---|---|
-| `agent-office service install` | Installs the LaunchAgent and starts it; safe to repeat. |
-| `agent-office service uninstall` | Stops the service and removes the LaunchAgent, the `~/.local/bin` link, the installed binary and the notifier helper. Pages, answers, the database and `<home>/claude-plugin/` are kept. |
+| `agent-office service install` | Installs the app in `~/Applications` and the LaunchAgent, and starts the service; safe to repeat. Runs only from the `agent-office` inside an app. |
+| `agent-office service uninstall` | Stops the service and removes the LaunchAgent, the `~/.local/bin` link and the app (and an older layout's binary and helper). Pages, answers, the database and `<home>/claude-plugin/` are kept. |
 | `agent-office service status` | Reports `state` (`running`, `running (slow)` or `not running`), `pid` and the running service's `version`. |
 | `agent-office service check --home <absolute folder>` | Migrates and checks a home's database (integrity and foreign keys) without starting the service. The folder must be an absolute path and is created if missing. Refused while a service holds that home. |
 | `agent-office service run` | Runs the service in the foreground, logging to stderr. The LaunchAgent runs this. |
 
 `running (slow)` means the service holds its lock but didn't answer a ping within 10 seconds: it is starting, or stuck. Check the log.
+
+To remove Agent Office, run `agent-office service uninstall`, not the Trash: dragging the app to the Trash leaves the LaunchAgent starting a binary that is gone, and the link pointing at nothing. Then delete the home yourself if you want your pages gone too.
 
 The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `take`, `wait`, `answers`, `open`, `hook`) are for agents and hooks. They exit with these codes (see [`cli/mod.rs`](../crates/agent-office/src/cli/mod.rs)):
 
@@ -204,8 +208,6 @@ The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `
 |---|---|
 | `<home>/agent-office.sqlite` (with `-wal` and `-shm`) | The database |
 | `<home>/agent-office.sqlite.pre-vN` | The copy made before a table rebuild |
-| `<home>/bin/agent-office` | The installed binary |
-| `<home>/AgentOfficeNotifier.app` | The notifier helper |
 | `<home>/claude-plugin/` | The plugin marketplace Claude Code installs from |
 | `<home>/agent-office.sock`, `<home>/socket-token` | The agents' socket and its token, new on every start |
 | `<home>/service.json` | The port the service bound and its pid |
@@ -213,12 +215,13 @@ The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `
 | `<home>/update.lock` | Held while an update installs |
 | `<home>/updates/<version>/` | A downloaded release, unpacked and checked there; the newest 2 are kept. The database copy the preflight uses is removed once it ends |
 | `<home>/backups/` | The [record backups](#record-backups), one per update; the newest 3 are kept |
-| `<home>/update-state.json` | Written just before an update swaps the binary; the next start records how the update ended and deletes it |
+| `<home>/update-state.json` | Written just before an update swaps the app; the next start records how the update ended and deletes it |
+| `~/Applications/Agent Office.app` | The app: `Contents/MacOS/agent-office` is the installed binary (service and command line), `Contents/MacOS/Agent Office` posts notifications |
 | `~/.local/bin/agent-office` | A link to the installed binary |
 | `~/Library/LaunchAgents/local.agent-office.plist` | The LaunchAgent |
 | `~/Library/Logs/agent-office/service.log` | The service log |
 
-The home is owner-only. The browser UI is at `http://127.0.0.1:4790`, or the port in `AGENT_OFFICE_PORT` when the service started with it. Which process writes each file, and the service's listeners, startup and timers, are in [architecture/runtime.md](architecture/runtime.md).
+The home holds only data, and is owner-only. The browser UI is at `http://127.0.0.1:4790`, or the port in `AGENT_OFFICE_PORT` when the service started with it. Which process writes each file, and the service's listeners, startup and timers, are in [architecture/runtime.md](architecture/runtime.md).
 
 ## Troubleshooting
 
@@ -232,11 +235,9 @@ The browser has no session, or its session was removed or expired after 30 days 
 
 ### Notifications Don't Show
 
-Open System Settings › Notifications, find Agent Office and switch it on. macOS may never ask: in testing it listed the helper there switched off and refused every post until it was switched on by hand. While it is off, the service log shows the helper exiting with code 3. A rebuilt helper may need switching on again.
+Open System Settings › Notifications, find Agent Office and switch it on. macOS may never ask: in testing it listed the app there switched off and refused every post until it was switched on by hand. While it is off, the service log shows the notifier exiting with code 3. A rebuilt app may need switching on again.
 
 Since 12/7/2026 the helper's id is `local.agent-office.notify`. The first build with it shows up as a new Agent Office entry to switch on. The older entry (id `local.agent-office.notifier`, stuck with a blank icon) can be switched off. Clear its notifications too: clicking one may no longer open anything.
-
-If `service install` warned that no helper was found, the release or build had none beside the binary. Notifications stay off until a helper is installed.
 
 ### Every Prompt and Stop Is Blocked
 
@@ -260,7 +261,7 @@ The log says the migration stopped because rows "refer to missing rows". The dat
 
 ### The Plist Is Out of Date
 
-`agent-office update --check` shows `plist_outdated: true`. The LaunchAgent plist on disk differs from what this build writes, for example it lacks `PATH`. An update can't rewrite the plist of the job it runs under. Run `agent-office service install`. It may warn that no notifier helper was found beside the binary; it keeps the installed one, so that warning is harmless here.
+`agent-office update --check` shows `plist_outdated: true`. The LaunchAgent plist on disk differs from what this build writes, for example it lacks `PATH`. An update can't rewrite the plist of the job it runs under. Run `agent-office service install`; run through the link, it uses the installed app and copies nothing.
 
 ### A New Build Keeps Crashing
 
@@ -297,7 +298,7 @@ git tag v0.1.0 origin/main
 git push origin v0.1.0
 ```
 
-Each release holds `agent-office-<version>-aarch64-apple-darwin.tar.gz` and its `.sha256`. The tarball holds the binary (with the web UI and the plugin inside) and the notifier app, both signed with the project's certificate in [`macos/signing/`](../macos/signing/), plus [`LICENSE`](../LICENSE) and [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).
+Each release holds `agent-office-<version>-aarch64-apple-darwin.tar.gz` and its `.sha256`. The tarball holds `agent-office-<version>/Agent Office.app`, whose `agent-office` (with the web UI and the plugin inside) and the app itself are signed with the project's certificate in [`macos/signing/`](../macos/signing/), plus [`LICENSE`](../LICENSE) and [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).
 
 **Third-party notices.** The workflow refuses to publish when `THIRD-PARTY-NOTICES.md` is out of date. After any change to `Cargo.lock` or `web/pnpm-lock.yaml` (a Dependabot update included), run `sh scripts/release/notices.sh` and commit the result before merging; `sh scripts/release/notices.sh --check` says whether it is current.
 
