@@ -2667,6 +2667,41 @@ fn update_cli_keeps_previous_app() {
 }
 
 #[test]
+fn update_cli_keeps_previous_app_across_volumes() {
+    use std::os::unix::fs::MetadataExt;
+    // With the home on another volume (the test hook), the installed app is
+    // copied into the home and then removed; on one volume it is renamed.
+    for cross in [false, true] {
+        let (_feed, server, _release) = feed_with_release();
+        let svc = Service::new(&[]);
+        installed_service(&svc, "0.1.0");
+        let binary = common::installed_binary(&svc.home);
+        let installed = std::fs::read(&binary).unwrap();
+        let inode = std::fs::metadata(&binary).unwrap().ino();
+        let extra: &[(&str, &str)] = if cross {
+            &[("AGENT_OFFICE_TEST_CROSS_VOLUME", "1")]
+        } else {
+            &[]
+        };
+        let out = update_cli(&svc, &server, &[], extra);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "cross {cross}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let kept = kept_app(&svc.home).join("Contents/MacOS/agent-office");
+        assert_eq!(std::fs::read(&kept).unwrap(), installed, "cross {cross}");
+        assert_eq!(
+            std::fs::metadata(&kept).unwrap().ino() != inode,
+            cross,
+            "cross {cross}: copied only across volumes"
+        );
+        assert!(!binary.exists(), "cross {cross}");
+    }
+}
+
+#[test]
 fn update_cli_restores_app_when_release_install_fails() {
     // SAFETY: getuid has no preconditions and cannot fail.
     let uid = unsafe { libc::getuid() };

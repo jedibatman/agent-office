@@ -491,7 +491,10 @@ async fn own_steps(
             "the update state file couldn't be written".to_owned(),
         ));
     }
-    let kept = keep_installed_app(targets);
+    let kept = keep_installed_app(
+        targets,
+        update::config::UpdateConfig::from_env().cross_volume,
+    );
     // The new service records how this ended, from the state file. The
     // update lock stays held until this process exits.
     guard.disarm();
@@ -504,10 +507,11 @@ async fn own_steps(
 
 /// Moves the installed app to `<home>/updates/previous/Agent Office.app`
 /// for the start guard, replacing any copy kept before: one rename, or
-/// across volumes a copy and then the removal of the installed app. Whether
-/// it was kept; when it wasn't, the install goes on without a kept copy
-/// (fail-forward), and the installed app stays wherever it still is.
-fn keep_installed_app(targets: &Targets) -> bool {
+/// across volumes (or with `cross`, the test hook) a copy and then the
+/// removal of the installed app. Whether it was kept; when it wasn't, the
+/// install goes on without a kept copy (fail-forward), and the installed
+/// app stays wherever it still is.
+fn keep_installed_app(targets: &Targets, cross: bool) -> bool {
     let previous = update::guard::previous_dir(&targets.home);
     let kept = update::guard::previous_app(&targets.home);
     let installed = targets.app();
@@ -522,7 +526,7 @@ fn keep_installed_app(targets: &Targets) -> bool {
         tracing::warn!(kind = ?e.kind(), "the installed app couldn't be kept; going on without it");
         return false;
     }
-    if fs::rename(&installed, &kept).is_ok() {
+    if !cross && fs::rename(&installed, &kept).is_ok() {
         return true;
     }
     if let Err(e) = launchd::copy_tree(&installed, &kept) {
@@ -550,7 +554,7 @@ fn bootstrap_again(launchctl: &install::LaunchctlFactory, targets: &Targets, kep
     let Some(mut job) = launchctl() else { return };
     let _ = job.bootout();
     launchd::wait_until_unloaded(job.as_mut());
-    if kept && let Err(e) = update::guard::put_back(targets, Some(job.as_mut())) {
+    if kept && let Err(e) = update::guard::put_back(targets, job.as_mut()) {
         tracing::warn!(kind = ?e.kind(), "the kept app couldn't be put back");
     }
     if let Err(e) = launchd::bootstrap_with_retry(job.as_mut(), &targets.plist()) {

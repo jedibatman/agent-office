@@ -131,6 +131,10 @@ Until a new build first serves, the build that installed it keeps the old app in
 - **The schema moved** (a migration got part of the way). Putting the old app back would leave it refusing a newer schema, so the new build stays, posts one "Update couldn't start", and launchd keeps restarting it every 10 seconds. Recover with a manual install of a working release ([Upgrading by Hand](#upgrading-by-hand)) that accepts the database's schema; it starts cleanly and clears the failure. Until then, `agent-office service uninstall` stops the restarts.
 - **The old app couldn't be put back** (for example `~/Applications` isn't writable): the same "Update couldn't start" notice, and the same recovery.
 
+A build that dies without an error (an abort or a kill) after moving the schema gets the same one notice on its third start in a row.
+
+If `agent-office update`, run with the service stopped, is interrupted after it moved the installed app aside, `~/Applications` may have no `Agent Office.app`. Move `<home>/updates/previous/Agent Office.app` back into `~/Applications`, then run `agent-office service install` to start it again.
+
 If the database is busy and its schema can't be read, nothing is decided until the next start. A lock clash with another service, a taken port, or a stop by you (Quit, `service stop`, logging out) never counts as a failed start. The database itself is never restored: the [record backups](#record-backups) stay a record. This protects only updates installed by a build that has it, and a build killed before its own code runs (a code-signing kill) is caught by the install's checks instead.
 
 ### Upgrading by Hand

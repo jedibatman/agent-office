@@ -3262,6 +3262,134 @@ fn moved_schema_reports_once_and_keeps_restarting() {
     );
 }
 
+/// The one "Update couldn't start" notice, for this build.
+fn couldnt_start_notice() -> Vec<String> {
+    let version = agent_office::version::VERSION;
+    vec![
+        "Update couldn't start".to_owned(),
+        format!(
+            "Update to {version} couldn't start and can't be undone automatically. Run agent-office service install from a working release."
+        ),
+    ]
+}
+
+#[test]
+fn unserved_starts_with_moved_schema_report_once() {
+    // Two starts died without an error (an abort or a kill) after moving
+    // the schema: the 3rd and 4th record it once, then open the store.
+    let rig = GuardRig::new(Some(SCHEMA - 1), 2);
+    leave_run_open(rig.home());
+    for start in 3..=4 {
+        if start > 3 {
+            db(rig.home())
+                .execute_batch("UPDATE runs SET ended_ms = NULL WHERE id = 'run-open';")
+                .unwrap();
+        }
+        assert_eq!(
+            rig.start_once(Some("after_migrate"), &[]),
+            Some(1),
+            "start {start}: {}",
+            rig.log()
+        );
+        assert!(
+            !run_still_open(rig.home()),
+            "start {start}: the store never opened"
+        );
+    }
+    let state = rig.state();
+    assert_eq!(state["starts"], 4, "{state}");
+    assert_eq!(state["reverted"], Value::Null, "{state}");
+    assert_eq!(
+        state["start_failed"]["reason"], "unserved_starts",
+        "{state}"
+    );
+    assert_eq!(state["start_failed"]["schema"], SCHEMA, "{state}");
+    assert_eq!(state["start_failed"]["notified"], true, "{state}");
+    assert_eq!(rig.installed_info(), "new app\n");
+    assert_eq!(rig.notices(), [couldnt_start_notice()]);
+}
+
+#[test]
+fn unserved_starts_open_store_when_start_failed_set() {
+    let rig = GuardRig::new(Some(SCHEMA), 2);
+    let mut state = rig.state();
+    state["start_failed"] = json!({"reason": "revert_failed", "schema": SCHEMA, "notified": true});
+    rig.state_file(&state);
+    leave_run_open(rig.home());
+    assert_eq!(
+        rig.start_once(Some("after_migrate"), &[]),
+        Some(1),
+        "{}",
+        rig.log()
+    );
+    assert!(
+        !run_still_open(rig.home()),
+        "the store never opened: {}",
+        rig.log()
+    );
+    let state = rig.state();
+    assert_eq!(state["starts"], 3, "{state}");
+    assert_eq!(state["reverted"], Value::Null, "{state}");
+    assert_eq!(state["start_failed"]["reason"], "revert_failed", "{state}");
+    assert_eq!(rig.installed_info(), "new app\n");
+    assert!(rig.kept_app().is_dir());
+    assert!(rig.notices().is_empty());
+}
+
+#[test]
+fn unserved_starts_open_store_when_schema_unreadable() {
+    // The read-only schema read meets a locked database past its busy
+    // timeout; the lock goes once it has given up, so the store, opened as
+    // usual, gets in.
+    let rig = GuardRig::new(Some(SCHEMA), 2);
+    leave_run_open(rig.home());
+    let hold = rig.hold_database();
+    let mut child = rig.spawn(&[]);
+    let deadline = Instant::now() + GUARD_WAIT;
+    while !rig.log().contains("schema_unreadable") {
+        assert!(
+            Instant::now() < deadline,
+            "never read the schema: {}",
+            rig.log()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(hold);
+    wait_until_serving(&rig);
+    assert!(!run_still_open(rig.home()));
+    assert_eq!(rig.installed_info(), "new app\n");
+    assert_eq!(last_install(rig.home()).unwrap()["outcome"], "installed");
+    assert!(rig.notices().is_empty());
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[test]
+fn revert_without_launchctl_fails_closed() {
+    // Test hooks on and no stand-in: the guard never reaches for the real
+    // `lsregister`, and so leaves the app alone.
+    let no_stand_in = [("AGENT_OFFICE_TEST_LAUNCHCTL", "")];
+    let rig = GuardRig::new(Some(SCHEMA), 0);
+    assert_eq!(
+        rig.start_once(Some("before_open"), &no_stand_in),
+        Some(1),
+        "{}",
+        rig.log()
+    );
+    rig.assert_untouched(1, "error path");
+    assert!(rig.log().contains("no_launchctl"), "{}", rig.log());
+
+    let rig = GuardRig::new(Some(SCHEMA), 2);
+    assert_eq!(rig.start_once(None, &no_stand_in), Some(1), "{}", rig.log());
+    rig.assert_untouched(3, "counter path");
+    assert!(rig.notices().is_empty());
+    assert!(
+        rig.launchctl_calls().is_empty(),
+        "{:?}",
+        rig.launchctl_calls()
+    );
+}
+
 #[test]
 fn clean_start_removes_previous_app() {
     let rig = GuardRig::new(Some(SCHEMA), 0);

@@ -203,8 +203,8 @@ impl Slot {
     }
 
     /// Runs `f` on the armed guard, if any, leaving it armed.
-    pub fn with<R>(&self, f: impl FnOnce(&Armed) -> R) -> Option<R> {
-        self.lock().as_ref().map(f)
+    pub fn with<R>(&self, f: impl FnOnce(&mut Armed) -> R) -> Option<R> {
+        self.lock().as_mut().map(f)
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Option<Armed>> {
@@ -226,24 +226,41 @@ pub enum Ended {
 /// Before the store opens: on the [`STARTS_LIMIT`]th unserved start, tries
 /// to put the previous app back. `None` means open the store as usual: not
 /// due yet, or the revert is refused (the schema moved or can't be read,
-/// or `start_failed` is set).
-pub fn after_unserved_starts(armed: &Armed) -> Option<Ended> {
+/// or `start_failed` is set). A moved schema with no `start_failed` yet is
+/// first recorded (`unserved_starts`) with its one notice, so a build that
+/// dies without an error after moving the schema still says so once.
+pub fn after_unserved_starts(armed: &mut Armed) -> Option<Ended> {
     if armed.starts() < STARTS_LIMIT || armed.state.start_failed.is_some() {
         return None;
     }
-    let schema = schema_now(armed.home());
-    if schema.is_none() || schema != armed.state.from_schema {
+    let Some(schema) = schema_now(armed.home()) else {
         tracing::warn!(
             starts = armed.starts(),
-            "unserved starts, but the schema moved or can't be read: opening the store"
+            code = "schema_unreadable",
+            "unserved starts, but the schema can't be read: opening the store"
         );
+        return None;
+    };
+    if Some(schema) != armed.state.from_schema {
+        tracing::error!(
+            starts = armed.starts(),
+            code = "schema_moved",
+            schema,
+            "unserved starts, but the schema moved: opening the store"
+        );
+        let failed = StartFailed {
+            reason: UNSERVED_STARTS.to_owned(),
+            schema: Some(schema),
+            notified: false,
+        };
+        report(armed, failed);
         return None;
     }
     tracing::warn!(
         starts = armed.starts(),
         "unserved starts: putting the previous app back"
     );
-    Some(revert(armed.clone(), UNSERVED_STARTS, schema))
+    Some(revert(armed.clone(), UNSERVED_STARTS, Some(schema)))
 }
 
 /// A start armed in this process failed before serving with `reason` (an
@@ -252,10 +269,10 @@ pub fn after_unserved_starts(armed: &Armed) -> Option<Ended> {
 /// `user_version` read-only: can't tell, so record nothing and decide next
 /// start; moved, so record `start_failed` and post one notice; unchanged,
 /// so put the previous app back.
-pub fn after_failure(armed: Armed, reason: &str) -> Ended {
+pub fn after_failure(mut armed: Armed, reason: &str) -> Ended {
     if let Some(failed) = armed.state.start_failed.clone() {
         if !failed.notified {
-            report(armed, failed);
+            report(&mut armed, failed);
         }
         return Ended::Failed;
     }
@@ -277,7 +294,7 @@ pub fn after_failure(armed: Armed, reason: &str) -> Ended {
             schema: Some(schema),
             notified: false,
         };
-        report(armed, failed);
+        report(&mut armed, failed);
         return Ended::Failed;
     }
     tracing::warn!(
@@ -289,8 +306,17 @@ pub fn after_failure(armed: Armed, reason: &str) -> Ended {
 
 /// Writes `reverted`, puts the previous app back and removes the failed
 /// one. If putting it back fails, clears `reverted`, records `start_failed`
-/// (`revert_failed`) and posts the one notice.
+/// (`revert_failed`) and posts the one notice. With no `launchctl` to
+/// register it (test hooks without a stand-in), fails closed: nothing is
+/// recorded and the app is left alone.
 fn revert(mut armed: Armed, reason: &str, schema: Option<u32>) -> Ended {
+    let Some(mut launchctl) = launchctl_for(&UpdateConfig::from_env())() else {
+        tracing::error!(
+            code = "no_launchctl",
+            "no launchctl stand-in under test hooks: leaving the app alone"
+        );
+        return Ended::Failed;
+    };
     armed.state.reverted = Some(Reverted {
         reason: reason.to_owned(),
     });
@@ -298,9 +324,7 @@ fn revert(mut armed: Armed, reason: &str, schema: Option<u32>) -> Ended {
         // The app matters more than the notice.
         tracing::warn!(kind = ?e.kind(), "writing reverted failed; putting the app back anyway");
     }
-    let mut launchctl = launchctl_for(&UpdateConfig::from_env())();
-    let launchctl = launchctl.as_deref_mut().map(|l| l as &mut dyn Launchctl);
-    match put_back(&armed.targets, launchctl) {
+    match put_back(&armed.targets, launchctl.as_mut()) {
         Ok(()) => {
             tracing::info!("the previous app is back");
             Ended::Reverted
@@ -313,7 +337,7 @@ fn revert(mut armed: Armed, reason: &str, schema: Option<u32>) -> Ended {
                 schema,
                 notified: false,
             };
-            report(armed, failed);
+            report(&mut armed, failed);
             Ended::Failed
         }
     }
@@ -321,12 +345,20 @@ fn revert(mut armed: Armed, reason: &str, schema: Option<u32>) -> Ended {
 
 /// Records `failed` in the state file, posts "Update couldn't start", and
 /// marks it posted.
-fn report(mut armed: Armed, failed: StartFailed) {
+fn report(armed: &mut Armed, failed: StartFailed) {
+    let notifier = notify::notifier_from_env(armed.home());
+    report_with(armed, failed, notifier.as_ref());
+}
+
+/// [`report`] through `notifier`. The notice is posted only once
+/// `start_failed` is recorded, so a state file that can't be written can't
+/// post one on every restart.
+fn report_with(armed: &mut Armed, failed: StartFailed, notifier: &dyn notify::Notifier) {
     armed.state.start_failed = Some(failed);
     if let Err(e) = armed.write() {
-        tracing::warn!(kind = ?e.kind(), "recording start_failed failed");
+        tracing::error!(kind = ?e.kind(), code = "start_failed_unwritten", "recording start_failed failed; no notice");
+        return;
     }
-    let notifier = notify::notifier_from_env(armed.home());
     let to = armed.state.to.clone();
     tracing::info!(notice = "couldnt_start", version = %to, "posting an update notice");
     if let Err(e) = notifier.post_update(
@@ -346,16 +378,17 @@ fn report(mut armed: Armed, failed: StartFailed) {
 /// Puts the kept app back in the applications folder of `targets`: one
 /// swap, or a rename when nothing is installed; when the home is on
 /// another volume, a copy to a temp name in the applications folder
-/// first, swapped in. Then registers it through `launchctl` (when there is
-/// one; a failure warns), and removes the failed app and the kept folder
-/// (failures warn). An error means nothing was put back.
-pub fn put_back(targets: &Targets, launchctl: Option<&mut dyn Launchctl>) -> io::Result<()> {
+/// first, swapped in. Then registers it through `launchctl` (a failure
+/// warns), and removes the failed app and the kept folder (failures warn).
+/// An error means nothing was put back.
+pub fn put_back(targets: &Targets, launchctl: &mut dyn Launchctl) -> io::Result<()> {
     let kept = previous_app(&targets.home);
     let cross = !same_volume(&kept, &targets.applications);
-    put_back_with(targets, cross, launchctl)
+    put_back_with(targets, cross, Some(launchctl))
 }
 
 /// [`put_back`], taking the home for another volume (`cross`) or not.
+/// `launchctl` is `None` only in unit tests, which register nothing.
 pub(crate) fn put_back_with(
     targets: &Targets,
     cross: bool,
@@ -392,7 +425,7 @@ pub(crate) fn put_back_with(
                 tracing::warn!(exit = ?e.exit, "registering the previous app failed");
             }
         }
-        None => tracing::warn!("no launchctl stand-in under test hooks: the app isn't registered"),
+        None => tracing::warn!("unit test: the app isn't registered"),
     }
     if let Err(e) = launchd::remove_any(&failed) {
         tracing::warn!(kind = ?e.kind(), "the failed app couldn't be removed");
@@ -455,6 +488,66 @@ mod tests {
         assert!(trip(None, FailPoint::BeforeOpen).is_ok());
         assert!(trip(Some(FailPoint::AfterMigrate), FailPoint::BeforeOpen).is_ok());
         assert!(trip(Some(FailPoint::BeforeOpen), FailPoint::BeforeOpen).is_err());
+    }
+
+    /// Keeps the update notices posted.
+    #[derive(Default)]
+    struct Recorder(std::sync::Mutex<Vec<String>>);
+
+    impl notify::Notifier for Recorder {
+        fn post(&self, _page: &ao_core::model::PageId, _title: &str) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn post_update(&self, title: &str, _body: &str) -> io::Result<()> {
+            self.0.lock().unwrap().push(title.to_owned());
+            Ok(())
+        }
+    }
+
+    fn armed_on(home: &Path) -> Armed {
+        Armed {
+            targets: Targets::for_user(&home.join("user"), home.to_owned()),
+            state: StateFile {
+                to: VERSION.to_owned(),
+                from_schema: Some(1),
+                starts: 1,
+                ..StateFile::default()
+            },
+        }
+    }
+
+    fn failed() -> StartFailed {
+        StartFailed {
+            reason: "x".to_owned(),
+            schema: Some(2),
+            notified: false,
+        }
+    }
+
+    #[test]
+    fn report_posts_only_once_recorded() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        fs::create_dir_all(&home).unwrap();
+
+        // The state file can't be written: no notice, so a restart loop
+        // can't post one each time.
+        let recorder = Recorder::default();
+        let mut armed = armed_on(&home);
+        fs::set_permissions(&home, std::os::unix::fs::PermissionsExt::from_mode(0o500)).unwrap();
+        report_with(&mut armed, failed(), &recorder);
+        fs::set_permissions(&home, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        assert!(recorder.0.lock().unwrap().is_empty());
+        assert!(start::read_state_file(&home).is_none());
+
+        // Written: one notice, marked posted.
+        let mut armed = armed_on(&home);
+        report_with(&mut armed, failed(), &recorder);
+        assert_eq!(*recorder.0.lock().unwrap(), [notice::COULDNT_START_TITLE]);
+        let file = start::read_state_file(&home).unwrap();
+        assert!(file.start_failed.unwrap().notified);
+        assert!(armed.state.start_failed.unwrap().notified);
     }
 
     #[test]

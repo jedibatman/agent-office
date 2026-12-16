@@ -1405,14 +1405,18 @@ fn swap(
 /// from the release folder; from the applications folder's temp name (a
 /// home on another volume) it is copied, then removed there. Nothing at
 /// `earlier` (a first install) keeps nothing. A failure only warns, and the
-/// install goes on without a kept copy (the guard then never arms); what is
+/// install goes on without a kept copy (the guard then never arms); an
+/// earlier kept copy that can't be removed is never added to. What is
 /// left goes as before: one in the release folder when that version's
 /// folder is pruned, one under the temp name with the next `service
 /// install` or `service uninstall`.
 fn keep_earlier(home: &Path, earlier: &Path) {
     let previous = super::guard::previous_dir(home);
     if let Err(e) = launchd::remove_any(&previous) {
-        tracing::warn!(kind = ?e.kind(), "an earlier kept app couldn't be removed");
+        // Never move or copy into what is left of it.
+        tracing::warn!(kind = ?e.kind(), "an earlier kept app couldn't be removed; going on without one");
+        discard(earlier);
+        return;
     }
     if std::fs::symlink_metadata(earlier).is_err() {
         return;
@@ -1430,6 +1434,12 @@ fn keep_earlier(home: &Path, earlier: &Path) {
     if let Err(e) = moved {
         tracing::warn!(kind = ?e.kind(), "the earlier app couldn't be kept; going on without it");
     }
+    discard(earlier);
+}
+
+/// Removes the earlier app the swap left (nothing there is fine), warning
+/// on failure.
+fn discard(earlier: &Path) {
     if let Err(e) = launchd::remove_any(earlier) {
         tracing::warn!(kind = ?e.kind(), "the earlier app couldn't be removed");
     }
@@ -2848,6 +2858,30 @@ pub(crate) mod tests {
             take_lock(&h.home).await,
             Err(UpdateError::UpdateRunning)
         ));
+    }
+
+    #[test]
+    fn keep_earlier_never_fills_a_stale_copy() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let earlier = dir.path().join("release/Agent Office.app");
+        std::fs::create_dir_all(earlier.join("Contents")).unwrap();
+        std::fs::write(earlier.join("Contents/Info.plist"), "old app\n").unwrap();
+        // What is left of an earlier kept copy, and can't be removed.
+        let locked = super::super::guard::previous_dir(&home).join("locked");
+        std::fs::create_dir_all(&locked).unwrap();
+        std::fs::write(locked.join("file"), "x").unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+        keep_earlier(&home, &earlier);
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        // Nothing was kept in the stale folder, and the earlier app went as
+        // before.
+        assert!(!super::super::guard::previous_app(&home).exists());
+        assert!(!earlier.exists());
     }
 
     #[tokio::test]
