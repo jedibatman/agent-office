@@ -18,6 +18,9 @@ public enum LogEvent: String, CaseIterable, Sendable {
     case relaunch = "relaunch"
     /// The menu can't run (no home); it exits 1.
     case fatal = "fatal"
+    /// A quit other than the menu's own Quit; it exits 1 so its LaunchAgent
+    /// starts it again.
+    case quitElsewhere = "quit_elsewhere"
 }
 
 /// A code in a log line: 1 to 40 characters of `a`–`z` and `_`, such as the

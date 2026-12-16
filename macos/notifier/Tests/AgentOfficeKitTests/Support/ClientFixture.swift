@@ -21,6 +21,9 @@ final class ClientFixture: @unchecked Sendable {
     /// While set, the socket's `GET /ping` fails (503), as when another
     /// process holds the port and the service is down.
     let pingFails: Box<Bool>
+    /// How long the socket waits before answering `GET /ping`, in
+    /// microseconds, so concurrent checks overlap.
+    let pingDelay: Box<UInt32>
 
     /// Every pairing code the socket server has handed out, in order.
     var codesIssued: [String] { issuedSource.all }
@@ -35,8 +38,11 @@ final class ClientFixture: @unchecked Sendable {
         let issued = Issued()
         let pingFails = Box(false)
         self.pingFails = pingFails
+        let pingDelay = Box<UInt32>(0)
+        self.pingDelay = pingDelay
         server = try TestSocketServer(path: dir.appendingPathComponent("agent-office.sock").path) { request in
             if request.method == "GET", request.path == "/ping" {
+                usleep(pingDelay.get())
                 return pingFails.get() ? (503, "{\"code\":\"unavailable\"}") : (200, "{\"ok\":true,\"version\":\"0.1.0\"}")
             }
             guard request.method == "POST", request.path == "/pair-codes" else { return (404, "{}") }

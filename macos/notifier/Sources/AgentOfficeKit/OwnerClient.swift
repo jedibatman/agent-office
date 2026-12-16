@@ -196,6 +196,7 @@ public actor OwnerClient {
     /// until `pair()` or `events()` pairs again.
     private var dropped = false
     private var pairing: Task<Void, Error>?
+    private var checking: Task<Void, Error>?
 
     /// A client of `home`. `pairCode` gets a pairing code (the agent
     /// socket's, by default); `protocolClasses` are for tests.
@@ -352,10 +353,25 @@ public actor OwnerClient {
         return (base, token)
     }
 
-    /// `GET /ping` over the socket, then the port read again.
+    /// `GET /ping` over the socket, then the port read again. Concurrent
+    /// callers share one check, as they share one pairing.
     private func verify() async throws {
-        try await SocketClient.ping(home: home)
-        base = try home.baseURL()
+        if let checking {
+            try await checking.value
+            return
+        }
+        let home = self.home
+        let task = Task {
+            try await SocketClient.ping(home: home)
+            try self.checked(home.baseURL())
+        }
+        checking = task
+        defer { checking = nil }
+        try await task.value
+    }
+
+    private func checked(_ base: URL) {
+        self.base = base
         verified = true
     }
 
