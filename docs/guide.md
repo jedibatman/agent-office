@@ -1,6 +1,6 @@
 # Agent Office Guide
 
-Coding agents publish pages; you answer them in your browser; the answers go back to the session that asked. Run a release's `service install` once, register the plugin once, then `agent-office open` to pair your browser. Pages wait for you in Waiting on You, notifications tell you when one starts waiting, and with Unattended Reopen turned on, a closed session can pick up your answers without you watching. The service checks for new releases and tells you, and `agent-office update` installs them. Installing, upgrading and fixing problems are in [operations.md](operations.md).
+Coding agents publish pages; you answer them in your browser; the answers go back to the session that asked. Run a release's `service install` once, register the plugin once, then `agent-office open` to pair your browser. Pages wait for you in Waiting on You, the menu bar shows how many wait, notifications tell you when one starts waiting, and with Unattended Reopen turned on, a closed session can pick up your answers without you watching. The service checks for new releases and tells you, and `agent-office update` installs them. Installing, upgrading and fixing problems are in [operations.md](operations.md).
 
 ## Getting Started
 
@@ -11,6 +11,22 @@ agent-office open
 ```
 
 `agent-office open` opens the page list in your default browser and pairs that browser with the service, which the first use needs. Pass a page id to open that page instead. A paired browser stays paired for 30 days after its last use. If a browser shows Not Paired, run `agent-office open` again.
+
+## The Menu Bar
+
+Agent Office sits in the menu bar as a desk lamp. While pages wait on you, their count shows beside it ("99+" above 99); the lamp greys out while the service isn't running. Click it for the menu, which macOS draws in its own light or dark look:
+
+- **Header.** The version and the service's state: Running; Running · reconnecting… (the menu lost its live link but the service still runs, so the rest keeps what it last showed); Restarting… while an update install restarts the service; Starting…; or Not Running, when the menu holds only Start Service and Quit Agent Office.
+- **Waiting on You.** The five most recently changed of the pages waiting on you, each with how long ago it changed. Choose one to open it in your browser. Open Waiting on You… and Open All Pages… open those views.
+- **Updates.** Whether an update is available, installing, or couldn't be checked; Install Now when one is available (if it can't start, the line says why); Check Now, with when it last checked; how the last install went; and the Updates (Off, Notify, Install Automatically) and Channel (Stable, Prerelease) submenus, with the current choice checked. While an install runs, these are greyed.
+- **Unattended Reopen.** Checked while it's on ([Unattended Reopen](#unattended-reopen)).
+- **Quit Agent Office** (⌘Q).
+
+**Turning things on asks on your Mac.** Choosing Install Automatically, or turning Unattended Reopen on, shows the same macOS dialog as the command line. The item reads "Confirm on your Mac…" until you answer, and only the dialog's Turn On switches it on. Turning either off asks nothing.
+
+**Quit stops Agent Office.** Quit Agent Office asks first, then stops the service along with the menu: agents can't publish pages or get your answers until you open Agent Office again. Open it from Spotlight, Finder or the Dock to start both; `agent-office service start` in a terminal, and the next login, do the same. Opening Agent Office while it runs opens the menu. If the service stops some other way while the menu still runs, choose Start Service.
+
+**Notification clicks.** With the menu running, clicking a "Waiting on you" notification opens its page, and clicking an update notification opens the menu. With the menu not running, the click starts Agent Office first, then does the same.
 
 ## The Page List and Page Controls
 
@@ -60,11 +76,11 @@ An agent deletes a page its session owns with `agent-office delete <id>` (`--for
 
 ## Notifications
 
-When a page starts waiting on you, the service posts a macOS notification titled "Waiting on you", with the page's title as its body. Clicking it opens the page. Pages already waiting when the service starts don't notify, and a page notifies again only after it stops waiting and starts again. There is no switch in Agent Office; mute or style them in macOS's own settings.
+When a page starts waiting on you, the service posts a macOS notification titled "Waiting on you", with the page's title as its body. Clicking it opens the page, starting Agent Office first if you quit it. Pages already waiting when the service starts don't notify, and a page notifies again only after it stops waiting and starts again. There is no switch in Agent Office; mute or style them in macOS's own settings.
 
 After the first install, open System Settings › Notifications, find Agent Office (the helper's name there) and switch it on. macOS may never ask, and the helper's posts fail until it is on. If notifications don't show, see [operations.md](operations.md#notifications-dont-show).
 
-Updates post their own notifications (see [Updates](#updates)). Clicking one opens nothing.
+Updates post their own notifications (see [Updates](#updates)). Clicking one opens the Agent Office menu ([The Menu Bar](#the-menu-bar)).
 
 - **Update available:** "Agent Office <version> is out. Run agent-office update to install it." Once per version, in Notify mode, and in Install Automatically on a build from source, which never installs on its own.
 - **Agent Office updated**, with the version: an automatic install finished and the new build is running.
@@ -75,7 +91,7 @@ An install you start yourself posts none of these; the command prints how it wen
 
 ## Updates
 
-The service checks for a newer release 2 minutes after it starts and every 6 hours after that; time the Mac spends asleep doesn't count. There is no update screen yet: update controls on screen come with the planned menu bar app (`add-menu-bar-app`). Until then you see updates in [notifications](#notifications) and use the CLI:
+The service checks for a newer release 2 minutes after it starts and every 6 hours after that; time the Mac spends asleep doesn't count. The Updates section of the [menu bar](#the-menu-bar) shows all of this and changes it; [notifications](#notifications) tell you about new releases, and the CLI does the same from a terminal:
 
 ```sh
 agent-office update --check       # what's installed, what's out, and how the last install went
@@ -87,7 +103,7 @@ agent-office update --mode auto   # let updates install on their own
 
 **Modes.** Notify (`notify`, the default) tells you about a new release. Install Automatically (`auto`) installs it at a quiet moment: no unattended run open and no answer from you for 10 minutes. If an automatic install fails, that version waits for the next check before it is tried again; one whose new build failed its check against your database, or couldn't be put in place, isn't tried automatically again. Off (`off`) stops the timed checks and the notifications.
 
-**Turning on Install Automatically.** `agent-office update --mode auto` shows a dialog on your Mac. Only its Turn On button switches it on; Cancel, or no answer in 60 seconds, leaves the mode as it was. An agent can run the command, and so ask, but only your click turns it on. Switching to `notify` or `off` needs no confirm.
+**Turning on Install Automatically.** Install Automatically in the menu, or `agent-office update --mode auto`, shows a dialog on your Mac. Only its Turn On button switches it on; Cancel, or no answer in 60 seconds, leaves the mode as it was. An agent can run the command, and so ask, but only your click turns it on. Switching to `notify` or `off` needs no confirm.
 
 An install restarts the service. Agent sessions and their waits reconnect on their own; reload open Agent Office tabs. Channels, what each install checks, exit codes and fixing problems are in [operations.md](operations.md#upgrade).
 

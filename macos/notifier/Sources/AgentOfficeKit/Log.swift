@@ -12,6 +12,12 @@ public enum LogEvent: String, CaseIterable, Sendable {
     case streamOpened = "stream_opened"
     case streamEnded = "stream_ended"
     case readFailed = "read_failed"
+    /// A CLI command the app ran failed; the code names the command.
+    case commandFailed = "command_failed"
+    /// The menu exits to be started again from the new bundle (D12).
+    case relaunch = "relaunch"
+    /// The menu can't run (no home); it exits 1.
+    case fatal = "fatal"
 }
 
 /// A code in a log line: 1 to 40 characters of `a`–`z` and `_`, such as the

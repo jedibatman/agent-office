@@ -804,8 +804,6 @@ The Command-K finder is a dialog `min(64rem, 100vw - 2rem)` wide with two panes:
 
 Confirm steps (page Delete, row Delete, Clear Closed Pages, Stop) are modal dialogs: `surface`, `lg` radius, Elevation 3, `xl` padding, over a `scrim` backdrop with the rest of the page inert. Focus starts on Cancel, the safe action; Tab stays inside; Escape and Cancel close it; focus goes back to the control that opened it (after a successful row delete, to the list view's heading). A click on the backdrop does nothing: a confirm needs a button. A dialog opens only from the person's own click or key press.
 
-While the Mac's own dialog for turning on unattended reopen is up, the browser shows a waiting modal of the same look that says to confirm on the Mac.
-
 ### Toasts
 
 Bottom right, stacked with the newest above. `surface`, `lg` radius, Elevation 3, `body-sm`, with a type icon and a dismiss icon button named "Dismiss <title>". A toast never takes focus.
@@ -838,6 +836,12 @@ Below 24 px the detail turns to mush, so a simpler small mark takes over: the la
 Masters are `web/src/assets/app-icon.svg` (64 × 64) and `app-icon-small.svg`. The browser links both as tab icons from `/assets/` (`sizes="any"` and `sizes="16x16"`). The notifier helper carries the same mark as `macos/notifier/AppIcon.icns`, which `macos/notifier/make-icon.sh` renders from the masters (the small mark for the 16 and 32 px images).
 
 The browser icons fill their canvas edge to edge; the notifier's `.icns` follows the macOS app icon grid instead, at every size: the tile is 824/1024 of the canvas, centred, over a soft shadow, so it sits the same size as system icons.
+
+### Menu Bar
+
+The menu bar item is a one-colour template image of Lucide's `lamp-desk`, at 18 pt: `web/src/assets/menu-icon.svg`, which `macos/notifier/make-icon.sh` renders to `macos/notifier/MenuIcon.png` (18 px) and `MenuIcon@2x.png` (36 px). macOS tints it to suit the menu bar, light or dark, so it carries no Blueprint colour and none of the app icon's detail. While pages wait, their count sits beside it as the item's title in the system font ("99+" above 99), with nothing at 0; while the service isn't running the image is greyed and the count goes. Its accessibility label is "Agent Office, N waiting" or "Agent Office, not running".
+
+The menu is drawn by macOS, not in Blueprint: its font, colours, highlight, light and dark look, keyboard use and VoiceOver are the system's. Agent Office gives it only plain text: section headers, items with check marks, a page's age as a trailing badge, and one coloured line, "<version> is available", in the system orange. There are no custom item views, and no Blueprint tokens apply. Agent-written page titles are cleaned to one plain line before they become item titles. Its Quit confirm and error alerts are macOS alerts too.
 
 ## Do's and Don'ts
 

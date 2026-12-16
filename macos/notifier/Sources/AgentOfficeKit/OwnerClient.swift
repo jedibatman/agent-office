@@ -66,7 +66,9 @@ public enum ClientError: Error, Equatable, Sendable {
         }
     }
 
-    static func from(_ error: Error) -> ClientError {
+    /// `error` as a client error: a timeout as `timedOut`, anything else
+    /// not already one as `unreachable`.
+    public static func from(_ error: Error) -> ClientError {
         if let error = error as? ClientError { return error }
         if let error = error as? URLError, error.code == .timedOut { return .timedOut }
         return .unreachable
