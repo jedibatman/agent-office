@@ -82,7 +82,7 @@ When `<home>/bin/agent-office` or `<home>/AgentOfficeNotifier.app` exists, insta
 - **THEN** uninstall leaves it in place
 
 ### Requirement: Opening the App
-A launch with no arguments SHALL run `agent-office service start`, then open the clicked page, or ask the menu to open itself (the distributed notification `local.agent-office.menu.show`, sent once the menu says it is ready), and exit 0; a failed start SHALL show an alert and exit 1. A running menu SHALL post `local.agent-office.menu.ready` once its item is drawn, and open itself on `menu.show` and on a reopen, starting the service first when Not Running.
+A launch with no arguments SHALL run `agent-office service start`, then open the clicked page, or ask the menu to open itself (the distributed notification `local.agent-office.menu.show`, sent once the menu is ready), and exit 0; a failed start SHALL show an alert and exit 1. A running menu SHALL post `local.agent-office.menu.ready` once it knows the service's state (at most 3 s after drawing its item), and open on `menu.show` and on a reopen, starting the service first when Not Running.
 
 #### Scenario: Launch routing (`testNoArgLaunchRouting`)
 - **WHEN** the launch router gets a default launch, a page click, an update click, and a failed start

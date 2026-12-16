@@ -158,7 +158,7 @@ Quit Agent Office SHALL first ask in an app-drawn alert whether to quit, saying 
 - **THEN** each ends with Quit Agent Office, key equivalent ⌘Q
 
 ### Requirement: Start Service From the Menu
-While Not Running, Start Service SHALL run `agent-office service start` and show Starting until the event stream opens or 15 s pass.
+While Not Running, Start Service SHALL run `agent-office service start` and show Starting until the event stream opens or 15 s pass. If the command fails, Starting SHALL end at once and the menu SHALL show the CLI's error in an alert.
 
 #### Scenario: Start (manual check, Hands-On Check 6)
 - **WHEN** the service is booted out from a terminal and the owner chooses Start Service

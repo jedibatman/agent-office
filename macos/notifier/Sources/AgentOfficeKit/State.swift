@@ -111,6 +111,12 @@ public struct ServiceStateMachine: Sendable {
         startingSince = clock()
     }
 
+    /// `agent-office service start` failed: Starting ends now, and the last
+    /// report stands.
+    public mutating func startFailed() {
+        startingSince = nil
+    }
+
     /// `service status` reported.
     public mutating func statusReported(_ report: ServiceStatusReport) {
         lastStatus = report

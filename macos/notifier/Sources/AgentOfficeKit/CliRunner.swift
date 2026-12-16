@@ -107,6 +107,9 @@ private final class Run: @unchecked Sendable {
         let status = process.terminationReason == .exit ? process.terminationStatus : nil
         let stdout = drain(out.fileHandleForReading)
         let stderr = drain(err.fileHandleForReading)
+        // Both read ends, or every run would leave two descriptors open.
+        try? out.fileHandleForReading.close()
+        try? err.fileHandleForReading.close()
         lock.lock()
         let timedOut = self.timedOut
         lock.unlock()

@@ -20,7 +20,8 @@
 //   is the service's version and not the one it launched with (D12).
 // - It opens itself on a reopen (starting the service first when Not
 //   Running) and on `local.agent-office.menu.show`, and posts
-//   `local.agent-office.menu.ready` once its item is drawn (D14).
+//   `local.agent-office.menu.ready` once the service's state is known, or
+//   3 s after its item is drawn (D14).
 //
 // Log lines are event names and codes only (`Log`): never a title, page
 // data, a pairing code or a token.
@@ -47,6 +48,10 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var changeTimer: Task<Void, Never>?
     private var polling = false
     private var quitting = false
+    /// `menu.ready` has gone out (D14).
+    private var announced = false
+    /// The entries the menu was last built from.
+    private var built: [MenuEntry]?
 
     init(home: Home, cli: String) {
         client = OwnerClient(home: home)
@@ -87,11 +92,12 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self, selector: #selector(showRequested(_:)),
             name: Notification.Name(LaunchRouter.showNotification), object: nil,
             suspensionBehavior: .deliverImmediately)
-        // On the next turn of the run loop, once the item is drawn.
-        DispatchQueue.main.async {
-            DistributedNotificationCenter.default().postNotificationName(
-                Notification.Name(LaunchRouter.readyNotification), object: nil, userInfo: nil,
-                deliverImmediately: true)
+        // Ready once the service's state is known (the stream opened or
+        // `service status` answered), so a menu opened by a launch doesn't
+        // show Not Running before it knows; at most 3 s after the item is drawn.
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            announceReady()
         }
 
         let follower = Follower(client: client)
@@ -121,8 +127,21 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openMenu()
     }
 
+    /// Opens the menu on the next turn of the run loop, so a reopen's Apple
+    /// Event or a distributed notification returns before the menu tracks.
     private func openMenu() {
-        statusItem?.button?.performClick(nil)
+        DispatchQueue.main.async {
+            self.statusItem?.button?.performClick(nil)
+        }
+    }
+
+    /// Posts `local.agent-office.menu.ready`, once.
+    private func announceReady() {
+        guard !announced, statusItem != nil else { return }
+        announced = true
+        DistributedNotificationCenter.default().postNotificationName(
+            Notification.Name(LaunchRouter.readyNotification), object: nil, userInfo: nil,
+            deliverImmediately: true)
     }
 
     // MARK: - State
@@ -144,6 +163,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             break
         }
         redraw()
+        if case .streamOpened = event { announceReady() }
     }
 
     /// One `service status` while the event stream is down (D4).
@@ -157,6 +177,7 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let report = ServiceStatusReport.parse(outcome.stdout) {
             machine.statusReported(report)
             redraw()
+            announceReady()
         } else {
             Log.event(.commandFailed, code: CliCommand.serviceStatus.logCode, status: outcome.status.map(Int.init))
         }
@@ -188,7 +209,13 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.appearsDisabled = icon.appearsDisabled
             button.setAccessibilityLabel(icon.accessibilityLabel)
         }
-        menu.items = MenuModel.build(state, now: Date()).map(item)
+        // Rebuilt only when something shown changed, so an open menu isn't
+        // replaced under the pointer for nothing.
+        let entries = MenuModel.build(state, now: Date())
+        if entries != built {
+            built = entries
+            menu.items = entries.map(item)
+        }
         scheduleChange()
     }
 
@@ -313,6 +340,8 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let command = CliCommand.serviceStart
             let outcome = await CliRunner.run(command, program: cli)
             if !outcome.succeeded {
+                machine.startFailed()
+                redraw()
                 Log.event(.commandFailed, code: command.logCode, status: outcome.status.map(Int.init))
                 alert("Agent Office couldn't start", outcome.failureDetail(command))
             }

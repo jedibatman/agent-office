@@ -35,6 +35,19 @@ final class CliRunnerTests: XCTestCase {
             "agent-office service stop didn't finish within 10 s.")
     }
 
+    func testRunsLeaveNoOpenDescriptors() async {
+        func openDescriptors() -> Int {
+            (try? FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count) ?? -1
+        }
+        // One run first, so lazily opened files (/dev/null) are counted.
+        _ = await CliRunner.run(CliCommand(arguments: ["x"], limit: 10), program: "/bin/echo")
+        let before = openDescriptors()
+        for _ in 0..<50 {
+            _ = await CliRunner.run(CliCommand(arguments: ["x"], limit: 10), program: "/bin/echo")
+        }
+        XCTAssertLessThanOrEqual(openDescriptors(), before + 2)
+    }
+
     func testMissingProgramFails() async {
         let outcome = await CliRunner.run(.serviceStatus, program: "/nonexistent/agent-office")
         XCTAssertNil(outcome.status)

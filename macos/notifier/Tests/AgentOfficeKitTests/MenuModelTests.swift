@@ -319,6 +319,14 @@ final class MenuModelTests: XCTestCase {
         machine.statusReported(.notRunning)
         XCTAssertEqual(machine.state, .notRunning)
 
+        // A failed start ends Starting at once (status-menu, "Start Service
+        // From the Menu"): the last report stands.
+        machine.startChosen()
+        clock.advance(1)
+        machine.startFailed()
+        XCTAssertEqual(machine.state, .notRunning)
+        XCTAssertNil(machine.nextChange)
+
         // Starting ends when the stream opens.
         machine.startChosen()
         clock.advance(2)
