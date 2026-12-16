@@ -213,7 +213,7 @@ A failed migration usually leaves the schema where it was, since plain migration
 
 **The guard on the start path** (`update::guard`, run by every build that has this change):
 - **Arming.** After the lock is taken and the port is bound, and before the store opens, `service::run` reads `update-state.json`. It arms when the file names `to` = this build's `VERSION`, `from_schema` is set, `<home>/updates/previous/Agent Office.app` exists, and the file can be written atomically with `starts` one higher. If the write fails it starts unarmed (fail-forward) and logs a code. Arming sets a flag in this process. Only that flag lets an error revert, so errors before arming (config, the stale socket, the token, the socket bind, `AlreadyRunning`, the TCP bind) never revert, and none of them count.
-- **Counting.** When `starts` reaches 3, it tries to revert before opening the store. If the revert is refused (schema moved, `user_version` can't be read, or `start_failed` already set), it opens the store as usual, so a passing fault such as a full disk doesn't become a permanent outage.
+- **Counting.** When `starts` reaches 3, it tries to revert before opening the store. If the revert is refused (schema moved, `user_version` can't be read, or `start_failed` already set), it opens the store as usual, so a passing fault such as a full disk doesn't become a permanent outage. On that path, when the schema moved and `start_failed` isn't set yet, it records `start_failed` `{reason: unserved_starts}` and posts the one "Update couldn't start" before opening the store, so a build that crashes without an error (an abort or a kill) after moving the schema still says so once (planner's call after the group 3 review, 12/16/2026).
 - **Reverting on an error.** `service::run` runs everything after arming inside its own error handling, with `catch_unwind` around it, while `service.lock` is still held. An error or panic there, while armed, goes to the revert. `run_foreground` only maps the result to an exit code.
 - **Clean start.** `before_serving` records `installed` and removes `update-state.json` as today, and the guard then removes `<home>/updates/previous/`. From then on a failure is fail-forward.
 - **The revert itself:**
@@ -236,7 +236,7 @@ A failed migration usually leaves the schema where it was, since plain migration
 
 **Outside the guard.** A build killed before its Rust code runs (a loader or code-signing kill) never counts a start. The install's checks cover that case instead: the new binary's `--version` and its `service check` on the database copy both run before the swap.
 
-**Test hook.** `AGENT_OFFICE_TEST_FAIL_START` = `before_open` | `after_migrate` | `panic`, read only under test hooks, makes a test build fail at that point. `fake_release` (`tests/common/mod.rs`) builds a failing new build with it. The start-record tests live in `tests/service.rs` and the notices in `tests/notify.rs`.
+**Test hook.** `AGENT_OFFICE_TEST_FAIL_START` = `before_open` | `after_migrate` | `panic`, read only under test hooks, makes a test build fail at that point. The service tests' `GuardRig` (`tests/service.rs`) puts a test app whose `agent-office` links to the real test build in a temp `HOME`'s applications folder; `fake_release` (`tests/common/mod.rs`) places an app for the CLI path's tests. The start-record tests live in `tests/service.rs` and the notices in `tests/notify.rs`.
 
 ## Planner's Calls
 

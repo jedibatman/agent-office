@@ -220,6 +220,10 @@ When an armed start fails and `user_version` differs from `from_schema`, it SHAL
 - **WHEN** an armed test build fails with `AGENT_OFFICE_TEST_FAIL_START=after_migrate` three times
 - **THEN** the previous app isn't put back, exactly one "Update couldn't start" notice is posted, `start_failed` names the schema, and each start exits 1 after trying the store again
 
+#### Scenario: Crash loop after the schema moved (`unserved_starts_with_moved_schema_report_once`)
+- **WHEN** an armed build that has moved the schema reaches its 3rd unserved start, and again on its 4th
+- **THEN** `start_failed` names `unserved_starts`, exactly one "Update couldn't start" is posted, and each start opens the store
+
 #### Scenario: Busy database (`busy_schema_read_decides_next_start`)
 - **WHEN** the read-only `user_version` read meets a locked database past its busy timeout
 - **THEN** nothing is put back or recorded, and the start exits 1

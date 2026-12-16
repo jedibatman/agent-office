@@ -101,7 +101,8 @@ Review tier: T0 (docs).
   - `docs/architecture/runtime.md`: the processes table (the menu, `service start`, `service stop`, `menu`); The LaunchAgent section (two jobs); Files (the app, the menu plist, `menu.log`, no `<home>/bin`).
   - `docs/architecture/security.md`: Pairing gains the native path (D3); Other Guards: turn-ons from the menu still need the dialog (D5); What Logs Hold covers the menu's log; code signing covers the inner binary and the app (D14).
   - `docs/architecture/flows.md`: Pairing gains the menu's path; Publish, Answer, Delivery names the menu's count updating on the same events.
-  Test: `sh scripts/docs/check-links.sh` prints no broken link; no file under `docs/` uses the word "tray". Commit "Document the menu bar app".
+  - The start guard (D15): `concepts.md` and `flows.md` no longer say "nothing is rolled back" (the exception for a build that can't start, the reverted version set aside); `flows.md` self-update gains the guard's steps; `runtime.md` gains exit 75 after a revert and `<home>/updates/previous/` in Files; README Known Gaps: the guard can't be tried live without a broken release.
+  Test: `sh scripts/docs/check-links.sh` prints no broken link; no file under `docs/` uses the word "tray"; no living doc says "nothing is rolled back" without the guard's exception. Commit "Document the menu bar app".
 
 ## 10. After the Merge: Hands-On Check
 
