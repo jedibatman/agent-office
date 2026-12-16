@@ -7,15 +7,15 @@ public let titleLimit = 50
 
 /// `title` as one line: each run of whitespace (newlines and tabs included)
 /// one space, control characters and the Unicode bidi controls removed,
-/// trimmed, and cut to `titleLimit` characters ending in "…".
-public func cleanTitle(_ title: String) -> String {
+/// trimmed, and cut to `limit` characters ending in "…".
+public func cleanTitle(_ title: String, limit: Int = titleLimit) -> String {
     let line = cleanLine(title)
-    guard line.count > titleLimit else { return line }
-    return String(line.prefix(titleLimit - 1)).trimmingCharacters(in: .whitespaces) + "…"
+    guard line.count > limit else { return line }
+    return String(line.prefix(max(0, limit - 1))).trimmingCharacters(in: .whitespaces) + "…"
 }
 
 /// `text` as one plain line, as `cleanTitle` makes it, but not cut. For
-/// other text from a reply shown in the menu, such as a check's error detail.
+/// other short text from a reply shown in the menu, such as a version.
 public func cleanLine(_ text: String) -> String {
     var out = String.UnicodeScalarView()
     var space = false

@@ -75,6 +75,14 @@ final class LastInstallTextTests: XCTestCase {
         XCTAssertEqual(text("cancelled", to: nil), "Install of the update stopped (cancelled).")
         XCTAssertTrue(text("preflight_failed", to: nil)!.hasPrefix("The update couldn't open a copy of your database."))
 
+        // Versions are one plain line.
+        let odd = LastInstall(from: "0.1.0\n", to: "0.2.0\u{202E}\tx", outcome: "installed", ms: 0)
+        XCTAssertEqual(LastInstallText.outcome(odd, running: "0.1\u{0007}.0"), "Updated from 0.1.0 to 0.2.0 x.")
+        XCTAssertEqual(
+            LastInstallText.outcome(LastInstall(from: "a", to: "b", outcome: "not_applied", ms: 0), running: "0.1\u{0007}.0"),
+            "Restarted, but b didn't take over. Still on 0.1.0."
+        )
+
         // A code that isn't code-shaped isn't echoed.
         XCTAssertEqual(text("Free text\nhere"), "Install of 0.2.0 stopped (unknown).")
     }

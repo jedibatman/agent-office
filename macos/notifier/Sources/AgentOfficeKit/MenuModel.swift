@@ -183,6 +183,8 @@ public enum MenuModel {
     /// The most waiting pages listed.
     public static let waitingLimit = 5
     public static let confirmTitle = "Confirm on your Mac…"
+    /// The longest check error detail shown, in characters, "…" included.
+    public static let checkDetailLimit = 80
 
     public static func build(_ state: MenuState, now: Date) -> [MenuEntry] {
         var sections: [[MenuEntry]] = [[.heading(header(state))]]
@@ -219,7 +221,9 @@ public enum MenuModel {
         var entries: [MenuEntry] = [.heading("Waiting on You (\(waiting.count))")]
         let newest = waiting.sorted { ($0.updatedMs, $1.id) > ($1.updatedMs, $0.id) }.prefix(waitingLimit)
         for page in newest {
-            entries.append(.item(cleanTitle(page.title), .openPage(page.id), detail: RelativeTime.age(ms: page.updatedMs, now: now)))
+            // A title that cleans to nothing shows the page id.
+            let title = cleanTitle(page.title)
+            entries.append(.item(title.isEmpty ? page.id : title, .openPage(page.id), detail: RelativeTime.age(ms: page.updatedMs, now: now)))
         }
         entries.append(waiting.isEmpty ? .text("Nothing waiting") : .item("Open Waiting on You…", .openWaiting))
         entries.append(.item("Open All Pages…", .openAll))
@@ -232,12 +236,12 @@ public enum MenuModel {
 
         if let to = updates.installing?.to {
             entries.append(.text("Installing \(cleanLine(to))…"))
-        } else if let code = state.installRefusal {
+        } else if let code = state.installRefusal, updates.available {
             entries.append(.text(installRefusalText(code: code, version: updates.latest?.version)))
         } else if updates.available, let latest = updates.latest {
             entries.append(.text("\(cleanLine(latest.version)) is available", caution: true))
         } else if let error = updates.lastError {
-            entries.append(.text("Couldn't check: \(cleanLine(error.detail))"))
+            entries.append(.text("Couldn't check: \(cleanTitle(error.detail, limit: checkDetailLimit))"))
         } else {
             entries.append(.text("Up to date"))
         }

@@ -37,5 +37,8 @@ final class TitlesTests: XCTestCase {
         // Markup is plain text, kept as written.
         XCTAssertEqual(cleanTitle("<b>bold</b> & *x*"), "<b>bold</b> & *x*")
         XCTAssertEqual(titleLimit, 50)
+        // Another limit, for other text.
+        XCTAssertEqual(cleanTitle(String(repeating: "d", count: 81), limit: 80), String(repeating: "d", count: 79) + "…")
+        XCTAssertEqual(cleanTitle(String(repeating: "d", count: 80), limit: 80).count, 80)
     }
 }

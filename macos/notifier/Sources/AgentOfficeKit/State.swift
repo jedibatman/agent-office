@@ -142,7 +142,6 @@ public struct UpdateError: Equatable, Sendable, Decodable {
 /// The newest release found (`latest`).
 public struct LatestRelease: Equatable, Sendable, Decodable {
     public let version: String
-    public let url: String
 }
 
 /// An install under way (`installing`).
@@ -151,17 +150,14 @@ public struct InstallingUpdate: Equatable, Sendable, Decodable {
     public let startedMs: Int64
 }
 
-extension UpdateMode: Decodable {}
-extension UpdateChannel: Decodable {}
-
-/// `GET /api/updates`, the service's `UpdatesView` (add-self-update D6).
-/// The settings and check routes answer the same shape.
+/// `GET /api/updates`, the service's `UpdatesView` (add-self-update D6), as
+/// far as the menu shows it. The settings and check routes answer the same
+/// shape. A mode or channel this build doesn't know (a newer service's) is
+/// nil, so none is checked; fields the menu doesn't use aren't read.
 public struct UpdatesView: Equatable, Sendable, Decodable {
     public let version: String
-    public let dev: Bool
-    public let mode: UpdateMode
-    public let channel: UpdateChannel
-    public let channelPicked: Bool
+    public let mode: UpdateMode?
+    public let channel: UpdateChannel?
     public let lastCheckMs: Int64?
     public let lastError: UpdateError?
     public let latest: LatestRelease?
@@ -170,6 +166,31 @@ public struct UpdatesView: Equatable, Sendable, Decodable {
     public let installing: InstallingUpdate?
     public let lastInstall: LastInstall?
     public let plistOutdated: Bool
+
+    private enum CodingKeys: String, CodingKey {
+        case version, mode, channel, lastCheckMs, lastError, latest, available, installing, lastInstall, plistOutdated
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(String.self, forKey: .version)
+        mode = (try? c.decode(String.self, forKey: .mode)).flatMap(UpdateMode.init(rawValue:))
+        channel = (try? c.decode(String.self, forKey: .channel)).flatMap(UpdateChannel.init(rawValue:))
+        lastCheckMs = try c.decodeIfPresent(Int64.self, forKey: .lastCheckMs)
+        lastError = try c.decodeIfPresent(UpdateError.self, forKey: .lastError)
+        latest = try c.decodeIfPresent(LatestRelease.self, forKey: .latest)
+        available = try c.decode(Bool.self, forKey: .available)
+        installing = try c.decodeIfPresent(InstallingUpdate.self, forKey: .installing)
+        lastInstall = try c.decodeIfPresent(LastInstall.self, forKey: .lastInstall)
+        plistOutdated = try c.decode(Bool.self, forKey: .plistOutdated)
+    }
+}
+
+/// The one field of `GET /api/updates` the relaunch check needs (D12), read
+/// on its own so a newer service's reply that the full view can't take
+/// still names its version.
+private struct ServiceVersion: Decodable {
+    let version: String
 }
 
 /// The service's JSON, all snake_case.
@@ -223,12 +244,17 @@ public struct MenuState: Equatable, Sendable {
     public var waiting: [WaitingPage]?
     public var unattended: Bool?
     public var updates: UpdatesView?
+    /// The service's `version` from the last read of `GET /api/updates`,
+    /// even one whose full view didn't decode: what `shouldRelaunch` gets as
+    /// `service`.
+    public var serviceVersion: String?
     /// Install Automatically is waiting on the service's dialog.
     public var pendingAuto = false
     /// Unattended Reopen is waiting on the service's dialog.
     public var pendingUnattended = false
     /// The code of the last refused Install Now, until the next Install Now
-    /// or Check Now, or an accepted install.
+    /// or Check Now, an accepted install, or a read with an install under
+    /// way. Shown only while an update is available.
     public var installRefusal: String?
 
     public init(service: ServiceState = .notRunning, bundleVersion: String?) {
@@ -237,18 +263,27 @@ public struct MenuState: Equatable, Sendable {
     }
 
     /// The version to show: the service's, else the bundle's.
-    public var version: String? { updates?.version ?? bundleVersion }
+    public var version: String? { serviceVersion ?? bundleVersion }
 
     /// Takes a fresh read of all three. A part that doesn't decode keeps
-    /// what was read before. Returns whether `GET /api/updates` decoded,
-    /// after which the menu checks `shouldRelaunch`.
+    /// what was read before. Returns whether `GET /api/updates` named the
+    /// service's version (`serviceVersion`), after which the menu checks
+    /// `shouldRelaunch`; that holds even when the full view didn't decode.
     @discardableResult
     public mutating func absorb(_ snapshot: Snapshot) -> Bool {
         if let pages = decode(PagesReply.self, snapshot.pages) { waiting = pages.waitingPages }
         if let settings = decode(SettingsReply.self, snapshot.settings) { unattended = settings.unattended.on }
-        guard let updates = decode(UpdatesView.self, snapshot.updates) else { return false }
-        self.updates = updates
+        guard let service = decode(ServiceVersion.self, snapshot.updates) else { return false }
+        serviceVersion = service.version
+        if let view = decode(UpdatesView.self, snapshot.updates) { take(view) }
         return true
+    }
+
+    /// A fresh update view; an install under way ends the last refusal.
+    private mutating func take(_ view: UpdatesView) {
+        updates = view
+        serviceVersion = view.version
+        if view.installing != nil { installRefusal = nil }
     }
 
     /// A write was sent: a turn-on now waits on the service's dialog; Install
@@ -281,7 +316,7 @@ public struct MenuState: Equatable, Sendable {
         case (.unattended, .success(let reply)):
             if let answer = decode(UnattendedReply.self, reply.body) { unattended = answer.on }
         case (.updateMode, .success(let reply)), (.updateChannel, .success(let reply)), (.checkUpdates, .success(let reply)):
-            if let view = decode(UpdatesView.self, reply.body) { updates = view }
+            if let view = decode(UpdatesView.self, reply.body) { take(view) }
         default:
             break
         }

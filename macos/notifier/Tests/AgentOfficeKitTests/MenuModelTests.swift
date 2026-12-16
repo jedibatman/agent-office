@@ -201,6 +201,17 @@ final class MenuModelTests: XCTestCase {
         XCTAssertEqual(RelativeTime.ago(ms: Fixture.ms(ago: 240), now: now), "4m ago")
         XCTAssertEqual(RelativeTime.ago(ms: Fixture.ms(ago: 10), now: now), "just now")
 
+        // Pages with the same `updated_ms` are listed by id.
+        let tied = Fixture.state(pages: Fixture.pages([("tie-b", "Tie B", 120), ("tie-a", "Tie A", 120), ("old", "Old", 900)]))
+        XCTAssertEqual(
+            MenuModel.build(tied, now: now).compactMap { if case .openPage(let id) = $0.action { id } else { nil } },
+            ["tie-a", "tie-b", "old"]
+        )
+
+        // A title that cleans to nothing shows the page id.
+        let blank = Fixture.state(pages: Fixture.pages([("blank-1", "\u{202E}\n\u{0007}", 60)]))
+        XCTAssertEqual(MenuModel.build(blank, now: now).entry("blank-1")?.action, .openPage("blank-1"))
+
         // Titles are cleaned, never shown raw.
         let raw = Fixture.state(pages: Fixture.pages([("x", "Line one\nline\u{202E}two", 60)]))
         XCTAssertNotNil(MenuModel.build(raw, now: now).entry("Line one linetwo"))
@@ -498,6 +509,8 @@ final class MenuModelTests: XCTestCase {
         let failed = status(Fixture.updates(lastError: ("fetch_failed", "connection refused\nby host")))
         XCTAssertEqual(failed?.title, "Couldn't check: connection refused by host")
         XCTAssertEqual(failed?.isCaution, false)
+        let long = status(Fixture.updates(lastError: ("fetch_failed", String(repeating: "d", count: 200))))?.title ?? ""
+        XCTAssertEqual(long, "Couldn't check: " + String(repeating: "d", count: 79) + "…")
         XCTAssertEqual(status(Fixture.updates())?.title, "Up to date")
         // Found but set aside (not available): up to date.
         XCTAssertEqual(status(Fixture.updates(latest: "0.2.0", available: false))?.title, "Up to date")
@@ -568,6 +581,19 @@ final class MenuModelTests: XCTestCase {
         state.finished(.installUpdate, .failure(.refused(status: 409, code: "run_open")))
         state.finished(.checkUpdates, .success(OwnerReply(status: 200, body: Fixture.updates(latest: "0.2.0", available: true, installing: "0.2.0"))))
         XCTAssertEqual(MenuModel.build(state, now: now).updatesSection.dropFirst().first?.title, "Installing 0.2.0…")
+        // A read with `installing` set clears it.
+        var reread = Fixture.state(updates: Fixture.updates(latest: "0.2.0", available: true))
+        reread.finished(.installUpdate, .failure(.refused(status: 409, code: "run_open")))
+        XCTAssertTrue(reread.absorb(Snapshot(
+            pages: Fixture.pages([]), settings: Fixture.settings(unattended: false),
+            updates: Fixture.updates(latest: "0.2.0", available: true, installing: "0.2.0")
+        )))
+        XCTAssertNil(reread.installRefusal)
+        // Shown only while an update is available.
+        var gone = Fixture.state(updates: Fixture.updates(latest: "0.2.0", available: true))
+        gone.finished(.installUpdate, .failure(.refused(status: 409, code: "run_open")))
+        gone.absorb(Snapshot(pages: Fixture.pages([]), settings: Fixture.settings(unattended: false), updates: Fixture.updates()))
+        XCTAssertEqual(MenuModel.build(gone, now: now).updatesSection.dropFirst().first?.title, "Up to date")
         // An accepted install clears it.
         state.finished(.installUpdate, .success(OwnerReply(status: 202, body: Data(#"{"to":"0.2.0"}"#.utf8))))
         XCTAssertNil(state.installRefusal)
@@ -611,9 +637,38 @@ final class MenuModelTests: XCTestCase {
         var state = MenuState(service: .running, bundleVersion: "0.1.0")
         XCTAssertTrue(state.absorb(Snapshot(pages: Fixture.pages([]), settings: Fixture.settings(unattended: false), updates: Fixture.updates(version: "0.2.0"))))
         XCTAssertEqual(state.updates?.version, "0.2.0")
+        XCTAssertEqual(state.serviceVersion, "0.2.0")
+
+        // A newer service's reply the full view can't take (an unknown mode,
+        // a release with no url, fields missing) still names its version, so
+        // the relaunch check runs.
+        var newer = MenuState(service: .running, bundleVersion: "0.1.0")
+        let weekly = Fixture.json([
+            "version": "0.3.0", "mode": "weekly", "channel": "nightly", "last_check_ms": NSNull(),
+            "last_error": NSNull(), "latest": ["version": "0.3.0"], "available": false, "installing": NSNull(),
+            "last_install": NSNull(), "plist_outdated": false,
+        ] as [String: Any])
+        XCTAssertTrue(newer.absorb(Snapshot(pages: Fixture.pages([]), settings: Fixture.settings(unattended: false), updates: weekly)))
+        XCTAssertEqual(newer.serviceVersion, "0.3.0")
+        XCTAssertEqual(newer.updates?.version, "0.3.0")
+        XCTAssertEqual(newer.updates?.latest?.version, "0.3.0")
+        // The unknown mode and channel check no radio item.
+        XCTAssertNil(newer.updates?.mode)
+        XCTAssertNil(newer.updates?.channel)
+        let section = MenuModel.build(newer, now: now).updatesSection
+        XCTAssertFalse((section.first { $0.title == "Updates" && $0.submenu != nil }?.submenu ?? []).contains { $0.isChecked })
+        XCTAssertFalse((section.first { $0.title == "Channel" }?.submenu ?? []).contains { $0.isChecked })
+        XCTAssertEqual(MenuModel.build(newer, now: now).first?.title, "Agent Office 0.3.0 · Running")
+        // Only a version: the relaunch check runs; the old view is kept.
+        XCTAssertTrue(newer.absorb(Snapshot(pages: Fixture.pages([]), settings: Fixture.settings(unattended: false), updates: Data(#"{"version":"0.4.0"}"#.utf8))))
+        XCTAssertEqual(newer.serviceVersion, "0.4.0")
+        XCTAssertEqual(newer.updates?.version, "0.3.0")
+        XCTAssertEqual(MenuModel.build(newer, now: now).first?.title, "Agent Office 0.4.0 · Running")
+
         // A bad read keeps what was read before and reports no read.
         XCTAssertFalse(state.absorb(Snapshot(pages: Data("[]".utf8), settings: Data("{}".utf8), updates: Data("{}".utf8))))
         XCTAssertEqual(state.updates?.version, "0.2.0")
+        XCTAssertEqual(state.serviceVersion, "0.2.0")
         XCTAssertEqual(state.waiting, [])
         XCTAssertEqual(state.unattended, false)
     }

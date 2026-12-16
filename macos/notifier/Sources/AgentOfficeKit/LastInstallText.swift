@@ -51,10 +51,11 @@ public struct LastInstallText: Equatable, Sendable {
 
     /// The outcome's text. `{to}` reads "the update" when `to` is null,
     /// with a capital when it starts the sentence. A code that isn't shaped
-    /// like one reads "unknown".
+    /// like one reads "unknown". The versions are made one plain line.
     public static func outcome(_ install: LastInstall, running: String) -> String {
-        let from = install.from
-        let to = install.to ?? "the update"
+        let from = cleanLine(install.from)
+        let running = cleanLine(running)
+        let to = install.to.map(cleanLine) ?? "the update"
         let text: String
         switch install.outcome {
         case "installed":
