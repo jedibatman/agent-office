@@ -478,19 +478,34 @@ pub fn bootstrap_with_retry(
     launchctl: &mut dyn Launchctl,
     plist: &Path,
 ) -> Result<(), LaunchctlError> {
+    bootstrap_retrying(launchctl, plist, None)
+}
+
+/// [`bootstrap_with_retry`]; with `label`, a failed bootstrap whose job
+/// `label` is loaded after all counts as done, checked before each wait
+/// and after the last failure, so a job another caller loaded meanwhile
+/// (launchd answers 5 or 37 then) is seen at once.
+fn bootstrap_retrying(
+    launchctl: &mut dyn Launchctl,
+    plist: &Path,
+    label: Option<&str>,
+) -> Result<(), LaunchctlError> {
     let mut waits = BOOTSTRAP_BACKOFF.iter();
     loop {
-        match launchctl.bootstrap(plist) {
-            Err(e)
-                if e.exit
-                    .is_some_and(|c| RETRYABLE_BOOTSTRAP_EXITS.contains(&c)) =>
-            {
-                match waits.next() {
-                    Some(wait) => launchctl.sleep(*wait),
-                    None => return Err(e),
-                }
-            }
-            result => return result,
+        let Err(e) = launchctl.bootstrap(plist) else {
+            return Ok(());
+        };
+        if let Some(label) = label
+            && launchctl.is_label_loaded(label)
+        {
+            return Ok(());
+        }
+        let retryable = e
+            .exit
+            .is_some_and(|c| RETRYABLE_BOOTSTRAP_EXITS.contains(&c));
+        match waits.next() {
+            Some(wait) if retryable => launchctl.sleep(*wait),
+            _ => return Err(e),
         }
     }
 }
@@ -931,11 +946,10 @@ fn load_menu(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<(), MenuFailu
             detail: format!("{} could not be written: {e}", plist.display()),
         })?;
     }
+    // Another caller (the service's start-up, or a CLI command) may load
+    // it meanwhile: loaded is what was wanted.
     if !launchctl.is_label_loaded(MENU_LABEL)
-        && let Err(e) = bootstrap_with_retry(launchctl, &plist)
-        // Another caller (the service's start-up, or a CLI command) may
-        // have loaded it meanwhile: loaded is what was wanted.
-        && !launchctl.is_label_loaded(MENU_LABEL)
+        && let Err(e) = bootstrap_retrying(launchctl, &plist, Some(MENU_LABEL))
     {
         return Err(MenuFailure {
             code: MENU_BOOTSTRAP_FAILED,

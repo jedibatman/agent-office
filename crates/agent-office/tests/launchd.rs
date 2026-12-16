@@ -209,6 +209,9 @@ struct FakeLaunchctl {
     label_checks: HashMap<String, usize>,
     /// Plists whose bootstrap fails with exit 1.
     fail_bootstrap_of: Vec<PathBuf>,
+    /// Labels whose job is not loaded for that many `is_label_loaded`
+    /// checks, then loaded (someone else loaded it meanwhile).
+    label_loaded_after: HashMap<String, usize>,
 }
 
 impl Launchctl for FakeLaunchctl {
@@ -262,6 +265,13 @@ impl Launchctl for FakeLaunchctl {
 
     fn is_label_loaded(&mut self, label: &str) -> bool {
         self.calls.push(format!("is_label_loaded {label}"));
+        if let Some(n) = self.label_loaded_after.get_mut(label) {
+            if *n == 0 {
+                return true;
+            }
+            *n -= 1;
+            return false;
+        }
         match self.label_checks.get_mut(label) {
             Some(n) if *n == usize::MAX => true,
             Some(n) if *n > 0 => {
@@ -1925,4 +1935,58 @@ fn menu_command_loads_and_kickstarts_without_kill() {
     let mut lc = FakeLaunchctl::default();
     assert!(launchd::start_menu(t, &mut lc).is_err());
     assert!(lc.calls.is_empty(), "{:?}", lc.calls);
+}
+
+#[test]
+fn menu_bootstrap_that_really_fails_is_an_error() {
+    let s = Setup::new();
+    let t = installed(&s);
+    service_plist(t);
+    let failing = || FakeLaunchctl {
+        fail_bootstrap_of: vec![t.menu_plist()],
+        ..Default::default()
+    };
+    // The bootstrap fails and the job stays unloaded at the second look.
+    let mut lc = failing();
+    assert!(launchd::start_menu(t, &mut lc).is_err());
+    let check = format!("is_label_loaded {}", launchd::MENU_LABEL);
+    assert_eq!(
+        lc.calls,
+        [
+            check.clone(),
+            format!("bootstrap {}", t.menu_plist().display()),
+            check.clone(),
+        ]
+    );
+    let mut lc = failing();
+    assert_eq!(
+        launchd::ensure_menu_job(t, &mut lc),
+        [launchd::MENU_BOOTSTRAP_FAILED]
+    );
+}
+
+#[test]
+fn menu_bootstrap_sees_a_concurrent_load_without_waiting() {
+    let s = Setup::new();
+    let t = installed(&s);
+    service_plist(t);
+    // launchd answers a bootstrap of a job already loaded with 37: not
+    // loaded at the first look, loaded by someone else before the retry.
+    let mut lc = FakeLaunchctl {
+        bootstrap_failures: VecDeque::from([37]),
+        label_loaded_after: HashMap::from([(launchd::MENU_LABEL.to_owned(), 1)]),
+        ..Default::default()
+    };
+    launchd::start_menu(t, &mut lc).unwrap();
+    assert!(lc.sleeps.is_empty(), "{:?}", lc.sleeps);
+    let check = format!("is_label_loaded {}", launchd::MENU_LABEL);
+    assert_eq!(
+        lc.calls,
+        [
+            check.clone(),
+            format!("bootstrap {}", t.menu_plist().display()),
+            check,
+            format!("kickstart {}", launchd::MENU_LABEL),
+        ]
+    );
 }
