@@ -59,8 +59,7 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             postUpdate(title: title, body: body)
             DispatchQueue.main.asyncAfter(deadline: .now() + waitLimit) { exit(5) }
         case .menu:
-            FileHandle.standardError.write(Data("menu not built yet\n".utf8))
-            exit(1)
+            exit(1) // Handled before AppKit starts.
         case .open:
             // Launched for a click: wait for it to be handed over, at most 10 s.
             DispatchQueue.main.asyncAfter(deadline: .now() + waitLimit) { exit(0) }
@@ -148,6 +147,10 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
 
 let verb: Verb
 switch Verb.parse(Array(CommandLine.arguments.dropFirst())) {
+case .success(.menu):
+    // Until group 7 builds the menu, exit before AppKit starts.
+    FileHandle.standardError.write(Data("menu not built yet\n".utf8))
+    exit(1)
 case .success(let parsed): verb = parsed
 case .failure:
     FileHandle.standardError.write(Data(UsageError.text.utf8))

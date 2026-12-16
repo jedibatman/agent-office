@@ -19,8 +19,9 @@ work="$target/notifier/build"
 out="$target/notifier/AgentOfficeNotifier.app"
 rm -rf "$work"
 mkdir -p "$work/AgentOfficeNotifier.app/Contents/MacOS" "$work/AgentOfficeNotifier.app/Contents/Resources"
-# No --arch: it would switch SwiftPM to another build system and move the
-# product. The host is Apple silicon, as the release runner is.
+# No --arch: one native product, whose folder varies by toolchain and build
+# system, so ask --show-bin-path. The host is Apple silicon, as the release
+# runner is.
 swift build -c release --package-path "$here" --scratch-path "$target/notifier/swiftpm"
 bin=$(swift build -c release --package-path "$here" --scratch-path "$target/notifier/swiftpm" --show-bin-path)
 cp "$bin/agent-office-notifier" "$work/AgentOfficeNotifier.app/Contents/MacOS/agent-office-notifier"
