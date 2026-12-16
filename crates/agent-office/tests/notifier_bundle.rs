@@ -10,8 +10,8 @@ fn notifier_file(name: &str) -> PathBuf {
 }
 
 /// The update verb, `post-update <title> <body>`, posts with no `page`
-/// entry, so the click handler, which opens only a notification's page,
-/// opens nothing for it.
+/// entry, so a click on it opens the menu (`ClickRouter`) rather than a
+/// page.
 #[test]
 fn notifier_handles_post_update_verb() {
     let read = |name: &str| {
@@ -44,7 +44,7 @@ fn notifier_handles_post_update_verb() {
         !post_update.contains("userInfo"),
         "an update notice carries no page"
     );
-    // The click opens only a page named in the notification.
+    // A click opens a page only when the notification names one.
     assert!(source.contains(r#"userInfo["page"] as? String"#));
 }
 

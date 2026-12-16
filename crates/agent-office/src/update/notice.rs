@@ -23,8 +23,8 @@
 //! result. A start whose state file records `start_failed` posts no update
 //! notice.
 //!
-//! A click on any of them opens nothing. Logs name the notice and the
-//! version, never its text.
+//! A click on any of them opens the menu, since they carry no page. Logs
+//! name the notice and the version, never its text.
 
 use std::sync::Arc;
 
