@@ -61,6 +61,23 @@ pub fn previous_app(home: &Path) -> PathBuf {
     previous_dir(home).join(APP_NAME)
 }
 
+/// Copies the app at `from` to [`previous_app`], for when a rename can't
+/// (another volume): first to `previous/.Agent Office.app.tmp` (any copy
+/// there a killed run left is removed first), then renamed into place on
+/// the same volume, so a copy cut short never shows at the kept path, where
+/// it would arm the guard. `previous/` must exist and hold no kept app. A
+/// failure removes the temp copy.
+pub fn copy_to_previous(from: &Path, home: &Path) -> io::Result<()> {
+    let temp = previous_dir(home).join(format!(".{APP_NAME}.tmp"));
+    launchd::remove_any(&temp)?;
+    let copied =
+        launchd::copy_tree(from, &temp).and_then(|()| std::fs::rename(&temp, previous_app(home)));
+    if copied.is_err() {
+        let _ = launchd::remove_any(&temp);
+    }
+    copied
+}
+
 /// Where a test build fails its start on purpose
 /// (`AGENT_OFFICE_TEST_FAIL_START`, test hooks only).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -482,6 +499,39 @@ mod tests {
 
     fn info(path: &Path) -> String {
         fs::read_to_string(path.join("Contents/Info.plist")).unwrap_or_default()
+    }
+
+    /// A copy cut short never shows at the kept path, where it would arm
+    /// the guard; a temp copy a killed run left is replaced.
+    #[test]
+    fn copy_to_previous_goes_through_a_temp_name() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("home");
+        let source = dir.path().join("apps").join(APP_NAME);
+        app(&source, "old app");
+        fs::write(source.join("Contents/MacOS/agent-office"), "binary").unwrap();
+        let temp = previous_dir(&home).join(format!(".{APP_NAME}.tmp"));
+        app(&temp, "partial");
+
+        copy_to_previous(&source, &home).unwrap();
+        assert_eq!(info(&previous_app(&home)), "old app");
+        assert_eq!(
+            fs::read(previous_app(&home).join("Contents/MacOS/agent-office")).unwrap(),
+            b"binary"
+        );
+        assert!(!temp.exists());
+
+        // A copy that fails part-way leaves nothing at the kept path.
+        fs::remove_dir_all(previous_app(&home)).unwrap();
+        let unreadable = source.join("Contents/MacOS/agent-office");
+        fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+        let copied = copy_to_previous(&source, &home);
+        fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(copied.is_err());
+        assert!(fs::symlink_metadata(previous_app(&home)).is_err());
+        assert!(!temp.exists());
     }
 
     #[test]

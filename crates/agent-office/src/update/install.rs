@@ -1403,7 +1403,8 @@ fn swap(
 /// at `earlier`, at `<home>/updates/previous/Agent Office.app` for the
 /// start guard (D15), replacing any copy kept before. It moves by rename
 /// from the release folder; from the applications folder's temp name (a
-/// home on another volume) it is copied, then removed there. Nothing at
+/// home on another volume) it is copied through a temp name in the kept
+/// folder ([`super::guard::copy_to_previous`]), then removed there. Nothing at
 /// `earlier` (a first install) keeps nothing. A failure only warns, and the
 /// install goes on without a kept copy (and [`super::guard::never_arm`]); an
 /// earlier kept copy that can't be removed is never added to. What is
@@ -1424,13 +1425,7 @@ fn keep_earlier(home: &Path, earlier: &Path) {
     }
     let kept = super::guard::previous_app(home);
     let moved = std::fs::create_dir_all(&previous).and_then(|()| {
-        std::fs::rename(earlier, &kept).or_else(|_| {
-            let copied = launchd::copy_tree(earlier, &kept);
-            if copied.is_err() {
-                let _ = launchd::remove_any(&kept);
-            }
-            copied
-        })
+        std::fs::rename(earlier, &kept).or_else(|_| super::guard::copy_to_previous(earlier, home))
     });
     if let Err(e) = moved {
         tracing::warn!(kind = ?e.kind(), "the earlier app couldn't be kept; going on without it");

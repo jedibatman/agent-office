@@ -498,8 +498,9 @@ async fn own_steps(
 
 /// Moves the installed app to `<home>/updates/previous/Agent Office.app`
 /// for the start guard, replacing any copy kept before: one rename, or
-/// across volumes (or with `cross`, the test hook) a copy and then the
-/// removal of the installed app. Whether it was kept; when it wasn't, the
+/// across volumes (or with `cross`, the test hook) a copy through a temp
+/// name in the kept folder ([`update::guard::copy_to_previous`]) and then
+/// the removal of the installed app. Whether it was kept; when it wasn't, the
 /// install goes on without a kept copy (fail-forward), and the installed
 /// app stays wherever it still is.
 fn keep_installed_app(targets: &Targets, cross: bool) -> bool {
@@ -521,7 +522,7 @@ fn keep_installed_app(targets: &Targets, cross: bool) -> bool {
     if !cross && fs::rename(&installed, &kept).is_ok() {
         return true;
     }
-    if let Err(e) = launchd::copy_tree(&installed, &kept) {
+    if let Err(e) = update::guard::copy_to_previous(&installed, &targets.home) {
         tracing::warn!(kind = ?e.kind(), "the installed app couldn't be kept; going on without it");
         // A copy that may be partial is never put back, nor armed on.
         let _ = launchd::remove_any(&previous);

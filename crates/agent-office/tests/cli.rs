@@ -2765,6 +2765,9 @@ fn update_cli_keeps_previous_app_across_volumes() {
             cross,
             "cross {cross}: copied only across volumes"
         );
+        // The copy went through a temp name, which is gone.
+        let temp = kept_app(&svc.home).with_file_name(".Agent Office.app.tmp");
+        assert!(!temp.exists(), "cross {cross}");
         assert!(!binary.exists(), "cross {cross}");
     }
 }
