@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { clockTime, shortDate, shortTime } from './format'
+import { clockTime, localDate, shortDate, shortTime } from './format'
 
 describe('format', () => {
   it('dates_are_m_d_yyyy', () => {
     expect(shortDate('2026-12-09')).toBe('12/9/2026')
     expect(shortDate('soon')).toBe('soon')
+  })
+
+  it('local_dates_are_m_d_yyyy', () => {
+    expect(localDate(new Date(2026, 11, 3, 0, 5).getTime())).toBe('12/3/2026')
+    expect(localDate(new Date(2026, 0, 31, 23, 59).getTime())).toBe('1/31/2026')
   })
 
   it('times_use_am_and_pm', () => {
