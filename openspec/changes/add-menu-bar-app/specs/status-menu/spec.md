@@ -85,7 +85,7 @@ While Running, the menu SHALL hold, in order: a header naming the version and st
 - **THEN** the entries are the header, the Waiting on You heading, the page, Open Waiting on You…, Open All Pages…, the Updates section, Unattended Reopen unchecked and Quit Agent Office, in that order
 
 ### Requirement: Waiting Pages in the Menu
-The Waiting on You section SHALL list at most 5 waiting pages, newest `updated_ms` first, each with its age, then Open Waiting on You… and Open All Pages…, or "Nothing waiting" and Open All Pages…. A page SHALL run `agent-office open <page-id>`, Open Waiting on You… `agent-office open --waiting`, and Open All Pages… `agent-office open`, with the notifier's program and home rules.
+The Waiting on You section SHALL list at most 5 waiting pages, newest `updated_ms` first, each with its age, then Open Waiting on You… and Open All Pages…, or "Nothing waiting" and Open All Pages…. A page SHALL run `agent-office open -- <page-id>`, Open Waiting on You… `agent-office open --waiting`, and Open All Pages… `agent-office open`, with the notifier's program and home rules.
 
 #### Scenario: Five newest (`testWaitingListsFiveNewestFirst`)
 - **WHEN** seven pages wait with different `updated_ms`
@@ -93,7 +93,7 @@ The Waiting on You section SHALL list at most 5 waiting pages, newest `updated_m
 
 #### Scenario: Open actions (`testOpenActionsRunTheCli`)
 - **WHEN** a waiting page, Open Waiting on You… and Open All Pages… are chosen
-- **THEN** the actions are `open <id>`, `open --waiting` and `open`, each a separate argv item and none through a shell
+- **THEN** the actions are `open -- <id>`, `open --waiting` and `open`, each a separate argv item and none through a shell
 
 ### Requirement: Updates Section Status
 The Updates section SHALL show a status line, the first that applies of "Installing <to>…", "<version> is available", "Couldn't check: <detail>" and "Up to date", when it last checked, the Last Install line in the words `add-self-update` set for it, and "Run agent-office service install to finish updating" when `plist_outdated`. A refused install SHALL show its reason in the status line.
