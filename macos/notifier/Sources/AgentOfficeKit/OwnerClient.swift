@@ -9,7 +9,15 @@
 // The code and the token live only in this process's memory: the URL
 // session has no cookie store, no cache and no credential store, and
 // neither value is logged. A 401 pairs again once; a second 401 in a row is
-// reported as `unauthorized`.
+// reported as `unauthorized` and drops the token, so only the event
+// stream's reconnect (`events()`) pairs again.
+//
+// Checked before the token goes out (D3): the loopback port isn't owned, so
+// while the service is down another local user could listen on it. After
+// pairing the port is known to be the service's; after an unreachable
+// service, a timeout or the end of the event stream, the client first asks
+// `GET /ping` over the socket in the owner-only home and reads
+// `service.json`'s port again, and only then sends the token to that port.
 //
 // Only the reads and writes the menu needs are offered (`OwnerRead`,
 // `OwnerWrite`), each with its limit.
@@ -169,12 +177,22 @@ public struct OwnerReply: Equatable, Sendable {
 public actor OwnerClient {
     /// The session cookie's name.
     public static let cookieName = "ao_session"
+    /// The largest reply body read: a bigger one is a bad reply.
+    public static let defaultMaxReplyBytes = 8 << 20
 
     public nonisolated let home: Home
     public nonisolated let session: URLSession
+    nonisolated let maxReplyBytes: Int
     private let pairCode: @Sendable () async throws -> String
     private var token: String?
     private var base: URL?
+    /// Whether `base` is known to be the service's: set by pairing and by
+    /// the socket check, cleared when the service can't be reached or the
+    /// stream ends.
+    private var verified = false
+    /// Set when a 401 outlived its one new pairing: requests send nothing
+    /// until `pair()` or `events()` pairs again.
+    private var dropped = false
     private var pairing: Task<Void, Error>?
 
     /// A client of `home`. `pairCode` gets a pairing code (the agent
@@ -182,7 +200,8 @@ public actor OwnerClient {
     public init(
         home: Home,
         protocolClasses: [AnyClass] = [],
-        pairCode: (@Sendable () async throws -> String)? = nil
+        pairCode: (@Sendable () async throws -> String)? = nil,
+        maxReplyBytes: Int = OwnerClient.defaultMaxReplyBytes
     ) {
         self.home = home
         let config = Self.sessionConfiguration()
@@ -190,6 +209,7 @@ public actor OwnerClient {
             config.protocolClasses = protocolClasses + (config.protocolClasses ?? [])
         }
         session = URLSession(configuration: config)
+        self.maxReplyBytes = maxReplyBytes
         self.pairCode = pairCode ?? { try await SocketClient.pairCode(home: home) }
     }
 
@@ -207,9 +227,11 @@ public actor OwnerClient {
         return config
     }
 
-    /// Pairs now (at launch): a fresh code redeemed at once. The port is
-    /// read afresh from `service.json`. Concurrent callers share one pairing.
+    /// Pairs now (at launch): a fresh code from the socket, redeemed at once
+    /// on the port `service.json` names after the socket answered.
+    /// Concurrent callers share one pairing.
     public func pair() async throws {
+        dropped = false
         if let pairing {
             try await pairing.value
             return
@@ -231,72 +253,108 @@ public actor OwnerClient {
     }
 
     /// Opens `GET /api/events` and returns once the service has answered,
-    /// so the subscription is live. The stream ends when the connection
-    /// does, or with `timedOut` after 45 s without a byte; cancelling the
+    /// so the subscription is live. It pairs when there is no token (this is
+    /// the one way back after a dropped token). The stream ends when the
+    /// connection does, with `timedOut` after 45 s without a byte, or with
+    /// `badReply` for a line or event over 1 MiB; ending or cancelling the
     /// consumer closes the connection.
     public nonisolated func events() async throws -> AsyncThrowingStream<Envelope, Error> {
-        var (base, token) = try await credentials()
-        var (bytes, response) = try await openEvents(base: base, token: token)
-        if response.statusCode == 401 {
-            bytes.task.cancel()
-            try await pairAgain(after: token)
-            (base, token) = try await credentials()
-            (bytes, response) = try await openEvents(base: base, token: token)
+        let bytes: URLSession.AsyncBytes
+        do {
+            var (base, token) = try await credentials(mayPair: true)
+            var (opened, response) = try await openEvents(base: base, token: token)
             if response.statusCode == 401 {
-                bytes.task.cancel()
-                throw ClientError.unauthorized
+                opened.task.cancel()
+                try await pairAgain(after: token)
+                (base, token) = try await credentials(mayPair: false)
+                (opened, response) = try await openEvents(base: base, token: token)
+                if response.statusCode == 401 {
+                    opened.task.cancel()
+                    await drop()
+                    throw ClientError.unauthorized
+                }
             }
+            await absorb(response)
+            guard (200..<300).contains(response.statusCode) else {
+                opened.task.cancel()
+                throw ClientError.refused(status: response.statusCode, code: nil)
+            }
+            bytes = opened
+        } catch {
+            throw await failed(error)
         }
-        await absorb(response)
-        guard (200..<300).contains(response.statusCode) else {
-            bytes.task.cancel()
-            throw ClientError.refused(status: response.statusCode, code: nil)
-        }
+        let connection = bytes.task
         let (stream, continuation) = AsyncThrowingStream<Envelope, Error>.makeStream()
         let pump = Task {
             var parser = EventStreamParser()
             var chunk = Data()
+            var ending: Error?
             do {
                 for try await byte in bytes {
                     chunk.append(byte)
-                    guard byte == UInt8(ascii: "\n") else { continue }
-                    for envelope in parser.feed(chunk) { continuation.yield(envelope) }
+                    guard byte == UInt8(ascii: "\n") || chunk.count >= 64 * 1024 else { continue }
+                    for envelope in try parser.feed(chunk) { continuation.yield(envelope) }
                     chunk.removeAll(keepingCapacity: true)
                 }
-                continuation.finish()
             } catch {
-                continuation.finish(throwing: ClientError.from(error))
+                connection.cancel()
+                ending = ClientError.from(error)
             }
+            await self.streamEnded()
+            continuation.finish(throwing: ending)
         }
-        continuation.onTermination = { _ in pump.cancel() }
+        continuation.onTermination = { _ in
+            pump.cancel()
+            connection.cancel()
+        }
         return stream
     }
 
     // MARK: - Requests
 
     private func send(method: String, path: String, body: Data?, limit: RequestLimit) async throws -> OwnerReply {
-        var (base, token) = try await credentials()
-        var (data, response) = try await perform(request(method, path, base: base, token: token, body: body, limit: limit), limit: limit)
-        if response.statusCode == 401 {
-            // A 401 comes from the session check, before any route runs, so
-            // sending again never repeats a change.
-            try await pairAgain(after: token)
-            (base, token) = try await credentials()
-            (data, response) = try await perform(request(method, path, base: base, token: token, body: body, limit: limit), limit: limit)
-            if response.statusCode == 401 { throw ClientError.unauthorized }
+        do {
+            var (base, token) = try await credentials(mayPair: false)
+            var (data, response) = try await perform(request(method, path, base: base, token: token, body: body, limit: limit), limit: limit)
+            if response.statusCode == 401 {
+                // A 401 comes from the session check, before any route runs,
+                // so sending again never repeats a change.
+                try await pairAgain(after: token)
+                (base, token) = try await credentials(mayPair: false)
+                (data, response) = try await perform(request(method, path, base: base, token: token, body: body, limit: limit), limit: limit)
+                if response.statusCode == 401 {
+                    drop()
+                    throw ClientError.unauthorized
+                }
+            }
+            absorb(response)
+            guard (200..<300).contains(response.statusCode) else {
+                throw ClientError.refused(status: response.statusCode, code: SocketClient.errorCode(data))
+            }
+            return OwnerReply(status: response.statusCode, body: data)
+        } catch {
+            throw failed(error)
         }
-        absorb(response)
-        guard (200..<300).contains(response.statusCode) else {
-            throw ClientError.refused(status: response.statusCode, code: SocketClient.errorCode(data))
-        }
-        return OwnerReply(status: response.statusCode, body: data)
     }
 
-    /// The base and token to send with, pairing first when there is none.
-    private func credentials() async throws -> (URL, String) {
-        if token == nil || base == nil { try await pair() }
+    /// The base and token to send with. With no token it pairs, unless the
+    /// token was dropped and `mayPair` is false; when the port isn't known
+    /// to be the service's, it checks over the socket first.
+    private func credentials(mayPair: Bool) async throws -> (URL, String) {
+        if token == nil || base == nil {
+            if dropped && !mayPair { throw ClientError.unauthorized }
+            try await pair()
+        }
+        if !verified { try await verify() }
         guard let base, let token else { throw ClientError.unauthorized }
         return (base, token)
+    }
+
+    /// `GET /ping` over the socket, then the port read again.
+    private func verify() async throws {
+        try await SocketClient.ping(home: home)
+        base = try home.baseURL()
+        verified = true
     }
 
     /// Pairs again after a 401 on `used`, unless another request already
@@ -305,11 +363,32 @@ public actor OwnerClient {
         if token == used { try await pair() }
     }
 
+    private func drop() {
+        token = nil
+        dropped = true
+    }
+
+    private func streamEnded() {
+        verified = false
+    }
+
+    /// The error to report for a failed request, logged by its code. A
+    /// service that can't be reached is checked over the socket again
+    /// before the next request.
+    private func failed(_ error: Error) -> ClientError {
+        let failure = ClientError.from(error)
+        if failure == .unreachable || failure == .timedOut { verified = false }
+        Log.event(.requestFailed, code: failure.logCode)
+        return failure
+    }
+
     private func pairNow() async throws {
         do {
-            let base = try home.baseURL()
+            // The socket answering proves the owner's service is up; the
+            // port is read after it, so the code goes to the service's port.
             let code = try await pairCode()
             guard isSecret(code) else { throw ClientError.badReply }
+            let base = try home.baseURL()
             var request = URLRequest(url: base.appendingPathComponent("api/pair"))
             request.httpMethod = "POST"
             request.timeoutInterval = RequestLimit.pair.idle
@@ -323,6 +402,7 @@ public actor OwnerClient {
                 guard let fresh = Self.sessionToken(response) else { throw ClientError.badReply }
                 self.base = base
                 token = fresh
+                verified = true
                 Log.event(.paired)
             case 401:
                 throw ClientError.unauthorized
@@ -331,6 +411,7 @@ public actor OwnerClient {
             }
         } catch {
             let failure = ClientError.from(error)
+            if failure == .unreachable || failure == .timedOut { verified = false }
             Log.event(.pairFailed, code: failure.logCode, status: failure.status)
             throw failure
         }
@@ -376,12 +457,29 @@ public actor OwnerClient {
         "http://127.0.0.1:\(base.port ?? 0)"
     }
 
-    /// One exchange, within the limit's overall time.
-    private nonisolated func perform(_ request: URLRequest, limit: RequestLimit) async throws -> (Data, HTTPURLResponse) {
+    /// One exchange, within the limit's overall time, its body read up to
+    /// `maxReplyBytes`.
+    nonisolated func perform(_ request: URLRequest, limit: RequestLimit) async throws -> (Data, HTTPURLResponse) {
         let session = self.session
+        let cap = maxReplyBytes
         do {
             let (data, response) = try await withThrowingTaskGroup(of: (Data, URLResponse).self) { group in
-                group.addTask { try await session.data(for: request) }
+                group.addTask {
+                    let (bytes, response) = try await session.bytes(for: request)
+                    guard response.expectedContentLength <= Int64(cap) else {
+                        bytes.task.cancel()
+                        throw ClientError.badReply
+                    }
+                    var data = Data()
+                    for try await byte in bytes {
+                        data.append(byte)
+                        if data.count > cap {
+                            bytes.task.cancel()
+                            throw ClientError.badReply
+                        }
+                    }
+                    return (data, response)
+                }
                 if let overall = limit.overall {
                     group.addTask {
                         try await Task.sleep(for: .seconds(overall))

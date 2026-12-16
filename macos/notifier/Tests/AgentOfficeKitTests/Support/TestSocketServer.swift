@@ -22,12 +22,20 @@ final class TestSocketServer: @unchecked Sendable {
     private var recorded: [SocketRequest] = []
     private var stopped = false
     private let reply: @Sendable (SocketRequest) -> (status: Int, body: String)
+    private let rawReply: (@Sendable (SocketRequest) -> [Data])?
     private let done = DispatchSemaphore(value: 0)
 
     /// Listens on `path` and answers each request with `reply`.
-    init(path: String, reply: @escaping @Sendable (SocketRequest) -> (status: Int, body: String)) throws {
+    /// With `rawReply`, the reply is its pieces written as given, 30 ms
+    /// apart, in place of `reply`'s.
+    init(
+        path: String,
+        reply: @escaping @Sendable (SocketRequest) -> (status: Int, body: String) = { _ in (404, "{}") },
+        rawReply: (@Sendable (SocketRequest) -> [Data])? = nil
+    ) throws {
         self.path = path
         self.reply = reply
+        self.rawReply = rawReply
         unlink(path)
         fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw POSIXError(.EIO) }
@@ -128,6 +136,13 @@ final class TestSocketServer: @unchecked Sendable {
         lock.lock()
         recorded.append(request)
         lock.unlock()
+        if let rawReply {
+            for (i, piece) in rawReply(request).enumerated() {
+                if i > 0 { usleep(30_000) }
+                _ = piece.withUnsafeBytes { write(conn, $0.baseAddress, $0.count) }
+            }
+            return
+        }
         let (status, body) = reply(request)
         let bodyBytes = Array(body.utf8)
         let text = "HTTP/1.1 \(status) X\r\ncontent-type: application/json\r\ncontent-length: \(bodyBytes.count)\r\nconnection: close\r\n\r\n"

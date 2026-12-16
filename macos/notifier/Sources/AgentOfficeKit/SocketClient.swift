@@ -1,6 +1,9 @@
-// The one call the menu makes on the agent socket (D3): `POST /pair-codes`
-// with the socket token, for a pairing code it redeems at once on the Owner
-// Channel. Foundation can't speak HTTP over a Unix socket, so this writes one
+// The menu's two calls on the agent socket (D3): `POST /pair-codes` with the
+// socket token, for a pairing code it redeems at once on the Owner Channel,
+// and `GET /ping`, which proves the owner's service is up before the session
+// token is sent to the loopback port (the socket sits in the owner-only
+// home; the port can be taken by anyone while the service is down).
+// Foundation can't speak HTTP over a Unix socket, so this writes one
 // HTTP/1.1 request by hand, as the CLI's client does. The code is returned to
 // the caller only; it is never logged or written anywhere.
 import Foundation
@@ -14,12 +17,7 @@ public enum SocketClient {
     /// may have restarted with a new token between the read and the request.
     /// Each try must finish within `limit` seconds.
     public static func pairCode(home: Home, limit: TimeInterval = 10) async throws -> String {
-        let reply: Reply
-        do {
-            reply = try await post(home: home, path: "/pair-codes", limit: limit)
-        } catch ClientError.unauthorized {
-            reply = try await post(home: home, path: "/pair-codes", limit: limit)
-        }
+        let reply = try await callRetrying(home: home, method: "POST", path: "/pair-codes", limit: limit)
         struct PairCode: Decodable { let code: String }
         guard let code = try? JSONDecoder().decode(PairCode.self, from: reply.body).code, isSecret(code) else {
             throw ClientError.badReply
@@ -27,21 +25,36 @@ public enum SocketClient {
         return code
     }
 
+    /// Whether the service on `home`'s socket answers `GET /ping`: returns
+    /// when it does, throws otherwise. Same token rules as `pairCode`.
+    public static func ping(home: Home, limit: TimeInterval = 10) async throws {
+        _ = try await callRetrying(home: home, method: "GET", path: "/ping", limit: limit)
+    }
+
     struct Reply {
         let status: Int
         let body: Data
     }
 
-    /// One `POST <path>` with an empty body. 2xx is returned, 401 is
+    /// One call, tried once more with the token read again after a 401.
+    private static func callRetrying(home: Home, method: String, path: String, limit: TimeInterval) async throws -> Reply {
+        do {
+            return try await call(home: home, method: method, path: path, limit: limit)
+        } catch ClientError.unauthorized {
+            return try await call(home: home, method: method, path: path, limit: limit)
+        }
+    }
+
+    /// One `<method> <path>` with an empty body. 2xx is returned, 401 is
     /// `unauthorized`, anything else `refused` with the reply's code.
-    static func post(home: Home, path: String, limit: TimeInterval) async throws -> Reply {
+    static func call(home: Home, method: String, path: String, limit: TimeInterval) async throws -> Reply {
         let socket = home.socketPath
         guard socket.utf8.count <= Home.socketPathMax else { throw ClientError.unreachable }
         let token = try home.readSocketToken()
         // The token is checked for a header-safe shape, so it can't break
         // the request it rides in.
         guard !token.isEmpty, token.utf8.allSatisfy({ $0 > 0x20 && $0 < 0x7f }) else { throw ClientError.unreachable }
-        let request = "POST \(path) HTTP/1.1\r\nHost: localhost\r\nX-Agent-Office-Token: \(token)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        let request = "\(method) \(path) HTTP/1.1\r\nHost: localhost\r\nX-Agent-Office-Token: \(token)\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         let reply = try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Reply, Error>) in
             DispatchQueue.global().async {
                 continuation.resume(with: Result { try exchange(socket: socket, request: Data(request.utf8), limit: limit) })
@@ -129,7 +142,10 @@ public enum SocketClient {
             guard let colon = line.firstIndex(of: ":") else { continue }
             let name = line[..<colon].lowercased()
             let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            if name == "content-length" { length = Int(value) }
+            if name == "content-length" {
+                guard let n = Int(value), (0...maxReplyBytes).contains(n) else { throw ClientError.badReply }
+                length = n
+            }
             if name == "transfer-encoding", value.lowercased().contains("chunked") { chunked = true }
         }
         let body = data[split.upperBound...]
@@ -159,9 +175,9 @@ public enum SocketClient {
             guard let lineEnd = data.range(of: crlf, in: at..<data.endIndex) else { return nil }
             let sizeText = String(decoding: data[at..<lineEnd.lowerBound], as: UTF8.self)
                 .split(separator: ";").first.map(String.init) ?? ""
-            guard let size = Int(sizeText.trimmingCharacters(in: .whitespaces), radix: 16) else {
-                throw ClientError.badReply
-            }
+            guard let size = Int(sizeText.trimmingCharacters(in: .whitespaces), radix: 16),
+                  (0...maxReplyBytes).contains(size), out.count + size <= maxReplyBytes
+            else { throw ClientError.badReply }
             let start = lineEnd.upperBound
             if size == 0 { return out }
             guard data.distance(from: start, to: data.endIndex) >= size + 2 else { return nil }

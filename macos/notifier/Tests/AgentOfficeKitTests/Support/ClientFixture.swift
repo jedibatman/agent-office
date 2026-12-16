@@ -18,6 +18,9 @@ final class ClientFixture: @unchecked Sendable {
     let home: Home
     let server: TestSocketServer
     private let issuedSource: Issued
+    /// While set, the socket's `GET /ping` fails (503), as when another
+    /// process holds the port and the service is down.
+    let pingFails: Box<Bool>
 
     /// Every pairing code the socket server has handed out, in order.
     var codesIssued: [String] { issuedSource.all }
@@ -30,12 +33,27 @@ final class ClientFixture: @unchecked Sendable {
         try Data("{\"port\":\(Self.port),\"pid\":1}".utf8).write(to: dir.appendingPathComponent("service.json"))
         try Data("\(socketToken)\n".utf8).write(to: dir.appendingPathComponent("socket-token"))
         let issued = Issued()
+        let pingFails = Box(false)
+        self.pingFails = pingFails
         server = try TestSocketServer(path: dir.appendingPathComponent("agent-office.sock").path) { request in
+            if request.method == "GET", request.path == "/ping" {
+                return pingFails.get() ? (503, "{\"code\":\"unavailable\"}") : (200, "{\"ok\":true,\"version\":\"0.1.0\"}")
+            }
             guard request.method == "POST", request.path == "/pair-codes" else { return (404, "{}") }
             let code = issued.next()
             return (200, "{\"code\":\"\(code)\",\"expires_ms\":1}")
         }
         issuedSource = issued
+    }
+
+    /// The socket requests to `path` so far.
+    func socketRequests(_ path: String) -> [SocketRequest] {
+        server.requests.filter { $0.path == path }
+    }
+
+    /// Points `service.json` at another port, as a restarted service does.
+    func movePort(to port: UInt16) throws {
+        try Data("{\"port\":\(port),\"pid\":1}".utf8).write(to: dir.appendingPathComponent("service.json"))
     }
 
     func tearDown() {

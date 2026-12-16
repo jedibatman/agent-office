@@ -24,6 +24,8 @@ enum StubReply: Sendable {
     case respond(status: Int, headers: [String: String] = [:], body: Data = Data())
     /// A reply head now, then body chunks pushed through the stream.
     case stream(StubStream)
+    /// No reply: the connection fails with this error.
+    case fail(URLError.Code)
 
     static func json(_ text: String, status: Int = 200, headers: [String: String] = [:]) -> StubReply {
         var all = headers
@@ -72,6 +74,7 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     private static let lock = NSLock()
     nonisolated(unsafe) private static var handler: (@Sendable (StubRequest) -> StubReply)?
     nonisolated(unsafe) private static var recorded: [StubRequest] = []
+    nonisolated(unsafe) private static var stops: [String] = []
 
     /// Starts a test: forgets what was recorded and answers from `handler`.
     static func reset(_ handler: @escaping @Sendable (StubRequest) -> StubReply) {
@@ -79,6 +82,15 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
         defer { lock.unlock() }
         self.handler = handler
         recorded = []
+        stops = []
+    }
+
+    /// How many loads of `path` were stopped (finished or closed by the
+    /// client) so far.
+    static func stopped(_ path: String) -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return stops.filter { $0 == path }.count
     }
 
     /// Every request so far, in the order the stub got them.
@@ -106,6 +118,8 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             if !body.isEmpty { client?.urlProtocol(self, didLoad: body) }
             client?.urlProtocolDidFinishLoading(self)
+        case .fail(let code):
+            client?.urlProtocol(self, didFailWithError: URLError(code))
         case .stream(let stream):
             let response = HTTPURLResponse(
                 url: url, statusCode: 200, httpVersion: "HTTP/1.1",
@@ -131,6 +145,9 @@ final class StubProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {
+        Self.lock.lock()
+        Self.stops.append(request.url?.path ?? "")
+        Self.lock.unlock()
         stream?.detach()
         stream = nil
     }

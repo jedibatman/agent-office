@@ -34,14 +34,20 @@ public struct Envelope: Equatable, Sendable, Decodable {
 /// Server-sent events, fed in chunks as they arrive. Lines end in LF or
 /// CRLF; comment lines and fields other than `data` are ignored; a blank
 /// line ends an event, whose data (its `data` lines joined by LF) is
-/// decoded as an envelope. Data that isn't one is dropped.
+/// decoded as an envelope. Data that isn't one is dropped. A line or an
+/// event longer than `maxEventBytes` is a bad reply, so a stream can't grow
+/// the menu's memory without bound.
 public struct EventStreamParser: Sendable {
+    /// The longest line or event: 1 MiB.
+    public static let maxEventBytes = 1 << 20
+
     private var pending = Data()
     private var dataLines: [String] = []
+    private var eventBytes = 0
 
     public init() {}
 
-    public mutating func feed(_ chunk: Data) -> [Envelope] {
+    public mutating func feed(_ chunk: Data) throws -> [Envelope] {
         pending.append(chunk)
         var out: [Envelope] = []
         while let newline = pending.firstIndex(of: UInt8(ascii: "\n")) {
@@ -55,16 +61,18 @@ public struct EventStreamParser: Sendable {
                     out.append(envelope)
                 }
                 dataLines = []
+                eventBytes = 0
             } else if text.hasPrefix(":") {
                 continue
-            } else if text == "data" {
-                dataLines.append("")
-            } else if text.hasPrefix("data:") {
-                var value = text.dropFirst(5)
+            } else if text == "data" || text.hasPrefix("data:") {
+                var value = text.dropFirst(min(5, text.count))
                 if value.first == " " { value = value.dropFirst() }
+                eventBytes += value.utf8.count + 1
+                guard eventBytes <= Self.maxEventBytes else { throw ClientError.badReply }
                 dataLines.append(String(value))
             }
         }
+        guard pending.count <= Self.maxEventBytes else { throw ClientError.badReply }
         return out
     }
 }
