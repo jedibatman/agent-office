@@ -236,7 +236,7 @@ A failed migration usually leaves the schema where it was, since plain migration
 
 **Outside the guard.** A build killed before its Rust code runs (a loader or code-signing kill) never counts a start. The install's checks cover that case instead: the new binary's `--version` and its `service check` on the database copy both run before the swap.
 
-**Test hook.** `AGENT_OFFICE_TEST_FAIL_START` = `before_open` | `after_migrate` | `panic`, read only under test hooks, makes a test build fail at that point. The service tests' `GuardRig` (`tests/service.rs`) puts a test app whose `agent-office` links to the real test build in a temp `HOME`'s applications folder; `fake_release` (`tests/common/mod.rs`) places an app for the CLI path's tests. The start-record tests live in `tests/service.rs` and the notices in `tests/notify.rs`.
+**Test hook.** `AGENT_OFFICE_TEST_FAIL_START` = `before_open` | `after_migrate` | `panic`, read only under test hooks, makes a test build fail at that point. `AGENT_OFFICE_TEST_CROSS_VOLUME`, also only under test hooks, makes the CLI's own path copy rather than rename. The service tests' `GuardRig` (`tests/service.rs`) puts a test app whose `agent-office` links to the real test build in a temp `HOME`'s applications folder; `fake_release` (`tests/common/mod.rs`) places an app for the CLI path's tests. The start-record tests live in `tests/service.rs` and the notices in `tests/notify.rs`.
 
 ## Planner's Calls
 

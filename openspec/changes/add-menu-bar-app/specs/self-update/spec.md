@@ -229,7 +229,7 @@ When an armed start fails and `user_version` differs from `from_schema`, it SHAL
 - **THEN** nothing is put back or recorded, and the start exits 1
 
 ### Requirement: Start Guard Test Hooks
-`AGENT_OFFICE_TEST_FAIL_START` (`before_open`, `after_migrate` or `panic`) SHALL be read only with test hooks on; with them off, a start SHALL never fail on purpose. The guard and the swap SHALL take the applications folder from the same `Targets`.
+`AGENT_OFFICE_TEST_FAIL_START` (`before_open`, `after_migrate` or `panic`) and `AGENT_OFFICE_TEST_CROSS_VOLUME` (the CLI path treats the home as on another volume) SHALL be read only with test hooks on; with them off, a start SHALL never fail on purpose and the volumes are compared. The guard and the swap SHALL take the applications folder from the same `Targets`.
 
 #### Scenario: Hooks off (`start_guard_overrides_need_test_hooks`)
 - **WHEN** a build with test hooks off starts with `AGENT_OFFICE_TEST_FAIL_START=before_open`
