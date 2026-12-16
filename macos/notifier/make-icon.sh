@@ -2,9 +2,11 @@
 # Renders the app icon masters to an iconset and writes
 # macos/notifier/AppIcon.icns (committed; build.sh copies it into the bundle),
 # on the macOS app icon grid (--mac-grid) at every size. The small master
-# draws the 16 and 32 px images, the full master the rest. Re-run it whenever
-# a master changes. Needs the web dependencies installed
-# (pnpm --dir web install) and their Playwright Chromium.
+# draws the 16 and 32 px images, the full master the rest. It also renders the
+# one-colour menu bar icon, web/src/assets/menu-icon.svg, to
+# macos/notifier/MenuIcon.png (18 px) and MenuIcon@2x.png (36 px), committed
+# too. Re-run it whenever a master changes. Needs the web dependencies
+# installed (pnpm --dir web install) and their Playwright Chromium.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
@@ -32,3 +34,8 @@ node "$render" --mac-grid "$assets/app-icon.svg" \
 
 iconutil -c icns -o "$here/AppIcon.icns" "$iconset"
 echo "$here/AppIcon.icns"
+
+# The menu bar icon fills its canvas, as a template image does.
+node "$render" "$assets/menu-icon.svg" \
+    "18:$here/MenuIcon.png" \
+    "36:$here/MenuIcon@2x.png"

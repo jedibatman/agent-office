@@ -11,7 +11,7 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 | `web/` | The browser UI (Vue 3, Vite), its unit tests beside the code and its Playwright tests in `web/e2e/` |
 | `plugin/` | The Claude Code plugin: hooks and the `agent-office` skill. The binary embeds it at build time. |
 | `.claude-plugin/marketplace.json` | A marketplace file that lists `plugin/` from a checkout. Installs use `<home>/claude-plugin` instead ([operations.md](operations.md#install-the-claude-code-plugin)). |
-| `macos/notifier/` | The notifier helper (Swift), its build, icon and version scripts |
+| `macos/notifier/` | The notifier helper, a Swift package (`Package.swift`: the `AgentOfficeKit` library and its tests, and the `agent-office-notifier` executable), its build, icon and version scripts |
 | `macos/signing/` | The release signing certificate, the code requirements releases are checked against, and the update signing public keys (`update-keys.pub`) |
 | `scripts/release/` | The release workflow's scripts and their tests |
 | `.github/workflows/release.yml` | The release workflow ([operations.md](operations.md#releasing)) |
@@ -23,7 +23,7 @@ How to build, test and change Agent Office from source; how the parts fit togeth
 
 - Rust, stable, with `clippy` and `rustfmt` ([`rust-toolchain.toml`](../rust-toolchain.toml) picks it).
 - Node 24 and pnpm (the version is pinned in [`web/package.json`](../web/package.json)).
-- The Xcode command line tools, for `swiftc` and `codesign`.
+- Xcode or its command line tools, with Swift 6, for `swift` and `codesign`.
 - macOS. The service, the notifier and the install are macOS only.
 
 ## Build
@@ -37,7 +37,7 @@ cargo build --release
 macos/notifier/build.sh
 ```
 
-The last step builds the notifier helper into `${CARGO_TARGET_DIR:-target}/notifier/AgentOfficeNotifier.app`, signed ad hoc. Build it before `service install`, which looks for it in a `notifier/` folder beside the binary's folder. Then install your build:
+The last step builds the notifier helper's Swift package with `swift build` (in `${CARGO_TARGET_DIR:-target}/notifier/swiftpm`) and assembles it into `${CARGO_TARGET_DIR:-target}/notifier/AgentOfficeNotifier.app`, signed ad hoc. Build it before `service install`, which looks for it in a `notifier/` folder beside the binary's folder. Then install your build:
 
 ```sh
 target/release/agent-office service install
@@ -49,13 +49,14 @@ target/release/agent-office service install
 
 The visual design system is [`DESIGN.md`](../DESIGN.md), in the Google Labs DESIGN.md format: design tokens (colours for light and dark, type, spacing, radii, components) in its YAML front matter, and how to use them in its prose. `web/src/theme.css` mirrors the tokens. The web tests fail if the two drift apart or a text colour pair falls below WCAG AA. Change both together, then check `DESIGN.md` against the format with `pnpm --dir web design:lint`.
 
-The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doesn't need to make it. Re-run `macos/notifier/make-icon.sh` whenever an icon master in `web/src/assets/` changes, and commit the new file. It needs macOS's `iconutil` and the web dependencies installed with their Playwright Chromium (`pnpm --dir web exec playwright install chromium`).
+The notifier's icon, `macos/notifier/AppIcon.icns`, is committed, so a build doesn't need to make it. So is the menu bar icon, `macos/notifier/MenuIcon.png` (18 px) and `MenuIcon@2x.png` (36 px), which `make-icon.sh` renders from the one-colour `web/src/assets/menu-icon.svg` (Lucide's `lamp-desk`). Re-run `macos/notifier/make-icon.sh` whenever an icon master in `web/src/assets/` changes, and commit the new files. It needs macOS's `iconutil` and the web dependencies installed with their Playwright Chromium (`pnpm --dir web exec playwright install chromium`).
 
 ## Tests
 
 | Command | What It Checks |
 |---|---|
 | `cargo test` | The Rust crates: store, service, CLI, hooks, install and plugin files |
+| `swift test --package-path macos/notifier` | The notifier's Swift logic in `AgentOfficeKit` (XCTest). It builds in `macos/notifier/.build/`, which git ignores |
 | `pnpm --dir web typecheck` | The UI's types (`vue-tsc`) |
 | `pnpm --dir web test` | The UI's unit tests (Vitest), including the `DESIGN.md` and `theme.css` match |
 | `pnpm --dir web e2e` | The browser tests (Playwright, Chromium). Build the UI and `cargo build` first: each test starts its own service from `target/debug/agent-office`, or the binary in `AO_BIN`. |

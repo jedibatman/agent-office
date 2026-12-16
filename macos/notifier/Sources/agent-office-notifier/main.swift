@@ -1,38 +1,30 @@
 // The agent-office notifier: posts "Waiting on you" notifications and, when
 // one is clicked, opens its page with `agent-office open <page-id>`. It also
 // posts update notices with the title and body it is given; those carry no
-// page, so a click on one opens nothing.
+// page, so a click on one opens nothing. Its verbs are parsed by
+// AgentOfficeKit's `Verb` (Sources/AgentOfficeKit/Verb.swift).
 //
 //   agent-office-notifier post <page-id> <title>
 //   agent-office-notifier post-update <title> <body>
+//   agent-office-notifier menu
 //
-// Exit codes: 0 posted, 2 bad arguments (any first argument but `post` or
-// `post-update`), 3 notifications are switched off for the helper, 4 the
-// post failed, 5 no answer within 10 s.
+// `menu` will run the menu bar app; until that is built it exits 1.
+//
+// Exit codes: 0 posted, 1 `menu` (not built yet), 2 bad arguments, 3
+// notifications are switched off for the helper, 4 the post failed, 5 no
+// answer within 10 s.
 //
 // Launched by a click (no arguments), it waits up to 10 s for the click to
 // be handed over, opens the page, and exits.
 
+import AgentOfficeKit
 import AppKit
 import Foundation
-import UserNotifications
+// The notification types predate Sendable; the handlers below only read them
+// and exit.
+@preconcurrency import UserNotifications
 
 let waitLimit: TimeInterval = 10
-let usage = """
-    usage: agent-office-notifier post <page-id> <title>
-           agent-office-notifier post-update <title> <body>
-
-    """
-
-func failUsage() -> Never {
-    FileHandle.standardError.write(Data(usage.utf8))
-    exit(2)
-}
-
-func isPageId(_ s: String) -> Bool {
-    guard (1...64).contains(s.count) else { return false }
-    return s.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("0"..."9").contains($0) || $0 == "-" }
-}
 
 /// The CLI to open a page with, and the service home to give it:
 /// `<bundle's parent>/bin/agent-office` when it is executable (the installed
@@ -48,9 +40,9 @@ func cli() -> (path: String, home: String?) {
 }
 
 final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
-    let args: [String]
+    let verb: Verb
 
-    init(args: [String]) { self.args = args }
+    init(verb: Verb) { self.verb = verb }
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Set before launching finishes, so a click that launched us is delivered.
@@ -58,24 +50,21 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let first = args.first, first != "post", first != "post-update", !first.hasPrefix("-psn_") {
-            failUsage()
-        }
-        if args.first == "post" {
-            guard args.count == 3 && isPageId(args[1]) else { failUsage() }
-            post(page: args[1], title: args[2])
+        switch verb {
+        case .post(let page, let title):
+            post(page: page, title: title)
             // Posting has 10 s; no answer by then is a failure.
             DispatchQueue.main.asyncAfter(deadline: .now() + waitLimit) { exit(5) }
-            return
-        }
-        if args.first == "post-update" {
-            guard args.count == 3 && !args[1].isEmpty else { failUsage() }
-            postUpdate(title: args[1], body: args[2])
+        case .postUpdate(let title, let body):
+            postUpdate(title: title, body: body)
             DispatchQueue.main.asyncAfter(deadline: .now() + waitLimit) { exit(5) }
-            return
+        case .menu:
+            FileHandle.standardError.write(Data("menu not built yet\n".utf8))
+            exit(1)
+        case .open:
+            // Launched for a click: wait for it to be handed over, at most 10 s.
+            DispatchQueue.main.asyncAfter(deadline: .now() + waitLimit) { exit(0) }
         }
-        // Launched for a click: wait for it to be handed over, at most 10 s.
-        DispatchQueue.main.asyncAfter(deadline: .now() + waitLimit) { exit(0) }
     }
 
     func post(page: String, title: String) {
@@ -157,8 +146,16 @@ final class Delegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
     }
 }
 
+let verb: Verb
+switch Verb.parse(Array(CommandLine.arguments.dropFirst())) {
+case .success(let parsed): verb = parsed
+case .failure:
+    FileHandle.standardError.write(Data(UsageError.text.utf8))
+    exit(UsageError.exitCode)
+}
+
 let app = NSApplication.shared
-let delegate = Delegate(args: Array(CommandLine.arguments.dropFirst()))
+let delegate = Delegate(verb: verb)
 app.delegate = delegate
 app.setActivationPolicy(.accessory)
 app.run()

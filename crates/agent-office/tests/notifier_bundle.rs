@@ -14,14 +14,19 @@ fn notifier_file(name: &str) -> PathBuf {
 /// opens nothing for it.
 #[test]
 fn notifier_handles_post_update_verb() {
-    let source = std::fs::read_to_string(notifier_file("main.swift"))
-        .unwrap_or_else(|e| panic!("can't read main.swift: {e}"));
+    let read = |name: &str| {
+        std::fs::read_to_string(notifier_file(name))
+            .unwrap_or_else(|e| panic!("can't read {name}: {e}"))
+    };
+    // The verbs are parsed in AgentOfficeKit; the executable posts.
+    let verbs = read("Sources/AgentOfficeKit/Verb.swift");
+    let source = read("Sources/agent-office-notifier/main.swift");
     assert!(
-        source.contains("agent-office-notifier post-update <title> <body>"),
+        verbs.contains("agent-office-notifier post-update <title> <body>"),
         "the usage names the update verb"
     );
     assert!(
-        source.contains(r#"args.first == "post-update""#),
+        verbs.contains(r#"case "post-update""#) && source.contains("case .postUpdate("),
         "the update verb is handled"
     );
     let post_update = source
@@ -82,6 +87,27 @@ fn notifier_plist_names_app_icon_and_icns_exists() {
         icns.len(),
         "AppIcon.icns is whole: its header length matches the file"
     );
+}
+
+/// The menu bar icon, rendered by `make-icon.sh` from
+/// `web/src/assets/menu-icon.svg`: a PNG at 18 px and its 2x at 36 px.
+#[test]
+fn menu_icon_pngs_exist_at_18_and_36_px() {
+    for (name, size) in [("MenuIcon.png", 18), ("MenuIcon@2x.png", 36)] {
+        let png =
+            std::fs::read(notifier_file(name)).unwrap_or_else(|e| panic!("can't read {name}: {e}"));
+        assert!(
+            png.starts_with(b"\x89PNG\r\n\x1a\n") && png.get(12..16) == Some(&b"IHDR"[..]),
+            "{name} is a PNG"
+        );
+        let dimension =
+            |at: usize| u32::from_be_bytes(png[at..at + 4].try_into().expect("4 bytes"));
+        assert_eq!(
+            (dimension(16), dimension(20)),
+            (size, size),
+            "{name} is {size} x {size} px"
+        );
+    }
 }
 
 /// Runs `stamp-version.sh` on a copy of the source Info.plist and returns it.
