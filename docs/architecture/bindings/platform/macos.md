@@ -28,7 +28,7 @@ This page shows how macOS, today's only platform, meets [the platform contract](
 | Release Packaging | A signed `aarch64-apple-darwin` tarball holding `Agent Office.app`, on GitHub Releases |
 | Release Fetch | HTTPS downloads from GitHub Releases through `reqwest` with rustls and the macOS trust store |
 | Release Signature Check | `/usr/bin/codesign --verify --strict` against pinned code requirements, on the app and on the binary inside it |
-| Install Layout | One app, `~/Applications/Agent Office.app`, holding the binary; a link in `~/.local/bin`; logs in `~/Library/Logs/agent-office/`; the home holds data only |
+| Install Layout | One app, `~/Applications/Agent Office.app`, holding the binary; a link in `~/.local/bin`; logs in `~/Library/Logs/agent-office/`; the home holds no installed binary or app (only downloads and the kept previous app under `updates/`) |
 
 ## Capabilities
 

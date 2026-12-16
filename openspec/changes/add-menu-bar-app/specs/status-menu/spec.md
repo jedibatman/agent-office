@@ -1,3 +1,7 @@
+## Purpose
+
+The Agent Office menu in the macOS menu bar: how it starts and pairs, how it reads the service and stays current, what it shows and does, Quit and Start Service, its icon, and how it follows a self-update.
+
 ## ADDED Requirements
 
 ### Requirement: Menu App Runs Under Its Own LaunchAgent
@@ -17,6 +21,13 @@ The menu SHALL read the port from `<home>/service.json` and talk to `http://127.
 #### Scenario: Pair again once on 401 (`testRepairsOnceOn401`)
 - **WHEN** a GET gets 401, pairing succeeds, and the retried GET gets 401 again
 - **THEN** pairing ran exactly once more and the client reports unauthorized
+
+### Requirement: The Token Goes Only to a Checked Port
+After an unreachable service, a timeout or a closed stream, the menu SHALL get an answer to `GET /ping` on the agent socket and read `<home>/service.json` again before it sends the session token to the port. Pairing counts as checked, since the code came over the socket and the port is read after it.
+
+#### Scenario: Token never sent unchecked (`testTokenNeverSentWhenSocketPingFails`)
+- **WHEN** the service was unreachable, a request timed out or the stream ended, and the socket's `GET /ping` then fails
+- **THEN** no request carrying the session token is sent, and the port is read from `service.json` again once the ping answers
 
 ### Requirement: Menu Requests Meet the Owner Channel Guards
 Every request SHALL carry `Cookie: ao_session=<token>` and `X-Agent-Office: 1`, and every request other than GET SHALL carry `Origin: http://127.0.0.1:<port>`. A `Set-Cookie` with a new token SHALL replace the one held in memory; no cookie store or cache SHALL keep it.

@@ -1,3 +1,7 @@
+## Purpose
+
+Agent Office as one Mac app: its layout and signing, install from the app and the move from the older layout, uninstall, opening it, the self-update swap of the whole app, and the release that ships it.
+
 ## ADDED Requirements
 
 ### Requirement: One App Holds Agent Office
@@ -16,7 +20,7 @@ Agent Office SHALL be one bundle, `Agent Office.app`: id `local.agent-office.not
 - **THEN** the bundle passes `notifier.req` and its `agent-office` passes `agent-office.req`
 
 ### Requirement: The App Lives in the User's Applications Folder
-The installed app SHALL be `~/Applications/Agent Office.app` (the folder made when missing). `<home>` SHALL hold only data: no binary and no bundle. The installed binary SHALL be `~/Applications/Agent Office.app/Contents/MacOS/agent-office`, canonicalised, for every rule that asks whether the running executable is the installed one, and its `--version` SHALL be the installed version.
+The installed app SHALL be `~/Applications/Agent Office.app` (the folder made when missing). `<home>` SHALL hold no installed binary or app; its only app copies are under `<home>/updates/` (`self-update`). The installed binary SHALL be `~/Applications/Agent Office.app/Contents/MacOS/agent-office`, canonicalised, for every rule that asks whether the running executable is the installed one, and its `--version` SHALL be the installed version.
 
 #### Scenario: Installed binary (`installed_binary_is_inside_the_app`)
 - **WHEN** `Targets` is built for test folders
@@ -60,7 +64,7 @@ The service plist SHALL run `[<installed binary>, service, run]` with `RunAtLoad
 - **THEN** it has label `local.agent-office`, the installed binary with `service run`, `RunAtLoad`, `KeepAlive`, `ThrottleInterval` 10, `AGENT_OFFICE_HOME`, both log paths and the associated bundle id
 
 ### Requirement: Install Moves an Older Layout
-When `<home>/bin/agent-office` or `<home>/AgentOfficeNotifier.app` exists, install SHALL, after the app is in place and before loading the jobs, ask LaunchServices to forget the old bundle, remove both and their temp copies, and replace `~/.local/bin/agent-office` when it points at the old binary. It SHALL never remove anything else in the home.
+When `<home>/bin/agent-office` or `<home>/AgentOfficeNotifier.app` exists, install SHALL, after the app is in place and before loading the jobs, ask LaunchServices to forget the old bundle, remove both and their temp copies, and replace `~/.local/bin/agent-office` when it points at the old binary. This step SHALL never remove anything else in the home.
 
 #### Scenario: Older layout moved (`install_moves_legacy_layout`)
 - **WHEN** install runs on a home with the older layout, our link to it, and a database
