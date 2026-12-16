@@ -456,14 +456,25 @@ fn install_copies_app_into_applications() {
     );
 
     // Leftover temp copies from a cut-short install are swept; look-alikes
-    // stay.
-    let leftover = t.applications.join(".Agent Office.app.4242.tmp");
+    // stay, and so does the copy of a process still running (a service
+    // staging an update).
+    let leftover = t
+        .applications
+        .join(format!(".Agent Office.app.{}.tmp", dead_pid()));
     build_app(&leftover, b"partial", b"partial");
     let not_a_pid = t.applications.join(".Agent Office.app.12a.tmp");
     fs::create_dir_all(&not_a_pid).unwrap();
+    // SAFETY: getppid has no preconditions and cannot fail.
+    let alive = unsafe { libc::getppid() };
+    let staging = t
+        .applications
+        .join(format!(".Agent Office.app.{alive}.tmp"));
+    build_app(&staging, b"staging", b"staging");
     s.install(&mut FakeLaunchctl::default());
     assert!(!leftover.exists());
     assert!(not_a_pid.is_dir());
+    assert!(staging.is_dir(), "a live process's copy is left alone");
+    fs::remove_dir_all(&staging).unwrap();
 
     // A failed registration warns, and install goes on.
     let mut lc = FakeLaunchctl {
@@ -478,6 +489,14 @@ fn install_copies_app_into_applications() {
         report.warnings
     );
     assert_eq!(lc.bootstraps(), 1, "install goes on");
+}
+
+/// The pid of a process that has exited.
+fn dead_pid() -> u32 {
+    let mut child = StdCommand::new("/usr/bin/true").spawn().unwrap();
+    let pid = child.id();
+    child.wait().unwrap();
+    pid
 }
 
 #[test]
@@ -559,6 +578,42 @@ fn install_from_bare_binary_exits_1() {
             assert!(!dir.exists(), "{} was made", dir.display());
         }
     }
+
+    // The command itself: the debug build in `target/` is a bare binary,
+    // refused before it writes anything or runs `launchctl`.
+    let user = s.tmp.path().join("cli-user");
+    let home = s.tmp.path().join("cli-home");
+    let path = s.tmp.path().join("cli-path");
+    fs::create_dir_all(&user).unwrap();
+    fs::create_dir_all(&path).unwrap();
+    let out = Command::new(BIN)
+        .args(["service", "install"])
+        .env("HOME", &user)
+        .env("AGENT_OFFICE_HOME", &home)
+        .env("PATH", &path)
+        .env_remove("AGENT_OFFICE_TEST_HOOKS")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&out.stderr);
+    let line: Value = serde_json::from_str(err.lines().last().unwrap_or_default())
+        .unwrap_or_else(|_| panic!("stderr: {err}"));
+    assert_eq!(line["code"], "io", "{line}");
+    assert!(
+        line["detail"]
+            .as_str()
+            .unwrap()
+            .contains("macos/notifier/build.sh"),
+        "{line}"
+    );
+    assert!(out.stdout.is_empty());
+    assert!(!home.exists(), "the home was made");
+    assert_eq!(
+        fs::read_dir(&user).unwrap().count(),
+        0,
+        "something was made in HOME"
+    );
+    assert_eq!(fs::read_dir(&path).unwrap().count(), 0);
 }
 
 #[test]
@@ -574,13 +629,42 @@ fn install_warns_on_quarantined_app() {
     let mut lc = FakeLaunchctl::default();
     let report = s.install(&mut lc);
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    let warning = &report.warnings[0];
+    assert!(warning.contains("com.apple.quarantine"), "{warning}");
     assert!(
-        report.warnings[0].contains("com.apple.quarantine"),
-        "{:?}",
-        report.warnings
+        warning.starts_with(&format!(
+            "{} carries",
+            fs::canonicalize(&s.source_app).unwrap().display()
+        )),
+        "{warning}"
     );
     assert!(t.installed_binary().is_file());
     assert_eq!(lc.bootstraps(), 1, "it installs as usual");
+
+    // Only the installed app carries the mark: the warning names it (here
+    // as the app install runs from, by its resolved path).
+    let cleared = StdCommand::new("/usr/bin/xattr")
+        .args(["-d", "com.apple.quarantine"])
+        .arg(&s.source_app)
+        .status()
+        .unwrap();
+    assert!(cleared.success());
+    let set = StdCommand::new("/usr/bin/xattr")
+        .args(["-w", "com.apple.quarantine", "0081;00000000;Safari;"])
+        .arg(t.app())
+        .status()
+        .unwrap();
+    assert!(set.success());
+    let report = s.install_from(&t.installed_binary(), &mut FakeLaunchctl::default());
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+    let warning = &report.warnings[0];
+    assert!(
+        warning.starts_with(&format!(
+            "{} carries",
+            fs::canonicalize(t.app()).unwrap().display()
+        )),
+        "{warning}"
+    );
 }
 
 #[test]

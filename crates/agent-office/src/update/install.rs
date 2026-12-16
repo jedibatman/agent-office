@@ -783,6 +783,9 @@ pub struct Installer<H: Http, C: Codesign> {
     /// Where the app is installed (under the user's `HOME`); `None` when
     /// `HOME` isn't set, and then nothing is swapped.
     targets: Option<Targets>,
+    /// Tests set this to take the home for another volume than the
+    /// applications folder (or the same one); `None` asks the file system.
+    cross_volume: Option<bool>,
 }
 
 impl<H: Http, C: Codesign> Installer<H, C> {
@@ -796,6 +799,7 @@ impl<H: Http, C: Codesign> Installer<H, C> {
             checker,
             codesign,
             targets,
+            cross_volume: None,
             home,
             in_service,
             needs_installed_run,
@@ -821,6 +825,14 @@ impl<H: Http, C: Codesign> Installer<H, C> {
     /// Installs into `targets` instead of the user's.
     pub fn with_targets(mut self, targets: Targets) -> Self {
         self.targets = Some(targets);
+        self
+    }
+
+    /// Takes the release for another volume than the applications folder
+    /// (`true`) or the same one, whatever the file system says.
+    #[cfg(test)]
+    pub(crate) fn with_cross_volume(mut self, cross: bool) -> Self {
+        self.cross_volume = Some(cross);
         self
     }
 
@@ -1089,10 +1101,7 @@ impl<H: Http, C: Codesign> Installer<H, C> {
                     .to_owned(),
             ))
         } else if let Some(targets) = &self.targets {
-            match self.app_to_swap(&release, targets).await {
-                Ok(app) => without_yielding(|| swap(targets, &app, &state, &self.launchctl)),
-                Err(e) => Err(e),
-            }
+            self.swap_in(&release, targets, &state).await
         } else {
             tracing::warn!("HOME isn't set: there is no applications folder to swap into");
             Err(UpdateError::SwapFailed(
@@ -1109,16 +1118,42 @@ impl<H: Http, C: Codesign> Installer<H, C> {
         }
     }
 
-    /// The verified app to swap in: the release's own when it is on the
-    /// applications folder's volume (one rename can move it), else a copy
-    /// in the applications folder checked again ([`stage_in_applications`]).
-    async fn app_to_swap(&self, release: &Path, targets: &Targets) -> Result<PathBuf, UpdateError> {
-        let app = release_app(release);
-        if same_volume(&app, &targets.applications) {
-            Ok(app)
-        } else {
-            stage_in_applications(&self.codesign, &app, targets).await
+    /// Step 6 for the verified `release`. Refuses (`swap_failed`) before
+    /// anything changes when there is no `launchctl` to register through or
+    /// the applications folder can't be written. Then picks the app to
+    /// swap in: the release's own when it is on the applications folder's
+    /// volume (one rename can move it), else a copy in the applications
+    /// folder checked again ([`stage_in_applications`]); and runs
+    /// [`swap`] without yielding. A copy left by a failed swap is removed.
+    async fn swap_in(
+        &self,
+        release: &Path,
+        targets: &Targets,
+        state: &StateFile,
+    ) -> Result<(), UpdateError> {
+        let failed = |why: &str| UpdateError::SwapFailed(why.to_owned());
+        let Some(launchctl) = (self.launchctl)() else {
+            tracing::warn!("no launchctl stand-in under test hooks: the swap stops");
+            return Err(failed("no launchctl stand-in under test hooks"));
+        };
+        if !writable(&targets.applications) {
+            tracing::warn!("the applications folder can't be written: the swap stops");
+            return Err(failed("the applications folder can't be written"));
         }
+        let own = release_app(release);
+        let cross = self
+            .cross_volume
+            .unwrap_or_else(|| !same_volume(&own, &targets.applications));
+        let app = if cross {
+            stage_in_applications(&self.codesign, &own, targets).await?
+        } else {
+            own.clone()
+        };
+        let swapped = without_yielding(|| swap(targets, &app, state, launchctl));
+        if swapped.is_err() && app != own && launchd::remove_any(&app).is_err() {
+            tracing::warn!("the new app's copy couldn't be removed");
+        }
+        swapped
     }
 
     /// What the gate reads, under the hold.
@@ -1320,34 +1355,25 @@ async fn stage_in_applications<C: Codesign>(
     checked.map(|()| temp)
 }
 
-/// Step 6, for the verified `app` (the release's, or its checked copy in
-/// the applications folder), with no `.await` inside:
+/// The swap itself, for the verified `app` (the release's, or its checked
+/// copy in the applications folder), with no `.await` inside:
 ///
-/// 1. refuses (`swap_failed`) when the applications folder can't be
-///    written, before anything changes;
-/// 2. writes `update-state.json`;
-/// 3. swaps `app` into place in one rename ([`launchd::swap_into_place`]):
+/// 1. writes `update-state.json`;
+/// 2. swaps `app` into place in one rename ([`launchd::swap_into_place`]):
 ///    the installed app moves to `app`'s path. If that fails,
 ///    `update-state.json` is removed again and the old app runs on;
-/// 4. has LaunchServices register the new app (a failure warns);
-/// 5. removes the earlier app, now at `app`'s path ([`discard_earlier`]).
+/// 3. has LaunchServices register the new app through `launchctl` (a
+///    failure warns);
+/// 4. removes the earlier app, now at `app`'s path ([`discard_earlier`]).
 ///
 /// Details hold no local path.
 fn swap(
     targets: &Targets,
     app: &Path,
     state: &StateFile,
-    launchctl: &LaunchctlFactory,
+    mut launchctl: Box<dyn Launchctl + Send>,
 ) -> Result<(), UpdateError> {
     let failed = |why: &str| UpdateError::SwapFailed(why.to_owned());
-    let Some(mut launchctl) = launchctl() else {
-        tracing::warn!("no launchctl stand-in under test hooks: the swap stops");
-        return Err(failed("no launchctl stand-in under test hooks"));
-    };
-    if !writable(&targets.applications) {
-        tracing::warn!("the applications folder can't be written: the swap stops");
-        return Err(failed("the applications folder can't be written"));
-    }
     if let Err(e) = start::write_state_file(&targets.home, state) {
         tracing::warn!(kind = ?e.kind(), "the update state file couldn't be written");
         return Err(failed("the update state file couldn't be written"));
@@ -1370,8 +1396,10 @@ fn swap(
 
 /// The last step of the swap: removes the earlier app, which the swap left
 /// at `earlier` (nothing there after a first install is fine). A failure
-/// only warns: the new app is in place, and install and the next update's
-/// unpack sweep what is left.
+/// only warns, since the new app is in place: one left in the release
+/// folder goes when that version's folder is pruned, and one left in the
+/// applications folder under its temp name goes with the next
+/// `service install` or `service uninstall`.
 fn discard_earlier(earlier: &Path) {
     if let Err(e) = launchd::remove_any(earlier) {
         tracing::warn!(kind = ?e.kind(), "the earlier app couldn't be removed");
@@ -2870,6 +2898,80 @@ pub(crate) mod tests {
             // The lock is free again.
             assert!(take_lock(&h.home).await.is_ok());
         }
+    }
+
+    #[tokio::test]
+    async fn swap_goes_through_a_checked_copy_across_volumes() {
+        // The new app ends up installed from its copy in the applications
+        // folder; the earlier app, left at the copy's temp name, is gone.
+        let h = home().await;
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let codesign = FakeCodesign::default();
+        let installer = Arc::new(
+            h.installer(config, http, codesign.clone())
+                .with_cross_volume(true),
+        );
+        let ticket = spawn(Arc::clone(&installer), asked(), Restart::default());
+        assert_eq!(ticket.done.await.unwrap().unwrap(), NEW);
+        ticket.task.await.unwrap();
+        assert_eq!(h.app_info(), "fake app\n");
+        let binary = String::from_utf8(h.installed()).unwrap();
+        assert!(binary.contains(&format!("agent-office {NEW}")), "{binary}");
+        assert!(h.hidden_apps().is_empty(), "{:?}", h.hidden_apps());
+        // The copy was checked again: both requirements, twice.
+        assert_eq!(codesign.asked.lock().unwrap().len(), 4);
+        // Only a copy moved; the release keeps its own app.
+        let release = version_dir(&h.home, NEW)
+            .join("release")
+            .join(top_name(NEW));
+        assert!(release.join(APP_NAME).is_dir());
+
+        // A swap that fails after the copy was made removes the copy.
+        let h = home().await;
+        let before = h.installed();
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let installer = Arc::new(
+            h.installer(config, http, FakeCodesign::default())
+                .with_cross_volume(true),
+        );
+        let unlock = Unlock(h.targets.app());
+        let locked = std::process::Command::new("/usr/bin/chflags")
+            .arg("uchg")
+            .arg(h.targets.app())
+            .status()
+            .unwrap();
+        assert!(locked.success());
+        let ticket = spawn(Arc::clone(&installer), asked(), Restart::default());
+        let stopped = ticket.done.await.unwrap().unwrap_err();
+        drop(unlock);
+        assert_eq!(stopped.code(), "swap_failed");
+        h.assert_unchanged(&before);
+        assert_eq!(h.app_info(), "old app\n");
+        assert!(h.hidden_apps().is_empty(), "{:?}", h.hidden_apps());
+        assert!(!state_file_path(&h.home).exists());
+
+        // With no launchctl to register through, nothing is copied at all.
+        let h = home().await;
+        let config = release_config();
+        let http = h.feed(&config, NEW, &h.good_archive(), |_| {});
+        let codesign = FakeCodesign::default();
+        let installer = Arc::new(
+            h.installer(config, http, codesign.clone())
+                .with_cross_volume(true),
+        );
+        h.launch.missing.store(true, Ordering::SeqCst);
+        let ticket = spawn(Arc::clone(&installer), asked(), Restart::default());
+        let stopped = ticket.done.await.unwrap().unwrap_err();
+        assert_eq!(stopped.code(), "swap_failed");
+        assert_eq!(
+            codesign.asked.lock().unwrap().len(),
+            2,
+            "no copy was checked"
+        );
+        assert!(h.hidden_apps().is_empty(), "{:?}", h.hidden_apps());
+        assert_eq!(h.app_info(), "old app\n");
     }
 
     /// Clears the immutable flag when dropped, so the temp dir can be

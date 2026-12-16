@@ -31,7 +31,7 @@ The release holds one app, `Agent Office.app`: its `agent-office` is the service
 5. Writes the LaunchAgent `~/Library/LaunchAgents/local.agent-office.plist` and restarts the service.
 6. Asks Claude Code to refresh the plugin (see [Upgrading by Hand](#upgrading-by-hand)).
 
-**Moving from an older layout.** Releases before the one app installed `<home>/bin/agent-office` and `<home>/AgentOfficeNotifier.app`. An updater from those releases can't install an app release: it stops with `signature_mismatch`. Move by hand once, as soon as the first app release is out: download it and run its `service install` as above. Until then, `agent-office update --mode off` stops the older updater from trying.
+**Moving from an older layout.** Releases before the one app installed `<home>/bin/agent-office` and `<home>/AgentOfficeNotifier.app`. An updater from those releases can't install an app release: it stops with `signature_mismatch`. Move by hand once, as soon as the first app release is out: download it and run its `service install` as above. Until then, `agent-office update --mode off` stops the older updater from trying; once the app is installed, set the mode back with `agent-office update --mode notify` (or `--mode auto`).
 
 Warnings go to stderr as `{"warning": ...}` lines; install goes on past them. Check what is running with `agent-office --version` and `agent-office service status`, which reports the running service's `version`. Then pair your browser with `agent-office open` (see [guide.md](guide.md#getting-started)).
 

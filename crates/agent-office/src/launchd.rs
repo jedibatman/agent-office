@@ -625,15 +625,16 @@ pub fn install(
     fs::set_permissions(&t.home, fs::Permissions::from_mode(0o700))?;
     let mut warnings = Vec::new();
     place_app(t, &source_app, &mut warnings)?;
-    if [source_app.as_path(), t.app().as_path()]
-        .iter()
-        .any(|app| quarantined(app))
+    let installed = t.app();
+    if let Some(marked) = [source_app.as_path(), installed.as_path()]
+        .into_iter()
+        .find(|app| quarantined(app))
     {
         warnings.push(format!(
             "{} carries {QUARANTINE} (it was downloaded in a browser), so macOS may refuse to open it; \
              remove it with `xattr -dr {QUARANTINE} \"{}\"`, or download releases with `gh release download`",
-            source_app.display(),
-            t.app().display()
+            marked.display(),
+            installed.display()
         ));
     }
     // The copy replaced the app under the same id, so LaunchServices would
@@ -708,7 +709,11 @@ pub fn install(
 /// or place it is an error, and leaves the installed app as it was; a
 /// failure to remove an old copy warns.
 fn place_app(t: &Targets, source_app: &Path, warnings: &mut Vec<String>) -> Result<(), Error> {
-    for leftover in app_temps(&t.applications)? {
+    // A copy whose process still runs may be a service staging an update.
+    for leftover in app_temps(&t.applications)?
+        .into_iter()
+        .filter(|temp| !temp_owner_alive(temp))
+    {
         if let Err(e) = remove_any(&leftover) {
             warnings.push(format!(
                 "a copy a cut-short install left could not be removed from {} ({e})",
@@ -771,11 +776,31 @@ pub fn app_temps(applications: &Path) -> io::Result<Vec<PathBuf>> {
 
 /// `.Agent Office.app.<pid>.tmp`.
 fn is_app_temp(name: &str) -> bool {
+    app_temp_pid(name).is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// The `<pid>` part of `.Agent Office.app.<pid>.tmp`.
+fn app_temp_pid(name: &str) -> Option<&str> {
     name.strip_prefix('.')
         .and_then(|rest| rest.strip_prefix(APP_NAME))
         .and_then(|rest| rest.strip_prefix('.'))
         .and_then(|rest| rest.strip_suffix(".tmp"))
-        .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// Whether the process named in the temp copy `temp`'s name still runs
+/// (`kill(pid, 0)` succeeds, or is refused for another user's process).
+fn temp_owner_alive(temp: &Path) -> bool {
+    let Some(pid) = temp.file_name().and_then(|n| {
+        app_temp_pid(&n.to_string_lossy()).and_then(|p| p.parse::<libc::pid_t>().ok())
+    }) else {
+        return false;
+    };
+    if pid <= 0 {
+        return false;
+    }
+    // SAFETY: signal 0 only checks that the process exists.
+    let found = unsafe { libc::kill(pid, 0) } == 0;
+    found || io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
 /// Whether `path` itself carries the quarantine attribute.
