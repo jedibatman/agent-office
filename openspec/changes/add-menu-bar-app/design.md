@@ -335,7 +335,18 @@ Asked on the plan page; the answers are recorded here before task 0.1.
 
 ## Baseline
 
-To be recorded in task 0.3.
+Recorded 12/16/2026 (task 0.3) on `feat/add-menu-bar-app` at 6866ea3, whose base is `main` 2c74868 (`origin/main` had not moved, so task 0.1's merge was a no-op). Every interface of `add-self-update` this change consumes is present: the browser update routes and `update_changed` (`service/browser_api.rs`), `plist_outdated`, `StateFile` and `before_serving` (`update/start.rs`), the swap and `AGENT_OFFICE_TEST_LAUNCHCTL` (`update/install.rs`, `update/config.rs`), `bootstrap_again` (`cli/update.rs`), `run_foreground` (`cli/service.rs`), the `post-update` verb (`service/notify.rs`, `macos/notifier/main.swift`) and `AgentOfficeVersion` (`macos/notifier/stamp-version.sh`).
+
+| Command | Result |
+|---|---|
+| `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` | Pass |
+| `cargo test --workspace` | Pass: 798 passed, 3 ignored |
+| `cargo build --release`, `sh macos/notifier/build.sh` | Pass (the Swift tests and `check-app.sh` don't exist yet) |
+| `pnpm --dir web build`, `typecheck`, `test` | Pass: 286 unit tests |
+| `pnpm --dir web e2e` | Pass: 215 |
+| `sh scripts/docs/check-links.sh`, `openspec validate --all --strict` | Pass |
+
+No pre-existing failures.
 
 ## Hands-On Check
 
