@@ -652,10 +652,26 @@ pub fn render_menu_plist(t: &Targets) -> String {
 /// The home a plist's service runs on: its `AGENT_OFFICE_HOME`, as
 /// [`render_plist`] writes it. `None` when the plist doesn't carry one.
 pub fn plist_home(text: &str) -> Option<PathBuf> {
-    let after = &text[text.find("<key>AGENT_OFFICE_HOME</key>")?..];
+    plist_string(text, "AGENT_OFFICE_HOME").map(PathBuf::from)
+}
+
+/// The string after `<key>{key}</key>` in an XML plist, unescaped. `None`
+/// when there is no such key or string.
+fn plist_string(text: &str, key: &str) -> Option<String> {
+    let after = &text[text.find(&format!("<key>{key}</key>"))?..];
     let value = &after[after.find("<string>")? + "<string>".len()..];
     let value = &value[..value.find("</string>")?];
-    Some(PathBuf::from(xml_unescape(value)))
+    Some(xml_unescape(value))
+}
+
+/// Whether the app at `app` is Agent Office: its `Contents/Info.plist`
+/// names [`APP_ID`] as its `CFBundleIdentifier`. An app with no
+/// `Info.plist`, or one that can't be read, is not.
+pub fn is_our_app(app: &Path) -> bool {
+    fs::read_to_string(app.join("Contents/Info.plist"))
+        .ok()
+        .and_then(|text| plist_string(&text, "CFBundleIdentifier"))
+        .is_some_and(|id| id.trim() == APP_ID)
 }
 
 fn xml_unescape(text: &str) -> String {
@@ -726,7 +742,9 @@ const NOT_IN_APP: &str = "service install runs only from the agent-office inside
 ///
 /// 1. Finds that app from `source`'s canonical path, so a run through the
 ///    `~/.local/bin` link finds the installed app. A binary that isn't in
-///    an app's `Contents/MacOS/` is refused before anything is written.
+///    an app's `Contents/MacOS/` is refused before anything is written,
+///    and so is an install over an app at `~/Applications/Agent Office.app`
+///    whose `Info.plist` doesn't name [`APP_ID`] ([`is_our_app`]).
 /// 2. Unless that app is the installed one, copies it to
 ///    `~/Applications/.Agent Office.app.<pid>.tmp` and puts it in place in
 ///    one step (`renamex_np` with `RENAME_SWAP`, or a plain rename when
@@ -773,6 +791,18 @@ pub fn install(
         )));
     };
 
+    // Before anything is written: never replace someone else's app.
+    let installed = t.app();
+    if fs::symlink_metadata(&installed).is_ok() && !is_our_app(&installed) {
+        return Err(Error::Io(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            format!(
+                "{} is not Agent Office (its Info.plist doesn't name {APP_ID}); move it away and install again",
+                installed.display()
+            ),
+        )));
+    }
+
     fs::create_dir_all(&t.home)?;
     fs::set_permissions(&t.home, fs::Permissions::from_mode(0o700))?;
     let mut warnings = Vec::new();
@@ -789,7 +819,6 @@ pub fn install(
             ));
         }
     }
-    let installed = t.app();
     if let Some(marked) = [source_app.as_path(), installed.as_path()]
         .into_iter()
         .find(|app| quarantined(app))
@@ -1208,7 +1237,8 @@ fn quarantined(path: &Path) -> bool {
 /// then boots the service out and removes its plist (bootout errors
 /// ignored, since either may not be loaded); the `~/.local/bin/agent-office`
 /// symlink only if it points to the installed binary or the older layout's;
-/// the app, when it is a real folder, after LaunchServices is told to
+/// the app, when it is a real folder whose `Info.plist` names [`APP_ID`]
+/// ([`is_our_app`]; else it is left alone), after LaunchServices is told to
 /// forget it (errors ignored), and any temp copies of it in
 /// `~/Applications`; the older layout ([`remove_legacy`]); the app an
 /// update kept, `<home>/updates/previous/`; and the work
@@ -1254,7 +1284,7 @@ pub fn uninstall(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<Uninstall
 
     let app = t.app();
     match fs::symlink_metadata(&app) {
-        Ok(meta) if meta.is_dir() => {
+        Ok(meta) if meta.is_dir() && is_our_app(&app) => {
             // So no stale record is left behind; errors are ignored.
             let _ = launchctl.unregister_app(&app);
             fs::remove_dir_all(&app)?;

@@ -356,12 +356,31 @@ fn build_app(app: &Path, binary: &[u8], menu: &[u8]) {
     let macos = app.join("Contents/MacOS");
     fs::create_dir_all(&macos).unwrap();
     fs::create_dir_all(app.join("Contents/Resources")).unwrap();
-    fs::write(app.join("Contents/Info.plist"), b"<plist/>").unwrap();
+    fs::write(app.join("Contents/Info.plist"), info_plist(launchd::APP_ID)).unwrap();
     fs::write(app.join("Contents/Resources/AppIcon.icns"), b"icns").unwrap();
     for (name, bytes) in [("agent-office", binary), ("Agent Office", menu)] {
         let exe = macos.join(name);
         fs::write(&exe, bytes).unwrap();
         fs::set_permissions(&exe, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
+/// An app's `Info.plist` naming `id`, as `build.sh` leaves it.
+fn info_plist(id: &str) -> String {
+    format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\
+         \t<key>CFBundleExecutable</key>\n\t<string>Agent Office</string>\n\
+         \t<key>CFBundleIdentifier</key>\n\t<string>{id}</string>\n</dict>\n</plist>\n"
+    )
+}
+
+/// Writes an app at `app` that is not ours: `Info.plist` names another id
+/// (or, with `None`, there is none).
+fn foreign_app(app: &Path, id: Option<&str>) {
+    fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+    fs::write(app.join("Contents/MacOS/Agent Office"), b"someone else's").unwrap();
+    if let Some(id) = id {
+        fs::write(app.join("Contents/Info.plist"), info_plist(id)).unwrap();
     }
 }
 
@@ -1010,6 +1029,57 @@ fn install_removes_its_copy_when_the_app_cannot_be_swapped() {
         "{:?}",
         lc.calls
     );
+}
+
+#[test]
+fn install_refuses_an_app_that_is_not_ours() {
+    for id in [Some("com.example.other"), None] {
+        let s = Setup::new();
+        let t = &s.targets;
+        foreign_app(&t.app(), id);
+        let before = tree(&t.app());
+        let mut lc = FakeLaunchctl::default();
+        let err = launchd::install(t, &s.source, Some(&s.path_var()), &mut lc).unwrap_err();
+        assert_eq!(err.code(), "io", "{id:?}");
+        let detail =
+            std::error::Error::source(&err).map_or_else(|| err.to_string(), |c| c.to_string());
+        assert!(detail.contains(launchd::APP_ID), "{id:?}: {detail}");
+        // Nothing written or run, and the other app untouched.
+        assert_eq!(tree(&t.app()), before, "{id:?}");
+        assert!(lc.calls.is_empty(), "{id:?}: {:?}", lc.calls);
+        assert!(!t.home.exists(), "{id:?}");
+        assert!(!t.launch_agents.exists(), "{id:?}");
+        assert!(fs::symlink_metadata(t.link()).is_err(), "{id:?}");
+        assert!(hidden_in(&t.applications).is_empty(), "{id:?}");
+    }
+}
+
+#[test]
+fn uninstall_leaves_an_app_that_is_not_ours() {
+    for id in [Some("com.example.other"), None] {
+        let s = Setup::new();
+        let t = &s.targets;
+        s.install(&mut FakeLaunchctl::default());
+        fs::remove_dir_all(t.app()).unwrap();
+        foreign_app(&t.app(), id);
+        let before = tree(&t.app());
+        let mut lc = FakeLaunchctl::default();
+        let report = launchd::uninstall(t, &mut lc).unwrap();
+        assert_eq!(tree(&t.app()), before, "{id:?}");
+        assert!(
+            report.left_alone.contains(&t.app()),
+            "{id:?}: {:?}",
+            report.left_alone
+        );
+        assert!(!report.removed.contains(&t.app()), "{id:?}");
+        assert!(
+            !lc.calls.iter().any(|c| c.starts_with("unregister")),
+            "{id:?}: {:?}",
+            lc.calls
+        );
+        // The rest is uninstalled as usual.
+        assert!(!t.plist().exists(), "{id:?}");
+    }
 }
 
 /// Clears the immutable flag when dropped, so the temp dir can be removed
