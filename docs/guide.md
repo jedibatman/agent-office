@@ -85,9 +85,10 @@ Updates post their own notifications (see [Updates](#updates)). Clicking one ope
 - **Update available:** "Agent Office <version> is out. Run agent-office update to install it." Once per version, in Notify mode, and in Install Automatically on a build from source, which never installs on its own.
 - **Agent Office updated**, with the version: an automatic install finished and the new build is running.
 - **Update held back:** an automatic install's new build failed its check against a copy of your database. That version won't be tried automatically again.
-- **Update didn't take:** an automatic install couldn't put the new build in place, or the service came back still on the old build. The body gives the `agent-office update --to <version>` command that tries again.
+- **Update didn't take:** an automatic install couldn't put the new build in place, or the service came back still on the old build, or a new build (automatic or one you asked for) couldn't start and the previous version was put back. The body gives the `agent-office update --to <version>` command that tries again.
+- **Update couldn't start:** a new build failed before serving and couldn't be put back, or it had already moved the database schema. Install a working release by hand ([operations.md](operations.md#when-an-update-doesnt-start)).
 
-An install you start yourself posts none of these; the command prints how it went.
+An install you start yourself posts none of these, unless its new build couldn't start; the command prints how it went.
 
 ## Updates
 
@@ -101,7 +102,7 @@ agent-office update --mode auto   # let updates install on their own
 
 `--check` prints one JSON line: the running `version`, the `latest` release found and whether it is `available`, the `mode` and `channel`, the last check's error (`last_error`), the last install (`last_install`, with `from`, `to` and `outcome`), and whether the LaunchAgent plist needs a `service install` (`plist_outdated`).
 
-**Modes.** Notify (`notify`, the default) tells you about a new release. Install Automatically (`auto`) installs it at a quiet moment: no unattended run open and no answer from you for 10 minutes. If an automatic install fails, that version waits for the next check before it is tried again; one whose new build failed its check against your database, or couldn't be put in place, isn't tried automatically again. Off (`off`) stops the timed checks and the notifications.
+**Modes.** Notify (`notify`, the default) tells you about a new release. Install Automatically (`auto`) installs it at a quiet moment: no unattended run open and no answer from you for 10 minutes. If an automatic install fails, that version waits for the next check before it is tried again; one whose new build failed its check against your database, couldn't be put in place, or was put back after it couldn't start, isn't tried automatically again. Off (`off`) stops the timed checks and the notifications.
 
 **Turning on Install Automatically.** Install Automatically in the menu, or `agent-office update --mode auto`, shows a dialog on your Mac. Only its Turn On button switches it on; Cancel, or no answer in 60 seconds, leaves the mode as it was. An agent can run the command, and so ask, but only your click turns it on. Switching to `notify` or `off` needs no confirm.
 

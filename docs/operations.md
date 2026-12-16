@@ -195,8 +195,8 @@ Each command except `run` prints one JSON line on stdout and exits 0, or prints 
 
 | Command | What It Does |
 |---|---|
-| `agent-office service install` | Installs the app in `~/Applications` and the LaunchAgent, and starts the service; safe to repeat. Runs only from the `agent-office` inside an app. |
-| `agent-office service uninstall` | Stops the menu bar app and removes its LaunchAgent, then stops the service and removes its LaunchAgent, the `~/.local/bin` link and the app (and an older layout's binary and helper). Pages, answers, the database and `<home>/claude-plugin/` are kept. |
+| `agent-office service install` | Installs the app in `~/Applications` and the LaunchAgent, and starts the service; safe to repeat. Runs only from the `agent-office` inside an app, and refuses if another app sits at that path. |
+| `agent-office service uninstall` | Stops the menu bar app and removes its LaunchAgent, then stops the service and removes its LaunchAgent, the `~/.local/bin` link and the app (and an older layout's binary and helper). Pages, answers, the database and `<home>/claude-plugin/` are kept. It refuses when the service's plist names another home, and leaves an app at that path that isn't Agent Office. |
 | `agent-office service start` | Starts the installed service (loading its LaunchAgent if needed) and the menu bar app, leaving a running one alone, then waits up to 15 seconds for the service to answer. Prints `{"state": "running", "version"}`. Exits 1 when no service is installed for this home (run `service install`) or `launchctl` fails for the service, and 4 when it doesn't answer in time. A menu that can't be started is a `{"warning": <code>}` on stderr. |
 | `agent-office service stop` | Stops the service until the next `service start` or login. Prints `{"stopped": true}`, or `{"stopped": false}` when its job wasn't loaded. Leaves the menu bar app alone. Exits 1 when no service is installed for this home, or `launchctl` fails. |
 | `agent-office menu` | Starts the menu bar app, leaving a running one alone. Prints `{"menu": "started"}`. Exits 1 when no service is installed for this home, the app has no main executable, or `launchctl` fails. |
@@ -246,7 +246,7 @@ The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `
 | `~/Library/Logs/agent-office/service.log` | The service log |
 | `~/Library/Logs/agent-office/menu.log` | The menu bar app's log |
 
-The home holds only data, and is owner-only. The browser UI is at `http://127.0.0.1:4790`, or the port in `AGENT_OFFICE_PORT` when the service started with it. Which process writes each file, and the service's listeners, startup and timers, are in [architecture/runtime.md](architecture/runtime.md).
+The home holds data, never the installed app (only downloads and the kept previous app under `updates/`), and is owner-only. The browser UI is at `http://127.0.0.1:4790`, or the port in `AGENT_OFFICE_PORT` when the service started with it. Which process writes each file, and the service's listeners, startup and timers, are in [architecture/runtime.md](architecture/runtime.md).
 
 ## Troubleshooting
 
@@ -290,7 +290,7 @@ The log says the migration stopped because rows "refer to missing rows". The dat
 
 ### A New Build Keeps Crashing
 
-The log shows the service starting and stopping every 10 seconds since an update. A build that fails before serving is put back on its own when the schema is unchanged ([When an Update Doesn't Start](#when-an-update-doesnt-start)); one that serves and crashes later, or that moved the schema, is not. Install a newer release by hand ([Upgrading by Hand](#upgrading-by-hand)). An older release works only if its schema is the same as the database's, since older builds refuse a newer schema. Until a fixed release is out, `agent-office service uninstall` stops the loop; if that command itself fails, `launchctl bootout gui/$(id -u)/local.agent-office` does.
+The log shows the service starting and stopping every 10 seconds since an update. A build that fails before serving is put back on its own when the schema is unchanged ([When an Update Doesn't Start](#when-an-update-doesnt-start)); one that serves and crashes later, or that moved the schema, is not. Install a newer release by hand ([Upgrading by Hand](#upgrading-by-hand)). An older release works only if its schema is the same as the database's, since older builds refuse a newer schema. A release from before the app (`<home>/bin` layout) also needs `agent-office service uninstall` with the current CLI first, or the app, the menu job and the link stay behind. Until a fixed release is out, `agent-office service uninstall` stops the loop; if that command itself fails, `launchctl bootout gui/$(id -u)/local.agent-office` does.
 
 ### The Plugin Looks Out of Date
 

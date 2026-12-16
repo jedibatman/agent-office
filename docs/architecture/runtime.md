@@ -78,7 +78,7 @@ The home is `~/Library/Application Support/agent-office` unless `AGENT_OFFICE_HO
 
 Private files are written to a temp file and renamed into place, so a reader never sees half a file (`write_atomic` in [paths.rs](../../crates/agent-office/src/paths.rs)).
 
-The home holds only data: no binary or app is ever installed into it. Install removes the older layout's `<home>/bin/agent-office` and `<home>/AgentOfficeNotifier.app` when it finds them (`remove_legacy` in [launchd.rs](../../crates/agent-office/src/launchd.rs)).
+The home holds no installed binary or app; the only app copies in it are downloads in `<home>/updates/<v>/` and the kept previous app in `<home>/updates/previous/`. Install removes the older layout's `<home>/bin/agent-office` and `<home>/AgentOfficeNotifier.app` when it finds them (`remove_legacy` in [launchd.rs](../../crates/agent-office/src/launchd.rs)).
 
 **Outside the home:**
 
