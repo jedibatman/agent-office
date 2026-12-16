@@ -50,6 +50,28 @@ A click on the app's page notification SHALL run `agent-office open -- <page-id>
 - **THEN** it returns that file, and then `<user home>/.local/bin/agent-office`
 
 
+## MODIFIED Requirements
+
+### Requirement: Notifications Run the Helper Without a Shell
+The service SHALL post through the installed app's main executable, and only when the service plist names its home, with argv `post <page-id> <title>`, never through a shell, and SHALL log only the page id. With no app installed, or a service on another home, it SHALL log one warning and post nothing. An update notice SHALL use argv `post-update <title> <body>` the same way and log only its kind and version.
+
+#### Scenario: Title with shell text (`notification_title_passed_as_one_argument`)
+- **WHEN** a page titled `x"; touch pwned; "` enters Waiting on You with a recording fake helper
+- **THEN** the helper receives exactly the three arguments `post`, the page id and the title, and no file named `pwned` exists
+
+#### Scenario: Update notice arguments (`update_notification_passed_as_arguments`)
+- **WHEN** a check in `notify` mode finds `0.1.1-pre.2` with a recording fake helper
+- **THEN** the helper receives exactly the three arguments `post-update`, `Update available` and `Agent Office 0.1.1-pre.2 is out. Run agent-office update to install it.`
+
+#### Scenario: No helper (`missing_notifier_posts_nothing_and_warns_once`)
+- **WHEN** two pages enter Waiting on You and no helper is installed
+- **THEN** nothing is posted and the log has one warning
+
+#### Scenario: Only the installed service's home (`installed_app_notifies_only_for_the_installed_home`)
+- **WHEN** the app is installed and the service plist names another home, or no plist exists
+- **THEN** a service on this home posts nothing; when the plist names this home it posts through the app's main executable
+
+
 ## REMOVED Requirements
 
 ### Requirement: Clicking Opens the Page

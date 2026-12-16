@@ -45,6 +45,14 @@ The installed app SHALL be `~/Applications/Agent Office.app` (the folder made wh
 - **WHEN** `service install` runs a second time
 - **THEN** it succeeds and leaves one running service and one menu
 
+
+### Requirement: Install Replaces Only Agent Office
+When `~/Applications/Agent Office.app` holds an app whose `Info.plist` doesn't name `local.agent-office.notify`, `service install` SHALL refuse with exit 1 before writing anything.
+
+#### Scenario: Another app at the path (`install_refuses_an_app_that_is_not_ours`)
+- **WHEN** `~/Applications/Agent Office.app` holds an app with another id and install runs
+- **THEN** it exits 1 and writes nothing: no plist, no link, and the other app is unchanged
+
 ### Requirement: Install Links and Loads the Jobs
 After placing the app, install SHALL point `~/.local/bin/agent-office` at the installed binary (warning when `~/.local/bin` isn't on `PATH`), write both plists, boot out each job (errors ignored) and bootstrap it in `gui/<uid>`. It SHALL warn, naming the fix, when the installed app carries the quarantine attribute.
 
@@ -75,7 +83,7 @@ When `<home>/bin/agent-office` or `<home>/AgentOfficeNotifier.app` exists, insta
 - **THEN** install leaves it and warns once
 
 ### Requirement: Uninstall Removes the App
-`service uninstall` SHALL boot out the menu job and then the service job, remove both plists, the link only if it points into the app or at the older binary, ask LaunchServices to forget the app, then remove the app, its temp copies, any older layout and the plugin work folders. It SHALL never delete the database or anything else that isn't its own.
+`service uninstall` SHALL boot out the menu job and then the service job, remove both plists, the link only if it points into the app or at the older binary, ask LaunchServices to forget the app, then remove the app, its temp copies, any older layout and the plugin work folders. It SHALL refuse, with nothing run or removed, when the service plist names another home, and SHALL leave an app that isn't Agent Office in place. It SHALL never delete the database or anything else that isn't its own.
 
 #### Scenario: Uninstall keeps your data (`uninstall_removes_app_and_keeps_data`)
 - **WHEN** uninstall runs on test folders with both jobs loaded, the app, our link and a database
@@ -84,6 +92,15 @@ When `<home>/bin/agent-office` or `<home>/AgentOfficeNotifier.app` exists, insta
 #### Scenario: Someone else's link (`uninstall_leaves_a_link_that_points_elsewhere`)
 - **WHEN** `~/.local/bin/agent-office` points somewhere else
 - **THEN** uninstall leaves it in place
+
+#### Scenario: Another home's service (`uninstall_refuses_another_homes_service`)
+- **WHEN** the service plist names another home and uninstall runs
+- **THEN** it exits 1, runs no `launchctl` and removes nothing
+
+#### Scenario: Not our app (`uninstall_leaves_an_app_that_is_not_ours`)
+- **WHEN** the app path holds an app with another id
+- **THEN** uninstall leaves it in place and reports it as left alone
+
 
 ### Requirement: Opening the App
 A launch with no arguments SHALL run `agent-office service start`, then open the clicked page, or ask the menu to open itself (the distributed notification `local.agent-office.menu.show`, sent once the menu is ready), and exit 0; a failed start SHALL show an alert and exit 1. A running menu SHALL post `local.agent-office.menu.ready` once it knows the service's state (at most 3 s after drawing its item), and open on `menu.show` and on a reopen, starting the service first when Not Running.
