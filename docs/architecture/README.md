@@ -122,7 +122,7 @@ While It and Agent Office ran side by side, a page lived in exactly one tool, so
 
 The Rust code is two crates. `ao-core` is the data model and the store; `agent-office` is the binary. The store engine (SQLite) and the web app with its live-update stream are portable choices, not bindings: they would stay the same under another agent host or platform. The plugin belongs to today's agent host, and the Mac app's own code (the notifier and the status menu) and the release tooling to today's platform ([binding pages](bindings/)).
 
-Everything installed ships as one Mac app, `~/Applications/Agent Office.app`: `Contents/MacOS/agent-office` is the Rust binary (service and CLI), and `Contents/MacOS/Agent Office`, the app's main program, is the Swift helper that posts notifications and is also the status menu. The home holds only data.
+Everything installed ships as one Mac app, `~/Applications/Agent Office.app`: `Contents/MacOS/agent-office` is the Rust binary (service and CLI), and `Contents/MacOS/Agent Office`, the app's main program, is the Swift helper that posts notifications and is also the status menu. The home holds data and never the installed app; its only app copies are downloads and the kept previous app under `updates/`.
 
 | Module | What It Does |
 |---|---|

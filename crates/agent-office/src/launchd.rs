@@ -75,8 +75,9 @@ pub const START_WAIT: Duration = Duration::from_secs(15);
 /// Where install and uninstall read and write.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Targets {
-    /// The service home. It holds only data; install never writes a binary
-    /// or a bundle into it, and removes the older layout's.
+    /// The service home. Install never installs a binary or a bundle into it
+    /// and removes the older layout's; its only app copies are an update's
+    /// downloads and the kept previous app under `updates/`.
     pub home: PathBuf,
     /// The logs folder, `~/Library/Logs/agent-office`.
     pub logs: PathBuf,

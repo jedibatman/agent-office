@@ -154,7 +154,7 @@ pub struct NoNotifier {
 impl NoNotifier {
     fn drop_post(&self) -> io::Result<()> {
         if !self.warned.swap(true, Ordering::SeqCst) {
-            tracing::warn!("no notifier helper is installed; notifications are not shown");
+            tracing::warn!("notifications are off: no installed app, or the installed service is on another home");
         }
         Ok(())
     }

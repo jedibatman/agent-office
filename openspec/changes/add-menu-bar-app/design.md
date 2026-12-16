@@ -249,7 +249,7 @@ A failed migration usually leaves the schema where it was, since plain migration
 - A no-argument launch tells an open from a click by `NSApplicationLaunchIsDefaultLaunchKey`, waiting up to 2 s for a click unless the key is true (D14).
 - Plain AppKit (`NSStatusItem`, `NSMenu`), not SwiftUI's `MenuBarExtra`, for macOS 13 support and full control of item updates (D7).
 - The menu plist is safe to rewrite at start and is; the service's own plist is still only reported (`plist_outdated`) (D2).
-- 5 s status poll while down, 60 s Restarting, 15 s Starting, 75 s request limit for the confirm routes, coalesced reads every 500 ms at most, 1–5 s reconnect (D3, D4, D5).
+- 5 s status poll while down, 60 s Restarting, 15 s Starting, 75 s request limit for the confirm routes, coalesced reads every 500 ms at most, 1–5 s reconnect, 60 s after an unauthorized stream (D3, D4, D5).
 - Titles cut at 50 characters in the menu (the sketch's figure) (D8).
 - `agent-office open --waiting` opens the browser's existing `/waiting` view; it can't be given with a page id (D7, D9).
 - Quit asks first in an app-drawn alert (D9; Q1, the owner's pick). The alert guards only against a slip of the mouse; it isn't a security guard, so it needs no service dialog.
