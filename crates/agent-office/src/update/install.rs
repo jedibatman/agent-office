@@ -1768,12 +1768,12 @@ pub(crate) mod tests {
         }
     }
 
-    /// A fake `Codesign`: passes or refuses everything, and logs each
-    /// requirement it was asked about. Clones share their state.
+    /// A fake `Codesign`: passes or refuses everything, and logs each path
+    /// and requirement it was asked about. Clones share their state.
     #[derive(Clone, Default)]
     pub(crate) struct FakeCodesign {
         refuse: Arc<AtomicBool>,
-        asked: Arc<Mutex<Vec<String>>>,
+        asked: Arc<Mutex<Vec<(PathBuf, String)>>>,
     }
 
     impl FakeCodesign {
@@ -1782,11 +1782,34 @@ pub(crate) mod tests {
             fake.refuse.store(true, Ordering::SeqCst);
             fake
         }
+
+        /// The requirements asked about, in order.
+        fn requirements(&self) -> Vec<String> {
+            self.asked
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(_, r)| r.clone())
+                .collect()
+        }
+
+        /// The paths asked about, in order.
+        fn paths(&self) -> Vec<PathBuf> {
+            self.asked
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|(p, _)| p.clone())
+                .collect()
+        }
     }
 
     impl Codesign for FakeCodesign {
-        async fn verify(&self, _path: &Path, requirement: &str) -> bool {
-            self.asked.lock().unwrap().push(requirement.to_owned());
+        async fn verify(&self, path: &Path, requirement: &str) -> bool {
+            self.asked
+                .lock()
+                .unwrap()
+                .push((path.to_owned(), requirement.to_owned()));
             !self.refuse.load(Ordering::SeqCst)
         }
     }
@@ -2125,12 +2148,20 @@ pub(crate) mod tests {
                 .join("release")
                 .join(top_name(NEW))
         );
-        // Both pinned requirements were checked, binary first.
+        // Both pinned requirements were checked, binary first, on the
+        // release's app.
         assert_eq!(
-            *codesign.asked.lock().unwrap(),
+            codesign.requirements(),
             vec![
                 signing::AGENT_OFFICE_REQ.to_owned(),
                 signing::NOTIFIER_REQ.to_owned()
+            ]
+        );
+        assert_eq!(
+            codesign.paths(),
+            vec![
+                release_binary(&prepared.release),
+                release_app(&prepared.release)
             ]
         );
         // The new binary ran twice, both times in the check folder with
@@ -2303,7 +2334,7 @@ pub(crate) mod tests {
         let installer = h.installer(config, http, codesign.clone());
         stops_with(&installer, asked(), "signature_mismatch").await;
         assert_eq!(
-            *codesign.asked.lock().unwrap(),
+            codesign.requirements(),
             vec![signing::AGENT_OFFICE_REQ.to_owned()]
         );
         // The unverified binary never ran, and what was unpacked is gone.
@@ -3049,8 +3080,21 @@ pub(crate) mod tests {
         let binary = String::from_utf8(h.installed()).unwrap();
         assert!(binary.contains(&format!("agent-office {NEW}")), "{binary}");
         assert!(h.hidden_apps().is_empty(), "{:?}", h.hidden_apps());
-        // The copy was checked again: both requirements, twice.
+        // The copy was checked again: both requirements, twice, the second
+        // time on the staged copy in the applications folder.
         assert_eq!(codesign.asked.lock().unwrap().len(), 4);
+        let paths = codesign.paths();
+        let release_app = release_app(
+            &version_dir(&h.home, NEW)
+                .join("release")
+                .join(top_name(NEW)),
+        );
+        assert_eq!(paths[..2], [release_app.join(APP_BINARY), release_app]);
+        let staged = h
+            .targets
+            .applications
+            .join(format!(".{APP_NAME}.{}.tmp", std::process::id()));
+        assert_eq!(paths[2..], [staged.join(APP_BINARY), staged]);
         // Only a copy moved; the release keeps its own app.
         let release = version_dir(&h.home, NEW)
             .join("release")
@@ -3145,12 +3189,19 @@ pub(crate) mod tests {
             b"new"
         );
         assert_eq!(
-            *codesign.asked.lock().unwrap(),
+            codesign.requirements(),
             vec![
                 signing::AGENT_OFFICE_REQ.to_owned(),
                 signing::NOTIFIER_REQ.to_owned()
             ]
         );
+        // The copy was checked, not the app it came from.
+        let staged = h
+            .targets
+            .applications
+            .join(format!(".{APP_NAME}.{}.tmp", std::process::id()));
+        assert_eq!(copy, staged);
+        assert_eq!(codesign.paths(), vec![staged.join(APP_BINARY), staged]);
         std::fs::remove_dir_all(&copy).unwrap();
 
         // A copy that fails its check is removed, and nothing is swapped.
