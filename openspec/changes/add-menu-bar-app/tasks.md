@@ -93,7 +93,7 @@ Review tier: T1 (one view, read-only).
 
 Review tier: T0 (docs).
 
-- [ ] 9.1 Per AGENTS.md, Keeping Docs Current, and D6:
+- [x] 9.1 Per AGENTS.md, Keeping Docs Current, and D6:
   - `docs/architecture/concepts.md`: the Owner UI role's two faces; the Pairing flow's native path; rule 10's wording; the context diagram.
   - `docs/architecture/README.md`: the same context diagram; the components table (one app: the service binary and the helper, which is also the menu); Known Gaps: the menu's AppKit glue has no automated test.
   - `docs/architecture/bindings/platform/README.md`: Status Menu (Optional); the Supervisor item may run more than one job.

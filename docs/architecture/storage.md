@@ -189,7 +189,7 @@ The migrations are SQL files compiled into the binary and listed in `MIGRATIONS`
 
 Before any pending rebuild on an existing database, `backup_before_rebuilds` writes a consistent copy with `VACUUM INTO` to a temporary file, syncs it, and hard-links it into place as `agent-office.sqlite.pre-v<N>`. A link never replaces a file, so an existing backup is kept and a crash leaves at most a temporary file.
 
-A database whose `user_version` is higher than this build's is refused with "database schema is newer than this build" (`newer_schema` in [db.rs](../../crates/ao-core/src/db.rs)). There is no downgrade path; the way forward is a newer build.
+A database whose `user_version` is higher than this build's is refused with "database schema is newer than this build" (`newer_schema` in [db.rs](../../crates/ao-core/src/db.rs)). There is no downgrade path; the way forward is a newer build. That is why the self-update start guard puts an older build back only while `user_version` is still the one that build left, which it reads read-only, without migrating (`read_user_version` in [db.rs](../../crates/ao-core/src/db.rs); [the start guard](flows.md#the-start-guard)).
 
 ## Schema Version and the Concurrent-Branch Hazard
 
