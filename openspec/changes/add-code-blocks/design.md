@@ -588,7 +588,7 @@ Task 0.2, 12/17/2026, at `3a72f5d` (the merge of `origin/main` `d43eda2`), on Ap
 
 ### Acceptance Run
 
-Task 7.1, 12/17/2026, at `8b87b16` (groups 0–6 and their review fixes), on Apple silicon. Every Acceptance command passes.
+Task 7.1, rerun 12/17/2026 after the T3 branch review's fixes, at `f1164a7`, on Apple silicon. Every Acceptance command passes. (The first run, at `8b87b16` before that review, also passed: 871 Rust tests, 363 web unit tests, 253 e2e tests.)
 
 | Command | Result |
 |---|---|
@@ -596,9 +596,9 @@ Task 7.1, 12/17/2026, at `8b87b16` (groups 0–6 and their review fixes), on App
 | `cargo clippy --all-targets -- -D warnings` | Clean |
 | `cargo test --workspace` | 871 passed, 0 failed, 3 ignored |
 | `pnpm --dir web typecheck` | Clean |
-| `pnpm --dir web test` | 363 passed in 58 files |
-| `pnpm --dir web build` | `index-*.js` 422.81 kB (140.42 kB gzip), `shiki-*.js` 129.10 kB (42.02 kB gzip), `index-*.css` 46.41 kB |
-| `pnpm --dir web e2e` (after `cargo build`) | 253 passed; `p95_under_200ms` p95 77.7 ms |
+| `pnpm --dir web test` | 374 passed in 58 files |
+| `pnpm --dir web build` | `index-*.js` 424.67 kB (141.11 kB gzip), `shiki-*.js` 129.10 kB (42.02 kB gzip), `index-*.css` 46.64 kB |
+| `pnpm --dir web e2e` (after `cargo build`) | 257 passed. `page_load_p95_under_200ms` gave p95 154.6 ms in the full run on a loaded machine (load average above 20); run alone it gave 89–91 ms against 83–86 ms for `1c1ab5f`, run alternately |
 | `pnpm --dir web design:lint` | 0 errors, 16 warnings, 1 info (as at Baseline) |
 | `sh scripts/docs/check-links.sh` | No broken link |
 | `sh scripts/release/notices.sh --check` | Current |
