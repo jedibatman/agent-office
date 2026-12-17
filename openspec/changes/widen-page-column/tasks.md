@@ -6,11 +6,11 @@ Review tier: T1 (stylesheets and design tokens in the browser UI; no service or 
 
 ## 2. Column Steps
 
-- [ ] 2.1 `web/src/app.css`: `.main` takes `content-max-wide` from `width >= 90rem` and `content-max-wider` from `width >= 120rem` (D1, D7); `.settings` and `.not-paired` keep `content-max` (D8). Test first in `web/e2e/layout.spec.ts`: `column_widens_at_large_windows`, `page_list_uses_the_whole_column`; `card_grid_is_three_across_with_aligned_fields` (`web/e2e/grid.spec.ts`) still passes.
+- [x] 2.1 `web/src/app.css`: `.main` takes `content-max-wide` from `width >= 90rem` and `content-max-wider` from `width >= 120rem` (D1, D7); `.settings` and `.not-paired` keep `content-max` (D8). Test first in `web/e2e/layout.spec.ts`: `column_widens_at_large_windows`, `page_list_uses_the_whole_column`, `tables_and_code_use_the_whole_column`; `card_grid_is_three_across_with_aligned_fields` (`web/e2e/grid.spec.ts`) still passes.
 
 ## 3. Text Measure
 
-- [ ] 3.1 `web/src/app.css`: text-only containers take `max-width: var(--ao-text-max)` whole, and Markdown's top-level elements other than `pre` and `table` do too (D2, D4); the page header's buttons sit at the column's right edge (D5). `web/src/report/report.css`: the report's paragraphs, lists, `dl`, blockquotes, `details` and headings take the same limit inside the shadow root. Test first in `web/e2e/layout.spec.ts`: `text_keeps_its_width_in_a_wide_column`, `tables_and_code_use_the_whole_column`.
+- [ ] 3.1 `web/src/app.css`: text-only containers take `max-width: var(--ao-text-max)` whole, and Markdown's top-level elements other than `pre` and `table` do too (D2, D4); the page header's buttons sit at the column's right edge (D5). `web/src/report/report.css`: the report's paragraphs, lists, `dl`, blockquotes, `details` and headings take the same limit inside the shadow root. Test first in `web/e2e/layout.spec.ts`: `text_keeps_its_width_in_a_wide_column`; `tables_and_code_use_the_whole_column` still passes, so no table or code took the limit.
 
 ## 4. Charts
 

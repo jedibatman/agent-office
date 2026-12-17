@@ -157,10 +157,30 @@ a:hover {
   line-height: 18px;
 }
 
+/* The column widens in two steps, at 1,440 and 1,920 px windows (widen-page-column D1); text keeps `text-max` (see Text measure). */
 .main {
   max-width: var(--ao-content-max);
   margin: 0 auto;
   padding: var(--ao-spacing-xl) var(--ao-spacing-xl) var(--ao-spacing-2xl);
+}
+
+@media (width >= 90rem) {
+  .main {
+    max-width: var(--ao-content-max-wide);
+  }
+}
+
+@media (width >= 120rem) {
+  .main {
+    max-width: var(--ao-content-max-wider);
+  }
+}
+
+/* Settings and the Not Paired screen keep the laptop column, centred. */
+.main.not-paired,
+.settings {
+  max-width: var(--ao-content-max);
+  margin: 0 auto;
 }
 
 .not-paired code {
