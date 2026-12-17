@@ -1,0 +1,48 @@
+## Context
+
+`widen-page-column` decision D4 sorted each part of a page into one of two kinds:
+- **Text containers** were limited whole to `text-max` (64 rem): question and option cards, notes, the verdict, Answers and Messages, the message box, comment boxes, callouts, block inputs and banners.
+- **Mixed boxes** spanned the column with only their text limited: draft cards, decision asks, plan sections and the result box. Even so, a draft's and an ask's heading, controls and editor were limited (`.draft > :not(.md)`, `.ask > :not(.field)`).
+
+So in an 80 or 100 rem column the edges of a page's boxes no longer lined up. Edit Text sits in its own right-aligned row (`.draft-toggle`), so it moved to the 64 rem line with no margin under it. The browser's own style for `hr` centres it with `margin-inline: auto`, so a limited `hr` in a wider Markdown box sat off-centre.
+
+## Goals / Non-Goals
+
+**Goals:**
+- One right edge for every box on a page.
+- Text keeps today's 64 rem measure.
+- Edit Text placed properly.
+- A rule spans its box.
+
+**Non-Goals:**
+- Changing the column's widths or breakpoints.
+- Changing charts, the page list or the Work Status board.
+- Changing anything below 1,440 px.
+
+## Decisions
+
+- **D1 (12/17/2026, owner): every box spans the column; text inside it keeps 64 rem.** The owner chose this over keeping question pages at 64 rem, after seeing screenshots of both on a real draft page in a 1,640 px window. It replaces `widen-page-column` D4's "text containers, limited whole": those boxes now span the column and limit only the text inside them, as mixed boxes already did. Its D2 still holds: text never runs wider than 64 rem. A wide window shows space to the right of a box's text, inside the box.
+- **D2 (12/17/2026, owner): Edit Text sits on the draft's title row.** It goes at the card's right edge, beside the draft's name. Its own row had no margin, so it sat against the text box below. On the title row it lines up with the card's other controls and keeps the card's spacing.
+- **D3: a Markdown rule spans its box.** `hr` joins `pre`, `table` and the code views as an element the text limit skips, with `margin-inline: 0`, so it runs from edge to edge as it does on a laptop.
+- **D4 (implementer's call): how text inside a box stops at 64 rem.**
+  - Elements inside a box take `max-width: var(--ao-text-max)`, as Markdown's do.
+  - A box whose own text runs to its edge (a box you type in, plain draft text) takes end padding of whatever it has beyond `text-max`: `padding-inline-end: max(<its padding>, calc(100% - var(--ao-text-max)))`. This is the trick the lines under Submit already use. The box spans, and its text wraps at 64 rem.
+  - Short single-line controls (choice rows, tools, buttons) need no limit.
+
+## Risks / Trade-offs
+
+- A wide window shows empty space to the right of text inside every box, not only in mixed boxes. The owner accepted this in D1.
+- The padding trick in a `textarea` leaves its caret and wrap at 64 rem, with the rest of the box empty. That is the same band the rendered text shows, so the box looks the same rendered and in edit mode.
+
+## Migration Plan
+
+This is styling only. It ships in the next release and reverts cleanly.
+
+## Open Questions
+
+None.
+
+## Review Record
+
+| Round | Reviewer | Material Findings | Changes |
+|---|---|---|---|
