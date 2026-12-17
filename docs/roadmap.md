@@ -1,12 +1,13 @@
 # Agent Office Roadmap
 
-M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-first architecture docs, the agent-host seam in code, replies on messages, Enter to send, the clean public repo, releases started by hand, M6's self-update, M5's switch-over (It retired on 12/17/2026) and the menu bar app (one Mac app, with the self-update start guard) are done and archived. Self-update's live checks and the menu bar app's hands-on check wait on an installed release. Planned: the rest of the owner's requests of 12/10/2026 (code and diff blocks, comments on any line, recovery after an agent-host restart, fewer browser tabs), named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
+M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-first architecture docs, the agent-host seam in code, replies on messages, Enter to send, the clean public repo, releases started by hand, M6's self-update, M5's switch-over (It retired on 12/17/2026) and the menu bar app (one Mac app, with the self-update start guard) are done and archived. Self-update's live checks and the menu bar app's hands-on check wait on an installed release. In progress: a wider page column on large windows. Planned: the rest of the owner's requests of 12/10/2026 (code and diff blocks, comments on any line, recovery after an agent-host restart, fewer browser tabs), named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
 
 ## In Progress and Planned
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
-| Code and diff blocks | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 2): syntax colouring and diffs | Block pages |
+| Wider page column | [`widen-page-column`](../openspec/changes/widen-page-column/) | In progress ([owner request](#owner-request-12172026), raised 12/17/2026 while planning code blocks): the column widens to 80 rem from 1,440 px windows and 100 rem from 1,920 px; text keeps today's width | None |
+| Code and diff blocks | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 2): syntax colouring and diffs | Block pages; wider page column (lands first) |
 | Comments on any line | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 3): every page type, code lines included; a popover anchored to the finished selection, threads kept out of the message list | Replies on messages (done); code and diff blocks |
 | Recovery after an agent-host restart | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 4): starts with a hands-on restart check | None |
 | Fewer browser tabs | Not yet proposed | Parked ([owner requests](#owner-requests-12102026), 5) | None |
@@ -26,6 +27,10 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-f
 2. Phone access over the local network.
 3. Other agent apps, starting with Codex through its app-server. Nothing should block them.
 4. An adapter for MCP Apps and elicitation.
+
+### Owner Request (12/17/2026)
+
+**A wider page column.** While planning code and diff blocks, the owner asked for pages to use more of a large window: the column stopped at 64 rem on any screen. The owner chose two steps, 80 rem from 1,440 px windows and 100 rem from 1,920 px, with text kept at today's width and tables, code, the page list and the Work Status board taking the rest. A fluid column, one step, a narrower text measure and full-width text were passed over. Code and diff blocks land after it, so they start in the wider column. In progress in [`widen-page-column`](../openspec/changes/widen-page-column/).
 
 ### Owner Request (12/11/2026)
 

@@ -22,8 +22,8 @@ Review tier: T1 (stylesheets and design tokens in the browser UI; no service or 
 
 ## 6. Docs
 
-- [ ] 6.1 `DESIGN.md`: Layout (the steps, the text measure, what is text and what is full width), Card Grid and Tiles (three, four and five across), Charts (at most `content-max`) and the Do's and Don'ts; `pnpm --dir web design:lint` reports 0 errors and `design_md_has_layout_tokens` passes.
-- [ ] 6.2 `docs/roadmap.md`: a Wider page column row linked to this change, In progress, with the owner's request of 12/17/2026; the code and diff blocks row depends on it; the summary names it. `sh scripts/docs/check-links.sh` passes.
+- [x] 6.1 `DESIGN.md`: Layout (the steps, the text measure, what is text and what is full width), Card Grid and Tiles (three, four and five across), Charts (at most `content-max`) and the Do's and Don'ts; `pnpm --dir web design:lint` reports 0 errors and `design_md_has_layout_tokens` passes.
+- [x] 6.2 `docs/roadmap.md`: a Wider page column row linked to this change, In progress, with the owner's request of 12/17/2026; the code and diff blocks row depends on it; the summary names it. `sh scripts/docs/check-links.sh` passes.
 
 ## 7. Acceptance
 
