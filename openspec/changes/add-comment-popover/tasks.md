@@ -18,14 +18,14 @@ Review tier: T0 (no behaviour).
 
 Review tier: T1 (pure functions over data the page already has).
 
-- [ ] 1.1 Write the failing tests.
+- [x] 1.1 Write the failing tests.
   - New `web/src/report/comments.test.ts`: `comment_states_follow_the_newest_entry` (as its scenario); `pending_comment_is_a_thread_until_listed` (an outbox comment is a thread with id `out:<client id>`; once an answer with that `client_id` is listed, one thread remains, with the stored id, D23); `reply_back_makes_a_thread_await_again` (D6); `card_entries_are_in_time_order` (comment, reply, reply-back, reply; yours first on a tie, as `groupThreads`); `index_order_follows_the_report_then_older_versions` (the unit half of `comments_index_follows_the_report_then_older_versions`: located ones by `start`, then by version newest first, then oldest first); `state_words_match_the_design` (`stateWord` gives the Global Constraints' words).
   - `web/src/answer/threads.test.ts`: `comment_threads_leave_the_message_rows`, as its scenario. `threads_group_replies_under_their_message` passes unchanged.
 
   Run `pnpm --dir web test` and expect FAIL.
-- [ ] 1.2 `web/src/answer/threads.ts`: `splitComments` (Interfaces, Group 1). Test: `comment_threads_leave_the_message_rows` and every other `threads.test.ts` test pass.
-- [ ] 1.3 New `web/src/report/comments.ts`: `CommentState`, `CommentEntry`, `CommentThread`, `commentThreads`, `indexOrder`, `stateWord` (D6, D8, D9, D23). Test: every test in `comments.test.ts` passes, and `pnpm --dir web typecheck` is clean.
-- [ ] 1.4 Run `pnpm --dir web test` and typecheck; commit "Model report comment threads and their states".
+- [x] 1.2 `web/src/answer/threads.ts`: `splitComments` (Interfaces, Group 1). Test: `comment_threads_leave_the_message_rows` and every other `threads.test.ts` test pass.
+- [x] 1.3 New `web/src/report/comments.ts`: `CommentState`, `CommentEntry`, `CommentThread`, `commentThreads`, `indexOrder`, `stateWord` (D6, D8, D9, D23). Test: every test in `comments.test.ts` passes, and `pnpm --dir web typecheck` is clean.
+- [x] 1.4 Run `pnpm --dir web test` and typecheck; commit "Model report comment threads and their states".
 
 ## 2. Comment Layer, Highlights and Markers
 
