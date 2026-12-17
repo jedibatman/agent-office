@@ -403,3 +403,14 @@ Code and diff blocks, and syntax colouring wherever code is drawn.
 | D23 | One Change, Groups Reviewed One by One |
 | D24 | Docs |
 | D25 | Components Built Into a Package's Files Are Listed by Hand |
+
+### [`fix-question-page-width`](../../openspec/changes/archive/2026-12-17-fix-question-page-width/design.md)
+
+Boxes span the page column on wide windows.
+
+| Number | Decision |
+|---|---|
+| D1 | Every Box Spans the Column; Text Inside Keeps 64 rem |
+| D2 | Edit Text Sits on the Draft Title Row |
+| D3 | A Markdown Rule Spans Its Box |
+| D4 | How Text Inside a Box Stops at 64 rem |

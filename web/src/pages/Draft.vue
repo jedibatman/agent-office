@@ -13,7 +13,7 @@ import { draftKey, questionKey, resetDraft, setDraftText, setNote, setVerdict } 
 
 // Any questions first, then draft cards as the it-pages kit draws them. An
 // editable plain draft is its text box; an editable Markdown draft opens
-// rendered, with Edit Text and Show Rendered; a fixed draft is shown as it
+// rendered, with Edit Text and Show Rendered on its title row; a fixed draft is shown as it
 // will appear. Each has a character counter, Reset to Agent Text when
 // editable, Approve, Change or Skip, and a note once Change is picked.
 // After a new version changed a draft's agent text, your edit of the old
@@ -91,11 +91,13 @@ function typeNote(d: Draft, e: Event): void {
       <span class="tag">{{ d.target }}</span>
       <MarkTag :mark="marks[draftKey(d.id)]" />
     </div>
-    <h3><SafeLink :href="d.url">{{ d.name }}</SafeLink></h3>
-    <Markdown v-if="d.why" class="why" :text="d.why" />
-    <div v-if="d.editable && draftIsMarkdown(d)" class="draft-toggle">
-      <button type="button" @click="toggle(d)">{{ editing.has(d.id) ? 'Show Rendered' : 'Edit Text' }}</button>
+    <div class="draft-title">
+      <h3><SafeLink :href="d.url">{{ d.name }}</SafeLink></h3>
+      <button v-if="d.editable && draftIsMarkdown(d)" type="button" @click="toggle(d)">
+        {{ editing.has(d.id) ? 'Show Rendered' : 'Edit Text' }}
+      </button>
     </div>
+    <Markdown v-if="d.why" class="why" :text="d.why" />
     <textarea
       v-if="showsBox(d)"
       class="draft-editor"
