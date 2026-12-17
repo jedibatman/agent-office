@@ -1,12 +1,31 @@
+<script lang="ts">
+let diffIds = 0
+/** A new number for each diff view on the page. */
+function nextDiffId(): number {
+  return ++diffIds
+}
+</script>
+
 <script setup lang="ts">
 import { type VNode, computed, h, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import Icon from '../icons/Icon.vue'
 import CodeView from './CodeView.vue'
 import { tokenClass } from './colours'
-import { colourHunk, lineCode } from './diffColour'
+import { colourHunk } from './diffColour'
 import { type TokenLine, highlighterState, withinLimits } from './highlight'
 import { FOLD_AT } from './lines'
-import { type FoldPoint, type HunkPart, type PatchFile, type PatchLine, diffFoldAt, hunkParts, languagePath, parsePatch } from './patch'
+import {
+  type FoldPoint,
+  type HunkPart,
+  type PatchFile,
+  type PatchLine,
+  diffFoldAt,
+  hunkParts,
+  languagePath,
+  lineCode,
+  lineMark,
+  parsePatch,
+} from './patch'
 import { UNFOLD_EVENT } from './unfold'
 
 // A diff view (add-code-blocks D6 to D8, D11, D12, D15 to D17): a parsed patch
@@ -32,6 +51,9 @@ const props = withDefaults(
 
 /** Diffs of more files start with those after this many collapsed (D8). */
 const OPEN_FILES = 5
+
+/** This view's id base: a counter, since views in different report hosts are separate Vue roots. */
+const uid = `ao-diff-${nextDiffId()}`
 
 interface FileView {
   file: PatchFile
@@ -142,11 +164,15 @@ function code(line: PatchLine): (VNode | string)[] {
     })
 }
 
-const mark = (line: PatchLine) => h('span', { class: 'diff-mark' }, line.raw[0])
+/** A line's mark as text; none for a context line whose space was stripped. */
+const mark = (line: PatchLine): VNode[] => {
+  const text = lineMark(line)
+  return text === '' ? [] : [h('span', { class: 'diff-mark' }, text)]
+}
 
 /** A patch line as a row: its mark, its code and its line break, as written; then its "No newline" line. */
 function rows(line: PatchLine): VNode[] {
-  const kids = [mark(line), ...code(line)]
+  const kids = [...mark(line), ...code(line)]
   if (line.raw.endsWith('\n')) kids.push('\n')
   const out = [h('span', { class: ['diff-row', `diff-${line.kind}`], 'data-o': line.old, 'data-n': line.new }, kids)]
   if (line.noNewline !== undefined) out.push(h('span', { class: 'diff-row diff-nonl' }, line.noNewline))
@@ -177,7 +203,7 @@ function contextPart(line: PatchLine): VNode {
   const copy = h(
     'span',
     { class: 'diff-row diff-context diff-copy', 'data-ao-ui': '', 'data-n': line.new, 'aria-hidden': 'true' },
-    [mark(line), ...code(line)],
+    [...mark(line), ...code(line)],
   )
   return h('span', { class: 'diff-ctx' }, [row!, copy, ...rest])
 }
@@ -232,6 +258,9 @@ function note(file: PatchFile): string | undefined {
   if (file.status === 'binary') return 'Binary file not shown'
   if (file.status === 'renamed') return 'Renamed without changes'
   if (file.status === 'mode') return 'Mode changed'
+  if (file.status === 'copied') return 'Copied without changes'
+  if (file.status === 'added') return 'Empty file added'
+  if (file.status === 'deleted') return 'Empty file deleted'
   return undefined
 }
 
@@ -239,7 +268,7 @@ function note(file: PatchFile): string | undefined {
 // a template's line breaks and indentation would become patch text.
 const Rows = (p: { index: number }) => {
   const view = files.value[p.index]!
-  const focus = props.interactive ? { tabindex: 0, role: 'group', 'aria-label': view.path || 'Diff' } : {}
+  const focus = props.interactive ? { tabindex: 0, role: 'group', 'aria-label': `Diff of ${view.path}` } : {}
   return h('pre', { class: 'diff-pre', ...focus }, [h('code', body(p.index, view))])
 }
 
@@ -282,11 +311,18 @@ const expand = (i: number) => (props.interactive ? { [`on:${UNFOLD_EVENT}`]: () 
   <div v-else class="diff-view" :data-ao-colour="colour" :data-digits="digits">
     <div v-if="title" class="diff-title" data-ao-ui>{{ title }}</div>
     <pre v-if="parsed.preamble" class="diff-preamble">{{ parsed.preamble }}</pre>
-    <div v-for="(view, i) in files" :key="i" class="diff-file" :class="{ 'diff-split': split[i] }">
+    <div
+      v-for="(view, i) in files"
+      :key="i"
+      class="diff-file"
+      :class="{ 'diff-split': split[i] }"
+      role="group"
+      :aria-labelledby="`${uid}-${i}`"
+    >
       <div class="diff-head" data-ao-ui>
         <button type="button" class="diff-toggle" :aria-expanded="expanded[i]" v-bind="control(() => (expanded[i] = !expanded[i]))">
           <Icon :name="expanded[i] ? 'dropdown' : 'expand'" />
-          <span class="diff-path">{{ view.path }}</span>
+          <span :id="`${uid}-${i}`" class="diff-path">{{ view.path }}</span>
         </button>
         <span class="diff-counts">+{{ view.file.added }} -{{ view.file.removed }}</span>
         <button type="button" class="diff-split-toggle" :aria-pressed="split[i]" v-bind="control(() => (split[i] = !split[i]))">Split</button>
@@ -303,6 +339,8 @@ const expand = (i: number) => (props.interactive ? { [`on:${UNFOLD_EVENT}`]: () 
           </button>
         </div>
       </div>
+      <template v-if="view.file.blankAfter">{{ view.file.blankAfter }}</template>
     </div>
+    <template v-if="parsed.trailer">{{ parsed.trailer }}</template>
   </div>
 </template>

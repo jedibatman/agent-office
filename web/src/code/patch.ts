@@ -42,11 +42,15 @@ export interface PatchFile {
   added: number
   removed: number
   hunks: Hunk[]
+  /** Blank or white space lines between this file and the next, as written (part of `raw`). */
+  blankAfter: string
 }
 
 export interface Patch {
   preamble: string
   files: PatchFile[]
+  /** Blank or white space lines after the last file, as written. */
+  trailer: string
 }
 
 /** A hunk's lines grouped into context rows and runs of changes (removed, then added). */
@@ -87,6 +91,20 @@ function splitAfterBreaks(text: string): string[] {
   }
   if (start < text.length) out.push(text.slice(start))
   return out
+}
+
+/** A line of nothing but spaces and tabs (and its line break). */
+const isBlank = (line: string) => /^[ \t]*\r?\n?$/.test(line)
+
+/** A line's mark: its first character, or nothing for a context line left empty by a stripped trailing space. */
+export function lineMark(line: PatchLine): string {
+  const first = line.raw[0]
+  return first === ' ' || first === '-' || first === '+' ? first : ''
+}
+
+/** A line's code: its text without the mark and the line break. */
+export function lineCode(line: PatchLine): string {
+  return line.raw.slice(lineMark(line).length).replace(/\n$/, '')
 }
 
 /** A line without its line break (and a `\r` before it). */
@@ -174,12 +192,21 @@ function parse(lines: string[]): Patch | undefined {
     const start = i
     const file = readFile(lines, i)
     if (!file) return undefined
-    i = file.end
-    file.value.raw = lines.slice(start, i).join('')
+    // Blank lines after a file belong to it when another file follows, else to the trailer.
+    let next = file.end
+    while (next < lines.length && isBlank(lines[next]!)) next++
+    if (next === lines.length) {
+      file.value.raw = lines.slice(start, file.end).join('')
+      files.push(file.value)
+      return { preamble, files, trailer: lines.slice(file.end).join('') }
+    }
+    if (!fileStarts(lines, next)) return undefined
+    file.value.blankAfter = lines.slice(file.end, next).join('')
+    file.value.raw = lines.slice(start, next).join('')
     files.push(file.value)
-    if (i < lines.length && !fileStarts(lines, i)) return undefined
+    i = next
   }
-  return { preamble, files }
+  return { preamble, files, trailer: '' }
 }
 
 function readFile(lines: string[], from: number): { value: PatchFile; end: number } | undefined {
@@ -240,7 +267,7 @@ function readFile(lines: string[], from: number): { value: PatchFile; end: numbe
   else if (oldPath === undefined) status = 'added'
   else if (newPath === undefined) status = 'deleted'
   else if (hunks.length === 0 && seen.has('new mode ')) status = 'mode'
-  return { value: { raw: '', headerLines, oldPath, newPath, status, added, removed, hunks }, end: i }
+  return { value: { raw: '', headerLines, oldPath, newPath, status, added, removed, hunks, blankAfter: '' }, end: i }
 }
 
 function readHunk(lines: string[], from: number, lastOld: number): { value: Hunk; end: number } | undefined {
@@ -271,6 +298,11 @@ function readHunk(lines: string[], from: number, lastOld: number): { value: Hunk
       oldLeft--
     } else if (mark === '+' && newLeft > 0) {
       out.push({ kind: 'added', raw: line, new: newAt++ })
+      newLeft--
+    } else if ((line === '\n' || line === '\r\n') && oldLeft > 0 && newLeft > 0) {
+      // A context line whose space was stripped.
+      out.push({ kind: 'context', raw: line, old: oldAt++, new: newAt++ })
+      oldLeft--
       newLeft--
     } else if (mark === '\\' && out.length > 0 && out.at(-1)!.noNewline === undefined) {
       out.at(-1)!.noNewline = line
@@ -310,7 +342,8 @@ const size = (part: HunkPart) => (part.kind === 'context' ? 1 : part.removed.len
  * lines of code or fewer. Otherwise line 20 falls in a part: after it, or
  * inside a run with one side only, the fold falls right after line 20; inside
  * a run with both sides, each side shows min(its length, ⌈r/2⌉) of its lines,
- * with r of the run's lines before the fold point.
+ * with r of the run's lines before the fold point. If that shows both sides
+ * whole, the fold moves to the next part, or there is none.
  */
 export function diffFoldAt(parts: readonly (readonly HunkPart[])[]): FoldPoint | undefined {
   const flat = parts.flat()
@@ -327,7 +360,13 @@ export function diffFoldAt(parts: readonly (readonly HunkPart[])[]): FoldPoint |
       return { part: index, removed: part.removed.length > 0 ? left : 0, added: part.added.length > 0 ? left : 0 }
     }
     const each = Math.ceil(left / 2)
-    return { part: index, removed: Math.min(part.removed.length, each), added: Math.min(part.added.length, each) }
+    const removed = Math.min(part.removed.length, each)
+    const added = Math.min(part.added.length, each)
+    // Both sides show whole: the fold moves to the next part, or there is none.
+    if (removed === part.removed.length && added === part.added.length) {
+      return index + 1 < flat.length ? { part: index + 1, removed: 0, added: 0 } : undefined
+    }
+    return { part: index, removed, added }
   }
   return undefined
 }

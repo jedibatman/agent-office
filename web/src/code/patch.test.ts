@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type HunkPart, diffFoldAt, hunkParts, parsePatch } from './patch'
+import { type HunkPart, diffFoldAt, hunkParts, lineCode, lineMark, parsePatch } from './patch'
 import { THREE_FILES } from './samples'
 
 
@@ -166,19 +166,55 @@ describe('parsePatch', () => {
 
   it('file_raw_is_exactly_its_part_of_the_patch', () => {
     const preamble = 'commit 0123abc\n\n    A message\n\n'
-    for (const text of [THREE_FILES, preamble + THREE_FILES, THREE_FILES.slice(0, -1), 'diff --git a/a b/a\r\n--- a/a\r\n+++ b/a\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n']) {
+    const blanks = THREE_FILES.replace('diff --git a/old.txt', '\n  \ndiff --git a/old.txt')
+    for (const text of [THREE_FILES, preamble + THREE_FILES, THREE_FILES.slice(0, -1), blanks, `${THREE_FILES}\n  \n`, 'diff --git a/a b/a\r\n--- a/a\r\n+++ b/a\r\n@@ -1 +1 @@\r\n-a\r\n+b\r\n']) {
       const patch = parsePatch(text)!
       expect(patch, JSON.stringify(text)).toBeDefined()
-      expect(patch.preamble + patch.files.map((f) => f.raw).join('')).toBe(text)
-      // Each file's raw is its header lines, then its hunks as written.
+      expect(patch.preamble + patch.files.map((f) => f.raw).join('') + patch.trailer).toBe(text)
+      // Each file's raw is its header lines, its hunks as written, then any blank lines before the next file.
       for (const file of patch.files) {
-        const rebuilt = file.headerLines.join('') + file.hunks.map((h) => h.header + h.lines.map((l) => l.raw + (l.noNewline ?? '')).join('')).join('')
+        const rebuilt =
+          file.headerLines.join('') + file.hunks.map((h) => h.header + h.lines.map((l) => l.raw + (l.noNewline ?? '')).join('')).join('') + file.blankAfter
         expect(rebuilt).toBe(file.raw)
       }
     }
     expect(parsePatch(THREE_FILES)!.files[1]!.raw).toBe(
       'diff --git a/old.txt b/old.txt\ndeleted file mode 100644\nindex 1111111..0000000\n--- a/old.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n',
     )
+  })
+
+  it('blank_lines_after_files_are_kept', () => {
+    // Blank or white space lines after a file's last hunk or header are kept as text (D18 as built).
+    const between = THREE_FILES.replace('diff --git a/old.txt', '\n \t\ndiff --git a/old.txt')
+    const patch = parsePatch(`${between}\n\n  \n`)!
+    expect(patch).toBeDefined()
+    expect(patch.files.map((f) => f.blankAfter)).toEqual(['\n \t\n', '', ''])
+    expect(patch.files[0]!.raw.endsWith('+export const b = 2\n\n \t\n')).toBe(true)
+    expect(patch.trailer).toBe('\n\n  \n')
+    expect(parsePatch(THREE_FILES)!.trailer).toBe('')
+    // After a header-only file too.
+    const header = 'diff --git a/run.sh b/run.sh\nold mode 100644\nnew mode 100755\n\n'
+    expect(parsePatch(header)!.trailer).toBe('\n')
+    // Blank lines between hunks, or other text after them, still fail.
+    expect(parsePatch(THREE_FILES.replace('@@ -1,3 +1,3 @@ fn main', '\n@@ -1,3 +1,3 @@ fn main'))).toBeUndefined()
+    expect(parsePatch(`${THREE_FILES}\n-- \n2.47.0\n`)).toBeUndefined()
+  })
+
+  it('empty_context_lines_parse', () => {
+    // An editor that strips trailing white space leaves a context line empty.
+    const text = ['diff --git a/a.py b/a.py', '--- a/a.py', '+++ b/a.py', '@@ -1,3 +1,3 @@', 'def f():', '', '-    return 1', '+    return 2', ''].join('\n')
+    expect(parsePatch(text)).toBeUndefined()
+    const fixed = text.replace('\ndef f():', '\n def f():')
+    const lines = parsePatch(fixed)!.files[0]!.hunks[0]!.lines
+    expect(lines.map((l) => [l.kind, l.raw, l.old, l.new])).toEqual([
+      ['context', ' def f():\n', 1, 1],
+      ['context', '\n', 2, 2],
+      ['removed', '-    return 1\n', 3, undefined],
+      ['added', '+    return 2\n', undefined, 3],
+    ])
+    expect(lines.map(lineMark)).toEqual([' ', '', '-', '+'])
+    expect(lines.map(lineCode)).toEqual(['def f():', '', '    return 1', '    return 2'])
+    expect(parsePatch(fixed.replace(/\n/g, '\r\n'))!.files[0]!.hunks[0]!.lines[1]!.raw).toBe('\r\n')
   })
 
   it('a_5000_line_patch_parses_in_linear_time', () => {
@@ -232,6 +268,9 @@ describe('diffFoldAt', () => {
     expect(diffFoldAt(partsOf(oneHunk([...context(10), ...removed(2), ...added(30)])))).toEqual({ part: 10, removed: 2, added: 5 })
     // 9 left: each side shows ⌈9/2⌉ = 5.
     expect(diffFoldAt(partsOf(oneHunk([...context(11), ...removed(30), ...added(30)])))).toEqual({ part: 11, removed: 5, added: 5 })
+    // A mixed run whose sides both show whole folds at the next part, or not at all.
+    expect(diffFoldAt(partsOf(oneHunk([...context(17), ...removed(2), ...added(2)])))).toBeUndefined()
+    expect(diffFoldAt(partsOf(oneHunk([...context(17), ...removed(2), ...added(2), ...context(1)])))).toEqual({ part: 18, removed: 0, added: 0 })
     // Hunk headers don't count: two hunks of 10 lines are 20 lines.
     const two = [
       'diff --git a/a.ts b/a.ts',

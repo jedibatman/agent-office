@@ -240,6 +240,14 @@ Each code view and each diff file has a Copy button. A code view copies its code
 - **Text before the first file** (such as a commit message from `git show`) is the preamble, drawn as plain text above the files.
 - **A `\r` before `\n`** stays in the line's text and is not drawn specially.
 - **Anything else fails the parse**, and the whole patch draws as a code view in the `diff` language (coloured by its grammar, with Copy and Show All). The owner's rule was "plain text"; this is plain text with the diff grammar's colours, which still marks `+` and `-` lines. An owner question (Open Questions 1).
+- As built at group 4, with the review's decisions (12/17/2026):
+  - Blank or white space lines after a file's last hunk or header are kept as text, never dropped: between files they belong to the previous file (`PatchFile.blankAfter`, part of its `raw`, so Copy writes them), and after the last file they are `Patch.trailer`, drawn as a plain text node after the files, as the preamble is drawn before them. The anchor walker's text still equals the patch. Blank lines between hunks still fail.
+  - An empty line inside a hunk, where a context line's space was stripped, counts as context. It has no mark (`lineMark` gives ''), so its row is just its line break, written once.
+  - Still fallbacks, drawn as `diff` code: a `-- ` signature trailer from `git format-patch`, a `GIT binary patch` body, and multi-file `diff -ru` output (its `diff -ru …` and `Only in …` lines between files).
+  - A mixed run whose sides both show whole at the fold point moves the fold to the next part, or there is no fold when nothing follows, so Show All always shows more (D8).
+  - Header-only files say what changed: "Binary file not shown", "Renamed without changes", "Copied without changes", "Mode changed", "Empty file added" or "Empty file deleted".
+  - Each file is a `group` named by its path (`aria-labelledby` on the path in its toggle, with ids from a per-page counter, since report hosts are separate Vue roots); its scrollable `pre` is "Diff of <path>".
+  - A hunk side ending in an empty line is highlighted with a final line break added, so `highlightCode`'s dropped last row is the added one and the rows still line up (`diff_hunk_ending_in_a_blank_line_is_coloured`).
 
 ### D19. Fences (Planning, 12/17/2026)
 
@@ -445,7 +453,7 @@ Added after the group 1 review (12/17/2026): 19 grammar and theme entries, carri
     - `patch.ts` also exports `isDiffFence(language)` (`diff` or `patch`, any case; used by `Markdown.ts` and `ReportBody.vue`) and `languagePath(file)` (the new path, or the old one for a deleted file, D11). `diffColour.ts` exports `lineCode(line)` (a line without its mark and line break). `highlight.ts` exports `withinLimits(code)`, the bytes and lines caps, which `DiffView` checks on the whole patch.
     - `DiffView` takes an optional `title`, drawn above the files in a `data-ao-ui` bar. The per-file pieces: `div.diff-head[data-ao-ui]` (the toggle `button.diff-toggle` holding the path, `span.diff-counts`, Split, Copy), `span.diff-headers[hidden]` (the raw header lines), `div.diff-body[data-ao-fold]` (plain `hidden` when collapsed, opened on `ao-unfold`) holding `pre.diff-pre` and the Show All bar. Rows are `span.diff-row.diff-<kind>` with `data-o`/`data-n`, the mark in `span.diff-mark`; a context line is `span.diff-ctx` (its row, then the `data-ao-ui` copy, `aria-hidden`); a run is `span.diff-run` holding `span.diff-old` and `span.diff-new`. The "more removed" marker and the fold wrappers carry Vue keys, so opening a fold removes the marker without re-creating the rows' text nodes.
     - The light tints come out at `#FBFFFB` and `#FFFEFE`, as D12 foresaw: `github-light-default`'s comment grey (`#6e7781`, 4.55:1 on white) leaves room for no visible red tint at 4.5:1, so in light the edge and the mark carry the change. Dark: `#122C21` and `#3A1820`.
-    - A blank line after the last hunk fails the parse, as D18's "anything else" says; `git diff` never ends in one, but hand-made fence text might.
+    - `data-digits` (the widest line number's digits, for the gutters) has CSS up to 5, enough under the 5,000-line cap.
 
 ### Group 5: Service Validation and Blocks in the UI
 

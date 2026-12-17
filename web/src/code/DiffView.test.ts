@@ -49,7 +49,9 @@ afterEach(() => {
 describe('DiffView', () => {
   it('diff_view_dom_order_is_the_patch_order', async () => {
     const preamble = 'commit 0123abc\n\n    A message\n\n'
-    for (const patch of [THREE_FILES, preamble + THREE_FILES, MANY, file('one.ts', [...context(10), ...removed(30), ...added(30)])]) {
+    const blanks = `${THREE_FILES.replace('diff --git a/old.txt', '\n \ndiff --git a/old.txt')}\n\n  \n`
+    const emptyContext = ['diff --git a/a.py b/a.py', '--- a/a.py', '+++ b/a.py', '@@ -1,3 +1,3 @@', ' def f():', '', '-    return 1', '+    return 2', ''].join('\n')
+    for (const patch of [THREE_FILES, preamble + THREE_FILES, MANY, file('one.ts', [...context(10), ...removed(30), ...added(30)]), blanks, emptyContext]) {
       const w = draw(patch)
       const view = w.find('.diff-view').element
       expect(walkerText(view)).toBe(patch)
@@ -202,6 +204,47 @@ describe('DiffView', () => {
     // A first hunk after line 1 has a marker above it; one line is singular.
     const late = draw(file('late.ts', [' x', '-y', '+z'], 2))
     expect(late.findAll('.diff-gap').map((g) => g.text())).toEqual(['1 unchanged line'])
+  })
+
+  it('header_only_files_say_what_changed', () => {
+    const text = [
+      'diff --git a/a.ts b/b.ts',
+      'similarity index 100%',
+      'copy from a.ts',
+      'copy to b.ts',
+      'diff --git a/empty.txt b/empty.txt',
+      'new file mode 100644',
+      'index 0000000..e69de29',
+      'diff --git a/gone.txt b/gone.txt',
+      'deleted file mode 100644',
+      'index e69de29..0000000',
+      '',
+    ].join('\n')
+    const w = draw(text)
+    expect(w.findAll('.diff-file').map((f) => f.find('.diff-note').text())).toEqual([
+      'Copied without changes',
+      'Empty file added',
+      'Empty file deleted',
+    ])
+    for (const note of w.findAll('.diff-note')) expect(note.attributes('data-ao-ui')).toBe('')
+    expect(walkerText(w.find('.diff-view').element)).toBe(text)
+  })
+
+  it('diff_files_are_named_groups', () => {
+    const one = draw(THREE_FILES)
+    const two = draw(THREE_FILES)
+    const ids = new Set<string>()
+    for (const w of [one, two]) {
+      for (const f of w.findAll('.diff-file')) {
+        expect(f.attributes('role')).toBe('group')
+        const id = f.attributes('aria-labelledby')!
+        const path = f.find('.diff-path')
+        expect(path.attributes('id')).toBe(id)
+        expect(ids.has(id), id).toBe(false)
+        ids.add(id)
+        expect(f.find('pre').attributes('aria-label')).toBe(`Diff of ${path.text()}`)
+      }
+    }
   })
 
   it('unparseable_patch_shows_as_code', () => {
