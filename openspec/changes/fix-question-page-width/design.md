@@ -46,10 +46,11 @@ None.
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| 1 (12/17/2026, branch at `d9f0a17`) | T1 fresh reviewer | None; 7 minors | All 7 fixed in `5906606`: dropped the no-op `hr` margin rule (D3 reworded); the 1,440 px wording names Edit Text's move; the text measure comment and `DESIGN.md` say the limit is on the text; the layout tests cover a page banner, the draft title row, the reply chip and the comment outbox; the title row wraps in a narrow card (checked at 360 px); a draft's why line keeps an `sm` gap above its text box; the rows table's note boxes take the end-padding limit and are in the text test |
 
 ## Acceptance Run
 
-Run on 12/17/2026 at `311d9aa`, after a fresh `pnpm --dir web build` and `cargo build`:
+Run on 12/17/2026 at `5906606`, after the review fixes, a fresh `pnpm --dir web build` and `cargo build`:
 
 | Check | Result |
 |---|---|
@@ -61,10 +62,10 @@ Run on 12/17/2026 at `311d9aa`, after a fresh `pnpm --dir web build` and `cargo 
 | `sh scripts/docs/check-links.sh` | No broken links |
 | `openspec validate fix-question-page-width --strict` | Valid |
 
-Before the build, `boxes_span_the_column`, `edit_text_sits_on_the_title_row` and `markdown_rule_spans_its_box` failed on the old styling. A box-by-box comparison at 1,280 px, of every element on options, plan, decisions, draft, blocks, work, checks and report pages, found no change except Edit Text's move onto the title row (D2) and the content below it moving up 22 px in that card.
+Before the build, `boxes_span_the_column`, `edit_text_sits_on_the_title_row` and `markdown_rule_spans_its_box` failed on the old styling. A box-by-box comparison at 1,280 px, of every element on options, plan, decisions, draft, blocks, work, checks and report pages, found no change except Edit Text's move onto the title row (D2) and the content below it moving up 22 px in that card. That comparison predates the review fixes. Since then, a draft's why line has a gap of 8 px instead of 4 px above a text box, at every width (D2). The rows table's note boxes and the narrow-card wrap leave 1,280 px unchanged.
 
 D4 calls made in the build:
-- A box you type in (`textarea`, the blocks' one-line field), a page banner, plain draft text, and an answer's text and quote take the end-padding limit. An answer's text and quote use it rather than `max-width` so they still wrap below the row's tags; outbox text, which sits beside its state, keeps `max-width`.
+- A box you type in (`textarea`, the blocks' one-line field, a rows table's note box), a page banner, plain draft text, and an answer's text and quote take the end-padding limit. An answer's text and quote use it rather than `max-width` so they still wrap below the row's tags; outbox text, which sits beside its state, keeps `max-width`.
 - Heading rows span and only their headings take `max-width` (`.card-head > h2, h3`, the draft's title row, a plan's Other Decisions). Option labels, pros and cons, cost, block labels and hints, and the reply chip's quote take `max-width`; the chip's Clear sits at its right edge.
 - The page list's Clear Closed result is a banner outside any page view, so it keeps `text-max` whole, as Status Lines Keep Their Width requires.
 - A group block's head row keeps its whole limit: the group isn't one of the named boxes, and the row looks the same either way.
