@@ -2502,21 +2502,36 @@ fn swap_uses_launchctl_stand_in() {
     let status = svc.wait_exit(Duration::from_secs(15));
     assert_eq!(status.code(), Some(75), "{}", svc.log());
 
-    let bundle = svc.home.join("AgentOfficeNotifier.app");
+    // The app went into the test user's applications folder, never the
+    // real one, and was registered through the stand-in.
+    let installed = common::installed_binary(&svc.home);
+    let app = installed.ancestors().nth(3).unwrap().to_owned();
+    assert_eq!(
+        app,
+        common::user_home(&svc.home).join("Applications/Agent Office.app")
+    );
     assert_eq!(
         fs::read_to_string(&log).unwrap(),
-        format!("lsregister -f {}\n", bundle.display())
+        format!("lsregister -f {}\n", app.display())
     );
     assert_eq!(
-        fs::read_to_string(bundle.join("Contents/Info.plist")).unwrap(),
-        "fake notifier\n"
+        fs::read_to_string(app.join("Contents/Info.plist")).unwrap(),
+        "fake app\n"
     );
-    let unpacked = svc.home.join(format!(
-        "updates/{NEW}/release/agent-office-{NEW}/bin/agent-office"
-    ));
-    let installed = svc.home.join("bin/agent-office");
-    assert_eq!(fs::read(&installed).unwrap(), fs::read(&unpacked).unwrap());
+    let binary = fs::read_to_string(&installed).unwrap();
+    assert!(
+        binary.contains(&format!("fake agent-office {NEW}")),
+        "{binary}"
+    );
     assert_eq!(mode(&installed), 0o755);
+    // The old one the swap left at the release's path is gone.
+    assert!(
+        !svc.home
+            .join(format!(
+                "updates/{NEW}/release/agent-office-{NEW}/Agent Office.app"
+            ))
+            .exists()
+    );
     let state: Value =
         serde_json::from_slice(&fs::read(svc.home.join("update-state.json")).unwrap()).unwrap();
     assert_eq!(state["to"], NEW);
@@ -2528,16 +2543,14 @@ fn swap_uses_launchctl_stand_in() {
     // anything, and runs neither real tool.
     let envs = update_envs(&server, &[]);
     let svc = Service::start_with(&env_refs(&envs));
-    fs::create_dir_all(svc.home.join("bin")).unwrap();
-    fs::write(svc.home.join("bin/agent-office"), "installed before").unwrap();
+    let installed = common::installed_binary(&svc.home);
+    fs::create_dir_all(installed.parent().unwrap()).unwrap();
+    fs::write(&installed, "installed before").unwrap();
     let reply = svc.post("/updates/install", &json!({}));
     assert_eq!(reply.status, 500, "{}", reply.body);
     assert_eq!(reply.body["code"], "swap_failed");
-    assert_eq!(
-        fs::read_to_string(svc.home.join("bin/agent-office")).unwrap(),
-        "installed before"
-    );
-    assert!(!svc.home.join("AgentOfficeNotifier.app").exists());
+    assert_eq!(fs::read_to_string(&installed).unwrap(), "installed before");
+    assert!(!installed.with_file_name("Agent Office").exists());
     assert!(!svc.home.join("update-state.json").exists());
     assert_eq!(last_install(&svc.home).unwrap()["outcome"], "swap_failed");
     assert_eq!(installing(&svc.home), None);
@@ -2549,8 +2562,9 @@ fn swap_uses_launchctl_stand_in() {
 /// another version, with `PATH` set to a folder holding only the fake host
 /// program, then `/usr/bin:/bin`, so the real one can't run, and `HOME` set
 /// to an empty folder. With `installed_copy`, the service runs from a copy
-/// of the built binary at `<home>/bin/agent-office`. Returns the folder
-/// where the fake records what it was asked, and the folder holding it all.
+/// of the built binary as the installed app's `agent-office` in that
+/// folder's `Applications`. Returns the folder where the fake records what
+/// it was asked, and the folder holding it all.
 fn integration_home(installed_copy: bool) -> (Service, PathBuf, tempfile::TempDir) {
     let outside = short_tmp();
     let fake_bin = outside.path().join("fakebin");
@@ -2571,10 +2585,10 @@ fn integration_home(installed_copy: bool) -> (Service, PathBuf, tempfile::TempDi
     fs::create_dir_all(&manifest).unwrap();
     fs::write(manifest.join("plugin.json"), OLD_PLUGIN).unwrap();
     if installed_copy {
-        let bin = svc.home.join("bin");
-        fs::create_dir_all(&bin).unwrap();
-        fs::copy(env!("CARGO_BIN_EXE_agent-office"), bin.join("agent-office")).unwrap();
-        svc = svc.with_program(bin.join("agent-office"));
+        let binary = user.join("Applications/Agent Office.app/Contents/MacOS/agent-office");
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::copy(env!("CARGO_BIN_EXE_agent-office"), &binary).unwrap();
+        svc = svc.with_program(binary);
     }
     (svc, fake_dir, outside)
 }
@@ -2708,4 +2722,812 @@ fn auto_install_skips_dev_build() {
     assert_eq!(last_install(&svc.home), None);
     assert_eq!(update_setting(&svc.home).0, "auto");
     assert_eq!(svc.get("/ping").status, 200);
+}
+
+// ---- The start guard ----
+//
+// Each failing start runs this test build as the "new" version: the test
+// user's applications folder (under the temp `HOME`, as `Targets` reads it)
+// holds a test app whose `agent-office` is a link to the build, the home
+// holds a kept previous app whose `agent-office` is a recording script, and
+// `update-state.json` names this build as `to`. `launchctl` and `lsregister`
+// are the fake, and the notifier the fake helper.
+
+const SCHEMA: u32 = ao_core::db::SCHEMA_VERSION;
+const FAKE_NOTIFIER: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/fake-notifier.sh"
+);
+const GUARD_WAIT: Duration = Duration::from_secs(30);
+
+/// A home set up for a guarded start.
+struct GuardRig {
+    svc: Service,
+    logs: tempfile::TempDir,
+    envs: Vec<(String, String)>,
+}
+
+impl GuardRig {
+    /// An installed test app, a kept previous app, an up-to-date database
+    /// and a state file naming this build as `to` with `from_schema` and
+    /// `starts`.
+    fn new(from_schema: Option<u32>, starts: u32) -> Self {
+        let rig = Self::bare();
+        rig.database();
+        rig.test_app();
+        rig.previous_app();
+        rig.state_file(&json!({
+            "from": "0.1.0",
+            "to": agent_office::version::VERSION,
+            "started_ms": 5,
+            "auto": false,
+            "from_schema": from_schema,
+            "starts": starts,
+        }));
+        rig
+    }
+
+    /// A home with nothing in it yet.
+    fn bare() -> Self {
+        let logs = short_tmp();
+        let path = |name: &str| logs.path().join(name).to_str().unwrap().to_owned();
+        let envs = vec![
+            ("AGENT_OFFICE_TEST_HOOKS".to_owned(), "1".to_owned()),
+            (
+                "AGENT_OFFICE_TEST_LAUNCHCTL".to_owned(),
+                FAKE_LAUNCHCTL.to_owned(),
+            ),
+            ("AO_FAKE_LAUNCHCTL_LOG".to_owned(), path("launchctl.log")),
+            ("AGENT_OFFICE_NOTIFIER".to_owned(), FAKE_NOTIFIER.to_owned()),
+            ("AO_NOTIFY_LOG".to_owned(), path("posts")),
+        ];
+        let svc = Service::new(&env_refs(&envs));
+        Self { svc, logs, envs }
+    }
+
+    fn home(&self) -> &std::path::Path {
+        &self.svc.home
+    }
+
+    fn user(&self) -> PathBuf {
+        user_home(self.home())
+    }
+
+    /// `~/Applications/Agent Office.app` under the test user.
+    fn installed_app(&self) -> PathBuf {
+        self.user().join("Applications/Agent Office.app")
+    }
+
+    /// `<home>/updates/previous/Agent Office.app`.
+    fn kept_app(&self) -> PathBuf {
+        self.home().join("updates/previous/Agent Office.app")
+    }
+
+    fn database(&self) {
+        fs::create_dir_all(self.home()).unwrap();
+        fs::set_permissions(self.home(), fs::Permissions::from_mode(0o700)).unwrap();
+        drop(db(self.home()));
+    }
+
+    /// The installed app: `Info.plist` reads `new app`, and its
+    /// `agent-office` links to this build.
+    fn test_app(&self) {
+        let app = self.installed_app();
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        fs::write(app.join("Contents/Info.plist"), "new app\n").unwrap();
+        std::os::unix::fs::symlink(
+            env!("CARGO_BIN_EXE_agent-office"),
+            app.join("Contents/MacOS/agent-office"),
+        )
+        .unwrap();
+    }
+
+    /// The kept app: `Info.plist` reads `previous app`, and its
+    /// `agent-office` appends its argv to `previous.log` in the logs.
+    fn previous_app(&self) {
+        let app = self.kept_app();
+        fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+        fs::write(app.join("Contents/Info.plist"), "previous app\n").unwrap();
+        let script = app.join("Contents/MacOS/agent-office");
+        fs::write(
+            &script,
+            format!(
+                "#!/bin/sh\necho \"$*\" >> '{}'\n",
+                self.logs.path().join("previous.log").display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    fn state_file(&self, state: &Value) {
+        fs::create_dir_all(self.home()).unwrap();
+        fs::write(self.home().join("update-state.json"), state.to_string()).unwrap();
+    }
+
+    /// The state file as it is now; `Null` when it is gone.
+    fn state(&self) -> Value {
+        fs::read(self.home().join("update-state.json"))
+            .map(|b| serde_json::from_slice(&b).unwrap())
+            .unwrap_or(Value::Null)
+    }
+
+    /// The installed app's `Info.plist`; empty when there is none.
+    fn installed_info(&self) -> String {
+        fs::read_to_string(self.installed_app().join("Contents/Info.plist")).unwrap_or_default()
+    }
+
+    /// The update notices posted, as `[title, body]`.
+    fn notices(&self) -> Vec<Vec<String>> {
+        fs::read_to_string(self.logs.path().join("posts"))
+            .unwrap_or_default()
+            .lines()
+            .map(|l| serde_json::from_str::<Vec<String>>(l).unwrap())
+            .filter(|p| p[0] == "post-update")
+            .map(|p| p[1..].to_vec())
+            .collect()
+    }
+
+    fn launchctl_calls(&self) -> Vec<String> {
+        fs::read_to_string(self.logs.path().join("launchctl.log"))
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Spawns this build on the home with the rig's variables and `more`.
+    fn spawn(&self, more: &[(&str, &str)]) -> std::process::Child {
+        let mut envs = self.envs.clone();
+        envs.extend(more.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())));
+        spawn_service_from(
+            std::path::Path::new(env!("CARGO_BIN_EXE_agent-office")),
+            self.home(),
+            &self.svc.tmp().join("service.log"),
+            &envs,
+        )
+    }
+
+    /// One start with `AGENT_OFFICE_TEST_FAIL_START=fail` (none when
+    /// `None`) and `more`, to its exit; the exit code.
+    fn start_once(&self, fail: Option<&str>, more: &[(&str, &str)]) -> Option<i32> {
+        let mut vars = more.to_vec();
+        if let Some(fail) = fail {
+            vars.push(("AGENT_OFFICE_TEST_FAIL_START", fail));
+        }
+        let mut child = self.spawn(&vars);
+        wait_exit(&mut child, GUARD_WAIT).code()
+    }
+
+    /// The service's log.
+    fn log(&self) -> String {
+        self.svc.log()
+    }
+
+    /// Waits until the state file's `starts` is `n`.
+    fn wait_starts(&self, n: u64) {
+        let deadline = Instant::now() + GUARD_WAIT;
+        while self.state()["starts"].as_u64() != Some(n) {
+            assert!(Instant::now() < deadline, "starts never reached {n}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    /// Holds the database so no other connection can read or write it,
+    /// until the connection is dropped.
+    fn hold_database(&self) -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open(paths::db_path(self.home())).unwrap();
+        conn.pragma_update(None, "locking_mode", "EXCLUSIVE")
+            .unwrap();
+        conn.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        conn
+    }
+
+    /// Asserts nothing was counted, put back or recorded: `starts` is
+    /// `starts`, the test app is still installed, and the kept app still
+    /// kept.
+    fn assert_untouched(&self, starts: u64, why: &str) {
+        let state = self.state();
+        assert_eq!(state["starts"].as_u64(), Some(starts), "{why}: {state}");
+        assert_eq!(state["reverted"], Value::Null, "{why}: {state}");
+        assert_eq!(state["start_failed"], Value::Null, "{why}: {state}");
+        assert_eq!(self.installed_info(), "new app\n", "{why}");
+        assert!(self.kept_app().is_dir(), "{why}");
+    }
+
+    /// Asserts the previous app was put back: it is installed, nothing is
+    /// left in the home, the failed app is gone, it was registered through
+    /// the fake, and `reverted` is in the state file.
+    fn assert_put_back(&self, why: &str) {
+        assert_eq!(self.installed_info(), "previous app\n", "{why}");
+        assert!(
+            !self.home().join("updates/previous").exists(),
+            "{why}: the failed app or the kept copy was left"
+        );
+        let apps = fs::read_dir(self.user().join("Applications"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect::<Vec<_>>();
+        assert_eq!(apps, ["Agent Office.app"], "{why}");
+        assert!(
+            self.launchctl_calls()
+                .contains(&format!("lsregister -f {}", self.installed_app().display())),
+            "{why}: {:?}",
+            self.launchctl_calls()
+        );
+        let state = self.state();
+        assert!(state["reverted"]["reason"].is_string(), "{why}: {state}");
+        assert_eq!(state["start_failed"], Value::Null, "{why}: {state}");
+    }
+}
+
+/// `run-open`, a run left open in the database: a start that opens the
+/// store closes it.
+fn leave_run_open(home: &std::path::Path) {
+    db(home)
+        .execute_batch(
+            "INSERT INTO runs (id, session_id, started_ms) VALUES ('run-open', 'session-a', 1);",
+        )
+        .unwrap();
+}
+
+fn run_still_open(home: &std::path::Path) -> bool {
+    db(home)
+        .query_row(
+            "SELECT ended_ms IS NULL FROM runs WHERE id = 'run-open'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn third_unserved_start_reverts() {
+    // Two starts already died before serving: the third puts the previous
+    // app back before opening the store.
+    let rig = GuardRig::new(Some(SCHEMA), 2);
+    leave_run_open(rig.home());
+    assert_eq!(rig.start_once(None, &[]), Some(75), "{}", rig.log());
+    rig.assert_put_back("third start");
+    assert_eq!(rig.state()["starts"], 3);
+    assert!(run_still_open(rig.home()), "the store was opened");
+
+    // With the schema moved, the revert is refused and the store opens as
+    // usual: this start serves.
+    let rig = GuardRig::new(Some(SCHEMA - 1), 2);
+    leave_run_open(rig.home());
+    let mut child = rig.spawn(&[]);
+    wait_until_serving(&rig);
+    assert!(!run_still_open(rig.home()));
+    assert_eq!(rig.installed_info(), "new app\n");
+    assert_eq!(last_install(rig.home()).unwrap()["outcome"], "installed");
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Waits until the service on the rig's home answers `/ping`.
+fn wait_until_serving(rig: &GuardRig) {
+    let deadline = Instant::now() + GUARD_WAIT;
+    loop {
+        if let Ok(token) = fs::read_to_string(paths::token_path(rig.home()))
+            && let Ok(reply) = try_request(
+                &paths::socket_path(rig.home()).unwrap(),
+                "GET",
+                "/ping",
+                Some(token.trim()),
+                None,
+            )
+            && reply.status == 200
+        {
+            return;
+        }
+        assert!(Instant::now() < deadline, "never served: {}", rig.log());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn guard_not_armed_without_previous_or_schema() {
+    // No `from_schema`.
+    let rig = GuardRig::new(None, 0);
+    assert_eq!(rig.start_once(Some("before_open"), &[]), Some(1));
+    rig.assert_untouched(0, "no from_schema");
+
+    // No kept copy.
+    let rig = GuardRig::new(Some(SCHEMA), 0);
+    fs::remove_dir_all(rig.home().join("updates/previous")).unwrap();
+    assert_eq!(rig.start_once(Some("before_open"), &[]), Some(1));
+    let state = rig.state();
+    assert_eq!(state["starts"], 0, "{state}");
+    assert_eq!(state["reverted"], Value::Null);
+    assert_eq!(rig.installed_info(), "new app\n");
+
+    // Another version named as `to`.
+    let rig = GuardRig::new(Some(SCHEMA), 0);
+    let mut state = rig.state();
+    state["to"] = json!("9.9.9");
+    rig.state_file(&state);
+    assert_eq!(rig.start_once(Some("before_open"), &[]), Some(1));
+    rig.assert_untouched(0, "another version");
+    assert!(rig.notices().is_empty());
+}
+
+#[test]
+fn lock_clash_and_port_bind_never_count() {
+    let rig = GuardRig::new(Some(SCHEMA), 0);
+
+    // Another service holds the lock.
+    let held = agent_office::service::lock::acquire(&paths::lock_path(rig.home())).unwrap();
+    assert_eq!(rig.start_once(Some("before_open"), &[]), Some(1));
+    assert!(rig.log().contains("already_running"), "{}", rig.log());
+    rig.assert_untouched(0, "lock clash");
+    drop(held);
+
+    // The port is taken.
+    let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = taken.local_addr().unwrap().port().to_string();
+    assert_eq!(
+        rig.start_once(Some("before_open"), &[("AGENT_OFFICE_PORT", &port)]),
+        Some(1)
+    );
+    rig.assert_untouched(0, "port bind");
+    drop(taken);
+
+    // Stopped by SIGTERM while the store waits on a held database.
+    stop_before_serving(&rig, libc::SIGTERM);
+    rig.assert_untouched(0, "SIGTERM before serving");
+}
+
+/// Starts the build while the database is held, waits until it has
+/// counted its start, sends `signal`, and expects exit 0.
+fn stop_before_serving(rig: &GuardRig, signal: i32) {
+    let before = rig.state()["starts"].as_u64().unwrap();
+    let hold = rig.hold_database();
+    let mut child = rig.spawn(&[]);
+    rig.wait_starts(before + 1);
+    // SAFETY: kill has no memory preconditions; the pid is our child.
+    unsafe {
+        libc::kill(i32::try_from(child.id()).unwrap(), signal);
+    }
+    let status = wait_exit(&mut child, GUARD_WAIT);
+    drop(hold);
+    assert_eq!(status.code(), Some(0), "{}", rig.log());
+}
+
+#[test]
+fn unarmed_start_error_never_reverts() {
+    let rig = GuardRig::new(Some(SCHEMA), 0);
+    // Its config: a reserved port.
+    assert_eq!(
+        rig.start_once(Some("before_open"), &[("AGENT_OFFICE_PORT", "4700")]),
+        Some(1)
+    );
+    rig.assert_untouched(0, "config");
+
+    // Its socket: the path is taken by a file.
+    let socket = paths::socket_path(rig.home()).unwrap();
+    fs::write(&socket, "not a socket").unwrap();
+    assert_eq!(rig.start_once(Some("panic"), &[]), Some(1));
+    rig.assert_untouched(0, "socket");
+    fs::remove_file(&socket).unwrap();
+
+    // The lock.
+    let held = agent_office::service::lock::acquire(&paths::lock_path(rig.home())).unwrap();
+    assert_eq!(rig.start_once(Some("panic"), &[]), Some(1));
+    rig.assert_untouched(0, "lock");
+    drop(held);
+    assert!(rig.notices().is_empty());
+    assert!(rig.launchctl_calls().is_empty());
+}
+
+#[test]
+fn failed_open_puts_previous_back() {
+    for fail in ["before_open", "panic"] {
+        let rig = GuardRig::new(Some(SCHEMA), 0);
+        assert_eq!(rig.start_once(Some(fail), &[]), Some(75), "{}", rig.log());
+        rig.assert_put_back(fail);
+        assert_eq!(rig.state()["starts"], 1);
+        // The old build posts the notice when it starts; this one posts
+        // none.
+        assert!(rig.notices().is_empty(), "{fail}");
+    }
+}
+
+#[test]
+fn revert_failure_reports_once() {
+    let rig = GuardRig::new(Some(SCHEMA), 0);
+    let apps = rig.user().join("Applications");
+    fs::set_permissions(&apps, fs::Permissions::from_mode(0o555)).unwrap();
+    let first = rig.start_once(Some("before_open"), &[]);
+    let second = rig.start_once(Some("before_open"), &[]);
+    fs::set_permissions(&apps, fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(first, Some(1), "{}", rig.log());
+    assert_eq!(second, Some(1), "{}", rig.log());
+
+    let state = rig.state();
+    assert_eq!(state["reverted"], Value::Null, "{state}");
+    assert_eq!(state["start_failed"]["reason"], "revert_failed", "{state}");
+    assert_eq!(state["start_failed"]["notified"], true, "{state}");
+    assert_eq!(rig.installed_info(), "new app\n");
+    let version = agent_office::version::VERSION;
+    assert_eq!(
+        rig.notices(),
+        [vec![
+            "Update couldn't start".to_owned(),
+            format!(
+                "Update to {version} couldn't start and can't be undone automatically. Run agent-office service install from a working release."
+            ),
+        ]]
+    );
+}
+
+#[test]
+fn busy_schema_read_decides_next_start() {
+    let rig = GuardRig::new(Some(SCHEMA), 0);
+    // The store can't open and the schema can't be read: nothing is put
+    // back or recorded.
+    let hold = rig.hold_database();
+    let code = rig.start_once(None, &[]);
+    drop(hold);
+    assert_eq!(code, Some(1), "{}", rig.log());
+    rig.assert_untouched(1, "busy");
+    assert!(rig.notices().is_empty());
+
+    // The next start decides again.
+    assert_eq!(rig.start_once(Some("before_open"), &[]), Some(75));
+    rig.assert_put_back("next start");
+}
+
+#[test]
+fn signal_stop_before_serving_takes_count_back() {
+    let rig = GuardRig::new(Some(SCHEMA), 1);
+    for signal in [libc::SIGINT, libc::SIGTERM] {
+        stop_before_serving(&rig, signal);
+        rig.assert_untouched(1, "signal");
+    }
+}
+
+#[test]
+fn old_build_records_not_applied_after_revert() {
+    let rig = GuardRig::bare();
+    rig.database();
+    let version = agent_office::version::VERSION;
+    rig.state_file(&json!({
+        "from": version,
+        "to": "9.9.9",
+        "started_ms": 5,
+        "auto": false,
+        "from_schema": SCHEMA,
+        "starts": 1,
+        "reverted": {"reason": "io"},
+    }));
+    let mut child = rig.spawn(&[]);
+    wait_until_serving(&rig);
+    let recorded = last_install(rig.home()).expect("an outcome");
+    assert_eq!(recorded["to"], "9.9.9");
+    assert_eq!(recorded["outcome"], "not_applied");
+    assert_eq!(rig.state(), Value::Null);
+    let skipped: String = db(rig.home())
+        .query_row(
+            "SELECT skipped_json FROM update_state WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&skipped).unwrap(),
+        json!(["9.9.9"])
+    );
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[test]
+fn moved_schema_reports_once_and_keeps_restarting() {
+    // The state file says the old build ran an older schema than the one
+    // this build migrates to, so the database has moved.
+    let rig = GuardRig::new(Some(SCHEMA - 1), 0);
+    for start in 1..=3 {
+        assert_eq!(
+            rig.start_once(Some("after_migrate"), &[]),
+            Some(1),
+            "start {start}: {}",
+            rig.log()
+        );
+    }
+    // Each start tried the store again.
+    assert_eq!(
+        rig.log().matches("failing the start on purpose").count(),
+        3,
+        "{}",
+        rig.log()
+    );
+    let state = rig.state();
+    assert_eq!(state["starts"], 3, "{state}");
+    assert_eq!(state["reverted"], Value::Null, "{state}");
+    assert_eq!(state["start_failed"]["schema"], SCHEMA, "{state}");
+    assert!(state["start_failed"]["reason"].is_string(), "{state}");
+    assert_eq!(state["start_failed"]["notified"], true, "{state}");
+    assert_eq!(rig.installed_info(), "new app\n");
+    assert!(rig.kept_app().is_dir());
+    let version = agent_office::version::VERSION;
+    assert_eq!(
+        rig.notices(),
+        [vec![
+            "Update couldn't start".to_owned(),
+            format!(
+                "Update to {version} couldn't start and can't be undone automatically. Run agent-office service install from a working release."
+            ),
+        ]]
+    );
+}
+
+/// The one "Update couldn't start" notice, for this build.
+fn couldnt_start_notice() -> Vec<String> {
+    let version = agent_office::version::VERSION;
+    vec![
+        "Update couldn't start".to_owned(),
+        format!(
+            "Update to {version} couldn't start and can't be undone automatically. Run agent-office service install from a working release."
+        ),
+    ]
+}
+
+#[test]
+fn unserved_starts_with_moved_schema_report_once() {
+    // Two starts died without an error (an abort or a kill) after moving
+    // the schema: the 3rd and 4th record it once, then open the store.
+    let rig = GuardRig::new(Some(SCHEMA - 1), 2);
+    leave_run_open(rig.home());
+    for start in 3..=4 {
+        if start > 3 {
+            db(rig.home())
+                .execute_batch("UPDATE runs SET ended_ms = NULL WHERE id = 'run-open';")
+                .unwrap();
+        }
+        assert_eq!(
+            rig.start_once(Some("after_migrate"), &[]),
+            Some(1),
+            "start {start}: {}",
+            rig.log()
+        );
+        assert!(
+            !run_still_open(rig.home()),
+            "start {start}: the store never opened"
+        );
+    }
+    let state = rig.state();
+    assert_eq!(state["starts"], 4, "{state}");
+    assert_eq!(state["reverted"], Value::Null, "{state}");
+    assert_eq!(
+        state["start_failed"]["reason"], "unserved_starts",
+        "{state}"
+    );
+    assert_eq!(state["start_failed"]["schema"], SCHEMA, "{state}");
+    assert_eq!(state["start_failed"]["notified"], true, "{state}");
+    assert_eq!(rig.installed_info(), "new app\n");
+    assert_eq!(rig.notices(), [couldnt_start_notice()]);
+}
+
+#[test]
+fn unserved_starts_open_store_when_start_failed_set() {
+    let rig = GuardRig::new(Some(SCHEMA), 2);
+    let mut state = rig.state();
+    state["start_failed"] = json!({"reason": "revert_failed", "schema": SCHEMA, "notified": true});
+    rig.state_file(&state);
+    leave_run_open(rig.home());
+    assert_eq!(
+        rig.start_once(Some("after_migrate"), &[]),
+        Some(1),
+        "{}",
+        rig.log()
+    );
+    assert!(
+        !run_still_open(rig.home()),
+        "the store never opened: {}",
+        rig.log()
+    );
+    let state = rig.state();
+    assert_eq!(state["starts"], 3, "{state}");
+    assert_eq!(state["reverted"], Value::Null, "{state}");
+    assert_eq!(state["start_failed"]["reason"], "revert_failed", "{state}");
+    assert_eq!(rig.installed_info(), "new app\n");
+    assert!(rig.kept_app().is_dir());
+    assert!(rig.notices().is_empty());
+}
+
+#[test]
+fn unserved_starts_open_store_when_schema_unreadable() {
+    // The read-only schema read meets a locked database past its busy
+    // timeout; the lock goes once it has given up, so the store, opened as
+    // usual, gets in.
+    let rig = GuardRig::new(Some(SCHEMA), 2);
+    leave_run_open(rig.home());
+    let hold = rig.hold_database();
+    let mut child = rig.spawn(&[]);
+    let deadline = Instant::now() + GUARD_WAIT;
+    while !rig.log().contains("schema_unreadable") {
+        assert!(
+            Instant::now() < deadline,
+            "never read the schema: {}",
+            rig.log()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    drop(hold);
+    wait_until_serving(&rig);
+    assert!(!run_still_open(rig.home()));
+    assert_eq!(rig.installed_info(), "new app\n");
+    assert_eq!(last_install(rig.home()).unwrap()["outcome"], "installed");
+    assert!(rig.notices().is_empty());
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[test]
+fn revert_without_launchctl_fails_closed() {
+    // Test hooks on and no stand-in: the guard never reaches for the real
+    // `lsregister`, and so leaves the app alone.
+    let no_stand_in = [("AGENT_OFFICE_TEST_LAUNCHCTL", "")];
+    let rig = GuardRig::new(Some(SCHEMA), 0);
+    assert_eq!(
+        rig.start_once(Some("before_open"), &no_stand_in),
+        Some(1),
+        "{}",
+        rig.log()
+    );
+    rig.assert_untouched(1, "error path");
+    assert!(rig.log().contains("no_launchctl"), "{}", rig.log());
+
+    let rig = GuardRig::new(Some(SCHEMA), 2);
+    assert_eq!(rig.start_once(None, &no_stand_in), Some(1), "{}", rig.log());
+    rig.assert_untouched(3, "counter path");
+    assert!(rig.notices().is_empty());
+    assert!(
+        rig.launchctl_calls().is_empty(),
+        "{:?}",
+        rig.launchctl_calls()
+    );
+}
+
+#[test]
+fn clean_start_removes_previous_app() {
+    let rig = GuardRig::new(Some(SCHEMA), 0);
+    let mut child = rig.spawn(&[]);
+    wait_until_serving(&rig);
+    assert_eq!(last_install(rig.home()).unwrap()["outcome"], "installed");
+    assert_eq!(rig.state(), Value::Null);
+    assert!(!rig.home().join("updates/previous").exists());
+    assert_eq!(rig.installed_info(), "new app\n");
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[test]
+fn start_guard_overrides_need_test_hooks() {
+    for fail in ["before_open", "after_migrate", "panic"] {
+        let mut svc = Service::new(&[("AGENT_OFFICE_TEST_FAIL_START", fail)]);
+        svc.launch();
+        assert_eq!(svc.get("/ping").status, 200, "{fail}");
+    }
+}
+
+// ---- The menu's LaunchAgent at start ----
+
+/// A test user's install for a service on `home`: the app (its main
+/// executable a script that does nothing, its `agent-office` `binary`) and
+/// the service's plist naming `plist_home`. Returns the menu plist's path.
+fn menu_rig(
+    home: &std::path::Path,
+    binary: Option<&std::path::Path>,
+    plist_home: &std::path::Path,
+) -> PathBuf {
+    let user = user_home(home);
+    let t = agent_office::launchd::Targets::for_user(&user, plist_home.to_owned());
+    let macos = t.app().join("Contents/MacOS");
+    fs::create_dir_all(&macos).unwrap();
+    fs::write(t.app_executable(), "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(t.app_executable(), fs::Permissions::from_mode(0o755)).unwrap();
+    match binary {
+        Some(build) => std::os::unix::fs::symlink(build, t.installed_binary()).unwrap(),
+        None => {
+            fs::write(t.installed_binary(), "#!/bin/sh\nexit 0\n").unwrap();
+            fs::set_permissions(t.installed_binary(), fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    fs::create_dir_all(&t.launch_agents).unwrap();
+    fs::write(
+        t.plist(),
+        agent_office::launchd::render_plist(&t, agent_office::launchd::DEFAULT_PATH),
+    )
+    .unwrap();
+    t.menu_plist()
+}
+
+/// The variables of a test service with the fake `launchctl` logging to
+/// `<logs>/launchctl.log` and the fake notifier.
+fn menu_envs(logs: &std::path::Path) -> Vec<(String, String)> {
+    vec![
+        ("AGENT_OFFICE_TEST_HOOKS".to_owned(), "1".to_owned()),
+        (
+            "AGENT_OFFICE_TEST_LAUNCHCTL".to_owned(),
+            FAKE_LAUNCHCTL.to_owned(),
+        ),
+        (
+            "AO_FAKE_LAUNCHCTL_LOG".to_owned(),
+            logs.join("launchctl.log").to_str().unwrap().to_owned(),
+        ),
+        ("AGENT_OFFICE_NOTIFIER".to_owned(), FAKE_NOTIFIER.to_owned()),
+        (
+            "AO_NOTIFY_LOG".to_owned(),
+            logs.join("posts").to_str().unwrap().to_owned(),
+        ),
+    ]
+}
+
+#[test]
+fn dev_service_never_touches_menu_job() {
+    let logs = short_tmp();
+    let envs = menu_envs(logs.path());
+    let mut svc = Service::new(&env_refs(&envs));
+    // An install for this home whose `agent-office` is another program:
+    // this build, run from `target/`, isn't the installed binary.
+    let menu_plist = menu_rig(&svc.home, None, &svc.home);
+    svc.launch();
+    // Past the start-up, where an installed service loads the menu.
+    svc.publish("p", SESSION);
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(
+        !logs.path().join("launchctl.log").exists(),
+        "{}",
+        fs::read_to_string(logs.path().join("launchctl.log")).unwrap_or_default()
+    );
+    assert!(!menu_plist.exists());
+}
+
+#[test]
+fn installed_service_loads_menu_job_only_in_its_own_home() {
+    let build = PathBuf::from(env!("CARGO_BIN_EXE_agent-office"));
+    let log_of =
+        |logs: &std::path::Path| fs::read_to_string(logs.join("launchctl.log")).unwrap_or_default();
+
+    // The installed binary, but the plist names another home: not this
+    // home's service, so the menu is left alone.
+    let logs = short_tmp();
+    let envs = menu_envs(logs.path());
+    let mut svc = Service::new(&env_refs(&envs));
+    let other = svc.tmp().join("other-home");
+    let menu_plist = menu_rig(&svc.home, Some(&build), &other);
+    svc.launch();
+    svc.publish("p", SESSION);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(log_of(logs.path()), "");
+    assert!(!menu_plist.exists());
+    drop(svc);
+
+    // The installed binary in its own home: the menu plist is written and
+    // its job bootstrapped, through the stand-in.
+    let logs = short_tmp();
+    let envs = menu_envs(logs.path());
+    let mut svc = Service::new(&env_refs(&envs));
+    let menu_plist = menu_rig(&svc.home, Some(&build), &svc.home);
+    svc.launch();
+    // SAFETY: getuid has no preconditions and cannot fail.
+    let uid = unsafe { libc::getuid() };
+    let want = format!("launchctl bootstrap gui/{uid} {}\n", menu_plist.display());
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while log_of(logs.path()) != want {
+        assert!(
+            Instant::now() < deadline,
+            "{:?} {}",
+            log_of(logs.path()),
+            svc.log()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let t = agent_office::launchd::Targets::for_user(&user_home(&svc.home), svc.home.clone());
+    assert_eq!(
+        fs::read_to_string(&menu_plist).unwrap(),
+        agent_office::launchd::render_menu_plist(&t)
+    );
 }

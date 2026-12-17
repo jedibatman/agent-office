@@ -321,7 +321,21 @@ pub fn spawn_service(home: &Path, log: &Path, envs: &[(String, String)]) -> Chil
     )
 }
 
-/// [`spawn_service`] running `program` as the binary.
+/// The test user's folder for a service on `home`: `<home>/../user`. Test
+/// services run with it as `HOME` unless a test sets another, so nothing
+/// they do reaches the real `~/Applications`, `~/Library` or `~/.local/bin`.
+pub fn user_home(home: &Path) -> PathBuf {
+    home.parent().unwrap().join("user")
+}
+
+/// The installed app's `agent-office` for a service on `home`, under
+/// [`user_home`].
+pub fn installed_binary(home: &Path) -> PathBuf {
+    user_home(home).join("Applications/Agent Office.app/Contents/MacOS/agent-office")
+}
+
+/// [`spawn_service`] running `program` as the binary, with `HOME` set to
+/// [`user_home`] unless `envs` sets it.
 pub fn spawn_service_from(
     program: &Path,
     home: &Path,
@@ -336,6 +350,7 @@ pub fn spawn_service_from(
     let mut cmd = Command::new(program);
     cmd.args(["service", "run"])
         .env("AGENT_OFFICE_HOME", home)
+        .env("HOME", user_home(home))
         .env("AGENT_OFFICE_PORT", "0")
         .env_remove("AGENT_OFFICE_TEST_HOOKS")
         .stdin(Stdio::null())
@@ -969,22 +984,26 @@ pub struct FakeRelease {
 }
 
 /// Writes `agent-office-<version>-aarch64-apple-darwin.tar.gz` into
-/// `<feed>/v<version>/` in the release layout, then
-/// `<feed>/update-feed/prerelease.json` naming it, signed with the test
-/// key. Its binary is a shell script: `--version` prints the version,
+/// `<feed>/v<version>/` in the release layout (one `Agent Office.app`, whose
+/// `Info.plist` reads `fake app`), then `<feed>/update-feed/prerelease.json`
+/// naming it, signed with the test key. The app's `agent-office` is a shell
+/// script: `--version` prints the version,
 /// `service check` exits `check_exit`, and `service install` appends its
 /// argv to `install.log` beside it (and `release service install` to
 /// `$AO_FAKE_LAUNCHCTL_LOG` when set, so a test sees it among the
 /// `launchctl` calls), appends to `lock.log` beside it whether
-/// `$AGENT_OFFICE_HOME/service.lock` was free (`0`) or held, and exits
-/// `$AO_FAKE_INSTALL_EXIT` (0 when unset). Nothing in it is code-signed.
+/// `$AGENT_OFFICE_HOME/service.lock` was free (`0`) or held, copies its
+/// app to `$HOME/Applications/Agent Office.app` when
+/// `$AO_FAKE_INSTALL_PLACES` is set, and exits `$AO_FAKE_INSTALL_EXIT` (0
+/// when unset). Nothing in it is code-signed.
 pub fn fake_release(feed: &Path, version: &str, check_exit: i32) -> FakeRelease {
     use std::os::unix::fs::PermissionsExt;
 
     let staging = tempfile::tempdir().unwrap();
     let top = staging.path().join(format!("agent-office-{version}"));
-    fs::create_dir_all(top.join("bin")).unwrap();
-    let binary = top.join("bin/agent-office");
+    let macos = top.join("Agent Office.app/Contents/MacOS");
+    fs::create_dir_all(&macos).unwrap();
+    let binary = macos.join("agent-office");
     fs::write(
         &binary,
         format!(
@@ -997,6 +1016,10 @@ pub fn fake_release(feed: &Path, version: &str, check_exit: i32) -> FakeRelease 
                printf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/install.log\"\n\
                if [ -n \"${{AO_FAKE_LAUNCHCTL_LOG:-}}\" ]; then echo 'release service install' >> \"$AO_FAKE_LAUNCHCTL_LOG\"; fi\n\
                /usr/bin/lockf -k -s -t 0 \"${{AGENT_OFFICE_HOME:-}}/service.lock\" true; echo $? >> \"$(dirname \"$0\")/lock.log\"\n\
+               if [ -n \"${{AO_FAKE_INSTALL_PLACES:-}}\" ]; then\n\
+                 app=$(cd \"$(dirname \"$0\")/../..\" && pwd)\n\
+                 mkdir -p \"$HOME/Applications\" && cp -R \"$app\" \"$HOME/Applications/Agent Office.app\"\n\
+               fi\n\
                exit \"${{AO_FAKE_INSTALL_EXIT:-0}}\" ;;\n\
              esac\n\
              exit 2\n"
@@ -1004,9 +1027,14 @@ pub fn fake_release(feed: &Path, version: &str, check_exit: i32) -> FakeRelease 
     )
     .unwrap();
     fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
-    let plist_dir = top.join("notifier/AgentOfficeNotifier.app/Contents");
-    fs::create_dir_all(&plist_dir).unwrap();
-    fs::write(plist_dir.join("Info.plist"), "fake notifier\n").unwrap();
+    let menu = macos.join("Agent Office");
+    fs::write(&menu, "#!/bin/sh\n").unwrap();
+    fs::set_permissions(&menu, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::write(
+        top.join("Agent Office.app/Contents/Info.plist"),
+        "fake app\n",
+    )
+    .unwrap();
 
     let asset = agent_office::update::manifest::asset_name(version);
     let tag = format!("v{version}");

@@ -22,7 +22,7 @@ use super::Updates;
 use super::auto;
 use super::check;
 use super::error::outcome;
-use super::install::{Installer, ProgramCodesign, Restart, RunHold, installed_binary};
+use super::install::{Installer, ProgramCodesign, Restart, RunHold};
 use super::notice::{self, Noticed};
 use crate::host;
 use crate::launchd::{self, Targets};
@@ -35,14 +35,49 @@ use crate::version::VERSION;
 /// How many version folders `<home>/updates/` keeps.
 pub const UPDATES_KEPT: usize = 2;
 
-/// `<home>/update-state.json`: written by the swap just before the binary,
-/// read and deleted by the next start.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// `<home>/update-state.json`: written by the swap just before the app,
+/// read and deleted by the next start that reaches serving. The start
+/// guard's fields ([`super::guard`]) default when missing, and unknown
+/// fields are ignored, so older and newer builds read each other's files.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StateFile {
     pub from: String,
     pub to: String,
     pub started_ms: i64,
     pub auto: bool,
+    /// The old build's `user_version`, read at swap time; without it the
+    /// guard never arms.
+    #[serde(default)]
+    pub from_schema: Option<u32>,
+    /// Starts of `to` that didn't reach serving, counted by the guard.
+    #[serde(default)]
+    pub starts: u32,
+    /// Written by the new build just before it puts the previous app back.
+    #[serde(default)]
+    pub reverted: Option<Reverted>,
+    /// Why the new build couldn't start and wasn't put back.
+    #[serde(default)]
+    pub start_failed: Option<StartFailed>,
+}
+
+/// Why the start guard put the previous app back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Reverted {
+    /// A code: the failed start's error code, `panic`, or `unserved_starts`.
+    pub reason: String,
+}
+
+/// A start the guard couldn't undo.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartFailed {
+    /// A code: the failed start's error code, or `revert_failed`.
+    pub reason: String,
+    /// The `user_version` read when it failed, when one could be read.
+    #[serde(default)]
+    pub schema: Option<u32>,
+    /// Whether its one notice has been posted.
+    #[serde(default)]
+    pub notified: bool,
 }
 
 /// What a start found in `update-state.json`: the file, and whether this
@@ -64,10 +99,17 @@ pub fn write_state_file(home: &Path, state: &StateFile) -> io::Result<()> {
     paths::write_atomic(&state_file_path(home), &json, 0o600)
 }
 
+/// `<home>/update-state.json`, when it is there and parses.
+pub fn read_state_file(home: &Path) -> Option<StateFile> {
+    let bytes = fs::read(state_file_path(home)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
 /// On the store thread, before any request: clears `installing` and, when
 /// `update-state.json` is there, records `installed` if this build is its
 /// `to`, else `not_applied` (one write; an automatic install that didn't
-/// take also sets its version aside in it), then deletes the file. A
+/// take, or one the start guard put back, also sets its version aside in
+/// it), then deletes the file. A
 /// garbled file records nothing and is deleted too. Then keeps the newest
 /// [`UPDATES_KEPT`] folders in `<home>/updates/`. Answers what the file
 /// held, for the after-install notice.
@@ -106,9 +148,11 @@ pub async fn before_serving(store: &StoreHandle, home: &Path) -> Result<Option<R
         installed: file.to == VERSION,
         file,
     });
+    // An automatic install that didn't take, or any the start guard put
+    // back, is set aside.
     let aside = restarted
         .as_ref()
-        .filter(|r| r.file.auto && !r.installed)
+        .filter(|r| (r.file.auto || r.file.reverted.is_some()) && !r.installed)
         .map(|r| r.file.to.clone());
     store
         .run(move |s| {
@@ -161,25 +205,23 @@ fn prune_updates(dir: &Path, kept: usize) -> io::Result<()> {
     Ok(())
 }
 
-/// Whether the running executable is `<home>/bin/agent-office`, both
+/// Whether the running executable is the installed binary of `t`
+/// ([`Targets::installed_binary`], inside the installed app), both
 /// canonicalised: dev runs and test services started from the build folder
 /// aren't.
-pub fn running_installed(home: &Path) -> bool {
+pub fn running_installed(t: &Targets) -> bool {
     let Ok(exe) = std::env::current_exe().and_then(fs::canonicalize) else {
         return false;
     };
-    fs::canonicalize(installed_binary(home)).is_ok_and(|installed| installed == exe)
+    fs::canonicalize(t.installed_binary()).is_ok_and(|installed| installed == exe)
 }
 
-/// Whether the plist on disk is other than what install would write now,
-/// with the `PATH` this service was started with.
-fn plist_outdated() -> bool {
-    let Ok(targets) = Targets::from_env() else {
-        return false;
-    };
-    let on_disk = fs::read_to_string(targets.plist()).ok();
+/// Whether the plist on disk is other than what install would write now
+/// for `t`, with the `PATH` this service was started with.
+fn plist_outdated(t: &Targets) -> bool {
+    let on_disk = fs::read_to_string(t.plist()).ok();
     let path = launchd::plist_path(std::env::var_os("PATH").as_deref());
-    launchd::plist_outdated(on_disk.as_deref(), &targets.home, &targets.logs, &path)
+    launchd::plist_outdated(on_disk.as_deref(), t, &path)
 }
 
 /// After the notifier: builds the service's [`Updates`] posting through
@@ -205,8 +247,9 @@ pub fn after_notifier(
         Updates::new(Arc::new(installer), Restart::default()).with_notifier(Arc::clone(&notifier)),
     );
     tokio::spawn(notice::after_restart(Arc::clone(&notifier), restarted));
-    if running_installed(home) {
-        if plist_outdated() {
+    let targets = Targets::for_home(home.to_owned()).ok();
+    if let Some(targets) = targets.as_ref().filter(|t| running_installed(t)) {
+        if plist_outdated(targets) {
             tracing::warn!("the LaunchAgent plist is out of date; run service install");
             updates.set_plist_outdated(true);
         }

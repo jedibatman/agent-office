@@ -65,6 +65,10 @@ pub struct UpdateConfig {
     pub codesign: Option<PathBuf>,
     /// The stand-in for both `launchctl` and `lsregister`.
     pub launchctl: Option<PathBuf>,
+    /// `AGENT_OFFICE_TEST_CROSS_VOLUME`: the CLI's own path treats the home
+    /// as on another volume from `~/Applications`, so it keeps the
+    /// installed app by copying it.
+    pub cross_volume: bool,
 }
 
 impl UpdateConfig {
@@ -134,6 +138,7 @@ impl UpdateConfig {
             test_pubkey: set("AGENT_OFFICE_TEST_UPDATE_PUBKEY").map(PathBuf::from),
             codesign: set("AGENT_OFFICE_TEST_CODESIGN").map(PathBuf::from),
             launchctl: set("AGENT_OFFICE_TEST_LAUNCHCTL").map(PathBuf::from),
+            cross_volume: set("AGENT_OFFICE_TEST_CROSS_VOLUME").is_some(),
         }
     }
 
@@ -176,6 +181,7 @@ mod tests {
             ("AGENT_OFFICE_TEST_UPDATE_PUBKEY", "/elsewhere/test-key.pub"),
             ("AGENT_OFFICE_TEST_CODESIGN", "/elsewhere/codesign"),
             ("AGENT_OFFICE_TEST_LAUNCHCTL", "/elsewhere/launchctl"),
+            ("AGENT_OFFICE_TEST_CROSS_VOLUME", "1"),
         ]
         .into();
         let get = |k: &str| vars.get(k).map(|v| (*v).to_owned());
@@ -192,6 +198,7 @@ mod tests {
         assert_eq!(plain.test_pubkey, None);
         assert_eq!(plain.codesign, None);
         assert_eq!(plain.launchctl, None);
+        assert!(!plain.cross_volume);
 
         let hooked = UpdateConfig::from_vars_in(get, true, true);
         assert_eq!(hooked.check_every, Duration::from_millis(1));
@@ -211,6 +218,7 @@ mod tests {
             hooked.launchctl,
             Some(PathBuf::from("/elsewhere/launchctl"))
         );
+        assert!(hooked.cross_volume);
         // Unset overrides keep their defaults.
         assert_eq!(hooked.first_check, Duration::from_secs(120));
         assert_eq!(hooked.download_limit, Duration::from_secs(120));

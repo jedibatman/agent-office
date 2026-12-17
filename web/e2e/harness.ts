@@ -35,9 +35,17 @@ export interface Service {
 export const FAKE_CLAUDE = join(REPO, 'crates/agent-office/tests/fixtures/fake-claude.sh')
 export const FAKE_OSASCRIPT = join(REPO, 'crates/agent-office/tests/fixtures/fake-osascript.sh')
 
-/** The environment for the service and the CLI: nothing from the owner's own setup, then `extra`. */
+/**
+ * The environment for the service and the CLI: nothing from the owner's own setup, then `extra`. `HOME` is a
+ * folder in `tmp`, so the owner's installed app, LaunchAgents and `~/.local/bin` are never seen or touched.
+ */
 function env(tmp: string, home: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = { ...process.env, AGENT_OFFICE_HOME: home, CLAUDE_CONFIG_DIR: join(tmp, 'config') }
+  const out: NodeJS.ProcessEnv = {
+    ...process.env,
+    HOME: join(tmp, 'user'),
+    AGENT_OFFICE_HOME: home,
+    CLAUDE_CONFIG_DIR: join(tmp, 'config'),
+  }
   delete out.AGENT_OFFICE_TEST_HOOKS
   delete out.CLAUDE_CODE_SESSION_ID
   return { ...out, ...extra }

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-How agent-office is versioned, built, signed and published as GitHub releases, and how a release is installed: semver from git, a prerelease for merges to `main`, a stable release for each `vX.Y.Z` tag, and the guards that keep a wrong or repeated version from being published.
+How agent-office is versioned, built, signed and published as GitHub releases (installing one is in `mac-app`): semver from git, a prerelease for merges to `main`, a stable release for each `vX.Y.Z` tag, and the guards that keep a wrong or repeated version from being published.
 
 ## Requirements
 
@@ -59,22 +59,8 @@ The release workflow SHALL fail without publishing when a tag's version differs 
 - **WHEN** pruning runs while `update-feed` is the oldest prerelease
 - **THEN** `update-feed` is kept and the 20 newest `v<version>` prereleases are kept
 
-### Requirement: Release Contents
-A release SHALL hold `agent-office-<version>-aarch64-apple-darwin.tar.gz`, containing `agent-office-<version>/bin/agent-office` and `agent-office-<version>/notifier/AgentOfficeNotifier.app`, and `agent-office-<version>-aarch64-apple-darwin.tar.gz.sha256`. The binary SHALL embed the web UI and the plugin. The binary and the notifier SHALL be signed with the project's certificate and SHALL satisfy the code requirements committed in `macos/signing/`.
-
-#### Scenario: Signed with the pinned identity (`release_satisfies_committed_requirements`)
-- **WHEN** the workflow's smoke test runs `codesign --verify --strict` with the committed requirements
-- **THEN** both the binary and the notifier pass
-
-### Requirement: Install From a Release
-Unpacking a release tarball and running its `bin/agent-office service install` SHALL install the service, the notifier and the plugin exactly as a source build's install does.
-
-#### Scenario: Install from the tarball (`install_from_release_layout`)
-- **WHEN** `service install` runs from a binary whose folder has `../notifier/AgentOfficeNotifier.app` beside it, as in the tarball
-- **THEN** the binary, the notifier and the plugin are installed into the home and the service starts
-
 ### Requirement: Release Carries the Licence and Notices
-The release tarball SHALL carry `agent-office-<version>/LICENSE` and `agent-office-<version>/THIRD-PARTY-NOTICES.md`, identical to the committed files, beside the binary and the notifier.
+The release tarball SHALL carry `agent-office-<version>/LICENSE` and `agent-office-<version>/THIRD-PARTY-NOTICES.md`, identical to the committed files, beside the app.
 
 #### Scenario: Licence and notices travel with the binary (`release_carries_licence_and_notices`)
 - **WHEN** the workflow unpacks the tarball it built to check it

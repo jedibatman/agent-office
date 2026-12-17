@@ -251,7 +251,7 @@ Two exceptions: a reopened run (next section), and any session nobody attends, s
 
 ## Unattended Reopen
 
-If the owner has switched unattended reopen on in agent-office's Settings, agent-office can reopen your session after it has closed, hand it the answers, and let it act while nobody watches. Only pages that ask for it are covered, and only answers the owner makes in the browser after switching it on.
+If the owner has switched unattended reopen on from the Agent Office menu in the menu bar, agent-office can reopen your session after it has closed, hand it the answers, and let it act while nobody watches. Only pages that ask for it are covered, and only answers the owner makes in the browser after switching it on.
 
 ### Asking for It
 
