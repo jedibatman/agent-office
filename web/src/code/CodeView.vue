@@ -42,10 +42,8 @@ watch(
     const mine = ++run
     const state = highlighterState.value
     tokens.value = undefined
-    if (state.status === 'loading') {
-      colour.value = 'pending'
-      return
-    }
+    colour.value = 'pending'
+    if (state.status === 'loading') return
     let result: TokenLine[] | undefined
     if (state.status === 'ready') {
       const id = state.highlighter.language(props.language)

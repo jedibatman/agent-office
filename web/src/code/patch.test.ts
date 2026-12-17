@@ -115,6 +115,22 @@ describe('parsePatch', () => {
     ])
   })
 
+  it('mnemonic_prefixes_are_stripped', () => {
+    // `diff.mnemonicPrefix` writes i/, w/, c/ or o/ for a/ and b/: the same file, not a rename.
+    const file = (from: string, to: string, path: string) =>
+      [`diff --git ${from}${path} ${to}${path}`, 'index 1111111..2222222 100644', `--- ${from}${path}`, `+++ ${to}${path}`, '@@ -1 +1 @@', '-a', '+b'].join('\n')
+    const text = [file('i/', 'w/', 'web/x.ts'), file('c/', 'w/', 'b/y.ts'), file('o/', 'i/', 'z.md'), ''].join('\n')
+    const files = parsePatch(text)!.files
+    expect(files.map((f) => [f.oldPath, f.newPath, f.status])).toEqual([
+      ['web/x.ts', 'web/x.ts', 'modified'],
+      ['b/y.ts', 'b/y.ts', 'modified'],
+      ['z.md', 'z.md', 'modified'],
+    ])
+    // A header-only file with mnemonic prefixes keeps its path too.
+    const mode = parsePatch(['diff --git i/run.sh w/run.sh', 'old mode 100644', 'new mode 100755', ''].join('\n'))!.files[0]!
+    expect([mode.oldPath, mode.newPath, mode.status]).toEqual(['run.sh', 'run.sh', 'mode'])
+  })
+
   it('plain_unified_diff_parses', () => {
     const text = [
       '--- old/a.py\t2026-12-17 10:00:00.000000000 +0000',

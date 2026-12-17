@@ -100,7 +100,8 @@ watch(
 const digits = computed(() => {
   let most = 0
   for (const { file } of files.value) {
-    for (const hunk of file.hunks) most = Math.max(most, hunk.oldStart + hunk.oldCount, hunk.newStart + hunk.newCount)
+    // The last line a hunk shows on each side.
+    for (const hunk of file.hunks) most = Math.max(most, hunk.oldStart + hunk.oldCount - 1, hunk.newStart + hunk.newCount - 1)
   }
   return String(most).length
 })
@@ -119,12 +120,10 @@ watch(
     const mine = ++run
     const patch = parsed.value
     colours.value = undefined
+    colour.value = 'pending'
     if (!patch) return
     const state = highlighterState.value
-    if (state.status === 'loading') {
-      colour.value = 'pending'
-      return
-    }
+    if (state.status === 'loading') return
     let result: Map<PatchLine, TokenLine> | undefined
     if (state.status === 'ready' && withinLimits(props.patch)) {
       const h = state.highlighter
@@ -324,7 +323,7 @@ const expand = (i: number) => (props.interactive ? { [`on:${UNFOLD_EVENT}`]: () 
       v-for="(view, i) in files"
       :key="i"
       class="diff-file"
-      :class="{ 'diff-split': split[i] }"
+      :class="{ 'diff-split': split[i], 'diff-collapsed': !expanded[i] }"
       role="group"
       :aria-labelledby="`${uid}-${i}`"
     >

@@ -94,6 +94,27 @@ describe('CodeView', () => {
     expect(seen.some((n) => n > 0 && n < 5), `progress seen by other tasks: ${seen}`).toBe(true)
   })
 
+  it('colour_goes_pending_at_each_run', async () => {
+    // A new run (here new code) marks the views pending until it is done, for code and diffs alike.
+    vi.resetModules()
+    const seam = await import('./highlight')
+    const CodeView = (await import('./CodeView.vue')).default
+    const DiffView = (await import('./DiffView.vue')).default
+    seam.startHighlighter(async () => ({ ...fakeHighlighter(), languageForPath: () => 'typescript' }))
+    await seam.whenSettled(1_000)
+    const patch = (b: string) => ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1 +1 @@', '-a', `+${b}`, ''].join('\n')
+    const code = mount(CodeView, { props: { code: 'const a = 1', language: 'ts', numbers: false, interactive: true } })
+    const diff = mount(DiffView, { props: { patch: patch('b'), interactive: true } })
+    const state = () => [code.find('.code-view').attributes('data-ao-colour'), diff.find('.diff-view').attributes('data-ao-colour')]
+    await ticks(() => 0, () => state().every((s) => s === 'done'))
+    expect(state()).toEqual(['done', 'done'])
+    await code.setProps({ code: 'const a = 2' })
+    await diff.setProps({ patch: patch('c') })
+    expect(state()).toEqual(['pending', 'pending'])
+    await ticks(() => 0, () => state().every((s) => s === 'done'))
+    expect(state()).toEqual(['done', 'done'])
+  })
+
   it('diff_view_colours_one_file_per_task', async () => {
     // D21: a diff colours a file per task, so a long patch doesn't hold the page either.
     vi.resetModules()

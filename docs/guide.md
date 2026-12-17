@@ -66,7 +66,7 @@ A `diff` or `patch` fence holding patch text, as `git diff` or `diff -u` prints 
 
 A report page shows an agent's write-up, in Markdown or HTML, and you can comment on any passage. A Markdown report can hold line, bar and scatter charts, which agents write as `chart` code blocks (the plugin's skill gives the format). An agent can keep a chart current during a run by patching its points into the page's live state: the chart redraws in place without a new version, and without moving your scroll, focus, selection or comment highlights. Each chart has a legend when it has two or more series, a hover read-out and Show Table, which lists every point. HTML reports don't draw charts.
 
-Code and diffs in a Markdown report are drawn the same way, and you can comment on them as on any other text: a comment on folded lines or a collapsed diff file opens them, and comments made before code was coloured still land on the same text. Code in HTML reports stays plain.
+Code and diffs in a Markdown report are drawn the same way, and you can comment on them as on any other text: a comment on folded lines or a collapsed diff file opens them, and comments made before code was coloured still land on the same text. A comment on a diff's header lines (`diff --git`, `index`, `---`, `+++`) is kept but not highlighted, since the view shows those lines only as the file's path. Code in HTML reports stays plain.
 
 ## Answering a Page
 

@@ -195,6 +195,14 @@
   --diff-gutter: 7ch;
 }
 
+.diff-view[data-digits='6'] {
+  --diff-gutter: 8ch;
+}
+
+.diff-view[data-digits='7'] {
+  --diff-gutter: 9ch;
+}
+
 .diff-title {
   padding: var(--ao-spacing-xs) var(--ao-spacing-md);
   border-bottom: 1px solid var(--ao-line);
@@ -236,6 +244,12 @@
 
 .diff-file:first-child .diff-head {
   border-radius: var(--ao-rounded-md) var(--ao-rounded-md) 0 0;
+}
+
+/* A collapsed last file's header is the bottom of the box. */
+.diff-file.diff-collapsed:last-of-type .diff-head {
+  border-bottom-right-radius: var(--ao-rounded-md);
+  border-bottom-left-radius: var(--ao-rounded-md);
 }
 
 .diff-view .diff-toggle {

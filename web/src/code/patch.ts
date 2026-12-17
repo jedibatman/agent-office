@@ -149,21 +149,44 @@ function readPath(text: string, prefix: string | undefined): string | undefined 
   return path === '/dev/null' ? undefined : strip(path, prefix)
 }
 
-/** The two paths of a `diff --git a/<old> b/<new>` line. */
-function gitPaths(rest: string): [string | undefined, string | undefined] {
+/** A path's one-letter prefix (`a/`, or with `diff.mnemonicPrefix` `i/`, `w/`, `c/` or `o/`), if it has one. */
+const prefixOf = (path: string) => (/^[a-z]\//.test(path) ? path.slice(0, 2) : undefined)
+
+/** A `diff --git` line's paths, and the prefix each side's paths carry (`a/` and `b/` unless the line shows others). */
+interface GitPaths {
+  oldPath?: string
+  newPath?: string
+  oldPrefix: string
+  newPrefix: string
+}
+
+/** The paths of a `diff --git <old> <new>` line, each without its one-letter prefix. */
+function gitPaths(rest: string): GitPaths {
+  const read = (old: string, now: string): GitPaths => {
+    const oldPrefix = prefixOf(old.startsWith('"') ? old.slice(1) : old) ?? 'a/'
+    const newPrefix = prefixOf(now.startsWith('"') ? now.slice(1) : now) ?? 'b/'
+    return { oldPath: readPath(old, oldPrefix), newPath: readPath(now, newPrefix), oldPrefix, newPrefix }
+  }
+  const none: GitPaths = { oldPrefix: 'a/', newPrefix: 'b/' }
   if (rest.startsWith('"')) {
     const first = unquote(rest)
-    return first ? [strip(first.path, 'a/'), readPath(first.rest.trimStart(), 'b/')] : [undefined, undefined]
+    if (!first) return none
+    const prefix = prefixOf(first.path) ?? 'a/'
+    const now = first.rest.trimStart()
+    const newPrefix = prefixOf(now.startsWith('"') ? now.slice(1) : now) ?? 'b/'
+    return { oldPath: strip(first.path, prefix), newPath: readPath(now, newPrefix), oldPrefix: prefix, newPrefix }
   }
   const quoted = rest.indexOf(' "')
-  if (quoted !== -1) return [readPath(rest.slice(0, quoted), 'a/'), readPath(rest.slice(quoted + 1), 'b/')]
-  // Unquoted: the same path both sides splits in the middle; otherwise at " b/".
+  if (quoted !== -1) return read(rest.slice(0, quoted), rest.slice(quoted + 1))
+  // Unquoted: the same path both sides splits in the middle; otherwise at " b/", or at the
+  // first " <letter>/" when the old side has a mnemonic prefix.
   const middle = (rest.length - 1) / 2
   if (Number.isInteger(middle) && rest[middle] === ' ' && rest.slice(2, middle) === rest.slice(middle + 3)) {
-    return [readPath(rest.slice(0, middle), 'a/'), readPath(rest.slice(middle + 1), 'b/')]
+    return read(rest.slice(0, middle), rest.slice(middle + 1))
   }
-  const at = rest.indexOf(' b/')
-  return at === -1 ? [undefined, undefined] : [readPath(rest.slice(0, at), 'a/'), readPath(rest.slice(at + 1), 'b/')]
+  let at = rest.indexOf(' b/')
+  if (at === -1 && prefixOf(rest) !== 'a/') at = rest.search(/ [a-z]\//)
+  return at === -1 ? none : read(rest.slice(0, at), rest.slice(at + 1))
 }
 
 /** Whether a file starts at line `i`: `diff --git`, or a `--- ` line followed by a `+++ ` line. */
@@ -215,10 +238,13 @@ function readFile(lines: string[], from: number): { value: PatchFile; end: numbe
   let oldPath: string | undefined
   let newPath: string | undefined
   let git = false
+  let prefixes = { old: 'a/', new: 'b/' }
   const seen = new Set<string>()
   if (lines[i]!.startsWith('diff --git ')) {
     git = true
-    ;[oldPath, newPath] = gitPaths(bare(lines[i]!).slice('diff --git '.length))
+    const paths = gitPaths(bare(lines[i]!).slice('diff --git '.length))
+    ;({ oldPath, newPath } = paths)
+    prefixes = { old: paths.oldPrefix, new: paths.newPrefix }
     headerLines.push(lines[i++]!)
     for (; i < lines.length; i++) {
       const line = lines[i]!
@@ -233,8 +259,8 @@ function readFile(lines: string[], from: number): { value: PatchFile; end: numbe
   }
   let dashed = false
   if (lines[i]?.startsWith('--- ') && lines[i + 1]?.startsWith('+++ ')) {
-    oldPath = readPath(bare(lines[i]!).slice(4), git ? 'a/' : undefined)
-    newPath = readPath(bare(lines[i + 1]!).slice(4), git ? 'b/' : undefined)
+    oldPath = readPath(bare(lines[i]!).slice(4), git ? prefixes.old : undefined)
+    newPath = readPath(bare(lines[i + 1]!).slice(4), git ? prefixes.new : undefined)
     headerLines.push(lines[i]!, lines[i + 1]!)
     i += 2
     dashed = true

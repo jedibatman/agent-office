@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
@@ -292,6 +292,29 @@ describe('DiffView', () => {
       expect(button.attributes('tabindex')).toBe('-1')
     }
     expect(still.findAll('[tabindex="0"]')).toHaveLength(0)
+  })
+
+  it('gutters_fit_line_numbers_past_99999', () => {
+    // The widest number is the last line a hunk shows: 100,000 here, six digits.
+    const w = draw(['diff --git a/big.ts b/big.ts', '--- a/big.ts', '+++ b/big.ts', '@@ -99998,3 +99998,3 @@', ' a', '-b', '+c', ' d', ''].join('\n'))
+    expect(w.find('.diff-view').attributes('data-digits')).toBe('6')
+    expect(w.find('.diff-row[data-n="100000"]').exists()).toBe(true)
+    // 99,999 is still five.
+    const five = draw(['diff --git a/big.ts b/big.ts', '--- a/big.ts', '+++ b/big.ts', '@@ -99997,3 +99997,3 @@', ' a', '-b', '+c', ' d', ''].join('\n'))
+    expect(five.find('.diff-view').attributes('data-digits')).toBe('5')
+    const css = readFileSync(join(process.cwd(), 'src/code/code.css'), 'utf8')
+    for (const n of [3, 4, 5, 6, 7]) expect(css, `data-digits ${n}`).toContain(`.diff-view[data-digits='${n}']`)
+  })
+
+  it('collapsed_files_say_so_on_the_file', async () => {
+    // A collapsed file carries a class, so the last one's header can round its bottom corners.
+    const w = draw(MANY)
+    const files = w.findAll('.diff-file')
+    expect(files.map((f) => f.classes('diff-collapsed'))).toEqual([false, false, false, false, false, true, true, true])
+    await files[7]!.find('.diff-toggle').trigger('click')
+    expect(files[7]!.classes('diff-collapsed')).toBe(false)
+    const css = readFileSync(join(process.cwd(), 'src/code/code.css'), 'utf8')
+    expect(css).toContain('.diff-file.diff-collapsed:last-of-type .diff-head')
   })
 
   it('copied_patch_ends_in_a_line_break', async () => {
