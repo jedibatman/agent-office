@@ -1,0 +1,32 @@
+import Foundation
+
+/// A notification click on the running menu also brings it a reopen, about
+/// 20 ms later (seen in the task 1.1 spike). The click already does what it
+/// should, so a reopen this soon after one is the click's echo, not the owner
+/// opening the app, and must not open the menu (D11).
+public final class ReopenFilter: @unchecked Sendable {
+    public static let window: TimeInterval = 1.5
+    private let lock = NSLock()
+    private var lastClick: Date?
+
+    public init() {}
+
+    /// Records a notification click at `now`.
+    public func noteClick(at now: Date = Date()) {
+        lock.lock(); defer { lock.unlock() }
+        lastClick = now
+    }
+
+    /// Whether a reopen at `now` is the owner opening the app, rather than a
+    /// click's echo; an echo is used up.
+    public func reopenOpensMenu(at now: Date = Date()) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard let click = lastClick else { return true }
+        let gap = now.timeIntervalSince(click)
+        if gap >= 0 && gap < Self.window {
+            lastClick = nil
+            return false
+        }
+        return true
+    }
+}

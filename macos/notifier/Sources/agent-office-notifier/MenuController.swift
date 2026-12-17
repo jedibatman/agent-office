@@ -38,6 +38,8 @@ import Foundation
 @MainActor
 final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let client: OwnerClient
+    /// Read from the notification delegate, which runs off the main actor.
+    nonisolated let reopenFilter = ReopenFilter()
     private let cli: String
     /// The bundle's `AgentOfficeVersion` at launch (D12).
     private let launchVersion: String?
@@ -127,7 +129,10 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opening the app while the menu runs (Spotlight, Finder, the Dock):
     /// open the menu, starting the service first when Not Running (D14).
+    /// A reopen that is only a notification click's echo opens nothing
+    /// (`ReopenFilter`, D11).
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard reopenFilter.reopenOpensMenu() else { return false }
         if machine.state == .notRunning {
             startService { self.openMenu() }
         } else {
@@ -418,6 +423,7 @@ extension MenuController: UNUserNotificationCenterDelegate {
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
         withCompletionHandler done: @escaping () -> Void
     ) {
+        reopenFilter.noteClick()
         let route = ClickRouter.route(
             isDefaultAction: response.actionIdentifier == UNNotificationDefaultActionIdentifier,
             userInfo: response.notification.request.content.userInfo)
