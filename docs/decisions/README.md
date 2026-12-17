@@ -356,3 +356,18 @@ The service and a menu bar menu ship as one Mac app in `~/Applications`, and a s
 | D13 | Build and tests: a Swift package with a testable library |
 | D14 | One app, `Agent Office.app`, in `~/Applications`, replaced whole by a self-update |
 | D15 | Start guard: put back the kept app when a new build can't start and the schema is unchanged |
+
+### [`widen-page-column`](../../openspec/changes/archive/2026-12-17-widen-page-column/design.md)
+
+The page column widens on large windows while text keeps today's width.
+
+| Number | Decision |
+|---|---|
+| D1 | Two steps: 80 rem from 1,440 px windows, 100 rem from 1,920 px |
+| D2 | Text keeps today's width; tables and code use the column |
+| D3 | Separate width tokens, not one stepped token |
+| D4 | What counts as text, and where the limit sits |
+| D5 | The page header's buttons move to the column's right edge |
+| D6 | Charts stop at `content-max` |
+| D7 | Breakpoints in rem |
+| D8 | The finder, previews, dialogs and narrow-window rules keep their widths |

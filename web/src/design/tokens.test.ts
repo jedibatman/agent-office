@@ -312,6 +312,17 @@ describe('design tokens', () => {
     }
   })
 
+  it('design_md_has_layout_tokens', () => {
+    // The page column's steps and the text measure (widen-page-column D1, D2, D3), the same in theme.css.
+    const spacing = (frontMatter() as { spacing?: Record<string, unknown> }).spacing ?? {}
+    const theme = themePalette('light')
+    const expected = { 'content-max': '64rem', 'content-max-wide': '80rem', 'content-max-wider': '100rem', 'text-max': '64rem' }
+    for (const [name, value] of Object.entries(expected)) {
+      expect(spacing[name], `spacing.${name}`).toBe(value)
+      expect(normal(theme[name]), `--ao-${name}`).toBe(value)
+    }
+  })
+
   it('design_md_has_chart_tokens', () => {
     const components = frontMatter().components ?? {}
     for (const mode of MODES) {

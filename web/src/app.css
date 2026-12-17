@@ -157,10 +157,30 @@ a:hover {
   line-height: 18px;
 }
 
+/* The column widens in two steps, at 1,440 and 1,920 px windows (widen-page-column D1); text keeps `text-max` (see Text measure). */
 .main {
   max-width: var(--ao-content-max);
   margin: 0 auto;
   padding: var(--ao-spacing-xl) var(--ao-spacing-xl) var(--ao-spacing-2xl);
+}
+
+@media (width >= 90rem) {
+  .main {
+    max-width: var(--ao-content-max-wide);
+  }
+}
+
+@media (width >= 120rem) {
+  .main {
+    max-width: var(--ao-content-max-wider);
+  }
+}
+
+/* Settings and the Not Paired screen keep the laptop column, centred. */
+.main.not-paired,
+.settings {
+  max-width: var(--ao-content-max);
+  margin: 0 auto;
 }
 
 .not-paired code {
@@ -540,6 +560,42 @@ textarea {
   margin-top: 1px;
 }
 
+/* The page's actions stay at the column's right edge while its title stops at `text-max` (widen-page-column D5). */
+.head-row .message {
+  margin-left: auto;
+}
+
+/*
+ * Text measure (widen-page-column D2, D4): text stops at `text-max` however
+ * wide the column. A container that holds only text takes the limit whole;
+ * in a box that can also hold tables or code, only Markdown's text elements
+ * take it. Tables, code, result rows, the page list and the Work Status
+ * board use the whole column. The limit counts a card's padding and edge,
+ * as the column does today.
+ */
+.page-head > :not(.head-row),
+.head-row h1,
+.banner,
+.run-banner,
+.question,
+.note,
+.draft > :not(.md),
+.ask > :not(.field),
+.verdict,
+.plan-section > :not(.md),
+.answers,
+.message-box,
+.comment-bar,
+.comment-form,
+.comment-outbox,
+.callout,
+.block-input > :not(.block-rows),
+.block-group-head,
+.md > :not(pre, table) {
+  box-sizing: border-box;
+  max-width: var(--ao-text-max);
+}
+
 .made-by,
 .meta {
   margin: 0 0 var(--ao-spacing-sm);
@@ -781,6 +837,13 @@ fieldset:disabled .choice {
 .submit-row .problem {
   flex-basis: 100%;
   margin: 0;
+}
+
+/* Lines under the buttons span the row, so they always wrap below them, while their text stops at `text-max` (widen-page-column D4). */
+.submit-row .problem,
+.submit-row .lock-line {
+  box-sizing: border-box;
+  padding-inline-end: max(0px, calc(100% - var(--ao-text-max)));
 }
 
 /* The read-only form's line, under its buttons so they stay put when it goes. */

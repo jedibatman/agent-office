@@ -1,12 +1,12 @@
 # Agent Office Roadmap
 
-M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-first architecture docs, the agent-host seam in code, replies on messages, Enter to send, the clean public repo, releases started by hand, M6's self-update, M5's switch-over (It retired on 12/17/2026) and the menu bar app (one Mac app, with the self-update start guard) are done and archived. Self-update's live checks and the menu bar app's hands-on check wait on an installed release. Planned: the rest of the owner's requests of 12/10/2026 (code and diff blocks, comments on any line, recovery after an agent-host restart, fewer browser tabs), named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
+M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-first architecture docs, the agent-host seam in code, replies on messages, Enter to send, the clean public repo, releases started by hand, M6's self-update, M5's switch-over (It retired on 12/17/2026), the menu bar app (one Mac app, with the self-update start guard) and a wider page column on large windows are done and archived. Self-update's live checks and the menu bar app's hands-on check wait on an installed release. Planned: the rest of the owner's requests of 12/10/2026 (code and diff blocks, comments on any line, recovery after an agent-host restart, fewer browser tabs), named migrations, Mermaid diagrams in reports, and the next steps of open-ended pages. This page is the one place status lives; each piece of work is an OpenSpec change in [`openspec/changes/`](../openspec/changes/), specs in force are in [`openspec/specs/`](../openspec/specs/), and how the system works is in [`architecture/`](architecture/).
 
 ## In Progress and Planned
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
-| Code and diff blocks | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 2): syntax colouring and diffs | Block pages |
+| Code and diff blocks | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 2): syntax colouring and diffs | Block pages; wider page column (done) |
 | Comments on any line | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 3): every page type, code lines included; a popover anchored to the finished selection, threads kept out of the message list | Replies on messages (done); code and diff blocks |
 | Recovery after an agent-host restart | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 4): starts with a hands-on restart check | None |
 | Fewer browser tabs | Not yet proposed | Parked ([owner requests](#owner-requests-12102026), 5) | None |
@@ -26,6 +26,10 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-f
 2. Phone access over the local network.
 3. Other agent apps, starting with Codex through its app-server. Nothing should block them.
 4. An adapter for MCP Apps and elicitation.
+
+### Owner Request (12/17/2026)
+
+**A wider page column.** While planning code and diff blocks, the owner asked for pages to use more of a large window: the column stopped at 64 rem on any screen. The owner chose two steps, 80 rem from 1,440 px windows and 100 rem from 1,920 px, with text kept at today's width and tables, code, the page list and the Work Status board taking the rest. A fluid column, one step, a narrower text measure and full-width text were passed over. Code and diff blocks land after it, so they start in the wider column. Done in [`widen-page-column`](../openspec/changes/archive/2026-12-17-widen-page-column/).
 
 ### Owner Request (12/11/2026)
 
@@ -77,3 +81,4 @@ Every archived change, oldest first. Each folder holds its proposal, design, tas
 - **M5 Switch over, trial and decision:** [`switch-over-trial`](../openspec/changes/archive/2026-12-17-switch-over-trial/): the cut-over of 12/5/2026, the trial week, and the owner's decision to retire It (12/17/2026).
 - **Menu bar app:** [`add-menu-bar-app`](../openspec/changes/archive/2026-12-17-add-menu-bar-app/): one Mac app, `~/Applications/Agent Office.app`, holding the service and a menu bar menu (Waiting on You, Updates, Unattended Reopen, Quit) that gets a one-use pairing code over the agent socket and pairs on the Owner Channel; two LaunchAgents; Start Service, `service start`, `service stop`, `menu` and `open --waiting`; notification clicks go to the running menu; the browser's Unattended switch becomes read-only; and a start guard that puts back the kept app when a new build can't start and the schema hasn't moved. Its hands-on check follows the merge's release.
 - **Menu on reinstall:** [`fix-menu-reinstall-race`](../openspec/changes/archive/2026-12-17-fix-menu-reinstall-race/): a reinstall no longer warns that the menu couldn't start when the restarted service loaded it first.
+- **Wider page column:** [`widen-page-column`](../openspec/changes/archive/2026-12-17-widen-page-column/): the column widens to 80 rem from 1,440 px windows and 100 rem from 1,920 px, text keeps today's width, and tables, code, the page list and the Work Status board use the rest ([owner request](#owner-request-12172026)).

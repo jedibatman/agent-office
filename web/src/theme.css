@@ -53,6 +53,9 @@
   --ao-spacing-xl: 24px;
   --ao-spacing-2xl: 32px;
   --ao-content-max: 64rem;
+  --ao-content-max-wide: 80rem;
+  --ao-content-max-wider: 100rem;
+  --ao-text-max: 64rem;
 
   --ao-motion-fast: 120ms ease-out;
   --ao-motion-medium: 180ms ease-out;
