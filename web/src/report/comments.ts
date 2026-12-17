@@ -157,9 +157,9 @@ export function indexOrder(threads: CommentThread[], shown: number, located: Rea
     else inReport.push({ thread: t, start })
   }
   inReport.sort((a, b) => a.start - b.start)
-  // Equal times are a tie: two outbox entries are both Infinity, and Infinity - Infinity is NaN.
+  // Two outbox entries are both Infinity; their difference is NaN, which `sort` takes as a tie.
   const made = (t: CommentThread) => t.entries[0]?.madeMs ?? Number.POSITIVE_INFINITY
-  rest.sort((a, b) => b.version - a.version || (made(a) === made(b) ? 0 : made(a) - made(b)))
+  rest.sort((a, b) => b.version - a.version || made(a) - made(b))
   return [...inReport.map((x) => x.thread), ...rest]
 }
 

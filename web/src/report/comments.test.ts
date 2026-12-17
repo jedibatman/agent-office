@@ -84,6 +84,12 @@ describe('comments', () => {
     )
     expect(more.get('out:retry')?.state).toEqual({ kind: 'not_delivered' })
     expect(more.get('bare')?.state).toEqual({ kind: 'set_aside' })
+    // A refusal without a code still says why it wasn't sent.
+    expect(only(commentThreads([], [], [out('nocode', 'failed')])).state).toEqual({
+      kind: 'not_sent',
+      code: 'error',
+      clientId: 'nocode',
+    })
     // Messages and their threads are not comment threads.
     expect(commentThreads([back('m', 'none', 1), comment('msg', 2, { kind: 'message', anchor: null })], [], [])).toEqual([])
   })
@@ -134,6 +140,11 @@ describe('comments', () => {
       ['reply', 'r'],
       ['reply_back', 'out:b1'],
     ])
+    // Two still in the outbox come last, in the order sent.
+    const secondBack = out('b2', 'waiting', { body: { version: 1, kind: 'message', client_id: 'b2', data: { text: 'also', thread: 'c' } } })
+    const two = only(commentThreads(answers, replies, [pendingBack, secondBack]))
+    expect(two.entries.map((e) => e.id)).toEqual(['c', 'r', 'out:b1', 'out:b2'])
+    expect(two.state).toEqual({ kind: 'not_delivered' })
 
     // Refused: Not Sent, with the reply-back's client id for Dismiss; not awaiting.
     const refused = only(commentThreads(answers, replies, [{ ...pendingBack, state: 'failed', code: 'too_long' }]))
