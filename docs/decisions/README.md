@@ -321,3 +321,16 @@ The installed service checks a signed update feed and installs new releases itse
 | D9 | `agent-office update` with `--check`, `--channel`, `--to` and `--mode` |
 | D10 | Update errors get their own stable codes, status and exit codes |
 | D11 | A separate `feed` job signs both channel manifests with a pinned `minisign`, in the `release` environment |
+
+### [`switch-over-trial`](../../openspec/changes/archive/2026-12-17-switch-over-trial/design.md)
+
+M5's cut-over and its outcome. On 12/5/2026 the owner's machine moved to agent-office one step at a time, each step read back and failures fixed forward. On 12/17/2026 the owner retired It, deciding from the evidence still available because the trial week wasn't logged as planned.
+
+| Number | Decision |
+|---|---|
+| D1 | The cut-over: ten steps, each with the owner's yes and a read-back; required and optional steps; fail forward |
+| D2 | The trial log and the four criteria to retire It; the reinstall gate |
+| D3 | The unattended-reopen (M4) checks left for the trial |
+| D4 | The decision is Retire It or Extend a Week; there is no Keep It |
+| D5 | The cut-over, trial and decision are a change of their own |
+| D6 | Close-out (owner, 12/17/2026): retire It; record the unrun checks as not run, the M4 ones as a Known Gap; the Work Status board stays with the cut-over session |

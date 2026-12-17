@@ -43,7 +43,7 @@ The schema version is the count of migrations, so two branches that each add one
 | [`openspec/specs/`](openspec/specs/) | Requirements in force, by capability |
 | `openspec/changes/` | Active changes; finished ones in `archive/` |
 
-Older plans, including the active `switch-over-trial` change, name places that have moved. Put such content here instead:
+Older plans, including the archived `switch-over-trial` change, name places that have moved. Put such content here instead:
 
 - User-facing install, update and recovery text (once in the README): [`docs/operations.md`](docs/operations.md).
 - Milestone status (once in roadmap milestone sections): that milestone's row in the [roadmap](docs/roadmap.md) table.
