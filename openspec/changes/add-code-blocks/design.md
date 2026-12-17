@@ -506,6 +506,8 @@ Checked 12/17/2026. This branch was cut from `29db631`. `origin/main` is now `73
 - **Other branches:** task 0.1 lists `git branch -r` and open PRs and records any that touch `shell.rs`, `sanitize.ts`, `anchor.ts`, `Markdown.ts`, `shapes.rs` or `tokens.test.ts`.
 - **No migration**, so the schema-number hazard doesn't apply.
 
+Task 0.1, 12/17/2026: `widen-page-column` merged to `main` as PR 10 (`d43eda2`). This branch merged `origin/main` at `d43eda2` in one merge commit (`3a72f5d`); the only conflict was the roadmap row, resolved to this branch's link and status plus `main`'s "wider page column (done)" dependency. `PAIRS` in `tokens.test.ts` still has 52 entries on `main`, so the 52 → 56 figure stands. `git branch -r` lists only `origin/main` and `gh pr list` shows no open PR, so no other branch touches `shell.rs`, `sanitize.ts`, `anchor.ts`, `Markdown.ts`, `shapes.rs` or `tokens.test.ts`.
+
 ## Open Questions
 
 None. The owner answered the three on the plan page (v1) and approved the plan on 12/17/2026:
@@ -516,7 +518,22 @@ None. The owner answered the three on the plan page (v1) and approved the plan o
 
 ## Baseline
 
-To be filled at task 0.2.
+Task 0.2, 12/17/2026, at `3a72f5d` (the merge of `origin/main` `d43eda2`), on Apple silicon. Every Acceptance command passes; nothing fails that predates the branch.
+
+| Command | Result |
+|---|---|
+| `cargo fmt --check` | Clean |
+| `cargo clippy --all-targets -- -D warnings` | Clean |
+| `cargo test --workspace` | 866 passed, 0 failed, 3 ignored |
+| `pnpm --dir web typecheck` | Clean |
+| `pnpm --dir web test` | 288 passed in 48 files (after `pnpm --dir web build`: `build.test.ts` reads `web/dist`) |
+| `pnpm --dir web build` | `index-*.js` 395.99 kB (132.30 kB gzip), `index-*.css` 40.02 kB |
+| `pnpm --dir web e2e` | 220 passed |
+| `pnpm --dir web design:lint` | 0 errors, 16 warnings, 1 info |
+| `sh scripts/docs/check-links.sh` | No broken link |
+| `sh scripts/release/notices.sh --check` | Current |
+| `sh scripts/release/test.sh` | 36 passed |
+| `openspec validate add-code-blocks --strict` | Valid |
 
 ## Hands-On Check
 
