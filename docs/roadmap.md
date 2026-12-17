@@ -6,7 +6,7 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-f
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
-| Code and diff blocks | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 2): syntax colouring and diffs | Block pages |
+| Code and diff blocks | [`add-code-blocks`](../openspec/changes/add-code-blocks/) | Planning ([owner requests](#owner-requests-12102026), 2): syntax colouring and diffs | Block pages |
 | Comments on any line | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 3): every page type, code lines included; a popover anchored to the finished selection, threads kept out of the message list | Replies on messages (done); code and diff blocks |
 | Recovery after an agent-host restart | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 4): starts with a hands-on restart check | None |
 | Fewer browser tabs | Not yet proposed | Parked ([owner requests](#owner-requests-12102026), 5) | None |
