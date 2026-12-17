@@ -76,6 +76,12 @@ const REPORT_BODY = [
   '',
   CODE,
   '',
+  '<details><summary>Build log</summary>',
+  '',
+  CODE,
+  '',
+  '</details>',
+  '',
   `\`\`\`chart\n${JSON.stringify(CHART)}\n\`\`\``,
 ].join('\n')
 
@@ -94,8 +100,17 @@ async function publishAll(): Promise<void> {
   const shown = (blocks.data.blocks as Record<string, unknown>[])
     .filter((b) => b.type !== 'group')
     .map(({ showIf: _, ...b }) => b)
-  await publish(svc, 'blk', 'blocks', blocks.title, { ...blocks.data, blocks: shown })
+  await publish(svc, 'blk', 'blocks', blocks.title, { ...blocks.data, blocks: shown, allowNote: true })
   await publishFixture(svc, 'work', fixture('work'))
+  await publishFixture(svc, 'dec', fixture('decisions'))
+  // The PR draft carries a wide table and code; the Slack draft is edited in its box.
+  const draft = fixture('draft')
+  const [pr, slack] = draft.data.drafts as Record<string, unknown>[]
+  const drafts = [
+    { ...pr, text: `${LONG}\n\n${WIDE_TABLE}\n\n${CODE}`, limit: undefined, editable: false },
+    { ...slack, text: LONG, editable: true },
+  ]
+  await publish(svc, 'drf', 'draft', draft.title, { ...draft.data, drafts })
   const rows = [
     { name: 'Approach', outcome: 'Applied', note: LONG },
     { name: 'Docs', outcome: 'Deferred', note: 'Later' },
@@ -116,6 +131,7 @@ const TEXT: Record<string, [string, (page: Page) => Locator][]> = {
     ['option card', (p) => p.locator('.option').first()],
     ['note box', (p) => p.locator('.note textarea')],
     ['message box', (p) => p.locator('.message-box textarea')],
+    ['Answers and Messages', (p) => p.locator('.answers')],
   ],
   plan: [
     ['plan paragraph', (p) => p.locator('.plan-section .md > p').last()],
@@ -132,6 +148,19 @@ const TEXT: Record<string, [string, (page: Page) => Locator][]> = {
     ['callout block', (p) => p.locator('.callout')],
     ['block field', (p) => p.locator('.block-field').first()],
     ['block option card', (p) => p.locator('.block-input .option').first()],
+    ['block note', (p) => p.locator('.note textarea')],
+  ],
+  dec: [
+    ['decision text', (p) => p.locator('.ask .field .md > p').first()],
+    ['decision heading', (p) => p.locator('.ask .card-head').first()],
+    ['decision choices', (p) => p.locator('.ask .choices').first()],
+    ['decision note box', (p) => p.locator('.ask textarea').first()],
+  ],
+  drf: [
+    ['draft heading', (p) => p.locator('.draft h3').first()],
+    ['draft paragraph', (p) => p.locator('.draft .draft-text > p').first()],
+    ['draft editor', (p) => p.locator('.draft-editor')],
+    ['draft tools', (p) => p.locator('.draft-tools').first()],
   ],
 }
 
@@ -152,6 +181,10 @@ test('column_widens_at_large_windows', async ({ page }) => {
 test('text_keeps_its_width_in_a_wide_column', async ({ page }) => {
   await publishAll()
   await pair(page, svc, '/pages/opts')
+  // A message, so the page has its Answers and Messages section.
+  await page.locator('.message-box textarea').fill(LONG)
+  await page.locator('.message-box textarea').press('Enter')
+  await expect(page.locator('.answers')).toBeVisible()
   for (const [id, items] of Object.entries(TEXT)) {
     await page.setViewportSize({ width: 1280, height: 900 })
     await open(page, id)
@@ -177,12 +210,14 @@ test('tables_and_code_use_the_whole_column', async ({ page }) => {
   await at(page, 1920)
   const filling: [string, string, (page: Page) => Locator][] = [
     ['rep', 'report table', (p) => report(p).locator('table').first()],
-    ['rep', 'report code', (p) => report(p).locator('pre')],
+    ['rep', 'report code', (p) => report(p).locator('pre').first()],
+    ['rep', 'report log in details', (p) => report(p).locator('details pre')],
     ['plan', 'plan code', (p) => p.locator('.plan-section .md > pre')],
     ['blk', 'block table', (p) => p.locator('.block-table-wrap')],
     ['blk', 'rows table', (p) => p.locator('.block-rows')],
     ['done', 'result rows', (p) => p.locator('.result-rows')],
     ['work', 'Work Status board', (p) => p.locator('.work-rows').first()],
+    ['drf', 'draft code', (p) => p.locator('.draft .draft-text > pre')],
   ]
   for (const [id, name, loc] of filling) {
     await open(page, id)
@@ -193,6 +228,28 @@ test('tables_and_code_use_the_whole_column', async ({ page }) => {
   // A Markdown table is as wide as its cells, up to its box, never stopped at the text measure.
   await open(page, 'plan')
   expect(await widthOf(page.locator('.plan-section .md > table'))).toBeGreaterThan(TEXT_MAX)
+  await open(page, 'drf')
+  expect(await widthOf(page.locator('.draft .draft-text > table'))).toBeGreaterThan(TEXT_MAX)
+})
+
+test('status_lines_keep_their_width', async ({ page }) => {
+  const question = { id: 'q', title: 'Pick One', options: [{ id: 'a', name: 'First' }, { id: 'b', name: 'Second' }] }
+  await publish(svc, 'lock', 'options', 'Lock', { questions: [question] })
+  await publish(svc, 'done', 'options', 'Done', { questions: [] }, { closed: true })
+  await pair(page, svc, '/pages/lock')
+  await at(page, 1920)
+  // The read-only line under Submit, once an answer waits for the agent.
+  await page.getByRole('radio', { name: 'First' }).check()
+  await page.getByRole('button', { name: /^Submit/ }).click()
+  await expect(page.locator('.submit-row .lock-line')).toBeVisible()
+  expect(await widthOf(page.locator('.submit-row .lock-line')), 'read-only line').toBeLessThanOrEqual(TEXT_MAX)
+  // Clear Closed Pages' result line on the page list.
+  await page.goto(`${svc.origin}/`)
+  const main = page.getByRole('main')
+  await main.getByRole('button', { name: 'Clear Closed Pages' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Pages' }).click()
+  await expect(main.locator('.clear-result')).toBeVisible()
+  expect(await widthOf(main.locator('.clear-result')), 'clear result line').toBeLessThanOrEqual(TEXT_MAX)
 })
 
 test('page_list_uses_the_whole_column', async ({ page }) => {
@@ -250,6 +307,13 @@ test('laptop_layout_unchanged', async ({ page }) => {
     ['blk', 'text block', (p) => p.locator('.block-text > p'), 990],
     ['blk', 'block table', (p) => p.locator('.block-table-wrap'), 990],
     ['work', 'Work Status board', (p) => p.locator('.work-rows').first(), 1024],
+    ['dec', 'decision card', (p) => p.locator('.ask').first(), 1024],
+    ['dec', 'decision note box', (p) => p.locator('.ask textarea').first(), 990],
+    ['drf', 'draft card', (p) => p.locator('.draft').first(), 1024],
+    ['drf', 'draft paragraph', (p) => p.locator('.draft .draft-text > p').first(), 966],
+    ['drf', 'draft code', (p) => p.locator('.draft .draft-text > pre'), 966],
+    ['drf', 'draft editor', (p) => p.locator('.draft-editor'), 990],
+    ['blk', 'block note', (p) => p.locator('.note textarea'), 990],
   ]
   for (const [id, name, loc, width] of today) {
     await open(page, id)

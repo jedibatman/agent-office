@@ -58,13 +58,12 @@ details {
   margin: 0 0 0.75rem;
 }
 
-/* Text stops at `text-max` however wide the report (widen-page-column D2, D4); tables, code and images take its width. */
+/* Text stops at `text-max` however wide the report (widen-page-column D2, D4); tables, code, images and `details` take its width. */
 p,
 ul,
 ol,
 dl,
 blockquote,
-details,
 h1,
 h2,
 h3,
