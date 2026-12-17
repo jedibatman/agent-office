@@ -8,22 +8,26 @@ The main column SHALL be at most 64 rem wide inside its side padding in a window
 - **THEN** the main column is 64, 80, 80 and 100 rem wide inside its padding
 
 #### Scenario: Laptop layout unchanged (`laptop_layout_unchanged`)
-- **WHEN** options, plan, report, block and Work Status pages and the page list are shown at 1,280 px
-- **THEN** the column, the summary, cards, message box, plan text and code, report text, table and chart, block text and table, the Work Status board and the list table are as wide as before this change
+- **WHEN** options, plan, report, block, decisions, draft and Work Status pages and the page list are shown at 1,280 px
+- **THEN** the column, the summary, cards, message box, plan text and code, report text, table and chart, block text, table and note, decision cards and note boxes, draft cards, text, code and editor, the Work Status board and the list table are as wide as on `main` before this change
 
 ### Requirement: Text Keeps Its Width in a Wide Column
-Text SHALL be at most 64 rem wide at every column width, and never narrower than in a 1,280 px window: summaries, Markdown paragraphs, lists, blockquotes and headings (in reports too), plan sections, question, option and draft cards, notes, replies and messages, text and callout blocks, block inputs, and the boxes you type in.
+Text SHALL be at most 64 rem wide at every column width, and never narrower than in a 1,280 px window: summaries, Markdown paragraphs, lists, blockquotes and headings (in reports too), plan sections, question and option cards, the text and controls of draft cards and decision asks, notes, replies and messages, status lines, text and callout blocks, block inputs, and the boxes you type in.
 
 #### Scenario: Text keeps its width (`text_keeps_its_width_in_a_wide_column`)
-- **WHEN** options, plan, report and block pages are shown at 1,280 px and then at 1,440, 1,600 and 1,920 px
-- **THEN** each summary, question and option card, note, message box, plan paragraph and heading, report paragraph, list, blockquote and heading, text block, callout and block input is at most 64 rem wide and no narrower than at 1,280 px
+- **WHEN** options (with a message sent), plan, report, block, decisions and draft pages are shown at 1,280 px and then at 1,440, 1,600 and 1,920 px
+- **THEN** each summary, question and option card, note, message box, Answers and Messages section, plan paragraph and heading, report paragraph, list, blockquote and heading, text block, callout, block input and block note, decision text, heading, choices and note box, and draft heading, paragraph, editor and tools is at most 64 rem wide and no narrower than at 1,280 px
+
+#### Scenario: Status lines keep their width (`status_lines_keep_their_width`)
+- **WHEN** an answer waits for the agent, and then Clear Closed Pages runs on the page list, in a 1,920 px window
+- **THEN** the read-only line under Submit and the Clear Closed result line are at most 64 rem wide
 
 ### Requirement: Tables and Code Use the Whole Column
 Tables, code, result rows and the Work Status board SHALL take the whole width of the box they sit in, however wide the column; a Markdown table SHALL be as wide as its cells need, up to that width.
 
 #### Scenario: Tables and code use the column (`tables_and_code_use_the_whole_column`)
-- **WHEN** report, plan and block pages with tables and code, a closed page with result rows and a Work Status page are shown at 1,920 px
-- **THEN** report tables and code, plan code, block tables, rows tables, result rows and the Work Status board are wider than 64 rem and fill their box, and a wide Markdown table is wider than 64 rem
+- **WHEN** report, plan, block and draft pages with tables and code, a report with a log folded in `details`, a closed page with result rows and a Work Status page are shown at 1,920 px
+- **THEN** report tables, code and the folded log, plan and draft code, block tables, rows tables, result rows and the Work Status board are wider than 64 rem and fill their box, and wide Markdown tables in a plan and a draft are wider than 64 rem
 
 ### Requirement: Charts Stop at 64 rem
 A chart in a report SHALL be at most 64 rem wide, and its plot SHALL be drawn at the width the chart is given.
