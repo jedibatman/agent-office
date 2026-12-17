@@ -1,8 +1,8 @@
-//! `agent-office open [<page-id>]`: open the browser UI, paired.
+//! `agent-office open [<page-id>] [--waiting]`: open the browser UI, paired.
 //!
 //! Asks the service for a one-use pairing code over the socket and opens
-//! `http://127.0.0.1:<port>/[pages/<id>]#pair=<code>` in the default
-//! browser. The URL goes to `osascript` on its stdin, never as an argument,
+//! `http://127.0.0.1:<port>/[pages/<id> | waiting]#pair=<code>` in the
+//! default browser. The URL goes to `osascript` on its stdin, never as an argument,
 //! so the code shows up in no process listing. Neither the URL nor the
 //! code is ever written to stdout or stderr, except by `--print`, which
 //! exists in debug builds only.
@@ -34,6 +34,9 @@ const LAUNCH_POLL: Duration = Duration::from_millis(20);
 pub struct OpenArgs {
     /// The page to open; the page list if left out.
     page_id: Option<String>,
+    /// Open the Waiting on You view instead of the page list.
+    #[arg(long, conflicts_with = "page_id")]
+    waiting: bool,
     /// Print the URL instead of opening it (debug builds only).
     #[cfg(debug_assertions)]
     #[arg(long)]
@@ -57,6 +60,7 @@ pub async fn run(args: OpenArgs, client: &Client, home: &Path) -> Result<(), Cli
         .ok_or_else(|| CliError::Service(json!({"code": "unexpected_reply"})))?;
     let url = match &args.page_id {
         Some(id) => format!("http://127.0.0.1:{port}/pages/{id}#pair={code}"),
+        None if args.waiting => format!("http://127.0.0.1:{port}/waiting#pair={code}"),
         None => format!("http://127.0.0.1:{port}/#pair={code}"),
     };
     #[cfg(debug_assertions)]

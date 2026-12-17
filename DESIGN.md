@@ -122,6 +122,9 @@ spacing:
   xl: 24px
   2xl: 32px
   content-max: 64rem
+  content-max-wide: 80rem
+  content-max-wider: 100rem
+  text-max: 64rem
 components:
   page:
     backgroundColor: "{colors.light.bg}"
@@ -551,7 +554,19 @@ Ages, counts and anything else that lines up in a column use `font-variant-numer
 
 ## Layout
 
-A 4 px base grid: `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24, `2xl` 32. The main column is at most `content-max` (64 rem) wide, centred, with `xl` side padding; that is enough for the list's columns on a laptop. Phone layouts are out of scope.
+A 4 px base grid: `xs` 4, `sm` 8, `md` 12, `lg` 16, `xl` 24, `2xl` 32. Phone layouts are out of scope.
+
+The main column is centred, with `xl` side padding outside its width, and widens in two steps with the window:
+
+| Window | Column | Token |
+|---|---|---|
+| Narrower than 1,440 px (90 rem) | 64 rem | `content-max` |
+| 1,440 px (90 rem) and wider | 80 rem | `content-max-wide` |
+| 1,920 px (120 rem) and wider | 100 rem | `content-max-wider` |
+
+Text keeps the laptop measure at every step: it is at most `text-max` (64 rem) wide, and never narrower than in a laptop window. A container that holds only text takes the limit whole, padding and edge included: the page header's title, lines and summary, banners, question and option cards, notes, the plan's verdict, Answers and Messages, the message box, the report's comment bar and form, callouts, and a block input's label, help, controls and message. In a box that can also hold tables or code, only the text takes it: a Markdown field's paragraphs, lists, blockquotes and headings, and the same in a report; a draft card's or decision ask's heading, editor, tools and choices. The lines under Submit still span the row, so they stay under the buttons, but their text stops at `text-max`. Code or a table inside a list or blockquote stops with it; a report's folded `details` takes the report's width. Everything else uses the whole column: tables (Markdown, report, block and rows tables, result rows), code, the page list, the card grid and the Work Status board. The page header's Message and Delete buttons sit at the column's right edge.
+
+Some things keep their own width: report charts stop at `content-max`; Settings and the Not Paired screen stay `content-max` wide, centred; the finder, page previews, dialogs, toasts and the reply pill set their own.
 
 The page list is a table laid out with CSS grid. Every row shares one column template, so each field starts at the same pixel on every row:
 
@@ -568,7 +583,7 @@ The page list is a table laid out with CSS grid. Every row shares one column tem
 
 Rows are 2.5 rem tall. Long titles and repos end in an ellipsis on screen but are whole in the accessible name.
 
-The page list can also be drawn as **Cards**, picked with the Layout switch. Each section's pages become a grid of tiles, `repeat(auto-fill, minmax(19rem, 1fr))` with an `lg` (16 px) gap: three across in the 64 rem column (each about 20.7 rem), two or one in a narrower window. Section headings and the held line stay as in the table. A tile, top to bottom:
+The page list can also be drawn as **Cards**, picked with the Layout switch. Each section's pages become a grid of tiles, `repeat(auto-fill, minmax(19rem, 1fr))` with an `lg` (16 px) gap: three across in the 64 rem column (each about 20.7 rem), four in the 80 rem column and five in the 100 rem column (each about 19.2 rem), two or one in a narrower window. Section headings and the held line stay as in the table. A tile, top to bottom:
 
 | Part | Size | Holds |
 |---|---|---|
@@ -782,7 +797,7 @@ The **preview** draws the page with the same components as the page view, at hal
 
 ### Charts
 
-A report's Markdown can hold line, bar and scatter charts. A chart is drawn as SVG on `surface`, as wide as the report column and 240 px tall, with `label-sm` text in `muted`.
+A report's Markdown can hold line, bar and scatter charts. A chart is drawn as SVG on `surface`, as wide as the report column up to `content-max` (64 rem) and 240 px tall, with `label-sm` text in `muted`.
 
 - **Marks:** lines are 2 px with round joins. Scatter points are 8 px across with a 2 px `surface` ring. Bars are grouped by category with a 2 px gap, rounded 4 px at the top, standing on a zero baseline (the axis bottom when zero is out of range). Gridlines are `line`, 1 px, on the y ticks; the axis baseline is `control`. There is one y axis per chart, always.
 - **Colour:** series take `series-1` to `series-8` in order, never cycled. Colour is never the only way to tell series apart.
@@ -803,8 +818,6 @@ The Command-K finder is a dialog `min(64rem, 100vw - 2rem)` wide with two panes:
 ### Dialogs
 
 Confirm steps (page Delete, row Delete, Clear Closed Pages, Stop) are modal dialogs: `surface`, `lg` radius, Elevation 3, `xl` padding, over a `scrim` backdrop with the rest of the page inert. Focus starts on Cancel, the safe action; Tab stays inside; Escape and Cancel close it; focus goes back to the control that opened it (after a successful row delete, to the list view's heading). A click on the backdrop does nothing: a confirm needs a button. A dialog opens only from the person's own click or key press.
-
-While the Mac's own dialog for turning on unattended reopen is up, the browser shows a waiting modal of the same look that says to confirm on the Mac.
 
 ### Toasts
 
@@ -839,12 +852,19 @@ Masters are `web/src/assets/app-icon.svg` (64 × 64) and `app-icon-small.svg`. T
 
 The browser icons fill their canvas edge to edge; the notifier's `.icns` follows the macOS app icon grid instead, at every size: the tile is 824/1024 of the canvas, centred, over a soft shadow, so it sits the same size as system icons.
 
+### Menu Bar
+
+The menu bar item is a one-colour template image of Lucide's `lamp-desk`, at 18 pt: `web/src/assets/menu-icon.svg`, which `macos/notifier/make-icon.sh` renders to `macos/notifier/MenuIcon.png` (18 px) and `MenuIcon@2x.png` (36 px). macOS tints it to suit the menu bar, light or dark, so it carries no Blueprint colour and none of the app icon's detail. While pages wait, their count sits beside it as the item's title in the system font ("99+" above 99), with nothing at 0; while the service isn't running the image is greyed and the count goes. Its accessibility label is "Agent Office, N waiting" or "Agent Office, not running".
+
+The menu is drawn by macOS, not in Blueprint: its font, colours, highlight, light and dark look, keyboard use and VoiceOver are the system's. Agent Office gives it only plain text: section headers, items with check marks, a trailing badge (a page's age, and Check Now's "checked …"), a second line under the last install, and one coloured line, "<version> is available", in the system orange. On macOS 13, which has no menu badges, subtitles or section headers, the badge and second line are appended to the item's title and headers are plain greyed items. There are no custom item views, and no Blueprint tokens apply. Agent-written page titles are cleaned to one plain line before they become item titles. Its Quit confirm and error alerts are macOS alerts too.
+
 ## Do's and Don'ts
 
 - Do take every colour from a `--ao-*` property; don't write a hex, `rgb()`, `hsl()` or colour name in `app.css`, `report.css` or a component style.
 - Do keep amber for things that wait on the person; don't use it for decoration or warnings that need no action.
 - Do give every icon-only control an accessible name and a tooltip; don't let a tooltip hold the only copy of information.
 - Do keep every row's fields in their fixed columns; don't let a badge's word width push the next field.
+- Do keep text at `text-max` in a wide column and let tables and code take the rest; don't widen text past the laptop measure or narrow it below.
 - Do open dialogs, cards and the finder only from the person's own pointer, key or click; don't open, focus, scroll or navigate in response to an agent's event.
 - Do show a skeleton of the view while it loads; don't show a bare spinner or an empty list that looks final.
 - Do turn off every transition and animation under reduced motion.

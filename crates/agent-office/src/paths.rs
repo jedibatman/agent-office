@@ -4,7 +4,7 @@
 //! the socket, the per-start socket token and `service.json`.
 
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{self, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
@@ -118,4 +118,34 @@ pub fn write_atomic(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()>
         let _ = fs::remove_file(&tmp);
     }
     written
+}
+
+/// Makes `a` and `b` trade places in one step (`renamex_np` with
+/// `RENAME_SWAP`): both must exist, on the same volume.
+#[cfg(target_os = "macos")]
+pub fn rename_swap(a: &Path, b: &Path) -> io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let c = |p: &Path| {
+        CString::new(p.as_os_str().as_bytes())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path holds a NUL"))
+    };
+    let (a, b) = (c(a)?, c(b)?);
+    // SAFETY: both are valid NUL-terminated paths for the call.
+    let rc = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+/// No atomic swap here: moves `b` aside, then `a` in, then the old `b` to
+/// `a`.
+#[cfg(not(target_os = "macos"))]
+pub fn rename_swap(a: &Path, b: &Path) -> io::Result<()> {
+    let aside = b.with_extension("old");
+    fs::rename(b, &aside)?;
+    fs::rename(a, b)?;
+    fs::rename(&aside, a)
 }

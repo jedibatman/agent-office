@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Tells the owner, with a native macOS notification, when a page starts waiting on them, and opens that page when the notification is clicked.
+Tells the owner, with a native macOS notification, when a page starts waiting on them or an update needs them, and handles the click: a page notification opens that page, an update notice opens the menu, and a running menu takes the click.
 
 ## Requirements
 
@@ -26,7 +26,7 @@ The service SHALL post one notification for each page that enters Waiting on You
 - **THEN** the posted body is its first 120 characters
 
 ### Requirement: Notifications Run the Helper Without a Shell
-The service SHALL post through the installed helper's executable with argv `post <page-id> <title>`, never through a shell, and SHALL log only the page id. With no helper installed it SHALL log one warning and post nothing. An update notice SHALL use argv `post-update <title> <body>` the same way and log only its kind and version.
+The service SHALL post through the installed app's main executable, and only when the service plist names its home, with argv `post <page-id> <title>`, never through a shell, and SHALL log only the page id. With no app installed, or a service on another home, it SHALL log one warning and post nothing. An update notice SHALL use argv `post-update <title> <body>` the same way and log only its kind and version.
 
 #### Scenario: Title with shell text (`notification_title_passed_as_one_argument`)
 - **WHEN** a page titled `x"; touch pwned; "` enters Waiting on You with a recording fake helper
@@ -40,16 +40,9 @@ The service SHALL post through the installed helper's executable with argv `post
 - **WHEN** two pages enter Waiting on You and no helper is installed
 - **THEN** nothing is posted and the log has one warning
 
-### Requirement: Clicking Opens the Page
-The helper app SHALL be a bundle with id `local.agent-office.notify`, signed ad hoc in a source build and with the project's certificate in a release, installed at `<home>/AgentOfficeNotifier.app`. A click on its notification SHALL run `agent-office open <page-id>` from `<bundle's parent>/bin/` when that file is executable, else from `<user home>/.local/bin/`, opening that page in the default browser.
-
-#### Scenario: Click opens the page (manual check, task 10.2 case 7)
-- **WHEN** a notification is clicked while the helper isn't running
-- **THEN** the browser opens that page
-
-#### Scenario: New app id (`notifier_bundle_id_is_notify`, `signing_requirements_pin_committed_certificate`)
-- **WHEN** the helper's `Info.plist` and its signing requirement are read
-- **THEN** both name `local.agent-office.notify`
+#### Scenario: Only the installed service's home (`installed_app_notifies_only_for_the_installed_home`)
+- **WHEN** the app is installed and the service plist names another home, or no plist exists
+- **THEN** a service on this home posts nothing; when the plist names this home it posts through the app's main executable
 
 ### Requirement: Helper Carries the App Icon
 The notifier helper's build SHALL copy `macos/notifier/AppIcon.icns` into the bundle's `Contents/Resources/` before signing, and its `Info.plist` SHALL name it with `CFBundleIconFile`, so notifications and System Settings show the app icon.
@@ -58,8 +51,8 @@ The notifier helper's build SHALL copy `macos/notifier/AppIcon.icns` into the bu
 - **WHEN** the plist and the icon file in `macos/notifier/` are checked
 - **THEN** the plist names `AppIcon` and `AppIcon.icns` is an `icns` file
 
-### Requirement: Update Notifications
-In `notify` mode, or `auto` on a dev build (which never installs on its own), the service SHALL post one notification per newly available version, titled "Update available", its body naming the version and saying to run `agent-office update`. After an automatic install it SHALL post "Agent Office updated" when it took, "Update held back" when its preflight failed, and "Update didn't take" when its swap failed or didn't take; an asked install, none. A click on any of them SHALL open nothing.
+### Requirement: Update Notices
+In `notify` mode, or `auto` on a dev build, the service SHALL post one "Update available" per new version, saying to run `agent-office update`. After an automatic install it SHALL post "Agent Office updated" when it took, "Update held back" when its preflight failed, and "Update didn't take" when its swap failed or didn't take; an asked install, none, unless it was put back; none with `start_failed` set (`self-update` posts "Update couldn't start"). A click on any SHALL open the status menu.
 
 #### Scenario: Once per version (`update_notification_once_per_version`)
 - **WHEN** two checks in a row find the same available version in `notify` mode
@@ -78,9 +71,35 @@ In `notify` mode, or `auto` on a dev build (which never installs on its own), th
 - **THEN** one "Update didn't take" notification names the version and the running version and says to run `agent-office update --to <version>`
 
 #### Scenario: Manual installs post nothing at start (`after_restart_notices_only_automatic_installs`)
-- **WHEN** the service starts with no `update-state.json`, or one from an install that wasn't automatic
+- **WHEN** the service starts with no `update-state.json`, or one from an install that wasn't automatic and wasn't put back
 - **THEN** no update notice is posted
 
-#### Scenario: Update notice opens nothing (`notifier_handles_post_update_verb`; manual check, task 11.3)
-- **WHEN** the helper's source is read, and an update notification is clicked live
-- **THEN** the source accepts `post-update <title> <body>` and gives that notification no page, and the click opens nothing
+#### Scenario: Update notice opens the menu (`notifier_handles_post_update_verb`, `testNotificationClickRouting`; manual check, Hands-On Check 7)
+- **WHEN** the helper's source is read, the click router is tested, and an update notification is clicked live
+- **THEN** the source accepts `post-update <title> <body>` and gives that notification no page, and the click opens the status menu
+
+### Requirement: The Running Menu Takes Notification Clicks
+While the helper runs as the status menu, it SHALL handle a click on the app's notifications: a page notification SHALL run `agent-office open -- <page-id>` as the short-lived helper does, and an update notification (no page) SHALL open the menu; the reopen macOS sends just after either click (within 1.5 s, or of the menu closing) SHALL open nothing. With no menu running, a click SHALL start Agent Office first (`mac-app`, "Opening the App").
+
+#### Scenario: Click routing (`testNotificationClickRouting`)
+- **WHEN** the click router gets the default action with a valid page id, with an invalid page id, with no page id, and a dismiss action
+- **THEN** it returns open-page, nothing, show-menu and nothing
+
+#### Scenario: Click reaches the running menu (manual check, task 1.1 and Hands-On Check 4)
+- **WHEN** a page notification is clicked while the menu runs
+- **THEN** the running menu opens the page, and no second helper process stays running
+
+#### Scenario: A click's echo opens nothing (`testReopenRightAfterClickIsItsEcho`, `testEchoHeldWhileTheMenuWasOpenIsIgnored`, `testReopenLaterThanTheWindowOpensMenu`)
+- **WHEN** a reopen arrives 20 ms after a notification click, or just after the menu that click opened closes, and another later
+- **THEN** the echo opens nothing and the later one opens the menu
+
+### Requirement: A Click Opens the Page From the App
+A click on the app's page notification SHALL run `agent-office open -- <page-id>` with the `agent-office` beside the app's main executable (`Contents/MacOS/agent-office`) when that file is executable, else from `<user home>/.local/bin/`, opening that page in the default browser. With no menu running, a no-argument launch SHALL first start Agent Office (`mac-app`, "Opening the App").
+
+#### Scenario: Click opens the page (manual check, Hands-On Check 4)
+- **WHEN** a page notification is clicked while no menu runs
+- **THEN** Agent Office is running and the browser opens that page
+
+#### Scenario: CLI beside the executable (`testCliPathBesideExecutable`)
+- **WHEN** the helper resolves the CLI from an app whose `Contents/MacOS/agent-office` is executable, and from one without it
+- **THEN** it returns that file, and then `<user home>/.local/bin/agent-office`

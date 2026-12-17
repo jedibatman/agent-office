@@ -1,0 +1,339 @@
+import { type Locator, type Page, expect, test } from '@playwright/test'
+import { type Service, fixture, pair, publish, publishFixture, startService, stopService } from './harness'
+
+// The page column on large windows (widen-page-column; browser-ui: Page Column
+// Widens on Large Windows, Card Grid). Widths are CSS pixels at a 16 px root.
+
+let svc: Service
+
+test.beforeEach(async () => {
+  svc = await startService()
+})
+
+test.afterEach(async () => {
+  await stopService(svc)
+})
+
+/** The window widths checked, and the main column's content width at each (D1). */
+const COLUMN: Record<number, number> = { 1280: 1024, 1440: 1280, 1600: 1280, 1920: 1600 }
+const WIDTHS = Object.keys(COLUMN).map(Number)
+/** `text-max` and `content-max`: 64 rem (D2, D3). */
+const TEXT_MAX = 1024
+const CHART_MAX = 1024
+
+const report = (page: Page) => page.locator('.report-host')
+
+/** The main column's content width, inside its side padding. */
+const columnWidth = (page: Page) => page.getByRole('main').evaluate((el) => parseFloat(getComputedStyle(el).width))
+
+const widthOf = (loc: Locator) => loc.evaluate((el) => el.getBoundingClientRect().width)
+
+/** The width an element's content can take: its box less padding and edges. */
+const textWidthOf = (loc: Locator) =>
+  loc.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+  })
+
+/** An element's width and the content width of the box it sits in (a shadow root's host for report content). */
+const inItsBox = (loc: Locator) =>
+  loc.evaluate((el) => {
+    const box = el.parentElement ?? (el.getRootNode() as ShadowRoot).host
+    const cs = getComputedStyle(box)
+    return {
+      width: el.getBoundingClientRect().width,
+      box: box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight),
+    }
+  })
+
+async function at(page: Page, width: number): Promise<void> {
+  await page.setViewportSize({ width, height: 900 })
+  await expect.poll(() => columnWidth(page)).toBe(COLUMN[width])
+}
+
+/** A line of prose long enough to fill any column. */
+const LONG = `A line long enough to fill the widest column, ${'and then some more words '.repeat(16)}to the end.`
+/** A Markdown table wider than the text measure. */
+const WIDE_TABLE = [
+  `| ${['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'].map((h) => `${h} column heading`).join(' | ')} |`,
+  `|${' --- |'.repeat(6)}`,
+  `| ${Array.from({ length: 6 }, (_, i) => `cell ${i + 1} holds a fair amount of text`).join(' | ')} |`,
+].join('\n')
+const CODE = '```\nfn main() { println!("a line of code"); }\n```'
+
+const CHART = {
+  id: 'loss',
+  type: 'line',
+  title: 'Training Loss',
+  x: { label: 'Step' },
+  y: { label: 'Loss' },
+  series: [{ name: 'train', x: [0, 10, 20], y: [2.5, 1.5, 1.25] }],
+}
+
+const REPORT_BODY = [
+  '## Findings',
+  '',
+  LONG,
+  '',
+  `- ${LONG}`,
+  '',
+  `> ${LONG}`,
+  '',
+  WIDE_TABLE,
+  '',
+  CODE,
+  '',
+  '<details><summary>Build log</summary>',
+  '',
+  CODE,
+  '',
+  '</details>',
+  '',
+  `\`\`\`chart\n${JSON.stringify(CHART)}\n\`\`\``,
+].join('\n')
+
+async function publishAll(): Promise<void> {
+  const options = fixture('options')
+  await publish(svc, 'opts', 'options', options.title, { ...options.data, summary: LONG, allowNote: true })
+  const plan = fixture('plan')
+  const sections = [
+    ...(plan.data.sections as unknown[]),
+    { heading: '4. Wide Content', body: `${LONG}\n\n${WIDE_TABLE}\n\n${CODE}` },
+  ]
+  await publish(svc, 'plan', 'plan', plan.title, { ...plan.data, sections })
+  await publish(svc, 'rep', 'report', 'Report', { summary: LONG, format: 'markdown', body: REPORT_BODY })
+  // The fixture's blocks, each shown at once: no show-if and no group.
+  const blocks = fixture('blocks')
+  const shown = (blocks.data.blocks as Record<string, unknown>[])
+    .filter((b) => b.type !== 'group')
+    .map(({ showIf: _, ...b }) => b)
+  await publish(svc, 'blk', 'blocks', blocks.title, { ...blocks.data, blocks: shown, allowNote: true })
+  await publishFixture(svc, 'work', fixture('work'))
+  await publishFixture(svc, 'dec', fixture('decisions'))
+  // The PR draft carries a wide table and code; the Slack draft is edited in its box.
+  const draft = fixture('draft')
+  const [pr, slack] = draft.data.drafts as Record<string, unknown>[]
+  const drafts = [
+    { ...pr, text: `${LONG}\n\n${WIDE_TABLE}\n\n${CODE}`, limit: undefined, editable: false },
+    { ...slack, text: LONG, editable: true },
+  ]
+  await publish(svc, 'drf', 'draft', draft.title, { ...draft.data, drafts })
+  const rows = [
+    { name: 'Approach', outcome: 'Applied', note: LONG },
+    { name: 'Docs', outcome: 'Deferred', note: 'Later' },
+  ]
+  await publish(svc, 'done', 'options', 'Outcome', { questions: [] }, { closed: true, result: { heading: 'Done', text: LONG, rows } })
+}
+
+async function open(page: Page, id: string): Promise<void> {
+  await page.goto(`${svc.origin}/pages/${id}`)
+  await expect(page.locator('.page-head h1')).toBeVisible()
+}
+
+/** The text on each page that keeps the laptop measure (D2). */
+const TEXT: Record<string, [string, (page: Page) => Locator][]> = {
+  opts: [
+    ['summary', (p) => p.locator('.page-head .summary')],
+    ['question card', (p) => p.locator('.question').first()],
+    ['option card', (p) => p.locator('.option').first()],
+    ['note box', (p) => p.locator('.note textarea')],
+    ['message box', (p) => p.locator('.message-box textarea')],
+    ['Answers and Messages', (p) => p.locator('.answers')],
+  ],
+  plan: [
+    ['plan paragraph', (p) => p.locator('.plan-section .md > p').last()],
+    ['plan heading', (p) => p.locator('.plan-section .card-head').first()],
+  ],
+  rep: [
+    ['report paragraph', (p) => report(p).locator('p').first()],
+    ['report list', (p) => report(p).locator('ul').first()],
+    ['report blockquote', (p) => report(p).locator('blockquote')],
+    ['report heading', (p) => report(p).locator('h2')],
+  ],
+  blk: [
+    ['text block', (p) => p.locator('.block-text > p')],
+    ['callout block', (p) => p.locator('.callout')],
+    ['block field', (p) => p.locator('.block-field').first()],
+    ['block option card', (p) => p.locator('.block-input .option').first()],
+    ['block note', (p) => p.locator('.note textarea')],
+  ],
+  dec: [
+    ['decision text', (p) => p.locator('.ask .field .md > p').first()],
+    ['decision heading', (p) => p.locator('.ask .card-head').first()],
+    ['decision choices', (p) => p.locator('.ask .choices').first()],
+    ['decision note box', (p) => p.locator('.ask textarea').first()],
+  ],
+  drf: [
+    ['draft heading', (p) => p.locator('.draft h3').first()],
+    ['draft paragraph', (p) => p.locator('.draft .draft-text > p').first()],
+    ['draft editor', (p) => p.locator('.draft-editor')],
+    ['draft tools', (p) => p.locator('.draft-tools').first()],
+  ],
+}
+
+test('column_widens_at_large_windows', async ({ page }) => {
+  await publishFixture(svc, 'opts', fixture('options'))
+  await pair(page, svc, '/pages/opts')
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => columnWidth(page), `page view at ${width}`).toBe(COLUMN[width])
+  }
+  await page.goto(`${svc.origin}/`)
+  for (const width of WIDTHS) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => columnWidth(page), `page list at ${width}`).toBe(COLUMN[width])
+  }
+})
+
+test('text_keeps_its_width_in_a_wide_column', async ({ page }) => {
+  await publishAll()
+  await pair(page, svc, '/pages/opts')
+  // A message, so the page has its Answers and Messages section.
+  await page.locator('.message-box textarea').fill(LONG)
+  await page.locator('.message-box textarea').press('Enter')
+  await expect(page.locator('.answers')).toBeVisible()
+  for (const [id, items] of Object.entries(TEXT)) {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await open(page, id)
+    const today = await Promise.all(items.map(([, loc]) => widthOf(loc(page))))
+    for (const width of WIDTHS.slice(1)) {
+      await at(page, width)
+      // The page's actions stay at the column's right edge (D5).
+      const edge = await page.getByRole('main').evaluate((el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight))
+      const del = await page.locator('.head-row .delete').evaluate((el) => el.getBoundingClientRect().right)
+      expect(Math.abs(del - edge), `Delete at the column's edge at ${width}`).toBeLessThanOrEqual(1)
+      for (const [i, [name, loc]] of items.entries()) {
+        const w = await widthOf(loc(page))
+        expect(w, `${name} at ${width}: at most text-max`).toBeLessThanOrEqual(TEXT_MAX)
+        expect(w, `${name} at ${width}: never narrower than at 1280`).toBeGreaterThanOrEqual(today[i]! - 0.5)
+      }
+    }
+  }
+})
+
+test('tables_and_code_use_the_whole_column', async ({ page }) => {
+  await publishAll()
+  await pair(page, svc, '/pages/rep')
+  await at(page, 1920)
+  const filling: [string, string, (page: Page) => Locator][] = [
+    ['rep', 'report table', (p) => report(p).locator('table').first()],
+    ['rep', 'report code', (p) => report(p).locator('pre').first()],
+    ['rep', 'report log in details', (p) => report(p).locator('details pre')],
+    ['plan', 'plan code', (p) => p.locator('.plan-section .md > pre')],
+    ['blk', 'block table', (p) => p.locator('.block-table-wrap')],
+    ['blk', 'rows table', (p) => p.locator('.block-rows')],
+    ['done', 'result rows', (p) => p.locator('.result-rows')],
+    ['work', 'Work Status board', (p) => p.locator('.work-rows').first()],
+    ['drf', 'draft code', (p) => p.locator('.draft .draft-text > pre')],
+  ]
+  for (const [id, name, loc] of filling) {
+    await open(page, id)
+    const { width, box } = await inItsBox(loc(page))
+    expect(width, `${name} is wider than text`).toBeGreaterThan(TEXT_MAX)
+    expect(Math.abs(width - box), `${name} fills its box`).toBeLessThanOrEqual(1)
+  }
+  // A Markdown table is as wide as its cells, up to its box, never stopped at the text measure.
+  await open(page, 'plan')
+  expect(await widthOf(page.locator('.plan-section .md > table'))).toBeGreaterThan(TEXT_MAX)
+  await open(page, 'drf')
+  expect(await widthOf(page.locator('.draft .draft-text > table'))).toBeGreaterThan(TEXT_MAX)
+})
+
+test('status_lines_keep_their_width', async ({ page }) => {
+  const question = { id: 'q', title: 'Pick One', options: [{ id: 'a', name: 'First' }, { id: 'b', name: 'Second' }] }
+  await publish(svc, 'lock', 'options', 'Lock', { questions: [question] })
+  await publish(svc, 'done', 'options', 'Done', { questions: [] }, { closed: true })
+  await pair(page, svc, '/pages/lock')
+  // The read-only line under Submit, once an answer waits for the agent.
+  await page.getByRole('radio', { name: 'First' }).check()
+  const submit = page.getByRole('button', { name: /^Submit/ })
+  await submit.click()
+  const lockLine = page.locator('.submit-row .lock-line')
+  await expect(lockLine).toBeVisible()
+  for (const width of WIDTHS.slice(1)) {
+    await at(page, width)
+    // It stays on its own line under the buttons, and its text stops at text-max.
+    const below = (await lockLine.evaluate((el) => el.getBoundingClientRect().top)) >= (await submit.evaluate((el) => el.getBoundingClientRect().bottom))
+    expect(below, `read-only line under Submit at ${width}`).toBe(true)
+    expect(await textWidthOf(lockLine), `read-only line text at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
+  }
+  await at(page, 1920)
+  // Clear Closed Pages' result line on the page list.
+  await page.goto(`${svc.origin}/`)
+  const main = page.getByRole('main')
+  await main.getByRole('button', { name: 'Clear Closed Pages' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Pages' }).click()
+  await expect(main.locator('.clear-result')).toBeVisible()
+  expect(await widthOf(main.locator('.clear-result')), 'clear result line').toBeLessThanOrEqual(TEXT_MAX)
+})
+
+test('page_list_uses_the_whole_column', async ({ page }) => {
+  for (let i = 1; i <= 6; i++) await publish(svc, `g${i}`, 'checks', `Page ${i}`)
+  await pair(page, svc)
+  const all = page.getByRole('main').getByRole('region', { name: 'All Pages' })
+  await expect(all.locator('.row')).toHaveCount(6)
+  for (const width of WIDTHS) {
+    await at(page, width)
+    expect(await widthOf(page.locator('.list-table').first()), `table at ${width}`).toBe(COLUMN[width])
+  }
+  await page.getByRole('main').getByRole('group', { name: 'Layout', exact: true }).getByRole('button', { name: 'Cards' }).click()
+  const tiles = all.locator('.page-tile')
+  await expect(tiles).toHaveCount(6)
+  const across: Record<number, number> = { 1280: 3, 1440: 4, 1600: 4, 1920: 5 }
+  for (const width of WIDTHS) {
+    await at(page, width)
+    const xs = await tiles.evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().left)))
+    expect(new Set(xs).size, `cards across at ${width}`).toBe(across[width])
+    for (const w of await tiles.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().width))) {
+      expect(w, `card width at ${width}`).toBeGreaterThanOrEqual(19 * 16)
+    }
+  }
+})
+
+test('charts_stop_at_64rem', async ({ page }) => {
+  await publish(svc, 'rep', 'report', 'Report', { format: 'markdown', body: REPORT_BODY })
+  await pair(page, svc, '/pages/rep')
+  const figure = report(page).locator('figure.ao-chart')
+  const plot = figure.locator('svg.ao-chart-plot')
+  await expect(plot).toBeVisible()
+  for (const width of WIDTHS.slice(1)) {
+    await at(page, width)
+    // The plot is redrawn for the width its figure is given (a ResizeObserver).
+    await expect.poll(() => widthOf(figure), `figure at ${width}`).toBeLessThanOrEqual(CHART_MAX)
+    await expect.poll(async () => Number(await plot.getAttribute('width')), `plot at ${width}`).toBe(Math.floor(await widthOf(figure)))
+  }
+})
+
+test('laptop_layout_unchanged', async ({ page }) => {
+  // Today's widths at a 1,280 px window, measured before this change: the column, its text and its tables.
+  await publishAll()
+  await pair(page, svc, '/pages/opts')
+  await at(page, 1280)
+  const today: [string, string, (page: Page) => Locator, number][] = [
+    ['opts', 'summary', (p) => p.locator('.page-head .summary'), 1024],
+    ['opts', 'question card', (p) => p.locator('.question').first(), 1024],
+    ['opts', 'option card', (p) => p.locator('.option').first(), 990],
+    ['opts', 'message box', (p) => p.locator('.message-box textarea'), 1024],
+    ['plan', 'plan paragraph', (p) => p.locator('.plan-section .md > p').last(), 1024],
+    ['plan', 'plan code', (p) => p.locator('.plan-section .md > pre'), 1024],
+    ['rep', 'report paragraph', (p) => report(p).locator('p').first(), 974],
+    ['rep', 'report table', (p) => report(p).locator('table').first(), 974],
+    ['rep', 'chart', (p) => report(p).locator('figure.ao-chart'), 974],
+    ['blk', 'text block', (p) => p.locator('.block-text > p'), 990],
+    ['blk', 'block table', (p) => p.locator('.block-table-wrap'), 990],
+    ['work', 'Work Status board', (p) => p.locator('.work-rows').first(), 1024],
+    ['dec', 'decision card', (p) => p.locator('.ask').first(), 1024],
+    ['dec', 'decision note box', (p) => p.locator('.ask textarea').first(), 990],
+    ['drf', 'draft card', (p) => p.locator('.draft').first(), 1024],
+    ['drf', 'draft paragraph', (p) => p.locator('.draft .draft-text > p').first(), 966],
+    ['drf', 'draft code', (p) => p.locator('.draft .draft-text > pre'), 966],
+    ['drf', 'draft editor', (p) => p.locator('.draft-editor'), 990],
+    ['blk', 'block note', (p) => p.locator('.note textarea'), 990],
+  ]
+  for (const [id, name, loc, width] of today) {
+    await open(page, id)
+    expect(await widthOf(loc(page)), name).toBe(width)
+  }
+  await page.goto(`${svc.origin}/`)
+  expect(await widthOf(page.locator('.list-table').first())).toBe(1024)
+})

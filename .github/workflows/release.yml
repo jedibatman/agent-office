@@ -150,26 +150,28 @@ jobs:
           rm -f "$RUNNER_TEMP/signing.p12"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KC" > /dev/null
 
-      - name: Sign the binary and build the signed notifier
+      - name: Build the signed app
         if: steps.guard.outputs.publish == 'true'
         env:
           CODESIGN_IDENTITY: Agent Office Code Signing
           CODESIGN_KEYCHAIN: ${{ runner.temp }}/agent-office-signing.keychain-db
           AGENT_OFFICE_VERSION: ${{ env.VERSION }}
-        run: |
-          codesign --force --sign "$CODESIGN_IDENTITY" --keychain "$CODESIGN_KEYCHAIN" \
-            --identifier local.agent-office --timestamp=none target/release/agent-office
-          macos/notifier/build.sh
+          AGENT_OFFICE_BIN: target/release/agent-office
+        # build.sh signs the binary inside the app (as local.agent-office),
+        # then the app.
+        run: macos/notifier/build.sh
 
       - name: Smoke test (release_satisfies_committed_requirements)
         id: release_satisfies_committed_requirements
         if: steps.guard.outputs.publish == 'true'
         run: |
-          app=target/notifier/AgentOfficeNotifier.app
-          test "$(target/release/agent-office --version)" = "agent-office $VERSION"
-          codesign --verify --strict -R="$(cat macos/signing/agent-office.req)" target/release/agent-office
+          app="target/app/Agent Office.app"
+          binary="$app/Contents/MacOS/agent-office"
+          sh macos/notifier/check-app.sh "$app"
+          test "$("$binary" --version)" = "agent-office $VERSION"
+          codesign --verify --strict -R="$(cat macos/signing/agent-office.req)" "$binary"
           codesign --verify --strict -R="$(cat macos/signing/notifier.req)" "$app"
-          checked=$(target/release/agent-office service check --home "$(mktemp -d)")
+          checked=$("$binary" service check --home "$(mktemp -d)")
           echo "$checked"
           newest=$(ls crates/ao-core/src/migrations/*.sql | wc -l | tr -d ' ')
           test "$(echo "$checked" | jq -r '.schema')" = "$newest"
@@ -183,9 +185,8 @@ jobs:
           stage="$RUNNER_TEMP/stage"
           dist="$RUNNER_TEMP/dist"
           rm -rf "$stage" "$dist"
-          mkdir -p "$stage/$name/bin" "$stage/$name/notifier" "$dist"
-          cp target/release/agent-office "$stage/$name/bin/agent-office"
-          cp -R target/notifier/AgentOfficeNotifier.app "$stage/$name/notifier/"
+          mkdir -p "$stage/$name" "$dist"
+          cp -R "target/app/Agent Office.app" "$stage/$name/"
           cp LICENSE "$stage/$name/LICENSE"
           cp THIRD-PARTY-NOTICES.md "$stage/$name/THIRD-PARTY-NOTICES.md"
           COPYFILE_DISABLE=1 tar -czf "$dist/$tarball" -C "$stage" "$name"
@@ -195,8 +196,9 @@ jobs:
           rm -rf "$check"
           mkdir "$check"
           tar -xzf "$dist/$tarball" -C "$check"
-          codesign --verify --strict -R="$(cat macos/signing/agent-office.req)" "$check/$name/bin/agent-office"
-          codesign --verify --strict -R="$(cat macos/signing/notifier.req)" "$check/$name/notifier/AgentOfficeNotifier.app"
+          sh macos/notifier/check-app.sh "$check/$name/Agent Office.app"
+          codesign --verify --strict -R="$(cat macos/signing/agent-office.req)" "$check/$name/Agent Office.app/Contents/MacOS/agent-office"
+          codesign --verify --strict -R="$(cat macos/signing/notifier.req)" "$check/$name/Agent Office.app"
           # The licence and notices travel with the binary, unchanged
           # (release_carries_licence_and_notices).
           cmp LICENSE "$check/$name/LICENSE"

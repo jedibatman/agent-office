@@ -10,13 +10,15 @@
 //! with an [`error::UpdateError`], then swaps it in at a quiet moment
 //! ([`auto`]) and has the service restart. [`notice`] decides which update
 //! notifications to post. [`start`] is what every start does about
-//! updates. [`config`] holds the timings and the test hooks.
+//! updates, and [`guard`] puts the previous app back when a new build can't
+//! start. [`config`] holds the timings and the test hooks.
 //! [`Updates`] is the service's handle on all of it.
 
 pub mod auto;
 pub mod check;
 pub mod config;
 pub mod error;
+pub mod guard;
 pub mod http;
 pub mod install;
 pub mod manifest;

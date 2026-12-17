@@ -6,10 +6,9 @@
 //! and swapped in one step, so Claude Code never sees a missing or
 //! half-written plugin.
 
-use std::ffi::{CString, OsStr};
+use std::ffi::OsStr;
 use std::fs;
 use std::io;
-use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -214,7 +213,7 @@ fn swap_in(temp: &Path, dest: &Path) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => fs::rename(temp, dest),
         Err(e) => Err(e),
         Ok(_) => {
-            swap(temp, dest)?;
+            crate::paths::rename_swap(temp, dest)?;
             // The new copy is in place; a leftover old one is not worth
             // failing the install over; the next write or an uninstall
             // sweeps it.
@@ -222,31 +221,6 @@ fn swap_in(temp: &Path, dest: &Path) -> io::Result<()> {
             Ok(())
         }
     }
-}
-
-#[cfg(target_os = "macos")]
-fn swap(a: &Path, b: &Path) -> io::Result<()> {
-    let c = |p: &Path| {
-        CString::new(p.as_os_str().as_bytes())
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "path holds a NUL"))
-    };
-    let (a, b) = (c(a)?, c(b)?);
-    // SAFETY: both are valid NUL-terminated paths for the call.
-    let rc = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_SWAP) };
-    if rc == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::last_os_error())
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-fn swap(a: &Path, b: &Path) -> io::Result<()> {
-    // No atomic swap here: move the old copy aside, then the new one in.
-    let aside = b.with_extension("old");
-    fs::rename(b, &aside)?;
-    fs::rename(a, b)?;
-    fs::rename(&aside, a)
 }
 
 /// Runs `claude` with arguments.

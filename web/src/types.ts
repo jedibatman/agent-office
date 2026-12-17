@@ -162,12 +162,6 @@ export interface Settings {
   unattended: { on: boolean; on_ms: number | null }
 }
 
-/** `POST /api/settings/unattended`: the setting after the request, and whether it was carried out. */
-export interface UnattendedReply {
-  on: boolean
-  confirmed: boolean
-}
-
 /** `POST /api/pages/{id}/stop`: whether a run was open, how many answers were set aside, and the stopped run. */
 export interface StopReply {
   stopped: boolean

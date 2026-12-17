@@ -3223,7 +3223,7 @@ fn api_updates_install_answers_202_and_the_state_follows() {
     assert_eq!(state["installing"], Value::Null);
     assert_eq!(state["last_install"]["to"], "0.1.1-pre.2");
     assert_eq!(state["last_install"]["outcome"], "swap_failed");
-    assert!(!svc.home.join("bin/agent-office").exists());
+    assert!(!common::installed_binary(&svc.home).exists());
 }
 
 #[test]

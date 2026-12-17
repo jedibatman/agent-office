@@ -2,12 +2,12 @@
 
 ## Purpose
 
-How the agent-office service starts, where it keeps its files, how only one instance runs per home, how it is installed under launchd, and how status tells a slow service from a dead one.
+How the agent-office service starts, where it keeps its files, how only one instance runs per home, how its LaunchAgents run it and the menu (installing is in `mac-app`), and how status tells a slow service from a dead one.
 
 ## Requirements
 
 ### Requirement: Paths and Overrides
-The home SHALL be `~/Library/Application Support/agent-office/` (mode 0700), overridden by `AGENT_OFFICE_HOME`, which SHALL be absolute (a relative value is refused with an error naming it); logs `~/Library/Logs/agent-office/`; the installed binary `<home>/bin/agent-office`; the launchd label `local.agent-office`.
+The home SHALL be `~/Library/Application Support/agent-office/` (mode 0700), overridden by `AGENT_OFFICE_HOME`, which SHALL be absolute (a relative value is refused with an error naming it); logs `~/Library/Logs/agent-office/`; the installed binary `~/Applications/Agent Office.app/Contents/MacOS/agent-office` (`mac-app`); the launchd label `local.agent-office`.
 
 #### Scenario: Home override (`socket_and_home_permissions_are_owner_only`)
 - **WHEN** `AGENT_OFFICE_HOME` is set
@@ -99,45 +99,15 @@ The timing overrides `AGENT_OFFICE_SWEEP_MS` (the lease sweep), `AGENT_OFFICE_PI
 - **WHEN** a release build starts with `AGENT_OFFICE_TEST_HOOKS=1`
 - **THEN** no test hook is active
 
-### Requirement: Launchd Install
-`agent-office service install` SHALL be safe to run twice. It SHALL copy the binary to a temp file in `<home>/bin/` and rename it into place as `<home>/bin/agent-office`, symlink `~/.local/bin/agent-office` to it (warning if `~/.local/bin` is not on `PATH`), write the LaunchAgent plist, then `launchctl bootout` (errors ignored) and `bootstrap gui/<uid>`. The plist SHALL carry in `EnvironmentVariables` the `PATH` install ran with, or `/usr/bin:/bin:/usr/sbin:/sbin` without one.
-
-#### Scenario: Plist contents (`plist_has_label_runatload_keepalive_throttle_and_logs`)
-- **WHEN** the plist is rendered for a home, a logs folder and a `PATH`
-- **THEN** it has label `local.agent-office`, ProgramArguments `[<home>/bin/agent-office, service, run]`, EnvironmentVariables with `AGENT_OFFICE_HOME` and `PATH`, RunAtLoad, KeepAlive, ThrottleInterval 10, and StandardOutPath and StandardErrorPath in the logs folder
-
-#### Scenario: PATH in the plist (`plist_carries_install_path`)
-- **WHEN** `service install` runs with `PATH=/opt/tools/bin:/usr/bin`
-- **THEN** the plist's `EnvironmentVariables` holds that `PATH`
-
-#### Scenario: Install twice (manual check, task 7.4)
-- **WHEN** `service install` runs a second time
-- **THEN** it succeeds and leaves one running service
-
-#### Scenario: Binary replaced by rename (code-review check; `install_replaces_the_binary_by_rename_never_in_place`)
-- **WHEN** install runs while an earlier installed binary is running
-- **THEN** the new binary is written to a temp file in `<home>/bin/` and renamed into place, never overwritten in place
-
-### Requirement: Launchd Uninstall
-`agent-office service uninstall` SHALL boot out the service and remove the plist, the `~/.local/bin/agent-office` symlink only if it points to `<home>/bin/agent-office`, and from `<home>/bin` only `agent-office` and install's temp files, then `<home>/bin` itself if that leaves it empty, and any work folders a cut-short plugin write left (`claude-plugin.tmp-<pid>`); `<home>/claude-plugin/` itself is kept. It SHALL never delete the database or anything else that isn't its own.
-
-#### Scenario: Uninstall keeps your data (manual check, task 7.6)
-- **WHEN** `service uninstall` runs after an install with published pages
-- **THEN** the plist, our symlink and `<home>/bin` are gone, and the database is still in the home
-
-#### Scenario: Someone else's symlink (code-review check; `uninstall_leaves_a_link_that_points_elsewhere`)
-- **WHEN** `~/.local/bin/agent-office` points somewhere other than `<home>/bin/agent-office`
-- **THEN** uninstall leaves it in place
-
 ### Requirement: Installer Tests Stay Off the Real System
-Automated tests SHALL NOT call `launchctl` and SHALL NOT write under the real `~/Library` or `~/.local/bin`; the plist SHALL be produced by a pure render step that tests call directly.
+Automated tests SHALL NOT call `launchctl` or `lsregister` and SHALL NOT write under the real `~/Library`, `~/Applications` or `~/.local/bin`; the plists SHALL be produced by pure render steps that tests call directly.
 
 #### Scenario: Plist test is pure (`plist_has_label_runatload_keepalive_throttle_and_logs`)
 - **WHEN** the launchd tests run
 - **THEN** they check the rendered plist text without running `launchctl` or touching the real home folders
 
 ### Requirement: Foreground Run
-`agent-office service run` SHALL run the service in the foreground. It SHALL exit 0 when stopped by SIGTERM or SIGINT, 75 when it stops to restart into an installed update (see `self-update`), and 1 when it fails.
+`agent-office service run` SHALL run the service in the foreground. It SHALL exit 0 when stopped by SIGTERM or SIGINT, 75 when it stops to restart into an installed update or after putting the previous app back (see `self-update`), and 1 when it fails.
 
 #### Scenario: Run in the foreground (`second_service_refuses_to_start`; every service test spawns `service run`)
 - **WHEN** `service run` is started in a shell
@@ -187,40 +157,6 @@ These overrides SHALL be test hooks (debug builds with `AGENT_OFFICE_TEST_HOOKS=
 #### Scenario: Update timings can't change without test hooks (`update_overrides_need_test_hooks`)
 - **WHEN** the update config is built from variables that set `AGENT_OFFICE_UPDATE_CHECK_MS=1` and `AGENT_OFFICE_TEST_FEED_URL`, with test hooks off
 - **THEN** it has the 6-hour interval and the GitHub feed over HTTPS, while the same variables with test hooks on give 1 ms and the test feed
-
-### Requirement: Notifier Bundle Install
-`service install` SHALL copy `AgentOfficeNotifier.app` from `<exe dir>/../notifier/`, when present, to a temp name in `<home>` and rename it into place; with none present, or when the copy fails, it SHALL warn once and go on. `service uninstall` SHALL remove `<home>/AgentOfficeNotifier.app` and its leftover `.AgentOfficeNotifier.app.<pid>.tmp` and `.old` copies, and nothing else of the home besides the plugin work folders (Launchd Uninstall).
-
-#### Scenario: Notifier placed (`install_places_notifier_bundle_by_rename`)
-- **WHEN** install's file step runs against test targets with a notifier bundle beside the binary, and again with none
-- **THEN** the first leaves `<home>/AgentOfficeNotifier.app` with the bundle's files, and the second warns once and leaves the earlier bundle alone
-
-#### Scenario: Copy fails (`install_goes_on_when_notifier_copy_fails`)
-- **WHEN** install's file step runs with a notifier bundle beside the binary that can't be read
-- **THEN** it warns once, installs the binary and bootstraps the service, and leaves the earlier bundle and no temp copy
-
-#### Scenario: Notifier removed (`uninstall_removes_notifier_bundle_only`)
-- **WHEN** uninstall's file step runs against test targets holding the notifier bundle and the database
-- **THEN** the bundle is gone and the database is still there
-
-### Requirement: Notifier Registered With LaunchServices
-`service install` SHALL ask LaunchServices to register `<home>/AgentOfficeNotifier.app` again each time it places a new copy, so notifications use the helper's current icon; a failed registration SHALL be one warning, and install SHALL go on. `service uninstall` SHALL ask LaunchServices to forget the helper before removing it, ignoring errors. Both SHALL go through the installer's fakeable system-call trait, with arguments passed directly, never through a shell.
-
-#### Scenario: Registered after the copy (`install_registers_the_new_notifier_with_launchservices`)
-- **WHEN** install's file step runs with a notifier bundle beside the binary
-- **THEN** it asks to register `<home>/AgentOfficeNotifier.app` after the new copy is in place, before the service is bootstrapped
-
-#### Scenario: Registration fails (`install_warns_and_goes_on_when_registration_fails`)
-- **WHEN** the registration call fails
-- **THEN** install warns once, keeps the new helper and bootstraps the service
-
-#### Scenario: No helper, no registration (`install_without_a_notifier_registers_nothing`)
-- **WHEN** install runs with no notifier bundle beside the binary
-- **THEN** it asks to register nothing
-
-#### Scenario: Forgotten on uninstall (`uninstall_unregisters_the_notifier_before_removing_it`)
-- **WHEN** uninstall's file step runs against test targets holding the notifier bundle
-- **THEN** it asks to unregister the bundle before removing it
 
 ### Requirement: Table Rebuild Migrations
 A table-rebuild migration SHALL run only after every earlier pending migration has committed, with foreign keys off from before its transaction begins until after it ends, whether it succeeds or fails. Inside it, it SHALL read `user_version` again and apply nothing if another opener did, copy rows with an explicit column list, recreate the table's indexes, and abort if `PRAGMA foreign_key_check` reports a row. Migration `0006` SHALL rebuild `pages` so its type check accepts `blocks`.
@@ -291,3 +227,56 @@ Migration 9 SHALL add the `update_setting` and `update_state` tables, each holdi
 #### Scenario: Update tables added (`migration_0009_adds_update_tables`)
 - **WHEN** a database at version 8, holding a page and a reply, is opened
 - **THEN** the schema version is 9, every earlier row reads back unchanged, `update_setting` holds one row with mode `notify` and a NULL channel, `update_state` holds one row with `installing_json` NULL, `PRAGMA foreign_key_check` is empty, and no `.pre-v9` file exists
+
+### Requirement: Menu LaunchAgent Contents
+`launchd::render_menu_plist` SHALL describe the job `local.agent-office.menu` running `~/Applications/Agent Office.app/Contents/MacOS/Agent Office menu` with `RunAtLoad`, `KeepAlive` `{SuccessfulExit: false}`, `ThrottleInterval` 10, `LimitLoadToSessionType` `Aqua`, `ProcessType` `Interactive`, `AGENT_OFFICE_HOME` set to the home, and stdout and stderr going to `menu.log` in the logs folder.
+
+#### Scenario: Plist (`menu_plist_has_label_runatload_keepalive_on_failure_and_aqua`)
+- **WHEN** `render_menu_plist` renders for a home and a logs folder
+- **THEN** the plist parses, has label `local.agent-office.menu`, the two program arguments, `RunAtLoad` true, `KeepAlive` with only `SuccessfulExit` false, `ThrottleInterval` 10, `LimitLoadToSessionType` `Aqua`, `ProcessType` `Interactive`, the home in `AGENT_OFFICE_HOME`, and `menu.log` for both outputs
+
+### Requirement: Menu LaunchAgent Install and Uninstall
+`service install` SHALL write `~/Library/LaunchAgents/local.agent-office.menu.plist` after the service's plist, boot out a loaded menu job and bootstrap it; a menu bootstrap that fails and leaves the job unloaded SHALL be a warning, not a failed install, and a job loaded by another caller after the old one went SHALL count as started. `service uninstall` SHALL boot the menu job out and remove its plist before the service job (`mac-app`, "Uninstall Removes the App").
+
+#### Scenario: Install (`install_writes_and_bootstraps_menu_job`)
+- **WHEN** install runs into temp targets with a fake `Launchctl`
+- **THEN** the menu plist is written and bootstrapped after the service's
+
+#### Scenario: Bootstrap failure warns (`menu_bootstrap_failure_only_warns`)
+- **WHEN** the fake fails the menu job's bootstrap
+- **THEN** install succeeds with one warning and the service is running
+
+#### Scenario: A menu the service loaded meanwhile (`install_counts_a_menu_the_service_loaded_meanwhile`)
+- **WHEN** the menu job's bootstrap fails but the job is loaded, as when the restarted service loaded it first
+- **THEN** install succeeds with no warning
+
+#### Scenario: The old menu never went (`install_warns_when_the_old_menu_never_went`)
+- **WHEN** the old menu job is still loaded after the wait and the bootstrap fails
+- **THEN** install succeeds with one warning
+
+#### Scenario: Uninstall (`uninstall_removes_menu_job_first`)
+- **WHEN** uninstall runs with both jobs loaded
+- **THEN** the menu job is booted out and its plist removed before the service job and the app
+
+### Requirement: Installed Service Loads the Menu Job at Start
+At every start, only when the running executable is the installed binary in its own home, the service SHALL, after the notifier starts, write the menu plist when it is missing or differs from `render_menu_plist`, and bootstrap the menu job when it isn't loaded; a loaded job SHALL be left alone, and nothing SHALL be written or loaded when the app's main executable is missing. Failures SHALL be logged as warnings with codes only and never stop the start.
+
+#### Scenario: Missing plist (`ensure_menu_job_writes_missing_plist_and_bootstraps`)
+- **WHEN** `ensure_menu_job` runs with no menu plist and the job not loaded
+- **THEN** the plist is written and the job bootstrapped once
+
+#### Scenario: Loaded job left alone (`ensure_menu_job_leaves_loaded_job_alone`)
+- **WHEN** the plist matches and the job is loaded
+- **THEN** nothing is written, booted out, bootstrapped or kickstarted
+
+#### Scenario: Changed plist (`ensure_menu_job_rewrites_changed_plist`)
+- **WHEN** the plist on disk differs and the job is loaded
+- **THEN** the plist is rewritten and the loaded job is not restarted
+
+#### Scenario: No app executable at start (`ensure_menu_job_skips_without_app_executable`)
+- **WHEN** `ensure_menu_job` runs with no main executable in the installed app
+- **THEN** it writes and bootstraps nothing and returns one warning
+
+#### Scenario: Dev or test service (`dev_service_never_touches_menu_job`)
+- **WHEN** a test service started from the build folder starts with the `launchctl` stand-in set
+- **THEN** the stand-in's log records no call and no menu plist is written

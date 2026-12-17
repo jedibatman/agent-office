@@ -20,10 +20,9 @@ import {
 // Confirm steps are modal dialogs (add-visual-identity D12): a backdrop, the
 // page behind inert, focus on Cancel, Tab kept inside, Escape and Cancel
 // close, a backdrop click does nothing, and focus goes back to the opener (or
-// the list view's heading after a row delete). Only the person opens one. The
-// Turn On waiting modal (add-visual-identity D15) shows while the fake Mac
-// dialog is up. The service runs the fake dialog and the fake `claude`:
-// nothing real shows or starts.
+// the list view's heading after a row delete). Only the person opens one.
+// The service runs the fake dialog and the fake `claude`: nothing real shows
+// or starts.
 
 let svc: Service
 
@@ -67,7 +66,6 @@ const OPTIONS = {
   questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'Postgres' }, { id: 'my', name: 'MySQL' }] }],
 }
 const OTHER = 'e2e-other-session'
-const CONFIRMING = 'Confirm in the dialog on your Mac'
 
 const main = (page: Page) => page.getByRole('main')
 const allSection = (page: Page) => main(page).getByRole('region', { name: 'All Pages' })
@@ -319,53 +317,6 @@ test('backdrop_click_keeps_confirm_open', async ({ page }) => {
   await expect(page).toHaveURL(`${svc.origin}/pages/doomed`)
   expect((await socket(svc, 'GET', '/pages/doomed')).status).toBe(200)
 })
-
-test('turn_on_shows_waiting_modal_while_mac_dialog_is_up', async ({ page }) => {
-  await pair(page, svc, '/settings')
-  const state = page.locator('.setting-state')
-  const waiting = page.getByRole('dialog', { name: 'Confirm on your Mac' })
-  await expect(state).toHaveText('Off')
-
-  // The fake Mac dialog waits, then answers Turn On: the modal shows until the request returns.
-  dialogMode('slow 2')
-  await page.getByRole('button', { name: 'Turn On', exact: true }).click()
-  await expect(waiting).toBeVisible()
-  expect(await isModal(waiting)).toBe(true)
-  await expect(waiting).toContainText(CONFIRMING)
-  await expect(waiting.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
-  await expect(waiting).toHaveCount(0, { timeout: 10_000 })
-  await expect(state).toHaveText('On')
-  await expect(page.locator('.setting-result')).toHaveText('On')
-
-  // Its Close dismisses only the browser modal: the Mac dialog still decides.
-  await page.getByRole('button', { name: 'Turn Off', exact: true }).click()
-  await expect(state).toHaveText('Off')
-  dialogMode('slow 3')
-  await page.getByRole('button', { name: 'Turn On', exact: true }).click()
-  await expect(waiting).toBeVisible()
-  await waiting.getByRole('button', { name: 'Close', exact: true }).click()
-  await expect(waiting).toHaveCount(0)
-  await expect(page.locator('.setting-result')).toHaveText(CONFIRMING)
-  await expect(state).toHaveText('Off')
-  await expect(state).toHaveText('On', { timeout: 10_000 })
-  await expect(page.locator('.setting-result')).toHaveText('On')
-  await expect(waiting).toHaveCount(0)
-  expect(dialogCount()).toBe(2)
-})
-
-/** Sets what the fake dialog does next (see `fake-osascript.sh`). */
-function dialogMode(mode: string): void {
-  writeFileSync(join(svc.tmp, 'dialog.mode'), mode)
-}
-
-/** How many dialogs the service has run. */
-function dialogCount(): number {
-  try {
-    return readFileSync(join(svc.tmp, 'dialog.log'), 'utf8').split('\n').filter(Boolean).length
-  } catch {
-    return 0
-  }
-}
 
 /** The process groups the fake `claude` recorded. */
 function fakeGroups(): number[] {

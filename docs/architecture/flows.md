@@ -1,6 +1,6 @@
 # Flows
 
-This page covers the [flows](concepts.md#flows) in today's build: publish, the owner's answer, and the three ways an answer reaches the Agent Session (In-Turn Delivery, Wake, and an unattended reopen by the Reopen Policy through Headless Resume); then replies and threads, the answer lifecycle in the Answer Ledger, live state, delete, install with the Integration Installer, and Release Packaging. The roles, contracts and rules are in [concepts](concepts.md), and what each component must provide is in the [agent-host](bindings/agent-host/README.md) and [platform](bindings/platform/README.md) component contracts. The rest of the page is as built, on today's bindings.
+This page covers the [flows](concepts.md#flows) in today's build: publish, the owner's answer, and the three ways an answer reaches the Agent Session (In-Turn Delivery, Wake, and an unattended reopen by the Reopen Policy through Headless Resume); then replies and threads, the answer lifecycle in the Answer Ledger, live state, delete, pairing and the status menu, install with the Integration Installer, self-update with its start guard, and Release Packaging. The roles, contracts and rules are in [concepts](concepts.md), and what each component must provide is in the [agent-host](bindings/agent-host/README.md) and [platform](bindings/platform/README.md) component contracts. The rest of the page is as built, on today's bindings.
 
 ## Publish, Answer, Delivery
 
@@ -42,7 +42,7 @@ Step by step:
 
 1. **Publish.** `agent-office publish` sends the id, type, title, data, optional starting state, the session (`--session` or `CLAUDE_CODE_SESSION_ID`), the current folder and the records folder (`records_dir`, Claude Code's config dir) to `POST /pages` ([cli/publish.rs](../../crates/agent-office/src/cli/publish.rs)). `Store::publish` checks everything first, then in one transaction creates the page or its next version, prunes versions beyond 10, clears a question page's `status`, `result` and `closed`, records the session, and queues `page_changed` ([pages.rs](../../crates/ao-core/src/pages.rs)). Publishing an id another session owns takes the page over, with its held answers, unless that session has an open run. The CLI prints the page's link from `service.json`, never a pairing code.
 2. **Notify.** The notifier task hears the event, waits 500 ms for more, reads Waiting on You, and posts one notification per page that wasn't waiting before (`spawn_notifier` in [notify.rs](../../crates/agent-office/src/service/notify.rs)).
-3. **Show.** The browser's live views re-read on the event ([live.ts](../../web/src/live.ts)). The owner's choices are staged in local storage until one Submit sends them together ([staged.ts](../../web/src/answer/staged.ts)); staged work carries over to a new version where the same item still exists ([carry.ts](../../web/src/answer/carry.ts)).
+3. **Show.** The browser's live views re-read on the event ([live.ts](../../web/src/live.ts)), and the status menu, which follows the same stream, reads the page list again and updates its waiting count and its list of the newest waiting pages ([Pairing and the Status Menu](#pairing-and-the-status-menu)). The same holds on every later step: the menu's count changes on the same `page_changed`, `answer_changed` and `page_deleted` events that move the browser's Waiting on You. The owner's choices are staged in local storage until one Submit sends them together ([staged.ts](../../web/src/answer/staged.ts)); staged work carries over to a new version where the same item still exists ([carry.ts](../../web/src/answer/carry.ts)).
 4. **Answer.** The outbox posts `{version, kind, client_id, data}` to `POST /api/pages/{id}/answers` and retries network errors and 5xx with the same client id ([outbox.ts](../../web/src/answer/outbox.ts)). `Store::submit_answer` checks, in order: the client id (a resend returns the same answer), size limits, the version (an `answer` must be for the current version, so a stale one is refused with `stale_version`), and the shape, with, for a message naming `thread` (a reply-back), that thread: a person-made message or comment on the same page that names no thread itself and has at least one reply ([replies.rs](../../crates/ao-core/src/replies.rs)). It stamps the time, records `on_requested`, stores it as `held` and queues `answer_changed` ([answers.rs](../../crates/ao-core/src/answers.rs)). Only the browser route makes person-made answers; `agent-office answer` on the socket never does ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)).
 5. **Wake.** When the session is open but idle, a running wait hears that one of its session's answers became held and exits, and the Agent Host wakes the Agent. A wait never claims, so it can't race In-Turn Delivery. Today's binding is below.
 6. **Take.** Every delivery, by `take` or by In-Turn Delivery, is claim, write, ack: a crash between the write and the ack delivers the answer again once its lease ends, so it is never lost. `agent-office take` claims up to its limit, prints one JSON line per answer, flushes, then acks. If the write fails the claims are released; while a write is blocked they are renewed every 10 s (`claim_write_ack` in [take.rs](../../crates/agent-office/src/cli/take.rs)).
@@ -132,7 +132,7 @@ sequenceDiagram
   end
 ```
 
-**Two keys.** The agent asks with `publish --request-unattended`, which marks only that version; any later publish without it withdraws the request ([cli/publish.rs](../../crates/agent-office/src/cli/publish.rs), [pages.rs](../../crates/ao-core/src/pages.rs)). The owner turns on one global setting in Settings, and only a native macOS dialog's Turn On button can do that (`set_unattended` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs)).
+**Two keys.** The agent asks with `publish --request-unattended`, which marks only that version; any later publish without it withdraws the request ([cli/publish.rs](../../crates/agent-office/src/cli/publish.rs), [pages.rs](../../crates/ao-core/src/pages.rs)). The owner turns on one global setting from the status menu's Unattended Reopen item, which posts `{on: true}` to `POST /api/settings/unattended` on the Owner Channel; only a native macOS dialog's Turn On button can turn it on, and the item reads "Confirm on your Mac…" until the dialog is answered (`set_unattended` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs), [MenuController.swift](../../macos/notifier/Sources/agent-office-notifier/MenuController.swift)). The browser's Settings shows the setting read-only, "On since" a date or "Off" ([Settings.vue](../../web/src/views/Settings.vue)). Turning it off, from the menu, needs no dialog.
 
 **Eligible answers** (`eligible_sql` in [answers.rs](../../crates/ao-core/src/answers.rs)): the page's current version asked for reopen; the answer was made on that version while it asked; a person made it; it was made after the setting was last turned on, and after the page's last Stop.
 
@@ -167,18 +167,62 @@ Then `open_run` checks the limits again and claims up to 8 answers in the same t
 
 Either way `delete_page` removes the page, its versions, state, replies and answers in one transaction, records the id and last version in `deleted_pages`, and sends one `page_deleted` ([pages.rs](../../crates/ao-core/src/pages.rs)).
 
+## Pairing and the Status Menu
+
+The Owner UI's two faces pair differently but meet the same guards on the Owner Channel ([pairing](concepts.md#flows), [rule 10](concepts.md#rules-that-hold-everywhere)).
+
+**The browser app.** `agent-office open [--waiting | -- <page-id>]` gets a one-use code from the socket's `POST /pair-codes` and opens the page list, the Waiting on You view or a page with the code in the URL fragment; the UI trades it for the `ao_session` cookie. The steps are in [security.md](security.md#pairing-and-the-session-cookie).
+
+**The status menu** pairs itself, in its own process ([OwnerClient.swift](../../macos/notifier/Sources/AgentOfficeKit/OwnerClient.swift), [SocketClient.swift](../../macos/notifier/Sources/AgentOfficeKit/SocketClient.swift)):
+
+1. It finds its home (`AGENT_OFFICE_HOME`, which its LaunchAgent sets, else the default) and the port in `service.json`.
+2. It reads `socket-token` afresh and posts `POST /pair-codes` over the socket with `X-Agent-Office-Token`, one hand-written HTTP/1.1 request; a 401 retries once with a fresh token file, as the CLI does.
+3. At once it posts the code to `POST /api/pair` and reads the session token from the reply's `Set-Cookie` itself. The code is never in an argument, a URL, a file or a log, and the token lives only in memory: its URL session keeps no cookies, cache or credentials.
+4. Every request then carries `Cookie: ao_session=<token>`, `X-Agent-Office: 1`, and on anything but GET `Origin: http://127.0.0.1:<port>`. A 401 pairs again once; a second drops the token, and only the event stream's reconnect pairs again.
+5. After an unreachable service, a timeout or a closed stream, it asks `GET /ping` over the socket and reads `service.json` again before it sends the token anywhere, since while the service is down another local user could listen on the port.
+
+```mermaid
+sequenceDiagram
+  participant M as Status menu
+  participant K as Unix socket
+  participant T as Loopback TCP
+  participant S as Store
+  M->>K: POST /pair-codes with the socket token
+  K->>S: store the code's hash
+  K-->>M: one-use code, kept in memory
+  M->>T: POST /api/pair with the code
+  T->>S: spend the code, start a browser session
+  T-->>M: Set-Cookie ao_session, kept in memory
+  M->>T: GET /api/events
+  M->>T: GET /api/pages, /api/settings, /api/updates
+  S-->>T: an event after commit
+  T-->>M: event over SSE
+  M->>T: read all three again, at most every 500 ms
+```
+
+**What it reads and does.** It shows the waiting count beside its icon and the 5 newest waiting pages, each title cleaned to plain text and cut at 50 characters ([Titles.swift](../../macos/notifier/Sources/AgentOfficeKit/Titles.swift)); a page item runs `agent-office open -- <page-id>`. Its writes are the browser API's: `POST /api/updates/check`, `POST /api/updates/install`, `POST /api/updates/settings` (`mode` or `channel`) and `POST /api/settings/unattended`. Turning on Install Automatically or Unattended Reopen waits up to 75 s for the service's own dialog, showing "Confirm on your Mac…"; a decline leaves the item as it was. The app adds no confirm of its own and no way past the dialog ([security.md](security.md#other-guards)).
+
+**Service state.** While the stream is open the header reads Running. When it drops during an install it reads Restarting for up to 60 s; after Start Service, Starting for up to 15 s. Otherwise it runs `agent-office service status` every 5 s and reads Running · reconnecting… or Not Running, never `service.lock` itself ([State.swift](../../macos/notifier/Sources/AgentOfficeKit/State.swift)).
+
+**Quit and start.** Quit asks first, runs `agent-office service stop`, and exits 0, so its LaunchAgent leaves it stopped; a failed stop shows the error and the menu stays. Start Service, opening the app, and `agent-office service start` all bootstrap or kickstart the service and kickstart the menu ([runtime.md](runtime.md#the-launchagents)).
+
+**Following a self-update.** After each read of `GET /api/updates` it reads its bundle's `Info.plist` from disk again, and exits 75 only when the version on disk equals the service's and the one it launched with doesn't; launchd then starts the new app ([Relaunch.swift](../../macos/notifier/Sources/AgentOfficeKit/Relaunch.swift)). Requirements: the `status-menu` spec, and "A Native Client Pairs in One Process" in [browser-access](../../openspec/specs/browser-access/spec.md).
+
 ## Install and Upgrade
 
-`agent-office service install` runs from the binary to install, usually one unpacked from a release (`install` in [launchd.rs](../../crates/agent-office/src/launchd.rs)):
+`agent-office service install` runs from the binary inside an app, usually `Agent Office.app/Contents/MacOS/agent-office` unpacked from a release (`install` in [launchd.rs](../../crates/agent-office/src/launchd.rs)):
 
-1. Copy itself to `<home>/bin/agent-office` (temp file, then rename, so a running binary is never overwritten in place).
-2. Link `~/.local/bin/agent-office` to it, unless something else is there; warn if `~/.local/bin` isn't on `PATH`, since the hooks run the bare name.
-3. Copy `../notifier/AgentOfficeNotifier.app` from beside the binary into the home and have LaunchServices register it again; a missing or failed copy only warns.
-4. Write the embedded plugin to `<home>/claude-plugin/`, building it beside the old copy and swapping the two in one step (`host::write_integration`, which calls `write` in [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
-5. Write the plist, boot out any loaded service, wait up to 5 s for it to go, and bootstrap the new one, retrying while launchd is still busy.
-6. Once the service has started, run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`; failures only warn (`host::refresh_integration`, which calls `refresh` in [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
+1. Find the app holding the running binary from its canonical path, so a run through the `~/.local/bin` link finds the installed app. A binary outside an app is refused (exit 1) before anything is written.
+2. Unless that app is the installed one, copy it to `~/Applications/.Agent Office.app.<pid>.tmp` and swap it into `~/Applications/Agent Office.app` in one `renamex_np(RENAME_SWAP)` (a plain rename when none is installed), then remove the old copy, now at the temp name, and any temp copies a cut-short install left. A running service or menu keeps its open files.
+3. Remove `<home>/updates/previous/`, since a manual install ends any pending update, unless `update-state.json` names this build as `to` with `from_schema` (the CLI's own update path, below). Warn when the app carries `com.apple.quarantine`. Have LaunchServices register the app (`lsregister -f`); a failure only warns.
+4. Link `~/.local/bin/agent-office` to the app's `agent-office`, replacing a link to the older layout's binary but leaving anything else there alone; warn if `~/.local/bin` isn't on `PATH`, since the hooks run the bare name.
+5. Move the older layout: unregister and remove `<home>/AgentOfficeNotifier.app` and remove `<home>/bin/agent-office` with their temp copies (`remove_legacy`). A failure only warns.
+6. Write the embedded plugin to `<home>/claude-plugin/`, building it beside the old copy and swapping the two in one step (`host::write_integration`, which calls `write` in [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
+7. Write the service's plist, boot out any loaded service, wait up to 5 s for it to go, and bootstrap the new one, retrying while launchd is still busy.
+8. Do the same for the menu's plist and job; any failure here only warns.
+9. Once the service has started, and only if step 6 wrote the plugin, run `claude plugin marketplace update agent-office` and `claude plugin update agent-office@agent-office --scope user`; failures only warn (`host::refresh_integration`, which calls `refresh` in [plugin.rs](../../crates/agent-office/src/host/claude_code/plugin.rs)).
 
-An upgrade by hand is the same command from a newer binary. The new service applies any pending migrations when it opens the database, writing a `.pre-v<N>` copy first if one rebuilds a table ([storage.md](storage.md)). The owner's steps are in [operations.md](../operations.md#upgrade). Requirements: [service-lifecycle spec](../../openspec/specs/service-lifecycle/spec.md), [claude-code-plugin spec](../../openspec/specs/claude-code-plugin/spec.md).
+An upgrade by hand is the same command from a newer app. The new service applies any pending migrations when it opens the database, writing a `.pre-v<N>` copy first if one rebuilds a table ([storage.md](storage.md)). The owner's steps are in [operations.md](../operations.md#upgrade). Requirements: [service-lifecycle spec](../../openspec/specs/service-lifecycle/spec.md), [claude-code-plugin spec](../../openspec/specs/claude-code-plugin/spec.md).
 
 ### Self-Update
 
@@ -188,16 +232,47 @@ An install starts from `agent-office update`, the browser API's install route, o
 
 1. **Early refusals.** Take `update.lock` without waiting (`update_running`), refuse while an unattended run is open (`run_open`), run a fresh check, and refuse when the manifest's version isn't above the installed binary's (`nothing_to_install`); when that binary reports no version, the service compares with its own. Only then is `installing` set.
 2. **Download** the manifest's `url` into `<home>/updates/<version>/`, HTTPS only, within 120 s and at most the manifest's `size` (`download_failed`).
-3. **Verify.** The SHA-256 matches the manifest (`checksum_mismatch`); the `tar` listing holds only files and folders under `agent-office-<version>/` with no absolute or `..` path, and the unpacked tree holds no link, no hard link and nothing outside that one folder (`bad_archive`); `codesign --verify --strict` against the pinned requirements for the binary and the notifier (`signature_mismatch`); the new binary's `--version` (`wrong_version`).
+3. **Verify.** The SHA-256 matches the manifest (`checksum_mismatch`); the `tar` listing holds only files and folders under `agent-office-<version>/` with no absolute or `..` path, and the unpacked tree holds no link, no hard link and nothing outside that one folder (`bad_archive`); `codesign --verify --strict` against the pinned requirements for `Agent Office.app/Contents/MacOS/agent-office` and for the app itself (`signature_mismatch`); the new binary's `--version` (`wrong_version`).
 4. **Preflight.** Copy the database with `VACUUM INTO` into `<home>/updates/<version>/check/` and run the new binary's `service check` on the copy, which is removed once the check ends. A failure sets the version aside (`preflight_failed`).
 5. **Record backup** to `<home>/backups/agent-office-pre-<version>.sqlite`, keeping the newest 3.
 6. **Gate and hold.** Hold new unattended runs, then check again that none is open; if one is, let go and stop (`run_open`).
-7. **Swap.** Put the new notifier in place and register it, write `update-state.json`, then write the new binary over `<home>/bin/agent-office` in one rename. A failure leaves the old binary in place (`swap_failed`), and the service keeps running.
-8. **Restart.** Shut down as on a signal and exit 75; launchd starts the new binary. At start it records `installed` or `not_applied` from `update-state.json`, posts the after-install notice for an automatic install, and brings the plugin up to its own version.
+7. **Swap.** Refuse with `swap_failed` unless the service runs as the installed binary and `~/Applications` can be written. Write `update-state.json` with `from_schema` (the store's `user_version` now) and `starts: 0`, then swap the checked app from `<home>/updates/<version>/release/` into `~/Applications/Agent Office.app` in one `renamex_np(RENAME_SWAP)`, so the checked bytes are the installed bytes. When the home is on another volume, the app is first copied to a temp name in `~/Applications` and its signatures checked again there. Register the new app with LaunchServices, and move the app it replaced to `<home>/updates/previous/Agent Office.app` for the start guard (a failure there only warns, and the update goes on with no kept copy, fail-forward). A failed swap removes `update-state.json` and leaves the old app whole (`swap_failed`), and the service keeps running ([update/install.rs](../../crates/agent-office/src/update/install.rs)).
+8. **Restart.** Shut down as on a signal and exit 75; launchd starts the new binary from the same path. If the new build serves, it records `installed` or `not_applied` from `update-state.json`, removes the kept app, posts the after-install notice for an automatic install, and brings the plugin up to its own version. If it can't start, the start guard decides (below).
 
-Every install records `last_install` `{from, to, outcome, ms}`, except `update_running` and `nothing_to_install`, which install nothing and leave it as it was, and an automatic install that was refused early or stopped at the gate, which records nothing. An automatic install that ends in `preflight_failed`, `swap_failed` or `not_applied` also sets its version aside, so it isn't retried every 5 minutes; `agent-office update --to <version>` still can. Any other failure once the download has started, and a stop at the gate under the hold, holds the version back from automatic installs until the next timed check. A `to` that isn't a version is refused with 422 `invalid_data` before any of this. Nothing is rolled back.
+Every install records `last_install` `{from, to, outcome, ms}`, except `update_running` and `nothing_to_install`, which install nothing and leave it as it was, and an automatic install that was refused early or stopped at the gate, which records nothing. An automatic install that ends in `preflight_failed`, `swap_failed` or `not_applied` also sets its version aside, so it isn't retried every 5 minutes; `agent-office update --to <version>` still can. Any install the start guard put back is set aside the same way, asked for or automatic. Any other failure once the download has started, and a stop at the gate under the hold, holds the version back from automatic installs until the next timed check. A `to` that isn't a version is refused with 422 `invalid_data` before any of this. Nothing is rolled back, with one exception, the start guard below; the database is never restored, and the record backups (`backups/` in [runtime.md](runtime.md#files)) stay a record only.
 
-With the service stopped, `agent-office update` does steps 1 to 5 itself, on a home with an installed service only, holding `service.lock` so no service starts under it. Before it opens the database, for an install and for `--check`, it refuses with `nothing_to_install` ("run the installed agent-office") unless it is the installed binary or reports the same version, so another build can't migrate the database under the installed service. Then it boots the LaunchAgent out, writes `update-state.json`, lets the lock go and runs the release's own `bin/agent-office service install`, which puts the new binary in place and starts it. If that install fails, it bootstraps the old plist again so the old service comes back ([cli/update.rs](../../crates/agent-office/src/cli/update.rs)). Requirements: the `self-update` spec.
+With the service stopped, `agent-office update` does steps 1 to 5 itself, on a home with an installed service only, holding `service.lock` so no service starts under it. Before it opens the database, for an install and for `--check`, it refuses with `nothing_to_install` ("run the installed agent-office") unless it is the installed binary or reports the same version, so another build can't migrate the database under the installed service. Then it boots the service's LaunchAgent out, writes `update-state.json` (with `from_schema` and `starts: 0`), moves the installed app to `<home>/updates/previous/Agent Office.app` (a copy across volumes, or no kept copy if that fails), lets the lock go and runs the release app's own `agent-office service install`, which places the new app with a plain rename and starts it. If that install fails, it boots the job out again, waits for it to unload, puts the kept app back (a swap when the release's install placed a new app, a rename otherwise) and bootstraps the old plist again so the old service comes back ([cli/update.rs](../../crates/agent-office/src/cli/update.rs)). Requirements: the `self-update` spec.
+
+### The Start Guard
+
+A new build that fails before it first serves is put back, as long as the database's schema hasn't moved; otherwise it is reported once and left to restart, fail-forward ([update/guard.rs](../../crates/agent-office/src/update/guard.rs), [runtime.md](runtime.md#startup-order)). It works like a trial key: the old build keeps its own key (the app in `updates/previous/`) until the new one has opened the door once.
+
+```mermaid
+flowchart TD
+  newbuild["New build starts: lock taken, port bound"] --> armed{"update-state.json names this build,<br/>from_schema set, kept app there?"}
+  armed -->|"no"| plain["Start as usual, fail-forward"]
+  armed -->|"yes"| count["starts + 1, written"]
+  count --> third{"3rd unserved start?"}
+  third -->|"yes"| schema1{"user_version = from_schema?"}
+  schema1 -->|"yes"| revert["Put the kept app back, exit 75"]
+  schema1 -->|"moved, first time"| report1["Record start_failed, post once,<br/>then open the store"]
+  schema1 -->|"can't read"| openstore
+  third -->|"no"| openstore["Open the store, migrate, record the outcome"]
+  report1 --> openstore
+  openstore -->|"served"| served["Remove the kept app"]
+  openstore -->|"error or panic"| schema2{"user_version = from_schema?"}
+  schema2 -->|"yes"| revert
+  schema2 -->|"moved"| report2["Record start_failed, post once, exit 1"]
+  schema2 -->|"can't read"| later["Exit 1, decide next start"]
+  revert --> old["launchd starts the old build:<br/>not_applied, set aside, Update didn't take"]
+```
+
+- **Arming.** After the lock and the port bind, before the store opens, the start arms when `update-state.json` names this build as `to` with `from_schema` set, `<home>/updates/previous/Agent Office.app` exists, and the file can be written with `starts` one higher. A file from a build without the guard, no kept copy, or a failed write starts unarmed. A lock clash or a taken port never counts.
+- **Counting.** A build that dies without reaching its error handling (an abort, a kill) is caught by the count: on its 3rd unserved start it tries the revert before opening the store. If the revert is refused (the schema moved or can't be read, or `start_failed` is set), it opens the store as usual. If putting the app back fails, it records `start_failed` and exits 1, and the next start opens the store, so a passing fault such as a full disk doesn't become a lasting outage. A SIGTERM or SIGINT before serving (Quit, `service stop`, logout) takes its count back.
+- **The revert.** With `start_failed` already set, nothing is put back. Else it reads `user_version` read-only with a 5 s busy timeout; a busy or locked database means "can't tell": exit 1 with nothing recorded. If the schema still equals `from_schema`, it writes `reverted`, swaps the kept app back into `~/Applications` (or renames it there when nothing is installed; across volumes, a temp copy first), registers it, removes the failed app and the kept folder, and exits 75. launchd starts the old build, whose `before_serving` records `not_applied`, sets the version aside, and posts one "Update didn't take" in place of the automatic install's usual notice. If putting it back fails, it clears `reverted`, records `start_failed` (`revert_failed`), posts the notice below and exits 1.
+- **Schema moved.** It records `start_failed` with the schema it read, posts one "Update couldn't start" through the notifier (no store needed), marks it posted, and exits 1. launchd keeps restarting the build every 10 s, and later failures exit 1 quietly. A manual install of a working release starts cleanly and clears the file. When `start_failed` is set, the start that finally serves posts no update notice.
+- **Outside the guard.** A build killed before its own code runs (a loader or code-signing kill) never counts; the install's `--version` and `service check` on a database copy cover that case before the swap. The guard protects only updates installed by a build that has it.
+- **Test hooks.** `AGENT_OFFICE_TEST_FAIL_START` (`before_open`, `after_migrate`, `panic`) makes a test build fail at that point, and `AGENT_OFFICE_TEST_CROSS_VOLUME` makes the CLI's own path copy instead of rename; both are read only under test hooks.
 
 ## Release Pipeline
 
@@ -206,9 +281,9 @@ With the service stopped, `agent-office update` does steps 1 to 5 itself, on a h
 1. GitVersion works out the version: a prerelease (`-pre.N`) on `main`, a stable version on a tag.
 2. [guard.sh](../../scripts/release/guard.sh) decides whether to publish. Among its checks, it fails if a tag doesn't match the version or isn't on `main`, if a draft release is left over, or if the version's tag or release belongs to another commit; it skips quietly if the release already exists for this commit, or if `main` carries a stable version whose tag run will publish it.
 3. Install and build the web UI with pnpm, check that [THIRD-PARTY-NOTICES.md](../../THIRD-PARTY-NOTICES.md) is current ([notices.sh](../../scripts/release/notices.sh) `--check`), then `cargo build --release --locked` with `AGENT_OFFICE_VERSION` set ([build.rs](../../crates/agent-office/build.rs) embeds `web/dist` and fails a release build without it).
-4. Import the signing certificate into a temporary keychain, sign the binary with identifier `local.agent-office`, and build and sign the notifier ([build.sh](../../macos/notifier/build.sh)).
-5. Smoke test: `--version` matches, both signatures satisfy the pinned requirements in [macos/signing/](../../macos/signing/), and `service check` on a fresh home reports a schema equal to the migration count and integrity `ok`.
-6. Pack `agent-office-<version>-aarch64-apple-darwin.tar.gz` (binary in `bin/`, the notifier in `notifier/`, `LICENSE` and the notices beside them) with a SHA-256 file, and check the unpacked copy's signatures again and its licence files against the committed ones.
+4. Import the signing certificate into a temporary keychain and run [build.sh](../../macos/notifier/build.sh): it builds the Swift package and assembles `target/app/Agent Office.app` with the release binary as `Contents/MacOS/agent-office`, signs that binary (identifier `local.agent-office`), then signs the app.
+5. Smoke test: the app's layout passes [check-app.sh](../../macos/notifier/check-app.sh), the inner binary's `--version` matches, the inner binary and the app satisfy the pinned requirements in [macos/signing/](../../macos/signing/), and `service check` on a fresh home reports a schema equal to the migration count and integrity `ok`.
+6. Pack `agent-office-<version>-aarch64-apple-darwin.tar.gz` (`agent-office-<version>/Agent Office.app`, with `LICENSE` and the notices beside it) with a SHA-256 file, and check the unpacked copy's layout and signatures again and its licence files against the committed ones.
 7. [publish.sh](../../scripts/release/publish.sh) creates the GitHub release; [prune.sh](../../scripts/release/prune.sh) keeps the newest 20 prereleases, never touches stable ones, and looks only at tags of the form `v<version>`, so it never deletes `update-feed`. The temporary keychain is always removed.
 8. The guard's `released` output is true when the release is out from this commit, published now or by an earlier run. Then a separate `feed` job runs, on a fresh runner with no build, one at a time across the repo.
 

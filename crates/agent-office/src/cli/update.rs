@@ -15,19 +15,25 @@
 //! answer with that version.
 //!
 //! With the service stopped, the command works only on a home with an
-//! installed service: `<home>/bin/agent-office` reports a version and the
-//! LaunchAgent plist runs a service on this home. Outside test hooks it
+//! installed service: the installed binary
+//! (`~/Applications/Agent Office.app/Contents/MacOS/agent-office`) reports
+//! a version and the LaunchAgent plist runs a service on this home.
+//! Outside test hooks it
 //! also has to be that binary, or a build of the version it reports, since
 //! opening the store migrates it; any other build is refused with
 //! `nothing_to_install` before anything is opened. It takes `service.lock`
 //! itself, so no service starts under it, opens the store and runs the
 //! installer's steps 1–4 (download, verify, preflight, record backup). Then
 //! it boots the LaunchAgent job out, so launchd can't start the old binary
-//! once the lock goes, writes `update-state.json`, and lets the lock go.
-//! Last it runs the release's own `bin/agent-office service install`, which
-//! puts the new binary in place and starts the new service; that service
-//! records how the install ended when it starts. If that install fails, the
-//! old plist is bootstrapped again so the old service comes back.
+//! once the lock goes, writes `update-state.json` (with `from_schema` and
+//! `starts: 0`, for the start guard), moves the installed app to
+//! `<home>/updates/previous/Agent Office.app` (copying it across volumes,
+//! or going on without a kept copy), and lets the lock go. Last it runs the
+//! release app's own `agent-office service install`, which puts the new
+//! app in place and starts the new service; that service records how the
+//! install ended when it starts. If that install fails, the job is booted
+//! out again, the kept app put back, and the old plist bootstrapped again
+//! so the old service comes back.
 //!
 //! Prints one JSON line: `{mode}` for `--mode`; `{version, latest,
 //! available, mode, channel, last_error, last_install, plist_outdated}` for
@@ -58,7 +64,7 @@ use crate::service::store_thread::{self, StoreHandle, now_ms};
 use crate::update::config::VERSION_LIMIT;
 use crate::update::error::{UpdateError, outcome};
 use crate::update::install::{
-    self, Caller, Installer, Prepared, ProgramCodesign, Request, installed_binary,
+    self, Caller, Installer, Prepared, ProgramCodesign, Request, release_binary,
 };
 use crate::update::start::{self, StateFile};
 use crate::update::{self, LatestView, check, manifest};
@@ -165,7 +171,7 @@ pub async fn run(args: UpdateArgs, client: &Client, home: &Path) -> Result<(), C
     // The own path opens the live store with this build, which migrates
     // it to this build's schema; another build (a newer CLI run from
     // elsewhere) could leave a database the installed service refuses.
-    if !installed_build(home, &installed) {
+    if !installed_build(&targets, &installed) {
         return Err(CliError::Update(UpdateError::NothingToInstall(
             NOT_INSTALLED_BUILD.to_owned(),
         )));
@@ -294,10 +300,15 @@ fn restart_wait() -> Duration {
 enum Own {
     /// `--check`: the line to print.
     Checked(Value),
-    /// Steps 1–4 passed, the job is booted out and `update-state.json` is
-    /// written: the verified release folder, whose `service install` comes
-    /// next, and its version.
-    Ready { release: PathBuf, to: String },
+    /// Steps 1–4 passed, the job is booted out, `update-state.json` is
+    /// written and the installed app moved aside: the verified release
+    /// folder, whose `service install` comes next, its version, and whether
+    /// the installed app was kept (and so is to be put back on a failure).
+    Ready {
+        release: PathBuf,
+        to: String,
+        kept: bool,
+    },
 }
 
 /// Holds `service_lock` while the command's own steps run on the store,
@@ -328,10 +339,10 @@ async fn stopped(
     drop(service_lock);
     let result = match own.map_err(CliError::Update) {
         Ok(Own::Checked(line)) => emit(&line),
-        Ok(Own::Ready { release, to }) => match service_install(&release).await {
+        Ok(Own::Ready { release, to, kept }) => match service_install(&release).await {
             Ok(()) => emit(&json!({ "installed": to })),
             Err(e) => {
-                bootstrap_again(&launchctl, &targets);
+                bootstrap_again(&launchctl, &targets, kept);
                 Err(e)
             }
         },
@@ -347,45 +358,36 @@ async fn stopped(
 }
 
 /// The service's install targets and the installed binary's version when
-/// this home has an installed service: `<home>/bin/agent-office` reports a
-/// version, and the LaunchAgent plist exists and runs a service on this
-/// home. Anything else is `nothing_to_install`, since the release's
+/// this home has an installed service: the installed binary
+/// ([`Targets::installed_binary`]) reports a version, and the LaunchAgent
+/// plist exists and runs a service on this home. Anything else is `nothing_to_install`, since the release's
 /// `service install` would make a service here or move the one
 /// LaunchAgent to this home.
 async fn service_here(home: &Path) -> Result<(Targets, String), CliError> {
-    let installed = install::binary_version(&installed_binary(home), VERSION_LIMIT, None)
+    let targets = Targets::for_home(home.to_owned()).map_err(|e| CliError::Update(e.into()))?;
+    let installed = install::binary_version(&targets.installed_binary(), VERSION_LIMIT, None)
         .await
         .ok_or_else(no_service)?;
-    let targets = Targets::from_env().map_err(|e| CliError::Update(e.into()))?;
     let plist_home = fs::read_to_string(targets.plist())
         .ok()
         .and_then(|text| launchd::plist_home(&text))
         .ok_or_else(no_service)?;
-    if !same_dir(&plist_home, home) {
+    if !launchd::same_dir(&plist_home, home) {
         return Err(no_service());
     }
     Ok((targets, installed))
 }
 
-/// Whether this process may run the own path on `home`: it is
-/// `<home>/bin/agent-office` (canonicalised, as the service's swap
-/// requires), or it carries the version that binary reports (`installed`).
+/// Whether this process may run the own path for `targets`: it is the
+/// installed binary (canonicalised, as the service's swap requires), or it
+/// carries the version that binary reports (`installed`).
 /// Under test hooks, whose tests run the build from `target/` against a
 /// stand-in installed binary, any build may, as the service's swap rule
 /// has it.
-fn installed_build(home: &Path, installed: &str) -> bool {
+fn installed_build(targets: &Targets, installed: &str) -> bool {
     update::config::UpdateConfig::from_env().test_hooks
         || installed == VERSION
-        || start::running_installed(home)
-}
-
-/// Whether two paths name the same folder, links resolved where they can
-/// be.
-fn same_dir(a: &Path, b: &Path) -> bool {
-    match (fs::canonicalize(a), fs::canonicalize(b)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => a == b,
-    }
+        || start::running_installed(targets)
 }
 
 fn no_service() -> CliError {
@@ -466,31 +468,89 @@ async fn own_steps(
         to: manifest.version.clone(),
         started_ms: now_ms(),
         auto: false,
+        from_schema: update::guard::schema_now(home),
+        starts: 0,
+        ..StateFile::default()
     };
     if let Err(e) = start::write_state_file(home, &state) {
         tracing::warn!(kind = ?e.kind(), "the update state file couldn't be written");
         if let Err(se) = guard.finish(outcome::SWAP_FAILED).await {
             tracing::error!(code = se.code(), "recording the install's end failed");
         }
-        bootstrap_again(launchctl, targets);
+        bootstrap_again(launchctl, targets, false);
         return Err(UpdateError::SwapFailed(
             "the update state file couldn't be written".to_owned(),
         ));
     }
+    let kept = keep_installed_app(
+        targets,
+        update::config::UpdateConfig::from_env().cross_volume,
+    );
     // The new service records how this ended, from the state file. The
     // update lock stays held until this process exits.
     guard.disarm();
     Ok(Own::Ready {
         release,
         to: state.to,
+        kept,
     })
 }
 
+/// Moves the installed app to `<home>/updates/previous/Agent Office.app`
+/// for the start guard, replacing any copy kept before: one rename, or
+/// across volumes (or with `cross`, the test hook) a copy through a temp
+/// name in the kept folder ([`update::guard::copy_to_previous`]) and then
+/// the removal of the installed app. Whether it was kept; when it wasn't, the
+/// install goes on without a kept copy (fail-forward), and the installed
+/// app stays wherever it still is.
+fn keep_installed_app(targets: &Targets, cross: bool) -> bool {
+    let previous = update::guard::previous_dir(&targets.home);
+    let kept = update::guard::previous_app(&targets.home);
+    let installed = targets.app();
+    if let Err(e) = launchd::remove_any(&previous) {
+        tracing::warn!(kind = ?e.kind(), "an earlier kept app couldn't be removed; going on without one");
+        update::guard::never_arm(&targets.home);
+        return false;
+    }
+    if !installed.is_dir() {
+        return false;
+    }
+    if let Err(e) = fs::create_dir_all(&previous) {
+        tracing::warn!(kind = ?e.kind(), "the installed app couldn't be kept; going on without it");
+        return false;
+    }
+    if !cross && fs::rename(&installed, &kept).is_ok() {
+        return true;
+    }
+    if let Err(e) = update::guard::copy_to_previous(&installed, &targets.home) {
+        tracing::warn!(kind = ?e.kind(), "the installed app couldn't be kept; going on without it");
+        // A copy that may be partial is never put back, nor armed on.
+        let _ = launchd::remove_any(&previous);
+        update::guard::never_arm(&targets.home);
+        return false;
+    }
+    // Kept whole; whatever is left in place, the release's install swaps
+    // out.
+    if let Err(e) = launchd::remove_any(&installed) {
+        tracing::warn!(kind = ?e.kind(), "the installed app couldn't be removed after keeping it");
+    }
+    true
+}
+
 /// Loads the LaunchAgent plist again after the job was booted out and the
-/// install didn't go through, so the service on disk comes back. Best
-/// effort: a failure only warns.
-fn bootstrap_again(launchctl: &install::LaunchctlFactory, targets: &Targets) {
+/// install didn't go through, so the service on disk comes back: first boots
+/// the job out again and waits until it is unloaded (the release's install
+/// may have loaded it), then, when the installed app was `kept`, puts it
+/// back (a swap when the release's install placed a new app, a rename
+/// otherwise), so the plist has its program. Best effort: a failure only
+/// warns.
+fn bootstrap_again(launchctl: &install::LaunchctlFactory, targets: &Targets, kept: bool) {
     let Some(mut job) = launchctl() else { return };
+    let _ = job.bootout();
+    launchd::wait_until_unloaded(job.as_mut());
+    if kept && let Err(e) = update::guard::put_back(targets, job.as_mut()) {
+        tracing::warn!(kind = ?e.kind(), "the kept app couldn't be put back");
+    }
     if let Err(e) = launchd::bootstrap_with_retry(job.as_mut(), &targets.plist()) {
         tracing::warn!(exit = ?e.exit, "bootstrapping the service again failed");
         super::warn(
@@ -500,12 +560,13 @@ fn bootstrap_again(launchctl: &install::LaunchctlFactory, targets: &Targets) {
     }
 }
 
-/// Runs `<release>/bin/agent-office service install`, the manual install,
+/// Runs the release app's `agent-office service install`, the manual
+/// install, which copies the app into place,
 /// with this command's environment. Its report line is not passed on; its
 /// warnings on stderr are. A failure is `swap_failed`, and
 /// `update-state.json` stays for the next start to record.
 async fn service_install(release: &Path) -> Result<(), CliError> {
-    let binary = release.join("bin").join("agent-office");
+    let binary = release_binary(release);
     let out = tokio::process::Command::new(&binary)
         .args(["service", "install"])
         .stdin(Stdio::null())

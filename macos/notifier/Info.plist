@@ -5,7 +5,7 @@
 	<key>CFBundleIdentifier</key>
 	<string>local.agent-office.notify</string>
 	<key>CFBundleExecutable</key>
-	<string>agent-office-notifier</string>
+	<string>Agent Office</string>
 	<key>CFBundleName</key>
 	<string>Agent Office</string>
 	<key>CFBundleDisplayName</key>
