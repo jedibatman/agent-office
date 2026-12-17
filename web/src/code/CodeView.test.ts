@@ -17,6 +17,12 @@ async function fresh(): Promise<{ seam: Seam; CodeView: View; colours: Colours }
   return { seam: await import('./highlight'), CodeView: (await import('./CodeView.vue')).default, colours: await import('./colours') }
 }
 
+/** Busy-waits past one task's slice of the queue (highlight.ts SLICE_MS), as a large highlight does. */
+function slowly(): void {
+  const until = performance.now() + 10
+  while (performance.now() < until);
+}
+
 /** A highlighter that knows `ts` and colours every non-empty line as one red token. */
 function fakeHighlighter(prepared: Promise<boolean> = Promise.resolve(true)): Highlighter {
   return {
@@ -80,10 +86,11 @@ describe('CodeView', () => {
   })
 
   it('views_colour_one_per_task', async () => {
-    // D21: with the highlighter warm, five views colour in five tasks, so other
-    // work (here a chain of setTimeout(0)) runs between them.
+    // D21: with the highlighter warm, five slow views colour in five tasks, so
+    // other work (here a chain of setTimeout(0)) runs between them.
     const { seam, CodeView } = await fresh()
-    seam.startHighlighter(async () => fakeHighlighter())
+    const fake = fakeHighlighter()
+    seam.startHighlighter(async () => ({ ...fake, highlight: (code, id) => (slowly(), fake.highlight(code, id)) }))
     await seam.whenSettled(1_000)
     const done: number[] = []
     for (let i = 0; i < 5; i++) {
@@ -116,7 +123,7 @@ describe('CodeView', () => {
   })
 
   it('diff_view_colours_one_file_per_task', async () => {
-    // D21: a diff colours a file per task, so a long patch doesn't hold the page either.
+    // D21: a diff colours a file per job, and slow files take a task each, so a long patch doesn't hold the page either.
     vi.resetModules()
     const seam = await import('./highlight')
     const DiffView = (await import('./DiffView.vue')).default
@@ -124,7 +131,7 @@ describe('CodeView', () => {
     const h: Highlighter = {
       ...fakeHighlighter(),
       languageForPath: (path) => (path.endsWith('.ts') ? 'typescript' : undefined),
-      highlight: (code, id) => (calls++, fakeHighlighter().highlight(code, id)),
+      highlight: (code, id) => (slowly(), calls++, fakeHighlighter().highlight(code, id)),
     }
     seam.startHighlighter(async () => h)
     await seam.whenSettled(1_000)

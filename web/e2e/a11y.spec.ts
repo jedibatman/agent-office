@@ -884,6 +884,31 @@ test('a11y_diff_view_light_and_dark', async ({ browser }) => {
   }
 })
 
+test('split_makes_a_wide_diff_a_tab_stop', async ({ browser }) => {
+  // A new file whose lines fit unified but not in Split: Split widens only the
+  // code, not its box, and the box must then become a tab stop for axe and the keyboard.
+  const path = 'web/wide.ts'
+  const lines = Array.from({ length: 4 }, (_, i) => `+export const setting${i} = '${'v'.repeat(70)}' // line ${i + 1}`)
+  const patch = [`diff --git a/${path} b/${path}`, 'new file mode 100644', 'index 0000000..1111111', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +1,${lines.length} @@`, ...lines].join('\n')
+  const plan = fixture('plan')
+  const sections = plan.data.sections as { body: string }[]
+  sections[0]!.body = `${sections[0]!.body}\n\n\`\`\`diff\n${patch}\n\`\`\``
+  await publishFixture(svc, 'wide-split', plan, 'A Plan With A Wide Diff')
+  const context = await browser.newContext({ bypassCSP: true, viewport: { width: 1_100, height: 900 } })
+  const page = await context.newPage()
+  await pair(page, svc, '/pages/wide-split')
+  const view = page.locator('.plan-section .diff-view')
+  await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  const box = view.getByRole('group', { name: `Diff of ${path}` })
+  expect(await box.evaluate((el) => el.scrollWidth > el.clientWidth), 'unified fits').toBe(false)
+  await expect(box).not.toHaveAttribute('tabindex')
+  await view.getByRole('button', { name: 'Split', exact: true }).click()
+  await expect.poll(() => box.evaluate((el) => el.scrollWidth > el.clientWidth), { message: 'Split scrolls' }).toBe(true)
+  await expect(box).toHaveAttribute('tabindex', '0')
+  await check(page, 'a new-file diff in Split, wider than its box')
+  await context.close()
+})
+
 test('diff_controls_work_from_keyboard', async ({ context, page }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: svc.origin })
   const files = await planWithDiff('dkeys')

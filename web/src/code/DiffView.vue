@@ -135,18 +135,20 @@ watch(
       const ready = await Promise.all(ids.map((id) => (id ? h.prepare(id) : Promise.resolve(false))))
       if (mine !== run) return
       const found = new Map<PatchLine, TokenLine>()
-      for (const [i, file] of patch.files.entries()) {
-        const id = ids[i]
-        if (!id || !ready[i]) continue
-        // One file per task (D21); a newer run stops the rest.
-        await queueHighlight(() => {
-          if (mine !== run) return
-          for (const hunk of file.hunks) {
-            for (const [line, tokens] of colourHunk(h, hunk, id) ?? []) found.set(line, tokens)
-          }
-        })
-        if (mine !== run) return
-      }
+      // One job per file (D21), queued together so quick files share a task; a newer run skips the rest.
+      await Promise.all(
+        patch.files.map((file, i) => {
+          const id = ids[i]
+          if (!id || !ready[i]) return undefined
+          return queueHighlight(() => {
+            if (mine !== run) return
+            for (const hunk of file.hunks) {
+              for (const [line, tokens] of colourHunk(h, hunk, id) ?? []) found.set(line, tokens)
+            }
+          })
+        }),
+      )
+      if (mine !== run) return
       result = found
     }
     if (mine !== run) return

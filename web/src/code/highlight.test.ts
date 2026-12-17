@@ -393,6 +393,33 @@ describe('loading', () => {
     expect(lines[2]![0]!.light).toBe('#cf222e')
   })
 
+  it('quick_jobs_share_a_task', async () => {
+    // Nested setTimeout(0) waits at least 4 ms after five levels: quick jobs
+    // run together in one task, in order, rather than a timer each.
+    const { seam } = await fresh()
+    const timers = vi.spyOn(globalThis, 'setTimeout')
+    const order: number[] = []
+    const done = await Promise.all(Array.from({ length: 12 }, (_, i) => seam.queueHighlight(() => (order.push(i), i * 2))))
+    expect(done).toEqual(Array.from({ length: 12 }, (_, i) => i * 2))
+    expect(order).toEqual(Array.from({ length: 12 }, (_, i) => i))
+    expect(timers).toHaveBeenCalledTimes(1)
+    // A slow job ends its task: two jobs over the slice take two.
+    timers.mockClear()
+    const slow = () => {
+      const until = performance.now() + seam.SLICE_MS + 2
+      while (performance.now() < until);
+    }
+    await Promise.all([seam.queueHighlight(slow), seam.queueHighlight(slow)])
+    expect(timers).toHaveBeenCalledTimes(2)
+    // A job that throws rejects its own promise and doesn't stop the queue.
+    const failed = seam.queueHighlight(() => {
+      throw new Error('boom')
+    })
+    await expect(failed).rejects.toThrow('boom')
+    expect(await seam.queueHighlight(() => 'after')).toBe('after')
+    timers.mockRestore()
+  })
+
   it('highlighter_starts_without_request_idle_callback', async () => {
     // Safari has no requestIdleCallback: the highlighter still starts, on a timer.
     const fake: Highlighter = {

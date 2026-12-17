@@ -88,21 +88,33 @@ export function startHighlighter(load: Load = loadAdapter): void {
 const jobs: (() => void)[] = []
 let pumping = false
 
-/** Runs the next job in a task of its own, then schedules the one after. */
+/** How long one task runs jobs before it yields, in milliseconds. */
+export const SLICE_MS = 8
+
+/**
+ * Schedules a task that runs queued jobs until SLICE_MS have passed (at least
+ * one), then yields with `setTimeout(0)` and goes on in the next. Quick jobs
+ * share a task, so many small views don't each pay the 4 ms that nested
+ * timers wait after the fifth; a slow job ends its task. Timers, not a
+ * MessageChannel, so other timers (the report's colour wait, Copy's note)
+ * still run between tasks.
+ */
 function pump(): void {
   if (pumping || jobs.length === 0) return
   pumping = true
   setTimeout(() => {
     pumping = false
-    jobs.shift()?.()
+    const start = performance.now()
+    do jobs.shift()?.()
+    while (jobs.length > 0 && performance.now() - start < SLICE_MS)
     pump()
   }, 0)
 }
 
 /**
- * Runs `job` in a macrotask of its own, after the jobs queued before it
- * (design D21): one view's `highlightCode`, or one diff file's `colourHunk`,
- * per task, so a page of large code never colours in one long task. Resolves
+ * Runs `job` in a later task, after the jobs queued before it (design D21):
+ * one view's `highlightCode`, or one diff file's `colourHunk`, with tasks
+ * yielding every SLICE_MS, so a page of large code never colours in one long task. Resolves
  * with the job's value, rejects with what it throws. A view rechecks its run
  * after the await, since a newer run may have started meanwhile.
  */

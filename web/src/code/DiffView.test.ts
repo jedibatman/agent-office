@@ -287,20 +287,28 @@ describe('DiffView', () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width.client)
     // jsdom has no ResizeObserver: a stand-in whose callbacks the test calls.
     const resized: (() => void)[] = []
+    const observed: Element[] = []
     vi.stubGlobal(
       'ResizeObserver',
       class {
         constructor(cb: () => void) {
           resized.push(cb)
         }
-        observe() {}
+        observe(el: Element) {
+          observed.push(el)
+        }
         disconnect() {}
       },
     )
     const w = draw(THREE_FILES)
     const tabStops = () => w.findAll('pre.diff-pre').map((p) => p.attributes('tabindex'))
     expect(tabStops()).toEqual([undefined, undefined, undefined])
-    // Each file's box is rechecked when it changes size, as in a narrower window.
+    // Each box and its `<code>` are watched: Split widens only the code, not the box.
+    for (const pre of w.findAll('pre.diff-pre')) {
+      expect(observed).toContain(pre.element)
+      expect(observed).toContain(pre.element.firstElementChild)
+    }
+    // Each file's box is rechecked when it or its code changes size, as in a narrower window or Split.
     width.scroll = 500
     for (const cb of resized) cb()
     expect(tabStops()).toEqual(['0', '0', '0'])
