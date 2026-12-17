@@ -607,7 +607,17 @@ Task 7.1, rerun 12/17/2026 after the T3 branch review's fixes, at `f1164a7`, on 
 
 ## Hands-On Check
 
-To be filled after the merge and install.
+Passed on 12/17/2026, on release `0.1.0-pre.883` (PR 11, merge commit 24ef89b), installed by the updater in auto mode. Checked in the in-app browser in a 1,600 px window, in light and dark mode, on two test pages that were deleted afterwards.
+
+- **Report page.**
+  - A 33-line Rust fence was coloured, folded after line 20, and opened with Show All.
+  - A `diff` fence drew its file with +/− counts. Split put the old and new sides next to each other.
+  - Copy gave the patch starting at `diff --git` and ending with a line break.
+  - Both views reached `data-ao-colour="done"`.
+- **Blocks page.**
+  - A `code` block in TypeScript showed with line numbers and its title.
+  - A two-file `diff` block drew each file. After Split, the new file's box scrolled and became a tab stop.
+  - A patch with wrong hunk counts showed as code coloured by the diff grammar, as designed.
 
 ## Review Record
 
