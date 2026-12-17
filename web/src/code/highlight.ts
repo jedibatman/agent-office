@@ -85,6 +85,40 @@ export function startHighlighter(load: Load = loadAdapter): void {
   })()
 }
 
+const jobs: (() => void)[] = []
+let pumping = false
+
+/** Runs the next job in a task of its own, then schedules the one after. */
+function pump(): void {
+  if (pumping || jobs.length === 0) return
+  pumping = true
+  setTimeout(() => {
+    pumping = false
+    jobs.shift()?.()
+    pump()
+  }, 0)
+}
+
+/**
+ * Runs `job` in a macrotask of its own, after the jobs queued before it
+ * (design D21): one view's `highlightCode`, or one diff file's `colourHunk`,
+ * per task, so a page of large code never colours in one long task. Resolves
+ * with the job's value, rejects with what it throws. A view rechecks its run
+ * after the await, since a newer run may have started meanwhile.
+ */
+export function queueHighlight<T>(job: () => T): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    jobs.push(() => {
+      try {
+        resolve(job())
+      } catch (error) {
+        reject(error)
+      }
+    })
+    pump()
+  })
+}
+
 /** `promise`'s value, or undefined after `ms`; the timer is cleared once either settles. */
 export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined

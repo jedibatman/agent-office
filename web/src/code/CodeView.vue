@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { type VNode, computed, h, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { tokenClass } from './colours'
-import { type TokenLine, highlightCode, highlighterState } from './highlight'
+import { type TokenLine, highlightCode, highlighterState, queueHighlight } from './highlight'
 import { FOLD_AT, type SourceLine, foldAt, splitLines } from './lines'
 import { UNFOLD_EVENT } from './unfold'
 
@@ -49,7 +49,10 @@ watch(
     let result: TokenLine[] | undefined
     if (state.status === 'ready') {
       const id = state.highlighter.language(props.language)
-      if (id && (await state.highlighter.prepare(id)) && mine === run) result = highlightCode(state.highlighter, props.code, id)
+      if (id && (await state.highlighter.prepare(id)) && mine === run) {
+        // One view per task (D21); skipped if a newer run started while it waited.
+        result = await queueHighlight(() => (mine === run ? highlightCode(state.highlighter, props.code, id) : undefined))
+      }
     }
     if (mine !== run) return
     tokens.value = result

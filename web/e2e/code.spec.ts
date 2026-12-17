@@ -755,3 +755,46 @@ test('report_preview_draws_code_still', async ({ page }) => {
   await expect(card.locator('.preview-frame')).toHaveAttribute('inert', '')
   expect(await problems()).toEqual([])
 })
+
+/** About 63 KB of TypeScript in about 1,600 lines: under the colour caps, slow to highlight. */
+function bigTypeScript(seed: number): string {
+  const out: string[] = []
+  for (let i = 0, size = 0; size < 63_000; i++) {
+    const line = `export const value${seed}_${i} = compute(${i}, 'text ${i}') // note ${i}`
+    out.push(line)
+    size += line.length + 1
+  }
+  return out.join('\n')
+}
+
+test('large_code_colours_without_long_tasks', async ({ page }) => {
+  // D21: seven large fences colour one per task, so no task runs long.
+  await page.addInitScript(() => {
+    const w = window as unknown as { aoLong: { start: number; duration: number }[] }
+    w.aoLong = []
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) w.aoLong.push({ start: e.startTime, duration: e.duration })
+    }).observe({ type: 'longtask', buffered: true })
+  })
+  const body = Array.from({ length: 7 }, (_, i) => `Part ${i + 1}.\n\n${fence('typescript', bigTypeScript(i))}\n`).join('\n')
+  await publish(svc, 'big-1', 'report', 'A Report With Large Code', { format: 'markdown', body })
+  await pair(page, svc, '/')
+  const release = await holdHighlighter(page)
+  await page.goto(`${svc.origin}/pages/big-1`)
+  const views = reportHost(page).locator('[data-ao-code] .code-view')
+  await expect(views).toHaveCount(7)
+  await expect(reportHost(page).locator('[data-ao-colour="pending"]')).toHaveCount(7)
+  // Long tasks from here on belong to colouring, not to the first draw.
+  await page.waitForTimeout(500)
+  const from = await page.evaluate(() => performance.now())
+  release()
+  await expect(reportHost(page).locator('[data-ao-colour="done"]')).toHaveCount(7, { timeout: 30_000 })
+  expect(await views.last().locator('.code-token').count()).toBeGreaterThan(0)
+  await page.waitForTimeout(200)
+  const long = await page.evaluate(
+    (t) => (window as unknown as { aoLong: { start: number; duration: number }[] }).aoLong.filter((e) => e.start >= t),
+    from,
+  )
+  const longest = Math.max(0, ...long.map((e) => e.duration))
+  expect(longest, `long tasks while colouring: ${JSON.stringify(long)}`).toBeLessThan(250)
+})

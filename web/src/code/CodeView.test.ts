@@ -34,6 +34,19 @@ function heldLoad(h: Highlighter): { load: Load; release: () => void } {
   return { load: async () => (await gate, h), release }
 }
 
+/**
+ * Runs a chain of `setTimeout(0)` ticks until `done()` or 200 ticks, recording
+ * `progress()` at each: what other macrotasks saw while views were colouring.
+ */
+async function ticks(progress: () => number, done: () => boolean): Promise<number[]> {
+  const seen: number[] = []
+  for (let i = 0; i < 200 && !done(); i++) {
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    seen.push(progress())
+  }
+  return seen
+}
+
 const lines = (n: number) => Array.from({ length: n }, (_, i) => `const line${i + 1} = ${i + 1}`).join('\n')
 
 afterEach(() => {
@@ -56,13 +69,53 @@ describe('CodeView', () => {
     expect(onColoured).not.toHaveBeenCalled()
 
     release()
-    await flushPromises()
+    // Colouring runs in a task of its own (D21).
+    await ticks(() => 0, () => view.attributes('data-ao-colour') === 'done')
     expect(view.attributes('data-ao-colour')).toBe('done')
     const tokens = w.findAll('.code-token')
     expect(tokens.map((t) => t.text())).toEqual(['const a = 1', 'const b = 2'])
     for (const t of tokens) expect(t.classes().some((c) => /^ao-tk-\d+$/.test(c))).toBe(true)
     expect(w.find('pre code').element.textContent).toBe(code)
     expect(onColoured).toHaveBeenCalledTimes(1)
+  })
+
+  it('views_colour_one_per_task', async () => {
+    // D21: with the highlighter warm, five views colour in five tasks, so other
+    // work (here a chain of setTimeout(0)) runs between them.
+    const { seam, CodeView } = await fresh()
+    seam.startHighlighter(async () => fakeHighlighter())
+    await seam.whenSettled(1_000)
+    const done: number[] = []
+    for (let i = 0; i < 5; i++) {
+      mount(CodeView, { props: { code: lines(3), language: 'ts', numbers: false, interactive: true, onColoured: () => done.push(i) } })
+    }
+    const seen = await ticks(() => done.length, () => done.length === 5)
+    expect(done).toEqual([0, 1, 2, 3, 4])
+    expect(seen.some((n) => n > 0 && n < 5), `progress seen by other tasks: ${seen}`).toBe(true)
+  })
+
+  it('diff_view_colours_one_file_per_task', async () => {
+    // D21: a diff colours a file per task, so a long patch doesn't hold the page either.
+    vi.resetModules()
+    const seam = await import('./highlight')
+    const DiffView = (await import('./DiffView.vue')).default
+    let calls = 0
+    const h: Highlighter = {
+      ...fakeHighlighter(),
+      languageForPath: (path) => (path.endsWith('.ts') ? 'typescript' : undefined),
+      highlight: (code, id) => (calls++, fakeHighlighter().highlight(code, id)),
+    }
+    seam.startHighlighter(async () => h)
+    await seam.whenSettled(1_000)
+    const file = (n: number) => [`diff --git a/f${n}.ts b/f${n}.ts`, `--- a/f${n}.ts`, `+++ b/f${n}.ts`, '@@ -1 +1 @@', '-a', '+b', ''].join('\n')
+    const onColoured = vi.fn()
+    const w = mount(DiffView, { props: { patch: [1, 2, 3, 4].map(file).join(''), interactive: true, onColoured } })
+    const seen = await ticks(() => calls, () => onColoured.mock.calls.length > 0)
+    expect(onColoured).toHaveBeenCalledTimes(1)
+    // Two sides per file, four files: eight calls, spread over several tasks.
+    expect(calls).toBe(8)
+    expect(seen.some((n) => n > 0 && n < 8), `progress seen by other tasks: ${seen}`).toBe(true)
+    expect(w.find('.diff-view').attributes('data-ao-colour')).toBe('done')
   })
 
   it('code_view_stays_plain_when_it_cannot_colour', async () => {

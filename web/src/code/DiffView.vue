@@ -12,7 +12,7 @@ import Icon from '../icons/Icon.vue'
 import CodeView from './CodeView.vue'
 import { tokenClass } from './colours'
 import { colourHunk } from './diffColour'
-import { type TokenLine, highlighterState, withinLimits } from './highlight'
+import { type TokenLine, highlighterState, queueHighlight, withinLimits } from './highlight'
 import { FOLD_AT } from './lines'
 import {
   type FoldPoint,
@@ -134,14 +134,20 @@ watch(
       })
       const ready = await Promise.all(ids.map((id) => (id ? h.prepare(id) : Promise.resolve(false))))
       if (mine !== run) return
-      result = new Map()
+      const found = new Map<PatchLine, TokenLine>()
       for (const [i, file] of patch.files.entries()) {
         const id = ids[i]
         if (!id || !ready[i]) continue
-        for (const hunk of file.hunks) {
-          for (const [line, tokens] of colourHunk(h, hunk, id) ?? []) result.set(line, tokens)
-        }
+        // One file per task (D21); a newer run stops the rest.
+        await queueHighlight(() => {
+          if (mine !== run) return
+          for (const hunk of file.hunks) {
+            for (const [line, tokens] of colourHunk(h, hunk, id) ?? []) found.set(line, tokens)
+          }
+        })
+        if (mine !== run) return
       }
+      result = found
     }
     if (mine !== run) return
     colours.value = result

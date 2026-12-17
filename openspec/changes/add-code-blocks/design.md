@@ -271,6 +271,8 @@ Views highlight on the main thread, one view per task, yielding between views (`
 
 Passed over: a Web Worker. Under `require-trusted-types-for 'script'`, `new Worker(url)` needs a Trusted Types policy to make the script URL, which is a second CSP change (`trusted-types dompurify vue <policy>`) beyond the owner's decision.
 
+As built (12/17/2026, after the T3 branch review): until then every view resumed from the same `prepare()` promise, so a page of large fences coloured in one long task (a reviewer measured 1.26 s for seven 63 KB TypeScript fences; 501 ms in headless Chromium). `queueHighlight(job)` in `highlight.ts` now runs one job per macrotask (`setTimeout(0)`), first in first out: a `CodeView`'s `highlightCode`, or one diff file's `colourHunk` calls. Each view rechecks its run token after the await, so a newer run drops the stale result, and `onColoured` still fires once per view when it is done, so D14's waits are unchanged. Tests: `views_colour_one_per_task`, `diff_view_colours_one_file_per_task` and the e2e `large_code_colours_without_long_tasks` (no long task over 250 ms while seven such fences colour; about 110 ms measured).
+
 ### D22. One Content-Block List in the UI (Planning, 12/17/2026)
 
 `isContentBlock(block)` in `web/src/blocks/items.ts` replaces the four repeated lists (`items.ts`, `showIf.ts`, `values.ts`, `BlocksPage.vue`) and `BlockList.vue`'s content branch reads it too. Adding `code` and `diff` is then one change, and the next content type can't be missed in one place.
