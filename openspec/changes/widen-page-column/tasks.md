@@ -14,11 +14,11 @@ Review tier: T1 (stylesheets and design tokens in the browser UI; no service or 
 
 ## 4. Charts
 
-- [ ] 4.1 `web/src/report/report.css`: `.ao-chart` takes `max-width: var(--ao-content-max)` (D6). Test first in `web/e2e/layout.spec.ts`: `charts_stop_at_64rem`; `web/e2e/chart.spec.ts` still passes.
+- [x] 4.1 `web/src/report/report.css`: `.ao-chart` takes `max-width: var(--ao-content-max)` (D6). Test first in `web/e2e/layout.spec.ts`: `charts_stop_at_64rem`; `web/e2e/chart.spec.ts` still passes.
 
 ## 5. Laptop Guard
 
-- [ ] 5.1 `web/e2e/layout.spec.ts`: `laptop_layout_unchanged` records today's widths at 1,280 px (column, summary, cards, message box, plan text and code, report text, table and chart, block text and table, Work Status board, list table). Written and passing before any change, as a guard rather than a failing-first test, and still passing after groups 2 to 4.
+- [x] 5.1 `web/e2e/layout.spec.ts`: `laptop_layout_unchanged` records today's widths at 1,280 px (column, summary, cards, message box, plan text and code, report text, table and chart, block text and table, Work Status board, list table). Written and passing before any change, as a guard rather than a failing-first test, and still passing after groups 2 to 4.
 
 ## 6. Docs
 

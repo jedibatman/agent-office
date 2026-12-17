@@ -194,8 +194,10 @@ mark {
   user-select: none;
 }
 
+/* A chart is 240 px tall at any width, so it stops at the laptop column (widen-page-column D6). */
 .ao-chart {
   position: relative;
+  max-width: var(--ao-content-max);
   margin: 0 0 0.75rem;
 }
 
