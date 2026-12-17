@@ -265,7 +265,7 @@ fn missing_notifier_posts_nothing_and_warns_once() {
     let log = rig.svc.log();
     let warnings: Vec<&str> = log
         .lines()
-        .filter(|l| l.contains("WARN") && l.contains("notifier"))
+        .filter(|l| l.contains("WARN") && l.contains("notifications are off"))
         .collect();
     assert_eq!(warnings.len(), 1, "{log}");
     assert!(!rig.record().exists(), "nothing was posted");
