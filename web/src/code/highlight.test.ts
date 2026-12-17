@@ -372,4 +372,21 @@ describe('loading', () => {
     expect(await settled).toBe(fake)
     expect(performance.now() - start).toBeLessThan(1_000)
   })
+
+  it('highlighter_starts_without_request_idle_callback', async () => {
+    // Safari has no requestIdleCallback: the highlighter still starts, on a timer.
+    const fake: Highlighter = {
+      language: () => undefined,
+      languageForPath: () => undefined,
+      prepare: () => Promise.resolve(false),
+      highlight: () => undefined,
+    }
+    for (const idle of [undefined, (cb: () => void) => setTimeout(cb, 0)]) {
+      const { seam } = await fresh()
+      vi.stubGlobal('requestIdleCallback', idle)
+      seam.startWhenIdle(() => Promise.resolve(fake))
+      expect(await seam.whenSettled(1_000)).toBe(fake)
+      vi.unstubAllGlobals()
+    }
+  })
 })

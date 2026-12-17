@@ -798,3 +798,17 @@ test('large_code_colours_without_long_tasks', async ({ page }) => {
   const longest = Math.max(0, ...long.map((e) => e.duration))
   expect(longest, `long tasks while colouring: ${JSON.stringify(long)}`).toBeLessThan(250)
 })
+
+test('highlighter_starts_without_request_idle_callback', async ({ page }) => {
+  // As in Safari, which has no requestIdleCallback.
+  await page.addInitScript(() => {
+    delete (window as { requestIdleCallback?: unknown }).requestIdleCallback
+  })
+  const problems = await watchForScript(page)
+  await planWithSummary('idle-1', `Before.\n\n${fence('ts', 'const a = 1')}\n`)
+  await pair(page, svc, '/pages/idle-1')
+  await expect(page.locator('html')).toHaveAttribute('data-ao-highlighter', 'ready', { timeout: 15_000 })
+  await expect(summaryView(page)).toHaveAttribute('data-ao-colour', 'done')
+  expect(await summaryView(page).locator('.code-token').count()).toBeGreaterThan(0)
+  expect(await problems()).toEqual([])
+})

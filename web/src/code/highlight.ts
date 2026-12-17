@@ -119,6 +119,16 @@ export function queueHighlight<T>(job: () => T): Promise<T> {
   })
 }
 
+/**
+ * Starts the highlighter once the browser is idle, or within a second; where
+ * there is no `requestIdleCallback` (Safari), on a timer instead.
+ */
+export function startWhenIdle(load: Load = loadAdapter): void {
+  const start = () => startHighlighter(load)
+  if (typeof requestIdleCallback === 'function') requestIdleCallback(start, { timeout: 1_000 })
+  else setTimeout(start, 1)
+}
+
 /** `promise`'s value, or undefined after `ms`; the timer is cleared once either settles. */
 export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
   let timer: ReturnType<typeof setTimeout> | undefined
