@@ -19,7 +19,8 @@ import { type Box, type Lines, type Scrollers, hitTest, lineBoxes, spreadMarkers
 // It places again, once per animation frame, when the report is filled,
 // recoloured or charted (the view calls `place`), when the host changes
 // size, when a fold opens or a view's control is clicked, when a view
-// inside scrolls, and when fonts load. It never scrolls or moves focus.
+// inside scrolls, and when fonts load, the first time or later. It never
+// scrolls or moves focus.
 
 const props = defineProps<{
   root: ShadowRoot | undefined
@@ -122,8 +123,9 @@ const markers = computed(() => {
     const end = lines.value.get(thread.clientId)?.end
     if (end) ends.push({ id: thread.id, x: end.x, y: end.y })
   }
-  const at = spreadMarkers(ends, MARKER)
   const width = frame.value?.width ?? 0
+  // Spread inside the layer, so the clamp below never puts two markers on one place.
+  const at = spreadMarkers(ends, MARKER, width - MARKER)
   return props.painted.map(({ thread }) => {
     const end = at.get(thread.id)
     const mark: Mark = props.unseen.has(thread.id) ? 'unseen' : thread.awaiting ? 'awaiting' : 'idle'
@@ -165,6 +167,8 @@ onMounted(() => {
   void document.fonts?.ready.then(() => {
     if (!disposed) place()
   })
+  // A font that loads later (a weight first used after the report drew) rewraps the text too.
+  document.fonts?.addEventListener('loadingdone', place)
 })
 
 watch(
@@ -181,6 +185,7 @@ watch(() => props.painted, measure)
 
 onBeforeUnmount(() => {
   disposed = true
+  document.fonts?.removeEventListener('loadingdone', place)
   if (frameId !== 0) cancelAnimationFrame(frameId)
   resizes?.disconnect()
   listen(undefined)

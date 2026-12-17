@@ -526,12 +526,21 @@ test('markers_stay_inside_the_layer', async ({ page }) => {
   for (const q of quotes) await comment(page, 'edge', q)
   const frame = await page.locator('.comment-layer').boundingBox()
   if (!frame) throw new Error('no layer')
+  const boxes: { q: string; x: number; y: number; width: number; height: number }[] = []
   for (const q of quotes) {
     await expect(marker(page, q)).toBeVisible()
     const box = await marker(page, q).boundingBox()
     if (!box) throw new Error(`no marker for ${q}`)
     expect(box.x + box.width, q).toBeLessThanOrEqual(frame.x + frame.width + 0.5)
     expect(box.y, q).toBeGreaterThanOrEqual(frame.y - 0.5)
+    boxes.push({ q, ...box })
+  }
+  // Kept inside, none covers another (D7): those that would pass the edge turn back to its left.
+  for (const [i, a] of boxes.entries()) {
+    for (const b of boxes.slice(i + 1)) {
+      const apart = a.x + a.width <= b.x + 0.5 || b.x + b.width <= a.x + 0.5 || a.y + a.height <= b.y + 0.5 || b.y + b.height <= a.y + 0.5
+      expect(apart, `${a.q} and ${b.q} overlap`).toBe(true)
+    }
   }
   expect(await problems()).toEqual([])
 })

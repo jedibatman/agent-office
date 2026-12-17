@@ -175,17 +175,28 @@ export function hitTest(x: number, y: number, ranges: readonly { id: string; box
 /**
  * Marker places, set side by side when within 12 px (D7): in the order
  * given (document order), a marker that would sit near one already placed
- * moves right by a marker's width (at least 12 px) until it is clear.
+ * moves right by a marker's width (at least 12 px) until it is clear. None
+ * starts past `maxX`, and one whose clear slot to the right would pass it
+ * moves left from its place instead, so markers kept inside a layer never
+ * stack at its edge.
  */
-export function spreadMarkers(ends: readonly { id: string; x: number; y: number }[], width: number): Map<string, { x: number; y: number }> {
+export function spreadMarkers(
+  ends: readonly { id: string; x: number; y: number }[],
+  width: number,
+  maxX = Number.POSITIVE_INFINITY,
+): Map<string, { x: number; y: number }> {
   const near = Math.max(MARKER_NEAR, width)
   const placed: { x: number; y: number }[] = []
   const out = new Map<string, { x: number; y: number }>()
+  const clash = (x: number, y: number) => placed.find((p) => Math.abs(p.x - x) < near && Math.abs(p.y - y) < near)
   for (const end of ends) {
-    let x = end.x
-    for (let hit = placed.find((p) => Math.abs(p.x - x) < near && Math.abs(p.y - end.y) < near); hit; ) {
-      x = hit.x + near
-      hit = placed.find((p) => Math.abs(p.x - x) < near && Math.abs(p.y - end.y) < near)
+    const start = Math.min(end.x, maxX)
+    let x = start
+    for (let hit = clash(x, end.y); hit && x <= maxX; hit = clash(x, end.y)) x = hit.x + near
+    if (x > maxX) {
+      // Each step lands left of the marker it clears, so this ends.
+      x = start
+      for (let hit = clash(x, end.y); hit; hit = clash(x, end.y)) x = hit.x - near
     }
     const at = { x, y: end.y }
     placed.push(at)

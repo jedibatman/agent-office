@@ -262,4 +262,25 @@ describe('comment layer', () => {
     expect(spread.get('far')).toEqual({ x: 300, y: 10 })
     expect(spread.get('below')).toEqual({ x: 100, y: 40 })
   })
+
+  it('spread_markers_turn_back_at_the_edge', () => {
+    // Ends past `maxX` start at it; a slot to the right that would pass it is taken to the left instead.
+    const spread = spreadMarkers(
+      [
+        { id: 'a', x: 290, y: 10 },
+        { id: 'b', x: 296, y: 10 },
+        { id: 'c', x: 310, y: 10 },
+        { id: 'd', x: 284, y: 12 },
+      ],
+      16,
+      300,
+    )
+    expect(spread.get('a')).toEqual({ x: 290, y: 10 })
+    expect(spread.get('b')).toEqual({ x: 274, y: 10 })
+    expect(spread.get('c')).toEqual({ x: 258, y: 10 })
+    expect(spread.get('d')).toEqual({ x: 242, y: 12 })
+    const xs = [...spread.values()].map((p) => p.x).sort((m, n) => m - n)
+    for (let i = 1; i < xs.length; i++) expect(xs[i]! - xs[i - 1]!).toBeGreaterThanOrEqual(16)
+    for (const x of xs) expect(x).toBeLessThanOrEqual(300)
+  })
 })
