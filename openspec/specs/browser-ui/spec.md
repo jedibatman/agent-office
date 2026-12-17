@@ -258,17 +258,6 @@ A tab showing a page SHALL treat `page_deleted` for that page as a change: it SH
 - **WHEN** an answer waits in the outbox because its submit request is being aborted by the test, the page is deleted over the socket, and the requests are let through again
 - **THEN** the retry gets `not_found` and settles without another retry, and the tab shows the deleted notice
 
-### Requirement: Settings View
-The UI SHALL have a Settings view at `/settings`, linked from the header, with the unattended switch. Turning it on SHALL show "Confirm in the dialog on your Mac" until the reply, then the result; turning it off SHALL need no confirm.
-
-#### Scenario: Turn on and off (`settings_view_turns_unattended_on_and_off`)
-- **WHEN** you press Turn On with a fake dialog that confirms, then Turn Off
-- **THEN** the view reads on, then off, and a second tab's Settings view follows live
-
-#### Scenario: Declined (`settings_view_shows_not_turned_on`)
-- **WHEN** you press Turn On with a fake dialog that cancels
-- **THEN** the view reads "Not turned on" and the setting is off
-
 ### Requirement: Unattended Mark on the Page
 A page whose current version requested unattended reopen SHALL show "Unattended reopen requested" in its header, with "(off in Settings)" linking to `/settings` while the setting is off.
 
@@ -514,13 +503,6 @@ Every confirm step (page Delete, row Delete, Clear Closed, Stop) SHALL be a moda
 #### Scenario: Backdrop does nothing (`backdrop_click_keeps_confirm_open`)
 - **WHEN** you click the backdrop of an open confirm dialog
 - **THEN** it stays open
-
-### Requirement: Turn On Waiting Modal
-While a Turn On request for unattended reopen waits on the native Mac dialog, the browser SHALL show a modal saying to confirm in the dialog on the Mac. It SHALL close when the request returns, and its Close SHALL dismiss only the browser modal; the Mac dialog still decides.
-
-#### Scenario: Points to the Mac (`turn_on_shows_waiting_modal_while_mac_dialog_is_up`)
-- **WHEN** you press Turn On and the service holds the request for the native dialog
-- **THEN** a modal says to confirm on the Mac, and it closes when the request returns
 
 ### Requirement: Page Card Opens Only From the Person
 A page card SHALL open beside a row only when the pointer rests 500 ms on the row (not on its buttons), when its title keeps keyboard focus for 500 ms, or when the person clicks its type, state or agent cell, which keeps the card open until closed. At most one card SHALL be open.
@@ -1106,3 +1088,14 @@ In a page's message box, Enter with no modifier SHALL do what the send button do
 #### Scenario: The hint names the keys (`message_hint_names_the_keys`)
 - **WHEN** a page is open
 - **THEN** the hint beside the counter names Enter to send and Shift or Cmd with Enter for a new line, and the text box is described by it
+
+### Requirement: Settings View Shows Unattended Read-Only
+The UI SHALL have a Settings view at `/settings`, linked from the header, showing the unattended setting read-only: "On since <date>" or "Off", then "Change it from the Agent Office menu in the menu bar.", with no switch. It SHALL follow the setting live.
+
+#### Scenario: Read-only (`settings_view_shows_unattended_read_only`)
+- **WHEN** Settings is opened with the setting off, and the setting is then turned on through the route with a fake dialog that confirms
+- **THEN** the view reads "Off" with the menu bar hint and no switch, then "On since" a date, without a reload
+
+#### Scenario: Rereads on refocus (`settings_view_rereads_on_refocus`)
+- **WHEN** the setting changes while the tab is hidden and the tab is shown again
+- **THEN** the view shows the new value

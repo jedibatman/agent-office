@@ -334,3 +334,25 @@ M5's cut-over and its outcome. On 12/5/2026 the owner's machine moved to agent-o
 | D4 | The decision is Retire It or Extend a Week; there is no Keep It |
 | D5 | The cut-over, trial and decision are a change of their own |
 | D6 | Close-out (owner, 12/17/2026): retire It; record the unrun checks as not run, the M4 ones as a Known Gap; the Work Status board stays with the cut-over session |
+
+### [`add-menu-bar-app`](../../openspec/changes/archive/2026-12-17-add-menu-bar-app/design.md)
+
+The service and a menu bar menu ship as one Mac app in `~/Applications`, and a self-update that can't start is put back.
+
+| Number | Decision |
+|---|---|
+| D1 | Owner choices: a menu bar app, Quit stops Agent Office, the browser's Unattended switch read-only |
+| D2 | One app, two LaunchAgents; the menu's restarts only after a failed exit |
+| D3 | The menu pairs over the agent socket and checks the port before sending its token |
+| D4 | Service state: Running, Reconnecting, Restarting, Starting, Not Running |
+| D5 | Turning on Install Automatically or Unattended Reopen asks on the Mac |
+| D6 | The menu is a second face of the Owner UI |
+| D7 | What the menu holds |
+| D8 | Page titles cleaned before they reach the menu |
+| D9 | Quit stops Agent Office; Start Service, `service start` and `service stop` bring it back |
+| D10 | The browser's Unattended switch becomes read-only |
+| D11 | Notification clicks go to the running menu; a click's reopen echo is ignored |
+| D12 | Following a self-update: the menu relaunches when the app on disk matches the service |
+| D13 | Build and tests: a Swift package with a testable library |
+| D14 | One app, `Agent Office.app`, in `~/Applications`, replaced whole by a self-update |
+| D15 | Start guard: put back the kept app when a new build can't start and the schema is unchanged |
