@@ -1,0 +1,196 @@
+/**
+ * The Shiki adapter behind the highlighter seam (`highlight.ts`), and the only
+ * file that imports Shiki. Shiki runs VS Code's TextMate grammars on its
+ * Oniguruma engine, compiled to WebAssembly: `shiki/wasm` holds the binary as
+ * gzipped base64 in a JavaScript module, so no `.wasm` file is served, and
+ * compiling it needs `'wasm-unsafe-eval'` in the CSP.
+ *
+ * At load: the engine and both themes, no grammar. Each grammar loads the
+ * first time a view prepares its language. Tokens only, never HTML.
+ */
+import { type HighlighterCore, type LanguageRegistration, type ThemeRegistrationRaw, createHighlighterCore } from 'shiki/core'
+import { createOnigurumaEngine } from 'shiki/engine/oniguruma'
+import type { Highlighter, Load, Token, TokenLine } from './highlight'
+
+/** GitHub's light and dark themes, as one setting (design D13). */
+export const THEMES = { light: 'github-light-default', dark: 'github-dark-default' } as const
+
+type Grammar = () => Promise<{ default: LanguageRegistration[] }>
+
+export interface Language {
+  /** Shiki's name for the grammar. */
+  id: string
+  /** Other names a fence or block may use, lower case. */
+  aliases: readonly string[]
+  /** File extensions, lower case, with the dot. */
+  extensions: readonly string[]
+  /** Loads the grammar. */
+  grammar: Grammar
+}
+
+/** The starting languages (design D10); adding one is one line here. */
+export const LANGUAGES: readonly Language[] = [
+  { id: 'typescript', aliases: ['ts', 'mts', 'cts'], extensions: ['.ts', '.mts', '.cts'], grammar: () => import('shiki/langs/typescript.mjs') },
+  { id: 'tsx', aliases: [], extensions: ['.tsx'], grammar: () => import('shiki/langs/tsx.mjs') },
+  {
+    id: 'javascript',
+    aliases: ['js', 'mjs', 'cjs', 'jsx'],
+    extensions: ['.js', '.mjs', '.cjs', '.jsx'],
+    grammar: () => import('shiki/langs/javascript.mjs'),
+  },
+  { id: 'rust', aliases: ['rs'], extensions: ['.rs'], grammar: () => import('shiki/langs/rust.mjs') },
+  { id: 'python', aliases: ['py'], extensions: ['.py'], grammar: () => import('shiki/langs/python.mjs') },
+  { id: 'go', aliases: ['golang'], extensions: ['.go'], grammar: () => import('shiki/langs/go.mjs') },
+  { id: 'java', aliases: [], extensions: ['.java'], grammar: () => import('shiki/langs/java.mjs') },
+  { id: 'csharp', aliases: ['cs', 'c#'], extensions: ['.cs'], grammar: () => import('shiki/langs/csharp.mjs') },
+  { id: 'json', aliases: [], extensions: ['.json'], grammar: () => import('shiki/langs/json.mjs') },
+  { id: 'yaml', aliases: ['yml'], extensions: ['.yaml', '.yml'], grammar: () => import('shiki/langs/yaml.mjs') },
+  { id: 'toml', aliases: [], extensions: ['.toml'], grammar: () => import('shiki/langs/toml.mjs') },
+  {
+    id: 'shellscript',
+    aliases: ['bash', 'sh', 'shell', 'zsh'],
+    extensions: ['.sh', '.bash', '.zsh'],
+    grammar: () => import('shiki/langs/shellscript.mjs'),
+  },
+  { id: 'sql', aliases: [], extensions: ['.sql'], grammar: () => import('shiki/langs/sql.mjs') },
+  { id: 'css', aliases: [], extensions: ['.css'], grammar: () => import('shiki/langs/css.mjs') },
+  { id: 'html', aliases: ['htm'], extensions: ['.html', '.htm'], grammar: () => import('shiki/langs/html.mjs') },
+  { id: 'markdown', aliases: ['md'], extensions: ['.md'], grammar: () => import('shiki/langs/markdown.mjs') },
+  { id: 'diff', aliases: ['patch'], extensions: ['.diff', '.patch'], grammar: () => import('shiki/langs/diff.mjs') },
+]
+
+const BY_NAME = new Map<string, Language>()
+const BY_EXTENSION = new Map<string, Language>()
+for (const lang of LANGUAGES) {
+  for (const name of [lang.id, ...lang.aliases]) BY_NAME.set(name, lang)
+  for (const ext of lang.extensions) BY_EXTENSION.set(ext, lang)
+}
+
+/**
+ * A theme whose rules that set a background of their own draw in the theme's
+ * plain foreground: the background is dropped, and some of those foregrounds
+ * are only readable on it (design D13).
+ */
+function withoutBackgrounds(theme: ThemeRegistrationRaw): ThemeRegistrationRaw {
+  const plain = theme.colors?.['editor.foreground']
+  return {
+    ...theme,
+    tokenColors: theme.tokenColors?.map((rule) => {
+      if (!rule.settings.background) return rule
+      const { background: _dropped, ...settings } = rule.settings
+      return { ...rule, settings: { ...settings, foreground: plain } }
+    }),
+  }
+}
+
+async function theme(load: Promise<{ default: ThemeRegistrationRaw }>): Promise<ThemeRegistrationRaw> {
+  return withoutBackgrounds((await load).default)
+}
+
+const HEX = /^#[0-9a-f]{6}$/
+
+/** `#rrggbb` in lower case, or undefined for the theme's plain text or a colour in another form. */
+function colour(value: string | undefined, plain: string): string | undefined {
+  if (!value) return undefined
+  const hex = value.toLowerCase()
+  return HEX.test(hex) && hex !== plain ? hex : undefined
+}
+
+/** One line's tokens, mended so they join to exactly `line` (Shiki drops a "\r" before "\n"). */
+function mend(tokens: Token[], line: string): Token[] | undefined {
+  const text = tokens.map((t) => t.text).join('')
+  if (text === line) return tokens
+  if (!line.startsWith(text)) return undefined
+  return [...tokens, { text: line.slice(text.length) }]
+}
+
+class ShikiHighlighter implements Highlighter {
+  private readonly loads = new Map<string, Promise<boolean>>()
+  private readonly ready = new Set<string>()
+  private readonly plain: { light: string; dark: string }
+
+  constructor(
+    private readonly core: HighlighterCore,
+    private readonly maxLineChars: number,
+  ) {
+    this.plain = {
+      light: core.getTheme(THEMES.light).fg.toLowerCase(),
+      dark: core.getTheme(THEMES.dark).fg.toLowerCase(),
+    }
+  }
+
+  language(name: string | undefined): string | undefined {
+    return name ? BY_NAME.get(name.trim().toLowerCase())?.id : undefined
+  }
+
+  languageForPath(path: string): string | undefined {
+    const file = path.slice(path.lastIndexOf('/') + 1)
+    const dot = file.lastIndexOf('.')
+    return dot > 0 ? BY_EXTENSION.get(file.slice(dot).toLowerCase())?.id : undefined
+  }
+
+  prepare(language: string): Promise<boolean> {
+    const lang = BY_NAME.get(language.trim().toLowerCase())
+    if (!lang) return Promise.resolve(false)
+    let load = this.loads.get(lang.id)
+    if (!load) {
+      load = (async () => {
+        try {
+          await this.core.loadLanguage((await lang.grammar()).default)
+          this.ready.add(lang.id)
+          return true
+        } catch (error) {
+          console.error(`Code highlighting for ${lang.id} is off: its grammar failed to load.`, error)
+          return false
+        }
+      })()
+      this.loads.set(lang.id, load)
+    }
+    return load
+  }
+
+  highlight(code: string, language: string): TokenLine[] | undefined {
+    const id = this.language(language)
+    if (!id || !this.ready.has(id)) return undefined
+    try {
+      const lines = this.core.codeToTokensWithThemes(code, {
+        lang: id,
+        themes: { light: THEMES.light, dark: THEMES.dark },
+        // Shiki skips lines of this length or more.
+        tokenizeMaxLineLength: this.maxLineChars + 1,
+      })
+      const source = code.split('\n')
+      if (lines.length !== source.length) return undefined
+      const out: TokenLine[] = []
+      for (let i = 0; i < lines.length; i++) {
+        const tokens = lines[i]!.map((t): Token => {
+          const light = colour(t.variants.light?.color, this.plain.light)
+          const dark = colour(t.variants.dark?.color, this.plain.dark)
+          const style = (t.variants.light?.fontStyle ?? 0) > 0 ? t.variants.light!.fontStyle! & 7 : 0
+          return {
+            text: t.content,
+            ...(light ? { light } : {}),
+            ...(dark ? { dark } : {}),
+            ...(style ? { style } : {}),
+          }
+        })
+        const mended = mend(tokens, source[i]!)
+        if (!mended) return undefined
+        out.push(mended)
+      }
+      return out
+    } catch {
+      return undefined
+    }
+  }
+}
+
+/** Loads the engine and both themes, with no grammar. */
+export const loadShiki: Load = async (options) => {
+  const core = await createHighlighterCore({
+    themes: [theme(import('shiki/themes/github-light-default.mjs')), theme(import('shiki/themes/github-dark-default.mjs'))],
+    langs: [],
+    engine: createOnigurumaEngine(import('shiki/wasm')),
+  })
+  return new ShikiHighlighter(core, options.maxLineChars)
+}

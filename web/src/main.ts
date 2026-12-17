@@ -3,6 +3,7 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import { retryNow } from './answer/outbox'
 import { api, readPreviews } from './api'
+import { startHighlighter } from './code/highlight'
 import { PAGE_STORE, createPageStore } from './data/pageStore'
 import { onStreamOpen, subscribe } from './live'
 import { makeRouter } from './router'
@@ -32,3 +33,5 @@ onStreamOpen(retryNow)
 // One page store for the app: previews read in batches, kept current from the stream.
 const pageStore = createPageStore({ request: readPreviews, subscribe })
 createApp(App).use(makeRouter()).provide(PAGE_STORE, pageStore).mount('#app')
+// The code highlighter loads at idle, after the first draw; code shows plain until then.
+requestIdleCallback(() => startHighlighter(), { timeout: 1_000 })

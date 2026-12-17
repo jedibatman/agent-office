@@ -325,7 +325,7 @@ git push origin v0.1.0
 
 Each release holds `agent-office-<version>-aarch64-apple-darwin.tar.gz` and its `.sha256`. The tarball holds `agent-office-<version>/Agent Office.app`, whose `agent-office` (with the web UI and the plugin inside) and the app itself are signed with the project's certificate in [`macos/signing/`](../macos/signing/), plus [`LICENSE`](../LICENSE) and [`THIRD-PARTY-NOTICES.md`](../THIRD-PARTY-NOTICES.md).
 
-**Third-party notices.** The workflow refuses to publish when `THIRD-PARTY-NOTICES.md` is out of date. After any change to `Cargo.lock` or `web/pnpm-lock.yaml` (a Dependabot update included), run `sh scripts/release/notices.sh` and commit the result before merging; `sh scripts/release/notices.sh --check` says whether it is current.
+**Third-party notices.** The workflow refuses to publish when `THIRD-PARTY-NOTICES.md` is out of date. After any change to `Cargo.lock` or `web/pnpm-lock.yaml` (a Dependabot update included), run `sh scripts/release/notices.sh` and commit the result before merging; `sh scripts/release/notices.sh --check` says whether it is current. A component built into a package's files that the package's own licence doesn't cover (such as the C libraries in Shiki's WebAssembly) goes in [`scripts/release/embedded/`](../scripts/release/embedded/), one file each, naming the package that carries it; recheck those files whenever the carrier updates.
 
 ### The Update Feed
 

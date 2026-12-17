@@ -8,6 +8,15 @@
 #   Web: the web UI's production dependencies (`pnpm licenses list --prod`),
 #     plus the dev packages in $bundled_dev, so web/node_modules must be
 #     installed.
+#   Embedded: components built into a package's files that the package's
+#     own licence doesn't cover, such as the C libraries compiled into a
+#     WebAssembly binary. No package list shows them, so they are listed by
+#     hand in scripts/release/embedded/ under the repo root, one file each:
+#     a first line `name|version|licence|carrier` (the carrier is the web
+#     package whose files hold it), then the licence text as the component's
+#     own repository publishes it. The script exits 1 naming any entry whose
+#     line is malformed, whose text is empty, or whose carrier is not in
+#     pnpm's production list, so an entry goes stale loudly.
 # Texts come from each package's LICENSE*, LICENCE*, COPYING*, NOTICE* and
 # UNLICENSE* files, in any case. A package with none gets
 # licence-texts/<licence> (beside this script) with its authors as the
@@ -22,6 +31,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=${NOTICES_ROOT:-$(cd "$here/../.." && pwd)}
 templates=$here/licence-texts
+embedded=$root/scripts/release/embedded
 out=$root/THIRD-PARTY-NOTICES.md
 
 check=no
@@ -101,6 +111,7 @@ jq -n -r --arg bundled "$bundled_dev" \
 ' > "$tmp/web.raw"
 sort -u "$tmp/web.raw" > "$tmp/web.list"
 
+
 if [ ! -s "$tmp/rust.list" ]; then
     echo "notices: cargo metadata gave no Rust packages" >&2
     exit 1
@@ -123,6 +134,34 @@ keep() {
     [ -e "$tmp/texts/$h" ] || cp "$tmp/text" "$tmp/texts/$h"
     echo "$1" >> "$tmp/users/$h"
 }
+
+# Embedded components: name, version, licence, carrier and entry file, joined
+# by the unit separator; each text goes to $tmp/embedded/<entry>.
+mkdir "$tmp/embedded"
+: > "$tmp/embedded.raw"
+if [ -d "$embedded" ]; then
+    for f in "$embedded"/*; do
+        [ -f "$f" ] || continue
+        entry=$(basename "$f")
+        head -n 1 "$f" | tr -d '\r' > "$tmp/line"
+        if ! awk -F'|' 'NF == 4 && $1 != "" && $2 != "" && $3 != "" && $4 != "" { ok = 1 } END { exit !ok }' "$tmp/line"; then
+            echo "notices: embedded entry $entry: the first line must be name|version|licence|carrier" >&2
+            exit 1
+        fi
+        IFS='|' read -r name version licence carrier < "$tmp/line"
+        if ! jq -e --arg n "$carrier" 'any(.[][]; .name == $n)' "$tmp/pnpm.json" > /dev/null; then
+            echo "notices: embedded entry $entry ($name) names carrier $carrier, which is not in pnpm's production list" >&2
+            exit 1
+        fi
+        tail -n +2 "$f" | normalise > "$tmp/embedded/$entry"
+        if [ ! -s "$tmp/embedded/$entry" ]; then
+            echo "notices: embedded entry $entry ($name) has no licence text after its first line" >&2
+            exit 1
+        fi
+        printf '%s\037%s\037%s\037%s\037%s\n' "$name" "$version" "$licence" "$carrier" "$entry" >> "$tmp/embedded.raw"
+    done
+fi
+sort -u "$tmp/embedded.raw" > "$tmp/embedded.list"
 
 mkdir "$tmp/texts" "$tmp/users"
 missing=
@@ -163,6 +202,11 @@ while IFS=$sep read -r name version licence dir authors; do
     keep "$name $version"
 done < "$tmp/all.list"
 
+while IFS=$sep read -r name version licence carrier entry; do
+    cp "$tmp/embedded/$entry" "$tmp/text"
+    keep "$name $version"
+done < "$tmp/embedded.list"
+
 if [ -n "$missing" ]; then
     echo "notices: these packages ship no licence file, and scripts/release/licence-texts/ has no template for their licence:$missing" >&2
     exit 1
@@ -192,6 +236,18 @@ rows() {
     echo
     rows "$tmp/web.list"
     echo
+    if [ -s "$tmp/embedded.list" ]; then
+        echo '## Embedded Components'
+        echo
+        echo 'Built into the files of a web package above without being packages of their own, so no package list shows them; listed by hand in `scripts/release/embedded/`.'
+        echo
+        echo '| Component | Version | Licence | Carried By |'
+        echo '|---|---|---|---|'
+        while IFS=$sep read -r name version licence carrier entry; do
+            printf '| %s | %s | %s | %s |\n' "$name" "$version" "$(echo "$licence" | sed 's/|/\\|/g')" "$carrier"
+        done < "$tmp/embedded.list"
+        echo
+    fi
     echo '## Licence Texts'
     for h in $(for u in "$tmp"/users/*; do
         printf '%s %s\n' "$(sort -u "$u" | head -n 1)" "$(basename "$u")"
@@ -215,4 +271,4 @@ if [ "$check" = yes ]; then
     exit 1
 fi
 cp "$tmp/notices.md" "$out"
-echo "wrote THIRD-PARTY-NOTICES.md: $(wc -l < "$tmp/rust.list" | tr -d ' ') Rust and $(wc -l < "$tmp/web.list" | tr -d ' ') web packages, $(ls "$tmp/texts" | wc -l | tr -d ' ') licence texts"
+echo "wrote THIRD-PARTY-NOTICES.md: $(wc -l < "$tmp/rust.list" | tr -d ' ') Rust and $(wc -l < "$tmp/web.list" | tr -d ' ') web packages, $(wc -l < "$tmp/embedded.list" | tr -d ' ') embedded components, $(ls "$tmp/texts" | wc -l | tr -d ' ') licence texts"

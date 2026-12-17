@@ -1,0 +1,155 @@
+/**
+ * The highlighter seam: code and a language in, lines of tokens with a light
+ * and a dark colour out. Views reach highlighting only through this file.
+ * The adapter behind it (today `shiki.ts`, the only file that imports Shiki)
+ * is loaded lazily, at idle, so it is a chunk of its own; swapping the
+ * highlighter rewrites only the adapter.
+ *
+ * The limits on what is coloured live here, so they hold whatever the adapter.
+ */
+import { type ShallowRef, shallowRef } from 'vue'
+
+export interface Token {
+  /** The token's text. A line's tokens join to exactly the line, without its line break. */
+  readonly text: string
+  /** `#rrggbb` in the light theme; absent for plain text. */
+  readonly light?: string
+  /** `#rrggbb` in the dark theme; absent for plain text. */
+  readonly dark?: string
+  /** Font style bits: 1 italic, 2 bold, 4 underline. */
+  readonly style?: number
+}
+
+export type TokenLine = readonly Token[]
+
+export interface Highlighter {
+  /** The language id a fence word, block language or alias names, in any case; undefined if unknown. */
+  language(name: string | undefined): string | undefined
+  /** The language id for a file path, by its extension; undefined if unknown. */
+  languageForPath(path: string): string | undefined
+  /** Loads the language's grammar once; true when it can be highlighted, false if unknown or its load failed. Never rejects. */
+  prepare(language: string): Promise<boolean>
+  /** `code` split on "\n" into lines of tokens; undefined if the language is unknown, not prepared, or highlighting fails. Never throws. */
+  highlight(code: string, language: string): TokenLine[] | undefined
+}
+
+export interface AdapterOptions {
+  maxLineChars: number
+}
+
+export type Load = (options: AdapterOptions) => Promise<Highlighter>
+
+export type HighlighterState = { status: 'loading' } | { status: 'ready'; highlighter: Highlighter } | { status: 'failed' }
+
+/** Past these, code draws uncoloured: bytes as UTF-8 and lines per view, characters per line. */
+export const LIMITS = { bytes: 65_536, lines: 2_000, lineChars: 1_000 } as const
+
+const state = shallowRef<HighlighterState>({ status: 'loading' })
+
+/** Reactive; views read it. */
+export const highlighterState: Readonly<ShallowRef<HighlighterState>> = state
+
+/** The Shiki adapter, in a chunk of its own. */
+const loadAdapter: Load = async (options) => (await import('./shiki')).loadShiki(options)
+
+let settled: Promise<Highlighter | undefined> | undefined
+
+/** Marks the root element with the state, for tests to wait on. */
+function mark(status: HighlighterState['status']): void {
+  if (typeof document !== 'undefined') document.documentElement.setAttribute('data-ao-highlighter', status)
+}
+
+/**
+ * Starts loading the engine and themes once (later calls do nothing); `load`
+ * defaults to the Shiki adapter. Sets `data-ao-highlighter`.
+ */
+export function startHighlighter(load: Load = loadAdapter): void {
+  if (settled) return
+  mark('loading')
+  settled = (async () => {
+    try {
+      const highlighter = await load({ maxLineChars: LIMITS.lineChars })
+      state.value = { status: 'ready', highlighter }
+      mark('ready')
+      return highlighter
+    } catch (error) {
+      console.error('Code highlighting is off: the highlighter failed to load.', error)
+      state.value = { status: 'failed' }
+      mark('failed')
+      return undefined
+    }
+  })()
+}
+
+/** Resolves after `ms` with undefined. */
+function timeout(ms: number): Promise<undefined> {
+  return new Promise((resolve) => setTimeout(() => resolve(undefined), ms))
+}
+
+/** Resolves with the highlighter when ready, undefined when failed or after `timeoutMs`. */
+export function whenSettled(timeoutMs: number): Promise<Highlighter | undefined> {
+  if (!settled) return timeout(timeoutMs)
+  return Promise.race([settled, timeout(timeoutMs)])
+}
+
+/**
+ * Resolves once the engine is settled and each named language, and the
+ * language of each path's extension, is prepared or refused, or after
+ * `timeoutMs`, whichever is first. Never rejects.
+ */
+export function whenReadyFor(languages: readonly string[], paths: readonly string[], timeoutMs: number): Promise<void> {
+  const ready = (async () => {
+    const h = await (settled ?? timeout(timeoutMs))
+    if (!h) return
+    const ids = new Set<string>()
+    for (const name of languages) {
+      const id = h.language(name)
+      if (id) ids.add(id)
+    }
+    for (const path of paths) {
+      const id = h.languageForPath(path)
+      if (id) ids.add(id)
+    }
+    await Promise.all([...ids].map((id) => h.prepare(id)))
+  })().catch(() => undefined)
+  return Promise.race([ready, timeout(timeoutMs)]).then(() => undefined)
+}
+
+/** Whether `code` is over 65,536 bytes as UTF-8, without encoding it. */
+function overBytes(code: string): boolean {
+  // Each UTF-16 code unit is at most 3 bytes; at most 1 when every unit is ASCII.
+  if (code.length > LIMITS.bytes) return true
+  if (code.length * 3 <= LIMITS.bytes) return false
+  let bytes = 0
+  for (let i = 0; i < code.length; i++) {
+    const c = code.charCodeAt(i)
+    if (c < 0x80) bytes += 1
+    else if (c < 0x800) bytes += 2
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < code.length) {
+      // A surrogate pair is one 4-byte character.
+      bytes += 4
+      i++
+    } else bytes += 3
+    if (bytes > LIMITS.bytes) return true
+  }
+  return false
+}
+
+/** Whether `code` has more than 2,000 lines, counting one per "\n" plus one. */
+function overLines(code: string): boolean {
+  let lines = 1
+  for (let at = code.indexOf('\n'); at !== -1; at = code.indexOf('\n', at + 1)) {
+    if (++lines > LIMITS.lines) return true
+  }
+  return false
+}
+
+/** The seam's call: undefined (uncoloured) past LIMITS, else the adapter's result. */
+export function highlightCode(h: Highlighter, code: string, language: string): TokenLine[] | undefined {
+  if (overBytes(code) || overLines(code)) return undefined
+  try {
+    return h.highlight(code, language)
+  } catch {
+    return undefined
+  }
+}

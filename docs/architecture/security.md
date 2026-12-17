@@ -67,7 +67,7 @@ Its session is an ordinary browser session in the store, ending after 30 days un
 
 `headers` in [shell.rs](../../crates/agent-office/src/service/shell.rs) sets these on every TCP reply, refusals included:
 
-- `Content-Security-Policy`: `default-src 'none'`; scripts, styles, images, fonts, connections and the manifest from `'self'` only; `object-src`, `base-uri`, `form-action` and `frame-ancestors` all `'none'`; `require-trusted-types-for 'script'` with only the `dompurify` and `vue` policies allowed. No `unsafe-inline` or `unsafe-eval`.
+- `Content-Security-Policy`: `default-src 'none'`; scripts, styles, images, fonts, connections and the manifest from `'self'` only; `script-src` also allows `'wasm-unsafe-eval'`, so the page can compile WebAssembly, which only the code highlighter's engine, bundled in our own script, does; `object-src`, `base-uri`, `form-action` and `frame-ancestors` all `'none'`; `require-trusted-types-for 'script'` with only the `dompurify` and `vue` policies allowed. No `unsafe-inline` or `unsafe-eval`: JavaScript `eval` and `new Function` stay refused.
 - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`.
 - `Cache-Control: no-store`, except hashed assets, which are immutable for a year.
 

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { type Service, fixture, pair, publishFixture, startService, stopService } from './harness'
+import { type Fixture, type Service, fixture, pair, publishFixture, startService, stopService } from './harness'
 
 // The roadmap's load target: under 200 ms at the 95th percentile over 20
 // loads. Measure it against the release binary (AO_BIN=target/release/agent-office).
@@ -26,8 +26,25 @@ function rank(sorted: number[], n: number): number {
   return v
 }
 
+/** Forty lines of TypeScript, as a fence, so the page holds code to colour. */
+const FENCE = [
+  '```ts',
+  ...Array.from({ length: 40 }, (_, i) => `export const value${i}: number = ${i} * 2 // line ${i + 1}`),
+  '```',
+].join('\n')
+
+/** The plan fixture with the fence added to its first section. */
+function planWithCode(): Fixture {
+  const plan = fixture('plan')
+  const sections = plan.data.sections as { body: string }[]
+  const first = sections[0]
+  if (!first) throw new Error('the plan fixture has no section')
+  first.body = `${first.body}\n\n${FENCE}`
+  return plan
+}
+
 test('page_load_p95_under_200ms', async ({ context, page }) => {
-  await publishFixture(svc, 'perf-plan', fixture('plan'))
+  await publishFixture(svc, 'perf-plan', planWithCode())
   await pair(page, svc, '/pages/perf-plan')
   await page.close()
 
