@@ -879,6 +879,63 @@ notices_check_fails_when_stale() {
     [ "$rc" -eq 0 ] || return 1
 }
 
+notices_list_embedded_components() {
+    notices_fixtures
+    emb=$work/nf/root/scripts/release/embedded
+    mkdir -p "$emb"
+    printf 'engine|1.2.3|BSD-2-Clause|wone@2.0.0\nengine licence text\nCopyright engine\n' > "$emb/engine"
+    # A second component with the same text as a package: the text is filed once.
+    printf 'binding|0.9.0|ISC|wtwo@4.5.6\n\nshared licence text\nfor beta and wtwo\n' > "$emb/binding"
+    notices
+    [ "$rc" -eq 0 ] || return 1
+    has '## Embedded Components' || return 1
+    has '| Component | Version | Licence | Carried By |' || return 1
+    has '| engine | 1.2.3 | BSD-2-Clause | wone 2.0.0 |' || return 1
+    has '| binding | 0.9.0 | ISC | wtwo 4.5.6 |' || return 1
+    # The table comes after the web packages and before the texts.
+    awk '/^## Web Packages$/ { w = NR } /^## Embedded Components$/ { e = NR } /^## Licence Texts$/ { t = NR }
+        END { exit !(w && e && t && w < e && e < t) }' "$notices_file" || return 1
+    [ "$(grep -c -x 'engine licence text' "$notices_file")" -eq 1 ] || return 1
+    users=$(grep -B 3 -x 'engine licence text' "$notices_file" | grep '^Used by')
+    [ "$users" = 'Used by `engine` 1.2.3.' ] || return 1
+    [ "$(grep -c -x 'shared licence text' "$notices_file")" -eq 1 ] || return 1
+    users=$(grep -B 3 -x 'shared licence text' "$notices_file" | grep '^Used by')
+    echo "$users" | grep -F -q '`binding` 0.9.0' || return 1
+    echo "$users" | grep -F -q '`wtwo` 4.5.6' || return 1
+    # A carrier that isn't in pnpm's list fails, naming the entry.
+    printf 'stale|1.0.0|MIT|gone-package@1.0.0\nstale licence text\n' > "$emb/stale"
+    rm -f "$notices_file"
+    notices
+    [ "$rc" -eq 1 ] || return 1
+    grep -F -q 'stale' "$work/run_out" || return 1
+    grep -F -q 'gone-package' "$work/run_out" || return 1
+    [ ! -e "$notices_file" ] || return 1
+    # So does a carrier at another version than pnpm's, or with no version.
+    printf 'stale|1.0.0|MIT|wone@1.9.9\nstale licence text\n' > "$emb/stale"
+    notices
+    [ "$rc" -eq 1 ] || return 1
+    grep -F -q 'wone@1.9.9' "$work/run_out" || return 1
+    printf 'stale|1.0.0|MIT|wone\nstale licence text\n' > "$emb/stale"
+    notices
+    [ "$rc" -eq 1 ] || return 1
+    grep -F -q 'stale' "$work/run_out" || return 1
+    # A scoped carrier's name keeps its leading @: the name is read whole and
+    # looked up, so the failure is the lookup's, not a malformed carrier.
+    printf 'scoped|1.0.0|MIT|@scope/wone@1.2.3\nstale licence text\n' > "$emb/stale"
+    notices
+    [ "$rc" -eq 1 ] || return 1
+    grep -F -q "names carrier @scope/wone@1.2.3, which is not in pnpm's production list at that version" "$work/run_out" || return 1
+    # An entry with no text, or a bad first line, fails too.
+    printf 'stale|1.0.0|MIT|wone@1.2.3\n' > "$emb/stale"
+    notices
+    [ "$rc" -eq 1 ] || return 1
+    grep -F -q 'stale' "$work/run_out" || return 1
+    printf 'stale|1.0.0|MIT\nstale licence text\n' > "$emb/stale"
+    notices
+    [ "$rc" -eq 1 ] || return 1
+    grep -F -q 'stale' "$work/run_out" || return 1
+}
+
 # --- the workflow's paths filter -------------------------------------------
 
 # Whether the push trigger's `paths` list, applied in order (a later
@@ -1112,6 +1169,7 @@ for t in \
     notices_fail_without_text \
     notices_check_fails_when_stale \
     notices_stop_when_a_tool_fails \
+    notices_list_embedded_components \
     workflow_packs_licence_and_notices; do
     ( "$t" > "$work/out" 2>&1 )
     status=$?

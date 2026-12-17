@@ -163,6 +163,9 @@ const LIST_RULES = ['page-has-heading-one']
  * finding, or any finding of a rule in `rules`, naming each one.
  */
 async function check(page: Page, screen: string, rules: string[] = []): Promise<void> {
+  // Code colours first: the highlighter settled and no code view waiting for colour.
+  await expect(page.locator('html')).toHaveAttribute('data-ao-highlighter', /^(ready|failed)$/, { timeout: 15_000 })
+  await expect(page.locator('[data-ao-colour="pending"]')).toHaveCount(0, { timeout: 15_000 })
   // Let opening animations (a dialog's fade-in) finish first: mid-fade, axe reads faint colours.
   await page.evaluate(() =>
     Promise.all(
@@ -753,4 +756,189 @@ test('thread_controls_work_from_keyboard', async ({ page }) => {
   expect(await focusMark(page)).toBe('ok')
   await expect(topThread).toBeInViewport()
   await expect(replyPill(page)).toHaveCount(0)
+})
+
+/**
+ * A plan whose summary holds a folded 30-line fence, whose first section holds
+ * an open one, and whose second holds one with a 400-character line, which
+ * scrolls sideways.
+ */
+async function planWithCode(id: string): Promise<string> {
+  const plan = fixture('plan')
+  const long = Array.from({ length: 30 }, (_, i) => `const line${i + 1}: number = ${i + 1} // line ${i + 1}`).join('\n')
+  plan.data.summary = `A folded fence.\n\n\`\`\`ts\n${long}\n\`\`\``
+  const sections = plan.data.sections as { body: string }[]
+  sections[0]!.body = `${sections[0]!.body}\n\n\`\`\`rust\nfn main() {\n    println!("hi"); // a comment\n}\n\`\`\``
+  sections[1]!.body = `${sections[1]!.body}\n\n\`\`\`json\n{ "wide": "${'x'.repeat(400)}" }\n\`\`\``
+  await publishFixture(svc, id, plan, 'A Plan With Code')
+  return long
+}
+
+test('a11y_code_view_light_and_dark', async ({ browser }) => {
+  await planWithCode('code')
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
+    const page = await context.newPage()
+    await pair(page, svc, '/pages/code')
+    const views = page.locator('.code-view')
+    await expect(views).toHaveCount(3)
+    await expect(page.locator('html')).toHaveAttribute('data-ao-highlighter', 'ready', { timeout: 15_000 })
+    await check(page, `a page with a folded and an open code view (${scheme})`)
+    expect(await views.locator('.code-token').count()).toBeGreaterThan(0)
+    await views.first().getByRole('button', { name: 'Show all 30 lines' }).click()
+    await check(page, `a page with an unfolded code view (${scheme})`)
+    await context.close()
+  }
+})
+
+test('code_controls_work_from_keyboard', async ({ context, page }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: svc.origin })
+  const code = await planWithCode('keys')
+  await pair(page, svc, '/pages/keys')
+  const view = page.locator('.page-head .summary .code-view')
+  await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+
+  // Show All: Enter unfolds, and focus stays on the toggle.
+  const showAll = view.getByRole('button', { name: 'Show all 30 lines' })
+  await tabTo(page, showAll, 40)
+  await page.keyboard.press('Enter')
+  const less = view.getByRole('button', { name: 'Show first 20 lines' })
+  await expect(less).toBeFocused()
+  await expect(less).toHaveAttribute('aria-expanded', 'true')
+  expect(await focusMark(page)).toBe('ok')
+  await expect(view.locator('.code-row[data-n="30"]')).toBeVisible()
+
+  // The code itself doesn't scroll here, so it is no tab stop (wide_code_scrolls_from_keyboard covers one that does).
+  const codeBox = view.getByRole('group', { name: 'Code' })
+  expect(await codeBox.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false)
+  await expect(codeBox).not.toHaveAttribute('tabindex')
+
+  // Copy, back before Show All: Space copies, and focus stays.
+  const copy = view.getByRole('button', { name: 'Copy' })
+  await tabTo(page, copy, 1, 'Shift+Tab')
+  await page.keyboard.press('Space')
+  await expect(view.getByRole('button', { name: 'Copied' })).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code)
+})
+
+test('wide_code_scrolls_from_keyboard', async ({ page }) => {
+  await planWithCode('wide')
+  await pair(page, svc, '/pages/wide')
+  const view = page.locator('.plan-section .code-view').filter({ hasText: 'wide' })
+  await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  const box = view.getByRole('group', { name: 'Code' })
+  expect(await box.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+  await tabTo(page, box, 60)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('End')
+  await expect.poll(() => box.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+  await expect(box).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  // A box that doesn't scroll is no tab stop, until a narrower window makes it scroll.
+  const rust = page.locator('.plan-section .code-view').filter({ hasText: 'println' }).locator('pre')
+  expect(await rust.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false)
+  await expect(rust).not.toHaveAttribute('tabindex')
+  await page.setViewportSize({ width: 200, height: 800 })
+  await expect.poll(() => rust.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+  await expect(rust).toHaveAttribute('tabindex', '0')
+})
+
+/** A plan whose first section holds a seven-file diff fence: files six and seven start collapsed. */
+async function planWithDiff(id: string): Promise<string[]> {
+  const files = Array.from({ length: 7 }, (_, i) => {
+    const path = i % 2 === 0 ? `web/f${i + 1}.ts` : `crates/f${i + 1}.rs`
+    return [
+      `diff --git a/${path} b/${path}`,
+      `--- a/${path}`,
+      `+++ b/${path}`,
+      '@@ -1,3 +1,3 @@',
+      ' // keep this line',
+      `-const was = ${i + 1}`,
+      `+const now = ${i + 1}`,
+      ' // and this one',
+      '',
+    ].join('\n')
+  })
+  const plan = fixture('plan')
+  const sections = plan.data.sections as { body: string }[]
+  sections[0]!.body = `${sections[0]!.body}\n\n\`\`\`diff\n${files.join('')}\`\`\``
+  await publishFixture(svc, id, plan, 'A Plan With A Diff')
+  return files
+}
+
+test('a11y_diff_view_light_and_dark', async ({ browser }) => {
+  await planWithDiff('diff')
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
+    const page = await context.newPage()
+    await pair(page, svc, '/pages/diff')
+    const view = page.locator('.plan-section .diff-view')
+    await expect(view.locator('.diff-file')).toHaveCount(7)
+    await expect(page.locator('html')).toHaveAttribute('data-ao-highlighter', 'ready', { timeout: 15_000 })
+    await view.locator('.diff-file').nth(1).getByRole('button', { name: 'Split', exact: true }).click()
+    await expect(view.locator('.diff-file').nth(5).locator('.diff-toggle')).toHaveAttribute('aria-expanded', 'false')
+    await check(page, `a page with a seven-file diff, one file in Split (${scheme})`)
+    expect(await view.locator('.code-token').count()).toBeGreaterThan(0)
+    await context.close()
+  }
+})
+
+test('split_makes_a_wide_diff_a_tab_stop', async ({ browser }) => {
+  // A new file whose lines fit unified but not in Split: Split widens only the
+  // code, not its box, and the box must then become a tab stop for axe and the keyboard.
+  const path = 'web/wide.ts'
+  const lines = Array.from({ length: 4 }, (_, i) => `+export const setting${i} = '${'v'.repeat(70)}' // line ${i + 1}`)
+  const patch = [`diff --git a/${path} b/${path}`, 'new file mode 100644', 'index 0000000..1111111', '--- /dev/null', `+++ b/${path}`, `@@ -0,0 +1,${lines.length} @@`, ...lines].join('\n')
+  const plan = fixture('plan')
+  const sections = plan.data.sections as { body: string }[]
+  sections[0]!.body = `${sections[0]!.body}\n\n\`\`\`diff\n${patch}\n\`\`\``
+  await publishFixture(svc, 'wide-split', plan, 'A Plan With A Wide Diff')
+  const context = await browser.newContext({ bypassCSP: true, viewport: { width: 1_100, height: 900 } })
+  const page = await context.newPage()
+  await pair(page, svc, '/pages/wide-split')
+  const view = page.locator('.plan-section .diff-view')
+  await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  const box = view.getByRole('group', { name: `Diff of ${path}` })
+  expect(await box.evaluate((el) => el.scrollWidth > el.clientWidth), 'unified fits').toBe(false)
+  await expect(box).not.toHaveAttribute('tabindex')
+  await view.getByRole('button', { name: 'Split', exact: true }).click()
+  await expect.poll(() => box.evaluate((el) => el.scrollWidth > el.clientWidth), { message: 'Split scrolls' }).toBe(true)
+  await expect(box).toHaveAttribute('tabindex', '0')
+  await check(page, 'a new-file diff in Split, wider than its box')
+  await context.close()
+})
+
+test('diff_controls_work_from_keyboard', async ({ context, page }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: svc.origin })
+  const files = await planWithDiff('dkeys')
+  await pair(page, svc, '/pages/dkeys')
+  const view = page.locator('.plan-section .diff-view')
+  await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  const file = view.locator('.diff-file').nth(1)
+
+  // The collapse toggle: Enter closes the file, and focus stays.
+  const toggle = file.locator('.diff-toggle')
+  await tabTo(page, toggle, 60)
+  await page.keyboard.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(toggle).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  await expect(file.locator('.diff-body')).toBeHidden()
+
+  // Split: Space presses it.
+  const split = file.getByRole('button', { name: 'Split', exact: true })
+  await tabTo(page, split, 1)
+  await page.keyboard.press('Space')
+  await expect(split).toHaveAttribute('aria-pressed', 'true')
+  await expect(split).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+
+  // Copy: Enter copies the file's part of the patch.
+  const copy = file.getByRole('button', { name: 'Copy' })
+  await tabTo(page, copy, 1)
+  await page.keyboard.press('Enter')
+  await expect(file.getByRole('button', { name: 'Copied' })).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(files[1])
 })

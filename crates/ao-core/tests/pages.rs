@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use ao_core::answers::SubmitInput;
 use ao_core::model::{AnswerId, AnswerKind, DeleteBy, Deleted, PageId, PageType, SessionId};
 use ao_core::replies::ReplyInput;
-use ao_core::shapes::{self, PageData};
+use ao_core::shapes::{self, MAX_CODE_BYTES, MAX_CODE_LINES, MAX_LANGUAGE_CHARS, PageData};
 use ao_core::{Error, PublishInput, Store};
 use rusqlite::Connection;
 use rusqlite::types::Value as SqlValue;
@@ -2378,8 +2378,8 @@ fn publishes_block_page_with_every_block_type() {
         out
     };
     for t in [
-        "text", "callout", "table", "group", "choice", "multi", "field", "number", "date",
-        "toggle", "rows",
+        "text", "callout", "table", "code", "diff", "group", "choice", "multi", "field", "number",
+        "date", "toggle", "rows",
     ] {
         assert!(kinds.contains(t), "the fixture holds a {t} block");
     }
@@ -2446,6 +2446,103 @@ fn rejects_bad_content_blocks() {
         ),
         (json!([{"type": "text"}]), "blocks[0].body"),
     ]);
+}
+
+fn code(language: &str, source: &str) -> Value {
+    json!({"type": "code", "language": language, "source": source})
+}
+
+fn diff(patch: &str) -> Value {
+    json!({"type": "diff", "patch": patch})
+}
+
+#[test]
+fn rejects_bad_code_and_diff_blocks() {
+    let mut no_language = code("rust", "fn main() {}");
+    no_language.as_object_mut().unwrap().remove("language");
+    let mut lines = code("rust", "fn main() {}");
+    lines["lines"] = json!(1);
+    let mut blank_title = diff("+a\n");
+    blank_title["title"] = json!(" ");
+    let mut long_title = code("rust", "fn main() {}");
+    long_title["title"] = json!("t".repeat(201));
+    let mut with_language = diff("+a\n");
+    with_language["language"] = json!("diff");
+    assert_blocks_invalid(vec![
+        (json!([no_language]), "blocks[0].language"),
+        (json!([code(&"l".repeat(41), "x")]), "blocks[0].language"),
+        (json!([code(" \t", "x")]), "blocks[0].language"),
+        (json!([code("rust", " \n\t")]), "blocks[0].source"),
+        (json!([lines]), "blocks[0].lines"),
+        (json!([diff("  \n")]), "blocks[0].patch"),
+        (json!([blank_title]), "blocks[0].title"),
+        (json!([long_title]), "blocks[0].title"),
+        (json!([with_language]), "blocks[0].language"),
+        (
+            json!([{"type": "group", "title": "G", "blocks": [text_block(), code("rust", "")]}]),
+            "blocks[0].blocks[1].source",
+        ),
+    ]);
+}
+
+#[test]
+fn code_and_diff_blocks_take_any_language_and_patch_text() {
+    let home = Home::new();
+    let mut titled = code(&"é".repeat(40), "IDENTIFICATION DIVISION.\n");
+    titled["title"] = json!("t".repeat(200));
+    let list = json!([
+        code("cobol-85", "IDENTIFICATION DIVISION.\n"),
+        titled,
+        diff("this is not\na unified diff\n"),
+        {"type": "diff", "id": "d", "patch": "+only added\n", "title": "Changes", "showIf": {"input": "t", "equals": true}},
+        toggle("t"),
+    ]);
+    let list = {
+        // The diff with a showIf comes after the toggle it names.
+        let mut v = list.as_array().unwrap().clone();
+        let d = v.remove(3);
+        v.push(d);
+        Value::Array(v)
+    };
+    publish_blocks(&home, list.clone()).unwrap();
+    assert_eq!(home.store.page(&id("b")).unwrap().data, blocks(list));
+}
+
+#[test]
+fn rejects_code_and_diff_blocks_over_limits() {
+    let over_bytes = format!("{}a", "é".repeat(MAX_CODE_BYTES / 2));
+    let over_lines = "a\n".repeat(MAX_CODE_LINES) + "a";
+    assert_eq!(over_bytes.len(), MAX_CODE_BYTES + 1);
+    assert_blocks_invalid(vec![
+        (json!([code("rust", &over_bytes)]), "blocks[0].source"),
+        (json!([code("rust", &over_lines)]), "blocks[0].source"),
+        (json!([diff(&over_lines)]), "blocks[0].patch"),
+        (json!([diff(&over_bytes)]), "blocks[0].patch"),
+    ]);
+    // Two blocks each at the cap fit their own limits but not the page's 512 KiB.
+    let at_cap = "a".repeat(MAX_CODE_BYTES);
+    let home = Home::new();
+    assert_too_large(
+        publish_blocks(&home, json!([code("rust", &at_cap), diff(&at_cap)])),
+        "bytes",
+    );
+    home.assert_empty();
+}
+
+#[test]
+fn code_block_at_its_limits_publishes() {
+    assert_eq!(MAX_CODE_BYTES, 262_144);
+    assert_eq!(MAX_CODE_LINES, 5_000);
+    assert_eq!(MAX_LANGUAGE_CHARS, 40);
+    let home = Home::new();
+    // 5,000 lines, the last ending in a line break, which starts no line of its own.
+    let lines = "a\n".repeat(MAX_CODE_LINES);
+    publish_blocks(&home, json!([code("rust", &lines), diff(&lines)])).unwrap();
+    // 262,144 bytes of two-byte characters on one line.
+    let bytes = "é".repeat(MAX_CODE_BYTES / 2);
+    assert_eq!(bytes.len(), MAX_CODE_BYTES);
+    publish_blocks(&home, json!([code("rust", &bytes)])).unwrap();
+    assert_eq!(home.store.page(&id("b")).unwrap().version, 2);
 }
 
 #[test]

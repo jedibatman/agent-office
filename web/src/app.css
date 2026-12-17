@@ -591,7 +591,7 @@ textarea {
 .callout,
 .block-input > :not(.block-rows),
 .block-group-head,
-.md > :not(pre, table) {
+.md > :not(pre, table, .code-view, .diff-view) {
   box-sizing: border-box;
   max-width: var(--ao-text-max);
 }
@@ -1091,14 +1091,8 @@ button.reply-chip-clear:hover:not(:disabled) {
   margin-bottom: 0;
 }
 
-.md pre {
-  padding: var(--ao-spacing-sm) var(--ao-spacing-md);
-  overflow-x: auto;
-  border-radius: var(--ao-rounded-md);
-  background: var(--ao-stripe);
-}
-
-.md code {
+/* Fences are code views (code/code.css); inline code spans keep this. */
+.md :not(pre) > code {
   font-size: 0.9em;
 }
 

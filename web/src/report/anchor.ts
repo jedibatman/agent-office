@@ -1,9 +1,12 @@
 // Where a comment sits in a report. The quote, the text you selected, is the
 // anchor the agent relies on; `start` and `end` are hints: offsets in UTF-16
 // code units into the report's text, which is its text nodes in document
-// order, as the shadow root holds them, outside chart hosts: a chart's
-// ticks, labels and table are drawn by the UI, not written by the agent,
-// and change as it redraws (add-report-charts D7).
+// order, as the shadow root holds them, outside chart hosts and outside the
+// parts a code or diff view adds (`[data-ao-ui]`: titles, Copy, Show All,
+// markers): a chart's ticks, labels and table, and a view's controls, are
+// drawn by the UI, not written by the agent, and change as it redraws
+// (add-report-charts D7, add-code-blocks D15). A view's code is its rows'
+// text nodes, so the report's text over a fence is the fence's text.
 
 export interface Anchor {
   start: number
@@ -19,19 +22,20 @@ export function quoteFits(quote: string): boolean {
   return Array.from(quote).length <= QUOTE_LIMIT
 }
 
-/** The attribute that marks a chart host (`sanitize.ts`). */
-const CHART_HOST = 'data-ao-chart'
+/** The attributes of what the UI draws in a report: chart hosts (`sanitize.ts`) and a view's parts (`CodeView.vue`). */
+const NOT_TEXT = ['data-ao-chart', 'data-ao-ui']
+const NOT_TEXT_SELECTOR = NOT_TEXT.map((a) => `[${a}]`).join(', ')
 
-/** Skips each chart host with everything in it; walks through every other element to its text. */
+/** Skips each chart host and view part with everything in it; walks through every other element to its text. */
 function reportText(node: Node): number {
   if (node.nodeType !== Node.ELEMENT_NODE) return NodeFilter.FILTER_ACCEPT
-  return (node as Element).hasAttribute(CHART_HOST) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP
+  return NOT_TEXT.some((a) => (node as Element).hasAttribute(a)) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP
 }
 
-/** Whether `node` is a chart host or inside one. */
+/** Whether `node` is a chart host or a view part, or inside one. */
 function inChart(node: Node): boolean {
   const el = node instanceof Element ? node : node.parentElement
-  return el?.closest(`[${CHART_HOST}]`) != null
+  return el?.closest(NOT_TEXT_SELECTOR) != null
 }
 
 function textNodes(root: ShadowRoot): Text[] {
@@ -58,7 +62,7 @@ function offsetOf(nodes: Text[], container: Node, offset: number): number {
 
 /**
  * The anchor of a range in the report: its offsets and its text. Null when
- * either end is outside the shadow root or inside a chart, so such a
+ * either end is outside the shadow root or inside a chart or a view's part, so such a
  * selection offers nothing.
  */
 export function anchorOf(root: ShadowRoot, range: AbstractRange): Anchor | null {

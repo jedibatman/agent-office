@@ -67,7 +67,7 @@ Its session is an ordinary browser session in the store, ending after 30 days un
 
 `headers` in [shell.rs](../../crates/agent-office/src/service/shell.rs) sets these on every TCP reply, refusals included:
 
-- `Content-Security-Policy`: `default-src 'none'`; scripts, styles, images, fonts, connections and the manifest from `'self'` only; `object-src`, `base-uri`, `form-action` and `frame-ancestors` all `'none'`; `require-trusted-types-for 'script'` with only the `dompurify` and `vue` policies allowed. No `unsafe-inline` or `unsafe-eval`.
+- `Content-Security-Policy`: `default-src 'none'`; scripts, styles, images, fonts, connections and the manifest from `'self'` only; `script-src` also allows `'wasm-unsafe-eval'`, so the page can compile WebAssembly, which only the code highlighter's engine, bundled in our own script, does; `object-src`, `base-uri`, `form-action` and `frame-ancestors` all `'none'`; `require-trusted-types-for 'script'` with only the `dompurify` and `vue` policies allowed. No `unsafe-inline` or `unsafe-eval`: JavaScript `eval` and `new Function` stay refused.
 - `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin`.
 - `Cache-Control: no-store`, except hashed assets, which are immutable for a year.
 
@@ -75,7 +75,7 @@ The build keeps the UI inside that policy: Vite never inlines assets as `data:` 
 
 ## Agent Text and Reports
 
-**Ordinary page data** is drawn as text through Vue. Markdown fields are split into tokens by `marked` and built as elements, so agent text only ever becomes text; raw HTML shows as literal text ([Markdown.ts](../../web/src/text/Markdown.ts)). Every link from agent data must be absolute `http`, `https` or `mailto` (`safeHref` in [links.ts](../../web/src/text/links.ts)). A test fails if any UI file uses `v-html`, `innerHTML`, `eval` or a similar sink, or if a file outside a short allowed list sets a link or source attribute ([no-html-sinks.test.ts](../../web/src/no-html-sinks.test.ts)).
+**Ordinary page data** is drawn as text through Vue. Markdown fields are split into tokens by `marked` and built as elements, so agent text only ever becomes text; raw HTML shows as literal text ([Markdown.ts](../../web/src/text/Markdown.ts)). A code fence draws as a code view whose code and tokens are text nodes too, and a `diff` or `patch` fence as a diff view whose patch lines, paths and markers are text nodes as well; token colours are classes, named by a counter, in a stylesheet the UI builds, and only `#rrggbb` values from the themes reach it ([colours.ts](../../web/src/code/colours.ts)), never a `style` attribute. Every link from agent data must be absolute `http`, `https` or `mailto` (`safeHref` in [links.ts](../../web/src/text/links.ts)). A test fails if any UI file uses `v-html`, `innerHTML`, `eval` or a similar sink, or if a file outside a short allowed list sets a link or source attribute ([no-html-sinks.test.ts](../../web/src/no-html-sinks.test.ts)).
 
 **Reports** are the one place agent HTML is drawn. The service renders Markdown reports to HTML with pulldown-cmark and passes HTML reports through unchanged; it sanitises nothing (`render_report` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)). The UI sanitises every report with DOMPurify (`sanitizeReport` in [sanitize.ts](../../web/src/report/sanitize.ts)):
 
@@ -84,6 +84,7 @@ The build keeps the UI inside that policy: Vite never inlines assets as `data:` 
 - Every image is replaced by its alt text, so nothing loads.
 - The result is a DOM fragment, never a string, drawn in a shadow root with the report's own stylesheet, so a report can't borrow the app's controls or styles ([ReportBody.vue](../../web/src/report/ReportBody.vue)).
 - Chart blocks are recognised while DOMPurify walks the tree, not by an attribute, so agent markup can't mark a chart host of its own.
+- So are code fences in Markdown reports (a `pre` whose `code` has one `language-<word>` class, or none): each becomes an empty host made by the UI, and its text is read from the sanitised tree, so a code or diff view draws only what DOMPurify kept, as text nodes. Its colours are classes in a stylesheet the UI builds, never `style` attributes. HTML reports mark nothing, so their code stays plain.
 
 If the sanitiser were bypassed, injected script would still have to get past the CSP and Trusted Types.
 

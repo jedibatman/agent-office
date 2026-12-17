@@ -4,6 +4,7 @@
 // to it.
 
 import type { Block, BlockValue, Literal, ShowIf } from '../pages/shapes'
+import { isContentBlock } from './items'
 
 type Values = Readonly<Record<string, BlockValue | undefined>>
 
@@ -59,7 +60,7 @@ export function visibleInputs(
     for (const block of list) {
       if (block.showIf && !showIfHolds(block.showIf, values, other, shown)) continue
       if (block.type === 'group') walk(block.blocks)
-      else if (block.type !== 'text' && block.type !== 'callout' && block.type !== 'table') shown.add(block.id)
+      else if (!isContentBlock(block)) shown.add(block.id)
     }
   }
   walk(blocks)

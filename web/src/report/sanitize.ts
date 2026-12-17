@@ -80,9 +80,19 @@ export function chartSpecText(host: Element): string | undefined {
   return chartSpecs.get(host)
 }
 
+/** The language and text of each code host, kept out of the DOM (add-code-blocks D19). */
+const codeFences = new WeakMap<Element, { language?: string; text: string }>()
+
+/** The language and text of a code host `sanitizeReport` made; undefined for any other element. */
+export function codeFence(host: Element): { language?: string; text: string } | undefined {
+  return codeFences.get(host)
+}
+
 export interface SanitizeOptions {
   /** Draw chart blocks: on for Markdown reports only. Off by default. */
   charts?: boolean
+  /** Draw code fences as code views: on for Markdown reports only. Off by default. */
+  code?: boolean
 }
 
 /**
@@ -94,17 +104,34 @@ export interface SanitizeOptions {
  * the class `language-chart`, as the service renders a Markdown block whose
  * info string's first word is `chart`) becomes an empty
  * `<div data-ao-chart>` host, made here, whose spec text `chartSpecText`
- * returns. Blocks are noted by element while DOMPurify walks the tree, not
- * by an attribute, so agent markup can't mark a host of its own.
+ * returns. With `code` on, each other fence (a `pre` whose child `code` has
+ * exactly one class `language-<word>`, or none) becomes an empty
+ * `<div data-ao-code>` host, whose language and text `codeFence` returns;
+ * the text is read from the sanitised tree, so it is what DOMPurify kept.
+ * Blocks are noted by element while DOMPurify walks the tree, not by an
+ * attribute, so agent markup can't mark a host of its own.
  */
 export function sanitizeReport(html: string, options: SanitizeOptions = {}): DocumentFragment {
   const marked = new Set<Element>()
+  const fences = new Map<Element, string | undefined>()
   // DOMPurify visits a `pre` before its `code`, and calls this before it strips the `class`.
-  const markChartBlock = (node: Element): void => {
+  const markBlock = (node: Element): void => {
     const pre = node.parentElement
-    if (node.nodeName === 'CODE' && pre?.nodeName === 'PRE' && node.getAttribute('class') === 'language-chart') marked.add(pre)
+    if (node.nodeName !== 'CODE' || pre?.nodeName !== 'PRE') return
+    const classes = (node.getAttribute('class') ?? '').trim()
+    if (classes === 'language-chart') {
+      if (options.charts) marked.add(pre)
+      return
+    }
+    if (!options.code) return
+    if (classes === '') fences.set(pre, undefined)
+    else {
+      const language = /^language-(\S+)$/.exec(classes)?.[1]
+      if (language) fences.set(pre, language)
+    }
   }
-  if (options.charts) DOMPurify.addHook('beforeSanitizeAttributes', markChartBlock)
+  const hooked = options.charts || options.code
+  if (hooked) DOMPurify.addHook('beforeSanitizeAttributes', markBlock)
   let fragment: unknown
   try {
     fragment = DOMPurify.sanitize(html, {
@@ -116,7 +143,7 @@ export function sanitizeReport(html: string, options: SanitizeOptions = {}): Doc
     })
   } finally {
     // This call's hook only: the next report, or an HTML one, marks nothing.
-    if (options.charts) DOMPurify.removeHook('beforeSanitizeAttributes', markChartBlock)
+    if (hooked) DOMPurify.removeHook('beforeSanitizeAttributes', markBlock)
   }
   // Without a DOM DOMPurify hands back its input; never draw that.
   if (!(fragment instanceof DocumentFragment)) throw new Error('DOMPurify cannot sanitise in this browser')
@@ -130,6 +157,13 @@ export function sanitizeReport(html: string, options: SanitizeOptions = {}): Doc
     const host = document.createElement('div')
     host.setAttribute('data-ao-chart', '')
     chartSpecs.set(host, pre.textContent ?? '')
+    pre.replaceWith(host)
+  }
+  for (const [pre, language] of fences) {
+    if (!fragment.contains(pre)) continue
+    const host = document.createElement('div')
+    host.setAttribute('data-ao-code', '')
+    codeFences.set(host, { ...(language ? { language } : {}), text: pre.textContent ?? '' })
     pre.replaceWith(host)
   }
   return fragment

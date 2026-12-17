@@ -16,8 +16,10 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use serde_json::json;
 
-/// The Content-Security-Policy on every TCP reply.
-pub const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types dompurify vue";
+/// The Content-Security-Policy on every TCP reply. `'wasm-unsafe-eval'` lets
+/// the page compile the code highlighter's bundled WebAssembly; JavaScript
+/// `eval` and `new Function` stay refused.
+pub const CSP: &str = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; require-trusted-types-for 'script'; trusted-types dompurify vue";
 
 /// Hashed assets never change under the same name.
 const IMMUTABLE: &str = "public, max-age=31536000, immutable";

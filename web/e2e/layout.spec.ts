@@ -217,14 +217,14 @@ test('tables_and_code_use_the_whole_column', async ({ page }) => {
   await at(page, 1920)
   const filling: [string, string, (page: Page) => Locator][] = [
     ['rep', 'report table', (p) => report(p).locator('table').first()],
-    ['rep', 'report code', (p) => report(p).locator('pre').first()],
-    ['rep', 'report log in details', (p) => report(p).locator('details pre')],
-    ['plan', 'plan code', (p) => p.locator('.plan-section .md > pre')],
+    ['rep', 'report code', (p) => report(p).locator('[data-ao-code]').first()],
+    ['rep', 'report log in details', (p) => report(p).locator('details [data-ao-code]')],
+    ['plan', 'plan code', (p) => p.locator('.plan-section .md > .code-view')],
     ['blk', 'block table', (p) => p.locator('.block-table-wrap')],
     ['blk', 'rows table', (p) => p.locator('.block-rows')],
     ['done', 'result rows', (p) => p.locator('.result-rows')],
     ['work', 'Work Status board', (p) => p.locator('.work-rows').first()],
-    ['drf', 'draft code', (p) => p.locator('.draft .draft-text > pre')],
+    ['drf', 'draft code', (p) => p.locator('.draft .draft-text > .code-view')],
   ]
   for (const [id, name, loc] of filling) {
     await open(page, id)
@@ -237,6 +237,43 @@ test('tables_and_code_use_the_whole_column', async ({ page }) => {
   expect(await widthOf(page.locator('.plan-section .md > table'))).toBeGreaterThan(TEXT_MAX)
   await open(page, 'drf')
   expect(await widthOf(page.locator('.draft .draft-text > table'))).toBeGreaterThan(TEXT_MAX)
+})
+
+test('split_uses_the_whole_column', async ({ page }) => {
+  const patch = [
+    'diff --git a/web/wide.ts b/web/wide.ts',
+    '--- a/web/wide.ts',
+    '+++ b/web/wide.ts',
+    '@@ -1,3 +1,3 @@',
+    ' const keep = 1',
+    '-const before = 2',
+    '+const after = 3',
+    ' const end = 4',
+  ].join('\n')
+  const plan = fixture('plan')
+  const sections = [...(plan.data.sections as unknown[]), { heading: '4. A Diff', body: `${LONG}\n\n\`\`\`diff\n${patch}\n\`\`\`` }]
+  await publish(svc, 'plan-d', 'plan', plan.title, { ...plan.data, sections })
+  await pair(page, svc, '/pages/plan-d')
+  await at(page, 1920)
+  const view = page.locator('.plan-section .md > .diff-view')
+  await view.getByRole('button', { name: 'Split', exact: true }).click()
+  await expect(view.getByRole('button', { name: 'Split', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const { width, box } = await inItsBox(view)
+  expect(width, 'the diff view is wider than text').toBeGreaterThan(TEXT_MAX)
+  expect(Math.abs(width - box), 'the diff view fills its box').toBeLessThanOrEqual(1)
+  // Each side is half the view's width.
+  const half = width / 2
+  for (const side of ['.diff-old', '.diff-new']) {
+    const w = await widthOf(view.locator(side).first())
+    expect(Math.abs(w - half), `${side} is half the view`).toBeLessThanOrEqual(1)
+  }
+  // The file's path starts at the header's left, after its chevron, not centred in the button.
+  const toggle = view.locator('.diff-toggle')
+  const gap = await toggle.evaluate((el) => {
+    const icon = el.querySelector('.icon')!.getBoundingClientRect()
+    return icon.left - el.getBoundingClientRect().left
+  })
+  expect(gap, 'the chevron sits at the left of the header').toBeLessThanOrEqual(12)
 })
 
 test('status_lines_keep_their_width', async ({ page }) => {
@@ -315,7 +352,7 @@ test('laptop_layout_unchanged', async ({ page }) => {
     ['opts', 'option card', (p) => p.locator('.option').first(), 990],
     ['opts', 'message box', (p) => p.locator('.message-box textarea'), 1024],
     ['plan', 'plan paragraph', (p) => p.locator('.plan-section .md > p').last(), 1024],
-    ['plan', 'plan code', (p) => p.locator('.plan-section .md > pre'), 1024],
+    ['plan', 'plan code', (p) => p.locator('.plan-section .md > .code-view'), 1024],
     ['rep', 'report paragraph', (p) => report(p).locator('p').first(), 974],
     ['rep', 'report table', (p) => report(p).locator('table').first(), 974],
     ['rep', 'chart', (p) => report(p).locator('figure.ao-chart'), 974],
@@ -326,7 +363,7 @@ test('laptop_layout_unchanged', async ({ page }) => {
     ['dec', 'decision note box', (p) => p.locator('.ask textarea').first(), 990],
     ['drf', 'draft card', (p) => p.locator('.draft').first(), 1024],
     ['drf', 'draft paragraph', (p) => p.locator('.draft .draft-text > p').first(), 966],
-    ['drf', 'draft code', (p) => p.locator('.draft .draft-text > pre'), 966],
+    ['drf', 'draft code', (p) => p.locator('.draft .draft-text > .code-view'), 966],
     ['drf', 'draft editor', (p) => p.locator('.draft-editor'), 990],
     ['blk', 'block note', (p) => p.locator('.note textarea'), 990],
   ]

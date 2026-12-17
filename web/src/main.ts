@@ -1,8 +1,11 @@
 import './theme.css'
+import './code/code.css'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { retryNow } from './answer/outbox'
 import { api, readPreviews } from './api'
+import { adoptColours } from './code/colours'
+import { startWhenIdle } from './code/highlight'
 import { PAGE_STORE, createPageStore } from './data/pageStore'
 import { onStreamOpen, subscribe } from './live'
 import { makeRouter } from './router'
@@ -26,9 +29,13 @@ async function pairFromFragment(): Promise<void> {
   }
 }
 
+// Token colours live in one constructed sheet the document adopts.
+adoptColours(document)
 await pairFromFragment()
 // Unsent answers go at once when the event stream comes back.
 onStreamOpen(retryNow)
 // One page store for the app: previews read in batches, kept current from the stream.
 const pageStore = createPageStore({ request: readPreviews, subscribe })
 createApp(App).use(makeRouter()).provide(PAGE_STORE, pageStore).mount('#app')
+// The code highlighter loads at idle, after the first draw; code shows plain until then.
+startWhenIdle()

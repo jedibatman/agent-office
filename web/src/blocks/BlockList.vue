@@ -2,8 +2,10 @@
 import MarkTag from '../pages/MarkTag.vue'
 import type { Block } from '../pages/shapes'
 import CalloutBlock from './CalloutBlock.vue'
+import CodeBlock from './CodeBlock.vue'
 import ChoiceInput from './ChoiceInput.vue'
 import DateInput from './DateInput.vue'
+import DiffBlock from './DiffBlock.vue'
 import FieldInput from './FieldInput.vue'
 import GroupBlock from './GroupBlock.vue'
 import MultiInput from './MultiInput.vue'
@@ -13,7 +15,7 @@ import TableBlock from './TableBlock.vue'
 import TextBlock from './TextBlock.vue'
 import ToggleInput from './ToggleInput.vue'
 import { useBlocks } from './context'
-import { blockKey } from './items'
+import { blockKey, isContentBlock } from './items'
 import { showIfHolds } from './showIf'
 
 // The blocks of one group (or the page), in order, each shown while its
@@ -39,11 +41,13 @@ const markOf = (block: Block, index: number) => ctx.marks.value[blockKey(block, 
         :depth="depth"
         :mark="markOf(block, i)"
       />
-      <template v-else-if="block.type === 'text' || block.type === 'callout' || block.type === 'table'">
+      <template v-else-if="isContentBlock(block)">
         <MarkTag :mark="markOf(block, i)" />
         <TextBlock v-if="block.type === 'text'" :block="block" />
         <CalloutBlock v-else-if="block.type === 'callout'" :block="block" />
-        <TableBlock v-else :block="block" />
+        <TableBlock v-else-if="block.type === 'table'" :block="block" />
+        <CodeBlock v-else-if="block.type === 'code'" :block="block" />
+        <DiffBlock v-else :block="block" />
       </template>
       <ChoiceInput v-else-if="block.type === 'choice'" :input="block" :path="pathOf(i)" :mark="markOf(block, i)" />
       <MultiInput v-else-if="block.type === 'multi'" :input="block" :path="pathOf(i)" :mark="markOf(block, i)" />

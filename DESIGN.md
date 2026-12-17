@@ -27,6 +27,8 @@ colors:
     on-danger: "#FFFFFF"
     highlight: "#FFE08A"
     caution: "#725F00"
+    diff-added: "#FBFFFB"
+    diff-removed: "#FFFEFE"
     bar: "#16204A"
     on-bar: "#EDF1F7"
     bar-waiting: "#FBBE4E"
@@ -59,6 +61,8 @@ colors:
     on-danger: "#0B111E"
     highlight: "#4A3800"
     caution: "#F0E68C"
+    diff-added: "#122C21"
+    diff-removed: "#3A1820"
     bar: "#070B14"
     on-bar: "#E7EDF8"
     bar-waiting: "#FBBE4E"
@@ -464,6 +468,18 @@ components:
     backgroundColor: "{colors.dark.surface}"
     textColor: "{colors.dark.muted}"
     typography: "{typography.label-sm}"
+  diff-row-added:
+    backgroundColor: "{colors.light.diff-added}"
+    textColor: "{colors.light.ink}"
+  diff-row-added-dark:
+    backgroundColor: "{colors.dark.diff-added}"
+    textColor: "{colors.dark.ink}"
+  diff-row-removed:
+    backgroundColor: "{colors.light.diff-removed}"
+    textColor: "{colors.light.ink}"
+  diff-row-removed-dark:
+    backgroundColor: "{colors.dark.diff-removed}"
+    textColor: "{colors.dark.ink}"
   skeleton-block:
     backgroundColor: "{colors.light.stripe}"
     rounded: "{rounded.sm}"
@@ -497,7 +513,7 @@ Light and dark follow the system setting; there is no switch in the app.
 
 ## Colors
 
-Every colour comes in a light and a dark value, in `colors.light` and `colors.dark`. The mode-free `primary` at the top names the brand's key colour (Blueprint indigo, the light value) for tools that want a single accent. In CSS each token is `--ao-<name>` (for example `--ao-surface`), with light values on `:root` and dark values under `prefers-color-scheme: dark`. No stylesheet or component style names a raw colour.
+Every colour comes in a light and a dark value, in `colors.light` and `colors.dark`. The mode-free `primary` at the top names the brand's key colour (Blueprint indigo, the light value) for tools that want a single accent. In CSS each token is `--ao-<name>` (for example `--ao-surface`), with light values on `:root` and dark values under `prefers-color-scheme: dark`. No stylesheet or component style names a raw colour, except the code colours below.
 
 **Grounds**
 
@@ -518,7 +534,7 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 - **Waiting (`waiting`), with On Waiting (`on-waiting`):** the Waiting pill, the waiting row's edge, Held and Closed status badges.
 - **Working (`working`), with On Working (`on-working`):** the agent-working dot and success badges such as Passed.
 - **Danger (`danger`), with On Danger (`on-danger`):** the Delete confirm button, errors and failure badges. In dark, text on danger is dark, because white on the light coral is too faint.
-- **Highlight (`highlight`):** a solid amber wash behind `mark` text and comment highlights in reports.
+- **Highlight (`highlight`):** a solid amber wash behind `mark` text and comment highlights in reports. Text under a comment highlight draws in `ink`, code included, since the code colours aren't checked on it.
 - **Caution (`caution`):** a dark olive-gold in light, a pale khaki in dark: the `warning` callout only. Its hue sits clear of the waiting amber in both modes, so a warning never reads as "waiting on you".
 
 **Top bar**
@@ -529,11 +545,15 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 
 **Scrim (`scrim`):** the translucent backdrop behind a modal dialog.
 
+**Diff tints (`diff-added`, `diff-removed`):** the grounds of added and removed rows in a diff view (add-code-blocks D12). Every code colour must stay readable on them, so in light they are barely off white; a changed row's real signal is its `+` or `-` mark and a 3 px edge in `working` or `danger`. In dark they are deep green and deep wine.
+
 **Series (`series-1` to `series-8`):** the colours of chart marks, in a fixed order: blue, orange, aqua, yellow, magenta, green, violet, red. A chart takes them in that order and never cycles back, so a series keeps its colour as long as it keeps its place. They colour marks, legend swatches and read-out swatches only; text stays in text tokens. Inside a chart, yellow (`series-4`) and red (`series-8`) mean only "series 4" and "series 8"; amber still means waiting and danger still means an error everywhere else.
+
+**Code colours, a recorded exception:** syntax colours in code views come from GitHub's own themes, `github-light-default` in light and `github-dark-default` in dark (add-code-blocks D13), not from tokens. They reach the page only as classes in one stylesheet the app builds, never as markup or a `style` attribute. Every foreground they draw meets 4.5:1 on the code grounds, `surface`, `diff-added` and `diff-removed`, checked by `code_theme_meets_contrast`. Theme backgrounds are never drawn, and a rule whose text is unreadable without its own background draws plain.
 
 **Contrast rules**, checked in both modes by `design_tokens_meet_contrast`:
 
-- At least 4.5:1: `ink`, `muted`, `primary`, `danger` and `caution` on `bg`, `surface`, `stripe`, `stripe-hover` and `highlight`; each `on-*` colour on its role; `on-bar` and `bar-waiting` on `bar`.
+- At least 4.5:1: `ink`, `muted`, `primary`, `danger` and `caution` on `bg`, `surface`, `stripe`, `stripe-hover` and `highlight`; each `on-*` colour on its role; `on-bar` and `bar-waiting` on `bar`; `ink` and `muted` on `diff-added` and `diff-removed`.
 - At least 3:1: `control`, `working` and `waiting` on `bg`, `surface`, `stripe` and `stripe-hover`; `mark` on `bar`; every `series-*` on `surface`, where charts sit. (Light `series-4` is a little under 3:1 on `bg`, so charts sit on `surface`, not `bg`.)
 
 Adding a colour means adding its pairs to the test.
@@ -564,7 +584,7 @@ The main column is centred, with `xl` side padding outside its width, and widens
 | 1,440 px (90 rem) and wider | 80 rem | `content-max-wide` |
 | 1,920 px (120 rem) and wider | 100 rem | `content-max-wider` |
 
-Text keeps the laptop measure at every step: it is at most `text-max` (64 rem) wide, and never narrower than in a laptop window. A container that holds only text takes the limit whole, padding and edge included: the page header's title, lines and summary, banners, question and option cards, notes, the plan's verdict, Answers and Messages, the message box, the report's comment bar and form, callouts, and a block input's label, help, controls and message. In a box that can also hold tables or code, only the text takes it: a Markdown field's paragraphs, lists, blockquotes and headings, and the same in a report; a draft card's or decision ask's heading, editor, tools and choices. The lines under Submit still span the row, so they stay under the buttons, but their text stops at `text-max`. Code or a table inside a list or blockquote stops with it; a report's folded `details` takes the report's width. Everything else uses the whole column: tables (Markdown, report, block and rows tables, result rows), code, the page list, the card grid and the Work Status board. The page header's Message and Delete buttons sit at the column's right edge.
+Text keeps the laptop measure at every step: it is at most `text-max` (64 rem) wide, and never narrower than in a laptop window. A container that holds only text takes the limit whole, padding and edge included: the page header's title, lines and summary, banners, question and option cards, notes, the plan's verdict, Answers and Messages, the message box, the report's comment bar and form, callouts, and a block input's label, help, controls and message. In a box that can also hold tables or code, only the text takes it: a Markdown field's paragraphs, lists, blockquotes and headings, and the same in a report; a draft card's or decision ask's heading, editor, tools and choices. The lines under Submit still span the row, so they stay under the buttons, but their text stops at `text-max`. Code or a table inside a list or blockquote stops with it; a report's folded `details` takes the report's width. Everything else uses the whole column: tables (Markdown, report, block and rows tables, result rows), code, the page list, the card grid and the Work Status board. Code and diff views are not text for `text-max`: they take the whole width of their box. The page header's Message and Delete buttons sit at the column's right edge.
 
 Some things keep their own width: report charts stop at `content-max`; Settings and the Not Paired screen stay `content-max` wide, centred; the finder, page previews, dialogs, toasts and the reply pill set their own.
 
@@ -810,6 +830,30 @@ A report's Markdown can hold line, bar and scatter charts. A chart is drawn as S
 - **Notes:** one line under the plot, always there and empty when there is nothing to say. It says when scatter series beyond the third aren't drawn, and how many points at or below zero a log axis left out.
 - **Motion:** none. A chart that gets new data redraws at once.
 - **Comments:** chart text is not report text. A chart can't be commented on, and drawing or opening one never moves a comment's highlight.
+
+### Code
+
+Code in any Markdown field, and code blocks, draw as a code view: a box on `surface` with a 1 px `line` edge and an `md` radius, in the system monospace font at 13/20.
+
+- **Rows:** one per line, never wrapped; a long line scrolls the box sideways. The code box takes focus, named "Code" (or its title), so the keyboard can scroll it, and shows the `primary` focus ring inside its edge.
+- **Line numbers:** on code blocks only, in `muted`, right-aligned in a gutter. They are CSS, not text, so they can't be selected, copied or commented on. Fences in Markdown have none.
+- **Colours:** from GitHub's themes (Colors), switching with the mode. Code draws plain at once and takes its colours when the highlighter is ready; only the colours change, so nothing moves.
+- **Not code:** the title, Copy and Show All can't be selected, so a selection across a view copies only its code.
+- **Bar:** above the code, a code block's title in `muted` monospace, then Copy, a text button. After a copy it reads "Copied" for 2 seconds ("Copy failed" if the copy failed), and a polite status says the same.
+- **Show All:** past 20 lines the rest folds behind a text button under the code, "Show all N lines", which becomes "Show first 20 lines". Folded lines stay in the page, so find in page reaches them and opens the view.
+- **Previews:** drawn still: folded, with no control in the tab order.
+
+### Diffs
+
+A `diff` or `patch` fence, or a diff block, draws as a diff view: the code view's box, with the patch shown file by file.
+
+- **File header:** on `stripe`, the collapse toggle with the file's path (old → new for a rename) in `ink` monospace, its counts ("+12 -3") in `muted`, then Split and Copy, text buttons. Copy writes that file's part of the patch exactly, headers included. The header can't be selected.
+- **Rows:** each hunk's `@@` line on `stripe` in `muted`, then one row per patch line, never wrapped, starting with its own `+`, `-` or space in `ink`. That mark is the row's text, so added and removed lines are told apart without colour. Added rows sit on `diff-added` with a 3 px `working` edge on the left, removed rows on `diff-removed` with a 3 px `danger` edge. Old and new line numbers are CSS, in `muted` gutters. Code takes its colours from its file's extension, as in a code view.
+- **Unchanged lines:** where hunks skip lines, and above a first hunk that starts after line 1, a `muted` italic marker on `stripe` says "18 unchanged lines" ("1 unchanged line"). The lines aren't in the patch, so it can't open.
+- **Split:** a pressed Split (`aria-pressed`, a `primary` edge) draws the file side by side: old on the left, new on the right, each half the box, with each run's removed and added lines paired in order and context on both sides. Rows keep one line height, so pairs stay level. Only the layout changes, never the text's order.
+- **Folded lines:** past 20 lines of code a file folds behind Show All, as a code view does. A fold inside a run of removed and added lines falls at the same pair on both sides, and a `muted` italic marker says "N more removed lines" where the removed side folds.
+- **Collapsed files:** in a diff of more than five files, files six onward start collapsed to their headers; every file's toggle (`aria-expanded`) opens and closes it.
+- **Not a patch:** text that doesn't parse as a patch draws as a code view coloured as `diff`.
 
 ### Finder
 

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
+import { THEMES, codeThemes } from '../code/shiki'
 import { TILE_MOVE_MS } from '../list/motion'
 
 const DESIGN_MD = fileURLToPath(new URL('../../../DESIGN.md', import.meta.url))
@@ -39,6 +40,7 @@ function stylesheets(): [string, string][] {
   const sheets: [string, string][] = [
     ['app.css', readFileSync(join(SRC, 'app.css'), 'utf8')],
     ['report/report.css', readFileSync(REPORT_CSS, 'utf8')],
+    ['code/code.css', readFileSync(join(SRC, 'code/code.css'), 'utf8')],
   ]
   for (const file of vueFiles(SRC)) {
     const text = readFileSync(file, 'utf8')
@@ -92,6 +94,8 @@ const TOKENS = [
   'mark',
   'scrim',
   'caution',
+  'diff-added',
+  'diff-removed',
 ] as const
 
 /** The eight categorical series colours (add-report-charts D8), in their fixed order. */
@@ -115,6 +119,8 @@ const PAIRS: [string, string, number][] = [
   ...['control', 'working', 'waiting'].flatMap((fg) => BACKGROUNDS.map((bg): [string, string, number] => [fg, bg, 3])),
   ['mark', 'bar', 3],
   ...SERIES.map((fg): [string, string, number] => [fg, 'surface', 3]),
+  // Diff rows (add-code-blocks D12).
+  ...['ink', 'muted'].flatMap((fg) => ['diff-added', 'diff-removed'].map((bg): [string, string, number] => [fg, bg, 4.5])),
 ]
 
 function frontMatter(): { version?: unknown; colors?: Record<string, unknown>; components?: Record<string, unknown> } {
@@ -190,7 +196,7 @@ describe('design tokens', () => {
 
   it('design_tokens_meet_contrast', () => {
     // Every pair in add-visual-identity D3. A new colour adds its pairs here and raises this count.
-    expect(PAIRS).toHaveLength(52)
+    expect(PAIRS).toHaveLength(56)
     const failures: string[] = []
     for (const mode of MODES) {
       const palette = designPalette(mode)
@@ -208,7 +214,7 @@ describe('design tokens', () => {
     expect(rawColours('a { color: var(--ao-ink); outline-color: transparent; fill: currentColor }')).toEqual([])
 
     const sheets = stylesheets()
-    expect(sheets.map(([name]) => name)).toEqual(expect.arrayContaining(['app.css', 'report/report.css', 'icons/Tip.vue']))
+    expect(sheets.map(([name]) => name)).toEqual(expect.arrayContaining(['app.css', 'report/report.css', 'code/code.css', 'icons/Tip.vue']))
     const failures = sheets.flatMap(([name, css]) => rawColours(css).map((c) => `${name}: ${c}`))
     expect(failures).toEqual([])
 
@@ -321,6 +327,94 @@ describe('design tokens', () => {
       expect(spacing[name], `spacing.${name}`).toBe(value)
       expect(normal(theme[name]), `--ao-${name}`).toBe(value)
     }
+  })
+
+  it('code_theme_meets_contrast', async () => {
+    // Every foreground the code views draw from GitHub's themes (design D13), after the
+    // background-only rules are drawn plain; a theme's plain text draws in `ink`.
+    const themes = await codeThemes()
+    expect(themes.map((t) => t.name)).toEqual([THEMES.light, THEMES.dark])
+    const failures: string[] = []
+    const checked: Record<Mode, Set<string>> = { light: new Set(), dark: new Set() }
+    for (const [i, mode] of MODES.entries()) {
+      const theme = themes[i]!
+      const plain = theme.colors?.['editor.foreground']?.toLowerCase()
+      const palette = designPalette(mode)
+      // Code draws on surface, and in diffs on the two tints too (D12).
+      const grounds = ['surface', 'diff-added', 'diff-removed']
+      for (const rule of theme.tokenColors ?? []) {
+        const fg = rule.settings.foreground?.toLowerCase()
+        // Only `#rrggbb` is drawn; anything else draws plain.
+        if (!fg || fg === plain || !/^#[0-9a-f]{6}$/.test(fg)) continue
+        checked[mode].add(fg)
+        for (const ground of grounds) {
+          const ratio = contrast(fg, palette[ground])
+          if (ratio < 4.5) failures.push(`${mode}: ${fg} (${String(rule.scope)}) on ${ground} is ${ratio.toFixed(2)}:1`)
+        }
+      }
+    }
+    expect(failures).toEqual([])
+    // The diff colours of rules with a background of their own are among them.
+    for (const fg of ['#82071e', '#116329', '#953800']) expect(checked.light.has(fg), fg).toBe(true)
+    for (const fg of ['#ffa198', '#7ee787', '#ffa657']) expect(checked.dark.has(fg), fg).toBe(true)
+    expect(checked.light.size).toBeGreaterThanOrEqual(8)
+    expect(checked.dark.size).toBeGreaterThanOrEqual(8)
+  })
+
+  it('design_md_covers_code_view', () => {
+    // add-code-blocks D13, D15, D17, D8: the code view, and the code colours' exception.
+    const text = readFileSync(DESIGN_MD, 'utf8')
+    const components = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    const code = /\n### Code\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
+    expect(code, 'a Code heading under Components').not.toBe('')
+    for (const words of ['line numbers', 'copy', 'show all']) expect(code.toLowerCase(), words).toContain(words)
+    const colors = /\n## Colors\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    for (const id of ['`github-light-default`', '`github-dark-default`']) expect(colors, id).toContain(id)
+    expect(colors.toLowerCase()).toContain('exception')
+    // Layout: code and diff views are not text for `text-max`.
+    const layout = /\n## Layout\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    expect(layout).toMatch(/code and diff views/i)
+  })
+
+  it('design_md_has_diff_tints', () => {
+    // add-code-blocks D12: both tints in both modes, mirrored in theme.css.
+    for (const mode of MODES) {
+      const design = designPalette(mode)
+      const theme = themePalette(mode)
+      for (const token of ['diff-added', 'diff-removed']) {
+        expect(design[token], `colors.${mode}.${token}`).toMatch(/^#[0-9A-F]{6}$/)
+        expect(normal(theme[token]), `--ao-${token} (${mode})`).toBe(normal(design[token]))
+      }
+      expect(design['diff-added']).not.toBe(design['diff-removed'])
+    }
+  })
+
+  it('design_md_covers_diff_view', () => {
+    // add-code-blocks D6 to D8, D12: the diff view under Components.
+    const text = readFileSync(DESIGN_MD, 'utf8')
+    const components = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    const diffs = /\n### Diffs\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
+    expect(diffs, 'a Diffs heading under Components').not.toBe('')
+    for (const words of ['file header', 'unchanged lines', 'split', '`diff-added`', '`diff-removed`']) {
+      expect(diffs.toLowerCase(), words).toContain(words)
+    }
+  })
+
+  it('comment_highlight_draws_code_in_ink', () => {
+    // Theme colours aren't checked on `highlight`, so highlighted code draws in ink (add-code-blocks D13).
+    const report = readFileSync(REPORT_CSS, 'utf8')
+    const highlight = rule(report, '::highlight(ao-comment)')
+    expect(highlight).toMatch(/background-color\s*:\s*var\(--ao-highlight\)/)
+    expect(highlight).toMatch(/(?:^|[;\s])color\s*:\s*var\(--ao-ink\)/)
+  })
+
+  it('comment_highlight_skips_code_view_parts', () => {
+    // What a code or diff view adds is not report text: highlights don't paint it (add-code-blocks D15).
+    const report = readFileSync(REPORT_CSS, 'utf8')
+    const parts = rule(report, '[data-ao-ui]::highlight(ao-comment),\n[data-ao-ui] *::highlight(ao-comment)')
+    expect(parts).toMatch(/background-color\s*:\s*transparent/)
+    // Copy and Show All keep their own colour under a comment, not the comment's ink.
+    expect(parts).toMatch(/(^|;|\s)color\s*:\s*currentcolor/)
   })
 
   it('design_md_has_chart_tokens', () => {
