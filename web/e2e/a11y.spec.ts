@@ -758,13 +758,18 @@ test('thread_controls_work_from_keyboard', async ({ page }) => {
   await expect(replyPill(page)).toHaveCount(0)
 })
 
-/** A plan whose summary holds a folded 30-line fence and whose first section holds an open one. */
+/**
+ * A plan whose summary holds a folded 30-line fence, whose first section holds
+ * an open one, and whose second holds one with a 400-character line, which
+ * scrolls sideways.
+ */
 async function planWithCode(id: string): Promise<string> {
   const plan = fixture('plan')
   const long = Array.from({ length: 30 }, (_, i) => `const line${i + 1}: number = ${i + 1} // line ${i + 1}`).join('\n')
   plan.data.summary = `A folded fence.\n\n\`\`\`ts\n${long}\n\`\`\``
   const sections = plan.data.sections as { body: string }[]
   sections[0]!.body = `${sections[0]!.body}\n\n\`\`\`rust\nfn main() {\n    println!("hi"); // a comment\n}\n\`\`\``
+  sections[1]!.body = `${sections[1]!.body}\n\n\`\`\`json\n{ "wide": "${'x'.repeat(400)}" }\n\`\`\``
   await publishFixture(svc, id, plan, 'A Plan With Code')
   return long
 }
@@ -776,7 +781,7 @@ test('a11y_code_view_light_and_dark', async ({ browser }) => {
     const page = await context.newPage()
     await pair(page, svc, '/pages/code')
     const views = page.locator('.code-view')
-    await expect(views).toHaveCount(2)
+    await expect(views).toHaveCount(3)
     await expect(page.locator('html')).toHaveAttribute('data-ao-highlighter', 'ready', { timeout: 15_000 })
     await check(page, `a page with a folded and an open code view (${scheme})`)
     expect(await views.locator('.code-token').count()).toBeGreaterThan(0)
@@ -803,11 +808,29 @@ test('code_controls_work_from_keyboard', async ({ context, page }) => {
   expect(await focusMark(page)).toBe('ok')
   await expect(view.locator('.code-row[data-n="30"]')).toBeVisible()
 
+  // The code itself, between Copy and Show All, takes focus with a mark.
+  const codeBox = view.getByRole('group', { name: 'Code' })
+  await tabTo(page, codeBox, 2, 'Shift+Tab')
+
   // Copy, back before the code: Space copies, and focus stays.
   const copy = view.getByRole('button', { name: 'Copy' })
-  await tabTo(page, copy, 5, 'Shift+Tab')
+  await tabTo(page, copy, 2, 'Shift+Tab')
   await page.keyboard.press('Space')
   await expect(view.getByRole('button', { name: 'Copied' })).toBeFocused()
   expect(await focusMark(page)).toBe('ok')
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code)
+})
+
+test('wide_code_scrolls_from_keyboard', async ({ page }) => {
+  await planWithCode('wide')
+  await pair(page, svc, '/pages/wide')
+  const view = page.locator('.plan-section .code-view').filter({ hasText: 'wide' })
+  await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  const box = view.getByRole('group', { name: 'Code' })
+  expect(await box.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+  await tabTo(page, box, 60)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('End')
+  await expect.poll(() => box.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
+  await expect(box).toBeFocused()
 })

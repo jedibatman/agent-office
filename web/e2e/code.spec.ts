@@ -203,3 +203,26 @@ test('copy_puts_the_source_on_the_clipboard', async ({ context, page }) => {
   // Still folded: Copy took every line anyway.
   await expect(view.getByRole('button', { name: 'Show all 45 lines' })).toBeVisible()
 })
+
+test('selecting_across_code_copies_only_the_code', async ({ page }) => {
+  const code = tsLines(25)
+  await planWithSummary('select-1', `Before the fence.\n\n\`\`\`ts\n${code}\n\`\`\`\n\nAfter the fence.`)
+  await pair(page, svc, '/pages/select-1')
+  await settled(page)
+  const view = summaryView(page)
+  await view.getByRole('button', { name: 'Show all 25 lines' }).click()
+  // Select from the paragraph before to the one after, as a drag would.
+  const text = await page.locator('.page-head .summary').evaluate((md) => {
+    const paras = md.querySelectorAll(':scope > p')
+    const range = document.createRange()
+    range.setStart(paras[0]!.firstChild!, 0)
+    range.setEnd(paras[1]!.firstChild!, paras[1]!.firstChild!.textContent!.length)
+    const selection = getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    return selection.toString()
+  })
+  expect(text).toContain('const line1 = 1')
+  expect(text).toContain('const line25 = 25')
+  for (const label of ['Copy', 'Show all', 'Show first']) expect(text).not.toContain(label)
+})

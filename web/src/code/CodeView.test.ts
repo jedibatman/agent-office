@@ -120,6 +120,20 @@ describe('CodeView', () => {
     expect(fence.find('.code-view').classes()).not.toContain('code-view-numbered')
   })
 
+  it('code_box_takes_focus_and_a_name', async () => {
+    // So a long line can be scrolled from the keyboard; a still view stays out of the tab order.
+    const { CodeView } = await fresh()
+    const w = mount(CodeView, { props: { code: 'x', numbers: false, interactive: true } })
+    const pre = w.find('pre')
+    expect(pre.attributes('tabindex')).toBe('0')
+    expect(pre.attributes('role')).toBe('group')
+    expect(pre.attributes('aria-label')).toBe('Code')
+    const titled = mount(CodeView, { props: { code: 'x', title: 'main.ts', numbers: true, interactive: true } })
+    expect(titled.find('pre').attributes('aria-label')).toBe('main.ts')
+    const still = mount(CodeView, { props: { code: 'x', numbers: false, interactive: false } })
+    expect(still.find('pre').attributes('tabindex')).toBeUndefined()
+  })
+
   it('show_all_reveals_folded_lines', async () => {
     const { CodeView } = await fresh()
     const code = lines(45)

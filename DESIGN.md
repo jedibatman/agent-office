@@ -817,9 +817,10 @@ A report's Markdown can hold line, bar and scatter charts. A chart is drawn as S
 
 Code in any Markdown field, and code blocks, draw as a code view: a box on `surface` with a 1 px `line` edge and an `md` radius, in the system monospace font at 13/20.
 
-- **Rows:** one per line, never wrapped; a long line scrolls the box sideways.
+- **Rows:** one per line, never wrapped; a long line scrolls the box sideways. The code box takes focus, named "Code" (or its title), so the keyboard can scroll it, and shows the `primary` focus ring inside its edge.
 - **Line numbers:** on code blocks only, in `muted`, right-aligned in a gutter. They are CSS, not text, so they can't be selected, copied or commented on. Fences in Markdown have none.
 - **Colours:** from GitHub's themes (Colors), switching with the mode. Code draws plain at once and takes its colours when the highlighter is ready; only the colours change, so nothing moves.
+- **Not code:** the title, Copy and Show All can't be selected, so a selection across a view copies only its code.
 - **Bar:** above the code, a code block's title in `muted` monospace, then Copy, a text button. After a copy it reads "Copied" for 2 seconds ("Copy failed" if the copy failed), and a polite status says the same.
 - **Show All:** past 20 lines the rest folds behind a text button under the code, "Show all N lines", which becomes "Show first 20 lines". Folded lines stay in the page, so find in page reaches them and opens the view.
 - **Previews:** drawn still: folded, with no control in the tab order.

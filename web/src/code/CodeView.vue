@@ -99,7 +99,9 @@ const Code = () => {
             rows.slice(at),
           ),
         ]
-  return h('pre', { class: 'code-pre' }, [h('code', body)])
+  // Focusable when interactive, so a line too long for the box scrolls from the keyboard.
+  const focus = props.interactive ? { tabindex: 0, role: 'group', 'aria-label': props.title || 'Code' } : {}
+  return h('pre', { class: 'code-pre', ...focus }, [h('code', body)])
 }
 
 /** What Copy says for 2 seconds after a copy; empty otherwise. */

@@ -919,11 +919,12 @@ notices_list_embedded_components() {
     notices
     [ "$rc" -eq 1 ] || return 1
     grep -F -q 'stale' "$work/run_out" || return 1
-    # A scoped carrier's name keeps its leading @.
+    # A scoped carrier's name keeps its leading @: the name is read whole and
+    # looked up, so the failure is the lookup's, not a malformed carrier.
     printf 'scoped|1.0.0|MIT|@scope/wone@1.2.3\nstale licence text\n' > "$emb/stale"
     notices
     [ "$rc" -eq 1 ] || return 1
-    grep -F -q '@scope/wone@1.2.3' "$work/run_out" || return 1
+    grep -F -q "names carrier @scope/wone@1.2.3, which is not in pnpm's production list at that version" "$work/run_out" || return 1
     # An entry with no text, or a bad first line, fails too.
     printf 'stale|1.0.0|MIT|wone@1.2.3\n' > "$emb/stale"
     notices

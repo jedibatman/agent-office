@@ -14,6 +14,11 @@
   color: var(--ao-ink);
 }
 
+/* What the view adds is not code: a selection across it copies only the code. */
+.code-view [data-ao-ui] {
+  user-select: none;
+}
+
 /* The title and Copy, above the code. */
 .code-bar {
   display: flex;
@@ -97,6 +102,11 @@
   line-height: 20px;
   white-space: pre;
   tab-size: 4;
+}
+
+.code-pre:focus-visible {
+  outline: 2px solid var(--ao-primary);
+  outline-offset: -2px;
 }
 
 .code-pre > code {
