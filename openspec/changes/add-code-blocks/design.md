@@ -173,14 +173,14 @@ Drawn uncoloured, never as an error:
 
 Each file's language comes from its path's extension (the new path, or the old one for a deleted file). Within each hunk, the old side (context and removed lines, without their marks) and the new side (context and added lines) are each highlighted as one text, and the tokens mapped back to their rows; a context row takes the new side's tokens. So a string or comment that spans lines colours correctly. The `+`, `-` and space marks are never coloured. Hunks are highlighted separately, because the lines between them are missing.
 
-### D12. Not by Colour Alone (Accepted Assumption, 12/17/2026; Edge by Planning, Owner to Confirm)
+### D12. Not by Colour Alone (Accepted Assumption, 12/17/2026; Edge by Planning, Owner 12/17/2026)
 
 - Every changed row begins with its mark, the patch line's own first character (`+`, `-` or a space), kept as page text (D15) and drawn in `ink`. Only line numbers are CSS.
 - Added and removed rows sit on two new tokens, `diff-added` and `diff-removed`, defined in both modes. `ink`, `muted` and every theme foreground must meet 4.5:1 on them (`design_tokens_meet_contrast`, `code_theme_meets_contrast`).
 - Because `github-light-default`'s comment grey is only 4.55:1 on white, the light tints must be very pale (relative luminance about 0.99). So each changed row also carries a 3 px left edge in `working` or `danger`, which already meet 3:1 on `surface`. The edge is an owner question (Open Questions 2).
 - The fold, Split, Copy and collapse controls, file headers and markers use existing tokens.
 
-### D13. GitHub's Default Themes, Recorded as an Exception (Accepted Assumption, 12/17/2026; Theme Ids by Planning, Accepted 12/17/2026; Ground Owner to Confirm)
+### D13. GitHub's Default Themes, Recorded as an Exception (Accepted Assumption, 12/17/2026; Theme Ids by Planning, Accepted 12/17/2026; Ground Owner 12/17/2026)
 
 Code colours come from GitHub's light and dark themes, switching with the app's mode, as one setting (`THEMES` in `shiki.ts`). This is a recorded exception to the house rule that every colour is a design token (`add-block-pages` D6; `DESIGN.md` Colors).
 
@@ -225,7 +225,7 @@ Code rows and diff rows are one element per line, carrying its line number(s) as
 
 Each code view and each diff file has a Copy button. A code view copies its code; a diff file copies its part of the patch exactly as given, from its first header line to the line before the next file's, so `git apply` takes it. The preamble (D18) is never copied. The button uses `navigator.clipboard.writeText`, reads "Copied" for 2 seconds, and a polite status says "Copied". A failed write reads "Copy failed" for 2 seconds.
 
-### D18. Patch Parsing Rules (Planning, 12/17/2026; Fallback Owner to Confirm)
+### D18. Patch Parsing Rules (Planning, 12/17/2026; Fallback Owner 12/17/2026)
 
 `parsePatch(text)` reads lines split after each `\n`:
 - **Files** start at `diff --git a/<old> b/<new>`, or, for `diff -u` output, at a `--- ` line followed by a `+++ ` line. Extended headers are read: `old mode`, `new mode`, `deleted file mode`, `new file mode`, `similarity index`, `dissimilarity index`, `rename from`, `rename to`, `copy from`, `copy to`, `index`, and `Binary files … differ`. `/dev/null` marks an added or deleted file. Paths in quotes are unquoted as git quotes them.
@@ -508,11 +508,11 @@ Checked 12/17/2026. This branch was cut from `29db631`. `origin/main` is now `73
 
 ## Open Questions
 
-For the owner, each with a recommendation; 2 and 3 go to the owner with before-and-after sketches. Every other planning decision was accepted as an assumption in review round 1 (Assumptions).
+None. The owner answered the three on the plan page (v1) and approved the plan on 12/17/2026:
 
-1. **An unparseable patch** (D18): drawn as code coloured by the diff grammar, which still marks `+` and `-` lines, or as bare uncoloured text, as first asked? Recommended: the diff grammar's colours; the text is the same either way.
-2. **The 3 px edge on changed rows** (D12): a `working` (added) or `danger` (removed) bar at each changed row's left edge, on top of the mark and the tint. The light tints must be near white for contrast, so without the edge an added row is told from context mostly by its mark. Recommended: keep the edge.
-3. **Code ground moves from `stripe` to `surface`** (D13), with a 1 px `line` edge, for Markdown fences too. On `stripe` the light theme's comment grey is 3.7:1 and fails 4.5:1. Keeping `stripe` would need a different light theme, or a token-coloured override for comments. Recommended: move to `surface`.
+1. **An unparseable patch** (D18) is drawn as code coloured by the diff grammar.
+2. **Changed rows keep the 3 px edge** (D12).
+3. **Code sits on `surface` with a 1 px `line` edge** (D13), Markdown fences included.
 
 ## Baseline
 
