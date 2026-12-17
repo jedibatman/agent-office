@@ -20,6 +20,8 @@ Where the code differs from what the request assumed:
 - **The service serves no `.wasm` type.** `content_type` in `shell.rs` knows `js`, `css`, `svg`, `png` and `woff2`. Shiki's `shiki/wasm` entry ships the engine inside a JavaScript module (base64, gunzipped in the browser, then `WebAssembly.instantiate`), so no new asset type is needed. D20.
 - **A Web Worker would need a second CSP change.** `new Worker(url)` is a Trusted Types script-URL sink, and the CSP allows only the `dompurify` and `vue` policies. D21.
 - **The roadmap's item 2** says the highlighter "must mark tokens with classes". D4 keeps that.
+- **`widen-page-column` lands first** (owner order, 12/17/2026; branch `feat/widen-page-column`, unmerged when this was written). It widens `.main` to 80 rem at 1,440 px windows and 100 rem at 1,920 px, caps text at the new `text-max` token (64 rem) with `.md > :not(pre, table)` in `app.css` and a list of text elements in `report.css`, stops charts at `content-max`, and says code and tables use the whole column (its D2). Its `web/e2e/layout.spec.ts` finds plan code as `.plan-section .md > pre` and report code as the report's `pre`. This change's views replace those `pre` elements, so it updates the caps and the locators (D7, D13, task 2.4).
+- **Shiki's engine, read from `@shikijs/engine-oniguruma` 4.6.1 on 12/17/2026:** `shiki/wasm` re-exports its `wasm-inlined` module. Its MIT licence file names only Shiki's authors, though the WebAssembly is built from Oniguruma (BSD-2-Clause) and vscode-oniguruma (MIT); `pnpm licenses list` can't see either. D25.
 
 ## Goals / Non-Goals
 
@@ -73,7 +75,7 @@ Why: Oniguruma runs as WebAssembly, and browsers refuse to compile WebAssembly u
 
 Passed over: `'unsafe-eval'`, which would also allow JavaScript eval.
 
-### D4. Colours Through Classes in One Constructed Stylesheet (Planning, 12/17/2026; Owner to Confirm)
+### D4. Colours Through Classes in One Constructed Stylesheet (Planning, 12/17/2026; Accepted Assumption, 12/17/2026)
 
 The owner's rule is that colours are set from our code through the CSSOM and never written as markup or a `style` attribute. The example given, `element.style.setProperty`, leaves a `style` attribute in the DOM (Context), so this plan sets them through a stylesheet instead:
 
@@ -111,14 +113,19 @@ Each file shows unified at first, with a Split button (`aria-pressed`) that draw
 
 How it keeps anchors still (D15): the DOM is the same in both layouts, and only a class on the file changes. A run of changes is one element holding an old column (its removed lines) and a new column (its added lines), in patch order. Unified stacks the columns; Split puts them side by side with CSS grid. A context row holds its line once, as page text, plus a second copy for Split's other side, marked `data-ao-ui` and hidden in unified. In Split, lines don't wrap and every row keeps one line height, so pairs stay level.
 
+Width: a diff view, in either layout, takes the whole width of its box, however wide `widen-page-column` makes the column; Split gives each side half. Code is not text for the `text-max` cap (`widen-page-column` D2). `split_uses_the_whole_column` checks it at a 1,920 px window, on a plan section's fence (a summary stays at `text-max`, and code in it with it).
+
 ### D8. Long Content Folds, and Folded Lines Stay in the DOM (Owner, 12/17/2026)
 
 - A code view of more than 20 lines shows lines 1–20, then a toggle, "Show all N lines", which becomes "Show first 20 lines" (`aria-expanded`).
-- A diff file folds the same way over its patch lines (hunk header lines and rows, not the raw file headers), but the fold falls on the first row boundary at or after line 20 that isn't inside a run of changes, so Split's pairs are never cut.
+- A diff file folds after its 20th line of code (context, removed and added lines; hunk headers and markers don't count), with "Show all N lines" counting the same lines. Where line 20 falls:
+  - outside a run of changes, or in a run with one side only (a new or deleted file is one such run): the fold falls right after it;
+  - in a run with both removed and added lines: the run folds at the same pair on both sides. With r of the run's lines before the fold point, each side shows its first ⌈r/2⌉ lines (at least one), and the rest of both sides folds, so Split's pairs stay level.
+- A file's folded lines may sit in several wrappers (the rest of a run's old column, the rest of its new column, then everything after); Show All, `beforematch` on any of them, and a comment on any of them (D15) open them all.
 - In a diff of more than five files, files six onward start collapsed to their headers. Every file has a collapse toggle (`aria-expanded`).
 - Folded lines are one wrapper element with `hidden="until-found"`, so find in page can reveal them; its `beforematch` event unfolds the view. Where the browser lacks `until-found` (checked with `'onbeforematch' in document.body`), the wrapper is plainly `hidden`. Collapsed files use plain `hidden`.
 
-Why: comment anchors count text in the DOM; lines removed from the DOM would move every offset after them.
+Why: comment anchors count text in the DOM; lines removed from the DOM would move every offset after them. The diff fold counts lines of code, not runs, so a 300-line new file folds like a 300-line code block (review round 1).
 
 ### D9. Block Shapes and Limits (Accepted Assumption, 12/17/2026)
 
@@ -128,7 +135,7 @@ Why: comment anchors count text in the DOM; lines removed from the DOM would mov
 - `source` and `patch` hold more than white space, and are each at most 262,144 bytes as UTF-8 and 5,000 lines. Lines count one per `\n` plus one, not counting a `\n` that ends the text. `title` is 1–200 code points, more than white space. Failures are `InvalidData` at the field's path, such as `blocks[3].source`, as other block limits are.
 - They count toward the page's 300 blocks, and the page's 512 KiB, depth and node limits still apply.
 
-Why: room for a large file or patch, while two of them still fit in a page.
+Why: room for a large file or patch. The page's 512 KiB, counted on the stored JSON, is the real bound: one block at the cap fits with room to spare, but two at the cap don't once line breaks and quotes are escaped.
 
 ### D10. Sixteen Languages, Uncoloured When in Doubt (Accepted Assumption, 12/17/2026; Line Cap by Planning)
 
@@ -163,16 +170,16 @@ Drawn uncoloured, never as an error:
 
 ### D11. A Diff's Language and Whole-Run Colouring (Accepted Assumption, 12/17/2026)
 
-Each file's language comes from its path's extension (the new path, or the old one for a deleted file). Within each hunk, the old side (context and removed lines, without their marks) and the new side (context and added lines) are each highlighted as one text, and the tokens mapped back to their rows; a context row takes the new side's tokens. So a string or comment that spans lines colours correctly. The `+`, `−` and space marks are never coloured. Hunks are highlighted separately, because the lines between them are missing.
+Each file's language comes from its path's extension (the new path, or the old one for a deleted file). Within each hunk, the old side (context and removed lines, without their marks) and the new side (context and added lines) are each highlighted as one text, and the tokens mapped back to their rows; a context row takes the new side's tokens. So a string or comment that spans lines colours correctly. The `+`, `-` and space marks are never coloured. Hunks are highlighted separately, because the lines between them are missing.
 
-### D12. Not by Colour Alone (Accepted Assumption, 12/17/2026; Edge by Planning)
+### D12. Not by Colour Alone (Accepted Assumption, 12/17/2026; Edge by Planning, Owner to Confirm)
 
-- Every changed row keeps its `+` or `−` mark, drawn in `ink`.
+- Every changed row begins with its mark, the patch line's own first character (`+`, `-` or a space), kept as page text (D15) and drawn in `ink`. Only line numbers are CSS.
 - Added and removed rows sit on two new tokens, `diff-added` and `diff-removed`, defined in both modes. `ink`, `muted` and every theme foreground must meet 4.5:1 on them (`design_tokens_meet_contrast`, `code_theme_meets_contrast`).
-- Because `github-light-default`'s comment grey is only 4.55:1 on white, the light tints must be very pale (relative luminance about 0.99). So each changed row also carries a 3 px left edge in `working` or `danger`, which already meet 3:1 on `surface`.
+- Because `github-light-default`'s comment grey is only 4.55:1 on white, the light tints must be very pale (relative luminance about 0.99). So each changed row also carries a 3 px left edge in `working` or `danger`, which already meet 3:1 on `surface`. The edge is an owner question (Open Questions 2).
 - The fold, Split, Copy and collapse controls, file headers and markers use existing tokens.
 
-### D13. GitHub's Default Themes, Recorded as an Exception (Accepted Assumption 12/17/2026; Theme Ids by Planning, Owner to Confirm)
+### D13. GitHub's Default Themes, Recorded as an Exception (Accepted Assumption, 12/17/2026; Theme Ids by Planning, Accepted 12/17/2026; Ground Owner to Confirm)
 
 Code colours come from GitHub's light and dark themes, switching with the app's mode, as one setting (`THEMES` in `shiki.ts`). This is a recorded exception to the house rule that every colour is a design token (`add-block-pages` D6; `DESIGN.md` Colors).
 
@@ -181,27 +188,32 @@ The ids are `github-light-default` and `github-dark-default`, not Shiki's `githu
 Guards:
 - `code_theme_meets_contrast` computes every foreground the themes can draw against `surface`, `diff-added` and `diff-removed` in its mode, so a Shiki upgrade that changes a colour fails a test.
 - Theme rules that set a background of their own (such as `invalid.illegal`) are drawn without colour, since the background is dropped; the test leaves those foregrounds out.
-- Code views sit on `surface` with a 1 px `line` edge, everywhere, including Markdown fences, which today sit on `stripe`: the light theme's comment grey is 3.7:1 on `stripe`.
+- Code views sit on `surface` with a 1 px `line` edge, everywhere, including Markdown fences, which today sit on `stripe`: the light theme's comment grey is 3.7:1 on `stripe`. The move is an owner question (Open Questions 3).
+- Code under a comment highlight draws in `ink`: `report.css`'s `::highlight(ao-comment)` gains `color: var(--ao-ink)`, as `mark` already has. Theme colours aren't checked on `highlight` and some fail there (`#6e7781` is 3.53:1 on light `highlight`, `#8b949e` 3.68:1 on dark). Chosen over adding `highlight` to `code_theme_meets_contrast`, which those two colours would fail, and over a second set of colours per token. `comment_highlight_draws_code_in_ink` checks the rule; `ink` on `highlight` is already a checked pair.
+- Code views take the whole width of their box (D7); `app.css`'s `.md > :not(pre, table)` cap becomes `.md > :not(pre, table, .code-view, .diff-view)`, and the views use no `p`, list, `dl`, `blockquote`, `details` or heading element, so `report.css`'s text cap doesn't reach inside them.
 - axe runs over coloured code and diffs in both modes.
 
 Passed over: `github-light-high-contrast` and `github-dark-high-contrast` (pass easily, but look unlike GitHub).
 
-### D14. Loading in the Background; Reports Wait to Paint Comments (Accepted Assumption, 12/17/2026; Timings by Planning)
+### D14. Loading in the Background; Reports Wait to Paint Comments (Accepted Assumption, 12/17/2026; Timings and Lazy Grammars by Planning)
 
-- `startHighlighter()` runs from `web/src/main.ts` after the app mounts, at idle (`requestIdleCallback` with a 1,000 ms timeout), so it never delays the first draw. It loads the engine, both themes and every grammar of D10 once.
+- `startHighlighter()` runs from `web/src/main.ts` after the app mounts, at idle (`requestIdleCallback` with a 1,000 ms timeout), so it never delays the first draw. It loads the engine and both themes only. Each grammar loads the first time a view asks for its language (`Highlighter.prepare`), once, so a page with no code pays for no grammar.
 - The seam's state is a Vue `shallowRef`: `loading`, then `ready` or `failed`. It also sets `data-ao-highlighter` on the root element to `loading`, `ready` or `failed`, which tests wait on.
-- Every view draws plain at once and takes colours when the state becomes `ready`. Only colours change: the same text in the same monospace layout, so nothing moves.
-- A report holding code draws it plain, waits for `whenSettled(3000)` (ready, failed, or 3 seconds), lets the views recolour, and only then emits `filled`, which paints comment highlights (`ReportView.vue`). So highlights are never built on text nodes about to be replaced. A newer fill cancels an older one's wait (a fill counter). A report with no code emits `filled` at once, as today. After a 3-second timeout the code stays plain for that fill; it colours on the next fill.
+- Every view draws plain at once, with `data-colour="pending"` on its wrapper, and takes colours when the state is `ready` and its grammar is prepared. It then sets `data-colour="done"` (also when it stays plain by rule or on failure) and calls its `onColoured` callback. Only colours change: the same text in the same monospace layout, so nothing moves on screen. Tests wait on `data-colour`.
+- A report holding code draws it plain, waits for `whenReadyFor(languages, 3000)` (the engine and those grammars ready, failed, or 3 seconds), lets the views recolour (`nextTick`), and only then emits `filled`, which paints comment highlights (`ReportView.vue`). A newer fill cancels an older one's wait (a fill counter). A report with no code emits `filled` at once, as today.
+- Recolouring replaces a view's text nodes, which empties any highlight range over them. So if a view of the current fill colours after its `filled` (the 3-second wait ran out, or a grammar came late), `ReportBody` emits `filled` again on the next tick, at most once per tick, and `ReportView` repaints. A view never recolours twice, so this happens at most once per view. `late_colour_repaints_comment_highlights` checks it.
 - If loading fails, the state is `failed`, every view stays plain, and an error is logged to the console once.
 
 ### D15. Anchors Don't Move (Accepted Assumption, 12/17/2026; Mechanism by Planning)
 
 - **The code's own text is unchanged.** A view's rows hold the code's characters, line breaks included, as text nodes in order: joined, they are exactly the fence's text as drawn before this change. A diff view also keeps each file's raw header lines (`diff --git`, `index`, `---`, `+++` and the extended headers) as page text, in a `hidden` element in place, since they were part of the fence's text.
+- **Diff marks are page text.** A diff row holds its patch line as written, its `+`, `-` or space first, so the marks count, as they did in the plain fence.
 - **Everything the view adds is out of the count.** Line numbers are CSS (`::before { content: attr(data-n) }` with `user-select: none`), so they are neither text nodes nor copied with a selection. Titles, file headers, Copy, Show All, Split, collapse toggles, the unchanged-lines markers and Split's second copy of context lines are elements marked `data-ao-ui`; `anchor.ts` rejects them as it rejects chart hosts, a selection that starts or ends in one offers no Comment, and highlights don't paint there.
 - **Layouts don't reorder text** (D7), and folding hides without removing (D8).
+- **A comment on folded code opens it.** After painting, `ReportView` finds each fold wrapper and collapsed file body (`[data-ao-fold]`) that a highlight range touches (`Range.intersectsNode`) and dispatches an `ao-unfold` event on it; the views open on `ao-unfold` as on `beforematch`. Opening changes no text, so the ranges stay valid. Without it a highlight inside `hidden` content never shows. `comment_on_folded_code_unfolds_its_view` checks it.
 - `comment_anchor_on_report_code_keeps_its_offsets` and `diff_in_report_keeps_comment_offsets` build anchors from the plain fence text, as an old comment holds them, and check they land exactly.
 
-`data-ao-ui`, `data-ao-chart` and `data-ao-code` can't come from agent markup: the sanitiser allows no data attributes.
+`data-ao-ui`, `data-ao-chart`, `data-ao-code`, `data-ao-fold` and `data-colour` can't come from agent markup: the sanitiser allows no data attributes.
 
 ### D16. Every Line Is Its Own Row (Accepted Assumption, 12/17/2026)
 
@@ -211,7 +223,7 @@ Code rows and diff rows are one element per line, carrying its line number(s) as
 
 Each code view and each diff file has a Copy button. A code view copies its code; a diff file copies its part of the patch exactly as given, from its first header line to the line before the next file's, so `git apply` takes it. The preamble (D18) is never copied. The button uses `navigator.clipboard.writeText`, reads "Copied" for 2 seconds, and a polite status says "Copied". A failed write reads "Copy failed" for 2 seconds.
 
-### D18. Patch Parsing Rules (Planning, 12/17/2026)
+### D18. Patch Parsing Rules (Planning, 12/17/2026; Fallback Owner to Confirm)
 
 `parsePatch(text)` reads lines split after each `\n`:
 - **Files** start at `diff --git a/<old> b/<new>`, or, for `diff -u` output, at a `--- ` line followed by a `+++ ` line. Extended headers are read: `old mode`, `new mode`, `deleted file mode`, `new file mode`, `similarity index`, `dissimilarity index`, `rename from`, `rename to`, `copy from`, `copy to`, `index`, and `Binary files … differ`. `/dev/null` marks an added or deleted file. Paths in quotes are unquoted as git quotes them.
@@ -219,7 +231,7 @@ Each code view and each diff file has a Copy button. A code view copies its code
 - **A file with no hunks** (a mode change, a pure rename, a binary file) is a header only: "Binary file not shown", "Renamed without changes" or "Mode changed".
 - **Text before the first file** (such as a commit message from `git show`) is the preamble, drawn as plain text above the files.
 - **A `\r` before `\n`** stays in the line's text and is not drawn specially.
-- **Anything else fails the parse**, and the whole patch draws as a code view in the `diff` language (coloured by its grammar, with Copy and Show All). The owner's rule was "plain text"; this is plain text with the diff grammar's colours, which still marks `+` and `-` lines. Owner to confirm.
+- **Anything else fails the parse**, and the whole patch draws as a code view in the `diff` language (coloured by its grammar, with Copy and Show All). The owner's rule was "plain text"; this is plain text with the diff grammar's colours, which still marks `+` and `-` lines. An owner question (Open Questions 1).
 
 ### D19. Fences (Planning, 12/17/2026)
 
@@ -227,11 +239,13 @@ Each code view and each diff file has a Copy button. A code view copies its code
 - **`diff` and `patch` fences draw the diff view**, in Markdown fields and Markdown reports (owner, 12/17/2026, for `diff`; `patch` by planning).
 - **A `code` block with language `diff`** draws as a code view with the diff grammar, not the diff view; the `diff` block is the way to ask for the view.
 - **HTML reports stay uncoloured.** Their `class` is stripped, so the language isn't known, and charts already apply only to Markdown reports.
-- **Report fences:** the sanitiser's `beforeSanitizeAttributes` hook notes a `pre` whose child `code` has exactly one class `language-<word>` (not `language-chart`), or no class, with its language and text; after sanitising each noted `pre` becomes an empty `div[data-ao-code]` host, and `codeFence(host)` returns `{ language?, text }`. `ReportBody.vue` renders a `CodeView` or `DiffView` into each host with Vue's `render()`, as it does charts.
+- **Report fences:** the sanitiser's `beforeSanitizeAttributes` hook notes a `pre` whose child `code` has exactly one class `language-<word>` (not `language-chart`), or no class, with its language only. After sanitising, each noted `pre`'s text is read with `textContent` from the sanitised tree, as chart specs are (`sanitize.ts`, `chartSpecs.set(host, pre.textContent ?? '')`), so the text is what the sanitiser kept; then the `pre` becomes an empty `div[data-ao-code]` host, and `codeFence(host)` returns `{ language?, text }`. `ReportBody.vue` renders a `CodeView` or `DiffView` into each host with Vue's `render()`, as it does charts.
 
 ### D20. The WebAssembly Ships Inside a JavaScript Chunk (Planning, 12/17/2026)
 
 The adapter loads the engine with `createOnigurumaEngine(import('shiki/wasm'))`. That module holds the binary as base64 text, gunzips it with `DecompressionStream`, and calls `WebAssembly.instantiate`, with no fetch and no `eval`. Vite emits it as a hashed `.js` asset, which the service already serves.
+
+Rechecked for review round 1, which read the binary as plain base64: in 4.6.1's `wasm-inlined.mjs` the base64 begins `H4sI`, the gzip header, and is piped through `DecompressionStream("gzip")`. Neither step needs a CSP keyword. `shiki`'s `./wasm` export also has an `unwasm` condition pointing at `dist/onig.wasm`, which Vite doesn't use by default; `build_ships_no_wasm_file` fails if a `.wasm` file ever lands in `web/dist`.
 
 Passed over: a `.wasm` asset with `instantiateStreaming`, which needs `application/wasm` added to `shell.rs`'s `content_type`, and Vite's `assetsInlineLimit: 0` and asset handling checked for it.
 
@@ -254,12 +268,23 @@ The work is one change, built in the groups of `tasks.md`, each reviewed on its 
 Per AGENTS.md "Keeping Docs Current", each in the group whose work it describes:
 - `docs/architecture/security.md`: the CSP bullet names `'wasm-unsafe-eval'` and what it allows (group 1); Agent Text and Reports says code fences are recognised while DOMPurify walks the tree and drawn by the UI after sanitising, and that colours are classes in a constructed sheet (group 3).
 - `docs/architecture/README.md`: the Web UI paragraph names `web/src/code/` (the seam, the adapter, the views) (group 1). Known Gaps: none expected; any found while building is added in its group.
-- `THIRD-PARTY-NOTICES.md`: regenerated with `scripts/release/notices.sh` when `shiki` arrives (group 1).
+- `THIRD-PARTY-NOTICES.md`: regenerated with `scripts/release/notices.sh` when `shiki` arrives, with the embedded components of D25 (group 1). `docs/operations.md`, Third-party notices: the `scripts/release/embedded/` folder and when to update it (group 1).
 - `DESIGN.md`: the Code component and the Colors exception (group 2); the Diffs component and the two tint tokens (group 4).
 - `docs/guide.md`: code in pages (group 2), code in reports (group 3), diffs (group 4), the two blocks (group 5).
 - `plugin/skills/agent-office/SKILL.md` and its block example (group 6).
 - `docs/roadmap.md`: the row In progress at group 0; Done, with the Owner Requests item 2 note, at archive.
 - No change to `docs/architecture/concepts.md` or the binding pages: no role, contract, rule or must-provide capability changes. The Owner UI still draws agent text as text and reports as sanitised markup.
+
+### D25. Components Built Into a Package's Files Are Listed by Hand (Planning, 12/17/2026)
+
+`notices.sh` lists what `cargo metadata` and `pnpm licenses list` report, with each package's own licence files. Shiki's WebAssembly is built from Oniguruma (BSD-2-Clause, which requires its notice in binary redistributions) and vscode-oniguruma (MIT), and neither is a package or named in `@shikijs/engine-oniguruma`'s licence file.
+
+- New folder `scripts/release/embedded/`, one file per component: a first line `name|version|licence|carrier` (the carrier is the package whose files hold it, here `@shikijs/engine-oniguruma`), then the licence text as the component's own repository publishes it.
+- `notices.sh` adds an Embedded Components table (component, version, licence, carried by) and files each text with the others, once per distinct text. It exits 1 if a carrier is not in pnpm's list, so a stale entry is caught when the carrier goes.
+- Versions are read from the carrier's source or build notes at group 1, not guessed.
+- Tests: `notices_list_embedded_components` in `scripts/release/test.sh` (fixtures: the table names the component, its text appears once, a missing carrier fails) and `notices_name_oniguruma_and_vscode_oniguruma` in `web/src/code/seam.test.ts` (the committed `THIRD-PARTY-NOTICES.md` names both and holds the BSD-2-Clause conditions).
+
+Why: the release carries their code, so the notices must carry their licences; a hand list with a carrier check is the smallest thing that stays true.
 
 ## Global Constraints
 
@@ -270,13 +295,16 @@ Per AGENTS.md "Keeping Docs Current", each in the group whose work it describes:
 - **Languages:** the 16 of D10 (plus the TSX grammar), their aliases and extensions.
 - **Colouring caps:** 65,536 bytes (UTF-8) or 2,000 lines per view (per patch for diffs); 1,000 characters (JavaScript length) per line.
 - **Block caps:** `source` and `patch` at most 262,144 bytes (UTF-8) and 5,000 lines; `language` 1–40 code points; `title` 1–200 code points; all more than white space. Page: 512 KiB, 300 blocks.
-- **Folding:** 20 lines; "Show all N lines" and "Show first 20 lines"; files six onward collapsed when there are more than five.
+- **Folding:** 20 lines of code (in diffs, context, removed and added lines); "Show all N lines" and "Show first 20 lines"; a mixed run folds at the same pair on both sides; files six onward collapsed when there are more than five.
+- **Width:** code and diff views take the whole width of their box at every column width (`widen-page-column`); text keeps `text-max`.
 - **Markers:** "N unchanged lines", "1 unchanged line".
 - **Copy:** "Copied" or "Copy failed" for 2 seconds.
-- **Timings:** highlighter start at idle, 1,000 ms timeout; a report waits at most 3,000 ms for colour.
-- **Attributes:** `data-ao-ui` (out of anchors), `data-ao-code` (code host), `data-ao-highlighter` on the root element (`loading`, `ready`, `failed`), `data-n` and `data-o` (line numbers).
-- **Tokens:** `diff-added` and `diff-removed`, both modes; contrast pairs 52 → 56 (`ink` and `muted` on each tint).
-- **Unchanged:** `page_load_p95_under_200ms`, `web_src_has_no_html_sinks`, every existing anchor and report test.
+- **Timings:** engine and themes start at idle, 1,000 ms timeout; grammars load on first use; a report waits at most 3,000 ms for colour, then emits `filled` again after any later recolour.
+- **Attributes:** `data-ao-ui` (out of anchors), `data-ao-code` (code host), `data-ao-fold` (fold wrappers and collapsed file bodies), `data-ao-highlighter` on the root element (`loading`, `ready`, `failed`), `data-colour` on each view (`pending`, `done`), `data-n` and `data-o` (line numbers).
+- **Comment highlights:** `::highlight(ao-comment)` draws `ink` on `highlight`.
+- **Diff marks:** the patch's own `+`, `-` or space, as page text; ASCII only.
+- **Tokens:** `diff-added` and `diff-removed`, both modes; contrast pairs gain 4 (`ink` and `muted` on each tint): 52 → 56 on `main` at planning, recounted after task 0.1 merges `widen-page-column`.
+- **Unchanged:** `page_load_p95_under_200ms` (its page now holds a fence), `web_src_has_no_html_sinks`, `tables_and_code_use_the_whole_column` and `text_keeps_its_width_in_a_wide_column` (locators updated only), every existing anchor and report test.
 - **Clean room:** nothing from It's source, binary or repository.
 
 ## Interfaces per Task Group
@@ -303,7 +331,9 @@ Per AGENTS.md "Keeping Docs Current", each in the group whose work it describes:
       language(name: string | undefined): string | undefined
       /** The language id for a file path, by its extension; undefined if unknown. */
       languageForPath(path: string): string | undefined
-      /** `code` split on "\n" into lines of tokens; undefined if the language is unknown or highlighting fails. Never throws. */
+      /** Loads the language's grammar once; true when it can be highlighted, false if unknown or its load failed. Never rejects. */
+      prepare(language: string): Promise<boolean>
+      /** `code` split on "\n" into lines of tokens; undefined if the language is unknown, not prepared, or highlighting fails. Never throws. */
       highlight(code: string, language: string): TokenLine[] | undefined
     }
     export interface AdapterOptions { maxLineChars: number }
@@ -315,15 +345,18 @@ Per AGENTS.md "Keeping Docs Current", each in the group whose work it describes:
     export const LIMITS: { readonly bytes: 65_536; readonly lines: 2_000; readonly lineChars: 1_000 }
     /** Reactive; views read it. */
     export const highlighterState: Readonly<ShallowRef<HighlighterState>>
-    /** Starts loading once (later calls do nothing); `load` defaults to the Shiki adapter. Sets `data-ao-highlighter`. */
+    /** Starts loading the engine and themes once (later calls do nothing); `load` defaults to the Shiki adapter. Sets `data-ao-highlighter`. */
     export function startHighlighter(load?: Load): void
     /** Resolves with the highlighter when ready, undefined when failed or after `timeoutMs`. */
     export function whenSettled(timeoutMs: number): Promise<Highlighter | undefined>
+    /** Resolves once the engine is settled and each named language is prepared or refused, or after `timeoutMs`, whichever is first. Never rejects. */
+    export function whenReadyFor(languages: readonly string[], timeoutMs: number): Promise<void>
     /** The seam's call: undefined (uncoloured) past LIMITS, else the adapter's result. */
     export function highlightCode(h: Highlighter, code: string, language: string): TokenLine[] | undefined
     ```
-  - `web/src/code/shiki.ts` (the adapter): `export const THEMES = { light: 'github-light-default', dark: 'github-dark-default' } as const`; `export const LANGUAGES: readonly { id: string; aliases: readonly string[]; extensions: readonly string[]; grammar: () => Promise<unknown> }[]`; `export const loadShiki: Load`. Built on `createHighlighterCore` from `shiki/core`, `createOnigurumaEngine(import('shiki/wasm'))`, `codeToTokens` with `themes: { light, dark }` and `tokenizeMaxLineLength`; a token whose theme rule has a background comes back without colours.
+  - `web/src/code/shiki.ts` (the adapter): `export const THEMES = { light: 'github-light-default', dark: 'github-dark-default' } as const`; `export const LANGUAGES: readonly { id: string; aliases: readonly string[]; extensions: readonly string[]; grammar: () => Promise<unknown> }[]`; `export const loadShiki: Load`. Built on `createHighlighterCore` from `shiki/core` with `langs: []`, `createOnigurumaEngine(import('shiki/wasm'))`, `loadLanguage` in `prepare`, `codeToTokens` with `themes: { light, dark }` and `tokenizeMaxLineLength`; a token whose theme rule has a background comes back without colours.
   - `web/src/main.ts`: `startHighlighter()` at idle after mount.
+  - `scripts/release/embedded/` and `notices.sh`'s Embedded Components (D25).
   - `CSP` in `shell.rs`, `crates/agent-office/tests/browser_api.rs` and `web/e2e/live.spec.ts`.
 
 ### Group 2: Code View, Colours, Copy, Show All and Markdown Fences
@@ -332,17 +365,20 @@ Per AGENTS.md "Keeping Docs Current", each in the group whose work it describes:
 - **Produces:**
   - `web/src/code/colours.ts`: `export function colourSheet(): CSSStyleSheet` (one per app); `export function tokenClass(token: Token): string | undefined` (registers `ao-tk-<n>` on first use); `export function adoptColours(target: Document | ShadowRoot): void`.
   - `web/src/code/lines.ts`: `export const FOLD_AT = 20`; `export interface SourceLine { text: string; brk: boolean }` (`brk`: the line ends in `\n`); `export function splitLines(code: string): SourceLine[]` (joined `text + (brk ? '\n' : '')` equals `code`); `export function foldAt(count: number): number | undefined` (20 when `count > 20`).
-  - `web/src/code/CodeView.vue`: props `{ code: string; language?: string; title?: string; numbers: boolean; interactive: boolean }`. DOM: a wrapper; `title` and the Copy bar marked `data-ao-ui`; `pre > code` with one `span.code-row[data-n]` per line (display block), tokens as `span.code-token.ao-tk-<n>`; rows 21 onward in one `span.code-fold` with `hidden="until-found"`; the Show All toggle marked `data-ao-ui`. With `interactive` false: no listeners, controls `disabled` and out of the tab order.
+  - `web/src/code/unfold.ts`: `export const UNFOLD_EVENT = 'ao-unfold'`; `export function unfoldTouched(root: ParentNode, ranges: readonly Range[]): void` (dispatches `ao-unfold` on each `[data-ao-fold]` element a range touches).
+  - `web/src/code/CodeView.vue`: props `{ code: string; language?: string; title?: string; numbers: boolean; interactive: boolean; onColoured?: () => void }`. DOM: a wrapper `div.code-view[data-colour]`; `title` and the Copy bar marked `data-ao-ui`; `pre > code` with one `span.code-row[data-n]` per line (display block), tokens as `span.code-token.ao-tk-<n>`; rows 21 onward in one `span.code-fold[data-ao-fold]` with `hidden="until-found"`, opened by `beforematch` or `ao-unfold`; the Show All toggle marked `data-ao-ui`. The rows are built with a render function (`h()`), as `Markdown.ts` builds its elements, because Vue keeps whitespace inside `<pre>` and a template's formatting would add text. With `interactive` false: no listeners, controls `disabled` and out of the tab order (an unfold event still opens a preview's fold).
   - `web/src/code/code.css`: the code view's styles from `--ao-*` properties and `--code-light` / `--code-dark`; imported by the app and adopted (as `?inline`, a constructed sheet) by report shadow roots.
   - `web/src/text/Markdown.ts`: `case 'code'` draws `CodeView` with the info string's first word, `numbers: false`, `interactive` from a new optional `Markdown` prop `interactive` (default true; previews pass false).
 
 ### Group 3: Report Fences and Anchor Safety
 
-- **Consumes:** `CodeView`, `whenSettled`, `adoptColours`, `code.css`.
+- **Consumes:** `CodeView`, `whenReadyFor`, `adoptColours`, `unfoldTouched`, `code.css`.
 - **Produces:**
   - `web/src/report/sanitize.ts`: `SanitizeOptions.code?: boolean`; `export function codeFence(host: Element): { language?: string; text: string } | undefined`; hosts are `div[data-ao-code]`.
   - `web/src/report/anchor.ts`: rejects `[data-ao-chart]` and `[data-ao-ui]` subtrees in counting, in `anchorOf`'s ends and in highlights.
-  - `web/src/report/ReportBody.vue`: adopts `[reportSheet, codeSheet, colourSheet]`; renders a view into each code host; emits `filled` per D14.
+  - `web/src/report/ReportBody.vue`: adopts `[reportSheet, codeSheet, colourSheet]`; renders a view into each code host; emits `filled` per D14, again after any later recolour.
+  - `web/src/report/ReportView.vue`: after painting on `filled`, calls `unfoldTouched` (D15).
+  - `web/src/report/report.css`: `::highlight(ao-comment)` gains `color: var(--ao-ink)` (D13).
 
 ### Group 4: Diff Parser and Diff View
 
@@ -385,7 +421,8 @@ Per AGENTS.md "Keeping Docs Current", each in the group whose work it describes:
     export function hunkParts(hunk: Hunk): HunkPart[]
     ```
   - `web/src/code/diffColour.ts`: `export function colourHunk(h: Highlighter, hunk: Hunk, language: string): Map<PatchLine, TokenLine> | undefined` (D11).
-  - `web/src/code/DiffView.vue`: props `{ patch: string; title?: string; interactive: boolean }`; falls back to `CodeView` with language `diff` when `parsePatch` returns undefined.
+  - `web/src/code/DiffView.vue`: props `{ patch: string; title?: string; interactive: boolean; onColoured?: () => void }`; wrapper `div.diff-view[data-colour]`; falls back to `CodeView` with language `diff` when `parsePatch` returns undefined; fold wrappers and collapsed file bodies carry `data-ao-fold`.
+  - `web/src/code/patch.ts` also: `export interface FoldPoint { part: number; removed: number; added: number }` and `export function diffFoldAt(parts: readonly HunkPart[][]): FoldPoint | undefined` (D8: undefined for 20 lines of code or fewer; otherwise the part where line 20 falls and how many of its removed and added lines show).
   - `Markdown.ts` and `ReportBody.vue`: `diff` and `patch` fences draw `DiffView`.
   - `DESIGN.md` and `theme.css`: `diff-added`, `diff-removed`.
 
@@ -408,10 +445,11 @@ Per AGENTS.md "Keeping Docs Current", each in the group whose work it describes:
 - **The CSP and the engine (group 1, T3):** the string is exact in all three copies and the spec; `eval` and `new Function` still fail; nothing creates a Trusted Types policy or a Worker; only `shiki.ts` imports Shiki; no `codeToHtml` or `codeToHast`; a failed load leaves code plain and logs once.
 - **Agent text into the DOM (groups 2–4):** code, patches, titles and languages only ever become text nodes; no `style` attribute anywhere; class names come from our counter, never from agent text or theme data.
 - **The sanitiser (group 3, T3):** only fences are marked, by element while walking, never by attribute; a forged `data-ao-code` or `class` makes nothing; chart marking is unchanged; HTML reports unaffected.
-- **Anchors (groups 3 and 4):** the anchor walker's text over a view is exactly the fence's text, in both diff layouts, folded or open; every added part is `data-ao-ui` or CSS; `filled` comes after colour or the timeout; a stale fill's wait does nothing.
+- **Anchors (groups 3 and 4):** the anchor walker's text over a view is exactly the fence's text, in both diff layouts, folded or open; diff marks are text and line numbers CSS; every added part is `data-ao-ui` or CSS; `filled` comes after colour or the timeout, and again after a late recolour; a stale fill's wait does nothing; a highlight on folded lines opens them.
 - **The parser (group 4):** counts must match; no quadratic work on a 5,000-line patch; the fallback path never throws.
 - **Service checks (group 5):** byte counts are UTF-8, line counts follow D9, paths name the field, nothing is partly written.
-- **Accessibility (groups 2 and 4):** axe in both modes with colours applied; toggles carry `aria-expanded` or `aria-pressed`; Copy announces politely; focus marks; nothing moves focus or scrolls on its own.
+- **Accessibility (groups 2 and 4):** axe in both modes with colours applied (every axe check waits for the highlighter to settle and no view to be `pending`); code under a comment highlight in `ink`; toggles carry `aria-expanded` or `aria-pressed`; Copy announces politely; focus marks; nothing moves focus or scrolls on its own.
+- **Licences (group 1):** both embedded components are in the notices, with their texts.
 - **The sink scan:** `no-html-sinks.test.ts` flags any `\bsrc\b` outside its allowed files, so new files must not write the word `src` (paths in comments included).
 
 ## Assumptions
@@ -422,28 +460,43 @@ Per AGENTS.md "Keeping Docs Current", each in the group whose work it describes:
 - Code past 64 KiB or 2,000 lines is rare on a page meant for reading, and reads well enough plain.
 - Shiki's `-default` themes keep their colours across 4.x patch releases; a change fails `code_theme_meets_contrast`.
 
+Planning decisions the owner accepted as assumptions on 12/17/2026 (review round 1), each in its decision:
+
+- Theme ids `github-light-default` and `github-dark-default`, not `github-light` and `github-dark`, which fail 4.5:1 (D13).
+- Colours as `ao-tk-<n>` classes in one constructed stylesheet, not `style.setProperty` (D4).
+- Fences have no line numbers; `patch` fences draw the diff view like `diff` ones; HTML reports stay uncoloured; a `code` block with language `diff` is a code view, not the diff view (D19).
+- The 1,000-character line cap (D10), the 3-second report wait and idle start (D14).
+- A gap marker above a first hunk that starts after line 1 (D6); every diff file has a collapse toggle (D8). The fold rule itself changed in review round 1 (D8).
+- One content-block list in the UI (D22).
+- Highlighting on the main thread (D21).
+- `data-ao-highlighter` on the root element for tests to wait on (D14).
+- Show All toggles both ways ("Show first 20 lines"); Copy reads "Copied" or "Copy failed" for 2 seconds (D8, D17).
+
 ## Risks / Trade-offs
 
-- [The highlighter starts slowly: engine, two themes and 17 grammars, about 2 MB of JavaScript, compiled at startup] → It starts at idle after the first draw, code shows plain first, a report waits at most 3 seconds before painting comments, and `page_load_p95_under_200ms` must pass unchanged.
+- [The highlighter starts slowly: the engine and two themes at startup, then a grammar per language on first use] → The engine starts at idle after the first draw, grammars load only when a view needs them, code shows plain first, a report waits at most 3 seconds before painting comments and repaints after any later colour, and `page_load_p95_under_200ms` must pass unchanged with a fence on its page.
 - [Colours outside the token system] → A recorded exception, named in one setting; `code_theme_meets_contrast` checks every theme colour against the code ground and tints in both modes; axe runs over coloured code and diffs; the tints and every control stay tokens.
 - [`'wasm-unsafe-eval'` widens the CSP] → It lets a page compile WebAssembly from bytes a script supplies. Scripts still come only from `'self'`, JavaScript eval stays off, Trusted Types and the sanitiser are unchanged, so an attacker would first need script execution, which those already block. `wasm_compiles_and_eval_stays_blocked_under_the_csp` checks the line holds.
 - [Regex slowdown on huge input, as Prism-style highlighters suffer from catastrophic backtracking; Oniguruma grammars can too] → Caps of 64 KiB, 2,000 lines and 1,000-character lines, Shiki's per-line tokenize time limit, one view per task with yields between, and `highlights_2000_lines_within_budget`. A pathological grammar and input can still stall a tab for seconds; a Worker would remove that but needs a second CSP change (D21).
-- [Light diff tints are faint] → The light theme's comment colour forces them near white; the `working` and `danger` edges and the `+` and `−` marks carry the signal (D12).
+- [Light diff tints are faint] → The light theme's comment colour forces them near white; the `working` and `danger` edges and the `+` and `-` marks carry the signal (D12).
 - [A view that adds counted text would move anchors] → `data-ao-ui`, CSS line numbers, the exact-text tests, and Review Focus.
 - [A large block makes a large DOM: 5,000 rows and tens of thousands of token spans, folded lines included] → The page's 512 KiB cap bounds it; folded content is `content-visibility: hidden` and costs no layout.
 - [Split rows drift out of line when one side scrolls or wraps] → No wrapping in Split and one row height; `split_toggle_shows_old_and_new_side_by_side` checks row tops.
-- [Oniguruma's BSD licence travels inside the WebAssembly, not as a package] → Group 1 checks `THIRD-PARTY-NOTICES.md` names it, and adds a `scripts/release/licence-texts/` entry if the package list misses it.
+- [Oniguruma's and vscode-oniguruma's licences travel inside the WebAssembly, not as packages] → D25's hand list, its carrier check, and `notices_name_oniguruma_and_vscode_oniguruma`.
+- [Find in page by text fragment runs before the view draws] → The page draws from local data on load; if Chromium matches the `#:~:text=` fragment before the rows exist, `find_in_page_reveals_a_folded_line` navigates to the same URL again once the page has drawn, never falling back to `window.find`, which isn't the browser's find in page.
 - [Another session's work collides on shared files] → Ordering and Overlap.
 
 ## Migration Plan
 
 - No schema change and no migration: block data is stored as published, and old pages simply gain colour.
 - The CSP change ships with the release; an older build serves the old CSP and draws code plain, so going back a release loses only colour.
-- After merge, with the owner's yes: install the release and run the hands-on check (`tasks.md`, Workflow follow-up).
+- After merge, with the owner's yes: install the release and run the hands-on check (`tasks.md`, Workflow Follow-Up).
 
 ## Ordering and Overlap
 
-Checked 12/17/2026. This branch was cut from `29db631`. `origin/main` is now `7396bb9`: `add-menu-bar-app` merged as PR 8 and is archived.
+Checked 12/17/2026. This branch was cut from `29db631`. `origin/main` is now `7396bb9`: `add-menu-bar-app` merged as PR 8 and is archived. `widen-page-column` (branch `feat/widen-page-column`, not yet pushed) merges before this change's code, by the owner's order.
+
+- **`widen-page-column` (lands first).** It changes six files this change also changes: `DESIGN.md` (Layout tokens; this change adds Code, Diffs and the tints), `web/src/app.css` (the text caps; this change adds the views to `.md > :not(…)` and moves fences off `.md pre`), `web/src/report/report.css` (text caps and the chart cap; this change adds the highlight's `color`), `web/src/theme.css` (layout tokens; this change adds the tints), `web/src/design/tokens.test.ts` (`design_md_has_layout_tokens`; this change adds code tests and pairs) and `docs/roadmap.md` (its own row). Its risks note expects the second to merge `main` in. Task 0.1 waits for its merge, then merges `origin/main` before any code, so every group builds on the wide column and only this planning commit's roadmap row can conflict. This change then updates two of its tests' locators: plan code (`.plan-section .md > pre` → `.plan-section .md > .code-view`) and report code (the report's `pre` → its `[data-ao-code]` host), and both `tables_and_code_use_the_whole_column` and `text_keeps_its_width_in_a_wide_column` must pass (task 2.4).
 
 - **`add-menu-bar-app` (merged)** changed all six files the request named as shared: `DESIGN.md`, `docs/guide.md`, `docs/roadmap.md`, `plugin/skills/agent-office/SKILL.md`, `web/src/app.css` and `web/e2e/a11y.spec.ts`, among 121 files. It also changed `openspec/specs/browser-ui/spec.md`, removing the Settings requirements, none of which this change modifies. It touched none of `shell.rs`, `shapes.rs`, `web/src/report/`, `Markdown.ts`, `web/src/design/`, `main.ts` or `web/package.json`. The request expected it unpushed, with whichever branch merged second resolving the shared files by hand; it has merged, so this branch is second. Task 0.1 merges `origin/main` with one merge commit before any code, so this planning commit's roadmap row is the only thing to reconcile, and every group builds on the menu bar app.
 - **`docs/roadmap.md`:** this planning commit edits only the Code and Diff Blocks row, which `main` didn't change; the merge is expected to be clean.
@@ -452,19 +505,15 @@ Checked 12/17/2026. This branch was cut from `29db631`. `origin/main` is now `73
 
 ## Open Questions
 
-None that change the plan. Decisions made while planning, for the owner to confirm on the plan page (each has a recommendation written in):
+For the owner, each with a recommendation; 2 and 3 go to the owner with before-and-after sketches. Every other planning decision was accepted as an assumption in review round 1 (Assumptions).
 
-1. Theme ids `github-light-default` and `github-dark-default` instead of `github-light` and `github-dark` (D13).
-2. Colours as classes in a constructed stylesheet instead of `style.setProperty` (D4).
-3. An unparseable patch shows as code coloured by the diff grammar, not bare text (D18).
-4. Fences have no line numbers; `patch` fences also draw the diff view; HTML reports stay uncoloured (D19).
-5. The 1,000-character line cap (D10), the 3-second report wait and idle start (D14), the 3 px change edge (D12), "Copied" for 2 seconds (D17), the gap marker above a first hunk (D6), and the fold never splitting a run of changes (D8).
-6. Code views move from `stripe` to `surface` with a `line` edge, Markdown fences included (D13).
-7. One content-block list in the UI (D22) and main-thread highlighting (D21).
+1. **An unparseable patch** (D18): drawn as code coloured by the diff grammar, which still marks `+` and `-` lines, or as bare uncoloured text, as first asked? Recommended: the diff grammar's colours; the text is the same either way.
+2. **The 3 px edge on changed rows** (D12): a `working` (added) or `danger` (removed) bar at each changed row's left edge, on top of the mark and the tint. The light tints must be near white for contrast, so without the edge an added row is told from context mostly by its mark. Recommended: keep the edge.
+3. **Code ground moves from `stripe` to `surface`** (D13), with a 1 px `line` edge, for Markdown fences too. On `stripe` the light theme's comment grey is 3.7:1 and fails 4.5:1. Keeping `stripe` would need a different light theme, or a token-coloured override for comments. Recommended: move to `surface`.
 
 ## Baseline
 
-To be filled at task 0.3.
+To be filled at task 0.2.
 
 ## Hands-On Check
 
@@ -474,3 +523,4 @@ To be filled after the merge and install.
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| 1 (12/17/2026) | fresh plan reviewer | 7 material. (1) Ignored `widen-page-column`, which lands first: its text caps would squeeze the views, its layout tests locate `pre`. (2) The diff fold never cut a run, so new and deleted files never folded. (3) Diff marks described as CSS and as U+2212, though they are the patch's own text. (4) A recolour after the 3 s wait replaced text nodes under painted highlights, and D14 contradicted itself. (5) Theme colours under a comment highlight fail contrast (3.53:1 light, 3.68:1 dark). (6) A highlight inside folded lines never shows. (7) Oniguruma (BSD-2-Clause) and vscode-oniguruma (MIT) are in the WebAssembly but in no notice. Minors: D20's format, D19's text source, `pre` whitespace in the template, find via `window.find`, axe waits, boot cost, task 6.2's test file, D9's reason, a duplicated contrast scenario, group 4's tier, an interleaved `hunkParts` case, the Baseline task number, a heading's case. | (1) Context, Ordering and Overlap name it; task 0.1 waits for its merge; the views leave the text caps and take the whole column (D7, D13); new requirement Code and Diffs Use the Whole Column with `split_uses_the_whole_column`; its two layout tests must pass with updated locators. (2) D8 folds after 20 lines of code, mixed runs at the same pair on both sides; `diffFoldAt`; scenarios `new_file_of_300_lines_folds_at_line_20` and `mixed_run_folds_at_the_same_pair_on_both_sides`. (3) Marks are page text, ASCII `-` everywhere (Diff View, Diff Line Tints, D11, D12, D15). (4) D14 rewritten: `filled` again after any later recolour; `late_colour_repaints_comment_highlights`. (5) `::highlight(ao-comment)` draws `ink` (D13); `comment_highlight_draws_code_in_ink`. (6) `unfoldTouched` and `ao-unfold` (D15); `comment_on_folded_code_unfolds_its_view`. (7) D25: `scripts/release/embedded/`, a carrier check, `notices_list_embedded_components`, `notices_name_oniguruma_and_vscode_oniguruma`; task 1.6. Minors: all fixed, except D20, rechecked and kept (the base64 is gzip, `H4sI`), with `build_ships_no_wasm_file` added; grammars now load on first use; Contrast is MODIFIED (497 characters). Open Questions cut to the owner's three; the rest moved to Assumptions. |

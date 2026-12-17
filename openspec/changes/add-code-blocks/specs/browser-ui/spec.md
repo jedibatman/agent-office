@@ -79,12 +79,12 @@ A code view SHALL draw each line as its own row, the rows' text and line breaks 
 A code view of more than 20 lines SHALL show its first 20, then a "Show all N lines" toggle that reveals the rest and becomes "Show first 20 lines". Folded lines SHALL stay in the DOM, hidden until found where the browser supports it, so find in page can reveal them, and plainly hidden where it doesn't.
 
 #### Scenario: Fold and reveal (`long_code_folds_behind_show_all`)
-- **WHEN** a 45-line code block is opened, Show All is pressed, then pressed again
+- **WHEN** a page whose summary holds a 45-line fence is opened, and its code view's Show All is pressed, then pressed again
 - **THEN** 20 lines show with "Show all 45 lines", then all 45 with the toggle reading "Show first 20 lines" and `aria-expanded="true"`, then 20 again, and all 45 rows are in the DOM throughout
 
 #### Scenario: Find reveals (`find_in_page_reveals_a_folded_line`)
-- **WHEN** find in page matches text on line 30 of a folded 45-line code block
-- **THEN** the block unfolds and the toggle reads "Show first 20 lines"
+- **WHEN** a page is opened at a URL whose `#:~:text=` fragment names a word found only on line 30 of a folded 45-line fence in its summary
+- **THEN** the code view unfolds, line 30 is shown, and the toggle reads "Show first 20 lines"
 
 ### Requirement: Copy
 Each code view and each diff file SHALL have a Copy button. A code view's Copy SHALL write its code; a diff file's Copy SHALL write that file's part of the patch exactly as given, headers included. After a copy the button SHALL read "Copied" for 2 seconds, announced politely.
@@ -127,7 +127,7 @@ For a Markdown report only, while sanitising, a `pre` whose child `code` has exa
 - **THEN** with Markdown on the first becomes a code host with language `rust` and its text, the second one with no language, the chart a chart host, and the other two stay as sanitised; with Markdown off nothing is marked; no `class` and no marker attribute remain, and a forged `data-ao-code` makes no host
 
 ### Requirement: Comment Anchors Over Code
-Comment anchor offsets and quotes SHALL count only the code's own text, which SHALL be exactly the fence's text as drawn before this change. Line numbers, file headers, Copy, Show All, Split, collapse toggles, "unchanged lines" markers and Split's second copy of context lines SHALL be left out. A selection that starts or ends in them SHALL offer no Comment button.
+Comment anchor offsets and quotes SHALL count only the code's own text, which SHALL be exactly the fence's text as drawn before this change. Line numbers, file headers, Copy, Show All, Split, collapse toggles, "unchanged lines" markers and Split's second copy of context lines SHALL be left out. A selection that starts or ends in them SHALL offer no Comment button. A comment highlight that touches folded lines or a collapsed file SHALL open that view or file, so the highlight shows.
 
 #### Scenario: Offsets skip the view's parts (`anchor_offsets_skip_code_view_parts`)
 - **WHEN** a report has a paragraph, a 45-line fence drawn as a folded code view, then another paragraph, and the second paragraph's first word is anchored
@@ -145,19 +145,27 @@ Comment anchor offsets and quotes SHALL count only the code's own text, which SH
 - **WHEN** a selection in a report ends on a code view's Copy button, or starts on a diff's "unchanged lines" marker
 - **THEN** no Comment button is offered
 
+#### Scenario: A comment opens folded code (`comment_on_folded_code_unfolds_its_view`)
+- **WHEN** a report whose comments sit on line 30 of a folded 45-line fence and on a line of the sixth file of a seven-file ` ```diff ` fence is opened
+- **THEN** the code view shows all its lines with its toggle reading "Show first 20 lines", the sixth file is open, and each highlight covers its quoted text
+
 ### Requirement: Report Waits for Colour
-A report holding code SHALL draw it plain at once and emit `filled`, which paints comment highlights, only after its code is coloured, or after 3 seconds, or once the highlighter has failed, whichever is first. A report with no code SHALL emit `filled` as before. A newer fill SHALL cancel an older one's wait.
+A report holding code SHALL draw it plain at once and emit `filled`, which paints comment highlights, only after its code is coloured, or after 3 seconds, or once the highlighter has failed, whichever is first. A report with no code SHALL emit `filled` as before. A newer fill SHALL cancel an older one's wait. If any of its code is coloured after `filled`, the report SHALL emit `filled` again once it is, so highlights are painted over the new text.
 
 #### Scenario: Highlights after colour (`comment_highlight_lands_after_code_is_coloured`)
 - **WHEN** a report with a comment on its fence is opened while the highlighter is held back, and the highlighter is then let through
 - **THEN** no highlight shows while the code is plain, and once it is coloured the highlight covers the quoted text
 
+#### Scenario: Late colour repaints (`late_colour_repaints_comment_highlights`)
+- **WHEN** a report with a comment on its fence is opened while the highlighter is held back for more than 3 seconds, and the highlighter is then let through
+- **THEN** after 3 seconds the highlight covers the quoted text in plain code, and once the code is coloured the highlight still covers exactly that text
+
 ### Requirement: Diff View
-A diff view SHALL draw a parsed patch file by file: a header with the file's path (old and new for a rename), its added and removed counts, Copy, Split and a collapse toggle; then each hunk's header line and rows. Each row SHALL carry its `+`, `−` or space mark and its old and new line numbers, drawn by CSS. Gaps between hunks SHALL show as "N unchanged lines" markers, which can't be opened.
+A diff view SHALL draw a parsed patch file by file: a header with the file's path (old and new for a rename), its added and removed counts, Copy, Split and a collapse toggle; then each hunk's header line and rows. Each row SHALL begin with its mark, the patch line's own first character (`+`, `-` or a space), kept as page text; its old and new line numbers SHALL be drawn by CSS. Gaps between hunks SHALL show as "N unchanged lines" markers, which can't be opened.
 
 #### Scenario: File by file (`diff_draws_file_by_file`)
 - **WHEN** a diff of two files, the first with two hunks 18 lines apart and the second a rename with one hunk, is opened
-- **THEN** two file headers show their paths and counts, the rename shows both names, added and removed rows carry `+` and `−` marks and their tints, and a marker between the first file's hunks reads "18 unchanged lines"
+- **THEN** two file headers show their paths and counts, the rename shows both names, added and removed rows begin with their `+` and `-` marks as text and carry their tints, and a marker between the first file's hunks reads "18 unchanged lines"
 
 ### Requirement: Patch Parsing
 The UI SHALL parse patch text as `git diff` prints it, or as `diff -u` does: file headers, extended headers (modes, renames, copies, index, binary), hunks whose line counts match their headers, and "No newline at end of file" markers. Text before the first file SHALL show as plain text above it. A patch that doesn't parse SHALL draw as a code view in the `diff` language.
@@ -193,14 +201,22 @@ Each diff file SHALL show unified at first, with a Split toggle that draws it si
 - **THEN** both readings equal the patch text exactly
 
 ### Requirement: Diff File Folding
-In a diff of more than five files, the files after the fifth SHALL start collapsed to their headers. Every file's collapse toggle SHALL open and close it. A file's lines SHALL fold as code views do: its first 20 patch lines, ending on a row, never inside a run of changes, then "Show all N lines".
+In a diff of more than five files, the files after the fifth SHALL start collapsed to their headers. Every file's collapse toggle SHALL open and close it. A file SHALL fold after its 20th line of code, counting context, removed and added lines, then show "Show all N lines". A fold inside a run of changes that holds both removed and added lines SHALL fall at the same pair on both sides.
 
 #### Scenario: Many files (`files_after_the_fifth_start_collapsed`)
 - **WHEN** a seven-file diff is opened, and the sixth file's toggle is pressed
 - **THEN** files one to five are open and six and seven show only their headers, with toggles `aria-expanded="false"`; then the sixth opens
 
+#### Scenario: A new file folds (`new_file_of_300_lines_folds_at_line_20`)
+- **WHEN** a diff that adds a 300-line file is opened
+- **THEN** its first 20 added lines show, then "Show all 300 lines", and all 300 rows are in the DOM
+
+#### Scenario: A mixed run folds evenly (`mixed_run_folds_at_the_same_pair_on_both_sides`)
+- **WHEN** a file's first hunk has 10 context lines, then a run that removes 30 lines and adds 30, and is shown unified and then in Split
+- **THEN** the first 5 removed and first 5 added lines show and the rest of both sides fold, and in Split the 5 pairs stay level
+
 ### Requirement: Code and Diff Accessibility
-Code and diff views SHALL pass axe with no serious or critical finding in light and dark, coloured and folded. Added and removed lines SHALL be told apart by their marks, not by colour alone. Every control SHALL work from the keyboard with a visible focus mark.
+Code and diff views SHALL pass axe with no serious or critical finding in light and dark, coloured and folded. Added and removed lines SHALL be told apart by their marks, not by colour alone. Every control SHALL work from the keyboard with a visible focus mark. Axe checks SHALL run after the highlighter has settled.
 
 #### Scenario: Axe on code (`a11y_code_view_light_and_dark`)
 - **WHEN** a page with coloured code views, one folded and one open, is checked with axe in light and in dark
@@ -217,6 +233,13 @@ Code and diff views SHALL pass axe with no serious or critical finding in light 
 #### Scenario: Diffs from the keyboard (`diff_controls_work_from_keyboard`)
 - **WHEN** you Tab through a diff file's collapse toggle, Split and Copy, pressing each
 - **THEN** each acts, keeps focus and shows a focus mark
+
+### Requirement: Code and Diffs Use the Whole Column
+Code views and diff views, Split included, SHALL take the whole width of the box they sit in, however wide the page column, while the text around them keeps its width.
+
+#### Scenario: Split at a wide window (`split_uses_the_whole_column`)
+- **WHEN** a plan page whose section holds a ` ```diff ` fence, switched to Split, is shown in a 1,920 px window
+- **THEN** the diff view is wider than 64 rem and fills its box, and the old and new sides are each half its width, within 1 px
 
 ### Requirement: Code in Previews
 Card and finder previews SHALL draw code and diff views still: coloured when the highlighter is ready, folded, with no control in the tab order and no listeners.
