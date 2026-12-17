@@ -588,7 +588,7 @@ Task 0.2, 12/17/2026, at `3a72f5d` (the merge of `origin/main` `d43eda2`), on Ap
 
 ### Acceptance Run
 
-Task 7.1, rerun 12/17/2026 after the T3 branch review's fixes, at `f1164a7`, on Apple silicon. Every Acceptance command passes. (The first run, at `8b87b16` before that review, also passed: 871 Rust tests, 363 web unit tests, 253 e2e tests.)
+Task 7.1, rerun 12/17/2026 after the T3 branch review's fixes, at `f1164a7`, on Apple silicon. Every Acceptance command passes. After the confirmation pass's fix (`98ee189`), the web checks ran again and pass: `pnpm --dir web test` 375 passed in 58 files, typecheck clean, the build `index-*.js` 424.80 kB (141.16 kB gzip), the code and a11y specs 41 passed, and the full `pnpm --dir web e2e` 258 passed with `page_load_p95_under_200ms` at p95 86.1 ms. (The first run, at `8b87b16` before that review, also passed: 871 Rust tests, 363 web unit tests, 253 e2e tests.)
 
 | Command | Result |
 |---|---|
