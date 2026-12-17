@@ -2,7 +2,7 @@
 
 ## Purpose
 
-How agent-office is versioned, built, signed and published as GitHub releases, and how a release is installed: semver from git, a prerelease for merges to `main`, a stable release for each `vX.Y.Z` tag, and the guards that keep a wrong or repeated version from being published.
+How agent-office is versioned, built, signed and published as GitHub releases (installing one is in `mac-app`): semver from git, a prerelease for merges to `main`, a stable release for each `vX.Y.Z` tag, and the guards that keep a wrong or repeated version from being published.
 
 ## Requirements
 

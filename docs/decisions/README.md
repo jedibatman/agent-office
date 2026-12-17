@@ -342,7 +342,7 @@ The service and a menu bar menu ship as one Mac app in `~/Applications`, and a s
 | Number | Decision |
 |---|---|
 | D1 | Owner choices: a menu bar app, Quit stops Agent Office, the browser's Unattended switch read-only |
-| D2 | One app, two LaunchAgents; the menu's restarts only after a failed exit |
+| D2 | One app, two LaunchAgents; the menu's job restarts only after a failed exit |
 | D3 | The menu pairs over the agent socket and checks the port before sending its token |
 | D4 | Service state: Running, Reconnecting, Restarting, Starting, Not Running |
 | D5 | Turning on Install Automatically or Unattended Reopen asks on the Mac |

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-How the agent-office service starts, where it keeps its files, how only one instance runs per home, how it is installed under launchd, and how status tells a slow service from a dead one.
+How the agent-office service starts, where it keeps its files, how only one instance runs per home, how its LaunchAgents run it and the menu (installing is in `mac-app`), and how status tells a slow service from a dead one.
 
 ## Requirements
 

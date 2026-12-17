@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Tells the owner, with a native macOS notification, when a page starts waiting on them, and opens that page when the notification is clicked.
+Tells the owner, with a native macOS notification, when a page starts waiting on them or an update needs them, and handles the click: a page notification opens that page, an update notice opens the menu, and a running menu takes the click.
 
 ## Requirements
 
