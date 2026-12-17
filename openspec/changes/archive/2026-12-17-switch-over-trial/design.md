@@ -93,6 +93,14 @@ An `options` page (`switch-over-retire`) at the end of the week, with the Trial 
 
 Plan review round 2 found that keeping `switch-over` open for the week would leave its new skill requirements out of `openspec/specs/`, so a fix change could only collide with them, and the main specs would say "project scope" while the machine ran user-wide. So `switch-over` archives with PR 1 and this records-only change carries the rest, archived with `--skip-specs` in its own PR at the end.
 
+### D6. Close-Out (Owner, 12/17/2026, in Chat)
+
+The week wasn't run as written. After the cut-over, nothing more went into the Trial Log: no daily It snapshot, no incident entries, none of the D3 checks and no parity notes. The records branch named in D2 was never pushed, and the repo was later re-created as a public repo with new history. The decision was taken on 12/17/2026, 12 days after the cut-over, from the evidence still available. That evidence is in the Trial Log under Trial Week. The owner approved all three of these in chat:
+
+1. **Retire It.** Criteria 1, 3 and 4 are met on that evidence. Criterion 2, no It page from a session started after the cut-over, rests on the owner's word, because since 12/11/2026 agents no longer look at It (AGENTS.md). The D4 Retire steps run with three differences, each recorded under Retire It in the Trial Log. At the owner's word, the agent ran It's own removal command instead of leaving it to the owner (a Non-Goal of this change). It's leftover folder was moved to the Trash. Both workflow skills drop the clause that sent agents to it-pages for pages already open in It, because neither It nor it-pages remains.
+2. **Unrun checks are recorded as not run.** The daily snapshots and the parity notes are dropped. The parity notes relied on the It reference, which was withdrawn on 12/11/2026. The three M4 leftovers (D3) go into the architecture overview's Known Gaps as one entry, so they aren't lost.
+3. **The Work Status board stays with the session that created it at the cut-over.** That session is archived when this change closes, not deleted. Moving the board to another session would mean publishing `work-status` again, which the skill forbids.
+
 ## Assumptions
 
 - `switch-over` (PR 1) and `add-visual-identity` merge before group 1. If visual identity is abandoned, the owner says when the trial starts.
@@ -109,11 +117,78 @@ Plan review round 2 found that keeping `switch-over` open for the week would lea
 
 ## Acceptance
 
-Filled in as groups land: the cut-over read-backs (group 1), the Trial Log (group 2), the decision and its read-backs (group 3), PR 2 (group 4).
+- Cut-over read-backs: Trial Log, Cut-Over (12/5/2026).
+- Trial week and criteria: Trial Log, Trial Week and Criteria (recorded 12/17/2026; D6).
+- Decision: Retire It (D6). Its read-backs are in the Trial Log under Retire It.
+- `openspec validate --all --strict` and `sh scripts/docs/check-links.sh` pass on the close-out branch.
 
 ## Trial Log
 
-Not started.
+**Trial:** 12/5/2026 to 12/12/2026. It started at the cut-over read-back, 12/5/2026 at 3:10 PM local time (21:10 UTC).
+
+The cut-over entries were written on 12/5/2026 in a commit that was never pushed, and are carried over here unchanged. Commit ids and PR numbers in them refer to the repo's history before it was re-created as a public repo.
+
+### Cut-Over (12/5/2026)
+
+The owner was remote, so each ask was made in chat. The owner approved steps 0–8 ("Approve all"). The before and after text for steps 5–7 was reviewed by one fresh reviewer, with 0 material findings. Two minor notes were recorded: it-pages' body still speaks of It, which is expected because step 7 changes only its description; and nothing covers an It page's answer arriving in agent-office.
+
+**Reinstall gate:** agent-office had no pages, no open runs and no held answers. This was checked when the ask was made and again just before the stop.
+
+| Step | Read-Back |
+|---|---|
+| 0. Main checkout | Clean, on `main`; fast-forwarded c23500d → 471552f; `HEAD` equals `origin/main` and contains PR 12's merge commit |
+| 1. Build and back up | Web UI and release build passed. Instruction files were copied to `~/.claude/backups/switch-over/2026-12-05/` and `cmp` matched. The service was stopped. `agent-office.sqlite.pre-2026-12-05-1509-backup` passed `integrity_check` (`ok`) and is at schema 5 |
+| 2. Service | `service install` from the new build. Status `running` (pid 30397), `user_version` 5. The installed binary equals the build, and the CLI link points at it. The notifier helper is installed and registered with LaunchServices. Whether a notification actually shows can't be seen remotely, so it is checked on the first real page. The service log shows a clean start on port 4790 |
+| 3. Plugin | Project-scope copy and marketplace removed from the M4 check folder. Marketplace added and plugin installed at user scope from the main checkout. `claude plugin list` shows `agent-office@agent-office` at scope user, enabled, read from the main checkout's `plugin/`. `/reload-plugins` is left to the owner, in the cut-over session |
+| 4. Skill check | Installed copy at commit 471552f: `SKILL.md` and all 8 example files are identical to `origin/main` |
+| 5. Workflow skills | personal-dev-workflow and work-dev-workflow edited. `diff` against the backups equals the reviewed diff |
+| 6. Trial line | `## Pages (agent-office Trial)` added to `~/.claude/CLAUDE.md`. `diff` equals the reviewed diff |
+| 7. it-pages | Only the `description` was replaced. `diff` equals the reviewed diff, and the front matter parses |
+| 8. Board | `work-status` created (version 1, `took_over_from` null) by the cut-over session. Row `switch-over-trial` added (revision 2) |
+
+### It Snapshots
+
+**12/5/2026 (cut-over), first snapshot:** 15 pages from 7 conversations, all made before the trial started, so none counts against criterion 2. The page list is not kept here because it named the owner's other work.
+
+### Trial Week (12/5/2026 to 12/17/2026)
+
+Recorded at the close-out on 12/17/2026. No daily entries were kept during the week (D6).
+
+Counts are from the service's database and log, read on 12/17/2026.
+
+- **Use:** agent-office carried the owner's page work throughout. 263 pages were deleted after the cut-over, 20 of them checks pages. On 12/17 the live pages were 7 decisions, 20 draft, 3 options, 3 plan, 6 report, 4 block pages and the board.
+- **Service log:** 2,880 lines since the cut-over, with no `ERROR`. Of the `WARN` lines, 2,110 are request refusals: `not_found` on page reads and deletes of pages that no longer exist, `unauthorized` browser sessions, and `invalid_data` on publish, patch and reply. The one other line is a notifier helper failure (code 5) on the test page `notifier-icon-check-3`, made during the notifier icon work (PR 28 of the earlier repo).
+- **Incidents:** none reported as an answer lost or delivered twice. The duplicate-send risk found in `keep-submitted-answers` was a display limit in the browser, fixed by `match-answers-by-client-id`. It was not a lost or doubled delivery.
+- **It snapshots:** only the cut-over's.
+- **D3 checks and parity notes:** not run (D6.2).
+
+### Criteria (12/17/2026)
+
+| Criterion | Result |
+|---|---|
+| 1. No answer lost or delivered twice | Met: no incident, no `ERROR`, and every `WARN` is explained above |
+| 2. No It page from a new session | The owner's word (D6.1); agents no longer look at It |
+| 3. All six patterns used in agent-office | Met: options, decisions, plan, draft, checks and work, plus reports and block pages |
+| 4. No open bug that blocks a workflow | Met |
+
+### Decision
+
+**Retire It** (owner, 12/17/2026, in chat; D6).
+
+### Retire It (12/17/2026)
+
+The order follows D4, with what changed on the day noted. The owner approved the Retire steps in chat with the decision.
+
+| Step | Read-Back |
+|---|---|
+| Open It pages | The owner deleted every It page |
+| Claude Code add-on | The owner ran `claude plugin uninstall it-bridge@it --scope user` and `claude plugin marketplace remove it`. `claude plugin list` no longer shows `it-bridge`, and the marketplace list has no `it` |
+| It's app and service | At the owner's word, the agent ran `it uninstall --yes`, It's own removal command (D4 had left this to the owner). It reported the service stopped and no longer starting by itself, its add-on removed, and its PATH line taken out of the shell profile. It left its folder because two files were in it: a copy of its binary and a note. That folder was moved to the Trash, not deleted. Afterwards no launchd job for It remained and the folder no longer existed |
+| `it` skill | Already removed by It's uninstaller, so there was nothing to move |
+| `it-pages` skill | Moved to `~/.claude/backups/switch-over/2026-12-17-0707/retired-it-pages` |
+| Permanent line | The `CLAUDE.md` trial section was replaced with `## Pages`: "Publish pages with agent-office, the `agent-office` skill (`agent-office:agent-office`)." `diff` against the backup shows only those two lines |
+| Workflow skills | The It clause was removed from personal-dev-workflow and work-dev-workflow. `diff` against the backups shows one changed line in each, and the new lines don't mention It |
+| Work Status | The `switch-over-trial` row is set to Closed. This change left no `switch-over-*` pages |
 
 ## Review Record
 
