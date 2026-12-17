@@ -18,7 +18,7 @@ See the proposal for why. What the code does today, read on `main` at `1df155b`:
 
 Where the code differs from what the plan request assumed:
 
-- **Reply needs an agent reply first.** Mock-up 5's card holds Reply from the start. The service refuses a reply-back to a thread with no reply yet, so in a browser-only change the card can offer Reply only once the agent has replied (D21). This is Open Question 2.
+- **Reply needs an agent reply first.** Mock-up 5's card holds Reply from the start. The service refuses a reply-back to a thread with no reply yet, so in a browser-only change the card can offer Reply only once the agent has replied (D21). The owner took this at plan approval; `add-comments-everywhere` relaxes the rule.
 - **Highlights can't draw a ring.** `::highlight()` takes only colour, background, text decoration and text shadow, so the hover ring is drawn in a layer beside the report, as the markers are (D17, D20). The pinned underline is a text decoration, so it stays a highlight; `text-underline-offset` inside `::highlight()` wasn't verified in Chromium, so it isn't used.
 - **`Range.getClientRects()` is too coarse for rings.** A range that wholly contains an element (a chart host, a code view's line numbers, a paragraph) returns that element's whole box, and a selection ending at offset 0 of the next block adds an empty box there. A `StaticRange` from `getComposedRanges` has no `getClientRects` at all. So rings and the control's place are measured per text node (D17).
 - **The message box hint differs from the owner's wording.** `MessageBox.vue` says "Enter to send, Shift or Cmd with Enter for a new line"; the owner picked "Enter to send, Shift with Enter for a new line" for the compose box. Both take any modifier with Enter as a new line (`messageKeys.ts`); the compose box and card reply box use the owner's wording (D3).
@@ -34,7 +34,7 @@ Where the code differs from what the plan request assumed:
 - A thread is read behind its highlight, by hover, click or key, and the message list holds messages only.
 - Every comment surface follows "Nothing an Agent Does Moves the Screen".
 - The report's DOM and text, and so every anchor, are untouched.
-- Keyboard and narrow windows have a full path, reading and writing.
+- Narrow windows have a full path, reading and writing; the keyboard reads every thread, and starts a comment through caret browsing (D16).
 - Room left for Ask, Resolve and Outdated without re-laying anything out.
 
 **Non-Goals**
@@ -152,21 +152,21 @@ See Decisions Carried. Reports keep today's rule: a comment or message can reope
 - **Below 56 rem (planning):** pinning opens the thread in a bottom sheet instead of a docked card: full width, `surface`, `lg` top corners, Elevation 3, at most 70% of the window's height, scrolling inside, a grab bar drawn for looks only, a close button, Escape closes. Hover cards still show from 40 rem up. Why 56 rem: a pinned card stays open while you read, and docked beside a column narrower than a 26 rem card plus a 30 rem line of text it would cover most of the text; a hover card goes by itself, so it can stay. Capping the card's width against the column was passed over: a card under about 20 rem wraps every reply into a ribbon.
 - **Below 40 rem:** no hover cards. Tapping a highlight (a pointer up within 4 px of its down, on the highlight) opens the sheet too. Comment opens the compose box in the same sheet (planning: a box under a selection on a phone sits under the keyboard). The page never prevents `contextmenu` or `selectstart`, so the system's own selection menu works; the Comment control sits below the selection's last line, where that menu isn't.
 - **Keyboard:** each highlight's marker is a focusable button, named "Comment: " with its quote (cut to 80 characters) and its state, in document order in the comment layer, after the report's own content in the tab order. Focus on a marker shows the hover card; Enter or Space pins it. The index lists every thread.
-- **Creating from the keyboard:** D16.
+- **Starting a comment from the keyboard:** caret browsing (D16).
 
-### D16. A Keyboard Path to a New Comment: Section Buttons (Planning, 12/17/2026; Open Question 1)
+### D16. Starting a Comment From the Keyboard: Caret Browsing (Owner, 12/17/2026)
 
-Static text can't be selected from the keyboard without caret browsing, which few people turn on. So each heading (`h1` to `h6`) in the report gets a "Comment on section: <heading>" button in the comment layer, in document order with the markers, visually hidden until focused (like a skip link), then shown at the heading's start. It opens the compose box anchored on the heading's own text: `anchorOf` over the heading's contents, so the anchor is an ordinary `{start, end, quote}` and the agent reads "on the section headed …". A blank heading, or one over 500 characters, gets none. With caret browsing, a keyboard selection works as a mouse one does (D2's `keyup`).
+The owner picked (c) at plan approval: nothing to build in this change. A comment starts from a selection, and a keyboard user makes one with the browser's caret browsing; that selection finishes on `keyup` as a mouse one does (D2). Without caret browsing the keyboard can read every thread (markers, Enter to pin, the index) but can't start one.
 
-Why: it needs no anchor change, no change to the report's DOM, and one tab stop per section, which is how a keyboard reader moves through a report anyway.
+Why: the owner's reason on the decisions page was "Nothing to build", accepting that the keyboard can read threads but not start one without caret browsing. The finer path is carried to `add-comments-everywhere`, built on its item anchors (D11).
 
-Passed over: a "comment mode" that makes every block focusable (many tab stops, and a quote must be the exact text, so long paragraphs need cutting rules); a shortcut that comments on the paragraph at the viewport's centre (undiscoverable, and the target is a guess); relying on caret browsing alone (off by default). Open Question 1 asks the owner to pick; the plan is written for the recommended option.
+Passed over: a "Comment on section" button per heading (planning's recommendation: coarse quotes, and a stopgap the next change would replace); a comment mode that makes paragraphs and code lines focusable (dozens of tab stops, and long paragraphs need cutting rules, better built once on item anchors).
 
 ### D17. The Comment Layer: Beside the Report, Never in It (Planning, 12/17/2026)
 
 Everything comments add is drawn outside the shadow root:
 
-- `ReportView` holds `.report-host` and, after it, a `CommentLayer`: a `position: absolute` box over the host (`.report` becomes `position: relative`), `overflow: clip`, `pointer-events: none` except on its buttons. It draws rings, markers and section buttons from `lineBoxes` (Interfaces, Group 2), less the host's box, so they scroll with the page for free.
+- `ReportView` holds `.report-host` and, after it, a `CommentLayer`: a `position: absolute` box over the host (`.report` becomes `position: relative`), `overflow: clip`, `pointer-events: none` except on its buttons. It draws rings and markers from `lineBoxes` (Interfaces, Group 2), less the host's box, so they scroll with the page for free.
 - `lineBoxes` measures per text node, never the whole range: it walks the text nodes the anchor walker counts (`anchor.ts` `textNodes`, now exported, which skips `[data-ao-chart]` and `[data-ao-ui]`), takes each node's part of the range as a live `Range` (a `StaticRange` from `getComposedRanges` is turned into one first), drops zero-width rects (a range ending at offset 0 of the next block), merges per line, and clips each box to its text node's nearest scrolling ancestor inside the root (a code view that scrolls sideways). `end` is undefined when the last box's end is clipped away, and the marker is hidden.
 - It places again, batched in one animation frame, on `filled`, `recoloured`, a new `charted` event from `ReportBody` (emitted after `drawCharts` redraws from a state patch, which emits nothing today and needn't change the host's size), a `ResizeObserver` on the host, `ao-unfold` and `toggle` events and clicks on `[data-ao-ui]` controls inside the root (folds, Split), `scroll` events captured on the root (a code view scrolled sideways), and font loading (`document.fonts.ready`). It never scrolls or moves focus.
 - Inserting markers into the report (as `data-ao-ui` elements) was passed over: it splits text nodes, mutates agent markup on every paint, reflows the text the person is reading, and breaks the spec's "without changing its DOM".
@@ -190,11 +190,11 @@ Being in the top layer, these surfaces draw over everything fixed or sticky: the
 - The hover ring and markers are layer elements (D17), not highlights.
 - Comments still in the outbox for the version shown are painted too, except one the outbox has given up on (D23).
 
-### D21. Replying in the Card (Planning, 12/17/2026; Open Question 2)
+### D21. Replying in the Card (Planning; Owner at Plan Approval, 12/17/2026)
 
 Reply in a card opens a reply box inside the card: a textarea named "Reply", the counter, the hint, Cancel and Send; keys as in the compose box. Send hands `{kind: 'message', version: <shown>, data: {text, thread: <comment id>}}` to the outbox, the same body the message box's chip sends. The reply-back then shows in the card, not in the message list (D8). Reply shows only once the thread has an agent reply, since the service refuses a reply-back to a thread without one (Context); before that the card shows the state ("Not Delivered" or "Taken") in place of Reply. Message threads keep the chip.
 
-Why: replying where you read keeps the thread in one place; sending to the message box would carry you away from the highlight. Reply-only-after-the-agent departs from mock-up 5, so it is Open Question 2; the plan is written for the recommended option, (a).
+Why: replying where you read keeps the thread in one place; sending to the message box would carry you away from the highlight. Reply-only-after-the-agent departs from mock-up 5; the owner took it at plan approval (Open Question 2, option (a)), and `add-comments-everywhere` relaxes the service rule so Reply shows at once.
 
 ### D22. The Pill and the Unseen Dot Share One Rule (Planning, 12/17/2026)
 
@@ -219,13 +219,13 @@ A comment in the outbox for the version shown is painted and marked Not Delivere
 
 ### D25. Comments Without a Highlight (Planning, 12/17/2026)
 
-A comment on another version, or one on the version shown whose quote `locate` can't find (a diff's header lines among them), has no highlight. Its index row says "On version N" or "Text not found", beside its state, and its Show pins its card beside the row (docked at the column's right edge, level with the row) at 56 rem and wider, or opens the sheet below that (D15). Its thread, Reply included, works as any other. One word, Show, on every row, as mock-up 9 draws it; the note beside the state says why it opens there. This follows Open Question 2's recommendation; a separate Open was the first draft.
+A comment on another version, or one on the version shown whose quote `locate` can't find (a diff's header lines among them), has no highlight. Its index row says "On version N" or "Text not found", beside its state, and its Show pins its card beside the row (docked at the column's right edge, level with the row) at 56 rem and wider, or opens the sheet below that (D15). Its thread, Reply included, works as any other. One word, Show, on every row, as mock-up 9 draws it; the note beside the state says why it opens there. The owner took this at plan approval (Open Question 2, option (a)); a separate Open was the first draft.
 
 ### D26. Docs (Planning, 12/17/2026)
 
 Per AGENTS.md "Keeping Docs Current", each in the group whose work it describes:
 - `DESIGN.md`: Components gains a Comments section (control, compose box, highlight states, markers, cards, index, sheet; groups 2 to 6, each adding its part), Icons names the new icons (group 2), Threads says comment threads live in their cards (group 5). The Layout paragraph's list of boxes that span the column loses "the report's comment bar, form and outbox" (bar and form in group 3, outbox in group 5). The Reply pill paragraph's "nothing but Reply, Clear and Show scrolls the page or moves focus" gains the comment controls that do (Comment, a marker's Enter, a card's Reply, Show in the index), in group 5.
-- `docs/guide.md`: the report paragraph (selecting, the control, the box, highlights, cards, the index; groups 3 to 5), Threads (comment threads in their cards; group 5), narrow windows and the keyboard path (group 6). The code paragraph's "kept but not highlighted" for a diff's header lines gains "and listed in the Comments index as Text not found" (group 5).
+- `docs/guide.md`: the report paragraph (selecting, the control, the box, highlights, cards, the index; groups 3 to 5), Threads (comment threads in their cards; group 5), narrow windows, and the keyboard: reading threads by their markers and the index, and starting a comment from a caret-browsing selection (group 6). The code paragraph's "kept but not highlighted" for a diff's header lines gains "and listed in the Comments index as Text not found" (group 5).
 - `docs/architecture/README.md`: the Web UI paragraph names the comment layer and `comments.ts` (group 2); Known Gaps gains "Unseen replies are per tab" only if the owner doesn't take that as a choice at plan approval (group 6 rechecks the list).
 - `docs/roadmap.md`: item 3's row splits into this change and `add-comments-everywhere` (planning commit); In progress at task 0.3; Done at archive.
 - No change to `concepts.md`, the binding pages, `flows.md`, `storage.md` or `security.md`: no role, contract, route, stored shape or security rule changes. The Owner UI still draws agent text as text and reports as sanitised markup.
@@ -249,6 +249,8 @@ One `keydown` listener on the document handles Escape for comment surfaces, so a
 These are the owner's picks of 12/17/2026 that the next change builds. This change must not close them off.
 
 - **D4, Ask.** A second verb beside Comment, with a service flag so the agent knows an answer is wanted. This change leaves the control as a one-button group and the box's verb on its heading line.
+- **D16, a finer keyboard path.** A way to start a comment without caret browsing, built on D11's item anchors (for example, an item or code line taking focus and offering Comment). This change starts comments only from a selection.
+- **D21, Reply at once.** The service accepts a reply-back to a comment thread before the agent has replied, and the card offers Reply from the start, as mock-up 5 draws it. This change offers Reply only after an agent reply.
 - **D6, Resolve.** A thread ends with a reply or with Resolve; Resolve is stored state, so it needs the service. The state model of `comments.ts` gains Resolved.
 - **D7, Outdated.** Dashed and muted, for a comment kept from an older version whose text moved or changed. This change shows such comments in the index only.
 - **D10, Reach.** Every page type, agent-written text only: summaries, plan sections, draft text, option and decision text, block text, code and diff lines, never the owner's own inputs.
@@ -265,7 +267,7 @@ These are the owner's picks of 12/17/2026 that the next change builds. This chan
 - **The report's DOM is untouched:** nothing comments add goes into the shadow root. `anchor.ts` behaves as today; its text-node walker `textNodes` is exported so `layer.ts` skips exactly what anchors skip.
 - **CSP unchanged;** no inline `<style>`, no new Trusted Types policy, no HTML sink; agent text (quotes, replies) only as text nodes or through `Markdown.ts`.
 - **Limits:** quote 500 code points (`QUOTE_LIMIT`), text 4,000 code points.
-- **Words:** "Comment", "Send", "Cancel", "Reply", "Pin thread", "Close thread", "Comment on section: <heading>", "Comments can quote at most 500 characters.", "Enter to send, Shift with Enter for a new line", "Not Delivered", "Taken", "Replied", "Set Aside", "Not Sent (<code>)", "On version N", "Text not found", "Show", "Dismiss", "Comments (N)", "Messages", "Comment available", "Comment sent".
+- **Words:** "Comment", "Send", "Cancel", "Reply", "Pin thread", "Close thread", "Comments can quote at most 500 characters.", "Enter to send, Shift with Enter for a new line", "Not Delivered", "Taken", "Replied", "Set Aside", "Not Sent (<code>)", "On version N", "Text not found", "Show", "Dismiss", "Comments (N)", "Messages", "Comment available", "Comment sent".
 - **Highlights:** `ao-comment`, `ao-comment-pinned` (priority 1, `ink` underline 2 px, no offset).
 - **Tokens:** existing only: `highlight`, `ink`, `waiting` (ring, clock), `primary` (dot), `surface`, `line`, Elevation 3. One new contrast check: `waiting` on `highlight` ≥ 3:1 (`comment_ring_meets_contrast`); `PAIRS` stays at 56.
 - **Icons:** new map names `comment` (`MessageSquarePlus`, the control), `comment-idle` (`MessageSquare`, a focused idle marker), `awaiting-reply` (`Clock3`); existing `pin`, `unpin`, `dismiss`.
@@ -340,7 +342,7 @@ These are the owner's picks of 12/17/2026 that the next change builds. This chan
     export function spreadMarkers(ends: readonly { id: string; x: number; y: number }[], width: number): Map<string, { x: number; y: number }>
     ```
   - `web/src/report/ReportBody.vue`: emits `charted` after `drawCharts` redraws from a state patch.
-  - `web/src/report/CommentLayer.vue`: props `{ root: ShadowRoot | undefined; host: HTMLElement | undefined; painted: readonly { thread: CommentThread; range: Range }[]; hovered?: string; pinned?: string; unseen: ReadonlySet<string> }`; emits `focusMarker(id)`, `blurMarker(id)`, `pin(id)`, `commentSection(anchor)`; draws rings, markers and section buttons; `defineExpose({ place })`.
+  - `web/src/report/CommentLayer.vue`: props `{ root: ShadowRoot | undefined; host: HTMLElement | undefined; painted: readonly { thread: CommentThread; range: Range }[]; hovered?: string; pinned?: string; unseen: ReadonlySet<string> }`; emits `focusMarker(id)`, `blurMarker(id)`, `pin(id)`; draws rings and markers; `defineExpose({ place })`.
   - `ReportView.vue`: `paint()` builds `painted` from `commentThreads` (stored and pending, D23), sets `ao-comment` and `ao-comment-pinned`, then `unfoldTouched`; tracks `hovered` from `hitTest` (D18) and `pinned`.
   - `report.css`: `::highlight(ao-comment-pinned)` and its chart and `[data-ao-ui]` rules.
   - `web/src/icons/map.ts`: `comment`, `comment-idle`, `awaiting-reply`.
@@ -372,10 +374,10 @@ These are the owner's picks of 12/17/2026 that the next change builds. This chan
   - `PageView.vue`: the observer watches `[data-comment-thread]` into `threadInView`; `settle` uses `sightOf`, in `onSight` and once more after each `readReplies`, and `onSight`'s mark-seen loop uses `sightOf` too (D22); `seen` from `ReportView` calls `markSeen`; Show for a comment thread calls `showThread`; passes `unseen` down.
   - `ReportView.vue`: `.comment-outbox` removed.
 
-### Group 6: Narrow Windows, Section Buttons and Accessibility
+### Group 6: Narrow Windows and Accessibility
 
 - **Consumes:** everything above.
-- **Produces:** `web/src/report/CommentSheet.vue` (props `{ label: string }`, a slot, emits `close`); `ReportView` puts pinned threads in the sheet below 56 rem and everything below 40 rem (`matchMedia('(width < 56rem)')`, `matchMedia('(width < 40rem)')`); `CommentLayer`'s section buttons (D16).
+- **Produces:** `web/src/report/CommentSheet.vue` (props `{ label: string }`, a slot, emits `close`); `ReportView` puts pinned threads in the sheet below 56 rem and everything below 40 rem (`matchMedia('(width < 56rem)')`, `matchMedia('(width < 40rem)')`).
 
 ## Review Focus
 
@@ -385,7 +387,7 @@ These are the owner's picks of 12/17/2026 that the next change builds. This chan
 - **The pill (group 5):** the message-thread tests pass unchanged; a comment thread's sight uses its index row's recorded sighting or an open card, never a hidden element; a reply to an already-observed row settles without waiting for an observer report (D22).
 - **Measuring (group 2):** rings never cover a chart host, a code view's parts or text scrolled out of a code view; `lineBoxes` accepts a `StaticRange`.
 - **Selection (group 3):** nothing shows while a pointer is down; `pointerdown` on the control doesn't clear the selection; Escape and outside clicks close the control and box without sending.
-- **Accessibility (groups 2 to 6):** markers and section buttons are real buttons with names, `aria-expanded` and `aria-controls`; a hover card is no dialog, pinned cards and the sheet are labelled non-modal dialogs; focus moves only on the person's Enter, Show or Reply; Escape closes one surface per press and returns focus (D28); the polite status (D29); axe in both modes.
+- **Accessibility (groups 2 to 6):** markers are real buttons with names, `aria-expanded` and `aria-controls`; a hover card is no dialog, pinned cards and the sheet are labelled non-modal dialogs; focus moves only on the person's Enter, Show or Reply; Escape closes one surface per press and returns focus (D28); the polite status (D29); axe in both modes.
 - **Performance:** `pointermove` work is one rect test per comment per frame; placing runs once per frame; `page_load_p95_under_200ms` unchanged.
 
 ## Assumptions
@@ -401,7 +403,7 @@ These are the owner's picks of 12/17/2026 that the next change builds. This chan
 - [Markers overlap the next character's top] → They are raised like footnote marks and 12 px; `markers_follow_the_text_on_resize` checks their place; a later change could reserve space if the owner finds it busy.
 - [Layer drift when layout changes from a source we don't hear] → Placing listens to resize, fills, recolours, folds, Split, inner scrolls and fonts; anything missed is corrected on the next pointer move over the report, which re-reads rects.
 - [A pinned card can cover report text to its left] → It docks at the column's right edge and never covers its own highlight; it closes with one press; owner picked this in mock-up 5.
-- [Section buttons give coarse anchors] → Quotes are the heading text, which agents read as "this section"; a finer keyboard path is open question 1.
+- [Without caret browsing, the keyboard can't start a comment] → The owner's pick (D16); reading works everywhere, and the finer path is carried to `add-comments-everywhere`.
 - [Unseen state is per tab] → Recorded (D22); the index's Replied state is always there.
 - [Tests that drive the old bar and form break] → Each is listed in its group and rewritten, not deleted.
 - [Hover cards open while reading] → A 300 ms rest that needs a real move, and none while a selection is being made (pointer down).
@@ -418,19 +420,14 @@ These are the owner's picks of 12/17/2026 that the next change builds. This chan
 
 Checked 12/17/2026: `origin/main` is `1df155b`; this branch, `feat/add-line-comments`, was cut there. No other change is in `openspec/changes/`. Task 0.1 lists `git branch -r` and open PRs and records any that touch `web/src/report/`, `web/src/answer/`, `PageView.vue`, `DESIGN.md` or `docs/guide.md`. No migration, so the schema-number hazard doesn't apply. `add-comments-everywhere` starts only after this change merges.
 
-## Open Questions
+## Resolved at Plan Approval (12/17/2026)
 
-1. **Keyboard path to a new comment (D16).** Static text can't be selected from the keyboard without caret browsing.
-   - (a) A "Comment on section" button per heading, quoting the heading, in this change.
-   - (b) A comment mode that makes paragraphs and code lines focusable, in this change.
-   - (c) Caret browsing only here; a finer path in `add-comments-everywhere`, built on its item anchors.
+The owner answered both open questions on approving the plan.
 
-   Recommended: (a). It needs no anchor change and adds one tab stop per section, the way a keyboard reader moves through a report; (b) adds dozens of tab stops and needs cutting rules for long paragraphs, better built once on D11's item anchors; (c) leaves D15's keyboard path without a way to write. The plan is written for (a).
-2. **Reply before the agent replies, and Show on every index row (D21, D25).** Mock-up 5's card offers Reply at once, and mock-up 9 shows Show on every row. The service refuses a reply-back to a thread with no agent reply.
-   - (a) In this change, Reply only after an agent reply, the card showing the state before that; `add-comments-everywhere` relaxes the service rule for comment threads, and Reply then shows at once. Show on every index row, pinning beside the row when there is no highlight.
-   - (b) Relax the service rule now so Reply shows at once. This adds a Rust and concepts change to a browser-only change (D1) and moves it to tier T3.
+1. **Keyboard path to a new comment (D16): (c), against planning's recommendation of (a).** Caret browsing only in this change; a finer path comes in `add-comments-everywhere`, built on its item anchors. The section buttons were removed from the design, specs and tasks.
+2. **Reply before the agent replies, and Show on every index row (D21, D25): (a), as recommended.** Reply shows once the agent has replied; `add-comments-everywhere` relaxes the service rule. Show on every index row.
 
-   Recommended: (a). It keeps D1's split and this change at T2, and the rule change sits with the other service work (Ask, Resolve) that already changes what a comment thread accepts. Until then a second comment on the same text says the same thing. For the index, one word (Show) matches mock-up 9; the row's "On version N" or "Text not found" says why it opens beside the row. The plan is written for (a).
+Both carried parts are listed under Decisions Carried to add-comments-everywhere.
 
 ## Baseline
 
@@ -444,3 +441,4 @@ To be filled by task 0.2.
 | 1 (12/17/2026) | Fresh plan reviewer, round 1 | 5 material, 12 minor | (1) D22 and task 5.2: comment replies settle at arrival against the index row's recorded sighting; new unit test. (2) D17 and `lineBoxes`: per text node, chart and `[data-ao-ui]` skipped, zero-width rects dropped, `StaticRange` made live; unit tests over a chart, a code view and an empty tail. (3) D17: boxes clipped to a sideways-scrolling code view, end-clipped markers hidden, layer `overflow: clip`; `markers_clip_to_a_scrolled_code_view`. (4) MODIFIED Boxes Span the Column, Answer Status on the Page, Unsent Submissions Are Retried, Thread Controls Are Accessible, What Clears the Pill. (5) D21 and D25 made Open Question 2; D16 made Open Question 1. Minors: single-click pin (D5); overlapping threads and side-by-side markers (D7, D18); focus to the index row when the quote goes (D5); D28 Escape order and the click-pin test's focus; D29 screen readers; touch quiet finish (D2) and how it's tested; 56 rem sheet for pinned threads (D15); top layer and containing block (D19) with `comment_popovers_scroll_with_the_page`; underline offset dropped (D7, D20); outbox kept until group 5, failed items unpainted (D8, D23); D26 doc additions; `charted` re-place (D17). |
 | 2 (12/17/2026) | Fresh plan reviewer, round 2 | 2 material, 3 minor | (1) Pinned Thread Card and Comments on Older Versions dock only at 56 rem and wider, else the sheet (D25); Closing a Pinned Card defers to D28's Escape order. (2) D22: `onSight`'s mark-seen loop uses `sightOf`, so an index row coming into view clears its reply; `comment_reply_out_of_view_raises_the_pill` scrolls the row in. Minors: D28 skips `defaultPrevented` events and focus in another dialog or popover, with `escape_leaves_other_dialogs_alone`; the chart redraw folded into `markers_follow_the_text_on_resize`; "Comment sent" covers card replies in both D29 and the spec. |
 | 3 (12/17/2026) | Fresh plan reviewer, round 3 | 0 material, 1 minor | Group 5 interfaces name the mark-seen loop's use of `sightOf`. Reviewer closed with "No further material findings". |
+| 3 (12/17/2026) | Owner at plan approval | 1 change (keyboard path) | Open Question 1 answered (c), not the recommended (a): D16 rewritten as caret browsing only, the section buttons removed (D15, D17, Global Constraints, Interfaces, Review Focus, Risks; spec requirement `Comment on a Section From the Keyboard` and `keyboard_comment_on_a_section_heading` dropped; group 6 tests, code and docs), the keyboard requirement now says a comment starts from a selection made with caret browsing, and the finer path is carried. Open Question 2 answered (a), as planned; the relaxed reply-back rule is carried. Both questions moved to Resolved at Plan Approval. |

@@ -403,13 +403,6 @@ Under 56 rem wide, pinning SHALL open the thread in a bottom sheet across the wi
 - **WHEN** in a 375 px wide touch window a selection is made as in `touch_selection_finishes_when_quiet`
 - **THEN** no `contextmenu` or `selectstart` default is prevented by the page, and the Comment control sits below the selection's last line
 
-### Requirement: Comment on a Section From the Keyboard
-Each heading in a report SHALL have a "Comment on section: " button named with the heading's text, in the comment layer, in document order with the markers, hidden until it has keyboard focus and then shown at the heading's start. Pressing it SHALL open the compose box anchored on the heading's text as the quote. A heading whose text is blank or over 500 characters SHALL have none.
-
-#### Scenario: Keyboard comment (`keyboard_comment_on_a_section_heading`)
-- **WHEN** you Tab to "Comment on section: Findings", press Enter, type and press Enter
-- **THEN** the compose box showed the quote "Findings", and `take` prints a comment whose anchor quote is "Findings" and whose offsets select the heading's text
-
 ### Requirement: Comment Controls Pass Axe
 The end-to-end suite SHALL check a report with the Comment control showing, the compose box open, a hover card, a pinned card with its reply box open and the Comments index, and at 375 px the bottom sheet, with axe in light and in dark, and fail on any serious or critical finding.
 
@@ -418,7 +411,7 @@ The end-to-end suite SHALL check a report with the Comment control showing, the 
 - **THEN** axe reports no serious or critical violations
 
 ### Requirement: Comment Controls From the Keyboard
-Every marker SHALL be a button named "Comment: " with its quote and state. The Comment control, compose box, cards, index and sheet SHALL be usable from the keyboard with a visible focus mark; the compose box, cards and sheet SHALL be labelled; and states SHALL be told by words and icons, not colour alone.
+A comment SHALL be started only from a selection, which keyboard users make with the browser's caret browsing. Every marker SHALL be a button named "Comment: " with its quote and state. The Comment control, compose box, cards, index and sheet SHALL be usable from the keyboard with a visible focus mark; the compose box, cards and sheet SHALL be labelled; and states SHALL be told by words and icons, not colour alone.
 
 #### Scenario: Keyboard (`comment_threads_work_from_keyboard`)
 - **WHEN** you Tab from the report to its first marker, see its hover card, press Enter, Tab to Reply and press Enter, press Escape twice, then Tab on to the index and press Show on its second row

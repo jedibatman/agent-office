@@ -7,7 +7,7 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-f
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
 | Comment popover (comments on any line, part 1) | [`add-comment-popover`](../openspec/changes/add-comment-popover/) | Planned ([owner requests](#owner-requests-12102026), 3): on reports, a Comment control at the finished selection, a compose box in place, threads behind their highlights, a Comments index; browser only | Replies on messages (done); code and diff blocks (done) |
-| Comments everywhere (comments on any line, part 2) | Not yet proposed | Planned ([owner requests](#owner-requests-12102026), 3): every page type and code line, the anchor model, Ask and Resolve, comments carried across versions, the unattended rule; inherits the decisions listed in `add-comment-popover`'s design | Comment popover |
+| Comments everywhere (comments on any line, part 2) | Not yet proposed | Planned ([owner requests](#owner-requests-12102026), 3): every page type and code line, the anchor model, Ask and Resolve, comments carried across versions, the unattended rule, a keyboard path to start a comment, Reply before the agent replies; inherits the decisions listed in `add-comment-popover`'s design | Comment popover |
 | Recovery after an agent-host restart | Not yet proposed | Requested ([owner requests](#owner-requests-12102026), 4): starts with a hands-on restart check | None |
 | Fewer browser tabs | Not yet proposed | Parked ([owner requests](#owner-requests-12102026), 5) | None |
 | Named migrations | Not yet proposed | Planned | None (decided in `restructure-docs` D6) |
