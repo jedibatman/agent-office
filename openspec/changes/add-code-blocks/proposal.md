@@ -18,7 +18,7 @@ Code has never been shown in a useful way. A code block in a report is plain mon
 - **Comment anchors stay put.** In reports, the code's own text nodes keep exactly today's text; line numbers, headers, markers and controls are left out of anchor offsets and quotes.
 - **Service checks:** the two blocks are content blocks with the usual `id` and `showIf`, each at most 256 KiB and 5,000 lines inside the page's 512 KiB. The service never parses a patch.
 - **Design:** syntax colours come from GitHub's light and dark themes, a recorded exception to "every colour is a design token"; the diff line tints, the fold, Split and Copy controls use tokens; axe runs over code and diffs in both modes.
-- **The skill** teaches agents the two blocks and ` ```diff ` fences; the guide, `DESIGN.md`, the security page, the architecture overview and the third-party notices follow. The notices gain the two parts built into Shiki's WebAssembly that no package list shows: Oniguruma (BSD-2-Clause) and vscode-oniguruma (MIT).
+- **The skill** teaches agents the two blocks and ` ```diff ` fences; the guide, `DESIGN.md`, the security page, the architecture overview and the third-party notices follow. The notices gain 23 components built into Shiki's files that no package list shows: Oniguruma (BSD-2-Clause) and vscode-oniguruma (MIT), Emscripten and musl in its WebAssembly, and the 19 grammar and theme sources its language and theme files carry.
 
 ## Capabilities
 
@@ -40,7 +40,7 @@ None.
 - **Rust:** `crates/agent-office/src/service/shell.rs` (the CSP), `crates/ao-core/src/shapes.rs` (the two blocks). No migration, no route, no event: block data is stored as published.
 - **Plugin:** `plugin/skills/agent-office/SKILL.md` and `examples/blocks.data.json`.
 - **Release:** `scripts/release/notices.sh` reads a new `scripts/release/embedded/` folder of components built into a package's files; `scripts/release/test.sh` covers it.
-- **Tests:** new `web/src/code/*.test.ts` and `web/e2e/code.spec.ts`; additions in `web/src/{no-html-sinks,design/tokens}.test.ts`, `web/src/report/{sanitize,anchor}.test.ts`, `web/src/text/markdown.test.ts`, `web/src/blocks/*.test.ts`, `web/e2e/{live,a11y,blocks,preview,perf,layout}.spec.ts`, `crates/ao-core/tests/pages.rs` and `fixtures/blocks.json`, `crates/agent-office/tests/{browser_api,plugin_files,cli}.rs`.
+- **Tests:** new `web/src/code/*.test.ts` and `web/e2e/code.spec.ts`; additions in `web/src/{no-html-sinks,design/tokens}.test.ts`, `web/src/report/{sanitize,anchor}.test.ts`, `web/src/text/markdown.test.ts`, `web/src/blocks/*.test.ts`, `web/e2e/{live,a11y,blocks,preview,perf,layout}.spec.ts`, `crates/ao-core/tests/pages.rs` and `fixtures/blocks.json`, `crates/agent-office/tests/{browser_api,plugin_files}.rs`.
 - **Docs:** `docs/guide.md`, `DESIGN.md`, `docs/architecture/{security,README}.md`, `THIRD-PARTY-NOTICES.md`, `docs/operations.md` (notices), `docs/roadmap.md`. `docs/architecture/concepts.md` and the binding pages don't change: no role, contract or must-provide changes.
 - **Security:** the CSP change and a new WebAssembly module make the branch T3 (design, Review Focus).
 - **Overlap:** `add-menu-bar-app` merged to `main` after this branch was cut and touches six of the same files. `widen-page-column` merges before any code here and shares `DESIGN.md`, `app.css`, `report.css`, `theme.css`, `tokens.test.ts` and the roadmap (design, Ordering and Overlap).

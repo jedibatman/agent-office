@@ -1,6 +1,6 @@
 # Tasks: Add Code Blocks
 
-Work each group test-first: write the failing tests, run them and expect FAIL, implement, run them and expect PASS, then commit with the given message (never signed). Each test is named in a spec scenario or below; a test's body does what its scenario says. Playwright tests start their own service through `web/e2e/harness.ts`. See `design.md` for the decisions (D1–D24), the Global Constraints and the Interfaces per Task Group. Groups run in order; each ends with its own tests passing and updates the docs its own work describes.
+Work each group test-first: write the failing tests, run them and expect FAIL, implement, run them and expect PASS, then commit with the given message (never signed). Each test is named in a spec scenario or below; a test's body does what its scenario says. Playwright tests start their own service through `web/e2e/harness.ts`. See `design.md` for the decisions (D1–D25), the Global Constraints and the Interfaces per Task Group. Groups run in order; each ends with its own tests passing and updates the docs its own work describes.
 
 "The Rust gate" means, from the repo root: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace`. "The e2e steps" means: `pnpm --dir web build`, `cargo build`, then `pnpm --dir web typecheck`, `pnpm --dir web test` and `pnpm --dir web e2e`. "The design checks" means `pnpm --dir web design:lint` (no errors) and `sh scripts/docs/check-links.sh` (no broken link).
 
@@ -155,6 +155,6 @@ From the repo root, all must pass (see `docs/development.md`):
 ## Workflow Follow-Up
 
 - Branch review at T3 (six reviewers and a verifier), through the `personal-dev-workflow` skill, recorded in `design.md`'s Review Record; it ends "Human approval required", naming the sensitive paths above.
-- Then the archive on the branch: `openspec archive add-code-blocks --yes`; the roadmap row moves to Done linking the archive folder, Owner Requests item 2 says "Done in" the change, the summary paragraph is updated; D1–D24 go in `docs/decisions/README.md`; `openspec validate --all --strict` and `sh scripts/docs/check-links.sh` are clean.
+- Then the archive on the branch: `openspec archive add-code-blocks --yes`; the roadmap row moves to Done linking the archive folder, Owner Requests item 2 says "Done in" the change, the summary paragraph is updated; D1–D25 go in `docs/decisions/README.md`; `openspec validate --all --strict` and `sh scripts/docs/check-links.sh` are clean.
 - Then the PR, through the `personal-dev-workflow` skill, with a Sensitive Areas (Review Tier T3) section.
 - After the merge, with the owner's yes (it changes the machine): install the release, publish test pages, and in the owner's browser check a `code` block (colours, line numbers, Show All, Copy), a `diff` block (file by file, the unchanged-lines marker, Split, Copy, a collapsed sixth file), a fence in a summary and in a Markdown report with a comment on its code, each in light and dark. Delete the test pages afterwards and record what was seen under Hands-On Check in the archived `design.md`.
