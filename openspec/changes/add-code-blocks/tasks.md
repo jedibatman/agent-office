@@ -131,9 +131,9 @@ Review tier: T1 (agent instructions and an example).
 
 Review tier: T0 (integration checks; no new behaviour).
 
-- [ ] 7.1 Run every Acceptance command below and record the run (date, commit, counts) in `design.md` under Baseline.
-- [ ] 7.2 Fetch; if `origin/main` moved, merge it with one merge commit, resolve, and run the Acceptance commands again; record the check under Ordering and Overlap. Test: `git merge-base --is-ancestor origin/main HEAD` succeeds.
-- [ ] 7.3 Test: `openspec validate add-code-blocks --strict` passes and `sh scripts/docs/check-links.sh` prints no broken link.
+- [x] 7.1 Run every Acceptance command below and record the run (date, commit, counts) in `design.md` under Baseline.
+- [x] 7.2 Fetch; if `origin/main` moved, merge it with one merge commit, resolve, and run the Acceptance commands again; record the check under Ordering and Overlap. Test: `git merge-base --is-ancestor origin/main HEAD` succeeds.
+- [x] 7.3 Test: `openspec validate add-code-blocks --strict` passes and `sh scripts/docs/check-links.sh` prints no broken link.
 
 ## Acceptance
 
