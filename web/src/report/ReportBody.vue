@@ -35,7 +35,7 @@ export const CODE_WAIT_MS = 3_000
 import { h, nextTick, onBeforeUnmount, onMounted, ref, render, toRaw, watch } from 'vue'
 import CodeView from '../code/CodeView.vue'
 import { colourSheet } from '../code/colours'
-import { whenReadyFor } from '../code/highlight'
+import { whenReadyFor, withTimeout } from '../code/highlight'
 import ReportChart from './chart/ReportChart.vue'
 import { type ChartProblem, type ChartSpec, isChartProblem, readSpec, resolveSeries } from './chart/spec'
 import { chartSpecText, codeFence, sanitizeReport } from './sanitize'
@@ -143,8 +143,6 @@ function drawCode(seq: number): Promise<void> {
   return done
 }
 
-const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
-
 /** Replaces the body with the sanitised fragment (never an HTML string), then draws its charts. */
 function fill(): void {
   if (!root) return
@@ -179,7 +177,7 @@ function fill(): void {
     return
   }
   const languages = [...new Set(codes.flatMap(({ fence }) => (fence.language ? [fence.language] : [])))]
-  void Promise.race([Promise.all([whenReadyFor(languages, [], CODE_WAIT_MS), coloured]), delay(CODE_WAIT_MS)])
+  void withTimeout(Promise.all([whenReadyFor(languages, [], CODE_WAIT_MS), coloured]), CODE_WAIT_MS)
     .then(() => nextTick())
     .then(() => {
       if (seq !== fillSeq || !root) return

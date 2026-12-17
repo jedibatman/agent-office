@@ -85,14 +85,16 @@ export function startHighlighter(load: Load = loadAdapter): void {
   })()
 }
 
-/** Resolves after `ms` with undefined. */
-function timeout(ms: number): Promise<undefined> {
-  return new Promise((resolve) => setTimeout(() => resolve(undefined), ms))
+/** `promise`'s value, or undefined after `ms`; the timer is cleared once either settles. */
+export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expired = new Promise<undefined>((resolve) => (timer = setTimeout(() => resolve(undefined), ms)))
+  return Promise.race([promise, expired]).finally(() => clearTimeout(timer))
 }
 
 /** Resolves with the highlighter when ready, undefined when failed or after `timeoutMs`, even if it hasn't started yet. */
 export function whenSettled(timeoutMs: number): Promise<Highlighter | undefined> {
-  return Promise.race([settled, timeout(timeoutMs)])
+  return withTimeout(settled, timeoutMs)
 }
 
 /**
@@ -115,7 +117,7 @@ export function whenReadyFor(languages: readonly string[], paths: readonly strin
     }
     await Promise.all([...ids].map((id) => h.prepare(id)))
   })().catch(() => undefined)
-  return Promise.race([ready, timeout(timeoutMs)]).then(() => undefined)
+  return withTimeout(ready, timeoutMs).then(() => undefined)
 }
 
 const isLowSurrogate = (c: number) => c >= 0xdc00 && c <= 0xdfff

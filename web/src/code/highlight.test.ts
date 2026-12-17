@@ -305,6 +305,29 @@ describe('loading', () => {
     await second.whenReadyFor(['cobol-85'], ['Makefile'], 5_000)
   })
 
+  it('waits_clear_their_timers', async () => {
+    // A wait that settles early leaves no timer behind (add-code-blocks D14).
+    const { seam } = await fresh()
+    const fake: Highlighter = {
+      language: (name) => (name === 'rust' ? 'rust' : undefined),
+      languageForPath: () => undefined,
+      prepare: () => Promise.resolve(true),
+      highlight: () => undefined,
+    }
+    seam.startHighlighter(() => Promise.resolve(fake))
+    const set = vi.spyOn(globalThis, 'setTimeout')
+    const clear = vi.spyOn(globalThis, 'clearTimeout')
+    const timer = (ms: number) => set.mock.results[set.mock.calls.findIndex((call) => call[1] === ms)]?.value
+    await seam.whenReadyFor(['rust'], [], 60_001)
+    expect(timer(60_001)).toBeDefined()
+    expect(clear).toHaveBeenCalledWith(timer(60_001))
+    expect(await seam.whenSettled(60_002)).toBe(fake)
+    expect(clear).toHaveBeenCalledWith(timer(60_002))
+    expect(await seam.withTimeout(Promise.resolve('done'), 60_003)).toBe('done')
+    expect(clear).toHaveBeenCalledWith(timer(60_003))
+    vi.restoreAllMocks()
+  })
+
   it('when_ready_for_waits_for_a_late_start', async () => {
     // A report can fill before the highlighter starts at idle: the wait covers the start too.
     const { seam } = await fresh()

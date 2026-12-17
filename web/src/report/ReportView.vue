@@ -6,14 +6,15 @@ import { unfoldTouched } from '../code/unfold'
 import { outboxWord } from '../answer/status'
 import type { PageWithAnswers } from '../types'
 import ReportBody from './ReportBody.vue'
-import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, readAnchor } from './anchor'
+import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, readAnchor } from './anchor'
 
 // A report: the service's `report_html`, drawn by `ReportBody` (sanitised
 // into an open shadow root with its own stylesheet), and comments on what
 // you select in it. Comments on the version shown are highlighted with the
 // CSS Custom Highlight API, which leaves the report's DOM alone. A highlight
-// inside folded code would never show, so painting opens each fold it
-// touches (add-code-blocks D15).
+// inside folded code would never show, so each fill or recolour opens the
+// folds the comments touch (add-code-blocks D15); a later repaint leaves a
+// fold the reader closed again alone.
 const props = defineProps<{ page: PageWithAnswers }>()
 
 /** The registered highlight for comments. report.css styles `::highlight(ao-comment)`. */
@@ -51,9 +52,9 @@ function itemQuote(anchor: unknown): string {
   return readAnchor(anchor)?.quote ?? ''
 }
 
-/** Draws the comments made on the version shown, and opens the folded code they touch; older ones are listed only. */
-function paint(): void {
-  if (!root || typeof Highlight === 'undefined') return
+/** Draws the comments made on the version shown (older ones are listed only), and returns their ranges. */
+function paint(): Range[] {
+  if (!root || typeof Highlight === 'undefined') return []
   const shown = root
   const ranges = props.page.answers
     .filter((a) => a.kind === 'comment' && a.version === props.page.version)
@@ -62,8 +63,12 @@ function paint(): void {
     .filter((r): r is Range => r !== null)
   if (ranges.length > 0) CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges))
   else CSS.highlights.delete(HIGHLIGHT)
-  // Opening changes no text, so the ranges stay valid.
-  unfoldTouched(shown, ranges)
+  return ranges
+}
+
+/** Paints, then opens the folded code the comments touch. Opening changes no text, so the ranges stay valid. */
+function paintAndUnfold(body: ShadowRoot): void {
+  unfoldTouched(body, paint())
 }
 
 /** `ReportBody` has written the report (again): the old selection is gone, and the comments are drawn anew. */
@@ -71,17 +76,22 @@ function filled(body: ShadowRoot): void {
   root = body
   selected.value = undefined
   tooLong.value = false
-  paint()
+  paintAndUnfold(body)
 }
 
 /**
  * A code view coloured after `filled`, replacing text nodes the highlights
- * ran over: paint again. The selection is offsets, which colouring doesn't
- * move, so it stays (add-code-blocks D14).
+ * and the selection ran over: paint again, and put the selection back from
+ * its offsets, which colouring doesn't move (add-code-blocks D14).
  */
 function recoloured(body: ShadowRoot): void {
   root = body
-  paint()
+  const anchor = selected.value
+  const range = anchor ? rangeOf(body, anchor.start, anchor.end) : null
+  if (range) {
+    document.getSelection()?.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset)
+  }
+  paintAndUnfold(body)
 }
 
 /** Reads the selection through `getComposedRanges`, which sees into the shadow root. */

@@ -186,6 +186,7 @@ mark {
 [data-ao-ui]::highlight(ao-comment),
 [data-ao-ui] *::highlight(ao-comment) {
   background-color: transparent;
+  color: currentcolor;
 }
 
 /*

@@ -414,23 +414,27 @@ async function selectReportText(page: Page, text: string): Promise<void> {
 test('late_colour_keeps_a_selection_in_progress', async ({ page }) => {
   await publish(svc, 'sel-1', 'report', 'A Report With Code', { format: 'markdown', body: pythonReport() })
   await pair(page, svc, '/')
-  const release = await holdHighlighter(page)
-  await page.goto(`${svc.origin}/pages/sel-1`)
-  await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'pending')
-  // Past the 3-second wait the report is filled with its code still plain: select a paragraph.
-  await page.waitForTimeout(3_500)
   const commentButton = page.getByRole('button', { name: 'Comment', exact: true })
-  await selectReportText(page, 'A paragraph after the code.')
-  await expect(commentButton).toBeVisible()
-  release()
-  await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
-  expect(await reportView(page).locator('.code-token').count()).toBeGreaterThan(0)
-  await page.waitForTimeout(200)
-  await expect(commentButton).toBeVisible()
-  await commentButton.click()
-  await expect(page.getByRole('form', { name: 'Comment on the Report' }).locator('.answer-quote')).toHaveText(
-    'A paragraph after the code.',
-  )
+  // A selection beside the code, then one inside it, whose text nodes the colour replaces.
+  for (const quote of ['A paragraph after the code.', 'return f"hi {name}"']) {
+    await page.unrouteAll()
+    const release = await holdHighlighter(page)
+    await page.goto(`${svc.origin}/pages/sel-1`)
+    await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'pending')
+    // Past the 3-second wait the report is filled with its code still plain: select.
+    await page.waitForTimeout(3_500)
+    await selectReportText(page, quote)
+    await expect(commentButton).toBeVisible()
+    release()
+    await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+    expect(await reportView(page).locator('.code-token').count()).toBeGreaterThan(0)
+    await page.waitForTimeout(200)
+    // The selection the reader sees is still the quote.
+    expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(quote)
+    await expect(commentButton).toBeVisible()
+    await commentButton.click()
+    await expect(page.getByRole('form', { name: 'Comment on the Report' }).locator('.answer-quote')).toHaveText(quote)
+  }
 })
 
 test('comment_on_folded_code_unfolds_its_view', async ({ page }) => {
@@ -446,6 +450,27 @@ test('comment_on_folded_code_unfolds_its_view', async ({ page }) => {
   await expect(view.getByRole('button', { name: 'Show first 20 lines' })).toHaveAttribute('aria-expanded', 'true')
   await expect(view.locator('.code-row[data-n="30"]')).toBeVisible()
   await expect.poll(() => highlighted(page)).toEqual([anchor.quote])
+})
+
+test('code_collapsed_again_stays_collapsed', async ({ page }) => {
+  await publish(svc, 'fold-s', 'report', 'A Report With Long Code', {
+    format: 'markdown',
+    body: `Before the code.\n\n\`\`\`ts\n${tsLines(45)}\n\`\`\`\n\nAfter the code.\n`,
+  })
+  await pair(page, svc, '/')
+  const first = await commentOn(page, 'fold-s', 'const zanzibar = 30')
+  await page.goto(`${svc.origin}/pages/fold-s`)
+  const view = reportView(page)
+  await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  await expect.poll(() => highlighted(page)).toEqual([first.quote])
+  // The reader folds the code again; a later answer repaints the comments but leaves it folded.
+  await view.getByRole('button', { name: 'Show first 20 lines' }).click()
+  await expect(view.getByRole('button', { name: 'Show all 45 lines' })).toHaveAttribute('aria-expanded', 'false')
+  const second = await commentOn(page, 'fold-s', 'After the code.')
+  await expect.poll(() => highlighted(page)).toEqual([first.quote, second.quote])
+  await page.waitForTimeout(200)
+  await expect(view.getByRole('button', { name: 'Show all 45 lines' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(view.locator('.code-row[data-n="30"]')).toBeHidden()
 })
 
 test('selection_in_code_controls_offers_no_comment', async ({ page }) => {

@@ -381,6 +381,8 @@ describe('design tokens', () => {
     const report = readFileSync(REPORT_CSS, 'utf8')
     const parts = rule(report, '[data-ao-ui]::highlight(ao-comment),\n[data-ao-ui] *::highlight(ao-comment)')
     expect(parts).toMatch(/background-color\s*:\s*transparent/)
+    // Copy and Show All keep their own colour under a comment, not the comment's ink.
+    expect(parts).toMatch(/(^|;|\s)color\s*:\s*currentcolor/)
   })
 
   it('design_md_has_chart_tokens', () => {
