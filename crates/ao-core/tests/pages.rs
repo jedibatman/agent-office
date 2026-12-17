@@ -2519,6 +2519,14 @@ fn rejects_code_and_diff_blocks_over_limits() {
         (json!([diff(&over_lines)]), "blocks[0].patch"),
         (json!([diff(&over_bytes)]), "blocks[0].patch"),
     ]);
+    // Two blocks each at the cap fit their own limits but not the page's 512 KiB.
+    let at_cap = "a".repeat(MAX_CODE_BYTES);
+    let home = Home::new();
+    assert_too_large(
+        publish_blocks(&home, json!([code("rust", &at_cap), diff(&at_cap)])),
+        "bytes",
+    );
+    home.assert_empty();
 }
 
 #[test]

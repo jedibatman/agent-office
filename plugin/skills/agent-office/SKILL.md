@@ -76,7 +76,7 @@ Every block has `type`, and may have `id` and `showIf`. Labels, titles, text and
 | `callout` | `tone` (`info`, `warning`, `risk`), `body` | none |
 | `table` | `columns` (1–20), `rows` (0–500 arrays of cells: text, a number or `null`), `caption` | none |
 | `code` | `language` (1 to 40 characters, such as `rust` or `sh`), `source`, `title` (up to 200 characters); `source` at most 256 KiB and 5,000 lines | none |
-| `diff` | `patch` (`git diff` output, at most 256 KiB and 5,000 lines), `title` | none |
+| `diff` | `patch` (`git diff` output, at most 256 KiB and 5,000 lines), `title` (up to 200 characters) | none |
 | `group` | `title`, `blocks`, `folded` (default off); groups nest 3 deep | none |
 | `choice` | `options` (1–50, the options-page shape), `other` (default off) | an option id (Other text comes in `other` instead) |
 | `multi` | `options`, `min` (default 1), `max` (default all) | distinct option ids |
@@ -176,10 +176,10 @@ diff --git a/web/app.ts b/web/app.ts
 ```
 ````
 
-- **Colours:** TypeScript, JavaScript, Rust, Python, Go, Java, C#, JSON, YAML, TOML, Bash, SQL, CSS, HTML, Markdown and Diff, by name or a usual short form (`ts`, `py`, `sh`, `yml` …), in any case. A diff colours each file by its extension. Any other language shows uncoloured, and so does code past 64 KiB or 2,000 lines, or with a line over 1,000 characters.
+- **Colours:** TypeScript, JavaScript, Rust, Python, Go, Java, C#, JSON, YAML, TOML, Bash, SQL, CSS, HTML, Markdown and Diff, by name or a usual short form (`ts`, `py`, `sh`, `yml` …), in any case. A diff colours each file by its extension. Any other language shows uncoloured, and so does code past 64 KiB or 2,000 lines (a diff counts its whole patch); a single line over 1,000 characters stays plain on its own.
 - **Limits:** a `code` block's `source` and a `diff` block's `patch` are each at most 256 KiB and 5,000 lines, within the page's 512 KiB. Split a bigger change across blocks or pages.
 - **Diffs:** the owner sees each file with its path and counts, Copy per file, and Split for old and new side by side. Hunks show only the lines in the patch, so make it with enough context (`git diff -U10`) when the surrounding code matters. A patch that isn't `git diff` or `diff -u` output shows as plain code.
-- Code blocks number their lines; fences don't. Long code folds after 20 lines, with Show All. An HTML report's code stays plain.
+- **Line numbers and folding:** code blocks number their lines; fences don't. Long code folds after 20 lines, with Show All. An HTML report's code stays plain.
 
 ## Rounds, Links and Replies
 

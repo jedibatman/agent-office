@@ -247,6 +247,22 @@ describe('DiffView', () => {
     }
   })
 
+  it('file_without_a_path_is_named_unnamed', () => {
+    // A plain unified diff whose `---` and `+++` lines name nothing still parses; its group and code get a name.
+    const w = draw(['--- ', '+++ ', '@@ -1 +1 @@', '-a', '+b', ''].join('\n'))
+    const f = w.find('.diff-file')
+    expect(f.find('.diff-path').text()).toBe('unnamed file')
+    expect(f.find('pre').attributes('aria-label')).toBe('Diff of unnamed file')
+  })
+
+  it('git_file_without_paths_shows_as_code', () => {
+    // A `diff --git` line whose paths can't be read, with no `---`/`+++` lines, isn't taken for an added file.
+    const text = ['diff --git nothing-to-split', 'new file mode 100644', ''].join('\n')
+    const w = draw(text)
+    expect(w.find('.diff-file').exists()).toBe(false)
+    expect(w.findComponent(CodeView).props('code')).toBe(text)
+  })
+
   it('unparseable_patch_shows_as_code', () => {
     const errors = vi.spyOn(console, 'error')
     const fragment = '+added line\n-removed line\n'

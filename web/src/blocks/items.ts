@@ -14,7 +14,8 @@ export const ROOT = 'root'
 /** A content block other than a group: what is drawn and never answered. */
 export type LeafContent = Exclude<ContentBlock, GroupBlock>
 
-const CONTENT_TYPES: ReadonlySet<Block['type']> = new Set<LeafContent['type']>(['text', 'callout', 'table', 'code', 'diff'])
+/** Every content type, checked by the compiler: a new content block that isn't here fails to build. */
+const CONTENT_TYPES = { text: true, callout: true, table: true, code: true, diff: true } satisfies Record<LeafContent['type'], true>
 
 /**
  * Whether `block` is content other than a group (add-code-blocks D22): the
@@ -22,7 +23,7 @@ const CONTENT_TYPES: ReadonlySet<Block['type']> = new Set<LeafContent['type']>([
  * inputs reads.
  */
 export function isContentBlock(block: Block): block is LeafContent {
-  return CONTENT_TYPES.has(block.type)
+  return Object.hasOwn(CONTENT_TYPES, block.type)
 }
 
 /** The item key of `block`, at `index` among the blocks of the group keyed `parent`. */

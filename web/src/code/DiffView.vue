@@ -74,7 +74,8 @@ const files = computed<FileView[]>(
       const lines = file.hunks.reduce((n, hunk) => n + hunk.lines.length, 0)
       const old = file.oldPath ?? ''
       const now = file.newPath ?? ''
-      const path = old && now && old !== now ? `${old} → ${now}` : now || old
+      // A file whose header names no path still needs a name, for its group and its code.
+      const path = (old && now && old !== now ? `${old} → ${now}` : now || old) || 'unnamed file'
       return { file, parts, fold: diffFoldAt(parts), lines, path }
     }) ?? [],
 )

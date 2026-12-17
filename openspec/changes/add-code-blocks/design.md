@@ -436,8 +436,15 @@ Added after the group 1 review (12/17/2026): 19 grammar and theme entries, carri
       status: 'added' | 'deleted' | 'modified' | 'renamed' | 'copied' | 'mode' | 'binary'
       added: number; removed: number
       hunks: Hunk[]
+      /** Blank lines after this file, before the next one; part of `raw`. */
+      blankAfter: string
     }
-    export interface Patch { preamble: string; files: PatchFile[] }
+    export interface Patch {
+      preamble: string
+      files: PatchFile[]
+      /** Blank lines after the last file. */
+      trailer: string
+    }
     export function parsePatch(text: string): Patch | undefined
     /** A hunk's lines grouped into context rows and runs of changes (removed, then added). */
     export type HunkPart = { kind: 'context'; line: PatchLine } | { kind: 'change'; removed: PatchLine[]; added: PatchLine[] }
@@ -450,7 +457,7 @@ Added after the group 1 review (12/17/2026): 19 grammar and theme entries, carri
   - `DESIGN.md` and `theme.css`: `diff-added`, `diff-removed`.
   - As built (12/17/2026):
     - `FoldPoint.part` counts parts over all the file's hunks in order (`parts.flat()`). The fold point's hunk header and gap marker fold with it when no line of that part shows.
-    - `patch.ts` also exports `isDiffFence(language)` (`diff` or `patch`, any case; used by `Markdown.ts` and `ReportBody.vue`) and `languagePath(file)` (the new path, or the old one for a deleted file, D11). `diffColour.ts` exports `lineCode(line)` (a line without its mark and line break). `highlight.ts` exports `withinLimits(code)`, the bytes and lines caps, which `DiffView` checks on the whole patch.
+    - `patch.ts` also exports `isDiffFence(language)` (`diff` or `patch`, any case; used by `Markdown.ts` and `ReportBody.vue`) and `languagePath(file)` (the new path, or the old one for a deleted file, D11). `patch.ts` also exports `lineMark(line)` (its first character, or nothing for an empty context line) and `lineCode(line)` (a line without its mark and line break), which `diffColour.ts` and `DiffView` use. `highlight.ts` exports `withinLimits(code)`, the bytes and lines caps, which `DiffView` checks on the whole patch.
     - `DiffView` takes an optional `title`, drawn above the files in a `data-ao-ui` bar. The per-file pieces: `div.diff-head[data-ao-ui]` (the toggle `button.diff-toggle` holding the path, `span.diff-counts`, Split, Copy), `span.diff-headers[hidden]` (the raw header lines), `div.diff-body[data-ao-fold]` (plain `hidden` when collapsed, opened on `ao-unfold`) holding `pre.diff-pre` and the Show All bar. Rows are `span.diff-row.diff-<kind>` with `data-o`/`data-n`, the mark in `span.diff-mark`; a context line is `span.diff-ctx` (its row, then the `data-ao-ui` copy, `aria-hidden`); a run is `span.diff-run` holding `span.diff-old` and `span.diff-new`. The "more removed" marker and the fold wrappers carry Vue keys, so opening a fold removes the marker without re-creating the rows' text nodes.
     - The light tints come out at `#FBFFFB` and `#FFFEFE`, as D12 foresaw: `github-light-default`'s comment grey (`#6e7781`, 4.55:1 on white) leaves room for no visible red tint at 4.5:1, so in light the edge and the mark carry the change. Dark: `#122C21` and `#3A1820`.
     - `data-digits` (the widest line number's digits, for the gutters) has CSS up to 5, enough under the 5,000-line cap.
@@ -466,6 +473,7 @@ Added after the group 1 review (12/17/2026): 19 grammar and theme entries, carri
   - As built (12/17/2026):
     - `isContentBlock` narrows to `LeafContent` (`Exclude<ContentBlock, GroupBlock>`, exported beside it), not `ContentBlock`: it is false for `group`, and a guard to `ContentBlock` would let TypeScript drop `group` from the false branch. Groups are still told apart by `block.type === 'group'`, as before.
     - Both blocks take `interactive` from the blocks context, so a preview draws them still. Line counting in `shapes.rs` is one per `\n` plus one, with a final `\n` not counted, so `"a\n"` times 5,000 is 5,000 lines.
+    - After the group 5–6 review: a file whose header names no path is labelled "unnamed file" (its path and its code's name, "Diff of unnamed file"), and a `diff --git` file whose paths can't be read at all is no file, so the patch falls back to code rather than showing "Empty file added". `CONTENT_TYPES` is an object that `satisfies Record<LeafContent['type'], true>`, so a new content type that isn't listed fails to build.
     - Global buttons centre their content, so `.diff-toggle` now starts its chevron and path at the left (a group 4 miss, found drawing the block; `split_uses_the_whole_column` checks it).
 
 ### Group 6: Skill and Architecture Docs

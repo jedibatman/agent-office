@@ -239,6 +239,8 @@ function readFile(lines: string[], from: number): { value: PatchFile; end: numbe
     i += 2
     dashed = true
   }
+  // A git file needs a path from somewhere; without one it isn't a file we can name.
+  if (git && oldPath === undefined && newPath === undefined) return undefined
   if (seen.has('new file mode ')) oldPath = undefined
   if (seen.has('deleted file mode ')) newPath = undefined
   const hunks: Hunk[] = []

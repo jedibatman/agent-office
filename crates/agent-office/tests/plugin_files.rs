@@ -276,7 +276,17 @@ fn skill_covers_code_and_diffs() {
     ] {
         assert!(section.contains(phrase), "Code and Diffs says `{phrase}`");
     }
-    // The starting languages (add-code-blocks D10), by name.
+    // The starting languages (add-code-blocks D10), by name, each an exact item
+    // of the Colours bullet's list, so `JavaScript` doesn't stand in for `Java`.
+    let colours = section
+        .lines()
+        .find_map(|l| l.strip_prefix("- **Colours:** "))
+        .expect("Code and Diffs has a Colours bullet");
+    let listed = colours.split(", by name").next().unwrap();
+    let names: Vec<&str> = listed
+        .split(", ")
+        .flat_map(|part| part.split(" and "))
+        .collect();
     for language in [
         "TypeScript",
         "JavaScript",
@@ -296,8 +306,8 @@ fn skill_covers_code_and_diffs() {
         "Diff",
     ] {
         assert!(
-            section.contains(language),
-            "Code and Diffs names the {language} language"
+            names.contains(&language),
+            "the Colours bullet lists the {language} language, got {names:?}"
         );
     }
 }
