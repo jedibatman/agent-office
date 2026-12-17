@@ -169,14 +169,22 @@ mark {
   color: var(--ao-ink);
 }
 
-/* Comments on the version shown, drawn with the CSS Custom Highlight API. */
+/* Comments on the version shown, drawn with the CSS Custom Highlight API. Text under one is ink, code included (add-code-blocks D13). */
 ::highlight(ao-comment) {
   background-color: var(--ao-highlight);
+  color: var(--ao-ink);
 }
 
-/* A comment's range may run across a chart; only the report text around it is painted (add-report-charts D7). */
+/* A comment's range may run across a chart; only the report text around it is painted (add-report-charts D7), and chart text keeps its own colour. */
 [data-ao-chart]::highlight(ao-comment),
 [data-ao-chart] *::highlight(ao-comment) {
+  background-color: transparent;
+  color: currentcolor;
+}
+
+/* Nor what a code view adds: its title, Copy and Show All (add-code-blocks D15). */
+[data-ao-ui]::highlight(ao-comment),
+[data-ao-ui] *::highlight(ao-comment) {
   background-color: transparent;
 }
 

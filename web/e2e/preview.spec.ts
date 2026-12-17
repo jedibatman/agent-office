@@ -401,11 +401,11 @@ test('report_preview_is_sanitised', async ({ page }) => {
   ).toBe(0)
   await expect(f.locator('.preview-report a[href]')).toHaveCount(1)
   await expect(f.locator('.preview-report a[href]')).toHaveAttribute('href', 'https://example.com/ok')
-  // In its own open shadow root: none of it is in the page's tree, and it has the report sheet.
+  // In its own open shadow root: none of it is in the page's tree, and it has the report, code and colour sheets.
   expect(await page.evaluate(() => document.getElementById('first'))).toBeNull()
   expect(
     await f.locator('.preview-report').evaluate((host) => [host.shadowRoot?.mode, host.shadowRoot?.adoptedStyleSheets.length]),
-  ).toEqual(['open', 1])
+  ).toEqual(['open', 3])
 
   // A click on its kept link does nothing: the frame is inert, so no tab opens and the page stays.
   let opened = 0

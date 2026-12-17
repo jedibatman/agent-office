@@ -304,4 +304,22 @@ describe('loading', () => {
     // An unknown language needs no wait.
     await second.whenReadyFor(['cobol-85'], ['Makefile'], 5_000)
   })
+
+  it('when_ready_for_waits_for_a_late_start', async () => {
+    // A report can fill before the highlighter starts at idle: the wait covers the start too.
+    const { seam } = await fresh()
+    const fake: Highlighter = {
+      language: (name) => (name === 'rust' ? 'rust' : undefined),
+      languageForPath: () => undefined,
+      prepare: () => Promise.resolve(true),
+      highlight: () => undefined,
+    }
+    const start = performance.now()
+    const waiting = seam.whenReadyFor(['rust'], [], 3_000)
+    const settled = seam.whenSettled(3_000)
+    setTimeout(() => seam.startHighlighter(() => Promise.resolve(fake)), 50)
+    await waiting
+    expect(await settled).toBe(fake)
+    expect(performance.now() - start).toBeLessThan(1_000)
+  })
 })

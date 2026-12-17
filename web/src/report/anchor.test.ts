@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { h, nextTick, render } from 'vue'
 import { QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, readAnchor } from './anchor'
+import CodeView from '../code/CodeView.vue'
 import ReportChart from './chart/ReportChart.vue'
 import type { ChartSpec, Series } from './chart/spec'
 
@@ -199,5 +200,48 @@ describe('report anchors', () => {
     expect(anchorOf(root, staticRange(chart, 0, second, 3))).toBeNull()
     expect(anchorOf(root, staticRange(firstText, 0, chart, 0))).toBeNull()
     render(null, chart)
+  })
+
+  it('anchor_offsets_skip_code_view_parts', async () => {
+    // A paragraph, a 45-line fence drawn as a folded code view in its host, then another paragraph.
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = host.attachShadow({ mode: 'open' })
+    const first = 'First paragraph.'
+    const code = `${Array.from({ length: 45 }, (_, i) => `line ${i + 1}`).join('\n')}\n`
+    const p1 = el('p', first)
+    const fence = document.createElement('div')
+    fence.setAttribute('data-ao-code', '')
+    const p2 = el('p', 'Second paragraph here.')
+    root.append(p1, fence, p2)
+    render(h(CodeView, { code, numbers: false, interactive: true }), fence)
+    await nextTick()
+    expect(fence.querySelector('[data-ao-fold]')?.getAttribute('hidden')).toBe('until-found')
+    // The view adds text of its own (Copy, Show All), all inside `[data-ao-ui]`.
+    expect(fence.textContent).toContain('Copy')
+    expect(fence.textContent).toContain('Show all 45 lines')
+
+    // The second paragraph's first word starts after the first paragraph and the fence's text, and nothing else.
+    const second = p2.firstChild as Text
+    const anchor = anchorOf(root, staticRange(second, 0, second, 6))
+    expect(anchor).toEqual({ start: first.length + code.length, end: first.length + code.length + 6, quote: 'Second' })
+    if (!anchor) return
+    expect(rangeOf(root, anchor.start, anchor.end)?.toString()).toBe('Second')
+
+    // A line inside the fold is anchored by its place in the code.
+    const at = first.length + code.indexOf('line 30')
+    expect(rangeOf(root, at, at + 7)?.toString()).toBe('line 30')
+
+    // A range that starts or ends on the view's parts has no anchor.
+    const copy = fence.querySelector('.code-copy')?.firstChild
+    const toggle = fence.querySelector('.code-show-all')?.firstChild
+    expect(copy && toggle).toBeTruthy()
+    if (!copy || !toggle) return
+    const firstText = p1.firstChild as Text
+    expect(anchorOf(root, staticRange(firstText, 0, copy, 2))).toBeNull()
+    expect(anchorOf(root, staticRange(toggle, 0, second, 3))).toBeNull()
+    // One across the whole view counts only the code.
+    expect(anchorOf(root, staticRange(firstText, 6, second, 6))?.quote).toBe(`paragraph.${code}Second`)
+    render(null, fence)
   })
 })

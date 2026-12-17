@@ -518,7 +518,7 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 - **Waiting (`waiting`), with On Waiting (`on-waiting`):** the Waiting pill, the waiting row's edge, Held and Closed status badges.
 - **Working (`working`), with On Working (`on-working`):** the agent-working dot and success badges such as Passed.
 - **Danger (`danger`), with On Danger (`on-danger`):** the Delete confirm button, errors and failure badges. In dark, text on danger is dark, because white on the light coral is too faint.
-- **Highlight (`highlight`):** a solid amber wash behind `mark` text and comment highlights in reports.
+- **Highlight (`highlight`):** a solid amber wash behind `mark` text and comment highlights in reports. Text under a comment highlight draws in `ink`, code included, since the code colours aren't checked on it.
 - **Caution (`caution`):** a dark olive-gold in light, a pale khaki in dark: the `warning` callout only. Its hue sits clear of the waiting amber in both modes, so a warning never reads as "waiting on you".
 
 **Top bar**

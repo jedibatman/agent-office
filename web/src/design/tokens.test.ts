@@ -368,6 +368,21 @@ describe('design tokens', () => {
     expect(layout).toMatch(/code and diff views/i)
   })
 
+  it('comment_highlight_draws_code_in_ink', () => {
+    // Theme colours aren't checked on `highlight`, so highlighted code draws in ink (add-code-blocks D13).
+    const report = readFileSync(REPORT_CSS, 'utf8')
+    const highlight = rule(report, '::highlight(ao-comment)')
+    expect(highlight).toMatch(/background-color\s*:\s*var\(--ao-highlight\)/)
+    expect(highlight).toMatch(/(?:^|[;\s])color\s*:\s*var\(--ao-ink\)/)
+  })
+
+  it('comment_highlight_skips_code_view_parts', () => {
+    // What a code or diff view adds is not report text: highlights don't paint it (add-code-blocks D15).
+    const report = readFileSync(REPORT_CSS, 'utf8')
+    const parts = rule(report, '[data-ao-ui]::highlight(ao-comment),\n[data-ao-ui] *::highlight(ao-comment)')
+    expect(parts).toMatch(/background-color\s*:\s*transparent/)
+  })
+
   it('design_md_has_chart_tokens', () => {
     const components = frontMatter().components ?? {}
     for (const mode of MODES) {

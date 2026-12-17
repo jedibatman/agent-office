@@ -1,7 +1,7 @@
 // @vitest-environment-options { "url": "https://ui.example/pages/r" }
 import DOMPurify from 'dompurify'
 import { describe, expect, it } from 'vitest'
-import { chartSpecText, sanitizeReport } from './sanitize'
+import { chartSpecText, codeFence, sanitizeReport } from './sanitize'
 
 /** Every element in the fragment, by tag name. */
 function tags(f: DocumentFragment): string[] {
@@ -203,5 +203,61 @@ describe('sanitizeReport', () => {
     // No chart hook is left on the shared DOMPurify: removing one finds none (the report's own hook is a different entry point).
     sanitizeReport(`<pre><code class="language-chart">{}</code></pre>`, { charts: true })
     expect(DOMPurify.removeHook('beforeSanitizeAttributes')).toBeUndefined()
+  })
+
+  it('sanitiser_marks_markdown_code_fences_with_their_language', () => {
+    const rust = 'fn main() {\n    println!("<b>&amp;</b>");\n}\n'
+    const escaped = rust.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    const html = [
+      `<pre><code class="language-rust">${escaped}</code></pre>`,
+      '<pre><code>plain text\n</code></pre>',
+      '<pre><code class="language-chart">{"id":"c"}</code></pre>',
+      '<pre><code class="language-rust x">two classes</code></pre>',
+      '<p><code class="language-rust">inline</code></p>',
+      // Agent markup can't forge a host.
+      '<div data-ao-code="">forged div</div>',
+      '<pre data-ao-code=""><code class="language-json">{"forged":"pre"}</code></pre>',
+      '<blockquote><pre><code class="language-ts">nested</code></pre></blockquote>',
+    ].join('\n')
+
+    const on = sanitizeReport(html, { charts: true, code: true })
+    const hosts = [...on.querySelectorAll('[data-ao-code]')]
+    // The rust fence, the plain one, the nested one, and the forged pre, which is a real fence: its marker is gone and its host is ours.
+    expect(hosts.map((h) => codeFence(h))).toEqual([
+      { language: 'rust', text: rust },
+      { text: 'plain text\n' },
+      { language: 'json', text: '{"forged":"pre"}' },
+      { language: 'ts', text: 'nested' },
+    ])
+    for (const host of hosts) {
+      // An empty div of our own: the text is kept out of the DOM until a view draws it.
+      expect(host.localName).toBe('div')
+      expect(host.getAttributeNames()).toEqual(['data-ao-code'])
+      expect(host.childNodes).toHaveLength(0)
+    }
+    expect(hosts[3]!.parentElement?.localName).toBe('blockquote')
+    // The chart is a chart host; the two-class block and the inline code stay as sanitised.
+    expect(on.querySelectorAll('[data-ao-chart]')).toHaveLength(1)
+    expect([...on.querySelectorAll('pre')].map((p) => p.textContent)).toEqual(['two classes'])
+    expect(on.querySelector('p code')?.textContent).toBe('inline')
+    expect(on.textContent).toContain('forged div')
+    // No class and no marker survive but our hosts'.
+    expect(attributes(on).filter((a) => a === 'class' || a.startsWith('data-')).sort()).toEqual(
+      [...hosts.map(() => 'data-ao-code'), 'data-ao-chart'].sort(),
+    )
+    for (const el of on.querySelectorAll('*')) if (!hosts.includes(el)) expect(codeFence(el)).toBeUndefined()
+
+    // Markdown off (an HTML report): nothing is marked, every block stays code.
+    for (const off of [sanitizeReport(html), sanitizeReport(html, { charts: false, code: false })]) {
+      expect(off.querySelectorAll('[data-ao-code], [data-ao-chart]')).toHaveLength(0)
+      expect(off.querySelectorAll('pre')).toHaveLength(6)
+      expect(off.querySelector('pre')?.textContent).toBe(rust)
+      expect(attributes(off).filter((a) => a === 'class' || a.startsWith('data-'))).toEqual([])
+    }
+    // Code without charts marks fences but not charts; the hook is gone after each call.
+    const codeOnly = sanitizeReport(html, { code: true })
+    expect(codeOnly.querySelectorAll('[data-ao-code]')).toHaveLength(4)
+    expect(codeOnly.querySelectorAll('[data-ao-chart]')).toHaveLength(0)
+    expect(sanitizeReport(html).querySelectorAll('[data-ao-code]')).toHaveLength(0)
   })
 })

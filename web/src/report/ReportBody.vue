@@ -1,7 +1,9 @@
 <script lang="ts">
+import codeCss from '../code/code.css?inline'
 import css from './report.css?inline'
 
 let sheet: CSSStyleSheet | undefined
+let codeStyles: CSSStyleSheet | undefined
 /**
  * The report stylesheet as a constructed sheet, shared by every report. The
  * CSP's style rule ('self' only) governs style elements, style attributes
@@ -15,13 +17,28 @@ function reportSheet(): CSSStyleSheet {
   }
   return sheet
 }
+
+/** The code views' stylesheet (`code.css`), constructed once, for the report's shadow root. */
+function codeSheet(): CSSStyleSheet {
+  if (!codeStyles) {
+    codeStyles = new CSSStyleSheet()
+    codeStyles.replaceSync(codeCss)
+  }
+  return codeStyles
+}
+
+/** How long a report with code waits for its colours before painting comments (add-code-blocks D14). */
+export const CODE_WAIT_MS = 3_000
 </script>
 
 <script setup lang="ts">
-import { h, onBeforeUnmount, onMounted, ref, render, toRaw, watch } from 'vue'
+import { h, nextTick, onBeforeUnmount, onMounted, ref, render, toRaw, watch } from 'vue'
+import CodeView from '../code/CodeView.vue'
+import { colourSheet } from '../code/colours'
+import { whenReadyFor } from '../code/highlight'
 import ReportChart from './chart/ReportChart.vue'
 import { type ChartProblem, type ChartSpec, isChartProblem, readSpec, resolveSeries } from './chart/spec'
-import { chartSpecText, sanitizeReport } from './sanitize'
+import { chartSpecText, codeFence, sanitizeReport } from './sanitize'
 
 // A report's body and nothing else: the service's `report_html`, sanitised
 // into an open shadow root with the report stylesheet. It emits `filled`
@@ -35,8 +52,16 @@ import { chartSpecText, sanitizeReport } from './sanitize'
 // the block's spec and the report's live `state` (add-report-charts D3,
 // D4). A state change redraws the charts alone: the report's text nodes,
 // and so the selection and comment highlights, are left as they are.
+//
+// Also with `charts` on, each code fence is drawn by `CodeView` into its
+// host (add-code-blocks D14, D19). Colouring replaces a view's text nodes,
+// which would empty any highlight range over them, so a report with code
+// emits `filled` only once its views are coloured, or have given up, or
+// after 3 seconds; a newer fill cancels an older one's wait. A view of the
+// current fill that colours after that emits `recoloured` on the next tick
+// (at most once per tick), so the page view can paint its comments again.
 const props = defineProps<{ html: string; charts: boolean; state: unknown; interactive: boolean }>()
-const emit = defineEmits<{ filled: [root: ShadowRoot] }>()
+const emit = defineEmits<{ filled: [root: ShadowRoot]; recoloured: [root: ShadowRoot] }>()
 
 const host = ref<HTMLElement>()
 let root: ShadowRoot | undefined
@@ -71,15 +96,71 @@ function unmountCharts(): void {
   charts = []
 }
 
+/** A code host in the body, and its fence. */
+interface Code {
+  host: Element
+  fence: { language?: string; text: string }
+}
+let codes: Code[] = []
+/** The current fill, and the last fill whose `filled` has gone. */
+let fillSeq = 0
+let filledSeq = 0
+let recolourQueued = false
+
+function unmountCode(): void {
+  for (const { host: el } of codes) render(null, el)
+  codes = []
+}
+
+/** `recoloured`, once, on the next tick. */
+function queueRecoloured(): void {
+  if (recolourQueued) return
+  recolourQueued = true
+  void nextTick(() => {
+    recolourQueued = false
+    if (root) emit('recoloured', root)
+  })
+}
+
+/** Draws a view into every code host; resolves when each has coloured or given up (its first `onColoured`). */
+function drawCode(seq: number): Promise<void> {
+  let left = codes.length
+  let allDone!: () => void
+  const done = new Promise<void>((resolve) => (allDone = resolve))
+  if (left === 0) allDone()
+  for (const { host: el, fence } of codes) {
+    let counted = false
+    const onColoured = () => {
+      if (seq !== fillSeq) return
+      if (!counted) {
+        counted = true
+        if (--left === 0) allDone()
+      }
+      if (filledSeq === seq) queueRecoloured()
+    }
+    render(h(CodeView, { code: fence.text, language: fence.language, numbers: false, interactive: props.interactive, onColoured }), el)
+  }
+  return done
+}
+
+const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
+
 /** Replaces the body with the sanitised fragment (never an HTML string), then draws its charts. */
 function fill(): void {
   if (!root) return
+  const seq = ++fillSeq
   unmountCharts()
-  const fragment = sanitizeReport(props.html, { charts: props.charts })
+  unmountCode()
+  const fragment = sanitizeReport(props.html, { charts: props.charts, code: props.charts })
   const found: Chart[] = []
   for (const el of fragment.querySelectorAll('[data-ao-chart]')) {
     const text = chartSpecText(el)
     if (text !== undefined) found.push({ host: el, spec: readSpec(text) })
+  }
+  const fences: Code[] = []
+  for (const el of fragment.querySelectorAll('[data-ao-code]')) {
+    const fence = codeFence(el)
+    if (fence) fences.push({ host: el, fence })
   }
   root.replaceChildren(fragment)
   // Only now, in the shadow root, does a host have the column's width to
@@ -90,17 +171,35 @@ function fill(): void {
   // returns.
   charts = found
   drawCharts()
-  emit('filled', root)
+  codes = fences
+  const coloured = drawCode(seq)
+  if (codes.length === 0) {
+    filledSeq = seq
+    emit('filled', root)
+    return
+  }
+  const languages = [...new Set(codes.flatMap(({ fence }) => (fence.language ? [fence.language] : [])))]
+  void Promise.race([Promise.all([whenReadyFor(languages, [], CODE_WAIT_MS), coloured]), delay(CODE_WAIT_MS)])
+    .then(() => nextTick())
+    .then(() => {
+      if (seq !== fillSeq || !root) return
+      filledSeq = seq
+      emit('filled', root)
+    })
 }
 
 onMounted(() => {
   if (!host.value) return
   root = host.value.attachShadow({ mode: 'open' })
-  root.adoptedStyleSheets = [reportSheet()]
+  root.adoptedStyleSheets = [reportSheet(), codeSheet(), colourSheet()]
   fill()
 })
 
-onBeforeUnmount(unmountCharts)
+onBeforeUnmount(() => {
+  fillSeq++
+  unmountCharts()
+  unmountCode()
+})
 
 watch([() => props.html, () => props.charts], fill)
 watch(

@@ -2,6 +2,7 @@
 import { ulid } from 'ulid'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { forget, send, useOutbox } from '../answer/outbox'
+import { unfoldTouched } from '../code/unfold'
 import { outboxWord } from '../answer/status'
 import type { PageWithAnswers } from '../types'
 import ReportBody from './ReportBody.vue'
@@ -10,7 +11,9 @@ import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, readAnchor } fro
 // A report: the service's `report_html`, drawn by `ReportBody` (sanitised
 // into an open shadow root with its own stylesheet), and comments on what
 // you select in it. Comments on the version shown are highlighted with the
-// CSS Custom Highlight API, which leaves the report's DOM alone.
+// CSS Custom Highlight API, which leaves the report's DOM alone. A highlight
+// inside folded code would never show, so painting opens each fold it
+// touches (add-code-blocks D15).
 const props = defineProps<{ page: PageWithAnswers }>()
 
 /** The registered highlight for comments. report.css styles `::highlight(ao-comment)`. */
@@ -48,7 +51,7 @@ function itemQuote(anchor: unknown): string {
   return readAnchor(anchor)?.quote ?? ''
 }
 
-/** Draws the comments made on the version shown; older ones are listed only. */
+/** Draws the comments made on the version shown, and opens the folded code they touch; older ones are listed only. */
 function paint(): void {
   if (!root || typeof Highlight === 'undefined') return
   const shown = root
@@ -59,6 +62,8 @@ function paint(): void {
     .filter((r): r is Range => r !== null)
   if (ranges.length > 0) CSS.highlights.set(HIGHLIGHT, new Highlight(...ranges))
   else CSS.highlights.delete(HIGHLIGHT)
+  // Opening changes no text, so the ranges stay valid.
+  unfoldTouched(shown, ranges)
 }
 
 /** `ReportBody` has written the report (again): the old selection is gone, and the comments are drawn anew. */
@@ -66,6 +71,16 @@ function filled(body: ShadowRoot): void {
   root = body
   selected.value = undefined
   tooLong.value = false
+  paint()
+}
+
+/**
+ * A code view coloured after `filled`, replacing text nodes the highlights
+ * ran over: paint again. The selection is offsets, which colouring doesn't
+ * move, so it stays (add-code-blocks D14).
+ */
+function recoloured(body: ShadowRoot): void {
+  root = body
   paint()
 }
 
@@ -134,6 +149,7 @@ watch([() => props.page.answers, () => props.page.version], paint)
       :state="page.state"
       :interactive="true"
       @filled="filled"
+      @recoloured="recoloured"
     />
     <div v-if="selected || tooLong" class="comment-bar">
       <p v-if="tooLong" class="problem">Comments can quote at most {{ QUOTE_LIMIT }} characters.</p>

@@ -217,8 +217,8 @@ test('tables_and_code_use_the_whole_column', async ({ page }) => {
   await at(page, 1920)
   const filling: [string, string, (page: Page) => Locator][] = [
     ['rep', 'report table', (p) => report(p).locator('table').first()],
-    ['rep', 'report code', (p) => report(p).locator('pre').first()],
-    ['rep', 'report log in details', (p) => report(p).locator('details pre')],
+    ['rep', 'report code', (p) => report(p).locator('[data-ao-code]').first()],
+    ['rep', 'report log in details', (p) => report(p).locator('details [data-ao-code]')],
     ['plan', 'plan code', (p) => p.locator('.plan-section .md > .code-view')],
     ['blk', 'block table', (p) => p.locator('.block-table-wrap')],
     ['blk', 'rows table', (p) => p.locator('.block-rows')],

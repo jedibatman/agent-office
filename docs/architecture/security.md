@@ -84,6 +84,7 @@ The build keeps the UI inside that policy: Vite never inlines assets as `data:` 
 - Every image is replaced by its alt text, so nothing loads.
 - The result is a DOM fragment, never a string, drawn in a shadow root with the report's own stylesheet, so a report can't borrow the app's controls or styles ([ReportBody.vue](../../web/src/report/ReportBody.vue)).
 - Chart blocks are recognised while DOMPurify walks the tree, not by an attribute, so agent markup can't mark a chart host of its own.
+- So are code fences in Markdown reports (a `pre` whose `code` has one `language-<word>` class, or none): each becomes an empty host made by the UI, and its text is read from the sanitised tree, so a code view draws only what DOMPurify kept, as text nodes. Its colours are classes in a stylesheet the UI builds, never `style` attributes. HTML reports mark nothing, so their code stays plain.
 
 If the sanitiser were bypassed, injected script would still have to get past the CSP and Trusted Types.
 

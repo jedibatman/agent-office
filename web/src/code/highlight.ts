@@ -52,7 +52,10 @@ export const highlighterState: Readonly<ShallowRef<HighlighterState>> = state
 /** The Shiki adapter, in a chunk of its own. */
 const loadAdapter: Load = async (options) => (await import('./shiki')).loadShiki(options)
 
-let settled: Promise<Highlighter | undefined> | undefined
+let started = false
+let settle: (h: Highlighter | undefined) => void = () => {}
+/** Resolves once the highlighter is ready (with it) or failed (undefined); made before it starts, so waits begun earlier see the start. */
+const settled = new Promise<Highlighter | undefined>((resolve) => (settle = resolve))
 
 /** Marks the root element with the state, for tests to wait on. */
 function mark(status: HighlighterState['status']): void {
@@ -64,19 +67,20 @@ function mark(status: HighlighterState['status']): void {
  * defaults to the Shiki adapter. Sets `data-ao-highlighter`.
  */
 export function startHighlighter(load: Load = loadAdapter): void {
-  if (settled) return
+  if (started) return
+  started = true
   mark('loading')
-  settled = (async () => {
+  void (async () => {
     try {
       const highlighter = await load({ maxLineChars: LIMITS.lineChars })
       state.value = { status: 'ready', highlighter }
       mark('ready')
-      return highlighter
+      settle(highlighter)
     } catch (error) {
       console.error('Code highlighting is off: the highlighter failed to load.', error)
       state.value = { status: 'failed' }
       mark('failed')
-      return undefined
+      settle(undefined)
     }
   })()
 }
@@ -86,9 +90,8 @@ function timeout(ms: number): Promise<undefined> {
   return new Promise((resolve) => setTimeout(() => resolve(undefined), ms))
 }
 
-/** Resolves with the highlighter when ready, undefined when failed or after `timeoutMs`. */
+/** Resolves with the highlighter when ready, undefined when failed or after `timeoutMs`, even if it hasn't started yet. */
 export function whenSettled(timeoutMs: number): Promise<Highlighter | undefined> {
-  if (!settled) return timeout(timeoutMs)
   return Promise.race([settled, timeout(timeoutMs)])
 }
 
@@ -99,7 +102,7 @@ export function whenSettled(timeoutMs: number): Promise<Highlighter | undefined>
  */
 export function whenReadyFor(languages: readonly string[], paths: readonly string[], timeoutMs: number): Promise<void> {
   const ready = (async () => {
-    const h = await (settled ?? timeout(timeoutMs))
+    const h = await settled
     if (!h) return
     const ids = new Set<string>()
     for (const name of languages) {
