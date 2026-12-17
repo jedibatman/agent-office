@@ -122,6 +122,9 @@ spacing:
   xl: 24px
   2xl: 32px
   content-max: 64rem
+  content-max-wide: 80rem
+  content-max-wider: 100rem
+  text-max: 64rem
 components:
   page:
     backgroundColor: "{colors.light.bg}"

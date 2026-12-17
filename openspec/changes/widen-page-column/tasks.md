@@ -2,7 +2,7 @@ Review tier: T1 (stylesheets and design tokens in the browser UI; no service or 
 
 ## 1. Tokens
 
-- [ ] 1.1 `DESIGN.md` (spacing) and `web/src/theme.css`: add `content-max-wide` 80rem, `content-max-wider` 100rem and `text-max` 64rem beside `content-max` 64rem (D3). Test first in `web/src/design/tokens.test.ts`: `design_md_has_layout_tokens`; `theme_css_matches_design_md` and `css_uses_only_theme_properties` still pass, and `pnpm --dir web design:lint` reports 0 errors.
+- [x] 1.1 `DESIGN.md` (spacing) and `web/src/theme.css`: add `content-max-wide` 80rem, `content-max-wider` 100rem and `text-max` 64rem beside `content-max` 64rem (D3). Test first in `web/src/design/tokens.test.ts`: `design_md_has_layout_tokens`; `theme_css_matches_design_md` and `css_uses_only_theme_properties` still pass, and `pnpm --dir web design:lint` reports 0 errors.
 
 ## 2. Column Steps
 
