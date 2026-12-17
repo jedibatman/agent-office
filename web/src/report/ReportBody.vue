@@ -34,8 +34,10 @@ export const CODE_WAIT_MS = 3_000
 <script setup lang="ts">
 import { h, nextTick, onBeforeUnmount, onMounted, ref, render, toRaw, watch } from 'vue'
 import CodeView from '../code/CodeView.vue'
+import DiffView from '../code/DiffView.vue'
 import { colourSheet } from '../code/colours'
 import { whenReadyFor, withTimeout } from '../code/highlight'
+import { isDiffFence, languagePath, parsePatch } from '../code/patch'
 import ReportChart from './chart/ReportChart.vue'
 import { type ChartProblem, type ChartSpec, isChartProblem, readSpec, resolveSeries } from './chart/spec'
 import { chartSpecText, codeFence, sanitizeReport } from './sanitize'
@@ -54,7 +56,8 @@ import { chartSpecText, codeFence, sanitizeReport } from './sanitize'
 // and so the selection and comment highlights, are left as they are.
 //
 // Also with `charts` on, each code fence is drawn by `CodeView` into its
-// host (add-code-blocks D14, D19). Colouring replaces a view's text nodes,
+// host, or by `DiffView` for a `diff` or `patch` fence (add-code-blocks D14,
+// D19). Colouring replaces a view's text nodes,
 // which would empty any highlight range over them, so a report with code
 // emits `filled` only once its views are coloured, or have given up, or
 // after 3 seconds; a newer fill cancels an older one's wait. A view of the
@@ -138,7 +141,10 @@ function drawCode(seq: number): Promise<void> {
       }
       if (filledSeq === seq) queueRecoloured()
     }
-    render(h(CodeView, { code: fence.text, language: fence.language, numbers: false, interactive: props.interactive, onColoured }), el)
+    const view = isDiffFence(fence.language)
+      ? h(DiffView, { patch: fence.text, interactive: props.interactive, onColoured })
+      : h(CodeView, { code: fence.text, language: fence.language, numbers: false, interactive: props.interactive, onColoured })
+    render(view, el)
   }
   return done
 }
@@ -176,8 +182,22 @@ function fill(): void {
     emit('filled', root)
     return
   }
-  const languages = [...new Set(codes.flatMap(({ fence }) => (fence.language ? [fence.language] : [])))]
-  void withTimeout(Promise.all([whenReadyFor(languages, [], CODE_WAIT_MS), coloured]), CODE_WAIT_MS)
+  // A diff's needs are its files' paths, or the diff grammar when it doesn't parse (D14).
+  const languages = new Set<string>()
+  const paths = new Set<string>()
+  for (const { fence } of codes) {
+    if (!isDiffFence(fence.language)) {
+      if (fence.language) languages.add(fence.language)
+      continue
+    }
+    const patch = parsePatch(fence.text)
+    if (!patch) languages.add('diff')
+    for (const file of patch?.files ?? []) {
+      const path = languagePath(file)
+      if (path !== undefined) paths.add(path)
+    }
+  }
+  void withTimeout(Promise.all([whenReadyFor([...languages], [...paths], CODE_WAIT_MS), coloured]), CODE_WAIT_MS)
     .then(() => nextTick())
     .then(() => {
       if (seq !== fillSeq || !root) return

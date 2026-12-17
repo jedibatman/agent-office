@@ -94,6 +94,8 @@ const TOKENS = [
   'mark',
   'scrim',
   'caution',
+  'diff-added',
+  'diff-removed',
 ] as const
 
 /** The eight categorical series colours (add-report-charts D8), in their fixed order. */
@@ -117,6 +119,8 @@ const PAIRS: [string, string, number][] = [
   ...['control', 'working', 'waiting'].flatMap((fg) => BACKGROUNDS.map((bg): [string, string, number] => [fg, bg, 3])),
   ['mark', 'bar', 3],
   ...SERIES.map((fg): [string, string, number] => [fg, 'surface', 3]),
+  // Diff rows (add-code-blocks D12).
+  ...['ink', 'muted'].flatMap((fg) => ['diff-added', 'diff-removed'].map((bg): [string, string, number] => [fg, bg, 4.5])),
 ]
 
 function frontMatter(): { version?: unknown; colors?: Record<string, unknown>; components?: Record<string, unknown> } {
@@ -192,7 +196,7 @@ describe('design tokens', () => {
 
   it('design_tokens_meet_contrast', () => {
     // Every pair in add-visual-identity D3. A new colour adds its pairs here and raises this count.
-    expect(PAIRS).toHaveLength(52)
+    expect(PAIRS).toHaveLength(56)
     const failures: string[] = []
     for (const mode of MODES) {
       const palette = designPalette(mode)
@@ -335,14 +339,18 @@ describe('design tokens', () => {
     for (const [i, mode] of MODES.entries()) {
       const theme = themes[i]!
       const plain = theme.colors?.['editor.foreground']?.toLowerCase()
-      const ground = designPalette(mode).surface
+      const palette = designPalette(mode)
+      // Code draws on surface, and in diffs on the two tints too (D12).
+      const grounds = ['surface', 'diff-added', 'diff-removed']
       for (const rule of theme.tokenColors ?? []) {
         const fg = rule.settings.foreground?.toLowerCase()
         // Only `#rrggbb` is drawn; anything else draws plain.
         if (!fg || fg === plain || !/^#[0-9a-f]{6}$/.test(fg)) continue
         checked[mode].add(fg)
-        const ratio = contrast(fg, ground)
-        if (ratio < 4.5) failures.push(`${mode}: ${fg} (${String(rule.scope)}) on surface is ${ratio.toFixed(2)}:1`)
+        for (const ground of grounds) {
+          const ratio = contrast(fg, palette[ground])
+          if (ratio < 4.5) failures.push(`${mode}: ${fg} (${String(rule.scope)}) on ${ground} is ${ratio.toFixed(2)}:1`)
+        }
       }
     }
     expect(failures).toEqual([])
@@ -366,6 +374,30 @@ describe('design tokens', () => {
     // Layout: code and diff views are not text for `text-max`.
     const layout = /\n## Layout\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
     expect(layout).toMatch(/code and diff views/i)
+  })
+
+  it('design_md_has_diff_tints', () => {
+    // add-code-blocks D12: both tints in both modes, mirrored in theme.css.
+    for (const mode of MODES) {
+      const design = designPalette(mode)
+      const theme = themePalette(mode)
+      for (const token of ['diff-added', 'diff-removed']) {
+        expect(design[token], `colors.${mode}.${token}`).toMatch(/^#[0-9A-F]{6}$/)
+        expect(normal(theme[token]), `--ao-${token} (${mode})`).toBe(normal(design[token]))
+      }
+      expect(design['diff-added']).not.toBe(design['diff-removed'])
+    }
+  })
+
+  it('design_md_covers_diff_view', () => {
+    // add-code-blocks D6 to D8, D12: the diff view under Components.
+    const text = readFileSync(DESIGN_MD, 'utf8')
+    const components = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    const diffs = /\n### Diffs\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
+    expect(diffs, 'a Diffs heading under Components').not.toBe('')
+    for (const words of ['file header', 'unchanged lines', 'split', '`diff-added`', '`diff-removed`']) {
+      expect(diffs.toLowerCase(), words).toContain(words)
+    }
   })
 
   it('comment_highlight_draws_code_in_ink', () => {

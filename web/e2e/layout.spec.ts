@@ -239,6 +239,36 @@ test('tables_and_code_use_the_whole_column', async ({ page }) => {
   expect(await widthOf(page.locator('.draft .draft-text > table'))).toBeGreaterThan(TEXT_MAX)
 })
 
+test('split_uses_the_whole_column', async ({ page }) => {
+  const patch = [
+    'diff --git a/web/wide.ts b/web/wide.ts',
+    '--- a/web/wide.ts',
+    '+++ b/web/wide.ts',
+    '@@ -1,3 +1,3 @@',
+    ' const keep = 1',
+    '-const before = 2',
+    '+const after = 3',
+    ' const end = 4',
+  ].join('\n')
+  const plan = fixture('plan')
+  const sections = [...(plan.data.sections as unknown[]), { heading: '4. A Diff', body: `${LONG}\n\n\`\`\`diff\n${patch}\n\`\`\`` }]
+  await publish(svc, 'plan-d', 'plan', plan.title, { ...plan.data, sections })
+  await pair(page, svc, '/pages/plan-d')
+  await at(page, 1920)
+  const view = page.locator('.plan-section .md > .diff-view')
+  await view.getByRole('button', { name: 'Split', exact: true }).click()
+  await expect(view.getByRole('button', { name: 'Split', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const { width, box } = await inItsBox(view)
+  expect(width, 'the diff view is wider than text').toBeGreaterThan(TEXT_MAX)
+  expect(Math.abs(width - box), 'the diff view fills its box').toBeLessThanOrEqual(1)
+  // Each side is half the view's width.
+  const half = width / 2
+  for (const side of ['.diff-old', '.diff-new']) {
+    const w = await widthOf(view.locator(side).first())
+    expect(Math.abs(w - half), `${side} is half the view`).toBeLessThanOrEqual(1)
+  }
+})
+
 test('status_lines_keep_their_width', async ({ page }) => {
   const question = { id: 'q', title: 'Pick One', options: [{ id: 'a', name: 'First' }, { id: 'b', name: 'Second' }] }
   await publish(svc, 'lock', 'options', 'Lock', { questions: [question] })

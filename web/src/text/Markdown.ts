@@ -3,12 +3,15 @@
 // becomes text children. Raw HTML tokens show as literal text, images as a
 // link to the image, and a link that fails `safeHref` as its text. A fenced
 // or indented code block draws as a code view (`CodeView`), in the language
-// its info string's first word names, without line numbers; its text only
-// ever becomes text nodes.
+// its info string's first word names, without line numbers; a `diff` or
+// `patch` fence draws as a diff view (`DiffView`). Their text only ever
+// becomes text nodes.
 
 import { Lexer, type Token, type Tokens } from 'marked'
 import { type VNode, defineComponent, h } from 'vue'
 import CodeView from '../code/CodeView.vue'
+import DiffView from '../code/DiffView.vue'
+import { isDiffFence } from '../code/patch'
 import { useStill } from '../preview/scope'
 import { safeHref } from './links'
 
@@ -87,7 +90,9 @@ function blocks(tokens: Token[] | undefined, interactive: boolean): Child[] {
       }
       case 'code': {
         const code = t as Tokens.Code
-        return [h(CodeView, { code: code.text, language: fenceLanguage(code.lang), numbers: false, interactive })]
+        const language = fenceLanguage(code.lang)
+        if (isDiffFence(language)) return [h(DiffView, { patch: code.text, interactive })]
+        return [h(CodeView, { code: code.text, language, numbers: false, interactive })]
       }
       case 'blockquote':
         return [h('blockquote', blocks((t as Tokens.Blockquote).tokens, interactive))]

@@ -60,11 +60,13 @@ A block page mixes text, callouts, tables and folded groups with typed inputs: o
 
 Code in any of a page's Markdown, such as a fence in a summary, a plan step or a reply, is coloured by its language, the first word after the opening backticks, in GitHub's light or dark colours to match your mode. Code in a language it doesn't know, or very long code, stays plain. Every piece of code has Copy, and code longer than 20 lines shows its first 20 with Show All; find in page still finds the folded lines and opens them.
 
+A `diff` or `patch` fence holding patch text, as `git diff` or `diff -u` prints it, draws as a diff: file by file, each with its path, its added and removed counts, Copy for that file's part of the patch, and Split, which shows old and new side by side. Each line keeps its `+` or `-`, and its code is coloured by the file's extension. A marker such as "18 unchanged lines" stands where hunks skip lines: those lines aren't in the patch, so they can't be shown. Long files fold after 20 lines of code like other code, and in a diff of more than five files the sixth onward start collapsed. Text that doesn't parse as a patch shows as plain code coloured as a diff.
+
 ## Reports and Charts
 
 A report page shows an agent's write-up, in Markdown or HTML, and you can comment on any passage. A Markdown report can hold line, bar and scatter charts, which agents write as `chart` code blocks (the plugin's skill gives the format). An agent can keep a chart current during a run by patching its points into the page's live state: the chart redraws in place without a new version, and without moving your scroll, focus, selection or comment highlights. Each chart has a legend when it has two or more series, a hover read-out and Show Table, which lists every point. HTML reports don't draw charts.
 
-Code in a Markdown report is coloured too, with Copy and Show All, and you can comment on it as on any other text: a comment on folded lines opens them, and comments made before code was coloured still land on the same text. Code in HTML reports stays plain.
+Code and diffs in a Markdown report are drawn the same way, and you can comment on them as on any other text: a comment on folded lines or a collapsed diff file opens them, and comments made before code was coloured still land on the same text. Code in HTML reports stays plain.
 
 ## Answering a Page
 

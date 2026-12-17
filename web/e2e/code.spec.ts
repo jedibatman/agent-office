@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Locator, type Page, type Route, expect, test } from '@playwright/test'
 import { ulid } from 'ulid'
-import { type Service, fixture, pair, publish, publishFixture, startService, stopService, watchForScript } from './harness'
+import { type Service, fixture, pair, publish, publishFixture, reply, startService, stopService, watchForScript } from './harness'
 
 let svc: Service
 
@@ -76,6 +76,60 @@ function tsLines(n: number): string {
   return Array.from({ length: n }, (_, i) => (i === 29 ? `const zanzibar = ${i + 1}` : `const line${i + 1} = ${i + 1}`)).join('\n')
 }
 
+/** A two-file diff: two hunks 18 lines apart, then a rename with one hunk. */
+const DIFF_TWO = [
+  'diff --git a/web/app.ts b/web/app.ts',
+  'index 1111111..2222222 100644',
+  '--- a/web/app.ts',
+  '+++ b/web/app.ts',
+  '@@ -1,4 +1,4 @@',
+  ' const a = 1',
+  '-const b = 2',
+  '+const b = 3',
+  ' const c = 4',
+  ' const d = 5',
+  '@@ -23,4 +23,5 @@',
+  ' const w = 23',
+  ' const x = 24',
+  '+const extra = 0',
+  ' const y = 25',
+  ' const z = 26',
+  'diff --git a/old/name.rs b/new/name.rs',
+  'similarity index 80%',
+  'rename from old/name.rs',
+  'rename to new/name.rs',
+  'index 3333333..4444444 100644',
+  '--- a/old/name.rs',
+  '+++ b/new/name.rs',
+  '@@ -1,3 +1,3 @@',
+  ' fn main() {',
+  '-    println!("old");',
+  '+    println!("new");',
+  ' }',
+].join('\n')
+
+/** A file whose hunk removes two lines and adds three. */
+const DIFF_SPLIT = [
+  'diff --git a/web/split.ts b/web/split.ts',
+  '--- a/web/split.ts',
+  '+++ b/web/split.ts',
+  '@@ -1,4 +1,5 @@',
+  ' const keep = 1',
+  '-const one = 1',
+  '-const two = 2',
+  '+const uno = 1',
+  '+const dos = 2',
+  '+const tres = 3',
+  ' const end = 9',
+].join('\n')
+
+/** Seven one-line changes, so files six and seven start collapsed. */
+const DIFF_SEVEN = Array.from({ length: 7 }, (_, i) =>
+  [`diff --git a/f${i + 1}.ts b/f${i + 1}.ts`, `--- a/f${i + 1}.ts`, `+++ b/f${i + 1}.ts`, '@@ -1,2 +1,2 @@', ' keep', `-was ${i + 1}`, `+now ${i + 1}`].join('\n'),
+).join('\n')
+
+const fence = (lang: string, text: string) => `\`\`\`${lang}\n${text}\n\`\`\``
+
 /** Publishes the plan fixture as `id` with `summary` as its summary. */
 function planWithSummary(id: string, summary: string): Promise<number> {
   const plan = fixture('plan')
@@ -85,7 +139,7 @@ function planWithSummary(id: string, summary: string): Promise<number> {
 
 /** Waits until the page's code views are drawn, the highlighter has settled and no view is waiting for colour. */
 async function settled(page: Page): Promise<void> {
-  await expect(page.locator('.code-view').first()).toBeAttached()
+  await expect(page.locator('.code-view, .diff-view').first()).toBeAttached()
   await expect(page.locator('html')).toHaveAttribute('data-ao-highlighter', /^(ready|failed)$/, { timeout: 15_000 })
   await expect(page.locator('[data-ao-colour="pending"]')).toHaveCount(0, { timeout: 15_000 })
 }
@@ -228,6 +282,115 @@ test('selecting_across_code_copies_only_the_code', async ({ page }) => {
   for (const label of ['Copy', 'Show all', 'Show first']) expect(text).not.toContain(label)
 })
 
+// Diffs (D6 to D8, D11, D12, D17).
+
+const summaryDiff = (page: Page) => page.locator('.page-head .summary .diff-view')
+const diffFile = (view: Locator, n: number) => view.locator('.diff-file').nth(n)
+
+test('diff_draws_file_by_file', async ({ page }) => {
+  await planWithSummary('diff-1', `A diff.\n\n${fence('diff', DIFF_TWO)}`)
+  await pair(page, svc, '/pages/diff-1')
+  await settled(page)
+  const view = summaryDiff(page)
+  await expect(view).toHaveAttribute('data-ao-colour', 'done')
+  await expect(view.locator('.diff-file')).toHaveCount(2)
+  const [first, second] = [diffFile(view, 0), diffFile(view, 1)]
+  await expect(first.locator('.diff-path')).toHaveText('web/app.ts')
+  await expect(first.locator('.diff-counts')).toHaveText('+2 -1')
+  await expect(second.locator('.diff-path')).toHaveText('old/name.rs → new/name.rs')
+  await expect(second.locator('.diff-counts')).toHaveText('+1 -1')
+  await expect(first.locator('.diff-gap')).toHaveText(['18 unchanged lines'])
+  // Marks are the rows' own text; rows sit on their tints with their edges.
+  const added = first.locator('.diff-row.diff-added').first()
+  const removed = first.locator('.diff-row.diff-removed').first()
+  expect(await added.textContent()).toBe('+const b = 3\n')
+  expect(await removed.textContent()).toBe('-const b = 2\n')
+  const look = (loc: Locator, token: string, edge: string) =>
+    loc.evaluate(
+      (el, [t, e]) => {
+        const probe = document.createElement('span')
+        el.append(probe)
+        probe.style.backgroundColor = `var(--ao-${t})`
+        probe.style.color = `var(--ao-${e})`
+        const want = getComputedStyle(probe)
+        const out = { bg: getComputedStyle(el).backgroundColor === want.backgroundColor, edge: getComputedStyle(el).boxShadow.includes(want.color) }
+        probe.remove()
+        return out
+      },
+      [token, edge] as const,
+    )
+  expect(await look(added, 'diff-added', 'working')).toEqual({ bg: true, edge: true })
+  expect(await look(removed, 'diff-removed', 'danger')).toEqual({ bg: true, edge: true })
+  expect(await first.locator('.code-token').count()).toBeGreaterThan(0)
+  expect(await second.locator('.code-token').count()).toBeGreaterThan(0)
+  // Line numbers are CSS, from the rows' attributes.
+  await expect(removed).toHaveAttribute('data-o', '2')
+  expect(await removed.evaluate((el) => getComputedStyle(el, '::before').content)).not.toMatch(/^(none|normal)$/)
+})
+
+test('split_toggle_shows_old_and_new_side_by_side', async ({ page }) => {
+  await planWithSummary('split-1', `A diff.\n\n${fence('diff', `${DIFF_SPLIT}\n${DIFF_TWO}`)}`)
+  await pair(page, svc, '/pages/split-1')
+  await settled(page)
+  const view = summaryDiff(page)
+  const file = diffFile(view, 0)
+  const split = file.getByRole('button', { name: 'Split', exact: true })
+  await expect(split).toHaveAttribute('aria-pressed', 'false')
+  await split.click()
+  await expect(split).toHaveAttribute('aria-pressed', 'true')
+  const boxes = (loc: Locator) => loc.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON() as DOMRect))
+  const old = await boxes(file.locator('.diff-old .diff-row'))
+  const now = await boxes(file.locator('.diff-new .diff-row'))
+  expect(old).toHaveLength(2)
+  expect(now).toHaveLength(3)
+  for (const i of [0, 1]) {
+    expect(old[i]!.right, `removed ${i} left of added ${i}`).toBeLessThanOrEqual(now[i]!.left + 0.5)
+    expect(Math.abs(old[i]!.top - now[i]!.top), `pair ${i} level`).toBeLessThan(0.5)
+  }
+  // The third added line faces an empty cell: no old row at its height.
+  expect(old.some((b) => Math.abs(b.top - now[2]!.top) < 0.5)).toBe(false)
+  // Context on both sides, level.
+  const ctx = file.locator('.diff-ctx').first()
+  const [left, right] = await boxes(ctx.locator('.diff-row'))
+  expect(left!.right).toBeLessThanOrEqual(right!.left + 0.5)
+  expect(Math.abs(left!.top - right!.top)).toBeLessThan(0.5)
+  await expect(ctx.locator('.diff-copy')).toBeVisible()
+  // The other files stay unified.
+  await expect(diffFile(view, 1).getByRole('button', { name: 'Split', exact: true })).toHaveAttribute('aria-pressed', 'false')
+  await expect(diffFile(view, 1).locator('.diff-copy').first()).toBeHidden()
+})
+
+test('copy_puts_the_file_patch_on_the_clipboard', async ({ context, page }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: svc.origin })
+  const files = DIFF_SEVEN.split(/(?=^diff --git )/m).slice(0, 3)
+  await planWithSummary('copy-d', `A diff.\n\n${fence('diff', files.join('').replace(/\n$/, ''))}`)
+  await pair(page, svc, '/pages/copy-d')
+  await settled(page)
+  const file = diffFile(summaryDiff(page), 1)
+  await file.getByRole('button', { name: 'Copy' }).click()
+  await expect(file.getByRole('button', { name: 'Copied' })).toBeVisible()
+  await expect(file.getByRole('status')).toHaveText('Copied')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(files[1])
+})
+
+test('markdown_diff_fence_draws_the_diff_view', async ({ page }) => {
+  await publish(svc, 'talk-d', 'checks', 'A Page With A Reply')
+  await pair(page, svc, '/pages/talk-d')
+  const asked = await page.evaluate(async () => {
+    const res = await fetch('/api/pages/talk-d/answers', {
+      method: 'POST',
+      headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'message', version: 1, client_id: crypto.randomUUID(), data: { text: 'What changed?' } }),
+    })
+    return ((await res.json()) as { id: string }).id
+  })
+  await reply(svc, 'talk-d', asked, `This changed:\n\n${fence('diff', DIFF_TWO)}`)
+  const view = page.locator('.thread-reply-text .diff-view')
+  await expect(view).toHaveCount(1)
+  await expect(view.locator('.diff-file')).toHaveCount(2)
+  await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+})
+
 // Reports: fences in the shadow root, and comment anchors over them (D14, D15, D19).
 
 const reportHost = (page: Page) => page.locator('.report-host')
@@ -317,11 +480,15 @@ test('report_fence_is_coloured_without_csp_violation', async ({ page }) => {
   const chart = { id: 'loss', type: 'line', title: 'Training Loss', series: [{ name: 'train', y: [3, 2, 1.5] }] }
   await publish(svc, 'rep-1', 'report', 'A Report With Code', {
     format: 'markdown',
-    body: `${pythonReport()}\n\`\`\`chart\n${JSON.stringify(chart)}\n\`\`\`\n`,
+    body: `${pythonReport()}\n${fence('diff', DIFF_SPLIT)}\n\n\`\`\`chart\n${JSON.stringify(chart)}\n\`\`\`\n`,
   })
   await pair(page, svc, '/pages/rep-1')
   const view = reportView(page)
   await expect(view).toHaveCount(1)
+  const diff = reportHost(page).locator('[data-ao-code] .diff-view')
+  await expect(diff).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  expect(await diff.locator('.code-token').count()).toBeGreaterThan(0)
+  await expect(diff.locator('.diff-row.diff-added')).toHaveCount(3)
   await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
   expect(await view.locator('.code-token').count()).toBeGreaterThan(0)
   await expect(view.locator('pre code')).toHaveText(PYTHON)
@@ -359,11 +526,22 @@ test('comment_anchor_on_report_code_keeps_its_offsets', async ({ page }) => {
 })
 
 test('comment_highlight_lands_after_code_is_coloured', async ({ page }) => {
-  await publish(svc, 'wait-1', 'report', 'A Report With A Comment', { format: 'markdown', body: pythonReport() })
+  await publish(svc, 'wait-1', 'report', 'A Report With A Comment', {
+    format: 'markdown',
+    body: `${pythonReport()}\n${fence('diff', DIFF_TWO)}\n`,
+  })
   await pair(page, svc, '/')
   const anchor = await commentOn(page, 'wait-1', 'return f"hi {name}"')
   const release = await holdHighlighter(page)
+  // The diff's `.rs` file needs the Rust grammar, held back on its own.
+  let releaseRust!: () => void
+  const rustGate = new Promise<void>((resolve) => (releaseRust = resolve))
+  await page.route('**/assets/rust-*.js', async (route: Route) => {
+    await rustGate
+    await route.continue()
+  })
   await page.goto(`${svc.origin}/pages/wait-1`)
+  const diff = reportHost(page).locator('[data-ao-code] .diff-view')
   await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'pending')
   await page.waitForTimeout(1_000)
   // While the code is plain, no highlight.
@@ -372,7 +550,34 @@ test('comment_highlight_lands_after_code_is_coloured', async ({ page }) => {
   release()
   await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
   expect(await reportView(page).locator('.code-token').count()).toBeGreaterThan(0)
+  // The Python is coloured, but the diff still waits for Rust: still no highlight.
+  await expect(diff).toHaveAttribute('data-ao-colour', 'pending')
+  expect(await highlighted(page)).toEqual([])
+  releaseRust()
+  await expect(diff).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  expect(await diffFile(diff, 1).locator('.code-token').count()).toBeGreaterThan(0)
   await expect.poll(() => highlighted(page)).toEqual([anchor.quote])
+})
+
+test('diff_in_report_keeps_comment_offsets', async ({ page }) => {
+  await publish(svc, 'diff-r', 'report', 'A Report With A Diff', {
+    format: 'markdown',
+    body: `Intro paragraph.\n\n${fence('diff', DIFF_TWO)}\n\nA paragraph after.\n`,
+  })
+  await pair(page, svc, '/')
+  const anchor = await commentOn(page, 'diff-r', '+const extra = 0')
+  await page.goto(`${svc.origin}/pages/diff-r`)
+  const diff = reportHost(page).locator('[data-ao-code] .diff-view')
+  await expect(diff).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  expect(await shadowText(page)).toBe(await plainText(page, 'diff-r'))
+  await expect.poll(() => highlighted(page)).toEqual([anchor.quote])
+  const split = diffFile(diff, 0).getByRole('button', { name: 'Split', exact: true })
+  for (const pressed of ['true', 'false']) {
+    await split.click()
+    await expect(split).toHaveAttribute('aria-pressed', pressed)
+    expect((await shadowText(page)).slice(anchor.start, anchor.end)).toBe(anchor.quote)
+    await expect.poll(() => highlighted(page)).toEqual([anchor.quote])
+  }
 })
 
 test('late_colour_repaints_comment_highlights', async ({ page }) => {
@@ -440,16 +645,22 @@ test('late_colour_keeps_a_selection_in_progress', async ({ page }) => {
 test('comment_on_folded_code_unfolds_its_view', async ({ page }) => {
   await publish(svc, 'fold-r', 'report', 'A Report With Long Code', {
     format: 'markdown',
-    body: `Before the code.\n\n\`\`\`ts\n${tsLines(45)}\n\`\`\`\n\nAfter the code.\n`,
+    body: `Before the code.\n\n\`\`\`ts\n${tsLines(45)}\n\`\`\`\n\n${fence('diff', DIFF_SEVEN)}\n\nAfter the code.\n`,
   })
   await pair(page, svc, '/')
   const anchor = await commentOn(page, 'fold-r', 'const zanzibar = 30')
+  const sixth = await commentOn(page, 'fold-r', '+now 6')
   await page.goto(`${svc.origin}/pages/fold-r`)
   const view = reportView(page)
   await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
   await expect(view.getByRole('button', { name: 'Show first 20 lines' })).toHaveAttribute('aria-expanded', 'true')
   await expect(view.locator('.code-row[data-n="30"]')).toBeVisible()
-  await expect.poll(() => highlighted(page)).toEqual([anchor.quote])
+  // The sixth file of the diff opened; the seventh stays collapsed.
+  const diff = reportHost(page).locator('[data-ao-code] .diff-view')
+  await expect(diffFile(diff, 5).locator('.diff-toggle')).toHaveAttribute('aria-expanded', 'true')
+  await expect(diffFile(diff, 5).locator('.diff-row.diff-added')).toBeVisible()
+  await expect(diffFile(diff, 6).locator('.diff-toggle')).toHaveAttribute('aria-expanded', 'false')
+  await expect.poll(() => highlighted(page)).toEqual([anchor.quote, sixth.quote])
 })
 
 test('code_collapsed_again_stays_collapsed', async ({ page }) => {
@@ -474,7 +685,10 @@ test('code_collapsed_again_stays_collapsed', async ({ page }) => {
 })
 
 test('selection_in_code_controls_offers_no_comment', async ({ page }) => {
-  await publish(svc, 'ctl-1', 'report', 'A Report With Code', { format: 'markdown', body: pythonReport('Words before the code.') })
+  await publish(svc, 'ctl-1', 'report', 'A Report With Code', {
+    format: 'markdown',
+    body: `${pythonReport('Words before the code.')}\n${fence('diff', DIFF_TWO)}\n`,
+  })
   await pair(page, svc, '/pages/ctl-1')
   await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
   const commentButton = page.getByRole('button', { name: 'Comment', exact: true })
@@ -494,6 +708,20 @@ test('selection_in_code_controls_offers_no_comment', async ({ page }) => {
     return document.getSelection()?.getComposedRanges({ shadowRoots: [root] })[0]?.endContainer === copy
   })
   expect(ended).toBe(true)
+  await expect(commentButton).toHaveCount(0)
+  // Nor one that starts on a diff's "unchanged lines" marker.
+  await selectReportText(page, 'Words before')
+  await expect(commentButton).toBeVisible()
+  const started = await page.evaluate(() => {
+    const root = document.querySelector('.report-host')?.shadowRoot
+    const gap = root?.querySelector('[data-ao-code] .diff-gap')
+    const marker = gap ? document.createTreeWalker(gap, NodeFilter.SHOW_TEXT).nextNode() : null
+    const end = root?.querySelector('[data-ao-code] .diff-file:last-child .diff-row:not([data-ao-ui])')?.firstChild?.firstChild
+    if (!root || !marker || !end) throw new Error('no marker')
+    document.getSelection()?.setBaseAndExtent(marker, 1, end, 1)
+    return document.getSelection()?.getComposedRanges({ shadowRoots: [root] })[0]?.startContainer === marker
+  })
+  expect(started).toBe(true)
   await expect(commentButton).toHaveCount(0)
 })
 

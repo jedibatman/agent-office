@@ -27,6 +27,8 @@ colors:
     on-danger: "#FFFFFF"
     highlight: "#FFE08A"
     caution: "#725F00"
+    diff-added: "#FBFFFB"
+    diff-removed: "#FFFEFE"
     bar: "#16204A"
     on-bar: "#EDF1F7"
     bar-waiting: "#FBBE4E"
@@ -59,6 +61,8 @@ colors:
     on-danger: "#0B111E"
     highlight: "#4A3800"
     caution: "#F0E68C"
+    diff-added: "#122C21"
+    diff-removed: "#3A1820"
     bar: "#070B14"
     on-bar: "#E7EDF8"
     bar-waiting: "#FBBE4E"
@@ -464,6 +468,18 @@ components:
     backgroundColor: "{colors.dark.surface}"
     textColor: "{colors.dark.muted}"
     typography: "{typography.label-sm}"
+  diff-row-added:
+    backgroundColor: "{colors.light.diff-added}"
+    textColor: "{colors.light.ink}"
+  diff-row-added-dark:
+    backgroundColor: "{colors.dark.diff-added}"
+    textColor: "{colors.dark.ink}"
+  diff-row-removed:
+    backgroundColor: "{colors.light.diff-removed}"
+    textColor: "{colors.light.ink}"
+  diff-row-removed-dark:
+    backgroundColor: "{colors.dark.diff-removed}"
+    textColor: "{colors.dark.ink}"
   skeleton-block:
     backgroundColor: "{colors.light.stripe}"
     rounded: "{rounded.sm}"
@@ -529,13 +545,15 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 
 **Scrim (`scrim`):** the translucent backdrop behind a modal dialog.
 
+**Diff tints (`diff-added`, `diff-removed`):** the grounds of added and removed rows in a diff view (add-code-blocks D12). Every code colour must stay readable on them, so in light they are barely off white; a changed row's real signal is its `+` or `-` mark and a 3 px edge in `working` or `danger`. In dark they are deep green and deep wine.
+
 **Series (`series-1` to `series-8`):** the colours of chart marks, in a fixed order: blue, orange, aqua, yellow, magenta, green, violet, red. A chart takes them in that order and never cycles back, so a series keeps its colour as long as it keeps its place. They colour marks, legend swatches and read-out swatches only; text stays in text tokens. Inside a chart, yellow (`series-4`) and red (`series-8`) mean only "series 4" and "series 8"; amber still means waiting and danger still means an error everywhere else.
 
-**Code colours, a recorded exception:** syntax colours in code views come from GitHub's own themes, `github-light-default` in light and `github-dark-default` in dark (add-code-blocks D13), not from tokens. They reach the page only as classes in one stylesheet the app builds, never as markup or a `style` attribute. Every foreground they draw meets 4.5:1 on the code ground, `surface`, checked by `code_theme_meets_contrast`. Theme backgrounds are never drawn, and a rule whose text is unreadable without its own background draws plain.
+**Code colours, a recorded exception:** syntax colours in code views come from GitHub's own themes, `github-light-default` in light and `github-dark-default` in dark (add-code-blocks D13), not from tokens. They reach the page only as classes in one stylesheet the app builds, never as markup or a `style` attribute. Every foreground they draw meets 4.5:1 on the code grounds, `surface`, `diff-added` and `diff-removed`, checked by `code_theme_meets_contrast`. Theme backgrounds are never drawn, and a rule whose text is unreadable without its own background draws plain.
 
 **Contrast rules**, checked in both modes by `design_tokens_meet_contrast`:
 
-- At least 4.5:1: `ink`, `muted`, `primary`, `danger` and `caution` on `bg`, `surface`, `stripe`, `stripe-hover` and `highlight`; each `on-*` colour on its role; `on-bar` and `bar-waiting` on `bar`.
+- At least 4.5:1: `ink`, `muted`, `primary`, `danger` and `caution` on `bg`, `surface`, `stripe`, `stripe-hover` and `highlight`; each `on-*` colour on its role; `on-bar` and `bar-waiting` on `bar`; `ink` and `muted` on `diff-added` and `diff-removed`.
 - At least 3:1: `control`, `working` and `waiting` on `bg`, `surface`, `stripe` and `stripe-hover`; `mark` on `bar`; every `series-*` on `surface`, where charts sit. (Light `series-4` is a little under 3:1 on `bg`, so charts sit on `surface`, not `bg`.)
 
 Adding a colour means adding its pairs to the test.
@@ -824,6 +842,18 @@ Code in any Markdown field, and code blocks, draw as a code view: a box on `surf
 - **Bar:** above the code, a code block's title in `muted` monospace, then Copy, a text button. After a copy it reads "Copied" for 2 seconds ("Copy failed" if the copy failed), and a polite status says the same.
 - **Show All:** past 20 lines the rest folds behind a text button under the code, "Show all N lines", which becomes "Show first 20 lines". Folded lines stay in the page, so find in page reaches them and opens the view.
 - **Previews:** drawn still: folded, with no control in the tab order.
+
+### Diffs
+
+A `diff` or `patch` fence, or a diff block, draws as a diff view: the code view's box, with the patch shown file by file.
+
+- **File header:** on `stripe`, the collapse toggle with the file's path (old → new for a rename) in `ink` monospace, its counts ("+12 -3") in `muted`, then Split and Copy, text buttons. Copy writes that file's part of the patch exactly, headers included. The header can't be selected.
+- **Rows:** each hunk's `@@` line on `stripe` in `muted`, then one row per patch line, never wrapped, starting with its own `+`, `-` or space in `ink`. That mark is the row's text, so added and removed lines are told apart without colour. Added rows sit on `diff-added` with a 3 px `working` edge on the left, removed rows on `diff-removed` with a 3 px `danger` edge. Old and new line numbers are CSS, in `muted` gutters. Code takes its colours from its file's extension, as in a code view.
+- **Unchanged lines:** where hunks skip lines, and above a first hunk that starts after line 1, a `muted` italic marker on `stripe` says "18 unchanged lines" ("1 unchanged line"). The lines aren't in the patch, so it can't open.
+- **Split:** a pressed Split (`aria-pressed`, a `primary` edge) draws the file side by side: old on the left, new on the right, each half the box, with each run's removed and added lines paired in order and context on both sides. Rows keep one line height, so pairs stay level. Only the layout changes, never the text's order.
+- **Folded lines:** past 20 lines of code a file folds behind Show All, as a code view does. A fold inside a run of removed and added lines falls at the same pair on both sides, and a `muted` italic marker says "N more removed lines" where the removed side folds.
+- **Collapsed files:** in a diff of more than five files, files six onward start collapsed to their headers; every file's toggle (`aria-expanded`) opens and closes it.
+- **Not a patch:** text that doesn't parse as a patch draws as a code view coloured as `diff`.
 
 ### Finder
 

@@ -1,0 +1,246 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import CodeView from './CodeView.vue'
+import DiffView from './DiffView.vue'
+import { THREE_FILES } from './samples'
+
+/** The text the anchor walker counts under `el`: every text node outside the view's parts. */
+function walkerText(el: Element): string {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
+    node instanceof Element
+      ? node.hasAttribute('data-ao-ui') || node.hasAttribute('data-ao-chart')
+        ? NodeFilter.FILTER_REJECT
+        : NodeFilter.FILTER_SKIP
+      : NodeFilter.FILTER_ACCEPT,
+  )
+  let text = ''
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) text += node.nodeValue ?? ''
+  return text
+}
+
+/** Whether `el` shows: neither it nor anything up to the view is `hidden`. */
+const shown = (el: Element) => el.closest('[hidden]') === null
+
+/** A git diff of one file `path` whose single hunk is `body`. */
+function file(path: string, body: string[], oldStart = 1): string {
+  const old = body.filter((l) => l[0] !== '+').length
+  const now = body.filter((l) => l[0] !== '-').length
+  const header = oldStart === 0 ? `@@ -0,0 +1,${now} @@` : `@@ -${oldStart},${old} +${oldStart},${now} @@`
+  return [`diff --git a/${path} b/${path}`, `--- ${oldStart === 0 ? '/dev/null' : `a/${path}`}`, `+++ b/${path}`, header, ...body, ''].join('\n')
+}
+
+const context = (n: number) => Array.from({ length: n }, (_, i) => ` line ${i + 1}`)
+const removed = (n: number) => Array.from({ length: n }, (_, i) => `-old ${i + 1}`)
+const added = (n: number) => Array.from({ length: n }, (_, i) => `+new ${i + 1}`)
+
+/** Seven small files, then the eighth with a 30-line run, so files 6 to 8 start collapsed. */
+const MANY = [
+  ...Array.from({ length: 7 }, (_, i) => file(`f${i + 1}.ts`, [' keep', `-was ${i}`, `+now ${i}`])),
+  file('long.ts', [...context(10), ...removed(30), ...added(30)]),
+].join('')
+
+const draw = (patch: string, interactive = true) => mount(DiffView, { props: { patch, interactive }, attachTo: document.body })
+
+afterEach(() => {
+  document.body.replaceChildren()
+  vi.unstubAllGlobals()
+})
+
+describe('DiffView', () => {
+  it('diff_view_dom_order_is_the_patch_order', async () => {
+    const preamble = 'commit 0123abc\n\n    A message\n\n'
+    for (const patch of [THREE_FILES, preamble + THREE_FILES, MANY, file('one.ts', [...context(10), ...removed(30), ...added(30)])]) {
+      const w = draw(patch)
+      const view = w.find('.diff-view').element
+      expect(walkerText(view)).toBe(patch)
+      // Split on every file: only a class changes, so the text is the same.
+      for (const button of w.findAll('button[aria-pressed]')) await button.trigger('click')
+      expect(w.findAll('.diff-file.diff-split').length).toBe(w.findAll('.diff-file').length)
+      expect(walkerText(view)).toBe(patch)
+      // Folds opened and every file expanded: still the same.
+      for (const button of w.findAll('.diff-toggle[aria-expanded="false"], .code-show-all[aria-expanded="false"]')) await button.trigger('click')
+      expect(walkerText(view)).toBe(patch)
+      w.unmount()
+    }
+  })
+
+  it('files_after_the_fifth_start_collapsed', async () => {
+    const w = draw(MANY)
+    const files = w.findAll('.diff-file')
+    expect(files).toHaveLength(8)
+    const toggles = files.map((f) => f.find('.diff-toggle'))
+    expect(toggles.map((t) => t.attributes('aria-expanded'))).toEqual(['true', 'true', 'true', 'true', 'true', 'false', 'false', 'false'])
+    expect(files.map((f) => shown(f.find('.diff-body').element))).toEqual([true, true, true, true, true, false, false, false])
+    // A collapsed body is a fold too, so a comment inside it can open it.
+    expect(files[5]!.find('.diff-body').attributes('data-ao-fold')).toBe('')
+    await toggles[5]!.trigger('click')
+    expect(toggles[5]!.attributes('aria-expanded')).toBe('true')
+    expect(shown(files[5]!.find('.diff-body').element)).toBe(true)
+    await toggles[0]!.trigger('click')
+    expect(shown(files[0]!.find('.diff-body').element)).toBe(false)
+    // The unfold event opens a collapsed file.
+    files[6]!.find('.diff-body').element.dispatchEvent(new Event('ao-unfold'))
+    await flushPromises()
+    expect(toggles[6]!.attributes('aria-expanded')).toBe('true')
+    // Five files or fewer: all open.
+    const few = draw(THREE_FILES)
+    expect(few.findAll('.diff-toggle').map((t) => t.attributes('aria-expanded'))).toEqual(['true', 'true', 'true'])
+  })
+
+  it('new_file_of_300_lines_folds_at_line_20', async () => {
+    const w = draw(file('big.ts', added(300), 0))
+    const rows = w.findAll('.diff-row.diff-added')
+    expect(rows).toHaveLength(300)
+    expect(rows.filter((r) => shown(r.element))).toHaveLength(20)
+    const more = w.find('.code-show-all')
+    expect(more.text()).toBe('Show all 300 lines')
+    expect(more.attributes('aria-expanded')).toBe('false')
+    expect(more.element.closest('[data-ao-ui]')).not.toBeNull()
+    await more.trigger('click')
+    expect(rows.filter((r) => shown(r.element))).toHaveLength(300)
+    expect(more.text()).toBe('Show first 20 lines')
+    expect(more.attributes('aria-expanded')).toBe('true')
+    // A file of 20 lines or fewer has no Show All.
+    expect(draw(file('small.ts', added(20), 0)).find('.code-show-all').exists()).toBe(false)
+  })
+
+  it('mixed_run_folds_at_the_same_pair_on_both_sides', async () => {
+    const w = draw(file('mixed.ts', [...context(10), ...removed(30), ...added(30)]))
+    const visible = (selector: string) => w.findAll(selector).filter((r) => shown(r.element)).map((r) => r.element.textContent)
+    expect(visible('.diff-old .diff-row')).toEqual(removed(5).map((l) => `${l}\n`))
+    expect(visible('.diff-new .diff-row')).toEqual(added(5).map((l) => `${l}\n`))
+    expect(w.findAll('.diff-old .diff-row')).toHaveLength(30)
+    expect(w.findAll('.diff-new .diff-row')).toHaveLength(30)
+    // Every folded part opens together, and the file's folds carry `data-ao-fold`.
+    const folds = w.findAll('.diff-body [data-ao-fold]')
+    expect(folds.length).toBeGreaterThanOrEqual(2)
+    folds.at(-1)!.element.dispatchEvent(new Event('beforematch'))
+    await flushPromises()
+    expect(visible('.diff-old .diff-row')).toHaveLength(30)
+    expect(visible('.diff-new .diff-row')).toHaveLength(30)
+  })
+
+  it('mixed_run_fold_shows_a_short_side_whole', () => {
+    const w = draw(file('short.ts', [...context(10), ...removed(2), ...added(30)]))
+    const visible = (selector: string) => w.findAll(selector).filter((r) => shown(r.element))
+    expect(visible('.diff-old .diff-row')).toHaveLength(2)
+    expect(visible('.diff-new .diff-row')).toHaveLength(5)
+    expect(w.find('.diff-more-removed').exists()).toBe(false)
+  })
+
+  it('mixed_run_fold_marks_hidden_removed_lines', async () => {
+    const patch = file('mixed.ts', [...context(10), ...removed(30), ...added(30)])
+    const w = draw(patch)
+    const marker = w.find('.diff-more-removed')
+    expect(marker.text()).toBe('25 more removed lines')
+    expect(marker.attributes('data-ao-ui')).toBe('')
+    // It stands right after the fifth removed line, inside the old side.
+    const old = w.find('.diff-old').element
+    expect(old.contains(marker.element)).toBe(true)
+    const fifth = w.findAll('.diff-old .diff-row')[4]!.element
+    expect(fifth.compareDocumentPosition(marker.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(walkerText(w.find('.diff-view').element)).toBe(patch)
+    await w.find('.code-show-all').trigger('click')
+    expect(w.find('.diff-more-removed').exists()).toBe(false)
+    expect(walkerText(w.find('.diff-view').element)).toBe(patch)
+    // One line: singular.
+    const one = draw(file('one.ts', [...context(19), ...removed(2), ...added(3)]))
+    expect(one.find('.diff-more-removed').text()).toBe('1 more removed line')
+  })
+
+  it('diff_marks_are_page_text', () => {
+    const w = draw(THREE_FILES)
+    const marks = { 'diff-added': '+', 'diff-removed': '-', 'diff-context': ' ' } as const
+    for (const [kind, mark] of Object.entries(marks)) {
+      const rows = w.findAll(`.diff-row.${kind}:not([data-ao-ui])`)
+      expect(rows.length, kind).toBeGreaterThan(0)
+      for (const row of rows) {
+        expect(row.element.textContent!.startsWith(mark), row.element.textContent!).toBe(true)
+        expect(row.find('.diff-mark').element.textContent).toBe(mark)
+      }
+    }
+    // No mark comes from CSS, and no minus sign stands in for a hyphen.
+    expect(w.html()).not.toContain('−')
+    // Line numbers are attributes, drawn by CSS.
+    const rs = w.findAll('.diff-file')[2]!.findAll('.diff-row:not([data-ao-ui])')
+    expect(rs.map((r) => [r.attributes('data-o'), r.attributes('data-n')])).toEqual([
+      ['1', '1'],
+      ['2', undefined],
+      [undefined, '2'],
+      ['3', '3'],
+    ])
+  })
+
+  it('diff_header_shows_paths_counts_and_gaps', () => {
+    const rename = [
+      'diff --git a/old.ts b/new.ts',
+      'similarity index 90%',
+      'rename from old.ts',
+      'rename to new.ts',
+      '--- a/old.ts',
+      '+++ b/new.ts',
+      '@@ -1,2 +1,2 @@',
+      ' a',
+      '-b',
+      '+c',
+      '@@ -21,2 +21,2 @@',
+      ' d',
+      '-e',
+      '+f',
+      'diff --git a/logo.png b/logo.png',
+      'Binary files a/logo.png and b/logo.png differ',
+      '',
+    ].join('\n')
+    const w = draw(rename)
+    const [first, second] = w.findAll('.diff-file')
+    expect(first!.find('.diff-head').attributes('data-ao-ui')).toBe('')
+    expect(first!.find('.diff-path').text()).toBe('old.ts → new.ts')
+    expect(first!.find('.diff-counts').text()).toBe('+2 -2')
+    expect(first!.findAll('.diff-gap').map((g) => g.text())).toEqual(['18 unchanged lines'])
+    expect(first!.find('.diff-gap').attributes('data-ao-ui')).toBe('')
+    expect(second!.find('.diff-note').text()).toBe('Binary file not shown')
+    // A first hunk after line 1 has a marker above it; one line is singular.
+    const late = draw(file('late.ts', [' x', '-y', '+z'], 2))
+    expect(late.findAll('.diff-gap').map((g) => g.text())).toEqual(['1 unchanged line'])
+  })
+
+  it('unparseable_patch_shows_as_code', () => {
+    const errors = vi.spyOn(console, 'error')
+    const fragment = '+added line\n-removed line\n'
+    const w = draw(fragment)
+    const code = w.findComponent(CodeView)
+    expect(code.exists()).toBe(true)
+    expect(code.props('code')).toBe(fragment)
+    expect(code.props('language')).toBe('diff')
+    expect(code.props('interactive')).toBe(true)
+    expect(w.find('.code-copy').exists()).toBe(true)
+    expect(w.find('.diff-file').exists()).toBe(false)
+    expect(errors).not.toHaveBeenCalled()
+  })
+
+  it('diff_view_has_no_style_attribute', async () => {
+    const w = draw(MANY)
+    for (const button of w.findAll('button[aria-pressed]')) await button.trigger('click')
+    expect(w.findAll('[style]')).toHaveLength(0)
+    // A still view: controls out of reach, no listeners.
+    const still = draw(MANY, false)
+    for (const button of still.findAll('button')) {
+      expect(button.attributes('disabled')).toBeDefined()
+      expect(button.attributes('tabindex')).toBe('-1')
+    }
+    expect(still.findAll('[tabindex="0"]')).toHaveLength(0)
+  })
+
+  it('diff_copy_writes_the_file_patch', async () => {
+    const writeText = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const w = draw(THREE_FILES)
+    await w.findAll('.diff-file')[1]!.find('.code-copy').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith(
+      'diff --git a/old.txt b/old.txt\ndeleted file mode 100644\nindex 1111111..0000000\n--- a/old.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-gone\n',
+    )
+    expect(w.findAll('.diff-file')[1]!.find('.code-copy').text()).toBe('Copied')
+    expect(w.findAll('.diff-file')[0]!.find('.code-copy').text()).toBe('Copy')
+  })
+})

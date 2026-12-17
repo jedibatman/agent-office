@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import CodeView from '../code/CodeView.vue'
+import DiffView from '../code/DiffView.vue'
 import { Markdown } from './Markdown'
 
 const draw = (text: string) => mount(Markdown, { props: { text } })
@@ -83,6 +84,19 @@ describe('Markdown', () => {
     // A still field (a preview) draws still views.
     const still = mount(Markdown, { props: { text: '```ts\nconst a = 1\n```', interactive: false } })
     expect(still.findComponent(CodeView).props('interactive')).toBe(false)
+  })
+
+  it('markdown_diff_fence_draws_the_diff_view', () => {
+    const patch = ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1 +1 @@', '-a', '+b'].join('\n')
+    const w = draw(['```diff', patch, '```', '', '```Patch', patch, '```', '', '```ts', 'const a = 1', '```'].join('\n'))
+    const diffs = w.findAllComponents(DiffView)
+    expect(diffs.map((v) => v.props('patch'))).toEqual([patch, patch])
+    for (const v of diffs) expect(v.props('interactive')).toBe(true)
+    // The ts fence is a code view; a diff view draws no code view of its own when the patch parses.
+    expect(w.findAllComponents(CodeView).map((v) => v.props('language'))).toEqual(['ts'])
+    expect(w.findAll('.md > .diff-view')).toHaveLength(2)
+    const still = mount(Markdown, { props: { text: '```diff\n' + patch + '\n```', interactive: false } })
+    expect(still.findComponent(DiffView).props('interactive')).toBe(false)
   })
 
   it('raw_html_token_renders_as_text', () => {

@@ -154,6 +154,11 @@ function overLines(code: string): boolean {
   return false
 }
 
+/** Whether `code` is within the colouring caps of LIMITS' bytes and lines (a diff checks its whole patch). */
+export function withinLimits(code: string): boolean {
+  return !overBytes(code) && !overLines(code)
+}
+
 /**
  * The seam's call: undefined (uncoloured) past LIMITS, else one line of
  * tokens per row of `splitLines` (`lines.ts`). The adapter splits on every

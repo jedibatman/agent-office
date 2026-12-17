@@ -440,6 +440,12 @@ Added after the group 1 review (12/17/2026): 19 grammar and theme entries, carri
   - `web/src/code/patch.ts` also: `export interface FoldPoint { part: number; removed: number; added: number }` and `export function diffFoldAt(parts: readonly HunkPart[][]): FoldPoint | undefined` (D8: undefined for 20 lines of code or fewer; otherwise the part where line 20 falls and how many of its removed and added lines show).
   - `Markdown.ts` and `ReportBody.vue`: `diff` and `patch` fences draw `DiffView`; `ReportBody`'s first-fill wait passes each diff host's file paths, from `parsePatch`, to `whenReadyFor` (D14).
   - `DESIGN.md` and `theme.css`: `diff-added`, `diff-removed`.
+  - As built (12/17/2026):
+    - `FoldPoint.part` counts parts over all the file's hunks in order (`parts.flat()`). The fold point's hunk header and gap marker fold with it when no line of that part shows.
+    - `patch.ts` also exports `isDiffFence(language)` (`diff` or `patch`, any case; used by `Markdown.ts` and `ReportBody.vue`) and `languagePath(file)` (the new path, or the old one for a deleted file, D11). `diffColour.ts` exports `lineCode(line)` (a line without its mark and line break). `highlight.ts` exports `withinLimits(code)`, the bytes and lines caps, which `DiffView` checks on the whole patch.
+    - `DiffView` takes an optional `title`, drawn above the files in a `data-ao-ui` bar. The per-file pieces: `div.diff-head[data-ao-ui]` (the toggle `button.diff-toggle` holding the path, `span.diff-counts`, Split, Copy), `span.diff-headers[hidden]` (the raw header lines), `div.diff-body[data-ao-fold]` (plain `hidden` when collapsed, opened on `ao-unfold`) holding `pre.diff-pre` and the Show All bar. Rows are `span.diff-row.diff-<kind>` with `data-o`/`data-n`, the mark in `span.diff-mark`; a context line is `span.diff-ctx` (its row, then the `data-ao-ui` copy, `aria-hidden`); a run is `span.diff-run` holding `span.diff-old` and `span.diff-new`. The "more removed" marker and the fold wrappers carry Vue keys, so opening a fold removes the marker without re-creating the rows' text nodes.
+    - The light tints come out at `#FBFFFB` and `#FFFEFE`, as D12 foresaw: `github-light-default`'s comment grey (`#6e7781`, 4.55:1 on white) leaves room for no visible red tint at 4.5:1, so in light the edge and the mark carry the change. Dark: `#122C21` and `#3A1820`.
+    - A blank line after the last hunk fails the parse, as D18's "anything else" says; `git diff` never ends in one, but hand-made fence text might.
 
 ### Group 5: Service Validation and Blocks in the UI
 

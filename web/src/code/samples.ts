@@ -21,3 +21,32 @@ export const SAMPLES: Record<string, string> = {
   markdown: '# Title\n\nSome *text* and `code`.\n\n```ts\nconst a = 1\n```',
   diff: 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new',
 }
+
+/** A `git diff` of an added, a deleted and a modified file. */
+export const THREE_FILES = [
+  'diff --git a/web/new.ts b/web/new.ts',
+  'new file mode 100644',
+  'index 0000000..e69de29',
+  '--- /dev/null',
+  '+++ b/web/new.ts',
+  '@@ -0,0 +1,2 @@',
+  '+export const a = 1',
+  '+export const b = 2',
+  'diff --git a/old.txt b/old.txt',
+  'deleted file mode 100644',
+  'index 1111111..0000000',
+  '--- a/old.txt',
+  '+++ /dev/null',
+  '@@ -1 +0,0 @@',
+  '-gone',
+  'diff --git a/lib/mod.rs b/lib/mod.rs',
+  'index 2222222..3333333 100644',
+  '--- a/lib/mod.rs',
+  '+++ b/lib/mod.rs',
+  '@@ -1,3 +1,3 @@ fn main',
+  ' fn main() {',
+  '-    old();',
+  '+    new();',
+  ' }',
+  '',
+].join('\n')

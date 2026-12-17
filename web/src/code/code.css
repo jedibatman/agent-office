@@ -1,11 +1,13 @@
 /*
- * Code views (DESIGN.md, Code; add-code-blocks D4, D13). Every colour is an
+ * Code and diff views (DESIGN.md, Code and Diffs; add-code-blocks D4, D7, D8,
+ * D12, D13). Every colour is an
  * `--ao-*` property, or a token class's `--code-light` / `--code-dark` from
  * the constructed sheet in colours.ts. The app imports this file, and report
  * shadow roots adopt it, so it styles its own controls.
  */
 
-.code-view {
+.code-view,
+.diff-view {
   box-sizing: border-box;
   margin: var(--ao-spacing-sm) 0;
   border: 1px solid var(--ao-line);
@@ -15,7 +17,8 @@
 }
 
 /* What the view adds is not code: a selection across it copies only the code. */
-.code-view [data-ao-ui] {
+.code-view [data-ao-ui],
+.diff-view [data-ao-ui] {
   user-select: none;
 }
 
@@ -56,7 +59,8 @@
 }
 
 /* Copy and Show All: text buttons, like links. */
-.code-view button {
+.code-view button,
+.diff-view button {
   display: inline-flex;
   align-items: center;
   box-sizing: border-box;
@@ -74,18 +78,21 @@
   cursor: pointer;
 }
 
-.code-view button:hover:not(:disabled) {
+.code-view button:hover:not(:disabled),
+.diff-view button:hover:not(:disabled) {
   background: transparent;
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 
-.code-view button:focus-visible {
+.code-view button:focus-visible,
+.diff-view button:focus-visible {
   outline: 2px solid var(--ao-primary);
   outline-offset: 2px;
 }
 
-.code-view button:disabled {
+.code-view button:disabled,
+.diff-view button:disabled {
   cursor: default;
   opacity: 0.5;
 }
@@ -169,4 +176,250 @@
 .code-more {
   padding: var(--ao-spacing-xs) var(--ao-spacing-sm);
   border-top: 1px solid var(--ao-line);
+}
+
+/* Diff views: a header per file, then its hunks. */
+.diff-view {
+  --diff-gutter: 4ch;
+}
+
+.diff-view[data-digits='3'] {
+  --diff-gutter: 5ch;
+}
+
+.diff-view[data-digits='4'] {
+  --diff-gutter: 6ch;
+}
+
+.diff-view[data-digits='5'] {
+  --diff-gutter: 7ch;
+}
+
+.diff-title {
+  padding: var(--ao-spacing-xs) var(--ao-spacing-md);
+  border-bottom: 1px solid var(--ao-line);
+  color: var(--ao-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* Text before the first file, such as a commit message: plain text. */
+.diff-preamble {
+  margin: 0;
+  padding: var(--ao-spacing-sm) var(--ao-spacing-md);
+  border-bottom: 1px solid var(--ao-line);
+  border-radius: 0;
+  background: transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.diff-file + .diff-file {
+  border-top: 1px solid var(--ao-line);
+}
+
+/* The file header: the collapse toggle with the path, the counts, Split and Copy. */
+.diff-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+  min-height: 32px;
+  padding: 0 var(--ao-spacing-xs);
+  background: var(--ao-stripe);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.diff-file:first-child .diff-head {
+  border-radius: var(--ao-rounded-md) var(--ao-rounded-md) 0 0;
+}
+
+.diff-view .diff-toggle {
+  flex: 1;
+  gap: var(--ao-spacing-xs);
+  min-width: 0;
+  color: var(--ao-ink);
+}
+
+.diff-toggle .icon {
+  flex: none;
+}
+
+.diff-path {
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  text-overflow: ellipsis;
+}
+
+.diff-counts {
+  color: var(--ao-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: nowrap;
+}
+
+.diff-view [aria-pressed='true'] {
+  border-color: var(--ao-primary);
+}
+
+.diff-body {
+  border-top: 1px solid var(--ao-line);
+}
+
+.diff-note {
+  padding: var(--ao-spacing-sm) var(--ao-spacing-md);
+  color: var(--ao-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* The hunks: one row per line, never wrapped; long lines scroll sideways. */
+.diff-pre {
+  margin: 0;
+  padding: var(--ao-spacing-xs) 0;
+  overflow-x: auto;
+  border-radius: 0;
+  background: transparent;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: pre;
+  tab-size: 4;
+}
+
+.diff-pre:focus-visible {
+  outline: 2px solid var(--ao-primary);
+  outline-offset: -2px;
+}
+
+.diff-pre > code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  font: inherit;
+}
+
+.diff-row,
+.diff-hunk,
+.diff-gap,
+.diff-ctx,
+.diff-run,
+.diff-old,
+.diff-new,
+.diff-fold,
+.diff-more-removed {
+  display: block;
+}
+
+/* `hidden="until-found"` leaves the box to the browser; plain `hidden` hides it. */
+.diff-fold[hidden]:not([hidden='until-found']) {
+  display: none;
+}
+
+/* Rows: two gutters of CSS line numbers (old, new), then the patch line, mark first. */
+.diff-row {
+  position: relative;
+  padding: 0 var(--ao-spacing-md) 0 calc(var(--diff-gutter) * 2 + var(--ao-spacing-sm));
+}
+
+.diff-row::before,
+.diff-row::after {
+  position: absolute;
+  top: 0;
+  box-sizing: border-box;
+  width: var(--diff-gutter);
+  padding-right: 1ch;
+  color: var(--ao-muted);
+  text-align: right;
+  user-select: none;
+}
+
+.diff-row::before {
+  content: attr(data-o);
+  content: attr(data-o) / '';
+  left: 0;
+}
+
+.diff-row::after {
+  content: attr(data-n);
+  content: attr(data-n) / '';
+  left: var(--diff-gutter);
+}
+
+/* Marks are the patch's own text, in ink; tints and a 3 px edge say the rest. */
+.diff-mark {
+  color: var(--ao-ink);
+}
+
+.diff-row.diff-added {
+  background: var(--ao-diff-added);
+  box-shadow: inset 3px 0 0 var(--ao-working);
+}
+
+.diff-row.diff-removed {
+  background: var(--ao-diff-removed);
+  box-shadow: inset 3px 0 0 var(--ao-danger);
+}
+
+.diff-hunk,
+.diff-gap,
+.diff-more-removed,
+.diff-nonl {
+  color: var(--ao-muted);
+}
+
+.diff-hunk,
+.diff-gap {
+  padding: 0 var(--ao-spacing-md);
+  background: var(--ao-stripe);
+}
+
+.diff-gap,
+.diff-more-removed {
+  font-style: italic;
+}
+
+.diff-more-removed {
+  padding: 0 var(--ao-spacing-md) 0 calc(var(--diff-gutter) * 2 + var(--ao-spacing-sm));
+}
+
+.diff-nonl {
+  padding-left: calc(var(--diff-gutter) * 2 + var(--ao-spacing-sm));
+}
+
+/* Split's second copy of a context row shows only in Split. */
+.diff-copy {
+  display: none;
+}
+
+/* Split: old on the left, new on the right, each half the width; only this class changes. */
+.diff-split .diff-ctx,
+.diff-split .diff-run {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.diff-split .diff-copy {
+  display: block;
+}
+
+.diff-split .diff-row,
+.diff-split .diff-more-removed,
+.diff-split .diff-nonl {
+  padding-left: calc(var(--diff-gutter) + var(--ao-spacing-sm));
+}
+
+.diff-split .diff-old .diff-row::after,
+.diff-split .diff-ctx > .diff-row:not(.diff-copy)::after,
+.diff-split .diff-new .diff-row::before,
+.diff-split .diff-copy::before {
+  content: none;
+}
+
+.diff-split .diff-new .diff-row::after,
+.diff-split .diff-copy::after {
+  left: 0;
 }

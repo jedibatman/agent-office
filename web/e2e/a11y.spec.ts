@@ -834,3 +834,77 @@ test('wide_code_scrolls_from_keyboard', async ({ page }) => {
   await expect.poll(() => box.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
   await expect(box).toBeFocused()
 })
+
+/** A plan whose first section holds a seven-file diff fence: files six and seven start collapsed. */
+async function planWithDiff(id: string): Promise<string[]> {
+  const files = Array.from({ length: 7 }, (_, i) => {
+    const path = i % 2 === 0 ? `web/f${i + 1}.ts` : `crates/f${i + 1}.rs`
+    return [
+      `diff --git a/${path} b/${path}`,
+      `--- a/${path}`,
+      `+++ b/${path}`,
+      '@@ -1,3 +1,3 @@',
+      ' // keep this line',
+      `-const was = ${i + 1}`,
+      `+const now = ${i + 1}`,
+      ' // and this one',
+      '',
+    ].join('\n')
+  })
+  const plan = fixture('plan')
+  const sections = plan.data.sections as { body: string }[]
+  sections[0]!.body = `${sections[0]!.body}\n\n\`\`\`diff\n${files.join('')}\`\`\``
+  await publishFixture(svc, id, plan, 'A Plan With A Diff')
+  return files
+}
+
+test('a11y_diff_view_light_and_dark', async ({ browser }) => {
+  await planWithDiff('diff')
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
+    const page = await context.newPage()
+    await pair(page, svc, '/pages/diff')
+    const view = page.locator('.plan-section .diff-view')
+    await expect(view.locator('.diff-file')).toHaveCount(7)
+    await expect(page.locator('html')).toHaveAttribute('data-ao-highlighter', 'ready', { timeout: 15_000 })
+    await view.locator('.diff-file').nth(1).getByRole('button', { name: 'Split', exact: true }).click()
+    await expect(view.locator('.diff-file').nth(5).locator('.diff-toggle')).toHaveAttribute('aria-expanded', 'false')
+    await check(page, `a page with a seven-file diff, one file in Split (${scheme})`)
+    expect(await view.locator('.code-token').count()).toBeGreaterThan(0)
+    await context.close()
+  }
+})
+
+test('diff_controls_work_from_keyboard', async ({ context, page }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: svc.origin })
+  const files = await planWithDiff('dkeys')
+  await pair(page, svc, '/pages/dkeys')
+  const view = page.locator('.plan-section .diff-view')
+  await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  const file = view.locator('.diff-file').nth(1)
+
+  // The collapse toggle: Enter closes the file, and focus stays.
+  const toggle = file.locator('.diff-toggle')
+  await tabTo(page, toggle, 60)
+  await page.keyboard.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(toggle).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  await expect(file.locator('.diff-body')).toBeHidden()
+
+  // Split: Space presses it.
+  const split = file.getByRole('button', { name: 'Split', exact: true })
+  await tabTo(page, split, 1)
+  await page.keyboard.press('Space')
+  await expect(split).toHaveAttribute('aria-pressed', 'true')
+  await expect(split).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+
+  // Copy: Enter copies the file's part of the patch.
+  const copy = file.getByRole('button', { name: 'Copy' })
+  await tabTo(page, copy, 1)
+  await page.keyboard.press('Enter')
+  await expect(file.getByRole('button', { name: 'Copied' })).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(files[1])
+})

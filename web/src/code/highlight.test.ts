@@ -328,6 +328,33 @@ describe('loading', () => {
     vi.restoreAllMocks()
   })
 
+  it('when_ready_for_resolves_paths_by_extension', async () => {
+    // A diff host's wait names its files' paths, not languages (D14).
+    const { seam } = await fresh()
+    let release: (ok: boolean) => void = () => {}
+    const held = new Promise<boolean>((resolve) => (release = resolve))
+    const prepared: string[] = []
+    seam.startHighlighter(() =>
+      Promise.resolve({
+        language: () => undefined,
+        languageForPath: (path) => (path.endsWith('.rs') ? 'rust' : undefined),
+        prepare: (language) => {
+          prepared.push(language)
+          return held
+        },
+        highlight: () => undefined,
+      } satisfies Highlighter),
+    )
+    let done = false
+    const waiting = seam.whenReadyFor([], ['lib/a.rs'], 1_000).then(() => (done = true))
+    await new Promise((r) => setTimeout(r, 50))
+    expect(prepared).toEqual(['rust'])
+    expect(done).toBe(false)
+    release(true)
+    await waiting
+    expect(done).toBe(true)
+  })
+
   it('when_ready_for_waits_for_a_late_start', async () => {
     // A report can fill before the highlighter starts at idle: the wait covers the start too.
     const { seam } = await fresh()
