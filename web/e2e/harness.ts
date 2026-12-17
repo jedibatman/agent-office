@@ -335,3 +335,29 @@ export async function watchForScript(page: Page): Promise<() => Promise<string[]
     return [...problems, ...violations.map((v) => `csp: ${v}`)]
   }
 }
+
+/** Drags the mouse over `text` in the report, from its first character to its last. */
+export async function selectInReport(page: Page, text: string): Promise<void> {
+  const box = await page.evaluate((wanted) => {
+    const root = document.querySelector('.report-host')?.shadowRoot
+    if (!root) throw new Error('no shadow root')
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = (node.nodeValue ?? '').indexOf(wanted)
+      if (at < 0) continue
+      const range = document.createRange()
+      range.setStart(node, at)
+      range.setEnd(node, at + wanted.length)
+      const rects = [...range.getClientRects()]
+      const first = rects[0]
+      const last = rects[rects.length - 1]
+      if (!first || !last) break
+      return { x1: first.left + 1, y1: first.top + first.height / 2, x2: last.right - 1, y2: last.top + last.height / 2 }
+    }
+    throw new Error(`text not found: ${wanted}`)
+  }, text)
+  await page.mouse.move(box.x1, box.y1)
+  await page.mouse.down()
+  await page.mouse.move(box.x2, box.y2, { steps: 8 })
+  await page.mouse.up()
+}

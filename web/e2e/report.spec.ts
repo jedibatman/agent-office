@@ -1,5 +1,5 @@
 import { type Page, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, pair, publish, startService, stopService, watchForScript } from './harness'
+import { SESSION, type Service, cli, pair, publish, selectInReport, startService, stopService, watchForScript } from './harness'
 
 let svc: Service
 
@@ -217,32 +217,6 @@ test('report_styles_do_not_leak_to_site', async ({ page }) => {
   expect(await page.evaluate(() => document.querySelectorAll('style').length)).toBe(0)
   expect(await problems()).toEqual([])
 })
-
-/** Drags the mouse over `text` in the report, from its first character to its last. */
-async function selectInReport(page: Page, text: string): Promise<void> {
-  const box = await page.evaluate((wanted) => {
-    const root = document.querySelector('.report-host')?.shadowRoot
-    if (!root) throw new Error('no shadow root')
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
-    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-      const at = (node.nodeValue ?? '').indexOf(wanted)
-      if (at < 0) continue
-      const range = document.createRange()
-      range.setStart(node, at)
-      range.setEnd(node, at + wanted.length)
-      const rects = [...range.getClientRects()]
-      const first = rects[0]
-      const last = rects[rects.length - 1]
-      if (!first || !last) break
-      return { x1: first.left + 1, y1: first.top + first.height / 2, x2: last.right - 1, y2: last.top + last.height / 2 }
-    }
-    throw new Error(`text not found: ${wanted}`)
-  }, text)
-  await page.mouse.move(box.x1, box.y1)
-  await page.mouse.down()
-  await page.mouse.move(box.x2, box.y2, { steps: 8 })
-  await page.mouse.up()
-}
 
 test('comment_on_selected_report_text', async ({ page }) => {
   const problems = await watchForScript(page)

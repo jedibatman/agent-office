@@ -1,5 +1,5 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
-import { type Service, fixture, pair, publish, publishFixture, startService, stopService } from './harness'
+import { type Service, fixture, pair, publish, publishFixture, selectInReport, startService, stopService } from './harness'
 
 // The page column on large windows (widen-page-column, fix-question-page-width;
 // browser-ui: Page Column Widens on Large Windows, Text Keeps Its Width in a
@@ -29,11 +29,12 @@ const columnWidth = (page: Page) => page.getByRole('main').evaluate((el) => pars
 
 const widthOf = (loc: Locator) => loc.evaluate((el) => el.getBoundingClientRect().width)
 
-/** The width an element's content can take: its box less padding and edges. */
+/** The width an element's content can take: its box less padding and edges (an input's `clientWidth` already leaves out its padding). */
 const textWidthOf = (loc: Locator) =>
   loc.evaluate((el) => {
     const cs = getComputedStyle(el)
-    return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    const edges = ['borderLeftWidth', 'borderRightWidth', 'paddingLeft', 'paddingRight'] as const
+    return edges.reduce((w, side) => w - parseFloat(cs[side]), el.getBoundingClientRect().width)
   })
 
 /** An element's width and the content width of the box it sits in (a shadow root's host for report content). */
@@ -143,7 +144,7 @@ const TEXT: Record<string, [string, (page: Page) => Locator, Measure?][]> = {
     ['option summary', (p) => p.locator('.option .md > p').first()],
     ['note box text', (p) => p.locator('.note textarea'), 'text'],
     ['message box text', (p) => p.locator('.message-box textarea'), 'text'],
-    ['answer text', (p) => p.locator('.answers .answer-text').first()],
+    ['answer text', (p) => p.locator('.answers .answer-text').first(), 'text'],
   ],
   plan: [
     ['plan paragraph', (p) => p.locator('.plan-section .md > p').last()],
@@ -275,12 +276,19 @@ test('boxes_span_the_column', async ({ page }) => {
       }
     }
   }
+  // An answer's text spans its row, so it wraps below the row's tags, however wide the column.
+  await open(page, 'opts')
+  for (const width of WIDTHS.slice(1)) {
+    await at(page, width)
+    const { text, row } = await page.locator('.answers .answer-text').first().evaluate((el) => ({
+      text: el.getBoundingClientRect().left,
+      row: el.parentElement!.getBoundingClientRect().left,
+    }))
+    expect(Math.abs(text - row), `answer text below its tags at ${width}`).toBeLessThanOrEqual(1)
+  }
   // The report's comment bar and form, once some of its text is selected.
   await open(page, 'rep')
-  await page.evaluate(() => {
-    const heading = document.querySelector('.report-host')!.shadowRoot!.querySelector('h2')!.firstChild!
-    document.getSelection()!.setBaseAndExtent(heading, 0, heading, 4)
-  })
+  await selectInReport(page, 'Findings')
   await expect(page.locator('.comment-bar')).toBeVisible()
   for (const width of WIDTHS.slice(1)) {
     await at(page, width)
