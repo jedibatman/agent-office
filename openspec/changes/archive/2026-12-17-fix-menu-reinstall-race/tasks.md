@@ -10,4 +10,4 @@ Review tier: T1 (one call in the installer, covered by a fake `Launchctl`).
 
 - [x] `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` pass.
 - [x] `openspec validate fix-menu-reinstall-race --strict` passes.
-- [ ] Archive on the branch: `openspec archive fix-menu-reinstall-race --yes`, then `openspec validate --all --strict` passes.
+- [x] Archive on the branch: `openspec archive fix-menu-reinstall-race --yes`, then `openspec validate --all --strict` passes.
