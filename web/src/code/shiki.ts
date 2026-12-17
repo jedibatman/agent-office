@@ -66,28 +66,70 @@ for (const lang of LANGUAGES) {
   for (const ext of lang.extensions) BY_EXTENSION.set(ext, lang)
 }
 
+const HEX = /^#[0-9a-f]{6}$/
+
+/** WCAG relative luminance of `#rrggbb`. */
+function luminance(hex: string): number {
+  const channel = (at: number) => {
+    const c = Number.parseInt(hex.slice(at, at + 2), 16) / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+}
+
+function contrast(a: string, b: string): number {
+  const [la, lb] = [luminance(a), luminance(b)]
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+}
+
+/** The scope names a theme rule applies to. */
+function scopes(rule: { scope?: string | string[] }): string[] {
+  const scope = rule.scope ?? []
+  return (typeof scope === 'string' ? scope.split(',') : scope).map((s) => s.trim()).filter(Boolean)
+}
+
 /**
- * A theme whose rules that set a background of their own draw in the theme's
- * plain foreground: the background is dropped, and some of those foregrounds
- * are only readable on it (design D13).
+ * The scopes of rules that set a background of their own and whose
+ * foreground is unreadable without it (under 4.5:1 on the theme's own
+ * ground) in either theme, such as `carriage-return` and `markup.ignored`.
+ * The code views drop every theme background, so these draw plain in both
+ * themes. Rules whose foreground reads on its own, such as a diff's
+ * `markup.inserted` and `markup.deleted`, keep it (design D13).
  */
-function withoutBackgrounds(theme: ThemeRegistrationRaw): ThemeRegistrationRaw {
+function backgroundOnly(themes: readonly ThemeRegistrationRaw[]): Set<string> {
+  const dropped = new Set<string>()
+  for (const theme of themes) {
+    const ground = theme.colors?.['editor.background']?.toLowerCase()
+    for (const rule of theme.tokenColors ?? []) {
+      const fg = rule.settings.foreground?.toLowerCase()
+      if (!rule.settings.background) continue
+      if (!ground || !fg || !HEX.test(ground) || !HEX.test(fg) || contrast(fg, ground) < 4.5) {
+        for (const scope of scopes(rule)) dropped.add(scope)
+      }
+    }
+  }
+  return dropped
+}
+
+/** A theme without backgrounds, whose `dropped` rules draw in its plain foreground. */
+function withoutBackgrounds(theme: ThemeRegistrationRaw, dropped: ReadonlySet<string>): ThemeRegistrationRaw {
   const plain = theme.colors?.['editor.foreground']
   return {
     ...theme,
     tokenColors: theme.tokenColors?.map((rule) => {
       if (!rule.settings.background) return rule
-      const { background: _dropped, ...settings } = rule.settings
-      return { ...rule, settings: { ...settings, foreground: plain } }
+      const { background: _ground, ...settings } = rule.settings
+      return scopes(rule).some((scope) => dropped.has(scope)) ? { ...rule, settings: { ...settings, foreground: plain } } : { ...rule, settings }
     }),
   }
 }
 
-async function theme(load: Promise<{ default: ThemeRegistrationRaw }>): Promise<ThemeRegistrationRaw> {
-  return withoutBackgrounds((await load).default)
-}
+let droppedScopes: readonly string[] = []
 
-const HEX = /^#[0-9a-f]{6}$/
+/** The scopes whose rules draw plain, once `loadShiki` has run; sorted. */
+export function droppedRules(): readonly string[] {
+  return droppedScopes
+}
 
 /** `#rrggbb` in lower case, or undefined for the theme's plain text or a colour in another form. */
 function colour(value: string | undefined, plain: string): string | undefined {
@@ -187,8 +229,12 @@ class ShikiHighlighter implements Highlighter {
 
 /** Loads the engine and both themes, with no grammar. */
 export const loadShiki: Load = async (options) => {
+  const raw = await Promise.all([import('shiki/themes/github-light-default.mjs'), import('shiki/themes/github-dark-default.mjs')])
+  const themes = raw.map((m) => m.default)
+  const dropped = backgroundOnly(themes)
+  droppedScopes = [...dropped].sort()
   const core = await createHighlighterCore({
-    themes: [theme(import('shiki/themes/github-light-default.mjs')), theme(import('shiki/themes/github-dark-default.mjs'))],
+    themes: themes.map((t) => withoutBackgrounds(t, dropped)),
     langs: [],
     engine: createOnigurumaEngine(import('shiki/wasm')),
   })

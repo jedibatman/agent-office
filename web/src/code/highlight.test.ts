@@ -174,13 +174,22 @@ describe('the Shiki adapter behind the seam', () => {
   })
 
   it('token_with_a_theme_background_drops_its_colour', async () => {
-    // In both GitHub themes, `markup.inserted` and `markup.deleted` (a diff's
-    // `+` and `-` lines) are rules with a background of their own.
+    // `markup.ignored` and `carriage-return` are rules with a background, and
+    // their foregrounds are unreadable without it (`#eaeef2` on white is
+    // 1.17:1; `carriage-return`'s `#f6f8fa` is 1.06:1), so they draw plain.
+    const ignored = adapter.droppedRules()
+    expect(ignored).toEqual(expect.arrayContaining(['carriage-return', 'markup.ignored', 'markup.untracked']))
+    for (const kept of ['markup.inserted', 'markup.deleted', 'markup.changed', 'meta.diff.header.from-file', 'meta.diff.header.to-file']) {
+      expect(ignored, kept).not.toContain(kept)
+    }
+    // A diff's `+` and `-` lines keep their colours, in both themes.
     expect(await h.prepare('diff')).toBe(true)
-    const lines = seam.highlightCode(h, '@@ -1 +1 @@\n-old line\n+new line', 'diff')!
+    const lines = seam.highlightCode(h, '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old line\n+new line', 'diff')!
+    const colours = (line: TokenLine) => line.filter((t) => t.text.trim() !== '').map((t) => [t.light, t.dark])
+    expect(colours(lines[3]!)).toEqual(colours(lines[3]!).map(() => ['#82071e', '#ffa198']))
+    expect(colours(lines[4]!)).toEqual(colours(lines[4]!).map(() => ['#116329', '#7ee787']))
     expect(coloured(lines[0]!)).toBe(true)
-    expect(coloured(lines[1]!)).toBe(false)
-    expect(coloured(lines[2]!)).toBe(false)
+    expect(coloured(lines[1]!)).toBe(true)
   })
 
   it('highlights_2000_lines_within_budget', async () => {
