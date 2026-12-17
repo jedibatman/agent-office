@@ -32,6 +32,15 @@ final class ReopenFilterTests: XCTestCase {
         XCTAssertTrue(f.reopenOpensMenu(at: t.addingTimeInterval(3.01)))
     }
 
+    func testOwnerOpenUsesUpAMissedEcho() {
+        let f = ReopenFilter()
+        let t = Date(timeIntervalSince1970: 100)
+        f.noteClick(at: t)
+        XCTAssertTrue(f.reopenOpensMenu(at: t.addingTimeInterval(5)))
+        f.noteMenuClosed(at: t.addingTimeInterval(8))
+        XCTAssertTrue(f.reopenOpensMenu(at: t.addingTimeInterval(8.5)))
+    }
+
     func testReopenLaterThanTheWindowOpensMenu() {
         let f = ReopenFilter()
         let t = Date(timeIntervalSince1970: 100)

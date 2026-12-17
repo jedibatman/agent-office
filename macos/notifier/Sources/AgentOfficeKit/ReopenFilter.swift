@@ -26,7 +26,8 @@ public final class ReopenFilter: @unchecked Sendable {
     }
 
     /// Whether a reopen at `now` is the owner opening the app, rather than a
-    /// click's echo; an echo is used up.
+    /// click's echo. Either way the click is used up, so an echo that never
+    /// came can't hold a later close's reopen.
     public func reopenOpensMenu(at now: Date = Date()) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard let click = lastClick else { return true }
@@ -35,6 +36,7 @@ public final class ReopenFilter: @unchecked Sendable {
             lastClick = nil
             return false
         }
+        lastClick = nil
         return true
     }
 }
