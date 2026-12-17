@@ -19,8 +19,8 @@ Text SHALL be at most 64 rem wide at every column width, and never narrower than
 - **THEN** each summary, question and option card, note, message box, Answers and Messages section, plan paragraph and heading, report paragraph, list, blockquote and heading, text block, callout, block input and block note, decision text, heading, choices and note box, and draft heading, paragraph, editor and tools is at most 64 rem wide and no narrower than at 1,280 px
 
 #### Scenario: Status lines keep their width (`status_lines_keep_their_width`)
-- **WHEN** an answer waits for the agent, and then Clear Closed Pages runs on the page list, in a 1,920 px window
-- **THEN** the read-only line under Submit and the Clear Closed result line are at most 64 rem wide
+- **WHEN** an answer waits for the agent in windows 1,440, 1,600 and 1,920 px wide, and then Clear Closed Pages runs on the page list at 1,920 px
+- **THEN** the read-only line sits below Submit with its text at most 64 rem wide, and the Clear Closed result line is at most 64 rem wide
 
 ### Requirement: Tables and Code Use the Whole Column
 Tables, code, result rows and the Work Status board SHALL take the whole width of the box they sit in, however wide the column; a Markdown table SHALL be as wide as its cells need, up to that width.

@@ -28,6 +28,13 @@ const columnWidth = (page: Page) => page.getByRole('main').evaluate((el) => pars
 
 const widthOf = (loc: Locator) => loc.evaluate((el) => el.getBoundingClientRect().width)
 
+/** The width an element's content can take: its box less padding and edges. */
+const textWidthOf = (loc: Locator) =>
+  loc.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+  })
+
 /** An element's width and the content width of the box it sits in (a shadow root's host for report content). */
 const inItsBox = (loc: Locator) =>
   loc.evaluate((el) => {
@@ -237,12 +244,20 @@ test('status_lines_keep_their_width', async ({ page }) => {
   await publish(svc, 'lock', 'options', 'Lock', { questions: [question] })
   await publish(svc, 'done', 'options', 'Done', { questions: [] }, { closed: true })
   await pair(page, svc, '/pages/lock')
-  await at(page, 1920)
   // The read-only line under Submit, once an answer waits for the agent.
   await page.getByRole('radio', { name: 'First' }).check()
-  await page.getByRole('button', { name: /^Submit/ }).click()
-  await expect(page.locator('.submit-row .lock-line')).toBeVisible()
-  expect(await widthOf(page.locator('.submit-row .lock-line')), 'read-only line').toBeLessThanOrEqual(TEXT_MAX)
+  const submit = page.getByRole('button', { name: /^Submit/ })
+  await submit.click()
+  const lockLine = page.locator('.submit-row .lock-line')
+  await expect(lockLine).toBeVisible()
+  for (const width of WIDTHS.slice(1)) {
+    await at(page, width)
+    // It stays on its own line under the buttons, and its text stops at text-max.
+    const below = (await lockLine.evaluate((el) => el.getBoundingClientRect().top)) >= (await submit.evaluate((el) => el.getBoundingClientRect().bottom))
+    expect(below, `read-only line under Submit at ${width}`).toBe(true)
+    expect(await textWidthOf(lockLine), `read-only line text at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
+  }
+  await at(page, 1920)
   // Clear Closed Pages' result line on the page list.
   await page.goto(`${svc.origin}/`)
   const main = page.getByRole('main')

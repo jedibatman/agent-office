@@ -583,7 +583,6 @@ textarea {
 .ask > :not(.field),
 .verdict,
 .plan-section > :not(.md),
-.submit-row > p,
 .answers,
 .message-box,
 .comment-bar,
@@ -838,6 +837,13 @@ fieldset:disabled .choice {
 .submit-row .problem {
   flex-basis: 100%;
   margin: 0;
+}
+
+/* Lines under the buttons span the row, so they always wrap below them, while their text stops at `text-max` (widen-page-column D4). */
+.submit-row .problem,
+.submit-row .lock-line {
+  box-sizing: border-box;
+  padding-inline-end: max(0px, calc(100% - var(--ao-text-max)));
 }
 
 /* The read-only form's line, under its buttons so they stay put when it goes. */
