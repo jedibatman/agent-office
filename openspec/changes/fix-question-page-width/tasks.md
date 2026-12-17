@@ -2,13 +2,13 @@ Decisions D1–D4 are in `design.md`. Review tier: T1, one fresh reviewer over t
 
 ## 1. Tests First
 
-- [ ] 1.1 In `web/e2e/layout.spec.ts`, add `boxes_span_the_column`. Across options, plan, report, block, decisions and draft pages at 1,440, 1,600 and 1,920 px, every box named in the Boxes Span the Column requirement fills its parent box within 1 px. It fails on `main`.
-- [ ] 1.2 Change `text_keeps_its_width_in_a_wide_column` to measure text, not boxes:
+- [x] 1.1 In `web/e2e/layout.spec.ts`, add `boxes_span_the_column`. Across options, plan, report, block, decisions and draft pages at 1,440, 1,600 and 1,920 px, every box named in the Boxes Span the Column requirement fills its parent box within 1 px. It fails on `main`.
+- [x] 1.2 Change `text_keeps_its_width_in_a_wide_column` to measure text, not boxes:
   - **Before:** question card, option card, note box, message box, Answers and Messages, decision note box, draft editor and draft tools.
   - **After:** the text inside them (question title, option name and summary, the text box of each `textarea` measured by its content width, answer text, draft heading).
   - Keep the 64 rem cap and the never-narrower check.
-- [ ] 1.3 Add `edit_text_sits_on_the_title_row`: the draft's Edit Text button is vertically within its title row and its right edge is at the card's content edge within 1 px, at 1,280 and 1,920 px. It fails on `main`.
-- [ ] 1.4 Add `markdown_rule_spans_its_box`: a `---` in a draft at 1,920 px is as wide as its Markdown box, within 1 px, and starts at its left edge. It fails on `main`.
+- [x] 1.3 Add `edit_text_sits_on_the_title_row`: the draft's Edit Text button is vertically within its title row and its right edge is at the card's content edge within 1 px, at 1,280 and 1,920 px. It fails on `main`.
+- [x] 1.4 Add `markdown_rule_spans_its_box`: a `---` in a draft at 1,920 px is as wide as its Markdown box, within 1 px, and starts at its left edge. It fails on `main`.
 
 ## 2. Build
 

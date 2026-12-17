@@ -1,8 +1,9 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
 import { type Service, fixture, pair, publish, publishFixture, startService, stopService } from './harness'
 
-// The page column on large windows (widen-page-column; browser-ui: Page Column
-// Widens on Large Windows, Card Grid). Widths are CSS pixels at a 16 px root.
+// The page column on large windows (widen-page-column, fix-question-page-width;
+// browser-ui: Page Column Widens on Large Windows, Text Keeps Its Width in a
+// Wide Column, Boxes Span the Column). Widths are CSS pixels at a 16 px root.
 
 let svc: Service
 
@@ -130,19 +131,23 @@ async function open(page: Page, id: string): Promise<void> {
   await expect(page.locator('.page-head h1')).toBeVisible()
 }
 
-/** The text on each page that keeps the laptop measure (D2). */
-const TEXT: Record<string, [string, (page: Page) => Locator][]> = {
+/** How a text item is measured: its box, or the content width of a box you type in. */
+type Measure = 'box' | 'text'
+
+/** The text on each page that keeps the laptop measure (widen-page-column D2; fix-question-page-width D1). */
+const TEXT: Record<string, [string, (page: Page) => Locator, Measure?][]> = {
   opts: [
     ['summary', (p) => p.locator('.page-head .summary')],
-    ['question card', (p) => p.locator('.question').first()],
-    ['option card', (p) => p.locator('.option').first()],
-    ['note box', (p) => p.locator('.note textarea')],
-    ['message box', (p) => p.locator('.message-box textarea')],
-    ['Answers and Messages', (p) => p.locator('.answers')],
+    ['question title', (p) => p.locator('.question .card-head h3').first()],
+    ['option name', (p) => p.locator('.option .option-name').first()],
+    ['option summary', (p) => p.locator('.option .md > p').first()],
+    ['note box text', (p) => p.locator('.note textarea'), 'text'],
+    ['message box text', (p) => p.locator('.message-box textarea'), 'text'],
+    ['answer text', (p) => p.locator('.answers .answer-text').first()],
   ],
   plan: [
     ['plan paragraph', (p) => p.locator('.plan-section .md > p').last()],
-    ['plan heading', (p) => p.locator('.plan-section .card-head').first()],
+    ['plan heading', (p) => p.locator('.plan-section .card-head h2').first()],
   ],
   rep: [
     ['report paragraph', (p) => report(p).locator('p').first()],
@@ -152,23 +157,70 @@ const TEXT: Record<string, [string, (page: Page) => Locator][]> = {
   ],
   blk: [
     ['text block', (p) => p.locator('.block-text > p')],
-    ['callout block', (p) => p.locator('.callout')],
-    ['block field', (p) => p.locator('.block-field').first()],
-    ['block option card', (p) => p.locator('.block-input .option').first()],
-    ['block note', (p) => p.locator('.note textarea')],
+    ['callout text', (p) => p.locator('.callout-body > p')],
+    ['block field text', (p) => p.locator('.block-field').first(), 'text'],
+    ['block option name', (p) => p.locator('.block-input .option-name').first()],
+    ['block option summary', (p) => p.locator('.block-input .option .md > p').first()],
+    ['block note text', (p) => p.locator('.note textarea'), 'text'],
   ],
   dec: [
     ['decision text', (p) => p.locator('.ask .field .md > p').first()],
-    ['decision heading', (p) => p.locator('.ask .card-head').first()],
-    ['decision choices', (p) => p.locator('.ask .choices').first()],
-    ['decision note box', (p) => p.locator('.ask textarea').first()],
+    ['decision heading', (p) => p.locator('.ask .card-head h3').first()],
+    ['decision note box text', (p) => p.locator('.ask textarea').first(), 'text'],
   ],
   drf: [
     ['draft heading', (p) => p.locator('.draft h3').first()],
     ['draft paragraph', (p) => p.locator('.draft .draft-text > p').first()],
-    ['draft editor', (p) => p.locator('.draft-editor')],
-    ['draft tools', (p) => p.locator('.draft-tools').first()],
+    ['draft editor text', (p) => p.locator('.draft-editor'), 'text'],
   ],
+}
+
+const measure = (loc: Locator, how: Measure = 'box') => (how === 'text' ? textWidthOf(loc) : widthOf(loc))
+
+/** The boxes on each page that span the column, each measured against the box it sits in (fix-question-page-width D1). */
+const BOXES: Record<string, [string, (page: Page) => Locator][]> = {
+  opts: [
+    ['question card', (p) => p.locator('.question').first()],
+    ['option card', (p) => p.locator('.option').first()],
+    ['note box', (p) => p.locator('.note')],
+    ['note text box', (p) => p.locator('.note textarea')],
+    ['Answers and Messages', (p) => p.locator('.answers')],
+    ['message box', (p) => p.locator('.message-box')],
+    ['message text box', (p) => p.locator('.message-box textarea')],
+  ],
+  plan: [
+    ['plan question card', (p) => p.locator('.plan-section .question').first()],
+    ['verdict', (p) => p.locator('.verdict')],
+    ['verdict note box', (p) => p.locator('.verdict textarea')],
+  ],
+  blk: [
+    ['callout', (p) => p.locator('.callout')],
+    ['block input', (p) => p.locator('.block-input').first()],
+    ['block input head', (p) => p.locator('.block-input-head').first()],
+    ['block option card', (p) => p.locator('.block-input .option').first()],
+    ['block control', (p) => p.locator('.block-control:has(.block-field)')],
+    ['block field', (p) => p.locator('.block-field')],
+    ['block note', (p) => p.locator('.note')],
+  ],
+  dec: [
+    ['decision ask', (p) => p.locator('.ask').first()],
+    ['decision head', (p) => p.locator('.ask .card-head').first()],
+    ['decision note box', (p) => p.locator('.ask textarea').first()],
+  ],
+  drf: [
+    ['draft question card', (p) => p.locator('.question').first()],
+    ['draft card', (p) => p.locator('.draft').first()],
+    ['draft head', (p) => p.locator('.draft .card-head').first()],
+    ['draft tools', (p) => p.locator('.draft-tools').first()],
+    ['draft editor', (p) => p.locator('.draft-editor')],
+  ],
+}
+
+/** Sends a message, so the options page has its Answers and Messages section. */
+async function sendMessage(page: Page): Promise<void> {
+  await page.locator('.message-box textarea').fill(LONG)
+  await page.locator('.message-box textarea').press('Enter')
+  await expect(page.locator('.answers')).toBeVisible()
 }
 
 test('column_widens_at_large_windows', async ({ page }) => {
@@ -188,27 +240,109 @@ test('column_widens_at_large_windows', async ({ page }) => {
 test('text_keeps_its_width_in_a_wide_column', async ({ page }) => {
   await publishAll()
   await pair(page, svc, '/pages/opts')
-  // A message, so the page has its Answers and Messages section.
-  await page.locator('.message-box textarea').fill(LONG)
-  await page.locator('.message-box textarea').press('Enter')
-  await expect(page.locator('.answers')).toBeVisible()
+  await sendMessage(page)
   for (const [id, items] of Object.entries(TEXT)) {
     await page.setViewportSize({ width: 1280, height: 900 })
     await open(page, id)
-    const today = await Promise.all(items.map(([, loc]) => widthOf(loc(page))))
+    const today = await Promise.all(items.map(([, loc, how]) => measure(loc(page), how)))
     for (const width of WIDTHS.slice(1)) {
       await at(page, width)
       // The page's actions stay at the column's right edge (D5).
       const edge = await page.getByRole('main').evaluate((el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight))
       const del = await page.locator('.head-row .delete').evaluate((el) => el.getBoundingClientRect().right)
       expect(Math.abs(del - edge), `Delete at the column's edge at ${width}`).toBeLessThanOrEqual(1)
-      for (const [i, [name, loc]] of items.entries()) {
-        const w = await widthOf(loc(page))
+      for (const [i, [name, loc, how]] of items.entries()) {
+        const w = await measure(loc(page), how)
         expect(w, `${name} at ${width}: at most text-max`).toBeLessThanOrEqual(TEXT_MAX)
         expect(w, `${name} at ${width}: never narrower than at 1280`).toBeGreaterThanOrEqual(today[i]! - 0.5)
       }
     }
   }
+})
+
+test('boxes_span_the_column', async ({ page }) => {
+  await publishAll()
+  await pair(page, svc, '/pages/opts')
+  await sendMessage(page)
+  for (const [id, items] of Object.entries(BOXES)) {
+    await open(page, id)
+    for (const width of WIDTHS.slice(1)) {
+      await at(page, width)
+      for (const [name, loc] of items) {
+        const { width: w, box } = await inItsBox(loc(page))
+        expect(w, `${name} at ${width} is wider than text`).toBeGreaterThan(TEXT_MAX)
+        expect(Math.abs(w - box), `${name} at ${width} fills its box`).toBeLessThanOrEqual(1)
+      }
+    }
+  }
+  // The report's comment bar and form, once some of its text is selected.
+  await open(page, 'rep')
+  await page.evaluate(() => {
+    const heading = document.querySelector('.report-host')!.shadowRoot!.querySelector('h2')!.firstChild!
+    document.getSelection()!.setBaseAndExtent(heading, 0, heading, 4)
+  })
+  await expect(page.locator('.comment-bar')).toBeVisible()
+  for (const width of WIDTHS.slice(1)) {
+    await at(page, width)
+    const { width: w, box } = await inItsBox(page.locator('.comment-bar'))
+    expect(Math.abs(w - box), `comment bar at ${width} fills its box`).toBeLessThanOrEqual(1)
+    expect(w, `comment bar at ${width} is wider than text`).toBeGreaterThan(TEXT_MAX)
+  }
+  await page.getByRole('button', { name: 'Comment', exact: true }).click()
+  const form = page.locator('.comment-form')
+  for (const width of WIDTHS.slice(1)) {
+    await at(page, width)
+    for (const [name, loc] of [['comment form', form], ['comment text box', form.locator('textarea')]] as const) {
+      const { width: w, box } = await inItsBox(loc)
+      expect(Math.abs(w - box), `${name} at ${width} fills its box`).toBeLessThanOrEqual(1)
+      expect(w, `${name} at ${width} is wider than text`).toBeGreaterThan(TEXT_MAX)
+    }
+    expect(await textWidthOf(form.locator('textarea')), `comment text at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
+  }
+})
+
+test('edit_text_sits_on_the_title_row', async ({ page }) => {
+  const draft = { id: 'md', target: 'PR Description', name: 'Rendered First', text: `${LONG}\n\nSome **bold** words.`, editable: true, markdown: true }
+  await publish(svc, 'md-draft', 'draft', 'Markdown Draft', { drafts: [draft] })
+  await pair(page, svc, '/pages/md-draft')
+  const card = page.locator('.draft')
+  const button = card.getByRole('button', { name: 'Edit Text' })
+  for (const width of [1280, 1920]) {
+    await at(page, width)
+    const { title, edit, edge } = await card.evaluate((el) => {
+      const cs = getComputedStyle(el)
+      const button = [...el.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Edit Text')!
+      return {
+        title: el.querySelector('h3')!.getBoundingClientRect().toJSON() as DOMRect,
+        edit: button.getBoundingClientRect().toJSON() as DOMRect,
+        edge: el.getBoundingClientRect().right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight),
+      }
+    })
+    const middle = edit.top + edit.height / 2
+    expect(middle, `Edit Text on the title row at ${width}`).toBeGreaterThanOrEqual(title.top)
+    expect(middle, `Edit Text on the title row at ${width}`).toBeLessThanOrEqual(title.bottom)
+    expect(Math.abs(edit.right - edge), `Edit Text at the card's edge at ${width}`).toBeLessThanOrEqual(1)
+  }
+  // It still toggles the editor.
+  await button.click()
+  await expect(page.getByRole('textbox', { name: 'Text of Rendered First' })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Show Rendered' })).toBeVisible()
+})
+
+test('markdown_rule_spans_its_box', async ({ page }) => {
+  const draft = { id: 'rule', target: 'PR Description', name: 'With a Rule', text: `${LONG}\n\n---\n\n${LONG}`, editable: false }
+  await publish(svc, 'rule-draft', 'draft', 'Rule Draft', { drafts: [draft] })
+  await pair(page, svc, '/pages/rule-draft')
+  await at(page, 1920)
+  const rule = page.locator('.draft .draft-text > hr')
+  const { width, box } = await inItsBox(rule)
+  expect(width, 'the rule is wider than text').toBeGreaterThan(TEXT_MAX)
+  expect(Math.abs(width - box), 'the rule spans its box').toBeLessThanOrEqual(1)
+  const left = await rule.evaluate((el) => {
+    const box = el.parentElement!
+    return el.getBoundingClientRect().left - (box.getBoundingClientRect().left + box.clientLeft + parseFloat(getComputedStyle(box).paddingLeft))
+  })
+  expect(Math.abs(left), 'the rule starts at its box\'s left edge').toBeLessThanOrEqual(1)
 })
 
 test('tables_and_code_use_the_whole_column', async ({ page }) => {
