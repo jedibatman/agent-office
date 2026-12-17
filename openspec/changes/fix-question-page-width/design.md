@@ -17,13 +17,13 @@ So in an 80 or 100 rem column the edges of a page's boxes no longer lined up. Ed
 **Non-Goals:**
 - Changing the column's widths or breakpoints.
 - Changing charts, the page list or the Work Status board.
-- Changing anything below 1,440 px.
+- Changing anything below 1,440 px, except Edit Text's move (D2).
 
 ## Decisions
 
 - **D1 (12/17/2026, owner): every box spans the column; text inside it keeps 64 rem.** The owner chose this over keeping question pages at 64 rem, after seeing screenshots of both on a real draft page in a 1,640 px window. It replaces `widen-page-column` D4's "text containers, limited whole": those boxes now span the column and limit only the text inside them, as mixed boxes already did. Its D2 still holds: text never runs wider than 64 rem. A wide window shows space to the right of a box's text, inside the box.
-- **D2 (12/17/2026, owner): Edit Text sits on the draft's title row.** It goes at the card's right edge, beside the draft's name. Its own row had no margin, so it sat against the text box below. On the title row it lines up with the card's other controls and keeps the card's spacing.
-- **D3: a Markdown rule spans its box.** `hr` joins `pre`, `table` and the code views as an element the text limit skips, with `margin-inline: 0`, so it runs from edge to edge as it does on a laptop.
+- **D2 (12/17/2026, owner): Edit Text sits on the draft's title row.** It goes at the card's right edge, beside the draft's name. Its own row had no margin, so it sat against the text box below. On the title row it lines up with the card's other controls and keeps the card's spacing. With the toggle row gone, a draft's why line takes a small gap (`sm`) above the text box that follows it. In a narrow card a long name keeps the row and Edit Text wraps under it, still at the right.
+- **D3: a Markdown rule spans its box.** `hr` joins `pre`, `table` and the code views as an element the text limit skips. With no `max-width`, its box fills the Markdown box, so it runs from edge to edge as it does on a laptop.
 - **D4 (implementer's call): how text inside a box stops at 64 rem.**
   - Elements inside a box take `max-width: var(--ao-text-max)`, as Markdown's do.
   - A box whose own text runs to its edge (a box you type in, plain draft text) takes end padding of whatever it has beyond `text-max`: `padding-inline-end: max(<its padding>, calc(100% - var(--ao-text-max)))`. This is the trick the lines under Submit already use. The box spans, and its text wraps at 64 rem.

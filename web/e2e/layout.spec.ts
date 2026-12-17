@@ -1,5 +1,5 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
-import { type Service, fixture, pair, publish, publishFixture, selectInReport, startService, stopService } from './harness'
+import { type Service, fixture, pair, publish, publishFixture, reply, selectInReport, startService, stopService } from './harness'
 
 // The page column on large windows (widen-page-column, fix-question-page-width;
 // browser-ui: Page Column Widens on Large Windows, Text Keeps Its Width in a
@@ -163,6 +163,7 @@ const TEXT: Record<string, [string, (page: Page) => Locator, Measure?][]> = {
     ['block option name', (p) => p.locator('.block-input .option-name').first()],
     ['block option summary', (p) => p.locator('.block-input .option .md > p').first()],
     ['block note text', (p) => p.locator('.note textarea'), 'text'],
+    ['rows note text', (p) => p.locator('.rows-note input').first(), 'text'],
   ],
   dec: [
     ['decision text', (p) => p.locator('.ask .field .md > p').first()],
@@ -202,6 +203,7 @@ const BOXES: Record<string, [string, (page: Page) => Locator][]> = {
     ['block control', (p) => p.locator('.block-control:has(.block-field)')],
     ['block field', (p) => p.locator('.block-field')],
     ['block note', (p) => p.locator('.note')],
+    ['rows note box', (p) => p.locator('.rows-note input').first()],
   ],
   dec: [
     ['decision ask', (p) => p.locator('.ask').first()],
@@ -211,7 +213,8 @@ const BOXES: Record<string, [string, (page: Page) => Locator][]> = {
   drf: [
     ['draft question card', (p) => p.locator('.question').first()],
     ['draft card', (p) => p.locator('.draft').first()],
-    ['draft head', (p) => p.locator('.draft .card-head').first()],
+    ['draft tag row', (p) => p.locator('.draft .card-head').first()],
+    ['draft title row', (p) => p.locator('.draft .draft-title').first()],
     ['draft tools', (p) => p.locator('.draft-tools').first()],
     ['draft editor', (p) => p.locator('.draft-editor')],
   ],
@@ -286,6 +289,22 @@ test('boxes_span_the_column', async ({ page }) => {
     }))
     expect(Math.abs(text - row), `answer text below its tags at ${width}`).toBeLessThanOrEqual(1)
   }
+  // The Replying To chip, once the agent has replied to the message.
+  const message = await page.evaluate(async () => {
+    const res = await fetch('/api/pages/opts', { headers: { 'X-Agent-Office': '1' }, credentials: 'same-origin' })
+    return ((await res.json()) as { answers: { id: string }[] }).answers[0]!.id
+  })
+  await reply(svc, 'opts', message, 'A reply.')
+  await page.locator('.thread-actions').getByRole('button').click()
+  const chip = page.locator('.reply-chip')
+  await expect(chip).toBeVisible()
+  for (const width of WIDTHS.slice(1)) {
+    await at(page, width)
+    const { width: w, box } = await inItsBox(chip)
+    expect(Math.abs(w - box), `reply chip at ${width} fills its box`).toBeLessThanOrEqual(1)
+    expect(w, `reply chip at ${width} is wider than text`).toBeGreaterThan(TEXT_MAX)
+    expect(await widthOf(chip.locator('.reply-chip-text')), `reply chip text at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
+  }
   // The report's comment bar and form, once some of its text is selected.
   await open(page, 'rep')
   await selectInReport(page, 'Findings')
@@ -306,6 +325,38 @@ test('boxes_span_the_column', async ({ page }) => {
       expect(w, `${name} at ${width} is wider than text`).toBeGreaterThan(TEXT_MAX)
     }
     expect(await textWidthOf(form.locator('textarea')), `comment text at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
+  }
+  // The comment outbox, while a comment is on its way (its request is held).
+  await page.route('**/api/pages/rep/answers', () => {})
+  await form.locator('textarea').fill(LONG)
+  await form.getByRole('button', { name: 'Send Comment' }).click()
+  const outbox = page.locator('.comment-outbox')
+  await expect(outbox).toBeVisible()
+  for (const width of WIDTHS.slice(1)) {
+    await at(page, width)
+    const { width: w, box } = await inItsBox(outbox)
+    expect(Math.abs(w - box), `comment outbox at ${width} fills its box`).toBeLessThanOrEqual(1)
+    expect(w, `comment outbox at ${width} is wider than text`).toBeGreaterThan(TEXT_MAX)
+    expect(await widthOf(outbox.locator('.answer-text')), `outbox text at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
+    expect(await textWidthOf(outbox.locator('.answer-quote')), `outbox quote at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
+  }
+  await page.unrouteAll({ behavior: 'ignoreErrors' })
+  // A page banner: a new version picked from your last answer says so.
+  const question = { id: 'q', title: 'Pick One', options: [{ id: 'a', name: 'First' }, { id: 'b', name: 'Second' }] }
+  await publish(svc, 'ban', 'options', 'Banner', { questions: [question] })
+  await open(page, 'ban')
+  await page.getByRole('radio', { name: 'First' }).check()
+  await page.getByRole('button', { name: /^Submit/ }).click()
+  await expect(page.locator('.answers .answer-row')).toHaveCount(1)
+  await publish(svc, 'ban', 'options', 'Banner', { summary: 'Second version.', questions: [question] })
+  const banner = page.locator('.banner.prefill-line')
+  await expect(banner).toBeVisible()
+  for (const width of WIDTHS.slice(1)) {
+    await at(page, width)
+    const { width: w, box } = await inItsBox(banner)
+    expect(Math.abs(w - box), `banner at ${width} fills its box`).toBeLessThanOrEqual(1)
+    expect(w, `banner at ${width} is wider than text`).toBeGreaterThan(TEXT_MAX)
+    expect(await textWidthOf(banner), `banner text at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
   }
 })
 

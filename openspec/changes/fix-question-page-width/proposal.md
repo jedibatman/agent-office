@@ -15,7 +15,7 @@ Shown real screenshots of two layouts, the owner chose that every box spans the 
 - **Text inside a box keeps the 64 rem measure.** This covers paragraphs, headings, option names and summaries, and the text you type, which wraps at 64 rem inside a wider box.
 - **Edit Text moves.** It now sits on the draft's title row, at the card's right edge.
 - **A Markdown rule (`---`) spans its box.** It is no longer pushed to the right.
-- **Nothing changes in a window narrower than 1,440 px.**
+- **Nothing changes in a window narrower than 1,440 px,** except Edit Text's move (D2).
 
 ## Capabilities
 

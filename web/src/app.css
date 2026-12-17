@@ -581,8 +581,9 @@ textarea {
  * edge (a box you type in, a banner, plain draft text) keeps its width and
  * takes end padding of whatever it has beyond `text-max` instead, so its text
  * wraps there (Boxes you type in, below). Tables, code, rules, result rows,
- * the page list and the Work Status board use the whole column. The limit
- * counts a card's padding and edge, as the column does today.
+ * the page list and the Work Status board use the whole column, and so does
+ * a Markdown rule, which skips the limit (D3). The limit is on the text, not
+ * on the box around it.
  */
 .page-head > :not(.head-row),
 .head-row h1,
@@ -878,9 +879,11 @@ fieldset:disabled .choice {
 }
 
 /* A draft's name, with Edit Text at the card's right edge (fix-question-page-width D2). The row
-   takes the heading's own margins (1em of its 1.17em type), so they still collapse with its neighbours. */
+   takes the heading's own margins (1em of its 1.17em type), so they still collapse with its neighbours.
+   In a narrow card a long name keeps the row, and Edit Text wraps under it, still at the right. */
 .draft-title {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--ao-spacing-md);
   margin-block: 1.17em;
@@ -893,6 +896,11 @@ fieldset:disabled .choice {
 .draft-title > button {
   flex: none;
   margin-left: auto;
+}
+
+/* The why line keeps a gap above the text box that follows it. */
+.draft > .why {
+  margin-bottom: var(--ao-spacing-sm);
 }
 
 .read-error {
@@ -1120,11 +1128,6 @@ button.reply-chip-clear:hover:not(:disabled) {
 
 .md > :last-child {
   margin-bottom: 0;
-}
-
-/* A rule runs edge to edge: the browser's own `margin-inline: auto` would centre it (fix-question-page-width D3). */
-.md > hr {
-  margin-inline: 0;
 }
 
 /* Fences are code views (code/code.css); inline code spans keep this. */
@@ -2487,8 +2490,10 @@ body:has(.reply-pill-region) .main {
   gap: var(--ao-spacing-sm);
 }
 
+/* A row's note box spans the row, its text stopping at `text-max` like every box you type in (fix-question-page-width D4). */
 .rows-table .rows-note input {
   width: 100%;
+  padding-inline-end: max(var(--ao-spacing-sm), calc(100% - var(--ao-text-max)));
 }
 
 /* Below 40 rem a row stacks: its cells, then its choices. */
