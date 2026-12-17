@@ -27,4 +27,4 @@ Review tier: T1 (stylesheets and design tokens in the browser UI; no service or 
 
 ## 7. Acceptance
 
-- [ ] 7.1 `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build`, `cargo build`, `pnpm --dir web e2e` (all of it), `pnpm --dir web design:lint` (0 errors), `sh scripts/docs/check-links.sh`, `cargo fmt --check` and `openspec validate widen-page-column --strict` pass.
+- [x] 7.1 `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build`, `cargo build`, `pnpm --dir web e2e` (all of it), `pnpm --dir web design:lint` (0 errors), `sh scripts/docs/check-links.sh`, `cargo fmt --check` and `openspec validate widen-page-column --strict` pass.
