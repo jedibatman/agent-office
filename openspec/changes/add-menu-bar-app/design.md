@@ -358,6 +358,8 @@ No pre-existing failures.
 
 To be recorded in task 7.2 (smoke) and task 10.1.
 
+**Smoke (task 7.2, 12/17/2026, build 0.0.0-dev+1404956).** Installed over 0.1.0-pre.767 after a database backup. Read back: `<home>/bin` and `<home>/AgentOfficeNotifier.app` gone; `~/.local/bin/agent-office` points into `~/Applications/Agent Office.app`; `service status` running at the new version; `local.agent-office.menu` loaded and running from the app's `Agent Office` executable; the menu log shows it paired over the socket and opened its stream. Spotlight indexes the app. The lamp showed 8, and the browser's Waiting on You held 8 pages. The owner clicked Check Now (the checked time updated) and Open All Pages… (the page list opened). On a built-in display with a full menu bar, macOS hides the lamp behind the notch, as it does for any status item. Login items list two "Agent Office" entries (see Assumptions).
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
