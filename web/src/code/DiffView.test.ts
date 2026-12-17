@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import CodeView from './CodeView.vue'
@@ -288,6 +292,32 @@ describe('DiffView', () => {
       expect(button.attributes('tabindex')).toBe('-1')
     }
     expect(still.findAll('[tabindex="0"]')).toHaveLength(0)
+  })
+
+  it('copied_patch_ends_in_a_line_break', async () => {
+    // A Markdown fence's text loses its final line break; Copy puts it back, so `git apply` takes the copy.
+    const writeText = vi.fn((_: string) => Promise.resolve())
+    vi.stubGlobal('navigator', { clipboard: { writeText } })
+    const patch = ['diff --git a/a.txt b/a.txt', '--- a/a.txt', '+++ b/a.txt', '@@ -1,2 +1,2 @@', ' keep', '-old', '+new'].join('\n')
+    const w = draw(patch)
+    await w.find('.code-copy').trigger('click')
+    await flushPromises()
+    const copied = writeText.mock.calls[0]![0]
+    expect(copied).toBe(`${patch}\n`)
+    // The page text is unchanged: the anchor walker still counts the patch as written.
+    expect(walkerText(w.find('.diff-view').element)).toBe(patch)
+    // `git apply --check` takes the copy.
+    const dir = mkdtempSync(join(tmpdir(), 'ao-apply-'))
+    try {
+      execFileSync('git', ['init', '-q'], { cwd: dir })
+      writeFileSync(join(dir, 'a.txt'), 'keep\nold\n')
+      writeFileSync(join(dir, 'change.patch'), copied)
+      execFileSync('git', ['apply', '--check', 'change.patch'], { cwd: dir })
+      writeFileSync(join(dir, 'change.patch'), patch)
+      expect(() => execFileSync('git', ['apply', '--check', 'change.patch'], { cwd: dir, stdio: 'pipe' })).toThrow()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 
   it('diff_copy_writes_the_file_patch', async () => {

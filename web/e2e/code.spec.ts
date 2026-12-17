@@ -371,6 +371,12 @@ test('copy_puts_the_file_patch_on_the_clipboard', async ({ context, page }) => {
   await expect(file.getByRole('button', { name: 'Copied' })).toBeVisible()
   await expect(file.getByRole('status')).toHaveText('Copied')
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(files[1])
+  // The fence's last file lost its final line break to Markdown; the copy has it, so `git apply` takes it.
+  const last = diffFile(summaryDiff(page), 2)
+  await last.getByRole('button', { name: 'Copy' }).click()
+  await expect(last.getByRole('button', { name: 'Copied' })).toBeVisible()
+  expect(files[2]!.endsWith('\n')).toBe(true)
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(files[2])
 })
 
 test('markdown_diff_fence_draws_the_diff_view', async ({ page }) => {

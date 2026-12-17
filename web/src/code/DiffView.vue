@@ -284,7 +284,9 @@ const quiet: (ReturnType<typeof setTimeout> | undefined)[] = []
 async function copy(i: number): Promise<void> {
   let result: 'Copied' | 'Copy failed'
   try {
-    await navigator.clipboard.writeText(files.value[i]!.file.raw)
+    // A patch ends in a line break; a Markdown fence's text loses its last one, and `git apply` needs it.
+    const raw = files.value[i]!.file.raw
+    await navigator.clipboard.writeText(raw.endsWith('\n') ? raw : `${raw}\n`)
     result = 'Copied'
   } catch {
     result = 'Copy failed'
