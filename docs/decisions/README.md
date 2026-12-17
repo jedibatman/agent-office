@@ -371,3 +371,35 @@ The page column widens on large windows while text keeps today's width.
 | D6 | Charts stop at `content-max` |
 | D7 | Breakpoints in rem |
 | D8 | The finder, previews, dialogs and narrow-window rules keep their widths |
+
+### [`add-code-blocks`](../../openspec/changes/archive/2026-12-17-add-code-blocks/design.md)
+
+Code and diff blocks, and syntax colouring wherever code is drawn.
+
+| Number | Decision |
+|---|---|
+| D1 | Shiki on Its WebAssembly Engine |
+| D2 | One Seam, One Adapter |
+| D3 | `'wasm-unsafe-eval'` in `script-src` |
+| D4 | Colours Through Classes in One Constructed Stylesheet |
+| D5 | Colour Wherever Code Is Drawn |
+| D6 | Diffs Are Patch Text, Parsed in the Browser Only |
+| D7 | Unified, With a Split Toggle per File |
+| D8 | Long Content Folds, and Folded Lines Stay in the DOM |
+| D9 | Block Shapes and Limits |
+| D10 | Sixteen Languages, Uncoloured When in Doubt |
+| D11 | A Diff's Language and Whole-Run Colouring |
+| D12 | Not by Colour Alone |
+| D13 | GitHub's Default Themes, Recorded as an Exception |
+| D14 | Loading in the Background; Reports Wait to Paint Comments |
+| D15 | Anchors Don't Move |
+| D16 | Every Line Is Its Own Row |
+| D17 | Copy |
+| D18 | Patch Parsing Rules |
+| D19 | Fences |
+| D20 | The WebAssembly Ships Inside a JavaScript Chunk |
+| D21 | Highlighting on the Main Thread |
+| D22 | One Content-Block List in the UI |
+| D23 | One Change, Groups Reviewed One by One |
+| D24 | Docs |
+| D25 | Components Built Into a Package's Files Are Listed by Hand |

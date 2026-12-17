@@ -2,7 +2,7 @@
 
 ## Why
 
-Code has never been shown in a useful way. A code block in a report is plain monospace text, and there is no diff view, so agents describe changes in prose or link out ([roadmap](../../../docs/roadmap.md#owner-requests-12102026), Owner Requests of 12/10/2026, item 2). Item 3 (comments on any line) comes next and needs code drawn one line per row, so comments can anchor to a file and line from the start.
+Code has never been shown in a useful way. A code block in a report is plain monospace text, and there is no diff view, so agents describe changes in prose or link out ([roadmap](../../../../docs/roadmap.md#owner-requests-12102026), Owner Requests of 12/10/2026, item 2). Item 3 (comments on any line) comes next and needs code drawn one line per row, so comments can anchor to a file and line from the start.
 
 **Goal:** code is coloured as VS Code colours it, everywhere it appears, with line numbers in code blocks; diffs are drawn file by file, added and removed lines marked, context folded; and nothing about the page's safety rules loosens beyond one CSP keyword.
 
