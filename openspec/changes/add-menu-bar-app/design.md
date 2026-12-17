@@ -327,7 +327,7 @@ Asked on the plan page; the answers are recorded here before task 0.1.
 - A running process keeps working when its app is swapped by rename under it, and a self-signed app in `~/Applications` can be replaced by rename without a prompt (task 1.1).
 - The service's `osascript` dialog shows no new privacy prompt when the service runs from inside the app (task 1.1).
 - `AssociatedBundleIdentifiers` makes the system's login items name Agent Office. macOS may honour it only for a program and an app with the same Team ID, which a self-signed certificate lacks, so this is an observation in Hands-On Check 1, not a pass condition.
-- `launchctl kickstart gui/<uid>/<label>` starts a loaded job that exited cleanly under `KeepAlive {SuccessfulExit: false}` (checked in task 4.4 by hand).
+- `launchctl kickstart gui/<uid>/<label>` starts a loaded job that exited cleanly under `KeepAlive {SuccessfulExit: false}` (checked in task 4.4 by hand, 12/17/2026: a throwaway job running `sleep 2; exit 0` exited 0 and stayed `not running` with its run count at 1 for 15 s; `launchctl kickstart` ran it again (run count 2, exit 0); it was then booted out and its plist deleted).
 - `swift build` works on the release runner (`macos-15` with Xcode), as `swiftc` does today (checked on the first release after merge).
 
 ## Ordering and Overlap
