@@ -669,6 +669,47 @@ const BLOCKS = (label: string) => ({
   ],
 })
 
+test('block_preview_draws_code_still', async ({ page }) => {
+  const problems = await watchForScript(page)
+  const patch = ['diff --git a/a.ts b/a.ts', '--- a/a.ts', '+++ b/a.ts', '@@ -1 +1 @@', '-const a = 1', '+const a = 2', ''].join('\n')
+  const data = (label: string) => ({
+    blocks: [
+      { type: 'code', language: 'rust', title: `${label} code`, source: 'fn main() {}\n' },
+      { type: 'diff', title: `${label} diff`, patch },
+      { type: 'field', id: 'name', label: `${label} name` },
+    ],
+  })
+  await publish(svc, 'first', 'blocks', 'First Blocks', data('First'))
+  await publish(svc, 'second', 'blocks', 'Second Blocks', data('Second'))
+  await pair(page, svc, '/pages/first')
+  await expect(page.getByRole('main').locator('.diff-view')).toHaveCount(1)
+
+  await page.keyboard.press('Control+K')
+  await page.keyboard.type('Second')
+  await expect(pane(page).locator('.card-title')).toHaveText('Second Blocks')
+  const f = frame(pane(page))
+  await expect(f.locator('.code-view .code-title')).toHaveText('Second code')
+  await expect(f.locator('.diff-view .diff-path')).toHaveText('a.ts')
+  await expect(f.locator('.code-view')).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  await expect(f.locator('.diff-view')).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  // Nothing in them takes focus, and their buttons are disabled.
+  const focusable = await f.evaluate((el) =>
+    [...el.querySelectorAll<HTMLElement>('*')].filter((e) => {
+      e.focus()
+      return document.activeElement === e
+    }).length,
+  )
+  expect(focusable).toBe(0)
+  for (const button of await f.locator('.code-view button, .diff-view button').all()) await expect(button).toBeDisabled()
+  const dupes = await page.evaluate(() => {
+    const seen = new Map<string, number>()
+    for (const el of Array.from(document.querySelectorAll('[id]'))) seen.set(el.id, (seen.get(el.id) ?? 0) + 1)
+    return [...seen].filter(([, n]) => n > 1).map(([id]) => id)
+  })
+  expect(dupes).toEqual([])
+  expect(await problems()).toEqual([])
+})
+
 test('block_preview_draws_inert', async ({ page }) => {
   const problems = await watchForScript(page)
   await publish(svc, 'first', 'blocks', 'First Blocks', BLOCKS('First'))

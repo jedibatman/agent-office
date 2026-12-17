@@ -197,7 +197,7 @@ test('block_page_draws_every_block_type', async ({ page }) => {
 
   // In order, and no style attribute anywhere in the page body.
   const order = await body(page).locator('.block').evaluateAll((els) => els.map((e) => e.getAttribute('data-type')))
-  expect(order).toEqual(['text', 'callout', 'table', 'choice', 'multi', 'toggle', 'group', 'number', 'date', 'group', 'field', 'rows', 'field'])
+  expect(order).toEqual(['text', 'callout', 'table', 'choice', 'multi', 'toggle', 'group', 'number', 'date', 'diff', 'group', 'field', 'rows', 'field', 'code'])
   expect(await body(page).locator('[style]').count()).toBe(0)
   await expect(page.getByRole('button', { name: 'Send choices' })).toBeVisible()
 
@@ -439,6 +439,78 @@ test('changed_content_clears_following_inputs', async ({ page }) => {
   await expect(page.getByRole('textbox', { name: 'Elsewhere' })).toHaveValue('also kept')
   await expect(after).toHaveValue('5')
   await expect(body(page).locator('.block[data-type="table"]').getByText('Changed', { exact: true })).toBeVisible()
+  await expect(body(page).locator('.tag.mark')).toHaveCount(1)
+})
+
+const RUST = 'fn main() {\n    println!("hi"); // greet\n}\n'
+const TWO_FILES = [
+  'diff --git a/web/a.ts b/web/a.ts',
+  '--- a/web/a.ts',
+  '+++ b/web/a.ts',
+  '@@ -1 +1 @@',
+  '-export const a = 1',
+  '+export const a = 2',
+  'diff --git a/lib/b.rs b/lib/b.rs',
+  '--- a/lib/b.rs',
+  '+++ b/lib/b.rs',
+  '@@ -1 +1 @@',
+  '-fn b() {}',
+  '+fn b() -> u8 { 2 }',
+  '',
+].join('\n')
+
+/** A group holding a code block and a diff block, then an input after them; `source` is the code's. */
+const withCode = (source: string) => ({
+  blocks: [
+    {
+      type: 'group',
+      id: 'g',
+      title: 'The Change',
+      blocks: [
+        { type: 'field', id: 'before', label: 'Before' },
+        { type: 'code', id: 'main', language: 'rust', title: 'src/main.rs', source },
+        { type: 'diff', id: 'patch', title: 'The patch', patch: TWO_FILES },
+        { type: 'field', id: 'after', label: 'Ship it as is?' },
+      ],
+    },
+  ],
+})
+
+test('block_page_draws_code_and_diff_blocks', async ({ page }) => {
+  await publish(svc, 'code-b', 'blocks', 'Code Blocks', withCode(RUST))
+  await pair(page, svc, '/pages/code-b')
+  const code = body(page).locator('.block[data-type="code"] .code-view')
+  await expect(code).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  await expect(code.locator('.code-title')).toHaveText('src/main.rs')
+  await expect(code).toHaveClass(/code-view-numbered/)
+  expect(await code.locator('.code-row').first().evaluate((el) => getComputedStyle(el, '::before').content)).not.toMatch(/^(none|normal)$/)
+  expect(await code.locator('.code-token').count()).toBeGreaterThan(0)
+  await expect(code.locator('pre code')).toHaveText(RUST)
+  const diff = body(page).locator('.block[data-type="diff"] .diff-view')
+  await expect(diff).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  await expect(diff.locator('.diff-title')).toHaveText('The patch')
+  await expect(diff.locator('.diff-path')).toHaveText(['web/a.ts', 'lib/b.rs'])
+  expect(await diff.locator('.code-token').count()).toBeGreaterThan(0)
+  // The input after them answers as usual.
+  await page.getByRole('textbox', { name: 'Ship it as is?' }).fill('Yes')
+  await expect.poll(() => staged(page, 'code-b')).toContain('Yes')
+  expect(await body(page).locator('[style]').count()).toBe(0)
+})
+
+test('changed_code_block_clears_following_inputs', async ({ page }) => {
+  await publish(svc, 'code-c', 'blocks', 'Code Blocks', withCode(RUST))
+  await pair(page, svc, '/pages/code-c')
+  const after = page.getByRole('textbox', { name: 'Ship it as is?' })
+  await page.getByRole('textbox', { name: 'Before' }).fill('kept')
+  await after.fill('Yes')
+  await expect.poll(() => staged(page, 'code-c')).toContain('Yes')
+
+  await publish(svc, 'code-c', 'blocks', 'Code Blocks', withCode(RUST.replace('hi', 'hello')))
+  const code = body(page).locator('.block[data-type="code"]')
+  await expect(code.locator('pre code')).toContainText('hello')
+  await expect(page.getByRole('textbox', { name: 'Before' })).toHaveValue('kept')
+  await expect(after).toHaveValue('')
+  await expect(code.getByText('Changed', { exact: true })).toBeVisible()
   await expect(body(page).locator('.tag.mark')).toHaveCount(1)
 })
 

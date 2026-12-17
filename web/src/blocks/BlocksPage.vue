@@ -10,7 +10,7 @@ import BlockList from './BlockList.vue'
 import { fits } from './carry'
 import { MAX_FIELD_CHARS } from './constants'
 import { BLOCKS, type BlocksContext, numberText } from './context'
-import { ROOT, blockKey } from './items'
+import { ROOT, blockKey, isContentBlock } from './items'
 import { isBlank, visibleInputs } from './showIf'
 import { blockWork, checkValue, rowsAtFault, unanswered } from './validate'
 import { blockInputs } from './values'
@@ -94,7 +94,7 @@ function pathTo(
       const key = blockKey(block, parent, i)
       const inner = pathTo(block.blocks, id, path, key)
       if (inner) return { path: inner.path, groups: [key, ...inner.groups] }
-    } else if (block.type !== 'text' && block.type !== 'callout' && block.type !== 'table' && block.id === id) {
+    } else if (!isContentBlock(block) && block.id === id) {
       return { path, groups: [] }
     }
   }

@@ -463,6 +463,10 @@ Added after the group 1 review (12/17/2026): 19 grammar and theme entries, carri
   - `web/src/pages/shapes.ts`: `export interface CodeBlock { type: 'code'; id?: string; showIf?: ShowIf; language: string; source: string; title?: string }`, `export interface DiffBlock { type: 'diff'; id?: string; showIf?: ShowIf; patch: string; title?: string }`, both in `ContentBlock`.
   - `web/src/blocks/items.ts`: `export function isContentBlock(block: Block): block is ContentBlock`, used by `showIf.ts`, `values.ts`, `BlocksPage.vue` and `BlockList.vue`.
   - `web/src/blocks/CodeBlock.vue` (`CodeView` with `numbers: true`) and `DiffBlock.vue`.
+  - As built (12/17/2026):
+    - `isContentBlock` narrows to `LeafContent` (`Exclude<ContentBlock, GroupBlock>`, exported beside it), not `ContentBlock`: it is false for `group`, and a guard to `ContentBlock` would let TypeScript drop `group` from the false branch. Groups are still told apart by `block.type === 'group'`, as before.
+    - Both blocks take `interactive` from the blocks context, so a preview draws them still. Line counting in `shapes.rs` is one per `\n` plus one, with a final `\n` not counted, so `"a\n"` times 5,000 is 5,000 lines.
+    - Global buttons centre their content, so `.diff-toggle` now starts its chevron and path at the left (a group 4 miss, found drawing the block; `split_uses_the_whole_column` checks it).
 
 ### Group 6: Skill and Architecture Docs
 

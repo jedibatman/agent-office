@@ -5,18 +5,29 @@
 // changed.
 
 import type { OutlineEntry } from '../answer/types'
-import type { Block, ContentBlock } from '../pages/shapes'
+import type { Block, ContentBlock, GroupBlock } from '../pages/shapes'
 import { inputKey } from '../pages/stage'
 
 /** The parent key of the blocks at the top of a page. */
 export const ROOT = 'root'
 
-const isContent = (b: Block): b is ContentBlock =>
-  b.type === 'text' || b.type === 'callout' || b.type === 'table' || b.type === 'group'
+/** A content block other than a group: what is drawn and never answered. */
+export type LeafContent = Exclude<ContentBlock, GroupBlock>
+
+const CONTENT_TYPES: ReadonlySet<Block['type']> = new Set<LeafContent['type']>(['text', 'callout', 'table', 'code', 'diff'])
+
+/**
+ * Whether `block` is content other than a group (add-code-blocks D22): the
+ * one list of content types, which every place that tells content from
+ * inputs reads.
+ */
+export function isContentBlock(block: Block): block is LeafContent {
+  return CONTENT_TYPES.has(block.type)
+}
 
 /** The item key of `block`, at `index` among the blocks of the group keyed `parent`. */
 export function blockKey(block: Block, parent: string, index: number): string {
-  if (!isContent(block)) return inputKey(block.id)
+  if (!isContentBlock(block) && block.type !== 'group') return inputKey(block.id)
   return block.id === undefined ? `c:${parent}/${index}` : `c:${block.id}`
 }
 

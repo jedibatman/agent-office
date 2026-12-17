@@ -454,6 +454,13 @@ pub const MAX_ROW_CHOICES: usize = 8;
 pub const MAX_FIELD_CHARS: usize = 4_000;
 /// Longest input label, in code points.
 pub const MAX_LABEL_CHARS: usize = 200;
+/// Largest `code` source or `diff` patch, in bytes as UTF-8 (add-code-blocks D9).
+pub const MAX_CODE_BYTES: usize = 256 * 1024;
+/// Most lines in a `code` source or `diff` patch: one per line break plus
+/// one, not counting a break that ends the text.
+pub const MAX_CODE_LINES: usize = 5_000;
+/// Longest `code` language, in code points.
+pub const MAX_LANGUAGE_CHARS: usize = 40;
 /// Longest `number` unit or chart axis unit, in code points.
 pub const MAX_UNIT_CHARS: usize = 24;
 /// Longest block, option or row id. Ids use `a-z`, `0-9`, `-` and `_`.
@@ -641,6 +648,23 @@ content_block!(
     }
 );
 
+content_block!(
+    /// `code`: source in a language the UI may colour; any language is accepted.
+    CodeBlock {
+        language: String,
+        source: String,
+        title: Option<String>,
+    }
+);
+
+content_block!(
+    /// `diff`: patch text as `git diff` prints it; the service never parses it.
+    DiffBlock {
+        patch: String,
+        title: Option<String>,
+    }
+);
+
 /// `group` as written: its `blocks` are walked by hand, like the page's.
 #[derive(Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields, rename_all = "camelCase")]
@@ -751,6 +775,8 @@ objects_only!(
     TextBlock,
     CalloutBlock,
     TableBlock,
+    CodeBlock,
+    DiffBlock,
     GroupFields,
     ChoiceInput,
     MultiInput,
@@ -768,6 +794,8 @@ pub enum Block {
     Text(TextBlock),
     Callout(CalloutBlock),
     Table(TableBlock),
+    Code(CodeBlock),
+    Diff(DiffBlock),
     Group(GroupBlock),
     Choice(ChoiceInput),
     Multi(MultiInput),
@@ -785,6 +813,8 @@ impl Block {
             Block::Text(b) => b.id.as_deref(),
             Block::Callout(b) => b.id.as_deref(),
             Block::Table(b) => b.id.as_deref(),
+            Block::Code(b) => b.id.as_deref(),
+            Block::Diff(b) => b.id.as_deref(),
             Block::Group(b) => b.id.as_deref(),
             Block::Choice(b) => Some(&b.id),
             Block::Multi(b) => Some(&b.id),
@@ -801,6 +831,8 @@ impl Block {
             Block::Text(b) => b.show_if.as_ref(),
             Block::Callout(b) => b.show_if.as_ref(),
             Block::Table(b) => b.show_if.as_ref(),
+            Block::Code(b) => b.show_if.as_ref(),
+            Block::Diff(b) => b.show_if.as_ref(),
             Block::Group(b) => b.show_if.as_ref(),
             Block::Choice(b) => b.show_if.as_ref(),
             Block::Multi(b) => b.show_if.as_ref(),
@@ -823,7 +855,12 @@ impl Block {
             Block::Date(b) => b.optional,
             Block::Toggle(b) => b.optional,
             Block::Rows(b) => b.optional,
-            Block::Text(_) | Block::Callout(_) | Block::Table(_) | Block::Group(_) => true,
+            Block::Text(_)
+            | Block::Callout(_)
+            | Block::Table(_)
+            | Block::Code(_)
+            | Block::Diff(_)
+            | Block::Group(_) => true,
         }
     }
 
@@ -831,7 +868,12 @@ impl Block {
     pub fn is_input(&self) -> bool {
         !matches!(
             self,
-            Block::Text(_) | Block::Callout(_) | Block::Table(_) | Block::Group(_)
+            Block::Text(_)
+                | Block::Callout(_)
+                | Block::Table(_)
+                | Block::Code(_)
+                | Block::Diff(_)
+                | Block::Group(_)
         )
     }
 }
@@ -877,6 +919,8 @@ fn parse_block(value: &Value, path: &str) -> Result<Block, Error> {
         "text" => Block::Text(typed_at(&rest, path)?),
         "callout" => Block::Callout(typed_at(&rest, path)?),
         "table" => Block::Table(typed_at(&rest, path)?),
+        "code" => Block::Code(typed_at(&rest, path)?),
+        "diff" => Block::Diff(typed_at(&rest, path)?),
         "group" => {
             let group: GroupFields = typed_at(&rest, path)?;
             Block::Group(GroupBlock {
@@ -966,6 +1010,18 @@ impl<'a> BlockWalk<'a> {
                 if !is_display_text(body) {
                     return Err(field("body"));
                 }
+            }
+            Block::Code(c) => {
+                let language = c.language.chars().count();
+                if !is_display_text(&c.language) || language > MAX_LANGUAGE_CHARS {
+                    return Err(field("language"));
+                }
+                check_code_text(&c.source).map_err(|()| field("source"))?;
+                check_code_title(c.title.as_deref()).map_err(|()| field("title"))?;
+            }
+            Block::Diff(d) => {
+                check_code_text(&d.patch).map_err(|()| field("patch"))?;
+                check_code_title(d.title.as_deref()).map_err(|()| field("title"))?;
             }
             Block::Table(t) => {
                 check_columns(at, &t.columns)?;
@@ -1443,6 +1499,30 @@ fn check_options(at: &str, options: &[QuestionOption]) -> Result<(), Error> {
 /// choice: something other than white space.
 fn is_display_text(text: &str) -> bool {
     !text.trim().is_empty()
+}
+
+/// A `code` source or `diff` patch (add-code-blocks D9): more than white
+/// space, at most [`MAX_CODE_BYTES`] and [`MAX_CODE_LINES`].
+fn check_code_text(text: &str) -> Result<(), ()> {
+    let lines = text
+        .strip_suffix('\n')
+        .unwrap_or(text)
+        .matches('\n')
+        .count()
+        + 1;
+    if is_display_text(text) && text.len() <= MAX_CODE_BYTES && lines <= MAX_CODE_LINES {
+        Ok(())
+    } else {
+        Err(())
+    }
+}
+
+/// A `code` or `diff` title: 1 to [`MAX_LABEL_CHARS`] code points, more than white space.
+fn check_code_title(title: Option<&str>) -> Result<(), ()> {
+    match title {
+        Some(t) if !is_display_text(t) || t.chars().count() > MAX_LABEL_CHARS => Err(()),
+        _ => Ok(()),
+    }
 }
 
 fn check_columns(at: &str, columns: &[String]) -> Result<(), Error> {
@@ -2210,7 +2290,12 @@ fn check_block_value(input: &Block, value: &Value, at: &str) -> Result<(), Error
             .is_some_and(|v| is_calendar_date(v) && date_fits(d, v)),
         Block::Toggle(_) => value.is_boolean(),
         Block::Rows(r) => return check_rows_value(r, value, at),
-        Block::Text(_) | Block::Callout(_) | Block::Table(_) | Block::Group(_) => false,
+        Block::Text(_)
+        | Block::Callout(_)
+        | Block::Table(_)
+        | Block::Code(_)
+        | Block::Diff(_)
+        | Block::Group(_) => false,
     };
     if fits {
         Ok(())

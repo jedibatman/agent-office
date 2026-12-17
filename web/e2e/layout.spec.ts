@@ -267,6 +267,13 @@ test('split_uses_the_whole_column', async ({ page }) => {
     const w = await widthOf(view.locator(side).first())
     expect(Math.abs(w - half), `${side} is half the view`).toBeLessThanOrEqual(1)
   }
+  // The file's path starts at the header's left, after its chevron, not centred in the button.
+  const toggle = view.locator('.diff-toggle')
+  const gap = await toggle.evaluate((el) => {
+    const icon = el.querySelector('.icon')!.getBoundingClientRect()
+    return icon.left - el.getBoundingClientRect().left
+  })
+  expect(gap, 'the chevron sits at the left of the header').toBeLessThanOrEqual(12)
 })
 
 test('status_lines_keep_their_width', async ({ page }) => {

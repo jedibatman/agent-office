@@ -240,6 +240,7 @@
 
 .diff-view .diff-toggle {
   flex: 1;
+  justify-content: flex-start;
   gap: var(--ao-spacing-xs);
   min-width: 0;
   color: var(--ao-ink);

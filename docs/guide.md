@@ -56,7 +56,7 @@ The table holds still while the pointer or keyboard focus is on it, and the grid
 
 Agents publish eight types of page: options (pick per question), decisions (approve, reject or defer per change), plan (approve a plan with choices inside it), draft (approve text before it is posted), checks (steps filling in as they run), work (the shared Work Status board), report (a write-up you can comment on) and blocks.
 
-A block page mixes text, callouts, tables and folded groups with typed inputs: one or several picks, text fields, numbers (a box or a slider), dates, yes or no switches, and a pick per table row. A field can show only when an earlier answer calls for it; hidden fields are never sent. Inputs with a default start at it, and Submit names the first input that still needs an answer. The plugin's skill gives agents the block catalogue.
+A block page mixes text, callouts, tables, code, diffs and folded groups with typed inputs: one or several picks, text fields, numbers (a box or a slider), dates, yes or no switches, and a pick per table row. A field can show only when an earlier answer calls for it; hidden fields are never sent. Inputs with a default start at it, and Submit names the first input that still needs an answer. The plugin's skill gives agents the block catalogue.
 
 Code in any of a page's Markdown, such as a fence in a summary, a plan step or a reply, is coloured by its language, the first word after the opening backticks, in GitHub's light or dark colours to match your mode. Code in a language it doesn't know, or very long code, stays plain. Every piece of code has Copy, and code longer than 20 lines shows its first 20 with Show All; find in page still finds the folded lines and opens them.
 

@@ -180,6 +180,25 @@ describe('block carry-over', () => {
     expect(carryOver(noOutline, tableData, 2).staged.inputs).toEqual(s.inputs)
   })
 
+  it('changed_code_block_clears_following_inputs', () => {
+    // A code block is content: a changed source clears the values after it, as a changed table does.
+    const withCode = (source: string) => {
+      const raw = base() as unknown as { blocks: AnyBlock[] }
+      raw.blocks[1]!.blocks.splice(2, 0, { type: 'code', id: 'cmd', language: 'sh', source } as unknown as AnyBlock)
+      return blocksData(raw)
+    }
+    let s = fresh(withCode('make test\n'), 1)
+    s = setInput(s, 'i:before', 'Early')
+    s = setInput(s, 'i:after', 'b')
+    s = setInput(s, 'i:elsewhere', 'Far')
+    const same = carryOver(s, withCode('make test\n'), 2)
+    expect(same.staged.inputs).toEqual(s.inputs)
+    expect(same.marks).toEqual({})
+    const changed = carryOver(s, withCode('make check\n'), 2)
+    expect(changed.staged.inputs).toEqual({ 'i:before': 'Early', 'i:elsewhere': 'Far' })
+    expect(changed.marks['c:cmd']).toBe('changed')
+  })
+
   it('block_changes_are_marked', () => {
     const s = staged()
     const next = v2((r) => {

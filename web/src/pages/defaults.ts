@@ -187,6 +187,10 @@ function block(v: unknown): Block | undefined {
         rows: list(o.rows).map((r) => list(r).map(cell)),
         caption: str(o.caption),
       }
+    case 'code':
+      return { type: 'code', ...content, language: text(o.language), source: text(o.source), title: str(o.title) }
+    case 'diff':
+      return { type: 'diff', ...content, patch: text(o.patch), title: str(o.title) }
     case 'group':
       return { type: 'group', ...content, title: text(o.title), folded: flag(o.folded, false), blocks: blockList(o.blocks) }
     case 'choice':

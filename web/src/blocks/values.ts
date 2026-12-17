@@ -5,12 +5,13 @@
 
 import type { Block, BlockInput, BlockValue } from '../pages/shapes'
 import { inputKey } from '../pages/stage'
+import { isContentBlock } from './items'
 
 /** Every input on the page, in reading order, groups included. */
 export function blockInputs(blocks: readonly Block[]): BlockInput[] {
   return blocks.flatMap((b): BlockInput[] => {
     if (b.type === 'group') return blockInputs(b.blocks)
-    if (b.type === 'text' || b.type === 'callout' || b.type === 'table') return []
+    if (isContentBlock(b)) return []
     return [b]
   })
 }

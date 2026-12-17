@@ -133,6 +133,21 @@ export interface TableBlock extends ContentBase {
   caption?: string
 }
 
+/** Source in a language the UI may colour (add-code-blocks D9). */
+export interface CodeBlock extends ContentBase {
+  type: 'code'
+  language: string
+  source: string
+  title?: string
+}
+
+/** Patch text, as `git diff` prints it. */
+export interface DiffBlock extends ContentBase {
+  type: 'diff'
+  patch: string
+  title?: string
+}
+
 export interface GroupBlock extends ContentBase {
   type: 'group'
   title: string
@@ -210,7 +225,7 @@ export interface RowsInput extends InputBase {
   note: boolean
 }
 
-export type ContentBlock = TextBlock | CalloutBlock | TableBlock | GroupBlock
+export type ContentBlock = TextBlock | CalloutBlock | TableBlock | CodeBlock | DiffBlock | GroupBlock
 /** A block whose value goes into the answer. */
 export type BlockInput = ChoiceInput | MultiInput | FieldInput | NumberInput | DateInput | ToggleInput | RowsInput
 export type Block = ContentBlock | BlockInput
