@@ -25,3 +25,16 @@ The main column is `.main { max-width: var(--ao-content-max) }` in `web/src/app.
 - A card that holds mixed content (the result box, checks, decision asks, the blocks body, report boxes) is as wide as the column while its text stops at 64 rem, so a wide window shows space to the right of its text. That space is where its tables and code go.
 - Text in a padded box can be up to 50 px wider than today (D4). Matching today to the pixel would need a different limit per box.
 - Another branch, `feat/add-menu-bar-app`, also edited `app.css` and `DESIGN.md`. It merged into `main` (PR 8, 7396bb9) before this branch was cut, so this branch already holds its changes and nothing is left to reconcile. The `add-code-blocks` work also edits the roadmap; whichever merges second merges `main` in.
+
+## Hands-On Check
+
+Passed on 12/17/2026, on release `0.1.0-pre.883`, in the in-app browser.
+
+| Window | Column (with padding) | Text | Code view |
+|---|---|---|---|
+| 1,280 px | 1,072 px (64 rem) | 990 px | 990 px |
+| 1,500 px | 1,328 px (80 rem) | 1,024 px | 1,246 px |
+| 2,000 px | 1,648 px (100 rem) | 1,024 px | 1,566 px |
+
+The same day, the owner found question pages ragged on a wide window: question cards stopped at 64 rem while draft cards spanned the column. [`fix-question-page-width`](../2026-12-17-fix-question-page-width/) amends D4 so that every box spans the column. It was live-checked on `0.1.0-pre.896`.
+
