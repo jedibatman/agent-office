@@ -58,6 +58,23 @@ details {
   margin: 0 0 0.75rem;
 }
 
+/* Text stops at `text-max` however wide the report (widen-page-column D2, D4); tables, code and images take its width. */
+p,
+ul,
+ol,
+dl,
+blockquote,
+details,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  box-sizing: border-box;
+  max-width: var(--ao-text-max);
+}
+
 ul,
 ol {
   padding-left: 1.5rem;

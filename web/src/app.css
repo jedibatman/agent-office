@@ -560,6 +560,41 @@ textarea {
   margin-top: 1px;
 }
 
+/* The page's actions stay at the column's right edge while its title stops at `text-max` (widen-page-column D5). */
+.head-row .message {
+  margin-left: auto;
+}
+
+/*
+ * Text measure (widen-page-column D2, D4): text stops at `text-max` however
+ * wide the column. A container that holds only text takes the limit whole;
+ * in a box that can also hold tables or code, only Markdown's text elements
+ * take it. Tables, code, result rows, the page list and the Work Status
+ * board use the whole column. The limit counts a card's padding and edge,
+ * as the column does today.
+ */
+.page-head > :not(.head-row),
+.head-row h1,
+.page > .banner,
+.run-banner,
+.question,
+.note,
+.draft,
+.verdict,
+.plan-section > :not(.md),
+.answers,
+.message-box,
+.comment-bar,
+.comment-form,
+.comment-outbox,
+.callout,
+.block-input > :not(.block-rows),
+.block-group-head,
+.md > :not(pre, table) {
+  box-sizing: border-box;
+  max-width: var(--ao-text-max);
+}
+
 .made-by,
 .meta {
   margin: 0 0 var(--ao-spacing-sm);

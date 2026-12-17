@@ -158,6 +158,10 @@ test('text_keeps_its_width_in_a_wide_column', async ({ page }) => {
     const today = await Promise.all(items.map(([, loc]) => widthOf(loc(page))))
     for (const width of WIDTHS.slice(1)) {
       await at(page, width)
+      // The page's actions stay at the column's right edge (D5).
+      const edge = await page.getByRole('main').evaluate((el) => el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight))
+      const del = await page.locator('.head-row .delete').evaluate((el) => el.getBoundingClientRect().right)
+      expect(Math.abs(del - edge), `Delete at the column's edge at ${width}`).toBeLessThanOrEqual(1)
       for (const [i, [name, loc]] of items.entries()) {
         const w = await widthOf(loc(page))
         expect(w, `${name} at ${width}: at most text-max`).toBeLessThanOrEqual(TEXT_MAX)
