@@ -420,6 +420,8 @@ These are the owner's picks of 12/17/2026 that the next change builds. This chan
 
 Checked 12/17/2026: `origin/main` is `1df155b`; this branch, `feat/add-line-comments`, was cut there. No other change is in `openspec/changes/`. Task 0.1 lists `git branch -r` and open PRs and records any that touch `web/src/report/`, `web/src/answer/`, `PageView.vue`, `DESIGN.md` or `docs/guide.md`. No migration, so the schema-number hazard doesn't apply. `add-comments-everywhere` starts only after this change merges.
 
+Task 0.1, 12/17/2026: fetched; `origin/main` is still `1df155b`, so nothing was merged and the branch head is `d52234b`. `git branch -r` lists only `origin/main`, and `gh pr list` shows no open pull request, so no other branch touches `web/src/report/`, `web/src/answer/`, `web/src/views/PageView.vue`, `DESIGN.md` or `docs/guide.md`. `openspec validate add-comment-popover --strict` passes.
+
 ## Resolved at Plan Approval (12/17/2026)
 
 The owner answered both open questions on approving the plan.
@@ -431,7 +433,20 @@ Both carried parts are listed under Decisions Carried to add-comments-everywhere
 
 ## Baseline
 
-To be filled by task 0.2.
+Task 0.2, 12/17/2026, on `d52234b` (`origin/main` `1df155b` plus the plan commits), every Acceptance command passed, so nothing is pre-existing:
+
+| Command | Result |
+|---|---|
+| `cargo fmt --check` | Clean |
+| `cargo clippy --all-targets -- -D warnings` | Clean |
+| `cargo test --workspace` | 871 passed, 3 ignored, 0 failed |
+| `pnpm --dir web typecheck` | Clean |
+| `pnpm --dir web test` | 58 files, 375 passed |
+| `pnpm --dir web build`, then `cargo build` | Built |
+| `pnpm --dir web e2e` | 261 passed |
+| `pnpm --dir web design:lint` | 0 errors, 16 warnings, 1 info |
+| `sh scripts/docs/check-links.sh` | No broken link |
+| `openspec validate add-comment-popover --strict` | Valid |
 
 ## Review Record
 

@@ -10,9 +10,9 @@ Branch review tier: T2 (exported web module signatures change, and the reply pil
 
 Review tier: T0 (no behaviour).
 
-- [ ] 0.1 Fetch. If `origin/main` has moved past `1df155b`, merge it with one merge commit. Record in `design.md` under Ordering and Overlap the merged head and, from `git branch -r` and `gh pr list`, any other branch touching `web/src/report/`, `web/src/answer/`, `web/src/views/PageView.vue`, `DESIGN.md` or `docs/guide.md`. Test: `openspec validate add-comment-popover --strict` passes.
-- [ ] 0.2 Run the Acceptance commands; record the run (date, commit, counts) in `design.md` under Baseline, and any failure that also fails on `origin/main` in a scratch worktree as pre-existing.
-- [ ] 0.3 `docs/roadmap.md`: the Comment Popover row's status reads "In progress on `feat/add-line-comments`", and the summary paragraph moves it from planned to in progress. Test: `sh scripts/docs/check-links.sh` prints no broken link. Commit "Start add-comment-popover".
+- [x] 0.1 Fetch. If `origin/main` has moved past `1df155b`, merge it with one merge commit. Record in `design.md` under Ordering and Overlap the merged head and, from `git branch -r` and `gh pr list`, any other branch touching `web/src/report/`, `web/src/answer/`, `web/src/views/PageView.vue`, `DESIGN.md` or `docs/guide.md`. Test: `openspec validate add-comment-popover --strict` passes.
+- [x] 0.2 Run the Acceptance commands; record the run (date, commit, counts) in `design.md` under Baseline, and any failure that also fails on `origin/main` in a scratch worktree as pre-existing.
+- [x] 0.3 `docs/roadmap.md`: the Comment Popover row's status reads "In progress on `feat/add-line-comments`", and the summary paragraph moves it from planned to in progress. Test: `sh scripts/docs/check-links.sh` prints no broken link. Commit "Start add-comment-popover".
 
 ## 1. Comment Threads and States
 
