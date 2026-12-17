@@ -5,6 +5,10 @@
     {"type": "callout", "tone": "warning", "body": "The `large` dataset needs about 30 GB of free disk."},
     {"type": "table", "caption": "Last Run", "columns": ["Suite", "Cases", "Minutes"],
      "rows": [["parse", 420, 38.5], ["render", 1200, 96], ["export", 75, null]]},
+    {"type": "code", "id": "command", "language": "sh", "title": "The run command",
+     "source": "cargo bench --bench suite -- \\\n  --dataset large --repeats 3\n"},
+    {"type": "diff", "id": "config-change", "title": "Config change since the last run",
+     "patch": "diff --git a/bench/config.toml b/bench/config.toml\nindex 3f1c2a0..8b9d4e1 100644\n--- a/bench/config.toml\n+++ b/bench/config.toml\n@@ -1,4 +1,4 @@\n [run]\n-timeout_minutes = 120\n+timeout_minutes = 240\n warmup = 2\n threads = 8\n"},
     {"type": "choice", "id": "dataset", "label": "Which dataset?", "other": true,
      "options": [
        {"id": "small", "name": "Small", "summary": "Fast; misses the slow paths."},

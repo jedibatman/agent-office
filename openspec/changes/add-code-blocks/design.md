@@ -472,6 +472,7 @@ Added after the group 1 review (12/17/2026): 19 grammar and theme entries, carri
 
 - **Consumes:** the block shapes and limits of groups 4 and 5.
 - **Produces:** `SKILL.md`'s type table and Block Pages rows for `code` and `diff`, a Code and Diffs section; `examples/blocks.data.json` with one `code` and one `diff` block.
+  - As built (12/17/2026): `skill_covers_code_and_diffs` checks the 16 language names of D10 (TSX is a grammar, not a language) in the Code and Diffs section, and the 64 KiB and 2,000-line colour limits beside the block limits. The Code and Diffs section also says an HTML report's code stays plain. `block_page_draws_every_block_type`'s set of block types drawn from the worked example gains `code` and `diff`. The Known Gaps recheck (6.3) found nothing to add: the near-white light tints (D12), plain code in HTML reports and the patch fallbacks are recorded choices, not accidents.
 
 ## Review Focus
 

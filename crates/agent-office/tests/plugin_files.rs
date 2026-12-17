@@ -249,6 +249,59 @@ fn skill_covers_charts() {
     assert_skill_says(&["2,000 points"]);
 }
 
+#[test]
+fn skill_covers_code_and_diffs() {
+    let blocks = skill_section("Block Pages");
+    for block in ["code", "diff"] {
+        assert!(
+            blocks.contains(&format!("| `{block}` |")),
+            "Block Pages lists the `{block}` block"
+        );
+    }
+    let section = skill_section("Code and Diffs");
+    assert!(
+        section.contains(r#"{"type": "code", "language": "#) && section.contains(r#""source": "#),
+        "Code and Diffs shows a `code` block with `language` and `source`"
+    );
+    assert!(
+        section.contains("```diff\ndiff --git "),
+        "Code and Diffs shows a ```diff fence holding `git diff` output"
+    );
+    for phrase in [
+        "git diff",
+        "256 KiB",
+        "5,000 lines",
+        "64 KiB",
+        "2,000 lines",
+    ] {
+        assert!(section.contains(phrase), "Code and Diffs says `{phrase}`");
+    }
+    // The starting languages (add-code-blocks D10), by name.
+    for language in [
+        "TypeScript",
+        "JavaScript",
+        "Rust",
+        "Python",
+        "Go",
+        "Java",
+        "C#",
+        "JSON",
+        "YAML",
+        "TOML",
+        "Bash",
+        "SQL",
+        "CSS",
+        "HTML",
+        "Markdown",
+        "Diff",
+    ] {
+        assert!(
+            section.contains(language),
+            "Code and Diffs names the {language} language"
+        );
+    }
+}
+
 /// The skill's `## <heading>` section, up to the next `## ` heading.
 fn skill_section(heading: &str) -> String {
     let text = skill();
@@ -271,8 +324,8 @@ fn skill_covers_block_pages() {
         "the type table has a `blocks` row"
     );
     for block in [
-        "text", "callout", "table", "group", "choice", "multi", "field", "number", "date",
-        "toggle", "rows",
+        "text", "callout", "table", "code", "diff", "group", "choice", "multi", "field", "number",
+        "date", "toggle", "rows",
     ] {
         assert!(
             section.contains(&format!("| `{block}` |")),

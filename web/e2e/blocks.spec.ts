@@ -215,7 +215,7 @@ test('block_page_draws_every_block_type', async ({ page }) => {
   const drawn = await body(page).locator('.block').evaluateAll((els) => els.map((e) => e.getAttribute('data-type')))
   expect(drawn).toEqual(readingOrder(example.blocks))
   expect(new Set(drawn)).toEqual(
-    new Set(['text', 'callout', 'table', 'group', 'choice', 'multi', 'field', 'number', 'date', 'toggle', 'rows']),
+    new Set(['text', 'callout', 'table', 'code', 'diff', 'group', 'choice', 'multi', 'field', 'number', 'date', 'toggle', 'rows']),
   )
   expect(await body(page).locator('[style]').count()).toBe(0)
 })

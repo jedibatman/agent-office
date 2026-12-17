@@ -38,7 +38,7 @@ A question is `{"id", "title", "why"?, "optional"?, "other"?, "options": [...]}`
 | checks | show checks while they run | `--type checks` | the common fields only; the steps live in state |
 | work | keep a shared status board | `--type work` | `doneDays` (default 14), `staleHours` (default 48); the rows live in state |
 | report | share a write-up the owner can comment on, with charts | `--type report` | `format` (`markdown` or `html`), `body`; Markdown bodies can hold chart blocks (see Charts in Reports) |
-| blocks | mix text, tables and typed inputs on one page | `--type blocks` | `blocks` (required, 1 or more): text, callout, table, group, choice, multi, field, number, date, toggle and rows blocks; `allowNote` (default on) |
+| blocks | mix text, tables and typed inputs on one page | `--type blocks` | `blocks` (required, 1 or more): text, callout, table, code, diff, group, choice, multi, field, number, date, toggle and rows blocks; `allowNote` (default on) |
 
 Example:
 
@@ -68,13 +68,15 @@ Each pattern has a worked example in `examples/` beside this file: `<type>.data.
 
 Use a fixed type when it fits exactly: one pick per question, a verdict per change, a plan, a draft. Use `blocks` when the owner has to give anything else: several picks, free text, numbers, dates, yes or no, a pick per table row, or fields that show only when an earlier answer calls for them. Blocks take the question-page state and answer rules.
 
-Every block has `type`, and may have `id` and `showIf`. Labels, group titles, text and callout bodies, option names and `rows` choices must not be blank. Inputs need `id` and `label` (1 to 200 characters), and take `help` (light Markdown) and `optional` (default off).
+Every block has `type`, and may have `id` and `showIf`. Labels, titles, text and callout bodies, code, patches, option names and `rows` choices must not be blank. Inputs need `id` and `label` (1 to 200 characters), and take `help` (light Markdown) and `optional` (default off).
 
 | Block | Fields | Value in `values` |
 |---|---|---|
 | `text` | `body` (light Markdown) | none |
 | `callout` | `tone` (`info`, `warning`, `risk`), `body` | none |
 | `table` | `columns` (1–20), `rows` (0–500 arrays of cells: text, a number or `null`), `caption` | none |
+| `code` | `language` (1 to 40 characters, such as `rust` or `sh`), `source`, `title` (up to 200 characters); `source` at most 256 KiB and 5,000 lines | none |
+| `diff` | `patch` (`git diff` output, at most 256 KiB and 5,000 lines), `title` | none |
 | `group` | `title`, `blocks`, `folded` (default off); groups nest 3 deep | none |
 | `choice` | `options` (1–50, the options-page shape), `other` (default off) | an option id (Other text comes in `other` instead) |
 | `multi` | `options`, `min` (default 1), `max` (default all) | distinct option ids |
@@ -84,7 +86,7 @@ Every block has `type`, and may have `id` and `showIf`. Labels, group titles, te
 | `toggle` | `default` | `true` or `false` |
 | `rows` | `columns`, `rows` (1–200 of `{"id", "cells"}`), `choices` (1–8, such as Keep and Drop), `note` (a note box per row, default off) | `{row: {"choice", "note"?}}`, where `choice` is the text of one of `choices`, not its position; when required, every row |
 
-- **Ids:** 1 to 64 of `a-z`, `0-9`, `-` and `_`. Block ids are unique across the page, groups included; option ids inside their input; row ids inside their `rows`. A content block without an `id` matches by its position among its group's blocks, so give text, callout and table blocks an `id` if a later round may add blocks before them; otherwise the answers after them are cleared.
+- **Ids:** 1 to 64 of `a-z`, `0-9`, `-` and `_`. Block ids are unique across the page, groups included; option ids inside their input; row ids inside their `rows`. A content block without an `id` matches by its position among its group's blocks, so give text, callout, table, code and diff blocks an `id` if a later round may add blocks before them; otherwise the answers after them are cleared.
 - **`showIf`** shows a block (a group: everything in it) only while one earlier input matches: `{"input": "<id>", "equals": <value>}` or `"in": [<values>]` on a `choice` (option ids), `number`, `date` or `toggle`; `"includes": "<option>"` on a `multi`; `"answered": true` or `false` on any input (Other text counts). One condition per block; put a `showIf` on a group too for an and. Hidden inputs are never answered, and a required one is needed only while shown.
 - **Defaults are not recommendations.** `number`, `date` and `toggle` start at their `default`, which counts for `showIf` and is sent unless the owner changes it, so keep defaults to sensible starting points. A consequential pick is a `choice` with a `recommended` option, which never starts picked. No `default` inside a `folded` group. An input that authorises an outward write says so in its label.
 - **Blank is absent.** An input left blank, including a default the owner cleared, has no key in `values`. In the next round, a new, changed or removed content block clears the owner's earlier answers to the inputs after it in its group.
@@ -154,6 +156,30 @@ JSON
 - **Chart state survives a new version.** When a new version drops or renames a chart, set its key to `null`.
 - **Patch at most every few seconds.** Each patch makes every open copy of the report read the page again.
 - **Stay small.** A page's whole state is at most 20,000 JSON values and 512 KiB, about 9,900 points with `x` and `y` across all its charts. Thin a long run to about 2,000 points per series (fewer when a page keeps more than 4 series in state), keeping the first, last, highest and lowest, and leave out `x` when the points sit at 1, 2, 3 …. Points written in the report body cost only bytes (512 KiB for the whole version). The table under each chart lists every point you send.
+
+## Code and Diffs
+
+When the owner should read code or a change, show it; don't describe it in prose. Code goes in a `code` block on a block page, or in a fence with its language in any Markdown (a summary, a plan step, a report, a reply). A change goes in a `diff` block, or in a ` ```diff ` fence, holding `git diff` output as is: don't retype, trim or reformat it.
+
+```json
+{"type": "code", "language": "rust", "title": "src/main.rs", "source": "fn main() {\n    println!(\"hi\");\n}\n"}
+```
+
+````markdown
+```diff
+diff --git a/web/app.ts b/web/app.ts
+--- a/web/app.ts
++++ b/web/app.ts
+@@ -1 +1 @@
+-export const retries = 2
++export const retries = 3
+```
+````
+
+- **Colours:** TypeScript, JavaScript, Rust, Python, Go, Java, C#, JSON, YAML, TOML, Bash, SQL, CSS, HTML, Markdown and Diff, by name or a usual short form (`ts`, `py`, `sh`, `yml` …), in any case. A diff colours each file by its extension. Any other language shows uncoloured, and so does code past 64 KiB or 2,000 lines, or with a line over 1,000 characters.
+- **Limits:** a `code` block's `source` and a `diff` block's `patch` are each at most 256 KiB and 5,000 lines, within the page's 512 KiB. Split a bigger change across blocks or pages.
+- **Diffs:** the owner sees each file with its path and counts, Copy per file, and Split for old and new side by side. Hunks show only the lines in the patch, so make it with enough context (`git diff -U10`) when the surrounding code matters. A patch that isn't `git diff` or `diff -u` output shows as plain code.
+- Code blocks number their lines; fences don't. Long code folds after 20 lines, with Show All. An HTML report's code stays plain.
 
 ## Rounds, Links and Replies
 
