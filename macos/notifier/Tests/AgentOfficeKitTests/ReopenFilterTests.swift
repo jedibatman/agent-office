@@ -15,6 +15,23 @@ final class ReopenFilterTests: XCTestCase {
         XCTAssertTrue(f.reopenOpensMenu(at: t.addingTimeInterval(0.5)))
     }
 
+    func testEchoHeldWhileTheMenuWasOpenIsIgnored() {
+        let f = ReopenFilter()
+        let t = Date(timeIntervalSince1970: 100)
+        f.noteClick(at: t)
+        f.noteMenuClosed(at: t.addingTimeInterval(3))
+        XCTAssertFalse(f.reopenOpensMenu(at: t.addingTimeInterval(3.01)))
+    }
+
+    func testMenuCloseWithNoEchoDueChangesNothing() {
+        let f = ReopenFilter()
+        let t = Date(timeIntervalSince1970: 100)
+        f.noteClick(at: t)
+        XCTAssertFalse(f.reopenOpensMenu(at: t.addingTimeInterval(0.02)))
+        f.noteMenuClosed(at: t.addingTimeInterval(3))
+        XCTAssertTrue(f.reopenOpensMenu(at: t.addingTimeInterval(3.01)))
+    }
+
     func testReopenLaterThanTheWindowOpensMenu() {
         let f = ReopenFilter()
         let t = Date(timeIntervalSince1970: 100)

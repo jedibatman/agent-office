@@ -26,7 +26,7 @@ Agent Office sits in the menu bar as a desk lamp. While pages wait on you, their
 
 **Quit stops Agent Office.** Quit Agent Office asks first, then stops the service along with the menu: agents can't publish pages or get your answers until you open Agent Office again. Open it from Spotlight, Finder or the Dock to start both; `agent-office service start` in a terminal, and the next login, do the same. Opening Agent Office while it runs opens the menu. If the service stops some other way while the menu still runs, choose Start Service.
 
-**Two login items.** System Settings › General › Login Items & Extensions lists Agent Office twice under Allow in the Background: one entry starts the service, the other the menu. Leave both on; switching one off stops that part at the next login. macOS groups them into one entry only for an app signed with an Apple Developer ID.
+**Two login items.** System Settings › General › Login Items & Extensions lists Agent Office twice under Allow in the Background: one entry starts the service, the other the menu. Leave both on; switching one off stops that part from starting. Merging them into one entry seems to need an app signed with an Apple Developer ID, which Agent Office isn't.
 
 **Notification clicks.** With the menu running, clicking a "Waiting on you" notification opens its page, and clicking an update notification opens the menu. With the menu not running, the click starts Agent Office first, then does the same.
 

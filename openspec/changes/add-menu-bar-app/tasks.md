@@ -114,7 +114,7 @@ Review tier: T0 (docs).
   4. A page notification clicked with the menu running opens the page; after Quit, a page notification clicked starts Agent Office and opens the page.
   5. Quit Agent Office (confirmed): `service status` reads `not running` and the menu is gone; opening Agent Office from Spotlight brings both back; opening it again while it runs opens the menu.
   6. Start Service from the menu after `agent-office service stop` in a terminal.
-  7. On the next prerelease: its update notification clicked with the menu running opens the menu; Install Now from the menu installs it (the whole app replaced), the menu shows Restarting, then comes back on the new version with the Last Install line.
+  7. On the next prerelease: its update notification clicked with the menu running opens the menu, and held open for over 2 s then closed, it stays closed (D11's echo); Install Now from the menu installs it (the whole app replaced), the menu shows Restarting, then comes back on the new version with the Last Install line.
   8. The release workflow's signature checks of the app and its inner binary passed for the merge's release (`release_satisfies_committed_requirements`).
 
 ## Acceptance Commands

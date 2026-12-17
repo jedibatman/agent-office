@@ -219,6 +219,10 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         redraw()
     }
 
+    func menuDidClose(_ menu: NSMenu) {
+        reopenFilter.noteMenuClosed()
+    }
+
     private func redraw() {
         state.service = machine.state
         if let button = statusItem?.button {
