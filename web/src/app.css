@@ -413,10 +413,12 @@ input[type='checkbox']:focus-visible {
   opacity: 1;
 }
 
+/* Boxes you type in span their box; their text wraps at `text-max` (fix-question-page-width D4). */
 textarea {
   width: 100%;
   margin: var(--ao-spacing-xs) 0;
   padding: var(--ao-spacing-sm) var(--ao-spacing-md);
+  padding-inline-end: max(var(--ao-spacing-md), calc(100% - var(--ao-text-max)));
   line-height: 22px;
 }
 
@@ -530,6 +532,12 @@ textarea {
   background: var(--ao-surface);
 }
 
+/* A page's banners span the column, their text stopping at `text-max`; the page list's Clear Closed result keeps `text-max` whole. */
+.banner:not(.clear-result) {
+  box-sizing: border-box;
+  padding-inline-end: max(var(--ao-spacing-md), calc(100% - var(--ao-text-max)));
+}
+
 .status {
   margin: var(--ao-spacing-xs) 0;
   font-style: italic;
@@ -566,32 +574,30 @@ textarea {
 }
 
 /*
- * Text measure (widen-page-column D2, D4): text stops at `text-max` however
- * wide the column. A container that holds only text takes the limit whole;
- * in a box that can also hold tables or code, only Markdown's text elements
- * take it. Tables, code, result rows, the page list and the Work Status
- * board use the whole column. The limit counts a card's padding and edge,
- * as the column does today.
+ * Text measure (widen-page-column D2; fix-question-page-width D1, D4): text
+ * stops at `text-max` however wide the column, while every box on a page,
+ * with its heading row, controls and the boxes you type in, spans it. The
+ * text elements inside a box take the limit. A box whose own text runs to its
+ * edge (a box you type in, a banner, plain draft text) keeps its width and
+ * takes end padding of whatever it has beyond `text-max` instead, so its text
+ * wraps there (Boxes you type in, below). Tables, code, rules, result rows,
+ * the page list and the Work Status board use the whole column. The limit
+ * counts a card's padding and edge, as the column does today.
  */
 .page-head > :not(.head-row),
 .head-row h1,
-.banner,
-.run-banner,
-.question,
-.note,
-.draft > :not(.md),
-.ask > :not(.field),
-.verdict,
-.plan-section > :not(.md),
-.answers,
-.message-box,
-.comment-bar,
-.comment-form,
-.comment-outbox,
-.callout,
-.block-input > :not(.block-rows),
+.clear-result,
+.card-head > :is(h2, h3),
+.draft-title > h3,
+.plan-section > h2,
+.option-label,
+.pros-cons,
+.cost,
+.reply-chip-text,
+.block-label,
+.block-hint,
 .block-group-head,
-.md > :not(pre, table, .code-view, .diff-view) {
+.md > :not(pre, table, hr, .code-view, .diff-view) {
   box-sizing: border-box;
   max-width: var(--ao-text-max);
 }
@@ -738,6 +744,8 @@ fieldset:disabled .choice {
 }
 
 .draft-text.plain {
+  box-sizing: border-box;
+  padding-inline-end: max(var(--ao-spacing-md), calc(100% - var(--ao-text-max)));
   white-space: pre-wrap;
 }
 
@@ -869,9 +877,22 @@ fieldset:disabled .choice {
   cursor: pointer;
 }
 
-.draft-toggle {
+/* A draft's name, with Edit Text at the card's right edge (fix-question-page-width D2). The row
+   takes the heading's own margins (1em of its 1.17em type), so they still collapse with its neighbours. */
+.draft-title {
   display: flex;
-  justify-content: flex-end;
+  align-items: center;
+  gap: var(--ao-spacing-md);
+  margin-block: 1.17em;
+}
+
+.draft-title > h3 {
+  margin-block: 0;
+}
+
+.draft-title > button {
+  flex: none;
+  margin-left: auto;
 }
 
 .read-error {
@@ -908,10 +929,19 @@ fieldset:disabled .choice {
   overflow-wrap: anywhere;
 }
 
+/* An answer's text spans its row, so it always wraps below the row's tags, while it stops at `text-max` (fix-question-page-width D4). */
+.answer-text {
+  box-sizing: border-box;
+  padding-inline-end: max(0px, calc(100% - var(--ao-text-max)));
+}
+
+/* In an outbox the text sits beside its state, so it takes the limit itself. */
 .message-outbox .answer-text,
 .comment-outbox .answer-text {
   flex: 1;
   flex-basis: auto;
+  max-width: var(--ao-text-max);
+  padding-inline-end: 0;
 }
 
 .message-tools {
@@ -1011,6 +1041,7 @@ fieldset:disabled .choice {
 }
 
 button.reply-chip-clear {
+  margin-left: auto;
   min-height: 24px;
   padding: 0 var(--ao-spacing-xs);
   border-color: transparent;
@@ -1091,6 +1122,11 @@ button.reply-chip-clear:hover:not(:disabled) {
   margin-bottom: 0;
 }
 
+/* A rule runs edge to edge: the browser's own `margin-inline: auto` would centre it (fix-question-page-width D3). */
+.md > hr {
+  margin-inline: 0;
+}
+
 /* Fences are code views (code/code.css); inline code spans keep this. */
 .md :not(pre) > code {
   font-size: 0.9em;
@@ -1162,10 +1198,13 @@ button.reply-chip-clear:hover:not(:disabled) {
   gap: var(--ao-spacing-sm);
 }
 
+/* Like an answer's text, a quote spans its row and stops at `text-max`. */
 .answer-quote {
+  box-sizing: border-box;
   flex-basis: 100%;
   margin: var(--ao-spacing-xs) 0;
   padding: 0 var(--ao-spacing-md);
+  padding-inline-end: max(var(--ao-spacing-md), calc(100% - var(--ao-text-max)));
   border-left: 3px solid var(--ao-line);
   color: var(--ao-muted);
   white-space: pre-wrap;
@@ -2566,6 +2605,11 @@ button.block-clear:hover:not(:disabled) {
 .block-control .block-field {
   flex: 1 1 20rem;
   margin: 0;
+}
+
+/* A one-line box keeps its own end padding below `text-max`, as a textarea does. */
+input.block-field {
+  padding-inline-end: max(var(--ao-spacing-sm), calc(100% - var(--ao-text-max)));
 }
 
 .blocks-page input[type='number'],

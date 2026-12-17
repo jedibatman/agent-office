@@ -12,10 +12,10 @@ Decisions D1–D4 are in `design.md`. Review tier: T1, one fresh reviewer over t
 
 ## 2. Build
 
-- [ ] 2.1 `web/src/app.css`: take the box selectors out of the Text measure list and limit the text inside them instead (D1, D4). Add `hr` to the skipped elements with `margin-inline: 0` (D3). Update the block's comment to describe the new rule.
-- [ ] 2.2 `web/src/pages/Draft.vue` and `app.css`: put Edit Text on a title row with the draft's name, at the card's right edge, and remove the separate toggle row (D2).
-- [ ] 2.3 `web/src/report/report.css`: give the comment bar, form and outbox the same treatment if they are styled there.
-- [ ] 2.4 `laptop_layout_unchanged` passes unchanged: nothing moves at 1,280 px except Edit Text (D2), which that test does not measure. If it does measure it, update the test and say so.
+- [x] 2.1 `web/src/app.css`: take the box selectors out of the Text measure list and limit the text inside them instead (D1, D4). Add `hr` to the skipped elements with `margin-inline: 0` (D3). Update the block's comment to describe the new rule.
+- [x] 2.2 `web/src/pages/Draft.vue` and `app.css`: put Edit Text on a title row with the draft's name, at the card's right edge, and remove the separate toggle row (D2).
+- [x] 2.3 `web/src/report/report.css`: give the comment bar, form and outbox the same treatment if they are styled there. They are styled in `app.css`, so 2.1 covers them and `report.css` is unchanged.
+- [x] 2.4 `laptop_layout_unchanged` passes unchanged: nothing moves at 1,280 px except Edit Text (D2), which that test does not measure. If it does measure it, update the test and say so.
 
 ## 3. Docs
 
