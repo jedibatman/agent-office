@@ -415,6 +415,18 @@ describe('design tokens', () => {
     expect(parts).toMatch(/background-color\s*:\s*transparent/)
     // Copy and Show All keep their own colour under a comment, not the comment's ink.
     expect(parts).toMatch(/(^|;|\s)color\s*:\s*currentcolor/)
+     // Nor does the pinned comment's underline (add-comment-popover D20).
+    const pinned = rule(report, '[data-ao-ui]::highlight(ao-comment-pinned),\n[data-ao-ui] *::highlight(ao-comment-pinned)')
+    expect(pinned).toMatch(/background-color\s*:\s*transparent/)
+    expect(pinned).toMatch(/text-decoration\s*:\s*none/)
+  })
+
+  it('comment_ring_meets_contrast', () => {
+    // The hover ring and the awaiting clock are `waiting` marks on a comment's `highlight` (add-comment-popover D7).
+    for (const mode of MODES) {
+      const palette = designPalette(mode)
+      expect(contrast(palette.waiting, palette.highlight), mode).toBeGreaterThanOrEqual(3)
+    }
   })
 
   it('design_md_has_chart_tokens', () => {

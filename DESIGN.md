@@ -795,6 +795,7 @@ Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="curr
 - **Layout:** List `List`, Cards `LayoutGrid`.
 - **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open `SquareArrowOutUpRight`, Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`.
 - **States:** waiting `Bell`, closed `Archive`, unattended run `Moon`, stale `Clock`.
+- **Comments:** the Comment control `MessageSquarePlus` (`comment`), a focused idle comment marker `MessageSquare` (`comment-idle`), a comment awaiting the agent `Clock3` (`awaiting-reply`).
 
 The working and idle agent marks are not icons: a filled `working` dot with a soft ring, and a hollow `control` ring.
 
@@ -877,6 +878,17 @@ A message or comment the agent replied to becomes a thread in Answers and Messag
 - **Message box hint:** beside the counter, in `muted` `body-sm`: "Enter to send, Shift or Cmd with Enter for a new line". It describes the text box, after the chip when one is set, and wraps under the counter on a narrow window.
 - **Replying To chip:** one line above the message box, `surface` with a 1 px `line` edge, a 3 px `primary` left edge and `md` radius, in `body-sm`. "Replying To" in `muted` semibold, then the quote in `ink`: the first 80 characters of the thread's first entry, cut with "…" and ellipsed to the line. A Clear text button ends it. The chip describes the text box, and while it is set the send button reads Send Reply.
 - **Reply pill:** when a reply lands out of view, a pill at the bottom edge of the window says the agent replied, with a Show button. It is centred in the space left of the toasts' column, never over the toasts' bottom right corner, and below 40 rem of width it spans the bottom edge while the toasts rise above it, so neither covers the other. `surface`, `full` radius, Elevation 3, `body-sm`. It is not a toast: a toast means another page needs you; the pill means "here, on this page". Its words are hidden from screen readers: one visually hidden polite status says "The agent replied" once per arrival, in view or not, and stays quiet as the count goes down. Show is named "Show the agent's reply" and brings the waiting reply itself into view. A page view always keeps room below its last control, so the pill never covers Send and nothing shifts when the pill comes or goes. It never takes focus, and nothing but Reply, Clear and Show scrolls the page or moves focus. If it goes while focus is on Show, focus moves to the thread just seen, without scrolling, rather than falling to the page.
+
+### Comments
+
+A report's comments are drawn on its text and beside it, never in it: the highlights are CSS Custom Highlights, and the rings and markers sit in a comment layer over the report, outside its shadow root, so the report's DOM and text never change.
+
+- **Idle:** the comment's text on the `highlight` wash, in `ink`. Two comments on the same words share the wash.
+- **Hover:** with the pointer over a highlight, a 2 px `waiting` ring around each of its line boxes, measured per line so it never covers a chart or a code view's line numbers, header or buttons. Where highlights overlap, every one under the pointer is ringed. The ring shows only after a real pointer move, never while a button is held down for a selection.
+- **Pinned:** the ring stays and the text is underlined, 2 px `ink`, through a second highlight painted over the first. Ring alone is hover; ring and underline is pinned.
+- **Markers:** every highlight has one, at the top right of its last line box, raised like a footnote mark: a 12 px icon in a 16 px button. A comment awaiting the agent shows a `waiting` clock; one with a reply you haven't seen, an 8 px `primary` dot; otherwise the marker draws nothing until it has focus or its highlight has the pointer, when it shows an `ink` speech bubble. Markers within 12 px of each other are set side by side in the order of their text. A marker whose text is scrolled out of a code view hides until it is back. Each is a button named "Comment: ", the quote's first 80 characters and the state ("Not Delivered", "Taken", "Replied", "Set Aside", "Not Sent (code)"), after the report in the tab order.
+- **Sending:** a comment is painted, Not Delivered, as soon as it is sent, and stays painted while the service stores it and the page reads it back. One the outbox gave up on is not painted.
+- **Following the text:** rings and markers move with the text when the window is resized, a fold or file opens, Split is pressed, a code view scrolls sideways, the report is drawn or coloured again, or a chart is redrawn from live state. None of these moves the page.
 
 ### Banners
 

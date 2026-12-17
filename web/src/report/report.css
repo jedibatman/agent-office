@@ -190,6 +190,29 @@ mark {
 }
 
 /*
+ * The pinned comment, painted over `ao-comment` (add-comment-popover D7,
+ * D20): underlined in ink. No `text-underline-offset`: it isn't known to
+ * work inside `::highlight()`. Hover draws a ring in the comment layer
+ * beside the report, so ring alone is hover and ring and underline pinned.
+ */
+::highlight(ao-comment-pinned) {
+  text-decoration: underline 2px var(--ao-ink);
+}
+
+/* Not on chart text, nor on what a code view adds. */
+[data-ao-chart]::highlight(ao-comment-pinned),
+[data-ao-chart] *::highlight(ao-comment-pinned) {
+  background-color: transparent;
+  text-decoration: none;
+}
+
+[data-ao-ui]::highlight(ao-comment-pinned),
+[data-ao-ui] *::highlight(ao-comment-pinned) {
+  background-color: transparent;
+  text-decoration: none;
+}
+
+/*
  * Charts (add-report-charts D3). The chart component draws into the report's
  * shadow root, so these rules live here: the app's stylesheet doesn't reach
  * them. Marks, swatches and read-out swatches take their colour from a series

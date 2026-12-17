@@ -1,0 +1,165 @@
+// Measuring a comment's text for the comment layer (add-comment-popover D17,
+// D18, D7). Rings, markers and the hover test work from the line boxes of a
+// comment's range. `Range.getClientRects()` over a whole range is too coarse:
+// a range that wholly holds an element (a chart host, a code view's line
+// numbers, a paragraph) gives that element's whole box, and one ending at
+// offset 0 of the next block adds an empty box there. So each text node the
+// anchor walker counts is measured on its own, and its boxes are clipped to
+// the box that scrolls it (a code view scrolled sideways).
+
+import { textNodes } from './anchor'
+
+export interface Box {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+export interface Lines {
+  boxes: Box[]
+  /** The last box's end; undefined when it is clipped away or there are no boxes. */
+  end?: { x: number; y: number; height: number }
+}
+
+/** Below this distance (px), two markers would touch: the later one moves right (D7). */
+const MARKER_NEAR = 12
+
+const asBox = (r: { left: number; top: number; width: number; height: number }): Box => ({
+  left: r.left,
+  top: r.top,
+  width: r.width,
+  height: r.height,
+})
+
+/** The part of `box` inside `to`, or undefined when nothing is. */
+export function clipBox(box: Box, to: Box): Box | undefined {
+  const left = Math.max(box.left, to.left)
+  const top = Math.max(box.top, to.top)
+  const right = Math.min(box.left + box.width, to.left + to.width)
+  const bottom = Math.min(box.top + box.height, to.top + to.height)
+  return right > left && bottom > top ? { left, top, width: right - left, height: bottom - top } : undefined
+}
+
+/** How far two boxes overlap vertically. */
+function overlap(a: Box, b: Box): number {
+  return Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top)
+}
+
+/** Merges rects on one line (vertical overlap over half the smaller height) into one box. */
+export function mergeLines(rects: readonly Box[]): Box[] {
+  const out: Box[] = []
+  for (const r of rects) {
+    const i = out.findIndex((b) => overlap(b, r) > Math.min(b.height, r.height) / 2)
+    const b = out[i]
+    if (!b) {
+      out.push({ ...r })
+      continue
+    }
+    const left = Math.min(b.left, r.left)
+    const top = Math.min(b.top, r.top)
+    out[i] = {
+      left,
+      top,
+      width: Math.max(b.left + b.width, r.left + r.width) - left,
+      height: Math.max(b.top + b.height, r.top + r.height) - top,
+    }
+  }
+  return out
+}
+
+/** A live range over the same points: a `StaticRange` has no `getClientRects`. */
+function liveRange(doc: Document, range: AbstractRange): Range {
+  if (range instanceof Range) return range
+  const live = doc.createRange()
+  live.setStart(range.startContainer, range.startOffset)
+  live.setEnd(range.endContainer, range.endOffset)
+  return live
+}
+
+/** The nearest element between `node` and the shadow root that clips its overflow, if any. */
+function scrollerOf(node: Node, cache: Map<Element, Element | null>): Element | null {
+  const seen: Element[] = []
+  let found: Element | null = null
+  for (let el = node.parentElement; el; el = el.parentElement) {
+    const known = cache.get(el)
+    if (known !== undefined) {
+      found = known
+      break
+    }
+    seen.push(el)
+    const style = getComputedStyle(el)
+    if (style.overflowX !== 'visible' || style.overflowY !== 'visible') {
+      found = el
+      break
+    }
+  }
+  for (const el of seen) cache.set(el, found)
+  return found
+}
+
+/**
+ * Per text node `textNodes` yields, the node's part of the range (a
+ * StaticRange made live first), zero-width rects dropped, merged per line,
+ * relative to `origin`, each clipped to the node's nearest scrolling ancestor
+ * inside `root` (D17).
+ */
+export function lineBoxes(root: ShadowRoot, range: AbstractRange, origin: DOMRect): Lines {
+  const doc = root.ownerDocument
+  const live = liveRange(doc, range)
+  const scrollers = new Map<Element, Element | null>()
+  const rects: Box[] = []
+  /** The last rect measured, as drawn and after clipping. */
+  let last: { raw: Box; kept?: Box } | undefined
+  for (const node of textNodes(root)) {
+    if (!live.intersectsNode(node)) continue
+    const part = doc.createRange()
+    part.selectNodeContents(node)
+    if (live.compareBoundaryPoints(Range.START_TO_START, part) > 0) part.setStart(live.startContainer, live.startOffset)
+    if (live.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(live.endContainer, live.endOffset)
+    if (part.collapsed) continue
+    const scroller = scrollerOf(node, scrollers)
+    const clip = scroller ? asBox(scroller.getBoundingClientRect()) : undefined
+    for (const r of Array.from(part.getClientRects())) {
+      if (r.width <= 0 || r.height <= 0) continue
+      const raw = asBox(r)
+      const kept = clip ? clipBox(raw, clip) : raw
+      last = { raw, kept }
+      if (kept) rects.push(kept)
+    }
+  }
+  const boxes = mergeLines(rects).map((b) => ({ ...b, left: b.left - origin.left, top: b.top - origin.top }))
+  if (!last?.kept) return { boxes }
+  const right = last.raw.left + last.raw.width
+  // Clipped short of its end: the end is scrolled out of its view.
+  if (last.kept.left + last.kept.width < right - 0.5) return { boxes }
+  return { boxes, end: { x: right - origin.left, y: last.raw.top - origin.top, height: last.raw.height } }
+}
+
+/** Every range under the point, in the order given (document order), with `slop` px (default 2). */
+export function hitTest(x: number, y: number, ranges: readonly { id: string; boxes: readonly Box[] }[], slop = 2): string[] {
+  const under = (b: Box) => x >= b.left - slop && x <= b.left + b.width + slop && y >= b.top - slop && y <= b.top + b.height + slop
+  return ranges.filter((r) => r.boxes.some(under)).map((r) => r.id)
+}
+
+/**
+ * Marker places, set side by side when within 12 px (D7): in the order
+ * given (document order), a marker that would sit near one already placed
+ * moves right by a marker's width (at least 12 px) until it is clear.
+ */
+export function spreadMarkers(ends: readonly { id: string; x: number; y: number }[], width: number): Map<string, { x: number; y: number }> {
+  const near = Math.max(MARKER_NEAR, width)
+  const placed: { x: number; y: number }[] = []
+  const out = new Map<string, { x: number; y: number }>()
+  for (const end of ends) {
+    let x = end.x
+    for (let hit = placed.find((p) => Math.abs(p.x - x) < near && Math.abs(p.y - end.y) < near); hit; ) {
+      x = hit.x + near
+      hit = placed.find((p) => Math.abs(p.x - x) < near && Math.abs(p.y - end.y) < near)
+    }
+    const at = { x, y: end.y }
+    placed.push(at)
+    out.set(end.id, at)
+  }
+  return out
+}

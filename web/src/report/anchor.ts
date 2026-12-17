@@ -38,7 +38,8 @@ function inChart(node: Node): boolean {
   return el?.closest(NOT_TEXT_SELECTOR) != null
 }
 
-function textNodes(root: ShadowRoot): Text[] {
+/** The report's text nodes in document order, outside chart hosts and view parts: what offsets count. */
+export function textNodes(root: ShadowRoot): Text[] {
   const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, reportText)
   const out: Text[] = []
   for (let node = walker.nextNode(); node; node = walker.nextNode()) out.push(node as Text)

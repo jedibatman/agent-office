@@ -855,6 +855,8 @@ watch(
 )
 
 const pillCount = computed(() => (notes.value ? waitingThreads(notes.value).length : 0))
+/** Threads with a reply waiting for you: the dot on a comment's marker (add-comment-popover D22). */
+const unseenThreads = computed<ReadonlySet<string>>(() => new Set(notes.value ? waitingThreads(notes.value) : []))
 
 /**
  * Show was pressed: scroll the oldest waiting reply's row into view (centred,
@@ -964,7 +966,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
         @stage="stage"
       />
     </div>
-    <ReportView v-if="page.page_type === 'report'" :key="`${page.id}:${page.created_ms}`" :page="page" />
+    <ReportView v-if="page.page_type === 'report'" :key="`${page.id}:${page.created_ms}`" :page="page" :unseen="unseenThreads" />
     <div v-if="data" class="submit-row">
       <button
         type="button"
