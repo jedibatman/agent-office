@@ -19,7 +19,7 @@ Decisions D1–D4 are in `design.md`. Review tier: T1, one fresh reviewer over t
 
 ## 3. Docs
 
-- [ ] 3.1 `DESIGN.md` Layout: boxes span the column, and text inside them stops at `text-max`.
+- [x] 3.1 `DESIGN.md` Layout: boxes span the column, and text inside them stops at `text-max`.
 - [ ] 3.2 `docs/roadmap.md`: add this change as in progress; on archive, move it to Done.
 
 ## 4. Acceptance
