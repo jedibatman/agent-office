@@ -125,10 +125,16 @@ function withoutBackgrounds(theme: ThemeRegistrationRaw, dropped: ReadonlySet<st
 }
 
 let droppedScopes: readonly string[] = []
+let processedThemes: readonly ThemeRegistrationRaw[] = []
 
 /** The scopes whose rules draw plain, once `loadShiki` has run; sorted. */
 export function droppedRules(): readonly string[] {
   return droppedScopes
+}
+
+/** The themes as Shiki was given them (before it adds its default rule), without backgrounds, once `loadShiki` has run. */
+export function loadedThemes(): readonly ThemeRegistrationRaw[] {
+  return processedThemes
 }
 
 /** `#rrggbb` in lower case, or undefined for the theme's plain text or a colour in another form. */
@@ -233,8 +239,10 @@ export const loadShiki: Load = async (options) => {
   const themes = raw.map((m) => m.default)
   const dropped = backgroundOnly(themes)
   droppedScopes = [...dropped].sort()
+  processedThemes = themes.map((t) => withoutBackgrounds(t, dropped))
   const core = await createHighlighterCore({
-    themes: themes.map((t) => withoutBackgrounds(t, dropped)),
+    // Shiki adds its own default rule to the objects it is given, so it gets copies.
+    themes: processedThemes.map((t) => structuredClone(t)),
     langs: [],
     engine: createOnigurumaEngine(import('shiki/wasm')),
   })

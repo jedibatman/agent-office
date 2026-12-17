@@ -115,6 +115,8 @@ export function whenReadyFor(languages: readonly string[], paths: readonly strin
   return Promise.race([ready, timeout(timeoutMs)]).then(() => undefined)
 }
 
+const isLowSurrogate = (c: number) => c >= 0xdc00 && c <= 0xdfff
+
 /** Whether `code` is over 65,536 bytes as UTF-8, without encoding it. */
 function overBytes(code: string): boolean {
   // Each UTF-16 code unit is at most 3 bytes; at most 1 when every unit is ASCII.
@@ -125,11 +127,11 @@ function overBytes(code: string): boolean {
     const c = code.charCodeAt(i)
     if (c < 0x80) bytes += 1
     else if (c < 0x800) bytes += 2
-    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < code.length) {
+    else if (c >= 0xd800 && c <= 0xdbff && isLowSurrogate(code.charCodeAt(i + 1))) {
       // A surrogate pair is one 4-byte character.
       bytes += 4
       i++
-    } else bytes += 3
+    } else bytes += 3 // a lone surrogate encodes as U+FFFD, 3 bytes
     if (bytes > LIMITS.bytes) return true
   }
   return false

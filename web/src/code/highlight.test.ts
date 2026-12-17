@@ -159,6 +159,19 @@ describe('the Shiki adapter behind the seam', () => {
     expect(seam.highlightCode(h, atLimit, 'typescript')).toHaveLength(2_000)
   })
 
+  it('utf8_bytes_count_lone_surrogates_as_three', async () => {
+    expect(await h.prepare('typescript')).toBe(true)
+    // A surrogate pair is one 4-byte character: 16,384 of them are 65,536 bytes, at the limit.
+    expect(seam.highlightCode(h, '\u{1f600}'.repeat(16_384), 'typescript')).toBeDefined()
+    expect(seam.highlightCode(h, '\u{1f600}'.repeat(16_384) + 'a', 'typescript')).toBeUndefined()
+    // A high surrogate with no low one after it is 3 bytes (U+FFFD), as is a lone low one.
+    expect(seam.highlightCode(h, '\ud800'.repeat(21_845) + 'a', 'typescript')).toBeDefined()
+    expect(seam.highlightCode(h, '\ud800'.repeat(21_846), 'typescript')).toBeUndefined()
+    expect(seam.highlightCode(h, '\udc00'.repeat(21_846), 'typescript')).toBeUndefined()
+    expect(seam.highlightCode(h, `${'\ud800a'.repeat(16_384)}`, 'typescript')).toBeDefined()
+    expect(seam.highlightCode(h, `${'\ud800a'.repeat(16_384)}a`, 'typescript')).toBeUndefined()
+  })
+
   it('long_lines_stay_uncoloured', async () => {
     expect(await h.prepare('typescript')).toBe(true)
     const long = `const s = '${'x'.repeat(1_001 - 12)}'`
@@ -177,6 +190,24 @@ describe('the Shiki adapter behind the seam', () => {
     // `markup.ignored` and `carriage-return` are rules with a background, and
     // their foregrounds are unreadable without it (`#eaeef2` on white is
     // 1.17:1; `carriage-return`'s `#f6f8fa` is 1.06:1), so they draw plain.
+    // The themes Shiki was given: no rule keeps a background, and each dropped
+    // rule draws in its theme's plain foreground.
+    const themes = adapter.loadedThemes()
+    expect(themes.map((t) => t.name).sort()).toEqual(['github-dark-default', 'github-light-default'])
+    for (const theme of themes) {
+      const plain = theme.colors?.['editor.foreground']
+      expect(plain, theme.name).toMatch(/^#[0-9a-f]{6}$/i)
+      let dropped = 0
+      for (const rule of theme.tokenColors ?? []) {
+        expect(rule.settings.background, `${theme.name} ${String(rule.scope)}`).toBeUndefined()
+        const names = (typeof rule.scope === 'string' ? rule.scope.split(',') : (rule.scope ?? [])).map((n) => n.trim())
+        if (names.some((n) => adapter.droppedRules().includes(n))) {
+          expect(rule.settings.foreground, `${theme.name} ${String(rule.scope)}`).toBe(plain)
+          dropped++
+        }
+      }
+      expect(dropped, theme.name).toBeGreaterThanOrEqual(2)
+    }
     const ignored = adapter.droppedRules()
     expect(ignored).toEqual(expect.arrayContaining(['carriage-return', 'markup.ignored', 'markup.untracked']))
     for (const kept of ['markup.inserted', 'markup.deleted', 'markup.changed', 'meta.diff.header.from-file', 'meta.diff.header.to-file']) {

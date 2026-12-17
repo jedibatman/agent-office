@@ -43,8 +43,8 @@ describe('the highlighter seam', () => {
   it('notices_name_oniguruma_and_vscode_oniguruma', () => {
     const notices = readFileSync(NOTICES, 'utf8')
     const section = notices.split('## Embedded Components')[1]?.split('\n## ')[0] ?? ''
-    expect(section).toMatch(/^\| oniguruma \| [^|]+ \| BSD-2-Clause \| @shikijs\/engine-oniguruma \|$/m)
-    expect(section).toMatch(/^\| vscode-oniguruma \| [^|]+ \| MIT \| @shikijs\/engine-oniguruma \|$/m)
+    expect(section).toMatch(/^\| oniguruma \| [^|]+ \| BSD-2-Clause \| @shikijs\/engine-oniguruma \d+\.\d+\.\d+ \|$/m)
+    expect(section).toMatch(/^\| vscode-oniguruma \| [^|]+ \| MIT \| @shikijs\/engine-oniguruma \d+\.\d+\.\d+ \|$/m)
     // Oniguruma's own notice, with BSD-2-Clause's two conditions.
     expect(notices).toContain('K.Kosako')
     expect(notices).toContain('1. Redistributions of source code must retain the above copyright')

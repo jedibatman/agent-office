@@ -12,11 +12,13 @@
 #     own licence doesn't cover, such as the C libraries compiled into a
 #     WebAssembly binary. No package list shows them, so they are listed by
 #     hand in scripts/release/embedded/ under the repo root, one file each:
-#     a first line `name|version|licence|carrier` (the carrier is the web
-#     package whose files hold it), then the licence text as the component's
-#     own repository publishes it. The script exits 1 naming any entry whose
-#     line is malformed, whose text is empty, or whose carrier is not in
-#     pnpm's production list, so an entry goes stale loudly.
+#     a first line `name|version|licence|carrier@version` (the carrier is
+#     the web package whose files hold it, at the version the entry was
+#     checked against), then the licence text as the component's own
+#     repository publishes it. The script exits 1 naming any entry whose line
+#     is malformed, whose text is empty, or whose carrier is not in pnpm's
+#     production list at that version, so an entry goes stale loudly when
+#     its carrier updates.
 # Texts come from each package's LICENSE*, LICENCE*, COPYING*, NOTICE* and
 # UNLICENSE* files, in any case. A package with none gets
 # licence-texts/<licence> (beside this script) with its authors as the
@@ -111,7 +113,6 @@ jq -n -r --arg bundled "$bundled_dev" \
 ' > "$tmp/web.raw"
 sort -u "$tmp/web.raw" > "$tmp/web.list"
 
-
 if [ ! -s "$tmp/rust.list" ]; then
     echo "notices: cargo metadata gave no Rust packages" >&2
     exit 1
@@ -145,12 +146,20 @@ if [ -d "$embedded" ]; then
         entry=$(basename "$f")
         head -n 1 "$f" | tr -d '\r' > "$tmp/line"
         if ! awk -F'|' 'NF == 4 && $1 != "" && $2 != "" && $3 != "" && $4 != "" { ok = 1 } END { exit !ok }' "$tmp/line"; then
-            echo "notices: embedded entry $entry: the first line must be name|version|licence|carrier" >&2
+            echo "notices: embedded entry $entry: the first line must be name|version|licence|carrier@version" >&2
             exit 1
         fi
-        IFS='|' read -r name version licence carrier < "$tmp/line"
-        if ! jq -e --arg n "$carrier" 'any(.[][]; .name == $n)' "$tmp/pnpm.json" > /dev/null; then
-            echo "notices: embedded entry $entry ($name) names carrier $carrier, which is not in pnpm's production list" >&2
+        IFS='|' read -r name version licence carried < "$tmp/line"
+        # The carrier's version follows its last @; a scoped name keeps its first.
+        carrier=${carried%@*}
+        carrier_version=${carried##*@}
+        if [ -z "$carrier" ] || [ "$carrier" = "$carried" ] || [ -z "$carrier_version" ]; then
+            echo "notices: embedded entry $entry ($name): the carrier must be name@version, not $carried" >&2
+            exit 1
+        fi
+        if ! jq -e --arg n "$carrier" --arg v "$carrier_version" \
+            'any(.[][]; .name == $n and (.versions | index($v)))' "$tmp/pnpm.json" > /dev/null; then
+            echo "notices: embedded entry $entry ($name) names carrier $carried, which is not in pnpm's production list at that version: recheck the entry" >&2
             exit 1
         fi
         tail -n +2 "$f" | normalise > "$tmp/embedded/$entry"
@@ -158,7 +167,7 @@ if [ -d "$embedded" ]; then
             echo "notices: embedded entry $entry ($name) has no licence text after its first line" >&2
             exit 1
         fi
-        printf '%s\037%s\037%s\037%s\037%s\n' "$name" "$version" "$licence" "$carrier" "$entry" >> "$tmp/embedded.raw"
+        printf '%s\037%s\037%s\037%s %s\037%s\n' "$name" "$version" "$licence" "$carrier" "$carrier_version" "$entry" >> "$tmp/embedded.raw"
     done
 fi
 sort -u "$tmp/embedded.raw" > "$tmp/embedded.list"
