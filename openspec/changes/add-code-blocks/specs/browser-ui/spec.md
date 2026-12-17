@@ -145,12 +145,16 @@ Comment anchor offsets and quotes SHALL count only the code's own text, which SH
 - **WHEN** a selection in a report ends on a code view's Copy button, or starts on a diff's "unchanged lines" marker
 - **THEN** no Comment button is offered
 
+#### Scenario: Highlights skip the view's parts (`comment_highlight_skips_code_view_parts`)
+- **WHEN** `report.css` is read
+- **THEN** `[data-ao-ui]` and its descendants set `::highlight(ao-comment)` `background-color: transparent`, as chart hosts do
+
 #### Scenario: A comment opens folded code (`comment_on_folded_code_unfolds_its_view`)
 - **WHEN** a report whose comments sit on line 30 of a folded 45-line fence and on a line of the sixth file of a seven-file ` ```diff ` fence is opened
 - **THEN** the code view shows all its lines with its toggle reading "Show first 20 lines", the sixth file is open, and each highlight covers its quoted text
 
 ### Requirement: Report Waits for Colour
-A report holding code SHALL draw it plain at once and emit `filled`, which paints comment highlights, only after its code is coloured, or after 3 seconds, or once the highlighter has failed, whichever is first. A report with no code SHALL emit `filled` as before. A newer fill SHALL cancel an older one's wait. If any of its code is coloured after `filled`, the report SHALL emit `filled` again once it is, so highlights are painted over the new text.
+A report holding code SHALL draw it plain at once and emit `filled`, which paints comment highlights, only after its code is coloured, or after 3 seconds, or once the highlighter has failed, whichever is first. A report with no code SHALL emit `filled` as before. A newer fill SHALL cancel an older one's wait. If any of its code is coloured after `filled`, the report SHALL repaint its highlights over the new text, keeping any selection in progress.
 
 #### Scenario: Highlights after colour (`comment_highlight_lands_after_code_is_coloured`)
 - **WHEN** a report with a comment on its fence is opened while the highlighter is held back, and the highlighter is then let through
@@ -159,6 +163,10 @@ A report holding code SHALL draw it plain at once and emit `filled`, which paint
 #### Scenario: Late colour repaints (`late_colour_repaints_comment_highlights`)
 - **WHEN** a report with a comment on its fence is opened while the highlighter is held back for more than 3 seconds, and the highlighter is then let through
 - **THEN** after 3 seconds the highlight covers the quoted text in plain code, and once the code is coloured the highlight still covers exactly that text
+
+#### Scenario: Late colour keeps a selection (`late_colour_keeps_a_selection_in_progress`)
+- **WHEN** a paragraph of a report is selected and the Comment bar shows while its code is plain, and the code is then coloured
+- **THEN** the Comment bar still shows with the same quote
 
 ### Requirement: Diff View
 A diff view SHALL draw a parsed patch file by file: a header with the file's path (old and new for a rename), its added and removed counts, Copy, Split and a collapse toggle; then each hunk's header line and rows. Each row SHALL begin with its mark, the patch line's own first character (`+`, `-` or a space), kept as page text; its old and new line numbers SHALL be drawn by CSS. Gaps between hunks SHALL show as "N unchanged lines" markers, which can't be opened.
@@ -213,7 +221,11 @@ In a diff of more than five files, the files after the fifth SHALL start collaps
 
 #### Scenario: A mixed run folds evenly (`mixed_run_folds_at_the_same_pair_on_both_sides`)
 - **WHEN** a file's first hunk has 10 context lines, then a run that removes 30 lines and adds 30, and is shown unified and then in Split
-- **THEN** the first 5 removed and first 5 added lines show and the rest of both sides fold, and in Split the 5 pairs stay level
+- **THEN** the first 5 removed and first 5 added lines show and the rest of both sides fold, a "25 more removed lines" marker stands after the fifth removed line, and in Split the 5 pairs stay level
+
+#### Scenario: A short side shows whole (`mixed_run_fold_shows_a_short_side_whole`)
+- **WHEN** a file's first hunk has 10 context lines, then a run that removes 2 lines and adds 30
+- **THEN** both removed lines and the first 5 added lines show, the rest folds, and no "more removed" marker shows
 
 ### Requirement: Code and Diff Accessibility
 Code and diff views SHALL pass axe with no serious or critical finding in light and dark, coloured and folded. Added and removed lines SHALL be told apart by their marks, not by colour alone. Every control SHALL work from the keyboard with a visible focus mark. Axe checks SHALL run after the highlighter has settled.
