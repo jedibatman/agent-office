@@ -1718,6 +1718,21 @@ fn install_counts_a_menu_the_service_loaded_meanwhile() {
 }
 
 #[test]
+fn install_warns_when_the_old_menu_never_went() {
+    // The old job is still loaded after the wait: a refused bootstrap is
+    // that job, not a new one, so it still warns.
+    let s = Setup::new();
+    let t = &s.targets;
+    let mut lc = FakeLaunchctl {
+        fail_bootstrap_of: vec![t.menu_plist()],
+        label_checks: HashMap::from([(launchd::MENU_LABEL.to_owned(), usize::MAX)]),
+        ..Default::default()
+    };
+    let report = s.install(&mut lc);
+    assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
+}
+
+#[test]
 fn uninstall_removes_menu_job_first() {
     let s = Setup::new();
     let t = &s.targets;

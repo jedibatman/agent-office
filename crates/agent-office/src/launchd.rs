@@ -456,20 +456,26 @@ pub fn wait_until_unloaded(launchctl: &mut dyn Launchctl) {
     wait_until_gone(launchctl, |l| l.is_loaded());
 }
 
-/// Waits, up to [`UNLOAD_WAIT`], until the booted-out job `label` is gone.
-pub fn wait_until_label_unloaded(launchctl: &mut dyn Launchctl, label: &str) {
-    wait_until_gone(launchctl, |l| l.is_label_loaded(label));
+/// Waits, up to [`UNLOAD_WAIT`], until the booted-out job `label` is gone;
+/// whether it went.
+pub fn wait_until_label_unloaded(launchctl: &mut dyn Launchctl, label: &str) -> bool {
+    wait_until_gone(launchctl, |l| l.is_label_loaded(label))
 }
 
+/// Whether the job went within [`UNLOAD_WAIT`].
 fn wait_until_gone(
     launchctl: &mut dyn Launchctl,
     mut loaded: impl FnMut(&mut dyn Launchctl) -> bool,
-) {
+) -> bool {
     let mut waited = Duration::ZERO;
-    while waited < UNLOAD_WAIT && loaded(launchctl) {
+    while waited < UNLOAD_WAIT {
+        if !loaded(launchctl) {
+            return true;
+        }
         launchctl.sleep(UNLOAD_POLL);
         waited += UNLOAD_POLL;
     }
+    !loaded(launchctl)
 }
 
 /// `bootstrap`, retried after each wait in [`BOOTSTRAP_BACKOFF`] while it
@@ -919,10 +925,12 @@ fn install_menu(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<(), String
     })?;
     // Not loaded is fine: this may be the first install.
     let _ = launchctl.bootout_label(MENU_LABEL);
-    wait_until_label_unloaded(launchctl, MENU_LABEL);
     // The service just started loads the menu too (`load_menu`); a job it
-    // loaded meanwhile is the one wanted.
-    bootstrap_retrying(launchctl, &plist, Some(MENU_LABEL)).map_err(|e| {
+    // loaded after the old one went is the one wanted. An old job still
+    // there is not, so then a refused bootstrap is retried and warned about.
+    let gone = wait_until_label_unloaded(launchctl, MENU_LABEL);
+    let loaded_meanwhile = gone.then_some(MENU_LABEL);
+    bootstrap_retrying(launchctl, &plist, loaded_meanwhile).map_err(|e| {
         format!(
             "the menu bar app could not be started ({}); the service is running, and loads it again when it next starts",
             e.detail

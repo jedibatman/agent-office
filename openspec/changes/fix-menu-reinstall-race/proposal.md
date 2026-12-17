@@ -8,7 +8,7 @@ In the menu bar app's hands-on check (12/17/2026, release 0.1.0-pre.834), runnin
 
 ## What Changes
 
-- **Install.** `install_menu` in `crates/agent-office/src/launchd.rs` bootstraps the menu job the way `load_menu` does: a failed bootstrap whose menu job is loaded after all counts as done.
+- **Install.** `install_menu` in `crates/agent-office/src/launchd.rs` bootstraps the menu job the way `load_menu` does: once the old menu job has gone, a failed bootstrap whose menu job is loaded after all counts as done. If the old job never went, a refused bootstrap is still retried and warned about.
 
 ## Capabilities
 
