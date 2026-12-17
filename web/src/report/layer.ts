@@ -77,8 +77,11 @@ function liveRange(doc: Document, range: AbstractRange): Range {
   return live
 }
 
+/** The scrolling ancestor found for each element so far: one cache can serve many comments. */
+export type Scrollers = Map<Element, Element | null>
+
 /** The nearest element between `node` and the shadow root that clips its overflow, if any. */
-function scrollerOf(node: Node, cache: Map<Element, Element | null>): Element | null {
+function scrollerOf(node: Node, cache: Scrollers): Element | null {
   const seen: Element[] = []
   let found: Element | null = null
   for (let el = node.parentElement; el; el = el.parentElement) {
@@ -99,20 +102,47 @@ function scrollerOf(node: Node, cache: Map<Element, Element | null>): Element | 
 }
 
 /**
+ * The index of the first of `nodes` (in document order) whose end is not
+ * before the range's start: a binary search, so the nodes before the range
+ * are never touched.
+ */
+function firstAt(nodes: readonly Text[], live: Range): number {
+  let lo = 0
+  let hi = nodes.length
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1
+    const node = nodes[mid] as Text
+    if (live.comparePoint(node, node.length) < 0) lo = mid + 1
+    else hi = mid
+  }
+  return lo
+}
+
+/**
  * Per text node `textNodes` yields, the node's part of the range (a
  * StaticRange made live first), zero-width rects dropped, merged per line,
  * relative to `origin`, each clipped to the node's nearest scrolling ancestor
- * inside `root` (D17).
+ * inside `root` (D17). `nodes` is `textNodes(root)`, and `scrollers` a
+ * scroller cache: a caller measuring many comments passes both, read once.
+ * Only the nodes from the range's start to its end are measured or have
+ * their ancestors' styles read.
  */
-export function lineBoxes(root: ShadowRoot, range: AbstractRange, origin: DOMRect): Lines {
+export function lineBoxes(
+  root: ShadowRoot,
+  range: AbstractRange,
+  origin: DOMRect,
+  nodes: readonly Text[] = textNodes(root),
+  scrollers: Scrollers = new Map(),
+): Lines {
   const doc = root.ownerDocument
   const live = liveRange(doc, range)
-  const scrollers = new Map<Element, Element | null>()
   const rects: Box[] = []
   /** The last rect measured, as drawn and after clipping. */
   let last: { raw: Box; kept?: Box } | undefined
-  for (const node of textNodes(root)) {
-    if (!live.intersectsNode(node)) continue
+  for (let i = firstAt(nodes, live); i < nodes.length; i++) {
+    const node = nodes[i] as Text
+    // Past the range's end: so is every node after it.
+    if (live.comparePoint(node, 0) > 0) break
     const part = doc.createRange()
     part.selectNodeContents(node)
     if (live.compareBoundaryPoints(Range.START_TO_START, part) > 0) part.setStart(live.startContainer, live.startOffset)

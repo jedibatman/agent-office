@@ -206,7 +206,7 @@ Why: one notion of "you've seen it" for the pill and the dot. Kept per tab, like
 
 ### D23. Pending Comments Paint at Once (Planning, 12/17/2026)
 
-A comment in the outbox for the version shown is painted and marked Not Delivered as soon as it is sent (while `sending` or `waiting`; a `failed` one is not painted and shows only in the index as Not Sent), so the highlight appears with Send rather than after the next page read. When the service lists it, the outbox item is gone and the stored comment takes its place (matched by `client_id`, as `match-answers-by-client-id` does for answers), so nothing flickers.
+A comment in the outbox for the version shown is painted and marked Not Delivered as soon as it is sent (while `sending` or `waiting`; a `failed` one is not painted and shows only in the index as Not Sent), so the highlight appears with Send rather than after the next page read. When the service lists it, the outbox item is gone and the stored comment takes its place (matched by `client_id`, as `match-answers-by-client-id` does for answers), so nothing flickers. The outbox drops an item as soon as its POST succeeds, before the page reads its answers again, so `ReportView` keeps its own `sent` list: each comment it sends, from Send until the page lists it by `client_id`. The outbox's items and those `sent` copies the outbox no longer holds are what `commentThreads` reads as pending. A refused comment's copy leaves `sent` as soon as `send` resolves to the refusal, so only the outbox's `failed` item remains (unpainted, Not Sent) and nothing can bring the copy back once the item is dismissed or forgotten. Markers are keyed and pins tracked by client id, so the marker stays the same element when the stored comment replaces the sent one.
 
 ### D24. Timings and Sizes (Planning, 12/17/2026)
 
@@ -331,8 +331,9 @@ These are the owner's picks of 12/17/2026 that the next change builds. This chan
       /** The last box's end; undefined when it is clipped away or there are no boxes. */
       end?: { x: number; y: number; height: number }
     }
-    /** Per text node `textNodes` yields, the node's part of the range (a StaticRange made live first), zero-width rects dropped, merged per line, relative to `origin`, each clipped to the node's nearest scrolling ancestor inside `root` (D17). */
-    export function lineBoxes(root: ShadowRoot, range: AbstractRange, origin: DOMRect): Lines
+    export type Scrollers = Map<Element, Element | null>
+    /** Per text node `textNodes` yields, the node's part of the range (a StaticRange made live first), zero-width rects dropped, merged per line, relative to `origin`, each clipped to the node's nearest scrolling ancestor inside `root` (D17). `nodes` is `textNodes(root)` and `scrollers` a scroller cache; a caller measuring many comments reads both once and passes them to every call. Only the nodes from the range's start (found by binary search) to its end are measured or have their ancestors' styles read. */
+    export function lineBoxes(root: ShadowRoot, range: AbstractRange, origin: DOMRect, nodes?: readonly Text[], scrollers?: Scrollers): Lines
     /** Merges rects on one line (vertical overlap over half the smaller height) into one box. */
     export function mergeLines(rects: readonly Box[]): Box[]
     export function clipBox(box: Box, to: Box): Box | undefined
@@ -342,7 +343,7 @@ These are the owner's picks of 12/17/2026 that the next change builds. This chan
     export function spreadMarkers(ends: readonly { id: string; x: number; y: number }[], width: number): Map<string, { x: number; y: number }>
     ```
   - `web/src/report/ReportBody.vue`: emits `charted` after `drawCharts` redraws from a state patch.
-  - `web/src/report/CommentLayer.vue`: props `{ root: ShadowRoot | undefined; host: HTMLElement | undefined; painted: readonly { thread: CommentThread; range: Range }[]; hovered?: string; pinned?: string; unseen: ReadonlySet<string> }`; emits `focusMarker(id)`, `blurMarker(id)`, `pin(id)`; draws rings and markers; `defineExpose({ place })`.
+  - `web/src/report/CommentLayer.vue`: props `{ root: ShadowRoot | undefined; host: HTMLElement | undefined; painted: readonly { thread: CommentThread; range: Range }[]; hovered: readonly string[]; pinned?: string; unseen: ReadonlySet<string> }` (`hovered` is every thread under the pointer, D18); emits `focusMarker(id)`, `blurMarker(id)`, `pin(id)`; draws rings and markers, kept whole inside the layer; `defineExpose({ place, hitAt })`, where `hitAt(clientX, clientY): string[]` hit-tests the line boxes last placed against the host's current box, measuring nothing.
   - `ReportView.vue`: `paint()` builds `painted` from `commentThreads` (stored and pending, D23), sets `ao-comment` and `ao-comment-pinned`, then `unfoldTouched`; tracks `hovered` from `hitTest` (D18) and `pinned`.
   - `report.css`: `::highlight(ao-comment-pinned)` and its chart and `[data-ao-ui]` rules.
   - `web/src/icons/map.ts`: `comment`, `comment-idle`, `awaiting-reply`.
@@ -382,13 +383,13 @@ These are the owner's picks of 12/17/2026 that the next change builds. This chan
 ## Review Focus
 
 - **Agent text into the DOM (groups 2 to 5):** quotes, comment text and replies only ever become text nodes or go through `Markdown.ts`; marker names and `title`s are attribute values set through Vue, never HTML.
-- **The report untouched (group 2):** nothing appended to the shadow root; `anchor.ts` unchanged; a mutation observer test proves it.
+- **The report untouched (group 2):** nothing appended to the shadow root; `anchor.ts` unchanged but for exporting `textNodes`; a mutation observer test proves it.
 - **Nothing moves on its own (groups 2 to 5):** no `scrollIntoView`, `focus()` or `showPopover()` outside a handler of the person's own input; live reads only re-render text inside open surfaces.
 - **The pill (group 5):** the message-thread tests pass unchanged; a comment thread's sight uses its index row's recorded sighting or an open card, never a hidden element; a reply to an already-observed row settles without waiting for an observer report (D22).
 - **Measuring (group 2):** rings never cover a chart host, a code view's parts or text scrolled out of a code view; `lineBoxes` accepts a `StaticRange`.
 - **Selection (group 3):** nothing shows while a pointer is down; `pointerdown` on the control doesn't clear the selection; Escape and outside clicks close the control and box without sending.
 - **Accessibility (groups 2 to 6):** markers are real buttons with names, `aria-expanded` and `aria-controls`; a hover card is no dialog, pinned cards and the sheet are labelled non-modal dialogs; focus moves only on the person's Enter, Show or Reply; Escape closes one surface per press and returns focus (D28); the polite status (D29); axe in both modes.
-- **Performance:** `pointermove` work is one rect test per comment per frame; placing runs once per frame; `page_load_p95_under_200ms` unchanged.
+- **Performance:** `pointermove` work is one rect test per comment per frame, against the boxes last placed, with no measuring; placing runs once per frame, walks the report's text nodes once, and measures each comment's own nodes only; `page_load_p95_under_200ms` unchanged.
 
 ## Assumptions
 

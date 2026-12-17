@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { type Box, clipBox, hitTest, lineBoxes, mergeLines, spreadMarkers } from './layer'
 
 // jsdom lays nothing out, so `Range.getClientRects` is stubbed: each text
@@ -180,6 +180,45 @@ describe('comment layer', () => {
     expect(inside.end).toEqual({ x: 14 + 4 * CHAR, y: 10, height: LINE })
     // One scrolled wholly out of the view draws nothing.
     expect(lineBoxes(root, range(line.firstChild!, 0, line.firstChild!, 5), ORIGIN)).toEqual({ boxes: [] })
+  })
+
+  it('line_boxes_walk_only_the_range', () => {
+    // A long report, and a comment in its middle: only the comment's own text nodes are measured or
+    // have their ancestors' styles read, and the nodes around it are found by a binary search, so
+    // only a handful of them is ever compared with the range (add-comment-popover D17).
+    const ps = Array.from({ length: 256 }, (_, i) => el('p', {}, `paragraph ${i}`))
+    const root = shadow(...ps)
+    const texts = ps.map((p, i) => at(p.firstChild, 0, i * LINE))
+    const inside = texts.slice(100, 103)
+    const styled: Element[] = []
+    const compared = new Set<Node>()
+    const realStyle = globalThis.getComputedStyle
+    const style = vi.spyOn(globalThis, 'getComputedStyle').mockImplementation((e: Element) => {
+      styled.push(e)
+      return realStyle(e)
+    })
+    const realCompare = Range.prototype.comparePoint
+    const realIntersects = Range.prototype.intersectsNode
+    const compare = vi.spyOn(Range.prototype, 'comparePoint').mockImplementation(function (this: Range, node: Node, offset: number) {
+      compared.add(node)
+      return realCompare.call(this, node, offset)
+    })
+    const intersects = vi.spyOn(Range.prototype, 'intersectsNode').mockImplementation(function (this: Range, node: Node) {
+      compared.add(node)
+      return realIntersects.call(this, node)
+    })
+    try {
+      const lines = lineBoxes(root, range(inside[0] as Text, 2, inside[2] as Text, 5), ORIGIN)
+      expect(lines.boxes).toHaveLength(3)
+      expect(measured).toEqual(inside)
+      expect(styled.every((e) => inside.some((t) => e.contains(t)))).toBe(true)
+      const outside = [...compared].filter((n) => !inside.includes(n as Text))
+      expect(outside.length).toBeLessThanOrEqual(Math.ceil(Math.log2(texts.length)) + 1)
+    } finally {
+      style.mockRestore()
+      compare.mockRestore()
+      intersects.mockRestore()
+    }
   })
 
   it('clip_box_trims_and_drops', () => {

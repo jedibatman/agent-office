@@ -415,7 +415,7 @@ describe('design tokens', () => {
     expect(parts).toMatch(/background-color\s*:\s*transparent/)
     // Copy and Show All keep their own colour under a comment, not the comment's ink.
     expect(parts).toMatch(/(^|;|\s)color\s*:\s*currentcolor/)
-     // Nor does the pinned comment's underline (add-comment-popover D20).
+    // Nor does the pinned comment's underline (add-comment-popover D20).
     const pinned = rule(report, '[data-ao-ui]::highlight(ao-comment-pinned),\n[data-ao-ui] *::highlight(ao-comment-pinned)')
     expect(pinned).toMatch(/background-color\s*:\s*transparent/)
     expect(pinned).toMatch(/text-decoration\s*:\s*none/)

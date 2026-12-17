@@ -2,8 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, shallowRef, watch } from 'vue'
 import { chipQuote } from '../answer/threads'
 import Icon from '../icons/Icon.vue'
+import { textNodes } from './anchor'
 import { type CommentThread, stateWord } from './comments'
-import { type Box, type Lines, hitTest, lineBoxes, spreadMarkers } from './layer'
+import { type Box, type Lines, type Scrollers, hitTest, lineBoxes, spreadMarkers } from './layer'
 
 // The comment layer (add-comment-popover D7, D17): a box laid over the
 // report's host from a zero-height anchor just after it, beside its shadow
@@ -72,7 +73,10 @@ function measure(): void {
   const from = anchor.value.getBoundingClientRect()
   const box = { left: origin.left - from.left, top: origin.top - from.top, width: origin.width, height: origin.height }
   if (JSON.stringify(box) !== JSON.stringify(frame.value)) frame.value = box
-  const next = new Map(props.painted.map((p) => [p.thread.clientId, lineBoxes(root, p.range, origin)] as const))
+  // One walk of the report's text and one scroller cache serve every comment.
+  const nodes = textNodes(root)
+  const scrollers: Scrollers = new Map()
+  const next = new Map(props.painted.map((p) => [p.thread.clientId, lineBoxes(root, p.range, origin, nodes, scrollers)] as const))
   if (!sameLines(next, lines.value)) lines.value = next
 }
 
@@ -87,9 +91,13 @@ function place(): void {
   })
 }
 
-/** The painted threads under a point in client coordinates, in document order, measured afresh. */
+/**
+ * The painted threads under a point in client coordinates, in document
+ * order. It tests the line boxes last placed, which are placed again on
+ * every change that moves the text in the host (see above); the host's own
+ * box is read now, so a scrolled page is allowed for.
+ */
 function hitAt(clientX: number, clientY: number): string[] {
-  measure()
   const origin = props.host?.getBoundingClientRect()
   if (!origin) return []
   const ranges = props.painted.map((p) => ({ id: p.thread.id, boxes: lines.value.get(p.thread.clientId)?.boxes ?? [] }))
@@ -115,12 +123,16 @@ const markers = computed(() => {
     if (end) ends.push({ id: thread.id, x: end.x, y: end.y })
   }
   const at = spreadMarkers(ends, MARKER)
+  const width = frame.value?.width ?? 0
   return props.painted.map(({ thread }) => {
+    const end = at.get(thread.id)
     const mark: Mark = props.unseen.has(thread.id) ? 'unseen' : thread.awaiting ? 'awaiting' : 'idle'
     return {
       thread,
       mark,
-      at: at.get(thread.id),
+      // Kept whole inside the layer, which clips: a marker cut off at the right edge or above the
+      // first line would still take focus.
+      at: end && { x: Math.max(0, Math.min(end.x, width - MARKER)), y: Math.max(0, end.y - RAISE) },
       lit: props.hovered.includes(thread.id) || props.pinned === thread.id,
       name: `Comment: ${chipQuote(thread.anchor.quote)}, ${stateWord(thread.state)}`,
     }
@@ -203,7 +215,7 @@ defineExpose({ place, hitAt })
         :data-mark="m.mark"
         :aria-label="m.name"
         :hidden="!m.at"
-        :style="m.at ? { left: px(m.at.x), top: px(m.at.y - RAISE) } : undefined"
+        :style="m.at ? { left: px(m.at.x), top: px(m.at.y) } : undefined"
         @focus="emit('focusMarker', m.thread.id)"
         @blur="emit('blurMarker', m.thread.id)"
         @click="emit('pin', m.thread.id)"

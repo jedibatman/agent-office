@@ -402,12 +402,13 @@ test('markers_follow_the_text_on_resize', async ({ page }) => {
         `\`\`\`ts\n${tsLines(45)}\n\`\`\``,
         block(LINE_CHART),
         'The third phrase sits under the chart.',
+        '```diff\n--- a/app.ts\n+++ b/app.ts\n@@ -1,2 +1,4 @@\n const kept = 1\n+const alpha = 2\n+const beta = 3\n const after = 4\n```',
       ].join('\n\n'),
     },
   )
   await pair(page, svc, '/pages/follow')
-  await expect(page.locator('.report-host')).toContainText('The third phrase')
-  const quotes = ['wrapping phrase', 'const line5 = 5', 'third phrase']
+  await expect(page.locator('.report-host')).toContainText('const beta = 3')
+  const quotes = ['wrapping phrase', 'const line5 = 5', 'third phrase', 'const beta = 3']
   for (const q of quotes) await comment(page, 'follow', q)
   const check = async (step: string) => {
     await frames(page)
@@ -429,6 +430,17 @@ test('markers_follow_the_text_on_resize', async ({ page }) => {
   await press(view.getByRole('button', { name: 'Show all 45 lines' }))
   await expect(view.getByRole('button', { name: 'Show first 20 lines' })).toBeVisible()
   await check('opening the fold')
+
+  // Split sets the added lines beside the old side without changing the report's height, so the
+  // host's resize doesn't place the markers again: the click on the view's control does.
+  const host = page.locator('.report-host')
+  const before = await host.boundingBox()
+  const betaBefore = await marker(page, 'const beta = 3').boundingBox()
+  await press(host.locator('.diff-file').getByRole('button', { name: 'Split' }))
+  await expect(host.locator('.diff-file.diff-split')).toHaveCount(1)
+  await check('splitting the diff')
+  expect((await host.boundingBox())?.height).toBe(before?.height)
+  expect((await marker(page, 'const beta = 3').boundingBox())?.x).toBeGreaterThan((betaBefore?.x ?? 0) + 100)
 
   const chartBox = await chart.boundingBox()
   await patchState(svc, 'follow', {
@@ -478,6 +490,49 @@ test('markers_clip_to_a_scrolled_code_view', async ({ page }) => {
   await expect.poll(() => markerAtEnd(page, quote, mark)).toBe('at end')
   const atEnd = await viewBox()
   for (const r of await rings(page, id)) expect(inside(r, atEnd), JSON.stringify(r)).toBe(true)
+  expect(await problems()).toEqual([])
+})
+
+test('markers_stay_inside_the_layer', async ({ page }) => {
+  // The layer clips, so a marker past its right edge or above its top would be cut off yet still
+  // take focus (D17). Five comments ending on the word that ends a full line spread their markers
+  // right, past the host's 24 px padding; an HTML report's first line is the nearest the top gets.
+  const problems = await watchForScript(page)
+  const words = Array.from({ length: 80 }, (_, i) => `w${i}`).join(' ')
+  await publish(svc, 'edge', 'report', 'Edge', { format: 'html', body: `<div>Edge</div><p>${words}</p>` })
+  await pair(page, svc, '/pages/edge')
+  await expect(page.locator('.report-host')).toContainText('w79')
+  // The index of the word that ends the paragraph's first line.
+  const last = await page.evaluate(() => {
+    const text = document.querySelector('.report-host')?.shadowRoot?.querySelector('p')?.firstChild as Text | undefined
+    if (!text) throw new Error('no paragraph')
+    const range = document.createRange()
+    let found = 0
+    let top: number | undefined
+    let at = 0
+    for (const [i, word] of text.data.split(' ').entries()) {
+      range.setStart(text, at)
+      range.setEnd(text, at + word.length)
+      const r = range.getBoundingClientRect()
+      top ??= r.top
+      if (Math.abs(r.top - top) > 1) break
+      found = i
+      at += word.length + 1
+    }
+    return found
+  })
+  const run = (n: number) => Array.from({ length: n }, (_, i) => `w${last - n + 1 + i}`).join(' ')
+  const quotes = ['Edge', ...[1, 2, 3, 4, 5].map(run)]
+  for (const q of quotes) await comment(page, 'edge', q)
+  const frame = await page.locator('.comment-layer').boundingBox()
+  if (!frame) throw new Error('no layer')
+  for (const q of quotes) {
+    await expect(marker(page, q)).toBeVisible()
+    const box = await marker(page, q).boundingBox()
+    if (!box) throw new Error(`no marker for ${q}`)
+    expect(box.x + box.width, q).toBeLessThanOrEqual(frame.x + frame.width + 0.5)
+    expect(box.y, q).toBeGreaterThanOrEqual(frame.y - 0.5)
+  }
   expect(await problems()).toEqual([])
 })
 

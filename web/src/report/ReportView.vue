@@ -2,6 +2,7 @@
 import { ulid } from 'ulid'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { type OutItem, forget, send, useOutbox } from '../answer/outbox'
+import { ApiError } from '../api'
 import { unfoldTouched } from '../code/unfold'
 import { outboxWord } from '../answer/status'
 import type { PageWithAnswers } from '../types'
@@ -65,7 +66,8 @@ const pending = computed(() => outbox.value.filter((i) => i.body.kind === 'comme
  * Comments this view sent, kept until the page lists them. The outbox lets
  * go of a comment as soon as the service stores it, before the page reads it
  * back; meanwhile it is still painted from here, so nothing flickers (D23).
- * A refused one stays in the outbox until dismissed, and goes from here then.
+ * A refused one goes from here at once; the outbox keeps it, failed and
+ * unpainted, until it is dismissed.
  */
 const sent = shallowRef<OutItem[]>([])
 /** The outbox's items, with those sent from here that are stored but not listed yet. */
@@ -262,7 +264,11 @@ function sendComment(): void {
     },
   }
   sent.value = [...sent.value, { ...item, state: 'sending' }]
-  void send(item)
+  // A refused comment stays in the outbox, failed, until it is dismissed; its copy here goes now,
+  // so whatever forgets it later can't bring it back as sending.
+  void send(item).then((result) => {
+    if (result instanceof ApiError) sent.value = sent.value.filter((s) => s.clientId !== clientId)
+  })
   cancel()
 }
 
