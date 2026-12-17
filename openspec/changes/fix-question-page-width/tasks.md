@@ -24,4 +24,4 @@ Decisions D1–D4 are in `design.md`. Review tier: T1, one fresh reviewer over t
 
 ## 4. Acceptance
 
-- [ ] 4.1 `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh` and `openspec validate fix-question-page-width --strict` all pass. Record the counts in `design.md`.
+- [x] 4.1 `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build`, `pnpm --dir web e2e`, `pnpm --dir web design:lint`, `sh scripts/docs/check-links.sh` and `openspec validate fix-question-page-width --strict` all pass. Record the counts in `design.md`.

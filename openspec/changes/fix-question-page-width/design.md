@@ -46,3 +46,25 @@ None.
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+
+## Acceptance Run
+
+Run on 12/17/2026 at `311d9aa`, after a fresh `pnpm --dir web build` and `cargo build`:
+
+| Check | Result |
+|---|---|
+| `pnpm --dir web typecheck` | Passed, no errors |
+| `pnpm --dir web test` | 375 tests in 58 files passed |
+| `pnpm --dir web build` | Built |
+| `pnpm --dir web e2e` | 261 passed, none failed or skipped |
+| `pnpm --dir web design:lint` | 0 errors, 16 warnings, 1 info (the same as `main`) |
+| `sh scripts/docs/check-links.sh` | No broken links |
+| `openspec validate fix-question-page-width --strict` | Valid |
+
+Before the build, `boxes_span_the_column`, `edit_text_sits_on_the_title_row` and `markdown_rule_spans_its_box` failed on the old styling. A box-by-box comparison at 1,280 px, of every element on options, plan, decisions, draft, blocks, work, checks and report pages, found no change except Edit Text's move onto the title row (D2) and the content below it moving up 22 px in that card.
+
+D4 calls made in the build:
+- A box you type in (`textarea`, the blocks' one-line field), a page banner, plain draft text, and an answer's text and quote take the end-padding limit. An answer's text and quote use it rather than `max-width` so they still wrap below the row's tags; outbox text, which sits beside its state, keeps `max-width`.
+- Heading rows span and only their headings take `max-width` (`.card-head > h2, h3`, the draft's title row, a plan's Other Decisions). Option labels, pros and cons, cost, block labels and hints, and the reply chip's quote take `max-width`; the chip's Clear sits at its right edge.
+- The page list's Clear Closed result is a banner outside any page view, so it keeps `text-max` whole, as Status Lines Keep Their Width requires.
+- A group block's head row keeps its whole limit: the group isn't one of the named boxes, and the row looks the same either way.
