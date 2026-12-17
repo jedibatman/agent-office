@@ -65,6 +65,7 @@ describe('the Shiki adapter behind the seam', () => {
       typescript: 'typescript',
       ts: 'typescript',
       TS: 'typescript',
+      tsx: 'tsx',
       javascript: 'javascript',
       js: 'javascript',
       rust: 'rust',
@@ -371,6 +372,25 @@ describe('loading', () => {
     await waiting
     expect(await settled).toBe(fake)
     expect(performance.now() - start).toBeLessThan(1_000)
+  })
+
+  it('seam_keeps_long_lines_plain_whatever_the_adapter', async () => {
+    // An adapter that colours every line, long ones too: the seam drops the long line's colours itself.
+    const { seam } = await fresh()
+    const red = (line: string) => (line ? [{ text: line, light: '#cf222e', dark: '#ff7b72' }] : [])
+    const fake: Highlighter = {
+      language: () => 'typescript',
+      languageForPath: () => undefined,
+      prepare: () => Promise.resolve(true),
+      highlight: (code) => code.split('\n').map(red),
+    }
+    const long = 'x'.repeat(1_001)
+    const edge = 'y'.repeat(1_000)
+    const lines = seam.highlightCode(fake, `short\n${long}\n${edge}\n`, 'typescript')!
+    expect(lines.map((l) => l.map((t) => t.text).join(''))).toEqual(['short', long, edge])
+    expect(lines[0]![0]!.light).toBe('#cf222e')
+    expect(lines[1]).toEqual([{ text: long }])
+    expect(lines[2]![0]!.light).toBe('#cf222e')
   })
 
   it('highlighter_starts_without_request_idle_callback', async () => {

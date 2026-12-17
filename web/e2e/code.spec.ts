@@ -549,8 +549,9 @@ test('comment_highlight_lands_after_code_is_coloured', async ({ page }) => {
   await page.goto(`${svc.origin}/pages/wait-1`)
   const diff = reportHost(page).locator('[data-ao-code] .diff-view')
   await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'pending')
-  await page.waitForTimeout(1_000)
-  // While the code is plain, no highlight.
+  // While the code is plain, no highlight. Checked well inside the 3 s cap, so
+  // the test doesn't depend on how long the cap is.
+  await page.waitForTimeout(300)
   await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'pending')
   expect(await highlighted(page)).toEqual([])
   release()
@@ -563,6 +564,27 @@ test('comment_highlight_lands_after_code_is_coloured', async ({ page }) => {
   await expect(diff).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
   expect(await diffFile(diff, 1).locator('.code-token').count()).toBeGreaterThan(0)
   await expect.poll(() => highlighted(page)).toEqual([anchor.quote])
+})
+
+test('failed_highlighter_leaves_code_plain_and_paints_comments_soon', async ({ page }) => {
+  // The highlighter's chunk can't load: views end done and plain, and comments paint without waiting out the cap.
+  await publish(svc, 'fail-1', 'report', 'A Report With A Comment', {
+    format: 'markdown',
+    body: `${pythonReport()}\n${fence('diff', DIFF_TWO)}\n`,
+  })
+  await pair(page, svc, '/')
+  const anchor = await commentOn(page, 'fail-1', 'return f"hi {name}"')
+  await page.route('**/assets/shiki-*.js', (route: Route) => route.abort())
+  const start = Date.now()
+  await page.goto(`${svc.origin}/pages/fail-1`)
+  await expect(page.locator('html')).toHaveAttribute('data-ao-highlighter', 'failed', { timeout: 15_000 })
+  await expect.poll(() => highlighted(page), { timeout: 15_000 }).toEqual([anchor.quote])
+  expect(Date.now() - start, 'comments painted well before the 3 s cap').toBeLessThan(2_000)
+  const views = reportHost(page).locator('[data-ao-code] .code-view, [data-ao-code] .diff-view')
+  await expect(views).toHaveCount(2)
+  for (const view of await views.all()) await expect(view).toHaveAttribute('data-ao-colour', 'done')
+  await expect(reportHost(page).locator('.code-token')).toHaveCount(0)
+  await expect(reportView(page).locator('pre code')).toHaveText(PYTHON)
 })
 
 test('diff_in_report_keeps_comment_offsets', async ({ page }) => {
@@ -667,6 +689,22 @@ test('comment_on_folded_code_unfolds_its_view', async ({ page }) => {
   await expect(diffFile(diff, 5).locator('.diff-row.diff-added')).toBeVisible()
   await expect(diffFile(diff, 6).locator('.diff-toggle')).toHaveAttribute('aria-expanded', 'false')
   await expect.poll(() => highlighted(page)).toEqual([anchor.quote, sixth.quote])
+})
+
+test('comment_on_the_last_shown_line_leaves_the_fold_closed', async ({ page }) => {
+  // A comment on line 20, its line break included, ends where the fold starts: it touches no folded text.
+  await publish(svc, 'fold-e', 'report', 'A Report With Long Code', {
+    format: 'markdown',
+    body: `Before the code.\n\n\`\`\`ts\n${tsLines(45)}\n\`\`\`\n\nAfter the code.\n`,
+  })
+  await pair(page, svc, '/')
+  const anchor = await commentOn(page, 'fold-e', 'const line20 = 20\n')
+  await page.goto(`${svc.origin}/pages/fold-e`)
+  const view = reportView(page)
+  await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+  await expect.poll(() => highlighted(page)).toEqual([anchor.quote])
+  await expect(view.getByRole('button', { name: 'Show all 45 lines' })).toHaveAttribute('aria-expanded', 'false')
+  await expect(view.locator('.code-row[data-n="21"]')).toBeHidden()
 })
 
 test('code_collapsed_again_stays_collapsed', async ({ page }) => {

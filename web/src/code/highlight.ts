@@ -203,16 +203,22 @@ export function withinLimits(code: string): boolean {
   return !overBytes(code) && !overLines(code)
 }
 
+/** `line` as one plain token when it is over LIMITS' characters per line, whatever the adapter gave. */
+function capLine(line: TokenLine): TokenLine {
+  const text = line.map((t) => t.text).join('')
+  return text.length > LIMITS.lineChars ? [{ text }] : line
+}
+
 /**
  * The seam's call: undefined (uncoloured) past LIMITS, else one line of
- * tokens per row of `splitLines` (`lines.ts`). The adapter splits on every
- * "\n", so for code ending in one it gives an empty last line, which has no
- * row and is dropped here.
+ * tokens per row of `splitLines` (`lines.ts`), a line over LIMITS' characters
+ * plain. The adapter splits on every "\n", so for code ending in one it
+ * gives an empty last line, which has no row and is dropped here.
  */
 export function highlightCode(h: Highlighter, code: string, language: string): TokenLine[] | undefined {
   if (overBytes(code) || overLines(code)) return undefined
   try {
-    const lines = h.highlight(code, language)
+    const lines = h.highlight(code, language)?.map(capLine)
     if (!lines || !code.endsWith('\n')) return lines
     const last = lines.at(-1)
     return last && last.every((t) => t.text === '') ? lines.slice(0, -1) : undefined

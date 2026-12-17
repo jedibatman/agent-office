@@ -281,6 +281,36 @@ describe('DiffView', () => {
     expect(errors).not.toHaveBeenCalled()
   })
 
+  it('diff_box_is_a_tab_stop_only_when_it_scrolls', async () => {
+    const width = { scroll: 300, client: 300 }
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(() => width.scroll)
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width.client)
+    // jsdom has no ResizeObserver: a stand-in whose callbacks the test calls.
+    const resized: (() => void)[] = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(cb: () => void) {
+          resized.push(cb)
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    const w = draw(THREE_FILES)
+    const tabStops = () => w.findAll('pre.diff-pre').map((p) => p.attributes('tabindex'))
+    expect(tabStops()).toEqual([undefined, undefined, undefined])
+    // Each file's box is rechecked when it changes size, as in a narrower window.
+    width.scroll = 500
+    for (const cb of resized) cb()
+    expect(tabStops()).toEqual(['0', '0', '0'])
+    width.scroll = 300
+    for (const cb of resized) cb()
+    expect(tabStops()).toEqual([undefined, undefined, undefined])
+    for (const pre of w.findAll('pre.diff-pre')) expect(pre.attributes('role')).toBe('group')
+    vi.restoreAllMocks()
+  })
+
   it('diff_view_has_no_style_attribute', async () => {
     const w = draw(MANY)
     for (const button of w.findAll('button[aria-pressed]')) await button.trigger('click')

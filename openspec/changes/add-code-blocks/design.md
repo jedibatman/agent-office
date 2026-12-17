@@ -57,7 +57,7 @@ Passed over:
 
 ### D2. One Seam, One Adapter (Owner, 12/17/2026)
 
-All highlighting goes through one small interface our code owns, in `web/src/code/highlight.ts`: code and a language in, lines of tokens with a light and a dark colour out (Interfaces, Group 1). Only the adapter, `web/src/code/shiki.ts`, imports Shiki; a test fails if any other file does (`only_the_adapter_imports_shiki`). The limits of D10 are applied by the seam, so they hold whatever the adapter. Swapping to another highlighter, or to Shiki's JavaScript engine, rewrites only `shiki.ts`.
+All highlighting goes through one small interface our code owns, in `web/src/code/highlight.ts`: code and a language in, lines of tokens with a light and a dark colour out (Interfaces, Group 1). Only the adapter, `web/src/code/shiki.ts`, imports Shiki; a test fails if any other file does (`only_the_adapter_imports_shiki`). The limits of D10 are applied by the seam, so they hold whatever the adapter. Swapping to another highlighter, or to Shiki's JavaScript engine, rewrites the adapter, its import line in `highlight.ts` and its theme tests (the adapter's own tests in `highlight.test.ts`), nothing in the views.
 
 The language table (ids, aliases, extensions and each grammar's loader) lives in the adapter too, so adding a language is one line there.
 
@@ -163,12 +163,12 @@ Languages (Shiki id, aliases, extensions):
 | Markdown | `markdown` | `md` | `.md` |
 | Diff | `diff` | `patch` | `.diff`, `.patch` |
 
-Names match without regard to case; a fence's language is its info string's first word. TSX is a grammar, not a seventeenth language: `.tsx` files in diffs would otherwise colour wrongly as TypeScript.
+Names match without regard to case; a fence's language is its info string's first word. TSX is a grammar, not a seventeenth language: `.tsx` files in diffs would otherwise colour wrongly as TypeScript. A ` ```tsx ` fence resolves too, since a fence word matches grammar ids as well as aliases.
 
 Drawn uncoloured, never as an error:
 - an unknown language, or none;
 - code over 65,536 bytes (UTF-8) or 2,000 lines (for a diff, its whole patch);
-- a single line over 1,000 characters (JavaScript string length), through Shiki's `tokenizeMaxLineLength`, while the lines around it colour. The line cap is the planner's addition, against minified files (Risks).
+- a single line over 1,000 characters (JavaScript string length), through Shiki's `tokenizeMaxLineLength`, while the lines around it colour. The line cap is the planner's addition, against minified files (Risks). As built after the T3 branch review, `highlightCode` also makes any line over the cap one plain token itself, so the cap holds whatever the adapter does (`seam_keeps_long_lines_plain_whatever_the_adapter`).
 
 ### D11. A Diff's Language and Whole-Run Colouring (Accepted Assumption, 12/17/2026)
 
@@ -219,7 +219,7 @@ Passed over: `github-light-high-contrast` and `github-dark-high-contrast` (pass 
 - **Layouts don't reorder text** (D7), and folding hides without removing (D8).
 - **Highlights skip the view's parts.** A comment's ranges can run across a view, so `report.css` gets `[data-ao-ui]::highlight(ao-comment), [data-ao-ui] *::highlight(ao-comment) { background-color: transparent; color: currentcolor }`, as chart hosts have. With `currentcolor` the parts keep their own colours (Copy and Show All stay `primary`) instead of taking the comment rule's `ink`. `comment_highlight_skips_code_view_parts` checks the rule.
   - Found at group 3 (12/17/2026): the comment rule's new `color: var(--ao-ink)` also reached chart text under a range across a chart, which `comment_across_chart_leaves_chart_unhighlighted` caught. The chart rule gains `color: currentcolor`, so chart text keeps its own colour, as before. `report_preview_is_sanitised` now counts three adopted sheets (report, code, colours) where it counted one, since a report's shadow root adopts all three (Interfaces, Group 3).
-- **A comment on folded code opens it.** After painting, `ReportView` finds each fold wrapper and collapsed file body (`[data-ao-fold]`) that a highlight range touches (`Range.intersectsNode`) and dispatches an `ao-unfold` event on it; the views open on `ao-unfold` as on `beforematch`. Opening changes no text, so the ranges stay valid. This runs on `filled` and `recoloured` only, not on the repaint when an answer or version arrives, so code the reader folded again stays folded (`code_collapsed_again_stays_collapsed`). Without it a highlight inside `hidden` content never shows. `comment_on_folded_code_unfolds_its_view` checks it.
+- **A comment on folded code opens it.** After painting, `ReportView` finds each fold wrapper and collapsed file body (`[data-ao-fold]`) that a highlight range touches (`Range.intersectsNode`) and dispatches an `ao-unfold` event on it; the views open on `ao-unfold` as on `beforematch`. Opening changes no text, so the ranges stay valid. A range counts only when it covers some of the fold's text: one that meets a fold only at its edge, such as a comment on line 20 with its line break, ending at offset 0 of the fold's first text, leaves it closed (after the T3 branch review: `range_ending_at_a_fold_leaves_it_closed`, `comment_on_the_last_shown_line_leaves_the_fold_closed`). This runs on `filled` and `recoloured` only, not on the repaint when an answer or version arrives, so code the reader folded again stays folded (`code_collapsed_again_stays_collapsed`). Without it a highlight inside `hidden` content never shows. `comment_on_folded_code_unfolds_its_view` checks it.
 - `comment_anchor_on_report_code_keeps_its_offsets` and `diff_in_report_keeps_comment_offsets` build anchors from the plain fence text, as an old comment holds them, and check they land exactly.
 
 `data-ao-ui`, `data-ao-chart`, `data-ao-code`, `data-ao-fold` and `data-ao-colour` can't come from agent markup: the sanitiser allows no data attributes.
@@ -248,6 +248,7 @@ Each code view and each diff file has a Copy button. A code view copies its code
   - A mixed run whose sides both show whole at the fold point moves the fold to the next part, or there is no fold when nothing follows, so Show All always shows more (D8).
   - Header-only files say what changed: "Binary file not shown", "Renamed without changes", "Copied without changes", "Mode changed", "Empty file added" or "Empty file deleted".
   - Each file is a `group` named by its path (`aria-labelledby` on the path in its toggle, with ids from a per-page counter, since report hosts are separate Vue roots); its scrollable `pre` is "Diff of <path>".
+  - After the T3 branch review: a code or diff box is a tab stop only while it scrolls sideways (`vScrollFocus` in `web/src/code/scrollFocus.ts` sets `tabindex="0"` while `scrollWidth > clientWidth`, rechecked when the view redraws and, through a `ResizeObserver`, when the box changes size). It keeps its `group` role and name either way. `wide_code_scrolls_from_keyboard` also checks that a box that fits is no tab stop until a narrower window makes it scroll; `code_controls_work_from_keyboard` now goes from Show All straight to Copy. `failed_highlighter_leaves_code_plain_and_paints_comments_soon` checks that with the highlighter's chunk refused, views end `done` and plain and comments paint well inside the 3 s cap; `comment_highlight_lands_after_code_is_coloured` checks its plain state at 300 ms, not after 1 s, so it no longer depends on the cap's length.
   - A hunk side ending in an empty line is highlighted with a final line break added, so `highlightCode`'s dropped last row is the added one and the rows still line up (`diff_hunk_ending_in_a_blank_line_is_coloured`).
 
 ### D19. Fences (Planning, 12/17/2026)

@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { type VNode, computed, h, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { type VNode, computed, h, nextTick, onBeforeUnmount, ref, shallowRef, watch, withDirectives } from 'vue'
 import { tokenClass } from './colours'
 import { type TokenLine, highlightCode, highlighterState, queueHighlight } from './highlight'
 import { FOLD_AT, type SourceLine, foldAt, splitLines } from './lines'
+import { vScrollFocus } from './scrollFocus'
 import { UNFOLD_EVENT } from './unfold'
 
 // A code view (add-code-blocks D8, D14 to D17): one row per line, drawn plain
@@ -100,9 +101,10 @@ const Code = () => {
             rows.slice(at),
           ),
         ]
-  // Focusable when interactive, so a line too long for the box scrolls from the keyboard.
-  const focus = props.interactive ? { tabindex: 0, role: 'group', 'aria-label': props.title || 'Code' } : {}
-  return h('pre', { class: 'code-pre', ...focus }, [h('code', body)])
+  // Named when interactive, and a tab stop while it scrolls, so a line too long for the box scrolls from the keyboard.
+  if (!props.interactive) return h('pre', { class: 'code-pre' }, [h('code', body)])
+  const pre = h('pre', { class: 'code-pre', role: 'group', 'aria-label': props.title || 'Code' }, [h('code', body)])
+  return withDirectives(pre, [[vScrollFocus]])
 }
 
 /** What Copy says for 2 seconds after a copy; empty otherwise. */

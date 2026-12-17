@@ -7,7 +7,7 @@ function nextDiffId(): number {
 </script>
 
 <script setup lang="ts">
-import { type VNode, computed, h, nextTick, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
+import { type VNode, computed, h, nextTick, onBeforeUnmount, ref, shallowRef, watch, withDirectives } from 'vue'
 import Icon from '../icons/Icon.vue'
 import CodeView from './CodeView.vue'
 import { tokenClass } from './colours'
@@ -26,6 +26,7 @@ import {
   lineMark,
   parsePatch,
 } from './patch'
+import { vScrollFocus } from './scrollFocus'
 import { UNFOLD_EVENT } from './unfold'
 
 // A diff view (add-code-blocks D6 to D8, D11, D12, D15 to D17): a parsed patch
@@ -274,8 +275,10 @@ function note(file: PatchFile): string | undefined {
 // a template's line breaks and indentation would become patch text.
 const Rows = (p: { index: number }) => {
   const view = files.value[p.index]!
-  const focus = props.interactive ? { tabindex: 0, role: 'group', 'aria-label': `Diff of ${view.path}` } : {}
-  return h('pre', { class: 'diff-pre', ...focus }, [h('code', body(p.index, view))])
+  // Named when interactive, and a tab stop while it scrolls (`vScrollFocus`).
+  if (!props.interactive) return h('pre', { class: 'diff-pre' }, [h('code', body(p.index, view))])
+  const pre = h('pre', { class: 'diff-pre', role: 'group', 'aria-label': `Diff of ${view.path}` }, [h('code', body(p.index, view))])
+  return withDirectives(pre, [[vScrollFocus]])
 }
 
 const quiet: (ReturnType<typeof setTimeout> | undefined)[] = []

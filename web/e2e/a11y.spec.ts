@@ -808,13 +808,14 @@ test('code_controls_work_from_keyboard', async ({ context, page }) => {
   expect(await focusMark(page)).toBe('ok')
   await expect(view.locator('.code-row[data-n="30"]')).toBeVisible()
 
-  // The code itself, between Copy and Show All, takes focus with a mark.
+  // The code itself doesn't scroll here, so it is no tab stop (wide_code_scrolls_from_keyboard covers one that does).
   const codeBox = view.getByRole('group', { name: 'Code' })
-  await tabTo(page, codeBox, 2, 'Shift+Tab')
+  expect(await codeBox.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false)
+  await expect(codeBox).not.toHaveAttribute('tabindex')
 
-  // Copy, back before the code: Space copies, and focus stays.
+  // Copy, back before Show All: Space copies, and focus stays.
   const copy = view.getByRole('button', { name: 'Copy' })
-  await tabTo(page, copy, 2, 'Shift+Tab')
+  await tabTo(page, copy, 1, 'Shift+Tab')
   await page.keyboard.press('Space')
   await expect(view.getByRole('button', { name: 'Copied' })).toBeFocused()
   expect(await focusMark(page)).toBe('ok')
@@ -833,6 +834,14 @@ test('wide_code_scrolls_from_keyboard', async ({ page }) => {
   await page.keyboard.press('End')
   await expect.poll(() => box.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0)
   await expect(box).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  // A box that doesn't scroll is no tab stop, until a narrower window makes it scroll.
+  const rust = page.locator('.plan-section .code-view').filter({ hasText: 'println' }).locator('pre')
+  expect(await rust.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(false)
+  await expect(rust).not.toHaveAttribute('tabindex')
+  await page.setViewportSize({ width: 200, height: 800 })
+  await expect.poll(() => rust.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true)
+  await expect(rust).toHaveAttribute('tabindex', '0')
 })
 
 /** A plan whose first section holds a seven-file diff fence: files six and seven start collapsed. */
