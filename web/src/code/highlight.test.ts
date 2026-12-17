@@ -1,6 +1,8 @@
 import { Blob as NodeBlob } from 'node:buffer'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { Highlighter, Load, TokenLine } from './highlight'
+import { splitLines } from './lines'
+import { SAMPLES } from './samples'
 
 // jsdom's Blob has no `stream()`, which Shiki's engine reads its inlined binary with.
 globalThis.Blob = NodeBlob as unknown as typeof Blob
@@ -14,26 +16,6 @@ async function fresh(): Promise<{ seam: Seam; adapter: Adapter }> {
   return { seam: await import('./highlight'), adapter: await import('./shiki') }
 }
 
-/** A short sample in each starting language, by language id; none ends in a line break. */
-const SAMPLES: Record<string, string> = {
-  typescript: "const answer: number = 42 // the answer\nexport function twice(n: number): number {\n  return n * 2\n}",
-  tsx: 'export const Hello = ({ name }: { name: string }) => <p className="hi">Hello {name}</p>',
-  javascript: "/* block\n   comment */\nconst s = `multi\nline ${1 + 2}`\nconsole.log(s, 'done')",
-  rust: 'fn main() {\n    let s = "hi";\n    println!("{s}");\n}',
-  python: 'def greet(name: str) -> str:\n    """Doc."""\n    return f"hi {name}"',
-  go: 'package main\n\nimport "fmt"\n\nfunc main() {\n\tfmt.Println("hi")\n}',
-  java: 'public class A {\n  public static void main(String[] args) {\n    System.out.println("hi");\n  }\n}',
-  csharp: 'public class A\n{\n    public static void Main() => System.Console.WriteLine("hi");\n}',
-  json: '{\n  "name": "x",\n  "n": [1, 2.5, true, null]\n}',
-  yaml: 'name: x\nlist:\n  - one # a comment\n  - "two"',
-  toml: '[package]\nname = "x"\nversion = "0.1.0" # a comment',
-  shellscript: '#!/bin/sh\nset -eu\nfor f in *.txt; do\n  echo "$f"\ndone',
-  sql: "SELECT id, name\nFROM users\nWHERE name LIKE 'a%' -- a comment\nORDER BY id;",
-  css: '.code-view {\n  color: red; /* a comment */\n  margin: 0 auto;\n}',
-  html: '<!doctype html>\n<p class="x">Hi <b>there</b></p>\n<script>const a = 1</script>',
-  markdown: '# Title\n\nSome *text* and `code`.\n\n```ts\nconst a = 1\n```',
-  diff: 'diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new',
-}
 
 /** Every token of `lines` joined per line. */
 const joined = (lines: readonly TokenLine[]) => lines.map((line) => line.map((t) => t.text).join(''))
@@ -54,12 +36,15 @@ describe('the Shiki adapter behind the seam', () => {
 
   it('highlighter_tokens_join_back_to_each_line', async () => {
     expect(Object.keys(SAMPLES).sort()).toEqual(adapter.LANGUAGES.map((l) => l.id).sort())
-    for (const [id, code] of Object.entries(SAMPLES)) {
+    // One token line per row of `splitLines`, each joining to the row's text;
+    // text ending in a line break has no empty last row (design D9).
+    const rows = (code: string) => splitLines(code).map((l) => l.text)
+    for (const [id, sample] of Object.entries(SAMPLES)) for (const code of [sample, `${sample}\n`]) {
       expect(await h.prepare(id), id).toBe(true)
       const lines = seam.highlightCode(h, code, id)
       expect(lines, id).toBeDefined()
-      // TODO(group 2): compare with `splitLines` from lines.ts once it exists.
-      expect(joined(lines!), id).toEqual(code.split('\n'))
+      expect(lines!.length, id).toBe(splitLines(code).length)
+      expect(joined(lines!), id).toEqual(rows(code))
       expect(lines!.some(coloured), id).toBe(true)
       for (const line of lines!) {
         for (const t of line) {
@@ -69,7 +54,10 @@ describe('the Shiki adapter behind the seam', () => {
     }
     // A line break with a carriage return keeps it in the line's text.
     const crlf = 'const a = 1\r\nconst b = 2\r\n'
-    expect(joined(seam.highlightCode(h, crlf, 'typescript')!)).toEqual(crlf.split('\n'))
+    expect(joined(seam.highlightCode(h, crlf, 'typescript')!)).toEqual(['const a = 1\r', 'const b = 2\r'])
+    // A blank last line before the final break is a row of its own.
+    expect(joined(seam.highlightCode(h, 'const a = 1\n\n', 'typescript')!)).toEqual(['const a = 1', ''])
+    expect(joined(seam.highlightCode(h, '', 'typescript')!)).toEqual([''])
   })
 
   it('every_starting_language_resolves', () => {
@@ -157,6 +145,8 @@ describe('the Shiki adapter behind the seam', () => {
     // At the limits it still colours.
     const atLimit = Array.from({ length: 2_000 }, () => 'a').join('\n')
     expect(seam.highlightCode(h, atLimit, 'typescript')).toHaveLength(2_000)
+    // Lines count as design D9 counts them: a final line break adds none.
+    expect(seam.highlightCode(h, `${atLimit}\n`, 'typescript')).toHaveLength(2_000)
   })
 
   it('utf8_bytes_count_lone_surrogates_as_three', async () => {

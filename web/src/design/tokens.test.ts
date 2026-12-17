@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { parse } from 'yaml'
+import { THEMES, codeThemes } from '../code/shiki'
 import { TILE_MOVE_MS } from '../list/motion'
 
 const DESIGN_MD = fileURLToPath(new URL('../../../DESIGN.md', import.meta.url))
@@ -39,6 +40,7 @@ function stylesheets(): [string, string][] {
   const sheets: [string, string][] = [
     ['app.css', readFileSync(join(SRC, 'app.css'), 'utf8')],
     ['report/report.css', readFileSync(REPORT_CSS, 'utf8')],
+    ['code/code.css', readFileSync(join(SRC, 'code/code.css'), 'utf8')],
   ]
   for (const file of vueFiles(SRC)) {
     const text = readFileSync(file, 'utf8')
@@ -208,7 +210,7 @@ describe('design tokens', () => {
     expect(rawColours('a { color: var(--ao-ink); outline-color: transparent; fill: currentColor }')).toEqual([])
 
     const sheets = stylesheets()
-    expect(sheets.map(([name]) => name)).toEqual(expect.arrayContaining(['app.css', 'report/report.css', 'icons/Tip.vue']))
+    expect(sheets.map(([name]) => name)).toEqual(expect.arrayContaining(['app.css', 'report/report.css', 'code/code.css', 'icons/Tip.vue']))
     const failures = sheets.flatMap(([name, css]) => rawColours(css).map((c) => `${name}: ${c}`))
     expect(failures).toEqual([])
 
@@ -321,6 +323,49 @@ describe('design tokens', () => {
       expect(spacing[name], `spacing.${name}`).toBe(value)
       expect(normal(theme[name]), `--ao-${name}`).toBe(value)
     }
+  })
+
+  it('code_theme_meets_contrast', async () => {
+    // Every foreground the code views draw from GitHub's themes (design D13), after the
+    // background-only rules are drawn plain; a theme's plain text draws in `ink`.
+    const themes = await codeThemes()
+    expect(themes.map((t) => t.name)).toEqual([THEMES.light, THEMES.dark])
+    const failures: string[] = []
+    const checked: Record<Mode, Set<string>> = { light: new Set(), dark: new Set() }
+    for (const [i, mode] of MODES.entries()) {
+      const theme = themes[i]!
+      const plain = theme.colors?.['editor.foreground']?.toLowerCase()
+      const ground = designPalette(mode).surface
+      for (const rule of theme.tokenColors ?? []) {
+        const fg = rule.settings.foreground?.toLowerCase()
+        // Only `#rrggbb` is drawn; anything else draws plain.
+        if (!fg || fg === plain || !/^#[0-9a-f]{6}$/.test(fg)) continue
+        checked[mode].add(fg)
+        const ratio = contrast(fg, ground)
+        if (ratio < 4.5) failures.push(`${mode}: ${fg} (${String(rule.scope)}) on surface is ${ratio.toFixed(2)}:1`)
+      }
+    }
+    expect(failures).toEqual([])
+    // The diff colours of rules with a background of their own are among them.
+    for (const fg of ['#82071e', '#116329', '#953800']) expect(checked.light.has(fg), fg).toBe(true)
+    for (const fg of ['#ffa198', '#7ee787', '#ffa657']) expect(checked.dark.has(fg), fg).toBe(true)
+    expect(checked.light.size).toBeGreaterThanOrEqual(8)
+    expect(checked.dark.size).toBeGreaterThanOrEqual(8)
+  })
+
+  it('design_md_covers_code_view', () => {
+    // add-code-blocks D13, D15, D17, D8: the code view, and the code colours' exception.
+    const text = readFileSync(DESIGN_MD, 'utf8')
+    const components = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    const code = /\n### Code\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
+    expect(code, 'a Code heading under Components').not.toBe('')
+    for (const words of ['line numbers', 'copy', 'show all']) expect(code.toLowerCase(), words).toContain(words)
+    const colors = /\n## Colors\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    for (const id of ['`github-light-default`', '`github-dark-default`']) expect(colors, id).toContain(id)
+    expect(colors.toLowerCase()).toContain('exception')
+    // Layout: code and diff views are not text for `text-max`.
+    const layout = /\n## Layout\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    expect(layout).toMatch(/code and diff views/i)
   })
 
   it('design_md_has_chart_tokens', () => {

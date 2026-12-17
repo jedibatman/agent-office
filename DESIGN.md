@@ -497,7 +497,7 @@ Light and dark follow the system setting; there is no switch in the app.
 
 ## Colors
 
-Every colour comes in a light and a dark value, in `colors.light` and `colors.dark`. The mode-free `primary` at the top names the brand's key colour (Blueprint indigo, the light value) for tools that want a single accent. In CSS each token is `--ao-<name>` (for example `--ao-surface`), with light values on `:root` and dark values under `prefers-color-scheme: dark`. No stylesheet or component style names a raw colour.
+Every colour comes in a light and a dark value, in `colors.light` and `colors.dark`. The mode-free `primary` at the top names the brand's key colour (Blueprint indigo, the light value) for tools that want a single accent. In CSS each token is `--ao-<name>` (for example `--ao-surface`), with light values on `:root` and dark values under `prefers-color-scheme: dark`. No stylesheet or component style names a raw colour, except the code colours below.
 
 **Grounds**
 
@@ -530,6 +530,8 @@ Every colour comes in a light and a dark value, in `colors.light` and `colors.da
 **Scrim (`scrim`):** the translucent backdrop behind a modal dialog.
 
 **Series (`series-1` to `series-8`):** the colours of chart marks, in a fixed order: blue, orange, aqua, yellow, magenta, green, violet, red. A chart takes them in that order and never cycles back, so a series keeps its colour as long as it keeps its place. They colour marks, legend swatches and read-out swatches only; text stays in text tokens. Inside a chart, yellow (`series-4`) and red (`series-8`) mean only "series 4" and "series 8"; amber still means waiting and danger still means an error everywhere else.
+
+**Code colours, a recorded exception:** syntax colours in code views come from GitHub's own themes, `github-light-default` in light and `github-dark-default` in dark (add-code-blocks D13), not from tokens. They reach the page only as classes in one stylesheet the app builds, never as markup or a `style` attribute. Every foreground they draw meets 4.5:1 on the code ground, `surface`, checked by `code_theme_meets_contrast`. Theme backgrounds are never drawn, and a rule whose text is unreadable without its own background draws plain.
 
 **Contrast rules**, checked in both modes by `design_tokens_meet_contrast`:
 
@@ -564,7 +566,7 @@ The main column is centred, with `xl` side padding outside its width, and widens
 | 1,440 px (90 rem) and wider | 80 rem | `content-max-wide` |
 | 1,920 px (120 rem) and wider | 100 rem | `content-max-wider` |
 
-Text keeps the laptop measure at every step: it is at most `text-max` (64 rem) wide, and never narrower than in a laptop window. A container that holds only text takes the limit whole, padding and edge included: the page header's title, lines and summary, banners, question and option cards, notes, the plan's verdict, Answers and Messages, the message box, the report's comment bar and form, callouts, and a block input's label, help, controls and message. In a box that can also hold tables or code, only the text takes it: a Markdown field's paragraphs, lists, blockquotes and headings, and the same in a report; a draft card's or decision ask's heading, editor, tools and choices. The lines under Submit still span the row, so they stay under the buttons, but their text stops at `text-max`. Code or a table inside a list or blockquote stops with it; a report's folded `details` takes the report's width. Everything else uses the whole column: tables (Markdown, report, block and rows tables, result rows), code, the page list, the card grid and the Work Status board. The page header's Message and Delete buttons sit at the column's right edge.
+Text keeps the laptop measure at every step: it is at most `text-max` (64 rem) wide, and never narrower than in a laptop window. A container that holds only text takes the limit whole, padding and edge included: the page header's title, lines and summary, banners, question and option cards, notes, the plan's verdict, Answers and Messages, the message box, the report's comment bar and form, callouts, and a block input's label, help, controls and message. In a box that can also hold tables or code, only the text takes it: a Markdown field's paragraphs, lists, blockquotes and headings, and the same in a report; a draft card's or decision ask's heading, editor, tools and choices. The lines under Submit still span the row, so they stay under the buttons, but their text stops at `text-max`. Code or a table inside a list or blockquote stops with it; a report's folded `details` takes the report's width. Everything else uses the whole column: tables (Markdown, report, block and rows tables, result rows), code, the page list, the card grid and the Work Status board. Code and diff views are not text for `text-max`: they take the whole width of their box. The page header's Message and Delete buttons sit at the column's right edge.
 
 Some things keep their own width: report charts stop at `content-max`; Settings and the Not Paired screen stay `content-max` wide, centred; the finder, page previews, dialogs, toasts and the reply pill set their own.
 
@@ -810,6 +812,17 @@ A report's Markdown can hold line, bar and scatter charts. A chart is drawn as S
 - **Notes:** one line under the plot, always there and empty when there is nothing to say. It says when scatter series beyond the third aren't drawn, and how many points at or below zero a log axis left out.
 - **Motion:** none. A chart that gets new data redraws at once.
 - **Comments:** chart text is not report text. A chart can't be commented on, and drawing or opening one never moves a comment's highlight.
+
+### Code
+
+Code in any Markdown field, and code blocks, draw as a code view: a box on `surface` with a 1 px `line` edge and an `md` radius, in the system monospace font at 13/20.
+
+- **Rows:** one per line, never wrapped; a long line scrolls the box sideways.
+- **Line numbers:** on code blocks only, in `muted`, right-aligned in a gutter. They are CSS, not text, so they can't be selected, copied or commented on. Fences in Markdown have none.
+- **Colours:** from GitHub's themes (Colors), switching with the mode. Code draws plain at once and takes its colours when the highlighter is ready; only the colours change, so nothing moves.
+- **Bar:** above the code, a code block's title in `muted` monospace, then Copy, a text button. After a copy it reads "Copied" for 2 seconds ("Copy failed" if the copy failed), and a polite status says the same.
+- **Show All:** past 20 lines the rest folds behind a text button under the code, "Show all N lines", which becomes "Show first 20 lines". Folded lines stay in the page, so find in page reaches them and opens the view.
+- **Previews:** drawn still: folded, with no control in the tab order.
 
 ### Finder
 

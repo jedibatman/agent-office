@@ -233,13 +233,22 @@ class ShikiHighlighter implements Highlighter {
   }
 }
 
-/** Loads the engine and both themes, with no grammar. */
-export const loadShiki: Load = async (options) => {
+/**
+ * Both themes, light then dark, as the views draw them: without backgrounds,
+ * the background-only rules plain. Also what `code_theme_meets_contrast` checks.
+ */
+export async function codeThemes(): Promise<ThemeRegistrationRaw[]> {
   const raw = await Promise.all([import('shiki/themes/github-light-default.mjs'), import('shiki/themes/github-dark-default.mjs')])
   const themes = raw.map((m) => m.default)
   const dropped = backgroundOnly(themes)
   droppedScopes = [...dropped].sort()
   processedThemes = themes.map((t) => withoutBackgrounds(t, dropped))
+  return [...processedThemes]
+}
+
+/** Loads the engine and both themes, with no grammar. */
+export const loadShiki: Load = async (options) => {
+  await codeThemes()
   const core = await createHighlighterCore({
     // Shiki adds its own default rule to the objects it is given, so it gets copies.
     themes: processedThemes.map((t) => structuredClone(t)),

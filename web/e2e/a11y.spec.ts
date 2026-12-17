@@ -163,6 +163,9 @@ const LIST_RULES = ['page-has-heading-one']
  * finding, or any finding of a rule in `rules`, naming each one.
  */
 async function check(page: Page, screen: string, rules: string[] = []): Promise<void> {
+  // Code colours first: the highlighter settled and no code view waiting for colour.
+  await expect(page.locator('html')).toHaveAttribute('data-ao-highlighter', /^(ready|failed)$/, { timeout: 15_000 })
+  await expect(page.locator('[data-ao-colour="pending"]')).toHaveCount(0, { timeout: 15_000 })
   // Let opening animations (a dialog's fade-in) finish first: mid-fade, axe reads faint colours.
   await page.evaluate(() =>
     Promise.all(
@@ -753,4 +756,58 @@ test('thread_controls_work_from_keyboard', async ({ page }) => {
   expect(await focusMark(page)).toBe('ok')
   await expect(topThread).toBeInViewport()
   await expect(replyPill(page)).toHaveCount(0)
+})
+
+/** A plan whose summary holds a folded 30-line fence and whose first section holds an open one. */
+async function planWithCode(id: string): Promise<string> {
+  const plan = fixture('plan')
+  const long = Array.from({ length: 30 }, (_, i) => `const line${i + 1}: number = ${i + 1} // line ${i + 1}`).join('\n')
+  plan.data.summary = `A folded fence.\n\n\`\`\`ts\n${long}\n\`\`\``
+  const sections = plan.data.sections as { body: string }[]
+  sections[0]!.body = `${sections[0]!.body}\n\n\`\`\`rust\nfn main() {\n    println!("hi"); // a comment\n}\n\`\`\``
+  await publishFixture(svc, id, plan, 'A Plan With Code')
+  return long
+}
+
+test('a11y_code_view_light_and_dark', async ({ browser }) => {
+  await planWithCode('code')
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
+    const page = await context.newPage()
+    await pair(page, svc, '/pages/code')
+    const views = page.locator('.code-view')
+    await expect(views).toHaveCount(2)
+    await expect(page.locator('html')).toHaveAttribute('data-ao-highlighter', 'ready', { timeout: 15_000 })
+    await check(page, `a page with a folded and an open code view (${scheme})`)
+    expect(await views.locator('.code-token').count()).toBeGreaterThan(0)
+    await views.first().getByRole('button', { name: 'Show all 30 lines' }).click()
+    await check(page, `a page with an unfolded code view (${scheme})`)
+    await context.close()
+  }
+})
+
+test('code_controls_work_from_keyboard', async ({ context, page }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: svc.origin })
+  const code = await planWithCode('keys')
+  await pair(page, svc, '/pages/keys')
+  const view = page.locator('.page-head .summary .code-view')
+  await expect(view).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
+
+  // Show All: Enter unfolds, and focus stays on the toggle.
+  const showAll = view.getByRole('button', { name: 'Show all 30 lines' })
+  await tabTo(page, showAll, 40)
+  await page.keyboard.press('Enter')
+  const less = view.getByRole('button', { name: 'Show first 20 lines' })
+  await expect(less).toBeFocused()
+  await expect(less).toHaveAttribute('aria-expanded', 'true')
+  expect(await focusMark(page)).toBe('ok')
+  await expect(view.locator('.code-row[data-n="30"]')).toBeVisible()
+
+  // Copy, back before the code: Space copies, and focus stays.
+  const copy = view.getByRole('button', { name: 'Copy' })
+  await tabTo(page, copy, 5, 'Shift+Tab')
+  await page.keyboard.press('Space')
+  await expect(view.getByRole('button', { name: 'Copied' })).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(code)
 })

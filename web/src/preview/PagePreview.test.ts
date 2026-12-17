@@ -1,5 +1,8 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
+import { defineComponent, h } from 'vue'
+import CodeView from '../code/CodeView.vue'
+import { Markdown } from '../text/Markdown'
 import type { PagePreview as Preview } from '../types'
 import PagePreview, { PREVIEW_SCALE, TILE_CANVAS_REM, TILE_PREVIEW_SCALE } from './PagePreview.vue'
 
@@ -53,5 +56,17 @@ describe('PagePreview', () => {
     expect(waiting.find('.preview-frame-tile .preview-skeleton').exists()).toBe(true)
     const failed = draw({ size: 'tile', preview: undefined, failed: true })
     expect(failed.find('.preview-unavailable').text()).toBe('Preview unavailable')
+  })
+
+  it('preview_draws_markdown_code_still', async () => {
+    // The page body's Markdown fields, wherever they sit, draw still code views in a preview.
+    const Body = defineComponent({ setup: () => () => h('div', [h(Markdown, { text: '```ts\nconst a = 1\n```' })]) })
+    const w = mount(PagePreview, { props: { preview, failed: false }, global: { stubs: { Checks: Body } } })
+    const view = w.findComponent(CodeView)
+    expect(view.exists()).toBe(true)
+    expect(view.props('interactive')).toBe(false)
+    expect(view.find('button.code-copy').attributes('tabindex')).toBe('-1')
+    // Outside a preview the same field's code views are interactive.
+    expect(mount(Body).findComponent(CodeView).props('interactive')).toBe(true)
   })
 })

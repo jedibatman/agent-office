@@ -1,10 +1,15 @@
 // Markdown fields drawn as elements. `marked` only splits the text into
 // tokens; this file builds each element with `h()`, and agent text only ever
 // becomes text children. Raw HTML tokens show as literal text, images as a
-// link to the image, and a link that fails `safeHref` as its text.
+// link to the image, and a link that fails `safeHref` as its text. A fenced
+// or indented code block draws as a code view (`CodeView`), in the language
+// its info string's first word names, without line numbers; its text only
+// ever becomes text nodes.
 
 import { Lexer, type Token, type Tokens } from 'marked'
 import { type VNode, defineComponent, h } from 'vue'
+import CodeView from '../code/CodeView.vue'
+import { useStill } from '../preview/scope'
 import { safeHref } from './links'
 
 type Child = VNode | string
@@ -58,7 +63,12 @@ function inline(tokens: Token[] | undefined): Child[] {
   })
 }
 
-function blocks(tokens: Token[] | undefined): Child[] {
+/** A fence's language: its info string's first word, if any. */
+function fenceLanguage(info: string | undefined): string | undefined {
+  return info?.trim().split(/\s+/)[0] || undefined
+}
+
+function blocks(tokens: Token[] | undefined, interactive: boolean): Child[] {
   return (tokens ?? []).flatMap((t): Child[] => {
     switch (t.type) {
       case 'space':
@@ -75,15 +85,17 @@ function blocks(tokens: Token[] | undefined): Child[] {
         const head = t as Tokens.Heading
         return [h(`h${Math.min(Math.max(head.depth, 1), 6)}`, inline(head.tokens))]
       }
-      case 'code':
-        return [h('pre', [h('code', (t as Tokens.Code).text)])]
+      case 'code': {
+        const code = t as Tokens.Code
+        return [h(CodeView, { code: code.text, language: fenceLanguage(code.lang), numbers: false, interactive })]
+      }
       case 'blockquote':
-        return [h('blockquote', blocks((t as Tokens.Blockquote).tokens))]
+        return [h('blockquote', blocks((t as Tokens.Blockquote).tokens, interactive))]
       case 'hr':
         return [h('hr')]
       case 'list': {
         const list = t as Tokens.List
-        const items = list.items.map((item) => h('li', blocks(item.tokens)))
+        const items = list.items.map((item) => h('li', blocks(item.tokens, interactive)))
         if (!list.ordered) return [h('ul', items)]
         const start = typeof list.start === 'number' && list.start !== 1 ? list.start : undefined
         return [h('ol', { start }, items)]
@@ -114,20 +126,24 @@ function blocks(tokens: Token[] | undefined): Child[] {
   })
 }
 
-function draw(text: string): Child[] {
+function draw(text: string, interactive: boolean): Child[] {
   try {
-    return blocks(Lexer.lex(text, { gfm: true, breaks: false }))
+    return blocks(Lexer.lex(text, { gfm: true, breaks: false }), interactive)
   } catch {
     // The lexer gave up: show the source as typed.
     return [h('p', text)]
   }
 }
 
-/** A Markdown field drawn as elements, never as HTML. */
+/**
+ * A Markdown field drawn as elements, never as HTML. `interactive` false draws
+ * its code views still; left out, it is false inside a preview and true elsewhere.
+ */
 export const Markdown = defineComponent({
   name: 'Markdown',
-  props: { text: { type: String, required: true } },
+  props: { text: { type: String, required: true }, interactive: { type: Boolean, default: undefined } },
   setup(props) {
-    return () => h('div', { class: 'md' }, draw(props.text))
+    const still = useStill()
+    return () => h('div', { class: 'md' }, draw(props.text, props.interactive ?? !still))
   },
 })

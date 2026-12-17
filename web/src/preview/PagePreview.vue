@@ -22,12 +22,13 @@ import Work from '../pages/Work.vue'
 import ReportBody from '../report/ReportBody.vue'
 import type { PagePreview, PageType, PageWithAnswers } from '../types'
 import PreviewSkeleton from './PreviewSkeleton.vue'
-import { provideIdScope } from './scope'
+import { provideIdScope, provideStill } from './scope'
 
 // A page drawn small (add-visual-identity D8): the page view's own components,
 // given the preview read with no answers, nothing staged and `closed: true`
 // (so an open page's controls are drawn disabled; a blocks page is also given
-// `interactive: false`, so none of its controls listens), at half size in a
+// `interactive: false`, so none of its controls listens, and every Markdown
+// field's code views are still), at half size in a
 // clipped frame that fades out at the bottom. The frame is inert and hidden
 // from assistive technology: the card's text carries the meaning. Reports are
 // drawn by `ReportBody` alone, never `ReportView`, which would touch the
@@ -43,6 +44,7 @@ const props = withDefaults(defineProps<{ preview?: PagePreview; failed: boolean;
 })
 
 provideIdScope(`preview-${useId()}`)
+provideStill()
 
 const BODIES: Partial<Record<PageType, Component>> = {
   options: Options,

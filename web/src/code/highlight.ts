@@ -137,20 +137,31 @@ function overBytes(code: string): boolean {
   return false
 }
 
-/** Whether `code` has more than 2,000 lines, counting one per "\n" plus one. */
+/**
+ * Whether `code` has more than 2,000 lines, counted as design D9 counts them:
+ * one per "\n" plus one, not counting a "\n" that ends the text.
+ */
 function overLines(code: string): boolean {
   let lines = 1
-  for (let at = code.indexOf('\n'); at !== -1; at = code.indexOf('\n', at + 1)) {
+  for (let at = code.indexOf('\n'); at !== -1 && at < code.length - 1; at = code.indexOf('\n', at + 1)) {
     if (++lines > LIMITS.lines) return true
   }
   return false
 }
 
-/** The seam's call: undefined (uncoloured) past LIMITS, else the adapter's result. */
+/**
+ * The seam's call: undefined (uncoloured) past LIMITS, else one line of
+ * tokens per row of `splitLines` (`lines.ts`). The adapter splits on every
+ * "\n", so for code ending in one it gives an empty last line, which has no
+ * row and is dropped here.
+ */
 export function highlightCode(h: Highlighter, code: string, language: string): TokenLine[] | undefined {
   if (overBytes(code) || overLines(code)) return undefined
   try {
-    return h.highlight(code, language)
+    const lines = h.highlight(code, language)
+    if (!lines || !code.endsWith('\n')) return lines
+    const last = lines.at(-1)
+    return last && last.every((t) => t.text === '') ? lines.slice(0, -1) : undefined
   } catch {
     return undefined
   }

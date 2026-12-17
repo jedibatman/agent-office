@@ -1,8 +1,10 @@
 import './theme.css'
+import './code/code.css'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { retryNow } from './answer/outbox'
 import { api, readPreviews } from './api'
+import { adoptColours } from './code/colours'
 import { startHighlighter } from './code/highlight'
 import { PAGE_STORE, createPageStore } from './data/pageStore'
 import { onStreamOpen, subscribe } from './live'
@@ -27,6 +29,8 @@ async function pairFromFragment(): Promise<void> {
   }
 }
 
+// Token colours live in one constructed sheet the document adopts.
+adoptColours(document)
 await pairFromFragment()
 // Unsent answers go at once when the event stream comes back.
 onStreamOpen(retryNow)

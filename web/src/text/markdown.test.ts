@@ -1,5 +1,6 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
+import CodeView from '../code/CodeView.vue'
 import { Markdown } from './Markdown'
 
 const draw = (text: string) => mount(Markdown, { props: { text } })
@@ -65,6 +66,23 @@ describe('Markdown', () => {
     // Nothing but the elements drawn from tokens: no element came from agent text.
     expect(w.find('i').exists()).toBe(false)
     expect(w.find('b').exists()).toBe(false)
+  })
+
+  it('markdown_fence_draws_a_code_view', () => {
+    const w = draw(['```ts title="x"', 'const a = 1', '```', '', '```', 'plain', '```', '', '    indented'].join('\n'))
+    const views = w.findAllComponents(CodeView)
+    expect(views.map((v) => v.props('language'))).toEqual(['ts', undefined, undefined])
+    expect(views.map((v) => v.props('code'))).toEqual(['const a = 1', 'plain', 'indented'])
+    for (const v of views) {
+      expect(v.props('numbers')).toBe(false)
+      expect(v.props('interactive')).toBe(true)
+    }
+    // Each is the field's own child, so it takes the whole column.
+    expect(w.findAll('.md > .code-view')).toHaveLength(3)
+    expect(w.findAll('.md > pre')).toHaveLength(0)
+    // A still field (a preview) draws still views.
+    const still = mount(Markdown, { props: { text: '```ts\nconst a = 1\n```', interactive: false } })
+    expect(still.findComponent(CodeView).props('interactive')).toBe(false)
   })
 
   it('raw_html_token_renders_as_text', () => {

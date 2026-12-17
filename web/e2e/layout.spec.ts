@@ -219,12 +219,12 @@ test('tables_and_code_use_the_whole_column', async ({ page }) => {
     ['rep', 'report table', (p) => report(p).locator('table').first()],
     ['rep', 'report code', (p) => report(p).locator('pre').first()],
     ['rep', 'report log in details', (p) => report(p).locator('details pre')],
-    ['plan', 'plan code', (p) => p.locator('.plan-section .md > pre')],
+    ['plan', 'plan code', (p) => p.locator('.plan-section .md > .code-view')],
     ['blk', 'block table', (p) => p.locator('.block-table-wrap')],
     ['blk', 'rows table', (p) => p.locator('.block-rows')],
     ['done', 'result rows', (p) => p.locator('.result-rows')],
     ['work', 'Work Status board', (p) => p.locator('.work-rows').first()],
-    ['drf', 'draft code', (p) => p.locator('.draft .draft-text > pre')],
+    ['drf', 'draft code', (p) => p.locator('.draft .draft-text > .code-view')],
   ]
   for (const [id, name, loc] of filling) {
     await open(page, id)
@@ -315,7 +315,7 @@ test('laptop_layout_unchanged', async ({ page }) => {
     ['opts', 'option card', (p) => p.locator('.option').first(), 990],
     ['opts', 'message box', (p) => p.locator('.message-box textarea'), 1024],
     ['plan', 'plan paragraph', (p) => p.locator('.plan-section .md > p').last(), 1024],
-    ['plan', 'plan code', (p) => p.locator('.plan-section .md > pre'), 1024],
+    ['plan', 'plan code', (p) => p.locator('.plan-section .md > .code-view'), 1024],
     ['rep', 'report paragraph', (p) => report(p).locator('p').first(), 974],
     ['rep', 'report table', (p) => report(p).locator('table').first(), 974],
     ['rep', 'chart', (p) => report(p).locator('figure.ao-chart'), 974],
@@ -326,7 +326,7 @@ test('laptop_layout_unchanged', async ({ page }) => {
     ['dec', 'decision note box', (p) => p.locator('.ask textarea').first(), 990],
     ['drf', 'draft card', (p) => p.locator('.draft').first(), 1024],
     ['drf', 'draft paragraph', (p) => p.locator('.draft .draft-text > p').first(), 966],
-    ['drf', 'draft code', (p) => p.locator('.draft .draft-text > pre'), 966],
+    ['drf', 'draft code', (p) => p.locator('.draft .draft-text > .code-view'), 966],
     ['drf', 'draft editor', (p) => p.locator('.draft-editor'), 990],
     ['blk', 'block note', (p) => p.locator('.note textarea'), 990],
   ]
