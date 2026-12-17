@@ -920,7 +920,9 @@ fn install_menu(t: &Targets, launchctl: &mut dyn Launchctl) -> Result<(), String
     // Not loaded is fine: this may be the first install.
     let _ = launchctl.bootout_label(MENU_LABEL);
     wait_until_label_unloaded(launchctl, MENU_LABEL);
-    bootstrap_with_retry(launchctl, &plist).map_err(|e| {
+    // The service just started loads the menu too (`load_menu`); a job it
+    // loaded meanwhile is the one wanted.
+    bootstrap_retrying(launchctl, &plist, Some(MENU_LABEL)).map_err(|e| {
         format!(
             "the menu bar app could not be started ({}); the service is running, and loads it again when it next starts",
             e.detail

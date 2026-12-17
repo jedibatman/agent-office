@@ -1703,6 +1703,21 @@ fn menu_bootstrap_failure_only_warns() {
 }
 
 #[test]
+fn install_counts_a_menu_the_service_loaded_meanwhile() {
+    // On a reinstall the new service loads the menu at start-up while the
+    // install loads it too; launchd then refuses the install's bootstrap.
+    let s = Setup::new();
+    let t = &s.targets;
+    let mut lc = FakeLaunchctl {
+        fail_bootstrap_of: vec![t.menu_plist()],
+        label_loaded_after: HashMap::from([(launchd::MENU_LABEL.to_owned(), 1)]),
+        ..Default::default()
+    };
+    let report = s.install(&mut lc);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+}
+
+#[test]
 fn uninstall_removes_menu_job_first() {
     let s = Setup::new();
     let t = &s.targets;
