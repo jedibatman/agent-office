@@ -456,6 +456,9 @@ Group 6 deviations, 12/17/2026, as built:
 8. **The sheet keeps the page clear** (group 6 review, D19): it publishes its height as `--ao-sheet-inset` on the root element, so the pill and the toasts rise above it, and the page's foot and scroll padding keep that room (`sheet_keeps_the_pill_toasts_and_focus_clear`). `RUNTIME_PROPERTIES` in `tokens.test.ts` exempts that property from the token checks, since only the sheet sets it.
 9. **Tests that passed before the work.** `touch_selection_finishes_when_quiet` and `narrow_selection_leaves_the_system_menu_alone` passed on `72ebac0`: group 3 built the quiet finish, the `(pointer: coarse)` wiring and the below-the-line control. They pin that behaviour; every other new test failed first.
 
+
+Task 7.2, 12/17/2026: fetched; `origin/main` is still `1df155b`, an ancestor of `HEAD`, so nothing was merged. No open pull requests.
+
 ## Resolved at Plan Approval (12/17/2026)
 
 The owner answered both open questions on approving the plan.
@@ -479,6 +482,21 @@ Task 0.2, 12/17/2026, on `d52234b` (`origin/main` `1df155b` plus the plan commit
 | `pnpm --dir web build`, then `cargo build` | Built |
 | `pnpm --dir web e2e` | 261 passed |
 | `pnpm --dir web design:lint` | 0 errors, 16 warnings, 1 info |
+| `sh scripts/docs/check-links.sh` | No broken link |
+| `openspec validate add-comment-popover --strict` | Valid |
+
+Task 7.1, 12/17/2026, on `33e73ec`, every Acceptance command passed:
+
+| Command | Result |
+|---|---|
+| `cargo fmt --check` | Clean |
+| `cargo clippy --all-targets -- -D warnings` | Clean |
+| `cargo test --workspace` | 871 passed, 3 ignored, 0 failed |
+| `pnpm --dir web typecheck` | Clean |
+| `pnpm --dir web test` | 408 passed |
+| `pnpm --dir web build`, then `cargo build` | Built |
+| `pnpm --dir web e2e` | 317 passed |
+| `pnpm --dir web design:lint` | 0 errors, 16 warnings |
 | `sh scripts/docs/check-links.sh` | No broken link |
 | `openspec validate add-comment-popover --strict` | Valid |
 
