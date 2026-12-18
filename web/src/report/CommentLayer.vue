@@ -44,7 +44,13 @@ const props = defineProps<{
 }>()
 
 /** `pin` says whether the marker was pressed from the keyboard (Enter or Space), which moves focus into the card. */
-const emit = defineEmits<{ focusMarker: [id: string]; blurMarker: [id: string]; pin: [id: string, keyboard: boolean] }>()
+const emit = defineEmits<{
+  focusMarker: [id: string]
+  blurMarker: [id: string]
+  pin: [id: string, keyboard: boolean]
+  /** The pointer left a marker; the view decides whether its highlight is still hovered. */
+  leaveMarker: [e: PointerEvent]
+}>()
 
 /** A marker's box, in px: a 12 px icon inside. */
 const MARKER = 16
@@ -271,6 +277,7 @@ defineExpose({ place, hitAt })
         @blur="emit('blurMarker', m.thread.id)"
         @keydown="onMarkerKey"
         @pointerdown="onMarkerPress"
+        @pointerleave="emit('leaveMarker', $event)"
         @click="onMarkerClick(m.thread.id, $event)"
       >
         <span v-if="m.mark === 'unseen'" class="comment-dot"></span>

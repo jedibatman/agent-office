@@ -505,10 +505,20 @@ function onPointerMove(e: PointerEvent): void {
   })
 }
 
-function onPointerLeave(): void {
+/** The pointer left the report; onto a marker it still hovers, so the marker stays lit and takes its click. */
+function onPointerLeave(e: PointerEvent): void {
+  const to = e.relatedTarget
+  if (to instanceof Element && to.closest('.comment-marker')) return
   pointer = undefined
   clearRest()
   if (hovered.value.length > 0) hovered.value = []
+}
+
+/** The pointer left a marker: back onto the report it goes on hovering there; anywhere else, nothing is hovered. */
+function onMarkerLeave(e: PointerEvent): void {
+  const to = e.relatedTarget
+  if (to instanceof Node && host.value?.contains(to)) return
+  onPointerLeave(e)
 }
 
 /** Where the last pointer went down on the report: a click pins only if it hardly moved. */
@@ -1036,6 +1046,7 @@ defineExpose({ showThread })
       @pin="onMarkerPin"
       @focus-marker="onMarkerFocus"
       @blur-marker="onFocusLeaves"
+      @leave-marker="onMarkerLeave"
     />
     <ThreadCard
       v-if="preview && previewThreads.length > 0"

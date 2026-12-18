@@ -1668,6 +1668,39 @@ test('pinned_reply_survives_clicks_on_its_highlight', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('lit_marker_takes_a_click', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'litm', 'report', 'Lit Marker', { format: 'markdown', body: 'The alpha words have an answer, and more words follow.' })
+  await pair(page, svc, '/pages/litm')
+  await expect(page.locator('.report-host')).toContainText('alpha words')
+  const c = await comment(page, 'litm', 'alpha words')
+  await takeAll()
+  await reply(svc, 'litm', c.id, 'Answered.')
+  const m = marker(page, 'alpha words')
+  await expect(m).toHaveAttribute('data-mark', 'idle')
+  await frames(page)
+  // The pointer on the highlight lights its marker; moving on to the marker keeps it lit, its icon
+  // shown, and a click there pins the thread.
+  await hover(page, 'alpha words')
+  await expect(m).toHaveClass(/\blit\b/)
+  const box = await m.boundingBox()
+  if (!box) throw new Error('no marker box')
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 4 })
+  await frames(page)
+  await expect(m).toHaveClass(/\blit\b/)
+  await expect(m.locator('svg')).toBeVisible()
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(pinnedCard(page)).toHaveAccessibleName('Thread: alpha words')
+  // Leaving the marker for somewhere outside the report puts it out.
+  await page.mouse.move(5, 5, { steps: 4 })
+  await frames(page)
+  await page.keyboard.press('Escape')
+  await expect(pinnedCard(page)).toHaveCount(0)
+  await expect(m).not.toHaveClass(/\blit\b/)
+  expect(await problems()).toEqual([])
+})
+
 test('comment_popovers_scroll_with_the_page', async ({ page }) => {
   const problems = await watchForScript(page)
   const before = Array.from({ length: 18 }, (_, i) => `Opening paragraph ${i + 1} pushes the text down.`).join('\n\n')
