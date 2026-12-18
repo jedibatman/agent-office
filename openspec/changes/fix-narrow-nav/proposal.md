@@ -25,7 +25,7 @@ None.
 
 ## Impact
 
-- **Code:** `web/src/App.vue` (label spans and tooltips), `web/src/app.css` (top bar and `.head-row` media rules).
+- **Code:** `web/src/App.vue` (label spans, tooltips, the status icon), `web/src/app.css` (top bar and `.head-row` media rules), `web/src/icons/map.ts` (the status icon).
 - **Tests:** `web/e2e/layout.spec.ts` (overflow and header), `web/e2e/a11y.spec.ts` (axe and names at 375 px).
 - **Docs:** `DESIGN.md` (Top bar, Layout), `docs/architecture/README.md` (Known Gaps entry removed), `docs/roadmap.md`.
 - No service, CLI, plugin or schema change.

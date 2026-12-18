@@ -93,3 +93,4 @@ New files and docs only. It reverts by deleting them. Merging it cuts a prerelea
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | Plan 1 (12/18/2026, `fcf5e7f`) | Fresh plan reviewer, shared with `fix-narrow-nav` | 1: group 1 ended with `issue_form_areas_match_the_docs_table` failing until group 2 | The area table moved into task 1.5; minors: D8 (the merge cuts a release, accepted), the test also checks every spec capability is in the area table, cross-repo test precedent cited |
+| Plan 2 (12/18/2026, `3436b00`) | Same reviewer, confirmation pass | None | No further material findings. |

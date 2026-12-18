@@ -34,7 +34,7 @@ Nothing in the row wraps or shrinks. Measured on 12/18/2026 at a 375 px viewport
   - `document.documentElement.scrollWidth <= document.documentElement.clientWidth`, which catches any wide element and doesn't let a scrollbar's width through as `innerWidth` would;
   - every nav link's, the brand's and the status's box lies within `[0, clientWidth]`, so an `overflow: hidden` that clips Settings still fails;
   - the status is visible.
-- **D6: on the narrowest windows the Reconnecting status shows as an icon.** Adding up `app.css` widths, the icon-only bar with the brand mark comes to about 287 px, but about 391 px with "Reconnecting…" shown, which a 320 or 375 px window can't hold. So below the brand breakpoint the status shows an icon, keeps its words visually hidden inside `role="status"` (so screen readers still hear "Reconnecting…") and takes a `Tip` with the same words; the bar's side padding and gaps drop from `xl` to `md` there. The icon uses the waiting colour on the bar (`bar-waiting`), since a dropped connection is something the person should notice.
+- **D6: on the narrowest windows the Reconnecting status shows as an icon.** Adding up `app.css` widths, the icon-only bar with the brand mark comes to about 287 px, but about 391 px with "Reconnecting…" shown, which a 320 or 375 px window can't hold. So below the brand breakpoint the status shows an icon (a new entry in `web/src/icons/map.ts`), keeps its words visually hidden inside `role="status"` (so screen readers still hear "Reconnecting…"), takes `tabindex="0"` so keyboard users can reach its `Tip`, and the bar's side padding and gaps drop from `xl` to `md` there. The icon is `on-bar`, not amber: `DESIGN.md` keeps amber for work that needs the person, and it would sit beside the Waiting count.
 
 ## Risks / Trade-offs
 
@@ -52,10 +52,11 @@ This is styling only. It ships in the next release and reverts cleanly.
 ## Assumptions
 
 - `Tip` can wrap a router link without changing its focus order or the link's underline and focus ring. Today it wraps buttons and icons (`PageTile.vue`, `LayoutSwitch.vue`), not links, so task 1.3 checks the underline and ring still line up.
-- By the arithmetic in D6, the label breakpoint falls near 34 rem and the brand-words breakpoint near 28 rem with the status shown, both below the `40rem` and `56rem` layouts, so the bar and the bottom sheet don't interact. Measurement in task 1.2 sets the real values.
+- By the arithmetic in D6, the label breakpoint falls near 38 rem and the brand-words breakpoint near 28 rem with the status shown, both below the `40rem` and `56rem` layouts, so the bar and the bottom sheet don't interact. Measurement in task 1.2 sets the real values.
 
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | Plan 1 (12/18/2026, `fcf5e7f`) | Fresh plan reviewer, shared with `add-issue-parity` | 2: the bar can't fit at 320 or 375 px while "Reconnecting…" shows; the overflow test could pass with the bar clipped or a scrollbar's width of overflow | D6 and a new requirement (the status as an icon on the narrowest bar); D5 checks `clientWidth` and each element's box; minors: tip hidden by the label rule (D2), `Tip` assumption corrected, "at and above the measured breakpoints", route set before navigation, mid-word break attributed to the header row |
+| Plan 2 (12/18/2026, `3436b00`) | Same reviewer, confirmation pass | None; 5 minors | Status icon `on-bar` not amber, focusable for its tip, a `map.ts` icon; axe at 320 and 375 px with the status shown; label breakpoint near 38 rem. No further material findings. |
