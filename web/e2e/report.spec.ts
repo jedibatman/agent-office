@@ -1,5 +1,16 @@
 import { type Page, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, pair, publish, selectInReport, startService, stopService, watchForScript } from './harness'
+import {
+  SESSION,
+  type Service,
+  cli,
+  commentControl,
+  pair,
+  publish,
+  selectInReport,
+  startService,
+  stopService,
+  watchForScript,
+} from './harness'
 
 let svc: Service
 
@@ -228,27 +239,28 @@ test('comment_on_selected_report_text', async ({ page }) => {
   })
   await pair(page, svc, '/pages/review')
   await expect(report(page).getByText(sentence)).toBeVisible()
-  const commentButton = page.getByRole('button', { name: 'Comment', exact: true })
-  await expect(commentButton).toHaveCount(0)
+  const control = commentControl(page)
+  const commentButton = control.getByRole('button', { name: 'Comment', exact: true })
+  await expect(control).toHaveCount(0)
 
   // A selection outside the report offers nothing.
   await page.getByRole('heading', { level: 1, name: 'Review Report' }).click({ clickCount: 3 })
-  await expect(commentButton).toHaveCount(0)
+  await expect(control).toHaveCount(0)
 
   // Over 500 characters: the UI says so and offers no Comment.
   expect(long.length).toBeGreaterThan(500)
   await selectInReport(page, long)
-  await expect(page.getByText('Comments can quote at most 500 characters.')).toBeVisible()
+  await expect(control.getByText('Comments can quote at most 500 characters.')).toBeVisible()
   await expect(commentButton).toHaveCount(0)
 
-  // Select the sentence with the mouse, comment on it, send.
+  // Select the sentence with the mouse, press Comment at its end, write in place, send.
   await selectInReport(page, sentence)
   await expect(commentButton).toBeVisible()
   await commentButton.click()
   const form = page.getByRole('form', { name: 'Comment on the Report' })
   await expect(form).toContainText(sentence)
   await form.getByRole('textbox', { name: 'Comment' }).fill('Say which panels.')
-  await form.getByRole('button', { name: 'Send Comment' }).click()
+  await form.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(form).toHaveCount(0)
 
   // The comment is listed with its quote, as text, and the sentence is highlighted.
@@ -281,9 +293,11 @@ test('comment_on_selected_report_text', async ({ page }) => {
   await selectInReport(page, 'First note.')
   await commentButton.click()
   await form.getByRole('textbox', { name: 'Comment' }).fill('Refused one')
-  await form.getByRole('button', { name: 'Send Comment' }).click()
+  await form.getByRole('button', { name: 'Send', exact: true }).click()
   const outbox = page.locator('.comment-outbox li')
   await expect(outbox.filter({ hasText: 'Refused one' })).toContainText('Not sent (version_gone)')
+  // Refused, it leaves no highlight: only the sentence's is painted.
+  expect(await page.evaluate(() => [...(CSS.highlights.get('ao-comment') ?? [])].map((r) => r.toString()))).toEqual([sentence])
   await outbox.getByRole('button', { name: 'Dismiss' }).click()
   await expect(outbox).toHaveCount(0)
   await page.unroute('**/api/pages/review/answers')

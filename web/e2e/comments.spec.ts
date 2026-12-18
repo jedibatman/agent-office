@@ -4,6 +4,8 @@ import {
   SESSION,
   type Service,
   cli,
+  commentControl,
+  finishSelection,
   pair,
   patchState,
   publish,
@@ -14,8 +16,9 @@ import {
   watchForScript,
 } from './harness'
 
-// Report comments drawn beside the report (add-comment-popover): highlight
-// states, the comment layer's rings and markers, and what follows the text.
+// Report comments (add-comment-popover): the Comment control and compose
+// box, highlight states, the comment layer's rings and markers, and what
+// follows the text.
 // Every test fails on any CSP violation, console error, page error or dialog.
 
 let svc: Service
@@ -93,18 +96,18 @@ async function takeAll(): Promise<void> {
   expect((await cli(svc, 'take', '--session', SESSION, '--max', '20')).code).toBe(0)
 }
 
-/**
- * Comments on the selected `quote` through the page's own controls. The
- * comment bar and form are what this group has; group 3 replaces them.
- */
+/** Comments on the selected `quote` through the page's own controls: the Comment control, then the compose box's Send. */
 async function commentFromSelection(page: Page, quote: string, text: string): Promise<void> {
   await selectInReport(page, quote)
-  await page.getByRole('button', { name: 'Comment', exact: true }).click()
-  const form = page.getByRole('form', { name: 'Comment on the Report' })
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const form = composeBox(page)
   await form.getByRole('textbox', { name: 'Comment' }).fill(text)
-  await form.getByRole('button', { name: 'Send Comment' }).click()
+  await form.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(form).toHaveCount(0)
 }
+
+/** The compose box a comment is written in (D3). */
+const composeBox = (page: Page) => page.getByRole('form', { name: 'Comment on the Report' })
 
 /** The ranges of a highlight, as text, in its order. */
 function highlighted(page: Page, name = 'ao-comment'): Promise<string[]> {
@@ -566,5 +569,399 @@ test('ring_skips_a_chart_host', async ({ page }) => {
   if (!host) throw new Error('no chart box')
   const hostRect = { left: host.x, top: host.y, right: host.x + host.width, bottom: host.y + host.height, width: host.width, height: host.height }
   for (const r of await rings(page, id)) expect(intersects(r, hostRect), JSON.stringify(r)).toBe(false)
+  expect(await problems()).toEqual([])
+})
+
+// The Comment control and the compose box (group 3).
+
+interface Taken {
+  version: number
+  kind: string
+  data: { text?: string }
+  anchor: Anchor | null
+}
+
+/** Every held answer for `SESSION`, taken as its agent would. */
+async function take(): Promise<Taken[]> {
+  const out = await cli(svc, 'take', '--session', SESSION, '--max', '20')
+  expect(out.code).toBe(0)
+  return out.stdout
+    .split('\n')
+    .filter((l) => l.trim() !== '')
+    .map((l) => JSON.parse(l) as Taken)
+}
+
+/** The client rects of the current selection in the report, zero-width ones dropped. */
+function selectionRects(page: Page): Promise<Rect[]> {
+  return page.evaluate(() => {
+    const root = document.querySelector('.report-host')?.shadowRoot
+    const s = root ? document.getSelection()?.getComposedRanges({ shadowRoots: [root] })[0] : undefined
+    if (!s || s.collapsed) return []
+    const range = document.createRange()
+    range.setStart(s.startContainer, s.startOffset)
+    range.setEnd(s.endContainer, s.endOffset)
+    return [...range.getClientRects()]
+      .filter((r) => r.width > 0)
+      .map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }))
+  })
+}
+
+/** A locator's client rect, once its opening animation is done. */
+async function rectOf(loc: Locator): Promise<Rect> {
+  await loc.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+  const b = await loc.boundingBox()
+  if (!b) throw new Error('no box')
+  return { left: b.x, top: b.y, right: b.x + b.width, bottom: b.y + b.height, width: b.width, height: b.height }
+}
+
+/** Drags the mouse from `from` to `to`, in client coordinates, in `steps` moves. */
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }, steps = 8): Promise<void> {
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  await page.mouse.move(to.x, to.y, { steps })
+  await page.mouse.up()
+}
+
+/** The words of the report's only paragraph, with the index of the word that ends its first line. */
+function firstLineEnd(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const text = document.querySelector('.report-host')?.shadowRoot?.querySelector('p')?.firstChild as Text | undefined
+    if (!text) throw new Error('no paragraph')
+    const range = document.createRange()
+    let found = 0
+    let top: number | undefined
+    let at = 0
+    for (const [i, word] of text.data.split(' ').entries()) {
+      range.setStart(text, at)
+      range.setEnd(text, at + word.length)
+      const r = range.getBoundingClientRect()
+      top ??= r.top
+      if (Math.abs(r.top - top) > 1) break
+      found = i
+      at += word.length + 1
+    }
+    return found
+  })
+}
+
+const SENTENCE = 'The collector drops to 10% head sampling on lab-02 only.'
+const WORDS = Array.from({ length: 120 }, (_, i) => `word${i}`).join(' ')
+
+async function openReport(page: Page, body: string): Promise<void> {
+  await publish(svc, 'pick', 'report', 'Pick Report', { format: 'markdown', body })
+  await pair(page, svc, '/pages/pick')
+  await expect(page.locator('.report-host')).toContainText(body.split('\n')[0]!.slice(0, 20))
+}
+
+test('comment_control_waits_for_the_selection_to_finish', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  const r = await textRect(page, SENTENCE)
+  const from = { x: r.left + 1, y: r.top + r.height / 2 }
+  const to = { x: r.right - 1, y: r.top + r.height / 2 }
+  await page.mouse.move(from.x, from.y)
+  await page.mouse.down()
+  for (let i = 1; i <= 8; i++) {
+    await page.mouse.move(from.x + ((to.x - from.x) * i) / 8, to.y)
+    await frames(page)
+    expect(await commentControl(page).count(), `step ${i}`).toBe(0)
+  }
+  expect((await page.evaluate(() => document.getSelection()?.toString() ?? '')).length).toBeGreaterThan(0)
+  await page.mouse.up()
+  await expect(commentControl(page)).toBeVisible()
+  await expect(commentControl(page).getByRole('button', { name: 'Comment', exact: true })).toBeVisible()
+  expect(await problems()).toEqual([])
+})
+
+test('comment_control_sits_at_the_selection_end', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, WORDS)
+  const last = await firstLineEnd(page)
+  // From three words before the first line's end to two words into the second line.
+  const head = `word${last - 2}`
+  const tail = `word${last + 2}`
+  const a = await textRect(page, `${head} `)
+  const b = await textRect(page, ` ${tail}`)
+  expect(b.top, 'the phrase wraps').toBeGreaterThan(a.top + 1)
+  const start = { x: a.left + 1, y: a.top + a.height / 2 }
+  const end = { x: b.right - 1, y: b.top + b.height / 2 }
+  for (const [name, from, to] of [
+    ['forwards', start, end],
+    ['backwards', end, start],
+  ] as const) {
+    await page.getByRole('heading', { level: 1 }).click()
+    await expect(commentControl(page)).toHaveCount(0)
+    await drag(page, from, to)
+    await expect(commentControl(page), name).toBeVisible()
+    const rects = await selectionRects(page)
+    const lastBox = rects[rects.length - 1]
+    if (!lastBox) throw new Error('no selection')
+    expect(lastBox.top, `${name}: two lines`).toBeGreaterThan(rects[0]!.top + 1)
+    const box = await rectOf(commentControl(page))
+    expect(box.left - lastBox.right, `${name}: left edge just after the end`).toBeGreaterThanOrEqual(0)
+    expect(box.left - lastBox.right, `${name}: left edge just after the end`).toBeLessThanOrEqual(8)
+    expect(box.top, `${name}: top within the line`).toBeGreaterThanOrEqual(lastBox.top - 0.5)
+    expect(box.top, `${name}: top within the line`).toBeLessThanOrEqual(lastBox.bottom)
+    for (const r of rects) expect(intersects(box, r), `${name}: covers ${JSON.stringify(r)}`).toBe(false)
+    await expect(commentControl(page)).toHaveAttribute('data-side', 'right')
+  }
+
+  // At a line's right end in a narrower window there's no room on the right: it flips to the left
+  // of the end, below the line, still covering no selected text and inside the window.
+  await page.setViewportSize({ width: 900, height: 720 })
+  await page.getByRole('heading', { level: 1 }).click()
+  const edge = await firstLineEnd(page)
+  const v = await textRect(page, ` word${edge - 1} `)
+  const w = await textRect(page, ` word${edge}`)
+  await drag(page, { x: v.left + v.width / 2, y: v.top + v.height / 2 }, { x: w.right - 2, y: w.top + w.height / 2 })
+  await expect(commentControl(page)).toBeVisible()
+  await expect(commentControl(page)).toHaveAttribute('data-side', 'left')
+  const rects = await selectionRects(page)
+  const lastBox = rects[rects.length - 1]
+  if (!lastBox) throw new Error('no selection')
+  const box = await rectOf(commentControl(page))
+  expect(box.right).toBeLessThanOrEqual(900)
+  expect(lastBox.right - box.right).toBeGreaterThanOrEqual(0)
+  expect(lastBox.right - box.right).toBeLessThanOrEqual(8)
+  expect(box.top).toBeGreaterThanOrEqual(lastBox.bottom - 0.5)
+  for (const r of rects) expect(intersects(box, r), `flipped: covers ${JSON.stringify(r)}`).toBe(false)
+  expect(await problems()).toEqual([])
+})
+
+test('comment_control_follows_a_keyboard_selection', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  // Caret browsing: F7 turns it on in Chrome, after a prompt Playwright's Chromium doesn't show.
+  // With or without it, Chromium extends an existing selection in the page with Shift and the
+  // arrow keys, which is what caret browsing gives a keyboard user: so the test starts from the
+  // sentence's first character, selected by script, and extends it with real key presses.
+  await page.keyboard.press('F7')
+  await page.evaluate((wanted) => {
+    const root = document.querySelector('.report-host')?.shadowRoot
+    const walker = root ? document.createTreeWalker(root, NodeFilter.SHOW_TEXT) : undefined
+    for (let node = walker?.nextNode(); node; node = walker?.nextNode()) {
+      const at = (node.nodeValue ?? '').indexOf(wanted)
+      if (at >= 0) return document.getSelection()?.setBaseAndExtent(node, at, node, at + 1)
+    }
+    throw new Error('text not found')
+  }, SENTENCE)
+  await frames(page)
+  await expect(commentControl(page)).toHaveCount(0)
+  await page.keyboard.down('Shift')
+  for (let i = 0; i < 12; i++) await page.keyboard.press('ArrowRight')
+  await page.keyboard.up('Shift')
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(SENTENCE.slice(0, 13))
+  await expect(commentControl(page)).toBeVisible()
+  const rects = await selectionRects(page)
+  const lastBox = rects[rects.length - 1]
+  if (!lastBox) throw new Error('no selection')
+  const box = await rectOf(commentControl(page))
+  expect(box.left - lastBox.right).toBeGreaterThanOrEqual(0)
+  expect(box.left - lastBox.right).toBeLessThanOrEqual(8)
+  expect(box.top).toBeGreaterThanOrEqual(lastBox.top - 0.5)
+  expect(box.top).toBeLessThanOrEqual(lastBox.bottom)
+  expect(await problems()).toEqual([])
+})
+
+test('long_selection_says_the_quote_limit', async ({ page }) => {
+  const problems = await watchForScript(page)
+  const long = 'Long paragraph text. '.repeat(26).trim()
+  expect(long.length).toBeGreaterThanOrEqual(520)
+  await openReport(page, `${long}\n\nAfter.`)
+  await selectInReport(page, long)
+  expect((await page.evaluate(() => document.getSelection()?.toString() ?? '')).length).toBeGreaterThan(500)
+  await expect(commentControl(page)).toBeVisible()
+  await expect(commentControl(page)).toContainText('Comments can quote at most 500 characters.')
+  await expect(page.getByRole('button', { name: 'Comment', exact: true })).toHaveCount(0)
+  const rects = await selectionRects(page)
+  const lastBox = rects[rects.length - 1]
+  if (!lastBox) throw new Error('no selection')
+  const box = await rectOf(commentControl(page))
+  // At the selection's end: just after it, or flipped left of it and below the line.
+  const after = box.left >= lastBox.right - 0.5 && box.left - lastBox.right <= 8
+  const flipped = lastBox.right - box.right >= 0 && lastBox.right - box.right <= 8 && box.top >= lastBox.bottom - 0.5
+  expect(after || flipped, JSON.stringify({ box, lastBox })).toBe(true)
+  expect(await problems()).toEqual([])
+})
+
+test('comment_control_goes_with_the_selection', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  await selectInReport(page, SENTENCE)
+  await expect(commentControl(page)).toBeVisible()
+  // A click elsewhere in the page clears the selection, and the control goes.
+  await page.getByRole('heading', { level: 1 }).click()
+  await expect(commentControl(page)).toHaveCount(0)
+  // Escape closes it, and releasing the key doesn't bring it back for the same selection.
+  await selectInReport(page, SENTENCE)
+  await expect(commentControl(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(commentControl(page)).toHaveCount(0)
+  await frames(page)
+  await expect(commentControl(page)).toHaveCount(0)
+  expect(await page.evaluate(() => document.getSelection()?.toString())).not.toBe('')
+  // A changed selection is a new one: the control is offered again.
+  await selectInReport(page, 'First note.')
+  await expect(commentControl(page)).toBeVisible()
+  expect(await problems()).toEqual([])
+})
+
+test('selection_outside_the_report_offers_no_comment', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, 'First paragraph ends here.\n\nSecond paragraph starts here.')
+  await page.getByRole('heading', { level: 1, name: 'Pick Report' }).click({ clickCount: 3 })
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toContain('Pick Report')
+  await frames(page)
+  await expect(commentControl(page)).toHaveCount(0)
+  // The white space between two paragraphs: from the first one's end to the second one's start.
+  await page.evaluate(() => {
+    const ps = [...(document.querySelector('.report-host')?.shadowRoot?.querySelectorAll('p') ?? [])]
+    const a = ps[0]?.firstChild as Text | undefined
+    const b = ps[1]?.firstChild
+    if (!a || !b) throw new Error('no paragraphs')
+    document.getSelection()?.setBaseAndExtent(a, a.length, b, 0)
+  })
+  expect(await page.evaluate(() => document.getSelection()?.isCollapsed)).toBe(false)
+  await finishSelection(page)
+  await frames(page)
+  await expect(commentControl(page)).toHaveCount(0)
+  expect(await problems()).toEqual([])
+})
+
+test('compose_box_opens_in_place_and_enter_sends', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  const status = page.locator('.comment-status')
+  await expect(status).toHaveAttribute('aria-live', 'polite')
+  await selectInReport(page, SENTENCE)
+  await expect(status).toHaveText('Comment available')
+  const quote = await page.evaluate(() => document.getSelection()?.toString() ?? '')
+  expect(quote.length).toBeGreaterThan(40)
+  const rects = await selectionRects(page)
+  const lastBox = rects[rects.length - 1]
+  if (!lastBox) throw new Error('no selection')
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const form = composeBox(page)
+  await expect(form).toBeVisible()
+  await expect(commentControl(page)).toHaveCount(0)
+  // Under the selection's end, inside the window.
+  const box = await rectOf(form)
+  expect(box.top - lastBox.bottom).toBeGreaterThanOrEqual(0)
+  expect(box.top - lastBox.bottom).toBeLessThanOrEqual(12)
+  expect(box.left).toBeLessThanOrEqual(lastBox.right)
+  expect(box.right).toBeGreaterThanOrEqual(lastBox.right)
+  expect(box.right).toBeLessThanOrEqual(await page.evaluate(() => document.documentElement.clientWidth))
+  // The verb, the quote on one line (whole in its title and the box's description), the hint.
+  await expect(form.locator('.comment-box-verb')).toHaveText('Comment')
+  const line = form.locator('.comment-box-quote')
+  await expect(line).toHaveText(quote)
+  await expect(line).toHaveAttribute('title', quote)
+  expect(await line.evaluate((el) => getComputedStyle(el).textOverflow)).toBe('ellipsis')
+  await expect(form).toHaveAccessibleDescription(quote)
+  const textbox = form.getByRole('textbox', { name: 'Comment' })
+  await expect(textbox).toBeFocused()
+  await expect(textbox).toHaveAccessibleDescription('Enter to send, Shift with Enter for a new line')
+  await expect(form).toContainText('0 / 4,000')
+  await page.keyboard.type('One')
+  await page.keyboard.press('Shift+Enter')
+  await page.keyboard.type('two')
+  await expect(form).toContainText('7 / 4,000')
+  await page.keyboard.press('Enter')
+  await expect(form).toHaveCount(0)
+  await expect(status).toHaveText('Comment sent')
+  await expect.poll(() => highlighted(page)).toEqual([quote])
+  const taken = await take()
+  expect(taken).toHaveLength(1)
+  expect(taken[0]?.kind).toBe('comment')
+  expect(taken[0]?.data).toEqual({ text: 'One\ntwo' })
+  expect(taken[0]?.anchor).toEqual(await anchorFor(page, quote))
+  expect(await problems()).toEqual([])
+})
+
+test('compose_box_cancel_and_escape_send_nothing', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  const posts: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/answers')) posts.push(r.url())
+  })
+  // Focus is on the page's Message button when Comment is pressed (pressing it moves no focus),
+  // and comes back to it.
+  const message = page.getByRole('button', { name: 'Message', exact: true })
+  for (const close of ['Cancel', 'Escape'] as const) {
+    await selectInReport(page, SENTENCE)
+    await message.focus()
+    await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+    const form = composeBox(page)
+    await form.getByRole('textbox', { name: 'Comment' }).fill(`Not this (${close}).`)
+    if (close === 'Cancel') await form.getByRole('button', { name: 'Cancel' }).click()
+    else await page.keyboard.press('Escape')
+    await expect(form, close).toHaveCount(0)
+    await expect(message, close).toBeFocused()
+  }
+  await page.waitForTimeout(300)
+  expect(posts).toEqual([])
+  expect(await take()).toEqual([])
+  expect(await problems()).toEqual([])
+})
+
+test('compose_box_refuses_blank_and_overlong_text', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  const posts: string[] = []
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/answers')) posts.push(r.url())
+  })
+  await selectInReport(page, SENTENCE)
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const form = composeBox(page)
+  const textbox = form.getByRole('textbox', { name: 'Comment' })
+  const send = form.getByRole('button', { name: 'Send', exact: true })
+  const counter = form.locator('.counter')
+  await textbox.fill('   ')
+  await expect(send).toBeDisabled()
+  await textbox.press('Enter')
+  await expect(form).toBeVisible()
+  await expect(textbox).toHaveValue('   ')
+  await expect(counter).not.toHaveClass(/over/)
+  await textbox.fill('x'.repeat(4_001))
+  await expect(send).toBeDisabled()
+  await expect(counter).toHaveClass(/over/)
+  await expect(counter).toHaveText('4,001 / 4,000')
+  await textbox.press('End')
+  await textbox.press('Enter')
+  await expect(form).toBeVisible()
+  await expect(textbox).toHaveValue('x'.repeat(4_001))
+  await page.waitForTimeout(300)
+  expect(posts).toEqual([])
+  expect(await problems()).toEqual([])
+})
+
+test('compose_box_survives_a_new_version', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  await selectInReport(page, SENTENCE)
+  const quote = await page.evaluate(() => document.getSelection()?.toString() ?? '')
+  const anchor = await anchorFor(page, quote)
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const form = composeBox(page)
+  const textbox = form.getByRole('textbox', { name: 'Comment' })
+  await page.keyboard.type('Still here')
+  const before = await rectOf(form)
+  // The agent publishes a version without the quote while you type.
+  await publish(svc, 'pick', 'report', 'Pick Report', { format: 'markdown', body: 'Entirely new text.\n\nNothing quoted is left.' })
+  await expect(page.locator('.report-host')).toContainText('Entirely new text.')
+  await frames(page)
+  await expect(textbox).toBeFocused()
+  await expect(textbox).toHaveValue('Still here')
+  expect(await rectOf(form)).toEqual(before)
+  await page.keyboard.type('.')
+  await page.keyboard.press('Enter')
+  await expect(form).toHaveCount(0)
+  const taken = await take()
+  expect(taken).toHaveLength(1)
+  expect(taken[0]?.version).toBe(1)
+  expect(taken[0]?.anchor).toEqual(anchor)
+  expect(taken[0]?.data).toEqual({ text: 'Still here.' })
   expect(await problems()).toEqual([])
 })

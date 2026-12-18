@@ -1,0 +1,134 @@
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { messageKey } from '../answer/messageKeys'
+
+// The compose box (add-comment-popover D3, D4, D19): written in place, under
+// the selection's end, in the top layer (`popover="manual"`) and placed in
+// page coordinates, kept inside the window. It holds its verb on a heading
+// line (room for a second verb, D4), the quote on one line, cut with "…" (the
+// whole quote in its `title` and in the box's description), a text box, the
+// counter, Cancel and Send, and the hint, which describes the text box. Keys
+// follow the message box (`messageKey`): Enter sends, Enter with a modifier
+// is a new line, an input method's Enter is left to it; Escape cancels. It
+// is placed when it opens and when the window is resized, never because of
+// anything the agent does, so a new version leaves it and its text alone.
+// The card's reply box reuses it (`label: 'Reply'`). Inside the bottom sheet
+// it is drawn in the flow instead (D15).
+
+const props = defineProps<{
+  quote: string
+  /** The text box's name: "Comment", or "Reply" in a card. */
+  label: string
+  /** The heading line's verb. */
+  verb: string
+  /** Where it hangs from, in page coordinates: the selection's end, at the bottom of its line. */
+  at?: { x: number; y: number }
+  sheet: boolean
+}>()
+const emit = defineEmits<{ send: [text: string]; cancel: [] }>()
+
+/** M1's limit on comment text, counted as the service counts it: Unicode scalar values. */
+const LIMIT = 4_000
+/** Space between the selection's line and the box, and between the box and the window's edge. */
+const GAP = 4
+const MARGIN = 8
+
+const quoteId = useId()
+const hintId = useId()
+const el = ref<HTMLElement>()
+const box = ref<HTMLTextAreaElement>()
+const text = ref('')
+const place = ref<Record<string, string>>({})
+
+const trimmed = computed(() => text.value.trim())
+const count = computed(() => Array.from(trimmed.value).length)
+const over = computed(() => count.value > LIMIT)
+const canSend = computed(() => count.value > 0 && !over.value)
+
+function position(): void {
+  const at = props.at
+  const node = el.value
+  if (!at || !node || props.sheet) return
+  const min = window.scrollX + MARGIN
+  const max = window.scrollX + document.documentElement.clientWidth - MARGIN - node.offsetWidth
+  place.value = { left: `${Math.max(min, Math.min(at.x, max))}px`, top: `${at.y + GAP}px` }
+}
+
+function send(): void {
+  if (canSend.value) emit('send', trimmed.value)
+}
+
+/**
+ * Enter sends and never adds a line, even with nothing to send; Enter with
+ * any modifier is a new line, added through the browser's own editing so
+ * Undo takes it back (as in the message box).
+ */
+function onTextKeydown(e: KeyboardEvent): void {
+  const action = messageKey(e)
+  if (action === 'default') return
+  e.preventDefault()
+  if (action === 'send') {
+    send()
+    return
+  }
+  const area = e.target as HTMLTextAreaElement
+  if (!document.execCommand('insertText', false, '\n')) {
+    area.setRangeText('\n', area.selectionStart, area.selectionEnd, 'end')
+    area.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  if (area.selectionEnd === area.value.length) area.scrollTop = area.scrollHeight
+}
+
+/** Escape anywhere in the box cancels it; the page's own Escape handling then leaves it be. */
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented) return
+  e.preventDefault()
+  emit('cancel')
+}
+
+onMounted(() => {
+  if (!props.sheet) el.value?.showPopover()
+  position()
+  window.addEventListener('resize', position)
+  // Opened by the person's own press of Comment or Reply: focus goes in, and the whole box, Send
+  // and the hint included, is brought into view, no further than it takes (focus alone would
+  // centre the text box).
+  void nextTick(() => {
+    box.value?.focus({ preventScroll: true })
+    if (!props.sheet) el.value?.scrollIntoView({ block: 'nearest' })
+  })
+})
+onBeforeUnmount(() => window.removeEventListener('resize', position))
+</script>
+
+<template>
+  <div
+    ref="el"
+    class="comment-box"
+    :class="{ 'in-sheet': sheet }"
+    :popover="sheet ? undefined : 'manual'"
+    data-comment-surface="box"
+    :aria-describedby="quote ? quoteId : undefined"
+    :style="sheet ? undefined : place"
+    @keydown="onKeydown"
+  >
+    <p class="comment-box-verb">{{ verb }}</p>
+    <blockquote v-if="quote" :id="quoteId" class="comment-box-quote" :title="quote">{{ quote }}</blockquote>
+    <textarea
+      ref="box"
+      v-model="text"
+      :aria-label="label"
+      :aria-describedby="hintId"
+      rows="3"
+      @keydown="onTextKeydown"
+    ></textarea>
+    <div class="comment-box-tools">
+      <span class="counter" :class="{ over }">{{ count.toLocaleString() }} / {{ LIMIT.toLocaleString() }}</span>
+      <span class="comment-box-actions">
+        <button type="button" @click="emit('cancel')">Cancel</button>
+        <button type="button" class="primary" :disabled="!canSend" @click="send">Send</button>
+      </span>
+    </div>
+    <p :id="hintId" class="comment-box-hint">Enter to send, Shift with Enter for a new line</p>
+  </div>
+</template>

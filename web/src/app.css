@@ -1263,27 +1263,107 @@ button.reply-chip-clear:hover:not(:disabled) {
   background: var(--ao-primary);
 }
 
-.comment-bar {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--ao-spacing-md);
-  padding: var(--ao-spacing-sm) 0;
-  background: var(--ao-bg);
-}
-
-.comment-bar .problem {
+/*
+ * The Comment control and the compose box (add-comment-popover D2, D3, D19):
+ * popovers in the top layer, placed in page coordinates through the CSSOM, so
+ * the UA's fixed, centred placement is undone here. Both float on Elevation 3.
+ */
+.comment-control,
+.comment-box {
+  position: absolute;
+  inset: auto;
   margin: 0;
+  border: 1px solid var(--ao-line);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  box-shadow: var(--ao-elevation-3);
 }
 
-.comment-form {
-  margin: var(--ao-spacing-sm) 0 var(--ao-spacing-lg);
+/* A row that grows to the right from its left edge: one verb now, room for a second (D4). */
+.comment-control {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--ao-spacing-xs);
+  padding: var(--ao-spacing-xs);
+  overflow: visible;
+  border-radius: var(--ao-rounded-md);
+  white-space: nowrap;
 }
 
-.comment-actions {
+.comment-control .problem {
+  margin: 0;
+  padding: 0 var(--ao-spacing-sm);
+  font-size: 13px;
+}
+
+.comment-verb {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ao-spacing-xs);
+  border-color: transparent;
+}
+
+.comment-box {
+  box-sizing: border-box;
+  width: 26rem;
+  max-width: calc(100vw - 1rem);
+  padding: var(--ao-spacing-md) var(--ao-spacing-lg);
+  border-radius: var(--ao-rounded-lg);
+}
+
+.comment-box.in-sheet {
+  position: static;
+  width: auto;
+  max-width: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.comment-box:popover-open {
+  animation: ao-dialog-in var(--ao-motion-medium);
+}
+
+.comment-box-verb {
+  margin: 0 0 var(--ao-spacing-xs);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The quote on one line, cut with "…"; the whole quote is its title and the box's description. */
+.comment-box-quote {
+  margin: 0 0 var(--ao-spacing-sm);
+  padding: 0 var(--ao-spacing-sm);
+  overflow: hidden;
+  border-left: 3px solid var(--ao-highlight);
+  color: var(--ao-muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.comment-box textarea {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.comment-box-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ao-spacing-md);
+  margin-top: var(--ao-spacing-xs);
+}
+
+.comment-box-actions {
   display: flex;
   gap: var(--ao-spacing-sm);
+}
+
+.comment-box-hint {
+  margin: var(--ao-spacing-xs) 0 0;
+  color: var(--ao-muted);
+  font-size: 13px;
 }
 
 /* Like an answer's text, a quote spans its row and stops at `text-max`. */

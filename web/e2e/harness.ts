@@ -361,3 +361,14 @@ export async function selectInReport(page: Page, text: string): Promise<void> {
   await page.mouse.move(box.x2, box.y2, { steps: 8 })
   await page.mouse.up()
 }
+
+/** The Comment control at a finished selection's end (add-comment-popover D2, D4). */
+export const commentControl = (page: Page) => page.getByRole('group', { name: 'Comment on the selection' })
+
+/**
+ * Finishes a selection made by script, as a key released with no pointer
+ * down does (D2): Shift, which moves nothing.
+ */
+export async function finishSelection(page: Page): Promise<void> {
+  await page.keyboard.press('Shift')
+}

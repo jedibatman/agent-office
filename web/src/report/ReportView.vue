@@ -1,16 +1,21 @@
 <script setup lang="ts">
 import { ulid } from 'ulid'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { type OutItem, forget, send, useOutbox } from '../answer/outbox'
 import { ApiError } from '../api'
 import { unfoldTouched } from '../code/unfold'
 import { outboxWord } from '../answer/status'
 import type { PageWithAnswers } from '../types'
 import { realMove, trackPointer } from '../ui/pointer'
+import CommentBox from './CommentBox.vue'
+import CommentControl from './CommentControl.vue'
 import CommentLayer from './CommentLayer.vue'
+import CommentStatus from './CommentStatus.vue'
 import ReportBody from './ReportBody.vue'
-import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, readAnchor } from './anchor'
+import { type Anchor, anchorOf, locate, quoteFits, rangeOf, readAnchor } from './anchor'
 import { type CommentThread, commentThreads } from './comments'
+import { selectionFinisher } from './finish'
+import { lineBoxes } from './layer'
 
 // A report: the service's `report_html`, drawn by `ReportBody` (sanitised
 // into an open shadow root with its own stylesheet), and comments on what
@@ -25,6 +30,14 @@ import { type CommentThread, commentThreads } from './comments'
 // comment layer beside the report draws rings and markers; the pointer over
 // the report hovers every highlight under it (D18), and a marker pins its
 // comment, underlined through a second highlight (D7, D20).
+//
+// A comment starts at a finished selection (D2): `selectionchange` only
+// records what is selected, and the Comment control shows at the selection's
+// end once the selection is finished (`finish.ts`). A changed selection takes
+// it away. Comment opens the compose box in its place (D3), which keeps the
+// anchor and version it was opened with until it sends or closes, wherever
+// the agent's new versions move the text. Escape closes one surface per press
+// (D28), and a polite status says what screen readers can't see (D29).
 const props = defineProps<{
   page: PageWithAnswers
   /** Threads with a reply you haven't seen (the reply pill's notes). */
@@ -35,28 +48,36 @@ const props = defineProps<{
 const HIGHLIGHT = 'ao-comment'
 /** The pinned comment, painted over the others: report.css underlines `::highlight(ao-comment-pinned)`. */
 const PINNED = 'ao-comment-pinned'
-/** M1's limit on comment text, counted as the service counts it: Unicode scalar values. */
-const LIMIT = 4_000
-
 /** The shadow root `ReportBody` draws the report in, once it has, and its host. */
 const root = shallowRef<ShadowRoot>()
 const host = shallowRef<HTMLElement>()
 const layer = ref<InstanceType<typeof CommentLayer>>()
+const status = ref<InstanceType<typeof CommentStatus>>()
 const noneUnseen: ReadonlySet<string> = new Set()
 
-/** The anchor of the current selection, when it is inside the report and short enough to quote. */
-const selected = ref<Anchor>()
-/** The current selection is inside the report but over the quote limit. */
-const tooLong = ref(false)
-/** The comment being written: what it quotes, on the version it was selected on. */
-const draft = ref<{ anchor: Anchor; version: number }>()
-const text = ref('')
-const box = ref<HTMLTextAreaElement>()
+/** What a selection in the report quotes, on the version it was made on, and whether that is over the limit. */
+interface Picked {
+  anchor: Anchor
+  version: number
+  tooLong: boolean
+}
 
-const trimmed = computed(() => text.value.trim())
-const count = computed(() => Array.from(trimmed.value).length)
-const over = computed(() => count.value > LIMIT)
-const canSend = computed(() => count.value > 0 && !over.value)
+/** The current selection in the report, recorded on every `selectionchange`; undefined when there is none to comment on. */
+let selected: Picked | undefined
+/** The Comment control: what it offers to quote, and the end of the selection's last line box in page coordinates. */
+const control = shallowRef<Picked & { at: { x: number; y: number; height: number } }>()
+/**
+ * A selection whose control was closed (Escape) or used (Comment): finishing
+ * it again, as releasing that very key does, offers nothing until the
+ * selection changes.
+ */
+let spent: Anchor | undefined
+/** The comment being written: what it quotes, on the version it was selected on, and where its box hangs. */
+const draft = shallowRef<{ anchor: Anchor; version: number; at: { x: number; y: number } }>()
+/** What had focus before Comment was pressed: the compose box gives it back when it closes. */
+let returnFocus: Element | null = null
+/** Narrow windows put the control below the line, clear of the system's selection menu (D15). */
+const narrow = ref(false)
 
 const outbox = useOutbox(() => props.page.id)
 /** This page's comments still on their way, or refused. */
@@ -198,23 +219,23 @@ function paintAndUnfold(body: ShadowRoot): void {
   unfoldTouched(body, paint())
 }
 
-/** `ReportBody` has written the report (again): the old selection is gone, and the comments are drawn anew. */
+/** `ReportBody` has written the report (again): the comments are drawn anew, and the selection read again. */
 function filled(body: ShadowRoot): void {
   root.value = body
   host.value = body.host as HTMLElement
-  selected.value = undefined
-  tooLong.value = false
+  onSelection()
   paintAndUnfold(body)
 }
 
 /**
  * A code view coloured after `filled`, replacing text nodes the highlights
  * and the selection ran over: paint again, and put the selection back from
- * its offsets, which colouring doesn't move (add-code-blocks D14).
+ * its offsets, which colouring doesn't move (add-code-blocks D14), so the
+ * Comment control stays where it is, for the same quote.
  */
 function recoloured(body: ShadowRoot): void {
   root.value = body
-  const anchor = selected.value
+  const anchor = selected?.anchor
   const range = anchor ? rangeOf(body, anchor.start, anchor.end) : null
   if (range) {
     document.getSelection()?.setBaseAndExtent(range.startContainer, range.startOffset, range.endContainer, range.endOffset)
@@ -222,35 +243,83 @@ function recoloured(body: ShadowRoot): void {
   paintAndUnfold(body)
 }
 
-/** Reads the selection through `getComposedRanges`, which sees into the shadow root. */
-function onSelection(): void {
+const sameAnchor = (a: Anchor | undefined, b: Anchor | undefined) =>
+  a !== undefined && b !== undefined && a.start === b.start && a.end === b.end && a.quote === b.quote
+
+/** The selection in the report, through `getComposedRanges`, which sees into the shadow root. */
+function readSelection(): (Picked & { range: StaticRange }) | undefined {
   const shown = root.value
   const selection = document.getSelection()
   const range = shown && selection ? selection.getComposedRanges({ shadowRoots: [shown] })[0] : undefined
   const anchor = shown && range && !range.collapsed ? anchorOf(shown, range) : null
-  if (!anchor || anchor.quote.trim() === '') {
-    selected.value = undefined
-    tooLong.value = false
+  if (!range || !anchor || anchor.quote.trim() === '') return undefined
+  return { anchor, version: props.page.version, tooLong: !quoteFits(anchor.quote), range }
+}
+
+/** Records the selection; a changed one takes the Comment control away (it is offered again once finished). */
+function onSelection(): void {
+  const now = readSelection()
+  selected = now && { anchor: now.anchor, version: now.version, tooLong: now.tooLong }
+  if (!sameAnchor(spent, selected?.anchor)) spent = undefined
+  if (control.value && !sameAnchor(control.value.anchor, selected?.anchor)) control.value = undefined
+}
+
+/** The end of a range's last line box in the report, in page coordinates. */
+function endOf(range: StaticRange): { x: number; y: number; height: number } | undefined {
+  const shown = root.value
+  if (!shown) return undefined
+  const lines = lineBoxes(shown, range, new DOMRect())
+  const last = lines.boxes[lines.boxes.length - 1]
+  const end = lines.end ?? (last && { x: last.left + last.width, y: last.top, height: last.height })
+  return end && { x: end.x + window.scrollX, y: end.y + window.scrollY, height: end.height }
+}
+
+/** A selection was finished (D2): offer the Comment control at its end, or take it away if there's nothing to comment on. */
+function onFinish(): void {
+  const now = readSelection()
+  if (!now) {
+    control.value = undefined
     return
   }
-  tooLong.value = !quoteFits(anchor.quote)
-  selected.value = tooLong.value ? undefined : anchor
+  if (sameAnchor(spent, now.anchor) || sameAnchor(control.value?.anchor, now.anchor)) return
+  const at = endOf(now.range)
+  if (!at) return
+  control.value = { anchor: now.anchor, version: now.version, tooLong: now.tooLong, at }
+  if (!now.tooLong) status.value?.say('Comment available')
+}
+
+/** Closes the Comment control; the same selection, finished again, doesn't bring it back. */
+function closeControl(): void {
+  spent = control.value?.anchor
+  control.value = undefined
+}
+
+/** The element with focus, looking into shadow roots (the report's own controls, a chart's Show Table). */
+function deepActive(): Element | null {
+  let el = document.activeElement
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement
+  return el
 }
 
 function startComment(): void {
-  if (!selected.value) return
-  draft.value = { anchor: selected.value, version: props.page.version }
-  void nextTick(() => box.value?.focus())
+  const c = control.value
+  if (!c || c.tooLong) return
+  returnFocus = deepActive()
+  draft.value = { anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height } }
+  closeControl()
 }
 
-function cancel(): void {
+/** Closes the compose box and gives focus back to where it was before Comment was pressed. */
+function closeDraft(): void {
   draft.value = undefined
-  text.value = ''
+  const back = returnFocus
+  returnFocus = null
+  if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus({ preventScroll: true })
 }
 
-function sendComment(): void {
+function sendComment(text: string): void {
   const d = draft.value
-  if (!d || !canSend.value) return
+  if (!d) return
   const clientId = ulid()
   const item: Omit<OutItem, 'state'> = {
     clientId,
@@ -259,7 +328,7 @@ function sendComment(): void {
       kind: 'comment',
       version: d.version,
       client_id: clientId,
-      data: { text: trimmed.value },
+      data: { text },
       anchor: { start: d.anchor.start, end: d.anchor.end, quote: d.anchor.quote },
     },
   }
@@ -269,16 +338,61 @@ function sendComment(): void {
   void send(item).then((result) => {
     if (result instanceof ApiError) sent.value = sent.value.filter((s) => s.clientId !== clientId)
   })
-  cancel()
+  closeDraft()
+  status.value?.say('Comment sent')
 }
+
+/** Text boxes keep their own Escape (the message box clears its chip, say). */
+function isTextBox(el: Element | null): boolean {
+  return (
+    el instanceof HTMLTextAreaElement ||
+    el instanceof HTMLInputElement ||
+    el instanceof HTMLSelectElement ||
+    (el instanceof HTMLElement && el.isContentEditable)
+  )
+}
+
+/**
+ * Escape closes one comment surface per press (D28): the one focus is in;
+ * otherwise, unless focus is in another dialog, popover or text box, the
+ * first open of the compose box, then the Comment control. (Group 4 adds the
+ * hover card, a card's reply box and the pinned card.) An Escape something
+ * else has handled is left alone.
+ */
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+  const focused = document.activeElement
+  const surface = focused?.closest('[data-comment-surface]')?.getAttribute('data-comment-surface')
+  if (surface === 'box' && draft.value) closeDraft()
+  else if (surface === 'control' && control.value) closeControl()
+  else if (surface) return
+  else if (focused?.closest('dialog, [popover], [role="dialog"], [role="alertdialog"]') || isTextBox(focused)) return
+  else if (draft.value) closeDraft()
+  else if (control.value) closeControl()
+  else return
+  e.preventDefault()
+}
+
+let stopFinishing: (() => void) | undefined
+let narrowQuery: MediaQueryList | undefined
+const onNarrow = () => (narrow.value = narrowQuery?.matches ?? false)
 
 onMounted(() => {
   trackPointer()
   document.addEventListener('selectionchange', onSelection)
+  document.addEventListener('keydown', onKeydown)
+  const coarse = window.matchMedia('(pointer: coarse)')
+  stopFinishing = selectionFinisher(document, onFinish, { coarse: () => coarse.matches })
+  narrowQuery = window.matchMedia('(width < 40rem)')
+  onNarrow()
+  narrowQuery.addEventListener('change', onNarrow)
 })
 
 onBeforeUnmount(() => {
   document.removeEventListener('selectionchange', onSelection)
+  document.removeEventListener('keydown', onKeydown)
+  stopFinishing?.()
+  narrowQuery?.removeEventListener('change', onNarrow)
   if (pointerFrame !== 0) cancelAnimationFrame(pointerFrame)
   if (typeof Highlight !== 'undefined') {
     CSS.highlights.delete(HIGHLIGHT)
@@ -315,22 +429,20 @@ watch(pinned, paintPinned)
       :unseen="unseen ?? noneUnseen"
       @pin="pin"
     />
-    <div v-if="selected || tooLong" class="comment-bar">
-      <p v-if="tooLong" class="problem">Comments can quote at most {{ QUOTE_LIMIT }} characters.</p>
-      <button v-else type="button" class="primary" @mousedown.prevent @click="startComment">Comment</button>
-    </div>
-    <div v-if="draft" class="comment-form" role="form" aria-label="Comment on the Report">
-      <blockquote class="answer-quote">{{ draft.anchor.quote }}</blockquote>
-      <textarea ref="box" v-model="text" aria-label="Comment" rows="3" placeholder="What should change here?"></textarea>
-      <div class="message-tools">
-        <span class="counter" :class="{ over }">{{ count.toLocaleString() }} / {{ LIMIT.toLocaleString() }}</span>
-        <span class="comment-actions">
-          <button type="button" @click="cancel">Cancel</button>
-          <button type="button" class="primary" :disabled="!canSend" @click="sendComment">Send Comment</button>
-        </span>
-      </div>
-      <p v-if="over" class="problem" role="alert">Comments are limited to {{ LIMIT.toLocaleString() }} characters.</p>
-    </div>
+    <CommentControl v-if="control" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
+    <CommentBox
+      v-if="draft"
+      role="form"
+      aria-label="Comment on the Report"
+      :quote="draft.anchor.quote"
+      label="Comment"
+      verb="Comment"
+      :at="draft.at"
+      :sheet="false"
+      @send="sendComment"
+      @cancel="closeDraft"
+    />
+    <CommentStatus ref="status" />
     <ul v-if="pending.length > 0" class="comment-outbox">
       <li v-for="item in pending" :key="item.clientId">
         <blockquote class="answer-quote">{{ itemQuote(item.body.anchor) }}</blockquote>
