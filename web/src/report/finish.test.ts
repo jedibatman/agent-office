@@ -59,9 +59,28 @@ describe('selectionFinisher', () => {
     expect(onFinish).toHaveBeenCalledTimes(3)
   })
 
-  describe('touch', () => {
+  describe('timed', () => {
     beforeEach(() => {
       vi.useFakeTimers()
+    })
+
+    it('keyboard_selection_finishes_once_shift_is_released', () => {
+      const onFinish = vi.fn()
+      stop = selectionFinisher(document, onFinish, { coarse: () => false })
+      // Shift and an arrow, again and again: each arrow's key up comes with Shift still down.
+      const shifted = (k: string) => target.dispatchEvent(new KeyboardEvent('keyup', { key: k, shiftKey: true, bubbles: true }))
+      for (let i = 0; i < 5; i++) {
+        key('keydown', 'ArrowRight')
+        changed()
+        shifted('ArrowRight')
+        vi.advanceTimersByTime(100)
+      }
+      expect(onFinish).not.toHaveBeenCalled()
+      // Shift released: the selection is finished, once.
+      key('keyup', 'Shift')
+      expect(onFinish).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(1_000)
+      expect(onFinish).toHaveBeenCalledTimes(1)
     })
 
     it('touch_selection_finishes_after_quiet', () => {
