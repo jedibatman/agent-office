@@ -77,7 +77,7 @@ export function anchorOf(root: ShadowRoot, range: AbstractRange): Anchor | null 
 }
 
 /** The text node and the offset in it where `at` falls; the end of the last node for the very end. */
-function pointAt(nodes: Text[], at: number): [Text, number] | undefined {
+function pointAt(nodes: readonly Text[], at: number): [Text, number] | undefined {
   let total = 0
   for (const node of nodes) {
     if (at < total + node.length) return [node, at - total]
@@ -87,10 +87,13 @@ function pointAt(nodes: Text[], at: number): [Text, number] | undefined {
   return last && at === total ? [last, last.length] : undefined
 }
 
-/** A live range over the report's text from `start` to `end`; null if they are backwards or past the text. */
-export function rangeOf(root: ShadowRoot, start: number, end: number): Range | null {
+/**
+ * A live range over the report's text from `start` to `end`; null if they
+ * are backwards or past the text. `nodes` is `textNodes(root)`, read now
+ * unless given.
+ */
+export function rangeOf(root: ShadowRoot, start: number, end: number, nodes: readonly Text[] = textNodes(root)): Range | null {
   if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) return null
-  const nodes = textNodes(root)
   const from = pointAt(nodes, start)
   const to = pointAt(nodes, end)
   if (!from || !to) return null
@@ -100,22 +103,34 @@ export function rangeOf(root: ShadowRoot, start: number, end: number): Range | n
   return range
 }
 
+/** The report's text nodes and their text joined, read once for a caller that locates many comments. */
+export interface Walk {
+  nodes: readonly Text[]
+  text: string
+}
+
+/** Walks the report's text once (`textNodes`), for `locate`. */
+export function walk(root: ShadowRoot): Walk {
+  const nodes = textNodes(root)
+  return { nodes, text: nodes.map((n) => n.data).join('') }
+}
+
 /**
  * Where a comment's quote is in the report as drawn: at its offsets when the
  * text there is the quote, else the occurrence of the quote nearest them.
- * Null when the quote isn't in the report (or is empty).
+ * Null when the quote isn't in the report (or is empty). `walked` is
+ * `walk(root)`, taken now unless given: a caller locating many comments
+ * walks once and passes it to every call.
  */
-export function locate(root: ShadowRoot, anchor: Anchor): Range | null {
+export function locate(root: ShadowRoot, anchor: Anchor, walked?: Walk): Range | null {
   if (anchor.quote === '') return null
-  const text = textNodes(root)
-    .map((n) => n.data)
-    .join('')
-  if (text.slice(anchor.start, anchor.end) === anchor.quote) return rangeOf(root, anchor.start, anchor.end)
+  const { nodes, text } = walked ?? walk(root)
+  if (text.slice(anchor.start, anchor.end) === anchor.quote) return rangeOf(root, anchor.start, anchor.end, nodes)
   let best = -1
   for (let at = text.indexOf(anchor.quote); at >= 0; at = text.indexOf(anchor.quote, at + 1)) {
     if (best < 0 || Math.abs(at - anchor.start) < Math.abs(best - anchor.start)) best = at
   }
-  return best < 0 ? null : rangeOf(root, best, best + anchor.quote.length)
+  return best < 0 ? null : rangeOf(root, best, best + anchor.quote.length, nodes)
 }
 
 /** A comment's anchor as the service sent it, if it has the right shape. */

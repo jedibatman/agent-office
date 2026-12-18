@@ -14,7 +14,7 @@ import CommentSheet from './CommentSheet.vue'
 import CommentStatus from './CommentStatus.vue'
 import ReportBody from './ReportBody.vue'
 import ThreadCard from './ThreadCard.vue'
-import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, textNodes } from './anchor'
+import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, textNodes, walk } from './anchor'
 import { type CommentThread, type CommentsShown, commentThreads } from './comments'
 import { selectionFinisher } from './finish'
 import { type Box, type Scrollers, lineBoxes } from './layer'
@@ -186,10 +186,12 @@ function paint(): Range[] {
   const shown = root.value
   if (!shown || typeof Highlight === 'undefined') return []
   const found: { thread: CommentThread; range: Range }[] = []
+  // One walk of the report's text serves every comment.
+  const walked = walk(shown)
   for (const thread of threads.value) {
     // Only the comment itself counts: a refused reply-back leaves its stored comment painted.
     if (thread.version !== props.page.version || thread.entries[0]?.state?.kind === 'not_sent') continue
-    const range = locate(shown, thread.anchor)
+    const range = locate(shown, thread.anchor, walked)
     if (range) found.push({ thread, range })
   }
   found.sort((a, b) => a.range.compareBoundaryPoints(Range.START_TO_START, b.range) || a.range.compareBoundaryPoints(Range.END_TO_END, b.range))
