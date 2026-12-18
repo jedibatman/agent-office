@@ -448,6 +448,8 @@ function focusMarkerOf(id: string): void {
  * Under 56 rem it opens in the bottom sheet, which focus always moves into.
  */
 function pinThread(id: string, how: { focus: boolean; reply?: boolean }): void {
+  // Under 40 rem the compose box holds the sheet: nothing is pinned behind it until it closes.
+  if (narrow.value && draft.value) return
   const thread = threads.value.find((t) => t.id === id)
   const place = thread && placeOf([id])
   if (!thread || !place) return

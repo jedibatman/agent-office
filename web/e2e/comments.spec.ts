@@ -2429,6 +2429,29 @@ test('narrow_tap_opens_the_thread_sheet', async ({ browser }) => {
   await close()
 })
 
+test('narrow_tap_leaves_the_compose_box_in_the_sheet', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await publish(svc, 'held', 'report', 'Held', { format: 'markdown', body: `First note. ${SENTENCE}\n\nThe tapped phrase has a thread.\n\n${FILLER}` })
+  await pair(page, svc, '/pages/held')
+  await expect(page.locator('.report-host')).toContainText('tapped phrase')
+  await comment(page, 'held', 'tapped phrase')
+  await expect(marker(page, 'tapped phrase')).toHaveCount(1)
+  await frames(page)
+  await selectInReport(page, 'First note.')
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  await expect(sheet(page).locator('.comment-box')).toHaveCount(1)
+  await page.keyboard.type('Being written.')
+  // While the compose box holds the sheet, a tap on a highlight pins nothing behind it.
+  await clickText(page, 'tapped phrase')
+  await frames(page)
+  await expect(marker(page, 'tapped phrase')).toHaveAttribute('aria-expanded', 'false')
+  await expect(composeBox(page).getByRole('textbox', { name: 'Comment' })).toHaveValue('Being written.')
+  await composeBox(page).getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(sheet(page)).toHaveCount(0)
+  expect(await problems()).toEqual([])
+})
+
 test('medium_window_pins_into_the_sheet', async ({ page }) => {
   const problems = await watchForScript(page)
   await page.setViewportSize({ width: 800, height: 900 })
