@@ -1,13 +1,14 @@
 ## 1. Forms, Template and Their Test (Review Tier T1)
 
-- [ ] 1.1 Write `web/src/repo/issueForms.test.ts` (D6) with `issue_forms_parse_and_require_their_fields`, `issue_form_areas_match_the_docs_table`, `issue_config_turns_off_blank_issues` and `pr_template_has_the_workflow_sections`. All four fail before 1.2 to 1.4.
+- [ ] 1.1 Write `web/src/repo/issueForms.test.ts` (D6) with `issue_forms_parse_and_require_their_fields`, `issue_form_areas_match_the_docs_table`, `issue_config_turns_off_blank_issues` and `pr_template_has_the_workflow_sections`. All four fail before 1.2 to 1.5.
 - [ ] 1.2 Add `.github/ISSUE_TEMPLATE/bug.yml` and `.github/ISSUE_TEMPLATE/request.yml` (D2, D3). Test: `issue_forms_parse_and_require_their_fields` passes.
 - [ ] 1.3 Add `.github/ISSUE_TEMPLATE/config.yml` (D2). Test: `issue_config_turns_off_blank_issues` passes.
 - [ ] 1.4 Add `.github/pull_request_template.md` (D5). Test: `pr_template_has_the_workflow_sections` passes.
+- [ ] 1.5 In `docs/development.md` Conventions, add the area-to-capability table (D3). Test: `issue_form_areas_match_the_docs_table` passes, and so do the other three.
 
 ## 2. Conventions and Docs (Review Tier T1)
 
-- [ ] 2.1 In `docs/development.md` Conventions, add an Issues entry (D1, D4) and the area-to-capability table (D3). Add the new files to Repo Layout. Test: `issue_form_areas_match_the_docs_table` passes.
+- [ ] 2.1 In `docs/development.md` Conventions, add an Issues entry (D1, D4) above the area table, and add the new files to Repo Layout. Test: `sh scripts/docs/check-links.sh` prints no broken link, and `pnpm --dir web test` still passes.
 - [ ] 2.2 Add `rules.proposal` to `openspec/config.yaml` (D4). Test: `openspec instructions proposal --change add-issue-parity --json` shows the rule.
 - [ ] 2.3 Add one line on issues to `AGENTS.md` Conventions, linking `docs/development.md`, and note the issue link in the roadmap's OpenSpec Change column in `docs/roadmap.md` (D4). Test: `sh scripts/docs/check-links.sh` prints no broken link.
 

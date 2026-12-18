@@ -8,7 +8,7 @@ This was there before `add-comment-popover`: `web/src/App.vue` and the top bar's
 
 ## What Changes
 
-- **The top bar fits every width from 320 px up.** When the nav's labels don't fit, the links show their icons only. The Waiting count stays, and each link keeps its accessible name. On a narrower window still, the brand keeps its mark and drops its words. Wider windows look exactly as they do today.
+- **The top bar fits every width from 320 px up.** When the nav's labels don't fit, the links show their icons only. The Waiting count stays, and each link keeps its accessible name. On a narrower window still, the brand keeps its mark and drops its words, and the Reconnecting status shows as an icon with its words in a tooltip. Wider windows look exactly as they do today.
 - **An icon-only link shows its label in a tooltip,** on pointer rest or keyboard focus, through the existing `Tip` component.
 - **The page header stacks in narrow windows.** Below 40 rem the title takes its own line and Message and Delete sit under it at the right, so the title wraps between words.
 - **No page scrolls sideways** at 320 px or wider. A new end-to-end test checks this on the page list, a page view, Waiting on You and Settings.
@@ -21,7 +21,7 @@ None.
 
 ### Modified Capabilities
 
-- `browser-ui`: two new requirements, The Top Bar Fits Narrow Windows and The Page Header Stacks in Narrow Windows.
+- `browser-ui`: three new requirements: The Top Bar Fits Narrow Windows, The Narrowest Top Bar Keeps the Status, and The Page Header Stacks in Narrow Windows.
 
 ## Impact
 

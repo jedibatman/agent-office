@@ -2,12 +2,12 @@
 
 ### Requirement: The Top Bar Fits Narrow Windows
 
-From 320 px wide up, the top bar SHALL fit the window: the document SHALL NOT be wider than the viewport. Where the nav's labels don't fit, each link SHALL show its icon only, the Waiting count SHALL stay, each link SHALL keep its accessible name, and a tooltip SHALL show its label on pointer rest or keyboard focus. Where even that doesn't fit, the brand SHALL show its mark only. Where the labels fit, the bar SHALL look as it did before this change.
+From 320 px wide up, the top bar SHALL fit the window: the document SHALL NOT be wider than the viewport. Where the nav's labels don't fit, each link SHALL show its icon only, the Waiting count SHALL stay, each link SHALL keep its accessible name, and a tooltip SHALL show its label on pointer rest or keyboard focus. At and above the measured breakpoints, the bar SHALL look as it did before this change.
 
 #### Scenario: No sideways scroll at phone widths
 
 - **WHEN** the page list, a page view, Waiting on You or Settings is open at 320, 375 or 414 px wide
-- **THEN** `document.documentElement.scrollWidth` is at most `innerWidth`, and the nav's links are named All Pages, Waiting on You (n) and Settings (`top_bar_fits_narrow_windows`)
+- **THEN** the document's `scrollWidth` is at most its `clientWidth`, every nav link, the brand and the Reconnecting status lie inside the window, the status is visible, and the nav's links are named All Pages, Waiting on You (n) and Settings (`top_bar_fits_narrow_windows`)
 
 #### Scenario: Icon-only links tell their label
 
@@ -18,6 +18,15 @@ From 320 px wide up, the top bar SHALL fit the window: the document SHALL NOT be
 
 - **WHEN** the window is 1,280 px wide
 - **THEN** every nav link and the brand show their words, as before (`top_bar_keeps_its_labels_when_they_fit`)
+
+### Requirement: The Narrowest Top Bar Keeps the Status
+
+Where the icon-only nav still doesn't fit beside the brand's words, the brand SHALL show its mark only, and the Reconnecting status SHALL show as an icon whose words stay in its `role="status"` for screen readers and show in a tooltip.
+
+#### Scenario: Reconnecting at 320 px
+
+- **WHEN** the live connection is down and the window is 320 px wide
+- **THEN** the status icon is inside the window and visible, the status is announced as "Reconnecting…", and focusing or resting on it shows the words in a tooltip (`narrow_top_bar_keeps_the_status`)
 
 ### Requirement: The Page Header Stacks in Narrow Windows
 

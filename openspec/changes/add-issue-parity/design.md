@@ -60,28 +60,36 @@ These are recommended. The owner confirms them at plan approval when the change 
   These are the sections the workflow's PR pages already draft, with a `Closes` line under OpenSpec Change, and HTML comments saying what goes in each. Agents still draft PR text on a `draft` page; the template is the default for anyone opening a PR by hand.
 - **D6: a unit test keeps them in step.** `web/src/repo/issueForms.test.ts` runs in `pnpm --dir web test`, which every change runs, and uses the `yaml` package already in `web/`. It checks that:
   - each form parses and has `name`, `description`, `labels` and its required field ids;
-  - the area dropdown's options in both forms match the area table in `docs/development.md`, row for row;
+  - the area dropdown's options in both forms match the area table in `docs/development.md`, row for row, and every folder in `openspec/specs/` appears in that table, so a new capability can't go unmapped;
   - `config.yml` turns off blank issues and links to the repository's security advisories page;
   - the PR template has the D5 headings.
 
-  Why a web unit test: it is the one test runner that already parses YAML and runs on every change. A shell script would need a YAML parser the repo doesn't have.
+  Why a web unit test: it is the one test runner that already parses YAML and runs on every change, and tests there already read files outside `web/` (`design/tokens.test.ts` reads `DESIGN.md` with `yaml`; `blocks/constants.test.ts`, `code/seam.test.ts`). A shell script would need a YAML parser the repo doesn't have.
 - **D7: no backfill.** Existing roadmap rows don't get issues. The first real issue is the next bug or request someone files. Why: backfilled issues would only copy the roadmap. Parity matters from intake onward.
+
+- **D8: the merge cuts a release, and that's accepted.** `release.yml` builds a prerelease for any change outside `docs/`, `openspec/` and Markdown, so the new YAML forms and the test file trigger one, and the installed service in auto mode updates itself to a build with no product change. Excluding `.github/ISSUE_TEMPLATE/**` would still leave the test file, and excluding test files from releases is a wider choice than this change should make. One no-op update is harmless.
 
 ## Risks / Trade-offs
 
 - **People may skip the forms.** Contributors can still file by API or by `gh issue create` without a form. That's acceptable for a one-owner repo; an agent filing an issue reads `docs/development.md` and uses the form's fields.
-- **The test reaches across the repo.** A test under `web/` reading `.github/` and `docs/` is unusual. The test's header comment says why it lives there (D6).
+- **The test reaches across the repo.** A test under `web/` reading `.github/` and `docs/` follows the precedent D6 cites; its header comment says why it lives there.
 
 ## Migration Plan
 
-New files and docs only. It reverts by deleting them.
+New files and docs only. It reverts by deleting them. Merging it cuts a prerelease (D8).
 
 ## Open Questions
 
-- D1 to D7 are confirmed by the owner at plan approval. The one most worth a look is D1, which keeps the roadmap as status rather than using issues.
+- D1 to D8 are confirmed by the owner at plan approval. The one most worth a look is D1, which keeps the roadmap as status rather than using issues.
 - The `personal-dev-workflow` skill already says what D1 and D4 say. If the owner wants it to name the issue forms at intake ("read the linked issue"), that is an edit to the skill, outside this repo.
 
 ## Assumptions
 
 - GitHub reads issue forms from the default branch only. They take effect when the change merges to `main`.
 - `gh issue create --template` works with forms, so agents can file through the CLI.
+
+## Review Record
+
+| Round | Reviewer | Material Findings | Changes |
+|---|---|---|---|
+| Plan 1 (12/18/2026, `fcf5e7f`) | Fresh plan reviewer, shared with `fix-narrow-nav` | 1: group 1 ended with `issue_form_areas_match_the_docs_table` failing until group 2 | The area table moved into task 1.5; minors: D8 (the merge cuts a release, accepted), the test also checks every spec capability is in the area table, cross-repo test precedent cited |

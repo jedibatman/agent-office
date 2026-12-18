@@ -524,7 +524,7 @@ Passed on 12/18/2026, on release `0.1.0-pre.935` (PR 15, merge commit `abb4d03`)
 - **Branch review fixes.** A drag starting on the character right after a highlight selected text and showed the control. With a half-typed comment open, pressing Comment on a newer selection kept the typed text under the new quote.
 - **Light and dark.** Both drew the highlight, cards, compose box and index as designed.
 - **Not changed, as accepted:** the bottom sheet does not dim the page behind it (deviation recorded under group 6).
-- **Found, outside this change:** at 375 px the top bar's nav is 478 px wide, so the layout viewport widens and every page column ends about 100 px short of the screen's edge; the page title then breaks mid-word. It predates this change (`web/src/App.vue` was not touched) and is planned as `fix-narrow-nav`.
+- **Found, outside this change:** at 375 px the top bar's nav is 478 px wide, so the layout viewport widens and every page column ends about 100 px short of the screen's edge. Separately, the page title also breaks mid-word, from the header row itself. It predates this change (`web/src/App.vue` was not touched) and is planned as `fix-narrow-nav`.
 
 ## Review Record
 
