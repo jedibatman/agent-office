@@ -962,6 +962,26 @@ defineExpose({ showThread })
       @pointerdown="onPointerDown"
       @click="onClick"
     />
+    <!--
+      The Comment control and the compose box come right after the report in the tab order, so the
+      first Tab from a selection reaches Comment ahead of the markers (WCAG 2.4.3). They are
+      top-layer popovers placed in page coordinates, so this order changes nothing on screen.
+    -->
+    <CommentControl v-if="control" ref="controlView" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
+    <CommentBox
+      v-if="draft && !narrow"
+      ref="composeView"
+      v-model="draftText"
+      role="form"
+      aria-label="Comment on the Report"
+      :quote="draft.anchor.quote"
+      label="Comment"
+      verb="Comment"
+      :at="draft.at"
+      :sheet="false"
+      @send="sendComment"
+      @cancel="closeDraft()"
+    />
     <CommentLayer
       ref="layer"
       :root="root"
@@ -1008,21 +1028,6 @@ defineExpose({ showThread })
       @close="unpin"
       @reply="sendReply"
       @dismiss="dismiss"
-    />
-    <CommentControl v-if="control" ref="controlView" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
-    <CommentBox
-      v-if="draft && !narrow"
-      ref="composeView"
-      v-model="draftText"
-      role="form"
-      aria-label="Comment on the Report"
-      :quote="draft.anchor.quote"
-      label="Comment"
-      verb="Comment"
-      :at="draft.at"
-      :sheet="false"
-      @send="sendComment"
-      @cancel="closeDraft()"
     />
     <!-- The bottom sheet: the compose box under 40 rem, or the pinned thread under 56 rem (D15). -->
     <CommentSheet

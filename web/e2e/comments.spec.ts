@@ -1078,6 +1078,31 @@ test('keyboard_comment_leaves_a_newer_selection', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('keyboard_comment_reaches_comment_past_markers', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'order', 'report', 'Order', {
+    format: 'markdown',
+    body: `An alpha phrase, a beta phrase and a gamma phrase.\n\nFirst note. ${SENTENCE} Last note.`,
+  })
+  await pair(page, svc, '/pages/order')
+  await expect(page.locator('.report-host')).toContainText('gamma phrase')
+  for (const q of ['alpha phrase', 'beta phrase', 'gamma phrase']) await comment(page, 'order', q)
+  await expect(page.locator('.comment-layer .comment-marker')).toHaveCount(3)
+  // The first Tab from a finished selection lands on Comment, ahead of the markers (WCAG 2.4.3).
+  await selectInReport(page, SENTENCE)
+  const verb = commentControl(page).getByRole('button', { name: 'Comment', exact: true })
+  await expect(verb).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(verb).toBeFocused()
+  // And from the compose box the next Tab stays in it.
+  await page.keyboard.press('Enter')
+  const form = composeBox(page)
+  await expect(form.getByRole('textbox', { name: 'Comment' })).toBeFocused()
+  await page.keyboard.press('Tab')
+  expect(await form.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  expect(await problems()).toEqual([])
+})
+
 test('compose_box_refuses_blank_and_overlong_text', async ({ page }) => {
   const problems = await watchForScript(page)
   await openReport(page, `First note. ${SENTENCE} Last note.`)
