@@ -218,18 +218,22 @@ In the compose box, Enter SHALL send, Enter with any modifier SHALL add a line b
 - **THEN** nothing is sent any time and the box is gone; from the keyboard the first Escape brings back the selection and the control with focus on Comment, and the second closes the control
 
 ### Requirement: Keyboard Comment Returns to the Text
-When Comment was pressed from the keyboard, with focus on the control's own button, which goes when the box opens, Cancel and Escape SHALL restore the selection and the control, with focus on Comment, if the quote is still where it was selected on the version shown. Sending, or a quote no longer there, SHALL leave a collapsed selection at the quote's end, where it is still in the report.
+After Comment is pressed from the control's own button (from the keyboard), closing the box with focus still in it and nothing newer selected in the report SHALL return to the text: Cancel and Escape SHALL restore the selection and the control, with focus on Comment, if the quote is where it was selected on the version shown; Sending, or a moved quote, SHALL leave a collapsed selection at the quote's end. Otherwise the selection, the control and focus SHALL be left alone.
 
 #### Scenario: Caret after a keyboard send (`keyboard_comment_leaves_the_caret_at_the_quote_end`)
 - **WHEN** you select a sentence, Tab to Comment, press Enter, type, and press Enter
 - **THEN** the comment is sent, no control shows, and the selection is collapsed at the quote's end
+
+#### Scenario: A newer selection stays (`keyboard_comment_leaves_a_newer_selection`)
+- **WHEN** you Tab to Comment, press Enter and type; then select other text in the report with the mouse, and press Escape
+- **THEN** the box is gone, and the new selection, its control and focus are as they were
 
 #### Scenario: Limits (`compose_box_refuses_blank_and_overlong_text`)
 - **WHEN** the box holds only spaces, then 4,001 characters
 - **THEN** Send is disabled both times, Enter sends nothing, and the counter is marked over the limit the second time
 
 ### Requirement: Escape Closes One Surface at a Time
-Each Escape not already handled (`defaultPrevented`) SHALL close one comment surface: the one focus is in, or, with focus elsewhere and not in another text box, dialog or popover, the first open of the hover card, the compose box, a card's reply box, the pinned card, then the Comment control. Closing the compose box SHALL return focus to where it was before Comment was pressed, a reply box to its card's Reply, and a pinned card to its marker when focus was in it.
+Each Escape not already handled (`defaultPrevented`) SHALL close one comment surface: the one focus is in, else, unless focus is in another text box, dialog or popover, the first open of the hover card, the compose box, a card's reply box, the pinned card, then the Comment control. Focus SHALL then return as Focus When a Comment Surface Closes says.
 
 #### Scenario: One per press (`escape_closes_one_surface_at_a_time`)
 - **WHEN** a card is pinned with its reply box open, a new selection shows the Comment control, and focus is on the page body, and you press Escape three times
@@ -238,6 +242,13 @@ Each Escape not already handled (`defaultPrevented`) SHALL close one comment sur
 #### Scenario: Other dialogs keep their Escape (`escape_leaves_other_dialogs_alone`)
 - **WHEN** a card is pinned and you open the page's delete dialog and press Escape
 - **THEN** the delete dialog closes and the pinned card stays
+
+### Requirement: Focus When a Comment Surface Closes
+Closing the compose box SHALL return focus to where it was before Comment was pressed, or to the text, as Keyboard Comment Returns to the Text says. Closing a reply box SHALL return it to its card's Reply, and closing a pinned card to its marker when focus was in the card.
+
+#### Scenario: Focus back from the compose box (`compose_box_cancel_and_escape_send_nothing`)
+- **WHEN** Escape closes a compose box opened while focus was on Message, and then one opened from Comment's own button
+- **THEN** focus is back on Message the first time, and on Comment, with the selection back, the second
 
 ### Requirement: Compose Box Keeps Its Place
 An open compose box SHALL keep its place in the page and its text across new versions, recolouring and live changes, and SHALL send against the version, offsets and quote it was started with.

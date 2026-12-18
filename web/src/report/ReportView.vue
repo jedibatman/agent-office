@@ -334,17 +334,21 @@ function startComment(): void {
 /**
  * Closes the compose box and gives focus back to where it was before Comment
  * was pressed; or, when that was the control, which went with the box, to
- * the text (D3).
+ * the text (D3). Only while focus is still in the box and nothing newer is
+ * selected in the report: a newer selection, its control and focus are left
+ * alone.
  */
 function closeDraft(sent = false): void {
   const d = draft.value
+  const inBox = deepActive()?.closest('[data-comment-surface="box"]') != null
   draft.value = undefined
   const back = returnFocus
   const toText = fromControl
   returnFocus = null
   fromControl = false
-  if (d && toText) void nextTick(() => backToText(d, sent))
-  else if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus({ preventScroll: true })
+  if (d && toText) {
+    if (inBox && !readSelection()) void nextTick(() => backToText(d, sent))
+  } else if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus({ preventScroll: true })
 }
 
 /**

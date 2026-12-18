@@ -1026,6 +1026,35 @@ test('keyboard_comment_leaves_the_caret_at_the_quote_end', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('keyboard_comment_leaves_a_newer_selection', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  await selectInReport(page, SENTENCE)
+  const verb = commentControl(page).getByRole('button', { name: 'Comment', exact: true })
+  await expect(verb).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(verb).toBeFocused()
+  await page.keyboard.press('Enter')
+  const form = composeBox(page)
+  await page.keyboard.type('A draft.')
+  // A newer selection, made with the mouse while the box is open, offers its own control.
+  await selectInReport(page, 'Last note.')
+  const newer = await page.evaluate(() => document.getSelection()?.toString() ?? '')
+  expect(newer).toContain('Last note')
+  await expect(commentControl(page)).toBeVisible()
+  const control = await rectOf(commentControl(page))
+  // Escape, focus no longer in the box, closes the box and leaves that selection, its control and focus alone.
+  await page.keyboard.press('Escape')
+  await expect(form).toHaveCount(0)
+  await frames(page)
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(newer)
+  await expect(commentControl(page)).toBeVisible()
+  expect(await rectOf(commentControl(page))).toEqual(control)
+  await expect(verb).not.toBeFocused()
+  expect(await take()).toEqual([])
+  expect(await problems()).toEqual([])
+})
+
 test('compose_box_refuses_blank_and_overlong_text', async ({ page }) => {
   const problems = await watchForScript(page)
   await openReport(page, `First note. ${SENTENCE} Last note.`)

@@ -70,7 +70,7 @@ The selection is kept while the box opens (the control's `pointerdown` is preven
 
 Sending hands the comment to the outbox, closes the box and says "Comment sent" in the polite status (D29).
 
-Cancel and Escape give focus back to where it was before Comment was pressed. From the keyboard that was the control's own button, which goes when the box opens, and focus would fall to the page's body with the selection lost. So in that case Cancel and Escape put the selection back (`setBaseAndExtent`) and bring the control back, with focus on Comment, when the box's version is the one shown and the quote is still at its offsets; a further Escape then closes the control (D28). Sending, or a quote that has moved or gone, leaves a collapsed selection at the quote's end where it is still in the report, so caret browsing goes on from there.
+Cancel and Escape give focus back to where it was before Comment was pressed. From the keyboard that was the control's own button, which goes when the box opens, and focus would fall to the page's body with the selection lost. So in that case, while focus is still in the box and nothing newer is selected in the report, Cancel and Escape put the selection back (`setBaseAndExtent`) and bring the control back, with focus on Comment, when the box's version is the one shown and the quote is still at its offsets; a further Escape then closes the control (D28). Sending, or a quote that has moved or gone, leaves a collapsed selection at the quote's end where it is still in the report, so caret browsing goes on from there. A newer selection, its control and focus are left alone.
 
 Why: the owner's point (c), with the message box's Enter rule (`enter-sends-message`) so both text boxes behave alike.
 
