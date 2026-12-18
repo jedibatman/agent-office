@@ -512,10 +512,11 @@ function onPointerMove(e: PointerEvent): void {
   })
 }
 
-/** The pointer left the report; onto a marker it still hovers, so the marker stays lit and takes its click. */
+/** The pointer left the report; onto a hovered thread's marker it still hovers, so the marker stays lit and takes its click. */
 function onPointerLeave(e: PointerEvent): void {
   const to = e.relatedTarget
-  if (to instanceof Element && to.closest('.comment-marker')) return
+  const marker = to instanceof Element ? to.closest<HTMLElement>('.comment-marker') : null
+  if (marker && hovered.value.includes(marker.dataset.thread ?? '')) return
   pointer = undefined
   clearRest()
   if (hovered.value.length > 0) hovered.value = []
