@@ -425,6 +425,8 @@ Checked 12/17/2026: `origin/main` is `1df155b`; this branch, `feat/add-line-comm
 
 Task 0.1, 12/17/2026: fetched; `origin/main` is still `1df155b`, so nothing was merged and the branch head is `d52234b`. `git branch -r` lists only `origin/main`, and `gh pr list` shows no open pull request, so no other branch touches `web/src/report/`, `web/src/answer/`, `web/src/views/PageView.vue`, `DESIGN.md` or `docs/guide.md`. `openspec validate add-comment-popover --strict` passes.
 
+Group 4, 12/17/2026: the two checks that a comment's reply and a card's stored reply-back are not in Answers and Messages (`reply_on_report_comment_shows_under_it`, `reply_from_the_thread_card_reaches_the_agent`) moved from task 4.1 to 5.1. They can only pass once 5.2 splits comment threads out of Answers and Messages, and that split needs D22's `sightOf`, or a comment reply would have no row for the pill to sight (`comment_highlights_show_their_states` would fail). Group 4 checks the card and `.message-outbox` only.
+
 ## Resolved at Plan Approval (12/17/2026)
 
 The owner answered both open questions on approving the plan.
