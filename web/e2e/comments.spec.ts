@@ -1958,6 +1958,25 @@ test('escape_leaves_other_dialogs_alone', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(confirm).toHaveCount(0)
   await expect(card).toBeVisible()
+
+  // Focus in a popover that leaves Escape to the page, as a page card's button would: the pinned
+  // card still stays, so the popover can close itself.
+  await page.evaluate(() => {
+    const pop = document.createElement('div')
+    pop.className = 'test-popover'
+    pop.setAttribute('popover', 'manual')
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = 'Inside'
+    pop.append(button)
+    document.body.append(pop)
+    pop.showPopover()
+    button.focus()
+  })
+  await expect(page.getByRole('button', { name: 'Inside', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await frames(page)
+  await expect(card).toBeVisible()
   expect(await problems()).toEqual([])
 })
 
