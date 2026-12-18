@@ -48,8 +48,13 @@ const emit = defineEmits<{ focusMarker: [id: string]; blurMarker: [id: string]; 
 
 /** A marker's box, in px: a 12 px icon inside. */
 const MARKER = 16
-/** How far a marker's top sits above its line box's top, like a footnote mark. */
-const RAISE = 6
+/**
+ * How far a marker's top sits above its line box's top, like a footnote
+ * mark: far enough that its box ends above the middle of a line of body text
+ * (an 18 px line box), so a press on the middle of the next character goes
+ * to the text even while the marker shows.
+ */
+const RAISE = 8
 
 /** The host's box, relative to the anchor the layer is placed from. */
 const frame = shallowRef<Box>()

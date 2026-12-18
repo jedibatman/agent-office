@@ -1377,6 +1377,15 @@ button.comment-index-dismiss:hover:not(:disabled) {
   color: var(--ao-ink);
 }
 
+/*
+ * Drawing nothing, an idle marker lets the pointer through to the text under
+ * it (the next character's top), so a press there selects; the pointer
+ * reaches the thread by its highlight, and focus by the marker as ever.
+ */
+.comment-marker[data-mark='idle']:not(.lit) {
+  pointer-events: none;
+}
+
 .comment-marker[data-mark='idle'] .icon {
   visibility: hidden;
 }

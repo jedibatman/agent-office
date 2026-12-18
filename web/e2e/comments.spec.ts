@@ -1153,6 +1153,35 @@ test('keyboard_comment_reaches_comment_past_markers', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('selection_from_just_after_a_highlight_finishes', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, 'The marked words end here and plenty more words follow them.')
+  const c = await comment(page, 'pick', 'The marked')
+  await takeAll()
+  await reply(svc, 'pick', c.id, 'Answered.')
+  // Replied and seen (its index row is in view): idle.
+  await expect(marker(page, 'The marked')).toHaveAttribute('data-mark', 'idle')
+  await page.mouse.move(5, 5)
+  await frames(page)
+  // From the middle of the first letter after the highlight: its idle marker sits over that
+  // letter's top, drawn nothing, and must not take the press.
+  const w = await textRect(page, 'words end')
+  const h = await textRect(page, 'here')
+  await drag(page, { x: w.left + 3, y: w.top + w.height / 2 }, { x: h.right - 1, y: h.top + h.height / 2 })
+  await expect(commentControl(page)).toBeVisible()
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toMatch(/ords end here$/)
+  await expect(pinnedCard(page)).toHaveCount(0)
+  // Pinned, the marker shows, raised clear of the middle of that letter: the press still selects.
+  await page.getByRole('heading', { level: 1 }).click()
+  await clickText(page, 'marked')
+  await expect(pinnedCard(page)).toBeVisible()
+  await expect(marker(page, 'The marked')).toHaveClass(/\blit\b/)
+  await drag(page, { x: w.left + 3, y: w.top + w.height / 2 }, { x: h.right - 1, y: h.top + h.height / 2 })
+  await expect(commentControl(page)).toBeVisible()
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toMatch(/ords end here$/)
+  expect(await problems()).toEqual([])
+})
+
 test('compose_box_refuses_blank_and_overlong_text', async ({ page }) => {
   const problems = await watchForScript(page)
   await openReport(page, `First note. ${SENTENCE} Last note.`)
