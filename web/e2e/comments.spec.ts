@@ -1701,6 +1701,33 @@ test('lit_marker_takes_a_click', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('empty_reply_box_closes_when_another_thread_is_pinned', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'swap', 'report', 'Swap', { format: 'markdown', body: `The first thread is here.\n\nThe second thread is here.\n\n${FILLER}` })
+  await pair(page, svc, '/pages/swap')
+  await expect(page.locator('.report-host')).toContainText('second thread')
+  const a = await comment(page, 'swap', 'first thread')
+  const b = await comment(page, 'swap', 'second thread')
+  await takeAll()
+  await reply(svc, 'swap', a.id, 'First answer.')
+  await reply(svc, 'swap', b.id, 'Second answer.')
+  await expect(marker(page, 'second thread')).toHaveAccessibleName(/^Comment: second thread, Replied/)
+  await frames(page)
+  const card = pinnedCard(page)
+  await clickText(page, 'first thread')
+  await rectOf(card)
+  await card.getByRole('button', { name: 'Reply', exact: true }).click()
+  await expect(card.getByRole('textbox', { name: 'Reply' })).toBeFocused()
+  // Another thread pinned closes the empty reply box with its card; it isn't open when A comes back.
+  await clickText(page, 'second thread')
+  await expect(card).toHaveAccessibleName('Thread: second thread')
+  await clickText(page, 'first thread')
+  await expect(card).toHaveAccessibleName('Thread: first thread')
+  await expect(card.getByRole('textbox', { name: 'Reply' })).toHaveCount(0)
+  await expect(card.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
+  expect(await problems()).toEqual([])
+})
+
 test('comment_popovers_scroll_with_the_page', async ({ page }) => {
   const problems = await watchForScript(page)
   const before = Array.from({ length: 18 }, (_, i) => `Opening paragraph ${i + 1} pushes the text down.`).join('\n\n')

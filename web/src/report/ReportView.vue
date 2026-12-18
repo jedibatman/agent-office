@@ -456,6 +456,7 @@ function pinThread(id: string, how: { focus: boolean; reply?: boolean }): void {
   const place = thread && placeOf([id])
   if (!thread || !place) return
   const fromPreview = previewCard.value?.hasFocus() ?? false
+  if (pinnedClient.value !== thread.clientId) dropEmptyReply()
   pinnedClient.value = thread.clientId
   pinnedPlace.value = place
   noteSeen(id)
@@ -467,11 +468,17 @@ function pinThread(id: string, how: { focus: boolean; reply?: boolean }): void {
   })
 }
 
+/** The pinned card is closing or giving way to another: its reply box closes with it if empty. */
+function dropEmptyReply(): void {
+  const client = pinnedClient.value
+  if (client !== undefined && replies.value.get(client)?.trim() === '') setReply(client, undefined)
+}
+
 /** Closes the pinned card, and its reply box if empty; focus that was in it, or in its sheet, goes back to its marker (D5). */
 function unpin(): void {
   const thread = pinnedThread.value
   if (thread && (pinnedCard.value?.hasFocus() || sheetView.value?.hasFocus())) focusMarkerOf(thread.id)
-  if (thread && replies.value.get(thread.clientId)?.trim() === '') setReply(thread.clientId, undefined)
+  dropEmptyReply()
   pinnedClient.value = undefined
   pinnedPlace.value = undefined
 }
