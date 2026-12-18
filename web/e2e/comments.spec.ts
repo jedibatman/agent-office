@@ -455,6 +455,37 @@ test('markers_follow_the_text_on_resize', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('rings_follow_a_late_font', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'font', 'report', 'Font', { format: 'markdown', body: 'Before. The late phrase sits here. After.' })
+  await pair(page, svc, '/pages/font')
+  await expect(page.locator('.report-host')).toContainText('late phrase')
+  const late = await comment(page, 'font', 'late phrase')
+  await marker(page, 'late phrase').focus()
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await rings(page, late.id)).length).toBe(1)
+  const off = async () => {
+    const [ring] = await rings(page, late.id)
+    const [text] = await rangeRects(page, 'late phrase')
+    if (!ring || !text) throw new Error('missing box')
+    return Math.max(...(['left', 'top', 'right', 'bottom'] as const).map((side) => Math.abs(ring[side] - text[side])))
+  }
+  expect(await off()).toBeLessThanOrEqual(1)
+  // A web font that loads late changes the text's size and nothing else: the host's height is held,
+  // so no resize places the layer, and only `loadingdone` can.
+  await page.locator('.report-host').evaluate((host) => {
+    const el = host as HTMLElement
+    el.style.height = getComputedStyle(el).height
+    el.style.fontSize = '150%'
+  })
+  await frames(page)
+  expect(await off(), 'not placed before loadingdone').toBeGreaterThan(4)
+  await page.evaluate(() => document.fonts.dispatchEvent(new Event('loadingdone')))
+  await frames(page)
+  expect(await off()).toBeLessThanOrEqual(1)
+  expect(await problems()).toEqual([])
+})
+
 test('markers_clip_to_a_scrolled_code_view', async ({ page }) => {
   const problems = await watchForScript(page)
   const long = `const long = '${'x'.repeat(240)} middle of the line and its far end'`
@@ -731,11 +762,10 @@ test('comment_control_sits_at_the_selection_end', async ({ page }) => {
 test('comment_control_follows_a_keyboard_selection', async ({ page }) => {
   const problems = await watchForScript(page)
   await openReport(page, `First note. ${SENTENCE} Last note.`)
-  // Caret browsing: F7 turns it on in Chrome, after a prompt Playwright's Chromium doesn't show.
-  // With or without it, Chromium extends an existing selection in the page with Shift and the
-  // arrow keys, which is what caret browsing gives a keyboard user: so the test starts from the
+  // Caret browsing can't be turned on here (Chrome asks first, in a prompt Playwright's Chromium
+  // doesn't show), but Chromium extends an existing selection in the page with Shift and the arrow
+  // keys, which is what caret browsing gives a keyboard user: so the test starts from the
   // sentence's first character, selected by script, and extends it with real key presses.
-  await page.keyboard.press('F7')
   await page.evaluate((wanted) => {
     const root = document.querySelector('.report-host')?.shadowRoot
     const walker = root ? document.createTreeWalker(root, NodeFilter.SHOW_TEXT) : undefined
@@ -763,6 +793,41 @@ test('comment_control_follows_a_keyboard_selection', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('comment_control_and_box_follow_a_resize', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, WORDS)
+  const phrase = 'word60 word61'
+  /** The phrase's last line box, and the control's or the box's rect. */
+  const measure = async (what: Locator) => {
+    const r = await textRect(page, 'word61')
+    return { end: r, box: await rectOf(what) }
+  }
+  await selectInReport(page, phrase)
+  await expect(commentControl(page)).toBeVisible()
+  const wide = await measure(commentControl(page))
+  expect(Math.abs(wide.box.left - wide.end.right - 4)).toBeLessThanOrEqual(1)
+  // Narrower, the paragraph wraps elsewhere and the phrase moves: the control follows it.
+  await page.setViewportSize({ width: 700, height: 720 })
+  await frames(page)
+  const narrow = await measure(commentControl(page))
+  expect(narrow.end.top === wide.end.top && narrow.end.right === wide.end.right, 'the phrase moved').toBe(false)
+  const after = Math.abs(narrow.box.left - narrow.end.right - 4) <= 1 && Math.abs(narrow.box.top - narrow.end.top) <= 1
+  const flipped = Math.abs(narrow.end.right - narrow.box.right - 4) <= 1 && narrow.box.top >= narrow.end.bottom - 0.5
+  expect(after || flipped, JSON.stringify(narrow)).toBe(true)
+  // The compose box follows too, back to the wider window.
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const form = composeBox(page)
+  await expect(form).toBeVisible()
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await frames(page)
+  const back = await measure(form)
+  expect(back.box.top - back.end.bottom).toBeGreaterThanOrEqual(0)
+  expect(back.box.top - back.end.bottom).toBeLessThanOrEqual(12)
+  expect(back.box.left).toBeLessThanOrEqual(back.end.right)
+  expect(back.box.right).toBeGreaterThanOrEqual(back.end.right)
+  expect(await problems()).toEqual([])
+})
+
 test('long_selection_says_the_quote_limit', async ({ page }) => {
   const problems = await watchForScript(page)
   const long = 'Long paragraph text. '.repeat(26).trim()
@@ -773,6 +838,8 @@ test('long_selection_says_the_quote_limit', async ({ page }) => {
   await expect(commentControl(page)).toBeVisible()
   await expect(commentControl(page)).toContainText('Comments can quote at most 500 characters.')
   await expect(page.getByRole('button', { name: 'Comment', exact: true })).toHaveCount(0)
+  // The polite status says the note too (D29).
+  await expect(page.locator('.comment-status')).toHaveText('Comments can quote at most 500 characters.')
   const rects = await selectionRects(page)
   const lastBox = rects[rects.length - 1]
   if (!lastBox) throw new Error('no selection')
@@ -899,9 +966,63 @@ test('compose_box_cancel_and_escape_send_nothing', async ({ page }) => {
     await expect(form, close).toHaveCount(0)
     await expect(message, close).toBeFocused()
   }
+  // From the keyboard: Tab from the selection reaches Comment, and Enter presses it. The control
+  // goes with the box, so Escape brings back the selection and the control, with focus on Comment,
+  // rather than leaving focus on the page's body; a further Escape closes the control (D28).
+  await page.getByRole('heading', { level: 1 }).click()
+  await selectInReport(page, SENTENCE)
+  const quote = await page.evaluate(() => document.getSelection()?.toString() ?? '')
+  const verb = commentControl(page).getByRole('button', { name: 'Comment', exact: true })
+  await expect(verb).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(verb).toBeFocused()
+  await page.keyboard.press('Enter')
+  const form = composeBox(page)
+  await expect(form.getByRole('textbox', { name: 'Comment' })).toBeFocused()
+  await page.keyboard.type('Not this (keyboard).')
+  await page.keyboard.press('Escape')
+  await expect(form).toHaveCount(0)
+  await expect(verb).toBeFocused()
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(quote)
+  await page.keyboard.press('Escape')
+  await expect(commentControl(page)).toHaveCount(0)
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(quote)
   await page.waitForTimeout(300)
   expect(posts).toEqual([])
   expect(await take()).toEqual([])
+  expect(await problems()).toEqual([])
+})
+
+test('keyboard_comment_leaves_the_caret_at_the_quote_end', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  await selectInReport(page, SENTENCE)
+  const quote = await page.evaluate(() => document.getSelection()?.toString() ?? '')
+  const verb = commentControl(page).getByRole('button', { name: 'Comment', exact: true })
+  await expect(verb).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(verb).toBeFocused()
+  await page.keyboard.press('Enter')
+  const form = composeBox(page)
+  await page.keyboard.type('Sent from the keyboard.')
+  await page.keyboard.press('Enter')
+  await expect(form).toHaveCount(0)
+  await expect.poll(() => highlighted(page)).toEqual([quote])
+  // Sent: a caret at the quote's end, so caret browsing goes on from there; no control.
+  const caret = await page.evaluate(() => {
+    const root = document.querySelector('.report-host')?.shadowRoot
+    const s = root ? document.getSelection()?.getComposedRanges({ shadowRoots: [root] })[0] : undefined
+    if (!s) return undefined
+    const before = document.createRange()
+    before.setStart(s.startContainer, 0)
+    before.setEnd(s.startContainer, s.startOffset)
+    return { collapsed: s.collapsed, before: before.toString() }
+  })
+  expect(caret?.collapsed).toBe(true)
+  expect(caret?.before.endsWith(quote)).toBe(true)
+  await frames(page)
+  await expect(commentControl(page)).toHaveCount(0)
+  expect(await take()).toHaveLength(1)
   expect(await problems()).toEqual([])
 })
 

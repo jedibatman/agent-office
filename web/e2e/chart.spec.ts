@@ -611,10 +611,10 @@ test('comment_across_chart_leaves_chart_unhighlighted', async ({ page }) => {
   // The quote is the report text on both sides (and the line breaks between blocks), never the chart's.
   await expect(form.locator('.comment-box-quote')).toHaveText(/^before the chart\.\s+Words$/)
   await form.getByRole('textbox', { name: 'Comment' }).fill('Across the chart.')
-  // Sent from the keyboard, with the pointer away from the report. With the pointer left resting
-  // on the report (where Comment was pressed) as the highlight lands, Chromium paints a few pixels
-  // of the chart's first line segment a shade apart (up to 8 of 255) with and without the
-  // highlight, which this exact comparison would count.
+  // Sent from the keyboard, with the pointer away from the report: while the pointer rests on the
+  // report (where Comment was pressed), Chromium's drawing of the chart's line varies from paint to
+  // paint (a few pixels of its first segment, up to 8 of 255), which the exact comparison below
+  // would count as the highlight's.
   await page.mouse.move(5, 5)
   await form.getByRole('button', { name: 'Send', exact: true }).press('Enter')
   await expect(form).toHaveCount(0)
@@ -637,6 +637,9 @@ test('comment_across_chart_leaves_chart_unhighlighted', async ({ page }) => {
   await page.mouse.move(5, 5)
   await expect(report(page).locator('p').first()).toBeVisible()
   const lit = await chart.screenshot({ animations: 'disabled' })
+  // The chart is steady: a second shot with the highlight matches the first, so a difference
+  // without it is the highlight's.
+  expect((await chart.screenshot({ animations: 'disabled' })).equals(lit)).toBe(true)
   const highlight = await page.evaluate(() => {
     const h = CSS.highlights.get('ao-comment')
     CSS.highlights.delete('ao-comment')

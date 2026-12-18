@@ -30,6 +30,7 @@ const GAP = 4
 const MARGIN = 8
 
 const el = ref<HTMLElement>()
+const verb = ref<HTMLButtonElement>()
 /** Its place, written through the CSSOM by Vue's style binding (the CSP allows that). */
 const place = ref<Record<string, string>>({})
 /** Which side of the selection's end it sits on. */
@@ -55,6 +56,13 @@ onMounted(() => {
 })
 watch(() => [props.at, props.tooLong, props.narrow], position, { flush: 'post' })
 onBeforeUnmount(() => window.removeEventListener('resize', position))
+
+/** Focuses the Comment button, if there is one, without scrolling. */
+function focus(): void {
+  verb.value?.focus({ preventScroll: true })
+}
+
+defineExpose({ focus })
 </script>
 
 <template>
@@ -69,7 +77,7 @@ onBeforeUnmount(() => window.removeEventListener('resize', position))
     :style="place"
   >
     <p v-if="tooLong" class="problem">Comments can quote at most {{ QUOTE_LIMIT }} characters.</p>
-    <button v-else type="button" class="comment-verb" @pointerdown.prevent @mousedown.prevent @click="emit('comment')">
+    <button v-else ref="verb" type="button" class="comment-verb" @pointerdown.prevent @mousedown.prevent @click="emit('comment')">
       <Icon name="comment" />
       Comment
     </button>

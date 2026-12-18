@@ -70,6 +70,8 @@ The selection is kept while the box opens (the control's `pointerdown` is preven
 
 Sending hands the comment to the outbox, closes the box and says "Comment sent" in the polite status (D29).
 
+Cancel and Escape give focus back to where it was before Comment was pressed. From the keyboard that was the control's own button, which goes when the box opens, and focus would fall to the page's body with the selection lost. So in that case Cancel and Escape put the selection back (`setBaseAndExtent`) and bring the control back, with focus on Comment, when the box's version is the one shown and the quote is still at its offsets; a further Escape then closes the control (D28). Sending, or a quote that has moved or gone, leaves a collapsed selection at the quote's end where it is still in the report, so caret browsing goes on from there.
+
 Why: the owner's point (c), with the message box's Enter rule (`enter-sends-message`) so both text boxes behave alike.
 
 ### D4. Comment Now, Room for Ask (Owner, 12/17/2026; Layout by Planning)
@@ -177,7 +179,7 @@ Highlights can't be hovered or focused. `pointermove` on the report host (one li
 
 ### D19. Placement: Top-Layer Popovers in Page Coordinates (Planning, 12/17/2026)
 
-The Comment control, the compose box and the hover and pinned cards are `popover="manual"` elements (no light dismiss; we decide when they close), so they float above sticky bars and stacking contexts, with `position: absolute` and page coordinates (client rect plus `scrollX`/`scrollY`), so they scroll with the text they belong to. Their place is set through Vue's style binding, as `PageCard`'s is (CSSOM; outside any `.blocks-page`, so the block pages' no-`style` test isn't touched). Each is placed when it opens and when the window is resized, and never because of anything the agent does: a pinned card or open compose box keeps its place across a new version even if its text moved (spec "Agents Open No Comment Surface"). The bottom sheet is `position: fixed`.
+The Comment control, the compose box and the hover and pinned cards are `popover="manual"` elements (no light dismiss; we decide when they close), so they float above sticky bars and stacking contexts, with `position: absolute` and page coordinates (client rect plus `scrollX`/`scrollY`), so they scroll with the text they belong to. Their place is set through Vue's style binding, as `PageCard`'s is (CSSOM; outside any `.blocks-page`, so the block pages' no-`style` test isn't touched). Each is placed when it opens and, measured again from its text's line boxes, when the window is resized (the compose box only while its version is the one shown), and never because of anything the agent does: a pinned card or open compose box keeps its place across a new version even if its text moved (spec "Agents Open No Comment Surface"). The bottom sheet is `position: fixed`.
 
 `PageCard` is `position: fixed` in client coordinates; an `absolute` element in the top layer is new here. Its containing block is the initial containing block, so document coordinates (client rect plus `scrollX`/`scrollY`) are right and it scrolls with the page; `comment_popovers_scroll_with_the_page` proves it with the page already scrolled before opening. This assumes the document scrolls, not an inner box, which is true of every page view today.
 
@@ -236,13 +238,13 @@ The work is one change, built in the groups of `tasks.md`, each reviewed before 
 
 ### D28. Escape Closes One Surface at a Time (Planning, 12/17/2026)
 
-One `keydown` listener on the document handles Escape for comment surfaces, so a click-pinned card (which leaves focus where it was) can still be closed from the keyboard. It does nothing when the event is already `defaultPrevented`, or when focus is inside another dialog or popover (the finder, the delete dialog, a page card), which keep their own Escape. If focus is inside a comment surface, that surface closes. Otherwise, unless focus is in another text box (the message box keeps its own Escape), the first open of these closes, one per press: the hover card, the compose box, a card's reply box, the pinned card, then the Comment control. The hover card comes first because dismissing a passing preview (WCAG 1.4.13) shouldn't undo anything you set up; then the things you were writing, then reading, then the control. Focus returns as in D3, D5 and D21.
+One `keydown` listener on the document handles Escape for comment surfaces, so a click-pinned card (which leaves focus where it was) can still be closed from the keyboard. It does nothing when the event is already `defaultPrevented`, or when focus is inside another dialog or popover (the finder, the delete dialog, a page card), which keep their own Escape. If focus is inside a comment surface, that surface closes. Otherwise, unless focus is in another text box (the message box keeps its own Escape), the first open of these closes, one per press: the hover card, the compose box, a card's reply box, the pinned card, then the Comment control. Closing a compose box opened from the control's own button brings the control back first (D3), so a second Escape closes it. The hover card comes first because dismissing a passing preview (WCAG 1.4.13) shouldn't undo anything you set up; then the things you were writing, then reading, then the control. Focus returns as in D3, D5 and D21.
 
 ### D29. What Screen Readers Hear (Planning, 12/17/2026)
 
 - A marker carries `aria-expanded` (true while its card is pinned) and `aria-controls` (the open card's id, absent when none).
 - A hover card is a preview: no `dialog` role, reachable from its marker by `aria-describedby` while open. Pinned, the same card becomes a labelled non-modal `role="dialog"` ("Thread: " and the quote); the sheet is one too.
-- One visually hidden polite status for comments, beside the pill's: "Comment available" when the Comment control appears, "Comment sent" when a comment or card reply is handed to the outbox. It says nothing for agent events (the pill's status already says "The agent replied").
+- One visually hidden polite status for comments, beside the pill's: "Comment available" when the Comment control appears, or its note "Comments can quote at most 500 characters." when the selection is over the limit; "Comment sent" when a comment or card reply is handed to the outbox. It says nothing for agent events (the pill's status already says "The agent replied").
 
 ## Decisions Carried to add-comments-everywhere
 

@@ -160,7 +160,7 @@ Show SHALL scroll the oldest waiting reply into view (at least half of it, or it
 ## ADDED Requirements
 
 ### Requirement: Comment Control at the Selection's End
-A Comment control SHALL appear only once a selection in the report is finished, on pointer up, on a key up that leaves a selection, or when a touch selection goes quiet, never while the pointer is held down. It SHALL sit just after the end of the selection's last line box, whichever way it was made, on Elevation 3, flipped left of that point when it would leave the window. It SHALL be a group holding one button, Comment. Pressing it SHALL NOT clear the selection before the compose box opens.
+A Comment control SHALL appear only once a selection in the report is finished (pointer up, a key up leaving a selection, or a quiet touch selection), never while the pointer is held down. It SHALL sit just after the end of the selection's last line box, whichever way it was made, on Elevation 3, or left of that point and below the line where it would leave the window. It SHALL be a group holding one button, Comment, and pressing it SHALL NOT clear the selection before the compose box opens.
 
 #### Scenario: Nothing mid-drag (`comment_control_waits_for_the_selection_to_finish`)
 - **WHEN** you press the mouse at a sentence's start in a report, drag to its end in steps, checking at each step, and then release
@@ -174,6 +174,13 @@ A Comment control SHALL appear only once a selection in the report is finished, 
 - **WHEN** a selection in the report is extended with Shift and the arrow keys, in caret browsing
 - **THEN** the control shows after the key is released, at the selection's end
 
+### Requirement: Comment Control and Compose Box Follow a Resize
+When the window is resized, the Comment control SHALL move to the selection's new end, and an open compose box under its quote's new end while its version is the one shown.
+
+#### Scenario: Follows a resize (`comment_control_and_box_follow_a_resize`)
+- **WHEN** the control shows for a phrase mid-paragraph and the window is narrowed so the phrase moves; then Comment is pressed and the window widened again
+- **THEN** the control sits at the phrase's new end, and then the compose box under it
+
 ### Requirement: Touch Selections Finish When Quiet
 A selection made or changed by touch, for which the browser sends no pointer up (a long press ends in pointer cancel, and dragging a selection handle sends no pointer events), SHALL count as finished once the selection has not changed for 400 ms while no mouse or pen button is down. Until then no Comment control SHALL show.
 
@@ -186,7 +193,7 @@ A selection that is collapsed, only white space, outside the report, or starting
 
 #### Scenario: Too long (`long_selection_says_the_quote_limit`)
 - **WHEN** you select 520 characters of a report
-- **THEN** "Comments can quote at most 500 characters." shows at the selection's end and no Comment button is offered
+- **THEN** "Comments can quote at most 500 characters." shows at the selection's end, the polite status says it too, and no Comment button is offered
 
 #### Scenario: Gone with the selection (`comment_control_goes_with_the_selection`)
 - **WHEN** the control shows and you click elsewhere in the page, and when it shows again and you press Escape
@@ -204,11 +211,18 @@ Pressing Comment SHALL open a compact compose box in place of the control, ancho
 - **THEN** the box sat under the selection's end showing the quote and the hint, focus was in its text box, one comment was sent whose text is "One" and "two" on two lines, and the box is gone
 
 ### Requirement: Compose Box Keys and Sending
-In the compose box, Enter with no modifier SHALL send, Enter with Shift, Cmd, Ctrl or Option SHALL add a line break, and Enter while an input method is composing SHALL be left to it, as in the message box. Send SHALL be disabled for blank text or text over 4,000 characters. Sending SHALL hand the comment to the outbox and close the box. Cancel and Escape SHALL close it, send nothing, and return focus to where it was before Comment was pressed.
+In the compose box, Enter SHALL send, Enter with any modifier SHALL add a line break, and an input method's Enter SHALL be left to it, as in the message box. Send SHALL be disabled for blank text or over 4,000 characters. Sending SHALL hand the comment to the outbox and close the box. Cancel and Escape SHALL close it, send nothing, and return focus to where it was before Comment was pressed, or to the text when that was the control's own button (Keyboard Comment Returns to the Text).
 
 #### Scenario: Cancel (`compose_box_cancel_and_escape_send_nothing`)
-- **WHEN** you open the box, type, and press Cancel; then open it again, type, and press Escape
-- **THEN** nothing is sent either time and the box is gone
+- **WHEN** you open the box, type, and press Cancel; then open it again, type, and press Escape; then select again, Tab to Comment, press Enter, type, and press Escape twice
+- **THEN** nothing is sent any time and the box is gone; from the keyboard the first Escape brings back the selection and the control with focus on Comment, and the second closes the control
+
+### Requirement: Keyboard Comment Returns to the Text
+When Comment was pressed from the keyboard, with focus on the control's own button, which goes when the box opens, Cancel and Escape SHALL restore the selection and the control, with focus on Comment, if the quote is still where it was selected on the version shown. Sending, or a quote no longer there, SHALL leave a collapsed selection at the quote's end, where it is still in the report.
+
+#### Scenario: Caret after a keyboard send (`keyboard_comment_leaves_the_caret_at_the_quote_end`)
+- **WHEN** you select a sentence, Tab to Comment, press Enter, type, and press Enter
+- **THEN** the comment is sent, no control shows, and the selection is collapsed at the quote's end
 
 #### Scenario: Limits (`compose_box_refuses_blank_and_overlong_text`)
 - **WHEN** the box holds only spaces, then 4,001 characters
@@ -251,7 +265,7 @@ A comment on the version shown whose quote is found SHALL be highlighted in `hig
 - **THEN** the first shows the ring and is not in `ao-comment-pinned`, the second shows the ring and is in `ao-comment-pinned`, and `report.css` underlines `::highlight(ao-comment-pinned)` in `ink`
 
 ### Requirement: Comment Layer Beside the Report
-Markers, rings, the Comment control, the compose box and thread cards SHALL be drawn outside the report's shadow root, so they change neither its DOM nor its text. Markers and rings SHALL follow the text when the report's layout changes (resize, folds, Split, a new fill, recolouring, a chart redrawn from live state), without moving the page.
+Markers, rings, the Comment control, the compose box and thread cards SHALL be drawn outside the report's shadow root, so they change neither its DOM nor its text. Markers and rings SHALL follow the text when the report's layout changes (resize, folds, Split, a new fill, recolouring, a chart redrawn from live state, a font that loads late), without moving the page.
 
 #### Scenario: Report DOM untouched (`comment_layer_leaves_the_report_dom_alone`)
 - **WHEN** a Markdown report with no code and three comments is drawn, each card is opened and pinned in turn, and one is replied to
@@ -260,6 +274,10 @@ Markers, rings, the Comment control, the compose box and thread cards SHALL be d
 #### Scenario: Markers follow the text (`markers_follow_the_text_on_resize`)
 - **WHEN** the window is narrowed so a highlighted phrase rewraps, a folded code view holding another highlight is opened, and a live state patch redraws a chart above a third highlight with more rows in its open table, changing its height
 - **THEN** each marker stays within 4 px of the end of its highlight's last line box, and the page's scroll position is unchanged
+
+#### Scenario: Rings follow a late font (`rings_follow_a_late_font`)
+- **WHEN** a pinned comment's text grows, as a late web font would make it, with the report's height held so nothing is resized, and the document's fonts report `loadingdone`
+- **THEN** the ring lies on the text's new line box within 1 px
 
 ### Requirement: Rings and Markers Stay on the Comment's Text
 Rings SHALL cover only text the anchor counts, never a chart host or a code view's parts. Rings and markers over a code view that scrolls sideways SHALL be clipped to that view, and a marker whose highlight's end is scrolled out of the view SHALL be hidden until it is back. The layer SHALL draw nothing outside the report.

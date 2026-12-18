@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { messageKey } from '../answer/messageKeys'
 
 // The compose box (add-comment-popover D3, D4, D19): written in place, under
@@ -98,6 +98,7 @@ onMounted(() => {
     if (!props.sheet) el.value?.scrollIntoView({ block: 'nearest' })
   })
 })
+watch(() => props.at, position, { flush: 'post' })
 onBeforeUnmount(() => window.removeEventListener('resize', position))
 </script>
 

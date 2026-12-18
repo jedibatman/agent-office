@@ -2,15 +2,27 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { selectionFinisher } from './finish'
 
 // jsdom has no PointerEvent, so pointer events are plain events carrying a
-// `pointerType`, which is all the finisher reads.
+// `pointerType`, which is all the finisher reads. They are dispatched at an
+// element that stops their propagation, as a control in the page may: the
+// finisher listens in the capture phase, so it hears them anyway.
+
+let target: HTMLElement
+
+beforeEach(() => {
+  target = document.createElement('div')
+  for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'pointermove', 'keyup', 'keydown']) {
+    target.addEventListener(type, (e) => e.stopPropagation())
+  }
+  document.body.append(target)
+})
 
 function pointer(type: string, pointerType: string): void {
   const e = new Event(type, { bubbles: true })
   Object.assign(e, { pointerType })
-  document.dispatchEvent(e)
+  target.dispatchEvent(e)
 }
 
-const key = (type: 'keyup' | 'keydown', k = 'Shift') => document.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true }))
+const key = (type: 'keyup' | 'keydown', k = 'Shift') => target.dispatchEvent(new KeyboardEvent(type, { key: k, bubbles: true }))
 const changed = () => document.dispatchEvent(new Event('selectionchange'))
 
 let stop: (() => void) | undefined
@@ -18,6 +30,7 @@ let stop: (() => void) | undefined
 afterEach(() => {
   stop?.()
   stop = undefined
+  target.remove()
   vi.useRealTimers()
 })
 

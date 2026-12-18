@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ulid } from 'ulid'
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { type OutItem, forget, send, useOutbox } from '../answer/outbox'
 import { ApiError } from '../api'
 import { unfoldTouched } from '../code/unfold'
@@ -12,7 +12,7 @@ import CommentControl from './CommentControl.vue'
 import CommentLayer from './CommentLayer.vue'
 import CommentStatus from './CommentStatus.vue'
 import ReportBody from './ReportBody.vue'
-import { type Anchor, anchorOf, locate, quoteFits, rangeOf, readAnchor } from './anchor'
+import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, readAnchor } from './anchor'
 import { type CommentThread, commentThreads } from './comments'
 import { selectionFinisher } from './finish'
 import { lineBoxes } from './layer'
@@ -73,9 +73,17 @@ const control = shallowRef<Picked & { at: { x: number; y: number; height: number
  */
 let spent: Anchor | undefined
 /** The comment being written: what it quotes, on the version it was selected on, and where its box hangs. */
-const draft = shallowRef<{ anchor: Anchor; version: number; at: { x: number; y: number } }>()
+interface Draft {
+  anchor: Anchor
+  version: number
+  at: { x: number; y: number }
+}
+const draft = shallowRef<Draft>()
 /** What had focus before Comment was pressed: the compose box gives it back when it closes. */
 let returnFocus: Element | null = null
+/** Whether focus was on the control itself when Comment was pressed (from the keyboard): the control goes, so the box gives focus back to the text instead. */
+let fromControl = false
+const controlView = ref<InstanceType<typeof CommentControl>>()
 /** Narrow windows put the control below the line, clear of the system's selection menu (D15). */
 const narrow = ref(false)
 
@@ -265,7 +273,7 @@ function onSelection(): void {
 }
 
 /** The end of a range's last line box in the report, in page coordinates. */
-function endOf(range: StaticRange): { x: number; y: number; height: number } | undefined {
+function endOf(range: AbstractRange): { x: number; y: number; height: number } | undefined {
   const shown = root.value
   if (!shown) return undefined
   const lines = lineBoxes(shown, range, new DOMRect())
@@ -285,7 +293,20 @@ function onFinish(): void {
   const at = endOf(now.range)
   if (!at) return
   control.value = { anchor: now.anchor, version: now.version, tooLong: now.tooLong, at }
-  if (!now.tooLong) status.value?.say('Comment available')
+  status.value?.say(now.tooLong ? `Comments can quote at most ${QUOTE_LIMIT} characters.` : 'Comment available')
+}
+
+/** The window changed size and the text may have wrapped anew: the control and the compose box move with it. */
+function onResize(): void {
+  const c = control.value
+  const now = c && readSelection()
+  const at = c && now && sameAnchor(now.anchor, c.anchor) ? endOf(now.range) : undefined
+  if (c && at) control.value = { ...c, at }
+  const d = draft.value
+  const shown = root.value
+  const range = d && shown && d.version === props.page.version ? locate(shown, d.anchor) : null
+  const end = range ? endOf(range) : undefined
+  if (d && end) draft.value = { ...d, at: { x: end.x, y: end.y + end.height } }
 }
 
 /** Closes the Comment control; the same selection, finished again, doesn't bring it back. */
@@ -305,16 +326,51 @@ function startComment(): void {
   const c = control.value
   if (!c || c.tooLong) return
   returnFocus = deepActive()
+  fromControl = returnFocus?.closest('[data-comment-surface="control"]') != null
   draft.value = { anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height } }
   closeControl()
 }
 
-/** Closes the compose box and gives focus back to where it was before Comment was pressed. */
-function closeDraft(): void {
+/**
+ * Closes the compose box and gives focus back to where it was before Comment
+ * was pressed; or, when that was the control, which went with the box, to
+ * the text (D3).
+ */
+function closeDraft(sent = false): void {
+  const d = draft.value
   draft.value = undefined
   const back = returnFocus
+  const toText = fromControl
   returnFocus = null
-  if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus({ preventScroll: true })
+  fromControl = false
+  if (d && toText) void nextTick(() => backToText(d, sent))
+  else if (back instanceof HTMLElement && back !== document.body && back.isConnected) back.focus({ preventScroll: true })
+}
+
+/**
+ * Cancelled with the quote still where it was selected: the selection and
+ * the control come back, with focus on Comment (a further Escape closes the
+ * control, D28). Sent, or with the quote gone from there: a caret at the
+ * quote's end, where it is still in the report, so caret browsing goes on
+ * from there.
+ */
+function backToText(d: Draft, sent: boolean): void {
+  const shown = root.value
+  const selection = document.getSelection()
+  const found = shown ? locate(shown, d.anchor) : null
+  if (!selection || !found) return
+  if (!sent && d.version === props.page.version) {
+    selection.setBaseAndExtent(found.startContainer, found.startOffset, found.endContainer, found.endOffset)
+    const now = readSelection()
+    const at = now && sameAnchor(now.anchor, d.anchor) ? endOf(now.range) : undefined
+    if (now && at) {
+      spent = undefined
+      control.value = { anchor: now.anchor, version: now.version, tooLong: now.tooLong, at }
+      void nextTick(() => controlView.value?.focus())
+      return
+    }
+  }
+  selection.collapse(found.endContainer, found.endOffset)
 }
 
 function sendComment(text: string): void {
@@ -338,7 +394,7 @@ function sendComment(text: string): void {
   void send(item).then((result) => {
     if (result instanceof ApiError) sent.value = sent.value.filter((s) => s.clientId !== clientId)
   })
-  closeDraft()
+  closeDraft(true)
   status.value?.say('Comment sent')
 }
 
@@ -386,6 +442,7 @@ onMounted(() => {
   narrowQuery = window.matchMedia('(width < 40rem)')
   onNarrow()
   narrowQuery.addEventListener('change', onNarrow)
+  window.addEventListener('resize', onResize)
 })
 
 onBeforeUnmount(() => {
@@ -393,6 +450,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('keydown', onKeydown)
   stopFinishing?.()
   narrowQuery?.removeEventListener('change', onNarrow)
+  window.removeEventListener('resize', onResize)
   if (pointerFrame !== 0) cancelAnimationFrame(pointerFrame)
   if (typeof Highlight !== 'undefined') {
     CSS.highlights.delete(HIGHLIGHT)
@@ -429,7 +487,7 @@ watch(pinned, paintPinned)
       :unseen="unseen ?? noneUnseen"
       @pin="pin"
     />
-    <CommentControl v-if="control" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
+    <CommentControl v-if="control" ref="controlView" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
     <CommentBox
       v-if="draft"
       role="form"
@@ -440,7 +498,7 @@ watch(pinned, paintPinned)
       :at="draft.at"
       :sheet="false"
       @send="sendComment"
-      @cancel="closeDraft"
+      @cancel="closeDraft()"
     />
     <CommentStatus ref="status" />
     <ul v-if="pending.length > 0" class="comment-outbox">
