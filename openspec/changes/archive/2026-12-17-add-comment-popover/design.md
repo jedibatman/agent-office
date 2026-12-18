@@ -514,6 +514,18 @@ Task 7.1, 12/17/2026, on `33e73ec`, every Acceptance command passed:
 | `sh scripts/docs/check-links.sh` | No broken link |
 | `openspec validate add-comment-popover --strict` | Valid |
 
+## Hands-On Check
+
+Passed on 12/18/2026, on release `0.1.0-pre.935` (PR 15, merge commit `abb4d03`), installed with `agent-office update` at the owner's yes. Checked in the in-app browser on a test report that was deleted afterwards, at 1,400 px and 375 px, in dark and light mode.
+
+- **Compose and send.** A finished drag showed the Comment control just after the selection's end. Comment opened the compose box in place with the quote; Enter sent it. The highlight, a clock marker and a Not Delivered row in the Comments index appeared at once, and the comment reached the agent's session.
+- **Agent reply.** After `agent-office reply`, the index row said Replied. The row was in view, so the reply counted as seen: no dot, no reply pill, and the marker went idle.
+- **Threads.** Hovering the highlight showed the thread card with the comment, the agent's reply and Reply; a click pinned it, docked at the column's right edge. At 375 px the pinned thread became the bottom sheet, and Escape closed it.
+- **Branch review fixes.** A drag starting on the character right after a highlight selected text and showed the control. With a half-typed comment open, pressing Comment on a newer selection kept the typed text under the new quote.
+- **Light and dark.** Both drew the highlight, cards, compose box and index as designed.
+- **Not changed, as accepted:** the bottom sheet does not dim the page behind it (deviation recorded under group 6).
+- **Found, outside this change:** at 375 px the top bar's nav is 478 px wide, so the layout viewport widens and every page column ends about 100 px short of the screen's edge; the page title then breaks mid-word. It predates this change (`web/src/App.vue` was not touched) and is planned as `fix-narrow-nav`.
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
