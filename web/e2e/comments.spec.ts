@@ -599,6 +599,17 @@ test('markers_stay_inside_the_layer', async ({ page }) => {
       expect(apart, `${a.q} and ${b.q} overlap`).toBe(true)
     }
   }
+  // A marker kept at the layer's top edge shows its whole focus ring: the layer clips no closer
+  // than the ring reaches.
+  await page.getByRole('heading', { level: 1 }).click()
+  await tabTo(page, marker(page, 'Edge'))
+  const reach = await marker(page, 'Edge').evaluate((el) => {
+    const s = getComputedStyle(el)
+    const layer = getComputedStyle(el.closest('.comment-layer') as Element)
+    return { ring: parseFloat(s.outlineWidth) + parseFloat(s.outlineOffset), margin: parseFloat(layer.overflowClipMargin) || 0 }
+  })
+  expect(reach.ring).toBeGreaterThan(0)
+  expect(reach.margin, JSON.stringify(reach)).toBeGreaterThanOrEqual(reach.ring)
   expect(await problems()).toEqual([])
 })
 

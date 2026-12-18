@@ -1324,11 +1324,13 @@ button.comment-index-dismiss:hover:not(:disabled) {
 /*
  * Beside the report's shadow root, over its host: rings and markers, placed
  * through the CSSOM. It takes no pointer except on its markers, and draws
- * nothing outside the report.
+ * nothing outside the report but a focused marker's ring, which the clip
+ * leaves room for at the edges.
  */
 .comment-layer {
   position: absolute;
   overflow: clip;
+  overflow-clip-margin: 4px;
   pointer-events: none;
 }
 
