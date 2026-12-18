@@ -48,6 +48,8 @@ export interface CommentsShown {
   located: ReadonlyMap<string, number>
   /** The threads a card shows now, hover or pinned. */
   open: ReadonlySet<string>
+  /** Whether the report has been drawn, so `located` says what is found in it; until then a thread missing from it isn't yet known to be missing. */
+  ready: boolean
 }
 
 /** Held and claimed answers are Not Delivered; taken is Taken; set aside keeps its reason. */

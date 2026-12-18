@@ -4,12 +4,13 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { type OutItem, forget, send, useOutbox } from '../answer/outbox'
 import { ApiError } from '../api'
 import { unfoldTouched } from '../code/unfold'
-import { threadDomId } from '../answer/threads'
+import { chipQuote, threadDomId } from '../answer/threads'
 import type { PageWithAnswers } from '../types'
 import { realMove, trackPointer } from '../ui/pointer'
 import CommentBox from './CommentBox.vue'
 import CommentControl from './CommentControl.vue'
 import CommentLayer from './CommentLayer.vue'
+import CommentSheet from './CommentSheet.vue'
 import CommentStatus from './CommentStatus.vue'
 import ReportBody from './ReportBody.vue'
 import ThreadCard from './ThreadCard.vue'
@@ -46,6 +47,12 @@ import { type Box, type Scrollers, lineBoxes } from './layer'
 // or Enter or Space on the marker pins one card, docked at the column's right
 // edge. Nothing the agent does opens, closes or moves a card. A pinned card
 // offers Reply once the agent has replied (D21).
+//
+// A narrow window uses the bottom sheet (D15): under 56 rem a pinned thread
+// opens there instead of docking beside the column; under 40 rem no hover
+// card shows, a tap on a highlight pins it into the sheet, and Comment opens
+// the compose box there too. Nothing here prevents `contextmenu` or
+// `selectstart`, so the system's own selection menu works.
 //
 // The page lists every comment in the Comments index under the report (D8):
 // this view hands it the threads, their order in the report and the threads
@@ -105,8 +112,11 @@ let returnFocus: Element | null = null
 /** Whether focus was on the control itself when Comment was pressed (from the keyboard): the control goes, so the box gives focus back to the text instead. */
 let fromControl = false
 const controlView = ref<InstanceType<typeof CommentControl>>()
-/** Narrow windows put the control below the line, clear of the system's selection menu (D15). */
+/** Under 40 rem: no hover cards, the compose box in the sheet, and the control below the line, clear of the system's selection menu (D15). */
 const narrow = ref(false)
+/** Under 56 rem: a pinned thread opens in the bottom sheet instead of docking beside the column (D15). */
+const medium = ref(false)
+const sheetView = ref<InstanceType<typeof CommentSheet>>()
 
 const outbox = useOutbox(() => props.page.id)
 
@@ -272,8 +282,9 @@ function clearGrace(): void {
   graceTimer = undefined
 }
 
-/** Shows the hover card for `ids`, unless it shows them already. */
+/** Shows the hover card for `ids`, unless it shows them already; never under 40 rem (D15). */
 function showPreview(ids: readonly string[], via: 'pointer' | 'focus'): void {
+  if (narrow.value) return
   const shown = ids.filter((id) => id !== pinned.value)
   const clients = shown.flatMap((id) => threads.value.find((t) => t.id === id)?.clientId ?? [])
   if (clients.length === 0) return
@@ -390,6 +401,7 @@ function focusMarkerOf(id: string): void {
 /**
  * Pins a thread's card, closing any other (D5). From the keyboard (or from a
  * hover card that had focus) focus moves into it; `reply` opens its reply box.
+ * Under 56 rem it opens in the bottom sheet, which focus always moves into.
  */
 function pinThread(id: string, how: { focus: boolean; reply?: boolean }): void {
   const thread = threads.value.find((t) => t.id === id)
@@ -400,17 +412,17 @@ function pinThread(id: string, how: { focus: boolean; reply?: boolean }): void {
   pinnedPlace.value = place
   noteSeen(id)
   if (previewIds.value.length === 0) closePreview()
-  if (!how.focus && !how.reply && !fromPreview) return
+  if (!how.focus && !how.reply && !fromPreview && !medium.value) return
   void nextTick(() => {
     pinnedCard.value?.focus()
     if (how.reply) pinnedCard.value?.openReply()
   })
 }
 
-/** Closes the pinned card; focus that was in it goes back to its marker (D5). */
+/** Closes the pinned card; focus that was in it, or in its sheet, goes back to its marker (D5). */
 function unpin(): void {
   const thread = pinnedThread.value
-  if (thread && pinnedCard.value?.hasFocus()) focusMarkerOf(thread.id)
+  if (thread && (pinnedCard.value?.hasFocus() || sheetView.value?.hasFocus())) focusMarkerOf(thread.id)
   pinnedClient.value = undefined
   pinnedPlace.value = undefined
 }
@@ -504,15 +516,18 @@ function onClick(e: MouseEvent): void {
 
 /**
  * Show for a thread (the index or the pill, D22): its highlight scrolled to
- * the middle of the window, and its card pinned with focus inside. With no
- * highlight (D25), the card opens beside the thread's index row, which is
- * brought into view first if it isn't.
+ * the middle of the window (above the sheet under 56 rem), and its card
+ * pinned with focus inside. With no highlight (D25), the card opens beside
+ * the thread's index row, which is brought into view first if it isn't.
  */
 function showThread(id: string): void {
   const range = painted.value.find((p) => p.thread.id === id)?.range
   if (range) {
+    // In the middle of the window, or, where the thread opens in the sheet, which may take the
+    // bottom 70% of it, in the middle of the part above.
     const r = range.getBoundingClientRect()
-    window.scrollTo({ top: window.scrollY + r.top + r.height / 2 - window.innerHeight / 2, behavior: 'instant' })
+    const middle = window.innerHeight * (medium.value ? 0.15 : 0.5)
+    window.scrollTo({ top: window.scrollY + r.top + r.height / 2 - middle, behavior: 'instant' })
   } else {
     const row = document.getElementById(threadDomId(id))
     const r = row?.getBoundingClientRect()
@@ -636,6 +651,8 @@ function startComment(): void {
   fromControl = returnFocus?.closest('[data-comment-surface="control"]') != null
   draft.value = { anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height } }
   closeControl()
+  // Under 40 rem the box opens in the sheet, in place of a thread pinned there.
+  if (narrow.value && pinnedThread.value) unpin()
 }
 
 /**
@@ -774,7 +791,13 @@ function onKeydown(e: KeyboardEvent): void {
 
 let stopFinishing: (() => void) | undefined
 let narrowQuery: MediaQueryList | undefined
-const onNarrow = () => (narrow.value = narrowQuery?.matches ?? false)
+let mediumQuery: MediaQueryList | undefined
+function onWidth(): void {
+  narrow.value = narrowQuery?.matches ?? false
+  medium.value = mediumQuery?.matches ?? false
+  // A hover card the window has narrowed past goes.
+  if (narrow.value && preview.value) closePreview()
+}
 
 onMounted(() => {
   trackPointer()
@@ -783,8 +806,10 @@ onMounted(() => {
   const coarse = window.matchMedia('(pointer: coarse)')
   stopFinishing = selectionFinisher(document, onFinish, { coarse: () => coarse.matches })
   narrowQuery = window.matchMedia('(width < 40rem)')
-  onNarrow()
-  narrowQuery.addEventListener('change', onNarrow)
+  mediumQuery = window.matchMedia('(width < 56rem)')
+  onWidth()
+  narrowQuery.addEventListener('change', onWidth)
+  mediumQuery.addEventListener('change', onWidth)
   window.addEventListener('resize', onResize)
 })
 
@@ -792,7 +817,8 @@ onBeforeUnmount(() => {
   document.removeEventListener('selectionchange', onSelection)
   document.removeEventListener('keydown', onKeydown)
   stopFinishing?.()
-  narrowQuery?.removeEventListener('change', onNarrow)
+  narrowQuery?.removeEventListener('change', onWidth)
+  mediumQuery?.removeEventListener('change', onWidth)
   window.removeEventListener('resize', onResize)
   if (pointerFrame !== 0) cancelAnimationFrame(pointerFrame)
   clearRest()
@@ -810,13 +836,34 @@ watch(pinned, paintPinned)
 
 /** The painted threads by their place in the report, for the index's order. */
 const located = computed<ReadonlyMap<string, number>>(() => new Map(painted.value.map((p, i) => [p.thread.id, i])))
+/** What the bottom sheet holds (D15): the compose box under 40 rem, else the pinned thread under 56 rem. */
+const sheetHolds = computed<'box' | 'thread' | undefined>(() => {
+  if (draft.value && narrow.value) return 'box'
+  if (pinnedThread.value && pinnedPlace.value && medium.value) return 'thread'
+  return undefined
+})
+/** Whether the pinned thread shows, docked or in the sheet: the compose box takes the sheet first. */
+const pinnedShown = computed(() => !!pinnedThread.value && !!pinnedPlace.value && !(draft.value && narrow.value))
+
+/** The sheet was closed (its button or Escape): what it holds closes, as Cancel or the card's close would. */
+function closeSheet(): void {
+  if (sheetHolds.value === 'box') closeDraft()
+  else if (sheetHolds.value === 'thread') unpin()
+}
+
 /** The threads a card shows now: a reply there is in view (D22). */
 const openThreads = computed<ReadonlySet<string>>(() => {
   const open = new Set(previewIds.value)
-  if (pinned.value !== undefined && pinnedPlace.value) open.add(pinned.value)
+  if (pinned.value !== undefined && pinnedShown.value) open.add(pinned.value)
   return open
 })
-watch([threads, located, openThreads], ([t, l, o]) => emit('comments', { threads: t, located: l, open: o }), { immediate: true })
+/** The report has been drawn, so `located` says what is found in it (D25). */
+const ready = computed(() => root.value !== undefined)
+watch(
+  [threads, located, openThreads, ready],
+  ([t, l, o, r]) => emit('comments', { threads: t, located: l, open: o, ready: r }),
+  { immediate: true },
+)
 
 defineExpose({ showThread })
 </script>
@@ -847,7 +894,7 @@ defineExpose({ showThread })
       :unseen="unseen ?? noneUnseen"
       :previewing="previewIds"
       :preview-card="previewThreads.length > 0 ? PREVIEW_ID : undefined"
-      :pinned-card="pinnedThread && pinnedPlace ? PINNED_ID : undefined"
+      :pinned-card="pinnedShown ? PINNED_ID : undefined"
       @pin="onMarkerPin"
       @focus-marker="onMarkerFocus"
       @blur-marker="onFocusLeaves"
@@ -869,7 +916,7 @@ defineExpose({ showThread })
       @dismiss="dismiss"
     />
     <ThreadCard
-      v-if="pinnedThread && pinnedPlace"
+      v-if="pinnedThread && pinnedPlace && !medium"
       :id="PINNED_ID"
       ref="pinnedCard"
       :key="pinnedThread.clientId"
@@ -885,7 +932,7 @@ defineExpose({ showThread })
     />
     <CommentControl v-if="control" ref="controlView" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
     <CommentBox
-      v-if="draft"
+      v-if="draft && !narrow"
       role="form"
       aria-label="Comment on the Report"
       :quote="draft.anchor.quote"
@@ -896,6 +943,41 @@ defineExpose({ showThread })
       @send="sendComment"
       @cancel="closeDraft()"
     />
+    <!-- The bottom sheet: the compose box under 40 rem, or the pinned thread under 56 rem (D15). -->
+    <CommentSheet
+      v-if="sheetHolds"
+      :id="sheetHolds === 'thread' ? PINNED_ID : undefined"
+      ref="sheetView"
+      :key="sheetHolds === 'thread' ? `thread:${pinnedThread?.clientId}` : 'box'"
+      :label="sheetHolds === 'thread' && pinnedThread ? `Thread: ${chipQuote(pinnedThread.anchor.quote)}` : 'Comment on the Report'"
+      :data-comment-surface="sheetHolds === 'thread' ? 'card' : 'box'"
+      @close="closeSheet"
+    >
+      <CommentBox
+        v-if="sheetHolds === 'box' && draft"
+        role="form"
+        aria-label="Comment on the Report"
+        :quote="draft.anchor.quote"
+        label="Comment"
+        verb="Comment"
+        :sheet="true"
+        @send="sendComment"
+        @cancel="closeDraft()"
+      />
+      <ThreadCard
+        v-else-if="sheetHolds === 'thread' && pinnedThread && pinnedPlace"
+        ref="pinnedCard"
+        :key="pinnedThread.clientId"
+        :threads="[pinnedThread]"
+        :pinned="true"
+        :anchor-boxes="pinnedPlace.boxes"
+        :column="pinnedPlace.column"
+        :sheet="true"
+        @close="unpin"
+        @reply="sendReply"
+        @dismiss="dismiss"
+      />
+    </CommentSheet>
     <CommentStatus ref="status" />
   </section>
 </template>

@@ -14,8 +14,9 @@ import { type Box, type Lines, type Scrollers, hitTest, lineBoxes, spreadMarkers
 // comment: a clock while it awaits the agent, a dot for an unseen reply, or
 // (idle) nothing until it is focused or its highlight has the pointer. The
 // markers are the highlights' keyboard handles, in document order, after
-// the report's own content in the tab order. A marker says whether its thread
-// is pinned (`aria-expanded`), names the card showing its thread
+// the report's own content in the tab order. A marker is named by its quote
+// and state, adding "new reply" for a reply you haven't seen, says whether
+// its thread is pinned (`aria-expanded`), names the card showing its thread
 // (`aria-controls`), and is described by the hover card while that shows it
 // (D29).
 //
@@ -147,7 +148,8 @@ const markers = computed(() => {
       // first line would still take focus.
       at: end && { x: Math.max(0, Math.min(end.x, width - MARKER)), y: Math.max(0, end.y - RAISE) },
       lit: props.hovered.includes(thread.id) || props.pinned === thread.id,
-      name: `Comment: ${chipQuote(thread.anchor.quote)}, ${stateWord(thread.state)}`,
+      // A reply you haven't seen is said in words too, not only drawn as the dot (D29).
+      name: `Comment: ${chipQuote(thread.anchor.quote)}, ${stateWord(thread.state)}${mark === 'unseen' ? ', new reply' : ''}`,
       expanded: props.pinned === thread.id,
       controls: props.pinned === thread.id ? props.pinnedCard : previewed(thread.id) ? props.previewCard : undefined,
       describedBy: previewed(thread.id) ? props.previewCard : undefined,

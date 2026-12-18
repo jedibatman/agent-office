@@ -28,6 +28,10 @@ import type { Box } from './layer'
 // it away from its highlight (down, or up for a card above it) and moves
 // nothing else.
 //
+// In the bottom sheet (`sheet`, D15) it is drawn in the sheet's flow: the
+// sheet is the dialog, named as the pinned card would be, and holds the close
+// button.
+//
 // Reply shows once the agent has replied, since the service refuses a
 // reply-back before that; until then the thread's state shows in its place.
 // Reply opens a reply box in the card (the compose box, drawn in the flow);
@@ -175,12 +179,12 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
   <div
     ref="el"
     class="thread-card"
-    :class="{ pinned }"
+    :class="{ pinned, 'in-sheet': sheet }"
     :popover="sheet ? undefined : 'manual'"
     data-comment-surface="card"
     :data-card="pinned ? 'pinned' : 'preview'"
-    :role="pinned ? 'dialog' : undefined"
-    :aria-label="pinned && threads[0] ? `Thread: ${chipQuote(threads[0].anchor.quote)}` : undefined"
+    :role="pinned && !sheet ? 'dialog' : undefined"
+    :aria-label="pinned && !sheet && threads[0] ? `Thread: ${chipQuote(threads[0].anchor.quote)}` : undefined"
     :tabindex="pinned ? -1 : undefined"
     :style="sheet ? undefined : place"
     @pointerenter="emit('enter')"
@@ -191,7 +195,8 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
         <p class="thread-card-quote" :title="t.anchor.quote">
           <span class="thread-card-on">On</span> “{{ t.anchor.quote }}”
         </p>
-        <Tip :text="pinned ? 'Close thread' : 'Pin thread'">
+        <!-- In the bottom sheet, the sheet is the dialog and holds the close button. -->
+        <Tip v-if="!sheet" :text="pinned ? 'Close thread' : 'Pin thread'">
           <button
             type="button"
             class="icon-button thread-card-pin"

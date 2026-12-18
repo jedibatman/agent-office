@@ -11,7 +11,8 @@ import { chipQuote, threadDomId } from './threads'
 // while the agent has it to answer, the dot for a reply you haven't seen),
 // and Show, which opens the thread: pinned at its highlight, or beside this
 // row when it has none, as the note beside the state says ("On version N",
-// "Text not found"). A comment the outbox gave up on has Dismiss. Each row
+// "Text not found", once the report is drawn and its text looked for). A
+// comment the outbox gave up on has Dismiss. Each row
 // is the thread's place on the page for the reply pill: it carries
 // `data-comment-thread`, which the page's observer watches, and the thread's
 // id, which takes focus when the pill goes.
@@ -23,6 +24,8 @@ const props = defineProps<{
   located: ReadonlyMap<string, number>
   /** Threads with a reply you haven't seen. */
   unseen: ReadonlySet<string>
+  /** Whether the report has been drawn: before then nothing is located, and no row says its text wasn't found. */
+  ready: boolean
 }>()
 
 const emit = defineEmits<{ show: [id: string, row: HTMLElement]; dismiss: [clientId: string] }>()
@@ -32,7 +35,7 @@ const rows = computed(() => indexOrder(props.threads, props.shown, props.located
 /** Why a thread has no highlight, if it has none: another version, or its quote isn't found here. One never sent is neither. */
 function note(t: CommentThread): string | undefined {
   if (t.version !== props.shown) return `On version ${t.version}`
-  if (t.state.kind === 'not_sent' || props.located.has(t.id)) return undefined
+  if (t.state.kind === 'not_sent' || props.located.has(t.id) || !props.ready) return undefined
   return 'Text not found'
 }
 

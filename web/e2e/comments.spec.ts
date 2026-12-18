@@ -1,4 +1,4 @@
-import { type Locator, type Page, type Route, expect, test } from '@playwright/test'
+import { type Browser, type Locator, type Page, type Route, expect, test } from '@playwright/test'
 import { ulid } from 'ulid'
 import {
   SESSION,
@@ -1175,7 +1175,8 @@ test('hovering_a_highlight_shows_its_thread', async ({ page }) => {
   const c = await comment(page, 'hov', 'hovered phrase')
   await takeAll()
   await reply(svc, 'hov', c.id, 'The **agent** answer.')
-  await expect(marker(page, 'hovered phrase')).toHaveAccessibleName('Comment: hovered phrase, Replied')
+  // Out of view and unread, the reply is in the marker's name (D29).
+  await expect(marker(page, 'hovered phrase')).toHaveAccessibleName('Comment: hovered phrase, Replied, new reply')
 
   await hover(page, 'hovered phrase')
   const card = previewCard(page)
@@ -1461,7 +1462,7 @@ test('agent_reply_opens_no_thread_card', async ({ page }) => {
   const caret = await textbox.evaluate((el) => (el as HTMLTextAreaElement).selectionStart)
 
   await reply(svc, 'quiet', first.id, 'An answer.')
-  await expect(marker(page, 'first phrase')).toHaveAccessibleName('Comment: first phrase, Replied')
+  await expect(marker(page, 'first phrase')).toHaveAccessibleName('Comment: first phrase, Replied, new reply')
   await publish(svc, 'quiet', 'report', 'Quiet', { format: 'markdown', body: `Entirely new text now.\n\n${FILLER}` })
   await expect(page.locator('.report-host')).toContainText('Entirely new text now.')
   await page.waitForTimeout(400)
@@ -2016,6 +2017,23 @@ test('older_version_comment_is_listed_not_highlighted', async ({ page }) => {
 
 test('comment_reply_out_of_view_raises_the_pill', async ({ page }) => {
   const problems = await watchForScript(page)
+  // Every element the page asks an IntersectionObserver to watch, and whether it was a reply row
+  // inside a thread card when it was asked: a card's copy is never the reply's place (D22).
+  await page.addInitScript(() => {
+    const seen: { el: Element; inCard: boolean }[] = []
+    ;(window as unknown as { __aoObserved: typeof seen }).__aoObserved = seen
+    const observe = IntersectionObserver.prototype.observe
+    IntersectionObserver.prototype.observe = function (this: IntersectionObserver, el: Element) {
+      seen.push({ el, inCard: el.matches('.thread-card [data-reply-id]') })
+      observe.call(this, el)
+    }
+  })
+  const cardRowsObserved = () =>
+    page.evaluate(() =>
+      (window as unknown as { __aoObserved: { el: Element; inCard: boolean }[] }).__aoObserved.filter(
+        (o) => o.inCard || o.el.matches('.thread-card [data-reply-id]'),
+      ).length,
+    )
   await publish(svc, 'cpill', 'report', 'Comment Pill', {
     format: 'markdown',
     body: `The first phrase waits.\n\nThe second phrase is pinned.\n\nThe third phrase comes last.\n\n${FILLER}`,
@@ -2051,6 +2069,7 @@ test('comment_reply_out_of_view_raises_the_pill', async ({ page }) => {
   await expect(card.locator('[data-reply-id]')).toContainText('Second answer.')
   await page.waitForTimeout(700)
   await expect(pill(page)).toHaveText(/The agent replied\s*Show/)
+  expect(await cardRowsObserved(), 'reply rows inside a thread card watched for the pill').toBe(0)
   expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
 
   // Scrolling the first comment's index row into view clears it; focus stays.
@@ -2081,7 +2100,7 @@ test('show_pins_the_comment_thread_at_its_highlight', async ({ page }) => {
   const later = await comment(page, 'cshow', 'later phrase')
   await takeAll()
   await reply(svc, 'cshow', earlier.id, 'An earlier answer.')
-  await expect(marker(page, 'earlier phrase')).toHaveAccessibleName('Comment: earlier phrase, Replied')
+  await expect(marker(page, 'earlier phrase')).toHaveAccessibleName('Comment: earlier phrase, Replied, new reply')
   // Its index row is far below and no card is open: the reply waits, though its highlight shows.
   await expect(pill(page)).toContainText('The agent replied')
 
@@ -2135,3 +2154,194 @@ test('closing_a_card_whose_quote_went_returns_to_its_row', async ({ page }) => {
   await expect(indexRow(page, 'going phrase')).toBeFocused()
   expect(await problems()).toEqual([])
 })
+
+// Narrow windows and touch (group 6, D2, D15).
+
+/** A paired page in its own touch context, `width` × `height`, watched for script problems. */
+async function touchPage(
+  browser: Browser,
+  width: number,
+  height: number,
+): Promise<{ page: Page; problems: () => Promise<string[]>; close: () => Promise<void> }> {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width, height } })
+  const page = await context.newPage()
+  const problems = await watchForScript(page)
+  return { page, problems, close: () => context.close() }
+}
+
+/** Taps the middle of `text` in the report. */
+async function tapText(page: Page, text: string): Promise<void> {
+  const r = await textRect(page, text)
+  await page.touchscreen.tap(r.left + r.width / 2, r.top + r.height / 2)
+}
+
+/** The bottom sheet. */
+const sheet = (page: Page) => page.locator('.comment-sheet')
+
+/** Checks the sheet lies across the window's bottom edge, at most 70% of its height. */
+async function atTheBottom(page: Page): Promise<void> {
+  const view = page.viewportSize()
+  if (!view) throw new Error('no viewport')
+  const box = await rectOf(sheet(page))
+  expect(Math.abs(box.left), 'left edge').toBeLessThanOrEqual(1)
+  expect(Math.abs(box.right - view.width), 'right edge').toBeLessThanOrEqual(1)
+  expect(Math.abs(box.bottom - view.height), 'bottom edge').toBeLessThanOrEqual(1)
+  expect(box.height, 'height').toBeLessThanOrEqual(view.height * 0.7 + 1)
+}
+
+/**
+ * Makes a selection over `text` as a touch would (D2): a tap on its first
+ * word, then the selection grown by script in four steps 100 ms apart, as a
+ * handle drag changes it with no pointer events; `each` runs after each step.
+ */
+async function touchSelect(page: Page, text: string, each: (step: number) => Promise<void> = async () => {}): Promise<void> {
+  await tapText(page, text.split(' ')[0] ?? text)
+  for (let step = 1; step <= 4; step++) {
+    await page.evaluate(
+      ([wanted, upTo]) => {
+        const root = document.querySelector('.report-host')?.shadowRoot
+        const walker = root ? document.createTreeWalker(root, NodeFilter.SHOW_TEXT) : undefined
+        for (let node = walker?.nextNode(); node; node = walker?.nextNode()) {
+          const at = (node.nodeValue ?? '').indexOf(wanted)
+          if (at >= 0) return document.getSelection()?.setBaseAndExtent(node, at, node, at + upTo)
+        }
+        throw new Error('text not found')
+      },
+      [text, Math.ceil((text.length * step) / 4)] as const,
+    )
+    await each(step)
+    if (step < 4) await page.waitForTimeout(100)
+  }
+}
+
+test('touch_selection_finishes_when_quiet', async ({ browser }) => {
+  const { page, problems, close } = await touchPage(browser, 375, 812)
+  expect(await page.evaluate(() => matchMedia('(pointer: coarse)').matches), 'a coarse pointer').toBe(true)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  await touchSelect(page, SENTENCE, async (step) => {
+    await frames(page)
+    expect(await commentControl(page).count(), `step ${step}`).toBe(0)
+  })
+  const last = Date.now()
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(SENTENCE)
+  await page.waitForTimeout(250)
+  expect(await commentControl(page).count(), 'before 400 ms of quiet').toBe(0)
+  await expect(commentControl(page)).toBeVisible()
+  expect(Date.now() - last).toBeGreaterThanOrEqual(350)
+  // Below the selection's last line, clear of the system's selection menu.
+  const rects = await selectionRects(page)
+  const lastBox = rects[rects.length - 1]
+  if (!lastBox) throw new Error('no selection')
+  const box = await rectOf(commentControl(page))
+  expect(box.top).toBeGreaterThanOrEqual(lastBox.bottom - 0.5)
+  for (const r of rects) expect(intersects(box, r), JSON.stringify(r)).toBe(false)
+  expect(await problems()).toEqual([])
+  await close()
+})
+
+test('narrow_selection_leaves_the_system_menu_alone', async ({ browser }) => {
+  const { page, problems, close } = await touchPage(browser, 375, 812)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  // Listening last, on the window, after the page's own listeners: what reached the end of the event's path.
+  await page.evaluate(() => {
+    const seen: { type: string; prevented: boolean }[] = []
+    ;(window as unknown as { __aoDefaults: typeof seen }).__aoDefaults = seen
+    for (const type of ['contextmenu', 'selectstart']) window.addEventListener(type, (e) => seen.push({ type, prevented: e.defaultPrevented }))
+  })
+  await touchSelect(page, SENTENCE)
+  await expect(commentControl(page)).toBeVisible()
+  // The system's menu: a long press's `contextmenu` and a selection's `selectstart`, on the selected text.
+  await page.evaluate((wanted) => {
+    const root = document.querySelector('.report-host')?.shadowRoot
+    const p = [...(root?.querySelectorAll('p') ?? [])].find((el) => el.textContent?.includes(wanted))
+    if (!p) throw new Error('no paragraph')
+    p.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, composed: true }))
+    p.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true, composed: true }))
+  }, SENTENCE)
+  const r = await textRect(page, SENTENCE.slice(4, 13))
+  await page.mouse.click(r.left + r.width / 2, r.top + r.height / 2, { button: 'right' })
+  const seen = await page.evaluate(() => (window as unknown as { __aoDefaults: { type: string; prevented: boolean }[] }).__aoDefaults)
+  expect(seen.filter((e) => e.type === 'contextmenu').length).toBeGreaterThanOrEqual(2)
+  expect(seen.filter((e) => e.type === 'selectstart').length).toBeGreaterThanOrEqual(1)
+  expect(seen.filter((e) => e.prevented)).toEqual([])
+  expect(await problems()).toEqual([])
+  await close()
+})
+
+test('narrow_tap_opens_the_thread_sheet', async ({ browser }) => {
+  const { page, problems, close } = await touchPage(browser, 375, 812)
+  await publish(svc, 'tap', 'report', 'Tap', { format: 'markdown', body: `The tapped phrase has an answer.\n\n${SENTENCE}\n\n${FILLER}` })
+  await pair(page, svc, '/pages/tap')
+  await expect(page.locator('.report-host')).toContainText('tapped phrase')
+  const c = await comment(page, 'tap', 'tapped phrase')
+  await takeAll()
+  await reply(svc, 'tap', c.id, 'The tapped answer.')
+  await expect(marker(page, 'tapped phrase')).toHaveAccessibleName(/^Comment: tapped phrase, Replied/)
+  await frames(page)
+
+  // A tap on the highlight: the thread in the sheet at the bottom edge, with Reply, and focus in it.
+  await tapText(page, 'tapped phrase')
+  const thread = page.getByRole('dialog', { name: 'Thread: tapped phrase', exact: true })
+  await expect(thread).toBeVisible()
+  await expect(thread).toHaveClass(/comment-sheet/)
+  await atTheBottom(page)
+  await expect(thread.locator('[data-reply-id]')).toContainText('The tapped answer.')
+  await expect(thread.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
+  expect(await thread.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  // No card docked beside the text, and no hover card.
+  await expect(page.locator('.thread-card[popover]')).toHaveCount(0)
+
+  await thread.getByRole('button', { name: 'Close', exact: true }).tap()
+  await expect(sheet(page)).toHaveCount(0)
+
+  // A sentence selected by touch, then Comment: the compose box opens in the sheet.
+  await touchSelect(page, SENTENCE)
+  await expect(commentControl(page)).toBeVisible()
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).tap()
+  const form = composeBox(page)
+  await expect(form).toBeVisible()
+  await expect(sheet(page)).toHaveCount(1)
+  await expect(sheet(page).locator('.comment-box')).toHaveCount(1)
+  await atTheBottom(page)
+  await expect(form.getByRole('textbox', { name: 'Comment' })).toBeFocused()
+  await page.keyboard.type('From the sheet.')
+  await page.keyboard.press('Enter')
+  await expect(sheet(page)).toHaveCount(0)
+  await expect(indexRow(page, 'From the sheet.')).toHaveCount(1)
+  expect(await problems()).toEqual([])
+  await close()
+})
+
+test('medium_window_pins_into_the_sheet', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await page.setViewportSize({ width: 800, height: 900 })
+  await publish(svc, 'medium', 'report', 'Medium', { format: 'markdown', body: `The medium phrase sits in this sentence.\n\n${FILLER}` })
+  await pair(page, svc, '/pages/medium')
+  await expect(page.locator('.report-host')).toContainText('medium phrase')
+  await comment(page, 'medium', 'medium phrase')
+  await expect(marker(page, 'medium phrase')).toHaveCount(1)
+  await frames(page)
+
+  // From 40 rem up the hover card still shows, beside the highlight.
+  await hover(page, 'medium phrase')
+  await expect(previewCard(page)).toBeVisible()
+  const preview = await rectOf(previewCard(page))
+  for (const r of await rangeRects(page, 'medium phrase')) expect(intersects(r, preview), JSON.stringify(r)).toBe(false)
+
+  // Under 56 rem the click pins it into the sheet, not docked.
+  await clickText(page, 'medium phrase')
+  const thread = pinnedCard(page)
+  await expect(thread).toBeVisible()
+  await expect(thread).toHaveAccessibleName('Thread: medium phrase')
+  await expect(thread).toHaveClass(/comment-sheet/)
+  await atTheBottom(page)
+  await expect(page.locator('.thread-card[popover]')).toHaveCount(0)
+  await expect(marker(page, 'medium phrase')).toHaveAttribute('aria-expanded', 'true')
+  expect(await thread.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  // Escape closes it, focus back on the marker.
+  await page.keyboard.press('Escape')
+  await expect(sheet(page)).toHaveCount(0)
+  await expect(marker(page, 'medium phrase')).toBeFocused()
+  expect(await problems()).toEqual([])
+})
+

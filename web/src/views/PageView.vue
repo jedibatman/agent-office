@@ -1079,6 +1079,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
       :data="data"
       :comments="page.page_type === 'report' ? comments?.threads : undefined"
       :located="comments?.located"
+      :ready="comments?.ready"
       :unseen="unseenThreads"
       @reply="messageBox?.replyTo($event)"
       @show="showComment"

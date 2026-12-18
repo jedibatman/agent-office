@@ -117,4 +117,20 @@ describe('ThreadCard', () => {
     expect(pinned.findAll('button[aria-label="Close thread"]')).toHaveLength(1)
     pinned.unmount()
   })
+
+  it('a_card_in_the_sheet_leaves_the_dialog_and_close_to_the_sheet', () => {
+    // In the bottom sheet the sheet is the dialog and holds the close button (D15).
+    const t = thread([{ kind: 'comment', id: 'c1', text: 'Why?', madeMs: MADE, state: { kind: 'taken' } }])
+    const w = mount(ThreadCard, {
+      props: { threads: [t], pinned: true, anchorBoxes: [], column: new DOMRect(0, 0, 800, 600), sheet: true },
+      attachTo: document.body,
+    })
+    expect(w.attributes('role')).toBeUndefined()
+    expect(w.attributes('aria-label')).toBeUndefined()
+    expect(w.attributes('popover')).toBeUndefined()
+    expect(w.attributes('style')).toBeUndefined()
+    expect(w.findAll('button[aria-label="Close thread"]')).toHaveLength(0)
+    expect(w.find('.thread-card-quote').text()).toBe('On “cache key is”')
+    w.unmount()
+  })
 })

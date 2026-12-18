@@ -429,6 +429,41 @@ describe('design tokens', () => {
     }
   })
 
+  it('design_md_covers_comments', () => {
+    // add-comment-popover D26: report comments, from the control to the bottom sheet, and their icons.
+    const text = readFileSync(DESIGN_MD, 'utf8')
+    const components = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    const comments = /\n### Comments\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
+    expect(comments, 'a Comments heading under Components').not.toBe('')
+    const words = ['Comment control', 'compose box', 'hover ring', 'pinned underline', 'thread card', 'Comments index', 'bottom sheet']
+    for (const w of words) expect(comments.toLowerCase(), w).toContain(w.toLowerCase())
+    for (const w of ['Elevation 3', '400 ms', '300 ms', '250 ms', '56 rem', '40 rem', '70%']) expect(comments, w).toContain(w)
+    const icons = /\n### Icons\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
+    for (const name of ['`MessageSquarePlus`', '`comment`', '`Clock3`', '`awaiting-reply`']) expect(icons, name).toContain(name)
+
+    // Their styles draw from theme properties only, each defined in both modes when a colour.
+    const css = readFileSync(join(SRC, 'app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const rules = css
+      .split('}')
+      .map((r) => r.split('{'))
+      .filter(([selector = '']) => /\.comment-|\.thread-card/.test(selector))
+    expect(rules.length, 'comment rules in app.css').toBeGreaterThan(0)
+    expect(
+      rules.some(([selector = '']) => selector.includes('.comment-sheet')),
+      'the bottom sheet styled in app.css',
+    ).toBe(true)
+    const light = themePalette('light')
+    const dark = themePalette('dark')
+    for (const [selector = '', body = ''] of rules) {
+      expect(body, `${selector.trim()}: a raw colour`).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i)
+      for (const m of body.matchAll(/var\(--ao-([a-z0-9-]+)/g)) {
+        const name = m[1] ?? ''
+        expect(light[name], `--ao-${name} (light)`).toBeDefined()
+        if ((TOKENS as readonly string[]).includes(name)) expect(dark[name], `--ao-${name} (dark)`).toBeDefined()
+      }
+    }
+  })
+
   it('design_md_has_chart_tokens', () => {
     const components = frontMatter().components ?? {}
     for (const mode of MODES) {

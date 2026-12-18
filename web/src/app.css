@@ -1608,6 +1608,81 @@ button.thread-card-dismiss {
   padding: 0;
 }
 
+/*
+ * The bottom sheet (add-comment-popover D15): under 56 rem a pinned thread,
+ * under 40 rem the compose box too. A popover in the top layer, fixed across
+ * the window's bottom edge: `surface`, `lg` top corners, Elevation 3, at most
+ * 70% of the window's height and scrolling inside. The UA's centred popover
+ * placement is undone here.
+ */
+.comment-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  max-height: 70dvh;
+  margin: 0;
+  padding: var(--ao-spacing-sm) var(--ao-spacing-lg) var(--ao-spacing-xl);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-top: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-lg) var(--ao-rounded-lg) 0 0;
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  box-shadow: var(--ao-elevation-3);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.comment-sheet:popover-open {
+  animation: ao-sheet-in var(--ao-motion-medium);
+}
+
+@keyframes ao-sheet-in {
+  from {
+    transform: translateY(var(--ao-spacing-xl));
+    opacity: 0;
+  }
+}
+
+/* The grab bar: drawn for looks only. */
+.comment-sheet-grab {
+  width: 36px;
+  height: 4px;
+  margin: 0 auto var(--ao-spacing-sm);
+  border-radius: var(--ao-rounded-full);
+  background: var(--ao-control);
+}
+
+/* Close sits on the first line, at the right, and stays in sight as the sheet scrolls. */
+.comment-sheet .comment-sheet-close {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  float: right;
+  margin-left: var(--ao-spacing-sm);
+}
+
+/* What the sheet holds is drawn in its flow, without a card's own edge, shadow or scrolling. */
+.thread-card.in-sheet {
+  position: static;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.comment-sheet > .comment-box.in-sheet {
+  padding: 0;
+}
+
 /* Like an answer's text, a quote spans its row and stops at `text-max`. */
 .answer-quote {
   box-sizing: border-box;

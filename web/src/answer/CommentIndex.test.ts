@@ -40,7 +40,7 @@ describe('CommentIndex', () => {
       ['c-aside', 90],
     ])
     const w = mount(CommentIndex, {
-      props: { threads, shown: 3, located, unseen: new Set(['c-replied']) },
+      props: { threads, shown: 3, located, unseen: new Set(['c-replied']), ready: true },
       attachTo: document.body,
     })
 
@@ -114,6 +114,23 @@ describe('CommentIndex', () => {
 
     // Placed by the stylesheet alone.
     expect(w.findAll('[style]')).toHaveLength(0)
+    w.unmount()
+  })
+
+  it('index_says_text_not_found_only_once_the_report_is_drawn', async () => {
+    // Before the report's first fill nothing is located yet: no row says its text wasn't found.
+    const threads = [
+      thread('c-here', 'a line here', 'On this version.', { kind: 'taken' }),
+      thread('c-old', 'an old line', 'From version 1.', { kind: 'taken' }, { version: 1 }),
+    ]
+    const w = mount(CommentIndex, { props: { threads, shown: 3, located: new Map(), unseen: new Set<string>(), ready: false } })
+    const note = (id: string) => w.find(`[data-comment-thread="${id}"] .comment-index-note`)
+    expect(note('c-here').exists()).toBe(false)
+    expect(note('c-old').text()).toBe('On version 1')
+    await w.setProps({ ready: true })
+    expect(note('c-here').text()).toBe('Text not found')
+    await w.setProps({ located: new Map([['c-here', 0]]) })
+    expect(note('c-here').exists()).toBe(false)
     w.unmount()
   })
 })

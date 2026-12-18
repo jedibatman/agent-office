@@ -33,6 +33,8 @@ const props = defineProps<{
   located?: ReadonlyMap<string, number>
   /** Threads with a reply you haven't seen. */
   unseen?: ReadonlySet<string>
+  /** Whether the report has been drawn, so `located` is complete. */
+  ready?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -58,6 +60,7 @@ const comments = computed(() => props.comments ?? [])
         :shown="version ?? 0"
         :located="located ?? none"
         :unseen="unseen ?? noneUnseen"
+        :ready="ready ?? false"
         @show="(id: string, row: HTMLElement) => emit('show', id, row)"
         @dismiss="emit('dismiss', $event)"
       />
