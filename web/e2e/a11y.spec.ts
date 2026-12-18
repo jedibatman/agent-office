@@ -1103,6 +1103,7 @@ test('comment_threads_work_from_keyboard', async ({ page }) => {
   await page.locator('.report-host').evaluate((el) => el.scrollIntoView({ block: 'start' }))
   await page.getByRole('heading', { level: 1 }).focus()
   await tabTo(page, first, 30)
+  expect(await focusMark(page)).toBe('ok')
   await expect(page.locator('.thread-card[data-card="preview"]')).toBeVisible()
 
   // Enter pins it, with focus inside.
@@ -1116,6 +1117,7 @@ test('comment_threads_work_from_keyboard', async ({ page }) => {
 
   // Tab to Reply and press Enter: the reply box opens.
   await tabTo(page, card.getByRole('button', { name: 'Reply', exact: true }), 5)
+  expect(await focusMark(page)).toBe('ok')
   await page.keyboard.press('Enter')
   const replyBox = card.getByRole('textbox', { name: 'Reply' })
   await expect(replyBox).toBeFocused()
@@ -1134,9 +1136,30 @@ test('comment_threads_work_from_keyboard', async ({ page }) => {
   const rows = page.locator('.comment-index [data-comment-thread]')
   await expect(rows).toHaveCount(2)
   await tabTo(page, rows.nth(1).getByRole('button', { name: 'Show: second phrase', exact: true }), 60)
+  expect(await focusMark(page)).toBe('ok')
   await page.keyboard.press('Enter')
   await expect(card).toHaveAccessibleName('Thread: second phrase')
   expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
-  await expect(commentMarker(page, 'second phrase')).toHaveAttribute('aria-expanded', 'true')
+  const second = commentMarker(page, 'second phrase')
+  await expect(second).toHaveAttribute('aria-expanded', 'true')
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await expect(second).toBeFocused()
+
+  // At 800 px (50 rem) Enter on the marker opens the thread in the bottom sheet, with focus in it;
+  // Close is reached from the keyboard and gives focus back to the marker.
+  await page.setViewportSize({ width: 800, height: 720 })
+  await expect(second).toBeFocused()
+  await page.keyboard.press('Enter')
+  const sheet = page.locator('.comment-sheet')
+  await expect(sheet).toBeVisible()
+  await expect(card).toHaveAccessibleName('Thread: second phrase')
+  expect(await sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  await tabTo(page, sheet.getByRole('button', { name: 'Close', exact: true }), 5, 'Shift+Tab')
+  expect(await focusMark(page)).toBe('ok')
+  await page.keyboard.press('Enter')
+  await expect(sheet).toHaveCount(0)
+  await expect(second).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
 })
 

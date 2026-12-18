@@ -100,13 +100,25 @@ const control = shallowRef<Picked & { at: { x: number; y: number; height: number
  * selection changes.
  */
 let spent: Anchor | undefined
-/** The comment being written: what it quotes, on the version it was selected on, and where its box hangs. */
+/**
+ * The comment being written: what it quotes, on the version it was selected
+ * on, where its box hangs, and its text so far, kept here so a new window
+ * width can move the box into the sheet or out of it without losing a word.
+ */
 interface Draft {
   anchor: Anchor
   version: number
   at: { x: number; y: number }
+  text: string
 }
 const draft = shallowRef<Draft>()
+const draftText = computed({
+  get: () => draft.value?.text ?? '',
+  set: (text: string) => {
+    if (draft.value) draft.value = { ...draft.value, text }
+  },
+})
+const composeView = ref<InstanceType<typeof CommentBox>>()
 /** What had focus before Comment was pressed: the compose box gives it back when it closes. */
 let returnFocus: Element | null = null
 /** Whether focus was on the control itself when Comment was pressed (from the keyboard): the control goes, so the box gives focus back to the text instead. */
@@ -240,6 +252,15 @@ const preview = shallowRef<{ clients: string[]; via: 'pointer' | 'focus'; place:
 const pinnedPlace = shallowRef<CardPlace>()
 const previewCard = ref<InstanceType<typeof ThreadCard>>()
 const pinnedCard = ref<InstanceType<typeof ThreadCard>>()
+/** The pinned card's reply box, by its thread's client id: undefined while closed, else its text, kept across a move to or from the sheet. */
+const pinnedReply = shallowRef<{ client: string; text: string }>()
+const pinnedReplyText = computed({
+  get: () => (pinnedReply.value && pinnedReply.value.client === pinnedClient.value ? pinnedReply.value.text : undefined),
+  set: (text: string | undefined) => {
+    const client = pinnedClient.value
+    pinnedReply.value = text === undefined || client === undefined ? undefined : { client, text }
+  },
+})
 /** The hover card's threads; the pinned one adds nothing there (D5). */
 const previewThreads = computed(() =>
   (preview.value?.clients ?? []).map(byClient).filter((t): t is CommentThread => t !== undefined && t.id !== pinned.value),
@@ -425,6 +446,7 @@ function unpin(): void {
   if (thread && (pinnedCard.value?.hasFocus() || sheetView.value?.hasFocus())) focusMarkerOf(thread.id)
   pinnedClient.value = undefined
   pinnedPlace.value = undefined
+  pinnedReply.value = undefined
 }
 
 /** A marker was pressed: pins its thread, or closes its card if it is pinned. */
@@ -649,7 +671,7 @@ function startComment(): void {
   if (!c || c.tooLong) return
   returnFocus = deepActive()
   fromControl = returnFocus?.closest('[data-comment-surface="control"]') != null
-  draft.value = { anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height } }
+  draft.value = { anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height }, text: '' }
   closeControl()
   // Under 40 rem the box opens in the sheet, in place of a thread pinned there.
   if (narrow.value && pinnedThread.value) unpin()
@@ -792,11 +814,66 @@ function onKeydown(e: KeyboardEvent): void {
 let stopFinishing: (() => void) | undefined
 let narrowQuery: MediaQueryList | undefined
 let mediumQuery: MediaQueryList | undefined
+/**
+ * The window crossed 56 or 40 rem (a resize or a zoom): the compose box and
+ * the pinned card move between their places and the sheet, keeping their
+ * text (`draft`, `pinnedReply`), and whatever had focus in them has it again
+ * in the new surface, caret and all.
+ */
 function onWidth(): void {
+  const had = focusedControl()
   narrow.value = narrowQuery?.matches ?? false
   medium.value = mediumQuery?.matches ?? false
   // A hover card the window has narrowed past goes.
   if (narrow.value && preview.value) closePreview()
+  void refocus(had)
+}
+
+/** What had focus, as a control of the comment surfaces when it was one of theirs. */
+type Focused =
+  | { what: 'box' | 'reply'; start: number; end: number }
+  | { what: 'card'; reply: boolean }
+  | { what: 'other'; el: HTMLElement }
+
+function focusedControl(): Focused | undefined {
+  const active = deepActive()
+  if (!(active instanceof HTMLElement) || active === document.body) return undefined
+  const inPinned = !!pinnedCard.value?.hasFocus() || (sheetHolds.value === 'thread' && !!sheetView.value?.hasFocus())
+  if (active instanceof HTMLTextAreaElement && (inPinned || active.closest('[data-comment-surface="box"]'))) {
+    return { what: inPinned ? 'reply' : 'box', start: active.selectionStart, end: active.selectionEnd }
+  }
+  if (inPinned) return { what: 'card', reply: active.matches('.thread-card-reply') }
+  return { what: 'other', el: active }
+}
+
+/**
+ * Gives focus back after the surfaces have moved: past the new surfaces'
+ * own first focus (a box focuses its text box once mounted), so a box that
+ * moved doesn't keep focus that was elsewhere.
+ */
+async function refocus(had: Focused | undefined): Promise<void> {
+  if (!had) return
+  await nextTick()
+  await nextTick()
+  const card = pinnedCard.value?.$el as HTMLElement | undefined
+  let target: HTMLElement | null | undefined
+  let caret: { start: number; end: number } | undefined
+  if (had.what === 'other') target = had.el.isConnected ? had.el : undefined
+  else if (had.what === 'card') target = had.reply ? card?.querySelector<HTMLElement>('.thread-card-reply') : card
+  else {
+    target = had.what === 'box' ? composeView.value?.textarea() : card?.querySelector('textarea')
+    caret = { start: had.start, end: had.end }
+  }
+  if (!target) return
+  if (deepActive() !== target) {
+    quietFocus = true
+    try {
+      target.focus({ preventScroll: true })
+    } finally {
+      quietFocus = false
+    }
+  }
+  if (caret && target instanceof HTMLTextAreaElement) target.setSelectionRange(caret.start, caret.end)
 }
 
 onMounted(() => {
@@ -926,6 +1003,7 @@ defineExpose({ showThread })
       :dock-to="pinnedPlace.dockTo"
       :column="pinnedPlace.column"
       :sheet="false"
+      v-model:reply="pinnedReplyText"
       @close="unpin"
       @reply="sendReply"
       @dismiss="dismiss"
@@ -933,6 +1011,8 @@ defineExpose({ showThread })
     <CommentControl v-if="control" ref="controlView" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
     <CommentBox
       v-if="draft && !narrow"
+      ref="composeView"
+      v-model="draftText"
       role="form"
       aria-label="Comment on the Report"
       :quote="draft.anchor.quote"
@@ -955,6 +1035,8 @@ defineExpose({ showThread })
     >
       <CommentBox
         v-if="sheetHolds === 'box' && draft"
+        ref="composeView"
+        v-model="draftText"
         role="form"
         aria-label="Comment on the Report"
         :quote="draft.anchor.quote"
@@ -973,6 +1055,7 @@ defineExpose({ showThread })
         :anchor-boxes="pinnedPlace.boxes"
         :column="pinnedPlace.column"
         :sheet="true"
+        v-model:reply="pinnedReplyText"
         @close="unpin"
         @reply="sendReply"
         @dismiss="dismiss"

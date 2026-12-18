@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { chipQuote } from '../answer/threads'
 import Icon from '../icons/Icon.vue'
 import Tip from '../icons/Tip.vue'
@@ -68,8 +68,17 @@ const INSET = 12
 const el = ref<HTMLElement>()
 /** Its place, written through the CSSOM by Vue's style binding (the CSP allows that). */
 const place = ref<Record<string, string>>({})
-/** Whether the pinned card's reply box is open. */
-const replying = ref(false)
+/**
+ * The pinned card's reply: undefined while its box is closed, else what is
+ * written so far. A model (`v-model:reply`), so the view keeps it when a new
+ * window width moves the card between its dock and the sheet.
+ */
+const reply = defineModel<string | undefined>('reply')
+const replying = computed(() => reply.value !== undefined)
+const replyText = computed({
+  get: () => reply.value ?? '',
+  set: (text: string) => (reply.value = text),
+})
 
 const finite = (e: CommentEntry) => Number.isFinite(e.madeMs)
 /** Your entries show their state where it says something: a reply-back always, and anything not stored yet. */
@@ -125,18 +134,18 @@ function focusReply(): void {
 }
 
 function onReply(thread: CommentThread): void {
-  if (props.pinned) replying.value = true
+  if (props.pinned) reply.value ??= ''
   else emit('pin', thread.id, true)
 }
 
 function sendReply(text: string): void {
   emit('reply', text)
-  replying.value = false
+  reply.value = undefined
   focusReply()
 }
 
 function cancelReply(): void {
-  replying.value = false
+  reply.value = undefined
   focusReply()
 }
 
@@ -148,13 +157,13 @@ function dismiss(clientId: string): void {
 
 /** Opens the reply box (Reply pressed in a preview that then pinned). */
 function openReply(): void {
-  if (props.pinned && props.threads[0]?.hasReply) replying.value = true
+  if (props.pinned && props.threads[0]?.hasReply) reply.value ??= ''
 }
 
 /** Closes the reply box, if it is open, leaving focus alone; says whether it was. */
 function closeReply(): boolean {
   if (!replying.value) return false
-  replying.value = false
+  reply.value = undefined
   return true
 }
 
@@ -167,10 +176,6 @@ function focus(): void {
 function hasFocus(): boolean {
   return !!el.value && el.value.contains(document.activeElement)
 }
-
-onBeforeUnmount(() => {
-  replying.value = false
-})
 
 defineExpose({ openReply, closeReply, focus, hasFocus })
 </script>
@@ -234,6 +239,7 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
         <template v-if="t.hasReply">
           <CommentBox
             v-if="pinned && replying"
+            v-model="replyText"
             quote=""
             label="Reply"
             verb="Reply"

@@ -10,6 +10,8 @@ import { TILE_MOVE_MS } from '../list/motion'
 const DESIGN_MD = fileURLToPath(new URL('../../../DESIGN.md', import.meta.url))
 const THEME_CSS = fileURLToPath(new URL('../theme.css', import.meta.url))
 const SRC = fileURLToPath(new URL('..', import.meta.url))
+/** Custom properties set at run time, not tokens: a comment's bottom sheet publishes its height (add-comment-popover D19). */
+const RUNTIME_PROPERTIES = new Set(['sheet-inset'])
 const REPORT_CSS = join(SRC, 'report/report.css')
 
 /** The CSS colour names (CSS Color 4), which no stylesheet but theme.css may use. */
@@ -313,6 +315,7 @@ describe('design tokens', () => {
     const light = themePalette('light')
     const dark = themePalette('dark')
     for (const name of used) {
+      if (RUNTIME_PROPERTIES.has(name)) continue
       expect(light[name], `--ao-${name} (light)`).toBeDefined()
       if ((TOKENS as readonly string[]).includes(name)) expect(dark[name], `--ao-${name} (dark)`).toBeDefined()
     }
@@ -458,6 +461,7 @@ describe('design tokens', () => {
       expect(body, `${selector.trim()}: a raw colour`).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i)
       for (const m of body.matchAll(/var\(--ao-([a-z0-9-]+)/g)) {
         const name = m[1] ?? ''
+        if (RUNTIME_PROPERTIES.has(name)) continue
         expect(light[name], `--ao-${name} (light)`).toBeDefined()
         if ((TOKENS as readonly string[]).includes(name)) expect(dark[name], `--ao-${name} (dark)`).toBeDefined()
       }

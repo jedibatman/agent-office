@@ -2345,3 +2345,163 @@ test('medium_window_pins_into_the_sheet', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+
+test('comment_surfaces_keep_text_and_focus_across_widths', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await publish(svc, 'widths', 'report', 'Widths', { format: 'markdown', body: `The width phrase has an answer.\n\n${SENTENCE}\n\n${FILLER}` })
+  await pair(page, svc, '/pages/widths')
+  await expect(page.locator('.report-host')).toContainText('width phrase')
+  const c = await comment(page, 'widths', 'width phrase')
+  await takeAll()
+  await reply(svc, 'widths', c.id, 'The width answer.')
+  await expect(marker(page, 'width phrase')).toHaveAccessibleName(/^Comment: width phrase, Replied/)
+  await frames(page)
+
+  /** Where the caret is in the focused text box. */
+  const caret = () => page.evaluate(() => (document.activeElement as HTMLTextAreaElement).selectionStart)
+
+  // A half-written reply in the docked card, across 56 rem and back: same text, focus and caret.
+  await clickText(page, 'width phrase')
+  await pinnedCard(page).getByRole('button', { name: 'Reply', exact: true }).click()
+  const replyBox = pinnedCard(page).getByRole('textbox', { name: 'Reply' })
+  await expect(replyBox).toBeFocused()
+  await page.keyboard.type('Half a reply')
+  await page.keyboard.press('ArrowLeft')
+  await page.keyboard.press('ArrowLeft')
+  for (const [width, inSheet] of [
+    [800, true],
+    [1280, false],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(sheet(page), `${width}: in the sheet`).toHaveCount(inSheet ? 1 : 0)
+    await expect(replyBox, `${width}`).toHaveValue('Half a reply')
+    await expect(replyBox, `${width}`).toBeFocused()
+    expect(await caret(), `${width}: caret`).toBe(10)
+  }
+  // Focus on the card's Reply button comes back to Reply.
+  await page.keyboard.press('Escape')
+  await expect(pinnedCard(page).getByRole('button', { name: 'Reply', exact: true })).toBeFocused()
+  await page.setViewportSize({ width: 800, height: 900 })
+  await expect(sheet(page)).toHaveCount(1)
+  await expect(pinnedCard(page).getByRole('button', { name: 'Reply', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(pinnedCard(page)).toHaveCount(0)
+
+  // A half-written comment in its box, across 40 rem and back.
+  await page.setViewportSize({ width: 700, height: 900 })
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await selectInReport(page, SENTENCE)
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const commentBox = composeBox(page).getByRole('textbox', { name: 'Comment' })
+  await expect(commentBox).toBeFocused()
+  await page.keyboard.type('Half a comment')
+  await page.keyboard.press('ArrowLeft')
+  for (const [width, inSheet] of [
+    [600, true],
+    [700, false],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(sheet(page), `${width}: in the sheet`).toHaveCount(inSheet ? 1 : 0)
+    await expect(commentBox, `${width}`).toHaveValue('Half a comment')
+    await expect(commentBox, `${width}`).toBeFocused()
+    expect(await caret(), `${width}: caret`).toBe(13)
+  }
+  expect(await problems()).toEqual([])
+})
+
+test('sheet_keeps_the_pill_toasts_and_focus_clear', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await page.setViewportSize({ width: 375, height: 812 })
+  await publish(svc, 'clear', 'report', 'Clear', { format: 'markdown', body: `The sheet phrase is pinned.\n\nThe far phrase waits.\n\n${FILLER}` })
+  await pair(page, svc, '/pages/clear')
+  await expect(page.locator('.report-host')).toContainText('far phrase')
+  await comment(page, 'clear', 'sheet phrase')
+  const far = await comment(page, 'clear', 'far phrase')
+  await takeAll()
+  await expect(marker(page, 'sheet phrase')).toHaveCount(1)
+  await frames(page)
+
+  await clickText(page, 'sheet phrase')
+  await expect(sheet(page)).toBeVisible()
+  /** The sheet's top edge, in client coordinates. */
+  const sheetTop = async () => (await rectOf(sheet(page))).top
+
+  // The pill and a toast rise above the sheet.
+  await reply(svc, 'clear', far.id, 'The far answer.')
+  await expect(pill(page)).toContainText('The agent replied')
+  await publish(svc, 'other', 'options', 'Other Question', {
+    questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'Postgres' }, { id: 'my', name: 'MySQL' }] }],
+  })
+  const toast = page.locator('.toast').filter({ hasText: 'Other Question' })
+  await expect(toast).toBeVisible()
+  const top = await sheetTop()
+  expect((await rectOf(pill(page))).bottom, 'the pill').toBeLessThanOrEqual(top)
+  expect((await rectOf(toast)).bottom, 'the toast').toBeLessThanOrEqual(top)
+
+  // Everything Tab reaches outside the sheet is clear of it. Backwards first, from the sheet to
+  // the pill's Show at the end of the page (going forwards, the index rows come into view first,
+  // and the reply is seen there), then forwards round the whole page.
+  /** Presses `key` and says where focus went, unless it is in the sheet or draws nothing. */
+  const press = async (key: string) => {
+    await page.keyboard.press(key)
+    const at = await page.evaluate(() => {
+      const el = document.activeElement
+      if (!el || el === document.body) return undefined
+      const r = el.getBoundingClientRect()
+      return { name: el.getAttribute('aria-label') ?? el.textContent?.trim().slice(0, 40) ?? '', inSheet: !!el.closest('.comment-sheet'), bottom: r.bottom, height: r.height }
+    })
+    if (!at || at.inSheet || at.height === 0) return undefined
+    expect(at.bottom, `${at.name} clear of the sheet`).toBeLessThanOrEqual((await sheetTop()) + 0.5)
+    return at.name
+  }
+  let reachedShow = false
+  for (let i = 0; i < 30 && !reachedShow; i++) reachedShow = (await press('Shift+Tab')) === "Show the agent's reply"
+  expect(reachedShow, "Shift+Tab reached the pill's Show").toBe(true)
+  for (let i = 0; i < 30; i++) await press('Tab')
+
+  // Scrolled to the very bottom, Send Message clears the sheet.
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+  const send = await rectOf(page.getByRole('button', { name: 'Send Message', exact: true }))
+  expect(send.bottom).toBeLessThanOrEqual(await sheetTop())
+  expect(await problems()).toEqual([])
+})
+
+test('index_says_text_not_found_only_once_the_report_is_drawn', async ({ page }) => {
+  const problems = await watchForScript(page)
+  // Whether a row ever said "Text not found", from the very first paint.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __aoNotFound: boolean }
+    w.__aoNotFound = false
+    new MutationObserver(() => {
+      for (const el of document.querySelectorAll('.comment-index-note')) if (el.textContent?.includes('Text not found')) w.__aoNotFound = true
+    }).observe(document, { childList: true, subtree: true, characterData: true })
+  })
+  // A report with code is drawn only once its colours are ready: held back here, the index lists
+  // the comment while nothing is located yet.
+  await publish(svc, 'found', 'report', 'Found', {
+    format: 'markdown',
+    body: 'The found phrase is here.\n\n```python\ndef greet(name):\n    return name\n```\n',
+  })
+  await pair(page, svc, '/')
+  await commentAt(page, 'found', 1, { start: 4, end: 16, quote: 'found phrase' }, 'About found phrase')
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/assets/shiki-*.js', async (route: Route) => {
+    await gate
+    await route.continue()
+  })
+  await page.goto(`${svc.origin}/pages/found`)
+  await expect(indexRow(page, 'found phrase')).toHaveCount(1)
+  await expect
+    .poll(() => page.locator('.report-host').evaluate((el) => !!el.shadowRoot?.querySelector('[data-ao-colour="pending"]')))
+    .toBe(true)
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => (window as unknown as { __aoNotFound: boolean }).__aoNotFound), 'before the report was drawn').toBe(false)
+  release()
+  await expect(marker(page, 'found phrase')).toHaveCount(1, { timeout: 15_000 })
+  await frames(page)
+  expect(await page.evaluate(() => (window as unknown as { __aoNotFound: boolean }).__aoNotFound)).toBe(false)
+  await expect(indexRow(page, 'found phrase').locator('.comment-index-note')).toHaveCount(0)
+  expect(await problems()).toEqual([])
+})

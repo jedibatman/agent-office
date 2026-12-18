@@ -13,7 +13,9 @@ import { messageKey } from '../answer/messageKeys'
 // is placed when it opens and when the window is resized, never because of
 // anything the agent does, so a new version leaves it and its text alone.
 // The card's reply box reuses it (`label: 'Reply'`). Inside the bottom sheet
-// (D15) or a thread card it is drawn in the flow instead (`sheet`).
+// (D15) or a thread card it is drawn in the flow instead (`sheet`). Its text
+// is a model (`v-model`), so the view keeps it when a new window width moves
+// the box between its place and the sheet.
 
 const props = defineProps<{
   quote: string
@@ -37,7 +39,8 @@ const quoteId = useId()
 const hintId = useId()
 const el = ref<HTMLElement>()
 const box = ref<HTMLTextAreaElement>()
-const text = ref('')
+/** What is written so far; kept by the view through `v-model`, or here when nothing binds it. */
+const text = defineModel<string>({ default: '' })
 const place = ref<Record<string, string>>({})
 
 const trimmed = computed(() => text.value.trim())
@@ -100,6 +103,13 @@ onMounted(() => {
 })
 watch(() => props.at, position, { flush: 'post' })
 onBeforeUnmount(() => window.removeEventListener('resize', position))
+
+/** The text box, for the view to give focus back to after a new window width moved the box. */
+function textarea(): HTMLTextAreaElement | undefined {
+  return box.value
+}
+
+defineExpose({ textarea })
 </script>
 
 <template>

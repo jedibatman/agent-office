@@ -158,10 +158,19 @@ a:hover {
 }
 
 /* The column widens in two steps, at 1,440 and 1,920 px windows (widen-page-column D1); text keeps `text-max` (see Text measure). */
+/*
+ * A comment's bottom sheet publishes its height as `--ao-sheet-inset` while
+ * it shows (add-comment-popover D19): what you scroll or Tab to stops above
+ * it, and the page's foot keeps that much room, so Send can scroll clear.
+ */
+html {
+  scroll-padding-bottom: var(--ao-sheet-inset, 0px);
+}
+
 .main {
   max-width: var(--ao-content-max);
   margin: 0 auto;
-  padding: var(--ao-spacing-xl) var(--ao-spacing-xl) var(--ao-spacing-2xl);
+  padding: var(--ao-spacing-xl) var(--ao-spacing-xl) calc(var(--ao-sheet-inset, 0px) + var(--ao-spacing-2xl));
 }
 
 @media (width >= 90rem) {
@@ -2716,12 +2725,12 @@ button.thread-card-dismiss {
   background: var(--ao-primary);
 }
 
-/* Toasts: fixed at the bottom right, clear of the header's buttons. */
+/* Toasts: fixed at the bottom right, clear of the header's buttons, and above a comment's bottom sheet. */
 
 .toasts {
   position: fixed;
   right: var(--ao-spacing-lg);
-  bottom: var(--ao-spacing-lg);
+  bottom: calc(var(--ao-sheet-inset, 0px) + var(--ao-spacing-lg));
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -2799,12 +2808,13 @@ button.thread-card-dismiss {
 }
 
 /* The reply pill (DESIGN.md Threads): at the bottom edge, centred in the
-   space left of the toasts' column, so it never covers their corner. */
+   space left of the toasts' column, so it never covers their corner; above a
+   comment's bottom sheet while one shows. */
 
 .reply-pill-region {
   position: fixed;
   right: calc(min(22rem, 100vw - 2rem) + 2 * var(--ao-spacing-lg));
-  bottom: var(--ao-spacing-lg);
+  bottom: calc(var(--ao-sheet-inset, 0px) + var(--ao-spacing-lg));
   left: var(--ao-spacing-lg);
   z-index: 9;
   display: flex;
@@ -2815,7 +2825,7 @@ button.thread-card-dismiss {
 /* A page view always keeps room below its last control, so the pill never covers Send
    and nothing shifts when the pill comes or goes. */
 body:has(.reply-pill-region) .main {
-  padding-bottom: calc(var(--ao-spacing-2xl) + 3.5rem);
+  padding-bottom: calc(var(--ao-sheet-inset, 0px) + var(--ao-spacing-2xl) + 3.5rem);
 }
 
 /* Too narrow for both side by side: the pill spans the bottom edge, and while
@@ -2826,7 +2836,7 @@ body:has(.reply-pill-region) .main {
   }
 
   body:has(.reply-pill) .toasts {
-    bottom: calc(2 * var(--ao-spacing-lg) + 2.5rem);
+    bottom: calc(var(--ao-sheet-inset, 0px) + 2 * var(--ao-spacing-lg) + 2.5rem);
   }
 }
 
