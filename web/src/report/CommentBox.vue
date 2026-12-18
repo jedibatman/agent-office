@@ -13,7 +13,7 @@ import { messageKey } from '../answer/messageKeys'
 // is placed when it opens and when the window is resized, never because of
 // anything the agent does, so a new version leaves it and its text alone.
 // The card's reply box reuses it (`label: 'Reply'`). Inside the bottom sheet
-// it is drawn in the flow instead (D15).
+// (D15) or a thread card it is drawn in the flow instead (`sheet`).
 
 const props = defineProps<{
   quote: string

@@ -5,6 +5,7 @@ import { type OutItem, forget, send, useOutbox } from '../answer/outbox'
 import { ApiError } from '../api'
 import { unfoldTouched } from '../code/unfold'
 import { outboxWord } from '../answer/status'
+import { threadDomId } from '../answer/threads'
 import type { PageWithAnswers } from '../types'
 import { realMove, trackPointer } from '../ui/pointer'
 import CommentBox from './CommentBox.vue'
@@ -12,10 +13,11 @@ import CommentControl from './CommentControl.vue'
 import CommentLayer from './CommentLayer.vue'
 import CommentStatus from './CommentStatus.vue'
 import ReportBody from './ReportBody.vue'
-import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, readAnchor } from './anchor'
+import ThreadCard from './ThreadCard.vue'
+import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, readAnchor, textNodes } from './anchor'
 import { type CommentThread, commentThreads } from './comments'
 import { selectionFinisher } from './finish'
-import { lineBoxes } from './layer'
+import { type Box, type Scrollers, lineBoxes } from './layer'
 
 // A report: the service's `report_html`, drawn by `ReportBody` (sanitised
 // into an open shadow root with its own stylesheet), and comments on what
@@ -38,11 +40,21 @@ import { lineBoxes } from './layer'
 // anchor and version it was opened with until it sends or closes, wherever
 // the agent's new versions move the text. Escape closes one surface per press
 // (D28), and a polite status says what screen readers can't see (D29).
+//
+// A thread shows behind its highlight (D5): resting the pointer on a
+// highlight, after a real move, or focusing its marker shows a hover card
+// listing every thread there; a single click on the highlight, a card's pin,
+// or Enter or Space on the marker pins one card, docked at the column's right
+// edge. Nothing the agent does opens, closes or moves a card. A pinned card
+// offers Reply once the agent has replied (D21).
 const props = defineProps<{
   page: PageWithAnswers
   /** Threads with a reply you haven't seen (the reply pill's notes). */
   unseen?: ReadonlySet<string>
 }>()
+
+/** `seen` names a thread whose card has just opened (D22). */
+const emit = defineEmits<{ seen: [thread: string] }>()
 
 /** The registered highlight for comments. report.css styles `::highlight(ao-comment)`. */
 const HIGHLIGHT = 'ao-comment'
@@ -123,7 +135,9 @@ const threads = computed(() => commentThreads(props.page.answers, props.page.rep
 const painted = shallowRef<{ thread: CommentThread; range: Range }[]>([])
 /** The pinned comment, by client id: it keeps its pin when the stored comment replaces the sent one. */
 const pinnedClient = ref<string>()
-const pinned = computed(() => threads.value.find((t) => t.clientId === pinnedClient.value)?.id)
+const byClient = (clientId: string) => threads.value.find((t) => t.clientId === clientId)
+const pinnedThread = computed(() => (pinnedClient.value === undefined ? undefined : byClient(pinnedClient.value)))
+const pinned = computed(() => pinnedThread.value?.id)
 /** The comments under the pointer, in document order. */
 const hovered = shallowRef<string[]>([])
 
@@ -193,21 +207,208 @@ function paintPinned(): void {
   CSS.highlights.set(PINNED, highlight)
 }
 
-/** A marker was pressed (a click, or Enter or Space on it): pins its comment, or unpins it if it is pinned. */
-function pin(id: string): void {
+/** Hover card timings (D24): rest before it opens, and grace after the pointer has left highlight and card. */
+const HOVER_REST_MS = 300
+const HOVER_GRACE_MS = 250
+/** How far a click's pointer may move between down and up and still pin (D5). */
+const CLICK_SLOP = 4
+/** The cards' element ids, which the markers name (D29). */
+const PREVIEW_ID = 'comment-card-preview'
+const PINNED_ID = 'comment-card-pinned'
+
+/** Where a card hangs: its highlights' line boxes and the report column, in page coordinates (D19). */
+interface CardPlace {
+  boxes: Box[]
+  column: DOMRect
+  /** For a thread with no highlight: the element it docks level with. */
+  dockTo?: HTMLElement
+}
+
+/** The hover card: its threads by client id, what opened it, and where it hangs. */
+const preview = shallowRef<{ clients: string[]; via: 'pointer' | 'focus'; place: CardPlace }>()
+/** Where the pinned card hangs. */
+const pinnedPlace = shallowRef<CardPlace>()
+const previewCard = ref<InstanceType<typeof ThreadCard>>()
+const pinnedCard = ref<InstanceType<typeof ThreadCard>>()
+/** The hover card's threads; the pinned one adds nothing there (D5). */
+const previewThreads = computed(() =>
+  (preview.value?.clients ?? []).map(byClient).filter((t): t is CommentThread => t !== undefined && t.id !== pinned.value),
+)
+const previewIds = computed(() => previewThreads.value.map((t) => t.id))
+
+/** Measures where a card for `ids` hangs now: their highlights' line boxes, or, with none, the thread's row. */
+function placeOf(ids: readonly string[]): CardPlace | undefined {
+  const shown = root.value
+  const box = host.value?.getBoundingClientRect()
+  if (!shown || !box) return undefined
+  const sx = window.scrollX
+  const sy = window.scrollY
+  const nodes = textNodes(shown)
+  const scrollers: Scrollers = new Map()
+  const boxes: Box[] = []
+  for (const p of painted.value) {
+    if (!ids.includes(p.thread.id)) continue
+    for (const b of lineBoxes(shown, p.range, new DOMRect(), nodes, scrollers).boxes) {
+      boxes.push({ left: b.left + sx, top: b.top + sy, width: b.width, height: b.height })
+    }
+  }
+  const first = ids[0]
+  const row = boxes.length === 0 && first !== undefined ? document.getElementById(threadDomId(first)) : null
+  return { boxes, column: new DOMRect(box.left + sx, box.top + sy, box.width, box.height), dockTo: row ?? undefined }
+}
+
+let restTimer: ReturnType<typeof setTimeout> | undefined
+let graceTimer: ReturnType<typeof setTimeout> | undefined
+/** Whether the pointer is on the hover card. */
+let onCard = false
+
+function clearRest(): void {
+  if (restTimer !== undefined) clearTimeout(restTimer)
+  restTimer = undefined
+}
+
+function clearGrace(): void {
+  if (graceTimer !== undefined) clearTimeout(graceTimer)
+  graceTimer = undefined
+}
+
+/** Shows the hover card for `ids`, unless it shows them already. */
+function showPreview(ids: readonly string[], via: 'pointer' | 'focus'): void {
+  const shown = ids.filter((id) => id !== pinned.value)
+  const clients = shown.flatMap((id) => threads.value.find((t) => t.id === id)?.clientId ?? [])
+  if (clients.length === 0) return
+  clearGrace()
+  const now = preview.value
+  if (now && now.clients.length === clients.length && now.clients.every((c, i) => c === clients[i])) {
+    if (now.via !== via) preview.value = { ...now, via }
+    return
+  }
+  const place = placeOf(shown)
+  if (!place) return
+  onCard = false
+  preview.value = { clients, via, place }
+  for (const id of shown) emit('seen', id)
+}
+
+function closePreview(): void {
+  clearRest()
+  clearGrace()
+  onCard = false
+  preview.value = undefined
+}
+
+/** The pointer rested on highlights: their card (D18, D24). */
+function onRest(): void {
+  restTimer = undefined
+  if (hovered.value.length > 0) showPreview(hovered.value, 'pointer')
+}
+
+/** A card the pointer opened goes once the pointer has been off its highlights and the card for the grace. */
+function followPointer(): void {
+  const p = preview.value
+  if (!p || p.via !== 'pointer') return
+  if (onCard || hovered.value.some((id) => previewIds.value.includes(id))) clearGrace()
+  else
+    graceTimer ??= setTimeout(() => {
+      graceTimer = undefined
+      closePreview()
+    }, HOVER_GRACE_MS)
+}
+watch(hovered, followPointer)
+
+function onCardEnter(): void {
+  onCard = true
+  followPointer()
+}
+
+function onCardLeave(): void {
+  onCard = false
+  followPointer()
+}
+
+/** Set while the view itself puts focus on a marker (a card closing): that opens no hover card. */
+let quietFocus = false
+
+/** A marker took focus: its thread's card shows at once. */
+function onMarkerFocus(id: string): void {
+  if (!quietFocus) showPreview([id], 'focus')
+}
+
+/** A card focus opened goes when focus has left its markers and the card. */
+function dropFocusPreview(): void {
+  if (preview.value?.via !== 'focus' || previewCard.value?.hasFocus()) return
+  const active = document.activeElement
+  if (active instanceof HTMLElement && active.matches('.comment-marker') && previewIds.value.includes(active.dataset.thread ?? '')) return
+  closePreview()
+}
+
+/** Focus has moved on; where to is known once the move is done. */
+function onFocusLeaves(): void {
+  setTimeout(dropFocusPreview)
+}
+
+/** Puts focus on a thread's marker, or its row when the marker is gone, quietly and without scrolling. */
+function focusMarkerOf(id: string): void {
+  const layerEl = layer.value?.$el as HTMLElement | undefined
+  const marker = layerEl?.querySelector<HTMLElement>(`.comment-marker[data-thread="${CSS.escape(id)}"]:not([hidden])`)
+  const target = marker ?? document.getElementById(threadDomId(id))
+  if (!target) return
+  quietFocus = true
+  try {
+    target.focus({ preventScroll: true })
+  } finally {
+    quietFocus = false
+  }
+}
+
+/**
+ * Pins a thread's card, closing any other (D5). From the keyboard (or from a
+ * hover card that had focus) focus moves into it; `reply` opens its reply box.
+ */
+function pinThread(id: string, how: { focus: boolean; reply?: boolean }): void {
   const thread = threads.value.find((t) => t.id === id)
-  if (!thread) return
-  pinnedClient.value = pinnedClient.value === thread.clientId ? undefined : thread.clientId
+  const place = thread && placeOf([id])
+  if (!thread || !place) return
+  const fromPreview = previewCard.value?.hasFocus() ?? false
+  pinnedClient.value = thread.clientId
+  pinnedPlace.value = place
+  emit('seen', id)
+  if (previewIds.value.length === 0) closePreview()
+  if (!how.focus && !how.reply && !fromPreview) return
+  void nextTick(() => {
+    pinnedCard.value?.focus()
+    if (how.reply) pinnedCard.value?.openReply()
+  })
+}
+
+/** Closes the pinned card; focus that was in it goes back to its marker (D5). */
+function unpin(): void {
+  const thread = pinnedThread.value
+  if (thread && pinnedCard.value?.hasFocus()) focusMarkerOf(thread.id)
+  pinnedClient.value = undefined
+  pinnedPlace.value = undefined
+}
+
+/** A marker was pressed: pins its thread, or closes its card if it is pinned. */
+function onMarkerPin(id: string, keyboard: boolean): void {
+  if (pinned.value === id) unpin()
+  else pinThread(id, { focus: keyboard })
 }
 
 /** Where the pointer last really moved over the report, waiting for the next frame's hover test. */
 let pointer: { x: number; y: number } | undefined
 let pointerFrame = 0
 
-/** Hovers every highlight under the pointer (D18): only on a real move with no button down, once per frame. */
+/**
+ * Hovers every highlight under the pointer (D18): only on a real move with
+ * no button down, once per frame. Each such move starts the hover card's
+ * rest again.
+ */
 function onPointerMove(e: PointerEvent): void {
   if (e.pointerType === 'touch' || e.buttons !== 0 || !realMove(e)) return
   pointer = { x: e.clientX, y: e.clientY }
+  clearRest()
+  restTimer = setTimeout(onRest, HOVER_REST_MS)
   if (pointerFrame !== 0) return
   pointerFrame = requestAnimationFrame(() => {
     pointerFrame = 0
@@ -219,7 +420,62 @@ function onPointerMove(e: PointerEvent): void {
 
 function onPointerLeave(): void {
   pointer = undefined
+  clearRest()
   if (hovered.value.length > 0) hovered.value = []
+}
+
+/** Where the last pointer went down on the report: a click pins only if it hardly moved. */
+let downAt: { x: number; y: number } | undefined
+/** What the last single click on a highlight changed, so a double-click it turns out to start can put it back. */
+let undoClick: { client: string | undefined; place: CardPlace | undefined } | undefined
+
+function onPointerDown(e: PointerEvent): void {
+  downAt = { x: e.clientX, y: e.clientY }
+}
+
+/**
+ * A single click on a highlight pins its card, or closes it if pinned (D5):
+ * where highlights overlap, the shortest quote's. Not a drag, not a click on
+ * a link or button, not one that leaves a selection. The first click of a
+ * double-click pinned before the second came, so the second puts it back,
+ * and the double-click only selects its word.
+ */
+function onClick(e: MouseEvent): void {
+  if (e.detail > 1) {
+    if (undoClick) {
+      pinnedClient.value = undoClick.client
+      pinnedPlace.value = undoClick.place
+    }
+    undoClick = undefined
+    return
+  }
+  undoClick = undefined
+  const from = downAt
+  if (e.detail !== 1 || !from || Math.hypot(e.clientX - from.x, e.clientY - from.y) > CLICK_SLOP) return
+  if (e.composedPath().some((t) => t instanceof Element && (t.localName === 'a' || t.localName === 'button'))) return
+  if (readSelection()) return
+  const length = (id: string) => Array.from(threads.value.find((t) => t.id === id)?.anchor.quote ?? '').length
+  const shortest = (layer.value?.hitAt(e.clientX, e.clientY) ?? []).reduce<string | undefined>(
+    (best, id) => (best === undefined || length(id) < length(best) ? id : best),
+    undefined,
+  )
+  if (shortest === undefined) return
+  undoClick = { client: pinnedClient.value, place: pinnedPlace.value }
+  if (pinned.value === shortest) unpin()
+  else pinThread(shortest, { focus: false })
+}
+
+/**
+ * Show for a thread (the index or the pill, D22): its highlight scrolled to
+ * the middle of the window, and its card pinned with focus inside.
+ */
+function showThread(id: string): void {
+  const range = painted.value.find((p) => p.thread.id === id)?.range
+  if (range) {
+    const r = range.getBoundingClientRect()
+    window.scrollTo({ top: window.scrollY + r.top + r.height / 2 - window.innerHeight / 2, behavior: 'instant' })
+  }
+  pinThread(id, { focus: true })
 }
 
 /** Paints, then opens the folded code the comments touch. Opening changes no text, so the ranges stay valid. */
@@ -307,6 +563,14 @@ function onResize(): void {
   const range = d && shown && d.version === props.page.version ? locate(shown, d.anchor) : null
   const end = range ? endOf(range) : undefined
   if (d && end) draft.value = { ...d, at: { x: end.x, y: end.y + end.height } }
+  // The cards follow their text, measured again; one whose text isn't shown keeps its place.
+  const p = preview.value
+  const previewAt = p && placeOf(previewIds.value)
+  if (p && previewAt && previewAt.boxes.length > 0) preview.value = { ...p, place: previewAt }
+  const t = pinnedThread.value
+  const was = pinnedPlace.value
+  const pinnedAt = t && was && placeOf([t.id])
+  if (was && pinnedAt) pinnedPlace.value = pinnedAt.boxes.length > 0 || pinnedAt.dockTo ? pinnedAt : { ...was, column: pinnedAt.column }
 }
 
 /** Closes the Comment control; the same selection, finished again, doesn't bring it back. */
@@ -377,11 +641,21 @@ function backToText(d: Draft, sent: boolean): void {
   selection.collapse(found.endContainer, found.endOffset)
 }
 
+/** Hands a comment or a card's reply-back to the outbox, and keeps a copy here until the page lists it (D23). */
+function queue(item: Omit<OutItem, 'state'>): void {
+  sent.value = [...sent.value, { ...item, state: 'sending' }]
+  // A refused one stays in the outbox, failed, until it is dismissed; its copy here goes now,
+  // so whatever forgets it later can't bring it back as sending.
+  void send(item).then((result) => {
+    if (result instanceof ApiError) sent.value = sent.value.filter((s) => s.clientId !== item.clientId)
+  })
+}
+
 function sendComment(text: string): void {
   const d = draft.value
   if (!d) return
   const clientId = ulid()
-  const item: Omit<OutItem, 'state'> = {
+  queue({
     clientId,
     pageId: props.page.id,
     body: {
@@ -391,14 +665,21 @@ function sendComment(text: string): void {
       data: { text },
       anchor: { start: d.anchor.start, end: d.anchor.end, quote: d.anchor.quote },
     },
-  }
-  sent.value = [...sent.value, { ...item, state: 'sending' }]
-  // A refused comment stays in the outbox, failed, until it is dismissed; its copy here goes now,
-  // so whatever forgets it later can't bring it back as sending.
-  void send(item).then((result) => {
-    if (result instanceof ApiError) sent.value = sent.value.filter((s) => s.clientId !== clientId)
   })
   closeDraft(true)
+  status.value?.say('Comment sent')
+}
+
+/** Reply in the pinned card: a person-made message naming the comment's thread, for the version shown (D21). */
+function sendReply(text: string): void {
+  const thread = pinnedThread.value
+  if (!thread?.hasReply) return
+  const clientId = ulid()
+  queue({
+    clientId,
+    pageId: props.page.id,
+    body: { kind: 'message', version: props.page.version, client_id: clientId, data: { text, thread: thread.id } },
+  })
   status.value?.say('Comment sent')
 }
 
@@ -413,11 +694,26 @@ function isTextBox(el: Element | null): boolean {
 }
 
 /**
- * Escape closes one comment surface per press (D28): the one focus is in;
- * otherwise, unless focus is in another dialog, popover or text box, the
- * first open of the compose box, then the Comment control. (Group 4 adds the
- * hover card, a card's reply box and the pinned card.) An Escape something
- * else has handled is left alone.
+ * Closes the first open of the hover card, the compose box, the pinned
+ * card's reply box, the pinned card, then the Comment control (D28): a
+ * passing preview first, then what you were writing, then reading. Says
+ * whether one closed.
+ */
+function closeFirst(): boolean {
+  if (previewThreads.value.length > 0) closePreview()
+  else if (draft.value) closeDraft()
+  else if (pinnedCard.value?.closeReply()) return true
+  else if (pinnedThread.value) unpin()
+  else if (control.value) closeControl()
+  else return false
+  return true
+}
+
+/**
+ * Escape closes one comment surface per press (D28): the one focus is in
+ * (the boxes close themselves); otherwise, unless focus is in another
+ * dialog, popover or text box, the first open one (`closeFirst`). An Escape
+ * something else has handled is left alone.
  */
 function onKeydown(e: KeyboardEvent): void {
   if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
@@ -425,11 +721,11 @@ function onKeydown(e: KeyboardEvent): void {
   const surface = focused?.closest('[data-comment-surface]')?.getAttribute('data-comment-surface')
   if (surface === 'box' && draft.value) closeDraft()
   else if (surface === 'control' && control.value) closeControl()
+  else if (surface === 'card' && previewCard.value?.hasFocus()) closePreview()
+  else if (surface === 'card' && pinnedCard.value?.hasFocus()) unpin()
   else if (surface) return
   else if (focused?.closest('dialog, [popover], [role="dialog"], [role="alertdialog"]') || isTextBox(focused)) return
-  else if (draft.value) closeDraft()
-  else if (control.value) closeControl()
-  else return
+  else if (!closeFirst()) return
   e.preventDefault()
 }
 
@@ -456,6 +752,8 @@ onBeforeUnmount(() => {
   narrowQuery?.removeEventListener('change', onNarrow)
   window.removeEventListener('resize', onResize)
   if (pointerFrame !== 0) cancelAnimationFrame(pointerFrame)
+  clearRest()
+  clearGrace()
   if (typeof Highlight !== 'undefined') {
     CSS.highlights.delete(HIGHLIGHT)
     CSS.highlights.delete(PINNED)
@@ -465,6 +763,8 @@ onBeforeUnmount(() => {
 
 watch([threads, () => props.page.version], () => paint())
 watch(pinned, paintPinned)
+
+defineExpose({ showThread })
 </script>
 
 <template>
@@ -480,6 +780,8 @@ watch(pinned, paintPinned)
       @charted="layer?.place()"
       @pointermove="onPointerMove"
       @pointerleave="onPointerLeave"
+      @pointerdown="onPointerDown"
+      @click="onClick"
     />
     <CommentLayer
       ref="layer"
@@ -489,7 +791,43 @@ watch(pinned, paintPinned)
       :hovered="hovered"
       :pinned="pinned"
       :unseen="unseen ?? noneUnseen"
-      @pin="pin"
+      :previewing="previewIds"
+      :preview-card="previewThreads.length > 0 ? PREVIEW_ID : undefined"
+      :pinned-card="pinnedThread && pinnedPlace ? PINNED_ID : undefined"
+      @pin="onMarkerPin"
+      @focus-marker="onMarkerFocus"
+      @blur-marker="onFocusLeaves"
+    />
+    <ThreadCard
+      v-if="preview && previewThreads.length > 0"
+      :id="PREVIEW_ID"
+      ref="previewCard"
+      :key="preview.clients.join(' ')"
+      :threads="previewThreads"
+      :pinned="false"
+      :anchor-boxes="preview.place.boxes"
+      :column="preview.place.column"
+      :sheet="false"
+      @pin="(id: string, reply: boolean) => pinThread(id, { focus: false, reply })"
+      @enter="onCardEnter"
+      @leave="onCardLeave"
+      @focusout="onFocusLeaves"
+      @dismiss="dismiss"
+    />
+    <ThreadCard
+      v-if="pinnedThread && pinnedPlace"
+      :id="PINNED_ID"
+      ref="pinnedCard"
+      :key="pinnedThread.clientId"
+      :threads="[pinnedThread]"
+      :pinned="true"
+      :anchor-boxes="pinnedPlace.boxes"
+      :dock-to="pinnedPlace.dockTo"
+      :column="pinnedPlace.column"
+      :sheet="false"
+      @close="unpin"
+      @reply="sendReply"
+      @dismiss="dismiss"
     />
     <CommentControl v-if="control" ref="controlView" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
     <CommentBox

@@ -117,6 +117,11 @@ function highlighted(page: Page, name = 'ao-comment'): Promise<string[]> {
 /** The marker of the comment on `quote`, by the start of its name. */
 const marker = (page: Page, quote: string) => page.locator(`.comment-layer .comment-marker[aria-label^=${JSON.stringify(`Comment: ${quote},`)}]`)
 
+/** The pinned thread card: a labelled non-modal dialog (D29). */
+const pinnedCard = (page: Page) => page.getByRole('dialog', { name: /^Thread: / })
+/** The hover card: a preview, with no role (D29). */
+const previewCard = (page: Page) => page.locator('.thread-card[data-card="preview"]')
+
 /** What a marker draws: `awaiting` (clock), `unseen` (dot) or `idle`. */
 const markOf = (page: Page, quote: string) => marker(page, quote).getAttribute('data-mark')
 
@@ -347,8 +352,13 @@ test('comment_layer_leaves_the_report_dom_alone', async ({ page }) => {
   await pair(page, svc, '/pages/alone')
   await expect(page.locator('.report-host')).toContainText('A closing phrase')
   const quotes = ['emphasised', 'listed phrase', 'closing phrase']
-  for (const q of quotes) await comment(page, 'alone', q)
+  const made = []
+  for (const q of quotes) made.push(await comment(page, 'alone', q))
+  // The agent replies to the last, so its card offers Reply.
+  await takeAll()
+  await reply(svc, 'alone', made[2]?.id ?? '', 'Noted.')
   for (const q of quotes) await expect(marker(page, q)).toHaveCount(1)
+  await expect(marker(page, 'closing phrase')).toHaveAccessibleName('Comment: closing phrase, Replied')
   await frames(page)
   const before = await anchorText(page)
 
@@ -361,13 +371,20 @@ test('comment_layer_leaves_the_report_dom_alone', async ({ page }) => {
       for (const r of records) seen.push(`${r.type} ${r.target.nodeName}`)
     }).observe(root, { subtree: true, childList: true, attributes: true, characterData: true })
   })
-  // Drawing, hovering each highlight, and focusing and pinning each marker.
+  // Drawing, hovering each highlight (its card shows), and focusing and pinning each marker.
   for (const q of quotes) {
     await hover(page, q)
+    await expect(previewCard(page)).toBeVisible()
     await marker(page, q).focus()
     await page.keyboard.press('Enter')
+    await expect(pinnedCard(page)).toHaveAccessibleName(`Thread: ${q}`)
     await frames(page)
   }
+  // A reply from the last card.
+  await pinnedCard(page).getByRole('button', { name: 'Reply', exact: true }).click()
+  await page.keyboard.type('A reply-back.')
+  await page.keyboard.press('Enter')
+  await expect(pinnedCard(page).locator('.thread-card-entry').filter({ hasText: 'A reply-back.' })).toHaveCount(1)
   await page.mouse.move(2, 2, { steps: 4 })
   await frames(page)
 
@@ -375,7 +392,9 @@ test('comment_layer_leaves_the_report_dom_alone', async ({ page }) => {
   expect(await anchorText(page)).toBe(before)
   // Everything the layer draws is outside the shadow root.
   expect(
-    await page.evaluate(() => document.querySelector('.report-host')?.shadowRoot?.querySelector('.comment-marker, .comment-ring, .comment-layer')),
+    await page.evaluate(
+      () => document.querySelector('.report-host')?.shadowRoot?.querySelector('.comment-marker, .comment-ring, .comment-layer, .thread-card, .comment-box'),
+    ),
   ).toBeNull()
   expect(await problems()).toEqual([])
 })
@@ -1113,5 +1132,566 @@ test('compose_box_survives_a_new_version', async ({ page }) => {
   expect(taken[0]?.version).toBe(1)
   expect(taken[0]?.anchor).toEqual(anchor)
   expect(taken[0]?.data).toEqual({ text: 'Still here.' })
+  expect(await problems()).toEqual([])
+})
+
+// Thread cards (group 4): hover and pinned cards, replying in them, Escape and screen readers.
+
+
+/** Clicks the middle of `text` in the report, as a person would: the pointer moves there first. */
+async function clickText(page: Page, text: string): Promise<void> {
+  const r = await textRect(page, text)
+  await page.mouse.move(r.left + r.width / 2, r.top + r.height / 2, { steps: 4 })
+  await page.mouse.down()
+  await page.mouse.up()
+}
+
+/** Presses Tab until `target` has focus. */
+async function tabTo(page: Page, target: Locator, max = 40): Promise<void> {
+  for (let i = 0; i < max; i++) {
+    if (await target.evaluate((el) => el === document.activeElement)) return
+    await page.keyboard.press('Tab')
+  }
+  throw new Error('Tab never reached the target')
+}
+
+const inside = (p: { x: number; y: number }, r: Rect) => p.x >= r.left && p.x <= r.right && p.y >= r.top && p.y <= r.bottom
+
+/** What the comment status says, its no-break space dropped. */
+const said = (page: Page) => page.locator('.comment-status').evaluate((el) => (el.textContent ?? '').trim())
+
+test('hovering_a_highlight_shows_its_thread', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'hov', 'report', 'Hover', {
+    format: 'markdown',
+    body: `A first line sits here.\n\nThe hovered phrase sits in this sentence.\n\n${FILLER}`,
+  })
+  await pair(page, svc, '/pages/hov')
+  await expect(page.locator('.report-host')).toContainText('hovered phrase')
+  const c = await comment(page, 'hov', 'hovered phrase')
+  await takeAll()
+  await reply(svc, 'hov', c.id, 'The **agent** answer.')
+  await expect(marker(page, 'hovered phrase')).toHaveAccessibleName('Comment: hovered phrase, Replied')
+
+  await hover(page, 'hovered phrase')
+  const card = previewCard(page)
+  // Not at once: after a rest.
+  expect(await card.count()).toBe(0)
+  await expect(card).toBeVisible()
+  expect(await card.getAttribute('role')).toBeNull()
+  await expect(card.locator('.thread-card-quote')).toHaveText('On “hovered phrase”')
+  await expect(card.locator('.thread-card-entry').first()).toContainText('About hovered phrase')
+  await expect(card.locator('[data-reply-id]')).toContainText('The agent answer.')
+  await expect(card.locator('[data-reply-id] strong')).toHaveText('agent')
+  await expect(card.locator('[data-reply-id] .thread-agent')).toHaveText('Agent')
+  await expect(card.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
+  await expect(card.getByRole('button', { name: 'Pin thread', exact: true })).toBeVisible()
+  // The quote line comes first, the reply after the comment.
+  const ys = await card.locator('.thread-card-quote, .thread-card-entry').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
+  expect(ys).toEqual([...ys].sort((a, b) => a - b))
+  const box = await rectOf(card)
+  for (const r of await rangeRects(page, 'hovered phrase')) expect(intersects(r, box), JSON.stringify(r)).toBe(false)
+
+  // It stays while the pointer is on it.
+  await page.mouse.move(box.left + box.width / 2, box.top + 12, { steps: 6 })
+  await page.waitForTimeout(500)
+  await expect(card).toBeVisible()
+  // Gone 250 ms after the pointer leaves both.
+  await page.mouse.move(2, 2, { steps: 2 })
+  const left = Date.now()
+  await page.waitForTimeout(100)
+  expect(await card.count()).toBe(1)
+  await expect(card).toHaveCount(0)
+  expect(Date.now() - left).toBeGreaterThanOrEqual(240)
+  expect(Date.now() - left).toBeLessThan(1500)
+  expect(await problems()).toEqual([])
+})
+
+test('passing_pointer_opens_no_card', async ({ page }) => {
+  const problems = await watchForScript(page)
+  const words = Array.from({ length: 40 }, (_, i) => `word${i}`).join(' ')
+  await publish(svc, 'pass', 'report', 'Pass', { format: 'markdown', body: `${words} crossed phrase ${words}` })
+  await pair(page, svc, '/pages/pass')
+  await expect(page.locator('.report-host')).toContainText('crossed phrase')
+  await comment(page, 'pass', 'crossed phrase')
+  await expect(marker(page, 'crossed phrase')).toHaveCount(1)
+  await frames(page)
+
+  // Crossing the highlight without stopping, to rest on plain text past it.
+  const [r] = await rangeRects(page, 'crossed phrase')
+  if (!r) throw new Error('no range')
+  const y = r.top + r.height / 2
+  const end = { x: r.right + 60, y }
+  for (const rect of await rangeRects(page, 'crossed phrase')) expect(inside(end, rect)).toBe(false)
+  await page.mouse.move(r.left - 60, y)
+  await page.mouse.move(end.x, end.y, { steps: 10 })
+  await page.waitForTimeout(700)
+  await expect(previewCard(page)).toHaveCount(0)
+
+  // A highlight sliding under a still pointer as the text rewraps.
+  const wide = page.viewportSize()
+  if (!wide) throw new Error('no viewport')
+  await page.setViewportSize({ width: 760, height: wide.height })
+  await frames(page)
+  const [narrow] = await rangeRects(page, 'crossed phrase')
+  if (!narrow) throw new Error('no range')
+  const at = { x: narrow.left + narrow.width / 2, y: narrow.top + narrow.height / 2 }
+  await page.setViewportSize(wide)
+  await frames(page)
+  for (const rect of await rangeRects(page, 'crossed phrase')) expect(inside(at, rect)).toBe(false)
+  await page.mouse.move(at.x, at.y, { steps: 4 })
+  await page.waitForTimeout(500)
+  await expect(previewCard(page)).toHaveCount(0)
+  await page.setViewportSize({ width: 760, height: wide.height })
+  await page.waitForTimeout(700)
+  expect((await rangeRects(page, 'crossed phrase')).some((rect) => inside(at, rect))).toBe(true)
+  await expect(previewCard(page)).toHaveCount(0)
+  expect(await problems()).toEqual([])
+})
+
+test('clicking_a_highlight_pins_its_card', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'click', 'report', 'Click', {
+    format: 'markdown',
+    body: `The clicked phrase starts this paragraph and runs on for a while.\n\n${FILLER}`,
+  })
+  await pair(page, svc, '/pages/click')
+  await expect(page.locator('.report-host')).toContainText('clicked phrase')
+  await comment(page, 'click', 'clicked phrase')
+  await expect(marker(page, 'clicked phrase')).toHaveCount(1)
+  await frames(page)
+
+  await clickText(page, 'clicked phrase')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  await expect(card).toHaveAccessibleName('Thread: clicked phrase')
+  // A click leaves focus where it was.
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+  // Docked at the column's right edge (less `md`), level with the highlight's first line.
+  const host = await rectOf(page.locator('.report-host'))
+  const placed = await rectOf(card)
+  const [line] = await rangeRects(page, 'clicked phrase')
+  if (!line) throw new Error('no range')
+  expect(Math.abs(placed.right - (host.right - 12))).toBeLessThanOrEqual(2)
+  expect(Math.abs(placed.top - line.top)).toBeLessThanOrEqual(2)
+  // It scrolls with the page.
+  await page.evaluate(() => window.scrollBy(0, 200))
+  await frames(page)
+  const moved = await rectOf(card)
+  const [later] = await rangeRects(page, 'clicked phrase')
+  if (!later) throw new Error('no range')
+  expect(later.top).toBeLessThan(line.top - 100)
+  expect(Math.abs(moved.top - later.top - (placed.top - line.top))).toBeLessThanOrEqual(1)
+
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  // Back to the top, clear of the top bar.
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await clickText(page, 'clicked phrase')
+  await expect(card).toBeVisible()
+  await page.waitForTimeout(1000)
+  await clickText(page, 'clicked phrase')
+  await expect(card).toHaveCount(0)
+  expect(await problems()).toEqual([])
+})
+
+test('marker_enter_pins_and_returns_focus', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'keyed', 'report', 'Keyed', { format: 'markdown', body: 'The keyed phrase is read from the keyboard.' })
+  await pair(page, svc, '/pages/keyed')
+  await expect(page.locator('.report-host')).toContainText('keyed phrase')
+  await comment(page, 'keyed', 'keyed phrase')
+  await expect(marker(page, 'keyed phrase')).toHaveCount(1)
+
+  await page.getByRole('heading', { level: 1 }).click()
+  await tabTo(page, marker(page, 'keyed phrase'))
+  await page.keyboard.press('Enter')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await expect(marker(page, 'keyed phrase')).toBeFocused()
+  // Focus put back opens no hover card.
+  await page.waitForTimeout(400)
+  await expect(previewCard(page)).toHaveCount(0)
+  expect(await problems()).toEqual([])
+})
+
+test('pinned_card_stays_through_a_reply', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'stay', 'report', 'Stay', { format: 'markdown', body: `The stay phrase waits for its reply.\n\n${FILLER}` })
+  await pair(page, svc, '/pages/stay')
+  await expect(page.locator('.report-host')).toContainText('stay phrase')
+  const c = await comment(page, 'stay', 'stay phrase')
+  await takeAll()
+  await expect(marker(page, 'stay phrase')).toHaveAccessibleName('Comment: stay phrase, Taken')
+  await clickText(page, 'stay phrase')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  await expect(card.locator('.thread-card-state')).toHaveText('Taken')
+  await page.evaluate(() => window.scrollBy(0, 40))
+  const before = await rectOf(card)
+  const scroll = await page.evaluate(() => window.scrollY)
+
+  await reply(svc, 'stay', c.id, 'Replied while pinned.')
+  await expect(card.locator('[data-reply-id]')).toContainText('Replied while pinned.')
+  await expect(card.getByRole('button', { name: 'Reply', exact: true })).toBeVisible()
+  const after = await rectOf(card)
+  expect(after.top).toBe(before.top)
+  expect(after.left).toBe(before.left)
+  expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+  expect(await problems()).toEqual([])
+})
+
+test('reply_from_the_thread_card_reaches_the_agent', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'rb', 'report', 'Reply Back', { format: 'markdown', body: 'The answered phrase asks something.' })
+  await pair(page, svc, '/pages/rb')
+  await expect(page.locator('.report-host')).toContainText('answered phrase')
+  const c = await comment(page, 'rb', 'answered phrase')
+  await takeAll()
+  await reply(svc, 'rb', c.id, 'Use the new one.')
+  await expect(marker(page, 'answered phrase')).toHaveAccessibleName('Comment: answered phrase, Replied')
+
+  // The reply-back's POST is held, so it stays in the outbox a while.
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  await page.route('**/api/pages/rb/answers', async (route: Route) => {
+    if (route.request().method() === 'POST') await gate
+    await route.continue()
+  })
+  await clickText(page, 'answered phrase')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  const replyButton = card.getByRole('button', { name: 'Reply', exact: true })
+  await replyButton.click()
+  const box = card.getByRole('textbox', { name: 'Reply' })
+  await expect(box).toBeFocused()
+  await expect(box).toHaveAccessibleDescription('Enter to send, Shift with Enter for a new line')
+  await expect(card.locator('.counter')).toHaveText('0 / 4,000')
+  await page.keyboard.type('Thanks, done.')
+  await page.keyboard.press('Enter')
+  await expect(box).toHaveCount(0)
+  await expect(replyButton).toBeFocused()
+  await expect.poll(() => said(page)).toBe('Comment sent')
+
+  // In the card with its state, never a time it doesn't have yet; not in the message box's outbox list.
+  const back = card.locator('.thread-card-entry').filter({ hasText: 'Thanks, done.' })
+  await expect(back).toHaveCount(1)
+  await expect(back.locator('.thread-card-state')).toHaveText('Not Delivered')
+  await expect(back).not.toContainText(/Infinity|Invalid Date|NaN/)
+  await expect(page.locator('.message-outbox')).toHaveCount(0)
+
+  const posted = page.waitForResponse((r) => r.url().endsWith('/api/pages/rb/answers') && r.request().method() === 'POST')
+  release()
+  expect((await posted).status()).toBeLessThan(300)
+  await page.unroute('**/api/pages/rb/answers')
+  const taken = await take()
+  expect(taken).toHaveLength(1)
+  expect(taken[0]?.kind).toBe('message')
+  expect(taken[0]?.data).toEqual({ text: 'Thanks, done.', thread: c.id })
+  await expect(back.locator('.thread-card-state')).toHaveText('Taken')
+  await expect(back).toHaveCount(1)
+  await expect(page.locator('.message-outbox')).toHaveCount(0)
+  expect(await problems()).toEqual([])
+})
+
+test('thread_card_offers_no_reply_before_the_agent_replies', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'noreply', 'report', 'No Reply', { format: 'markdown', body: 'The waiting phrase has no reply yet.' })
+  await pair(page, svc, '/pages/noreply')
+  await expect(page.locator('.report-host')).toContainText('waiting phrase')
+  await comment(page, 'noreply', 'waiting phrase')
+  await takeAll()
+  await expect(marker(page, 'waiting phrase')).toHaveAccessibleName('Comment: waiting phrase, Taken')
+
+  await hover(page, 'waiting phrase')
+  const preview = previewCard(page)
+  await expect(preview).toBeVisible()
+  await expect(preview).toContainText('About waiting phrase')
+  await expect(preview.locator('.thread-card-state')).toHaveText('Taken')
+  await expect(preview.getByRole('button', { name: 'Reply', exact: true })).toHaveCount(0)
+
+  await clickText(page, 'waiting phrase')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  await expect(card).toContainText('About waiting phrase')
+  await expect(card.locator('.thread-card-state')).toHaveText('Taken')
+  await expect(card.getByRole('button', { name: 'Reply', exact: true })).toHaveCount(0)
+  expect(await problems()).toEqual([])
+})
+
+test('agent_reply_opens_no_thread_card', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'quiet', 'report', 'Quiet', {
+    format: 'markdown',
+    body: `A first phrase gets a reply.\n\nA pinned phrase stays open.\n\nA typed sentence is commented on.\n\n${FILLER}`,
+  })
+  await pair(page, svc, '/pages/quiet')
+  await expect(page.locator('.report-host')).toContainText('typed sentence')
+  const first = await comment(page, 'quiet', 'first phrase')
+  await comment(page, 'quiet', 'pinned phrase')
+  await takeAll()
+  await expect(marker(page, 'pinned phrase')).toHaveAccessibleName('Comment: pinned phrase, Taken')
+
+  await clickText(page, 'pinned phrase')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  await selectInReport(page, 'typed sentence')
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const form = composeBox(page)
+  const textbox = form.getByRole('textbox', { name: 'Comment' })
+  await expect(textbox).toBeFocused()
+  await page.keyboard.type('Half a thought')
+  await page.keyboard.press('ArrowLeft')
+  await frames(page)
+  const cardAt = await rectOf(card)
+  const formAt = await rectOf(form)
+  const scroll = await page.evaluate(() => window.scrollY)
+  const caret = await textbox.evaluate((el) => (el as HTMLTextAreaElement).selectionStart)
+
+  await reply(svc, 'quiet', first.id, 'An answer.')
+  await expect(marker(page, 'first phrase')).toHaveAccessibleName('Comment: first phrase, Replied')
+  await publish(svc, 'quiet', 'report', 'Quiet', { format: 'markdown', body: `Entirely new text now.\n\n${FILLER}` })
+  await expect(page.locator('.report-host')).toContainText('Entirely new text now.')
+  await page.waitForTimeout(400)
+
+  await expect(previewCard(page)).toHaveCount(0)
+  await expect(page.locator('.thread-card')).toHaveCount(1)
+  await expect(page.getByRole('dialog')).toHaveCount(1)
+  expect(await rectOf(card)).toEqual(cardAt)
+  expect(await rectOf(form)).toEqual(formAt)
+  await expect(textbox).toBeFocused()
+  await expect(textbox).toHaveValue('Half a thought')
+  expect(await textbox.evaluate((el) => (el as HTMLTextAreaElement).selectionStart)).toBe(caret)
+  expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
+  expect(await problems()).toEqual([])
+})
+
+test('double_click_or_link_in_a_highlight_pins_nothing', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await page.context().route('https://example.com/**', (route) => route.fulfill({ status: 200, contentType: 'text/plain', body: 'ok' }))
+  await publish(svc, 'dbl', 'report', 'Double', {
+    format: 'markdown',
+    body: 'Some doubled words live here.\n\nSee [the linked words](https://example.com/linked) now.',
+  })
+  await pair(page, svc, '/pages/dbl')
+  await expect(page.locator('.report-host')).toContainText('doubled words')
+  await comment(page, 'dbl', 'doubled words')
+  await comment(page, 'dbl', 'the linked words')
+  await expect(marker(page, 'the linked words')).toHaveCount(1)
+  await frames(page)
+
+  const r = await textRect(page, 'doubled')
+  await page.mouse.move(r.left + r.width / 2, r.top + r.height / 2, { steps: 4 })
+  await page.mouse.dblclick(r.left + r.width / 2, r.top + r.height / 2)
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => document.getSelection()?.toString())).toMatch(/^doubled\s?$/)
+  await expect(pinnedCard(page)).toHaveCount(0)
+  expect(await highlighted(page, 'ao-comment-pinned')).toEqual([])
+
+  await page.evaluate(() => {
+    const seen: boolean[] = []
+    ;(window as unknown as { __aoPrevented: boolean[] }).__aoPrevented = seen
+    window.addEventListener('click', (e) => setTimeout(() => seen.push(e.defaultPrevented)), true)
+  })
+  const popup = page.waitForEvent('popup')
+  await clickText(page, 'linked words')
+  await (await popup).close()
+  await page.waitForTimeout(300)
+  expect(await page.evaluate(() => (window as unknown as { __aoPrevented: boolean[] }).__aoPrevented)).toEqual([false])
+  await expect(pinnedCard(page)).toHaveCount(0)
+  expect(page.url()).toBe(`${svc.origin}/pages/dbl`)
+  expect(await problems()).toEqual([])
+})
+
+test('comment_popovers_scroll_with_the_page', async ({ page }) => {
+  const problems = await watchForScript(page)
+  const before = Array.from({ length: 18 }, (_, i) => `Opening paragraph ${i + 1} pushes the text down.`).join('\n\n')
+  await publish(svc, 'scroll', 'report', 'Scroll', {
+    format: 'markdown',
+    body: `${before}\n\nThe scrolled sentence is far down the page.\n\nThe pinned target sits here too.\n\n${FILLER}`,
+  })
+  await pair(page, svc, '/pages/scroll')
+  await expect(page.locator('.report-host')).toContainText('pinned target')
+  await comment(page, 'scroll', 'pinned target')
+  await expect(marker(page, 'pinned target')).toHaveCount(1)
+
+  /** The compose box's offset from the selection's end: its left from the end, its top from the line's bottom. */
+  const boxOffset = async () => {
+    const box = await rectOf(composeBox(page))
+    const text = await textRect(page, 'scrolled sentence')
+    return { x: box.left - text.right, y: box.top - text.bottom }
+  }
+  await page.evaluate(() => window.scrollTo(0, 600))
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(600)
+  await selectInReport(page, 'scrolled sentence')
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  await expect(composeBox(page)).toBeVisible()
+  expect(await page.evaluate(() => window.scrollY)).toBe(600)
+  for (const step of ['opened', 'scrolled'] as const) {
+    const off = await boxOffset()
+    expect(Math.abs(off.x), step).toBeLessThanOrEqual(2)
+    expect(Math.abs(off.y - 4), step).toBeLessThanOrEqual(2)
+    if (step === 'opened') {
+      await page.evaluate(() => window.scrollBy(0, 200))
+      await frames(page)
+    }
+  }
+  await page.keyboard.press('Escape')
+  await expect(composeBox(page)).toHaveCount(0)
+
+  await page.evaluate(() => window.scrollTo(0, 600))
+  await clickText(page, 'pinned target')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  for (const step of ['pinned', 'scrolled'] as const) {
+    const placed = await rectOf(card)
+    const [line] = await rangeRects(page, 'pinned target')
+    if (!line) throw new Error('no range')
+    expect(Math.abs(placed.top - line.top), step).toBeLessThanOrEqual(2)
+    if (step === 'pinned') {
+      await page.evaluate(() => window.scrollBy(0, 200))
+      await frames(page)
+    }
+  }
+  expect(await problems()).toEqual([])
+})
+
+test('overlapping_highlights_list_every_thread', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'overlap', 'report', 'Overlap', {
+    format: 'markdown',
+    body: 'The shared sentence is quoted twice. More words follow it.\n\nAnother paragraph.',
+  })
+  await pair(page, svc, '/pages/overlap')
+  await expect(page.locator('.report-host')).toContainText('shared sentence')
+  await comment(page, 'overlap', 'shared sentence is quoted twice')
+  await comment(page, 'overlap', 'shared sentence is quoted twice')
+  const markers = page.locator('.comment-layer .comment-marker')
+  await expect(markers).toHaveCount(2)
+
+  await hover(page, 'shared sentence')
+  const card = previewCard(page)
+  await expect(card).toBeVisible()
+  await expect(card.locator('.thread-card-thread')).toHaveCount(2)
+  await expect(card.getByRole('button', { name: 'Pin thread', exact: true })).toHaveCount(2)
+  await frames(page)
+  const [a, b] = await markers.evaluateAll((els) =>
+    els.map((el) => {
+      const r = el.getBoundingClientRect()
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }
+    }),
+  )
+  if (!a || !b) throw new Error('no markers')
+  expect(intersects(a, b)).toBe(false)
+
+  // A click where a longer comment overlaps pins the shortest quote.
+  await comment(page, 'overlap', 'The shared sentence is quoted twice. More words')
+  await expect(markers).toHaveCount(3)
+  await frames(page)
+  await clickText(page, 'shared sentence')
+  await expect(pinnedCard(page)).toHaveAccessibleName('Thread: shared sentence is quoted twice')
+  expect(await highlighted(page, 'ao-comment-pinned')).toEqual(['shared sentence is quoted twice'])
+  expect(await problems()).toEqual([])
+})
+
+test('escape_closes_one_surface_at_a_time', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'esc', 'report', 'Escape', {
+    format: 'markdown',
+    body: 'The replied phrase is here.\n\nA fresh sentence to select later.',
+  })
+  await pair(page, svc, '/pages/esc')
+  await expect(page.locator('.report-host')).toContainText('replied phrase')
+  const c = await comment(page, 'esc', 'replied phrase')
+  await takeAll()
+  await reply(svc, 'esc', c.id, 'Answered.')
+  await expect(marker(page, 'replied phrase')).toHaveAccessibleName('Comment: replied phrase, Replied')
+
+  await clickText(page, 'replied phrase')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  await card.getByRole('button', { name: 'Reply', exact: true }).click()
+  const box = card.getByRole('textbox', { name: 'Reply' })
+  await expect(box).toBeFocused()
+  await page.keyboard.type('Not this.')
+  await selectInReport(page, 'fresh sentence')
+  await expect(commentControl(page)).toBeVisible()
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveCount(0)
+  await expect(card).toBeVisible()
+  await expect(commentControl(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await expect(commentControl(page)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(commentControl(page)).toHaveCount(0)
+  await page.waitForTimeout(300)
+  expect(await take()).toEqual([])
+  expect(await problems()).toEqual([])
+})
+
+test('escape_leaves_other_dialogs_alone', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'other', 'report', 'Other', { format: 'markdown', body: 'The kept phrase stays pinned.' })
+  await pair(page, svc, '/pages/other')
+  await expect(page.locator('.report-host')).toContainText('kept phrase')
+  await comment(page, 'other', 'kept phrase')
+  await expect(marker(page, 'kept phrase')).toHaveCount(1)
+  await frames(page)
+  await clickText(page, 'kept phrase')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+
+  await page.locator('.page-head').getByRole('button', { name: 'Delete', exact: true }).click()
+  const confirm = page.getByRole('alertdialog', { name: 'Delete this page?' })
+  await expect(confirm).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(confirm).toHaveCount(0)
+  await expect(card).toBeVisible()
+  expect(await problems()).toEqual([])
+})
+
+test('comment_surfaces_tell_screen_readers', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  await selectInReport(page, SENTENCE)
+  const quote = await page.evaluate(() => document.getSelection()?.toString() ?? '')
+  await expect(commentControl(page)).toBeVisible()
+  await expect.poll(() => said(page)).toBe('Comment available')
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  await page.keyboard.type('Read this.')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => said(page)).toBe('Comment sent')
+
+  // A focused marker shows its thread as a preview the marker names, with no dialog role.
+  const m = marker(page, quote)
+  await expect(m).toHaveCount(1)
+  await page.getByRole('heading', { level: 1 }).click()
+  await tabTo(page, m)
+  const preview = previewCard(page)
+  await expect(preview).toBeVisible()
+  expect(await preview.getAttribute('role')).toBeNull()
+  const previewId = await preview.getAttribute('id')
+  expect(previewId).toBeTruthy()
+  await expect(m).toHaveAttribute('aria-describedby', previewId ?? '')
+  await expect(m).toHaveAttribute('aria-expanded', 'false')
+
+  // Pinned, it is a dialog the marker controls.
+  await page.keyboard.press('Enter')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  const cardId = await card.getAttribute('id')
+  expect(cardId).toBeTruthy()
+  await expect(m).toHaveAttribute('aria-expanded', 'true')
+  await expect(m).toHaveAttribute('aria-controls', cardId ?? '')
+  // Nothing was said for focusing or pinning.
+  expect(await said(page)).toBe('Comment sent')
   expect(await problems()).toEqual([])
 })

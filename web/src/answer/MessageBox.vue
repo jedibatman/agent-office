@@ -31,8 +31,12 @@ const over = computed(() => count.value > LIMIT)
 const canSend = computed(() => count.value > 0 && !over.value)
 
 const outbox = useOutbox(() => props.page.id)
+/** The page's comments: a reply-back to one shows in its thread card, not here (add-comment-popover D21). */
+const comments = computed(() => new Set<unknown>(props.page.answers.filter((a) => a.kind === 'comment').map((a) => a.id)))
 /** This page's messages still on their way, or refused. */
-const pending = computed(() => outbox.value.filter((i) => i.body.kind === 'message'))
+const pending = computed(() =>
+  outbox.value.filter((i) => i.body.kind === 'message' && !comments.value.has((i.body.data as { thread?: unknown } | null)?.thread)),
+)
 
 function messageText(data: unknown): string {
   const t = (data as { text?: unknown } | null)?.text

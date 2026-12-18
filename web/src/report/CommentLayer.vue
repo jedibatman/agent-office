@@ -14,7 +14,10 @@ import { type Box, type Lines, type Scrollers, hitTest, lineBoxes, spreadMarkers
 // comment: a clock while it awaits the agent, a dot for an unseen reply, or
 // (idle) nothing until it is focused or its highlight has the pointer. The
 // markers are the highlights' keyboard handles, in document order, after
-// the report's own content in the tab order.
+// the report's own content in the tab order. A marker says whether its thread
+// is pinned (`aria-expanded`), names the card showing its thread
+// (`aria-controls`), and is described by the hover card while that shows it
+// (D29).
 //
 // It places again, once per animation frame, when the report is filled,
 // recoloured or charted (the view calls `place`), when the host changes
@@ -32,9 +35,15 @@ const props = defineProps<{
   pinned?: string
   /** Threads with a reply you haven't seen. */
   unseen: ReadonlySet<string>
+  /** The threads the hover card shows, and its element's id. */
+  previewing?: readonly string[]
+  previewCard?: string
+  /** The pinned card's element id, while it is open. */
+  pinnedCard?: string
 }>()
 
-const emit = defineEmits<{ focusMarker: [id: string]; blurMarker: [id: string]; pin: [id: string] }>()
+/** `pin` says whether the marker was pressed from the keyboard (Enter or Space), which moves focus into the card. */
+const emit = defineEmits<{ focusMarker: [id: string]; blurMarker: [id: string]; pin: [id: string, keyboard: boolean] }>()
 
 /** A marker's box, in px: a 12 px icon inside. */
 const MARKER = 16
@@ -117,6 +126,8 @@ const rings = computed(() => {
 
 type Mark = 'awaiting' | 'unseen' | 'idle'
 
+const previewed = (id: string) => props.previewCard !== undefined && (props.previewing?.includes(id) ?? false)
+
 const markers = computed(() => {
   const ends: { id: string; x: number; y: number }[] = []
   for (const { thread } of props.painted) {
@@ -137,6 +148,9 @@ const markers = computed(() => {
       at: end && { x: Math.max(0, Math.min(end.x, width - MARKER)), y: Math.max(0, end.y - RAISE) },
       lit: props.hovered.includes(thread.id) || props.pinned === thread.id,
       name: `Comment: ${chipQuote(thread.anchor.quote)}, ${stateWord(thread.state)}`,
+      expanded: props.pinned === thread.id,
+      controls: props.pinned === thread.id ? props.pinnedCard : previewed(thread.id) ? props.previewCard : undefined,
+      describedBy: previewed(thread.id) ? props.previewCard : undefined,
     }
   })
 })
@@ -219,11 +233,14 @@ defineExpose({ place, hitAt })
         :data-thread="m.thread.id"
         :data-mark="m.mark"
         :aria-label="m.name"
+        :aria-expanded="m.expanded ? 'true' : 'false'"
+        :aria-controls="m.controls"
+        :aria-describedby="m.describedBy"
         :hidden="!m.at"
         :style="m.at ? { left: px(m.at.x), top: px(m.at.y) } : undefined"
         @focus="emit('focusMarker', m.thread.id)"
         @blur="emit('blurMarker', m.thread.id)"
-        @click="emit('pin', m.thread.id)"
+        @click="emit('pin', m.thread.id, $event.detail === 0)"
       >
         <span v-if="m.mark === 'unseen'" class="comment-dot"></span>
         <Icon v-else-if="m.mark === 'awaiting'" name="awaiting-reply" />

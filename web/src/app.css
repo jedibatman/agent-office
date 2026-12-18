@@ -1366,6 +1366,125 @@ button.reply-chip-clear:hover:not(:disabled) {
   font-size: 13px;
 }
 
+/*
+ * A thread card (add-comment-popover D5, D19, D21): a popover in the top
+ * layer, placed in page coordinates through the CSSOM, on Elevation 3, the
+ * page card's width. Past 60% of the window's height it scrolls inside.
+ */
+.thread-card {
+  position: absolute;
+  inset: auto;
+  box-sizing: border-box;
+  width: 26rem;
+  max-width: calc(100vw - 1rem);
+  max-height: 60vh;
+  margin: 0;
+  padding: var(--ao-spacing-md) var(--ao-spacing-lg);
+  overflow-y: auto;
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-lg);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  box-shadow: var(--ao-elevation-3);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.thread-card:popover-open {
+  animation: ao-dialog-in var(--ao-motion-medium);
+}
+
+.thread-card:focus {
+  outline: none;
+}
+
+/* Overlapping highlights: one section per thread. */
+.thread-card-thread + .thread-card-thread {
+  margin-top: var(--ao-spacing-md);
+  padding-top: var(--ao-spacing-md);
+  border-top: 1px solid var(--ao-line);
+}
+
+.thread-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+}
+
+/* "On" and the quote, on one line, cut with "…"; the whole quote is its title. */
+.thread-card-quote {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.thread-card-on {
+  color: var(--ao-muted);
+  font-weight: 400;
+}
+
+.thread-card-entries {
+  margin: var(--ao-spacing-xs) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thread-card-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--ao-spacing-sm);
+  padding: var(--ao-spacing-xs) 0;
+  font-size: 13px;
+}
+
+/* The agent's replies, indented beside a 2 px `control` rule, as in Threads. */
+.thread-card-agent {
+  margin-left: var(--ao-spacing-sm);
+  padding-left: var(--ao-spacing-md);
+  border-left: 2px solid var(--ao-control);
+}
+
+.thread-card-who {
+  font-weight: 600;
+}
+
+.thread-card-text {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.thread-card-agent .thread-reply-text {
+  font-size: 14px;
+}
+
+button.thread-card-dismiss {
+  min-height: 24px;
+  padding: 0 var(--ao-spacing-xs);
+}
+
+.thread-card-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+  margin-top: var(--ao-spacing-sm);
+  font-size: 13px;
+}
+
+/* The reply box, in the card's flow. */
+.thread-card .comment-box.in-sheet {
+  flex: 1;
+  padding: 0;
+}
+
 /* Like an answer's text, a quote spans its row and stops at `text-max`. */
 .answer-quote {
   box-sizing: border-box;
