@@ -435,6 +435,16 @@ Group 4 deviations, 12/17/2026, as built in `bd5787f` and after its review:
 
 Group 4, 12/17/2026: the two checks that a comment's reply and a card's stored reply-back are not in Answers and Messages (`reply_on_report_comment_shows_under_it`, `reply_from_the_thread_card_reaches_the_agent`) moved from task 4.1 to 5.1. They can only pass once 5.2 splits comment threads out of Answers and Messages, and that split needs D22's `sightOf`, or a comment reply would have no row for the pill to sight (`comment_highlights_show_their_states` would fail). Group 4 checks the card and `.message-outbox` only.
 
+Group 5 deviations, 12/17/2026, as built:
+1. **How the index gets its threads.** The Interfaces didn't say. `ReportView` emits `comments(shown: CommentsShown)` (`{ threads, located, open }`, typed in `comments.ts`) whenever any of them changes; `PageView` keeps it, passes `threads` and `located` to `AnswerList` (new props `comments`, `located`, `unseen`; new emits `show(id, row)` and `dismiss(clientId)`), and reads `open` for `sightOf`. `ReportView` already holds the pending copies (D23) and the painted ranges, so the index lists exactly what is painted and pending.
+2. **`located`** maps each painted thread to its place in the report (0, 1, …), not its start offset: `indexOrder` only compares the numbers, and the painted list is already in document order.
+3. **`sightOf` order.** An open card counts as in view before the index row's sighting, so a reply landing in a pinned card whose index row is out of view raises no pill (the spec's "or"; D22's sentence reads as a fallback).
+4. **The pill's Show on a comment thread** marks the thread seen without `takeNotes`' focus rule, since focus goes into the pinned card; through `takeNotes` the index row would have taken focus from the card a tick later.
+5. **Show with no highlight** brings the index row into view first when it isn't fully in view (the pill's Show), then pins the card beside it.
+6. **Index Show is named** "Show: " and the quote, as a message thread's Reply is ("Reply: " and the quote); the visible word is Show.
+7. **Tests outside 5.1's list.** `comment_highlights_show_their_states` checked `.comment-outbox` while a stored comment waited to be read back; it now checks the index row still says Not Delivered. `comment_on_selected_report_text` finds its comment in the index, which says "On version 1" where the old row said "on version 1".
+8. **"Open the thread's card before".** A card open when its reply lands counts as seen, so `show_pins_the_comment_thread_at_its_highlight` pins another thread's card (its reply row a copy inside the card) before the reply and Show; `comment_reply_out_of_view_raises_the_pill` has its second reply land in a pinned, scrolled-away card, which would raise the pill if the card's row were watched.
+
 ## Resolved at Plan Approval (12/17/2026)
 
 The owner answered both open questions on approving the plan.

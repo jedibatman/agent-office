@@ -1,0 +1,119 @@
+import { mount } from '@vue/test-utils'
+import { describe, expect, it } from 'vitest'
+import type { CommentState, CommentThread } from '../report/comments'
+import CommentIndex from './CommentIndex.vue'
+
+// The Comments index (add-comment-popover D8, D9, D25): one row per comment,
+// stored or in the outbox, in report order, then older versions.
+
+const MADE = Date.UTC(2026, 11, 17, 14, 14)
+
+function thread(id: string, quote: string, text: string, state: CommentState, over: Partial<CommentThread> = {}): CommentThread {
+  return {
+    id,
+    clientId: `k-${id}`,
+    version: 3,
+    anchor: { start: 0, end: quote.length, quote },
+    entries: [{ kind: 'comment', id, text, madeMs: MADE, state }],
+    state,
+    awaiting: state.kind === 'not_delivered' || state.kind === 'taken',
+    hasReply: state.kind === 'replied',
+    ...over,
+  }
+}
+
+describe('CommentIndex', () => {
+  it('index_rows_show_quote_text_state_and_show', async () => {
+    const threads = [
+      thread('c-old', 'an old line', 'From version 1.', { kind: 'taken' }, { version: 1 }),
+      thread('c-replied', 'the cache key', 'Should it hold the version?', { kind: 'replied' }),
+      thread('c-taken', 'the lock', 'How long is it held?', { kind: 'taken' }),
+      thread('out:k9', 'a pending line', 'Still sending.', { kind: 'not_delivered' }, { clientId: 'k9' }),
+      thread('c-aside', 'an aside', 'Set aside, this one.', { kind: 'set_aside', reason: 'Out of scope' }),
+      thread('out:k8', 'a refused line', 'Refused.', { kind: 'not_sent', code: 'version_gone', clientId: 'k8' }, { clientId: 'k8' }),
+      thread('c-gone', 'a gone line', 'Its text went.', { kind: 'taken' }),
+    ]
+    const located = new Map([
+      ['c-taken', 40],
+      ['c-replied', 10],
+      ['out:k9', 70],
+      ['c-aside', 90],
+    ])
+    const w = mount(CommentIndex, {
+      props: { threads, shown: 3, located, unseen: new Set(['c-replied']) },
+      attachTo: document.body,
+    })
+
+    expect(w.find('h3').text()).toBe('Comments (7)')
+    const rows = w.findAll('li')
+    // Report order, then the rest: the version shown first (not located), then older versions.
+    expect(rows.map((r) => r.attributes('data-comment-thread'))).toEqual([
+      'c-replied',
+      'c-taken',
+      'out:k9',
+      'c-aside',
+      'out:k8',
+      'c-gone',
+      'c-old',
+    ])
+    const row = (id: string) => {
+      const r = rows.find((x) => x.attributes('data-comment-thread') === id)
+      if (!r) throw new Error(`no row ${id}`)
+      return r
+    }
+    for (const r of rows) {
+      expect(r.attributes('id')).toBe(`thread-${r.attributes('data-comment-thread')}`)
+      expect(r.attributes('tabindex')).toBe('-1')
+      // Show on every row, as mock-up 9 draws it (D25).
+      const show = r.findAll('button').filter((b) => b.text() === 'Show')
+      expect(show).toHaveLength(1)
+    }
+
+    // Quote and text, one line each.
+    expect(row('c-replied').find('.comment-index-quote').text()).toBe('the cache key')
+    expect(row('c-replied').find('.comment-index-quote').attributes('title')).toBe('the cache key')
+    expect(row('c-replied').find('.comment-index-text').text()).toBe('Should it hold the version?')
+
+    // States in words, with the dot for an unseen reply and the clock while awaiting.
+    const state = (id: string) => row(id).find('.comment-index-state')
+    expect(state('c-replied').text()).toBe('Replied')
+    expect(state('c-replied').find('.comment-dot').exists()).toBe(true)
+    expect(state('c-taken').text()).toBe('Taken')
+    expect(state('c-taken').find('svg').exists()).toBe(true)
+    expect(state('c-taken').find('.comment-dot').exists()).toBe(false)
+    expect(state('out:k9').text()).toBe('Not Delivered')
+    expect(state('out:k9').find('svg').exists()).toBe(true)
+    expect(state('c-aside').text()).toBe('Set Aside: Out of scope')
+    expect(state('c-aside').find('svg').exists()).toBe(false)
+    expect(state('out:k8').text()).toBe('Not Sent (version_gone)')
+
+    // Where there is no highlight, the note says why Show opens beside the row.
+    expect(row('c-old').find('.comment-index-note').text()).toBe('On version 1')
+    expect(row('c-gone').find('.comment-index-note').text()).toBe('Text not found')
+    expect(row('c-taken').find('.comment-index-note').exists()).toBe(false)
+    // A refused comment isn't painted, and says only its state.
+    expect(row('out:k8').find('.comment-index-note').exists()).toBe(false)
+
+    // Dismiss only on Not Sent, through its client id.
+    expect(w.findAll('button').filter((b) => b.text() === 'Dismiss')).toHaveLength(1)
+    await row('out:k8')
+      .findAll('button')
+      .find((b) => b.text() === 'Dismiss')
+      ?.trigger('click')
+    expect(w.emitted('dismiss')).toEqual([['k8']])
+
+    // Show names its thread and hands over the row.
+    const show = row('c-taken')
+      .findAll('button')
+      .find((b) => b.text() === 'Show')
+    expect(show?.attributes('aria-label')).toBe('Show: the lock')
+    await show?.trigger('click')
+    const shown = w.emitted('show')?.[0]
+    expect(shown?.[0]).toBe('c-taken')
+    expect(shown?.[1]).toBe(row('c-taken').element)
+
+    // Placed by the stylesheet alone.
+    expect(w.findAll('[style]')).toHaveLength(0)
+    w.unmount()
+  })
+})

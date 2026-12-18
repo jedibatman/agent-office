@@ -40,6 +40,16 @@ export interface CommentThread {
   hasReply: boolean
 }
 
+/** What the Comments index and the reply pill need of a report's comments (D8, D22). */
+export interface CommentsShown {
+  /** Every comment thread on the page, stored or on its way. */
+  threads: CommentThread[]
+  /** The threads painted on the version shown, by their place in the report (0 first). */
+  located: ReadonlyMap<string, number>
+  /** The threads a card shows now, hover or pinned. */
+  open: ReadonlySet<string>
+}
+
 /** Held and claimed answers are Not Delivered; taken is Taken; set aside keeps its reason. */
 function storedState(a: AnswerView): CommentState {
   switch (a.status) {

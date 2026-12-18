@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ReplyView } from '../types'
-import { inViewEntry, markSeen, nextThread, readReplies, settle, waitingThreads } from './replyNotes'
+import { inViewEntry, markSeen, nextThread, readReplies, settle, sightOf, waitingThreads } from './replyNotes'
 
 const reply = (id: string, thread: string, made_ms: number): ReplyView => ({ id, to: thread, thread, text: id, made_ms })
 
@@ -116,5 +116,51 @@ describe('reply notes', () => {
     notes = settle(readReplies(notes, three), inViewOnly())
     notes = markSeen(notes, 'c')
     expect(notes.arrivals).toBe(2)
+  })
+  it('comment_thread_sight_comes_from_its_index_row', () => {
+    // m1 is a message reply with a row of its own; c1 and c2 answer comments, whose replies
+    // show in cards only, so their sighting is their index row's (add-comment-popover D22).
+    const threadOf = (id: string) => ({ m1: 'm', c1: 'a', c2: 'b', c3: 'c' })[id]
+    const replyRows = new Map([['m1', false]])
+    const threadRows = new Map([
+      ['a', true],
+      ['b', false],
+      ['m', true],
+    ])
+    const none = new Set<string>()
+    // A reply's own row wins, even over its thread's.
+    expect(sightOf('m1', threadOf, replyRows, threadRows, none)).toBe(false)
+    // No row of its own: its thread row's sighting, in view or out.
+    expect(sightOf('c1', threadOf, replyRows, threadRows, none)).toBe(true)
+    expect(sightOf('c2', threadOf, replyRows, threadRows, none)).toBe(false)
+    // An open card counts as in view, whatever its row says.
+    expect(sightOf('c2', threadOf, replyRows, threadRows, new Set(['b']))).toBe(true)
+    expect(sightOf('c3', threadOf, replyRows, threadRows, new Set(['c']))).toBe(true)
+    // Neither a row sighting nor an open card: not known yet.
+    expect(sightOf('c3', threadOf, replyRows, threadRows, none)).toBeUndefined()
+    expect(sightOf('nobody', threadOf, replyRows, threadRows, none)).toBeUndefined()
+  })
+
+  it('reply_to_an_already_observed_index_row_settles_at_once', () => {
+    // The index rows were observed before any reply: a's out of view, b's in view. A reply to a
+    // comment adds no row, so no observer report follows; settling at once with the recorded
+    // sightings decides it.
+    const threadOf = (id: string) => ({ ra: 'a', rb: 'b' })[id]
+    const threadRows = new Map([
+      ['a', false],
+      ['b', true],
+    ])
+    const sight = (id: string) => sightOf(id, threadOf, new Map(), threadRows, new Set())
+
+    let out = readReplies(undefined, [])
+    out = settle(readReplies(out, [reply('ra', 'a', 1)]), sight)
+    expect(out.candidates).toEqual([])
+    expect(waitingThreads(out)).toEqual(['a'])
+
+    let seen = readReplies(undefined, [])
+    seen = settle(readReplies(seen, [reply('rb', 'b', 1)]), sight)
+    expect(seen.candidates).toEqual([])
+    expect(waitingThreads(seen)).toEqual([])
+    expect(seen.arrivals).toBe(1)
   })
 })

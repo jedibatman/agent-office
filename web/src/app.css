@@ -912,16 +912,14 @@ fieldset:disabled .choice {
 /* Answers, messages and their status */
 
 .answer-rows,
-.message-outbox,
-.comment-outbox {
+.message-outbox {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
 .answer-row,
-.message-outbox li,
-.comment-outbox li {
+.message-outbox li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -944,8 +942,7 @@ fieldset:disabled .choice {
 }
 
 /* In an outbox the text sits beside its state, so it takes the limit itself. */
-.message-outbox .answer-text,
-.comment-outbox .answer-text {
+.message-outbox .answer-text {
   flex: 1;
   flex-basis: auto;
   max-width: var(--ao-text-max);
@@ -1061,6 +1058,132 @@ button.reply-chip-clear:hover:not(:disabled) {
   background: transparent;
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+/*
+ * The Comments index (add-comment-popover D8): above the message rows when a
+ * report has comments. One row per comment on `surface`: the quote beside a
+ * 3 px `highlight` edge, the comment, its state, and Show, each on one line.
+ */
+.answers-sub {
+  margin: var(--ao-spacing-md) 0 var(--ao-spacing-xs);
+  color: var(--ao-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.comment-index {
+  display: grid;
+  /* The rows share these columns (subgrid), so states and Show line up down the list. */
+  grid-template-columns: minmax(0, 26rem) minmax(0, 1fr) minmax(7.5rem, auto) auto;
+  column-gap: var(--ao-spacing-md);
+  list-style: none;
+  margin: 0 0 var(--ao-spacing-md);
+  padding: 0;
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-lg);
+  background: var(--ao-surface);
+  box-shadow: var(--ao-elevation-1);
+}
+
+.comment-index-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 40px;
+  padding: var(--ao-spacing-xs) var(--ao-spacing-md);
+  border-bottom: 1px solid var(--ao-line);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.comment-index-row:last-child {
+  border-bottom: 0;
+}
+
+.comment-index-quote,
+.comment-index-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comment-index-quote {
+  padding-left: var(--ao-spacing-sm);
+  border-left: 3px solid var(--ao-highlight);
+}
+
+.comment-index-text {
+  color: var(--ao-muted);
+}
+
+.comment-index-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--ao-spacing-sm);
+  font-size: 13px;
+}
+
+.comment-index-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.comment-index-state.awaiting .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--ao-waiting);
+}
+
+.comment-index-state.unseen {
+  font-weight: 600;
+}
+
+.comment-index-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ao-spacing-xs);
+}
+
+button.comment-index-show,
+button.comment-index-dismiss {
+  min-height: 24px;
+  padding: 0 var(--ao-spacing-xs);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ao-primary);
+  font-size: 13px;
+}
+
+button.comment-index-show:hover:not(:disabled),
+button.comment-index-dismiss:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Narrow: the quote and the comment take the row's width, state and Show below them. */
+@media (width < 40rem) {
+  .comment-index {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--ao-spacing-sm);
+  }
+
+  .comment-index-row {
+    row-gap: var(--ao-spacing-xs);
+    padding-block: var(--ao-spacing-sm);
+  }
+
+  .comment-index-quote,
+  .comment-index-text {
+    grid-column: 1 / -1;
+  }
 }
 
 /* Confirm steps: modal dialogs over a scrim (DESIGN.md, Dialogs) */

@@ -263,8 +263,8 @@ test('comment_on_selected_report_text', async ({ page }) => {
   await form.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(form).toHaveCount(0)
 
-  // The comment is listed with its quote, as text, and the sentence is highlighted.
-  const row = page.getByRole('region', { name: 'Answers and Messages' }).getByRole('listitem').filter({ hasText: 'Comment' })
+  // The comment is listed in the Comments index with its quote, as text, and the sentence is highlighted.
+  const row = page.getByRole('region', { name: 'Answers and Messages' }).locator('.comment-index [data-comment-thread]')
   await expect(row).toContainText('Say which panels.')
   await expect(row).toContainText(sentence)
   await expect
@@ -286,25 +286,9 @@ test('comment_on_selected_report_text', async ({ page }) => {
 
   expect(await problems()).toEqual([])
 
-  // A refused comment shows its code until dismissed (the browser logs the refused request).
-  await page.route('**/api/pages/review/answers', (route) =>
-    route.fulfill({ status: 409, contentType: 'application/json', body: '{"code":"version_gone","detail":"gone"}' }),
-  )
-  await selectInReport(page, 'First note.')
-  await commentButton.click()
-  await form.getByRole('textbox', { name: 'Comment' }).fill('Refused one')
-  await form.getByRole('button', { name: 'Send', exact: true }).click()
-  const outbox = page.locator('.comment-outbox li')
-  await expect(outbox.filter({ hasText: 'Refused one' })).toContainText('Not sent (version_gone)')
-  // Refused, it leaves no highlight: only the sentence's is painted.
-  expect(await page.evaluate(() => [...(CSS.highlights.get('ao-comment') ?? [])].map((r) => r.toString()))).toEqual([sentence])
-  await outbox.getByRole('button', { name: 'Dismiss' }).click()
-  await expect(outbox).toHaveCount(0)
-  await page.unroute('**/api/pages/review/answers')
-
   // A comment on an older version is listed as such and not highlighted.
   await publish(svc, 'review', 'report', 'Review Report', { format: 'markdown', body: `## Findings\n\n${sentence}\n` })
-  await expect(row).toContainText('on version 1')
+  await expect(row).toContainText('On version 1')
   await expect.poll(() => page.evaluate(() => CSS.highlights.get('ao-comment')?.size ?? 0)).toBe(0)
-  expect((await problems()).filter((p) => !p.includes('status of 409'))).toEqual([])
+  expect(await problems()).toEqual([])
 })

@@ -147,6 +147,13 @@ test('reply_on_report_comment_shows_under_it', async ({ page }) => {
   await expect(row.locator('strong')).toHaveText('latency')
   const y = async (l: ReturnType<Page['locator']>) => (await l.boundingBox())?.y ?? 0
   expect(await y(row)).toBeGreaterThan(await y(card.locator('.thread-card-quote')))
+  // Neither the comment nor its reply is a row in the message list: the comment is listed in
+  // the Comments index, and the reply only in its card.
+  await expect(answers(page).locator('.comment-index')).toContainText('Say which panels.')
+  await expect(answers(page).locator('.answer-rows')).toHaveCount(0)
+  await expect(answers(page).getByRole('group', { name: /^Thread: / })).toHaveCount(0)
+  await expect(answers(page).locator('[data-reply-id]')).toHaveCount(0)
+  await expect(answers(page)).not.toContainText('The latency panels.')
 })
 
 test('reply_markdown_raw_html_renders_as_text', async ({ page }) => {

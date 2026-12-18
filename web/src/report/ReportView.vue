@@ -4,7 +4,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch 
 import { type OutItem, forget, send, useOutbox } from '../answer/outbox'
 import { ApiError } from '../api'
 import { unfoldTouched } from '../code/unfold'
-import { outboxWord } from '../answer/status'
 import { threadDomId } from '../answer/threads'
 import type { PageWithAnswers } from '../types'
 import { realMove, trackPointer } from '../ui/pointer'
@@ -14,8 +13,8 @@ import CommentLayer from './CommentLayer.vue'
 import CommentStatus from './CommentStatus.vue'
 import ReportBody from './ReportBody.vue'
 import ThreadCard from './ThreadCard.vue'
-import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, readAnchor, textNodes } from './anchor'
-import { type CommentThread, commentThreads } from './comments'
+import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, textNodes } from './anchor'
+import { type CommentThread, type CommentsShown, commentThreads } from './comments'
 import { selectionFinisher } from './finish'
 import { type Box, type Scrollers, lineBoxes } from './layer'
 
@@ -47,14 +46,24 @@ import { type Box, type Scrollers, lineBoxes } from './layer'
 // or Enter or Space on the marker pins one card, docked at the column's right
 // edge. Nothing the agent does opens, closes or moves a card. A pinned card
 // offers Reply once the agent has replied (D21).
+//
+// The page lists every comment in the Comments index under the report (D8):
+// this view hands it the threads, their order in the report and the threads
+// a card shows now (`comments`), says when a card has stayed open long
+// enough to count as read (`seen`, D22), and opens a thread for the index's
+// or the pill's Show (`showThread`).
 const props = defineProps<{
   page: PageWithAnswers
   /** Threads with a reply you haven't seen (the reply pill's notes). */
   unseen?: ReadonlySet<string>
 }>()
 
-/** `seen` names a thread whose card has just opened (D22). */
-const emit = defineEmits<{ seen: [thread: string] }>()
+/**
+ * `seen` names a thread whose card has stayed open a moment (D22); `comments`
+ * hands the page what the Comments index lists and the pill counts as open,
+ * whenever that changes.
+ */
+const emit = defineEmits<{ seen: [thread: string]; comments: [shown: CommentsShown] }>()
 
 /** The registered highlight for comments. report.css styles `::highlight(ao-comment)`. */
 const HIGHLIGHT = 'ao-comment'
@@ -100,8 +109,6 @@ const controlView = ref<InstanceType<typeof CommentControl>>()
 const narrow = ref(false)
 
 const outbox = useOutbox(() => props.page.id)
-/** This page's comments still on their way, or refused. */
-const pending = computed(() => outbox.value.filter((i) => i.body.kind === 'comment'))
 
 /**
  * Comments this view sent, kept until the page lists them. The outbox lets
@@ -140,15 +147,6 @@ const pinnedThread = computed(() => (pinnedClient.value === undefined ? undefine
 const pinned = computed(() => pinnedThread.value?.id)
 /** The comments under the pointer, in document order. */
 const hovered = shallowRef<string[]>([])
-
-function itemText(data: unknown): string {
-  const t = (data as { text?: unknown } | null)?.text
-  return typeof t === 'string' ? t : ''
-}
-
-function itemQuote(anchor: unknown): string {
-  return readAnchor(anchor)?.quote ?? ''
-}
 
 /**
  * Draws the comments on the version shown, stored or on their way (older
@@ -506,13 +504,19 @@ function onClick(e: MouseEvent): void {
 
 /**
  * Show for a thread (the index or the pill, D22): its highlight scrolled to
- * the middle of the window, and its card pinned with focus inside.
+ * the middle of the window, and its card pinned with focus inside. With no
+ * highlight (D25), the card opens beside the thread's index row, which is
+ * brought into view first if it isn't.
  */
 function showThread(id: string): void {
   const range = painted.value.find((p) => p.thread.id === id)?.range
   if (range) {
     const r = range.getBoundingClientRect()
     window.scrollTo({ top: window.scrollY + r.top + r.height / 2 - window.innerHeight / 2, behavior: 'instant' })
+  } else {
+    const row = document.getElementById(threadDomId(id))
+    const r = row?.getBoundingClientRect()
+    if (row && r && (r.top < 0 || r.bottom > window.innerHeight)) row.scrollIntoView({ block: 'center', behavior: 'instant' })
   }
   pinThread(id, { focus: true })
 }
@@ -804,6 +808,16 @@ onBeforeUnmount(() => {
 watch([threads, () => props.page.version], () => paint())
 watch(pinned, paintPinned)
 
+/** The painted threads by their place in the report, for the index's order. */
+const located = computed<ReadonlyMap<string, number>>(() => new Map(painted.value.map((p, i) => [p.thread.id, i])))
+/** The threads a card shows now: a reply there is in view (D22). */
+const openThreads = computed<ReadonlySet<string>>(() => {
+  const open = new Set(previewIds.value)
+  if (pinned.value !== undefined && pinnedPlace.value) open.add(pinned.value)
+  return open
+})
+watch([threads, located, openThreads], ([t, l, o]) => emit('comments', { threads: t, located: l, open: o }), { immediate: true })
+
 defineExpose({ showThread })
 </script>
 
@@ -883,13 +897,5 @@ defineExpose({ showThread })
       @cancel="closeDraft()"
     />
     <CommentStatus ref="status" />
-    <ul v-if="pending.length > 0" class="comment-outbox">
-      <li v-for="item in pending" :key="item.clientId">
-        <blockquote class="answer-quote">{{ itemQuote(item.body.anchor) }}</blockquote>
-        <span class="answer-text">{{ itemText(item.body.data) }}</span>
-        <span class="muted outbox-state">{{ outboxWord(item.state, item.code) }}</span>
-        <button v-if="item.state === 'failed'" type="button" @click="dismiss(item.clientId)">Dismiss</button>
-      </li>
-    </ul>
   </section>
 </template>

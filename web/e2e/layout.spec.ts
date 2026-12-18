@@ -330,21 +330,6 @@ test('boxes_span_the_column', async ({ page }) => {
     expect(box.x + box.width, `compose box at ${width} inside the window`).toBeLessThanOrEqual(width)
     expect(Math.abs(box.width - 26 * 16), `compose box at ${width} is 26 rem`).toBeLessThanOrEqual(1)
   }
-  // The comment outbox, while a comment is on its way (its request is held).
-  await page.route('**/api/pages/rep/answers', () => {})
-  await form.locator('textarea').fill(LONG)
-  await form.getByRole('button', { name: 'Send', exact: true }).click()
-  const outbox = page.locator('.comment-outbox')
-  await expect(outbox).toBeVisible()
-  for (const width of WIDTHS.slice(1)) {
-    await at(page, width)
-    const { width: w, box } = await inItsBox(outbox)
-    expect(Math.abs(w - box), `comment outbox at ${width} fills its box`).toBeLessThanOrEqual(1)
-    expect(w, `comment outbox at ${width} is wider than text`).toBeGreaterThan(TEXT_MAX)
-    expect(await widthOf(outbox.locator('.answer-text')), `outbox text at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
-    expect(await textWidthOf(outbox.locator('.answer-quote')), `outbox quote at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
-  }
-  await page.unrouteAll({ behavior: 'ignoreErrors' })
   // A page banner: a new version picked from your last answer says so.
   const question = { id: 'q', title: 'Pick One', options: [{ id: 'a', name: 'First' }, { id: 'b', name: 'Second' }] }
   await publish(svc, 'ban', 'options', 'Banner', { questions: [question] })

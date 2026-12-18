@@ -75,7 +75,11 @@ async function anchorFor(page: Page, from: string, to?: string): Promise<Anchor>
 
 /** Posts a comment on version 1 from the paired page, as its browser would; returns its id and anchor. */
 async function comment(page: Page, id: string, from: string, to?: string): Promise<{ id: string; anchor: Anchor }> {
-  const anchor = await anchorFor(page, from, to)
+  return commentAt(page, id, 1, await anchorFor(page, from, to), `About ${from}`)
+}
+
+/** Posts a comment with `anchor` on `version` of page `id`, as its browser would. */
+async function commentAt(page: Page, id: string, version: number, anchor: Anchor, text: string): Promise<{ id: string; anchor: Anchor }> {
   const out = await page.evaluate(
     async ([pageId, body]) => {
       const res = await fetch(`/api/pages/${encodeURIComponent(pageId)}/answers`, {
@@ -85,7 +89,7 @@ async function comment(page: Page, id: string, from: string, to?: string): Promi
       })
       return { status: res.status, body: (await res.json()) as { id: string } }
     },
-    [id, { kind: 'comment', version: 1, client_id: ulid(), data: { text: `About ${from}` }, anchor }] as const,
+    [id, { kind: 'comment', version, client_id: ulid(), data: { text }, anchor }] as const,
   )
   expect(out.status).toBeLessThan(300)
   return { id: out.body.id, anchor }
@@ -260,7 +264,7 @@ test('comment_highlights_show_their_states', async ({ page }) => {
   await commentFromSelection(page, 'gap phrase', 'Stored first.')
   expect((await stored).status()).toBeLessThan(300)
   // The outbox has let go of it, and the page hasn't read it back yet.
-  await expect(page.locator('.comment-outbox')).not.toContainText('Stored first.')
+  await expect(page.locator('.comment-index [data-comment-thread]').filter({ hasText: 'Stored first.' })).toContainText('Not Delivered')
   await expect.poll(() => held).toBeGreaterThan(0)
   await frames(page)
   expect(await highlighted(page)).toContain('gap phrase')
@@ -1395,6 +1399,10 @@ test('reply_from_the_thread_card_reaches_the_agent', async ({ page }) => {
   await expect(back.locator('.thread-card-state')).toHaveText('Taken')
   await expect(back).toHaveCount(1)
   await expect(page.locator('.message-outbox')).toHaveCount(0)
+  // Stored, the reply-back is not in Answers and Messages either: only its card holds it.
+  const section = page.getByRole('region', { name: 'Answers and Messages' })
+  await expect(section.locator('.comment-index')).toContainText('About answered phrase')
+  await expect(section).not.toContainText('Thanks, done.')
   expect(await problems()).toEqual([])
 })
 
@@ -1827,5 +1835,303 @@ test('comment_surfaces_tell_screen_readers', async ({ page }) => {
   await expect(m).toHaveAttribute('aria-controls', cardId ?? '')
   // Nothing was said for focusing or pinning.
   expect(await said(page)).toBe('Comment sent')
+  expect(await problems()).toEqual([])
+})
+
+// The Comments index and the reply pill (group 5).
+
+/** Answers and Messages. */
+const answersSection = (page: Page) => page.getByRole('region', { name: 'Answers and Messages' })
+/** The index row of the comment whose text or quote holds `text`. */
+const indexRow = (page: Page, text: string) => page.locator('.comment-index [data-comment-thread]').filter({ hasText: text })
+const pill = (page: Page) => page.locator('.reply-pill')
+const pillShow = (page: Page) => page.getByRole('button', { name: "Show the agent's reply", exact: true })
+
+/** Whether any part of the painted range for `quote` is in the window. */
+async function rangeInView(page: Page, quote: string): Promise<boolean> {
+  const rects = await rangeRects(page, quote)
+  const height = await page.evaluate(() => window.innerHeight)
+  return rects.length > 0 && rects.every((r) => r.top >= 0 && r.bottom <= height)
+}
+
+/** Records, from now on, whether the pill ever showed. */
+async function watchPill(page: Page): Promise<() => Promise<boolean>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __aoPill: boolean }
+    w.__aoPill = false
+    new MutationObserver(() => {
+      if (document.querySelector('.reply-pill')) w.__aoPill = true
+    }).observe(document.body, { childList: true, subtree: true })
+  })
+  return () => page.evaluate(() => (window as unknown as { __aoPill: boolean }).__aoPill)
+}
+
+test('comments_index_lists_every_comment', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'idx', 'report', 'Index', { format: 'markdown', body: 'An old phrase lives in the first version only.' })
+  await pair(page, svc, '/pages/idx')
+  await expect(page.locator('.report-host')).toContainText('old phrase')
+  await comment(page, 'idx', 'old phrase')
+  await publish(svc, 'idx', 'report', 'Index', { format: 'markdown', body: 'A replied phrase is here.\n\nA taken phrase is here.' })
+  await expect(page.locator('.report-host')).toContainText('taken phrase')
+  const replied = await commentAt(page, 'idx', 2, await anchorFor(page, 'replied phrase'), 'About replied phrase')
+  await commentAt(page, 'idx', 2, await anchorFor(page, 'taken phrase'), 'About taken phrase')
+  await takeAll()
+  await reply(svc, 'idx', replied.id, 'Done.')
+  await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A plain message.')
+  await page.getByRole('button', { name: 'Send Message', exact: true }).click()
+
+  const section = answersSection(page)
+  await expect(section.getByRole('heading', { name: 'Comments (3)', exact: true })).toBeVisible()
+  const rows = page.locator('.comment-index [data-comment-thread]')
+  await expect(rows).toHaveCount(3)
+  // Report order, then the older version.
+  await expect(rows.nth(0)).toContainText('replied phrase')
+  await expect(rows.nth(0)).toContainText('About replied phrase')
+  await expect(rows.nth(0).locator('.comment-index-state')).toHaveText('Replied')
+  await expect(rows.nth(1)).toContainText('taken phrase')
+  await expect(rows.nth(1).locator('.comment-index-state')).toHaveText('Taken')
+  await expect(rows.nth(2)).toContainText('old phrase')
+  await expect(rows.nth(2).locator('.comment-index-state')).toHaveText('Taken')
+  await expect(rows.nth(2).locator('.comment-index-note')).toHaveText('On version 1')
+  for (let i = 0; i < 3; i++) await expect(rows.nth(i).getByRole('button', { name: /^Show: / })).toBeVisible()
+
+  // Under Messages, the message alone: no comment, and no agent reply to one.
+  await expect(section.getByRole('heading', { name: 'Messages', exact: true })).toBeVisible()
+  const messages = section.locator('.answer-rows > li')
+  await expect(messages).toHaveCount(1)
+  await expect(messages).toContainText('A plain message.')
+  await expect(section.locator('.answer-rows')).not.toContainText('About')
+  await expect(section.locator('.answer-rows [data-reply-id]')).toHaveCount(0)
+  expect(await problems()).toEqual([])
+})
+
+test('index_show_pins_the_thread_at_its_highlight', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'ishow', 'report', 'Index Show', { format: 'markdown', body: `The shown phrase opens the report.\n\n${FILLER}` })
+  await pair(page, svc, '/pages/ishow')
+  await expect(page.locator('.report-host')).toContainText('shown phrase')
+  await comment(page, 'ishow', 'shown phrase')
+  const row = indexRow(page, 'shown phrase')
+  await expect(row).toHaveCount(1)
+  await row.scrollIntoViewIfNeeded()
+  expect(await rangeInView(page, 'shown phrase')).toBe(false)
+
+  await row.getByRole('button', { name: 'Show: shown phrase', exact: true }).click()
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  await expect(card).toHaveAccessibleName('Thread: shown phrase')
+  expect(await rangeInView(page, 'shown phrase')).toBe(true)
+  expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  // Pinned at its highlight: docked at the column's right edge, level with the first line.
+  const host = await rectOf(page.locator('.report-host'))
+  const placed = await rectOf(card)
+  const [line] = await rangeRects(page, 'shown phrase')
+  if (!line) throw new Error('no range')
+  expect(Math.abs(placed.right - (host.right - 12))).toBeLessThanOrEqual(2)
+  expect(Math.abs(placed.top - line.top)).toBeLessThanOrEqual(2)
+  expect(await problems()).toEqual([])
+})
+
+test('refused_comment_shows_in_the_index_until_dismissed', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  let refuse!: () => void
+  const gate = new Promise<void>((resolve) => (refuse = resolve))
+  await page.route('**/api/pages/pick/answers', async (route) => {
+    await gate
+    await route.fulfill({ status: 409, contentType: 'application/json', body: '{"code":"version_gone","detail":"gone"}' })
+  })
+  await commentFromSelection(page, 'First note.', 'Refused one')
+  // Listed the whole way: on its way first, then refused.
+  const row = indexRow(page, 'Refused one')
+  await expect(row.locator('.comment-index-state')).toHaveText('Not Delivered')
+  refuse()
+  await expect(row.locator('.comment-index-state')).toHaveText('Not Sent (version_gone)')
+  await expect(answersSection(page).getByRole('heading', { name: 'Comments (1)', exact: true })).toBeVisible()
+  // Refused, it is not painted.
+  await frames(page)
+  expect(await highlighted(page)).toEqual([])
+  await expect(page.locator('.comment-layer .comment-marker')).toHaveCount(0)
+  await row.getByRole('button', { name: 'Dismiss', exact: true }).click()
+  await expect(row).toHaveCount(0)
+  await expect(page.locator('.comment-index')).toHaveCount(0)
+  await expect(page.locator('.comment-outbox')).toHaveCount(0)
+  expect((await problems()).filter((p) => !p.includes('409'))).toEqual([])
+})
+
+test('comments_index_follows_the_report_then_older_versions', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'order', 'report', 'Order', { format: 'markdown', body: 'Alpha words of version one.' })
+  await publish(svc, 'order', 'report', 'Order', { format: 'markdown', body: 'Beta words of version two.' })
+  await publish(svc, 'order', 'report', 'Order', { format: 'markdown', body: 'The first paragraph opens.\n\nThe last paragraph closes.' })
+  await pair(page, svc, '/pages/order')
+  await expect(page.locator('.report-host')).toContainText('last paragraph')
+  const quote = (q: string): Anchor => ({ start: 0, end: q.length, quote: q })
+  await commentAt(page, 'order', 3, await anchorFor(page, 'last paragraph'), 'On the last')
+  await commentAt(page, 'order', 1, quote('Alpha words'), 'On version one')
+  await commentAt(page, 'order', 3, await anchorFor(page, 'first paragraph'), 'On the first')
+  await commentAt(page, 'order', 2, quote('Beta words'), 'On version two')
+
+  const rows = page.locator('.comment-index [data-comment-thread]')
+  await expect(rows).toHaveCount(4)
+  await expect(rows.locator('.comment-index-text')).toHaveText(['On the first', 'On the last', 'On version two', 'On version one'])
+  await expect(rows.nth(2).locator('.comment-index-note')).toHaveText('On version 2')
+  await expect(rows.nth(3).locator('.comment-index-note')).toHaveText('On version 1')
+  expect(await problems()).toEqual([])
+})
+
+test('older_version_comment_is_listed_not_highlighted', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'older', 'report', 'Older', { format: 'markdown', body: `The vanishing phrase is here.\n\n${FILLER}` })
+  await pair(page, svc, '/pages/older')
+  await expect(page.locator('.report-host')).toContainText('vanishing phrase')
+  const c = await comment(page, 'older', 'vanishing phrase')
+  await takeAll()
+  await reply(svc, 'older', c.id, 'Seen it.')
+  await expect(marker(page, 'vanishing phrase')).toHaveCount(1)
+  await publish(svc, 'older', 'report', 'Older', { format: 'markdown', body: `Something else entirely.\n\n${FILLER}` })
+  await expect(page.locator('.report-host')).toContainText('Something else entirely.')
+
+  const row = indexRow(page, 'vanishing phrase')
+  await expect(row.locator('.comment-index-note')).toHaveText('On version 1')
+  await expect(page.locator('.comment-layer .comment-marker')).toHaveCount(0)
+  expect(await highlighted(page)).toEqual([])
+
+  await row.scrollIntoViewIfNeeded()
+  await row.getByRole('button', { name: /^Show: / }).click()
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  await expect(card).toContainText('About vanishing phrase')
+  await expect(card.locator('[data-reply-id]')).toContainText('Seen it.')
+  expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  // Beside its row: level with it, docked at the column's right edge.
+  const host = await rectOf(page.locator('.report-host'))
+  const placed = await rectOf(card)
+  const at = await rectOf(row)
+  expect(Math.abs(placed.top - at.top)).toBeLessThanOrEqual(2)
+  expect(Math.abs(placed.right - (host.right - 12))).toBeLessThanOrEqual(2)
+  expect(await problems()).toEqual([])
+})
+
+test('comment_reply_out_of_view_raises_the_pill', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'cpill', 'report', 'Comment Pill', {
+    format: 'markdown',
+    body: `The first phrase waits.\n\nThe second phrase is pinned.\n\nThe third phrase comes last.\n\n${FILLER}`,
+  })
+  await pair(page, svc, '/pages/cpill')
+  await expect(page.locator('.report-host')).toContainText('third phrase')
+  const first = await comment(page, 'cpill', 'first phrase')
+  const second = await comment(page, 'cpill', 'second phrase')
+  const third = await comment(page, 'cpill', 'third phrase')
+  await takeAll()
+  await expect(page.locator('.comment-index [data-comment-thread]')).toHaveCount(3)
+
+  // The second comment's card pinned, then scrolled away with the index: neither is on screen.
+  await clickText(page, 'second phrase')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, 900))
+  await frames(page)
+  await expect(card).not.toBeInViewport()
+  await expect(page.locator('.comment-index')).not.toBeInViewport()
+  await page.getByRole('textbox', { name: 'Message', exact: true }).evaluate((el) => el.focus({ preventScroll: true }))
+  const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '')
+  const before = await focused()
+  expect(before).toBe('Message')
+  const scroll = await page.evaluate(() => window.scrollY)
+
+  // A reply to the first, out of view: the pill.
+  await reply(svc, 'cpill', first.id, 'First answer.')
+  await expect(pill(page)).toContainText('The agent replied')
+  // A reply in the pinned card, out of view too: the card shows it (a second copy of a reply
+  // row), and it is seen there, so the pill still names one thread.
+  await reply(svc, 'cpill', second.id, 'Second answer.')
+  await expect(card.locator('[data-reply-id]')).toContainText('Second answer.')
+  await page.waitForTimeout(700)
+  await expect(pill(page)).toHaveText(/The agent replied\s*Show/)
+  expect(await page.evaluate(() => window.scrollY)).toBe(scroll)
+
+  // Scrolling the first comment's index row into view clears it; focus stays.
+  await indexRow(page, 'first phrase').evaluate((el) => el.scrollIntoView({ block: 'center' }))
+  await expect(pill(page)).toHaveCount(0)
+  expect(await focused()).toBe(before)
+
+  // A reply to the third while the index is in view raises no pill.
+  await expect(indexRow(page, 'third phrase')).toBeInViewport()
+  const shown = await watchPill(page)
+  await reply(svc, 'cpill', third.id, 'Third answer.')
+  await expect(marker(page, 'third phrase')).toHaveAccessibleName('Comment: third phrase, Replied')
+  await page.waitForTimeout(500)
+  expect(await shown()).toBe(false)
+  await expect(pill(page)).toHaveCount(0)
+  expect(await problems()).toEqual([])
+})
+
+test('show_pins_the_comment_thread_at_its_highlight', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'cshow', 'report', 'Comment Show', {
+    format: 'markdown',
+    body: `The earlier phrase has an answer.\n\n${FILLER}\n\nThe later phrase is far down.\n\n${FILLER}`,
+  })
+  await pair(page, svc, '/pages/cshow')
+  await expect(page.locator('.report-host')).toContainText('later phrase')
+  const earlier = await comment(page, 'cshow', 'earlier phrase')
+  const later = await comment(page, 'cshow', 'later phrase')
+  await takeAll()
+  await reply(svc, 'cshow', earlier.id, 'An earlier answer.')
+  await expect(marker(page, 'earlier phrase')).toHaveAccessibleName('Comment: earlier phrase, Replied')
+  // Its index row is far below and no card is open: the reply waits, though its highlight shows.
+  await expect(pill(page)).toContainText('The agent replied')
+
+  // Another thread's card pinned, its reply row a copy inside the card: Show never follows a
+  // row inside a card, and the later reply has no row outside one but its index row.
+  await clickText(page, 'earlier phrase')
+  await expect(pinnedCard(page).locator('[data-reply-id]')).toContainText('An earlier answer.')
+  // Read in its card, it is seen once the card has stayed open a moment.
+  await expect(pill(page)).toHaveCount(0)
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await frames(page)
+  expect(await rangeInView(page, 'later phrase')).toBe(false)
+
+  await reply(svc, 'cshow', later.id, 'The later answer.')
+  await expect(pill(page)).toContainText('The agent replied')
+  await pillShow(page).click()
+  const card = pinnedCard(page)
+  await expect(card).toHaveAccessibleName('Thread: later phrase')
+  await expect(card.locator('[data-reply-id]')).toContainText('The later answer.')
+  expect(await rangeInView(page, 'later phrase')).toBe(true)
+  expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  await expect(pill(page)).toHaveCount(0)
+  // Focus stays in the card once the pill has gone.
+  await page.waitForTimeout(200)
+  expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  expect(await problems()).toEqual([])
+})
+
+test('closing_a_card_whose_quote_went_returns_to_its_row', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'gone', 'report', 'Gone', { format: 'markdown', body: `The going phrase will be cut.\n\n${FILLER}` })
+  await pair(page, svc, '/pages/gone')
+  await expect(page.locator('.report-host')).toContainText('going phrase')
+  await comment(page, 'gone', 'going phrase')
+  await expect(marker(page, 'going phrase')).toHaveCount(1)
+  await page.getByRole('heading', { level: 1 }).click()
+  await tabTo(page, marker(page, 'going phrase'))
+  await page.keyboard.press('Enter')
+  const card = pinnedCard(page)
+  await expect(card).toBeVisible()
+  expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+
+  await publish(svc, 'gone', 'report', 'Gone', { format: 'markdown', body: `Different words now.\n\n${FILLER}` })
+  await expect(page.locator('.report-host')).toContainText('Different words now.')
+  await expect(indexRow(page, 'going phrase').locator('.comment-index-note')).toHaveText('On version 1')
+  await expect(card).toBeVisible()
+  await expect(page.locator('.comment-layer .comment-marker')).toHaveCount(0)
+
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await expect(indexRow(page, 'going phrase')).toBeFocused()
   expect(await problems()).toEqual([])
 })
