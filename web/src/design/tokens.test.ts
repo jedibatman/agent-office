@@ -10,6 +10,8 @@ import { TILE_MOVE_MS } from '../list/motion'
 const DESIGN_MD = fileURLToPath(new URL('../../../DESIGN.md', import.meta.url))
 const THEME_CSS = fileURLToPath(new URL('../theme.css', import.meta.url))
 const SRC = fileURLToPath(new URL('..', import.meta.url))
+/** Custom properties set at run time, not tokens: a comment's bottom sheet publishes its height (add-comment-popover D19). */
+const RUNTIME_PROPERTIES = new Set(['sheet-inset'])
 const REPORT_CSS = join(SRC, 'report/report.css')
 
 /** The CSS colour names (CSS Color 4), which no stylesheet but theme.css may use. */
@@ -313,6 +315,7 @@ describe('design tokens', () => {
     const light = themePalette('light')
     const dark = themePalette('dark')
     for (const name of used) {
+      if (RUNTIME_PROPERTIES.has(name)) continue
       expect(light[name], `--ao-${name} (light)`).toBeDefined()
       if ((TOKENS as readonly string[]).includes(name)) expect(dark[name], `--ao-${name} (dark)`).toBeDefined()
     }
@@ -415,6 +418,54 @@ describe('design tokens', () => {
     expect(parts).toMatch(/background-color\s*:\s*transparent/)
     // Copy and Show All keep their own colour under a comment, not the comment's ink.
     expect(parts).toMatch(/(^|;|\s)color\s*:\s*currentcolor/)
+    // Nor does the pinned comment's underline (add-comment-popover D20).
+    const pinned = rule(report, '[data-ao-ui]::highlight(ao-comment-pinned),\n[data-ao-ui] *::highlight(ao-comment-pinned)')
+    expect(pinned).toMatch(/background-color\s*:\s*transparent/)
+    expect(pinned).toMatch(/text-decoration\s*:\s*none/)
+  })
+
+  it('comment_ring_meets_contrast', () => {
+    // The hover ring and the awaiting clock are `waiting` marks on a comment's `highlight` (add-comment-popover D7).
+    for (const mode of MODES) {
+      const palette = designPalette(mode)
+      expect(contrast(palette.waiting, palette.highlight), mode).toBeGreaterThanOrEqual(3)
+    }
+  })
+
+  it('design_md_covers_comments', () => {
+    // add-comment-popover D26: report comments, from the control to the bottom sheet, and their icons.
+    const text = readFileSync(DESIGN_MD, 'utf8')
+    const components = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    const comments = /\n### Comments\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
+    expect(comments, 'a Comments heading under Components').not.toBe('')
+    const words = ['Comment control', 'compose box', 'hover ring', 'pinned underline', 'thread card', 'Comments index', 'bottom sheet']
+    for (const w of words) expect(comments.toLowerCase(), w).toContain(w.toLowerCase())
+    for (const w of ['Elevation 3', '400 ms', '300 ms', '250 ms', '56 rem', '40 rem', '70%']) expect(comments, w).toContain(w)
+    const icons = /\n### Icons\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
+    for (const name of ['`MessageSquarePlus`', '`comment`', '`Clock3`', '`awaiting-reply`']) expect(icons, name).toContain(name)
+
+    // Their styles draw from theme properties only, each defined in both modes when a colour.
+    const css = readFileSync(join(SRC, 'app.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    const rules = css
+      .split('}')
+      .map((r) => r.split('{'))
+      .filter(([selector = '']) => /\.comment-|\.thread-card/.test(selector))
+    expect(rules.length, 'comment rules in app.css').toBeGreaterThan(0)
+    expect(
+      rules.some(([selector = '']) => selector.includes('.comment-sheet')),
+      'the bottom sheet styled in app.css',
+    ).toBe(true)
+    const light = themePalette('light')
+    const dark = themePalette('dark')
+    for (const [selector = '', body = ''] of rules) {
+      expect(body, `${selector.trim()}: a raw colour`).not.toMatch(/#[0-9a-f]{3,8}\b|\b(?:rgba?|hsla?)\(/i)
+      for (const m of body.matchAll(/var\(--ao-([a-z0-9-]+)/g)) {
+        const name = m[1] ?? ''
+        if (RUNTIME_PROPERTIES.has(name)) continue
+        expect(light[name], `--ao-${name} (light)`).toBeDefined()
+        if ((TOKENS as readonly string[]).includes(name)) expect(dark[name], `--ao-${name} (dark)`).toBeDefined()
+      }
+    }
   })
 
   it('design_md_has_chart_tokens', () => {

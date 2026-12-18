@@ -1,0 +1,269 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { chipQuote } from '../answer/threads'
+import Icon from '../icons/Icon.vue'
+import Tip from '../icons/Tip.vue'
+import { shortTime } from '../text/format'
+import { Markdown } from '../text/Markdown'
+import CommentBox from './CommentBox.vue'
+import { type CommentEntry, type CommentThread, stateWord } from './comments'
+import type { Box } from './layer'
+
+// A comment thread behind its highlight (add-comment-popover D5, D19, D21,
+// D29), in the top layer (`popover="manual"`: we decide when it closes) and
+// placed in page coordinates, so it scrolls with its text. Each thread shows
+// "On" and its quote on one line, your comment, the agent's replies (marked
+// Agent, drawn as Markdown, each carrying `data-reply-id` for the reply
+// pill) and your reply-backs with their state, in the order made. An entry
+// still in the outbox has no time yet, so it shows its state instead.
+//
+// As a hover preview it has no role, lists every thread under the pointer,
+// each with its own pin, and hangs below the highlight's last line, or above
+// its first when there is more room there, never over it. Pinned, it holds
+// one thread, is a labelled non-modal dialog, and docks at the report
+// column's right edge, level with the highlight's first line, or below the
+// highlight if it would cover it (or level with `dockTo`, a thread with no
+// highlight). It is placed when it opens and when its boxes are measured
+// again (a resize), never because of anything the agent does: a reply grows
+// it away from its highlight (down, or up for a card above it) and moves
+// nothing else.
+//
+// In the bottom sheet (`sheet`, D15) it is drawn in the sheet's flow: the
+// sheet is the dialog, named as the pinned card would be, and holds the close
+// button.
+//
+// Reply shows once the agent has replied, since the service refuses a
+// reply-back before that; until then the thread's state shows in its place.
+// Reply opens a reply box in the card (the compose box, drawn in the flow);
+// Send and Cancel close it and give focus back to Reply.
+
+const props = defineProps<{
+  threads: CommentThread[]
+  pinned: boolean
+  /** The highlights' line boxes, in page coordinates. */
+  anchorBoxes: readonly Box[]
+  /** Docked level with this instead, when the thread has no highlight (D25). */
+  dockTo?: HTMLElement
+  /** The report column's box, in page coordinates. */
+  column: DOMRect
+  sheet: boolean
+}>()
+
+const emit = defineEmits<{
+  /** Pin `id`; `reply` when Reply was pressed in a preview, so the pinned card opens its reply box. */
+  pin: [id: string, reply: boolean]
+  close: []
+  reply: [text: string]
+  /** A reply-back the outbox gave up on is let go. */
+  dismiss: [clientId: string]
+  enter: []
+  leave: []
+}>()
+
+/** Space between the highlight and the card, the window's edge and the card, and the column's edge and a docked card (`md`). */
+const GAP = 4
+const MARGIN = 8
+const INSET = 12
+
+const el = ref<HTMLElement>()
+/** Its place, written through the CSSOM by Vue's style binding (the CSP allows that). */
+const place = ref<Record<string, string>>({})
+/**
+ * The pinned card's reply: undefined while its box is closed, else what is
+ * written so far. A model (`v-model:reply`), so the view keeps it when a new
+ * window width moves the card between its dock and the sheet.
+ */
+const reply = defineModel<string | undefined>('reply')
+const replying = computed(() => reply.value !== undefined)
+/**
+ * Whether Reply opened the reply box in this card, so it takes focus as it
+ * opens. A box the card mounts with (a kept reply, or a card moved to or
+ * from the sheet) leaves focus where it is.
+ */
+const replyFocus = ref(false)
+const replyText = computed({
+  get: () => reply.value ?? '',
+  set: (text: string) => (reply.value = text),
+})
+
+const finite = (e: CommentEntry) => Number.isFinite(e.madeMs)
+/** Your entries show their state where it says something: a reply-back always, and anything not stored yet. */
+const showsState = (e: CommentEntry) => e.state !== undefined && (e.kind === 'reply_back' || !finite(e))
+
+function position(): void {
+  const node = el.value
+  if (!node || props.sheet) return
+  const width = node.offsetWidth
+  const height = node.offsetHeight
+  const sx = window.scrollX
+  const sy = window.scrollY
+  const vw = document.documentElement.clientWidth
+  const vh = window.innerHeight
+  const clampLeft = (x: number) => Math.max(sx + MARGIN, Math.min(x, sx + vw - MARGIN - width))
+  const boxes = props.anchorBoxes
+  const top = boxes.length > 0 ? Math.min(...boxes.map((b) => b.top)) : undefined
+  const bottom = boxes.length > 0 ? Math.max(...boxes.map((b) => b.top + b.height)) : undefined
+  const firstLine = boxes.find((b) => b.top === top)
+  const lastLine = [...boxes].reverse().find((b) => b.top + b.height === bottom)
+
+  if (props.pinned) {
+    const left = clampLeft(props.column.right - INSET - width)
+    let at = props.dockTo ? props.dockTo.getBoundingClientRect().top + sy : (top ?? props.column.top)
+    const covers = boxes.some((b) => b.left + b.width > left && b.left < left + width && b.top < at + height && b.top + b.height > at)
+    if (covers && bottom !== undefined) at = bottom + GAP
+    place.value = { left: `${left}px`, top: `${at}px` }
+    return
+  }
+  if (!firstLine || !lastLine || top === undefined || bottom === undefined) return
+  const below = sy + vh - MARGIN - (bottom + GAP)
+  const above = top - GAP - (sy + MARGIN)
+  if (height <= below || below >= above) {
+    place.value = { left: `${clampLeft(lastLine.left)}px`, top: `${bottom + GAP}px` }
+    return
+  }
+  // Above, held by its bottom edge, so a reply that lands while it shows grows it upward, away
+  // from the highlight. The top layer's containing block is the initial one, the window's size
+  // at the top of the page.
+  const icb = document.documentElement.clientHeight
+  place.value = { left: `${clampLeft(firstLine.left)}px`, top: 'auto', bottom: `${icb - (top - GAP)}px` }
+}
+
+onMounted(() => {
+  if (!props.sheet) el.value?.showPopover()
+  position()
+})
+watch(() => [props.anchorBoxes, props.column, props.dockTo], position, { flush: 'post' })
+
+/** Gives focus to Reply, after the reply box has gone. */
+function focusReply(): void {
+  void nextTick(() => el.value?.querySelector<HTMLElement>('.thread-card-reply')?.focus({ preventScroll: true }))
+}
+
+function onReply(thread: CommentThread): void {
+  if (!props.pinned) return emit('pin', thread.id, true)
+  replyFocus.value = true
+  reply.value ??= ''
+}
+
+function sendReply(text: string): void {
+  emit('reply', text)
+  reply.value = undefined
+  focusReply()
+}
+
+function cancelReply(): void {
+  reply.value = undefined
+  focusReply()
+}
+
+/** Lets a refused reply-back go; focus, which was on its Dismiss, stays in the card. */
+function dismiss(clientId: string): void {
+  emit('dismiss', clientId)
+  focus()
+}
+
+/** Opens the reply box, or focuses it if open (Reply pressed in a preview that then pinned). */
+function openReply(): void {
+  if (!props.pinned || !props.threads[0]?.hasReply) return
+  replyFocus.value = true
+  // A kept reply is open already: focus goes into it.
+  if (replying.value) void nextTick(() => el.value?.querySelector('textarea')?.focus({ preventScroll: true }))
+  reply.value ??= ''
+}
+
+/** Closes the reply box, if it is open, leaving focus alone; says whether it was. */
+function closeReply(): boolean {
+  if (!replying.value) return false
+  reply.value = undefined
+  return true
+}
+
+/** Puts focus in the card, without scrolling. */
+function focus(): void {
+  el.value?.focus({ preventScroll: true })
+}
+
+/** Whether focus is in the card. */
+function hasFocus(): boolean {
+  return !!el.value && el.value.contains(document.activeElement)
+}
+
+defineExpose({ openReply, closeReply, focus, hasFocus })
+</script>
+
+<template>
+  <div
+    ref="el"
+    class="thread-card"
+    :class="{ pinned, 'in-sheet': sheet }"
+    :popover="sheet ? undefined : 'manual'"
+    data-comment-surface="card"
+    :data-card="pinned ? 'pinned' : 'preview'"
+    :role="pinned && !sheet ? 'dialog' : undefined"
+    :aria-label="pinned && !sheet && threads[0] ? `Thread: ${chipQuote(threads[0].anchor.quote)}` : undefined"
+    :tabindex="pinned ? -1 : undefined"
+    :style="sheet ? undefined : place"
+    @pointerenter="emit('enter')"
+    @pointerleave="emit('leave')"
+  >
+    <section v-for="t in threads" :key="t.clientId" class="thread-card-thread">
+      <div class="thread-card-head">
+        <p class="thread-card-quote" :title="t.anchor.quote">
+          <span class="thread-card-on">On</span> “{{ t.anchor.quote }}”
+        </p>
+        <!-- In the bottom sheet, the sheet is the dialog and holds the close button. -->
+        <Tip v-if="!sheet" :text="pinned ? 'Close thread' : 'Pin thread'">
+          <button
+            type="button"
+            class="icon-button thread-card-pin"
+            :aria-label="pinned ? 'Close thread' : 'Pin thread'"
+            @click="pinned ? emit('close') : emit('pin', t.id, false)"
+          >
+            <Icon :name="pinned ? 'dismiss' : 'pin'" />
+          </button>
+        </Tip>
+      </div>
+      <ul class="thread-card-entries">
+        <template v-for="e in t.entries" :key="e.id">
+          <li v-if="e.kind === 'reply'" class="thread-card-entry thread-card-agent" :data-reply-id="e.id">
+            <span class="tag thread-agent">Agent</span>
+            <time class="muted">{{ shortTime(e.madeMs) }}</time>
+            <Markdown class="thread-reply-text" :text="e.text" />
+          </li>
+          <li v-else class="thread-card-entry">
+            <span class="thread-card-who">You</span>
+            <time v-if="finite(e)" class="muted">{{ shortTime(e.madeMs) }}</time>
+            <span v-if="showsState(e) && e.state" class="muted thread-card-state">{{ stateWord(e.state) }}</span>
+            <button
+              v-if="e.state?.kind === 'not_sent'"
+              type="button"
+              class="thread-card-dismiss"
+              @click="e.state.kind === 'not_sent' && dismiss(e.state.clientId)"
+            >
+              Dismiss
+            </button>
+            <p class="thread-card-text">{{ e.text }}</p>
+          </li>
+        </template>
+      </ul>
+      <div class="thread-card-foot">
+        <template v-if="t.hasReply">
+          <CommentBox
+            v-if="pinned && replying"
+            v-model="replyText"
+            quote=""
+            label="Reply"
+            verb="Reply"
+            :sheet="true"
+            :autofocus="replyFocus"
+            @send="sendReply"
+            @cancel="cancelReply"
+          />
+          <button v-else type="button" class="thread-card-reply" @click="onReply(t)">Reply</button>
+        </template>
+        <!-- A comment not stored yet already says its state on its own line. -->
+        <span v-else-if="!t.entries.some(showsState)" class="muted thread-card-state">{{ stateWord(t.state) }}</span>
+      </div>
+    </section>
+  </div>
+</template>

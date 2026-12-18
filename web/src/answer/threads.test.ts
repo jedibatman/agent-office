@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AnswerView, ReplyView } from '../types'
-import { type AnswerRow, chipQuote, groupThreads, threadDomId } from './threads'
+import { type AnswerRow, chipQuote, groupThreads, splitComments, threadDomId } from './threads'
 
 const answer = (id: string, made_ms: number, over: Partial<AnswerView> = {}): AnswerView => ({
   id,
@@ -69,6 +69,23 @@ describe('threads', () => {
     // Ties keep the stored order: two replies at one millisecond stay as stored.
     const tied = groupThreads([answer('m', 1)], [reply('b', 'm', 'm', 5), reply('a', 'm', 'm', 5)])
     expect(shape(tied)).toEqual([['m', ['reply:b', 'reply:a']]])
+  })
+
+  it('comment_threads_leave_the_message_rows', () => {
+    const quoted = { kind: 'comment' as const, anchor: { start: 0, end: 4, quote: 'Text' } }
+    const answers = [
+      answer('c1', 10, { ...quoted, data: { text: 'alone' } }),
+      answer('c2', 20, { ...quoted, data: { text: 'asked' } }),
+      answer('m1', 30),
+      // A reply-back in c2's thread.
+      answer('back2', 50, { data: { text: 'and?', thread: 'c2' } }),
+    ]
+    const replies = [reply('r1', 'c2', 'c2', 40), reply('r2', 'm1', 'm1', 45)]
+    const { comments, messages } = splitComments(groupThreads(answers, replies))
+    expect(shape(comments)).toEqual(['c1', ['c2', ['reply:r1', 'back:back2']]])
+    expect(shape(messages)).toEqual([['m1', ['reply:r2']]])
+    // Without comments, every row stays a message row.
+    expect(splitComments(groupThreads(answers.slice(2, 3), []))).toEqual({ comments: [], messages: groupThreads(answers.slice(2, 3), []) })
   })
 
   it('chip_quote_cuts_at_80_code_points', () => {

@@ -7,6 +7,8 @@ import {
   FAKE_OSASCRIPT,
   SESSION,
   type Service,
+  cli,
+  commentControl,
   fixture,
   hook,
   pair,
@@ -15,6 +17,7 @@ import {
   publish,
   publishFixture,
   reply,
+  selectInReport,
   socket,
   startService,
   stopService,
@@ -942,3 +945,221 @@ test('diff_controls_work_from_keyboard', async ({ context, page }) => {
   expect(await focusMark(page)).toBe('ok')
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(files[1])
 })
+
+// Report comments (add-comment-popover group 6): axe over every comment
+// surface, and reading and replying to threads from the keyboard.
+
+/** The report's text as comment anchors count it: its text nodes outside chart hosts and view parts. */
+function reportText(page: Page): Promise<string> {
+  return page.evaluate(() => {
+    const root = document.querySelector('.report-host')?.shadowRoot
+    if (!root) throw new Error('no shadow root')
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, (node) =>
+      node instanceof Element
+        ? node.hasAttribute('data-ao-ui') || node.hasAttribute('data-ao-chart')
+          ? NodeFilter.FILTER_REJECT
+          : NodeFilter.FILTER_SKIP
+        : NodeFilter.FILTER_ACCEPT,
+    )
+    let text = ''
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) text += node.nodeValue ?? ''
+    return text
+  })
+}
+
+/** Posts a comment on `quote` in version 1 of report `pageId`, as its browser would; returns its id. */
+async function postComment(page: Page, pageId: string, quote: string): Promise<string> {
+  const start = (await reportText(page)).indexOf(quote)
+  expect(start, quote).toBeGreaterThanOrEqual(0)
+  const out = await page.evaluate(
+    async ([id, body]) => {
+      const res = await fetch(`/api/pages/${encodeURIComponent(id)}/answers`, {
+        method: 'POST',
+        headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify(body),
+      })
+      return { status: res.status, body: (await res.json()) as { id: string } }
+    },
+    [
+      pageId,
+      { version: 1, kind: 'comment', client_id: crypto.randomUUID(), data: { text: `About ${quote}` }, anchor: { start, end: start + quote.length, quote } },
+    ] as const,
+  )
+  expect(out.status).toBe(200)
+  return out.body.id
+}
+
+const commentFiller = Array.from({ length: 30 }, (_, i) => `Filler paragraph ${i + 1} keeps the index below.`).join('\n\n')
+
+/**
+ * A report with two comments, the first replied to by the agent, and a
+ * sentence left to select; returns once both markers show.
+ */
+async function commentedReport(page: Page, id: string): Promise<void> {
+  await publish(svc, id, 'report', 'Commented Report', {
+    format: 'markdown',
+    body: `The first phrase has a reply.\n\nThe second phrase waits.\n\nA plain sentence to select here.\n\n${commentFiller}`,
+  })
+  await pair(page, svc, `/pages/${id}`)
+  await expect(page.locator('.report-host')).toContainText('plain sentence')
+  const first = await postComment(page, id, 'first phrase')
+  await postComment(page, id, 'second phrase')
+  expect((await cli(svc, 'take', '--session', SESSION, '--max', '20')).code).toBe(0)
+  await reply(svc, id, first, 'An answer with `code`.')
+  await expect(commentMarker(page, 'first phrase')).toHaveAccessibleName(/^Comment: first phrase, Replied/)
+  await expect(commentMarker(page, 'second phrase')).toHaveCount(1)
+}
+
+const commentMarker = (page: Page, quote: string) =>
+  page.locator(`.comment-layer .comment-marker[aria-label^=${JSON.stringify(`Comment: ${quote},`)}]`)
+const threadDialog = (page: Page) => page.getByRole('dialog', { name: /^Thread: / })
+
+/** Moves the pointer onto the middle of `text` in the report, in steps (a real move). */
+async function pointAt(page: Page, text: string): Promise<void> {
+  const r = await page.evaluate((wanted) => {
+    const root = document.querySelector('.report-host')?.shadowRoot
+    const walker = root ? document.createTreeWalker(root, NodeFilter.SHOW_TEXT) : undefined
+    for (let node = walker?.nextNode(); node; node = walker?.nextNode()) {
+      const at = (node.nodeValue ?? '').indexOf(wanted)
+      if (at < 0) continue
+      const range = document.createRange()
+      range.setStart(node, at)
+      range.setEnd(node, at + wanted.length)
+      const b = range.getBoundingClientRect()
+      return { x: b.left + b.width / 2, y: b.top + b.height / 2 }
+    }
+    throw new Error(`text not found: ${wanted}`)
+  }, text)
+  await page.mouse.move(r.x, r.y, { steps: 4 })
+}
+
+test('a11y_comments_light_and_dark', async ({ browser }) => {
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme, viewport: { width: 1280, height: 720 } })
+    const page = await context.newPage()
+    await commentedReport(page, `comments-${scheme}`)
+    const at = (state: string) => `${state} (${scheme})`
+
+    // The Comment control, then the compose box.
+    await selectInReport(page, 'plain sentence')
+    await expect(commentControl(page)).toBeVisible()
+    await check(page, at('the Comment control'))
+    await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+    const form = page.getByRole('form', { name: 'Comment on the Report' })
+    await expect(form.getByRole('textbox', { name: 'Comment' })).toBeFocused()
+    await check(page, at('the compose box'))
+    await page.keyboard.press('Escape')
+    await expect(form).toHaveCount(0)
+
+    // A hover card.
+    await pointAt(page, 'first phrase')
+    const preview = page.locator('.thread-card[data-card="preview"]')
+    await expect(preview).toBeVisible()
+    await check(page, at('a hover card'))
+
+    // A pinned card with its reply box open.
+    await page.mouse.down()
+    await page.mouse.up()
+    const card = threadDialog(page)
+    await expect(card).toBeVisible()
+    await card.getByRole('button', { name: 'Reply', exact: true }).click()
+    await expect(card.getByRole('textbox', { name: 'Reply' })).toBeFocused()
+    await check(page, at('a pinned card with its reply box'))
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expect(card).toHaveCount(0)
+
+    // The Comments index.
+    await page.mouse.move(2, 2)
+    const index = page.locator('.comment-index')
+    await index.scrollIntoViewIfNeeded()
+    await expect(index.locator('[data-comment-thread]')).toHaveCount(2)
+    await check(page, at('the Comments index'))
+
+    // At 375 px, the thread in the bottom sheet.
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await pointAt(page, 'first phrase')
+    await page.mouse.down()
+    await page.mouse.up()
+    const sheet = page.locator('.comment-sheet')
+    await expect(sheet).toBeVisible()
+    await expect(sheet).toHaveAttribute('role', 'dialog')
+    await check(page, at('the bottom sheet'))
+    await context.close()
+  }
+})
+
+test('comment_threads_work_from_keyboard', async ({ page }) => {
+  await commentedReport(page, 'comment-keys')
+  const first = commentMarker(page, 'first phrase')
+  // A reply you haven't seen is in the marker's name, not only its dot (D29).
+  await expect(first).toHaveAccessibleName('Comment: first phrase, Replied, new reply')
+  await expect(first).toHaveAttribute('data-mark', 'unseen')
+  await expect(commentMarker(page, 'second phrase')).toHaveAccessibleName('Comment: second phrase, Taken')
+
+  // From the report to its first marker: the hover card shows.
+  await page.locator('.report-host').evaluate((el) => el.scrollIntoView({ block: 'start' }))
+  await page.getByRole('heading', { level: 1 }).focus()
+  await tabTo(page, first, 30)
+  expect(await focusMark(page)).toBe('ok')
+  await expect(page.locator('.thread-card[data-card="preview"]')).toBeVisible()
+
+  // Enter pins it, with focus inside.
+  await page.keyboard.press('Enter')
+  const card = threadDialog(page)
+  await expect(card).toHaveAccessibleName('Thread: first phrase')
+  expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  await expect(first).toHaveAttribute('aria-expanded', 'true')
+  // Read in its card a moment, the reply is seen, and the marker's name says so.
+  await expect(first).toHaveAccessibleName('Comment: first phrase, Replied')
+
+  // Tab to Reply and press Enter: the reply box opens.
+  await tabTo(page, card.getByRole('button', { name: 'Reply', exact: true }), 5)
+  expect(await focusMark(page)).toBe('ok')
+  await page.keyboard.press('Enter')
+  const replyBox = card.getByRole('textbox', { name: 'Reply' })
+  await expect(replyBox).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+
+  // The first Escape closes the reply box, the second the card, with focus back on the marker.
+  await page.keyboard.press('Escape')
+  await expect(replyBox).toHaveCount(0)
+  await expect(card).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await expect(first).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+
+  // On to the index: Show on its second row pins the second thread, with focus in its card.
+  const rows = page.locator('.comment-index [data-comment-thread]')
+  await expect(rows).toHaveCount(2)
+  await tabTo(page, rows.nth(1).getByRole('button', { name: 'Show: second phrase', exact: true }), 60)
+  expect(await focusMark(page)).toBe('ok')
+  await page.keyboard.press('Enter')
+  await expect(card).toHaveAccessibleName('Thread: second phrase')
+  expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  const second = commentMarker(page, 'second phrase')
+  await expect(second).toHaveAttribute('aria-expanded', 'true')
+  await page.keyboard.press('Escape')
+  await expect(card).toHaveCount(0)
+  await expect(second).toBeFocused()
+
+  // At 800 px (50 rem) Enter on the marker opens the thread in the bottom sheet, with focus in it;
+  // Close is reached from the keyboard and gives focus back to the marker.
+  await page.setViewportSize({ width: 800, height: 720 })
+  await expect(second).toBeFocused()
+  await page.keyboard.press('Enter')
+  const sheet = page.locator('.comment-sheet')
+  await expect(sheet).toBeVisible()
+  await expect(card).toHaveAccessibleName('Thread: second phrase')
+  expect(await sheet.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  await tabTo(page, sheet.getByRole('button', { name: 'Close', exact: true }), 5, 'Shift+Tab')
+  expect(await focusMark(page)).toBe('ok')
+  await page.keyboard.press('Enter')
+  await expect(sheet).toHaveCount(0)
+  await expect(second).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+})
+

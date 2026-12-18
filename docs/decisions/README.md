@@ -414,3 +414,39 @@ Boxes span the page column on wide windows.
 | D2 | Edit Text Sits on the Draft Title Row |
 | D3 | A Markdown Rule Spans Its Box |
 | D4 | How Text Inside a Box Stops at 64 rem |
+
+### [`add-comment-popover`](../../openspec/changes/archive/2026-12-17-add-comment-popover/design.md)
+
+Comments on reports start at the selection, are written in place and live behind their highlights; part 1 of comments on any line.
+
+| Number | Decision |
+|---|---|
+| D1 | Two Changes, Reports First (Owner, 12/17/2026) |
+| D2 | The Comment Control Appears Once the Selection Is Finished (Owner, 12/17/2026) |
+| D3 | The Control Opens Into a Compact Box in Place (Owner, 12/17/2026) |
+| D4 | Comment Now, Room for Ask (Owner, 12/17/2026; Layout by Planning) |
+| D5 | Threads Live Behind Their Highlight (Owner, 12/17/2026) |
+| D6 | A Thread Stops Waiting When the Agent Replies (Owner, 12/17/2026; Reply-Back Rule by Planning) |
+| D7 | Highlight Markers (Owner, 12/17/2026; Mechanism by Planning) |
+| D8 | A Comments Index Replaces Comment Threads in the Message List (Owner, 12/17/2026) |
+| D9 | Delivery States From What the Browser Already Knows (Owner, 12/17/2026; Mapping by Planning) |
+| D10 | Reach: Every Page Type, Agent-Written Text Only (Owner, 12/17/2026; Carried) |
+| D11 | Anchor: Item, Part, Offsets, Quote and Code Location (Owner, 12/17/2026; Carried) |
+| D12 | Versions: Carry Forward or Mark Outdated (Owner, 12/17/2026; Carried) |
+| D13 | Comments Never Block Submit (Owner, 12/17/2026) |
+| D14 | Unattended Reopen (Owner, 12/17/2026; Carried) |
+| D15 | Narrow Windows and Keyboard (Owner, 12/17/2026) |
+| D16 | Starting a Comment From the Keyboard: Caret Browsing (Owner, 12/17/2026) |
+| D17 | The Comment Layer: Beside the Report, Never in It (Planning, 12/17/2026) |
+| D18 | Hover by Range Rectangles (Planning, 12/17/2026) |
+| D19 | Placement: Top-Layer Popovers in Page Coordinates (Planning, 12/17/2026) |
+| D20 | Highlights and Their Styles (Planning, 12/17/2026) |
+| D21 | Replying in the Card (Planning; Owner at Plan Approval, 12/17/2026) |
+| D22 | The Pill and the Unseen Dot Share One Rule (Planning, 12/17/2026) |
+| D23 | Pending Comments Paint at Once (Planning, 12/17/2026) |
+| D24 | Timings and Sizes (Planning, 12/17/2026) |
+| D25 | Comments Without a Highlight (Planning, 12/17/2026) |
+| D26 | Docs (Planning, 12/17/2026) |
+| D27 | One Change, Groups Reviewed One by One; Tier T2 (Planning, 12/17/2026) |
+| D28 | Escape Closes One Surface at a Time (Planning, 12/17/2026) |
+| D29 | What Screen Readers Hear (Planning, 12/17/2026) |

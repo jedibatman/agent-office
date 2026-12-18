@@ -65,6 +65,21 @@ export function groupThreads(answers: AnswerView[], replies: ReplyView[]): Answe
   return rows
 }
 
+/**
+ * Rows split for Answers and Messages (add-comment-popover D8): a row whose
+ * answer, or whose thread's first entry, is a comment goes to `comments`,
+ * reply-backs and all; every other row stays in `messages`. Order is kept.
+ */
+export function splitComments(rows: AnswerRow[]): { comments: AnswerRow[]; messages: AnswerRow[] } {
+  const comments: AnswerRow[] = []
+  const messages: AnswerRow[] = []
+  for (const row of rows) {
+    const first = row.kind === 'answer' ? row.answer : row.thread.first
+    ;(first.kind === 'comment' ? comments : messages).push(row)
+  }
+  return { comments, messages }
+}
+
 /** The Replying To chip's quote: the first 80 code points of `text`, with "…" when cut. */
 export function chipQuote(text: string): string {
   const points = Array.from(text)

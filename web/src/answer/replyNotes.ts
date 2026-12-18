@@ -4,7 +4,8 @@
 // a candidate until the page's observer first reports on its row: in view,
 // it is seen, and so is its thread; out of view, it waits. A thread stops
 // waiting once a reply in it comes into view or its Show is pressed. Show goes to the
-// thread with the oldest waiting reply first.
+// thread with the oldest waiting reply first. A reply to a report comment has
+// no row of its own: `sightOf` says where it counts as seen (add-comment-popover D22).
 
 import type { ReplyView } from '../types'
 
@@ -57,6 +58,27 @@ export function settle(notes: Notes, inView: (reply: string) => boolean | undefi
   waiting.sort((a, b) => (order.get(a.reply) ?? 0) - (order.get(b.reply) ?? 0))
   const arrived = candidates.length < notes.candidates.length
   return { known: notes.known, candidates, waiting, arrivals: notes.arrivals + (arrived ? 1 : 0) }
+}
+
+/**
+ * Whether a reply is in view, for `settle` (add-comment-popover D22): its own
+ * row's last sighting (`replyRows`, a message thread's reply); else, for a
+ * reply that shows only in a comment's card, true while its thread's card is
+ * open (`open`), or its thread's index row's last sighting (`threadRows`);
+ * undefined while none of these is known.
+ */
+export function sightOf(
+  reply: string,
+  threadOf: (reply: string) => string | undefined,
+  replyRows: ReadonlyMap<string, boolean>,
+  threadRows: ReadonlyMap<string, boolean>,
+  open: ReadonlySet<string>,
+): boolean | undefined {
+  const own = replyRows.get(reply)
+  if (own !== undefined) return own
+  const thread = threadOf(reply)
+  if (thread === undefined) return undefined
+  return open.has(thread) ? true : threadRows.get(thread)
 }
 
 /** Drops every waiting reply in `thread`. */

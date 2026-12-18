@@ -3,7 +3,19 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Locator, type Page, type Route, expect, test } from '@playwright/test'
 import { ulid } from 'ulid'
-import { type Service, fixture, pair, publish, publishFixture, reply, startService, stopService, watchForScript } from './harness'
+import {
+  type Service,
+  commentControl,
+  finishSelection,
+  fixture,
+  pair,
+  publish,
+  publishFixture,
+  reply,
+  startService,
+  stopService,
+  watchForScript,
+} from './harness'
 
 let svc: Service
 
@@ -627,7 +639,7 @@ test('late_colour_repaints_comment_highlights', async ({ page }) => {
   expect(live).toBe(true)
 })
 
-/** Selects `text` in the report by setting the selection over the first text node that holds it. */
+/** Selects `text` in the report by setting the selection over the first text node that holds it, and finishes the selection. */
 async function selectReportText(page: Page, text: string): Promise<void> {
   await page.evaluate((wanted) => {
     const root = document.querySelector('.report-host')?.shadowRoot
@@ -642,12 +654,13 @@ async function selectReportText(page: Page, text: string): Promise<void> {
     }
     throw new Error(`text not found: ${wanted}`)
   }, text)
+  await finishSelection(page)
 }
 
 test('late_colour_keeps_a_selection_in_progress', async ({ page }) => {
   await publish(svc, 'sel-1', 'report', 'A Report With Code', { format: 'markdown', body: pythonReport() })
   await pair(page, svc, '/')
-  const commentButton = page.getByRole('button', { name: 'Comment', exact: true })
+  const commentButton = commentControl(page).getByRole('button', { name: 'Comment', exact: true })
   // A selection beside the code, then one inside it, whose text nodes the colour replaces.
   for (const quote of ['A paragraph after the code.', 'return f"hi {name}"']) {
     await page.unrouteAll()
@@ -658,6 +671,7 @@ test('late_colour_keeps_a_selection_in_progress', async ({ page }) => {
     await page.waitForTimeout(3_500)
     await selectReportText(page, quote)
     await expect(commentButton).toBeVisible()
+    const placed = await commentControl(page).boundingBox()
     release()
     await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
     expect(await reportView(page).locator('.code-token').count()).toBeGreaterThan(0)
@@ -665,8 +679,10 @@ test('late_colour_keeps_a_selection_in_progress', async ({ page }) => {
     // The selection the reader sees is still the quote.
     expect(await page.evaluate(() => document.getSelection()?.toString())).toBe(quote)
     await expect(commentButton).toBeVisible()
+    // At the same place: colouring moves no text, and the control is never moved by it.
+    expect(await commentControl(page).boundingBox()).toEqual(placed)
     await commentButton.click()
-    await expect(page.getByRole('form', { name: 'Comment on the Report' }).locator('.answer-quote')).toHaveText(quote)
+    await expect(page.getByRole('form', { name: 'Comment on the Report' }).locator('.comment-box-quote')).toHaveText(quote)
   }
 })
 
@@ -735,7 +751,7 @@ test('selection_in_code_controls_offers_no_comment', async ({ page }) => {
   })
   await pair(page, svc, '/pages/ctl-1')
   await expect(reportView(page)).toHaveAttribute('data-ao-colour', 'done', { timeout: 15_000 })
-  const commentButton = page.getByRole('button', { name: 'Comment', exact: true })
+  const commentButton = commentControl(page).getByRole('button', { name: 'Comment', exact: true })
   await selectReportText(page, 'Words before')
   await expect(commentButton).toBeVisible()
   // A selection in its code is fine …

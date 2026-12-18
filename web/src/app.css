@@ -158,10 +158,19 @@ a:hover {
 }
 
 /* The column widens in two steps, at 1,440 and 1,920 px windows (widen-page-column D1); text keeps `text-max` (see Text measure). */
+/*
+ * A comment's bottom sheet publishes its height as `--ao-sheet-inset` while
+ * it shows (add-comment-popover D19): what you scroll or Tab to stops above
+ * it, and the page's foot keeps that much room, so Send can scroll clear.
+ */
+html {
+  scroll-padding-bottom: var(--ao-sheet-inset, 0px);
+}
+
 .main {
   max-width: var(--ao-content-max);
   margin: 0 auto;
-  padding: var(--ao-spacing-xl) var(--ao-spacing-xl) var(--ao-spacing-2xl);
+  padding: var(--ao-spacing-xl) var(--ao-spacing-xl) calc(var(--ao-sheet-inset, 0px) + var(--ao-spacing-2xl));
 }
 
 @media (width >= 90rem) {
@@ -912,16 +921,14 @@ fieldset:disabled .choice {
 /* Answers, messages and their status */
 
 .answer-rows,
-.message-outbox,
-.comment-outbox {
+.message-outbox {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
 .answer-row,
-.message-outbox li,
-.comment-outbox li {
+.message-outbox li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -944,8 +951,7 @@ fieldset:disabled .choice {
 }
 
 /* In an outbox the text sits beside its state, so it takes the limit itself. */
-.message-outbox .answer-text,
-.comment-outbox .answer-text {
+.message-outbox .answer-text {
   flex: 1;
   flex-basis: auto;
   max-width: var(--ao-text-max);
@@ -1063,6 +1069,132 @@ button.reply-chip-clear:hover:not(:disabled) {
   text-underline-offset: 2px;
 }
 
+/*
+ * The Comments index (add-comment-popover D8): above the message rows when a
+ * report has comments. One row per comment on `surface`: the quote beside a
+ * 3 px `highlight` edge, the comment, its state, and Show, each on one line.
+ */
+.answers-sub {
+  margin: var(--ao-spacing-md) 0 var(--ao-spacing-xs);
+  color: var(--ao-muted);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.comment-index {
+  display: grid;
+  /* The rows share these columns (subgrid), so states and Show line up down the list. */
+  grid-template-columns: minmax(0, 26rem) minmax(0, 1fr) minmax(7.5rem, auto) auto;
+  column-gap: var(--ao-spacing-md);
+  list-style: none;
+  margin: 0 0 var(--ao-spacing-md);
+  padding: 0;
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-lg);
+  background: var(--ao-surface);
+  box-shadow: var(--ao-elevation-1);
+}
+
+.comment-index-row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 40px;
+  padding: var(--ao-spacing-xs) var(--ao-spacing-md);
+  border-bottom: 1px solid var(--ao-line);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.comment-index-row:last-child {
+  border-bottom: 0;
+}
+
+.comment-index-quote,
+.comment-index-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.comment-index-quote {
+  padding-left: var(--ao-spacing-sm);
+  border-left: 3px solid var(--ao-highlight);
+}
+
+.comment-index-text {
+  color: var(--ao-muted);
+}
+
+.comment-index-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--ao-spacing-sm);
+  font-size: 13px;
+}
+
+.comment-index-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.comment-index-state.awaiting .icon {
+  width: 14px;
+  height: 14px;
+  color: var(--ao-waiting);
+}
+
+.comment-index-state.unseen {
+  font-weight: 600;
+}
+
+.comment-index-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ao-spacing-xs);
+}
+
+button.comment-index-show,
+button.comment-index-dismiss {
+  min-height: 24px;
+  padding: 0 var(--ao-spacing-xs);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ao-primary);
+  font-size: 13px;
+}
+
+button.comment-index-show:hover:not(:disabled),
+button.comment-index-dismiss:hover:not(:disabled) {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Narrow: the quote and the comment take the row's width, state and Show below them. */
+@media (width < 40rem) {
+  .comment-index {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--ao-spacing-sm);
+  }
+
+  .comment-index-row {
+    row-gap: var(--ao-spacing-xs);
+    padding-block: var(--ao-spacing-sm);
+  }
+
+  .comment-index-quote,
+  .comment-index-text {
+    grid-column: 1 / -1;
+  }
+}
+
 /* Confirm steps: modal dialogs over a scrim (DESIGN.md, Dialogs) */
 
 .confirm-dialog {
@@ -1178,27 +1310,397 @@ button.reply-chip-clear:hover:not(:disabled) {
   display: block;
 }
 
-.comment-bar {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--ao-spacing-md);
-  padding: var(--ao-spacing-sm) 0;
-  background: var(--ao-bg);
+/*
+ * The comment layer's place in the flow, just after the report's host: no
+ * height, and positioned, so the layer inside is placed from it and moves
+ * with the report. `.report` itself stays unpositioned: positioning it
+ * changes how Chromium paints a chart under a comment highlight.
+ */
+.comment-anchor {
+  position: relative;
+  height: 0;
 }
 
-.comment-bar .problem {
+/*
+ * Beside the report's shadow root, over its host: rings and markers, placed
+ * through the CSSOM. It takes no pointer except on its markers, and draws
+ * nothing outside the report but a focused marker's ring, which the clip
+ * leaves room for at the edges.
+ */
+.comment-layer {
+  position: absolute;
+  overflow: clip;
+  overflow-clip-margin: 4px;
+  pointer-events: none;
+}
+
+/* The hover ring: 2 px of `waiting` around a line box of the comment's text (D7). */
+.comment-ring {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 2px;
+  outline: 2px solid var(--ao-waiting);
+  outline-offset: 0;
+}
+
+/* A marker at the top right of a comment's last line box, raised like a footnote mark: the highlight's keyboard handle. */
+.comment-marker {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ao-rounded-full);
+  background: transparent;
+  color: var(--ao-waiting);
+  pointer-events: auto;
+}
+
+.comment-layer .comment-marker:hover {
+  background: transparent;
+}
+
+.comment-marker[hidden] {
+  display: none;
+}
+
+.comment-marker .icon {
+  width: 12px;
+  height: 12px;
+}
+
+.comment-marker:focus-visible {
+  outline-offset: 0;
+}
+
+/* Idle: nothing until it has focus or its highlight has the pointer, then a speech bubble in ink. */
+.comment-marker[data-mark='idle'] {
+  color: var(--ao-ink);
+}
+
+/*
+ * Drawing nothing, an idle marker lets the pointer through to the text under
+ * it (the next character's top), so a press there selects; the pointer
+ * reaches the thread by its highlight, and focus by the marker as ever.
+ */
+.comment-marker[data-mark='idle']:not(.lit) {
+  pointer-events: none;
+}
+
+.comment-marker[data-mark='idle'] .icon {
+  visibility: hidden;
+}
+
+.comment-marker[data-mark='idle'].lit .icon,
+.comment-marker[data-mark='idle']:hover .icon,
+.comment-marker[data-mark='idle']:focus .icon {
+  visibility: visible;
+}
+
+/* An unseen reply: an 8 px `primary` dot. */
+.comment-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--ao-rounded-full);
+  background: var(--ao-primary);
+}
+
+/*
+ * The Comment control and the compose box (add-comment-popover D2, D3, D19):
+ * popovers in the top layer, placed in page coordinates through the CSSOM, so
+ * the UA's fixed, centred placement is undone here. Both float on Elevation 3.
+ */
+.comment-control,
+.comment-box {
+  position: absolute;
+  inset: auto;
   margin: 0;
+  border: 1px solid var(--ao-line);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  box-shadow: var(--ao-elevation-3);
 }
 
-.comment-form {
-  margin: var(--ao-spacing-sm) 0 var(--ao-spacing-lg);
+/* A row that grows to the right from its left edge: one verb now, room for a second (D4). */
+.comment-control {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--ao-spacing-xs);
+  padding: var(--ao-spacing-xs);
+  overflow: visible;
+  border-radius: var(--ao-rounded-md);
+  white-space: nowrap;
 }
 
-.comment-actions {
+.comment-control .problem {
+  margin: 0;
+  padding: 0 var(--ao-spacing-sm);
+  font-size: 13px;
+}
+
+.comment-verb {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ao-spacing-xs);
+  border-color: transparent;
+}
+
+.comment-box {
+  box-sizing: border-box;
+  width: 26rem;
+  max-width: calc(100vw - 1rem);
+  padding: var(--ao-spacing-md) var(--ao-spacing-lg);
+  border-radius: var(--ao-rounded-lg);
+}
+
+.comment-box.in-sheet {
+  position: static;
+  width: auto;
+  max-width: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.comment-box:popover-open {
+  animation: ao-dialog-in var(--ao-motion-medium);
+}
+
+.comment-box-verb {
+  margin: 0 0 var(--ao-spacing-xs);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* The quote on one line, cut with "…"; the whole quote is its title and the box's description. */
+.comment-box-quote {
+  margin: 0 0 var(--ao-spacing-sm);
+  padding: 0 var(--ao-spacing-sm);
+  overflow: hidden;
+  border-left: 3px solid var(--ao-highlight);
+  color: var(--ao-muted);
+  font-size: 13px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.comment-box textarea {
+  box-sizing: border-box;
+  width: 100%;
+}
+
+.comment-box-tools {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ao-spacing-md);
+  margin-top: var(--ao-spacing-xs);
+}
+
+.comment-box-actions {
   display: flex;
   gap: var(--ao-spacing-sm);
+}
+
+.comment-box-hint {
+  margin: var(--ao-spacing-xs) 0 0;
+  color: var(--ao-muted);
+  font-size: 13px;
+}
+
+/*
+ * A thread card (add-comment-popover D5, D19, D21): a popover in the top
+ * layer, placed in page coordinates through the CSSOM, on Elevation 3, the
+ * page card's width. Past 60% of the window's height it scrolls inside.
+ */
+.thread-card {
+  position: absolute;
+  inset: auto;
+  box-sizing: border-box;
+  width: 26rem;
+  max-width: calc(100vw - 1rem);
+  max-height: 60vh;
+  margin: 0;
+  padding: var(--ao-spacing-md) var(--ao-spacing-lg);
+  overflow-y: auto;
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-lg);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  box-shadow: var(--ao-elevation-3);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.thread-card:popover-open {
+  animation: ao-dialog-in var(--ao-motion-medium);
+}
+
+.thread-card:focus {
+  outline: none;
+}
+
+/* Overlapping highlights: one section per thread. */
+.thread-card-thread + .thread-card-thread {
+  margin-top: var(--ao-spacing-md);
+  padding-top: var(--ao-spacing-md);
+  border-top: 1px solid var(--ao-line);
+}
+
+.thread-card-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+}
+
+/* "On" and the quote, on one line, cut with "…"; the whole quote is its title. */
+.thread-card-quote {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.thread-card-on {
+  color: var(--ao-muted);
+  font-weight: 400;
+}
+
+.thread-card-entries {
+  margin: var(--ao-spacing-xs) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thread-card-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--ao-spacing-sm);
+  padding: var(--ao-spacing-xs) 0;
+  font-size: 13px;
+}
+
+/* The agent's replies, indented beside a 2 px `control` rule, as in Threads. */
+.thread-card-agent {
+  margin-left: var(--ao-spacing-sm);
+  padding-left: var(--ao-spacing-md);
+  border-left: 2px solid var(--ao-control);
+}
+
+.thread-card-who {
+  font-weight: 600;
+}
+
+.thread-card-text {
+  flex-basis: 100%;
+  margin: 0;
+  font-size: 14px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.thread-card-agent .thread-reply-text {
+  font-size: 14px;
+}
+
+button.thread-card-dismiss {
+  min-height: 24px;
+  padding: 0 var(--ao-spacing-xs);
+}
+
+.thread-card-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--ao-spacing-sm);
+  margin-top: var(--ao-spacing-sm);
+  font-size: 13px;
+}
+
+/* The reply box, in the card's flow. */
+.thread-card .comment-box.in-sheet {
+  flex: 1;
+  padding: 0;
+}
+
+/*
+ * The bottom sheet (add-comment-popover D15): under 56 rem a pinned thread,
+ * under 40 rem the compose box too. A popover in the top layer, fixed across
+ * the window's bottom edge: `surface`, `lg` top corners, Elevation 3, at most
+ * 70% of the window's height and scrolling inside. The UA's centred popover
+ * placement is undone here.
+ */
+.comment-sheet {
+  position: fixed;
+  inset: auto 0 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  max-height: 70dvh;
+  margin: 0;
+  padding: var(--ao-spacing-sm) var(--ao-spacing-lg) var(--ao-spacing-xl);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-top: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-lg) var(--ao-rounded-lg) 0 0;
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  box-shadow: var(--ao-elevation-3);
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.comment-sheet:popover-open {
+  animation: ao-sheet-in var(--ao-motion-medium);
+}
+
+@keyframes ao-sheet-in {
+  from {
+    transform: translateY(var(--ao-spacing-xl));
+    opacity: 0;
+  }
+}
+
+/* The grab bar: drawn for looks only. */
+.comment-sheet-grab {
+  width: 36px;
+  height: 4px;
+  margin: 0 auto var(--ao-spacing-sm);
+  border-radius: var(--ao-rounded-full);
+  background: var(--ao-control);
+}
+
+/* Close sits on the first line, at the right, and stays in sight as the sheet scrolls. */
+.comment-sheet .comment-sheet-close {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  float: right;
+  margin-left: var(--ao-spacing-sm);
+}
+
+/* What the sheet holds is drawn in its flow, without a card's own edge, shadow or scrolling. */
+.thread-card.in-sheet {
+  position: static;
+  width: auto;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.comment-sheet > .comment-box.in-sheet {
+  padding: 0;
 }
 
 /* Like an answer's text, a quote spans its row and stops at `text-max`. */
@@ -2234,12 +2736,12 @@ button.reply-chip-clear:hover:not(:disabled) {
   background: var(--ao-primary);
 }
 
-/* Toasts: fixed at the bottom right, clear of the header's buttons. */
+/* Toasts: fixed at the bottom right, clear of the header's buttons, and above a comment's bottom sheet. */
 
 .toasts {
   position: fixed;
   right: var(--ao-spacing-lg);
-  bottom: var(--ao-spacing-lg);
+  bottom: calc(var(--ao-sheet-inset, 0px) + var(--ao-spacing-lg));
   z-index: 10;
   display: flex;
   flex-direction: column;
@@ -2317,12 +2819,13 @@ button.reply-chip-clear:hover:not(:disabled) {
 }
 
 /* The reply pill (DESIGN.md Threads): at the bottom edge, centred in the
-   space left of the toasts' column, so it never covers their corner. */
+   space left of the toasts' column, so it never covers their corner; above a
+   comment's bottom sheet while one shows. */
 
 .reply-pill-region {
   position: fixed;
   right: calc(min(22rem, 100vw - 2rem) + 2 * var(--ao-spacing-lg));
-  bottom: var(--ao-spacing-lg);
+  bottom: calc(var(--ao-sheet-inset, 0px) + var(--ao-spacing-lg));
   left: var(--ao-spacing-lg);
   z-index: 9;
   display: flex;
@@ -2333,7 +2836,7 @@ button.reply-chip-clear:hover:not(:disabled) {
 /* A page view always keeps room below its last control, so the pill never covers Send
    and nothing shifts when the pill comes or goes. */
 body:has(.reply-pill-region) .main {
-  padding-bottom: calc(var(--ao-spacing-2xl) + 3.5rem);
+  padding-bottom: calc(var(--ao-sheet-inset, 0px) + var(--ao-spacing-2xl) + 3.5rem);
 }
 
 /* Too narrow for both side by side: the pill spans the bottom edge, and while
@@ -2344,7 +2847,7 @@ body:has(.reply-pill-region) .main {
   }
 
   body:has(.reply-pill) .toasts {
-    bottom: calc(2 * var(--ao-spacing-lg) + 2.5rem);
+    bottom: calc(var(--ao-sheet-inset, 0px) + 2 * var(--ao-spacing-lg) + 2.5rem);
   }
 }
 

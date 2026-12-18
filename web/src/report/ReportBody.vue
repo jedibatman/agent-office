@@ -63,8 +63,10 @@ import { chartSpecText, codeFence, sanitizeReport } from './sanitize'
 // after 3 seconds; a newer fill cancels an older one's wait. A view of the
 // current fill that colours after that emits `recoloured` on the next tick
 // (at most once per tick), so the page view can paint its comments again.
+// A redraw from a state patch emits `charted`: the text is the same, but a
+// chart's height may not be, so the comment layer places again.
 const props = defineProps<{ html: string; charts: boolean; state: unknown; interactive: boolean }>()
-const emit = defineEmits<{ filled: [root: ShadowRoot]; recoloured: [root: ShadowRoot] }>()
+const emit = defineEmits<{ filled: [root: ShadowRoot]; recoloured: [root: ShadowRoot]; charted: [root: ShadowRoot] }>()
 
 const host = ref<HTMLElement>()
 let root: ShadowRoot | undefined
@@ -223,7 +225,9 @@ watch([() => props.html, () => props.charts], fill)
 watch(
   () => props.state,
   (state) => {
-    if (charts.length > 0 && chartState(state) !== drawnState) drawCharts()
+    if (charts.length === 0 || chartState(state) === drawnState) return
+    drawCharts()
+    if (root) emit('charted', root)
   },
 )
 
