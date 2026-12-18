@@ -212,6 +212,8 @@ const HOVER_REST_MS = 300
 const HOVER_GRACE_MS = 250
 /** How far a click's pointer may move between down and up and still pin (D5). */
 const CLICK_SLOP = 4
+/** How long a card must stay open before its thread counts as seen: past a double-click, so a flash counts for nothing. */
+const SEEN_AFTER_MS = 500
 /** The cards' element ids, which the markers name (D29). */
 const PREVIEW_ID = 'comment-card-preview'
 const PINNED_ID = 'comment-card-pinned'
@@ -287,7 +289,26 @@ function showPreview(ids: readonly string[], via: 'pointer' | 'focus'): void {
   if (!place) return
   onCard = false
   preview.value = { clients, via, place }
-  for (const id of shown) emit('seen', id)
+  for (const id of shown) noteSeen(id)
+}
+
+/** Threads whose card opened, waiting out `SEEN_AFTER_MS` before `seen`. */
+const seeing = new Map<string, ReturnType<typeof setTimeout>>()
+
+/**
+ * A card for `id` opened. It counts as seen only if a card still shows the
+ * thread a moment later, so a pin a double-click took back, or a hover card a
+ * mouse press on a marker flashed up on its way to pinning, says nothing.
+ */
+function noteSeen(id: string): void {
+  if (seeing.has(id)) return
+  seeing.set(
+    id,
+    setTimeout(() => {
+      seeing.delete(id)
+      if (pinned.value === id || previewIds.value.includes(id)) emit('seen', id)
+    }, SEEN_AFTER_MS),
+  )
 }
 
 function closePreview(): void {
@@ -295,6 +316,13 @@ function closePreview(): void {
   clearGrace()
   onCard = false
   preview.value = undefined
+}
+
+/** Closes the hover card that has focus, giving focus to its first thread's marker. */
+function closePreviewToMarker(): void {
+  const id = previewIds.value[0]
+  closePreview()
+  if (id !== undefined) focusMarkerOf(id)
 }
 
 /** The pointer rested on highlights: their card (D18, D24). */
@@ -372,7 +400,7 @@ function pinThread(id: string, how: { focus: boolean; reply?: boolean }): void {
   const fromPreview = previewCard.value?.hasFocus() ?? false
   pinnedClient.value = thread.clientId
   pinnedPlace.value = place
-  emit('seen', id)
+  noteSeen(id)
   if (previewIds.value.length === 0) closePreview()
   if (!how.focus && !how.reply && !fromPreview) return
   void nextTick(() => {
@@ -431,22 +459,33 @@ let undoClick: { client: string | undefined; place: CardPlace | undefined } | un
 
 function onPointerDown(e: PointerEvent): void {
   downAt = { x: e.clientX, y: e.clientY }
+  // A press ends any rest: a browser that sends no move before it opens no card under a drag.
+  clearRest()
+  // The second press of a double-click: take back what its first click did, before the word's selection paints.
+  if (e.detail >= 2) undoSingleClick()
+}
+
+/** Puts the pin back as it was before the last single click on a highlight. */
+function undoSingleClick(): void {
+  if (undoClick) {
+    pinnedClient.value = undoClick.client
+    pinnedPlace.value = undoClick.place
+  }
+  undoClick = undefined
 }
 
 /**
  * A single click on a highlight pins its card, or closes it if pinned (D5):
  * where highlights overlap, the shortest quote's. Not a drag, not a click on
  * a link or button, not one that leaves a selection. The first click of a
- * double-click pinned before the second came, so the second puts it back,
- * and the double-click only selects its word.
+ * double-click pinned before the second came, so the second press puts it
+ * back (its click, where the press didn't count), and the double-click only
+ * selects its word; the card shows for that moment.
  */
 function onClick(e: MouseEvent): void {
   if (e.detail > 1) {
-    if (undoClick) {
-      pinnedClient.value = undoClick.client
-      pinnedPlace.value = undoClick.place
-    }
-    undoClick = undefined
+    // Where the second press didn't say it was one (its `detail`), its click does.
+    undoSingleClick()
     return
   }
   undoClick = undefined
@@ -721,7 +760,7 @@ function onKeydown(e: KeyboardEvent): void {
   const surface = focused?.closest('[data-comment-surface]')?.getAttribute('data-comment-surface')
   if (surface === 'box' && draft.value) closeDraft()
   else if (surface === 'control' && control.value) closeControl()
-  else if (surface === 'card' && previewCard.value?.hasFocus()) closePreview()
+  else if (surface === 'card' && previewCard.value?.hasFocus()) closePreviewToMarker()
   else if (surface === 'card' && pinnedCard.value?.hasFocus()) unpin()
   else if (surface) return
   else if (focused?.closest('dialog, [popover], [role="dialog"], [role="alertdialog"]') || isTextBox(focused)) return
@@ -754,6 +793,7 @@ onBeforeUnmount(() => {
   if (pointerFrame !== 0) cancelAnimationFrame(pointerFrame)
   clearRest()
   clearGrace()
+  for (const timer of seeing.values()) clearTimeout(timer)
   if (typeof Highlight !== 'undefined') {
     CSS.highlights.delete(HIGHLIGHT)
     CSS.highlights.delete(PINNED)

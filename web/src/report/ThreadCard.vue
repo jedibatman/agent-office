@@ -25,7 +25,8 @@ import type { Box } from './layer'
 // highlight if it would cover it (or level with `dockTo`, a thread with no
 // highlight). It is placed when it opens and when its boxes are measured
 // again (a resize), never because of anything the agent does: a reply grows
-// it downward and moves nothing.
+// it away from its highlight (down, or up for a card above it) and moves
+// nothing else.
 //
 // Reply shows once the agent has replied, since the service refuses a
 // reply-back before that; until then the thread's state shows in its place.
@@ -97,10 +98,15 @@ function position(): void {
   if (!firstLine || !lastLine || top === undefined || bottom === undefined) return
   const below = sy + vh - MARGIN - (bottom + GAP)
   const above = top - GAP - (sy + MARGIN)
-  place.value =
-    height <= below || below >= above
-      ? { left: `${clampLeft(lastLine.left)}px`, top: `${bottom + GAP}px` }
-      : { left: `${clampLeft(firstLine.left)}px`, top: `${top - GAP - height}px` }
+  if (height <= below || below >= above) {
+    place.value = { left: `${clampLeft(lastLine.left)}px`, top: `${bottom + GAP}px` }
+    return
+  }
+  // Above, held by its bottom edge, so a reply that lands while it shows grows it upward, away
+  // from the highlight. The top layer's containing block is the initial one, the window's size
+  // at the top of the page.
+  const icb = document.documentElement.clientHeight
+  place.value = { left: `${clampLeft(firstLine.left)}px`, top: 'auto', bottom: `${icb - (top - GAP)}px` }
 }
 
 onMounted(() => {
@@ -128,6 +134,12 @@ function sendReply(text: string): void {
 function cancelReply(): void {
   replying.value = false
   focusReply()
+}
+
+/** Lets a refused reply-back go; focus, which was on its Dismiss, stays in the card. */
+function dismiss(clientId: string): void {
+  emit('dismiss', clientId)
+  focus()
 }
 
 /** Opens the reply box (Reply pressed in a preview that then pinned). */
@@ -205,7 +217,7 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
               v-if="e.state?.kind === 'not_sent'"
               type="button"
               class="thread-card-dismiss"
-              @click="e.state.kind === 'not_sent' && emit('dismiss', e.state.clientId)"
+              @click="e.state.kind === 'not_sent' && dismiss(e.state.clientId)"
             >
               Dismiss
             </button>

@@ -155,6 +155,28 @@ const markers = computed(() => {
   })
 })
 
+/**
+ * Whether the marker's next click comes from Enter or Space on it: a screen
+ * reader's click can carry `detail` 1, so the key is caught itself, and
+ * `detail` 0 (a key press the browser turned into a click) still counts.
+ * A pointer press clears it.
+ */
+let keyed = false
+
+function onMarkerKey(e: KeyboardEvent): void {
+  if (e.key === 'Enter' || e.key === ' ') keyed = true
+}
+
+function onMarkerPress(): void {
+  keyed = false
+}
+
+function onMarkerClick(id: string, e: MouseEvent): void {
+  const keyboard = keyed || e.detail === 0
+  keyed = false
+  emit('pin', id, keyboard)
+}
+
 /** Places again when the report's layout changes under the layer. */
 function onRootEvent(e: Event): void {
   if (e.type !== 'click') return place()
@@ -240,7 +262,9 @@ defineExpose({ place, hitAt })
         :style="m.at ? { left: px(m.at.x), top: px(m.at.y) } : undefined"
         @focus="emit('focusMarker', m.thread.id)"
         @blur="emit('blurMarker', m.thread.id)"
-        @click="emit('pin', m.thread.id, $event.detail === 0)"
+        @keydown="onMarkerKey"
+        @pointerdown="onMarkerPress"
+        @click="onMarkerClick(m.thread.id, $event)"
       >
         <span v-if="m.mark === 'unseen'" class="comment-dot"></span>
         <Icon v-else-if="m.mark === 'awaiting'" name="awaiting-reply" />
