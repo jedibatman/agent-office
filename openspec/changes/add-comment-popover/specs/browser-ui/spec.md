@@ -295,7 +295,7 @@ Markers, rings, the Comment control, the compose box and thread cards SHALL be d
 - **THEN** the ring lies on the text's new line box within 1 px
 
 ### Requirement: Rings and Markers Stay on the Comment's Text
-Rings SHALL cover only text the anchor counts, never a chart host or a code view's parts. Rings and markers over a code view that scrolls sideways SHALL be clipped to that view, and a marker whose highlight's end is scrolled out of the view SHALL be hidden until it is back. The layer SHALL draw nothing outside the report. A marker that draws nothing SHALL let the pointer through, and no marker SHALL cover the middle of the next character.
+Rings SHALL cover only text the anchor counts, never a chart host or a code view's parts. Rings and markers over a code view that scrolls sideways SHALL be clipped to that view, and a marker whose highlight's end is scrolled out of the view SHALL be hidden until it is back. The layer SHALL draw nothing outside the report. A marker that draws nothing SHALL let the pointer through, and no marker SHALL cover the middle of the next character, except one kept down at the layer's top edge.
 
 #### Scenario: Clipped to a scrolled code view (`markers_clip_to_a_scrolled_code_view`)
 - **WHEN** a comment sits on the end of a long line in a code view that scrolls sideways, and the view is scrolled to its start and then to its end
