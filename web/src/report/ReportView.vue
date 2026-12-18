@@ -104,14 +104,21 @@ let spent: Anchor | undefined
  * The comment being written: what it quotes, on the version it was selected
  * on, where its box hangs, and its text so far, kept here so a new window
  * width can move the box into the sheet or out of it without losing a word.
+ * Comment pressed again on a newer selection starts a new draft that keeps
+ * the text (D3). `key` is new for each press of Comment, and `autofocus`
+ * says the box takes focus as it opens: true when Comment opened it, false
+ * once a new window width moves it (focus then goes back to whatever had it).
  */
 interface Draft {
   anchor: Anchor
   version: number
   at: { x: number; y: number }
   text: string
+  key: number
+  autofocus: boolean
 }
 const draft = shallowRef<Draft>()
+let drafts = 0
 const draftText = computed({
   get: () => draft.value?.text ?? '',
   set: (text: string) => {
@@ -253,15 +260,30 @@ const preview = shallowRef<{ clients: string[]; via: 'pointer' | 'focus'; place:
 const pinnedPlace = shallowRef<CardPlace>()
 const previewCard = ref<InstanceType<typeof ThreadCard>>()
 const pinnedCard = ref<InstanceType<typeof ThreadCard>>()
-/** The pinned card's reply box, by its thread's client id: undefined while closed, else its text, kept across a move to or from the sheet. */
-const pinnedReply = shallowRef<{ client: string; text: string }>()
+/**
+ * Each thread's reply box, by the thread's client id: absent while closed,
+ * else its text, kept across a move to or from the sheet. A reply with text
+ * in it outlives its card: closing the card (a click on its highlight, the
+ * first click of a double-click, Comment taking the sheet) keeps it, and it
+ * is there again when the thread is next pinned. An empty one closes with
+ * its card.
+ */
+const replies = shallowRef<ReadonlyMap<string, string>>(new Map())
 const pinnedReplyText = computed({
-  get: () => (pinnedReply.value && pinnedReply.value.client === pinnedClient.value ? pinnedReply.value.text : undefined),
+  get: () => (pinnedClient.value === undefined ? undefined : replies.value.get(pinnedClient.value)),
   set: (text: string | undefined) => {
     const client = pinnedClient.value
-    pinnedReply.value = text === undefined || client === undefined ? undefined : { client, text }
+    if (client !== undefined) setReply(client, text)
   },
 })
+
+function setReply(client: string, text: string | undefined): void {
+  if (replies.value.get(client) === text) return
+  const next = new Map(replies.value)
+  if (text === undefined) next.delete(client)
+  else next.set(client, text)
+  replies.value = next
+}
 /** The hover card's threads; the pinned one adds nothing there (D5). */
 const previewThreads = computed(() =>
   (preview.value?.clients ?? []).map(byClient).filter((t): t is CommentThread => t !== undefined && t.id !== pinned.value),
@@ -441,13 +463,13 @@ function pinThread(id: string, how: { focus: boolean; reply?: boolean }): void {
   })
 }
 
-/** Closes the pinned card; focus that was in it, or in its sheet, goes back to its marker (D5). */
+/** Closes the pinned card, and its reply box if empty; focus that was in it, or in its sheet, goes back to its marker (D5). */
 function unpin(): void {
   const thread = pinnedThread.value
   if (thread && (pinnedCard.value?.hasFocus() || sheetView.value?.hasFocus())) focusMarkerOf(thread.id)
+  if (thread && replies.value.get(thread.clientId)?.trim() === '') setReply(thread.clientId, undefined)
   pinnedClient.value = undefined
   pinnedPlace.value = undefined
-  pinnedReply.value = undefined
 }
 
 /** A marker was pressed: pins its thread, or closes its card if it is pinned. */
@@ -488,7 +510,7 @@ function onPointerLeave(): void {
 /** Where the last pointer went down on the report: a click pins only if it hardly moved. */
 let downAt: { x: number; y: number } | undefined
 /** What the last single click on a highlight changed, so a double-click it turns out to start can put it back. */
-let undoClick: { client: string | undefined; place: CardPlace | undefined } | undefined
+let undoClick: { client: string | undefined; place: CardPlace | undefined; reply: string | undefined } | undefined
 
 function onPointerDown(e: PointerEvent): void {
   downAt = { x: e.clientX, y: e.clientY }
@@ -503,6 +525,7 @@ function undoSingleClick(): void {
   if (undoClick) {
     pinnedClient.value = undoClick.client
     pinnedPlace.value = undoClick.place
+    if (undoClick.client !== undefined) setReply(undoClick.client, undoClick.reply)
   }
   undoClick = undefined
 }
@@ -532,7 +555,7 @@ function onClick(e: MouseEvent): void {
     undefined,
   )
   if (shortest === undefined) return
-  undoClick = { client: pinnedClient.value, place: pinnedPlace.value }
+  undoClick = { client: pinnedClient.value, place: pinnedPlace.value, reply: pinnedReplyText.value }
   if (pinned.value === shortest) unpin()
   else pinThread(shortest, { focus: false })
 }
@@ -667,14 +690,22 @@ function deepActive(): Element | null {
   return el
 }
 
+/**
+ * Opens the compose box for the control's selection. A box already open for
+ * an older selection gives way to it, keeping its text when there is any, so
+ * selecting again to widen or narrow the quote keeps what you typed (D3).
+ */
 function startComment(): void {
   const c = control.value
   if (!c || c.tooLong) return
   returnFocus = deepActive()
   fromControl = returnFocus?.closest('[data-comment-surface="control"]') != null
-  draft.value = { anchor: c.anchor, version: c.version, at: { x: c.at.x, y: c.at.y + c.at.height }, text: '' }
+  const kept = draft.value?.text.trim() ? draft.value.text : ''
+  const at = { x: c.at.x, y: c.at.y + c.at.height }
+  draft.value = { anchor: c.anchor, version: c.version, at, text: kept, key: ++drafts, autofocus: true }
   closeControl()
-  // Under 40 rem the box opens in the sheet, in place of a thread pinned there.
+  // Under 40 rem the box opens in the sheet, in place of a thread pinned there (whose reply, if
+  // any, is kept for when it is pinned again).
   if (narrow.value && pinnedThread.value) unpin()
 }
 
@@ -818,11 +849,14 @@ let mediumQuery: MediaQueryList | undefined
 /**
  * The window crossed 56 or 40 rem (a resize or a zoom): the compose box and
  * the pinned card move between their places and the sheet, keeping their
- * text (`draft`, `pinnedReply`), and whatever had focus in them has it again
+ * text (`draft`, `replies`), and whatever had focus in them has it again
  * in the new surface, caret and all.
  */
 function onWidth(): void {
   const had = focusedControl()
+  // A box moved to its new surface doesn't take focus as it mounts: `refocus` gives it back to
+  // whatever had it.
+  if (draft.value?.autofocus) draft.value = { ...draft.value, autofocus: false }
   narrow.value = narrowQuery?.matches ?? false
   medium.value = mediumQuery?.matches ?? false
   // A hover card the window has narrowed past goes.
@@ -971,6 +1005,7 @@ defineExpose({ showThread })
     <CommentBox
       v-if="draft && !narrow"
       ref="composeView"
+      :key="draft.key"
       v-model="draftText"
       role="form"
       aria-label="Comment on the Report"
@@ -979,6 +1014,7 @@ defineExpose({ showThread })
       verb="Comment"
       :at="draft.at"
       :sheet="false"
+      :autofocus="draft.autofocus"
       @send="sendComment"
       @cancel="closeDraft()"
     />
@@ -1042,6 +1078,7 @@ defineExpose({ showThread })
       <CommentBox
         v-if="sheetHolds === 'box' && draft"
         ref="composeView"
+        :key="draft.key"
         v-model="draftText"
         role="form"
         aria-label="Comment on the Report"
@@ -1049,6 +1086,7 @@ defineExpose({ showThread })
         label="Comment"
         verb="Comment"
         :sheet="true"
+        :autofocus="draft.autofocus"
         @send="sendComment"
         @cancel="closeDraft()"
       />

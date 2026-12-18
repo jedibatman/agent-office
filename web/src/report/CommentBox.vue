@@ -26,6 +26,12 @@ const props = defineProps<{
   /** Where it hangs from, in page coordinates: the selection's end, at the bottom of its line. */
   at?: { x: number; y: number }
   sheet: boolean
+  /**
+   * Takes focus as it opens, and is brought into view: when the person's own
+   * press of Comment or Reply opened it. Not when a new window width moved it
+   * (the view gives focus back to whatever had it) or its card came back.
+   */
+  autofocus?: boolean
 }>()
 const emit = defineEmits<{ send: [text: string]; cancel: [] }>()
 
@@ -93,11 +99,14 @@ onMounted(() => {
   if (!props.sheet) el.value?.showPopover()
   position()
   window.addEventListener('resize', position)
-  // Opened by the person's own press of Comment or Reply: focus goes in, and the whole box, Send
-  // and the hint included, is brought into view, no further than it takes (focus alone would
-  // centre the text box).
+  // Opened by the person's own press of Comment or Reply: focus goes in, after any text it
+  // already holds, and the whole box, Send and the hint included, is brought into view, no
+  // further than it takes (focus alone would centre the text box).
+  if (!props.autofocus) return
   void nextTick(() => {
-    box.value?.focus({ preventScroll: true })
+    const area = box.value
+    area?.focus({ preventScroll: true })
+    area?.setSelectionRange(area.value.length, area.value.length)
     if (!props.sheet) el.value?.scrollIntoView({ block: 'nearest' })
   })
 })

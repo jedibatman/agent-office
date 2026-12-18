@@ -75,6 +75,12 @@ const place = ref<Record<string, string>>({})
  */
 const reply = defineModel<string | undefined>('reply')
 const replying = computed(() => reply.value !== undefined)
+/**
+ * Whether Reply opened the reply box in this card, so it takes focus as it
+ * opens. A box the card mounts with (a kept reply, or a card moved to or
+ * from the sheet) leaves focus where it is.
+ */
+const replyFocus = ref(false)
 const replyText = computed({
   get: () => reply.value ?? '',
   set: (text: string) => (reply.value = text),
@@ -134,8 +140,9 @@ function focusReply(): void {
 }
 
 function onReply(thread: CommentThread): void {
-  if (props.pinned) reply.value ??= ''
-  else emit('pin', thread.id, true)
+  if (!props.pinned) return emit('pin', thread.id, true)
+  replyFocus.value = true
+  reply.value ??= ''
 }
 
 function sendReply(text: string): void {
@@ -155,9 +162,13 @@ function dismiss(clientId: string): void {
   focus()
 }
 
-/** Opens the reply box (Reply pressed in a preview that then pinned). */
+/** Opens the reply box, or focuses it if open (Reply pressed in a preview that then pinned). */
 function openReply(): void {
-  if (props.pinned && props.threads[0]?.hasReply) reply.value ??= ''
+  if (!props.pinned || !props.threads[0]?.hasReply) return
+  replyFocus.value = true
+  // A kept reply is open already: focus goes into it.
+  if (replying.value) void nextTick(() => el.value?.querySelector('textarea')?.focus({ preventScroll: true }))
+  reply.value ??= ''
 }
 
 /** Closes the reply box, if it is open, leaving focus alone; says whether it was. */
@@ -244,6 +255,7 @@ defineExpose({ openReply, closeReply, focus, hasFocus })
             label="Reply"
             verb="Reply"
             :sheet="true"
+            :autofocus="replyFocus"
             @send="sendReply"
             @cancel="cancelReply"
           />

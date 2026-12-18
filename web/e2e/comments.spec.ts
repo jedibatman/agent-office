@@ -1078,6 +1078,56 @@ test('keyboard_comment_leaves_a_newer_selection', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('comment_on_a_newer_selection_keeps_the_draft_text', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'carry', 'report', 'Carry', { format: 'markdown', body: `First note. ${SENTENCE} Last note.\n\nThe replied phrase has an answer.` })
+  await pair(page, svc, '/pages/carry')
+  await expect(page.locator('.report-host')).toContainText('replied phrase')
+  const c = await comment(page, 'carry', 'replied phrase')
+  await takeAll()
+  await reply(svc, 'carry', c.id, 'Answered.')
+  await expect(marker(page, 'replied phrase')).toHaveAccessibleName(/^Comment: replied phrase, Replied/)
+
+  // A draft, then a newer selection's Comment: a re-selection to widen or narrow the quote keeps
+  // what was typed, with the new quote.
+  await selectInReport(page, SENTENCE)
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const form = composeBox(page)
+  const textbox = form.getByRole('textbox', { name: 'Comment' })
+  await expect(textbox).toBeFocused()
+  await page.keyboard.type('A draft.')
+  await selectInReport(page, 'Last note.')
+  const newer = await page.evaluate(() => document.getSelection()?.toString() ?? '')
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  await expect(form.locator('.comment-box-quote')).toHaveText(newer)
+  await expect(textbox).toHaveValue('A draft.')
+  await expect(textbox).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(form).toHaveCount(0)
+  const taken = await take()
+  expect(taken).toHaveLength(1)
+  expect(taken[0]?.data).toEqual({ text: 'A draft.' })
+  expect(taken[0]?.anchor).toEqual(await anchorFor(page, newer))
+
+  // Under 40 rem, Comment takes the sheet from a pinned thread: a half-written reply there comes
+  // back with the thread.
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.evaluate(() => window.scrollTo(0, 0))
+  await frames(page)
+  await clickText(page, 'replied phrase')
+  await expect(sheet(page)).toBeVisible()
+  await sheet(page).getByRole('button', { name: 'Reply', exact: true }).click()
+  await page.keyboard.type('Half a reply')
+  await selectInReport(page, 'First note.')
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  await expect(sheet(page).locator('.comment-box')).toHaveCount(1)
+  await composeBox(page).getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(sheet(page)).toHaveCount(0)
+  await clickText(page, 'replied phrase')
+  await expect(sheet(page).getByRole('textbox', { name: 'Reply' })).toHaveValue('Half a reply')
+  expect(await problems()).toEqual([])
+})
+
 test('keyboard_comment_reaches_comment_past_markers', async ({ page }) => {
   const problems = await watchForScript(page)
   await publish(svc, 'order', 'report', 'Order', {
@@ -1538,6 +1588,40 @@ test('double_click_or_link_in_a_highlight_pins_nothing', async ({ page }) => {
   expect(await page.evaluate(() => (window as unknown as { __aoPrevented: boolean[] }).__aoPrevented)).toEqual([false])
   await expect(pinnedCard(page)).toHaveCount(0)
   expect(page.url()).toBe(`${svc.origin}/pages/dbl`)
+  expect(await problems()).toEqual([])
+})
+
+test('pinned_reply_survives_clicks_on_its_highlight', async ({ page }) => {
+  const problems = await watchForScript(page)
+  await publish(svc, 'keep', 'report', 'Keep', { format: 'markdown', body: `The kept words have an answer.\n\n${FILLER}` })
+  await pair(page, svc, '/pages/keep')
+  await expect(page.locator('.report-host')).toContainText('kept words')
+  const c = await comment(page, 'keep', 'kept words')
+  await takeAll()
+  await reply(svc, 'keep', c.id, 'Answered.')
+  await expect(marker(page, 'kept words')).toHaveAccessibleName(/^Comment: kept words, Replied/)
+  await frames(page)
+  await clickText(page, 'kept words')
+  const card = pinnedCard(page)
+  await rectOf(card)
+  await card.getByRole('button', { name: 'Reply', exact: true }).click()
+  const box = card.getByRole('textbox', { name: 'Reply' })
+  await page.keyboard.type('Half a reply')
+
+  // A double-click on a word in the pinned highlight: its first click closes the card, its second
+  // puts the pin back, reply and all.
+  const r = await textRect(page, 'kept')
+  await page.mouse.move(r.left + r.width / 2, r.top + r.height / 2, { steps: 4 })
+  await page.mouse.dblclick(r.left + r.width / 2, r.top + r.height / 2)
+  await expect(card).toBeVisible()
+  await expect(box).toHaveValue('Half a reply')
+  // A single click closes the card; pinned again, the reply is still there, and focus left alone.
+  await page.getByRole('heading', { level: 1 }).click()
+  await clickText(page, 'kept words')
+  await expect(card).toHaveCount(0)
+  await clickText(page, 'kept words')
+  await expect(box).toHaveValue('Half a reply')
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
   expect(await problems()).toEqual([])
 })
 
@@ -2440,6 +2524,13 @@ test('comment_surfaces_keep_text_and_focus_across_widths', async ({ page }) => {
     await expect(commentBox, `${width}`).toBeFocused()
     expect(await caret(), `${width}: caret`).toBe(13)
   }
+  // With focus elsewhere, a box moved into the sheet leaves it there.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await page.setViewportSize({ width: 600, height: 900 })
+  await expect(sheet(page)).toHaveCount(1)
+  await expect(commentBox).toHaveValue('Half a comment')
+  await frames(page)
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
   expect(await problems()).toEqual([])
 })
 
