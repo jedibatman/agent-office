@@ -11,8 +11,10 @@ import { chipQuote, threadDomId } from './threads'
 // while the agent has it to answer, the dot for a reply you haven't seen),
 // and Show, which opens the thread: pinned at its highlight, or beside this
 // row when it has none, as the note beside the state says ("On version N",
-// "Text not found", once the report is drawn and its text looked for). A
-// comment the outbox gave up on has Dismiss. Each row
+// "Text not found", once the report is drawn and its text looked for). An
+// unseen reply is said in words too (", new reply", as the marker's name
+// says it). A comment the outbox gave up on has Dismiss, named for its quote
+// as Show is. Each row
 // is the thread's place on the page for the reply pill: it carries
 // `data-comment-thread`, which the page's observer watches, and the thread's
 // id, which takes focus when the pill goes.
@@ -66,7 +68,8 @@ function show(t: CommentThread, e: MouseEvent): void {
         <span class="comment-index-state" :class="{ unseen: unseen.has(t.id), awaiting: t.awaiting }">
           <span v-if="unseen.has(t.id)" class="comment-dot"></span>
           <Icon v-else-if="t.awaiting" name="awaiting-reply" />
-          {{ stateWord(t.state) }}
+          {{ stateWord(t.state)
+          }}<span v-if="unseen.has(t.id)" class="sr-only">, new reply</span>
         </span>
         <span v-if="note(t)" class="comment-index-note muted">{{ note(t) }}</span>
       </span>
@@ -75,6 +78,7 @@ function show(t: CommentThread, e: MouseEvent): void {
           v-if="t.state.kind === 'not_sent'"
           type="button"
           class="comment-index-dismiss"
+          :aria-label="`Dismiss: ${chipQuote(t.anchor.quote)}`"
           @click="t.state.kind === 'not_sent' && emit('dismiss', t.state.clientId)"
         >
           Dismiss

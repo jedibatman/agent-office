@@ -246,6 +246,9 @@ test('comment_highlights_show_their_states', async ({ page }) => {
   // Clock and dot are drawn; an idle marker draws nothing until focused or hovered.
   await expect(marker(page, 'held phrase').locator('svg')).toBeVisible()
   await expect(marker(page, 'late phrase').locator('.comment-dot')).toBeVisible()
+  // The index row says it in words too, not only with the dot.
+  await expect(indexRow(page, 'late phrase').locator('.comment-index-state')).toHaveText('Replied, new reply')
+  await expect(indexRow(page, 'replied phrase').locator('.comment-index-state')).toHaveText('Replied')
   await expect(marker(page, 'replied phrase').locator('svg')).toBeHidden()
   await marker(page, 'replied phrase').focus()
   await expect(marker(page, 'replied phrase').locator('svg')).toBeVisible()
@@ -2111,7 +2114,8 @@ test('refused_comment_shows_in_the_index_until_dismissed', async ({ page }) => {
   await frames(page)
   expect(await highlighted(page)).toEqual([])
   await expect(page.locator('.comment-layer .comment-marker')).toHaveCount(0)
-  await row.getByRole('button', { name: 'Dismiss', exact: true }).click()
+  // Named for its comment, as Show is.
+  await row.getByRole('button', { name: 'Dismiss: First note.', exact: true }).click()
   await expect(row).toHaveCount(0)
   await expect(page.locator('.comment-index')).toHaveCount(0)
   await expect(page.locator('.comment-outbox')).toHaveCount(0)

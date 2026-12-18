@@ -76,8 +76,11 @@ describe('CommentIndex', () => {
 
     // States in words, with the dot for an unseen reply and the clock while awaiting.
     const state = (id: string) => row(id).find('.comment-index-state')
-    expect(state('c-replied').text()).toBe('Replied')
+    // The unseen reply is said in words too, to screen readers only.
+    expect(state('c-replied').text()).toBe('Replied, new reply')
     expect(state('c-replied').find('.comment-dot').exists()).toBe(true)
+    expect(state('c-replied').find('.sr-only').text()).toBe(', new reply')
+    expect(state('c-taken').find('.sr-only').exists()).toBe(false)
     expect(state('c-taken').text()).toBe('Taken')
     expect(state('c-taken').find('svg').exists()).toBe(true)
     expect(state('c-taken').find('.comment-dot').exists()).toBe(false)
@@ -94,8 +97,9 @@ describe('CommentIndex', () => {
     // A refused comment isn't painted, and says only its state.
     expect(row('out:k8').find('.comment-index-note').exists()).toBe(false)
 
-    // Dismiss only on Not Sent, through its client id.
+    // Dismiss only on Not Sent, through its client id, named for its comment.
     expect(w.findAll('button').filter((b) => b.text() === 'Dismiss')).toHaveLength(1)
+    expect(w.find('.comment-index-dismiss').attributes('aria-label')).toBe('Dismiss: a refused line')
     await row('out:k8')
       .findAll('button')
       .find((b) => b.text() === 'Dismiss')
