@@ -863,8 +863,19 @@ function watchRow(rows: Map<string, Element>, id: string, el: Element): void {
   sight.observe(el)
 }
 
+/** Stops watching rows that have left the page (an index row keyed by a comment's outbox id, once it is stored). */
+function dropGone(rows: Map<string, Element>): void {
+  for (const [id, el] of rows) {
+    if (el.isConnected) continue
+    sight?.unobserve(el)
+    rows.delete(id)
+  }
+}
+
 /** Watches the reply rows (outside thread cards) and the comments' index rows on screen now, after each render. */
 function watchRows(): void {
+  dropGone(watched)
+  dropGone(watchedThreads)
   for (const el of article.value?.querySelectorAll<HTMLElement>('[data-reply-id]') ?? []) {
     const reply = el.dataset.replyId
     if (reply !== undefined && el.closest('.thread-card') === null) watchRow(watched, reply, el)

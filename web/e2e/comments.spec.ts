@@ -2122,6 +2122,38 @@ test('refused_comment_shows_in_the_index_until_dismissed', async ({ page }) => {
   expect((await problems()).filter((p) => !p.includes('409'))).toEqual([])
 })
 
+test('index_rows_gone_from_the_page_are_not_watched', async ({ page }) => {
+  const problems = await watchForScript(page)
+  // Every element the page's observers watch, less those they stop watching.
+  await page.addInitScript(() => {
+    const watched = new Set<Element>()
+    ;(window as unknown as { __aoWatched: typeof watched }).__aoWatched = watched
+    const { observe, unobserve, disconnect } = IntersectionObserver.prototype
+    IntersectionObserver.prototype.observe = function (this: IntersectionObserver, el: Element) {
+      watched.add(el)
+      observe.call(this, el)
+    }
+    IntersectionObserver.prototype.unobserve = function (this: IntersectionObserver, el: Element) {
+      watched.delete(el)
+      unobserve.call(this, el)
+    }
+    IntersectionObserver.prototype.disconnect = function (this: IntersectionObserver) {
+      watched.clear()
+      disconnect.call(this)
+    }
+  })
+  const detached = () =>
+    page.evaluate(() => [...(window as unknown as { __aoWatched: Set<Element> }).__aoWatched].filter((el) => !el.isConnected && el.matches('[data-comment-thread], [data-reply-id]')).length)
+  await openReport(page, `First note. ${SENTENCE} Last note.`)
+  // A comment's row is keyed by its outbox id until the page lists it, then by its stored id: the
+  // first row goes from the page, and the observer lets it go.
+  await commentFromSelection(page, 'First note.', 'Watched once.')
+  await expect.poll(() => indexRow(page, 'Watched once.').getAttribute('data-comment-thread')).not.toMatch(/^out:/)
+  await frames(page)
+  expect(await detached()).toBe(0)
+  expect(await problems()).toEqual([])
+})
+
 test('comments_index_follows_the_report_then_older_versions', async ({ page }) => {
   const problems = await watchForScript(page)
   await publish(svc, 'order', 'report', 'Order', { format: 'markdown', body: 'Alpha words of version one.' })
