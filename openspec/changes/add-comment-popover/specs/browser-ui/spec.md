@@ -143,7 +143,7 @@ The end-to-end suite SHALL check a page with a thread, the Replying To chip and 
 - **THEN** focus went to the message box with the chip naming it, back to the box after Clear, then to the thread, and every focused control showed a focus mark
 
 ### Requirement: What Clears the Pill
-Show SHALL scroll the oldest waiting reply into view (at least half of it, or its end if taller than the window) and focus its thread; for a comment thread it follows "Comment Threads and the Reply Pill". A thread stops waiting once a new reply in it comes into view or its Show is pressed; the pill SHALL go once no thread is waiting. If the pill goes while focus is on Show, focus SHALL move to the thread just seen, without scrolling. Nothing but your own input SHALL scroll or move focus.
+Show SHALL scroll the oldest waiting reply into view (at least half, or its end if taller than the window), even in a thread taller than the window, and focus its thread (for a comment, see "Comment Threads and the Reply Pill"). A thread stops waiting once a new reply in it comes into view or its Show is pressed; the pill SHALL go once none is waiting. If it goes while focus is on Show, focus SHALL move to that thread, without scrolling. Only your own input SHALL scroll or move focus.
 
 #### Scenario: Show (`show_scrolls_to_thread_and_focuses_it`)
 - **WHEN** the pill shows for a reply out of view and you press Show
@@ -160,7 +160,7 @@ Show SHALL scroll the oldest waiting reply into view (at least half of it, or it
 ## ADDED Requirements
 
 ### Requirement: Comment Control at the Selection's End
-A Comment control SHALL appear only once a selection in the report is finished (pointer up, a key up leaving a selection, or a quiet touch selection), never while the pointer is held down. It SHALL sit just after the end of the selection's last line box, whichever way it was made, on Elevation 3, or left of that point and below the line where it would leave the window. It SHALL be a group holding one button, Comment, and pressing it SHALL NOT clear the selection before the compose box opens.
+A Comment control SHALL appear only once a selection in the report is finished (pointer up, a key up with Shift up leaving a selection, or a quiet touch selection), never while the pointer is held down. It SHALL sit just after the end of the selection's last line box, whichever way it was made, on Elevation 3, or left of that point and below the line where it would leave the window. It SHALL be a group holding one button, Comment, and pressing it SHALL keep the selection.
 
 #### Scenario: Nothing mid-drag (`comment_control_waits_for_the_selection_to_finish`)
 - **WHEN** you press the mouse at a sentence's start in a report, drag to its end in steps, checking at each step, and then release
@@ -172,7 +172,7 @@ A Comment control SHALL appear only once a selection in the report is finished (
 
 #### Scenario: Keyboard selections (`comment_control_follows_a_keyboard_selection`)
 - **WHEN** a selection in the report is extended with Shift and the arrow keys, in caret browsing
-- **THEN** the control shows after the key is released, at the selection's end
+- **THEN** the control shows once Shift is released, at the selection's end
 
 ### Requirement: Comment Control and Compose Box Follow a Resize
 When the window is resized, the Comment control SHALL move to the selection's new end, and an open compose box under its quote's new end while its version is the one shown.
@@ -251,11 +251,15 @@ Closing the compose box SHALL return focus to where it was before Comment was pr
 - **THEN** focus is back on Message the first time, and on Comment, with the selection back, the second
 
 ### Requirement: Compose Box Keeps Its Place
-An open compose box SHALL keep its place in the page and its text across new versions, recolouring and live changes, and SHALL send against the version, offsets and quote it was started with.
+An open compose box SHALL keep its place in the page and its text across new versions, recolouring and live changes, and SHALL send against the version, offsets and quote it was started with. Comment pressed on a newer selection while it is open SHALL start it again there, keeping its text.
 
 #### Scenario: A new version meanwhile (`compose_box_survives_a_new_version`)
 - **WHEN** you are typing in the box and the agent publishes a new version that no longer holds the quote, and you then press Enter
 - **THEN** the box kept its place and text, and the comment is sent with the version and anchor it was started on
+
+#### Scenario: Selecting again keeps the text (`comment_on_a_newer_selection_keeps_the_draft_text`)
+- **WHEN** you type in the box, select other text in the report and press its Comment, then press Enter
+- **THEN** the box shows the new quote with your text, focused, and the comment is sent with that text on the new quote
 
 ### Requirement: Agents Open No Comment Surface
 No event, agent reply or new version SHALL open a thread card, bottom sheet, Comment control or compose box, move one that is open, close a pinned card or a compose box, or move focus or scroll, by the rule in "Nothing an Agent Does Moves the Screen".
@@ -291,11 +295,15 @@ Markers, rings, the Comment control, the compose box and thread cards SHALL be d
 - **THEN** the ring lies on the text's new line box within 1 px
 
 ### Requirement: Rings and Markers Stay on the Comment's Text
-Rings SHALL cover only text the anchor counts, never a chart host or a code view's parts. Rings and markers over a code view that scrolls sideways SHALL be clipped to that view, and a marker whose highlight's end is scrolled out of the view SHALL be hidden until it is back. The layer SHALL draw nothing outside the report.
+Rings SHALL cover only text the anchor counts, never a chart host or a code view's parts. Rings and markers over a code view that scrolls sideways SHALL be clipped to that view, and a marker whose highlight's end is scrolled out of the view SHALL be hidden until it is back. The layer SHALL draw nothing outside the report. A marker that draws nothing SHALL let the pointer through, and no marker SHALL cover the middle of the next character.
 
 #### Scenario: Clipped to a scrolled code view (`markers_clip_to_a_scrolled_code_view`)
 - **WHEN** a comment sits on the end of a long line in a code view that scrolls sideways, and the view is scrolled to its start and then to its end
 - **THEN** at the start no ring box lies outside the view's box and the marker is hidden; at the end the marker shows within 4 px of the highlight's end
+
+#### Scenario: A press beside a highlight selects (`selection_from_just_after_a_highlight_finishes`)
+- **WHEN** you drag from the middle of the first letter after a highlight, once with its marker idle and once with its card pinned
+- **THEN** both times the text is selected and the Comment control shows
 
 #### Scenario: No ring over a chart (`ring_skips_a_chart_host`)
 - **WHEN** the pointer rests on a comment that quotes text before and after a chart
@@ -330,7 +338,7 @@ A hover card SHALL open after 300 ms of rest that began with a real pointer move
 - **THEN** no card opens either time
 
 ### Requirement: Pinned Thread Card
-A single click on a highlight without dragging, not on a link or button, a card's pin button, or Enter or Space on its marker SHALL pin its thread: at 56 rem and wider in a card docked at the column's right edge, level with the highlight's first line or below the highlight if it would cover it, else in the sheet. A card SHALL be placed on open and resize, and scroll with the page. Pinning from the keyboard SHALL move focus into the card; a click leaves focus where it was.
+A single click on a highlight without dragging, not on a link or button, a card's pin button, or Enter or Space on its marker SHALL pin its thread: at 56 rem and wider in a card docked at the column's right edge, level with the highlight's first line or below the highlight if it would cover it, else in the sheet. A card SHALL be placed on open and resize, and scroll with the page. Pinning from the keyboard, or into the sheet, SHALL move focus into it; a click leaves focus where it was.
 
 #### Scenario: Click pins (`clicking_a_highlight_pins_its_card`)
 - **WHEN** you click a highlight, scroll the page, press Escape, then click the highlight twice, a second apart
@@ -371,7 +379,11 @@ Once the agent has replied to a comment, its card SHALL offer Reply, which opens
 - **THEN** it shows the comment and "Taken", and no Reply
 
 ### Requirement: Comment States
-A comment thread's state SHALL follow its newest entry. An agent reply makes it Replied. Otherwise it takes your newest entry's state: Not Delivered while sending, waiting to retry, held or claimed; Taken; Set Aside with its reason; or Not Sent with the refusal's code and Dismiss once the outbox gives up. A thread awaits the agent while Not Delivered or Taken.
+A comment thread's state SHALL follow its newest entry. An agent reply makes it Replied. Otherwise it takes your newest entry's state: Not Delivered while sending, waiting to retry, held or claimed; Taken; Set Aside with its reason; or Not Sent with the refusal's code and Dismiss once the outbox gives up. A thread awaits the agent while Not Delivered or Taken. A refused reply-back SHALL leave its comment's highlight, marker and index row as they were.
+
+#### Scenario: A refused reply-back (`refused_card_reply_can_be_dismissed`)
+- **WHEN** the agent has replied to your comment, and your reply in its card is refused with `version_gone`
+- **THEN** the reply says "Not Sent (version_gone)" with Dismiss, the comment keeps its highlight, underline and marker, and Dismiss removes the reply
 
 #### Scenario: States from entries (`comment_states_follow_the_newest_entry`)
 - **WHEN** comment threads are built from a comment in the outbox, one held, one claimed, one taken, one set aside with a reason, one refused with `version_gone`, one with an agent reply, and one with an agent reply and then your held reply-back
@@ -400,11 +412,15 @@ Comments on the version shown SHALL be listed in the order of their quotes in th
 - **THEN** the index lists the first paragraph's, the last paragraph's, version 2's, then version 1's
 
 ### Requirement: Comments on Older Versions
-A comment made on a version other than the one shown, or whose quote isn't found in the version shown, SHALL have no highlight. Its index row SHALL say "On version N", or "Text not found" for the version shown, beside its state, and its Show SHALL pin its thread beside the row at 56 rem and wider, else in the sheet.
+A comment made on a version other than the one shown, or whose quote isn't found in the version shown, SHALL have no highlight. Its index row SHALL say "On version N", or "Text not found" for the version shown, beside its state, and its Show SHALL pin its thread beside the row at 56 rem and wider, else in the sheet. No row SHALL say "Text not found" before the report is drawn.
 
 #### Scenario: Listed, not highlighted (`older_version_comment_is_listed_not_highlighted`)
 - **WHEN** you comment on version 1 of a report and the agent publishes version 2 without the quoted text, and you press Show on its row
 - **THEN** no highlight is painted for it, its row says "On version 1", and its card opens pinned beside the row with its thread
+
+#### Scenario: Not before the report is drawn (`index_says_text_not_found_only_once_the_report_is_drawn`)
+- **WHEN** a report with code and a comment on its text is opened while its colours are held back, and then let through
+- **THEN** no row says "Text not found" at any time, and once drawn the comment's row has no note
 
 ### Requirement: Comment Threads and the Reply Pill
 For a reply in a comment thread, "in view" in "Reply Pill" SHALL mean the comment's index row is in view, by its last sighting even if already watched, or its card or sheet is open. Show SHALL scroll the highlight into view and pin its card with focus inside, or, with no highlight, open the card at its index row; focus left on Show when the pill goes SHALL move to that row. A reply SHALL count as unseen until then, and stop waiting once its index row comes into view.
@@ -418,11 +434,15 @@ For a reply in a comment thread, "in view" in "Reply Pill" SHALL mean the commen
 - **THEN** the comment's highlight is in view, its card is pinned with the reply in it and focus inside it, and the pill is gone
 
 ### Requirement: Narrow Windows Use a Bottom Sheet
-Under 56 rem wide, pinning SHALL open the thread in a bottom sheet across the window, on Elevation 3, at most 70% of its height, scrolling inside, with a close button, closing on Escape. Under 40 rem, hovering SHALL open no card, a tap on a highlight SHALL open the sheet, Comment SHALL open the compose box in the sheet, and the Comment control SHALL sit below the selection's last line. The page SHALL NOT stop the system's selection menu.
+Under 56 rem wide, pinning SHALL open the thread in a bottom sheet across the window, on Elevation 3, at most 70% of its height, scrolling inside, with focus in it, a close button, closing on Escape. Under 40 rem, hovering SHALL open no card, a tap on a highlight SHALL open the sheet unless the compose box holds it, Comment SHALL open the compose box in the sheet, and the Comment control SHALL sit below the selection's last line. The page SHALL NOT stop the system's selection menu.
 
 #### Scenario: Tap opens the sheet (`narrow_tap_opens_the_thread_sheet`)
 - **WHEN** in a 375 px wide window you tap a replied comment's highlight, then close the sheet, select a sentence and press Comment
 - **THEN** the thread showed in a sheet at the bottom edge with Reply, the sheet closed, and the compose box opened in the sheet
+
+#### Scenario: The compose box keeps the sheet (`narrow_tap_leaves_the_compose_box_in_the_sheet`)
+- **WHEN** in a 375 px wide window the compose box is open in the sheet, and you tap a highlight, then press Cancel
+- **THEN** no thread was pinned, the box kept its text, and the sheet closed with the box
 
 #### Scenario: Pinning in a medium window (`medium_window_pins_into_the_sheet`)
 - **WHEN** in an 800 px (50 rem) wide window you rest the pointer on a highlight, then click it
@@ -440,8 +460,37 @@ The end-to-end suite SHALL check a report with the Comment control showing, the 
 - **THEN** axe reports no serious or critical violations
 
 ### Requirement: Comment Controls From the Keyboard
-A comment SHALL be started only from a selection, which keyboard users make with the browser's caret browsing. Every marker SHALL be a button named "Comment: " with its quote and state. The Comment control, compose box, cards, index and sheet SHALL be usable from the keyboard with a visible focus mark; the compose box, cards and sheet SHALL be labelled; and states SHALL be told by words and icons, not colour alone.
+A comment SHALL be started only from a selection, which keyboard users make with the browser's caret browsing; Tab from it SHALL reach Comment before any marker. Every marker SHALL be a button named "Comment: " with its quote and state. The Comment control, compose box, cards, index and sheet SHALL be usable from the keyboard with a visible focus mark; the compose box, cards and sheet SHALL be labelled; and states SHALL be told by words and icons, not colour alone.
+
+#### Scenario: Comment first (`keyboard_comment_reaches_comment_past_markers`)
+- **WHEN** a report has three comments, and you select text after them and press Tab
+- **THEN** focus is on Comment
 
 #### Scenario: Keyboard (`comment_threads_work_from_keyboard`)
 - **WHEN** you Tab from the report to its first marker, see its hover card, press Enter, Tab to Reply and press Enter, press Escape twice, then Tab on to the index and press Show on its second row
 - **THEN** the card pinned with focus inside, the reply box opened, the first Escape closed the reply box and the second the card with focus back on the marker, Show pinned the second thread with focus in its card, and every focused control showed a focus mark
+
+### Requirement: Comment Surfaces Across Widths
+When the window crosses 56 or 40 rem, an open compose box or pinned card SHALL move between its place and the sheet with its text and caret, and focus that was in it SHALL follow it; focus that was elsewhere SHALL stay there.
+
+#### Scenario: Text and focus kept (`comment_surfaces_keep_text_and_focus_across_widths`)
+- **WHEN** a half-written reply in a pinned card, and later a half-written comment, cross 56 and 40 rem and back, and the box crosses 40 rem again with focus on the page
+- **THEN** each keeps its text, and its focus and caret each time, and the last time focus stays on the page
+
+### Requirement: The Sheet Keeps the Page Clear
+While the bottom sheet shows, the reply pill and the toasts SHALL sit above it, and the page SHALL keep room at its foot and as scroll padding, so a control you focus or scroll to stops above it.
+
+#### Scenario: Clear of the sheet (`sheet_keeps_the_pill_toasts_and_focus_clear`)
+- **WHEN** in a 375 px wide window a thread is pinned in the sheet, a reply raises the pill, a toast shows, you Tab round the page, and you scroll to its end
+- **THEN** the pill, the toast, every control focused outside the sheet, and Send Message sit above the sheet
+
+### Requirement: A Half-Written Reply Is Kept
+A card's reply box with text in it SHALL keep that text when its card closes (a click on its highlight, a double-click there, or the compose box taking the sheet) and show it again, without taking focus, when the thread is next pinned.
+
+#### Scenario: Through clicks on the highlight (`pinned_reply_survives_clicks_on_its_highlight`)
+- **WHEN** you type in a pinned card's reply box, double-click a word in its highlight, then click the highlight to close the card and again to pin it
+- **THEN** the card stays pinned through the double-click with the reply, and pinned again it holds the reply with focus where it was
+
+#### Scenario: Through the compose box in the sheet (`comment_on_a_newer_selection_keeps_the_draft_text`)
+- **WHEN** in a 375 px wide window you type a reply in a thread's sheet, select text, press Comment, press Cancel, and pin the thread again
+- **THEN** its reply box holds the reply
