@@ -133,4 +133,20 @@ describe('CommentIndex', () => {
     expect(note('c-here').exists()).toBe(false)
     w.unmount()
   })
+
+  it('refused_reply_back_leaves_its_comment_note', () => {
+    // A stored comment whose reply-back was refused: the thread says Not Sent, but the comment is
+    // still the version shown's, so its note is the comment's own.
+    const refused: CommentState = { kind: 'not_sent', code: 'version_gone', clientId: 'k-back' }
+    const t = thread('c-back', 'a lost line', 'Asked.', refused, {
+      entries: [
+        { kind: 'comment', id: 'c-back', text: 'Asked.', madeMs: MADE, state: { kind: 'taken' } },
+        { kind: 'reply', id: 'r1', text: 'Answered.', madeMs: MADE + 1 },
+        { kind: 'reply_back', id: 'out:k-back', text: 'Refused.', madeMs: Number.POSITIVE_INFINITY, state: refused },
+      ],
+    })
+    const w = mount(CommentIndex, { props: { threads: [t], shown: 3, located: new Map(), unseen: new Set<string>(), ready: true } })
+    expect(w.find('.comment-index-note').text()).toBe('Text not found')
+    w.unmount()
+  })
 })

@@ -180,7 +180,8 @@ function paint(): Range[] {
   if (!shown || typeof Highlight === 'undefined') return []
   const found: { thread: CommentThread; range: Range }[] = []
   for (const thread of threads.value) {
-    if (thread.version !== props.page.version || thread.state.kind === 'not_sent') continue
+    // Only the comment itself counts: a refused reply-back leaves its stored comment painted.
+    if (thread.version !== props.page.version || thread.entries[0]?.state?.kind === 'not_sent') continue
     const range = locate(shown, thread.anchor)
     if (range) found.push({ thread, range })
   }

@@ -32,10 +32,14 @@ const emit = defineEmits<{ show: [id: string, row: HTMLElement]; dismiss: [clien
 
 const rows = computed(() => indexOrder(props.threads, props.shown, props.located))
 
-/** Why a thread has no highlight, if it has none: another version, or its quote isn't found here. One never sent is neither. */
+/**
+ * Why a thread has no highlight, if it has none: another version, or its
+ * quote isn't found here. A comment never sent is neither; a refused
+ * reply-back leaves its stored comment as it was.
+ */
 function note(t: CommentThread): string | undefined {
   if (t.version !== props.shown) return `On version ${t.version}`
-  if (t.state.kind === 'not_sent' || props.located.has(t.id) || !props.ready) return undefined
+  if (t.entries[0]?.state?.kind === 'not_sent' || props.located.has(t.id) || !props.ready) return undefined
   return 'Text not found'
 }
 

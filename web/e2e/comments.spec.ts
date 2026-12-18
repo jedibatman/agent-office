@@ -1741,10 +1741,18 @@ test('refused_card_reply_can_be_dismissed', async ({ page }) => {
   const back = card.locator('.thread-card-entry').filter({ hasText: 'Refused reply.' })
   await expect(back.locator('.thread-card-state')).toHaveText('Not Sent (version_gone)')
   await expect(page.locator('.message-outbox')).toHaveCount(0)
+  // The refusal was the reply-back's: the stored comment keeps its highlight, its underline and its
+  // marker, and its index row stays with the report's comments, with no note.
+  await frames(page)
+  expect(await highlighted(page)).toEqual(['refused phrase'])
+  expect(await highlighted(page, 'ao-comment-pinned')).toEqual(['refused phrase'])
+  await expect(marker(page, 'refused phrase')).toHaveCount(1)
+  await expect(indexRow(page, 'refused phrase').locator('.comment-index-note')).toHaveCount(0)
   await back.getByRole('button', { name: 'Dismiss', exact: true }).click()
   await expect(back).toHaveCount(0)
   await expect(card).toBeVisible()
   expect(await card.evaluate((el) => el.contains(document.activeElement))).toBe(true)
+  expect(await highlighted(page)).toEqual(['refused phrase'])
   // The browser logs the refused request; nothing else is wrong.
   expect((await problems()).filter((p) => !p.includes('409'))).toEqual([])
 })
