@@ -54,10 +54,21 @@ Test session B, default mode, both sender shapes. `turn_ms` was 23-29 ms in all 
 | Close and resume | same | changed (d27c4047 to b46f0d66) | changed (541f1161 to f571df01) | fails in 0 ms while closed (U7), socket file still gone after the resume |
 
 - **Clear used the app's `clear_session` tool, not a typed `/clear`.** The tool also stopped the session's process: the old socket went away and no hook fired until the next message started a new process. **Until then the session had no address, so a push could not have reached it.** A typed `/clear` is documented to keep background work running, so it may behave differently; not tested yet.
-- After the clear, 6 of 6 woke but none acked: the agent answered "Received ring" without running `ack.py`. That is the agent's slip, not a failed wake.
+- After the clear, 6 of 6 woke but none acked: the agent answered "Received ring" without running `ack.py`. Most likely it no longer had the instructions: the scratch folder's `CLAUDE.md` is not loaded by itself (the terminal agent confirmed it wasn't in its context; why was not looked into), and the clear dropped the first prompt that pointed to it. The wake itself worked.
 - After the resume, 6 of 6 woke. Try 1 is `woke-no-ack` because its ack came 226 s after the send, past the 60 s limit: the agent chose to read `ack.py` first, and that call took 221 s, most likely waiting on a permission prompt (default mode).
 - The test session's model changed from Opus 5.5 to Opus 5.6 between resume tries 1 and 2.
 
 ## Closed Session (U7)
 
 - 6 of 6 knocks on the closed session's last address failed in 0 ms with `FileNotFoundError`. The sender never connected, so nothing was queued.
+
+## Terminal (U4, U6)
+
+Interactive `claude` 2.1.353 in `tmux`, default mode, Opus 5.5, session variables of the driving session removed first.
+
+- **U4:** 6 of 6 woke in 28-35 ms, both sender shapes. No acks, because the agent had no instructions for `ring` (see above).
+- **Typed `/clear`:** new session id, **same token and same address**, and SessionStart fired at once with no prompt. 6 of 6 woke in 27-33 ms; the 3 sent after the agent was told what to do were acked. There is no old address to fail.
+- **Close and resume (`/exit`, then `--resume`):** same session id, new token and address, and SessionStart fired on resume before any prompt. 6 of 6 `woke+acked` (27-40 ms). A knock while closed failed in 0 ms with `FileNotFoundError`.
+- **Monitor:** `bell.py` did start here ("1 monitor" in the status line), unlike in the Code tab, and it ended with the session.
+
+What a follow-up has to handle: a wake only carries the text, so the message (or the plugin's UserPromptSubmit hook) must tell the agent what to do; and the address must be re-read at every SessionStart.
