@@ -1458,6 +1458,7 @@ fn publish_does_not_move_hook_recorded_folder() {
             ao_core::Signal::Start,
             false,
             None,
+            None,
             1,
         )
         .unwrap();
@@ -1474,6 +1475,7 @@ fn publish_does_not_move_hook_recorded_folder() {
             Path::new("/c4"),
             ao_core::Signal::StopIdle,
             false,
+            None,
             None,
             2,
         )
@@ -2183,6 +2185,7 @@ fn previews_carry_owner_counts_and_pin() {
             Path::new("/u/alpha-config-dir"),
             ao_core::Signal::Prompt,
             false,
+            None,
             None,
             wall_ms(),
         )

@@ -84,7 +84,7 @@ Besides the events in "Change Events After Commit", the service SHALL send `RunC
 - **THEN** subscribers receive one `UpdateChanged` for each of the first two, each after its commit, and none for the rollback
 
 ### Requirement: Session and Pin Events
-Besides the events in "Change Events After Commit", the service SHALL send `SessionChanged {session, turn}` when a lifecycle signal changes a session's turn, and `PagePinned {page, pinned}` when a page's pin changes, each only after its transaction commits. Subscribers that don't know an event type SHALL ignore it.
+Besides the events in "Change Events After Commit", the service SHALL send `SessionChanged {session, turn}` when a lifecycle signal changes a session's turn or its stored host reference (one event when it changes both), and `PagePinned {page, pinned}` when a page's pin changes, each only after its transaction commits. Subscribers that don't know an event type SHALL ignore it.
 
 #### Scenario: A turn change sends one event (`turn_change_emits_session_changed_once`)
 - **WHEN** a session sends `prompt`, then three `step`, then `stop_idle`

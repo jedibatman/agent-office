@@ -353,6 +353,9 @@ pub fn spawn_service_from(
         .env("HOME", user_home(home))
         .env("AGENT_OFFICE_PORT", "0")
         .env_remove("AGENT_OFFICE_TEST_HOOKS")
+        // A run the service reopens inherits its environment, and its hooks
+        // must not report the desktop session the tests run in.
+        .env_remove("CLAUDE_CODE_HOST_SESSION_ID")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::from(log));

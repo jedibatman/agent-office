@@ -16,6 +16,8 @@
 //!   with its owner, counts and pin, and no answers. Read-only.
 //! - `POST /api/pages/{id}/stop`: Stop for the open run of the page's
 //!   owner session.
+//! - `POST /api/pages/{id}/open-session`: opens the page's session in its
+//!   agent host's app. The address is in neither the request nor the reply.
 //! - `GET /api/settings` and `POST /api/settings/unattended`: the
 //!   unattended setting. Turning it on takes the native dialog's Turn On;
 //!   this route is the only way to turn it on.
@@ -50,13 +52,14 @@ use axum::{Json, Router};
 use futures_util::Stream;
 use pulldown_cmark::Parser;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::agent_api::{
     ApiError, ApiResult, AppState, Submitted, event_stream, parse_body, path_page_id,
 };
 use super::dialog::{self, Confirm, DialogResult};
 use super::store_thread::now_ms;
+use crate::launcher;
 use crate::update::UpdatesView;
 use crate::update::install::{Caller, Request};
 
@@ -70,6 +73,7 @@ pub fn router() -> Router<AppState> {
         .route("/pages/{id}/answers", post(submit))
         .route("/pages/{id}/pin", put(pin))
         .route("/pages/{id}/stop", post(stop))
+        .route("/pages/{id}/open-session", post(open_session))
         .route("/page-previews", post(page_previews))
         .route("/settings", get(get_settings))
         .route("/settings/unattended", post(set_unattended))
@@ -657,6 +661,98 @@ async fn stop(
         set_aside: result.set_aside,
         run: result.run,
     }))
+}
+
+const OPEN_SESSION: &str = "api_open_session";
+
+/// The body of `POST /api/pages/{id}/open-session`: an empty object.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OpenSessionBody {}
+
+/// `{opened}`: always true. The platform took the link; whether the app
+/// then found the session can't be told.
+#[derive(Serialize)]
+struct Opened {
+    opened: bool,
+}
+
+/// Why no session was opened. The last two belong to this route alone, so
+/// they aren't among the store's errors.
+enum OpenSessionError {
+    Store(Error),
+    /// The host makes no link for the page's session.
+    NoSessionLink,
+    /// The opener failed or ran over its time.
+    OpenFailed,
+}
+
+impl OpenSessionError {
+    /// The reply as `{code, detail}`, logged like any refusal: the route,
+    /// the page id and the code only.
+    fn on(self, page: &PageId) -> Response {
+        let (status, code, detail) = match self {
+            Self::Store(e) => return ApiError::new(OPEN_SESSION, e).on(page).into_response(),
+            Self::NoSessionLink => (
+                StatusCode::CONFLICT,
+                "no_session_link",
+                "the page's session has no link to open",
+            ),
+            Self::OpenFailed => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "open_failed",
+                "the session's link couldn't be opened",
+            ),
+        };
+        let page = page.as_str();
+        if status.is_server_error() {
+            tracing::error!(route = OPEN_SESSION, page, code, "request failed");
+        } else {
+            tracing::warn!(route = OPEN_SESSION, page, code, "request refused");
+        }
+        (status, Json(json!({"code": code, "detail": detail}))).into_response()
+    }
+}
+
+/// Opens the page's session in its host's app, with the link the host
+/// makes for the session's stored reference. A reference that isn't in the
+/// host's form gives no link, so it never reaches the launcher. Changes
+/// nothing and sends no event.
+///
+/// The launch and the logging of its outcome run in a task of their own, so
+/// the log gets its line even if the browser goes away before the reply.
+async fn open_session(
+    State(app): State<AppState>,
+    path: Result<Path<String>, PathRejection>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<Opened>, Response> {
+    let id = path_page_id(OPEN_SESSION, path).map_err(IntoResponse::into_response)?;
+    let OpenSessionBody {} =
+        parse_body(OPEN_SESSION, body).map_err(|e| e.on(&id).into_response())?;
+    let page = id.clone();
+    tokio::spawn(async move {
+        launch_session(&app, &page).await.map_err(|e| e.on(&page))?;
+        tracing::info!(route = OPEN_SESSION, page = page.as_str(), "session opened");
+        Ok(Json(Opened { opened: true }))
+    })
+    .await
+    .unwrap_or_else(|_| Err(OpenSessionError::OpenFailed.on(&id)))
+}
+
+async fn launch_session(app: &AppState, id: &PageId) -> Result<(), OpenSessionError> {
+    let key = id.clone();
+    let link = app
+        .store
+        .call(move |s| s.page_host_ref(&key))
+        .await
+        .map_err(OpenSessionError::Store)?
+        .and_then(|host_ref| app.host.session_link(&host_ref))
+        .ok_or(OpenSessionError::NoSessionLink)?;
+    // The launcher waits for its program, up to 30 s.
+    match tokio::task::spawn_blocking(move || launcher::launch(&link.url)).await {
+        Ok(Ok(())) => Ok(()),
+        _ => Err(OpenSessionError::OpenFailed),
+    }
 }
 
 /// `GET /api/settings`.

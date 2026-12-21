@@ -15,7 +15,7 @@ Read the pages in table order. The concepts page names the roles, the contracts 
 | [bindings/platform/macos.md](bindings/platform/macos.md) | How macOS meets the platform contract, with each boundary's status in code |
 | [runtime.md](runtime.md) | Processes, the LaunchAgent, files, listeners, startup, live updates, timers |
 | [storage.md](storage.md) | SQLite settings, the store thread, tables, migrations, schema version, retention |
-| [flows.md](flows.md) | Publish to delivery, replies and threads, the answer lifecycle, unattended reopen, state, delete, install, release |
+| [flows.md](flows.md) | Publish to delivery, replies and threads, the answer lifecycle, unattended reopen, state, delete, opening a session, install, release |
 | [security.md](security.md) | Threat model, socket and browser auth, CSP, report sanitising, logs |
 
 ## Roles in Context
@@ -58,7 +58,7 @@ flowchart LR
   feed --> attention
   feed --> reopen
   OFFICE -->|"Liveness Check and Headless Resume"| HOST
-  OFFICE -->|"notify, ask consent, open the browser, fetch releases"| platform
+  OFFICE -->|"notify, ask consent, open the browser or a session, fetch releases"| platform
   platform -->|"Owner Notification and Consent Prompt"| owner
 ```
 
@@ -133,7 +133,7 @@ Everything installed ships as one Mac app, `~/Applications/Agent Office.app`: `C
 | [pages.rs](../../crates/ao-core/src/pages.rs) | Publish, take-over, version pruning, state patches, delete, pin |
 | [answers.rs](../../crates/ao-core/src/answers.rs) | Submit, claim, renew, ack, release, lease expiry, Waiting on You, prune |
 | [replies.rs](../../crates/ao-core/src/replies.rs) | An agent's reply to a message or report comment, replies for a page, reading a thread back, and the check on a reply-back's thread |
-| [sessions.rs](../../crates/ao-core/src/sessions.rs) | What the agent host's lifecycle signals report about each session: turn, folder, records folder, `PATH`; the session label |
+| [sessions.rs](../../crates/ao-core/src/sessions.rs) | What the agent host's lifecycle signals report about each session: turn, folder, records folder, `PATH`, the host's reference; the session label and the open control's |
 | [runs.rs](../../crates/ao-core/src/runs.rs) | Unattended runs: candidates, opening under limits, Stop, closing |
 | [browser.rs](../../crates/ao-core/src/browser.rs) | Pairing codes and browser sessions, stored as hashes |
 | [settings.rs](../../crates/ao-core/src/settings.rs) | The one unattended setting |
@@ -152,8 +152,9 @@ Everything installed ships as one Mac app, `~/Applications/Agent Office.app`: `C
 | [service/notify.rs](../../crates/agent-office/src/service/notify.rs), [dialog.rs](../../crates/agent-office/src/service/dialog.rs), [waiters.rs](../../crates/agent-office/src/service/waiters.rs), [lock.rs](../../crates/agent-office/src/service/lock.rs) | Notifications, the confirm dialog, connected-wait counts, the single-instance lock |
 | [update/](../../crates/agent-office/src/update/) | Self-update: the HTTPS client, the signed manifest, the checker, the installer and its guards, the quiet-moment gate, update notices, what each start does, and the start guard that puts back a build that can't start ([guard.rs](../../crates/agent-office/src/update/guard.rs)) |
 | [host/mod.rs](../../crates/agent-office/src/host/mod.rs) | The agent-host seam: the `AgentHost` trait the service uses, and the plain functions the CLI and the installer call |
-| [host/claude_code/](../../crates/agent-office/src/host/claude_code/) | The Claude Code binding: the `hook` command, the delivery text, the environment reads, headless resume, the liveness check, the embedded plugin and its install ([binding page](bindings/agent-host/claude-code.md)) |
+| [host/claude_code/](../../crates/agent-office/src/host/claude_code/) | The Claude Code binding: the `hook` command, the delivery text, the environment reads, headless resume, the liveness check, the session link, the embedded plugin and its install ([binding page](bindings/agent-host/claude-code.md)) |
 | [launchd.rs](../../crates/agent-office/src/launchd.rs), [paths.rs](../../crates/agent-office/src/paths.rs) | Install and uninstall of the app and both LaunchAgents, `service start` and `stop`, the menu's job, file locations |
+| [launcher.rs](../../crates/agent-office/src/launcher.rs) | Opens an address in the app that handles it, through `osascript`: the browser for `agent-office open`, a page's session for the browser route |
 | [build.rs](../../crates/agent-office/build.rs), [version.rs](../../crates/agent-office/src/version.rs), [signing.rs](../../crates/agent-office/src/signing.rs) | Embeds the built UI, stamps the version and the repo the update feed comes from, holds the pinned code-signing requirements |
 
 Outside the crates:
@@ -219,7 +220,7 @@ Agent Office is the product's name; `agent-office` is the command, the binary an
 - **Answer:** what the owner (or an agent) sends to a page. Its kind is `answer` (the page's own form, for the current version only), `message` (the message box) or `comment` (on selected report text, with an anchor). Each has a client id, so a resend is stored once, and a status: `held`, `claimed`, `taken` or `set_aside` (`AnswerStatus`).
 - **Reply:** an agent's answer, in place, to a person's message (any page type) or comment (reports). It names the answer it replies to and its thread, and is stored by the session that owns the page. A reply is not an answer: it is never held, claimed or delivered, and doesn't count for Waiting on You or unattended reopen (`replies` table, [replies.rs](../../crates/ao-core/src/replies.rs)).
 - **Thread:** a person's message or comment that has at least one reply, then its replies and the person's reply-backs in time order. A reply-back is an ordinary person-made `message` whose `data` carries `thread`, the first entry's id, so it is held and delivered like any message. Threads are one level deep, and are kept until their page is deleted ([storage.md](storage.md#retention)).
-- **Session (an Agent Session):** the agent host's session id (today a Claude Code session id), its folder, its records folder (`records_dir`, today Claude Code's config dir), its turn (`busy` or `idle`) and the `PATH` its lifecycle signals report ([sessions.rs](../../crates/ao-core/src/sessions.rs)). A page belongs to the session that last published it; publishing from another session takes the page over, with its held answers.
+- **Session (an Agent Session):** the agent host's session id (today a Claude Code session id), its folder, its records folder (`records_dir`, today Claude Code's config dir), its turn (`busy` or `idle`), the `PATH` its lifecycle signals report and the host's own reference for it (`host_ref`, today the desktop app's session id) ([sessions.rs](../../crates/ao-core/src/sessions.rs)). A page belongs to the session that last published it; publishing from another session takes the page over, with its held answers.
 - **Claim:** a fenced hold on a held answer: a random token and a 30 s lease. Only the token's holder can renew, ack or release it; an expired lease returns the answer to `held` ([answers.rs](../../crates/ao-core/src/answers.rs)).
 - **Run (a Headless Resume started by the Reopen Policy):** one unattended `claude --resume` the service starts for a closed session, with the answers it claimed and how it ended ([runs.rs](../../crates/ao-core/src/runs.rs)).
 - **Person-made:** an answer saved through the browser route, the only route that sets `made_by_person`; a submit over the socket is never person-made, and a `made_by_person` field in it is ignored (`made_by_person` on `Answer` in [model.rs](../../crates/ao-core/src/model.rs), `submit` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), `SubmitRequest` in [agent_api.rs](../../crates/agent-office/src/service/agent_api.rs)). Only person-made answers count for Waiting on You and can start an unattended run.

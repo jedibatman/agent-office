@@ -42,7 +42,7 @@ flowchart LR
   feed --> attention
   feed --> reopen
   OFFICE -->|"Liveness Check and Headless Resume"| HOST
-  OFFICE -->|"notify, ask consent, open the browser, fetch releases"| platform
+  OFFICE -->|"notify, ask consent, open the browser or a session, fetch releases"| platform
   platform -->|"Owner Notification and Consent Prompt"| owner
 ```
 
@@ -53,7 +53,7 @@ flowchart LR
 - **Office Service:** one long-running service per owner and per home (the service's private folder, holding its store, its secret and its service details), and the only writer of the office's state. Its parts:
   - **Page Store:** pages, their recent versions, and each page's live state with a revision. A page belongs to the Agent Session that last published it.
   - **Answer Ledger:** every answer, with the version it answers, its kind, its client id, whether a person made it, and its status (held, claimed, taken or set aside), and the agent's replies in their threads. It hands answers out only through fenced claims; a reply is never handed out.
-  - **Session Registry:** what is known about each Agent Session: its folder, when it was last heard from, whether a turn is running, what a Headless Resume needs, and how many waits are connected right now.
+  - **Session Registry:** what is known about each Agent Session: its folder, when it was last heard from, whether a turn is running, what a Headless Resume needs, the host's reference for a Session Link, and how many waits are connected right now.
   - **Change Feed:** every committed change as a small event with a position. Subscribers use it to know when to read again.
   - **Attention Policy:** what is waiting on the owner (the Waiting on You list), and when a page starting to wait raises an Owner Notification.
   - **Reopen Policy:** when a closed Agent Session may be resumed with nobody watching to act on answers, under which guards and limits, and how such a run ends.
@@ -85,7 +85,7 @@ The Agent talks to the Office Service only through the Agent Client, on the Agen
 
 The Host Integration, which runs inside each Agent Session, speaks for the host. It uses the Agent Client too.
 
-- **Lifecycle Signals.** At session start (new, resumed, cleared or compacted), when the owner submits a prompt, after each tool step, and when a turn stops, it reports the session id, the folder, and what a Headless Resume would need. The Session Registry records the session as heard from and moves its turn between running and idle. A start from compaction happens mid-turn, so it leaves the turn as it was. Each signal says whether it came from the session's main Agent or from a helper agent it started.
+- **Lifecycle Signals.** At session start (new, resumed, cleared or compacted), when the owner submits a prompt, after each tool step, and when a turn stops, it reports the session id, the folder, what a Headless Resume would need, and the host's own reference for the session if it has one. The Session Registry records the session as heard from and moves its turn between running and idle. A start from compaction happens mid-turn, so it leaves the turn as it was. Each signal says whether it came from the session's main Agent or from a helper agent it started.
 - **In-Turn Delivery.** At a prompt, after a tool step, or at a turn's stop, it claims a few held answers, writes them into the Agent's context within a size budget below the host's limit, and only then acks them. If the write fails it releases them; if it gives up before writing, their leases lapse and they return to held. Only the session's main Agent gets answers, never a helper agent it started.
 - **At session start.** It claims nothing. If answers are held or the session owns pages, it adds a short note to the Agent's context with the held count and a reminder to keep a wait running.
 - **At a turn's stop.** With answers to give, it keeps the turn going and hands them over, with a line to start the wait again. With none, if the session owns pages and has no connected wait, it keeps the turn going once to remind the Agent to start a wait. It never keeps a turn going twice in a row.
@@ -94,10 +94,11 @@ The Host Integration, which runs inside each Agent Session, speaks for the host.
 
 ### Office Service to Agent Host
 
-Only the Reopen Policy calls the Agent Host.
+The Reopen Policy uses the first two of these; the third serves the owner.
 
 - **Liveness Check.** Is this Agent Session open anywhere, and how long ago did its record last change? A reply the check can't read counts as open.
 - **Headless Resume.** Start a closed Agent Session again by id, in its folder, with nobody attending, with a fixed note and the answers as its input. The run is pre-approved to run the Agent Client without asking, and never stops on a prompt; anything else is bounded only by the host's standing permissions and the instructions given. The service caps how long it runs, renews its claims while it lives, and can end it at any time.
+- **Session Link.** What address brings this session up in the host's own app, and what is the control called? The host's reference for the session goes in; a session without one, or with one not in the host's form, has no link.
 
 ### Owner UI to Office Service
 
@@ -107,12 +108,12 @@ The Owner UI talks to the Office Service only on the Owner Channel.
 - **Reads stamped with a position.** Every list or page read carries the Change Feed position it was taken at, so the Owner UI can tell which events it has already seen.
 - **Person-made answers.** An answer names the version it answers and carries a client id. Sending it again with the same client id returns the same answer, so the Owner UI can retry until the service saves it once or refuses it. Every answer that arrives here is person-made. Its kind is an answer to the page's own form, a message to the agent, or a comment on selected report text. A message may name a thread, the id of its first entry, which makes it a reply-back in that thread; the thread must already have a reply.
 - **Subscribe.** Open the Change Feed, then read (see the rules below).
-- **Owner actions.** Pin a page. Delete one, stating the held count the owner was shown: its held answers are deleted with it, and the delete is refused while any answer is claimed or the count has changed. Stop (see [Glossary](#glossary)): end the open unattended run of the page's owning session and set aside its held answers, and those claimed since the run began, on all that session's pages. Change the unattended setting and the update settings, check for an update and start an install (today from the status menu); turning on unattended reopen or automatic installs needs the Platform's Consent Prompt whichever face asks, and nothing on the Owner Channel can skip it.
+- **Owner actions.** Pin a page. Open its Agent Session in the Agent Host's app, where there is a Session Link: the request names the page, never an address. Delete a page, stating the held count the owner was shown: its held answers are deleted with it, and the delete is refused while any answer is claimed or the count has changed. Stop (see [Glossary](#glossary)): end the open unattended run of the page's owning session and set aside its held answers, and those claimed since the run began, on all that session's pages. Change the unattended setting and the update settings, check for an update and start an install (today from the status menu); turning on unattended reopen or automatic installs needs the Platform's Consent Prompt whichever face asks, and nothing on the Owner Channel can skip it.
 - **Guarded requests.** Each request must name the service's own address, and any origin it carries must be the service's own. Every API request carries a custom header, and every changing request carries its origin, so a web page on another site can neither read nor change anything.
 
 ### Office Service to Platform
 
-The Office Service needs the Platform to give it a private home, carry both channels, hold its single-instance lock, open the browser, pass a child process its arguments with no shell between, and lay out the install. Where the Platform offers them, the service also relies on it for supervision, owner notification, the consent prompt, a status menu for the Owner UI, ending a group of processes together, and release packaging. Self-update relies on three more: fetching a published release and its signed manifest, checking a release's signature against the project's own identity, and a supervised restart, so the service can exit on purpose and come back as the new build. Turning on automatic installs needs the consent prompt, as turning on unattended reopen does. Each capability is spelled out in the [platform component contract](bindings/platform/README.md).
+The Office Service needs the Platform to give it a private home, carry both channels, hold its single-instance lock, open the browser (and a session's address in the app that handles it), pass a child process its arguments with no shell between, and lay out the install. Where the Platform offers them, the service also relies on it for supervision, owner notification, the consent prompt, a status menu for the Owner UI, ending a group of processes together, and release packaging. Self-update relies on three more: fetching a published release and its signed manifest, checking a release's signature against the project's own identity, and a supervised restart, so the service can exit on purpose and come back as the new build. Turning on automatic installs needs the consent prompt, as turning on unattended reopen does. Each capability is spelled out in the [platform component contract](bindings/platform/README.md).
 
 ## Rules That Hold Everywhere
 

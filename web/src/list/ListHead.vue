@@ -9,7 +9,7 @@
       <span role="columnheader">State</span>
       <span role="columnheader" class="col-agent">Agent</span>
       <span role="columnheader" class="col-age">Age</span>
-      <span role="columnheader" class="col-actions" aria-colspan="2"><span class="sr-only">Actions</span></span>
+      <span role="columnheader" class="col-actions" aria-colspan="3"><span class="sr-only">Actions</span></span>
     </div>
   </div>
 </template>

@@ -7,7 +7,7 @@ const MIN = 60_000
 const NOW = 1_800_000_000_000
 
 function owner(turn: 'busy' | 'idle', last_hook_ms: number | null, run_open = false): OwnerStatus {
-  return { label: 'alpha', turn, last_hook_ms, run_open }
+  return { label: 'alpha', turn, last_hook_ms, run_open, open_label: null }
 }
 
 describe('indicator', () => {

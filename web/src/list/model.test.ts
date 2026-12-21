@@ -22,7 +22,7 @@ function summary(id: string, over: Partial<PageSummary> = {}): PageSummary {
 }
 
 function owner(label: string): OwnerStatus {
-  return { label, turn: 'idle', last_hook_ms: null, run_open: false }
+  return { label, turn: 'idle', last_hook_ms: null, run_open: false, open_label: null }
 }
 
 function listingOf(pages: PageSummary[], waiting: string[] = []): Listing {

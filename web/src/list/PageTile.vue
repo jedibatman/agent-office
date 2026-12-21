@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import AgentDot from '../agent/AgentDot.vue'
+import { useOpenSession } from '../agent/openSession'
 import type { PreviewEntry } from '../data/pageStore'
 import Icon from '../icons/Icon.vue'
 import Tip from '../icons/Tip.vue'
@@ -15,7 +16,8 @@ import { useNearScreen } from './nearScreen'
 // One page in the card grid (add-card-layout D3, D6), a list item: its live
 // preview, the title link (two lines at most, whole in its name), a line
 // saying how many answers are undelivered, the repo and age, then type,
-// Waiting or Closed, the agent, Pin and Delete, each in a fixed place.
+// Waiting or Closed, the agent, a button that opens the owner's session where
+// there is one to open, Pin and Delete, each in a fixed place.
 // The title link's click area stretches over the preview, so a click on
 // either opens the page. No page card opens from a tile. The fields, Pin
 // and the gone guard are the row's own (`listedPage.ts`), so a gone tile
@@ -44,6 +46,17 @@ const emit = defineEmits<{
 const { age, pinned, label, typeName, problem, focused, onFocusIn, onFocusOut, blockIfGone, togglePin } = useListedPage(
   props,
   (act) => emit('acted', act),
+)
+const {
+  label: openLabel,
+  withdrawn,
+  onFocus,
+  onBlur,
+  open,
+} = useOpenSession(
+  () => props.page.id,
+  () => props.owner?.open_label,
+  problem,
 )
 /** Stops a pointer click (`detail` above 0) on a tile that just moved, then a gone page's. */
 function onClickCapture(e: MouseEvent): void {
@@ -97,32 +110,47 @@ const undelivered = computed(() => {
       </span>
       <AgentDot v-if="owner" class="tile-agent" :owner="owner" bare />
       <span v-else class="tile-agent"></span>
-      <span></span>
-      <Tip class="tile-pin" text="Pin">
-        <button
-          type="button"
-          class="icon-button"
-          data-role="pin"
-          :aria-pressed="pinned ? 'true' : 'false'"
-          :aria-disabled="gone ? 'true' : undefined"
-          :aria-label="`Pin ${page.title}`"
-          @click="togglePin"
-        >
-          <Icon name="pin" />
-        </button>
-      </Tip>
-      <Tip class="tile-delete" text="Delete">
-        <button
-          type="button"
-          class="icon-button"
-          data-role="delete"
-          :aria-disabled="gone ? 'true' : undefined"
-          :aria-label="`Delete ${page.title}`"
-          @click="emit('delete')"
-        >
-          <Icon name="delete" />
-        </button>
-      </Tip>
+      <div class="tile-actions">
+        <Tip v-if="openLabel" class="tile-open" :text="openLabel">
+          <button
+            type="button"
+            class="icon-button"
+            data-role="open"
+            :aria-disabled="gone || withdrawn ? 'true' : undefined"
+            :aria-label="`${openLabel}: ${page.title}`"
+            @focus="onFocus"
+            @blur="onBlur"
+            @click="open"
+          >
+            <Icon name="open" />
+          </button>
+        </Tip>
+        <Tip class="tile-pin" text="Pin">
+          <button
+            type="button"
+            class="icon-button"
+            data-role="pin"
+            :aria-pressed="pinned ? 'true' : 'false'"
+            :aria-disabled="gone ? 'true' : undefined"
+            :aria-label="`Pin ${page.title}`"
+            @click="togglePin"
+          >
+            <Icon name="pin" />
+          </button>
+        </Tip>
+        <Tip class="tile-delete" text="Delete">
+          <button
+            type="button"
+            class="icon-button"
+            data-role="delete"
+            :aria-disabled="gone ? 'true' : undefined"
+            :aria-label="`Delete ${page.title}`"
+            @click="emit('delete')"
+          >
+            <Icon name="delete" />
+          </button>
+        </Tip>
+      </div>
     </div>
     <p v-if="problem" class="problem tile-problem" role="alert">{{ problem }}</p>
   </li>

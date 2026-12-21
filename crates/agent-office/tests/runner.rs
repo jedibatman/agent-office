@@ -292,6 +292,7 @@ fn prompt_hook(rig: &Rig) -> String {
         .env("CLAUDE_CONFIG_DIR", &rig.config)
         .env_remove("CLAUDE_PROJECT_DIR")
         .env_remove("CLAUDE_CODE_SESSION_ID")
+        .env_remove("CLAUDE_CODE_HOST_SESSION_ID")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

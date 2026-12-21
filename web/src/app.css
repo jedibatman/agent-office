@@ -627,6 +627,29 @@ textarea {
   gap: var(--ao-spacing-md);
 }
 
+/* Opens the page's session: a text button at the end of the made-by line. Its margins
+   give back what it has over the line's 18 px, so the line is as tall without it, and
+   its edge and padding on the left, so its icon sits where a word would. */
+button.open-session {
+  min-height: 24px;
+  margin: -3px 0 -3px calc(-1px - var(--ao-spacing-xs));
+  padding: 0 var(--ao-spacing-xs);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ao-primary);
+  vertical-align: top;
+}
+
+button.open-session:hover:not([aria-disabled='true']) {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.open-problem {
+  margin-left: var(--ao-spacing-xs);
+}
+
 .choices {
   margin: var(--ao-spacing-sm) 0;
   padding: 0;
@@ -1833,8 +1856,8 @@ button.thread-card-dismiss {
 /*
  * The list table (DESIGN.md, List Table and Rows): an ARIA table laid out
  * with CSS grid. The heading row and every row share one column template
- * (type, page, repo, state, agent, age, pin, delete), so each field starts
- * at the same pixel on every row. Nothing here clips with `overflow`
+ * (type, page, repo, state, agent, age, open, pin, delete), so each field
+ * starts at the same pixel on every row. Nothing here clips with `overflow`
  * except the title and repo text, so tooltips below a cell show whole.
  */
 .list-table {
@@ -1847,7 +1870,7 @@ button.thread-card-dismiss {
 .row,
 .skeleton-row {
   display: grid;
-  grid-template-columns: 1.5rem minmax(0, 1fr) 9rem 5.75rem 1.75rem 4.5rem 2rem 2rem;
+  grid-template-columns: 1.5rem minmax(0, 1fr) 9rem 5.75rem 1.75rem 4.5rem 2rem 2rem 2rem;
   column-gap: var(--ao-spacing-md);
   align-items: center;
   box-sizing: border-box;
@@ -1877,7 +1900,7 @@ button.thread-card-dismiss {
 }
 
 .row-head .col-actions {
-  grid-column: span 2;
+  grid-column: span 3;
 }
 
 .row,
@@ -1916,6 +1939,7 @@ button.thread-card-dismiss {
 /* Icon cells fill the row's height, so the whole cell answers the pointer. */
 .row-type,
 .row-agent,
+.row-open,
 .row-pin,
 .row-delete {
   display: flex;
@@ -1991,8 +2015,10 @@ button.thread-card-dismiss {
  * main column. A tile, top to bottom: the preview (the tile's full width,
  * its top corners clipped to the tile's), the title, the undelivered line,
  * the meta line and the footer. The lower three lines sit at the tile's
- * foot, so they line up across a row. The footer's fixed cells are the
- * table's widths, so each field sits in the same place on every tile.
+ * foot, so they line up across a row. The footer's type and state cells
+ * are the table's widths, its agent cell takes the free space with the dot
+ * at its start, and its buttons end at the right edge, so each field sits
+ * in the same place on every tile, with or without the open button.
  * Only the preview and the text clip, so tooltips below a control show
  * whole.
  */
@@ -2115,7 +2141,7 @@ button.thread-card-dismiss {
 
 .tile-footer {
   display: grid;
-  grid-template-columns: 1.5rem 5.75rem 1.75rem minmax(0, 1fr) 2rem 2rem;
+  grid-template-columns: 1.5rem 5.75rem minmax(1.75rem, 1fr) auto;
   column-gap: var(--ao-spacing-sm);
   align-items: center;
   min-height: 2rem;
@@ -2123,12 +2149,24 @@ button.thread-card-dismiss {
 
 .tile-type,
 .tile-agent,
+.tile-open,
 .tile-pin,
 .tile-delete {
   display: flex;
   align-self: stretch;
   align-items: center;
   justify-content: center;
+}
+
+/* As wide as the table's agent cell, so the blank space beside it shows no tooltip. */
+.tile-agent {
+  justify-self: start;
+  width: 1.75rem;
+}
+
+.tile-actions {
+  display: flex;
+  gap: var(--ao-spacing-xs);
 }
 
 .tile-type .icon {

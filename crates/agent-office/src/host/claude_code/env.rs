@@ -24,6 +24,23 @@ pub fn session_from_env() -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
+/// `CLAUDE_CODE_HOST_SESSION_ID`, the desktop app's id for the session,
+/// when it has the form of one. A terminal session has none.
+pub fn host_ref() -> Option<String> {
+    std::env::var("CLAUDE_CODE_HOST_SESSION_ID")
+        .ok()
+        .filter(|id| is_desktop_id(id))
+}
+
+/// Whether `id` is a desktop app session id: `local_`, then 1 to 64 of
+/// `A-Za-z0-9-`.
+pub fn is_desktop_id(id: &str) -> bool {
+    id.strip_prefix("local_").is_some_and(|rest| {
+        (1..=64).contains(&rest.len())
+            && rest.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
 /// `CLAUDE_PROJECT_DIR`, when set and not empty.
 pub fn project_dir() -> Option<PathBuf> {
     std::env::var_os("CLAUDE_PROJECT_DIR")
