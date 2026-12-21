@@ -2,13 +2,15 @@
 """listen.py <socket>
 
 Binds a Unix socket and appends every line it receives, with a timestamp and
-connection number, to state/listen.log. It never replies. A value under any
-"token" key, and any token in state/tokens.txt, is logged as its sha256 prefix.
+connection number, to state/listen.log. It never replies. A value under a key
+like token, secret, auth, key or pass, every value on a connection's first
+line, and any token in state/tokens.txt are logged as sha256 prefixes.
 """
 
 import argparse
 import json
 import os
+import re
 import socket
 import sys
 import threading
@@ -16,9 +18,15 @@ import threading
 import common
 
 _lock = threading.Lock()
+SECRET_KEY = re.compile(r"(?i)token|secret|auth|key|pass")
 
 
-def mask(line, known_tokens):
+def hide(v):
+    return "<sha8:%s>" % common.sha8(v if isinstance(v, str) else json.dumps(v))
+
+
+def mask(line, known_tokens, first=False):
+    """Mask values under secret-looking keys; on a connection's first line, every value."""
     try:
         obj = json.loads(line)
     except ValueError:
@@ -26,14 +34,15 @@ def mask(line, known_tokens):
 
     def walk(o):
         if isinstance(o, dict):
-            return {k: ("<sha8:%s>" % common.sha8(str(v)) if k.lower() == "token" else walk(v))
-                    for k, v in o.items()}
+            return {k: (hide(v) if SECRET_KEY.search(k) else walk(v)) for k, v in o.items()}
         if isinstance(o, list):
             return [walk(v) for v in o]
-        return o
+        return hide(o) if first else o
 
     if isinstance(obj, (dict, list)):
         line = json.dumps(walk(obj), separators=(",", ":"))
+    elif first:
+        line = "%s (not JSON, %d chars)" % (hide(line), len(line))
     for t in known_tokens:
         if t:
             line = line.replace(t, "<sha8:%s>" % common.sha8(t))
@@ -53,6 +62,7 @@ def log(text):
 def handle(conn, n):
     log("%d conn=%d open" % (common.now_ms(), n))
     buf = b""
+    first = True
     with conn:
         while True:
             chunk = conn.recv(4096)
@@ -61,10 +71,11 @@ def handle(conn, n):
             buf += chunk
             while b"\n" in buf:
                 raw, buf = buf.split(b"\n", 1)
-                line = mask(raw.decode("utf-8", "replace"), known_tokens())
+                line = mask(raw.decode("utf-8", "replace"), known_tokens(), first)
+                first = False
                 log("%d conn=%d line %s" % (common.now_ms(), n, line[:4000]))
     if buf:
-        line = mask(buf.decode("utf-8", "replace"), known_tokens())
+        line = mask(buf.decode("utf-8", "replace"), known_tokens(), first)
         log("%d conn=%d partial %s" % (common.now_ms(), n, line[:4000]))
     log("%d conn=%d close" % (common.now_ms(), n))
 

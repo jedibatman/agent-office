@@ -12,15 +12,18 @@ from pathlib import Path
 def state_dir():
     here = Path(__file__).resolve().parent
     pointer = here / "state_path.txt"
-    if pointer.exists():
-        return Path(pointer.read_text().strip())
-    return here.parent / "state"  # local testing only
+    if not pointer.exists():
+        return None  # not set up: write nothing
+    return Path(pointer.read_text().strip())
 
 
 def main():
     try:
         d = state_dir()
+        if d is None:
+            raise FileNotFoundError("state_path.txt")
         d.mkdir(parents=True, exist_ok=True)
+        os.chmod(d, 0o700)
         line = "%d start pid=%d ppid=%d session=%s host=%s\n" % (
             int(time.time() * 1000), os.getpid(), os.getppid(),
             os.environ.get("CLAUDE_CODE_SESSION_ID") or "-",

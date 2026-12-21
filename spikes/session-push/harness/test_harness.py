@@ -9,6 +9,7 @@ no test touches the real state folder or a real session's socket.
 import csv
 import json
 import os
+import re
 import secrets
 import shutil
 import stat
@@ -25,6 +26,7 @@ PLUGIN = SPIKE / "plugin"
 sys.path.insert(0, str(HARNESS))
 
 import common  # noqa: E402
+import listen  # noqa: E402
 import tries  # noqa: E402
 
 SCRUBBED_VARS = ("CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
@@ -128,8 +130,9 @@ class PushTests(StateCase):
         listen = self.wait_for(self.state / "listen.log", "close")
         lines = [l for l in listen.splitlines() if " line " in l]
         self.assertEqual(len(lines), 2)
-        self.assertIn('"type":"auth"', lines[0])
-        self.assertIn("<sha8:%s>" % common.sha8(token), lines[0])
+        # First line: keys kept, every value masked.
+        self.assertIn('{"type":"<sha8:%s>","token":"<sha8:%s>"}'
+                      % (common.sha8("auth"), common.sha8(token)), lines[0])
         self.assertTrue(lines[1].endswith(" line ring u2-1"))
         self.assertNotIn(token, listen)
         push_log = (self.state / "push.log").read_text()
@@ -224,12 +227,28 @@ class ClassifyTests(unittest.TestCase):
 
     def test_turn_and_ack(self):
         h = self.hooks()
-        self.assertEqual(tries.find_turn(h, "aaaa1111", 5000), 300)
-        self.assertIsNone(tries.find_turn(h, "aaaa1111", 9000))
+        self.assertEqual(tries.find_turn(h, self.S, 5000), 300)
+        self.assertIsNone(tries.find_turn(h, self.S, 9000))
+        self.assertIsNone(tries.find_turn(h, "aaaa1111", 5000))  # exact ids only
         acks = [{"session": self.S, "run_n": "u2e-1", "ms": 6100},
                 {"session": self.S, "run_n": "u2e-2", "ms": 7000}]
-        self.assertEqual(tries.find_ack(acks, "aaaa1111", "u2e-1", 5000), 1100)
-        self.assertIsNone(tries.find_ack(acks, "bbbb", "u2e-1", 5000))
+        self.assertEqual(tries.find_ack(acks, self.S, "u2e-1", 5000), 1100)
+        self.assertIsNone(tries.find_ack(acks, "bbbb2222-other", "u2e-1", 5000))
+
+    def test_old_ack_is_not_this_runs(self):
+        acks = [{"session": self.S, "run_n": "u2e-1", "ms": 1000}]
+        self.assertIsNone(tries.find_ack(acks, self.S, "u2e-1", 5000))
+        acks.append({"session": self.S, "run_n": "u2e-1", "ms": 5000})
+        self.assertEqual(tries.find_ack(acks, self.S, "u2e-1", 5000), 0)
+
+    def test_run_labels(self):
+        acks = [{"session": self.S, "run_n": "u2e-1", "ms": 1000}]
+        self.assertTrue(tries.run_used(acks, "u2e"))
+        self.assertFalse(tries.run_used(acks, "u2"))
+        self.assertFalse(tries.run_used(acks, "u2e1"))
+        label = tries.default_run("u2", "exit")
+        self.assertRegex(label, r"^u2e[0-9]{6}$")
+        self.assertTrue(common.RUN_RE.match(label + "-1"))
 
     def test_idle_since(self):
         h = self.hooks()
@@ -238,11 +257,15 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(tries.idle_since(h[:1], self.S), 1000)
 
     def test_classify(self):
-        self.assertEqual(tries.classify(False, None, None, 10000), "send-error")
-        self.assertEqual(tries.classify(True, None, None, 10000), "no-wake")
-        self.assertEqual(tries.classify(True, 12000, 15000, 10000), "no-wake")
-        self.assertEqual(tries.classify(True, 300, None, 10000), "woke-no-ack")
-        self.assertEqual(tries.classify(True, 300, 1100, 10000), "woke+acked")
+        c = tries.classify
+        self.assertEqual(c(False, None, None, 10000, 5000), "send-error")
+        self.assertEqual(c(True, None, None, 10000, 5000), "no-wake")
+        self.assertEqual(c(True, 12000, 15000, 10000, 5000), "no-wake")
+        self.assertEqual(c(True, 7000, 9000, 10000, 5000), "woke-slow")
+        self.assertEqual(c(True, 7000, None, 10000, 5000), "woke-slow")
+        self.assertEqual(c(True, 300, None, 10000, 5000), "woke-no-ack")
+        self.assertEqual(c(True, 300, 1100, 10000, 5000), "woke+acked")
+        self.assertEqual(c(True, 5000, 6000, 10000, 5000), "woke+acked")
 
     def test_hooks_log_parsing(self):
         tmp = Path(tempfile.mkdtemp(prefix="sp"))
@@ -259,7 +282,11 @@ class DryRunTests(StateCase):
     """Task 1.1's dry run: listen.py receives one push from tries.py."""
 
     def test_dry_run_writes_one_row(self):
-        out = SPIKE / "results" / "dry-run.csv"
+        # The committed results/dry-run.csv is rewritten only on request.
+        if os.environ.get("SPIKE_WRITE_RESULTS") == "1":
+            out = SPIKE / "results" / "dry-run.csv"
+        else:
+            out = self.state / "dry-run.csv"
         out.unlink(missing_ok=True)
         sock = self.start_listener()
         session = "dryrun00-0000-0000-0000-000000000000"
@@ -273,11 +300,12 @@ class DryRunTests(StateCase):
              "--receiver-mode", "listen", "--sender-mode", "harness"],
             env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         self.procs.append(proc)
-        self.wait_for(self.state / "listen.log", "ring drye-1")
+        listen_log = self.wait_for(self.state / "listen.log", "ring drye")
+        run_n = re.search(r"ring (drye[0-9]{6}-1)", listen_log).group(1)
         # The hand-written hook line and ack a woken session would produce.
         common.append_line(hooks, "%d UserPromptSubmit %s - tok=- sock=-"
                            % (common.now_ms(), session))
-        common.append_line(self.state / "acks.txt", "%s drye-1 %d" % (session, common.now_ms()))
+        common.append_line(self.state / "acks.txt", "%s %s %d" % (session, run_n, common.now_ms()))
         stdout, stderr = proc.communicate(timeout=30)
         self.assertEqual(proc.returncode, 0, stderr)
         with out.open() as f:
@@ -289,6 +317,46 @@ class DryRunTests(StateCase):
         self.assertEqual((row["case"], row["shape"], row["try"]), ("dry", "exit", "1"))
         self.assertLessEqual(int(row["turn_ms"]), int(row["ack_ms"]))
         self.assertNotIn(session, out.read_text())
+
+    def test_refuses_a_run_label_acks_already_hold(self):
+        session = "reuse000-0000-0000-0000-000000000000"
+        self.write_inbox(session, str(self.tmp / "none.sock"), dummy_token())
+        common.append_line(self.state / "acks.txt", "%s u2e-1 %d" % (session, common.now_ms()))
+        r = self.py(HARNESS / "tries.py", "--session", session, "--case", "u2", "--run", "u2e",
+                    "--tries", "1", "--gate-timeout", "1", "--out", str(self.state / "x.csv"))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("already holds run u2e", r.stderr)
+        self.assertFalse((self.state / "x.csv").exists())
+        self.assertFalse((self.state / "push.log").exists())
+
+    def test_refuses_an_unknown_session(self):
+        r = self.py(HARNESS / "tries.py", "--session", "nobody", "--case", "u2",
+                    "--out", str(self.state / "x.csv"))
+        self.assertEqual(r.returncode, 2)
+        self.assertIn("no unique inbox", r.stderr)
+
+
+class ListenMaskTests(unittest.TestCase):
+    def test_masks_secret_keys(self):
+        line = json.dumps({"type": "msg", "text": "ring u2-1", "Auth": "a", "api_key": "k",
+                           "nested": {"password": "p", "sessionToken": "t", "x": 1}})
+        out = json.loads(listen.mask(line, []))
+        self.assertEqual((out["type"], out["text"], out["nested"]["x"]), ("msg", "ring u2-1", 1))
+        for v in (out["Auth"], out["api_key"], out["nested"]["password"],
+                  out["nested"]["sessionToken"]):
+            self.assertTrue(v.startswith("<sha8:"), v)
+
+    def test_first_line_masks_every_value(self):
+        out = json.loads(listen.mask('{"type":"auth","who":"me","n":3}', [], first=True))
+        self.assertEqual(set(out), {"type", "who", "n"})
+        self.assertTrue(all(v.startswith("<sha8:") for v in out.values()))
+        plain = listen.mask("hello there", [], first=True)
+        self.assertNotIn("hello", plain)
+        self.assertEqual(listen.mask("ring u2-1", []), "ring u2-1")
+
+    def test_known_tokens_are_masked(self):
+        t = dummy_token()
+        self.assertNotIn(t, listen.mask("raw " + t, [t]))
 
 
 class LogHookTests(StateCase):
@@ -332,6 +400,16 @@ class LogHookTests(StateCase):
         r, took = self.hook("not json")
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
         self.assertLess(took, 1.5)
+
+    def test_missing_state_path_writes_nothing(self):
+        (self.plugin / "state_path.txt").unlink()
+        before = sorted(p.name for p in self.state.iterdir())
+        r, _ = self.hook(json.dumps({"session_id": "s1", "hook_event_name": "Stop"}),
+                         CLAUDE_CODE_MESSAGING_TOKEN=dummy_token())
+        self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
+        self.assertEqual(sorted(p.name for p in self.state.iterdir()), before)
+        self.assertFalse((self.tmp / "state" / "hooks.log").exists())
+        self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["plugin", "state"])
 
     def test_unwritable_state_still_exits_zero_silently(self):
         (self.plugin / "state_path.txt").write_text("/dev/null/nope\n")

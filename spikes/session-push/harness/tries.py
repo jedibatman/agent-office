@@ -2,15 +2,19 @@
 """tries.py --session <id> --case <u> --tries 3 [--linger <s> | --shape exit|linger]
            --idle 3 --timeout 10 --out <csv> [--receiver-mode <m>] [--sender-mode <m>]
 
-For each try: waits until the session has been idle --idle seconds since its
-last Stop (or SessionStart) in state/hooks.log, runs push.py as a separate
-process, then reads hooks.log and acks.txt to time the turn and the ack.
+The session id (or a unique prefix) is resolved once to the full id from
+state/inbox/. For each try: waits until the session has been idle --idle
+seconds since its last Stop (or SessionStart) in state/hooks.log, runs push.py
+as a separate process, then reads hooks.log and acks.txt to time the turn and
+the ack.
 
 turn_ms: first UserPromptSubmit, PreToolUse or Stop line for the session after
-sent_ms, minus sent_ms. ack_ms: the ack for that session and <run>-<n>, minus
-sent_ms. Outcomes: woke+acked, woke-no-ack, no-wake, send-error, and
-not-idle when the gate never opened. held and refused are judged from the app
-and edited into the CSV by hand.
+sent_ms, minus sent_ms. ack_ms: the first ack for that session and <run>-<n>
+at or after sent_ms, minus sent_ms. The run label is unique per call by
+default, and a label acks.txt already holds is refused. Outcomes: woke+acked,
+woke-no-ack, woke-slow (a turn after --wake-bar but within --timeout),
+no-wake, send-error, and not-idle when the gate never opened. held and refused
+are judged from the app and edited into the CSV by hand.
 """
 
 import argparse
@@ -31,7 +35,7 @@ PUSH = Path(__file__).resolve().parent / "push.py"
 
 
 def mine(rec, session):
-    return rec["session"].startswith(session)
+    return rec["session"] == session
 
 
 def idle_since(hooks, session):
@@ -50,18 +54,29 @@ def find_turn(hooks, session, after_ms):
 
 
 def find_ack(acks, session, run_n, after_ms):
-    times = [a["ms"] for a in acks if mine(a, session) and a["run_n"] == run_n]
+    times = [a["ms"] for a in acks
+             if mine(a, session) and a["run_n"] == run_n and a["ms"] >= after_ms]
     return min(times) - after_ms if times else None
 
 
-def classify(sent_ok, turn_ms, ack_ms, timeout_ms):
+def classify(sent_ok, turn_ms, ack_ms, timeout_ms, bar_ms):
     if not sent_ok:
         return "send-error"
     if turn_ms is None or turn_ms > timeout_ms:
         return "no-wake"
+    if turn_ms > bar_ms:
+        return "woke-slow"
     if ack_ms is None:
         return "woke-no-ack"
     return "woke+acked"
+
+
+def run_used(acks, run):
+    return any(a["run_n"].rsplit("-", 1)[0] == run for a in acks)
+
+
+def default_run(case, shape):
+    return "%s%s%s" % (case, shape[0], time.strftime("%H%M%S"))
 
 
 def wait_idle(session, idle_s, gate_timeout_s):
@@ -125,7 +140,8 @@ def one_try(args, shape, i):
                       wait_ack)
     row["turn_ms"] = "" if turn_ms is None else turn_ms
     row["ack_ms"] = "" if ack_ms is None else ack_ms
-    row["outcome"] = classify(sent_ok, turn_ms, ack_ms, args.timeout * 1000)
+    row["outcome"] = classify(sent_ok, turn_ms, ack_ms, args.timeout * 1000,
+                              args.wake_bar * 1000)
     proc.stdout.close()
     proc.wait()  # a lingering sender finishes before the next try
     return row
@@ -140,10 +156,12 @@ def main(argv=None):
     ap.add_argument("--shape", choices=["exit", "linger"])
     ap.add_argument("--idle", type=float, default=3.0)
     ap.add_argument("--timeout", type=float, default=10.0, help="seconds to wait for a turn")
+    ap.add_argument("--wake-bar", type=float, default=5.0,
+                    help="a turn later than this is woke-slow")
     ap.add_argument("--ack-timeout", type=float, default=60.0)
     ap.add_argument("--gate-timeout", type=float, default=300.0)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--run", help="run label in `ring <run>-<n>`; default <case><e|l>")
+    ap.add_argument("--run", help="run label in `ring <run>-<n>`; default <case><e|l><HHMMSS>")
     ap.add_argument("--address", help="post here instead of the inbox's socket")
     ap.add_argument("--receiver-mode", default="unknown")
     ap.add_argument("--sender-mode", default="unknown")
@@ -153,10 +171,16 @@ def main(argv=None):
     if shape == "linger" and args.linger <= 0:
         args.linger = 30.0
     if args.run is None:
-        args.run = args.case + shape[0]
+        args.run = default_run(args.case, shape)
     if not common.RUN_RE.match(args.run + "-1"):
         ap.error("--run must be letters and digits")
     common.ensure_state()
+    if run_used(common.read_acks(), args.run):
+        ap.error("acks.txt already holds run %s; pick another --run" % args.run)
+    try:
+        args.session, _ = common.find_inbox(args.session)
+    except LookupError as e:
+        ap.error(str(e))
     for i in range(1, args.tries + 1):
         row = one_try(args, shape, i)
         write_row(args.out, row)

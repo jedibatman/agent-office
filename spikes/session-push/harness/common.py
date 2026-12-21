@@ -174,7 +174,7 @@ def send(sock_path, token, payload, reply_wait=2.0):
             if not chunk:
                 break
             reply += chunk
-        result["reply"] = scrub(repr(reply[:300]), token)
+        result["reply"] = scrub(repr(reply), token)[:300]
     except OSError as e:
         result["error"] = scrub("%s: %s" % (type(e).__name__, e), token)
     finally:

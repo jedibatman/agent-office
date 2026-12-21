@@ -4,8 +4,8 @@
 Appends `<ms> <event> <session> <host session> tok=<sha8> sock=<sha8>` to
 hooks.log, writes {socket, token, host_session_id, updated_ms} to
 inbox/<session>.json and appends an unseen token to tokens.txt (both 0600).
-The token itself goes only into those two files. Prints nothing; always exits 0
-within 1 s.
+The token itself goes only into those two files. Writes nothing when
+state_path.txt is missing. Prints nothing; always exits 0 within 1 s.
 """
 
 import hashlib
@@ -25,9 +25,9 @@ def _bail(*_):
 def state_dir():
     here = Path(__file__).resolve().parent
     pointer = here / "state_path.txt"
-    if pointer.exists():
-        return Path(pointer.read_text().strip())
-    return here.parent / "state"  # local testing only
+    if not pointer.exists():
+        return None  # not set up: write nothing
+    return Path(pointer.read_text().strip())
 
 
 def sha8(value):
@@ -69,6 +69,10 @@ def read_stdin(timeout=0.5):
         if not chunk:
             break
         data += chunk
+        try:
+            return json.loads(data)
+        except ValueError:
+            continue
     try:
         return json.loads(data or b"{}")
     except ValueError:
@@ -76,15 +80,17 @@ def read_stdin(timeout=0.5):
 
 
 def run():
+    now = int(time.time() * 1000)
+    d = state_dir()
+    if d is None:
+        return
     payload = read_stdin()
     event = str(payload.get("hook_event_name") or "unknown").replace(" ", "_")
     session = str(payload.get("session_id") or "unknown").replace(" ", "_")
     host = os.environ.get("CLAUDE_CODE_HOST_SESSION_ID") or "-"
     sock = os.environ.get("CLAUDE_CODE_MESSAGING_SOCKET") or ""
     token = os.environ.get("CLAUDE_CODE_MESSAGING_TOKEN") or ""
-    now = int(time.time() * 1000)
 
-    d = state_dir()
     (d / "inbox").mkdir(parents=True, exist_ok=True)
     os.chmod(d, 0o700)
     append(d / "hooks.log", "%d %s %s %s tok=%s sock=%s"
