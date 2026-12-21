@@ -1,0 +1,141 @@
+# Design: Add Open in Claude
+
+## Context
+
+What was found on 12/21/2026, on `main` at `868c703`, desktop app 19.39161.7 and Claude Code 2.1.353:
+
+- **The id.** The desktop app gives each Code-tab session an id of the form `local_<uuid>` and sets `CLAUDE_CODE_HOST_SESSION_ID` in the session's process. A hook inherits it (seen in a test hook). All 11 sessions running that day had one in their session records; the 6 compared with the app's own session list matched, after the app had been restarted.
+- **The link.** The app's session tools give `claude://claude.ai/epitaxy/<id>` as each session's link. It isn't in the public documentation. Public reports ([90290](https://github.com/anthropics/claude-code/issues/90290), [112138](https://github.com/anthropics/claude-code/issues/112138)) ask for documented links; the second says this form opens the right session and drops any query or fragment.
+- **The Browser pane.** [117544](https://github.com/anthropics/claude-code/issues/117544) reports that the link does nothing when clicked inside the app's own Browser pane, with no error.
+- **A clear** gives the session a new Claude Code id and keeps the desktop id (decision [0002](../../../docs/decisions/0002-wake-by-session-push.md), test session B). **Close and resume** keeps both.
+- **A child session** (`claude -p` run from a desktop session's Bash tool) inherits its parent's desktop id.
+- **Not checked at planning:** what the app does with the link of an archived session or an id it doesn't know, and `osascript` opening this scheme. Task 0.2 checks them before any code.
+
+What the code does today:
+
+- `record_signal` stores a session's folder, records folder and `PATH`; a missing `PATH` keeps the stored one ([sessions.rs](../../../crates/ao-core/src/sessions.rs)).
+- The store gets the host's label rule at start (`Store::set_label_rule`) and puts `label` in `OwnerStatus`, which `GET /api/pages`, `GET /api/pages/{id}` and `POST /api/page-previews` return.
+- `agent-office open` hands a URL to `osascript` on stdin after checking its characters, with a 30 s limit ([cli/open.rs](../../../crates/agent-office/src/cli/open.rs)).
+- `PageRow.vue` serves both lists; `PageTile.vue` draws a card; `PageHeader.vue` draws the made-by line.
+
+## Goals / Non-Goals
+
+**Goals**
+- One click from a page, a row or a card to the owning desktop session.
+- The same behaviour in every browser that can use Agent Office.
+- Claude Code's names, id format and link stay inside its binding.
+
+**Non-Goals**
+- Terminal, SSH or cloud sessions.
+- Opening a place inside a session.
+- Showing whether a session is listening, archived or still exists.
+- A link you can copy.
+
+## Global Constraints
+
+- Signal field and column: `host_ref`, text, 1 to 128 of `A-Za-z0-9_-`.
+- Claude Code's accepted form: `local_` then 1 to 64 of `A-Za-z0-9-`.
+- Link: `claude://claude.ai/epitaxy/<id>`. Label: `Open in Claude`.
+- Owner status field: `open_label`, text or null.
+- Route: `POST /api/pages/{id}/open-session`, body `{}`, reply `{"opened": true}`.
+- Error codes: `no_session_link` (409), `open_failed` (500).
+- Migration: `0010_host_ref.sql`, schema 10. Recheck the number against `origin/main` before merging (AGENTS.md, Migration Numbers).
+- No file under either crate's `src/` outside `src/host/` names Claude (`seam.rs`), and no `web/src` file outside tests does.
+
+## Decisions
+
+### D1: On a Page, the Control Sits on the Made-By Line (Owner, 12/21/2026)
+
+"By agent-office · Idle · changed 5 min ago · Open in Claude". It is last on the line. The line wraps in a narrow window, so `fix-narrow-nav`'s header plan is unaffected, and the listening display can join the line later.
+
+### D2: In the Lists, an Icon in Every Row (Owner, 12/21/2026)
+
+A 2 rem column before Pin in the table, and a button before Pin in a card's footer. A session with no link leaves the place empty, so Pin and Delete never shift.
+
+The card footer has no room for a third 2 rem cell at its narrowest: 19 rem less padding and border is 278 px, and the cells and gaps would need 288. So the spacer column goes, the agent cell takes the free space with its dot at the start, and the three buttons share one cell with 4 px gaps: `1.5rem 5.75rem minmax(1.75rem, 1fr) auto`, which needs 272 px.
+
+### D3: The Service Opens the Session (Owner, 12/21/2026)
+
+The browser posts to the service, and the service gives the link to macOS through the launcher `agent-office open` uses. Rejected: a plain link (reported to do nothing in the desktop app's Browser pane, and most browsers ask first), and a plain link with the service as a backup in the pane (two behaviours, told apart by an undocumented browser name).
+
+### D4: No Control Without a Link (Owner, 12/21/2026)
+
+A terminal session has no desktop id, so the control isn't drawn. Nothing explains its absence.
+
+### D5: The Store Keeps a Neutral Host Reference (Planning, 12/21/2026)
+
+`sessions.host_ref` holds an opaque reference the agent host gives a session, as `records_dir` and `path_env` hold neutral values today. A signal without one keeps the stored value, because an unattended reopen runs outside the desktop app and must not lose the link. The cost: a desktop session later resumed in a terminal keeps its link, which opens the desktop's copy of the same conversation.
+
+A signal that changes the stored reference sends `SessionChanged`, so an open page shows the control without a reload. Sessions from before the upgrade get theirs at their next signal.
+
+### D6: The Binding Makes the Link, the Browser Gets a Label (Planning, 12/21/2026)
+
+`AgentHost::session_link(host_ref)` returns the URL and label, or `None` when the reference isn't in the host's form. The store takes an `OpenLabelRule` beside the label rule and reports `open_label` in the owner status. The browser draws the control when `open_label` isn't null and uses it as the text, so the web UI names no host. Neither the reference nor the URL is in any browser reply.
+
+### D7: The Route Takes a Page, Never an Address (Planning, 12/21/2026)
+
+`POST /api/pages/{id}/open-session` looks up the page's session, asks the binding for the link and launches it. It sits behind the same cookie, header and `Origin` checks as every other route that changes something. An agent can store any reference in the host's form, so the worst a dishonest one can do is point its own page at another of the owner's sessions; it still takes the owner's click, and only shows a session.
+
+`no_session_link` and `open_failed` belong to this route alone, in the usual `{code, detail}` shape; they are not added to the core `Error`, whose codes are store errors.
+
+`opened` means macOS accepted the link. The service can't tell whether the app then found the session.
+
+### D8: One Launcher (Planning, 12/21/2026)
+
+`launch` and its helpers move from `cli/open.rs` to `crates/agent-office/src/launcher.rs`, with an error of its own that the CLI turns into its launch error and the route into `open_failed`. The character check, stdin hand-over, 30 s limit and debug-only test opener stay as they are. The route runs it on a blocking thread.
+
+### D9: After a Clear, the Control Opens the Same Desktop Session (Planning, Shown to the Owner 12/21/2026)
+
+The page still belongs to the old conversation, and its control opens the desktop session, which now shows the new one. That is where the owner would go to carry on, so nothing special is done.
+
+### D10: Words and Behaviour (Planning, 12/21/2026)
+
+- The header shows the icon and `open_label`. In a row or card it is an icon button named `<open_label>: <title>`, with `open_label` as its tooltip.
+- While a request is on its way another press does nothing, and the button is never `disabled`, so focus stays.
+- Failure says "Not opened (<code>)": beside the header control with `role="alert"`, or in the row's or card's existing problem line. The next press clears it. Success says nothing; the app coming forward is the answer.
+- It is a button, not a link, because it acts through the service.
+- It works only on the person's press; no event opens a session.
+
+## Interfaces
+
+**Group 1 produces** (`ao-core`)
+- `Store::record_signal(…, path: Option<&str>, host_ref: Option<&str>, now_ms: i64)`
+- `pub type OpenLabelRule = Box<dyn Fn(&str) -> Option<String> + Send>` and `Store::set_open_label_rule(&mut self, OpenLabelRule)`
+- `OwnerStatus.open_label: Option<String>`
+- `Store::page_host_ref(&self, id: &PageId) -> Result<Option<String>, Error>` (`NotFound` for no page)
+
+**Group 2 consumes** those and **produces** (`agent-office`)
+- `host::SessionLink { url: String, label: &'static str }`
+- `AgentHost::session_link(&self, host_ref: &str) -> Option<SessionLink>` and `AgentHost::open_label_rule(&self) -> OpenLabelRule`
+- `claude_code::env::host_ref() -> Option<String>`, sent by the hook as `host_ref`
+- `launcher::launch(url: &str) -> Result<(), LaunchError>`
+- `POST /api/pages/{id}/open-session`
+
+**Group 3 consumes** `open_label` and the route, and **produces** (`web/src`)
+- `openSession(pageId: string): Promise<{ opened: true }>` in `api.ts`
+- `useOpenSession(pageId: () => string)` in `agent/openSession.ts`: `{ opening, problem, open }`, shared by the header, row and card
+
+## Review Focus
+
+- A reference that isn't in the host's form can't reach the launcher, whichever way it got into the database.
+- No id, URL or folder in a browser reply or a log line.
+- A signal without a reference leaves the stored one alone.
+- The hook never fails a turn, whatever the variable holds.
+- Column and footer alignment with and without the control; Pin and Delete where they were relative to the right edge.
+- Focus restore, the gone guard, the moved-tile click guard and the page card's action cells all know the new button.
+
+## Risks / Trade-offs
+
+- **The link form is undocumented** and could change in an app update. The control would then open the app without the session, or do nothing. It lives in one function of the binding.
+- **`opened` can be true while nothing visible happens**, for an archived or deleted session. Task 0.2 records what the app does; if it does something harmful, such as creating a session, stop and ask the owner.
+- **During an upgrade,** a hook from the new binary can reach the old service, which refuses the unknown field; that one signal is lost and the hook still exits 0. The window is the restart.
+- **Schema 10** means the start guard can't put the previous build back (its rule for schema changes).
+
+## Ordering and Overlap
+
+On 12/21/2026 there were no open PRs. `fix-narrow-nav` (planned) changes `.head-row` and the nav, not the made-by line or the lists; both edit `DESIGN.md` and `app.css`, so the second to land merges `main` first. `feat/add-option-mockups` (planned, unbuilt) also expects to add a migration: whichever lands second renumbers. The reconnect change and the listening display aren't planned yet.
+
+## Review Record
+
+| Round | Reviewer | Material Findings | Changes |
+|---|---|---|---|
