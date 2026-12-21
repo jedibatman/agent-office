@@ -7,6 +7,7 @@ Recorded decisions live in two places, decision records in this folder and the n
 | Record | Decision |
 |---|---|
 | [0001](0001-wake-idle-session.md) | Waking an idle open session: a background `agent-office wait` (owner's pick, 12/3/2026) |
+| [0002](0002-wake-by-session-push.md) | Waking a session by messaging it: surgical reconnect first, then direct push as an opt-in, beside the wait (owner's pick, 12/21/2026) |
 
 ## Decisions in Archived Changes
 
@@ -450,3 +451,20 @@ Comments on reports start at the selection, are written in place and live behind
 | D27 | One Change, Groups Reviewed One by One; Tier T2 (Planning, 12/17/2026) |
 | D28 | Escape Closes One Surface at a Time (Planning, 12/17/2026) |
 | D29 | What Screen Readers Hear (Planning, 12/17/2026) |
+
+### [`spike-session-push`](../../openspec/changes/archive/2026-12-21-spike-session-push/design.md)
+
+A spike on waking a session by messaging its Claude Code inbox; its outcome is record [0002](0002-wake-by-session-push.md).
+
+| Number | Decision |
+|---|---|
+| D1 | A Throwaway Harness (Owner, 12/21/2026) |
+| D2 | No asyncRewake Fallback (Superseded, 12/21/2026) |
+| D3 | The Inbox Is the Subject (Reversed, 12/21/2026) |
+| D4 | Each Use Case Works or Doesn't (Owner, 12/21/2026) |
+| D5 | Test Sessions (Owner, 12/21/2026) |
+| D6 | No Long-Idle Check (Owner, 12/21/2026) |
+| D7 | Direct Push, With Surgical Reconnect as the Fallback (Owner, 12/21/2026; Amended by D10) |
+| D8 | The Listening Display Is Its Own Change (Owner, 12/21/2026) |
+| D9 | Learning the Format, and a Held Message (Owner, 12/21/2026) |
+| D10 | Support Both Routes (Owner, 12/21/2026) |
