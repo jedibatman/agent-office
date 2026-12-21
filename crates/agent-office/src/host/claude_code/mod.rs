@@ -113,6 +113,7 @@ mod tests {
                     Signal::Start,
                     false,
                     None,
+                    None,
                     1,
                 )
                 .unwrap();

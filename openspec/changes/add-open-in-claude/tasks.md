@@ -17,7 +17,7 @@ Review tier: T0 (no code).
 Review tier: T3 (migration).
 
 - [x] 1.1 `crates/ao-core/src/migrations/0010_host_ref.sql` adds the nullable text column `sessions.host_ref`; register it in `crates/ao-core/src/db.rs`. Tests in `crates/ao-core/tests/db.rs`: new `migration_10_adds_host_ref_and_keeps_rows` (a schema 9 database with sessions and pages opens at 10 with every row intact and `host_ref` null), and the existing version checks move to 10, with `host_ref` added to the `sessions` columns in `open_creates_schema_v1`
-- [ ] 1.2 `crates/ao-core/src/sessions.rs`: `record_signal` takes `host_ref`, checks it, stores it, keeps the stored one when missing, and sends `SessionChanged` when it changes. Tests in `crates/ao-core/tests/sessions.rs`: `signal_records_and_keeps_host_ref`, `signal_refuses_bad_host_ref`, `host_ref_change_sends_session_changed`
+- [x] 1.2 `crates/ao-core/src/sessions.rs`: `record_signal` takes `host_ref`, checks it, stores it, keeps the stored one when missing, and sends `SessionChanged` when it changes. Tests in `crates/ao-core/tests/sessions.rs`: `signal_records_and_keeps_host_ref`, `signal_refuses_bad_host_ref`, `host_ref_change_sends_session_changed`
 - [ ] 1.3 `crates/ao-core/src/store.rs`, `model.rs` and `sessions.rs`: `OpenLabelRule`, `set_open_label_rule`, `OwnerStatus.open_label` and `page_host_ref`. Tests in `crates/ao-core/tests/sessions.rs`: `owner_status_reports_open_label_from_rule`, `page_host_ref_reads_the_owning_session`
 
 ## 2. Host Binding, Hook and Route

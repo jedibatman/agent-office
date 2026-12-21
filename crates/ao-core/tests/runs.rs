@@ -59,6 +59,7 @@ impl Home {
                 Signal::Start,
                 false,
                 Some("/usr/bin:/bin"),
+                None,
                 1,
             )
             .unwrap();

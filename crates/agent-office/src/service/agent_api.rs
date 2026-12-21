@@ -787,6 +787,7 @@ async fn record_signal(
                 req.signal,
                 req.keep_turn,
                 req.path.as_deref(),
+                None,
                 now_ms(),
             )
         })
