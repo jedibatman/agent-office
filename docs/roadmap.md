@@ -6,6 +6,7 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-f
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
+| Wake without an agent-run wait (spike) | [`spike-monitor-wake`](../openspec/changes/spike-monitor-wake/) | Planned (owner, 12/21/2026): tests whether a Claude Code plugin monitor, or failing that an `asyncRewake` hook, can wake an idle session so agents no longer keep a background `wait`; ends in decision 0002 | None |
 | Top bar on narrow windows | [`fix-narrow-nav`](../openspec/changes/fix-narrow-nav/) | Planned (found in `add-comment-popover`'s hands-on check, 12/18/2026): the nav and page header fit from 320 px up, icon-only links with tooltips; the look is confirmed at plan approval | None |
 | GitHub issue parity | [`add-issue-parity`](../openspec/changes/add-issue-parity/) | Planned (owner, 12/18/2026): Bug and Request issue forms shaped like a proposal, a PR template, links both ways between issues and changes; the roadmap stays the one place status lives | None |
 | Comments everywhere (comments on any line, part 2) | Not yet proposed | Planned ([owner requests](#owner-requests-12102026), 3): every page type and code line, the anchor model, Ask and Resolve, comments carried across versions, the unattended rule, a keyboard path to start a comment, Reply before the agent replies; inherits the decisions listed in `add-comment-popover`'s design | Comment popover (done) |
