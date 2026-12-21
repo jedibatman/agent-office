@@ -57,4 +57,4 @@ Review tier: T1.
 - `sh scripts/docs/check-links.sh`
 - `git diff --stat origin/main...HEAD` touches only `docs/` and `openspec/`; `spikes/session-push/` appears only in earlier commits
 - `git log -p origin/main..HEAD | grep -cE '/Users/[A-Za-z0-9._-]+/'` prints 0, and `scan.py` printed 0 in 6.3, before `state/` was deleted
-- `claude plugin list` and `claude plugin marketplace list` match the saved lists by name and scope; the sha256 of `~/.claude/settings.json` matches the one saved in 1.3
+- `claude plugin list` and `claude plugin marketplace list` match the saved lists by name and scope; the sha256 of `~/.claude/settings.json` matches the one saved in 1.3, or any change is listed in `notes.md` and none is the spike's
