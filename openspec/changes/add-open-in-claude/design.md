@@ -9,7 +9,7 @@ What was found on 12/21/2026, on `main` at `868c703`, desktop app 19.39161.7 and
 - **The Browser pane.** [117544](https://github.com/anthropics/claude-code/issues/117544) reports that the link does nothing when clicked inside the app's own Browser pane, with no error.
 - **A clear** gives the session a new Claude Code id and keeps the desktop id (decision [0002](../../../docs/decisions/0002-wake-by-session-push.md), test session B). **Close and resume** keeps both.
 - **A child session** (`claude -p` run from a desktop session's Bash tool) inherits its parent's desktop id.
-- **Not checked at planning:** what the app does with the link of an archived session or an id it doesn't know, and `osascript` opening this scheme. Task 0.2 checks them before any code.
+- **Link check (task 0.2, 12/21/2026).** `osascript` with `open location` on stdin exited 0 each time. A running session came to the front. An archived session opened for viewing and stayed archived. An id the app doesn't know showed an empty session pane and created nothing.
 
 What the code does today:
 
@@ -132,13 +132,13 @@ The page still belongs to the old conversation, and its control opens the deskto
 ## Risks / Trade-offs
 
 - **The link form is undocumented** and could change in an app update. The control would then open the app without the session, or do nothing. It lives in one function of the binding.
-- **`opened` can be true while nothing visible happens**, for an archived or deleted session. Task 0.2 records what the app does; if it does something harmful, such as creating a session, stop and ask the owner.
+- **`opened` can be true while nothing visible happens**, such as an empty session pane for a deleted session (task 0.2). Nothing harmful happens.
 - **During an upgrade,** a hook from the new binary can reach the old service, which refuses the unknown field; that one signal is lost and the hook still exits 0. The window is the restart.
 - **Schema 10** means the start guard can't put the previous build back (its rule for schema changes).
 
 ## Ordering and Overlap
 
-On 12/21/2026 there were no open PRs. `fix-narrow-nav` (planned) changes `.head-row` and the nav, not the made-by line or the lists; both edit `DESIGN.md` and `app.css`, so the second to land merges `main` first. Its overflow test covers the page list at 320, 375 and 414 px, and this change makes the table's fixed columns, gaps and padding about 572 px instead of 528, so its narrow row layout must place the new button too. `feat/add-option-mockups` (planned, unbuilt) also expects to add a migration: whichever lands second renumbers. The reconnect change and the listening display aren't planned yet.
+On 12/21/2026 there were no open PRs, `origin/main` was still `868c703`, and migration 10 was free. `fix-narrow-nav` (planned) changes `.head-row` and the nav, not the made-by line or the lists; both edit `DESIGN.md` and `app.css`, so the second to land merges `main` first. Its overflow test covers the page list at 320, 375 and 414 px, and this change makes the table's fixed columns, gaps and padding about 572 px instead of 528, so its narrow row layout must place the new button too. `feat/add-option-mockups` (planned, unbuilt) also expects to add a migration: whichever lands second renumbers. The reconnect change and the listening display aren't planned yet.
 
 ## Review Record
 
