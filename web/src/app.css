@@ -2014,8 +2014,10 @@ button.thread-card-dismiss {
  * main column. A tile, top to bottom: the preview (the tile's full width,
  * its top corners clipped to the tile's), the title, the undelivered line,
  * the meta line and the footer. The lower three lines sit at the tile's
- * foot, so they line up across a row. The footer's fixed cells are the
- * table's widths, so each field sits in the same place on every tile.
+ * foot, so they line up across a row. The footer's type and state cells
+ * are the table's widths, its agent cell takes the free space with the dot
+ * at its start, and its buttons end at the right edge, so each field sits
+ * in the same place on every tile, with or without the open button.
  * Only the preview and the text clip, so tooltips below a control show
  * whole.
  */
@@ -2138,7 +2140,7 @@ button.thread-card-dismiss {
 
 .tile-footer {
   display: grid;
-  grid-template-columns: 1.5rem 5.75rem 1.75rem minmax(0, 1fr) 2rem 2rem;
+  grid-template-columns: 1.5rem 5.75rem minmax(1.75rem, 1fr) auto;
   column-gap: var(--ao-spacing-sm);
   align-items: center;
   min-height: 2rem;
@@ -2146,12 +2148,24 @@ button.thread-card-dismiss {
 
 .tile-type,
 .tile-agent,
+.tile-open,
 .tile-pin,
 .tile-delete {
   display: flex;
   align-self: stretch;
   align-items: center;
   justify-content: center;
+}
+
+/* As wide as the table's agent cell, so the blank space beside it shows no tooltip. */
+.tile-agent {
+  justify-self: start;
+  width: 1.75rem;
+}
+
+.tile-actions {
+  display: flex;
+  gap: var(--ao-spacing-xs);
 }
 
 .tile-type .icon {

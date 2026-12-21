@@ -1,5 +1,19 @@
 import { type Locator, type Page, type Request, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, hook, pair, patchState, pin, publish, socket, startService, stopService } from './harness'
+import {
+  SESSION,
+  type Service,
+  cli,
+  failOpening,
+  hook,
+  opened,
+  pair,
+  patchState,
+  pin,
+  publish,
+  socket,
+  startService,
+  stopService,
+} from './harness'
 
 // The Cards layout: the Layout switch, the card grid, its previews, hold and motion.
 
@@ -1196,4 +1210,90 @@ test('releasing_a_keyboard_hold_by_mouse_never_scrolls', async ({ page }) => {
   await expect(allTileTitles(page).first()).toHaveText('Page 20')
   await page.waitForTimeout(400)
   expect(await scrollY(page)).toBe(y)
+})
+
+// Open a card's session (add-open-in-claude): an icon button before Pin.
+
+const DESK = 'e2e-desk'
+const OPEN_LINE = 'open location "claude://claude.ai/epitaxy/local_e2e-card"'
+const deskReports = () => hook(svc, DESK, 'start', undefined, undefined, 'local_e2e-card')
+
+test('card_opens_the_session', async ({ page }) => {
+  await deskReports()
+  await publish(svc, 'term', 'checks', 'From a Terminal')
+  await publish(svc, 'desk', 'checks', 'From the Desktop', {}, undefined, DESK)
+  await startInCards(page)
+  await pair(page, svc)
+  const tile = tileOf(page, 'From the Desktop')
+  const open = tile.getByRole('button', { name: 'Open in Claude: From the Desktop', exact: true })
+  await expect(open).toBeVisible()
+  await settle(page)
+  await open.hover()
+  await expect(tile.locator('.tip')).toHaveText(['Open in Claude'])
+
+  await open.click()
+  await expect.poll(() => opened(svc)).toEqual([OPEN_LINE])
+  await expect(open).toBeFocused()
+  await expect(tile.getByRole('alert')).toHaveCount(0)
+  await expect(anyCard(page)).toHaveCount(0)
+  expect(page.url()).toBe(`${svc.origin}/`)
+
+  // A failure shows in the card's own line; the next press clears it.
+  failOpening(svc, true)
+  await open.click()
+  await expect(tile.getByRole('alert')).toHaveText('Not opened (open_failed)')
+  await expect(open).toBeFocused()
+  failOpening(svc, false)
+  await open.click()
+  await expect.poll(() => opened(svc)).toHaveLength(3)
+  await expect(tile.getByRole('alert')).toHaveCount(0)
+
+  // A terminal session's card has no button, and its Pin, Delete and agent dot sit where the other's do.
+  const terminal = tileOf(page, 'From a Terminal')
+  await expect(terminal.locator('[data-role="open"]')).toHaveCount(0)
+  const places = (t: Locator) =>
+    t.evaluate((el) =>
+      ['.tile-agent .dot', '[data-role="pin"]', '[data-role="delete"]'].map(
+        (sel) => el.querySelector(sel)!.getBoundingClientRect().left - el.getBoundingClientRect().left,
+      ),
+    )
+  const [withOpen, without] = [await places(tile), await places(terminal)]
+  withOpen.forEach((left, i) => expect(Math.abs(left - without[i]!)).toBeLessThanOrEqual(0.5))
+})
+
+test('narrowest_card_footer_fits_three_buttons', async ({ page }) => {
+  // One 19 rem column: the window less the main column's side padding.
+  await page.setViewportSize({ width: 304 + 48, height: 800 })
+  await deskReports()
+  await publish(svc, 'ask', 'options', 'Asks You', OPTIONS, undefined, DESK)
+  await startInCards(page)
+  await pair(page, svc)
+  const tile = tileOf(page, 'Asks You')
+  await expect(tile.locator('[data-role="open"]')).toBeVisible()
+
+  const at = await tile.evaluate((el) => {
+    const box = (e: Element) => {
+      const { left, right, top, bottom, width } = e.getBoundingClientRect()
+      return { left, right, top, bottom, width }
+    }
+    const footer = el.querySelector('.tile-footer')!
+    const parts = ['.tile-type', '.tile-state .tag', '.tile-agent', '[data-role="open"]', '[data-role="pin"]', '[data-role="delete"]']
+    return {
+      card: box(el),
+      footer: { ...box(footer), overflows: footer.scrollWidth > footer.clientWidth },
+      parts: parts.map((sel) => ({ sel, ...box(footer.querySelector(sel)!) })),
+    }
+  })
+  expect(at.card.width).toBe(304)
+  expect(at.footer.overflows).toBe(false)
+  // In order from the left, each ending before the next starts, all inside the footer.
+  let end = at.footer.left
+  for (const part of at.parts) {
+    expect(part.left, part.sel).toBeGreaterThanOrEqual(end - 0.5)
+    end = part.right
+  }
+  expect(end).toBeLessThanOrEqual(at.footer.right + 0.5)
+  for (const button of at.parts.slice(3)) expect(button.width, button.sel).toBe(32)
+  // The agent's tooltip answers its own 1.75 rem, not the space beside it.
+  expect(at.parts[2]!.width).toBe(28)
 })
