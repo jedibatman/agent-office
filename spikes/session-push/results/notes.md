@@ -72,3 +72,8 @@ Interactive `claude` 2.1.353 in `tmux`, default mode, Opus 5.5, session variable
 - **Monitor:** `bell.py` did start here ("1 monitor" in the status line), unlike in the Code tab, and it ended with the session.
 
 What a follow-up has to handle: a wake only carries the text, so the message (or the plugin's UserPromptSubmit hook) must tell the agent what to do; and the address must be re-read at every SessionStart.
+
+## Desktop Messaging (U8)
+
+- The driving session (bypass mode, read back) messaged test session B by its desktop id with the app's session tools. **Default-mode receiver: 3 of 3 `woke+acked`.** `sent_ms` is the clock read just before each call, so the times are upper bounds.
+- The agent sees a `cross-session-message` wrapper with the sender's desktop id and title.
