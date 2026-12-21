@@ -1,5 +1,5 @@
 // Opening a page's session in its agent host's app: what the page header, a
-// list row and a card grid tile share (add-open-in-claude D10). The service
+// list row and a card grid tile share. The service
 // does the opening, so the control is a button, and only the person's press
 // calls it. Success says nothing: the app coming forward is the answer.
 
