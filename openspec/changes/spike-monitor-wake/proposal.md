@@ -14,7 +14,7 @@ Neither is documented to start a turn in an idle interactive session, and neithe
 ## What Changes
 
 - A throwaway spike in `spikes/monitor-wake/` tests a plugin monitor in the Code tab first, then the terminal, against the bar in `design.md`. The `asyncRewake` hook is tested only if the monitor misses the bar (D2).
-- It records what the monitor sees (session id, attended flag, `PATH`) and how it lives: across `/clear`, a session close, a `claude -p --resume`, its own exit, a burst of events, bypass permission mode, and an hour idle.
+- It records what the monitor sees (session id, attended flag, `PATH`) and how it lives: across `/clear`, a session close, a resume with the reopen runner's flags, its own exit, a burst of events, bypass permission mode, and an hour idle.
 - It writes decision record `docs/decisions/0002-wake-without-an-agent-wait.md`, indexes it in `docs/decisions/README.md`, and records the outcome on the roadmap.
 - The spike folder is deleted, and the spike plugin removed from Claude Code, in the same commit as the decision. No product code ships from this change.
 
