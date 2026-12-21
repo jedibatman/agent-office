@@ -1245,6 +1245,28 @@ test('taken_over_card_keeps_focus_on_its_open_button', async ({ page }) => {
   await expect(open).toHaveCount(0)
 })
 
+test('taken_over_card_that_moves_keeps_a_clicks_focus', async ({ page }) => {
+  await deskReports()
+  await publish(svc, 'desk', 'checks', 'Changes Hands', {}, undefined, DESK)
+  await publish(svc, 'other', 'checks', 'Other Page')
+  await startInCards(page)
+  await pair(page, svc)
+  await expect(allTileTitles(page)).toHaveText(['Other Page', 'Changes Hands'])
+  await settle(page)
+  const open = tileOf(page, 'Changes Hands').locator('[data-role="open"]')
+  await open.click()
+  await expect.poll(() => opened(svc)).toEqual([OPEN_LINE])
+
+  // A click doesn't hold the grid, so the takeover moves the card first.
+  await publish(svc, 'desk', 'checks', 'Changes Hands', {}, undefined, 'e2e-terminal')
+  await expect(allTileTitles(page)).toHaveText(['Changes Hands', 'Other Page'])
+  await expect(open).toHaveAttribute('aria-disabled', 'true')
+  await expect(open).toBeFocused()
+
+  await page.keyboard.press('Tab')
+  await expect(open).toHaveCount(0)
+})
+
 test('card_opens_the_session', async ({ page }) => {
   await deskReports()
   await publish(svc, 'term', 'checks', 'From a Terminal')

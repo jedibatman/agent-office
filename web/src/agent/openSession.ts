@@ -3,7 +3,7 @@
 // does the opening, so the control is a button, and only the person's press
 // calls it. Success says nothing: the app coming forward is the answer.
 
-import { type Ref, computed, ref, watch } from 'vue'
+import { type Ref, computed, nextTick, ref, watch } from 'vue'
 import { ApiError, openSession } from '../api'
 
 /**
@@ -29,9 +29,16 @@ export function useOpenSession(pageId: () => string, live: () => string | null |
     focused.value = true
   }
 
-  /** The window losing focus, as when the app comes forward, leaves the button the document's focus. */
+  /**
+   * Not every blur is focus leaving. The window losing it, as when the app
+   * comes forward, leaves the button the document's focus, and a card that
+   * moves drops focus until the list puts it back in the same tick.
+   */
   function onBlur(e: FocusEvent): void {
-    if (document.activeElement !== e.currentTarget) focused.value = false
+    const button = e.currentTarget
+    void nextTick(() => {
+      if (document.activeElement !== button) focused.value = false
+    })
   }
 
   async function open(): Promise<void> {

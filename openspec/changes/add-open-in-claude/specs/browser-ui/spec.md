@@ -28,9 +28,9 @@ The UI SHALL offer a control that opens the page's session wherever the owner st
 - **THEN** the control appears without a reload, and focus and scroll position are unchanged
 
 ### Requirement: A Focused Open Control Stays
-One exception to a control not being drawn without a label: when the page's session stops having a link, because a session without one took the page over, or a listed page is deleted, a control that has focus SHALL stay where it is, marked unavailable and doing nothing, until focus leaves it. The window losing focus SHALL NOT count as focus leaving.
+One exception to a control not being drawn without a label: when the page's session stops having a link, because a session without one took the page over, or a listed page is deleted while the list is held, a control that has focus SHALL stay where it is, marked unavailable and doing nothing, until focus leaves it. The window losing focus SHALL NOT count as focus leaving.
 
-#### Scenario: Another session takes the page over (`taken_over_page_keeps_focus_on_its_control`, `taken_over_row_keeps_focus_on_its_open_button`, `taken_over_card_keeps_focus_on_its_open_button`)
+#### Scenario: Another session takes the page over (`taken_over_page_keeps_focus_on_its_control`, `taken_over_row_keeps_focus_on_its_open_button`, `taken_over_card_keeps_focus_on_its_open_button`, `taken_over_card_that_moves_keeps_a_clicks_focus`)
 - **WHEN** the control has focus, on a page, in a row or in a card, and a session without a desktop id publishes the page
 - **THEN** the control keeps focus and is marked unavailable, pressing it opens nothing, and once focus leaves it is no longer drawn
 

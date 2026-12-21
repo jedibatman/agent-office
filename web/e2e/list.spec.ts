@@ -913,6 +913,8 @@ test('deleted_row_keeps_focus_on_its_open_button', async ({ page }) => {
   await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
   await expect(open).toHaveAttribute('aria-disabled', 'true')
   await expect(open).toBeFocused()
+  // Its owner's other cells stay as last seen too.
+  await expect(allRows(page).nth(1).locator('.row-agent .agent-dot')).toHaveCount(1)
 
   await page.keyboard.press('Enter')
   await page.waitForTimeout(300)

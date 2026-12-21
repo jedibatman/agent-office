@@ -91,10 +91,12 @@ describe('open session', () => {
 
     // The app coming forward blurs the window, not the button: it stays the document's focus.
     onBlur(event)
+    await nextTick()
     expect(label.value).toBe('Open')
 
     active.activeElement = null
     onBlur(event)
+    await nextTick()
     expect(label.value).toBe(null)
   })
 })
