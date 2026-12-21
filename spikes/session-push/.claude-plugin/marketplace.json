@@ -1,0 +1,14 @@
+{
+  "name": "session-push-spike-local",
+  "description": "One-plugin local marketplace for the spike-session-push spike",
+  "owner": {
+    "name": "agent-office"
+  },
+  "plugins": [
+    {
+      "name": "session-push-spike",
+      "source": "./plugin",
+      "description": "Throwaway spike plugin for spike-session-push"
+    }
+  ]
+}

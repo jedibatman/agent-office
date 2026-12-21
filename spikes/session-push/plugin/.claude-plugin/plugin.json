@@ -1,0 +1,8 @@
+{
+  "name": "session-push-spike",
+  "version": "0.0.1",
+  "description": "Throwaway spike plugin: logs each session's inbox address and hook events, and whether a monitor starts",
+  "author": {
+    "name": "agent-office"
+  }
+}

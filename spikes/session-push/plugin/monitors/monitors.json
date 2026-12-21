@@ -1,0 +1,8 @@
+[
+  {
+    "name": "bell",
+    "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/bell.py\"",
+    "description": "Spike: logs that a plugin monitor started",
+    "when": "always"
+  }
+]

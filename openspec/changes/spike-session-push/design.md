@@ -111,7 +111,7 @@ Direct push qualifies when U0, U2, U3 and U6 work in the Code tab with the same 
 
 | Group | Consumes | Produces |
 |---|---|---|
-| 1 Harness | Nothing | `spikes/session-push/.gitignore` (`state/`, `plugin/state_path.txt`), `harness/` (`push.py`, `listen.py`, `ack.py`, `tries.py`, `scan.py`, `self_post.py`), a placeholder `state/format.json`, `plugin/` (manifest, `hooks/hooks.json`, `log_hook.py`, `monitors/monitors.json`, `bell.py`), `marketplace/`, the scratch folder's `CLAUDE.md` and `.claude/settings.local.json`, `results/plugin-list-before.txt`, `results/marketplace-list-before.txt` |
+| 1 Harness | Nothing | `spikes/session-push/.gitignore` (`state/`, `plugin/state_path.txt`, `__pycache__/`), `harness/` (`push.py`, `listen.py`, `ack.py`, `tries.py`, `scan.py`, `self_post.py`), a placeholder `state/format.json`, `plugin/` (manifest, `hooks/hooks.json`, `log_hook.py`, `monitors/monitors.json`, `bell.py`), the one-plugin marketplace at `spikes/session-push/.claude-plugin/marketplace.json` (a marketplace's plugin source must start with `./` and may not contain `..`, so the spike folder is the marketplace root and the source is `./plugin`), the scratch folder's `CLAUDE.md` and `.claude/settings.local.json`, `results/plugin-list-before.txt`, `results/marketplace-list-before.txt` |
 | 2 Format and Code tab | Group 1 | `state/format.json`, `results/notes.md` (Format, Monitor, Code Tab, What Is Seen), `results/u2.csv`, `results/u3.csv`, `results/u5.csv` |
 | 3 Lifecycle | Groups 1 and 2 | `results/notes.md` (Address Life, Closed Session), `results/u6.csv`, `results/u7.csv` |
 | 4 Terminal | Groups 1 and 2 | `results/u4.csv`, `results/notes.md` (Terminal) |
