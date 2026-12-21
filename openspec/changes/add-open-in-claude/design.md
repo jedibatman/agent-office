@@ -146,3 +146,4 @@ On 12/21/2026 there were no open PRs. `fix-narrow-nav` (planned) changes `.head-
 |---|---|---|---|
 | 1 (12/21/2026) | Fresh plan reviewer | 5: schema 10 and the event rule contradicted existing specs; tests could open the real app; the icon key already exists; existing tests that must change weren't named | All fixed, with the 7 minor findings: deltas for `service-lifecycle` and `live-updates`, a stand-in opener everywhere, the `open` icon reused, the tests named |
 | 2 (12/21/2026) | Second fresh reviewer | 1: other test hooks would inherit the developer's desktop id and fail the suite | Fixed, with 3 minor: `AppState.host` named, focus wording, the opener choice testable without the environment |
+| 3 (12/21/2026) | Same reviewer, over the fixes | None: "No further material findings" | 1 minor applied: test services drop the desktop id too |
