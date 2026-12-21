@@ -10,6 +10,7 @@ import os
 import re
 import socket
 import time
+import uuid
 from pathlib import Path
 
 SPIKE_DIR = Path(__file__).resolve().parent.parent
@@ -18,7 +19,7 @@ RESULTS_DIR = SPIKE_DIR / "results"
 # The placeholder format: the auth line, then the message as a plain text line.
 DEFAULT_FORMAT = {"body": "text"}
 FORMAT_KEYS = {"body", "text_key"}
-BODIES = {"text", "json"}
+BODIES = {"text", "json", "user-message"}
 TEXT_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,31}$")
 # Key names that would claim an identity, a reply route or a permission class.
 FORBIDDEN_TEXT_KEYS = {
@@ -95,8 +96,8 @@ def validate_format(fmt):
         raise FormatError("format.json has unknown keys: " + ", ".join(sorted(unknown)))
     body = fmt.get("body")
     if body not in BODIES:
-        raise FormatError('format.json "body" must be "text" or "json"')
-    if body == "text":
+        raise FormatError('format.json "body" must be "text", "json" or "user-message"')
+    if body in ("text", "user-message"):
         if "text_key" in fmt:
             raise FormatError('"text_key" is only allowed with "body": "json"')
     else:
@@ -123,6 +124,12 @@ def render(token, text, fmt):
         if "\n" in text:
             raise ValueError("message text must be one line")
         body = text
+    elif fmt["body"] == "user-message":
+        # The shape U0b captured, structural fields only: no "from",
+        # "config_dir_id" or "priority" (see results/notes.md, Format).
+        body = json.dumps({"msgV": 1, "msg_id": str(uuid.uuid4()), "type": "user",
+                           "message": {"role": "user", "content": text}},
+                          separators=(",", ":"))
     else:
         body = json.dumps({fmt["text_key"]: text}, separators=(",", ":"))
     return (auth + "\n" + body + "\n").encode()

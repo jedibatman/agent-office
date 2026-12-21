@@ -1,0 +1,7 @@
+case,shape,try,sent_ms,turn_ms,ack_ms,outcome,receiver_mode,sender_mode
+u2,exit,1,1797877912876,25,2357,woke+acked,default,harness
+u2,exit,2,1797877922075,28,1721,woke+acked,default,harness
+u2,exit,3,1797877933158,27,1734,woke+acked,default,harness
+u2,linger,1,1797877941694,26,1728,woke+acked,default,harness
+u2,linger,2,1797877971739,28,1652,woke+acked,default,harness
+u2,linger,3,1797878001792,28,1810,woke+acked,default,harness

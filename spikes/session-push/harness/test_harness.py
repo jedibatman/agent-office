@@ -417,5 +417,19 @@ class LogHookTests(StateCase):
         self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", ""))
 
 
+
+class UserMessageFormatTest(unittest.TestCase):
+    def test_user_message_has_only_structural_fields(self):
+        out = common.render("T0K", "ring x-1", {"body": "user-message"}).decode().splitlines()
+        self.assertEqual(json.loads(out[0]), {"type": "auth", "token": "T0K"})
+        msg = json.loads(out[1])
+        self.assertEqual(set(msg), {"msgV", "msg_id", "type", "message"})
+        self.assertEqual(msg["message"], {"role": "user", "content": "ring x-1"})
+        self.assertEqual(len(out), 2)
+
+    def test_user_message_rejects_text_key(self):
+        with self.assertRaises(common.FormatError):
+            common.validate_format({"body": "user-message", "text_key": "x"})
+
 if __name__ == "__main__":
     unittest.main()
