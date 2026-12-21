@@ -27,10 +27,14 @@ What the Claude Code docs say today (checked 12/21/2026 against Claude Code 2.1.
 ## Global Constraints
 
 - **Versions:** Claude Code 2.1.353 at planning. The spike records the Claude Code version the app's Code tab runs and the terminal's version at the time of each run.
-- **Latency:** measured from the moment the harness writes a ring to the moment the woken agent's acknowledgement is logged. A round starts only when the session has been idle 3 s since its last Stop, as in M0.
+- **Latency:** two numbers per round, both from the moment the harness writes a ring: `turn_ms`, to the first hook line of the woken turn (UserPromptSubmit, PreToolUse or Stop, whichever comes first), and `ack_ms`, to the agent's acknowledgement. A round starts only when the session has been idle 3 s since its last Stop, as in M0.
+- **Round outcomes:** `woke+acked`, `woke-no-ack` (a turn started but the model didn't run `ack.py`) or `no-wake`. The bar is judged on the wake (`turn_ms`), so a model slip isn't counted against the mechanism. As in 0001, a failed set may be run once more in full, and both sets are recorded.
+- **Close:** a session is closed by the app's stop action (the session tools' stop, else the app's own Stop), and the proof is that the process named in that session's record under `<records folder>/sessions/` has exited. Switching away and archiving are recorded as soft results only.
+- **Where state lives:** one state folder, `spikes/monitor-wake/state/`, ignored by git. A plugin installed from a marketplace runs from Claude Code's plugin cache, so its scripts read the state folder's path from `state_path.txt`, written into the plugin folder before install and also ignored by git. A plugin edit takes effect only after `claude plugin marketplace update` and `claude plugin update`, then a plugin reload or a new session.
+- **Ring and ack protocol:** a ring line is `ring <run>-<n> <sent_ms>` in `state/doorbells/<session>.txt`; the agent acks with `ack.py <run>-<n>`, which logs `<session> <run>-<n> <received_ms>` to `state/acks.txt`, taking the session from `CLAUDE_CODE_SESSION_ID`. `rounds.py` matches on session, run and number, so leftovers from an earlier run never count.
 - **No real pages.** The harness never publishes agent-office pages or answers, so nothing notifies the owner. The only page is the decision page in group 6.
-- **Logs hold no secrets.** The monitor logs only named environment keys (`CLAUDE_CODE_SESSION_ID`, `CLAUDE_CONFIG_DIR`, `CLAUDE_CODE_SESSION_ATTENDED`, `CLAUDE_PLUGIN_ROOT`, whether `PATH` holds `agent-office`), its pid and its parent pid, never the whole environment.
-- **No absolute local paths** in the decision record, the roadmap or commits. The scratch folder is named only as "a scratch folder outside the repo".
+- **Logs hold no secrets.** The monitor logs only named environment keys (`CLAUDE_CODE_SESSION_ID`, `CLAUDE_CODE_SESSION_ATTENDED`, whether `CLAUDE_CONFIG_DIR` and `CLAUDE_PLUGIN_ROOT` are set, whether `PATH` holds `agent-office`), its pid and its parent pid, never the whole environment and never a path.
+- **No absolute local paths or full session ids in git.** Raw logs stay in the ignored `state/` folder. Committed results (`results/*.csv`, `results/notes.md`) show session ids by their first 8 characters and the home folder as `~`. The scratch folder is named only as "a scratch folder outside the repo". `git log -p origin/main..HEAD` holds no `/Users/`.
 
 ## Decisions
 
@@ -42,7 +46,7 @@ The monitor watches a doorbell file the harness writes, not the agent-office ser
 
 ### D2: Test `asyncRewake` Only If the Monitor Misses the Bar
 
-**Recommended**, because each wake round is a model turn and the monitor is the better fit (it lives for the session; an async hook is tied to one event and may pile up one per Stop). Group 5 runs only if group 2 or 3 fails a hard criterion; otherwise the record says "not run" and why. Alternative: test both every time, for a full comparison table like 0001's, at about twice the turns.
+**Recommended**, because each wake round is a model turn and the monitor is the better fit (it lives for the session; an async hook is tied to one event and may pile up one per Stop). Group 5 runs only if groups 2 to 4 show the monitor failing a hard criterion; otherwise the record says "not run" and why. Alternative: test both every time, for a full comparison table like 0001's, at about twice the turns.
 
 ### D3: Leave Out the Inbox Socket and Channels
 
@@ -52,10 +56,10 @@ The monitor watches a doorbell file the harness writes, not the agent-office ser
 
 Hard criteria, all required for a mechanism to qualify:
 
-1. **Wake:** 20 in a row under 5 s in a Code-tab session in bypass permission mode (the owner's usual mode), 5 in a row in default mode, and 5 in a row in the terminal.
+1. **Wake:** 20 in a row with `turn_ms` under 5 s in a Code-tab session in default permission mode, 5 in a row in bypass permission mode (the owner's usual mode; the owner switches the test session to it, since the driving agent doesn't change permission modes), and 5 in a row in the terminal.
 2. **Unaided start:** it starts with no action from the agent, in a new session and in a resumed one.
-3. **Ends with the session:** no process of it is left 10 s after the session closes.
-4. **Stays out of unattended runs:** it doesn't start under `claude -p --resume`.
+3. **Ends with the session:** no process of it is left 10 s after the session closes (as Close defines it).
+4. **Stays out of unattended runs:** it doesn't start under a resume with the reopen runner's own flags (`claude --resume <id> --print --permission-mode dontAsk --allowedTools "Bash(agent-office:*)"`, from [resume.rs](../../../crates/agent-office/src/host/claude_code/resume.rs)).
 
 Soft criteria, recorded as design inputs for the follow-up, not pass or fail: what it does after `/clear`, when its own process exits, with a burst of rings, with a ring during a running turn, with a subagent and with two sessions open; what the agent and the owner see; and a wake after an hour idle.
 
@@ -63,17 +67,17 @@ Soft criteria, recorded as design inputs for the follow-up, not pass or fail: wh
 
 ### D5: Test Sessions
 
-Test sessions run in a scratch folder outside the repo, on the cheapest model the Code tab offers (the wake is Claude Code's behaviour, not the model's), with the spike plugin installed at **local scope** for that folder only. The agent driving the spike opens and drives the Code-tab sessions itself with computer use. `claude plugin list` is saved before the install and compared after the clean-up. **Recommended**, because it keeps the spike out of every other session and costs the least usage. Approving the plan approves this install and its removal. If local scope doesn't load in the Code tab, the spike stops and asks before using user scope.
+Test sessions run in a scratch folder outside the repo, on the cheapest model the Code tab offers (the wake is Claude Code's behaviour, not the model's), with the spike plugin installed at **local scope** for that folder only. The agent driving the spike starts, stops and archives the Code-tab test sessions with the app's session tools, falling back to computer use; the terminal session runs in a detached `tmux` session driven with `send-keys`. The owner's only steps are switching one test session to bypass mode (D4) and anything D6 adds. `claude plugin list` and `claude plugin marketplace list` are saved before the install and compared by name and scope after the clean-up (versions may move, since agent-office updates itself). Clean-up archives the test sessions and removes their transcripts folder under `<records folder>/projects/`. **Recommended**, because it keeps the spike out of every other session and costs the least usage. Approving the plan approves this install and its removal. If local scope doesn't load in the Code tab, the spike stops and asks before using user scope.
 
 ### D6: Long Idle
 
-One wake after at least 60 minutes idle in the Code tab. **Recommended**: the M5 trial never ran its hour-long check ([Known Gaps](../../../docs/architecture/README.md#known-gaps)), and a monitor must hold across long quiet spells. Alternatives: also a wake across a Mac sleep (the owner puts the Mac to sleep and wakes it), or no long-idle check.
+One wake after at least 60 minutes idle in the Code tab. **Recommended**: a monitor must hold across long quiet spells, and this costs one turn and no owner time. It doesn't close the sleep check in [Known Gaps](../../../docs/architecture/README.md#known-gaps), which is about an hour-long Mac sleep. Alternatives: also a wake across a Mac sleep of an hour or more (the owner puts the Mac to sleep and wakes it), which would close that gap for the monitor; or no long-idle check.
 
 ## Spike Steps
 
 | Step | What It Does | What It Records |
 |---|---|---|
-| Harness (group 1) | `ring.py` appends `ring <n> <sent_ms>` to the session's doorbell file; `ack.py <n>` logs the receive time; `rounds.py` gates on idle, rings, waits up to 10 s for the ack and writes a CSV. The spike plugin's monitor `bell.py` follows its session's doorbell and prints each ring; SessionStart, UserPromptSubmit and Stop hooks log times and ids. | A measurable send and receive time for every round |
+| Harness (group 1) | `ring.py` writes rings, `ack.py` logs acks and `rounds.py` runs rounds, all on the protocol in Global Constraints. The spike plugin's monitor `bell.py` follows its session's doorbell and prints each ring; SessionStart, UserPromptSubmit, PreToolUse and Stop hooks log times and ids. | `turn_ms`, `ack_ms` and an outcome for every round |
 | Code tab (group 2) | Opens a session, checks the monitor started, runs the wake rounds | Hard criteria 1 and 2 in the Code tab, the environment the monitor sees, what the agent and the owner see |
 | Lifecycle (group 3) | `/clear`, mid-turn and burst rings, the monitor's own exit, two sessions and a subagent, close, `claude -p --resume`, an hour idle | Hard criteria 3 and 4, and the soft criteria |
 | Terminal (group 4) | The same in an interactive `claude` in the scratch folder | Hard criteria 1 to 4 in the terminal |
@@ -84,7 +88,7 @@ One wake after at least 60 minutes idle in the Code tab. **Recommended**: the M5
 
 | Group | Consumes | Produces |
 |---|---|---|
-| 1 Harness | Nothing | `spikes/monitor-wake/harness/` (`ring.py`, `ack.py`, `rounds.py`), `spikes/monitor-wake/plugin/` (manifest, `monitors/monitors.json`, `hooks/hooks.json`, `bell.py`), `spikes/monitor-wake/marketplace/`, the scratch folder's `CLAUDE.md` and `.claude/settings.local.json`, `spikes/monitor-wake/results/plugin-list-before.txt` |
+| 1 Harness | Nothing | `spikes/monitor-wake/harness/` (`ring.py`, `ack.py`, `rounds.py`), `spikes/monitor-wake/plugin/` (manifest, `monitors/monitors.json`, `hooks/hooks.json`, `bell.py`, `log_hook.py`, ignored `state_path.txt`), `spikes/monitor-wake/marketplace/`, `spikes/monitor-wake/.gitignore` (`state/`, `plugin/state_path.txt`), the ignored `state/` folder (`doorbells/`, `acks.txt`, `hooks.log`, `monitor-env.log`), the scratch folder's `CLAUDE.md` and `.claude/settings.local.json`, `results/plugin-list-before.txt` and `results/marketplace-list-before.txt` |
 | 2 Code tab | Group 1 | `results/code-tab-*.csv`, `results/notes.md` sections Code Tab and What Is Seen |
 | 3 Lifecycle | Groups 1 and 2 | `results/notes.md` section Lifecycle, `results/lifecycle-*.csv` |
 | 4 Terminal | Group 1 | `results/terminal.csv`, `results/notes.md` section Terminal |
@@ -95,8 +99,9 @@ One wake after at least 60 minutes idle in the Code tab. **Recommended**: the M5
 
 - The decision record reports what was seen, with the CSV numbers, not what the docs promise.
 - Every hard criterion has a result for each mechanism and place tried, or a stated reason it wasn't tried.
-- No product file changed; the spike folder is gone at the decision commit; `claude plugin list` matches its state before.
-- No absolute local paths and no environment values beyond the named keys.
+- No product file changed; the spike folder is gone at the decision commit; the plugin and marketplace lists match their state before by name and scope.
+- No absolute local paths or full session ids anywhere in the branch's history, and no environment values beyond the named keys.
+- Each round's outcome separates a wake failure from a model slip.
 
 ## Risks / Trade-offs
 
@@ -104,7 +109,8 @@ One wake after at least 60 minutes idle in the Code tab. **Recommended**: the M5
 - [A monitor line may reach the agent only at its next turn, not start one] → that fails hard criterion 1; group 5 then runs.
 - [The monitor may keep the old session id after `/clear`] → recorded as a soft criterion with the workaround seen (such as the SessionStart hook telling the monitor its new id); the follow-up designs around it.
 - [Usage] → about 60 short turns on the cheapest model, more if group 5 runs.
-- [The owner's real agent-office plugin also runs in test sessions] → harmless: test sessions own no pages, so its hooks only register them. Recorded so its log lines aren't mistaken for the spike's.
+- [Test sessions load everything at user scope too: the owner's other plugins with their hooks and monitors, and the global `CLAUDE.md`] → `plugin-list-before.txt` lists them, and `notes.md` names which load. They add turn time and usage, which is one reason the bar is judged on `turn_ms`. The agent-office plugin's hooks also register each test session, and those `sessions` rows are never pruned ([Known Gaps](../../../docs/architecture/README.md#known-gaps)); with a handful of test sessions that is accepted and recorded.
+- [The cheapest model may skip the ack] → rounds are classed `woke-no-ack`, not failures of the wake.
 
 ## Assumptions
 
@@ -119,3 +125,4 @@ None. Nothing ships; the spike folder, the spike plugin and the scratch folder a
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| 1 | Fresh general-purpose reviewer | 6: logs would put local paths and session ids in public history; no shared state location for a plugin run from the cache; acks couldn't tell sessions or runs apart; Close undefined; the bar counted model slips as wake failures and ignored other user-scope config; clean-up missed the marketplace, test sessions and transcripts, and the terminal step couldn't be driven | Ignored `state/` folder and `state_path.txt`; ids shortened and paths as `~` in committed results with a `/Users/` grep in Acceptance; ring and ack protocol keyed by session and run; Close defined by the session process exiting; `turn_ms` and round outcomes, one rerun allowed; default mode for the 20 rounds with the owner switching to bypass for 5; marketplace list, session archive and transcript removal in clean-up; `tmux` for the terminal; minors applied (group 5 trigger, burst tool, D6 reason, reopen runner flags, list comparison from git, decision page deleted) |
