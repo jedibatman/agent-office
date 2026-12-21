@@ -43,10 +43,10 @@ Review tier: T1.
 
 Review tier: T1.
 
-- [ ] 4.1 `docs/architecture/bindings/agent-host/README.md`: a new optional capability, Session Link (a reference the host gives a session, and a way to turn it into an address that brings the session up; without it the Owner UI offers no way to open a session). `claude-code.md` gets its row and term, including that the link form is undocumented. `docs/architecture/concepts.md`: the Owner Channel contract mentions opening a session if it lists what the owner can do
-- [ ] 4.2 `docs/architecture/bindings/platform/README.md` and `macos.md`: Browser Opener also opens a session's address in the app that handles it, and the code moved to `launcher.rs`. `storage.md`: the column and schema 10. `security.md`: the route, what it can open, and what a dishonest agent could do (D7). `flows.md`: a short Open a Session flow
-- [ ] 4.3 `DESIGN.md`: the made-by control, the Open column, the footer template, and what the `open` icon is for. `docs/guide.md`, The Page List and Page Controls: what the control does, that terminal sessions have none, what a clear means for it, and that a page from a `claude -p` run inside a session opens that session
-- [ ] 4.4 Test for the group: `sh scripts/docs/check-links.sh` and `pnpm --dir web design:lint` pass
+- [x] 4.1 `docs/architecture/bindings/agent-host/README.md`: a new optional capability, Session Link (a reference the host gives a session, and a way to turn it into an address that brings the session up; without it the Owner UI offers no way to open a session). `claude-code.md` gets its row and term, including that the link form is undocumented. `docs/architecture/concepts.md`: the Owner Channel contract mentions opening a session if it lists what the owner can do
+- [x] 4.2 `docs/architecture/bindings/platform/README.md` and `macos.md`: Browser Opener also opens a session's address in the app that handles it, and the code moved to `launcher.rs`. `storage.md`: the column and schema 10. `security.md`: the route, what it can open, and what a dishonest agent could do (D7). `flows.md`: a short Open a Session flow
+- [x] 4.3 `DESIGN.md`: the made-by control, the Open column, the footer template, and what the `open` icon is for. `docs/guide.md`, The Page List and Page Controls: what the control does, that terminal sessions have none, what a clear means for it, and that a page from a `claude -p` run inside a session opens that session
+- [x] 4.4 Test for the group: `sh scripts/docs/check-links.sh` and `pnpm --dir web design:lint` pass
 
 ## 5. Acceptance
 

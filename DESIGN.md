@@ -600,6 +600,7 @@ The page list is a table laid out with CSS grid. Every row shares one column tem
 | State | 5.75 rem | Waiting or Closed pill, or nothing |
 | Agent | 1.75 rem | Agent dot |
 | Age | 4.5 rem | Changed age, right-aligned, tabular |
+| Open | 2 rem | Button that opens the page's session, or nothing |
 | Pin | 2 rem | Pin toggle |
 | Delete | 2 rem | Delete icon button |
 
@@ -613,9 +614,9 @@ The page list can also be drawn as **Cards**, picked with the Layout switch. Eac
 | Title | Up to two lines | Title link in `row-title`, ellipsis after the second line |
 | Undelivered | One `body-sm` line, always kept | "<n> answers not yet delivered" in `waiting`, only when there are any |
 | Meta | One line | Repo (the rest, muted, ellipsis) and age (4.5 rem, tabular, right-aligned), 8 px apart |
-| Footer | `1.5rem 5.75rem 1.75rem 1fr 2rem 2rem`, 8 px gaps | Type icon, state pill, agent dot, a spacer, Pin, Delete |
+| Footer | `1.5rem 5.75rem minmax(1.75rem, 1fr) auto`, 8 px gaps | Type icon, state pill, agent dot, then the buttons 4 px apart: Open (only when there is a session to open), Pin, Delete |
 
-The undelivered line keeps its height when empty, so tiles in a row stay level. The footer's fixed cells are the table's widths, so each field sits in the same place on every tile. At the narrowest tile (19 rem, 17.5 rem inside its padding) the footer's spacer keeps 2 rem and the repo keeps at least 12.5 rem.
+The undelivered line keeps its height when empty, so tiles in a row stay level. The footer's type and state cells are the table's widths. The agent cell takes the free space with its dot at the start, and the buttons end at the right edge, so each field sits in the same place on every tile, with or without Open. At the narrowest tile (19 rem, 17.5 rem inside its padding) all three buttons fit, the agent cell keeps about 2 rem and the repo keeps at least 12.5 rem.
 
 ## Elevation & Depth
 
@@ -667,7 +668,7 @@ Short, plain words, the way a colleague would say them. Title Case for headings 
 - Loading: "Loading pages" (read by screen readers; the skeleton shows it to everyone else).
 - Layout switch: the group is "Layout", its buttons "List" and "Cards". The card grid's tiles use the row's words and the card line for undelivered answers.
 - Block pages: an optional input says "Optional" after its label; callouts lead with their tone's word, Note, Warning or Risk.
-- Name a control by what it does to what: "Delete Pick A Database", "Pin Pick A Database", "Dismiss <toast title>".
+- Name a control by what it does to what: "Delete Pick A Database", "Pin Pick A Database", "Dismiss <toast title>". The open button puts a colon after its label: "Open in Claude: Pick A Database".
 - No exclamation marks, no jokes in errors, no blame. Say what happened and what the person can do.
 
 ## Components
@@ -683,7 +684,7 @@ The top bar is `bar` with `on-bar` text in both modes. It holds the app mark, th
 - **Primary:** `primary` fill, `on-primary` text, `md` radius. One per view, for the action the view is for.
 - **Secondary:** `surface` fill, `ink` text, a 1 px `control` edge.
 - **Danger:** `danger` fill, `on-danger` text. Only the confirming button of a destructive step (Delete, Stop), never the button that opens the step.
-- **Text:** no edge or fill, `primary` text like a link, underlined under the pointer, at least 24 px tall. For a small step beside a control, such as Clear on a block input.
+- **Text:** no edge or fill, `primary` text like a link, underlined under the pointer, at least 24 px tall. For a small step beside a control, such as Clear on a block input or Open in Claude on the made-by line.
 - **Icon button:** 32 px square, `sm` radius, `control` edge, a 16 px icon, an accessible name and a tooltip.
 - **Unavailable:** a button that must keep focus when it stops working (Change Answer) is marked `aria-disabled="true"`, never `disabled`, with an `aria-describedby` reason, and ignores clicks. It looks like a disabled button: 50% opacity, a plain cursor and no hover fill.
 
@@ -729,6 +730,12 @@ A callout is agent text the page sets apart by tone: `info`, `warning` or `risk`
 
 It sits inside the page body, in reading order with the other blocks: `surface`, a 1 px edge all round in the tone colour, `sm` radius, no shadow. The first line holds the 16 px icon and the word in `label-sm`, both in the tone colour; the body follows in `ink`. It has no dismiss button, is no live region and never moves. Banners and toasts are the app's own voice, and a callout must never pass for one. What sets it apart is its tone-coloured edge and its icon-and-word first line; it never takes a banner's `control` edge or `md` radius, or a toast's corner, shadow or dismiss button.
 
+### Made-By Line
+
+The line under a page's title, in `muted`: "By <session label> · <agent dot and word> · changed <age>". When the page's session can be opened, a text button ends the line: the `open` icon and the label the service gives, today "Open in Claude". It adds no height to the line. Without a session to open, the line ends at the age.
+
+A press that fails shows "Not opened (<code>)" beside the button in `danger`, as an alert, until the next press. Success shows nothing, since the app comes forward. The button is never disabled while it works, so it keeps focus; a second press meanwhile does nothing.
+
 ### Layout Switch
 
 A group named "Layout" holding two icon buttons, "List" (`List`) and "Cards" (`LayoutGrid`), each with `aria-pressed`, a 16 px icon and a tooltip repeating its name. It sits at the right end of the All Pages toolbar and at the right end of a slim toolbar of its own at the top of Waiting on You. Pressing the pressed button does nothing.
@@ -739,12 +746,13 @@ The choice is kept in this browser and shared by both views. A first visit, or a
 
 The list is an ARIA table (`table`, `rowgroup`, `row`, `columnheader`, `cell`) on the grid described under Layout.
 
-- **Heading row:** `label-sm` in `muted`. Type and Actions headings are visually hidden; Agent shows its word over an icon column; Age is right-aligned. Headings do not sort (sorting stays in the toolbar).
+- **Heading row:** `label-sm` in `muted`. Type and Actions headings are visually hidden, and Actions spans Open, Pin and Delete; Agent shows its word over an icon column; Age is right-aligned. Headings do not sort (sorting stays in the toolbar).
 - **Rows:** `surface`, with every second row `stripe` and the row under the pointer `stripe-hover`. Dividers are `line`. A waiting row has a 3 px `waiting` bar on its left edge.
 - **Type cell:** the page-type icon as an image named "<Type> page".
 - **Title cell:** the title link in `row-title`.
 - **Repo and Age:** `muted`; age is tabular and right-aligned.
 - **Agent cell:** a dot named "Agent working", "Running unattended" or "Agent idle". The word lives in the name and the tooltip, not on screen.
+- **Open:** an icon button named "<label>: <title>", with the label as its tooltip, that opens the page's session. With no session to open the cell is empty and holds nothing to focus, so Pin and Delete stay put. A failure shows in the row's problem line, which it shares with Pin.
 - **Pin:** one toggle button, `aria-pressed`, always named "Pin <title>". Pressed, its icon fills with `primary`. There is no separate Pinned badge and no Unpin name.
 - **Delete:** an icon button named "Delete <title>" that opens a confirm dialog.
 
@@ -757,8 +765,8 @@ The Cards layout of the page list, on the grid described under Layout. Each sect
 - **Look:** `surface`, `lg` radius, a 1 px `line` edge, Elevation 1, `md` padding around the lines under the preview. A waiting tile has the 3 px `waiting` left edge. The pointer over a tile turns its edge `control`. A tile whose page is gone greys out as a gone row does.
 - **Preview:** the same live preview as the page card, drawn at 40% (a 48 rem canvas shown 19.2 rem wide) on `stripe`, clipped to the tile's width and 12 rem, with the card's bottom fade. It is inert and hidden from assistive technology. Only tiles on screen or within one screen of it draw their preview; the others show the preview skeleton until they come near. Every tile's data stays live either way.
 - **Title:** the title link, whole in its accessible name. Its click area stretches over the preview and the title, so a click on either opens the page. The lines below sit above that area and keep their own controls.
-- **Fields:** type icon, pill, agent dot, repo, age, Pin and Delete are the row's, with the same names, tooltips and behaviour. Delete opens the same confirm. The agent dot's tooltip names its state.
-- **Keyboard:** Tab goes title, Pin, Delete in each tile, tile after tile in reading order. There is no arrow-key navigation.
+- **Fields:** type icon, pill, agent dot, repo, age, Open, Pin and Delete are the row's, with the same names, tooltips and behaviour. Delete opens the same confirm. The agent dot's tooltip names its state.
+- **Keyboard:** Tab goes title, Open (where there is one), Pin, Delete in each tile, tile after tile in reading order. There is no arrow-key navigation.
 - **No page card.** Resting on, focusing or clicking a tile opens no popover; the tile already shows what a glance needs.
 - **Holding still:** the grid applies changes as they arrive, under a still pointer too, and shows them with the moves under Motion. It holds still only while keyboard focus is inside it or a confirm opened from it is up; focus from a mouse click doesn't hold it. While held it behaves as the table does: changes wait, counted beside Show Now.
 - **Loading:** six skeleton tiles (preview, title, meta and footer blocks) with the visually hidden "Loading pages" status.
@@ -793,7 +801,7 @@ Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="curr
 - **Block pages:** callouts `Info`, `TriangleAlert`, `OctagonAlert`; invalid `CircleAlert`; folded group `ChevronRight`.
 - **Navigation:** All Pages `Layers`, Waiting on You `Inbox`, Settings `SlidersHorizontal`, find `Search`, filter `Funnel`, sort `ArrowUpDown`, select caret `ChevronDown`, back `ArrowLeft`.
 - **Layout:** List `List`, Cards `LayoutGrid`.
-- **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open `SquareArrowOutUpRight`, Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`.
+- **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open a page's session `SquareArrowOutUpRight` (`open`, used for nothing else), Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`.
 - **States:** waiting `Bell`, closed `Archive`, unattended run `Moon`, stale `Clock`.
 - **Comments:** the Comment control `MessageSquarePlus` (`comment`), a focused idle comment marker `MessageSquare` (`comment-idle`), a comment awaiting the agent `Clock3` (`awaiting-reply`).
 

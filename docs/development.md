@@ -74,6 +74,8 @@ A dev or test service posts notifications through the installed app only when it
 
 The dialog stand-in, [`fake-osascript.sh`](../crates/agent-office/tests/fixtures/fake-osascript.sh), answers both confirm dialogs, unattended reopen's and the one in front of Install Automatically; `dialog_service` in [`tests/common/mod.rs`](../crates/agent-office/tests/common/mod.rs) starts a service with it. With test hooks on and `AGENT_OFFICE_OSASCRIPT` unset, a dialog declines without running anything.
 
+`AGENT_OFFICE_TEST_OPENER` names the program that opens the browser or a session in place of `osascript`. Any debug build reads it, test hooks or not; with test hooks on and none set, opening fails and starts nothing. The browser tests give every service a stand-in that records what it was asked to open ([`harness.ts`](../web/e2e/harness.ts)).
+
 **Update tests.** Under test hooks nothing reaches the real feed, `codesign` or `launchctl`; with a stand-in unset, the step fails closed. The pieces, mostly in [`tests/common/mod.rs`](../crates/agent-office/tests/common/mod.rs):
 
 - **The feed server.** `feed_server(dir)` serves a folder over plain HTTP on `127.0.0.1` and logs each request. `AGENT_OFFICE_TEST_FEED_URL` points the update code at it in place of `https://github.com/<repo>/releases/download/`. Without it, a check makes no request and records `fetch_failed` "no test feed".

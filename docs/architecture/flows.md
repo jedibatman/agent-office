@@ -1,6 +1,6 @@
 # Flows
 
-This page covers the [flows](concepts.md#flows) in today's build: publish, the owner's answer, and the three ways an answer reaches the Agent Session (In-Turn Delivery, Wake, and an unattended reopen by the Reopen Policy through Headless Resume); then replies and threads, the answer lifecycle in the Answer Ledger, live state, delete, pairing and the status menu, install with the Integration Installer, self-update with its start guard, and Release Packaging. The roles, contracts and rules are in [concepts](concepts.md), and what each component must provide is in the [agent-host](bindings/agent-host/README.md) and [platform](bindings/platform/README.md) component contracts. The rest of the page is as built, on today's bindings.
+This page covers the [flows](concepts.md#flows) in today's build: publish, the owner's answer, and the three ways an answer reaches the Agent Session (In-Turn Delivery, Wake, and an unattended reopen by the Reopen Policy through Headless Resume); then replies and threads, the answer lifecycle in the Answer Ledger, live state, delete, opening a session, pairing and the status menu, install with the Integration Installer, self-update with its start guard, and Release Packaging. The roles, contracts and rules are in [concepts](concepts.md), and what each component must provide is in the [agent-host](bindings/agent-host/README.md) and [platform](bindings/platform/README.md) component contracts. The rest of the page is as built, on today's bindings.
 
 ## Publish, Answer, Delivery
 
@@ -53,7 +53,7 @@ Step by step:
 
 **Wake.** A background `agent-office wait` hears that one of its session's answers became held, reads the count from `GET /answers/held`, prints `{"held": n}` and exits; Claude Code then wakes the agent ([cli/wait.rs](../../crates/agent-office/src/cli/wait.rs), [decision 0001](../decisions/0001-wake-idle-session.md)). `wait` never claims, so it can't race the hooks.
 
-**Hooks.** `agent-office hook <event>` reads the hook's stdin and sends the session's lifecycle signal to `POST /signals`: `start`, `prompt`, `step`, or for Stop `stop_delivered` or `stop_idle`, with the folder, `records_dir` and `PATH`. A SessionStart after compaction adds `keep_turn: true`, which records the signal and leaves the turn as it was ([host/claude_code/hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs), `record_signal` in [sessions.rs](../../crates/ao-core/src/sessions.rs)):
+**Hooks.** `agent-office hook <event>` reads the hook's stdin and sends the session's lifecycle signal to `POST /signals`: `start`, `prompt`, `step`, or for Stop `stop_delivered` or `stop_idle`, with the folder, `records_dir`, `PATH` and, in a desktop session, `host_ref` ([Open a Session](#open-a-session)). A SessionStart after compaction adds `keep_turn: true`, which records the signal and leaves the turn as it was ([host/claude_code/hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs), `record_signal` in [sessions.rs](../../crates/ao-core/src/sessions.rs)):
 
 - **SessionStart** reminds the agent to keep a background `wait` when the session owns pages or holds answers.
 - **UserPromptSubmit** and **PostToolUse** deliver up to 8 held answers as extra context, within 9,000 UTF-16 units, using the same `claim_write_ack`.
@@ -166,6 +166,17 @@ Then `open_run` checks the limits again and claims up to 8 answers in the same t
 - **By the owner:** `DELETE /api/pages/{id}` with the held count the confirm step showed ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [deletePage.ts](../../web/src/pages/deletePage.ts)). Any page may go, a work page included. Held answers are discarded only if the count still matches; a claimed answer refuses it.
 
 Either way `delete_page` removes the page, its versions, state, replies and answers in one transaction, records the id and last version in `deleted_pages`, and sends one `page_deleted` ([pages.rs](../../crates/ao-core/src/pages.rs)).
+
+## Open a Session
+
+The owner can bring up the Agent Session behind a page, where the Agent Host gives it a [Session Link](bindings/agent-host/README.md#what-it-must-provide). Today that is a session in the Claude desktop app's Code tab.
+
+1. **Report.** Each hook sends the desktop app's session id as `host_ref`, and the store keeps the last one it was given. A changed reference sends `session_changed`, so an open page shows the control without a reload (`record_signal` in [sessions.rs](../../crates/ao-core/src/sessions.rs)).
+2. **Offer.** The owner status in the page list, page and preview replies carries `open_label`, the control's text, or null when the session has no link. The browser draws the control only when there is a label, on the page's made-by line and in each row and card.
+3. **Open.** A press posts `{}` to `POST /api/pages/{id}/open-session` ([openSession.ts](../../web/src/agent/openSession.ts)). The service reads the reference of the page's session, asks the binding for the link, and hands it to macOS ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [launcher.rs](../../crates/agent-office/src/launcher.rs)). It stores nothing and sends no event.
+4. **Reply.** `{"opened": true}` means macOS took the link; whether the app then found the session can't be told. A session with no link is refused with `no_session_link` (409), and a launch that fails or runs past 30 s with `open_failed` (500). The browser shows "Not opened" with the code, and nothing on success.
+
+What the route can and can't open is in [security.md](security.md#other-guards). Requirements: the "Open Session Route" in the `browser-api` spec and "Open the Page's Session" in the `browser-ui` spec.
 
 ## Pairing and the Status Menu
 
