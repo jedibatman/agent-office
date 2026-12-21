@@ -2,6 +2,7 @@
 import { ref, useId } from 'vue'
 import { RouterLink } from 'vue-router'
 import AgentDot from '../agent/AgentDot.vue'
+import { useOpenSession } from '../agent/openSession'
 import Icon from '../icons/Icon.vue'
 import Tip from '../icons/Tip.vue'
 import { PAGE_TYPE_ICONS } from '../icons/map'
@@ -13,8 +14,9 @@ import { type PinAct, useListedPage } from './listedPage'
 // One page in a list table, one line high, a cell per column
 // (add-visual-identity D6): the type as a named icon, the title (cut short on
 // screen, whole for assistive technology), owner, Waiting or Closed, the agent
-// as a named dot, age, a Pin toggle whose pressed state says pinned, and
-// Delete. Each icon cell is its tooltip's anchor, so the whole cell answers
+// as a named dot, age, a button that opens the owner's session (its cell is
+// empty where there is none to open), a Pin toggle whose pressed state says
+// pinned, and Delete. Each icon cell is its tooltip's anchor, so the whole cell answers
 // the pointer and no clipping cell sits around the tip. A `gone` row's page
 // was deleted while the list was held: it is greyed and can't be used. It
 // turns inert only once focus is outside it and its page card is shut, since
@@ -35,6 +37,7 @@ const { age, pinned, label, typeName, problem, focused, onFocusIn, blockIfGone, 
   props,
   (act) => emit('acted', act),
 )
+const { open } = useOpenSession(() => props.page.id, problem)
 const rowEl = ref<HTMLElement>()
 const titleCell = ref<HTMLElement>()
 const titleLink = ref<{ $el: HTMLElement }>()
@@ -98,6 +101,19 @@ function onFocusOut(e: FocusEvent): void {
     <AgentDot v-if="owner" role="cell" class="row-agent" :owner="owner" bare />
     <span v-else role="cell" class="row-agent"></span>
     <span role="cell" class="row-age">{{ age }}</span>
+    <Tip v-if="owner?.open_label" role="cell" class="row-open" :text="owner.open_label">
+      <button
+        type="button"
+        class="icon-button"
+        data-role="open"
+        :aria-disabled="gone ? 'true' : undefined"
+        :aria-label="`${owner.open_label}: ${page.title}`"
+        @click="open"
+      >
+        <Icon name="open" />
+      </button>
+    </Tip>
+    <span v-else role="cell" class="row-open"></span>
     <Tip role="cell" class="row-pin" text="Pin">
       <button
         type="button"

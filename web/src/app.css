@@ -1855,8 +1855,8 @@ button.thread-card-dismiss {
 /*
  * The list table (DESIGN.md, List Table and Rows): an ARIA table laid out
  * with CSS grid. The heading row and every row share one column template
- * (type, page, repo, state, agent, age, pin, delete), so each field starts
- * at the same pixel on every row. Nothing here clips with `overflow`
+ * (type, page, repo, state, agent, age, open, pin, delete), so each field
+ * starts at the same pixel on every row. Nothing here clips with `overflow`
  * except the title and repo text, so tooltips below a cell show whole.
  */
 .list-table {
@@ -1869,7 +1869,7 @@ button.thread-card-dismiss {
 .row,
 .skeleton-row {
   display: grid;
-  grid-template-columns: 1.5rem minmax(0, 1fr) 9rem 5.75rem 1.75rem 4.5rem 2rem 2rem;
+  grid-template-columns: 1.5rem minmax(0, 1fr) 9rem 5.75rem 1.75rem 4.5rem 2rem 2rem 2rem;
   column-gap: var(--ao-spacing-md);
   align-items: center;
   box-sizing: border-box;
@@ -1899,7 +1899,7 @@ button.thread-card-dismiss {
 }
 
 .row-head .col-actions {
-  grid-column: span 2;
+  grid-column: span 3;
 }
 
 .row,
@@ -1938,6 +1938,7 @@ button.thread-card-dismiss {
 /* Icon cells fill the row's height, so the whole cell answers the pointer. */
 .row-type,
 .row-agent,
+.row-open,
 .row-pin,
 .row-delete {
   display: flex;

@@ -1,6 +1,6 @@
 // When a list row's page card opens and closes (add-visual-identity D7). Only
-// the person opens one: their pointer resting on the row (not on its Pin or
-// Delete), their focus resting on its title link, or their click on its type,
+// the person opens one: their pointer resting on the row (not on its open
+// button, Pin or Delete), their focus resting on its title link, or their click on its type,
 // state or agent cell, which also keeps it open. Only a real move of the
 // pointer starts the rest: a row that arrives under a still pointer (an agent
 // published a page) opens nothing. It closes when the pointer has left the row
@@ -71,7 +71,7 @@ export function quietUntilTaskEnds(): void {
 /** The cells a click on which opens the card and keeps it open. */
 const PIN_CELLS = '.row-type, .row-state, .row-agent'
 /** The cells resting on which opens nothing. */
-const ACTION_CELLS = '.row-pin, .row-delete'
+const ACTION_CELLS = '.row-open, .row-pin, .row-delete'
 
 /**
  * A row's card. `row` is the row element (the card lives inside it), and

@@ -94,6 +94,12 @@ function snapshot(listing: Listing): Record<string, PageSummary[]> {
 
 /** The listing as of the last release: a query change re-runs over it. */
 let applied = props.listing
+/**
+ * A row's owner: a gone row whose session owned no other page is missing from
+ * the latest listing, and keeps the one it had, so none of its controls go
+ * from under focus.
+ */
+const ownerOf = (session: string) => props.listing.sessions[session] ?? applied.sessions[session]
 /** Each section's rows as last applied, in order. */
 const shown = shallowRef(snapshot(applied))
 /** Pins and deletes from these rows not yet seen in a listing. */
@@ -399,7 +405,7 @@ const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
             :key="row.id"
             :data-row="`${view.section.key}:${row.id}`"
             :page="row.page"
-            :owner="listing.sessions[row.page.session]"
+            :owner="ownerOf(row.page.session)"
             :waiting="!row.gone && waiting.has(row.id)"
             :gone="row.gone"
             :preview="previews.get(row.id)"
@@ -416,7 +422,7 @@ const plural = (n: number) => `${n} ${n === 1 ? 'change' : 'changes'} waiting`
               :key="row.id"
               :data-row="`${view.section.key}:${row.id}`"
               :page="row.page"
-              :owner="listing.sessions[row.page.session]"
+              :owner="ownerOf(row.page.session)"
               :waiting="!row.gone && waiting.has(row.id)"
               :gone="row.gone"
               @delete="openDelete(row.id, row.page.title)"
