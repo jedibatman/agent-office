@@ -718,6 +718,9 @@ impl OpenSessionError {
 /// makes for the session's stored reference. A reference that isn't in the
 /// host's form gives no link, so it never reaches the launcher. Changes
 /// nothing and sends no event.
+///
+/// The launch and the logging of its outcome run in a task of their own, so
+/// the log gets its line even if the browser goes away before the reply.
 async fn open_session(
     State(app): State<AppState>,
     path: Result<Path<String>, PathRejection>,
@@ -726,9 +729,14 @@ async fn open_session(
     let id = path_page_id(OPEN_SESSION, path).map_err(IntoResponse::into_response)?;
     let OpenSessionBody {} =
         parse_body(OPEN_SESSION, body).map_err(|e| e.on(&id).into_response())?;
-    launch_session(&app, &id).await.map_err(|e| e.on(&id))?;
-    tracing::info!(route = OPEN_SESSION, page = id.as_str(), "session opened");
-    Ok(Json(Opened { opened: true }))
+    let page = id.clone();
+    tokio::spawn(async move {
+        launch_session(&app, &page).await.map_err(|e| e.on(&page))?;
+        tracing::info!(route = OPEN_SESSION, page = page.as_str(), "session opened");
+        Ok(Json(Opened { opened: true }))
+    })
+    .await
+    .unwrap_or_else(|_| Err(OpenSessionError::OpenFailed.on(&id)))
 }
 
 async fn launch_session(app: &AppState, id: &PageId) -> Result<(), OpenSessionError> {

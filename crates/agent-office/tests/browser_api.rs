@@ -1743,7 +1743,7 @@ impl Opener {
             "#!/bin/sh\ncd '{}' || exit 9\necho \"$$\" > pid\nprintf '%s\\n' \"$@\" >> args\n\
              cat > last\ncat last >> stdin\ncat last\ncat last >&2\n\
              case \"$(cat mode 2>/dev/null)\" in\n\
-             fail) exit 3 ;;\nhang) exec sleep 30 ;;\nesac\n",
+             fail) exit 3 ;;\nslow) sleep 1 ;;\nhang) exec sleep 30 ;;\nesac\n",
             dir.path().display()
         );
         let program = dir.path().join("opener.sh");
@@ -1760,7 +1760,8 @@ impl Opener {
         Service::start_with(&envs)
     }
 
-    /// Sets what the next opener does: `fail` or `hang`; anything else works.
+    /// Sets what the next opener does: `fail`, `slow` (works after 1 s) or
+    /// `hang`; anything else works at once.
     fn mode(&self, mode: &str) {
         fs::write(self.dir.path().join("mode"), mode).unwrap();
     }
@@ -1967,6 +1968,28 @@ fn api_open_session_logs_page_id_only() {
     for secret in [HOST_REF, "claude://", "epitaxy", SESSION, token.as_str()] {
         assert!(!log.contains(secret), "{secret} in the log: {log}");
     }
+}
+
+/// A launch goes on when the browser goes away, and its outcome is logged.
+#[cfg(debug_assertions)]
+#[test]
+fn api_open_session_logs_after_a_disconnect() {
+    let opener = Opener::new();
+    opener.mode("slow");
+    let svc = opener.service(&[]);
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    hook_from(&svc, SESSION, HOST_REF);
+    let opts = Opts::new(port).cookie(&pair(&svc)).json(&json!({}));
+    send_and_close(
+        port,
+        "POST",
+        "/api/pages/p/open-session",
+        &opts,
+        Duration::from_millis(300),
+    );
+    assert!(!svc.log().contains("session opened"), "{}", svc.log());
+    wait_for_log(&svc, "session opened");
 }
 
 #[test]

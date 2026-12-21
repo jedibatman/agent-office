@@ -133,7 +133,7 @@ The page still belongs to the old conversation, and its control opens the deskto
 
 - **The link form is undocumented** and could change in an app update. The control would then open the app without the session, or do nothing. It lives in one function of the binding.
 - **`opened` can be true while nothing visible happens**, such as an empty session pane for a deleted session (task 0.2). Nothing harmful happens.
-- **During an upgrade,** a hook from the new binary can reach the old service, which refuses the unknown field; that one signal is lost and the hook still exits 0. The window is the restart.
+- **During an upgrade,** a hook from the new binary can reach the old service, which refuses the unknown field; that one signal is lost and the hook still exits 0. That hook delivers no answers either; they stay held and the next one delivers them. The window is the restart.
 - **Schema 10** means the start guard can't put the previous build back (its rule for schema changes).
 
 ## Ordering and Overlap
