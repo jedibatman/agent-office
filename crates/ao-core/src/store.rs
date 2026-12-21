@@ -18,13 +18,16 @@ use crate::db;
 use crate::error::Error;
 use crate::events::{Envelope, Event, EventBus};
 use crate::model::Snapshot;
-use crate::sessions::LabelRule;
+use crate::sessions::{LabelRule, OpenLabelRule};
 
 pub struct Store {
     pub(crate) conn: Connection,
     bus: EventBus,
     /// How the agent host labels a session's folder, if it has a rule.
     pub(crate) label_rule: Option<LabelRule>,
+    /// How the agent host labels the control that opens a session, if it
+    /// has a rule.
+    pub(crate) open_label_rule: Option<OpenLabelRule>,
 }
 
 impl Store {
@@ -35,6 +38,7 @@ impl Store {
             conn: db::open(path)?,
             bus: EventBus::new(),
             label_rule: None,
+            open_label_rule: None,
         })
     }
 
@@ -42,6 +46,13 @@ impl Store {
     /// now on (see [`session_label`](crate::sessions::session_label)).
     pub fn set_label_rule(&mut self, rule: LabelRule) {
         self.label_rule = Some(rule);
+    }
+
+    /// Sets the agent host's open label rule, used for every
+    /// [`OwnerStatus::open_label`](crate::model::OwnerStatus::open_label)
+    /// from now on. Without one, every `open_label` is `None`.
+    pub fn set_open_label_rule(&mut self, rule: OpenLabelRule) {
+        self.open_label_rule = Some(rule);
     }
 
     /// A receiver for every event committed from now on. Subscribe before

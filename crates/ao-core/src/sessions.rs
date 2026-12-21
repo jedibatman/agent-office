@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::answers::stored;
 use crate::error::Error;
 use crate::events::Event;
-use crate::model::{OwnerStatus, SessionId, string_enum};
+use crate::model::{OwnerStatus, PageId, SessionId, string_enum};
 use crate::pages::path_text;
 use crate::store::Store;
 
@@ -37,6 +37,10 @@ const ID_LABEL_CHARS: usize = 8;
 /// An agent host's rule for labelling a session by its folder: the label,
 /// or `None` to use the default.
 pub type LabelRule = Box<dyn Fn(&str) -> Option<String> + Send>;
+/// An agent host's rule for the control that opens a session, given the
+/// session's host reference: the control's text, or `None` when the host
+/// can't open a session from that reference.
+pub type OpenLabelRule = Box<dyn Fn(&str) -> Option<String> + Send>;
 
 /// The longest `PATH` a hook may record, in bytes; a longer one is ignored.
 pub const MAX_PATH_ENV_BYTES: usize = 16 * 1024;
@@ -181,9 +185,10 @@ impl Store {
     }
 
     /// What the browser is told about each of `ids`: its label, its turn
-    /// with the stale rule applied at `now_ms`, its last hook time, and
-    /// whether it has an open run. An id with no row is labelled from its
-    /// id and reads idle, with no hook and no run. Ids that fail the id
+    /// with the stale rule applied at `now_ms`, its last hook time, whether
+    /// it has an open run, and the open label the agent host's rule gives
+    /// for its host reference. An id with no row is labelled from its id
+    /// and reads idle, with no hook, run or open label. Ids that fail the id
     /// format are refused with `InvalidData{path:"session"}`.
     pub fn owner_statuses(
         &self,
@@ -196,7 +201,8 @@ impl Store {
         let wanted: Vec<&str> = ids.iter().map(SessionId::as_str).collect();
         let mut stmt = self.conn.prepare(
             "SELECT s.id, s.folder, s.turn, s.last_hook_ms,
-                    EXISTS (SELECT 1 FROM runs r WHERE r.session_id = s.id AND r.ended_ms IS NULL)
+                    EXISTS (SELECT 1 FROM runs r WHERE r.session_id = s.id AND r.ended_ms IS NULL),
+                    s.host_ref
                FROM sessions s
               WHERE s.id IN (SELECT value FROM json_each(?1))",
         )?;
@@ -207,17 +213,23 @@ impl Store {
                 r.get::<_, String>(2)?,
                 r.get::<_, Option<i64>>(3)?,
                 r.get::<_, bool>(4)?,
+                r.get::<_, Option<String>>(5)?,
             ))
         })?;
         let mut out = BTreeMap::new();
         for row in rows {
-            let (id, folder, turn, last_hook_ms, run_open) = row?;
+            let (id, folder, turn, last_hook_ms, run_open, host_ref) = row?;
             let id = SessionId(id);
             let status = OwnerStatus {
                 label: session_label(&folder, &id, self.label_rule.as_ref()),
                 turn: read_turn(stored(&turn)?, last_hook_ms, now_ms),
                 last_hook_ms,
                 run_open,
+                open_label: self
+                    .open_label_rule
+                    .as_ref()
+                    .zip(host_ref)
+                    .and_then(|(rule, host_ref)| rule(&host_ref)),
             };
             out.insert(id, status);
         }
@@ -227,9 +239,24 @@ impl Store {
                 turn: Turn::Idle,
                 last_hook_ms: None,
                 run_open: false,
+                open_label: None,
             });
         }
         Ok(out)
+    }
+
+    /// The host reference of the session that owns the page, `None` when it
+    /// has none. `NotFound` for a page that doesn't exist.
+    pub fn page_host_ref(&self, id: &PageId) -> Result<Option<String>, Error> {
+        self.conn
+            .query_row(
+                "SELECT s.host_ref FROM pages p LEFT JOIN sessions s ON s.id = p.session_id
+                  WHERE p.id = ?1",
+                [id.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::NotFound)
     }
 
     /// The session's turn (stale turns read idle), last hook time, whether

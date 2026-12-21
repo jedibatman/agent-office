@@ -1487,7 +1487,10 @@ fn api_pages_includes_owner_sessions() {
     let sessions = &body["sessions"];
     assert_eq!(keys(sessions), ["session-a", "session-b"], "{body}");
     let a = &sessions["session-a"];
-    assert_eq!(keys(a), ["label", "last_hook_ms", "run_open", "turn"]);
+    assert_eq!(
+        keys(a),
+        ["label", "last_hook_ms", "open_label", "run_open", "turn"]
+    );
     assert_eq!(a["label"], "alpha");
     assert_eq!(a["turn"], "busy");
     assert_eq!(a["run_open"], false);
@@ -1495,7 +1498,8 @@ fn api_pages_includes_owner_sessions() {
     assert!((before..=after).contains(&hooked), "{hooked}");
     assert_eq!(
         sessions["session-b"],
-        json!({"label": "beta-folder", "turn": "idle", "last_hook_ms": null, "run_open": false})
+        json!({"label": "beta-folder", "turn": "idle", "last_hook_ms": null, "run_open": false,
+               "open_label": null})
     );
     let text = reply.text();
     for secret in [ALPHA, BETA, ALPHA_CONFIG, BETA_CONFIG, "/u/", "path_env"] {
@@ -1535,7 +1539,10 @@ fn api_page_includes_owner() {
     assert_eq!(reply.status, 200, "{}", reply.text());
     let body = reply.json();
     let owner = &body["owner"];
-    assert_eq!(keys(owner), ["label", "last_hook_ms", "run_open", "turn"]);
+    assert_eq!(
+        keys(owner),
+        ["label", "last_hook_ms", "open_label", "run_open", "turn"]
+    );
     assert_eq!(owner["label"], "alpha");
     assert_eq!(owner["turn"], "busy");
     assert_eq!(owner["run_open"], false);
@@ -2574,7 +2581,10 @@ fn api_page_previews_has_no_answers_tokens_or_folders() {
         .map(String::as_str)
         .collect();
     owner_keys.sort_unstable();
-    assert_eq!(owner_keys, ["label", "last_hook_ms", "run_open", "turn"]);
+    assert_eq!(
+        owner_keys,
+        ["label", "last_hook_ms", "open_label", "run_open", "turn"]
+    );
     for key in [
         "answers",
         "token",

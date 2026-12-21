@@ -676,6 +676,7 @@ fn session_label_falls_back_and_is_cut() {
             turn: Turn::Idle,
             last_hook_ms: None,
             run_open: false,
+            open_label: None,
         }
     );
     assert_eq!(session_label("", &unknown, None), "unknown-");
@@ -725,6 +726,7 @@ fn owner_status_applies_stale_rule_and_reports_open_run() {
                     turn: Turn::Idle,
                     last_hook_ms: Some(a_hook),
                     run_open: true,
+                    open_label: None,
                 }
             ),
             (
@@ -734,6 +736,7 @@ fn owner_status_applies_stale_rule_and_reports_open_run() {
                     turn: Turn::Busy,
                     last_hook_ms: Some(b_hook),
                     run_open: false,
+                    open_label: None,
                 }
             ),
         ])
@@ -749,8 +752,63 @@ fn owner_status_applies_stale_rule_and_reports_open_run() {
     let wire = serde_json::to_value(&statuses[&a]).unwrap();
     assert_eq!(
         wire,
-        json!({"label": "project", "turn": "idle", "last_hook_ms": a_hook, "run_open": true})
+        json!({"label": "project", "turn": "idle", "last_hook_ms": a_hook, "run_open": true,
+               "open_label": null})
     );
+}
+
+#[test]
+fn owner_status_reports_open_label_from_rule() {
+    let mut home = Home::new();
+    let sessions = [
+        ("session-a", Some("local_1")),
+        ("session-b", Some("other_1")),
+        ("session-c", None),
+    ];
+    for (session, reference) in sessions {
+        hook_with_ref(&home, session, Signal::Start, reference, NOW).unwrap();
+    }
+    let ids = ["session-a", "session-b", "session-c", "unknown"].map(|id| SessionId(id.into()));
+    let open_labels = |home: &Home| -> Vec<Option<String>> {
+        let statuses = home.store.owner_statuses(&ids, NOW).unwrap();
+        ids.iter()
+            .map(|id| statuses[id].open_label.clone())
+            .collect()
+    };
+    // With no rule, no reference gives a label.
+    assert_eq!(open_labels(&home), [None, None, None, None]);
+
+    home.store.set_open_label_rule(Box::new(|host_ref| {
+        host_ref.starts_with("local_").then(|| "Open".into())
+    }));
+    assert_eq!(open_labels(&home), [Some("Open".into()), None, None, None]);
+
+    // Only the label leaves, never the reference.
+    let statuses = home.store.owner_statuses(&ids, NOW).unwrap();
+    let wire = serde_json::to_string(&statuses).unwrap();
+    assert!(wire.contains(r#""open_label":"Open""#), "{wire}");
+    assert!(
+        !wire.contains("local_1") && !wire.contains("other_1"),
+        "{wire}"
+    );
+}
+
+#[test]
+fn page_host_ref_reads_the_owning_session() {
+    let home = Home::new();
+    let page = PageId("p1".into());
+    hook_with_ref(&home, SESSION_A, Signal::Start, Some("local_1"), NOW).unwrap();
+    home.publish("p1", SESSION_A);
+    assert_eq!(
+        home.store.page_host_ref(&page).unwrap().as_deref(),
+        Some("local_1")
+    );
+    home.publish("p1", SESSION_B);
+    assert_eq!(home.store.page_host_ref(&page).unwrap(), None);
+    assert!(matches!(
+        home.store.page_host_ref(&PageId("missing".into())),
+        Err(Error::NotFound)
+    ));
 }
 
 #[test]
