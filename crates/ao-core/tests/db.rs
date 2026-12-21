@@ -1254,7 +1254,7 @@ fn new_database_gets_no_backup() {
     assert_eq!(user_version(&conn), 10);
     assert!(!backup_path(&home).exists());
     drop(conn);
-    // Nor does opening it again at version 9.
+    // Nor does opening it again at the current version.
     drop(ao_core::open(&db_path(&home)).unwrap());
     assert!(!backup_path(&home).exists());
 }

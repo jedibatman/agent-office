@@ -809,6 +809,11 @@ fn page_host_ref_reads_the_owning_session() {
         home.store.page_host_ref(&PageId("missing".into())),
         Err(Error::NotFound)
     ));
+    // A page whose session row is gone has no reference, but still exists.
+    home.raw()
+        .execute("DELETE FROM sessions WHERE id = ?1", [SESSION_B])
+        .unwrap();
+    assert_eq!(home.store.page_host_ref(&page).unwrap(), None);
 }
 
 #[test]
