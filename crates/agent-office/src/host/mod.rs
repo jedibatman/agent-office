@@ -17,7 +17,7 @@ use std::time::SystemTime;
 use ao_core::Claimed;
 use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
-use ao_core::sessions::LabelRule;
+use ao_core::sessions::{LabelRule, OpenLabelRule};
 
 use crate::cli::CliError;
 
@@ -33,6 +33,15 @@ pub enum Liveness {
     /// The host's session records aren't there, so the check can't tell;
     /// the session doesn't count as closed.
     NoRecords,
+}
+
+/// Where a session opens in its host's own app.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionLink {
+    /// The address that brings the session up. Never shown to a browser.
+    pub url: String,
+    /// What the browser calls opening it. Never empty.
+    pub label: &'static str,
 }
 
 /// The service-side work an agent host binding does.
@@ -61,6 +70,12 @@ pub trait AgentHost: Send + Sync + 'static {
     fn delivery_text(&self, claimed: &[Claimed]) -> (String, Vec<AnswerId>);
     /// How to label a session by its folder, for the store.
     fn label_rule(&self) -> LabelRule;
+    /// The link that opens the session `host_ref` refers to, or `None`
+    /// when the reference isn't in the host's form.
+    fn session_link(&self, host_ref: &str) -> Option<SessionLink>;
+    /// The label of [`Self::session_link`] by host reference, for the
+    /// store.
+    fn open_label_rule(&self) -> OpenLabelRule;
 }
 
 /// The host the service serves.

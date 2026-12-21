@@ -13,9 +13,9 @@ use std::time::SystemTime;
 use ao_core::Claimed;
 use ao_core::model::{AnswerId, SessionId};
 use ao_core::runs::RunCandidate;
-use ao_core::sessions::LabelRule;
+use ao_core::sessions::{LabelRule, OpenLabelRule};
 
-use super::{AgentHost, Liveness};
+use super::{AgentHost, Liveness, SessionLink};
 
 /// Claude Code as the agent host.
 #[derive(Debug, Default, Clone, Copy)]
@@ -61,6 +61,24 @@ impl AgentHost for ClaudeCode {
     fn label_rule(&self) -> LabelRule {
         Box::new(worktree_label)
     }
+
+    fn session_link(&self, host_ref: &str) -> Option<SessionLink> {
+        desktop_link(host_ref)
+    }
+
+    fn open_label_rule(&self) -> OpenLabelRule {
+        Box::new(|host_ref| desktop_link(host_ref).map(|link| link.label.to_owned()))
+    }
+}
+
+/// The desktop app's link to one of its sessions. The form isn't in the
+/// public documentation, so an app update could change it; this is the one
+/// place that knows it.
+fn desktop_link(host_ref: &str) -> Option<SessionLink> {
+    env::is_desktop_id(host_ref).then(|| SessionLink {
+        url: format!("claude://claude.ai/epitaxy/{host_ref}"),
+        label: "Open in Claude",
+    })
 }
 
 /// A folder inside a worktree Claude Code made, `<repo>/.claude/worktrees/<name>`
@@ -83,6 +101,33 @@ mod tests {
 
     use super::ClaudeCode;
     use crate::host::AgentHost;
+
+    #[test]
+    fn session_link_only_for_desktop_ids() {
+        let rule = ClaudeCode.open_label_rule();
+        let longest = format!("local_{}", "a".repeat(64));
+        for good in ["local_0f1e2d3c", "local_0F-1e", &longest] {
+            let link = ClaudeCode.session_link(good).unwrap();
+            assert_eq!(link.url, format!("claude://claude.ai/epitaxy/{good}"));
+            assert_eq!(link.label, "Open in Claude");
+            assert_eq!(rule(good).as_deref(), Some("Open in Claude"));
+        }
+        let too_long = format!("local_{}", "a".repeat(65));
+        for bad in [
+            "",
+            "local_",
+            "other_1",
+            "local_a_b",
+            "xlocal_1",
+            "local_a/b",
+            "local_a\n",
+            "local_\u{e9}",
+            &too_long,
+        ] {
+            assert_eq!(ClaudeCode.session_link(bad), None, "{bad:?}");
+            assert_eq!(rule(bad), None, "{bad:?}");
+        }
+    }
 
     #[test]
     fn session_label_from_folder() {
