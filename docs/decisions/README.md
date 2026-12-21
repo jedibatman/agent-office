@@ -464,7 +464,7 @@ A spike on waking a session by messaging its Claude Code inbox; its outcome is r
 | D4 | Each Use Case Works or Doesn't (Owner, 12/21/2026) |
 | D5 | Test Sessions (Owner, 12/21/2026) |
 | D6 | No Long-Idle Check (Owner, 12/21/2026) |
-| D7 | Direct Push, With Surgical Reconnect as the Fallback (Owner, 12/21/2026) |
+| D7 | Direct Push, With Surgical Reconnect as the Fallback (Owner, 12/21/2026; Amended by D10) |
 | D8 | The Listening Display Is Its Own Change (Owner, 12/21/2026) |
 | D9 | Learning the Format, and a Held Message (Owner, 12/21/2026) |
 | D10 | Support Both Routes (Owner, 12/21/2026) |

@@ -74,7 +74,7 @@ A scratch folder outside the repo, the spike plugin at local scope for that fold
 
 ### D6: No Long-Idle Check (Owner, 12/21/2026)
 
-### D7: Direct Push, With Surgical Reconnect as the Fallback (Owner, 12/21/2026)
+### D7: Direct Push, With Surgical Reconnect as the Fallback (Owner, 12/21/2026; Amended by D10)
 
 Build direct push if an outside program can wake an idle session through its inbox in the Code tab, in default and bypass mode, with the address recoverable after `/clear` and resume. Otherwise build surgical reconnect, through whichever route the spike shows works (the inbox, or the desktop app's session messaging from a skill in one of the owner's sessions).
 
@@ -92,7 +92,7 @@ Confirmed at plan approval (plan page round 5): documented shape first, then cap
 
 ### D10: Support Both Routes (Owner, 12/21/2026)
 
-Picked on the results page (`spike-session-push-decision`, version 2, by message: "i want both"). Two follow-up changes, each with its own plan and approval: surgical reconnect first, which worked in both modes tried (default and bypass); then direct push as an opt-in, off by default, for sessions that accept it. The background wait stays for sessions a push can't reach. The push plan must settle how agent-office knows a session's permission mode, because a knock held in bypass mode looks like a success to the sender.
+Picked on the results page (`spike-session-push-decision`, version 2, by message: "i want both"). Two follow-up changes, each with its own plan and approval: surgical reconnect first, which worked in both modes tried (default and bypass); then direct push as an opt-in, off by default, for sessions that accept it. The background wait stays for sessions a push can't reach. Direct push did not qualify under D7 (U3 failed); the owner chose it anyway, as an opt-in, because other people using agent-office may run in default mode. The push plan must settle how agent-office knows a session's permission mode, because a knock held in bypass mode looks like a success to the sender.
 
 ## Use Cases
 
@@ -148,6 +148,15 @@ Direct push qualifies when U0, U2, U3 and U6 work in the Code tab with the same 
 
 None. Nothing ships; the spike, state and scratch folders and the spike plugin are removed.
 
+## Deviations From the Plan
+
+- **Message format:** `format.json` gained a third body, `user-message`, because the captured message is nested. It held only structural fields and the text.
+- **1.3:** in the repo, the plugin list showed the spike plugin as disabled at local scope, where the check expected it not to be listed. It was never loaded there.
+- **3.1:** the typed `/clear` in the Code tab was followed at once by a mode switch, and no push was tried after it.
+- **5.1:** U8 reused session B instead of a fresh session, and its first bypass-mode message arrived when that session had no address.
+- **6.3:** the saved plugin and marketplace lists held account ids, so they were removed from the unpushed history. They were compared from a local copy: names and scopes match, and the differences were claude.ai plugins updating themselves. The user settings file was unchanged.
+- **Model:** the test session in the Code tab moved from Opus 5.5 to Opus 5.6 partway through U6.
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
@@ -157,3 +166,4 @@ None. Nothing ships; the spike, state and scratch folders and the spike plugin a
 | 6 | Fresh general-purpose reviewer | 7: the own-child rule left out, so U3 tested one sender shape; captured fields could fake a sender; U0 gave up before trying the documented shape; group 1 needed a group 2 result; the marketplace add would write user settings; the token check couldn't prove itself; U8 ignored the sender's class | Own-child rule quoted and both sender shapes tried (exiting, lingering); No Impersonation rule; U0a documented shape first, U0b capture second; `state/format.json` template; `--scope local` and a settings sha256; `tokens.txt`, `scan.py` with counts only, sha256 prefixes; sender mode recorded in U8. Minors: U6 when the address is unchanged, a third outcome (keep the wait), D9's security cost and `security.md`, held messages don't leak, no `agent-office wait` in test sessions, `pgrep` in clean-up, roadmap summary and row |
 | 7 | Same reviewer, confirmation pass | 3: U6, U7 and U4 named no sender shape; `scan.py` would find tokens in the ignored folder meant to hold them; U0a posted mid-turn, so a working format could read as a failure | Each runs the shapes that passed U3 (or U2); `scan.py` covers history plus `git ls-files --others --exclude-standard`, with a positive control; `self_post.py` posts 5 s after the session goes idle. Minors: the `state_path.txt` sentence moved back, U8's order and sender mode, `--linger` in `tries.py`, the own-child note for D9, a settings check that tolerates the app's own writes |
 | 8 | Same reviewer, confirmation pass | None; 1 minor (U8's sender wording) | Applied. No further material findings |
+| Branch 1 | Fresh general-purpose reviewer (T1) | 3: the hand-done reconnect's count left out sessions that weren't running; the typed `/clear` in the Code tab was stated as proven; ticked tasks differed from what was done, with no surviving note | 0002 corrected; Deviations From the Plan added. Minors: sender-shape wording, resume timing, confirmation counts, D7's bar, the reconnect's untested half, a U9 row, 0001's wording |

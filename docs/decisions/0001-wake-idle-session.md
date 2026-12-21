@@ -4,7 +4,7 @@ Status: Decided 12/3/2026 (owner's pick)
 Date: 12/3/2026
 Change: `openspec/changes/archive/2026-12-04-add-wake-spike/` (M0)
 
-The M0 spike tested three ways to wake an idle, open Claude Code session when an answer arrives, in the Code tab and the terminal; this record gives what it found and the owner's pick. [0002](0002-wake-by-session-push.md) later added two more routes beside this one.
+The M0 spike tested three ways to wake an idle, open Claude Code session when an answer arrives, in the Code tab and the terminal; this record gives what it found and the owner's pick. [0002](0002-wake-by-session-push.md) later chose two more routes to build beside this one.
 
 ## Hooks and Session Ids (S0.2)
 
