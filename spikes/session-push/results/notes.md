@@ -30,3 +30,15 @@ Claude Code 2.1.353, desktop app Code tab, Opus 5.5. Session ids shortened to 8 
 ## Mid-Turn (U5)
 
 - 3 of 3 handled: a knock sent about 3 s into a 20 s `sleep` was taken up when the tool finished, as a new prompt in the same turn (UserPromptSubmit with no Stop between), and acked about 2 s later. Nothing was lost or doubled. The agent reports the mid-turn knock reached it as a system reminder while the tool ran. (One try was redone because the knock landed after the turn had ended.)
+
+## Bypass Mode (U3)
+
+- Test session A switched to bypass by the owner (`permissionMode: bypassPermissions` read back). 6 of 6 knocks (3 exiting, 3 lingering 30 s) connected and sent with no error and started no turn.
+- **What the app shows (owner's screenshot):** a dashed entry "not delivered: it expired · Message from another session", with "This session bypasses permissions and can't tell if the sender does. Switch to a mode that asks first to let messages through." Nothing was approved or changed to get past it.
+- So the hold is about the sender's **permission mode**, not its identity: sending the receiver's own token doesn't count, and a lingering sender (still running) doesn't either. **Direct push does not work into a bypass-mode session** as things stand. The way past it (`crossSessionInbound: accept`) is a question for the decision page (D9).
+- Session A is not reused after the hold.
+
+## What Is Seen (U9), App Side
+
+- In the Code tab a knock shows as a "Message from another session" card holding the text; the first one in a session also shows the note that a peer can't grant escalation. A held knock shows as the dashed "not delivered" entry above.
+- The u5a-2 label was sent twice (the discarded try and the redo), so session A saw `ring u5a-2` twice; that is the harness, not a double delivery.
