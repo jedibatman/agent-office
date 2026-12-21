@@ -153,3 +153,4 @@ On 12/21/2026 there were no open PRs, `origin/main` was still `868c703`, and mig
 | 3 (12/21/2026) | Same reviewer, over the fixes | None: "No further material findings" | 1 minor applied: test services drop the desktop id too |
 | Plan approval (12/21/2026) | Owner, plan page version 1 | None | Approved as written; the link check could run straight away |
 | Group 1 (12/21/2026) | Fresh task reviewer, `87bd81f` | None | 2 minor applied: a page whose session row is gone is tested, a stale test comment |
+| Group 2 (12/21/2026) | Fresh task reviewer, `c8fd301` | None | 3 minor applied in `38d5431`: an open whose browser has gone is logged, the test-hooks refusal is tested through the CLI, the upgrade risk says answers wait for the next hook |
