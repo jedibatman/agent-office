@@ -31,7 +31,17 @@ const now = useNow()
 const age = computed(() => ageText(props.page.updated_ms, now.value))
 /** Why the last press opened nothing. */
 const problem = ref('')
-const { open } = useOpenSession(() => props.page.id, problem)
+const {
+  label: openLabel,
+  withdrawn,
+  onFocus,
+  onBlur,
+  open,
+} = useOpenSession(
+  () => props.page.id,
+  () => props.page.owner.open_label,
+  problem,
+)
 </script>
 
 <template>
@@ -42,11 +52,14 @@ const { open } = useOpenSession(() => props.page.id, problem)
       <button type="button" class="message" @click="emit('message')"><Icon name="message" />Message</button>
       <button type="button" class="delete" @click="emit('delete')"><Icon name="delete" />Delete</button>
     </div>
-    <p class="made-by">By {{ page.owner.label }} · <AgentDot :owner="page.owner" /> · changed {{ age }}<template v-if="page.owner.open_label !== null"> · <button
+    <p class="made-by">By {{ page.owner.label }} · <AgentDot :owner="page.owner" /> · changed {{ age }}<template v-if="openLabel !== null"> · <button
       type="button"
       class="open-session"
+      :aria-disabled="withdrawn ? 'true' : undefined"
+      @focus="onFocus"
+      @blur="onBlur"
       @click="open"
-    ><Icon name="open" />{{ page.owner.open_label }}</button><span v-if="problem" class="problem open-problem" role="alert">{{ problem }}</span></template></p>
+    ><Icon name="open" />{{ openLabel }}</button><span v-if="problem" class="problem open-problem" role="alert">{{ problem }}</span></template></p>
     <p v-if="data.item || data.expires || state.closed || mark || page.unattended.requested" class="meta">
       <span v-if="state.closed" class="tag closed">Closed</span>
       <span v-if="page.unattended.requested" class="unattended-mark">

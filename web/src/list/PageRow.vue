@@ -37,7 +37,17 @@ const { age, pinned, label, typeName, problem, focused, onFocusIn, blockIfGone, 
   props,
   (act) => emit('acted', act),
 )
-const { open } = useOpenSession(() => props.page.id, problem)
+const {
+  label: openLabel,
+  withdrawn,
+  onFocus,
+  onBlur,
+  open,
+} = useOpenSession(
+  () => props.page.id,
+  () => props.owner?.open_label,
+  problem,
+)
 const rowEl = ref<HTMLElement>()
 const titleCell = ref<HTMLElement>()
 const titleLink = ref<{ $el: HTMLElement }>()
@@ -101,13 +111,15 @@ function onFocusOut(e: FocusEvent): void {
     <AgentDot v-if="owner" role="cell" class="row-agent" :owner="owner" bare />
     <span v-else role="cell" class="row-agent"></span>
     <span role="cell" class="row-age">{{ age }}</span>
-    <Tip v-if="owner?.open_label" role="cell" class="row-open" :text="owner.open_label">
+    <Tip v-if="openLabel" role="cell" class="row-open" :text="openLabel">
       <button
         type="button"
         class="icon-button"
         data-role="open"
-        :aria-disabled="gone ? 'true' : undefined"
-        :aria-label="`${owner.open_label}: ${page.title}`"
+        :aria-disabled="gone || withdrawn ? 'true' : undefined"
+        :aria-label="`${openLabel}: ${page.title}`"
+        @focus="onFocus"
+        @blur="onBlur"
         @click="open"
       >
         <Icon name="open" />

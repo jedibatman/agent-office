@@ -424,6 +424,26 @@ test('header_opens_the_session', async ({ page }) => {
   expect(await scrollY(page)).toBe(30)
 })
 
+test('taken_over_page_keeps_focus_on_its_control', async ({ page }) => {
+  await hook(svc, SESSION, 'start', undefined, undefined, HOST_REF)
+  await publish(svc, 'p', 'checks', 'Changes Hands')
+  await pair(page, svc, '/pages/p')
+  await openControl(page).click()
+  await expect.poll(() => opened(svc)).toEqual([OPEN_LINE])
+
+  // The app comes forward: the window loses focus, and the button stays the document's.
+  await openControl(page).evaluate((b) => b.dispatchEvent(new FocusEvent('blur')))
+  await publish(svc, 'p', 'checks', 'Changes Hands', {}, undefined, 'e2e-terminal')
+  await expect(openControl(page)).toHaveAttribute('aria-disabled', 'true')
+  await expect(openControl(page)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  expect(opened(svc)).toEqual([OPEN_LINE])
+
+  await page.keyboard.press('Tab')
+  await expect(openControl(page)).toHaveCount(0)
+})
+
 test('header_has_no_control_without_a_link', async ({ page }) => {
   await hook(svc, SESSION, 'start')
   await publish(svc, 'p', 'checks', 'From a Terminal')

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ref } from 'vue'
+import { nextTick, ref } from 'vue'
 import { ApiError, openSession } from '../api'
 import { useOpenSession } from './openSession'
 
@@ -13,13 +13,14 @@ describe('open session', () => {
   })
   afterEach(() => {
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
   })
 
   it('ignores_a_second_press_while_opening', async () => {
     let done!: () => void
     sent.mockReturnValueOnce(new Promise((resolve) => (done = () => resolve({ opened: true }))))
     const problem = ref('')
-    const { opening, open } = useOpenSession(() => 'p1', problem)
+    const { opening, open } = useOpenSession(() => 'p1', () => 'Open', problem)
 
     const first = open()
     expect(opening.value).toBe(true)
@@ -39,7 +40,7 @@ describe('open session', () => {
 
   it('says_not_opened_with_the_code', async () => {
     const problem = ref('')
-    const { opening, open } = useOpenSession(() => 'p1', problem)
+    const { opening, open } = useOpenSession(() => 'p1', () => 'Open', problem)
 
     sent.mockRejectedValueOnce(new ApiError(500, 'open_failed', 'the launcher failed'))
     await open()
@@ -57,12 +58,43 @@ describe('open session', () => {
     const problem = ref('Not pinned (network)')
     let done!: () => void
     sent.mockReturnValueOnce(new Promise((resolve) => (done = () => resolve({ opened: true }))))
-    const { open } = useOpenSession(() => 'p1', problem)
+    const { open } = useOpenSession(() => 'p1', () => 'Open', problem)
 
     const press = open()
     expect(problem.value).toBe('')
     done()
     await press
     expect(problem.value).toBe('')
+  })
+
+  it('keeps_a_withdrawn_control_until_focus_leaves', async () => {
+    const button = {} as HTMLElement
+    const active = { activeElement: button as unknown }
+    vi.stubGlobal('document', active)
+    const event = { currentTarget: button } as unknown as FocusEvent
+    const live = ref<string | null>('Open')
+    const { label, withdrawn, onFocus, onBlur, open } = useOpenSession(() => 'p1', () => live.value, ref(''))
+
+    // Without focus the control goes as soon as there is nothing to open.
+    live.value = null
+    await nextTick()
+    expect(label.value).toBe(null)
+
+    live.value = 'Open'
+    onFocus()
+    live.value = null
+    await nextTick()
+    expect(label.value).toBe('Open')
+    expect(withdrawn.value).toBe(true)
+    await open()
+    expect(sent).not.toHaveBeenCalled()
+
+    // The app coming forward blurs the window, not the button: it stays the document's focus.
+    onBlur(event)
+    expect(label.value).toBe('Open')
+
+    active.activeElement = null
+    onBlur(event)
+    expect(label.value).toBe(null)
   })
 })

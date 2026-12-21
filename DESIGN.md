@@ -734,7 +734,7 @@ It sits inside the page body, in reading order with the other blocks: `surface`,
 
 The line under a page's title, in `muted`: "By <session label> · <agent dot and word> · changed <age>". When the page's session can be opened, a text button ends the line: the `open` icon and the label the service gives, today "Open in Claude". It adds no height to the line. Without a session to open, the line ends at the age.
 
-A press that fails shows "Not opened (<code>)" beside the button in `danger`, as an alert, until the next press. Success shows nothing, since the app comes forward. The button is never disabled while it works, so it keeps focus; a second press meanwhile does nothing.
+A press that fails shows "Not opened (<code>)" beside the button in `danger`, as an alert, until the next press. Success shows nothing, since the app comes forward. The button is never disabled while it works, so it keeps focus; a second press meanwhile does nothing. When the page passes to a session that can't be opened, the button goes, but one that has focus stays, unavailable, until focus leaves it. The open buttons in rows and cards do the same.
 
 ### Layout Switch
 

@@ -878,6 +878,24 @@ test('row_says_when_opening_fails', async ({ page }) => {
   await expect(problem).toHaveCount(0)
 })
 
+test('taken_over_row_keeps_focus_on_its_open_button', async ({ page }) => {
+  await reports(DESK_A)
+  await publish(svc, 'desk', 'checks', 'Changes Hands', {}, undefined, DESK_A.session)
+  await pair(page, svc)
+  const open = allRows(page).nth(0).locator('[data-role="open"]')
+  await open.focus()
+  await publish(svc, 'desk', 'checks', 'Changes Hands', {}, undefined, 'e2e-terminal')
+  await expect(open).toHaveAttribute('aria-disabled', 'true')
+  await expect(open).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  expect(opened(svc)).toEqual([])
+
+  await page.keyboard.press('Tab')
+  await expect(rowButton(page, 'Pin Changes Hands')).toBeFocused()
+  await expect(open).toHaveCount(0)
+})
+
 test('deleted_row_keeps_focus_on_its_open_button', async ({ page }) => {
   // Each page is its session's only one, so the listing drops the session with it.
   await reports(DESK_A)

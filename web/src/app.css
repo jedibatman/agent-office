@@ -640,7 +640,7 @@ button.open-session {
   vertical-align: top;
 }
 
-button.open-session:hover {
+button.open-session:hover:not([aria-disabled='true']) {
   background: transparent;
   text-decoration: underline;
   text-underline-offset: 2px;

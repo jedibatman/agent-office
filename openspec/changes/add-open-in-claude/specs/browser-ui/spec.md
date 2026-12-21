@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Open the Page's Session
-The UI SHALL offer a control that opens the page's session wherever the owner status has an `open_label`: at the end of the page header's made-by line, showing an icon and the label; before Pin in every row of the page list and Waiting on You; and before Pin in every card. In a row or card it SHALL be an icon button named with the label and the page's title, with the label as its tooltip. Where `open_label` is null the control SHALL NOT be drawn, and Pin and Delete SHALL stay where they are.
+The UI SHALL offer a control that opens the page's session wherever the owner status has an `open_label`: at the end of the header's made-by line, as an icon and the label, and before Pin in every page list and Waiting on You row and every card, as an icon button named with the label and the page's title, with the label as its tooltip. Where `open_label` is null it SHALL NOT be drawn, and Pin and Delete SHALL stay where they are.
 
 #### Scenario: From the page (`header_opens_the_session`)
 - **WHEN** you press Open in Claude in the header of a page whose session has a desktop id
@@ -26,6 +26,17 @@ The UI SHALL offer a control that opens the page's session wherever the owner st
 #### Scenario: Appears live (`control_appears_when_the_session_reports`)
 - **WHEN** a page is open and its session's next signal carries its first desktop id
 - **THEN** the control appears without a reload, and focus and scroll position are unchanged
+
+### Requirement: A Focused Open Control Stays
+One exception to a control not being drawn without a label: when the page's session stops having a link, because a session without one took the page over, or a listed page is deleted, a control that has focus SHALL stay where it is, marked unavailable and doing nothing, until focus leaves it. The window losing focus SHALL NOT count as focus leaving.
+
+#### Scenario: Another session takes the page over (`taken_over_page_keeps_focus_on_its_control`, `taken_over_row_keeps_focus_on_its_open_button`, `taken_over_card_keeps_focus_on_its_open_button`)
+- **WHEN** the control has focus, on a page, in a row or in a card, and a session without a desktop id publishes the page
+- **THEN** the control keeps focus and is marked unavailable, pressing it opens nothing, and once focus leaves it is no longer drawn
+
+#### Scenario: Deleted row (`deleted_row_keeps_focus_on_its_open_button`)
+- **WHEN** a row's open button has focus and its page, the session's only one, is deleted
+- **THEN** the button keeps focus and is marked unavailable, and pressing it opens nothing
 
 ### Requirement: Opening a Session Reports Failure
 When opening fails the UI SHALL say "Not opened" with the error code, beside the header's control or in the row's or card's problem line, announced to assistive technology, until the next press. A press while one is on its way SHALL do nothing. The control SHALL keep focus throughout. Success SHALL show no message.

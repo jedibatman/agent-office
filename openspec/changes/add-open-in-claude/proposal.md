@@ -32,7 +32,7 @@ None.
 
 ## Impact
 
-- **Code:** `crates/ao-core` (migration 10, `sessions.rs`, `store.rs`, `model.rs`), `crates/agent-office` (the host seam and its Claude Code binding, `hook.rs`, `agent_api.rs`, `browser_api.rs`, the launcher moved out of `cli/open.rs`), `web/src` (header, row, tile, list head, skeletons, styles).
+- **Code:** `crates/ao-core` (migration 10, `sessions.rs`, `store.rs`, `model.rs`), `crates/agent-office` (the host seam and its Claude Code binding, `hook.rs`, `agent_api.rs`, `browser_api.rs`, the launcher moved out of `cli/open.rs`), `web/src` (header, row, tile, list head, held list, styles).
 - **Database:** schema 9 to 10, one added column. As with any schema change, a build that fails to start isn't put back automatically by the start guard.
 - **Security:** a paired browser can make the service open one kind of link: the one the binding builds for the page's own session.
 - **Not changed:** the skill, the plugin's hook list, notifications, the menu bar app and the CSP.

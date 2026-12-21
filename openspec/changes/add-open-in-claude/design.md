@@ -64,7 +64,7 @@ A terminal session has no desktop id, so the control isn't drawn. Nothing explai
 
 ### D5: The Store Keeps a Neutral Host Reference (Planning, 12/21/2026)
 
-`sessions.host_ref` holds an opaque reference the agent host gives a session, as `records_dir` and `path_env` hold neutral values today. A signal without one keeps the stored value, because an unattended reopen runs outside the desktop app and must not lose the link. The cost: a desktop session later resumed in a terminal keeps its link, which opens the desktop's copy of the same conversation.
+`sessions.host_ref` holds an opaque reference the agent host gives a session, as `records_dir` and `path_env` hold neutral values today. A signal without one keeps the stored value, because an unattended reopen runs outside the desktop app and must not lose the link. A run is started without the service's own `CLAUDE_CODE_HOST_SESSION_ID`, which a service started by hand in a desktop session would pass on. The cost: a desktop session later resumed in a terminal keeps its link, which opens the desktop's copy of the same conversation.
 
 A signal that changes the stored reference sends `SessionChanged` (one event if the turn changes too), so an open page shows the control without a reload. Sessions from before the upgrade get theirs at their next signal.
 
@@ -94,6 +94,7 @@ The page still belongs to the old conversation, and its control opens the deskto
 
 - The header shows the icon and `open_label`. In a row or card it is an icon button named `<open_label>: <title>`, with `open_label` as its tooltip.
 - While a request is on its way another press does nothing, and the button is never `disabled`, so focus stays.
+- When a session without a link takes the page over, a focused button stays, with `aria-disabled` and doing nothing, until focus leaves it: no agent moves the owner's focus. The app coming forward blurs the window, not the button, so it doesn't count (branch review, 12/21/2026).
 - Failure says "Not opened (<code>)": beside the header control with `role="alert"`, or in the row's or card's existing problem line. Pin and open share that line: the latest one's message shows, and pressing either clears it. On a gone page's row or card the button carries `aria-disabled` and does nothing, as Pin does. Success says nothing; the app coming forward is the answer.
 - The icon is the existing `open` (`SquareArrowOutUpRight`), which nothing uses yet.
 - It is a button, not a link, because it acts through the service.
@@ -117,7 +118,7 @@ The page still belongs to the old conversation, and its control opens the deskto
 
 **Group 3 consumes** `open_label` and the route, and **produces** (`web/src`)
 - `openSession(pageId: string): Promise<{ opened: true }>` in `api.ts`
-- `useOpenSession(pageId: () => string, problem: Ref<string>)` in `agent/openSession.ts`: `{ opening, open }`, shared by the header, row and card. Rows and cards pass `useListedPage`'s `problem`; the header passes its own
+- `useOpenSession(pageId: () => string, live: () => string | null | undefined, problem: Ref<string>)` in `agent/openSession.ts`: `{ label, withdrawn, opening, onFocus, onBlur, open }`, shared by the header, row and card. Rows and cards pass `useListedPage`'s `problem`; the header passes its own
 - In `web/e2e/harness.ts`: the stand-in opener for every service, a way to read what it was given and to make it fail, and a `hostRef` argument on `hook()`
 
 ## Review Focus
@@ -133,7 +134,7 @@ The page still belongs to the old conversation, and its control opens the deskto
 
 - **The link form is undocumented** and could change in an app update. The control would then open the app without the session, or do nothing. It lives in one function of the binding.
 - **`opened` can be true while nothing visible happens**, such as an empty session pane for a deleted session (task 0.2). Nothing harmful happens.
-- **During an upgrade,** a hook from the new binary can reach the old service, which refuses the unknown field; that one signal is lost and the hook still exits 0. That hook delivers no answers either; they stay held and the next one delivers them. The window is the restart.
+- **During an upgrade,** a hook from the new binary can reach the old service, which refuses the unknown field; that one signal is lost and the hook still exits 0. A prompt or step hook delivers no answers either; they stay held and the next hook delivers them. A Stop hook still delivers, and only its signal is lost. The window is the restart.
 - **Schema 10** means the start guard can't put the previous build back (its rule for schema changes).
 
 ## Ordering and Overlap
@@ -156,3 +157,4 @@ On 12/21/2026 there were no open PRs, `origin/main` was still `868c703`, and mig
 | Group 2 (12/21/2026) | Fresh task reviewer, `c8fd301` | None | 3 minor applied in `38d5431`: an open whose browser has gone is logged, the test-hooks refusal is tested through the CLI, the upgrade risk says answers wait for the next hook |
 | Group 3 (12/21/2026) | Fresh task reviewer, `b0dc4e3` | None | 2 minor applied in `e4b80c3`: a held row keeps the last owner it was drawn with (`HeldList.vue`, added to the plan so focus stays on a deleted row), the gone card's button is tested |
 | Group 4 (12/21/2026) | Fresh docs reviewer, `924328f` | 1: DESIGN.md still said the page card opens from every cell but Pin and Delete | Fixed, with 3 minor: when older sessions get the control, which sessions send the id, a source link |
+| Branch, T3 (12/21/2026) | Six independent reviewers and a verifier, `e5da5d6` | 1, raised by 2 of 6 and confirmed: a session without a link taking a page over removed the focused control, and focus with it | Fixed with a test in each place. 5 minor applied: a reopened run drops the service's own desktop id (4 of 6), the plan names the files that changed, the held-row rule is a requirement, the upgrade risk is right about Stop, the guide covers a session resumed in a terminal |

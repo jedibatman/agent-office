@@ -1225,6 +1225,26 @@ const DESK = 'e2e-desk'
 const OPEN_LINE = 'open location "claude://claude.ai/epitaxy/local_e2e-card"'
 const deskReports = () => hook(svc, DESK, 'start', undefined, undefined, 'local_e2e-card')
 
+test('taken_over_card_keeps_focus_on_its_open_button', async ({ page }) => {
+  await deskReports()
+  await publish(svc, 'desk', 'checks', 'Changes Hands', {}, undefined, DESK)
+  await startInCards(page)
+  await pair(page, svc)
+  const tile = tileOf(page, 'Changes Hands')
+  const open = tile.locator('[data-role="open"]')
+  await open.focus()
+  await publish(svc, 'desk', 'checks', 'Changes Hands', {}, undefined, 'e2e-terminal')
+  await expect(open).toHaveAttribute('aria-disabled', 'true')
+  await expect(open).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  expect(opened(svc)).toEqual([])
+
+  await page.keyboard.press('Tab')
+  await expect(tile.getByRole('button', { name: 'Pin Changes Hands', exact: true })).toBeFocused()
+  await expect(open).toHaveCount(0)
+})
+
 test('card_opens_the_session', async ({ page }) => {
   await deskReports()
   await publish(svc, 'term', 'checks', 'From a Terminal')

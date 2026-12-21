@@ -47,7 +47,17 @@ const { age, pinned, label, typeName, problem, focused, onFocusIn, onFocusOut, b
   props,
   (act) => emit('acted', act),
 )
-const { open } = useOpenSession(() => props.page.id, problem)
+const {
+  label: openLabel,
+  withdrawn,
+  onFocus,
+  onBlur,
+  open,
+} = useOpenSession(
+  () => props.page.id,
+  () => props.owner?.open_label,
+  problem,
+)
 /** Stops a pointer click (`detail` above 0) on a tile that just moved, then a gone page's. */
 function onClickCapture(e: MouseEvent): void {
   if (e.detail > 0 && props.movedUntil !== undefined && performance.now() < props.movedUntil) {
@@ -101,13 +111,15 @@ const undelivered = computed(() => {
       <AgentDot v-if="owner" class="tile-agent" :owner="owner" bare />
       <span v-else class="tile-agent"></span>
       <div class="tile-actions">
-        <Tip v-if="owner?.open_label" class="tile-open" :text="owner.open_label">
+        <Tip v-if="openLabel" class="tile-open" :text="openLabel">
           <button
             type="button"
             class="icon-button"
             data-role="open"
-            :aria-disabled="gone ? 'true' : undefined"
-            :aria-label="`${owner.open_label}: ${page.title}`"
+            :aria-disabled="gone || withdrawn ? 'true' : undefined"
+            :aria-label="`${openLabel}: ${page.title}`"
+            @focus="onFocus"
+            @blur="onBlur"
             @click="open"
           >
             <Icon name="open" />
