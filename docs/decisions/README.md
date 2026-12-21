@@ -468,3 +468,20 @@ A spike on waking a session by messaging its Claude Code inbox; its outcome is r
 | D8 | The Listening Display Is Its Own Change (Owner, 12/21/2026) |
 | D9 | Learning the Format, and a Held Message (Owner, 12/21/2026) |
 | D10 | Support Both Routes (Owner, 12/21/2026) |
+
+### [`add-open-in-claude`](../../openspec/changes/archive/2026-12-21-add-open-in-claude/design.md)
+
+A control that opens the Claude desktop session owning a page.
+
+| Number | Decision |
+|---|---|
+| D1 | On a Page, the Control Sits on the Made-By Line (Owner, 12/21/2026) |
+| D2 | In the Lists, an Icon in Every Row (Owner, 12/21/2026) |
+| D3 | The Service Opens the Session (Owner, 12/21/2026) |
+| D4 | No Control Without a Link (Owner, 12/21/2026) |
+| D5 | The Store Keeps a Neutral Host Reference (Planning, 12/21/2026) |
+| D6 | The Binding Makes the Link, the Browser Gets a Label (Planning, 12/21/2026) |
+| D7 | The Route Takes a Page, Never an Address (Planning, 12/21/2026) |
+| D8 | One Launcher (Planning, 12/21/2026) |
+| D9 | After a Clear, the Control Opens the Same Desktop Session (Planning, Shown to the Owner 12/21/2026) |
+| D10 | Words and Behaviour (Planning, 12/21/2026) |

@@ -176,7 +176,7 @@ The owner can bring up the Agent Session behind a page, where the Agent Host giv
 3. **Open.** A press posts `{}` to `POST /api/pages/{id}/open-session` ([openSession.ts](../../web/src/agent/openSession.ts)). The service reads the reference of the page's session, asks the binding for the link, and hands it to macOS ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [launcher.rs](../../crates/agent-office/src/launcher.rs)). It stores nothing and sends no event.
 4. **Reply.** `{"opened": true}` means macOS took the link; whether the app then found the session can't be told. A session with no link is refused with `no_session_link` (409), and a launch that fails or runs past 30 s with `open_failed` (500). The browser shows "Not opened" with the code, and nothing on success.
 
-What the route can and can't open is in [security.md](security.md#other-guards). Requirements: the "Open Session Route" in the `browser-api` spec and "Open the Page's Session" in the `browser-ui` spec.
+What the route can and can't open is in [security.md](security.md#other-guards). Requirements: [Open Session Route](../../openspec/specs/browser-api/spec.md) and [Open the Page's Session](../../openspec/specs/browser-ui/spec.md).
 
 ## Pairing and the Status Menu
 
