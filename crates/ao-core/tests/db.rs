@@ -126,7 +126,7 @@ fn rows<T, P: rusqlite::Params>(
 fn open_creates_schema_v1() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 9);
+    assert_eq!(user_version(&conn), 10);
 
     const T: &str = "TEXT";
     const I: &str = "INTEGER";
@@ -196,6 +196,7 @@ fn open_creates_schema_v1() {
                 ("turn", T, true, 0),
                 ("last_hook_ms", I, false, 0),
                 ("path_env", T, false, 0),
+                ("host_ref", T, false, 0),
             ],
         ),
         (
@@ -403,7 +404,7 @@ fn open_is_idempotent() {
     assert!(before.iter().any(|(name, _)| name == "deleted_pages"));
     assert!(before.iter().any(|(name, _)| name == "unattended_setting"));
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 9);
+    assert_eq!(user_version(&conn), 10);
     assert_eq!(schema_sql(&conn), before);
     let n: i64 = conn
         .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
@@ -430,7 +431,7 @@ fn migration_0002_adds_turn_columns() {
     }
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 9);
+    assert_eq!(user_version(&conn), 10);
     let row: (String, String, i64, i64, String, Option<i64>) = conn
         .query_row(
             "SELECT folder, records_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms \
@@ -497,7 +498,7 @@ fn migration_0003_adds_deleted_pages() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 9);
+    assert_eq!(user_version(&conn), 10);
     assert_eq!(read_page(&conn), before);
     assert_eq!(list_fields(&conn, "p1"), (None, 7));
     let n: i64 = conn
@@ -595,7 +596,7 @@ fn migration_0004_adds_unattended_setting() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 9);
+    assert_eq!(user_version(&conn), 10);
     // A request made under M3's rules no longer counts: the person never
     // saw the mark M4 shows.
     let mut page_after = page_before;
@@ -742,7 +743,7 @@ fn migration_0005_adds_list_fields() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 9);
+    assert_eq!(user_version(&conn), 10);
     assert_eq!(list_fields(&conn, "p1"), (None, 7000));
     assert_eq!(list_fields(&conn, "p2"), (None, 3000));
     assert_eq!(read(&conn), before);
@@ -998,6 +999,30 @@ const FULL_V5_ROWS: &str = "
 
 /// Every row of every table, by table name, each row printed and sorted.
 fn dump(conn: &Connection) -> Vec<(String, Vec<String>)> {
+    dump_columns(conn, |_, _| true)
+}
+
+/// A dump of a migrated database as version 9 would print it: without
+/// `sessions.host_ref`, after checking that it is NULL in every row.
+fn dump_as_v9(conn: &Connection) -> Vec<(String, Vec<String>)> {
+    let set: i64 = conn
+        .query_row(
+            "SELECT count(*) FROM sessions WHERE host_ref IS NOT NULL",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(set, 0);
+    dump_columns(conn, |table, column| {
+        (table, column) != ("sessions", "host_ref")
+    })
+}
+
+/// A dump of the columns `keep` accepts, given each table and column name.
+fn dump_columns(
+    conn: &Connection,
+    keep: impl Fn(&str, &str) -> bool,
+) -> Vec<(String, Vec<String>)> {
     let tables: Vec<String> = rows(
         conn,
         "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name",
@@ -1007,7 +1032,11 @@ fn dump(conn: &Connection) -> Vec<(String, Vec<String>)> {
     tables
         .into_iter()
         .map(|table| {
-            let names: Vec<String> = columns(conn, &table).into_iter().map(|c| c.0).collect();
+            let names: Vec<String> = columns(conn, &table)
+                .into_iter()
+                .map(|c| c.0)
+                .filter(|c| keep(&table, c))
+                .collect();
             let sql = format!(
                 "SELECT {} FROM \"{table}\"",
                 names
@@ -1085,10 +1114,10 @@ fn migration_0006_keeps_every_row_and_accepts_blocks() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 9);
+    assert_eq!(user_version(&conn), 10);
     // Migrations 8 and 9 run after the rebuild and add `replies`, empty, and
     // the update tables.
-    assert_eq!(without_later_tables(dump(&conn)), before);
+    assert_eq!(without_later_tables(dump_as_v9(&conn)), before);
     assert_eq!(columns(&conn, "pages"), pages_cols);
     let index: i64 = conn
         .query_row(
@@ -1214,7 +1243,7 @@ fn existing_backup_is_kept_and_startup_continues() {
     std::fs::write(&backup, b"an older backup").unwrap();
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 9);
+    assert_eq!(user_version(&conn), 10);
     assert_eq!(std::fs::read(&backup).unwrap(), b"an older backup");
 }
 
@@ -1222,7 +1251,7 @@ fn existing_backup_is_kept_and_startup_continues() {
 fn new_database_gets_no_backup() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 9);
+    assert_eq!(user_version(&conn), 10);
     assert!(!backup_path(&home).exists());
     drop(conn);
     // Nor does opening it again at version 9.
@@ -1258,7 +1287,7 @@ fn racing_openers_apply_0006_once() {
     });
 
     let conn = Connection::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 9);
+    assert_eq!(user_version(&conn), 10);
     let (all, distinct): (i64, i64) = conn
         .query_row("SELECT count(*), count(DISTINCT id) FROM pages", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -1344,7 +1373,7 @@ fn migration_7_renames_config_dir_keeping_rows() {
     assert_eq!(before.len(), 2);
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 9);
+    assert_eq!(user_version(&conn), 10);
     assert_eq!(read(&conn, "records_dir"), before);
     let names: Vec<String> = columns(&conn, "sessions")
         .into_iter()
@@ -1359,7 +1388,7 @@ fn migration_7_renames_config_dir_keeping_rows() {
         columns(&ao_core::open(&db_path(&fresh)).unwrap(), "sessions")
     );
     // Migrations 8 and 9 add `replies`, empty, and the update tables.
-    let after: Vec<_> = without_later_tables(dump(&conn))
+    let after: Vec<_> = without_later_tables(dump_as_v9(&conn))
         .into_iter()
         .filter(|(t, _)| t != "sessions")
         .collect();
@@ -1504,8 +1533,8 @@ fn migration_adds_replies_table() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 9);
-    assert_eq!(without_later_tables(dump(&conn)), before);
+    assert_eq!(user_version(&conn), 10);
+    assert_eq!(without_later_tables(dump_as_v9(&conn)), before);
     assert_eq!(columns(&conn, "replies"), want_columns(REPLIES_COLUMNS));
     assert_eq!(
         unique_columns(&conn, "replies"),
@@ -1582,8 +1611,8 @@ fn migration_0009_adds_update_tables() {
     assert!(before.iter().any(|(t, r)| t == "replies" && r.len() == 1));
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 9);
-    let (added, rest): (Vec<_>, Vec<_>) = dump(&conn)
+    assert_eq!(user_version(&conn), 10);
+    let (added, rest): (Vec<_>, Vec<_>) = dump_as_v9(&conn)
         .into_iter()
         .partition(|(t, _)| t == "update_setting" || t == "update_state");
     assert_eq!(rest, before);
@@ -1652,4 +1681,38 @@ fn migration_0009_adds_update_tables() {
         conn.execute("UPDATE update_state SET latest_version = '1.0.0'", [])
             .is_err()
     );
+}
+
+#[test]
+fn migration_10_adds_host_ref_and_keeps_rows() {
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    let (before, mut sessions_cols) = {
+        // A version-9 database holding pages, answers and two sessions.
+        let conn = v8_database(&path);
+        conn.execute_batch(include_str!("../src/migrations/0009_updates.sql"))
+            .unwrap();
+        conn.pragma_update(None, "user_version", 9).unwrap();
+        conn.execute_batch(
+            "INSERT INTO sessions (id, folder, records_dir, first_seen_ms, last_seen_ms) \
+             VALUES ('s2', '/g', '/d', 4, 5); \
+             UPDATE update_setting SET mode = 'auto', channel = 'stable', changed_ms = 6;",
+        )
+        .unwrap();
+        (dump(&conn), columns(&conn, "sessions"))
+    };
+    for (table, count) in [("sessions", 2), ("pages", 8), ("answers", 5)] {
+        let (_, held) = before.iter().find(|(t, _)| t == table).unwrap();
+        assert_eq!(held.len(), count, "{table}");
+    }
+
+    let conn = ao_core::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 10);
+    // Checks that every `host_ref` is NULL, too.
+    assert_eq!(dump_as_v9(&conn), before);
+    // One nullable text column, added last.
+    sessions_cols.extend(want_columns(&[("host_ref", "TEXT", false, 0)]));
+    assert_eq!(columns(&conn, "sessions"), sessions_cols);
+    assert_eq!(fk_check_rows(&conn), 0);
+    assert!(!home.path().join("agent-office.sqlite.pre-v10").exists());
 }
