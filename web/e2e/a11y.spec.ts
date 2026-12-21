@@ -11,6 +11,7 @@ import {
   commentControl,
   fixture,
   hook,
+  opened,
   pair,
   patchState,
   pin,
@@ -1163,3 +1164,63 @@ test('comment_threads_work_from_keyboard', async ({ page }) => {
   expect(await focusMark(page)).toBe('ok')
 })
 
+
+test('open_in_claude_is_accessible', async ({ browser }) => {
+  await hook(svc, SESSION, 'start', undefined, undefined, 'local_e2e-a11y')
+  await publish(svc, 'ask', 'options', 'Pick A Database', OPTIONS)
+  // For the page view: a question page's cards skip a heading level, which axe rates moderate.
+  await publish(svc, 'plain', 'checks', 'Build Checks')
+  let presses = 0
+
+  /** Tabs from `before` to the control, presses it, and checks it keeps focus and Pin (if any) comes next. */
+  const walk = async (page: Page, before: Locator, open: Locator, next?: Locator) => {
+    await before.focus()
+    await tabTo(page, open, 5)
+    await page.keyboard.press('Enter')
+    presses += 1
+    await expect.poll(() => opened(svc)).toHaveLength(presses)
+    await expect(open).toBeFocused()
+    expect(await focusMark(page)).toBe('ok')
+    if (next) {
+      await page.keyboard.press('Tab')
+      await expect(next).toBeFocused()
+    }
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+  }
+
+  /** Axe finds nothing at all, of any impact. */
+  const clean = async (page: Page, screen: string) => {
+    await check(page, screen)
+    const { violations } = await new AxeBuilder({ page }).analyze()
+    expect(violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), screen).toEqual([])
+  }
+
+  for (const scheme of ['light', 'dark'] as const) {
+    const { page, listed } = await openTab(browser, scheme)
+    listed()
+    const name = 'Open in Claude: Pick A Database'
+
+    const inList = row(page, 'Pick A Database')
+    const rowOpen = inList.getByRole('button', { name, exact: true })
+    await expect(rowOpen).toBeVisible()
+    await clean(page, `the list (${scheme})`)
+    await walk(page, inList.getByRole('link'), rowOpen, inList.getByRole('button', { name: 'Pin Pick A Database', exact: true }))
+
+    await layoutButton(page, 'Cards').click()
+    // Off the switch, so its tooltip isn't fading in under axe.
+    await page.mouse.move(5, 5)
+    await expect(page.locator('.tip')).toHaveCount(0)
+    const inGrid = tile(page, 'Pick A Database')
+    const cardOpen = inGrid.getByRole('button', { name, exact: true })
+    await expect(cardOpen).toBeVisible()
+    await clean(page, `the cards (${scheme})`)
+    await walk(page, inGrid.getByRole('link'), cardOpen, inGrid.getByRole('button', { name: 'Pin Pick A Database', exact: true }))
+
+    await page.goto(`${svc.origin}/pages/plain`)
+    const headerOpen = main(page).getByRole('button', { name: 'Open in Claude', exact: true })
+    await expect(headerOpen).toBeVisible()
+    await clean(page, `the page (${scheme})`)
+    await walk(page, main(page).getByRole('button', { name: 'Delete', exact: true }), headerOpen)
+    await page.context().close()
+  }
+})

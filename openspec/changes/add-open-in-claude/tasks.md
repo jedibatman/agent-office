@@ -37,7 +37,7 @@ Review tier: T1.
 - [x] 3.2 `web/src/pages/PageHeader.vue` and `web/src/app.css`: the control on the made-by line. Tests in `web/e2e/pages.spec.ts`: `header_opens_the_session`, `header_has_no_control_without_a_link`, `header_says_when_opening_fails`, `control_appears_when_the_session_reports`
 - [x] 3.3 `web/src/list/PageRow.vue`, `ListHead.vue` (Actions spans 3), `ListSkeleton.vue`, `web/src/preview/rowCard.ts` (`ACTION_CELLS` gains `.row-open`) and `app.css`: the 2 rem column before Pin with `data-role="open"`. Tests in `web/e2e/list.spec.ts`: `row_opens_the_session`, `rows_keep_columns_without_a_link`; the existing `list_is_a_table_with_fixed_columns` now expects 9 cells a row, with the Actions heading over three of them
 - [x] 3.4 `web/src/list/PageTile.vue`, `TileSkeleton.vue` and `app.css`: the button in the footer, laid out as D2 says. Tests in `web/e2e/grid.spec.ts`: `card_opens_the_session`, `narrowest_card_footer_fits_three_buttons` (a 19 rem card: nothing overflows and no controls overlap); the existing `card_grid_is_three_across_with_aligned_fields` passes
-- [ ] 3.5 Test in `web/e2e/a11y.spec.ts`: `open_in_claude_is_accessible` (axe finds nothing on a page, the list and the cards with the control shown, in light and dark; the control is reached by Tab before Pin and keeps focus after a press)
+- [x] 3.5 Test in `web/e2e/a11y.spec.ts`: `open_in_claude_is_accessible` (axe finds nothing on a page, the list and the cards with the control shown, in light and dark; the control is reached by Tab before Pin and keeps focus after a press)
 
 ## 4. Docs
 
