@@ -14,10 +14,10 @@ Review tier: T1.
 
 Review tier: T1.
 
-- [ ] 2.1 Start a Code-tab session in the scratch folder on the cheapest model, in default permission mode, with the app's session tools. Check: the session's permission mode is recorded in `results/notes.md` (Code Tab) and is default, else the owner is asked to switch it; `state/monitor-env.log` has a line whose session id equals the SessionStart line in `state/hooks.log`, written with no agent action (if the id is unset, follow the `any` doorbell per Global Constraints); `notes.md` records the other keys, the Claude Code version and which user-scope plugins loaded
+- [ ] 2.1 Start a Code-tab session in the scratch folder on the cheapest model, in default permission mode, with the app's session tools. Check: the session's permission mode is recorded in `results/notes.md` (Code Tab) and is default, else the owner is asked to switch it; `state/monitor-env.log` has a line whose session id equals the SessionStart line in `state/hooks.log`, written with no agent action (if the id is unset, follow the `any` doorbell per Global Constraints); `notes.md` records the other keys, the Claude Code version and which user-scope plugins loaded. If no `bell.py` appears within 30 s, run `/reload-plugins` and look again; if there is still none, apply the Early Stop in Global Constraints and tick 2.2 to 3.6 with "Skipped: early stop"
 - [ ] 2.2 Record the permission mode, then run `rounds.py --run cd --n 20` to `results/code-tab-default.csv`. Check: 20 rows; `notes.md` records the outcomes and the `turn_ms` and `ack_ms` ranges; a failed set may be run once more as `--run cd2`, keeping both
 - [ ] 2.3 Ask the owner in chat to switch the test session to bypass permission mode, record that the mode now reads bypass, then run `rounds.py --run cb --n 5` to `results/code-tab-bypass.csv`. Check: 5 rows; outcomes in `notes.md`
-- [ ] 2.4 Record what the agent receives (the notification text, quoted from the session's transcript with the session id shortened) and what the Code tab shows the owner, in `notes.md` (What Is Seen). Check: both are described
+- [ ] 2.4 Record what the agent receives (the notification text, quoted from the session's transcript with the session id shortened) and what the Code tab shows the owner, in `notes.md` (What Is Seen); then prompt the test session for 3 more turns with no ring and count the monitor notifications in the transcript (re-delivery, #66219). Check: both are described and the re-delivery count is recorded
 - [ ] 2.5 Close the session (Close in Global Constraints), then resume it in the Code tab (if Close archived it, unarchive it first and record that). Check: the recorded pid has exited; a new `monitor-env.log` line for the same session id appears with no agent action; the permission mode is recorded and `rounds.py --run cr --n 3` to `results/code-tab-resumed.csv` gives 3 wakes
 
 ## 3. Monitor Lifecycle
@@ -43,7 +43,7 @@ Review tier: T1. Runs only per D2.
 
 - [ ] 5.1 If groups 2 to 4 show the monitor meets every hard criterion, write "Not run: the monitor met the bar" in `notes.md` (Async Rewake) and tick 5.2 and 5.3 with that note. Otherwise go on. Check: the line, or the runs below
 - [ ] 5.2 Replace the monitor with a Stop hook (`async`, `asyncRewake`, a long `timeout`) running `rewake.py`, which waits on the doorbell and exits 2 with `monitor-wake ring <run>-<n>` on stderr; update the marketplace and the plugin and start new sessions (Global Constraints). Run 20 rounds in default mode and 5 in bypass mode in the Code tab, recording the mode at the start of each set, and 5 in the terminal, to `results/rewake-*.csv`. Check: row counts and outcomes in `notes.md`
-- [ ] 5.3 For the hook: count `rewake.py` processes after 5 turns (pile-up), the longest wait before Claude Code ends it, and whether one is left after Close or starts under the reopen runner's flags. Check: recorded in `notes.md`
+- [ ] 5.3 For the hook: count `rewake.py` processes after 5 turns (pile-up), the longest wait before Claude Code ends it, whether one is left after Close or starts under the reopen runner's flags, whether a new Code-tab session hangs at its first message (#102635), and whether a ring wakes a Code-tab session that was closed and resumed (#117017). Check: recorded in `notes.md`
 
 ## 6. Decide and Record
 
