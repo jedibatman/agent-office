@@ -1167,6 +1167,41 @@ fn post_session_hook_refuses_bad_fields() {
 }
 
 #[test]
+fn signal_route_takes_host_ref() {
+    let svc = Service::start();
+    let stored = || -> Option<String> {
+        db(&svc.home)
+            .query_row(
+                "SELECT host_ref FROM sessions WHERE id = ?1",
+                [SESSION],
+                |r| r.get(0),
+            )
+            .unwrap()
+    };
+    let signal = |host_ref: Value| {
+        svc.post(
+            "/signals",
+            &json!({"session": SESSION, "folder": "/work/project",
+                    "records_dir": "/work/config", "signal": "start",
+                    "host_ref": host_ref}),
+        )
+    };
+    let reply = signal(json!("ref_1"));
+    assert_eq!(reply.status, 204, "{}", reply.body);
+    assert_eq!(stored().as_deref(), Some("ref_1"));
+    let reply = signal(Value::Null);
+    assert_eq!(reply.status, 204, "{}", reply.body);
+    assert_eq!(stored().as_deref(), Some("ref_1"));
+    let reply = signal(json!("a/b"));
+    assert_eq!(reply.status, 422, "{}", reply.body);
+    assert_eq!(
+        reply.body,
+        json!({"code": "invalid_data", "detail": "invalid_data: host_ref"})
+    );
+    assert_eq!(stored().as_deref(), Some("ref_1"));
+}
+
+#[test]
 fn old_hook_route_and_fields_are_refused() {
     let svc = Service::start();
     let old = json!({"session": SESSION, "folder": "/f", "config_dir": "/c",

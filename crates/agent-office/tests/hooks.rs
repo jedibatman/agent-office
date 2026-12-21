@@ -35,8 +35,8 @@ struct Run {
 }
 
 /// A hook command for `svc`, run from its temporary folder. The session,
-/// project and attended variables the test runner may have are removed,
-/// so each test sets exactly the ones it means.
+/// project, desktop id and attended variables the test runner may have are
+/// removed, so each test sets exactly the ones it means.
 fn hook_cmd(svc: &Service, event: &str) -> Command {
     let mut cmd = Command::new(BIN);
     cmd.current_dir(svc.tmp())
@@ -44,6 +44,7 @@ fn hook_cmd(svc: &Service, event: &str) -> Command {
         .env("CLAUDE_CONFIG_DIR", svc.tmp().join("config"))
         .env_remove("CLAUDE_CODE_SESSION_ID")
         .env_remove("CLAUDE_PROJECT_DIR")
+        .env_remove(DESKTOP_ID)
         .env_remove(ATTENDED)
         .args(["hook", event]);
     cmd
@@ -52,6 +53,10 @@ fn hook_cmd(svc: &Service, event: &str) -> Command {
 /// The variable Claude Code sets to `0` when nobody attends the session
 /// (`claude -p`) and to `1` in an interactive one.
 const ATTENDED: &str = "CLAUDE_CODE_SESSION_ATTENDED";
+
+/// The variable the desktop app sets to its own id for the session. Tests
+/// run from a desktop session inherit it, so every hook here drops it.
+const DESKTOP_ID: &str = "CLAUDE_CODE_HOST_SESSION_ID";
 
 /// Runs the hook with `CLAUDE_CODE_SESSION_ATTENDED` set to `attended`.
 fn run_attended(svc: &Service, event: &str, input: &Value, attended: &str) -> Run {
@@ -860,6 +865,7 @@ fn hook_unknown_event_exits_0() {
             .env("CLAUDE_CONFIG_DIR", svc.tmp().join("config"))
             .env_remove("CLAUDE_CODE_SESSION_ID")
             .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove(DESKTOP_ID)
             .args(args);
         let r = run_with(cmd, &input(&svc, "PreToolUse", json!({})).to_string());
         assert_quiet(&r);
@@ -963,6 +969,59 @@ fn hook_sends_its_path() {
         )
         .unwrap();
     assert_eq!(stored.as_deref(), Some(path));
+}
+
+/// The host reference stored for `SESSION`.
+fn stored_host_ref(svc: &Service) -> Option<String> {
+    common::db(&svc.home)
+        .query_row(
+            "SELECT host_ref FROM sessions WHERE id = ?1",
+            [SESSION],
+            |r| r.get(0),
+        )
+        .unwrap()
+}
+
+#[test]
+fn hook_sends_desktop_session_id() {
+    let svc = Service::start();
+    let mut cmd = hook_cmd(&svc, "user-prompt-submit");
+    cmd.env(DESKTOP_ID, "local_0f1e2d3c");
+    let r = run_with(
+        cmd,
+        &input(&svc, "UserPromptSubmit", json!({"prompt": "hi"})).to_string(),
+    );
+    assert_quiet(&r);
+    assert_eq!(r.err, "");
+    assert_eq!(stored_host_ref(&svc).as_deref(), Some("local_0f1e2d3c"));
+}
+
+#[test]
+fn hook_leaves_out_an_odd_desktop_id() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let not_utf8 = OsStr::from_bytes(b"local_\xff");
+    for id in [
+        None,
+        Some(OsStr::new("")),
+        Some(OsStr::new("cloud_1")),
+        Some(OsStr::new("local_a/b")),
+        Some(not_utf8),
+    ] {
+        let svc = Service::start();
+        let mut cmd = hook_cmd(&svc, "user-prompt-submit");
+        if let Some(id) = id {
+            cmd.env(DESKTOP_ID, id);
+        }
+        let r = run_with(
+            cmd,
+            &input(&svc, "UserPromptSubmit", json!({"prompt": "hi"})).to_string(),
+        );
+        assert_quiet(&r);
+        assert_eq!(r.err, "", "{id:?}");
+        assert_eq!(session(&svc, SESSION)["turn"], "busy", "{id:?}");
+        assert_eq!(stored_host_ref(&svc), None, "{id:?}");
+    }
 }
 
 /// Opens a run with no answers for `session` through the test hook;
@@ -1159,6 +1218,7 @@ impl FakeService {
             .env("CLAUDE_CONFIG_DIR", self.tmp.path().join("config"))
             .env_remove("CLAUDE_CODE_SESSION_ID")
             .env_remove("CLAUDE_PROJECT_DIR")
+            .env_remove(DESKTOP_ID)
             .env_remove(ATTENDED)
             .args(["hook", event]);
         let r = run_with(cmd, &stdin.to_string());

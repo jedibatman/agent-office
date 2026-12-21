@@ -767,6 +767,10 @@ struct SignalRequest {
     /// 16 KiB.
     #[serde(default)]
     path: Option<String>,
+    /// The agent host's own reference for the session; without one the
+    /// stored reference stays.
+    #[serde(default)]
+    host_ref: Option<String>,
 }
 
 /// Records a lifecycle signal. Replies 204 with no body.
@@ -787,7 +791,7 @@ async fn record_signal(
                 req.signal,
                 req.keep_turn,
                 req.path.as_deref(),
-                None,
+                req.host_ref.as_deref(),
                 now_ms(),
             )
         })

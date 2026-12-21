@@ -48,6 +48,7 @@ function env(tmp: string, home: string, extra: Record<string, string> = {}): Nod
   }
   delete out.AGENT_OFFICE_TEST_HOOKS
   delete out.CLAUDE_CODE_SESSION_ID
+  delete out.CLAUDE_CODE_HOST_SESSION_ID
   return { ...out, ...extra }
 }
 

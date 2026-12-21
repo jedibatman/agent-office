@@ -28,7 +28,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::delivery::{MAX_ANSWERS, delivery_text};
-use super::env::{project_dir, records_dir, session_from_env, unattended};
+use super::env::{host_ref, project_dir, records_dir, session_from_env, unattended};
 use crate::cli::client::{Client, segment};
 use crate::cli::take::{Rendered, claim_write_ack};
 use crate::cli::{CliError, folder, warn};
@@ -450,7 +450,8 @@ impl Context {
         })
     }
 
-    /// Sends `signal`; `keep_turn` goes on the wire only when set.
+    /// Sends `signal`; `keep_turn` and `host_ref` go on the wire only when
+    /// set.
     async fn record(&self, signal: Signal, keep_turn: bool) -> Result<(), CliError> {
         let mut body = json!({
             "session": self.session,
@@ -465,6 +466,9 @@ impl Context {
         });
         if keep_turn {
             body["keep_turn"] = json!(true);
+        }
+        if let Some(host_ref) = host_ref() {
+            body["host_ref"] = json!(host_ref);
         }
         self.client.post("/signals", &body).await.map(|_| ())
     }
