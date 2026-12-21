@@ -145,6 +145,10 @@ On 12/21/2026 there were no open PRs, `origin/main` was still `868c703`, and mig
 
 12/21/2026, `868c703` in a separate worktree: `cargo test` 871 passed (3 ignored), `pnpm --dir web test` 411, `pnpm --dir web e2e` 325, and fmt, clippy, typecheck, build, `design:lint` and the link check clean. No existing failures.
 
+## Acceptance
+
+12/21/2026, `902ab33`: `cargo test` 893 passed (3 ignored), `pnpm --dir web test` 416, `pnpm --dir web e2e` 340. `cargo fmt --check`, clippy with `-D warnings`, typecheck, both builds, the link check and `openspec validate --strict` clean; `design:lint` 0 errors and 16 warnings, as on `main`. `origin/main` was still `868c703`, its last migration `0009_updates.sql`, so 10 is free.
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
@@ -159,3 +163,4 @@ On 12/21/2026 there were no open PRs, `origin/main` was still `868c703`, and mig
 | Group 4 (12/21/2026) | Fresh docs reviewer, `924328f` | 1: DESIGN.md still said the page card opens from every cell but Pin and Delete | Fixed, with 3 minor: when older sessions get the control, which sessions send the id, a source link |
 | Branch, T3 (12/21/2026) | Six independent reviewers and a verifier, `e5da5d6` | 1, raised by 2 of 6 and confirmed: a session without a link taking a page over removed the focused control, and focus with it | Fixed with a test in each place. 5 minor applied: a reopened run drops the service's own desktop id (4 of 6), the plan names the files that changed, the held-row rule is a requirement, the upgrade risk is right about Stop, the guide covers a session resumed in a terminal |
 | Confirmation 1 (12/21/2026) | Fresh reviewer, `e5da5d6..3ee9bef` | 1: in Cards, after a mouse click, the takeover also moves the card, and the move counted as focus leaving | Fixed with a two-card test. 3 minor applied: the deleted-row rule holds only while the list is held, the held row's agent dot is tested, two docs name the removed variable |
+| Confirmation 2 (12/21/2026) | Same reviewer, `3ee9bef..902ab33` | None: "No further material findings" | None |

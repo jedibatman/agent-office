@@ -51,12 +51,12 @@ Review tier: T1.
 
 ## 5. Acceptance
 
-- [ ] 5.1 Run and record in `design.md`:
+- [x] 5.1 Run and record in `design.md`:
   - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`
   - `pnpm --dir web typecheck`, `pnpm --dir web test`, `pnpm --dir web build`, then `cargo build`
   - `pnpm --dir web e2e`, `pnpm --dir web design:lint`
   - `sh scripts/docs/check-links.sh`
   - `openspec validate add-open-in-claude --strict`
-- [ ] 5.2 Recheck the migration number against `origin/main`
+- [x] 5.2 Recheck the migration number against `origin/main`
 
 After the merge, on the installed release (tracked in the roadmap, not here): press the control on a page, a row and a card, in the owner's browser and in the desktop app's Browser pane, and check that a terminal session's page has none.
