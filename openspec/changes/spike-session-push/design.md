@@ -9,7 +9,8 @@ What Claude Code's docs say about the inbox ([cross-session messaging](https://c
 - **Address and token.** Each session binds its own inbox socket before any hook runs and exports its path as `CLAUDE_CODE_MESSAGING_SOCKET` and a token as `CLAUDE_CODE_MESSAGING_TOKEN`, to hooks and to Bash. A connection's first line may be `{"type":"auth","token":"<token>"}` (optional on macOS). A script may post to its own session's socket.
 - **Delivery.** An idle session starts a new turn with the message; a busy one reads it between tool calls. A message is delivered, held for approval, or refused. Receivers rate-limit repeats per sender and queue at most 50 accepted messages.
 - **Permission classes.** Sessions are grouped into those that bypass permission prompts and those that prompt. A prompting receiver delivers every message, holding one only when the sender says it bypasses. **A bypassing receiver holds every message for approval unless the sender says it bypasses too**, and a sender that can't be verified asserts no class, so its messages are held. The desktop app can't show the approval dialog, so a held message waits until `dialogExpiry` (default 5 minutes). The user setting `crossSessionInbound` (`accept`, `hold`, `refuse`) overrides this; it is read from managed settings, `--settings` and user settings only, not from a project or a folder.
-- **Not documented:** the message format after the auth line, whether a program that isn't a session may send, whether a sender holding the receiver's own token counts as verified, whether the path changes on `/clear`, resume or restart, and how the token behaves over time.
+- **Own processes.** With no `crossSessionInbound` value, a receiver delivers a message it can verify came from its own child processes. On macOS it checks the process while the posting process is still running, and checks the token once that process has exited. A long-running service that isn't the session's child may therefore be treated differently from a short-lived poster that exits at once; the spike tries both shapes.
+- **Not documented:** the message format after the auth line beyond plain text, whether a program that isn't a session or its child may send, whether the path changes on `/clear`, resume or restart, and how the token behaves over time.
 
 What this session found on 12/21/2026:
 
@@ -41,9 +42,11 @@ So the deciding unknowns are the format, whether an outside sender holding the s
 - **The message:** `ring <run>-<n>`, plain text, sent by `push.py`. The test agent answers by running `ack.py <run>-<n>`, which logs `<session> <run>-<n> <received_ms>` to `state/acks.txt`, taking the session from `CLAUDE_CODE_SESSION_ID`.
 - **Close:** the app's stop action (the session tools' stop, else the app's Stop); proven by the process named in that session's record under `<records folder>/sessions/` exiting. If it hasn't exited 10 s after stop, the session is archived instead, and the record says which.
 - **Permission mode** is recorded at the start of every use case. The driving agent never changes a session's permission mode; the owner switches it when asked.
-- **Tokens are secrets.** The spike hooks write each session's socket path and token to `state/inbox/<session>.json`, mode 0600, in the git-ignored `state/` folder. Nothing else holds a token: not logs, CSVs, notes, commits, pages or chat. A plugin installed from a marketplace runs from Claude Code's cache, so the hooks read the state folder's path from `state_path.txt`, written into the plugin before install and git-ignored.
+- **Tokens are secrets.** The spike hooks write each session's socket path and token to `state/inbox/<session>.json`, and append each token they haven't seen to `state/tokens.txt`, both mode 0600, in the git-ignored `state/` folder. Nothing else holds a token: not logs, CSVs, notes, commits, pages or chat, and the driving agent never prints or reads one. Token changes are compared by the first 8 characters of their sha256. `scan.py` checks the branch's history (`git log -p origin/main..HEAD`) and every file under `spikes/` against every token in `tokens.txt`, printing only a count; it runs in 1.1, 3.1 and 6.3, before `state/` is deleted.
+- **No impersonation.** `push.py` sends only the auth line with the receiving session's own token and the message text. It never sends a permission class, sender name or reply address it doesn't own, even if U0's capture shows such fields; `notes.md` lists the captured fields left out.
+- **Held messages don't leak.** A held message can be delivered later if the session's mode changes. After any `held` outcome, that session is closed and not reused. A plugin installed from a marketplace runs from Claude Code's cache, so the hooks read the state folder's path from `state_path.txt`, written into the plugin before install and git-ignored.
 - **No absolute local paths or full session ids in git.** Committed results show session ids by their first 8 characters and the home folder as `~`. `git log -p origin/main..HEAD | grep -cE '/Users/[A-Za-z0-9._-]+/'` prints 0.
-- **No real pages, no notifications, no user-setting changes.** The harness never touches the agent-office service. The spike never changes the owner's user settings (`crossSessionInbound` included); if a use case can only pass with a settings change, it stops and asks (D9).
+- **No real pages, no notifications, no user-setting changes.** The harness never touches the agent-office service. The spike never changes the owner's user settings (`crossSessionInbound` included): the marketplace is added and the plugin installed with `--scope local` from the scratch folder, and a sha256 of `~/.claude/settings.json` saved in 1.3 must match in 6.3. If a use case can only pass with a settings change, it stops and asks (D9).
 
 ## Decisions
 
@@ -83,32 +86,32 @@ Showing on each page and in Waiting on You whether the owning session is listeni
 
 Proposed here; confirmed at plan approval.
 
-- **The format** isn't documented. The spike learns it from Claude Code's own traffic: a test session sends a message, with its own messaging tool, to a socket the harness listens on (`listen.py`), and the harness records the lines it receives. If a test session can't address a socket the harness owns, the spike records that the format can't be learned from documented means, skips the direct-push cases, and runs only the fallback's route (U8).
-- **A held message:** if a bypass-mode Code-tab session holds the harness's message even with its own token, direct push fails in bypass mode as things stand. The spike records it and does not change `crossSessionInbound`. Whether the owner would accept `crossSessionInbound: accept` (which lets any program running as the owner type into every session) is a question for the decision page, with its security cost spelled out.
+- **The format** isn't documented beyond the auth line and plain text. The spike first tries the documented shape: the test agent runs a short script from its own Bash that posts the auth line and `ring` text to its own `$CLAUDE_CODE_MESSAGING_SOCKET` (U0a). If that wakes the session, that shape is the format. If not, a test session sends a message with its own messaging tool to a socket `listen.py` owns (U0b), and the harness records what arrives. The format goes in `state/format.json`, which `push.py` reads. If neither works, the spike records that the format can't be learned from documented means, marks U2 to U7 "Not run: format unknown", and runs only the fallback's route (U8).
+- **A held message:** if a bypass-mode Code-tab session holds the harness's message in both sender shapes, direct push fails in bypass mode as things stand. The spike records it and does not change `crossSessionInbound`. Whether the owner would accept `crossSessionInbound: accept` is a question for the decision page, with its security cost spelled out: any program running as the owner could type into every session, and under direct push the service would also hold every session's token in memory, so anything that can read the service's memory could do the same. The follow-up updates `security.md`'s threat model either way.
 
 ## Use Cases
 
 | Case | What It Tries | Works When |
 |---|---|---|
-| U0 Format | A test session sends a message to `listen.py`'s socket | The lines and fields are recorded, the auth line included |
+| U0 Format | U0a: the test agent's own script posts the auth line and `ring` text to its own socket; U0b, only if U0a doesn't wake it: a test session sends a message to `listen.py`'s socket | U0a wakes the session, or U0b records the lines and fields; the format is written to `state/format.json` |
 | U1 Monitor | A Code-tab session with the spike plugin's monitor | Recorded either way: whether a monitor process starts within 30 s of the first Stop |
-| U2 Code tab, default mode | `push.py` posts to an idle session's inbox with its token | 3 of 3 wake |
-| U3 Code tab, bypass mode | The same after the owner switches the session to bypass | 3 of 3 wake; a `held` outcome is recorded with what the app shows |
+| U2 Code tab, default mode | `push.py` posts to an idle session's inbox with its token, once exiting right after sending and once lingering 30 s (`--linger`), 3 tries each | 3 of 3 wake for a sender shape; both shapes recorded |
+| U3 Code tab, bypass mode | The same, both shapes, after the owner switches the session to bypass | 3 of 3 wake for a sender shape; a `held` outcome is recorded with what the app shows |
 | U4 Terminal | The same in an interactive `claude` in `tmux`, default mode | 3 of 3 wake |
 | U5 Mid-turn | A post while the test agent runs `sleep 20` | Recorded: read between tool calls, a second turn, or lost |
-| U6 Address life | `/clear`, then close and resume, in the Code tab and the terminal | The hooks report the address and token after each, and a post to the reported address wakes the session; a post to the old address fails within 2 s |
+| U6 Address life | `/clear`, then close and resume, in the Code tab and the terminal | The hooks report the address and token after each, and a post to the reported address wakes the session; if the address changed, a post to the old one fails within 2 s, else it is recorded as unchanged |
 | U7 Closed session | A post to a closed session's last address | Fails within 2 s with an error, and nothing waits |
-| U8 Desktop messaging | The driving session messages an idle test session by desktop id, with the app's session tools; the test session in bypass mode, then default | 3 of 3 wake in each mode |
+| U8 Desktop messaging | The driving session (bypass mode, as the owner's sessions are) messages an idle test session by desktop id, with the app's session tools; the test session in bypass mode, then default | 3 of 3 wake in each receiver mode; the result holds for bypass-mode senders only, which is what a reconnect skill in the owner's session would be |
 | U9 What is seen | From U2 and U8 | The text and sender label the agent receives, and what the Code tab shows the owner, are recorded |
 
-Direct push qualifies when U0, U2, U3 and U6 work in the Code tab and U7 fails cleanly. Surgical reconnect qualifies when U8 works, or U2 and U3 do. The terminal (U4, U6) is recorded for both.
+Direct push qualifies when U0, U2, U3 and U6 work in the Code tab with the same sender shape and U7 fails cleanly; the follow-up uses that shape (a long-running sender, or a short-lived helper the service starts per message). Surgical reconnect qualifies when U8 works, or when U2, U3 and U6 do. If neither qualifies, the outcome is to keep the background wait. The terminal (U4, U6) is recorded for all three.
 
 ## Interfaces
 
 | Group | Consumes | Produces |
 |---|---|---|
-| 1 Harness | Nothing | `spikes/session-push/.gitignore` (`state/`, `plugin/state_path.txt`), `harness/` (`push.py`, `listen.py`, `ack.py`, `tries.py`), `plugin/` (manifest, `hooks/hooks.json`, `log_hook.py`, `monitors/monitors.json`, `bell.py`), `marketplace/`, the scratch folder's `CLAUDE.md` and `.claude/settings.local.json`, `results/plugin-list-before.txt`, `results/marketplace-list-before.txt` |
-| 2 Format and Code tab | Group 1 | `results/notes.md` (Format, Monitor, Code Tab, What Is Seen), `results/u2.csv`, `results/u3.csv`, `results/u5.csv` |
+| 1 Harness | Nothing | `spikes/session-push/.gitignore` (`state/`, `plugin/state_path.txt`), `harness/` (`push.py`, `listen.py`, `ack.py`, `tries.py`, `scan.py`, `self_post.py`), a placeholder `state/format.json`, `plugin/` (manifest, `hooks/hooks.json`, `log_hook.py`, `monitors/monitors.json`, `bell.py`), `marketplace/`, the scratch folder's `CLAUDE.md` and `.claude/settings.local.json`, `results/plugin-list-before.txt`, `results/marketplace-list-before.txt` |
+| 2 Format and Code tab | Group 1 | `state/format.json`, `results/notes.md` (Format, Monitor, Code Tab, What Is Seen), `results/u2.csv`, `results/u3.csv`, `results/u5.csv` |
 | 3 Lifecycle | Groups 1 and 2 | `results/notes.md` (Address Life, Closed Session), `results/u6.csv`, `results/u7.csv` |
 | 4 Terminal | Groups 1 and 2 | `results/u4.csv`, `results/notes.md` (Terminal) |
 | 5 Desktop messaging | Group 1 | `results/u8.csv`, `results/notes.md` (Desktop Messaging) |
@@ -123,7 +126,8 @@ Direct push qualifies when U0, U2, U3 and U6 work in the Code tab and U7 fails c
 
 ## Risks / Trade-offs
 
-- [The format may not be learnable from documented means] → U0 records it; the spike falls back to U8 only (D9).
+- [The format may not be learnable from documented means] → U0a tries the documented shape first, U0b captures; failing both, the spike falls back to U8 only (D9).
+- [The service isn't the session's child] → U2 and U3 try a lingering sender as well as one that exits at once, so the result says which shape a follow-up must use.
 - [A bypass-mode receiver may hold the harness's message] → recorded as a result, not worked around; the decision page puts `crossSessionInbound: accept` to the owner with its cost (D9).
 - [Direct push leans on an undocumented format and sender rule] → the decision record says so; a follow-up building it adds a live check that fails loudly when a Claude Code update changes it.
 - [The Code tab may not load a local-scope plugin] → stop and ask before user scope (D5).
@@ -145,3 +149,4 @@ None. Nothing ships; the spike, state and scratch folders and the spike plugin a
 |---|---|---|---|
 | 1–5 | Fresh general-purpose reviewer, then confirmation passes | Rounds on the earlier plugin-monitor plan (as `spike-monitor-wake`): local paths in logs, shared state for a cached plugin, run-keyed acks, a defined Close, wake measured apart from model slips, full clean-up, `tmux` for the terminal, permission mode per set, and an early stop that still covered every criterion | Carried into this plan where they still apply: state folder and `state_path.txt`, Close, permission mode per case, outcomes, clean-up, `tmux`, the path check |
 | — | Owner, plan page rounds 3 and 4 (12/21/2026) | Fewer tries per case; a simpler surgical reconnect; visible links between pages and sessions | Rewritten as `spike-session-push` around direct push with surgical reconnect as the fallback (D3, D4, D7, D8) |
+| 6 | Fresh general-purpose reviewer | 7: the own-child rule left out, so U3 tested one sender shape; captured fields could fake a sender; U0 gave up before trying the documented shape; group 1 needed a group 2 result; the marketplace add would write user settings; the token check couldn't prove itself; U8 ignored the sender's class | Own-child rule quoted and both sender shapes tried (exiting, lingering); No Impersonation rule; U0a documented shape first, U0b capture second; `state/format.json` template; `--scope local` and a settings sha256; `tokens.txt`, `scan.py` with counts only, sha256 prefixes; sender mode recorded in U8. Minors: U6 when the address is unchanged, a third outcome (keep the wait), D9's security cost and `security.md`, held messages don't leak, no `agent-office wait` in test sessions, `pgrep` in clean-up, roadmap summary and row |
