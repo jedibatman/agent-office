@@ -73,7 +73,7 @@ function listing(seq: number, boot = 'b1', titles: string[] = []): Listing {
       claimed: 0,
     })),
     waiting: [],
-    sessions: { s: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false } },
+    sessions: { s: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false, open_label: null } },
   }
 }
 
@@ -92,7 +92,7 @@ function page(id: string, version: number, seq: number, boot = 'b1'): PageWithAn
     unattended_requested_version: null,
     unattended_requested: false,
     unattended: { requested: false, setting_on: false, run: null },
-    owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false },
+    owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false, open_label: null },
     boot,
     seq,
     answers: [],
@@ -377,7 +377,7 @@ describe('live catch-up', () => {
     h.send({ boot: 'b1', seq: 3, event: { type: 'session_changed', session: 's', turn: 'busy' } })
     await flush()
     expect(h.count('/api/pages/p1')).toBe(1)
-    h.answer('/api/pages/p1', { ...page('p1', 1, 3), owner: { label: 'alpha', turn: 'busy', last_hook_ms: 9, run_open: false } })
+    h.answer('/api/pages/p1', { ...page('p1', 1, 3), owner: { label: 'alpha', turn: 'busy', last_hook_ms: 9, run_open: false, open_label: null } })
     await flush()
     expect(view.page.value?.owner.turn).toBe('busy')
     h.scope.stop()

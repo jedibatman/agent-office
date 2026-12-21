@@ -8,14 +8,16 @@ export type Turn = 'busy' | 'idle'
 /**
  * A page owner's session as the browser sees it: a label made from its
  * folder (never the folder itself), its turn with the service's stale-turn
- * rule applied when read, its last hook, and whether it has an open
- * unattended run.
+ * rule applied when read, its last hook, whether it has an open unattended
+ * run, and the words for the control that opens it (null when it can't be
+ * opened).
  */
 export interface OwnerStatus {
   label: string
   turn: Turn
   last_hook_ms: number | null
   run_open: boolean
+  open_label: string | null
 }
 
 /** One page in `GET /api/pages`. */

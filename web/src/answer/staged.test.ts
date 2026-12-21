@@ -52,7 +52,7 @@ function optionsPage(version: number, state: Record<string, unknown> = {}, creat
     unattended_requested_version: null,
     unattended_requested: false,
     unattended: { requested: false, setting_on: false, run: null },
-    owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false },
+    owner: { label: 'alpha', turn: 'idle', last_hook_ms: null, run_open: false, open_label: null },
     boot: 'b',
     seq: 1,
     answers: [],
