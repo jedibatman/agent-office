@@ -35,6 +35,7 @@ Claude Code 2.1.353, desktop app Code tab, Opus 5.5. Session ids shortened to 8 
 
 - Test session A switched to bypass by the owner (`permissionMode: bypassPermissions` read back). 6 of 6 knocks (3 exiting, 3 lingering 30 s) connected and sent with no error and started no turn.
 - **What the app shows (owner's screenshot):** a dashed entry "not delivered: it expired · Message from another session", with "This session bypasses permissions and can't tell if the sender does. Switch to a mode that asks first to let messages through." Nothing was approved or changed to get past it.
+- **Seen and inferred:** the screenshot shows the first knock's entry only. The other five are marked `held` in `u3.csv` because they behaved the same way (sent, no turn); their entries haven't been looked at.
 - So the hold is about the sender's **permission mode**, not its identity: sending the receiver's own token doesn't count, and a lingering sender (still running) doesn't either. **Direct push does not work into a bypass-mode session** as things stand. The way past it (`crossSessionInbound: accept`) is a question for the decision page (D9).
 - Session A is not reused after the hold.
 
@@ -42,3 +43,21 @@ Claude Code 2.1.353, desktop app Code tab, Opus 5.5. Session ids shortened to 8 
 
 - In the Code tab a knock shows as a "Message from another session" card holding the text; the first one in a session also shows the note that a peer can't grant escalation. A held knock shows as the dashed "not delivered" entry above.
 - The u5a-2 label was sent twice (the discarded try and the redo), so session A saw `ring u5a-2` twice; that is the harness, not a double delivery.
+
+## Address Life (U6), Code Tab
+
+Test session B, default mode, both sender shapes. `turn_ms` was 23-29 ms in all 12 tries.
+
+| Event | Session Id | Token | Address | Old Address |
+|---|---|---|---|---|
+| Clear | changed (c44518c4 to 70fc8750) | changed (5bcea54f to d27c4047) | changed (d8df996d to 541f1161) | fails in 0 ms, socket file gone |
+| Close and resume | same | changed (d27c4047 to b46f0d66) | changed (541f1161 to f571df01) | fails in 0 ms while closed (U7), socket file still gone after the resume |
+
+- **Clear used the app's `clear_session` tool, not a typed `/clear`.** The tool also stopped the session's process: the old socket went away and no hook fired until the next message started a new process. **Until then the session had no address, so a push could not have reached it.** A typed `/clear` is documented to keep background work running, so it may behave differently; not tested yet.
+- After the clear, 6 of 6 woke but none acked: the agent answered "Received ring" without running `ack.py`. That is the agent's slip, not a failed wake.
+- After the resume, 6 of 6 woke. Try 1 is `woke-no-ack` because its ack came 226 s after the send, past the 60 s limit: the agent chose to read `ack.py` first, and that call took 221 s, most likely waiting on a permission prompt (default mode).
+- The test session's model changed from Opus 5.5 to Opus 5.6 between resume tries 1 and 2.
+
+## Closed Session (U7)
+
+- 6 of 6 knocks on the closed session's last address failed in 0 ms with `FileNotFoundError`. The sender never connected, so nothing was queued.
