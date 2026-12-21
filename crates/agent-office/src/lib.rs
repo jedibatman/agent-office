@@ -3,6 +3,7 @@
 pub mod cli;
 pub mod host;
 pub mod launchd;
+pub mod launcher;
 pub mod paths;
 pub mod service;
 pub mod signing;
