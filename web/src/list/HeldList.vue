@@ -94,12 +94,14 @@ function snapshot(listing: Listing): Record<string, PageSummary[]> {
 
 /** The listing as of the last release: a query change re-runs over it. */
 let applied = props.listing
+/** Every session the listings have named since the last release, each as last seen. */
+let known = applied.sessions
 /**
  * A row's owner: a gone row whose session owned no other page is missing from
- * the latest listing, and keeps the one it had, so none of its controls go
+ * the latest listing, and keeps the one last seen, so none of its controls go
  * from under focus.
  */
-const ownerOf = (session: string) => props.listing.sessions[session] ?? applied.sessions[session]
+const ownerOf = (session: string) => props.listing.sessions[session] ?? known[session]
 /** Each section's rows as last applied, in order. */
 const shown = shallowRef(snapshot(applied))
 /** Pins and deletes from these rows not yet seen in a listing. */
@@ -150,6 +152,8 @@ function release(ownMove = true, focusOptions?: FocusOptions): void {
   const role = focusWasIn ? active.closest<HTMLElement>('[data-role]')?.dataset.role : undefined
   const before = props.layout === 'cards' ? tilePlaces() : undefined
   applied = props.listing
+  // Every row shown from here on is in this listing, and so is its session.
+  known = applied.sessions
   shown.value = snapshot(applied)
   acts = acts.filter((a) => !seen(applied, a))
   // Rows may have moved under an open card: it is placed again from its row.
@@ -295,6 +299,7 @@ const Sections: FunctionalComponent<{ animate: boolean }> = (p, { slots }) =>
 watch(
   () => props.listing,
   (listing) => {
+    known = { ...known, ...listing.sessions }
     if (acts.some((a) => seen(listing, a))) release()
     else if (!holding.value) release(false)
   },

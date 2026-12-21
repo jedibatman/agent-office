@@ -879,12 +879,14 @@ test('row_says_when_opening_fails', async ({ page }) => {
 })
 
 test('deleted_row_keeps_focus_on_its_open_button', async ({ page }) => {
-  // The page is its session's only one, so the listing drops the session with it.
+  // Each page is its session's only one, so the listing drops the session with it.
   await reports(DESK_A)
+  await hook(svc, DESK_B.session, 'start')
+  await publish(svc, 'late', 'checks', 'Late Page', {}, undefined, DESK_B.session)
   await publish(svc, 'only', 'checks', 'Only Page', {}, undefined, DESK_A.session)
   await publish(svc, 'other', 'checks', 'Other Page')
   await pair(page, svc)
-  await expect(allTitles(page)).toHaveText(['Other Page', 'Only Page'])
+  await expect(allTitles(page)).toHaveText(['Other Page', 'Only Page', 'Late Page'])
   await leaveList(page)
 
   const open = allRows(page).nth(1).locator('[data-role="open"]')
@@ -898,4 +900,18 @@ test('deleted_row_keeps_focus_on_its_open_button', async ({ page }) => {
   await page.waitForTimeout(300)
   expect(opened(svc)).toEqual([])
   await expect(main(page).getByRole('alert')).toHaveCount(0)
+
+  // The same for a session whose first id arrives while the list is held: no release ever saw it.
+  await rowButton(page, 'Pin Late Page').focus()
+  const late = allRows(page).nth(2).locator('[data-role="open"]')
+  await expect(late).toHaveCount(0)
+  await reports(DESK_B)
+  await late.focus()
+  expect((await cli(svc, 'delete', 'late', '--session', DESK_B.session)).code).toBe(0)
+  await expect(heldList(page).getByText('2 changes waiting', { exact: true })).toBeVisible()
+  await expect(late).toHaveAttribute('aria-disabled', 'true')
+  await expect(late).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  expect(opened(svc)).toEqual([])
 })

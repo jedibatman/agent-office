@@ -563,6 +563,7 @@ test('switching_to_list_releases_every_preview_watch', async ({ page }) => {
 })
 
 test('card_gone_page_greys_and_keeps_focus', async ({ page }) => {
+  await hook(svc, SESSION, 'start', undefined, undefined, 'local_e2e-gone')
   await publish(svc, 'ka', 'checks', 'Key A')
   await publish(svc, 'kb', 'checks', 'Key B')
   await publish(svc, 'kc', 'checks', 'Key C')
@@ -582,7 +583,7 @@ test('card_gone_page_greys_and_keeps_focus', async ({ page }) => {
   await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
   const gone: Locator = allTiles(page).nth(1)
   await expect(gone).toHaveClass(/\bgone\b/)
-  for (const role of ['link', 'pin', 'delete']) {
+  for (const role of ['link', 'open', 'pin', 'delete']) {
     await expect(gone.locator(`[data-role="${role}"]`)).toHaveAttribute('aria-disabled', 'true')
     await expect(allTiles(page).nth(0).locator(`[data-role="${role}"]`)).not.toHaveAttribute('aria-disabled')
   }
@@ -595,6 +596,12 @@ test('card_gone_page_greys_and_keeps_focus', async ({ page }) => {
   await page.keyboard.press('Enter')
   await page.waitForTimeout(300)
   expect(pins).toHaveLength(0)
+  await page.keyboard.press('Shift+Tab')
+  await expect(gone.locator('[data-role="open"]')).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  expect(opened(svc)).toEqual([])
+  await page.keyboard.press('Tab')
   expect(page.url()).toBe(`${svc.origin}/`)
 
   // Moving on past its Delete makes it inert; the grid still holds.
