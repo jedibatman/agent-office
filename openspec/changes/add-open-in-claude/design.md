@@ -112,6 +112,7 @@ The page still belongs to the old conversation, and its control opens the deskto
 - `AgentHost::session_link(&self, host_ref: &str) -> Option<SessionLink>` and `AgentHost::open_label_rule(&self) -> OpenLabelRule`
 - `claude_code::env::host_ref() -> Option<String>`, sent by the hook as `host_ref`
 - `launcher::launch(url: &str) -> Result<(), LaunchError>`
+- `AppState.host: Arc<dyn AgentHost>`, cloned before the runner takes it
 - `POST /api/pages/{id}/open-session`
 
 **Group 3 consumes** `open_label` and the route, and **produces** (`web/src`)
@@ -144,3 +145,4 @@ On 12/21/2026 there were no open PRs. `fix-narrow-nav` (planned) changes `.head-
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | 1 (12/21/2026) | Fresh plan reviewer | 5: schema 10 and the event rule contradicted existing specs; tests could open the real app; the icon key already exists; existing tests that must change weren't named | All fixed, with the 7 minor findings: deltas for `service-lifecycle` and `live-updates`, a stand-in opener everywhere, the `open` icon reused, the tests named |
+| 2 (12/21/2026) | Second fresh reviewer | 1: other test hooks would inherit the developer's desktop id and fail the suite | Fixed, with 3 minor: `AppState.host` named, focus wording, the opener choice testable without the environment |

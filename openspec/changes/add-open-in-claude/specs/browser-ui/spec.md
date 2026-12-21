@@ -5,7 +5,7 @@ The UI SHALL offer a control that opens the page's session wherever the owner st
 
 #### Scenario: From the page (`header_opens_the_session`)
 - **WHEN** you press Open in Claude in the header of a page whose session has a desktop id
-- **THEN** the service's opener is given that session's link once, and the route, focus and scroll position are unchanged
+- **THEN** the service's opener is given that session's link once, the route and scroll position are unchanged, and focus is on the control
 
 #### Scenario: From a row (`row_opens_the_session`)
 - **WHEN** you press the open button of a row in the page list, and of one in Waiting on You
