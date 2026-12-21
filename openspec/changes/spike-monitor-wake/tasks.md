@@ -18,7 +18,7 @@ Review tier: T1.
 - [ ] 2.2 Record the permission mode, then run `rounds.py --run cd --n 20` to `results/code-tab-default.csv`. Check: 20 rows; `notes.md` records the outcomes and the `turn_ms` and `ack_ms` ranges; a failed set may be run once more as `--run cd2`, keeping both
 - [ ] 2.3 Ask the owner in chat to switch the test session to bypass permission mode, record that the mode now reads bypass, then run `rounds.py --run cb --n 5` to `results/code-tab-bypass.csv`. Check: 5 rows; outcomes in `notes.md`
 - [ ] 2.4 Record what the agent receives (the notification text, quoted from the session's transcript with the session id shortened) and what the Code tab shows the owner, in `notes.md` (What Is Seen). Check: both are described
-- [ ] 2.5 Close the session (Close in Global Constraints), then resume it in the Code tab. Check: the recorded pid has exited; a new `monitor-env.log` line for the same session id appears with no agent action; the permission mode is recorded and `rounds.py --run cr --n 3` to `results/code-tab-resumed.csv` gives 3 wakes
+- [ ] 2.5 Close the session (Close in Global Constraints), then resume it in the Code tab (if Close archived it, unarchive it first and record that). Check: the recorded pid has exited; a new `monitor-env.log` line for the same session id appears with no agent action; the permission mode is recorded and `rounds.py --run cr --n 3` to `results/code-tab-resumed.csv` gives 3 wakes
 
 ## 3. Monitor Lifecycle
 
@@ -27,8 +27,8 @@ Review tier: T1.
 - [ ] 3.1 `/clear` in the Code-tab session, then ring the new id and the old id. Check: `notes.md` (Lifecycle) records whether the monitor restarted (pids in `monitor-env.log`), which id it follows, and which ring woke the session
 - [ ] 3.2 Ring once during a running turn (the test agent runs `sleep 20` on request) and, while idle, `ring.py --count 3 --gap-ms 150`. Check: `results/lifecycle-turns.csv` (`case,rings,turns_started,stops`) counts the turns each case caused, from Stop lines in `hooks.log`
 - [ ] 3.3 Ring `exit`, wait 30 s, ring again. Check: `notes.md` records whether Claude Code restarted the monitor, told the agent, or neither
-- [ ] 3.4 Start a second Code-tab session in the scratch folder and have the first start a subagent. Check: `ps` shows one `bell.py` per open session and none per subagent; a ring for one session gives an ack from that session id only (`state/acks.txt`)
-- [ ] 3.5 Close both sessions; record switching away and archiving as soft results first if not yet seen. Check: no `bell.py` is left 10 s after the recorded pids exit (`ps`, in `notes.md`); then `echo "say ok" | claude --resume <id> --print --permission-mode dontAsk --allowedTools "Bash(agent-office:*)"` (D4, criterion 4) in the scratch folder starts no monitor: no new `monitor-env.log` line and no `bell.py` in `ps`
+- [ ] 3.4 Start a second Code-tab session in the scratch folder and have the first start a subagent. Check: `ps` shows one `bell.py` per open session and none per subagent; a ring for one session gives an ack from that session id only (`state/acks.txt`); if the `any` doorbell is in use, record that this per-session check can't run and why, and count `bell.py` processes only
+- [ ] 3.5 Close both sessions; record switching away as a soft result first, and archiving too if Close hasn't already used it. Check: no `bell.py` is left 10 s after the recorded pids exit (`ps`, in `notes.md`); then `echo "say ok" | claude --resume <id> --print --permission-mode dontAsk --allowedTools "Bash(agent-office:*)"` (D4, criterion 4) in the scratch folder starts no monitor: no new `monitor-env.log` line and no `bell.py` in `ps`
 - [ ] 3.6 Per D6, leave a Code-tab session idle at least 60 minutes, record its permission mode, then run `rounds.py --run idle --n 1` to `results/lifecycle-idle.csv`. Check: the row and its outcome in `notes.md`
 
 ## 4. Monitor in the Terminal
