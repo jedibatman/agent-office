@@ -10,7 +10,7 @@ Review tier: T0 (no code).
 
 - [x] 0.1 Fetch; if `origin/main` has moved past `868c703`, merge it with one merge commit. Recheck that migration 10 is free and record both, with any branch touching the same files, under Ordering and Overlap in `design.md`. Test: `openspec validate add-open-in-claude --strict` passes
 - [x] 0.2 With the owner's OK for the moment, since it switches their Claude window: run `osascript` with `open location` on stdin for the link of an open session, an archived test session and an unknown id, reading the app's window layout after each, and end on the session the owner was in. Record the results under Context in `design.md`. If the open session isn't brought up, or either other case changes anything beyond what is shown, stop and ask the owner. Test: `design.md` has a result for all three
-- [ ] 0.3 Run the Acceptance commands on the untouched branch and record counts and any existing failure in `design.md` under a Baseline heading. In `docs/roadmap.md`, mark the row in progress. Test: `sh scripts/docs/check-links.sh` passes
+- [x] 0.3 Run the Acceptance commands on the untouched branch and record counts and any existing failure in `design.md` under a Baseline heading. In `docs/roadmap.md`, mark the row in progress. Test: `sh scripts/docs/check-links.sh` passes
 
 ## 1. Store
 

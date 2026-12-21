@@ -140,6 +140,10 @@ The page still belongs to the old conversation, and its control opens the deskto
 
 On 12/21/2026 there were no open PRs, `origin/main` was still `868c703`, and migration 10 was free. `fix-narrow-nav` (planned) changes `.head-row` and the nav, not the made-by line or the lists; both edit `DESIGN.md` and `app.css`, so the second to land merges `main` first. Its overflow test covers the page list at 320, 375 and 414 px, and this change makes the table's fixed columns, gaps and padding about 572 px instead of 528, so its narrow row layout must place the new button too. `feat/add-option-mockups` (planned, unbuilt) also expects to add a migration: whichever lands second renumbers. The reconnect change and the listening display aren't planned yet.
 
+## Baseline
+
+12/21/2026, `868c703` in a separate worktree: `cargo test` 871 passed (3 ignored), `pnpm --dir web test` 411, `pnpm --dir web e2e` 325, and fmt, clippy, typecheck, build, `design:lint` and the link check clean. No existing failures.
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
@@ -148,3 +152,4 @@ On 12/21/2026 there were no open PRs, `origin/main` was still `868c703`, and mig
 | 2 (12/21/2026) | Second fresh reviewer | 1: other test hooks would inherit the developer's desktop id and fail the suite | Fixed, with 3 minor: `AppState.host` named, focus wording, the opener choice testable without the environment |
 | 3 (12/21/2026) | Same reviewer, over the fixes | None: "No further material findings" | 1 minor applied: test services drop the desktop id too |
 | Plan approval (12/21/2026) | Owner, plan page version 1 | None | Approved as written; the link check could run straight away |
+| Group 1 (12/21/2026) | Fresh task reviewer, `87bd81f` | None | 2 minor applied: a page whose session row is gone is tested, a stale test comment |
