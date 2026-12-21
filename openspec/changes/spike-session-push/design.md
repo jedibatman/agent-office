@@ -82,9 +82,9 @@ Build direct push if an outside program can wake an idle session through its inb
 
 Showing on each page and in Waiting on You whether the owning session is listening is planned as its own small change, with sketches first. "Open a page's session in Claude" is a separate roadmap item too (owner, 12/21/2026). Neither is in this change.
 
-### D9: Learning the Format, and a Held Message
+### D9: Learning the Format, and a Held Message (Owner, 12/21/2026)
 
-Proposed here; confirmed at plan approval.
+Confirmed at plan approval (plan page round 5): documented shape first, then capture; a hold is recorded and becomes a question on the results page, with no settings change during the spike.
 
 - **The format** isn't documented beyond the auth line and plain text. The spike first tries the documented shape: the test agent runs a short script from its own Bash that posts the auth line and `ring` text to its own `$CLAUDE_CODE_MESSAGING_SOCKET` (U0a). If that wakes the session, that shape is the format. If not, a test session sends a message with its own messaging tool to a socket `listen.py` owns (U0b), and the harness records what arrives. The format goes in `state/format.json`, which `push.py` reads. If neither works, the spike records that the format can't be learned from documented means, marks U2 to U7 "Not run: format unknown", and runs only the fallback's route (U8).
 - **A pass that leans on the own-child rule:** if U3 passes, the decision page says it relies on Claude Code treating the service's sends like a session's own scripts, which is part of D9's security cost.
