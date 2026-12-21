@@ -92,7 +92,7 @@ Confirmed at plan approval (plan page round 5): documented shape first, then cap
 
 ### D10: Support Both Routes (Owner, 12/21/2026)
 
-Picked on the results page (`spike-session-push-decision`, version 2, by message: "i want both"). Two follow-up changes, each with its own plan and approval: surgical reconnect first, which works in every permission mode; then direct push as an opt-in, off by default, for sessions that accept it. The background wait stays for sessions a push can't reach. The push plan must settle how agent-office knows a session's permission mode, because a knock held in bypass mode looks like a success to the sender.
+Picked on the results page (`spike-session-push-decision`, version 2, by message: "i want both"). Two follow-up changes, each with its own plan and approval: surgical reconnect first, which worked in both modes tried (default and bypass); then direct push as an opt-in, off by default, for sessions that accept it. The background wait stays for sessions a push can't reach. The push plan must settle how agent-office knows a session's permission mode, because a knock held in bypass mode looks like a success to the sender.
 
 ## Use Cases
 

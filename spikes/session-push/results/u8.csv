@@ -1,7 +1,0 @@
-case,shape,try,sent_ms,turn_ms,ack_ms,outcome,receiver_mode,sender_mode
-u8,desktop,1,1797882252027,2205,3708,woke+acked,default,bypass
-u8,desktop,2,1797882266803,81,1477,woke+acked,default,bypass
-u8,desktop,3,1797882278973,80,1475,woke+acked,default,bypass
-u8,desktop,4,1797883483519,1086,3525,woke+acked,bypass,bypass
-u8,desktop,5,1797883499666,91,1330,woke+acked,bypass,bypass
-u8,desktop,6,1797883511830,84,1325,woke+acked,bypass,bypass

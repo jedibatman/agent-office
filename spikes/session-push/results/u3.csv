@@ -1,7 +1,0 @@
-case,shape,try,sent_ms,turn_ms,ack_ms,outcome,receiver_mode,sender_mode
-u3,exit,1,1797879254752,,,held,bypass,harness
-u3,exit,2,1797880547016,,,held,bypass,harness
-u3,exit,3,1797880557065,,,held,bypass,harness
-u3,linger,1,1797880567326,,,held,bypass,harness
-u3,linger,2,1797880597379,,,held,bypass,harness
-u3,linger,3,1797880627427,,,held,bypass,harness
