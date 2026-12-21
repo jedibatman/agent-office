@@ -30,6 +30,13 @@ The open session route SHALL answer 404 `not_found` for a page that doesn't exis
 - **WHEN** one open succeeds and one fails
 - **THEN** the log names the route and page id for each and the code for the failure, and contains neither the reference nor the link
 
+### Requirement: Tests Never Open a Real App
+In a debug build with test hooks on and no test opener set, opening a session or a page SHALL fail without starting a program. The web test harness SHALL give every service it starts a stand-in opener.
+
+#### Scenario: No stand-in (`test_hooks_without_opener_start_nothing`)
+- **WHEN** the launcher runs with test hooks on and `AGENT_OFFICE_TEST_OPENER` unset
+- **THEN** it returns an error and no program is started
+
 ## MODIFIED Requirements
 
 ### Requirement: Page List With Waiting on You

@@ -12,8 +12,8 @@
 - **THEN** each is refused with `InvalidData{path:"host_ref"}` and no row is written or changed
 
 #### Scenario: Browsers hear of it (`host_ref_change_sends_session_changed`)
-- **WHEN** an idle session's `stop_idle` signal carries its first reference, and the next `stop_idle` carries the same one
-- **THEN** the first sends one `SessionChanged` and the second sends none
+- **WHEN** an idle session's `stop_idle` signal carries its first reference, the next `stop_idle` carries the same one, and a `prompt` then carries a new one
+- **THEN** the first sends one `SessionChanged` with `idle`, the second none, and the third exactly one, with `busy`
 
 ### Requirement: The Page's Host Reference
 The store SHALL give the host reference of the session that owns a page, none when it has none, and `NotFound` for a page that doesn't exist.

@@ -26,6 +26,8 @@ None.
 - `browser-api`: a route that opens a page's session; `open_label` in the owner status.
 - `session-tracking`: the host reference a signal may carry, how long it is kept, and the owner status.
 - `agent-socket-api`: the new optional signal field.
+- `live-updates`: a changed host reference sends `SessionChanged`.
+- `service-lifecycle`: schema 10 and its migration.
 - `claude-code-plugin`: where the hook finds the desktop app's id, and which values it sends.
 
 ## Impact

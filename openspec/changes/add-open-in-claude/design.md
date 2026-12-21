@@ -52,7 +52,7 @@ What the code does today:
 
 A 2 rem column before Pin in the table, and a button before Pin in a card's footer. A session with no link leaves the place empty, so Pin and Delete never shift.
 
-The card footer has no room for a third 2 rem cell at its narrowest: 19 rem less padding and border is 278 px, and the cells and gaps would need 288. So the spacer column goes, the agent cell takes the free space with its dot at the start, and the three buttons share one cell with 4 px gaps: `1.5rem 5.75rem minmax(1.75rem, 1fr) auto`, which needs 272 px.
+The card footer has no room for a third 2 rem cell at its narrowest: 19 rem less padding and border is 278 px, and the cells and gaps would need 288. So the spacer column goes, the agent cell takes the free space with its dot at the start, and the three buttons share one cell with 4 px gaps: `1.5rem 5.75rem minmax(1.75rem, 1fr) auto`, which needs 272 px. The agent cell's tooltip wrapper stays 1.75 rem wide at the start of its column (`justify-self: start; width: 1.75rem`), so blank footer space shows no tooltip.
 
 ### D3: The Service Opens the Session (Owner, 12/21/2026)
 
@@ -66,7 +66,7 @@ A terminal session has no desktop id, so the control isn't drawn. Nothing explai
 
 `sessions.host_ref` holds an opaque reference the agent host gives a session, as `records_dir` and `path_env` hold neutral values today. A signal without one keeps the stored value, because an unattended reopen runs outside the desktop app and must not lose the link. The cost: a desktop session later resumed in a terminal keeps its link, which opens the desktop's copy of the same conversation.
 
-A signal that changes the stored reference sends `SessionChanged`, so an open page shows the control without a reload. Sessions from before the upgrade get theirs at their next signal.
+A signal that changes the stored reference sends `SessionChanged` (one event if the turn changes too), so an open page shows the control without a reload. Sessions from before the upgrade get theirs at their next signal.
 
 ### D6: The Binding Makes the Link, the Browser Gets a Label (Planning, 12/21/2026)
 
@@ -74,9 +74,9 @@ A signal that changes the stored reference sends `SessionChanged`, so an open pa
 
 ### D7: The Route Takes a Page, Never an Address (Planning, 12/21/2026)
 
-`POST /api/pages/{id}/open-session` looks up the page's session, asks the binding for the link and launches it. It sits behind the same cookie, header and `Origin` checks as every other route that changes something. An agent can store any reference in the host's form, so the worst a dishonest one can do is point its own page at another of the owner's sessions; it still takes the owner's click, and only shows a session.
+`POST /api/pages/{id}/open-session` looks up the page's session, asks the binding for the link and launches it. It sits behind the same cookie, header and `Origin` checks as every other route that changes something. The socket doesn't check which session a signal comes from, so a dishonest process running as the owner could point any page's control at another of the owner's sessions. It still takes the owner's click and only shows a session, and such processes are already outside the threat model (`security.md`).
 
-`no_session_link` and `open_failed` belong to this route alone, in the usual `{code, detail}` shape; they are not added to the core `Error`, whose codes are store errors.
+`no_session_link` and `open_failed` belong to this route alone, in the usual `{code, detail}` shape; they are not added to the core `Error`, whose codes are store errors. A small `OpenSessionError` in `browser_api.rs` (`Store(Error)`, `NoSessionLink`, `OpenFailed`) makes the reply and logs route, page id and code.
 
 `opened` means macOS accepted the link. The service can't tell whether the app then found the session.
 
@@ -84,15 +84,18 @@ A signal that changes the stored reference sends `SessionChanged`, so an open pa
 
 `launch` and its helpers move from `cli/open.rs` to `crates/agent-office/src/launcher.rs`, with an error of its own that the CLI turns into its launch error and the route into `open_failed`. The character check, stdin hand-over, 30 s limit and debug-only test opener stay as they are. The route runs it on a blocking thread.
 
+Today the launcher falls back to the real `osascript` when no test opener is set. With test hooks on it now refuses instead. The web tests run with hooks off, so `harness.ts` also gives every service a stand-in opener that records its stdin, and can be told to fail.
+
 ### D9: After a Clear, the Control Opens the Same Desktop Session (Planning, Shown to the Owner 12/21/2026)
 
-The page still belongs to the old conversation, and its control opens the desktop session, which now shows the new one. That is where the owner would go to carry on, so nothing special is done.
+The page still belongs to the old conversation, and its control opens the desktop session, which now shows the new one. That is where the owner would go to carry on, so nothing special is done. A page published by a child session (`claude -p` run from a desktop session) opens its parent, whose id it inherits.
 
 ### D10: Words and Behaviour (Planning, 12/21/2026)
 
 - The header shows the icon and `open_label`. In a row or card it is an icon button named `<open_label>: <title>`, with `open_label` as its tooltip.
 - While a request is on its way another press does nothing, and the button is never `disabled`, so focus stays.
-- Failure says "Not opened (<code>)": beside the header control with `role="alert"`, or in the row's or card's existing problem line. The next press clears it. Success says nothing; the app coming forward is the answer.
+- Failure says "Not opened (<code>)": beside the header control with `role="alert"`, or in the row's or card's existing problem line. Pin and open share that line: the latest one's message shows, and pressing either clears it. On a gone page's row or card the button carries `aria-disabled` and does nothing, as Pin does. Success says nothing; the app coming forward is the answer.
+- The icon is the existing `open` (`SquareArrowOutUpRight`), which nothing uses yet.
 - It is a button, not a link, because it acts through the service.
 - It works only on the person's press; no event opens a session.
 
@@ -113,7 +116,8 @@ The page still belongs to the old conversation, and its control opens the deskto
 
 **Group 3 consumes** `open_label` and the route, and **produces** (`web/src`)
 - `openSession(pageId: string): Promise<{ opened: true }>` in `api.ts`
-- `useOpenSession(pageId: () => string)` in `agent/openSession.ts`: `{ opening, problem, open }`, shared by the header, row and card
+- `useOpenSession(pageId: () => string, problem: Ref<string>)` in `agent/openSession.ts`: `{ opening, open }`, shared by the header, row and card. Rows and cards pass `useListedPage`'s `problem`; the header passes its own
+- In `web/e2e/harness.ts`: the stand-in opener for every service, a way to read what it was given and to make it fail, and a `hostRef` argument on `hook()`
 
 ## Review Focus
 
@@ -133,9 +137,10 @@ The page still belongs to the old conversation, and its control opens the deskto
 
 ## Ordering and Overlap
 
-On 12/21/2026 there were no open PRs. `fix-narrow-nav` (planned) changes `.head-row` and the nav, not the made-by line or the lists; both edit `DESIGN.md` and `app.css`, so the second to land merges `main` first. `feat/add-option-mockups` (planned, unbuilt) also expects to add a migration: whichever lands second renumbers. The reconnect change and the listening display aren't planned yet.
+On 12/21/2026 there were no open PRs. `fix-narrow-nav` (planned) changes `.head-row` and the nav, not the made-by line or the lists; both edit `DESIGN.md` and `app.css`, so the second to land merges `main` first. Its overflow test covers the page list at 320, 375 and 414 px, and this change makes the table's fixed columns, gaps and padding about 572 px instead of 528, so its narrow row layout must place the new button too. `feat/add-option-mockups` (planned, unbuilt) also expects to add a migration: whichever lands second renumbers. The reconnect change and the listening display aren't planned yet.
 
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
+| 1 (12/21/2026) | Fresh plan reviewer | 5: schema 10 and the event rule contradicted existing specs; tests could open the real app; the icon key already exists; existing tests that must change weren't named | All fixed, with the 7 minor findings: deltas for `service-lifecycle` and `live-updates`, a stand-in opener everywhere, the `open` icon reused, the tests named |
