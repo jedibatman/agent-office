@@ -820,7 +820,7 @@ The page card gives the detail of one page without opening it.
 - **Content:** type icon and name, title, state (Waiting, Closed or Open), owner, agent state and last activity ("Working · last hook 2 min ago", or "Running unattended"), changed age, undelivered answers, whether it is pinned, and a live preview.
 - **Look:** `surface`, `lg` radius, Elevation 3, about 26 rem wide.
 - **Placement:** to the right of the row's title cell when there is room, else below; never over the row it describes. It is a popover (`role="dialog"`, named "<title>: details") in the top layer.
-- **Opens:** after 500 ms of pointer rest on a row (not on its pin or delete), after 500 ms of keyboard focus on the title link, or at once, pinned open, on a click on the type, state or agent cell.
+- **Opens:** after 500 ms of pointer rest on a row (not on its Open, Pin or Delete), after 500 ms of keyboard focus on the title link, or at once, pinned open, on a click on the type, state or agent cell.
 - **Closes:** pointer away from row and card for 250 ms (unless pinned), focus leaving both, Escape (focus goes back to the title link), a click outside, the list scrolling, or a pinned card's close button. One card at a time.
 - **Live:** its text follows live changes without moving focus or position. If the page is deleted, the card says "This page was deleted" and closes when the pointer or focus leaves.
 

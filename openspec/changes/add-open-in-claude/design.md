@@ -155,3 +155,4 @@ On 12/21/2026 there were no open PRs, `origin/main` was still `868c703`, and mig
 | Group 1 (12/21/2026) | Fresh task reviewer, `87bd81f` | None | 2 minor applied: a page whose session row is gone is tested, a stale test comment |
 | Group 2 (12/21/2026) | Fresh task reviewer, `c8fd301` | None | 3 minor applied in `38d5431`: an open whose browser has gone is logged, the test-hooks refusal is tested through the CLI, the upgrade risk says answers wait for the next hook |
 | Group 3 (12/21/2026) | Fresh task reviewer, `b0dc4e3` | None | 2 minor applied in `e4b80c3`: a held row keeps the last owner it was drawn with (`HeldList.vue`, added to the plan so focus stays on a deleted row), the gone card's button is tested |
+| Group 4 (12/21/2026) | Fresh docs reviewer, `924328f` | 1: DESIGN.md still said the page card opens from every cell but Pin and Delete | Fixed, with 3 minor: when older sessions get the control, which sessions send the id, a source link |
