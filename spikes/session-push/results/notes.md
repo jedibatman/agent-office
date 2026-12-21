@@ -29,4 +29,4 @@ Claude Code 2.1.353, desktop app Code tab, Opus 5.5. Session ids shortened to 8 
 
 ## Mid-Turn (U5)
 
-- 3 of 3 handled: a knock sent about 3 s into a 20 s `sleep` was taken up when the tool finished, as a new prompt in the same turn (UserPromptSubmit with no Stop between), and acked about 2 s later. Nothing was lost or doubled. (One try was redone because the knock landed after the turn had ended.)
+- 3 of 3 handled: a knock sent about 3 s into a 20 s `sleep` was taken up when the tool finished, as a new prompt in the same turn (UserPromptSubmit with no Stop between), and acked about 2 s later. Nothing was lost or doubled. The agent reports the mid-turn knock reached it as a system reminder while the tool ran. (One try was redone because the knock landed after the turn had ended.)
