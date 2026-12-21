@@ -627,6 +627,28 @@ textarea {
   gap: var(--ao-spacing-md);
 }
 
+/* Opens the page's session: a text button at the end of the made-by line. Its margins
+   give back what it has over the line's 18 px, so the line is as tall without it. */
+button.open-session {
+  min-height: 24px;
+  margin: -3px 0;
+  padding: 0 var(--ao-spacing-xs);
+  border-color: transparent;
+  background: transparent;
+  color: var(--ao-primary);
+  vertical-align: top;
+}
+
+button.open-session:hover {
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.open-problem {
+  margin-left: var(--ao-spacing-xs);
+}
+
 .choices {
   margin: var(--ao-spacing-sm) 0;
   padding: 0;
