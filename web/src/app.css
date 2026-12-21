@@ -628,10 +628,11 @@ textarea {
 }
 
 /* Opens the page's session: a text button at the end of the made-by line. Its margins
-   give back what it has over the line's 18 px, so the line is as tall without it. */
+   give back what it has over the line's 18 px, so the line is as tall without it, and
+   its edge and padding on the left, so its icon sits where a word would. */
 button.open-session {
   min-height: 24px;
-  margin: -3px 0;
+  margin: -3px 0 -3px calc(-1px - var(--ao-spacing-xs));
   padding: 0 var(--ao-spacing-xs);
   border-color: transparent;
   background: transparent;
