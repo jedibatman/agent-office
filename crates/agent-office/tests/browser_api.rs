@@ -1709,6 +1709,293 @@ fn api_pin_logs_route_and_page_only() {
     }
 }
 
+// ---- Opening a session ----
+
+/// A desktop app session id, as the hook sends it.
+const HOST_REF: &str = "local_0f1e2d3c";
+#[cfg(debug_assertions)]
+const SESSION_URL: &str = "claude://claude.ai/epitaxy/local_0f1e2d3c";
+
+/// Posts a signal for `session` that carries `host_ref`.
+fn hook_from(svc: &Service, session: &str, host_ref: &str) {
+    let reply = svc.post(
+        "/signals",
+        &json!({"session": session, "folder": "/u/repos/alpha", "records_dir": "/u/c",
+                "signal": "stop_idle", "host_ref": host_ref}),
+    );
+    assert_eq!(reply.status, 204, "{}", reply.body);
+}
+
+/// The stand-in for the platform's opener, in a folder of its own: it adds
+/// its arguments and its stdin to files there, repeats its stdin on both
+/// outputs (so a leak would show), then does what `mode` says.
+#[cfg(debug_assertions)]
+struct Opener {
+    dir: tempfile::TempDir,
+}
+
+#[cfg(debug_assertions)]
+impl Opener {
+    fn new() -> Self {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = short_tmp();
+        let script = format!(
+            "#!/bin/sh\ncd '{}' || exit 9\necho \"$$\" > pid\nprintf '%s\\n' \"$@\" >> args\n\
+             cat > last\ncat last >> stdin\ncat last\ncat last >&2\n\
+             case \"$(cat mode 2>/dev/null)\" in\n\
+             fail) exit 3 ;;\nhang) exec sleep 30 ;;\nesac\n",
+            dir.path().display()
+        );
+        let program = dir.path().join("opener.sh");
+        fs::write(&program, script).unwrap();
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        Self { dir }
+    }
+
+    /// A service that opens with this stand-in, plus `more`.
+    fn service(&self, more: &[(&str, &str)]) -> Service {
+        let program = self.dir.path().join("opener.sh");
+        let mut envs = vec![("AGENT_OFFICE_TEST_OPENER", program.to_str().unwrap())];
+        envs.extend_from_slice(more);
+        Service::start_with(&envs)
+    }
+
+    /// Sets what the next opener does: `fail` or `hang`; anything else works.
+    fn mode(&self, mode: &str) {
+        fs::write(self.dir.path().join("mode"), mode).unwrap();
+    }
+
+    fn file(&self, name: &str) -> String {
+        fs::read_to_string(self.dir.path().join(name)).unwrap_or_default()
+    }
+
+    /// Everything the openers were given on stdin; empty when none ran.
+    fn stdin(&self) -> String {
+        self.file("stdin")
+    }
+
+    /// Whether no opener has started.
+    fn never_ran(&self) -> bool {
+        !self.dir.path().join("pid").exists()
+    }
+}
+
+/// `POST /api/pages/<page>/open-session` with the session cookie and `{}`.
+#[cfg(debug_assertions)]
+fn open_session(port: u16, token: &str, page: &str) -> Raw {
+    let path = format!("/api/pages/{page}/open-session");
+    post(port, token, &path, &json!({}))
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn api_open_session_launches_the_owners_link() {
+    let opener = Opener::new();
+    let svc = opener.service(&[]);
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    hook_from(&svc, SESSION, HOST_REF);
+    // Another session's reference is never the one opened.
+    hook_from(&svc, "session-b", "local_b");
+    let token = pair(&svc);
+    let before = get(port, &token, "/api/pages").json();
+
+    let reply = open_session(port, &token, "p");
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    assert_eq!(reply.json(), json!({"opened": true}));
+    assert_eq!(opener.stdin(), format!("open location \"{SESSION_URL}\"\n"));
+    assert_eq!(opener.file("args"), "-\n");
+    // Nothing was stored and no event was sent.
+    assert_eq!(get(port, &token, "/api/pages").json(), before);
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn api_open_session_without_link_is_409() {
+    let opener = Opener::new();
+    let svc = opener.service(&[]);
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    let token = pair(&svc);
+
+    let reply = open_session(port, &token, "p");
+    assert_eq!(reply.status, 409, "{}", reply.text());
+    let body = reply.json();
+    assert_eq!(keys(&body), ["code", "detail"]);
+    assert_eq!(body["code"], "no_session_link");
+
+    let reply = open_session(port, &token, "missing");
+    assert_eq!(reply.status, 404, "{}", reply.text());
+    assert_eq!(reply.json()["code"], "not_found");
+
+    // With a link to open, a body that names an address is still refused.
+    hook_from(&svc, SESSION, HOST_REF);
+    let reply = post(
+        port,
+        &token,
+        "/api/pages/p/open-session",
+        &json!({"url": "http://evil.example/"}),
+    );
+    assert_eq!(reply.status, 422, "{}", reply.text());
+    assert_eq!(reply.json()["code"], "invalid_data");
+    assert!(opener.never_ran());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn api_open_session_never_launches_a_malformed_reference() {
+    let opener = Opener::new();
+    let svc = opener.service(&[]);
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    hook_from(&svc, SESSION, HOST_REF);
+    let token = pair(&svc);
+    // The first can't come through a signal; the second can, but isn't in
+    // the host's form.
+    for bad in ["x\" & quit & \"", "other_1"] {
+        let changed = db(&svc.home)
+            .execute(
+                "UPDATE sessions SET host_ref = ?1 WHERE id = ?2",
+                [bad, SESSION],
+            )
+            .unwrap();
+        assert_eq!(changed, 1);
+        let reply = open_session(port, &token, "p");
+        assert_eq!(reply.status, 409, "{bad}: {}", reply.text());
+        assert_eq!(reply.json()["code"], "no_session_link", "{bad}");
+        assert!(!reply.text().contains(bad), "{}", reply.text());
+        let page = get(port, &token, "/api/pages/p").json();
+        assert_eq!(page["owner"]["open_label"], Value::Null, "{bad}");
+    }
+    assert!(opener.never_ran());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn api_open_session_reports_a_failed_launch() {
+    let assert_failed = |reply: &Raw| {
+        assert_eq!(reply.status, 500, "{}", reply.text());
+        let body = reply.json();
+        assert_eq!(keys(&body), ["code", "detail"]);
+        assert_eq!(body["code"], "open_failed");
+        for secret in [HOST_REF, "claude://"] {
+            assert!(!reply.text().contains(secret), "{}", reply.text());
+        }
+    };
+    let opener = Opener::new();
+    opener.mode("fail");
+    let svc = opener.service(&[]);
+    publish(&svc, "p", "checks", json!({}));
+    hook_from(&svc, SESSION, HOST_REF);
+    assert_failed(&open_session(port(&svc), &pair(&svc), "p"));
+    assert!(!opener.never_ran());
+
+    let opener = Opener::new();
+    opener.mode("hang");
+    let svc = opener.service(&[("AGENT_OFFICE_TEST_LAUNCH_TIMEOUT_MS", "1500")]);
+    publish(&svc, "p", "checks", json!({}));
+    hook_from(&svc, SESSION, HOST_REF);
+    let token = pair(&svc);
+    let started = Instant::now();
+    assert_failed(&open_session(port(&svc), &token, "p"));
+    assert!(started.elapsed() < Duration::from_secs(20));
+    // `exec` kept the script's pid, and the service reaped it.
+    let pid: i32 = opener.file("pid").trim().parse().unwrap();
+    // SAFETY: signal 0 only asks whether the process exists.
+    assert_eq!(unsafe { libc::kill(pid, 0) }, -1, "opener {pid} still runs");
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn api_open_session_needs_paired_session_and_origin() {
+    let opener = Opener::new();
+    let svc = opener.service(&[]);
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    hook_from(&svc, SESSION, HOST_REF);
+    let token = pair(&svc);
+    let good = Opts::new(port).cookie(&token).json(&json!({}));
+    let mut no_cookie = good.clone();
+    no_cookie.cookie = None;
+    let mut no_header = good.clone();
+    no_header.custom = None;
+    let mut no_origin = good.clone();
+    no_origin.origin = None;
+    let mut foreign = good.clone();
+    foreign.origin = Some("http://evil.example".into());
+    for (what, opts, status, code) in [
+        ("no cookie", &no_cookie, 401, "unauthorized"),
+        ("no header", &no_header, 403, "forbidden"),
+        ("no origin", &no_origin, 403, "forbidden"),
+        ("foreign origin", &foreign, 403, "forbidden"),
+    ] {
+        let reply = send(port, "POST", "/api/pages/p/open-session", opts);
+        assert_eq!(reply.status, status, "{what}: {}", reply.text());
+        assert_eq!(reply.json()["code"], code, "{what}");
+        assert!(opener.never_ran(), "{what}");
+    }
+    // The same request with every check met goes through.
+    let reply = send(port, "POST", "/api/pages/p/open-session", &good);
+    assert_eq!(reply.status, 200, "{}", reply.text());
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn api_open_session_logs_page_id_only() {
+    let opener = Opener::new();
+    let svc = opener.service(&[]);
+    let port = port(&svc);
+    publish(&svc, "logged-page", "checks", json!({}));
+    hook_from(&svc, SESSION, HOST_REF);
+    let token = pair(&svc);
+    assert_eq!(open_session(port, &token, "logged-page").status, 200);
+    opener.mode("fail");
+    assert_eq!(open_session(port, &token, "logged-page").status, 500);
+
+    let log = svc.log();
+    let lines: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("api_open_session"))
+        .collect();
+    assert_eq!(lines.len(), 2, "{log}");
+    for line in &lines {
+        assert!(line.contains("logged-page"), "{line}");
+    }
+    assert!(lines[0].contains("INFO"), "{}", lines[0]);
+    assert!(lines[1].contains("ERROR"), "{}", lines[1]);
+    assert!(lines[1].contains("open_failed"), "{}", lines[1]);
+    for secret in [HOST_REF, "claude://", "epitaxy", SESSION, token.as_str()] {
+        assert!(!log.contains(secret), "{secret} in the log: {log}");
+    }
+}
+
+#[test]
+fn api_owner_status_has_label_and_no_reference() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "p", "checks", json!({}));
+    hook_from(&svc, SESSION, HOST_REF);
+    let token = pair(&svc);
+    let page = get(port, &token, "/api/pages/p");
+    let list = get(port, &token, "/api/pages");
+    let preview = previews(port, &token, &json!({"ids": ["p"]}));
+    for (what, reply, owner) in [
+        ("page", &page, page.json()["owner"].clone()),
+        ("list", &list, list.json()["sessions"][SESSION].clone()),
+        (
+            "preview",
+            &preview,
+            preview.json()["pages"][0]["owner"].clone(),
+        ),
+    ] {
+        assert_eq!(reply.status, 200, "{what}: {}", reply.text());
+        assert_eq!(owner["open_label"], "Open in Claude", "{what}: {owner}");
+        for secret in [HOST_REF, "claude://"] {
+            assert!(!reply.text().contains(secret), "{what}: {}", reply.text());
+        }
+    }
+}
+
 // ---- The unattended setting, Stop and page status ----
 
 const FAKE_CLAUDE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/fake-claude.sh");
