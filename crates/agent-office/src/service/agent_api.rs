@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ao_core::answers::BatchResult;
-use ao_core::assets::{Added, MAX_ASSET_BYTES};
+use ao_core::assets::{Added, AssetId, MAX_ASSET_BYTES};
 use ao_core::hash_secret;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, DeleteBy, PageId, PageType, SessionId};
 use ao_core::replies::{Replied, ReplyInput, ThreadRead};
@@ -103,6 +103,8 @@ pub struct ApiError {
     error: Error,
     route: &'static str,
     page: Option<PageId>,
+    /// Boxed to keep the error small in every handler's `Result`.
+    asset: Option<Box<AssetId>>,
 }
 
 impl ApiError {
@@ -111,11 +113,18 @@ impl ApiError {
             error,
             route,
             page: None,
+            asset: None,
         }
     }
 
     pub(crate) fn on(mut self, page: &PageId) -> Self {
         self.page = Some(page.clone());
+        self
+    }
+
+    /// Names the image in the log line; the reply never carries it.
+    pub(crate) fn about(mut self, asset: &AssetId) -> Self {
+        self.asset = Some(Box::new(asset.clone()));
         self
     }
 }
@@ -125,11 +134,13 @@ impl IntoResponse for ApiError {
         let status = status_for(&self.error);
         let code = self.error.code();
         let page = self.page.as_ref().map(PageId::as_str).unwrap_or("-");
+        // Left out of the line when there is none.
+        let asset = self.asset.as_deref().map(AssetId::as_str);
         // Codes and ids only: never the detail, which can name a data path.
         if status.is_server_error() {
-            tracing::error!(route = self.route, page, code, "request failed");
+            tracing::error!(route = self.route, page, asset, code, "request failed");
         } else {
-            tracing::warn!(route = self.route, page, code, "request refused");
+            tracing::warn!(route = self.route, page, asset, code, "request refused");
         }
         let body = json!({"code": code, "detail": self.error.to_string()});
         (status, Json(body)).into_response()

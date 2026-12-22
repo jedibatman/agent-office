@@ -31,7 +31,7 @@ Anything else gets `401 unauthorized`. The token is 32 random bytes as hex, writ
 
 ## Images
 
-An agent's image is bytes from outside, so nothing the sender says about it is trusted: its type and size are read from the bytes themselves, and anything over the limits is refused before it is stored.
+An agent's image is bytes from outside, so nothing the sender says about it is trusted: its type and size are read from the bytes themselves, and anything over the limits is refused before it is stored. The Owner UI reads an image only through a page that uses it.
 
 ### Today's Binding
 
@@ -42,6 +42,12 @@ An agent's image is bytes from outside, so nothing the sender says about it is t
 - **Sides:** read from the header, with every read bounds-checked; the pixels are never decoded. A side of 0 is `422 invalid_data: body`, and one over 4,096 pixels is `413 too_large: asset_pixels`.
 
 A refused image never reaches the store thread. `agent-office asset add` applies the 2 MiB limit itself before sending, stops reading a file or stdin one byte past it, and never sends the file's name ([cli/asset.rs](../../crates/agent-office/src/cli/asset.rs)). Logs hold the route, the image's id and the error code ([What Logs Hold](#what-logs-hold)).
+
+`GET /api/pages/{id}/assets/{asset}` gives a paired browser an image's bytes, behind the [guard](#tcp-host-origin-and-header-guard) and the cookie check like every `/api` route (`get_asset` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), `page_asset` in [assets.rs](../../crates/ao-core/src/assets.rs)). A plain image element can't send `X-Agent-Office: 1`, so it gets `403 forbidden`.
+
+- **Scope:** only an image that a kept version of that page uses. No route serves an image by its id alone. A page that doesn't exist, an image that doesn't exist, and one the page doesn't use (another page's, or only a pruned version's) all get the same `404 not_found`, so a page can't be used to find out what others hold. An `asset` that isn't 64 lowercase hexadecimal characters is `422 invalid_data: asset`, checked before the store is read.
+- **Headers:** `Content-Type` is exactly the type found at upload, `Cross-Origin-Resource-Policy: same-origin` keeps other sites from loading it, and the [headers on every reply](#csp-and-headers) add `nosniff`, the CSP and `no-store`, so the browser's disk cache keeps no copy of a deleted page's images.
+- **Logs:** a refusal's line holds the route, page id, image id and code. A malformed image id is left out, since it could be any text.
 
 ## TCP Host, Origin and Header Guard
 

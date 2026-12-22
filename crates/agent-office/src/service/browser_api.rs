@@ -8,6 +8,8 @@
 //!   its unattended status and, for a report, `report_html`.
 //! - `GET /api/pages/{id}/versions/{v}`: `{version, data}` for a version
 //!   the store still keeps. Read-only.
+//! - `GET /api/pages/{id}/assets/{asset}`: the bytes of an image a kept
+//!   version of the page uses. Read-only.
 //! - `POST /api/pages/{id}/answers`: a submit, always person-made.
 //! - `DELETE /api/pages/{id}`: a delete as the person, discarding the Held
 //!   answers only when the count shown still matches.
@@ -29,7 +31,8 @@
 //! - `GET /api/events`: the event stream, as on the socket.
 //!
 //! Errors and logs follow the socket's rules: `{code, detail}` and M1's
-//! status table, and logs carry the route, the page id and the code only.
+//! status table, and logs carry the route, the page id, the image id and
+//! the code only.
 //! An owner status carries the label made from the session's folder, never
 //! the folder or the records folder.
 
@@ -40,11 +43,13 @@ use ao_core::model::{
     AnswerKind, AnswerView, DeleteBy, Deleted, OwnerStatus, PageId, PagePreview, PageType,
     PageView, ReplyView, SessionId, Snapshot,
 };
-use ao_core::{Error, RunId, SubmitInput};
+use ao_core::{AssetId, Error, RunId, SubmitInput};
 use axum::body::Bytes;
+use axum::extract::path::ErrorKind;
 use axum::extract::rejection::{BytesRejection, PathRejection};
 use axum::extract::{Path, State};
-use axum::http::StatusCode;
+use axum::http::header::CONTENT_TYPE;
+use axum::http::{HeaderName, StatusCode};
 use axum::response::sse::{Event as SseEvent, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -70,6 +75,7 @@ pub fn router() -> Router<AppState> {
         .route("/pages", get(list_pages))
         .route("/pages/{id}", get(get_page).delete(delete_page))
         .route("/pages/{id}/versions/{v}", get(get_version))
+        .route("/pages/{id}/assets/{asset}", get(get_asset))
         .route("/pages/{id}/answers", post(submit))
         .route("/pages/{id}/pin", put(pin))
         .route("/pages/{id}/stop", post(stop))
@@ -426,6 +432,60 @@ async fn get_version(
         .await
         .map_err(|e| ApiError::new(ROUTE, e).on(&id))?;
     Ok(Json(VersionReply { version, data }))
+}
+
+const CROSS_ORIGIN_RESOURCE_POLICY: HeaderName =
+    HeaderName::from_static("cross-origin-resource-policy");
+
+/// The page and image ids from the route. A segment axum can't decode is a
+/// bad id, as in `path_page_id`, and the refusal names which one.
+fn path_asset(
+    route: &'static str,
+    path: Result<Path<(String, String)>, PathRejection>,
+) -> Result<(PageId, AssetId), ApiError> {
+    let (id, asset) = match path {
+        Ok(Path(ids)) => ids,
+        Err(e) => {
+            let bad_asset = matches!(
+                &e,
+                PathRejection::FailedToDeserializePathParams(e)
+                    if matches!(e.kind(), ErrorKind::InvalidUtf8InPathParam { key } if key == "asset")
+            );
+            let path = if bad_asset { "asset" } else { "id" };
+            return Err(ApiError::new(
+                route,
+                Error::InvalidData { path: path.into() },
+            ));
+        }
+    };
+    let id = PageId::parse(&id).map_err(|e| ApiError::new(route, e))?;
+    let asset = AssetId::parse(&asset).map_err(|e| ApiError::new(route, e).on(&id))?;
+    Ok((id, asset))
+}
+
+/// Reads an image a kept version of the page uses, with the type found at
+/// upload. A page that doesn't exist and an image its kept versions don't
+/// use are `not_found` alike, so ids can't be probed across pages; an
+/// `asset` that isn't an image id is `invalid_data: asset`, checked before
+/// the store is read. `shell::headers` adds `nosniff`, `no-store` and the
+/// CSP. Changes nothing and sends no event.
+async fn get_asset(
+    State(app): State<AppState>,
+    path: Result<Path<(String, String)>, PathRejection>,
+) -> Result<Response, ApiError> {
+    const ROUTE: &str = "api_page_asset";
+    let (id, asset) = path_asset(ROUTE, path)?;
+    let key = (id.clone(), asset.clone());
+    let (media_type, bytes) = app
+        .store
+        .call(move |s| s.page_asset(&key.0, &key.1))
+        .await
+        .map_err(|e| ApiError::new(ROUTE, e).on(&id).about(&asset))?;
+    let headers = [
+        (CONTENT_TYPE, media_type.as_str()),
+        (CROSS_ORIGIN_RESOURCE_POLICY, "same-origin"),
+    ];
+    Ok((headers, bytes).into_response())
 }
 
 /// The most ids one `POST /api/page-previews` may ask for.

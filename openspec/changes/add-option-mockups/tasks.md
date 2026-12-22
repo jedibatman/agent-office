@@ -76,10 +76,10 @@ Review tier: T3 (the page data shape, and retention and budgets inside the publi
 
 Review tier: T3 (a browser route that serves stored bytes).
 
-- [ ] 5.1 Write the failing tests in `crates/agent-office/tests/browser_api.rs`: `page_image_route_serves_images_the_page_uses`, `page_image_route_needs_cookie_and_header`, `page_image_route_stops_when_the_version_is_pruned`. Run `cargo test -p agent-office --test browser_api` and expect FAIL.
-- [ ] 5.2 `crates/agent-office/src/service/browser_api.rs`: `GET /pages/{id}/assets/{asset}` (`get_asset`), with the D16 headers and logs of route, page id, asset id and code. Test: the three tests pass, and `unknown_api_route_is_404_after_auth`, `errors_and_api_carry_csp`, `shell_carries_csp_and_security_headers` and `api_body_over_64_kib_is_413` pass unchanged.
-- [ ] 5.3 Docs. `docs/architecture/security.md`: the serve route's scope (kept versions of that page only, 404 alike) and headers. `docs/architecture/concepts.md`, Owner UI to Office Service: reading a page's images. Test: the design checks pass.
-- [ ] 5.4 Run the Rust gate; commit "Serve a page's images to the paired browser".
+- [x] 5.1 Write the failing tests in `crates/agent-office/tests/browser_api.rs`: `page_image_route_serves_images_the_page_uses`, `page_image_route_needs_cookie_and_header`, `page_image_route_stops_when_the_version_is_pruned`. Run `cargo test -p agent-office --test browser_api` and expect FAIL.
+- [x] 5.2 `crates/agent-office/src/service/browser_api.rs`: `GET /pages/{id}/assets/{asset}` (`get_asset`), with the D16 headers and logs of route, page id, asset id and code. Test: the three tests pass, and `unknown_api_route_is_404_after_auth`, `errors_and_api_carry_csp`, `shell_carries_csp_and_security_headers` and `api_body_over_64_kib_is_413` pass unchanged.
+- [x] 5.3 Docs. `docs/architecture/security.md`: the serve route's scope (kept versions of that page only, 404 alike) and headers. `docs/architecture/concepts.md`, Owner UI to Office Service: reading a page's images. Test: the design checks pass.
+- [x] 5.4 Run the Rust gate; commit "Serve a page's images to the paired browser".
 
 ## 6. Images in the UI
 
