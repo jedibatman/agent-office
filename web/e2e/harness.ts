@@ -9,6 +9,7 @@ import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, wri
 import { request } from 'node:http'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { crc32, deflateSync } from 'node:zlib'
 import type { Page } from '@playwright/test'
 
 const REPO = fileURLToPath(new URL('../..', import.meta.url))
@@ -266,6 +267,34 @@ export async function publish(
   const out = await cli(svc, ...args, '--session', session)
   if (out.code !== 0) throw new Error(`publish ${id} exited ${out.code}`)
   return (JSON.parse(out.stdout) as { version: number }).version
+}
+
+/** One PNG chunk: its length, type, data and checksum. */
+function pngChunk(type: string, data: Buffer): Buffer {
+  const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+  const length = Buffer.alloc(4)
+  length.writeUInt32BE(data.length)
+  const check = Buffer.alloc(4)
+  check.writeUInt32BE(crc32(body))
+  return Buffer.concat([length, body, check])
+}
+
+/** A valid PNG of one colour, built here so no test image is checked in. */
+export function pngBytes(width: number, height: number, rgba: [number, number, number, number]): Buffer {
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(width, 0)
+  header.writeUInt32BE(height, 4)
+  // 8 bits a channel, RGBA; deflate, the standard filters, not interlaced.
+  header.set([8, 6, 0, 0, 0], 8)
+  // Each row starts with its filter type, 0 for none.
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 4, Buffer.from(rgba))])
+  const rows = Buffer.concat(Array.from({ length: height }, () => row))
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(rows)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ])
 }
 
 /** Applies a JSON merge patch to a page's live state and returns the new revision. */

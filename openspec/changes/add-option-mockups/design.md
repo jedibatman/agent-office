@@ -401,7 +401,12 @@ None. The owner approved the plan on 12/17/2026 and decided D7, D13 and D14.
 
 ## Spike Result
 
-To be filled by group 1: the date, commit, Chromium version and both tests' outcomes; on a failure, the owner's decision (D7).
+12/22/2026, on top of `1bebd4c`, Chromium 159.0.8154.6 (Playwright), against the real service and its unchanged CSP:
+
+- `bitmap_from_fetched_bytes_draws_under_the_csp` passed: the pixel read back has the PNG's colour, and no violation fired.
+- `blob_image_url_is_refused_under_the_csp` passed: the image failed to load, and one violation named `img-src`.
+
+The canvas path stands (D7), and the CSP doesn't change.
 
 ## Baseline
 
