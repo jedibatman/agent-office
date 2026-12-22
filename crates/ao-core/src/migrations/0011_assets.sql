@@ -1,6 +1,7 @@
 -- Schema version 11: images, stored once each by the SHA-256 of their bytes,
 -- and which kept version of a page uses which image. Nothing cascades: rows
 -- are deleted in order, and the foreign keys make a forgotten step fail.
+-- `bytes` comes last, so reading the other columns never walks an image.
 
 CREATE TABLE assets (
     sha256      TEXT    PRIMARY KEY NOT NULL
@@ -9,8 +10,8 @@ CREATE TABLE assets (
     size        INTEGER NOT NULL CHECK (size BETWEEN 1 AND 2097152),
     width       INTEGER NOT NULL CHECK (width BETWEEN 1 AND 4096),
     height      INTEGER NOT NULL CHECK (height BETWEEN 1 AND 4096),
-    bytes       BLOB    NOT NULL CHECK (length(bytes) = size),
-    uploaded_ms INTEGER NOT NULL
+    uploaded_ms INTEGER NOT NULL,
+    bytes       BLOB    NOT NULL CHECK (length(bytes) = size)
 ) STRICT;
 
 CREATE TABLE page_version_assets (

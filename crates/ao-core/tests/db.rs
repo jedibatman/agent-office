@@ -77,8 +77,8 @@ const ASSETS_COLUMNS: &[Col] = &[
     ("size", "INTEGER", true, 0),
     ("width", "INTEGER", true, 0),
     ("height", "INTEGER", true, 0),
-    ("bytes", "BLOB", true, 0),
     ("uploaded_ms", "INTEGER", true, 0),
+    ("bytes", "BLOB", true, 0),
 ];
 
 /// The `page_version_assets` table's columns, in order.

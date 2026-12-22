@@ -152,8 +152,8 @@ CREATE TABLE assets (
     size        INTEGER NOT NULL CHECK (size BETWEEN 1 AND 2097152),
     width       INTEGER NOT NULL CHECK (width BETWEEN 1 AND 4096),
     height      INTEGER NOT NULL CHECK (height BETWEEN 1 AND 4096),
-    bytes       BLOB    NOT NULL CHECK (length(bytes) = size),
-    uploaded_ms INTEGER NOT NULL
+    uploaded_ms INTEGER NOT NULL,
+    bytes       BLOB    NOT NULL CHECK (length(bytes) = size)
 ) STRICT;
 
 CREATE TABLE page_version_assets (
@@ -167,7 +167,7 @@ CREATE TABLE page_version_assets (
 CREATE INDEX page_version_assets_by_asset ON page_version_assets (sha256);
 ```
 
-`assets` keeps its rowid (SQLite advises against `WITHOUT ROWID` for large rows). No `ON DELETE CASCADE`: deletes run in a fixed order, and the foreign keys make a forgotten step fail loudly, as `replies` does. The number is rechecked against `origin/main` before merge (AGENTS.md).
+`assets` keeps its rowid (SQLite advises against `WITHOUT ROWID` for large rows). `bytes` is the last column, so the prune reads `uploaded_ms` without walking each image's pages (changed in group 2, 12/22/2026: with it before `uploaded_ms`, a scan of 400 MiB of images took 69 ms against 0.3 ms). No `ON DELETE CASCADE`: deletes run in a fixed order, and the foreign keys make a forgotten step fail loudly, as `replies` does. The number is rechecked against `origin/main` before merge (AGENTS.md).
 
 ### D16. The Serve Route Is Page-Scoped and `no-store` (Planning, 12/17/2026)
 

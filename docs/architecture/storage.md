@@ -62,8 +62,8 @@ erDiagram
     int size "1 to 2,097,152"
     int width "1 to 4,096"
     int height "1 to 4,096"
-    blob bytes
     int uploaded_ms "last added"
+    blob bytes
   }
   page_version_assets {
     string page_id PK, FK
