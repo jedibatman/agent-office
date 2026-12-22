@@ -22,10 +22,10 @@ const PNG = pngBytes(4, 4, COLOUR)
 /** Opens a paired checks page and returns the CSP its document came with. */
 async function openPage(page: Page, id: string): Promise<string | undefined> {
   await publish(svc, id, 'checks', 'A Page For Images')
+  const shell = page.waitForResponse((r) => r.request().isNavigationRequest())
   await pair(page, svc, `/pages/${id}`)
   await expect(page.getByRole('heading', { name: 'A Page For Images' })).toBeVisible()
-  const shell = await page.request.get(`${svc.origin}/pages/${id}`)
-  return shell.headers()['content-security-policy']
+  return (await shell).headers()['content-security-policy']
 }
 
 test('bitmap_from_fetched_bytes_draws_under_the_csp', async ({ page }) => {
