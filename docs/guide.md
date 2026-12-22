@@ -59,6 +59,15 @@ Agents publish eight types of page: options (pick per question), decisions (appr
 
 A block page mixes text, callouts, tables, code, diffs and folded groups with typed inputs: one or several picks, text fields, numbers (a box or a slider), dates, yes or no switches, and a pick per table row. A field can show only when an earlier answer calls for it; hidden fields are never sent. Inputs with a default start at it, and Submit names the first input that still needs an answer. The plugin's skill gives agents the block catalogue.
 
+An option can show a mock-up, on options pages, in plan and draft questions, and in a block page's picks. It sits small under the option's name, and "3 frames" in its corner means it has more to show, such as Before and After. Click it, or press Enter on it, to see it full size; that never picks the option, and it works on a closed page too. In the full-size view:
+
+- **Left and Right** (or Previous and Next) go through the options that have mock-ups.
+- **1 to 4** (or the named buttons) switch frames.
+- **Pick This** picks the option you are looking at, and the view stays open so you can keep comparing. It isn't there on a page you can't answer.
+- **Escape**, Close or a click outside the view closes it.
+
+If the agent publishes a new version while you look, the view stays where it is and shows the new picture, or says the mock-up was removed. "Mock-up didn't load" comes with Try Again; "Mock-up no longer kept" means its image has been deleted. The page list and the finder show an icon in a mock-up's place.
+
 Code in any of a page's Markdown, such as a fence in a summary, a plan step or a reply, is coloured by its language, the first word after the opening backticks, in GitHub's light or dark colours to match your mode. Code in a language it doesn't know, or very long code, stays plain. Every piece of code has Copy, and code longer than 20 lines shows its first 20 with Show All; find in page still finds the folded lines and opens them.
 
 A `diff` or `patch` fence holding patch text, as `git diff` or `diff -u` prints it, draws as a diff: file by file, each with its path, its added and removed counts, Copy for that file's part of the patch, and Split, which shows old and new side by side. Each line keeps its `+` or `-`, and its code is coloured by the file's extension. A marker such as "18 unchanged lines" stands where hunks skip lines: those lines aren't in the patch, so they can't be shown. Long files fold after 20 lines of code like other code, and in a diff of more than five files the sixth onward start collapsed. Text that doesn't parse as a patch shows as plain code coloured as a diff.

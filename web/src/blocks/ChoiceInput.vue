@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useOptionMockups } from '../mockups/options'
 import OptionCard from '../pages/OptionCard.vue'
 import type { ChoiceInput, QuestionOption } from '../pages/shapes'
 import { dropInput, pickInputOther, setInput, setInputOther } from '../pages/stage'
@@ -23,6 +24,13 @@ const sentOther = computed(() => !!ctx.submitted.value && Object.hasOwn(ctx.subm
 function choose(id: string): void {
   ctx.stage(setInput(ctx.staged.value, key.value, id))
 }
+const { cards, enlarge } = useOptionMockups(key.value, {
+  options: () => props.input.options,
+  pickable: () => ctx.interactive && !ctx.disabled.value,
+  picked: (id) => picked.value === id,
+  // As a click on its card: a radio picked already stays as it is.
+  pick: (id, on) => on || choose(id),
+})
 function clear(): void {
   ctx.stage(dropInput(ctx.staged.value, key.value))
 }
@@ -42,10 +50,10 @@ function typeOther(e: Event): void {
       :aria-labelledby="ids.label"
       :aria-describedby="describedBy()"
       v-bind="aria"
-      :disabled="ctx.disabled.value"
     >
       <OptionCard
         v-for="o in input.options"
+        ref="cards"
         :key="o.id"
         :option="o"
         kind="radio"
@@ -53,8 +61,10 @@ function typeOther(e: Event): void {
         :checked="picked === o.id"
         :sent="sentValue === o.id"
         :sent-id="ids.sent"
+        :disabled="ctx.disabled.value"
         :interactive="ctx.interactive"
         @pick="choose"
+        @enlarge="enlarge"
       />
       <OptionCard
         v-if="input.other"
@@ -65,6 +75,7 @@ function typeOther(e: Event): void {
         :checked="otherPicked"
         :sent="sentOther"
         :sent-id="ids.sent"
+        :disabled="ctx.disabled.value"
         :interactive="ctx.interactive"
         @pick="chooseOther"
       >

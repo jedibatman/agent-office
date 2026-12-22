@@ -297,6 +297,15 @@ export function pngBytes(width: number, height: number, rgba: [number, number, n
   ])
 }
 
+/** Adds an image with the CLI, as an agent does, and returns its id. The harness's CLI has no stdin, so it goes by file. */
+export async function addAsset(svc: Service, bytes: Buffer): Promise<string> {
+  const file = join(svc.tmp, `image-${Date.now()}-${scratch++}`)
+  writeFileSync(file, bytes)
+  const out = await cli(svc, 'asset', 'add', file)
+  if (out.code !== 0) throw new Error(`asset add exited ${out.code}`)
+  return (JSON.parse(out.stdout) as { asset: string }).asset
+}
+
 /** Applies a JSON merge patch to a page's live state and returns the new revision. */
 export async function patchState(svc: Service, id: string, patch: unknown): Promise<number> {
   const out = await cli(svc, 'state', id, '--patch', jsonFile(svc, `${id}-patch`, patch))

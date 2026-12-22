@@ -43,6 +43,7 @@ function stylesheets(): [string, string][] {
     ['app.css', readFileSync(join(SRC, 'app.css'), 'utf8')],
     ['report/report.css', readFileSync(REPORT_CSS, 'utf8')],
     ['code/code.css', readFileSync(join(SRC, 'code/code.css'), 'utf8')],
+    ['mockups/mockups.css', readFileSync(join(SRC, 'mockups/mockups.css'), 'utf8')],
   ]
   for (const file of vueFiles(SRC)) {
     const text = readFileSync(file, 'utf8')
@@ -216,7 +217,7 @@ describe('design tokens', () => {
     expect(rawColours('a { color: var(--ao-ink); outline-color: transparent; fill: currentColor }')).toEqual([])
 
     const sheets = stylesheets()
-    expect(sheets.map(([name]) => name)).toEqual(expect.arrayContaining(['app.css', 'report/report.css', 'code/code.css', 'icons/Tip.vue']))
+    expect(sheets.map(([name]) => name)).toEqual(expect.arrayContaining(['app.css', 'report/report.css', 'code/code.css', 'mockups/mockups.css', 'icons/Tip.vue']))
     const failures = sheets.flatMap(([name, css]) => rawColours(css).map((c) => `${name}: ${c}`))
     expect(failures).toEqual([])
 
@@ -400,6 +401,31 @@ describe('design tokens', () => {
     expect(diffs, 'a Diffs heading under Components').not.toBe('')
     for (const words of ['file header', 'unchanged lines', 'split', '`diff-added`', '`diff-removed`']) {
       expect(diffs.toLowerCase(), words).toContain(words)
+    }
+  })
+
+  it('design_md_covers_mockups', () => {
+    // add-option-mockups D18 to D20: the thumbnail, the full-size view, its states and the preview icon.
+    const text = readFileSync(DESIGN_MD, 'utf8')
+    const components = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
+    const mockups = /\n### Mock-Ups\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
+    expect(mockups, 'a Mock-Ups heading under Components').not.toBe('')
+    for (const words of ['thumbnail', 'full-size view', 'frames', 'frame count', 'enlarge', 'pick this', 'pressed', 'previous', 'close', 'preview']) {
+      expect(mockups.toLowerCase(), words).toContain(words)
+    }
+    for (const words of ['Mock-up no longer kept', "Mock-up didn't load", 'Try Again', '`Image`']) expect(mockups, words).toContain(words)
+    const icons = /\n### Icons\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
+    for (const name of ['`Image`', '`mockup`']) expect(icons, name).toContain(name)
+
+    // Every property its styles draw from is one theme.css defines, in both modes when a colour.
+    const css = readFileSync(join(SRC, 'mockups/mockups.css'), 'utf8')
+    const used = new Set([...css.matchAll(/var\(--ao-([a-z0-9-]+)/g)].map((m) => m[1] ?? ''))
+    expect(used.size).toBeGreaterThan(0)
+    const light = themePalette('light')
+    const dark = themePalette('dark')
+    for (const name of used) {
+      expect(light[name], `--ao-${name} (light)`).toBeDefined()
+      if ((TOKENS as readonly string[]).includes(name)) expect(dark[name], `--ao-${name} (dark)`).toBeDefined()
     }
   })
 

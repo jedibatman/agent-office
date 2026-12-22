@@ -1,5 +1,6 @@
 import './theme.css'
 import './code/code.css'
+import './mockups/mockups.css'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { retryNow } from './answer/outbox'

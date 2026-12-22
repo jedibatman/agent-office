@@ -303,7 +303,7 @@ describe('kept staged work', () => {
     await flushPromises()
     const radioInput = () => view.get('input[type=radio]').element as HTMLInputElement
     const submit = () => view.get('button.primary').element as HTMLButtonElement
-    const choices = () => view.get('fieldset.choices').element as HTMLFieldSetElement
+    const choices = () => view.get('fieldset.choices input[type=radio]').element as HTMLInputElement
     const elsewhere = () => view.find('.outbox-state.elsewhere').exists()
     expect(submit().disabled).toBe(false)
 
@@ -365,7 +365,7 @@ describe('kept staged work', () => {
     const view = mount(PageView)
     await flushPromises()
     const radioInput = () => view.get('input[type=radio]').element as HTMLInputElement
-    const choices = () => view.get('fieldset.choices').element as HTMLFieldSetElement
+    const choices = () => view.get('fieldset.choices input[type=radio]').element as HTMLInputElement
     await view.get('input[type=radio]').setValue(true)
     await flushPromises()
     let reply: (value: unknown) => void = () => {}
@@ -463,7 +463,7 @@ describe('kept staged work', () => {
     expect(localStorage.getItem(KEY)).toBeNull()
     // Your answer, read-only.
     expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
-    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(true)
+    expect((view.get('fieldset.choices input[type=radio]').element as HTMLInputElement).disabled).toBe(true)
     view.unmount()
   })
 
@@ -497,7 +497,7 @@ describe('kept staged work', () => {
     await flushPromises()
     expect(localStorage.getItem(KEY)).toBeNull()
     expect(view.find('.outbox-state.elsewhere').exists()).toBe(false)
-    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(true)
+    expect((view.get('fieldset.choices input[type=radio]').element as HTMLInputElement).disabled).toBe(true)
     view.unmount()
   })
 
@@ -574,7 +574,7 @@ describe('kept staged work', () => {
     // Its id is used up: nothing staged, and the form shows that answer, open.
     expect(localStorage.getItem(KEY)).toBeNull()
     expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
-    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(false)
+    expect((view.get('fieldset.choices input[type=radio]').element as HTMLInputElement).disabled).toBe(false)
     request.mockResolvedValueOnce({ id: 'ans-2' })
     await view.get('button.primary').trigger('click')
     await flushPromises()
@@ -596,7 +596,7 @@ describe('kept staged work', () => {
     page.value = { ...optionsPage(1), answers: [setAside] }
     await flushPromises()
     expect((view.get('input[type=radio]').element as HTMLInputElement).checked).toBe(true)
-    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(false)
+    expect((view.get('fieldset.choices input[type=radio]').element as HTMLInputElement).disabled).toBe(false)
     request.mockResolvedValueOnce({ id: 'ans-2' })
     await view.get('button.primary').trigger('click')
     await flushPromises()
@@ -617,7 +617,7 @@ describe('kept staged work', () => {
     page.value = { ...optionsPage(1), answers: [answerOf({ answers: { db: 'pg' } }, 'FROM-TAB-A')] }
     await flushPromises()
     // This tab shows the answer; the other tab's new work stays in storage.
-    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(true)
+    expect((view.get('fieldset.choices input[type=radio]').element as HTMLInputElement).disabled).toBe(true)
     expect(loadStaged('p1', 0)?.notes).toEqual({ page: 'Next' })
     view.unmount()
   })
@@ -627,7 +627,7 @@ describe('kept staged work', () => {
     page.value = optionsPage(1)
     const view = mount(PageView)
     await flushPromises()
-    const choices = () => view.get('fieldset.choices').element as HTMLFieldSetElement
+    const choices = () => view.get('fieldset.choices input[type=radio]').element as HTMLInputElement
     const change = () => view.get('button.change-answer')
     await view.get('input[type=radio]').setValue(true)
     await flushPromises()
@@ -682,7 +682,7 @@ describe('pre-fill', () => {
     await flushPromises()
     expect(view.find('.prefill-line').exists()).toBe(false)
     expect((view.get('#page-note').element as HTMLTextAreaElement).value).toBe('From elsewhere')
-    expect((view.get('fieldset.choices').element as HTMLFieldSetElement).disabled).toBe(true)
+    expect((view.get('fieldset.choices input[type=radio]').element as HTMLInputElement).disabled).toBe(true)
     expect(localStorage.getItem(KEY)).toBeNull()
     view.unmount()
 

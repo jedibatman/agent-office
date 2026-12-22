@@ -7,6 +7,7 @@ import {
   FAKE_OSASCRIPT,
   SESSION,
   type Service,
+  addAsset,
   cli,
   commentControl,
   fixture,
@@ -15,6 +16,7 @@ import {
   pair,
   patchState,
   pin,
+  pngBytes,
   publish,
   publishFixture,
   reply,
@@ -1223,4 +1225,55 @@ test('open_in_claude_is_accessible', async ({ browser }) => {
     await walk(page, main(page).getByRole('button', { name: 'Delete', exact: true }), headerOpen)
     await page.context().close()
   }
+})
+
+test('mockup_view_works_from_keyboard', async ({ page }) => {
+  const [red, green] = [await addAsset(svc, pngBytes(60, 40, [200, 30, 30, 255])), await addAsset(svc, pngBytes(60, 40, [30, 160, 60, 255]))]
+  await publish(svc, 'shots', 'options', 'Pick A Layout', {
+    questions: [
+      {
+        id: 'q',
+        title: 'Layout',
+        options: [
+          { id: 'a', name: 'Wide', images: [{ asset: red, alt: 'Red', label: 'Before' }, { asset: green, alt: 'Green', label: 'After' }] },
+          { id: 'b', name: 'Narrow', images: [{ asset: green, alt: 'Green' }] },
+        ],
+      },
+    ],
+  })
+  await pair(page, svc, '/pages/shots')
+  const thumb = (name: string) => main(page).getByRole('button', { name: `Enlarge mock-up of ${name}`, exact: true })
+  const view = (name: string) => page.getByRole('dialog', { name, exact: true })
+  const marked = async (el: Locator) => expect(await el.evaluate((e) => e.closest('[data-ao-ui]') !== null)).toBe(true)
+  await expect(main(page).locator('canvas[data-ao-mockup="drawn"]')).toHaveCount(2)
+
+  await page.getByRole('heading', { level: 1 }).focus()
+  await tabTo(page, thumb('Wide'))
+  await expect(thumb('Wide')).toHaveAccessibleDescription('Red 2 frames')
+  await marked(thumb('Wide').getByText('2 frames'))
+  await page.keyboard.press('Enter')
+  await expect(view('Wide')).toBeVisible()
+  await expect(view('Wide').getByRole('button', { name: 'Close' })).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+
+  await page.keyboard.press('ArrowRight')
+  await expect(view('Narrow')).toBeVisible()
+  await marked(view('Narrow').locator('.mockup-place'))
+  await marked(view('Narrow').locator('[aria-live="polite"]'))
+  const pick = view('Narrow').getByRole('button', { name: 'Pick This' })
+  await tabTo(page, pick, 5)
+  await expect(pick).toHaveAttribute('aria-pressed', 'false')
+  await page.keyboard.press('Space')
+  await expect(pick).toHaveAttribute('aria-pressed', 'true')
+  await expect(pick).toBeFocused()
+  // On round the view: every control shows its focus mark and is marked as interface text.
+  for (const name of ['Next', 'Close', 'Previous', 'Pick This']) {
+    await tabTo(page, view('Narrow').getByRole('button', { name, exact: true }), 1)
+    await marked(page.locator(':focus'))
+  }
+  await page.keyboard.press('Escape')
+  await expect(page.locator('dialog.mockup-view[open]')).toHaveCount(0)
+  await expect(thumb('Narrow')).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  await expect(page.getByRole('radio', { name: 'Narrow' })).toBeChecked()
 })

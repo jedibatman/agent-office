@@ -29,6 +29,9 @@ import { ApiError, fetchVersion, stopRun } from '../api'
 import BlocksPage from '../blocks/BlocksPage.vue'
 import { firstProblem } from '../blocks/validate'
 import { usePage } from '../live'
+import MockupHost from '../mockups/MockupHost.vue'
+import { forgetPage } from '../mockups/images'
+import { provideAssetPage } from '../mockups/scope'
 import Checks from '../pages/Checks.vue'
 import Decisions from '../pages/Decisions.vue'
 import DeleteConfirm from '../pages/DeleteConfirm.vue'
@@ -54,6 +57,8 @@ const router = useRouter()
 const id = computed(() => String(route.params.id ?? ''))
 const { page, newestVersion, reload, error } = usePage(id)
 const outbox = useOutbox(id)
+// The page's images: fetched under its id, let go of when you leave it.
+provideAssetPage(id)
 
 const BODIES: Partial<Record<PageType, Component>> = {
   options: Options,
@@ -437,6 +442,7 @@ watch(staged, (s) => {
 watch(error, (err) => {
   if (err?.code !== 'not_found') return
   clearStaged(id.value)
+  forgetPage(id.value)
   stagedFor.value = undefined
   staged.value = nothingStaged()
   changing.value = false
@@ -1120,4 +1126,5 @@ async function confirmDelete(heldShown: number): Promise<void> {
     @stop="stopPageRun"
     @close="stopFor = undefined"
   />
+  <MockupHost />
 </template>

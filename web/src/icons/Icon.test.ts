@@ -56,6 +56,8 @@ describe('Icon', () => {
         'calloutInfo', 'calloutWarning', 'calloutRisk', 'invalid', 'expand',
         // add-comment-popover: the Comment control, a focused idle marker, the awaiting clock.
         'comment', 'comment-idle', 'awaiting-reply',
+        // add-option-mockups: a mock-up in a preview.
+        'mockup',
       ].sort(),
     )
     for (const [name, node] of Object.entries(ICONS)) {

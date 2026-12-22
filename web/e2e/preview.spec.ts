@@ -2,11 +2,13 @@ import { type Locator, type Page, type Request, expect, test } from '@playwright
 import {
   SESSION,
   type Service,
+  addAsset,
   cli,
   hook,
   pair,
   patchState,
   pin,
+  pngBytes,
   publish,
   socket,
   startService,
@@ -752,4 +754,43 @@ test('block_preview_draws_inert', async ({ page }) => {
   const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('ao:staged:first') ?? '{}').inputs)
   expect(kept).toEqual({ 'i:name': 'Staged here', 'i:on': false })
   expect(await problems()).toEqual([])
+})
+
+test('previews_never_load_mockups', async ({ page }) => {
+  const asset = await addAsset(svc, pngBytes(60, 40, [200, 30, 30, 255]))
+  const images = [{ asset, alt: 'A red panel' }]
+  await publish(svc, 'shots', 'options', 'Pick a Layout', {
+    questions: [{ id: 'q', title: 'Layout', options: [{ id: 'a', name: 'Wide', images }, { id: 'b', name: 'Narrow', images }] }],
+  })
+  const sent = watchRequests(page)
+  const imageReads = () => sent.filter((r) => /^\/api\/pages\/[^/]+\/assets\//.test(new URL(r.url()).pathname))
+  await pair(page, svc)
+
+  /** The icon and the word stand where each thumbnail would, in a box of its size, with nothing to press. */
+  const still = async (within: Locator) => {
+    const boxes = within.locator('.mockup-still')
+    await expect(boxes).toHaveCount(2)
+    await expect(boxes).toHaveText(['Mock-up', 'Mock-up'])
+    await expect(boxes.first().locator('svg.icon')).toHaveCount(1)
+    await expect(within.locator('canvas, .mockup-thumb button')).toHaveCount(0)
+    expect(await boxes.first().evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight])).toEqual([320, 192])
+  }
+
+  await row(page, 'Pick a Layout').locator('.row-age').hover()
+  await still(frame(card(page, 'Pick a Layout')))
+  await away(page)
+  await expect(anyCard(page)).toHaveCount(0)
+
+  await page.keyboard.press('Control+K')
+  await still(frame(pane(page)))
+  await page.keyboard.press('Escape')
+
+  await main(page).getByRole('group', { name: 'Layout', exact: true }).getByRole('button', { name: 'Cards', exact: true }).click()
+  await still(allSection(page).locator('.page-tile').filter({ has: page.getByRole('link', { name: 'Pick a Layout', exact: true }) }))
+  expect(imageReads()).toEqual([])
+
+  // The watch does see image reads: opening the page makes one.
+  await title(page, 'Pick a Layout').click()
+  await expect(main(page).locator('canvas[data-ao-mockup="drawn"]')).toHaveCount(2)
+  expect(imageReads()).toHaveLength(1)
 })

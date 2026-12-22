@@ -1,0 +1,175 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent, h, nextTick, ref } from 'vue'
+import { ApiError, fetchAsset } from '../api'
+import MockupCanvas from './MockupCanvas.vue'
+import { provideAssetPage } from './scope'
+
+vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), fetchAsset: vi.fn() }))
+const fetched = vi.mocked(fetchAsset)
+
+const drawImage = vi.fn()
+const bitmap = (width = 40, height = 20) => ({ width, height, close: vi.fn() })
+let make: ReturnType<typeof vi.fn>
+let logged: ReturnType<typeof vi.spyOn>[]
+
+/** The canvas on a page, as PageView holds it; `props` can change and `pageId` can move on. */
+function draw(props: Record<string, unknown> = {}) {
+  const own = ref<Record<string, unknown>>({ asset: 'a1', box: { width: 100, height: 100 }, labelledBy: 'cap', ...props })
+  const pageId = ref('p1')
+  const shown = ref(true)
+  const Page = defineComponent(() => {
+    provideAssetPage(pageId)
+    return () => (shown.value ? h(MockupCanvas, own.value as never) : null)
+  })
+  const w = mount(Page)
+  return { w, own, shown, pageId, state: () => w.get('canvas').attributes('data-ao-mockup') }
+}
+
+beforeEach(() => {
+  make = vi.fn(async () => bitmap())
+  vi.stubGlobal('createImageBitmap', make)
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as never)
+  logged = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')]
+  fetched.mockReset().mockImplementation(async () => new Blob(['x']))
+  drawImage.mockReset()
+})
+
+afterEach(() => {
+  for (const spy of logged) expect(spy).not.toHaveBeenCalled()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+})
+
+describe('MockupCanvas', () => {
+  it('canvas_draws_and_closes_its_bitmap', async () => {
+    const drawn = bitmap(40, 20)
+    make.mockResolvedValueOnce(drawn)
+    const { w, state } = draw()
+    expect(state()).toBe('loading')
+    await flushPromises()
+    expect(state()).toBe('drawn')
+    const canvas = w.get('canvas').element as HTMLCanvasElement
+    expect([canvas.width, canvas.height]).toEqual([40, 20])
+    expect(drawImage).toHaveBeenCalledWith(drawn, 0, 0)
+    expect(drawn.close).toHaveBeenCalledTimes(1)
+    // Named by its caption, and sized by classes alone.
+    expect(w.get('canvas').attributes()).toMatchObject({ role: 'img', 'aria-labelledby': 'cap' })
+    expect(w.html()).not.toContain('style=')
+    // Its pixels go with it.
+    w.unmount()
+    expect(canvas.width).toBe(0)
+  })
+
+  it('canvas_gone_mid_fetch_draws_nothing', async () => {
+    let arrive!: (b: Blob) => void
+    let fail!: (e: Error) => void
+    fetched.mockReturnValueOnce(new Promise((done) => (arrive = done)))
+    const first = draw()
+    first.shown.value = false
+    await nextTick()
+    arrive(new Blob(['x']))
+    await flushPromises()
+    expect(make).not.toHaveBeenCalled()
+    first.w.unmount()
+
+    fetched.mockReturnValueOnce(new Promise((_, no) => (fail = no)))
+    const second = draw()
+    second.w.unmount()
+    fail(new ApiError(500, 'internal', 'no'))
+    await flushPromises()
+    expect(drawImage).not.toHaveBeenCalled()
+  })
+
+  it('canvas_gone_mid_decode_draws_nothing_and_closes_the_bitmap', async () => {
+    let decoded!: (b: unknown) => void
+    make.mockReturnValueOnce(new Promise((done) => (decoded = done)))
+    const { w } = draw()
+    await flushPromises()
+    expect(make).toHaveBeenCalledTimes(1)
+    w.unmount()
+    const late = bitmap()
+    decoded(late)
+    await flushPromises()
+    expect(late.close).toHaveBeenCalledTimes(1)
+    expect(drawImage).not.toHaveBeenCalled()
+  })
+
+  it('canvas_shows_the_newest_image_only', async () => {
+    let decoded!: (b: unknown) => void
+    make.mockReturnValueOnce(new Promise((done) => (decoded = done)))
+    const { w, own, state } = draw()
+    await flushPromises()
+    own.value = { ...own.value, asset: 'a2' }
+    await flushPromises()
+    const old = bitmap(1, 1)
+    const next = bitmap(7, 7)
+    make.mockResolvedValueOnce(next)
+    decoded(old)
+    await flushPromises()
+    expect(drawImage.mock.calls).toEqual([[next, 0, 0]])
+    expect(old.close).toHaveBeenCalledTimes(1)
+    expect(state()).toBe('drawn')
+    w.unmount()
+  })
+
+  it('missing_image_offers_no_retry_and_a_failed_one_does', async () => {
+    fetched.mockRejectedValueOnce(new ApiError(404, 'not_found', 'not_found'))
+    const missing = draw({ labelledBy: undefined, alt: 'A <b>plan</b>' })
+    await flushPromises()
+    expect(missing.state()).toBe('missing')
+    expect(missing.w.text()).toContain('Mock-up no longer kept')
+    expect(missing.w.text()).toContain('A <b>plan</b>')
+    expect(missing.w.find('button').exists()).toBe(false)
+    missing.w.unmount()
+
+    fetched.mockRejectedValueOnce(new ApiError(500, 'internal', 'no'))
+    const failed = draw()
+    await flushPromises()
+    expect(failed.state()).toBe('failed')
+    expect(failed.w.text()).toContain("Mock-up didn't load")
+    const before = fetched.mock.calls.length
+    await failed.w.get('button').trigger('click')
+    await flushPromises()
+    expect(fetched.mock.calls.length).toBe(before + 1)
+    expect(failed.state()).toBe('drawn')
+    failed.w.unmount()
+  })
+
+  it('bytes_that_do_not_decode_are_fetched_again_on_retry', async () => {
+    make.mockRejectedValueOnce(new DOMException('not an image', 'InvalidStateError'))
+    const { w, own, state } = draw()
+    await flushPromises()
+    expect(state()).toBe('failed')
+    expect(fetched).toHaveBeenCalledTimes(1)
+    // A new size alone tries nothing again: only Try Again does.
+    own.value = { ...own.value, box: { width: 50, height: 50 } }
+    await flushPromises()
+    expect(fetched).toHaveBeenCalledTimes(1)
+    await w.get('button').trigger('click')
+    await flushPromises()
+    expect(fetched).toHaveBeenCalledTimes(2)
+    expect(state()).toBe('drawn')
+    w.unmount()
+  })
+
+  it('leaving_a_page_lets_go_of_its_bytes', async () => {
+    const first = draw()
+    await flushPromises()
+    expect(fetched).toHaveBeenCalledTimes(1)
+    first.w.unmount()
+    // Back on the page: a new view of it, so a new fetch.
+    const second = draw()
+    await flushPromises()
+    expect(fetched).toHaveBeenCalledTimes(2)
+    // The view moves to another page without unmounting, and back.
+    second.pageId.value = 'p2'
+    second.shown.value = false
+    await flushPromises()
+    second.pageId.value = 'p1'
+    second.shown.value = true
+    await flushPromises()
+    expect(fetched).toHaveBeenCalledTimes(3)
+    second.w.unmount()
+  })
+})

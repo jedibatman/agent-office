@@ -24,6 +24,7 @@ const SINKS: [string, RegExp][] = [
   ['parseFromString', /\bparseFromString\b/],
   ['codeToHtml', /\bcodeToHtml\b/],
   ['codeToHast', /\bcodeToHast\b/],
+  ['createObjectURL', /\bcreateObjectURL\b/],
 ]
 
 /** The only files that may set a link or source attribute, by path under `web/src`. */
@@ -97,6 +98,7 @@ describe('HTML sinks', () => {
       'new DOMParser().parseFromString(x, "text/html")',
       'highlighter.codeToHtml(code, options)',
       'codeToHast(code, options)',
+      'URL.createObjectURL(blob)',
     ]
     expect(samples.map((s) => scan(s).length)).toEqual(samples.map(() => 1))
     // The link rule: only SafeLink's own prop is allowed outside the two drawers.

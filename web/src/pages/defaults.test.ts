@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { fingerprints } from '../answer/staged'
 import {
   answerData,
   blocksData,
@@ -127,5 +128,30 @@ describe('it-pages defaults', () => {
 
     // A blocks page is a page you answer.
     expect(answerData('blocks', { blocks: [] })).toEqual({ blocks: [], allowNote: true })
+  })
+
+  it('defaults_keep_images_on_options_and_asks', () => {
+    const images = [
+      { asset: 'a'.repeat(64), alt: 'Before the change', label: 'Before' },
+      { asset: 'b'.repeat(64), alt: 'After the change', label: 'After' },
+    ]
+    const one = [{ asset: 'c'.repeat(64), alt: 'Alone' }]
+    const optionsOf = (list: unknown) => optionsData({ questions: [{ id: 'q', title: 'Q', options: [{ id: 'o', name: 'O', ...(list === undefined ? {} : { images: list }) }] }] })
+    const asksOf = (list: unknown) => decisionsData({ asks: [{ id: 'a', name: 'A', change: 'x', ...(list === undefined ? {} : { images: list }) }] })
+    for (const list of [images, one]) {
+      expect(optionsOf(list).questions[0]?.options[0]?.images).toEqual(list)
+      expect(asksOf(list).asks[0]?.images).toEqual(list)
+      // Block inputs read their options the same way.
+      const block = blocksData({ blocks: [{ type: 'choice', id: 'c', label: 'C', options: [{ id: 'o', name: 'O', images: list }] }] }).blocks[0]
+      expect(block?.type === 'choice' ? block.options[0]?.images : undefined).toEqual(list)
+    }
+    // The service stores `images: null` as sent: it is no images, and no change from none.
+    for (const none of [undefined, null]) {
+      expect(optionsOf(none).questions[0]?.options[0]?.images).toBeUndefined()
+      expect(asksOf(none).asks[0]?.images).toBeUndefined()
+    }
+    expect(fingerprints(optionsOf(null))).toEqual(fingerprints(optionsOf(undefined)))
+    expect(fingerprints(asksOf(null))).toEqual(fingerprints(asksOf(undefined)))
+    expect(fingerprints(optionsOf(images))).not.toEqual(fingerprints(optionsOf(one)))
   })
 })

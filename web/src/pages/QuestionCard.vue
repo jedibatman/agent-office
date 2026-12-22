@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Staged } from '../answer/types'
+import { useOptionMockups } from '../mockups/options'
 import { useScopedId } from '../preview/scope'
 import { Markdown } from '../text/Markdown'
 import MarkTag from './MarkTag.vue'
@@ -33,6 +34,14 @@ function choose(optionId: string): void {
   emit('stage', pick(props.staged, key.value, optionId))
 }
 
+const { cards, enlarge } = useOptionMockups(key.value, {
+  options: () => props.question.options,
+  pickable: () => !props.closed,
+  picked: (id) => props.staged.values[key.value] === id,
+  // As a click on its card: a radio picked already stays as it is.
+  pick: (id, picked) => picked || choose(id),
+})
+
 function chooseOther(): void {
   emit('stage', pickOther(props.staged, key.value))
 }
@@ -50,10 +59,12 @@ function typeOther(e: Event): void {
       <MarkTag :mark="mark" />
     </div>
     <Markdown v-if="question.why" class="why" :text="question.why" />
-    <fieldset class="choices" :disabled="closed">
+    <!-- Its controls are disabled one by one: a disabled fieldset would take the mock-ups' buttons with it. -->
+    <fieldset class="choices">
       <legend class="sr-only">{{ question.title }}</legend>
       <OptionCard
         v-for="o in question.options"
+        ref="cards"
         :key="o.id"
         :option="o"
         kind="radio"
@@ -61,7 +72,9 @@ function typeOther(e: Event): void {
         :checked="staged.values[key] === o.id"
         :sent="sentValue === o.id"
         :sent-id="sentId"
+        :disabled="closed"
         @pick="choose"
+        @enlarge="enlarge"
       />
       <OptionCard
         v-if="question.other"
@@ -72,6 +85,7 @@ function typeOther(e: Event): void {
         :checked="otherPicked"
         :sent="sentOther"
         :sent-id="sentId"
+        :disabled="closed"
         @pick="chooseOther"
       >
         <textarea
@@ -79,6 +93,7 @@ function typeOther(e: Event): void {
           :aria-label="`Other answer for ${question.title}`"
           placeholder="What should it be instead?"
           :value="staged.other[key]"
+          :disabled="closed"
           rows="2"
           @input="typeOther"
         ></textarea>
