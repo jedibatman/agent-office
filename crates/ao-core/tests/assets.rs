@@ -1,12 +1,17 @@
 mod common;
 
+use std::path::PathBuf;
+
 use ao_core::assets::{
-    Added, AssetId, MAX_ASSET_BYTES, MAX_ASSET_SIDE, MediaType, UNUSED_ASSET_TTL_MS,
+    Added, AssetId, MAX_ASSET_BYTES, MAX_ASSET_SIDE, MAX_PAGE_ASSET_BYTES, MediaType,
+    UNUSED_ASSET_TTL_MS,
 };
-use ao_core::model::PageId;
-use ao_core::{Error, Store};
+use ao_core::model::{PageId, PageType, SessionId};
+use ao_core::{Error, PublishInput, Published, Store};
 use rusqlite::Connection;
+use serde_json::{Value, json};
 use tempfile::TempDir;
+use tokio::sync::broadcast::error::TryRecvError;
 
 use common::images;
 
@@ -61,6 +66,58 @@ impl Home {
         .unwrap();
     }
 
+    /// Adds a square PNG.
+    fn add(&self, side: u32) -> AssetId {
+        let png = images::png(side, side, None);
+        self.store.add_asset(&png).unwrap().asset
+    }
+
+    /// Publishes the next version of an options page, with one option for
+    /// each image and one with none.
+    fn publish(&self, page: &str, images: &[&AssetId]) -> Result<Published, Error> {
+        let mut options = vec![json!({"id": "none", "name": "None"})];
+        options.extend(images.iter().enumerate().map(|(n, x)| -> Value {
+            json!({"id": format!("o{n}"), "name": "O",
+                   "images": [{"asset": x.as_str(), "alt": "A mock-up"}]})
+        }));
+        self.store.publish(PublishInput {
+            id: page_id(page),
+            page_type: PageType::Options,
+            title: "Pick".into(),
+            data: json!({"questions": [{"id": "q", "title": "Q", "options": options}]}),
+            state: None,
+            create_only: false,
+            unattended_requested: false,
+            session: SessionId("s1".into()),
+            folder: PathBuf::from("/work/project"),
+            records_dir: PathBuf::from("/work/config"),
+        })
+    }
+
+    fn holds(&self, asset: &AssetId) -> bool {
+        self.stored().iter().any(|s| s == asset.as_str())
+    }
+
+    /// Whether the page serves the image.
+    fn serves(&self, page: &str, asset: &AssetId) -> bool {
+        match self.store.page_asset(&page_id(page), asset) {
+            Ok(_) => true,
+            Err(Error::NotFound) => false,
+            Err(e) => panic!("{e:?}"),
+        }
+    }
+
+    /// The images each kept version of each page uses.
+    fn uses(&self) -> Vec<(String, u32, String)> {
+        self.raw()
+            .prepare("SELECT page_id, version, sha256 FROM page_version_assets ORDER BY 1, 2, 3")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
     fn assert_foreign_keys_hold(&self) {
         let broken: i64 = self
             .raw()
@@ -70,6 +127,10 @@ impl Home {
             .unwrap();
         assert_eq!(broken, 0);
     }
+}
+
+fn page_id(id: &str) -> PageId {
+    PageId::parse(id).unwrap()
 }
 
 fn assert_bad_body(name: &str, got: Result<Added, Error>) {
@@ -202,6 +263,15 @@ fn same_bytes_are_stored_once() {
         .query_row("SELECT uploaded_ms FROM assets", [], |r| r.get(0))
         .unwrap();
     assert!(uploaded > 1_700_000_000_000, "{uploaded}");
+
+    for page in ["page-a", "page-b"] {
+        home.publish(page, &[&first.asset]).unwrap();
+    }
+    assert_eq!(home.stored(), [first.asset.as_str()]);
+    for page in ["page-a", "page-b"] {
+        let (_, bytes) = home.store.page_asset(&page_id(page), &first.asset).unwrap();
+        assert_eq!(bytes, png);
+    }
     home.assert_foreign_keys_hold();
 }
 
@@ -218,9 +288,8 @@ fn page_asset_serves_only_what_the_page_uses() {
     home.use_on_page("page-a", &x);
     home.use_on_page("page-b", &y);
 
-    let page = |id: &str| PageId::parse(id).unwrap();
     assert_eq!(
-        home.store.page_asset(&page("page-a"), &x).unwrap(),
+        home.store.page_asset(&page_id("page-a"), &x).unwrap(),
         (MediaType::Webp, used)
     );
     for (id, asset) in [
@@ -229,7 +298,7 @@ fn page_asset_serves_only_what_the_page_uses() {
         ("page-c", &x),
         ("page-a", &AssetId::of(b"never added")),
     ] {
-        let got = home.store.page_asset(&page(id), asset);
+        let got = home.store.page_asset(&page_id(id), asset);
         assert!(matches!(got, Err(Error::NotFound)), "{id}: {got:?}");
     }
     home.assert_foreign_keys_hold();
@@ -256,5 +325,158 @@ fn prune_assets_keeps_used_images_and_the_last_24_hours() {
     assert_eq!(home.stored(), both);
     assert_eq!(home.store.prune_assets(86_401_001).unwrap(), 1);
     assert_eq!(home.stored(), [used.as_str()]);
+    home.assert_foreign_keys_hold();
+}
+
+#[test]
+fn image_is_kept_while_a_kept_version_uses_it() {
+    let home = Home::new();
+    let [x, y] = [1, 2].map(|side| home.add(side));
+    home.publish("page-a", &[&x, &y]).unwrap();
+    home.publish("page-a", &[&y]).unwrap();
+    for version in 3..=10 {
+        assert_eq!(home.publish("page-a", &[]).unwrap().version, version);
+        assert!(home.holds(&x) && home.holds(&y), "version {version}");
+    }
+    assert!(home.serves("page-a", &x));
+
+    // Version 11 prunes version 1, the last to use X. Adding X again just
+    // before doesn't save it.
+    home.add(1);
+    home.publish("page-a", &[]).unwrap();
+    assert!(!home.holds(&x));
+    assert!(!home.serves("page-a", &x));
+    // Version 2 still uses Y, until version 12 prunes it.
+    assert!(home.serves("page-a", &y));
+    home.publish("page-a", &[]).unwrap();
+    assert_eq!(home.stored(), [""; 0]);
+    assert_eq!(home.uses(), []);
+    home.assert_foreign_keys_hold();
+}
+
+#[test]
+fn image_used_by_another_page_survives_a_prune() {
+    let home = Home::new();
+    let x = home.add(1);
+    home.publish("page-a", &[&x]).unwrap();
+    home.publish("page-b", &[&x]).unwrap();
+    for _ in 2..=11 {
+        home.publish("page-a", &[]).unwrap();
+    }
+    assert_eq!(home.uses(), [("page-b".into(), 1, x.as_str().into())]);
+    assert!(home.holds(&x));
+    assert!(home.serves("page-b", &x));
+    assert!(!home.serves("page-a", &x));
+    home.assert_foreign_keys_hold();
+}
+
+#[test]
+fn prune_removes_unused_uploads_after_24_hours() {
+    const MINUTE: i64 = 60_000;
+    const HOUR: i64 = 60 * MINUTE;
+    let home = Home::new();
+    let add = |side: u32, at: i64| {
+        let png = images::png(side, side, None);
+        home.store.add_asset_at(&png, at).unwrap().asset
+    };
+    let added = 1_000 * HOUR;
+    let prune = added + 24 * HOUR + MINUTE;
+    let x = add(1, added);
+    let y = add(2, added);
+    let z = add(3, prune - 25 * HOUR);
+    assert_eq!(add(3, prune - HOUR), z);
+    home.publish("page-a", &[&y]).unwrap();
+
+    assert_eq!(home.store.prune_assets(prune - 2 * MINUTE).unwrap(), 0);
+    assert!(home.holds(&x) && home.holds(&y) && home.holds(&z));
+    assert_eq!(home.store.prune_assets(prune).unwrap(), 1);
+    assert!(!home.holds(&x));
+    assert!(home.holds(&y) && home.holds(&z));
+
+    // With nothing to remove, nothing is written: another connection sees
+    // no change.
+    let conn = home.raw();
+    let data_version = || -> i64 {
+        conn.query_row("PRAGMA data_version", [], |r| r.get(0))
+            .unwrap()
+    };
+    let before = data_version();
+    assert_eq!(home.store.prune_assets(prune).unwrap(), 0);
+    assert_eq!(data_version(), before);
+    home.assert_foreign_keys_hold();
+}
+
+#[test]
+fn page_image_budget_counts_distinct_images_in_kept_versions() {
+    assert_eq!(MAX_PAGE_ASSET_BYTES, 16_777_216);
+    let home = Home::new();
+    // 2 MiB each, told apart by their height.
+    let full = |height: u32| {
+        let png = images::png(8, height, Some(MAX_ASSET_BYTES));
+        home.store.add_asset(&png).unwrap().asset
+    };
+    let nine: Vec<AssetId> = (1..=9).map(full).collect();
+    let nine: Vec<&AssetId> = nine.iter().collect();
+    let refused = |page: &str, images: &[&AssetId]| {
+        let mut rx = home.store.subscribe();
+        let position = home.store.position();
+        let rows = || {
+            let count = |table: &str| -> i64 {
+                home.raw()
+                    .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
+                    .unwrap()
+            };
+            let versions = ["pages", "page_versions", "page_state", "sessions"].map(count);
+            (versions, home.uses(), home.stored())
+        };
+        let before = rows();
+        let got = home.publish(page, images);
+        assert!(
+            matches!(
+                got,
+                Err(Error::TooLarge {
+                    what: "page_assets"
+                })
+            ),
+            "{page}: {got:?}"
+        );
+        assert_eq!(rows(), before, "{page}");
+        assert!(matches!(rx.try_recv(), Err(TryRecvError::Empty)), "{page}");
+        assert_eq!(home.store.position(), position, "{page}");
+        home.assert_foreign_keys_hold();
+    };
+
+    // A first publish over the budget leaves no page behind.
+    refused("page-a", &nine);
+    // Eight across four versions come to exactly 16 MiB, and using them
+    // again adds nothing.
+    for images in [
+        &nine[..3],
+        &nine[3..6],
+        &nine[6..7],
+        &nine[7..8],
+        &nine[..8],
+    ] {
+        home.publish("page-a", images).unwrap();
+    }
+    refused("page-a", &nine[8..]);
+    let small = home.add(1);
+    refused("page-a", &[&small]);
+    refused("page-b", &nine);
+    assert_eq!(home.store.page(&page_id("page-a")).unwrap().version, 5);
+    // Each page has a budget of its own.
+    home.publish("page-b", &nine[1..]).unwrap();
+
+    // Images only a version this publish prunes used don't count.
+    let old = full(10);
+    home.publish("page-c", &[&old]).unwrap();
+    home.publish("page-c", &nine[..7]).unwrap();
+    for _ in 3..=10 {
+        home.publish("page-c", &[]).unwrap();
+    }
+    refused("page-c", &[nine[7], &small]);
+    assert!(home.serves("page-c", &old));
+    home.publish("page-c", &[nine[7]]).unwrap();
+    assert!(!home.holds(&old));
     home.assert_foreign_keys_hold();
 }

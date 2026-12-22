@@ -304,7 +304,7 @@ async fn serve(
     });
     spawn_timer(store.clone(), config.prune, "prune", |s| {
         let now = now_ms();
-        // Each prune runs even if the other fails.
+        // Each prune runs even if another fails.
         let answers = s.prune(now).map(|pruned| {
             if pruned > 0 {
                 tracing::info!(pruned, "finished answers pruned");
@@ -320,7 +320,12 @@ async fn serve(
                 tracing::info!(pruned_runs, "closed runs pruned");
             }
         });
-        answers.and(browser).and(runs)
+        let images = s.prune_assets(now).map(|pruned_assets| {
+            if pruned_assets > 0 {
+                tracing::info!(pruned_assets, "unused images pruned");
+            }
+        });
+        answers.and(browser).and(runs).and(images)
     });
     let runner = runner::spawn(store.clone(), bus.clone(), runner_config, Arc::clone(&host));
     let notifier = notify::notifier_from_env(home);

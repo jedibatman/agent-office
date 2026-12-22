@@ -1849,6 +1849,44 @@ fn asset_add_refusals_exit_codes() {
 }
 
 #[test]
+fn asset_add_then_publish_options_with_mockups() {
+    let svc = Service::start();
+    let add = |file: &str, side: u32| {
+        std::fs::write(svc.tmp().join(file), images::png(side, side, None)).unwrap();
+        let out = cli(&svc).args(["asset", "add", file]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        one_line(&out.stdout)["asset"].as_str().unwrap().to_owned()
+    };
+    let publish = |first: &str, second: &str| {
+        let option = |id: &str, asset: &str| json!({"id": id, "name": id, "images": [{"asset": asset, "alt": "The page"}]});
+        let data = json!({"questions": [{"id": "q1", "title": "Pick a Layout",
+                                         "options": [option("a", first), option("b", second)]}]});
+        let out = cli(&svc)
+            .args([
+                "publish", "--id", "p1", "--type", "options", "--title", "Pick", "--data", "-",
+            ])
+            .write_stdin(data.to_string())
+            .output()
+            .unwrap();
+        (data, out)
+    };
+    let one = add("one.png", 1);
+    let two = add("two.png", 2);
+    let (data, out) = publish(&one, &two);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(one_line(&out.stdout)["version"], 1);
+
+    let (_, out) = publish(&common::sha256_hex(b"never added"), &two);
+    assert_eq!(
+        refusal(&out),
+        json!({"code": "invalid_data",
+               "detail": "invalid_data: questions[0].options[0].images[0].asset"})
+    );
+    let page = svc.get("/pages/p1").body;
+    assert_eq!((&page["version"], &page["data"]), (&json!(1), &data));
+}
+
+#[test]
 fn publish_help_says_a_plain_publish_withdraws_the_request() {
     let out = Command::new(BIN)
         .args(["publish", "--help"])

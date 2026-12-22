@@ -226,6 +226,9 @@ Until named migrations replace the count, a branch that adds a migration must ch
 |---|---|---|
 | `pages`, `page_state` | The page is deleted | `delete_page` in [pages.rs](../../crates/ao-core/src/pages.rs) |
 | `page_versions` | 10 newer versions exist (pruned on publish), or the page is deleted | `VERSIONS_KEPT` in [pages.rs](../../crates/ao-core/src/pages.rs) |
+| `page_version_assets` | Its version is pruned or its page is deleted. Deleted before `page_versions`, in the same transaction | `remove_uses` in [assets.rs](../../crates/ao-core/src/assets.rs), called by `publish` and `delete_page` in [pages.rs](../../crates/ao-core/src/pages.rs) |
+| `assets`, used | No kept version of any page uses it: the publish or delete that ends the last use removes it in its own transaction, even if it was added again since | `drop_unused` in [assets.rs](../../crates/ao-core/src/assets.rs) |
+| `assets`, never used | 24 hours after `uploaded_ms`, which adding the same bytes again restarts | `UNUSED_ASSET_TTL_MS`, `prune_assets` in [assets.rs](../../crates/ao-core/src/assets.rs) |
 | `answers`, held or claimed | Taken, set aside, or deleted with their page; never pruned | `prune` in [answers.rs](../../crates/ao-core/src/answers.rs) |
 | `answers`, taken or set aside | 7 days after `taken_ms` or `set_aside_ms`. A taken, person-made `answer` on the page's current version stays, because it keeps the page off Waiting on You; it goes 7 days after a newer version is published | `KEEP_FINISHED_MS`, `prune` in [answers.rs](../../crates/ao-core/src/answers.rs) |
 | `answers` in a thread | The page is deleted, whatever their status or age: a message or comment that some reply names as its thread, and every reply-back message | `prune` in [answers.rs](../../crates/ao-core/src/answers.rs), `delete_page` in [pages.rs](../../crates/ao-core/src/pages.rs) |
@@ -240,4 +243,6 @@ Until named migrations replace the count, a branch that adds a migration must ch
 
 Threads grow without bound on a page that is never deleted, above all the Work Status board. At 10 threads a day of 3 entries of about 1 KB each, that is about 30 KB a day, or 11 MB a year, in the store and in that page's read. The owner accepted this on 12/10/2026; folding old threads would be a later change. It is listed in [Known Gaps](README.md#known-gaps).
 
-The prune runs hourly on the store thread; each of its three parts runs even if another fails (`serve` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs)). The rules are specified in the [page-store](../../openspec/specs/page-store/spec.md) and [answers](../../openspec/specs/answers/spec.md) specs.
+The distinct images a page's kept versions use come to at most 16 MiB, counted after the publish has pruned old versions; a publish over that is refused with `too_large: page_assets` (`MAX_PAGE_ASSET_BYTES`, `check_image_budget` in [pages.rs](../../crates/ao-core/src/pages.rs)). Images no page uses yet have no total limit, only the 24 hours: the owner chose on 12/17/2026 never to refuse an agent's upload for what others left behind.
+
+The prune runs hourly on the store thread; each of its four parts (answers, browser sessions and pairing codes, runs, unused images) runs even if another fails (`serve` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs)). The rules are specified in the [page-store](../../openspec/specs/page-store/spec.md) and [answers](../../openspec/specs/answers/spec.md) specs.

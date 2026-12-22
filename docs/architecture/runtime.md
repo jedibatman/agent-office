@@ -148,7 +148,7 @@ Only the lease sweep and the prune always run; the others run only while there i
 | What | When | What It Does | Source |
 |---|---|---|---|
 | Lease sweep | Every 5 s | Returns claimed answers whose lease ended to held, unless an open run lists them; takes no write lock when nothing is due | `expire_leases` in [answers.rs](../../crates/ao-core/src/answers.rs) |
-| Prune | Hourly, starting at startup | Deletes finished answers, idle browser sessions, spent pairing codes and closed runs past their retention | `serve` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs); see [storage.md](storage.md) |
+| Prune | Hourly, starting at startup | Deletes finished answers, idle browser sessions, spent pairing codes, closed runs and unused images past their retention | `serve` in [service/mod.rs](../../crates/agent-office/src/service/mod.rs); see [storage.md](storage.md) |
 | Runner rechecks | 5 s after a timing guard held an answer back, 30 s after a guard that waits on the outside world | Looks at run candidates again; no timer while nothing is held back | `HoldBack::recheck` in [runner.rs](../../crates/agent-office/src/service/runner.rs) |
 | Run claim renewal | Every 10 s while a run lives | Keeps the run's 30 s leases alive | `RENEW_MS` in [runner.rs](../../crates/agent-office/src/service/runner.rs) |
 | Notifier coalescing | 500 ms after a page, answer or delete event | Reads Waiting on You once for a burst of changes | `COALESCE` in [notify.rs](../../crates/agent-office/src/service/notify.rs) |

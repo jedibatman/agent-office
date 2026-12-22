@@ -884,6 +884,22 @@ fn lease_sweep_returns_expired_claims_to_held() {
     assert_eq!(acked.body["lost"], json!([{"id": a, "code": "lease_lost"}]));
 }
 
+/// Uploads an image that no page uses and returns its id.
+fn upload_image(svc: &Service) -> String {
+    let reply = svc.upload(Some(&svc.token()), &images::png(3, 3, None));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    reply.body["asset"].as_str().unwrap().to_owned()
+}
+
+/// Waits for `text` in the service's log.
+fn wait_for_log(svc: &Service, text: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !svc.log().contains(text) {
+        assert!(Instant::now() < deadline, "no {text} logged: {}", svc.log());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn sweep_and_prune_log_their_counts() {
     let mut svc = Service::start_with(&[("AGENT_OFFICE_SWEEP_MS", "50")]);
@@ -912,9 +928,10 @@ fn sweep_and_prune_log_their_counts() {
         &json!({"items": [{"id": a, "token": token}]}),
     );
     assert_eq!(acked.body["done"], json!([a]));
+    let asset = upload_image(&svc);
     svc.stop();
     db(&svc.home)
-        .execute_batch("UPDATE answers SET taken_ms = 1")
+        .execute_batch("UPDATE answers SET taken_ms = 1; UPDATE assets SET uploaded_ms = 1")
         .unwrap();
     svc.launch();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -926,14 +943,48 @@ fn sweep_and_prune_log_their_counts() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    // Counts only: no answer or page ids.
-    for line in svc
-        .log()
-        .lines()
-        .filter(|l| l.contains("expired=") || l.contains("pruned="))
-    {
-        assert!(!line.contains(&a) && !line.contains(" p "), "{line}");
+    wait_for_log(&svc, "pruned_assets=1");
+    assert_eq!(assets_stored(&svc), 0);
+    // Counts only: no answer, page or image ids.
+    for line in svc.log().lines().filter(|l| {
+        ["expired=", "pruned=", "pruned_assets="]
+            .iter()
+            .any(|count| l.contains(count))
+    }) {
+        assert!(
+            !line.contains(&a) && !line.contains(" p ") && !line.contains(&asset),
+            "{line}"
+        );
     }
+}
+
+#[test]
+fn prune_assets_runs_when_another_part_fails() {
+    let mut svc = Service::start();
+    svc.publish("p", SESSION);
+    svc.message("p", "c1");
+    upload_image(&svc);
+    svc.stop();
+    // An answer old enough to go, in a table that refuses deletes.
+    db(&svc.home)
+        .execute_batch(
+            "UPDATE answers SET status = 'taken', taken_ms = 1;
+             UPDATE assets SET uploaded_ms = 1;
+             CREATE TRIGGER stop BEFORE DELETE ON answers
+             BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+        )
+        .unwrap();
+    svc.launch();
+    wait_for_log(&svc, "pruned_assets=1");
+    wait_for_log(&svc, "store job failed");
+    let log = svc.log();
+    let failure = log.lines().find(|l| l.contains("store job failed"));
+    assert!(failure.unwrap().contains(r#"job="prune""#), "{log}");
+    assert_eq!(assets_stored(&svc), 0);
+    let answers: i64 = db(&svc.home)
+        .query_row("SELECT count(*) FROM answers", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(answers, 1);
 }
 
 #[test]

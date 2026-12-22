@@ -19,6 +19,7 @@ use serde::de::value::MapAccessDeserializer;
 use serde::de::{self, DeserializeOwned, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 
+use crate::assets::AssetId;
 use crate::error::Error;
 use crate::model::{AnswerKind, PageType};
 
@@ -235,6 +236,19 @@ pub struct QuestionOption {
     pub cost: Option<String>,
     #[serde(default)]
     pub recommended: bool,
+    /// The option's mock-up: 1 to [`MAX_IMAGES`] frames when given.
+    pub images: Option<Vec<ImageRef>>,
+}
+
+/// One frame: an uploaded image, named by its id, and the text that stands
+/// in for it.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(remote = "Self", deny_unknown_fields)]
+pub struct ImageRef {
+    pub asset: String,
+    pub alt: String,
+    /// Names the frame among the others; required when there are others.
+    pub label: Option<String>,
 }
 
 /// One proposed change on a decisions page.
@@ -250,6 +264,8 @@ pub struct Ask {
     pub risk: Option<String>,
     #[serde(default = "default_choices")]
     pub choices: Vec<String>,
+    /// 1 to [`MAX_IMAGES`] frames when given.
+    pub images: Option<Vec<ImageRef>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -325,6 +341,7 @@ objects_only!(
     Link,
     Question,
     QuestionOption,
+    ImageRef,
     Ask,
     Section,
     Draft,
@@ -383,6 +400,7 @@ impl PageData {
                 unique_ids("asks", d.asks.iter().map(|a| a.id.as_str()))?;
                 for (i, ask) in d.asks.iter().enumerate() {
                     check_opt_url(|| format!("asks[{i}].url"), &ask.url)?;
+                    check_opt_images(&format!("asks[{i}]"), &ask.images)?;
                 }
                 (&d.item, &d.expires)
             }
@@ -429,6 +447,118 @@ impl PageData {
         }
         Ok(())
     }
+
+    /// Every image the page names, with the path of its `asset` field, in
+    /// reading order. One named twice is listed twice.
+    pub fn asset_refs(&self) -> Vec<(String, &str)> {
+        let mut refs = Vec::new();
+        match self {
+            PageData::Options(OptionsData { questions, .. })
+            | PageData::Plan(PlanData { questions, .. })
+            | PageData::Draft(DraftData { questions, .. }) => {
+                for (i, q) in questions.iter().enumerate() {
+                    option_refs(&format!("questions[{i}]"), &q.options, &mut refs);
+                }
+            }
+            PageData::Decisions(d) => {
+                for (i, ask) in d.asks.iter().enumerate() {
+                    image_refs(
+                        &format!("asks[{i}]"),
+                        ask.images.iter().flatten(),
+                        &mut refs,
+                    );
+                }
+            }
+            PageData::Blocks(page) => block_refs("blocks", &page.blocks, &mut refs),
+            PageData::Checks(_) | PageData::Work(_) | PageData::Report(_) => {}
+        }
+        refs
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Images
+
+/// Most frames in one `images` list.
+pub const MAX_IMAGES: usize = 4;
+/// Longest `alt`, in code points.
+pub const MAX_ALT_CHARS: usize = 500;
+/// Longest frame label, in code points.
+pub const MAX_FRAME_LABEL_CHARS: usize = 40;
+
+/// The `images` of an option or an ask at `at`, which may leave it out.
+fn check_opt_images(at: &str, images: &Option<Vec<ImageRef>>) -> Result<(), Error> {
+    images
+        .as_ref()
+        .map_or(Ok(()), |images| check_images(at, images))
+}
+
+/// The `images` of whatever sits at `at`: 1 to [`MAX_IMAGES`] frames, each
+/// with a well-formed id and an `alt`, and, when there are two or more, a
+/// label unlike the others'. Whether the store holds them is checked at
+/// publish.
+fn check_images(at: &str, images: &[ImageRef]) -> Result<(), Error> {
+    if !(1..=MAX_IMAGES).contains(&images.len()) {
+        return Err(invalid(format!("{at}.images")));
+    }
+    let shown = |text: &str, max: usize| is_display_text(text) && chars_within(text, 1, max);
+    let mut labels = HashSet::new();
+    for (i, image) in images.iter().enumerate() {
+        let field = |name: &str| invalid(format!("{at}.images[{i}].{name}"));
+        if AssetId::parse(&image.asset).is_err() {
+            return Err(field("asset"));
+        }
+        if !shown(&image.alt, MAX_ALT_CHARS) {
+            return Err(field("alt"));
+        }
+        let labelled = match &image.label {
+            Some(label) => shown(label, MAX_FRAME_LABEL_CHARS) && labels.insert(label),
+            None => images.len() == 1,
+        };
+        if !labelled {
+            return Err(field("label"));
+        }
+    }
+    Ok(())
+}
+
+fn image_refs<'a>(
+    at: &str,
+    images: impl IntoIterator<Item = &'a ImageRef>,
+    out: &mut Vec<(String, &'a str)>,
+) {
+    for (i, image) in images.into_iter().enumerate() {
+        out.push((format!("{at}.images[{i}].asset"), &image.asset));
+    }
+}
+
+fn option_refs<'a>(at: &str, options: &'a [QuestionOption], out: &mut Vec<(String, &'a str)>) {
+    for (i, option) in options.iter().enumerate() {
+        let at = format!("{at}.options[{i}]");
+        image_refs(&at, option.images.iter().flatten(), out);
+    }
+}
+
+fn block_refs<'a>(path: &str, blocks: &'a [Block], out: &mut Vec<(String, &'a str)>) {
+    for (i, block) in blocks.iter().enumerate() {
+        let at = format!("{path}[{i}]");
+        match block {
+            Block::Image(b) => image_refs(&at, &b.images, out),
+            Block::Group(g) => block_refs(&format!("{at}.blocks"), &g.blocks, out),
+            Block::Choice(c) => option_refs(&at, &c.options, out),
+            Block::Multi(m) => option_refs(&at, &m.options, out),
+            Block::Text(_)
+            | Block::Callout(_)
+            | Block::Table(_)
+            | Block::Code(_)
+            | Block::Diff(_)
+            | Block::Field(_)
+            | Block::Number(_)
+            | Block::Date(_)
+            | Block::Toggle(_)
+            | Block::Rows(_) => {}
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -452,7 +582,7 @@ pub const MAX_INPUT_ROWS: usize = 200;
 pub const MAX_ROW_CHOICES: usize = 8;
 /// Longest `field` value, row note or Other text, in code points.
 pub const MAX_FIELD_CHARS: usize = 4_000;
-/// Longest input label, in code points.
+/// Longest input label or `code`, `diff` or `image` title, in code points.
 pub const MAX_LABEL_CHARS: usize = 200;
 /// Largest `code` source or `diff` patch, in bytes as UTF-8 (add-code-blocks D9).
 pub const MAX_CODE_BYTES: usize = 256 * 1024;
@@ -665,6 +795,14 @@ content_block!(
     }
 );
 
+content_block!(
+    /// `image`: uploaded images, shown one frame at a time.
+    ImageBlock {
+        images: Vec<ImageRef>,
+        caption: Option<String>,
+    }
+);
+
 /// `group` as written: its `blocks` are walked by hand, like the page's.
 #[derive(Deserialize)]
 #[serde(remote = "Self", deny_unknown_fields, rename_all = "camelCase")]
@@ -777,6 +915,7 @@ objects_only!(
     TableBlock,
     CodeBlock,
     DiffBlock,
+    ImageBlock,
     GroupFields,
     ChoiceInput,
     MultiInput,
@@ -796,6 +935,7 @@ pub enum Block {
     Table(TableBlock),
     Code(CodeBlock),
     Diff(DiffBlock),
+    Image(ImageBlock),
     Group(GroupBlock),
     Choice(ChoiceInput),
     Multi(MultiInput),
@@ -815,6 +955,7 @@ impl Block {
             Block::Table(b) => b.id.as_deref(),
             Block::Code(b) => b.id.as_deref(),
             Block::Diff(b) => b.id.as_deref(),
+            Block::Image(b) => b.id.as_deref(),
             Block::Group(b) => b.id.as_deref(),
             Block::Choice(b) => Some(&b.id),
             Block::Multi(b) => Some(&b.id),
@@ -833,6 +974,7 @@ impl Block {
             Block::Table(b) => b.show_if.as_ref(),
             Block::Code(b) => b.show_if.as_ref(),
             Block::Diff(b) => b.show_if.as_ref(),
+            Block::Image(b) => b.show_if.as_ref(),
             Block::Group(b) => b.show_if.as_ref(),
             Block::Choice(b) => b.show_if.as_ref(),
             Block::Multi(b) => b.show_if.as_ref(),
@@ -860,6 +1002,7 @@ impl Block {
             | Block::Table(_)
             | Block::Code(_)
             | Block::Diff(_)
+            | Block::Image(_)
             | Block::Group(_) => true,
         }
     }
@@ -873,6 +1016,7 @@ impl Block {
                 | Block::Table(_)
                 | Block::Code(_)
                 | Block::Diff(_)
+                | Block::Image(_)
                 | Block::Group(_)
         )
     }
@@ -921,6 +1065,7 @@ fn parse_block(value: &Value, path: &str) -> Result<Block, Error> {
         "table" => Block::Table(typed_at(&rest, path)?),
         "code" => Block::Code(typed_at(&rest, path)?),
         "diff" => Block::Diff(typed_at(&rest, path)?),
+        "image" => Block::Image(typed_at(&rest, path)?),
         "group" => {
             let group: GroupFields = typed_at(&rest, path)?;
             Block::Group(GroupBlock {
@@ -1017,11 +1162,15 @@ impl<'a> BlockWalk<'a> {
                     return Err(field("language"));
                 }
                 check_code_text(&c.source).map_err(|()| field("source"))?;
-                check_code_title(c.title.as_deref()).map_err(|()| field("title"))?;
+                check_short_title(c.title.as_deref()).map_err(|()| field("title"))?;
             }
             Block::Diff(d) => {
                 check_code_text(&d.patch).map_err(|()| field("patch"))?;
-                check_code_title(d.title.as_deref()).map_err(|()| field("title"))?;
+                check_short_title(d.title.as_deref()).map_err(|()| field("title"))?;
+            }
+            Block::Image(b) => {
+                check_images(at, &b.images)?;
+                check_short_title(b.caption.as_deref()).map_err(|()| field("caption"))?;
             }
             Block::Table(t) => {
                 check_columns(at, &t.columns)?;
@@ -1480,7 +1629,8 @@ fn check_chart_blocks(body: &str) -> Result<(), Error> {
 }
 
 /// A block input's options: 1 to `MAX_OPTIONS`, ids valid and unique,
-/// names not blank. Options pages don't use this.
+/// names not blank, images as [`check_images`] says. Options pages don't
+/// use this.
 fn check_options(at: &str, options: &[QuestionOption]) -> Result<(), Error> {
     if !(1..=MAX_OPTIONS).contains(&options.len()) {
         return Err(invalid(format!("{at}.options")));
@@ -1489,10 +1639,14 @@ fn check_options(at: &str, options: &[QuestionOption]) -> Result<(), Error> {
         &format!("{at}.options"),
         options.iter().map(|o| o.id.as_str()),
     )?;
-    match options.iter().position(|o| !is_display_text(&o.name)) {
-        Some(k) => Err(invalid(format!("{at}.options[{k}].name"))),
-        None => Ok(()),
+    for (k, option) in options.iter().enumerate() {
+        let at = format!("{at}.options[{k}]");
+        if !is_display_text(&option.name) {
+            return Err(invalid(format!("{at}.name")));
+        }
+        check_opt_images(&at, &option.images)?;
     }
+    Ok(())
 }
 
 /// Text a block shows as its label, title, body, option name or row
@@ -1517,8 +1671,9 @@ fn check_code_text(text: &str) -> Result<(), ()> {
     }
 }
 
-/// A `code` or `diff` title: 1 to [`MAX_LABEL_CHARS`] code points, more than white space.
-fn check_code_title(title: Option<&str>) -> Result<(), ()> {
+/// A `code` or `diff` title or an `image` caption: 1 to [`MAX_LABEL_CHARS`]
+/// code points, more than white space.
+fn check_short_title(title: Option<&str>) -> Result<(), ()> {
     match title {
         Some(t) if !is_display_text(t) || t.chars().count() > MAX_LABEL_CHARS => Err(()),
         _ => Ok(()),
@@ -2295,6 +2450,7 @@ fn check_block_value(input: &Block, value: &Value, at: &str) -> Result<(), Error
         | Block::Table(_)
         | Block::Code(_)
         | Block::Diff(_)
+        | Block::Image(_)
         | Block::Group(_) => false,
     };
     if fits {
@@ -2552,6 +2708,9 @@ fn check_questions(list: &str, questions: &[Question]) -> Result<(), Error> {
             &format!("{list}[{i}].options"),
             q.options.iter().map(|o| o.id.as_str()),
         )?;
+        for (k, option) in q.options.iter().enumerate() {
+            check_opt_images(&format!("{list}[{i}].options[{k}]"), &option.images)?;
+        }
     }
     Ok(())
 }

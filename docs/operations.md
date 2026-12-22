@@ -170,6 +170,8 @@ sqlite3 -bail agent-office.sqlite ".backup agent-office.sqlite.backup-$(date +%Y
 
 `service uninstall` keeps your pages and answers, but removes the app and the `~/.local/bin/agent-office` link. Start the service again from a release folder with `"<folder>/agent-office-<version>/Agent Office.app/Contents/MacOS/agent-office" service install`; in an upgrade, that is the next step.
 
+The images on your pages are stored in the database file too, so this one copy holds them.
+
 Never copy the database file by hand while a `-wal` file is beside it: the copy would miss recent writes. Use SQLite's `.backup`.
 
 ### Record Backups

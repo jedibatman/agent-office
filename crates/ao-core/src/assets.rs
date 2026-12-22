@@ -5,7 +5,7 @@
 //! a header is bounds-checked.
 
 use rusqlite::types::Type;
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, params};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -325,6 +325,35 @@ impl Store {
         tx.commit()?;
         Ok(n)
     }
+}
+
+/// Deletes what `page`'s versions up to and including `last` record of the
+/// images they use, and returns those images' ids, for [`drop_unused`]. Run
+/// it before those versions are deleted: the records point at them.
+pub(crate) fn remove_uses(
+    tx: &Transaction<'_>,
+    page: &PageId,
+    last: i64,
+) -> Result<Vec<String>, Error> {
+    let mut stmt = tx.prepare(
+        "DELETE FROM page_version_assets WHERE page_id = ?1 AND version <= ?2 RETURNING sha256",
+    )?;
+    let ids = stmt.query_map(params![page.as_str(), last], |r| r.get(0))?;
+    Ok(ids.collect::<Result<_, _>>()?)
+}
+
+/// Deletes each image in `candidates` that no kept version of any page
+/// uses, however recently it was added (owner decision 12/17/2026).
+pub(crate) fn drop_unused(tx: &Transaction<'_>, candidates: &[String]) -> Result<(), Error> {
+    let mut stmt = tx.prepare(
+        "DELETE FROM assets
+          WHERE sha256 = ?1
+            AND NOT EXISTS (SELECT 1 FROM page_version_assets WHERE sha256 = ?1)",
+    )?;
+    for asset in candidates {
+        stmt.execute([asset])?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

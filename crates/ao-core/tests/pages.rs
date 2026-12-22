@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use ao_core::answers::SubmitInput;
+use ao_core::assets::AssetId;
 use ao_core::model::{AnswerId, AnswerKind, DeleteBy, Deleted, PageId, PageType, SessionId};
 use ao_core::replies::ReplyInput;
 use ao_core::shapes::{self, MAX_CODE_BYTES, MAX_CODE_LINES, MAX_LANGUAGE_CHARS, PageData};
@@ -13,6 +14,8 @@ use rusqlite::types::Value as SqlValue;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::sync::broadcast::error::TryRecvError;
+
+use common::images;
 
 const SESSION_A: &str = "session-a";
 const SESSION_B: &str = "session-b";
@@ -40,7 +43,8 @@ impl Home {
             .unwrap()
     }
 
-    /// Every row of the tables a delete touches, for before-and-after checks.
+    /// Every row of the tables a publish or a delete touches, for
+    /// before-and-after checks.
     fn dump(&self) -> Vec<(String, Vec<String>)> {
         let conn = self.raw();
         [
@@ -50,6 +54,9 @@ impl Home {
             "answers",
             "deleted_pages",
             "runs",
+            "sessions",
+            "assets",
+            "page_version_assets",
         ]
         .iter()
         .map(|table| {
@@ -126,9 +133,64 @@ impl Home {
     }
 
     fn assert_empty(&self) {
-        for table in ["pages", "page_versions", "page_state", "sessions"] {
+        for table in [
+            "pages",
+            "page_versions",
+            "page_state",
+            "sessions",
+            "page_version_assets",
+        ] {
             assert_eq!(self.count(table), 0, "{table} should be empty");
         }
+    }
+
+    /// Adds a square PNG and returns its id.
+    fn add_image(&self, side: u32) -> String {
+        let png = images::png(side, side, None);
+        self.store.add_asset(&png).unwrap().asset.as_str().into()
+    }
+
+    fn holds_image(&self, asset: &str) -> bool {
+        self.raw()
+            .query_row(
+                "SELECT EXISTS (SELECT 1 FROM assets WHERE sha256 = ?1)",
+                [asset],
+                |r| r.get(0),
+            )
+            .unwrap()
+    }
+
+    /// The images each kept version of the page uses, sorted.
+    fn image_uses(&self, page: &str) -> Vec<(u32, String)> {
+        self.raw()
+            .prepare(
+                "SELECT version, sha256 FROM page_version_assets
+                  WHERE page_id = ?1 ORDER BY version, sha256",
+            )
+            .unwrap()
+            .query_map([page], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    fn assert_foreign_keys_hold(&self) {
+        assert_eq!(self.count("pragma_foreign_key_check"), 0);
+    }
+
+    /// The publish fails at `path`, writes no row and sends no event.
+    fn assert_publish_writes_nothing(&self, input: PublishInput, path: &str) {
+        let mut rx = self.store.subscribe();
+        let position = self.store.position();
+        let before = self.dump();
+        assert_invalid(self.store.publish(input), path);
+        assert_eq!(self.dump(), before, "{path}");
+        assert!(
+            matches!(rx.try_recv(), Err(TryRecvError::Empty)),
+            "{path}: an event was sent"
+        );
+        assert_eq!(self.store.position(), position, "{path}");
+        self.assert_foreign_keys_hold();
     }
 }
 
@@ -3708,4 +3770,406 @@ fn delete_removes_replies() {
     assert_ne!(new.id, old.id);
     assert_eq!(new.thread, fresh);
     assert_eq!(home.page_rows("replies", "p"), 1);
+}
+
+// ---------------------------------------------------------------------------
+// Images
+
+fn frame(asset: &str) -> Value {
+    json!({"asset": asset, "alt": "The settings page"})
+}
+
+fn labelled(asset: &str, label: &str) -> Value {
+    json!({"asset": asset, "alt": "The settings page", "label": label})
+}
+
+/// Two options, the second with `images`.
+fn options_with(images: &Value) -> Value {
+    json!([{"id": "a", "name": "A"}, {"id": "b", "name": "B", "images": images}])
+}
+
+/// Every place that takes `images`: a page with that list there, and the
+/// path of what holds it.
+fn image_places(images: &Value) -> Vec<(PageType, Value, &'static str)> {
+    let options = options_with(images);
+    let questions = json!([{"id": "q1", "title": "Pick One", "options": options}]);
+    let input = |kind: &str| json!({"type": kind, "id": "i", "label": "Pick", "options": options});
+    let image = json!({"type": "image", "images": images});
+    let group = |block: Value| json!({"type": "group", "title": "G", "blocks": [block]});
+    vec![
+        (
+            PageType::Options,
+            json!({"questions": questions}),
+            "questions[0].options[1]",
+        ),
+        (
+            PageType::Plan,
+            json!({"sections": [{"heading": "H", "body": "B", "questions": ["q1"]}],
+                   "questions": questions}),
+            "questions[0].options[1]",
+        ),
+        (
+            PageType::Draft,
+            json!({"drafts": [{"id": "d", "target": "PR", "name": "N", "text": "T"}],
+                   "questions": questions}),
+            "questions[0].options[1]",
+        ),
+        (
+            PageType::Decisions,
+            json!({"asks": [{"id": "x", "name": "X", "change": "C"},
+                            {"id": "y", "name": "Y", "change": "C", "images": images}]}),
+            "asks[1]",
+        ),
+        (
+            PageType::Blocks,
+            blocks(json!([text_block(), input("choice")])),
+            "blocks[1].options[1]",
+        ),
+        (
+            PageType::Blocks,
+            blocks(json!([input("multi")])),
+            "blocks[0].options[1]",
+        ),
+        (PageType::Blocks, blocks(json!([image])), "blocks[0]"),
+        (
+            PageType::Blocks,
+            blocks(json!([text_block(), group(input("choice"))])),
+            "blocks[1].blocks[0].options[1]",
+        ),
+        (
+            PageType::Blocks,
+            blocks(json!([group(group(input("multi")))])),
+            "blocks[0].blocks[0].blocks[0].options[1]",
+        ),
+        (
+            PageType::Blocks,
+            blocks(json!([group(image)])),
+            "blocks[0].blocks[0]",
+        ),
+    ]
+}
+
+#[test]
+fn publishes_images_on_options_asks_and_block_inputs() {
+    let home = Home::new();
+    let [x, y] = [1, 2].map(|side| home.add_image(side));
+    let mut both = vec![(1, x.clone()), (1, y.clone())];
+    both.sort();
+    // One frame, whose label is optional; three, one image named twice; and
+    // every limit met exactly, counted in code points.
+    let one = json!([frame(&x)]);
+    let three = json!([
+        labelled(&x, "Before"),
+        labelled(&y, "After"),
+        labelled(&x, "Hover")
+    ]);
+    let full: Vec<Value> = ["é", "è", "ê", "ë"]
+        .iter()
+        .map(|c| json!({"asset": x, "alt": c.repeat(500), "label": c.repeat(40)}))
+        .collect();
+    for (images, uses) in [
+        (one, vec![(1, x.clone())]),
+        (json!([labelled(&x, "Now")]), vec![(1, x.clone())]),
+        (three, both),
+        (json!(full), vec![(1, x.clone())]),
+    ] {
+        for (n, (page_type, data, at)) in image_places(&images).into_iter().enumerate() {
+            let page = format!("p-{n}");
+            home.store
+                .publish(input(&page, page_type, data.clone(), None))
+                .unwrap_or_else(|e| panic!("{at}: {e:?}"));
+            assert_eq!(home.store.page(&id(&page)).unwrap().data, data, "{at}");
+            assert_eq!(home.image_uses(&page), uses, "{at}");
+            home.store
+                .delete_page(&id(&page), session_delete(SESSION_A))
+                .unwrap();
+            home.assert_foreign_keys_hold();
+            // The delete took the images, and the id starts at 1 again.
+            home.raw()
+                .execute_batch("DELETE FROM deleted_pages")
+                .unwrap();
+            for side in [1, 2] {
+                home.add_image(side);
+            }
+        }
+    }
+}
+
+#[test]
+fn rejects_bad_image_frames() {
+    let home = Home::new();
+    let x = home.add_image(1);
+    let with = |key: &str, value: Value| {
+        let mut f = labelled(&x, "Now");
+        f[key] = value;
+        json!([f])
+    };
+    let without_alt = json!([{"asset": x}]);
+    let without_asset = json!([{"alt": "A"}]);
+    let five: Vec<Value> = (0..5).map(|n| labelled(&x, &n.to_string())).collect();
+    let cases = [
+        (json!([]), "images"),
+        (json!(five), "images"),
+        (json!("x"), "images"),
+        (json!([x]), "images[0]"),
+        (without_alt, "images[0].alt"),
+        (with("alt", json!("")), "images[0].alt"),
+        (with("alt", json!(" \n\t")), "images[0].alt"),
+        (with("alt", json!("é".repeat(501))), "images[0].alt"),
+        (without_asset, "images[0].asset"),
+        (with("asset", json!(&x[1..])), "images[0].asset"),
+        (with("asset", json!(format!("{x}0"))), "images[0].asset"),
+        (with("asset", json!(x.to_uppercase())), "images[0].asset"),
+        (with("label", json!(" ")), "images[0].label"),
+        (with("label", json!("é".repeat(41))), "images[0].label"),
+        (json!([frame(&x), frame(&x)]), "images[0].label"),
+        (json!([labelled(&x, "Now"), frame(&x)]), "images[1].label"),
+        (
+            json!([labelled(&x, "Now"), labelled(&x, "Now")]),
+            "images[1].label",
+        ),
+        (with("src", json!("mock.png")), "images[0].src"),
+    ];
+    assert!(x.bytes().any(|b| b.is_ascii_lowercase()), "{x}");
+    for (images, path) in cases {
+        for (page_type, data, at) in image_places(&images) {
+            let path = format!("{at}.{path}");
+            // The shape alone is refused, before the store is asked.
+            assert_invalid(shapes::parse_data(page_type, &data), &path);
+            home.assert_publish_writes_nothing(input("p", page_type, data, None), &path);
+        }
+    }
+    home.assert_empty();
+}
+
+#[test]
+fn rejects_bad_image_blocks() {
+    let home = Home::new();
+    let x = home.add_image(1);
+    let image = |more: Value| {
+        let mut b = json!({"type": "image", "images": [frame(&x)]});
+        shapes::merge_patch(&mut b, &more);
+        b
+    };
+    for (block, path) in [
+        (json!({"type": "image"}), "blocks[0].images"),
+        (json!({"type": "image", "images": null}), "blocks[0].images"),
+        (image(json!({"images": []})), "blocks[0].images"),
+        (image(json!({"caption": " "})), "blocks[0].caption"),
+        (
+            image(json!({"caption": "é".repeat(201)})),
+            "blocks[0].caption",
+        ),
+        // Content has no label and is never required.
+        (image(json!({"label": "L"})), "blocks[0].label"),
+        (image(json!({"optional": false})), "blocks[0].optional"),
+        (image(json!({"id": "Bad Id"})), "blocks[0].id"),
+        (
+            image(json!({"showIf": {"input": "later", "answered": true}})),
+            "blocks[0].showIf.input",
+        ),
+    ] {
+        let list = blocks(json!([block, toggle("later")]));
+        home.assert_publish_writes_nothing(input("b", PageType::Blocks, list, None), path);
+    }
+    home.assert_empty();
+    publish_blocks(
+        &home,
+        json!([image(json!({"caption": "é".repeat(200), "id": "shot"}))]),
+    )
+    .unwrap();
+}
+
+#[test]
+fn image_block_is_content_not_an_input() {
+    let home = Home::new();
+    let x = home.add_image(1);
+    let shot = |id: &str| json!({"type": "image", "id": id, "images": [frame(&x)]});
+    let mut shown_if = shot("later");
+    shown_if["showIf"] = json!({"input": "t0", "equals": true});
+    // 100 inputs are the most a page may have; the images don't count.
+    let mut list = vec![shot("shot")];
+    list.extend((0..100).map(|n| toggle(&format!("t{n}"))));
+    list.push(shown_if);
+    list.push(json!({"type": "group", "title": "G", "blocks": [shot("inner")]}));
+    publish_blocks(&home, json!(list)).unwrap();
+    let PageData::Blocks(page) =
+        shapes::parse_data(PageType::Blocks, &blocks(json!(list))).unwrap()
+    else {
+        panic!("not a blocks page");
+    };
+    let image = &page.blocks[101];
+    assert_eq!(image.id(), Some("later"));
+    assert!(image.show_if().is_some_and(|c| c.input == "t0"));
+    assert!(!image.is_input() && image.is_optional());
+
+    let submit = |values: Value| {
+        home.store.submit_answer(SubmitInput {
+            page: id("b"),
+            version: 1,
+            kind: AnswerKind::Answer,
+            client_id: ulid::Ulid::generate().to_string(),
+            data: json!({"values": values}),
+            anchor: None,
+            made_by_person: true,
+        })
+    };
+    let mut values: serde_json::Map<String, Value> =
+        (0..100).map(|n| (format!("t{n}"), json!(true))).collect();
+    for image in ["shot", "later", "inner"] {
+        values.insert(image.into(), json!(true));
+        assert_invalid(submit(json!(values)), &format!("values[{:?}]", image));
+        values.remove(image);
+    }
+    // No image is asked for, though none is marked optional.
+    submit(json!(values)).unwrap();
+
+    // Its id is taken like any block's, but no condition can name it.
+    assert_invalid(
+        publish_blocks(&home, json!([shot("a"), toggle("a")])),
+        "blocks[1].id",
+    );
+    let mut hidden = toggle("t");
+    hidden["showIf"] = json!({"input": "shot", "answered": true});
+    assert_invalid(
+        publish_blocks(&home, json!([shot("shot"), hidden])),
+        "blocks[1].showIf.input",
+    );
+}
+
+#[test]
+fn rejects_publish_naming_an_unknown_image() {
+    let home = Home::new();
+    let options = |images: &[&str]| {
+        let options: Vec<Value> = images
+            .iter()
+            .enumerate()
+            .map(|(n, x)| json!({"id": format!("o{n}"), "name": "O", "images": [frame(x)]}))
+            .collect();
+        let data = json!({"questions": [{"id": "q1", "title": "Q", "options": options}]});
+        input("p", PageType::Options, data, None)
+    };
+    let first = "questions[0].options[0].images[0].asset";
+    let never = "0".repeat(64);
+    home.assert_publish_writes_nothing(options(&[&never]), first);
+
+    // One the hourly prune removed, and one a page delete removed.
+    let pruned = home.add_image(1);
+    assert_eq!(home.store.prune_assets(i64::MAX).unwrap(), 1);
+    home.assert_publish_writes_nothing(options(&[&pruned]), first);
+    let deleted = home.add_image(2);
+    home.store.publish(options(&[&deleted])).unwrap();
+    home.store
+        .delete_page(&id("p"), session_delete(SESSION_A))
+        .unwrap();
+    home.assert_publish_writes_nothing(options(&[&deleted]), first);
+
+    // The first unknown one is named, in every place an image can be.
+    let known = home.add_image(3);
+    home.assert_publish_writes_nothing(
+        options(&[&known, &never, &pruned]),
+        "questions[0].options[1].images[0].asset",
+    );
+    let frames = json!([labelled(&known, "Before"), labelled(&never, "After")]);
+    for (page_type, data, at) in image_places(&frames) {
+        home.assert_publish_writes_nothing(
+            input("p", page_type, data, None),
+            &format!("{at}.images[1].asset"),
+        );
+    }
+    // Reading order runs through a group before what follows it.
+    let shot = |x: &str| json!({"type": "image", "images": [frame(x)]});
+    home.assert_publish_writes_nothing(
+        input(
+            "p",
+            PageType::Blocks,
+            blocks(json!([
+                shot(&known),
+                {"type": "group", "title": "G", "blocks": [shot(&known), shot(&never)]},
+                shot(&pruned),
+            ])),
+            None,
+        ),
+        "blocks[1].blocks[1].images[0].asset",
+    );
+
+    // A page with every version it can keep, closed, stays as it was.
+    for _ in 0..10 {
+        home.store.publish(options(&[&known])).unwrap();
+    }
+    home.store
+        .patch_state(&id("p"), json!({"closed": true}), None)
+        .unwrap();
+    home.assert_publish_writes_nothing(options(&[&never]), first);
+    // The images are checked before the page: a taken id comes second.
+    let mut taken = options(&[&never]);
+    taken.create_only = true;
+    home.assert_publish_writes_nothing(taken, first);
+    home.store.publish(options(&[&known])).unwrap();
+    home.assert_foreign_keys_hold();
+}
+
+#[test]
+fn delete_removes_page_images_in_the_same_transaction() {
+    let home = Home::new();
+    let [x, y, old] = [1, 2, 3].map(|side| home.add_image(side));
+    let publish = |page: &str, images: &[&str]| {
+        let asks: Vec<Value> = images
+            .iter()
+            .map(|a| json!({"id": a, "name": "N", "change": "C", "images": [frame(a)]}))
+            .collect();
+        home.store
+            .publish(input(
+                page,
+                PageType::Decisions,
+                json!({"asks": asks}),
+                None,
+            ))
+            .unwrap();
+        home.assert_foreign_keys_hold();
+    };
+    publish("a", &[&old]);
+    publish("a", &[&x, &y]);
+    publish("b", &[&y]);
+    let delete = || home.store.delete_page(&id("a"), session_delete(SESSION_A));
+
+    // Refused while an answer waits.
+    home.submit("a", 2, AnswerKind::Message).unwrap();
+    let before = home.dump();
+    let refused = delete();
+    assert!(
+        matches!(refused, Err(Error::AnswersPending { .. })),
+        "{refused:?}"
+    );
+    assert_eq!(home.dump(), before);
+    home.assert_foreign_keys_hold();
+    home.take_all(SESSION_A);
+
+    // A delete that fails at its last step puts the images back.
+    home.raw()
+        .execute_batch(
+            "CREATE TRIGGER stop BEFORE DELETE ON pages
+             BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+        )
+        .unwrap();
+    let before = home.dump();
+    let failed = delete();
+    assert!(matches!(failed, Err(Error::Db(_))), "{failed:?}");
+    assert_eq!(home.dump(), before);
+    home.assert_foreign_keys_hold();
+    home.raw().execute_batch("DROP TRIGGER stop").unwrap();
+
+    // Adding X again doesn't save it.
+    assert_eq!(home.add_image(1), x);
+    delete().unwrap();
+    home.assert_foreign_keys_hold();
+    assert_eq!(home.image_uses("a"), []);
+    assert!(!home.holds_image(&x));
+    assert!(!home.holds_image(&old), "only an older version used it");
+    assert_eq!(home.image_uses("b"), [(1, y.clone())]);
+    let (_, bytes) = home
+        .store
+        .page_asset(&id("b"), &AssetId::parse(&y).unwrap())
+        .unwrap();
+    assert_eq!(bytes, images::png(2, 2, None));
 }
