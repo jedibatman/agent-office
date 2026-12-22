@@ -1439,7 +1439,18 @@ fn page_image_route_serves_images_the_page_uses() {
         );
         assert!(line.ends_with(&want), "{line}");
     }
-    // A malformed id is not logged: it could be any text.
+    // A malformed id is not logged: it could be any text. A path that can't
+    // be decoded names no page either.
+    let malformed = bad_ids
+        .iter()
+        .flat_map(|asset| ["a", "gone"].map(|page| if *asset == "%FF" { "-" } else { page }))
+        .chain(["-", "-"]);
+    for (line, page) in refused[not_found.len()..].iter().zip(malformed) {
+        let want = format!(
+            r#"WARN request refused route="api_page_asset" page="{page}" code="invalid_data""#
+        );
+        assert!(line.ends_with(&want), "{line}");
+    }
     for secret in ["secret-name", &upper, "Secret alt", token.as_str()] {
         assert!(!log.contains(secret), "{secret} in the log: {log}");
     }

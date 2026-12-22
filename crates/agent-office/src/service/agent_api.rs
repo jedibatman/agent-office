@@ -98,7 +98,8 @@ pub fn status_for(e: &Error) -> StatusCode {
     }
 }
 
-/// A refused request: the error, plus the route and page id to log.
+/// A refused request: the error, plus the route, page id and image id to
+/// log.
 pub struct ApiError {
     error: Error,
     route: &'static str,
