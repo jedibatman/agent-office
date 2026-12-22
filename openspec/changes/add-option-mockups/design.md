@@ -405,7 +405,9 @@ To be filled by group 1: the date, commit, Chromium version and both tests' outc
 
 ## Baseline
 
-To be filled by task 0.2.
+| Run | Commit | Result |
+|---|---|---|
+| Before any code (12/22/2026) | `6ae1a5d` | Every Acceptance command passed: `cargo test --workspace` 893 passed, 3 ignored; `pnpm --dir web test` 416 passed; `pnpm --dir web e2e` 340 passed (three shards). No pre-existing failure |
 
 ## Hands-On Check
 
@@ -421,4 +423,4 @@ To be filled after the merge (`tasks.md`, Hands-On Check).
 | 4 | Fresh plan reviewer, confirmation (12/17/2026) | 1 material: task 2.1 listed 7 of the 13 latest-version `user_version` asserts and missed that migration 10's tables break `without_later_tables` and `migration_0009_adds_update_tables` | Fixed in task 2.1: all 13 lines listed, `LATER` gains both tables, `rest` leaves them out. No further material findings |
 | Owner | Owner plan approval (12/17/2026, plan page v1) | D7 stop and ask, D13 no cap, D14 remove at once | Applied: D7, D13 and D14 rewritten as owner decisions; the Pending Upload Limit requirement, `pending_uploads_stop_at_64_mib` and `too_large: pending_assets` removed; `readded_image_survives_its_page_delete` removed and the race and the skill's re-add rule restored; `drop_unused` back to `&[String]`; group 1 stops on a failed spike; round 3's `add_asset_at(bytes, 1_000)` removal tests back to `add_asset`, tie rule gone |
 | 5 | Fresh plan reviewer, confirmation of the owner's picks (12/17/2026) | 1 material: the Group 2 Interfaces still declared `MAX_PENDING_ASSET_BYTES` | Removed; minor wording fixed (scenarios for the re-add delete and prune order, the skill limits rule, the roadmap status). No further material findings |
-| 6 | Fresh plan reviewer, the refresh onto `991f034` (12/22/2026) | 1 material: the service-lifecycle delta left six requirements saying the latest schema is 10. 2 minor: three foreign key rows, not two, in `open_creates_schema_v1`; the icon map's exact-list test not named | Fixed: the six requirements are MODIFIED to 11; task 2.1; tasks 6.1, 6.4 and 6.5 and the proposal name the `mockup` icon and its test |
+| 6 | Fresh plan reviewer, the refresh onto `991f034` (12/22/2026) | 1 material: the service-lifecycle delta left six requirements saying the latest schema is 10. 2 minor: three foreign key rows, not two, in `open_creates_schema_v1`; the icon map's exact-list test not named | Fixed: the six requirements are MODIFIED to 11; task 2.1; tasks 6.1, 6.4 and 6.5 and the proposal name the `mockup` icon and its test. Confirmation on `fe239f6`: no further material findings |

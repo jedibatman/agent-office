@@ -12,9 +12,9 @@ Branch review tier: T3 (a socket route taking raw bytes, a browser route serving
 
 Review tier: T0 (no behaviour).
 
-- [ ] 0.1 Fetch. Record in `design.md` under Ordering and Overlap: `origin/main`'s head, the highest file in `crates/ao-core/src/migrations/` there (expected `0010_host_ref.sql`, so this change keeps 11), and from `git branch -r` and `gh pr list` any branch touching the files that section names. If `origin/main` moved past `991f034`, merge it with one merge commit first. Test: `openspec validate add-option-mockups --strict` passes.
-- [ ] 0.2 Run the Acceptance commands; record the run (date, commit, counts) in `design.md` under Baseline, and any failure that also fails on `origin/main` in a scratch worktree as pre-existing.
-- [ ] 0.3 `docs/roadmap.md`: the "Open-ended pages 3: visual mock-ups" row's status reads "In progress on `feat/add-option-mockups`". Test: `sh scripts/docs/check-links.sh` prints no broken link. Commit "Start add-option-mockups".
+- [x] 0.1 Fetch. Record in `design.md` under Ordering and Overlap: `origin/main`'s head, the highest file in `crates/ao-core/src/migrations/` there (expected `0010_host_ref.sql`, so this change keeps 11), and from `git branch -r` and `gh pr list` any branch touching the files that section names. If `origin/main` moved past `991f034`, merge it with one merge commit first. Test: `openspec validate add-option-mockups --strict` passes.
+- [x] 0.2 Run the Acceptance commands; record the run (date, commit, counts) in `design.md` under Baseline, and any failure that also fails on `origin/main` in a scratch worktree as pre-existing.
+- [x] 0.3 `docs/roadmap.md`: the "Open-ended pages 3: visual mock-ups" row's status reads "In progress on `feat/add-option-mockups`". Test: `sh scripts/docs/check-links.sh` prints no broken link. Commit "Start add-option-mockups".
 
 ## 1. Spike: Pixels Under the Real CSP
 
