@@ -1,6 +1,6 @@
-//! The agent commands: `publish`, `state`, `delete`, `answer`, `reply`,
-//! `thread`, `take`, `wait`, `answers`, `open`, `update` and `hook`; the
-//! `service` commands live in [`service`].
+//! The agent commands: `publish`, `state`, `delete`, `asset`, `answer`,
+//! `reply`, `thread`, `take`, `wait`, `answers`, `open`, `update` and
+//! `hook`; the `service` commands live in [`service`].
 //!
 //! Every command writes JSON lines with snake_case fields on stdout and
 //! exits 0 on success, 1 on a service error (5xx), 2 on a usage error,
@@ -9,6 +9,7 @@
 //! 0 (see [`host::run_integration_hook`]).
 
 pub mod answer;
+pub mod asset;
 pub mod client;
 pub mod delete;
 pub mod open;
@@ -44,6 +45,8 @@ pub enum AgentCommand {
     /// Delete one of the session's pages; refused while it has answers
     /// not yet taken.
     Delete(delete::DeleteArgs),
+    /// Store an image and print its id, for page data to name.
+    Asset(asset::AssetArgs),
     /// Submit an answer, message or comment to a page (never person-made).
     Answer(answer::AnswerArgs),
     /// Reply to a person's message or report comment, in its thread.
@@ -188,6 +191,7 @@ async fn dispatch(command: AgentCommand) -> Result<(), CliError> {
         AgentCommand::Publish(args) => publish::run(args, &client, &home).await,
         AgentCommand::State(args) => state::run(args, &client).await,
         AgentCommand::Delete(args) => delete::run(args, &client).await,
+        AgentCommand::Asset(args) => asset::run(args, &client).await,
         AgentCommand::Answer(args) => answer::run(args, &client).await,
         AgentCommand::Reply(args) => reply::run(args, &client).await,
         AgentCommand::Thread(args) => thread::run(args, &client).await,

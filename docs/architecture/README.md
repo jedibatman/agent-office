@@ -132,6 +132,7 @@ Everything installed ships as one Mac app, `~/Applications/Agent Office.app`: `C
 | [model.rs](../../crates/ao-core/src/model.rs) | Ids, `PageType`, `AnswerKind`, `AnswerStatus`, read-side views |
 | [pages.rs](../../crates/ao-core/src/pages.rs) | Publish, take-over, version pruning, state patches, delete, pin |
 | [answers.rs](../../crates/ao-core/src/answers.rs) | Submit, claim, renew, ack, release, lease expiry, Waiting on You, prune |
+| [assets.rs](../../crates/ao-core/src/assets.rs) | Images: the type and sides read from the header, stored once by SHA-256, pruning unused ones |
 | [replies.rs](../../crates/ao-core/src/replies.rs) | An agent's reply to a message or report comment, replies for a page, reading a thread back, and the check on a reply-back's thread |
 | [sessions.rs](../../crates/ao-core/src/sessions.rs) | What the agent host's lifecycle signals report about each session: turn, folder, records folder, `PATH`, the host's reference; the session label and the open control's |
 | [runs.rs](../../crates/ao-core/src/runs.rs) | Unattended runs: candidates, opening under limits, Stop, closing |
@@ -142,7 +143,7 @@ Everything installed ships as one Mac app, `~/Applications/Agent Office.app`: `C
 
 | Module | What It Does |
 |---|---|
-| [main.rs](../../crates/agent-office/src/main.rs), [cli/](../../crates/agent-office/src/cli/) | The `agent-office` command: `publish`, `state`, `delete`, `answer`, `reply`, `thread`, `answers`, `take`, `wait`, `open`, `hook`, `update`, `menu`, and `service run, install, uninstall, start, stop, status, check` |
+| [main.rs](../../crates/agent-office/src/main.rs), [cli/](../../crates/agent-office/src/cli/) | The `agent-office` command: `publish`, `state`, `delete`, `asset` ([cli/asset.rs](../../crates/agent-office/src/cli/asset.rs)), `answer`, `reply`, `thread`, `answers`, `take`, `wait`, `open`, `hook`, `update`, `menu`, and `service run, install, uninstall, start, stop, status, check` |
 | [service/mod.rs](../../crates/agent-office/src/service/mod.rs) | `run`: startup order, listeners, timers, shutdown |
 | [service/store_thread.rs](../../crates/agent-office/src/service/store_thread.rs) | The thread that owns the `Store`; everything else sends it jobs |
 | [service/agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), [auth.rs](../../crates/agent-office/src/service/auth.rs) | Socket routes and their peer and token check; the TCP router |

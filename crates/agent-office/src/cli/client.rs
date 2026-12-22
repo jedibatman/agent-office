@@ -24,6 +24,13 @@ use crate::service::auth::TOKEN_HEADER;
 /// The default limit on one request and its reply.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// A request body and its type.
+#[derive(Clone)]
+struct Body {
+    content_type: &'static str,
+    bytes: Bytes,
+}
+
 pub struct Client {
     socket: PathBuf,
     token_path: PathBuf,
@@ -54,6 +61,16 @@ impl Client {
         self.call(Method::POST, path, Some(body)).await
     }
 
+    /// Posts raw bytes, such as an image; the reply is JSON, sorted as in
+    /// [`Self::call`].
+    pub async fn post_bytes(&self, path: &str, body: Vec<u8>) -> Result<Value, CliError> {
+        let body = Body {
+            content_type: "application/octet-stream",
+            bytes: body.into(),
+        };
+        self.exchange(Method::POST, path, Some(body)).await
+    }
+
     /// One JSON request. A 2xx reply is returned; a 4xx is `Refused` and a
     /// 5xx is `Service`, each carrying the service's `{code, detail}`.
     ///
@@ -67,8 +84,22 @@ impl Client {
         path: &str,
         body: Option<&Value>,
     ) -> Result<Value, CliError> {
+        let body = body.map(|value| Body {
+            content_type: "application/json",
+            bytes: value.to_string().into(),
+        });
+        self.exchange(method, path, body).await
+    }
+
+    /// One request, with the 401 retry [`Self::call`] describes.
+    async fn exchange(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Body>,
+    ) -> Result<Value, CliError> {
         match self
-            .call_once(method.clone(), path, body, self.timeout)
+            .call_once(method.clone(), path, body.clone(), self.timeout)
             .await
         {
             Err(CliError::Refused(v)) if v["code"] == "unauthorized" => {
@@ -88,7 +119,7 @@ impl Client {
         &self,
         method: Method,
         path: &str,
-        body: Option<&Value>,
+        body: Option<Body>,
         limit: Duration,
     ) -> Result<Value, CliError> {
         let exchange = async {
@@ -157,7 +188,7 @@ impl Client {
         &self,
         method: Method,
         path: &str,
-        body: Option<&Value>,
+        body: Option<Body>,
     ) -> Result<Response<Incoming>, CliError> {
         let token = std::fs::read_to_string(&self.token_path)
             .map_err(|e| CliError::Unreachable(format!("the socket token can't be read: {e}")))?;
@@ -176,9 +207,9 @@ impl Client {
             .header(HOST, "localhost")
             .header(TOKEN_HEADER, token.trim());
         let body = match body {
-            Some(value) => {
-                request = request.header(CONTENT_TYPE, "application/json");
-                Full::new(Bytes::from(value.to_string()))
+            Some(body) => {
+                request = request.header(CONTENT_TYPE, body.content_type);
+                Full::new(body.bytes)
             }
             None => Full::new(Bytes::new()),
         };

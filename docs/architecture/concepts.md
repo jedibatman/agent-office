@@ -74,6 +74,7 @@ Five contracts join the roles. Each is a promise in both directions.
 The Agent talks to the Office Service only through the Agent Client, on the Agent Channel. It runs the Agent Client as a command, through the Agent Host's Command Access.
 
 - **Pages.** Publish a page (id, type, title, data, optional starting state), naming the Agent Session and its folder. Each publish of an id makes the next version. Publishing an id another session owns takes the page over, and its held answers then belong to the new session; this is refused while the old owner has an open unattended run. Patch live state, optionally only if the revision is unchanged. Delete a page the session owns; this is refused while any of its answers is held or claimed.
+- **Images.** Add an image's bytes and get its id, then name the id in page data. An image that is too large, or isn't one of the types taken, is refused and nothing is stored. The same bytes always get the same id. An image belongs to no session.
 - **Reopen request.** A publish may ask for unattended reopen. The request belongs to that version only; a later publish without it withdraws it.
 - **Answers.** Count the session's held answers, and take them: the Agent Client claims, writes them out, then acks, in one call. The lower-level verbs (claim, renew, ack and release) are open too (see [Rules That Hold Everywhere](#rules-that-hold-everywhere)). An answer the Agent submits itself is never person-made.
 - **Replies.** Reply to a person's message, or a person's comment on a report, on a page the session owns. The reply joins that message's thread (see [Glossary](#glossary)); a reply to a reply-back joins the reply-back's thread. A reply carries a client id, so a resend is stored once. It is not an answer: nothing is held, claimed or delivered. Read a thread back, as one entry per line, to see what was already said; a read changes nothing.
@@ -194,6 +195,7 @@ The as-built steps are in [flows.md](flows.md#publish-answer-delivery), and the 
 - **Page:** what an Agent publishes. It has an id, a type, a title, an owning session, a current version and live state.
 - **Version:** each publish of a page id makes the next one. Only the most recent few are kept.
 - **Live state:** small data on a page (a status line, a result, check steps, work rows) that the Agent changes without a new version. It carries a revision for "only if unchanged" changes.
+- **Image:** a picture an Agent adds before it publishes, so page data can name it. Its id is worked out from its bytes, so the same picture is stored once however many pages show it.
 - **Answer:** what is sent to a page. Its kind is an *answer* to the page's own form, a *message* to the agent, or a *comment* on selected report text.
 - **Client id:** the sender's id for one answer or reply, so a resend is stored once.
 - **Reply:** the agent's answer, in place, to a person's message or report comment. It is not an answer: it has no status and is never delivered. It stays until its page is deleted.

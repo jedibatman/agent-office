@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use agent_office::paths;
 use agent_office::service::status_for;
 use ao_core::Error;
+use ao_core::assets::MAX_ASSET_BYTES;
 use ao_core::model::AnswerStatus;
 use common::*;
 use serde_json::{Value, json};
@@ -471,6 +472,130 @@ fn delete_logs_ids_and_codes_only() {
     for secret in [TITLE, DATA, TEXT, "Secret"] {
         assert!(!log.contains(secret), "{secret} in the log: {log}");
     }
+}
+
+// ---- Images ----
+
+/// Text put inside uploaded images, to look for in the log.
+const MARKER: &str = "ao-marker-7f3";
+
+/// A 300 by 200 PNG with [`MARKER`] in a `tEXt` chunk after its header.
+fn marked_png() -> Vec<u8> {
+    let mut png = images::png(300, 200, None);
+    let text = images::chunk(b"tEXt", format!("Comment\0{MARKER}").as_bytes());
+    png.splice(images::PNG_HEADER_LEN..images::PNG_HEADER_LEN, text);
+    png
+}
+
+/// A PNG of one byte more than the limit, with [`MARKER`] in its padding.
+fn oversized_png() -> Vec<u8> {
+    let mut png = images::png(4, 4, Some(MAX_ASSET_BYTES + 1));
+    png[1_000..1_000 + MARKER.len()].copy_from_slice(MARKER.as_bytes());
+    png
+}
+
+/// A GIF with [`MARKER`] after its end.
+fn marked_gif() -> Vec<u8> {
+    [images::GIF, MARKER.as_bytes()].concat()
+}
+
+fn assets_stored(svc: &Service) -> i64 {
+    db(&svc.home)
+        .query_row("SELECT COUNT(*) FROM assets", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn asset_upload_over_socket_returns_its_id() {
+    let svc = Service::start();
+    let token = svc.token();
+    let png = marked_png();
+    let id = sha256_hex(&png);
+    for existing in [false, true] {
+        let reply = svc.upload(Some(&token), &png);
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        assert_eq!(
+            reply.body,
+            json!({"asset": id, "media_type": "image/png", "width": 300, "height": 200,
+                   "bytes": png.len(), "existing": existing})
+        );
+    }
+    assert_eq!(assets_stored(&svc), 1);
+    let log = svc.log();
+    let stored: Vec<&str> = log.lines().filter(|l| l.contains(&id)).collect();
+    assert_eq!(stored.len(), 2, "{log}");
+    assert!(stored.iter().all(|l| l.contains("/assets")), "{log}");
+    assert!(!log.contains(MARKER), "{log}");
+}
+
+#[test]
+fn asset_upload_refusals_over_socket() {
+    let svc = Service::start();
+    let token = svc.token();
+    let too_large = json!({"code": "too_large", "detail": "too_large: asset"});
+    let not_image = json!({"code": "invalid_data", "detail": "invalid_data: body"});
+    for (what, body, status, expected) in [
+        ("oversized", oversized_png(), 413, &too_large),
+        ("empty", Vec::new(), 422, &not_image),
+        ("GIF", marked_gif(), 422, &not_image),
+    ] {
+        let reply = svc.upload(Some(&token), &body);
+        assert_eq!(reply.status, status, "{what}: {}", reply.body);
+        assert_eq!(reply.body, *expected, "{what}");
+    }
+    // The token is checked before the body is, whatever its size.
+    for body in [marked_png(), oversized_png()] {
+        let reply = svc.upload(None, &body);
+        assert_eq!(reply.status, 401, "{}", reply.body);
+        assert_eq!(reply.body["code"], "unauthorized");
+    }
+    assert_eq!(assets_stored(&svc), 0);
+
+    let log = svc.log();
+    for (code, count) in [("too_large", 1), ("invalid_data", 2)] {
+        let refused: Vec<&str> = log.lines().filter(|l| l.contains(code)).collect();
+        assert_eq!(refused.len(), count, "{code}: {log}");
+        assert!(refused.iter().all(|l| l.contains("/assets")), "{log}");
+    }
+    assert!(log.contains("unauthorized"), "{log}");
+    assert!(!log.contains(MARKER), "{log}");
+}
+
+#[test]
+fn asset_body_limit_is_exact_and_the_routes_own() {
+    let svc = Service::start();
+    let png = images::png(4, 4, Some(MAX_ASSET_BYTES));
+    let reply = svc.upload(Some(&svc.token()), &png);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body["bytes"], 2_097_152);
+    assert_eq!(reply.body["asset"], sha256_hex(&png));
+    // Another route still reads a body over 2 MiB, up to its own 4 MiB.
+    let page = json!({"id": "p", "page_type": "checks", "title": "t", "data": {},
+                      "session": SESSION, "folder": "/f", "records_dir": "/c"});
+    let padded = [vec![b' '; 3 * 1024 * 1024], page.to_string().into_bytes()].concat();
+    let stream = std::os::unix::net::UnixStream::connect(svc.socket()).unwrap();
+    let token = svc.token();
+    let headers = [(TOKEN_HEADER, token.as_str())];
+    let (status, body) = http(stream, "POST", "/pages", &headers, Some(&padded)).unwrap();
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+}
+
+/// The fail-next-store-call hook exists only in debug builds.
+#[cfg(debug_assertions)]
+#[test]
+fn refused_uploads_never_reach_the_store() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let token = svc.token();
+    let reply = svc.post("/test-hooks/fail-next-store-call", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    for (body, status) in [(oversized_png(), 413), (vec![], 422), (marked_gif(), 422)] {
+        let reply = svc.upload(Some(&token), &body);
+        assert_eq!(reply.status, status, "{}", reply.body);
+    }
+    // The hook is still set, so none of those was a store call.
+    let reply = svc.upload(Some(&token), &marked_png());
+    assert_eq!(reply.status, 500, "{}", reply.body);
+    assert_eq!(svc.upload(Some(&token), &marked_png()).status, 200);
 }
 
 // ---- Answers ----

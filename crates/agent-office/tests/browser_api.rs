@@ -231,6 +231,25 @@ fn pair_codes_route_is_socket_only() {
 }
 
 #[test]
+fn asset_upload_route_is_socket_only() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let png = images::png(4, 4, Some(1024));
+    let mut opts = Opts::new(port).cookie(&pair(&svc));
+    opts.body = Some(png.clone());
+    for path in ["/assets", "/api/assets"] {
+        let tcp = send(port, "POST", path, &opts);
+        assert_eq!(tcp.status, 404, "{path}: {}", tcp.text());
+        assert_eq!(tcp.json()["code"], "not_found", "{path}");
+    }
+    assert_eq!(count(&svc, "assets"), 0);
+    // The same bytes are taken on the socket.
+    let reply = svc.upload(Some(&svc.token()), &png);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(count(&svc, "assets"), 1);
+}
+
+#[test]
 fn pair_sets_httponly_strict_cookie_on_api_path() {
     let svc = Service::start();
     let port = port(&svc);

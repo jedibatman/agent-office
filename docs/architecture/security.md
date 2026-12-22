@@ -29,6 +29,20 @@ Every Agent Channel request must pass two checks: the caller is the same user as
 
 Anything else gets `401 unauthorized`. The token is 32 random bytes as hex, written mode 0600 through a temp file and rename ([paths.rs](../../crates/agent-office/src/paths.rs)). Clients read it afresh for every request and retry once on a 401, since the service may have restarted in between ([client.rs](../../crates/agent-office/src/cli/client.rs)). The token never goes on a command line. Requirements: [agent-socket-api spec](../../openspec/specs/agent-socket-api/spec.md).
 
+## Images
+
+An agent's image is bytes from outside, so nothing the sender says about it is trusted: its type and size are read from the bytes themselves, and anything over the limits is refused before it is stored.
+
+### Today's Binding
+
+`POST /assets` is on the socket only, behind both checks above; loopback TCP answers it 404. It takes the raw bytes of one image and checks them in this order (`upload_asset` in [agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), `sniff` in [assets.rs](../../crates/ao-core/src/assets.rs)):
+
+- **Size:** at most 2 MiB, enforced while the body is read, so a larger one is never held in memory whole. Otherwise `413 too_large: asset`. The other socket routes keep their 4 MiB limit.
+- **Type:** PNG, JPEG or WebP by the signature in the bytes. The request's `Content-Type` is ignored. An empty body, another type, or a header that can't be read is `422 invalid_data: body`.
+- **Sides:** read from the header, with every read bounds-checked; the pixels are never decoded. A side of 0 is `422 invalid_data: body`, and one over 4,096 pixels is `413 too_large: asset_pixels`.
+
+A refused image never reaches the store thread. `agent-office asset add` applies the 2 MiB limit itself before sending, stops reading a file or stdin one byte past it, and never sends the file's name ([cli/asset.rs](../../crates/agent-office/src/cli/asset.rs)). Logs hold the route, the image's id and the error code ([What Logs Hold](#what-logs-hold)).
+
 ## TCP Host, Origin and Header Guard
 
 `guard` runs on every TCP request before any route ([browser_auth.rs](../../crates/agent-office/src/service/browser_auth.rs)):
@@ -122,7 +136,7 @@ The service logs at info level to `~/Library/Logs/agent-office/service.log`, and
 
 | Source | Logs | Never Logs |
 |---|---|---|
-| Socket and browser routes | Route, page id, error code | Page data, titles, a session's host reference or link, error text that could echo values ([agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)) |
+| Socket and browser routes | Route, page id, image id, error code | Page data, titles, image bytes, a session's host reference or link, error text that could echo values ([agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)) |
 | Browser auth | "browser paired", refusal codes (debug only) | Pairing codes, session tokens ([browser_auth.rs](../../crates/agent-office/src/service/browser_auth.rs)) |
 | Reopen runner | Session and run ids, outcomes, exit codes, hold-back reasons | The note, answers, titles, folders, `PATH` ([runner.rs](../../crates/agent-office/src/service/runner.rs)) |
 | Notifier | Page ids, helper exit codes, `update` and the version for an update notice | Titles and notice bodies ([notify.rs](../../crates/agent-office/src/service/notify.rs)) |

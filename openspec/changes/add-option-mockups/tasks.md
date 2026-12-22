@@ -45,16 +45,16 @@ Review tier: T3 (a migration and a parser of untrusted bytes).
 
 Review tier: T3 (a socket route that takes raw bytes).
 
-- [ ] 3.1 Write the failing tests.
+- [x] 3.1 Write the failing tests.
   - `crates/agent-office/tests/service.rs`: `asset_upload_over_socket_returns_its_id` and `asset_upload_refusals_over_socket`, each as its scenario says; the refusals test embeds its marker in a PNG `tEXt` chunk (and as plain bytes in the GIF and the oversized body) and reads the service's log file afterwards, as the startup tests there do with `read_file`.
   - `crates/agent-office/tests/browser_api.rs`: `asset_upload_route_is_socket_only`, beside `pair_codes_route_is_socket_only`. Images come from `crates/ao-core/tests/common/images.rs` through a `#[path]` module in `crates/agent-office/tests/common/`.
   - `crates/agent-office/tests/cli.rs`: `asset_add_prints_the_id`, `asset_add_refusals_exit_codes`.
 
   Run `cargo test -p agent-office --test service --test browser_api --test cli` and expect FAIL.
-- [ ] 3.2 `crates/agent-office/src/service/agent_api.rs`: `POST /assets` (`upload_asset`) with a route-level `DefaultBodyLimit::max(MAX_ASSET_BYTES)`, a 413 rejection mapped to `too_large: asset`, an empty body to `invalid_data: body`, logs of route, asset id and code only. Test: the three 3.1 route tests pass (`cargo test -p agent-office --test service --test browser_api`), and `publish_then_get_over_socket` and `error_codes_map_to_http_status` (`crates/agent-office/tests/service.rs`), `pair_codes_route_is_socket_only` (`crates/agent-office/tests/browser_api.rs`) and `error_codes_are_stable` (`crates/ao-core/tests/db.rs`) pass unchanged.
-- [ ] 3.3 `crates/agent-office/src/cli/client.rs` (`post_bytes`), new `crates/agent-office/src/cli/asset.rs`, and `Command::Asset` in `crates/agent-office/src/cli/mod.rs`. Test: `asset_add_prints_the_id` and `asset_add_refusals_exit_codes` pass, and `deep_input_is_too_large` and `invalid_type_exits_2_with_choices` pass unchanged.
-- [ ] 3.4 Docs. `docs/architecture/concepts.md`, Agent to Office Service: an Images bullet (add an image's bytes, get its id, name the id in page data; refused past the limits); Glossary: Image. `docs/architecture/README.md`: `assets.rs` and `cli/asset.rs` in the Component Map, `asset` in the command list. `docs/architecture/security.md`, Socket Auth or a new Images section: the upload route's checks (type by signature, sides from the header, sizes, logs). Test: the design checks pass.
-- [ ] 3.5 Run the Rust gate; commit "Add images over the socket and the CLI".
+- [x] 3.2 `crates/agent-office/src/service/agent_api.rs`: `POST /assets` (`upload_asset`) with a route-level `DefaultBodyLimit::max(MAX_ASSET_BYTES)`, a 413 rejection mapped to `too_large: asset`, an empty body to `invalid_data: body`, logs of route, asset id and code only. Test: the three 3.1 route tests pass (`cargo test -p agent-office --test service --test browser_api`), and `publish_then_get_over_socket` and `error_codes_map_to_http_status` (`crates/agent-office/tests/service.rs`), `pair_codes_route_is_socket_only` (`crates/agent-office/tests/browser_api.rs`) and `error_codes_are_stable` (`crates/ao-core/tests/db.rs`) pass unchanged.
+- [x] 3.3 `crates/agent-office/src/cli/client.rs` (`post_bytes`), new `crates/agent-office/src/cli/asset.rs`, and `Command::Asset` in `crates/agent-office/src/cli/mod.rs`. Test: `asset_add_prints_the_id` and `asset_add_refusals_exit_codes` pass, and `deep_input_is_too_large` and `invalid_type_exits_2_with_choices` pass unchanged.
+- [x] 3.4 Docs. `docs/architecture/concepts.md`, Agent to Office Service: an Images bullet (add an image's bytes, get its id, name the id in page data; refused past the limits); Glossary: Image. `docs/architecture/README.md`: `assets.rs` and `cli/asset.rs` in the Component Map, `asset` in the command list. `docs/architecture/security.md`, Socket Auth or a new Images section: the upload route's checks (type by signature, sides from the header, sizes, logs). Test: the design checks pass.
+- [x] 3.5 Run the Rust gate; commit "Add images over the socket and the CLI".
 
 ## 4. Shapes, Publish Checks and Retention
 

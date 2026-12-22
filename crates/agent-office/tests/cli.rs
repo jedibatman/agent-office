@@ -8,8 +8,9 @@ use std::process::{Child, Command as StdCommand, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use ao_core::assets::MAX_ASSET_BYTES;
 use assert_cmd::Command;
-use common::{SESSION, Service, wait_exit};
+use common::{SESSION, Service, images, wait_exit};
 use serde_json::{Value, json};
 
 const BIN: &str = env!("CARGO_BIN_EXE_agent-office");
@@ -370,6 +371,7 @@ fn help_text_is_unchanged() {
                 "  publish  Publish a page, or a new version of one",
                 "  state    Apply a JSON merge patch to a page's live state",
                 "  delete   Delete one of the session's pages; refused while it has answers not yet taken",
+                "  asset    Store an image and print its id, for page data to name",
                 "  answer   Submit an answer, message or comment to a page (never person-made)",
                 "  reply    Reply to a person's message or report comment, in its thread",
                 "  thread   Print a thread: its first message or comment, then the replies and reply-backs",
@@ -1774,6 +1776,76 @@ fn delete_bad_page_id_exits_2() {
     }
     // For contrast, a good id gets as far as the socket.
     cli(&svc).args(["delete", "p1"]).assert().code(4);
+}
+
+#[test]
+fn asset_add_prints_the_id() {
+    let svc = Service::start();
+    let png = images::png(300, 200, None);
+    std::fs::write(svc.tmp().join("mock.png"), &png).unwrap();
+    for (file, stdin, existing) in [("mock.png", vec![], false), ("-", png.clone(), true)] {
+        // It needs no session.
+        let out = cli(&svc)
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .args(["asset", "add", file])
+            .write_stdin(stdin)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        assert_eq!(
+            one_line(&out),
+            json!({"asset": common::sha256_hex(&png), "media_type": "image/png",
+                   "width": 300, "height": 200, "bytes": png.len(), "existing": existing}),
+            "{file}"
+        );
+    }
+}
+
+#[test]
+fn asset_add_refusals_exit_codes() {
+    let mut svc = Service::start();
+    std::fs::write(svc.tmp().join("notes.txt"), images::TEXT).unwrap();
+    std::fs::write(svc.tmp().join("big.png"), vec![0; 3 * 1024 * 1024]).unwrap();
+    let limit = images::png(4, 4, Some(MAX_ASSET_BYTES));
+    std::fs::write(svc.tmp().join("limit.png"), limit).unwrap();
+    let add = |svc: &Service, file: &str| cli(svc).args(["asset", "add", file]).output().unwrap();
+
+    let out = add(&svc, "notes.txt");
+    assert_eq!(
+        refusal(&out),
+        json!({"code": "invalid_data", "detail": "invalid_data: body"})
+    );
+    // The service never hears the file's name.
+    assert!(!svc.log().contains("notes.txt"), "{}", svc.log());
+
+    // With the service stopped, any request would exit 4.
+    svc.stop();
+    // A missing file, and a folder.
+    for file in ["missing.png", "."] {
+        let out = add(&svc, file);
+        assert_eq!(out.status.code(), Some(2), "{file}: {out:?}");
+        assert!(out.stdout.is_empty(), "{file}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        let expected = format!("error: FILE: can't read {file}: ");
+        assert!(err.starts_with(&expected), "{err}");
+    }
+    let too_large = json!({"code": "too_large", "detail": "too_large: asset"});
+    assert_eq!(refusal(&add(&svc, "big.png")), too_large);
+    // Stdin that never ends is given up on, not read into memory.
+    let mut endless = StdCommand::new(BIN);
+    endless
+        .envs(envs(&svc))
+        .args(["asset", "add", "-"])
+        .stdin(std::fs::File::open("/dev/zero").unwrap())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let (code, out, err) = finish(endless.spawn().unwrap(), Duration::from_secs(20));
+    assert_eq!((code, out.as_str()), (3, ""), "{err}");
+    assert_eq!(serde_json::from_str::<Value>(&err).unwrap(), too_large);
+    // For contrast, exactly 2 MiB gets as far as the socket.
+    assert_eq!(add(&svc, "limit.png").status.code(), Some(4));
 }
 
 #[test]
