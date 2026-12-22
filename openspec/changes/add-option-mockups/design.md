@@ -305,7 +305,7 @@ One change, built in the groups of `tasks.md`, each reviewed at its tier before 
     ```
   - `pages.rs` `publish`: the D11 steps. `delete_page`: `DELETE FROM page_version_assets WHERE page_id = ?1` before `page_versions`, then `drop_unused` over the images it named (D14). `serve` in `service/mod.rs`: `prune_assets` as the prune's fourth part.
   - `crates/ao-core/tests/fixtures/blocks.json` doesn't change: an `image` block must name an uploaded image, and that fixture is published as is by several suites. Image blocks are covered by `publishes_images_on_options_asks_and_block_inputs` and `rejects_bad_image_blocks`.
-  - Test images are built in code, never checked in: `crates/ao-core/tests/common/images.rs` (group 2) makes a valid PNG of any size with stored deflate blocks, padded with an ancillary chunk to an exact byte count, and JPEG and WebP headers of the three kinds; `assets.rs`, `pages.rs` and `db.rs` use it through `mod common;`, and `crates/agent-office/tests/common/` reaches it with a `#[path]` module. The e2e suite builds PNGs with Node's `zlib` in `harness.ts` (`pngBytes(width, height, rgba)`).
+  - Test images are built in code, never checked in: `crates/ao-core/tests/common/images.rs` (group 2) makes a valid PNG of any size with stored deflate blocks (one fixed-Huffman run above 1 MiB of pixel data), padded with an ancillary chunk to an exact byte count, and JPEG and WebP headers of the three kinds; `assets.rs`, `pages.rs` and `db.rs` use it through `mod common;`, and `crates/agent-office/tests/common/` reaches it with a `#[path]` module. The e2e suite builds PNGs with Node's `zlib` in `harness.ts` (`pngBytes(width, height, rgba)`).
 
 ### Group 5: Serve Route
 

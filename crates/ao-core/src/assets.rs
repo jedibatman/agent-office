@@ -411,6 +411,12 @@ mod tests {
             webp[16] = size;
             assert_unreadable(&format!("{name} chunk of {size} bytes"), &webp);
         }
+        let mut webp = images::webp_lossy(30, 20);
+        webp[20] |= 1;
+        assert_unreadable("lossy, not a key frame", &webp);
+        let mut webp = images::webp_lossless(30, 20);
+        webp[24] |= 0x20;
+        assert_unreadable("lossless, version 1", &webp);
     }
 
     #[test]
@@ -423,10 +429,25 @@ mod tests {
         ));
         jpeg.extend(images::jpeg_segment(0xC4, &[0; 17]));
         jpeg.extend(images::jpeg_segment(0xCC, &[0; 12]));
+        // JPG shares the frames' range but isn't one; TEM and RST0 have no
+        // length.
+        jpeg.extend(images::jpeg_frame(0xC8, 111, 222));
+        jpeg.extend([0xFF, 0x01, 0xFF, 0xD0]);
         // Fill bytes may come before any marker.
         jpeg.extend([0xFF, 0xFF, 0xFF]);
         jpeg.extend(images::jpeg_frame(0xC2, 640, 480));
         assert_eq!(sniff(&jpeg).unwrap(), info(MediaType::Jpeg, 640, 480));
+
+        // The rarer kinds of frame hold their sides the same way.
+        for marker in [0xC1, 0xC3, 0xC5, 0xC9, 0xCF] {
+            let mut jpeg = vec![0xFF, 0xD8];
+            jpeg.extend(images::jpeg_frame(marker, 640, 480));
+            assert_eq!(
+                sniff(&jpeg).unwrap(),
+                info(MediaType::Jpeg, 640, 480),
+                "marker {marker:x}"
+            );
+        }
 
         // A scan or the end before any frame leaves no sides to read.
         for marker in [0xDA, 0xD9] {
