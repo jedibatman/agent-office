@@ -1,3 +1,5 @@
+mod common;
+
 use std::path::PathBuf;
 
 use ao_core::Error;
@@ -68,6 +70,27 @@ const UPDATE_STATE_COLUMNS: &[Col] = &[
     ("installing_json", "TEXT", false, 0),
 ];
 
+/// The `assets` table's columns, in order.
+const ASSETS_COLUMNS: &[Col] = &[
+    ("sha256", "TEXT", true, 1),
+    ("media_type", "TEXT", true, 0),
+    ("size", "INTEGER", true, 0),
+    ("width", "INTEGER", true, 0),
+    ("height", "INTEGER", true, 0),
+    ("bytes", "BLOB", true, 0),
+    ("uploaded_ms", "INTEGER", true, 0),
+];
+
+/// The `page_version_assets` table's columns, in order.
+const PAGE_VERSION_ASSETS_COLUMNS: &[Col] = &[
+    ("page_id", "TEXT", true, 1),
+    ("version", "INTEGER", true, 2),
+    ("sha256", "TEXT", true, 3),
+];
+
+/// The tables migration 11 adds.
+const ASSET_TABLES: [&str; 2] = ["assets", "page_version_assets"];
+
 fn want_columns(cols: &[Col]) -> Vec<Column> {
     cols.iter()
         .map(|&(n, t, nn, pk)| (n.to_string(), t.to_string(), nn, pk))
@@ -126,7 +149,7 @@ fn rows<T, P: rusqlite::Params>(
 fn open_creates_schema_v1() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
 
     const T: &str = "TEXT";
     const I: &str = "INTEGER";
@@ -249,6 +272,8 @@ fn open_creates_schema_v1() {
         ("replies", REPLIES_COLUMNS),
         ("update_setting", UPDATE_SETTING_COLUMNS),
         ("update_state", UPDATE_STATE_COLUMNS),
+        ("assets", ASSETS_COLUMNS),
+        ("page_version_assets", PAGE_VERSION_ASSETS_COLUMNS),
     ];
 
     let mut tables: Vec<String> = rows(
@@ -270,8 +295,9 @@ fn open_creates_schema_v1() {
         );
     }
 
-    // Foreign keys: (table, from column, to table, to column). Nothing points
-    // at page_versions, so pruning versions never touches answers.
+    // Foreign keys: (table, from column, to table, to column). Only
+    // page_version_assets points at page_versions, so pruning versions never
+    // touches answers.
     let mut fks: Vec<(String, String, String, String)> = Vec::new();
     for (table, _) in expected {
         for (from, to_table, to) in foreign_keys(&conn, table) {
@@ -279,23 +305,26 @@ fn open_creates_schema_v1() {
         }
     }
     fks.sort();
-    let fk = |t: &str, f: &str, to: &str| {
+    let fk = |t: &str, f: &str, to: &str, column: &str| {
         (
             t.to_string(),
             f.to_string(),
             to.to_string(),
-            "id".to_string(),
+            column.to_string(),
         )
     };
     assert_eq!(
         fks,
         [
-            fk("answers", "page_id", "pages"),
-            fk("page_state", "page_id", "pages"),
-            fk("page_versions", "page_id", "pages"),
-            fk("replies", "page_id", "pages"),
-            fk("replies", "thread_id", "answers"),
-            fk("replies", "to_id", "answers"),
+            fk("answers", "page_id", "pages", "id"),
+            fk("page_state", "page_id", "pages", "id"),
+            fk("page_version_assets", "page_id", "page_versions", "page_id"),
+            fk("page_version_assets", "sha256", "assets", "sha256"),
+            fk("page_version_assets", "version", "page_versions", "version"),
+            fk("page_versions", "page_id", "pages", "id"),
+            fk("replies", "page_id", "pages", "id"),
+            fk("replies", "thread_id", "answers", "id"),
+            fk("replies", "to_id", "answers", "id"),
         ]
     );
 
@@ -315,6 +344,7 @@ fn open_creates_schema_v1() {
         names,
         [
             ("answers_by_status", "answers"),
+            ("page_version_assets_by_asset", "page_version_assets"),
             ("pages_by_session", "pages"),
             ("replies_by_page", "replies"),
             ("replies_by_thread", "replies"),
@@ -404,7 +434,7 @@ fn open_is_idempotent() {
     assert!(before.iter().any(|(name, _)| name == "deleted_pages"));
     assert!(before.iter().any(|(name, _)| name == "unattended_setting"));
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
     assert_eq!(schema_sql(&conn), before);
     let n: i64 = conn
         .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
@@ -431,7 +461,7 @@ fn migration_0002_adds_turn_columns() {
     }
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
     let row: (String, String, i64, i64, String, Option<i64>) = conn
         .query_row(
             "SELECT folder, records_dir, first_seen_ms, last_seen_ms, turn, last_hook_ms \
@@ -498,7 +528,7 @@ fn migration_0003_adds_deleted_pages() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
     assert_eq!(read_page(&conn), before);
     assert_eq!(list_fields(&conn, "p1"), (None, 7));
     let n: i64 = conn
@@ -596,7 +626,7 @@ fn migration_0004_adds_unattended_setting() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
     // A request made under M3's rules no longer counts: the person never
     // saw the mark M4 shows.
     let mut page_after = page_before;
@@ -743,7 +773,7 @@ fn migration_0005_adds_list_fields() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
     assert_eq!(list_fields(&conn, "p1"), (None, 7000));
     assert_eq!(list_fields(&conn, "p2"), (None, 3000));
     assert_eq!(read(&conn), before);
@@ -1057,17 +1087,30 @@ fn dump_columns(
         .collect()
 }
 
-/// A dump without the tables migrations 8 and 9 add, after checking that
-/// `replies` is empty and each update table holds its one row.
+/// A dump without the tables migrations 8, 9 and 11 add, after checking that
+/// `replies` and the asset tables are empty and each update table holds its
+/// one row.
 fn without_later_tables(dump: Vec<(String, Vec<String>)>) -> Vec<(String, Vec<String>)> {
-    const LATER: [&str; 3] = ["replies", "update_setting", "update_state"];
+    const LATER: [&str; 5] = [
+        ASSET_TABLES[0],
+        ASSET_TABLES[1],
+        "replies",
+        "update_setting",
+        "update_state",
+    ];
     let (later, rest): (Vec<_>, Vec<_>) = dump
         .into_iter()
         .partition(|(t, _)| LATER.contains(&t.as_str()));
     let counts: Vec<(&str, usize)> = later.iter().map(|(t, r)| (t.as_str(), r.len())).collect();
     assert_eq!(
         counts,
-        [("replies", 0), ("update_setting", 1), ("update_state", 1)]
+        [
+            ("assets", 0),
+            ("page_version_assets", 0),
+            ("replies", 0),
+            ("update_setting", 1),
+            ("update_state", 1)
+        ]
     );
     rest
 }
@@ -1114,9 +1157,9 @@ fn migration_0006_keeps_every_row_and_accepts_blocks() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 10);
-    // Migrations 8 and 9 run after the rebuild and add `replies`, empty, and
-    // the update tables.
+    assert_eq!(user_version(&conn), 11);
+    // Migrations 8, 9 and 11 run after the rebuild and add `replies` and the
+    // asset tables, empty, and the update tables.
     assert_eq!(without_later_tables(dump_as_v9(&conn)), before);
     assert_eq!(columns(&conn, "pages"), pages_cols);
     let index: i64 = conn
@@ -1243,7 +1286,7 @@ fn existing_backup_is_kept_and_startup_continues() {
     std::fs::write(&backup, b"an older backup").unwrap();
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
     assert_eq!(std::fs::read(&backup).unwrap(), b"an older backup");
 }
 
@@ -1251,7 +1294,7 @@ fn existing_backup_is_kept_and_startup_continues() {
 fn new_database_gets_no_backup() {
     let home = TempDir::new().unwrap();
     let conn = ao_core::open(&db_path(&home)).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
     assert!(!backup_path(&home).exists());
     drop(conn);
     // Nor does opening it again at the current version.
@@ -1287,7 +1330,7 @@ fn racing_openers_apply_0006_once() {
     });
 
     let conn = Connection::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
     let (all, distinct): (i64, i64) = conn
         .query_row("SELECT count(*), count(DISTINCT id) FROM pages", [], |r| {
             Ok((r.get(0)?, r.get(1)?))
@@ -1373,7 +1416,7 @@ fn migration_7_renames_config_dir_keeping_rows() {
     assert_eq!(before.len(), 2);
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
     assert_eq!(read(&conn, "records_dir"), before);
     let names: Vec<String> = columns(&conn, "sessions")
         .into_iter()
@@ -1387,7 +1430,8 @@ fn migration_7_renames_config_dir_keeping_rows() {
         columns(&conn, "sessions"),
         columns(&ao_core::open(&db_path(&fresh)).unwrap(), "sessions")
     );
-    // Migrations 8 and 9 add `replies`, empty, and the update tables.
+    // Migrations 8, 9 and 11 add `replies` and the asset tables, empty, and
+    // the update tables.
     let after: Vec<_> = without_later_tables(dump_as_v9(&conn))
         .into_iter()
         .filter(|(t, _)| t != "sessions")
@@ -1533,7 +1577,7 @@ fn migration_adds_replies_table() {
     };
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
     assert_eq!(without_later_tables(dump_as_v9(&conn)), before);
     assert_eq!(columns(&conn, "replies"), want_columns(REPLIES_COLUMNS));
     assert_eq!(
@@ -1611,9 +1655,10 @@ fn migration_0009_adds_update_tables() {
     assert!(before.iter().any(|(t, r)| t == "replies" && r.len() == 1));
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
     let (added, rest): (Vec<_>, Vec<_>) = dump_as_v9(&conn)
         .into_iter()
+        .filter(|(t, _)| !ASSET_TABLES.contains(&t.as_str()))
         .partition(|(t, _)| t == "update_setting" || t == "update_state");
     assert_eq!(rest, before);
     assert_eq!(added.len(), 2, "{added:?}");
@@ -1707,12 +1752,154 @@ fn migration_10_adds_host_ref_and_keeps_rows() {
     }
 
     let conn = ao_core::open(&path).unwrap();
-    assert_eq!(user_version(&conn), 10);
+    assert_eq!(user_version(&conn), 11);
     // Checks that every `host_ref` is NULL, too.
-    assert_eq!(dump_as_v9(&conn), before);
+    let after: Vec<_> = dump_as_v9(&conn)
+        .into_iter()
+        .filter(|(t, _)| !ASSET_TABLES.contains(&t.as_str()))
+        .collect();
+    assert_eq!(after, before);
     // One nullable text column, added last.
     sessions_cols.extend(want_columns(&[("host_ref", "TEXT", false, 0)]));
     assert_eq!(columns(&conn, "sessions"), sessions_cols);
     assert_eq!(fk_check_rows(&conn), 0);
     assert!(!home.path().join("agent-office.sqlite.pre-v10").exists());
+}
+
+/// The extended SQLite code a statement was refused with.
+fn refusal(result: rusqlite::Result<usize>) -> i32 {
+    match result {
+        Err(rusqlite::Error::SqliteFailure(e, _)) => e.extended_code,
+        other => panic!("not refused by SQLite: {other:?}"),
+    }
+}
+
+#[test]
+fn migration_0011_adds_asset_tables() {
+    use rusqlite::ffi::{SQLITE_CONSTRAINT_CHECK, SQLITE_CONSTRAINT_FOREIGNKEY};
+
+    let home = TempDir::new().unwrap();
+    let path = db_path(&home);
+    let before = {
+        // A version-10 database holding a page with two versions, a reply,
+        // the update rows and a session's host reference.
+        let conn = v8_database(&path);
+        for sql in [
+            include_str!("../src/migrations/0009_updates.sql"),
+            include_str!("../src/migrations/0010_host_ref.sql"),
+        ] {
+            conn.execute_batch(sql).unwrap();
+        }
+        conn.pragma_update(None, "user_version", 10).unwrap();
+        conn.execute_batch(
+            "UPDATE update_setting SET mode = 'auto', channel = 'stable', changed_ms = 6; \
+             UPDATE sessions SET host_ref = 'ref-1' WHERE id = 's1';",
+        )
+        .unwrap();
+        dump(&conn)
+    };
+    for (table, count) in [
+        ("page_versions", 9),
+        ("replies", 1),
+        ("update_setting", 1),
+        ("update_state", 1),
+    ] {
+        let (_, held) = before.iter().find(|(t, _)| t == table).unwrap();
+        assert_eq!(held.len(), count, "{table}");
+    }
+
+    let conn = ao_core::open(&path).unwrap();
+    assert_eq!(user_version(&conn), 11);
+    let (added, rest): (Vec<_>, Vec<_>) = dump(&conn)
+        .into_iter()
+        .partition(|(t, _)| ASSET_TABLES.contains(&t.as_str()));
+    assert_eq!(rest, before);
+    assert_eq!(added, ASSET_TABLES.map(|t| (t.to_string(), Vec::new())));
+    assert_eq!(columns(&conn, "assets"), want_columns(ASSETS_COLUMNS));
+    assert_eq!(
+        columns(&conn, "page_version_assets"),
+        want_columns(PAGE_VERSION_ASSETS_COLUMNS)
+    );
+    assert_eq!(foreign_keys(&conn, "assets"), []);
+    let fk = |from: &str, table: &str| (from.to_string(), table.to_string(), from.to_string());
+    assert_eq!(
+        foreign_keys(&conn, "page_version_assets"),
+        [
+            fk("page_id", "page_versions"),
+            fk("sha256", "assets"),
+            fk("version", "page_versions"),
+        ]
+    );
+    let index: Vec<String> = rows(
+        &conn,
+        "SELECT ii.name FROM sqlite_master m JOIN pragma_index_info(m.name) ii \
+          WHERE m.name = 'page_version_assets_by_asset' AND m.tbl_name = 'page_version_assets'",
+        [],
+        |r| r.get(0),
+    );
+    assert_eq!(index, ["sha256"]);
+    assert_eq!(fk_check_rows(&conn), 0);
+    // A plain migration: no backup is written.
+    assert!(!home.path().join("agent-office.sqlite.pre-v11").exists());
+
+    // The checks hold. Each bad row differs from a good one in one value.
+    let insert = |sha: &str, media: &str, size: i64, width: i64, height: i64, length: i64| {
+        conn.execute(
+            "INSERT INTO assets (sha256, media_type, size, width, height, bytes, uploaded_ms) \
+             VALUES (?1, ?2, ?3, ?4, ?5, zeroblob(?6), 1)",
+            rusqlite::params![sha, media, size, width, height, length],
+        )
+    };
+    let id = |c: &str| c.repeat(64);
+    insert(&id("a"), "image/png", 1, 1, 1, 1).unwrap();
+    insert(&id("0"), "image/jpeg", 2_097_152, 4_096, 4_096, 2_097_152).unwrap();
+    insert(&id("9"), "image/webp", 3, 2, 2, 3).unwrap();
+    for (what, refused) in [
+        ("short id", insert(&"f".repeat(63), "image/png", 1, 1, 1, 1)),
+        ("long id", insert(&"f".repeat(65), "image/png", 1, 1, 1, 1)),
+        ("upper-case id", insert(&id("F"), "image/png", 1, 1, 1, 1)),
+        ("id not hex", insert(&id("g"), "image/png", 1, 1, 1, 1)),
+        ("type", insert(&id("f"), "image/gif", 1, 1, 1, 1)),
+        ("no bytes", insert(&id("f"), "image/png", 0, 1, 1, 0)),
+        (
+            "too many bytes",
+            insert(&id("f"), "image/png", 2_097_153, 1, 1, 2_097_153),
+        ),
+        ("wrong size", insert(&id("f"), "image/png", 2, 1, 1, 1)),
+        ("width 0", insert(&id("f"), "image/png", 1, 0, 1, 1)),
+        ("width 4097", insert(&id("f"), "image/png", 1, 4_097, 1, 1)),
+        ("height 0", insert(&id("f"), "image/png", 1, 1, 0, 1)),
+        ("height 4097", insert(&id("f"), "image/png", 1, 1, 4_097, 1)),
+    ] {
+        assert_eq!(refusal(refused), SQLITE_CONSTRAINT_CHECK, "{what}");
+    }
+
+    // The keys hold: a use needs its version and its image, and neither goes
+    // while the use is there.
+    let use_image = |version: i64, sha: &str| {
+        conn.execute(
+            "INSERT INTO page_version_assets (page_id, version, sha256) \
+             VALUES ('p-options', ?1, ?2)",
+            rusqlite::params![version, sha],
+        )
+    };
+    use_image(1, &id("a")).unwrap();
+    for (what, refused) in [
+        ("missing version", use_image(3, &id("a"))),
+        ("missing image", use_image(2, &id("f"))),
+        (
+            "used image",
+            conn.execute("DELETE FROM assets WHERE sha256 = ?1", [id("a")]),
+        ),
+        (
+            "used version",
+            conn.execute(
+                "DELETE FROM page_versions WHERE page_id = 'p-options' AND version = 1",
+                [],
+            ),
+        ),
+    ] {
+        assert_eq!(refusal(refused), SQLITE_CONSTRAINT_FOREIGNKEY, "{what}");
+    }
+    assert_eq!(fk_check_rows(&conn), 0);
 }

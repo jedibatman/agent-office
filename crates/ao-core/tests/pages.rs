@@ -1,3 +1,5 @@
+mod common;
+
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 

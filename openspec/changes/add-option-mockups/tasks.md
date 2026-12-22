@@ -28,7 +28,7 @@ Review tier: T3 (decides whether the CSP changes).
 
 Review tier: T3 (a migration and a parser of untrusted bytes).
 
-- [ ] 2.1 Write the failing tests.
+- [x] 2.1 Write the failing tests.
   - New `crates/ao-core/tests/common/mod.rs` (`#![allow(dead_code)]` and `pub mod images;`, as `crates/agent-office/tests/common/mod.rs` does), with `assets.rs`, `pages.rs` and `db.rs` each declaring `mod common;`.
   - New `crates/ao-core/tests/common/images.rs`: `png(width, height, size: Option<usize>) -> Vec<u8>` (a valid PNG with stored deflate blocks, padded by an ancillary chunk to `size` bytes), `jpeg_header(width, height, progressive: bool)`, `webp_lossy(width, height)`, `webp_lossless(width, height)`, `webp_extended(width, height)`, and the GIF, SVG, PDF and text samples.
   - `crates/ao-core/tests/db.rs`: `migration_0011_adds_asset_tables`, as its scenario says; every `assert_eq!(user_version(&conn), 10)`, all of which check the latest version (lines 129, 407, 434, 501, 599, 746, 1117, 1246, 1254, 1290, 1376, 1536, 1614 and 1710 at `991f034`), reads 11; assertions of older versions stay as they are. `without_later_tables`'s `LATER` list gains `assets` and `page_version_assets` (0 rows each), `migration_0009_adds_update_tables` leaves both out of `rest`, and `migration_10_adds_host_ref_and_keeps_rows` compares without both. `dump_as_v9` stays as it is: it drops the `host_ref` column, not tables. `open_creates_schema_v1` gains both tables' columns, the three foreign key rows of `page_version_assets` (`page_id` and `version` to `page_versions`, `sha256` to `assets`; the test's `fk` helper takes the target column) and the `page_version_assets_by_asset` index, and its comment that nothing points at `page_versions` is corrected.
@@ -36,10 +36,10 @@ Review tier: T3 (a migration and a parser of untrusted bytes).
   - Unit tests in `crates/ao-core/src/assets.rs`: `sniff_never_reads_past_the_end` (every prefix of each valid header gives an error and never panics), `jpeg_skips_markers_that_are_not_frames` (an `APP1`, a `DHT` and a `DAC` before `SOF2`), `zero_sides_are_refused`, `asset_id_is_lowercase_hex_sha256`.
 
   Run `cargo test -p ao-core` and expect FAIL.
-- [ ] 2.2 New `crates/ao-core/src/migrations/0011_assets.sql` (D15) and its `MIGRATIONS` entry in `crates/ao-core/src/db.rs`. Test: `migration_0011_adds_asset_tables`, and `migration_adds_replies_table`, `migration_0009_adds_update_tables` and every other `db.rs` test pass.
-- [ ] 2.3 New `crates/ao-core/src/assets.rs` (Interfaces Group 2: constants, `MediaType`, `ImageInfo`, `sniff`, `AssetId`, `Added`, `Store::add_asset` and `Store::add_asset_at`, `Store::page_asset`, `Store::prune_assets`; `drop_unused` comes in group 4 with its callers), exported from `crates/ao-core/src/lib.rs`. Test: every test in `assets.rs` (both files) passes.
-- [ ] 2.4 `docs/architecture/storage.md`: `assets` and `page_version_assets` in the diagram and the table list, `0011_assets.sql` in the migrations table, `SCHEMA_VERSION` 11. Test: the design checks pass.
-- [ ] 2.5 Run the Rust gate; commit "Store images by content (schema 11)".
+- [x] 2.2 New `crates/ao-core/src/migrations/0011_assets.sql` (D15) and its `MIGRATIONS` entry in `crates/ao-core/src/db.rs`. Test: `migration_0011_adds_asset_tables`, and `migration_adds_replies_table`, `migration_0009_adds_update_tables` and every other `db.rs` test pass.
+- [x] 2.3 New `crates/ao-core/src/assets.rs` (Interfaces Group 2: constants, `MediaType`, `ImageInfo`, `sniff`, `AssetId`, `Added`, `Store::add_asset` and `Store::add_asset_at`, `Store::page_asset`, `Store::prune_assets`; `drop_unused` comes in group 4 with its callers), exported from `crates/ao-core/src/lib.rs`. Test: every test in `assets.rs` (both files) passes.
+- [x] 2.4 `docs/architecture/storage.md`: `assets` and `page_version_assets` in the diagram and the table list, `0011_assets.sql` in the migrations table, `SCHEMA_VERSION` 11. Test: the design checks pass.
+- [x] 2.5 Run the Rust gate; commit "Store images by content (schema 11)".
 
 ## 3. Upload Route and CLI
 

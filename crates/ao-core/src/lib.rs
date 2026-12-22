@@ -1,6 +1,7 @@
 //! Agent Office core: the data model, errors and the SQLite store.
 
 pub mod answers;
+pub mod assets;
 pub mod browser;
 pub mod db;
 pub mod error;
@@ -16,6 +17,7 @@ pub mod store;
 pub mod updates;
 
 pub use answers::{Claimed, SubmitInput};
+pub use assets::{Added, AssetId, ImageInfo, MediaType, sniff};
 pub use browser::{SecretHash, SessionCheck, hash_secret};
 pub use db::open;
 pub use error::Error;

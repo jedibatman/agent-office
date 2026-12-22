@@ -1,6 +1,6 @@
 # Storage
 
-This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, Owner Access, the unattended setting and the self-update setting and state, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Three session-table columns, `records_dir`, `path_env` and `host_ref`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
+This page covers how today's build stores the Page Store, the Answer Ledger (answers, and the agent's replies in their threads), the Session Registry, the images pages show, Owner Access, the unattended setting and the self-update setting and state, with the single writer and Change Feed positions that the [rules that hold everywhere](concepts.md#rules-that-hold-everywhere) depend on. All of it is portable, store engine included. Three session-table columns, `records_dir`, `path_env` and `host_ref`, hold values the agent host supplies, under neutral names ([today's agent host](bindings/agent-host/claude-code.md)).
 
 ## Engine and Settings
 
@@ -29,6 +29,8 @@ This shows the tables and how they relate. Solid lines are foreign keys; dotted 
 erDiagram
   pages ||--|{ page_versions : "keeps last 10"
   pages ||--|| page_state : "has"
+  page_versions ||--o{ page_version_assets : "uses"
+  assets ||--o{ page_version_assets : "used by"
   pages ||--o{ answers : "receives"
   pages ||--o{ replies : "holds"
   answers ||--o{ replies : "replied to (to_id)"
@@ -53,6 +55,20 @@ erDiagram
     int version PK
     string data_json
     int created_ms
+  }
+  assets {
+    string sha256 PK "of the bytes, lowercase hex"
+    string media_type "image/png, image/jpeg, image/webp"
+    int size "1 to 2,097,152"
+    int width "1 to 4,096"
+    int height "1 to 4,096"
+    blob bytes
+    int uploaded_ms "last added"
+  }
+  page_version_assets {
+    string page_id PK, FK
+    int version PK, FK
+    string sha256 PK, FK
   }
   page_state {
     string page_id PK, FK
@@ -153,12 +169,14 @@ erDiagram
   }
 ```
 
-Every table is `STRICT`. Times are integer milliseconds UTC, and JSON is stored as text.
+Every table is `STRICT`. Times are integer milliseconds UTC, JSON is stored as text, and an image's bytes are a blob.
 
 What each table is for (definitions in [migrations/](../../crates/ao-core/src/migrations/)):
 
 - **`pages`:** one row per live page. A page belongs to a session through `session_id`, which has no foreign key; publishing writes or updates the `sessions` row in the same transaction. `unattended_requested_version` is the version that asked for unattended reopen, cleared by any publish that doesn't ask. `last_stop_ms` is when Stop last landed on the page.
 - **`page_versions`:** the agent's data for each kept version.
+- **`assets`:** one row per image, keyed by the SHA-256 of its bytes, so the same bytes are stored once whichever pages use them. The type comes from the image's signature and the sides from its header, never from the sender; adding the same bytes again only moves `uploaded_ms` ([assets.rs](../../crates/ao-core/src/assets.rs)).
+- **`page_version_assets`:** which kept version of a page uses which image. Its foreign keys to `page_versions (page_id, version)` and `assets (sha256)` don't cascade, so deleting a version or an image that a row still names fails instead.
 - **`page_state`:** live state and its revision, one row per page.
 - **`answers`:** every answer, message and comment. `seq` is delivery order. `version` deliberately has no foreign key, so pruning old versions never deletes answers. `on_requested` records whether the answered version was current and asked for unattended reopen at that moment ([answers.rs](../../crates/ao-core/src/answers.rs)). `claim_token` and the lease are set only while claimed; the token stays on a taken answer so only its claimer can ack again.
 - **`replies`:** the agent's replies to a person's messages and report comments. `to_id` is the answer replied to and `thread_id` the thread's first entry; they differ only when the reply answers a reply-back, a person's message whose `data` names its thread (`thread`, kept in `answers.data_json`, not a column). Both have foreign keys to `answers (id)`, so a prune or delete that would leave a reply pointing nowhere fails instead. Client ids are unique per page among replies. `session_id` is kept for dedupe and never read back out ([replies.rs](../../crates/ao-core/src/replies.rs)).
@@ -186,6 +204,7 @@ The migrations are SQL files compiled into the binary and listed in `MIGRATIONS`
 | [0008_replies.sql](../../crates/ao-core/src/migrations/0008_replies.sql) | 8: `replies` and its two indexes; plain, so no rebuild and no backup |
 | [0009_updates.sql](../../crates/ao-core/src/migrations/0009_updates.sql) | 9: `update_setting` and `update_state`, one row each; plain |
 | [0010_host_ref.sql](../../crates/ao-core/src/migrations/0010_host_ref.sql) | 10: `sessions.host_ref`; plain |
+| [0011_assets.sql](../../crates/ao-core/src/migrations/0011_assets.sql) | 11: `assets`, `page_version_assets` and its index by image; plain |
 
 `migrate` runs all plain migrations together in one immediate transaction. A migration marked `rebuild` (only 0006 so far) runs alone after them, with foreign keys turned off around its transaction, and runs `PRAGMA foreign_key_check` before it commits; any dangling row rolls it back and the error says to rename the backup before trying again. Each transaction reads `user_version` again first, so two processes opening the same file never apply a migration twice (`migrate`, `rebuild`, `ForeignKeysOff` in [db.rs](../../crates/ao-core/src/db.rs)).
 
@@ -195,7 +214,7 @@ A database whose `user_version` is higher than this build's is refused with "dat
 
 ## Schema Version and the Concurrent-Branch Hazard
 
-`SCHEMA_VERSION` is `MIGRATIONS.len()`, 10 today, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
+`SCHEMA_VERSION` is `MIGRATIONS.len()`, 11 today, and migration `i` sets `user_version` to `i + 1` ([db.rs](../../crates/ao-core/src/db.rs)). The release smoke test checks the same thing from the outside: `service check` must report a schema equal to the number of `.sql` files ([release.yml](../../.github/workflows/release.yml)).
 
 The version is a position in a list, not a name. Two branches that each append a migration both call theirs the next number, like two people taking the same ticket at a deli counter. A database migrated by one branch then looks up to date to the other, which never runs its own migration. A branch has to renumber when `main` takes its number first, as `add-self-update` did before landing as 9.
 
