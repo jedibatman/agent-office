@@ -36,14 +36,14 @@ None.
 - `browser-ui`: thumbnails on options and asks, the image block, the full-size view with stepping, frames and Pick This, missing images, previews that never load images, and their accessibility.
 - `visual-identity`: mock-ups in `DESIGN.md`.
 - `claude-code-plugin`: the skill covers mock-ups.
-- `service-lifecycle`: migration 11 adds the asset tables.
+- `service-lifecycle`: migration 11 adds the asset tables, and the requirements that name the latest schema version say 11.
 
 ## Impact
 
 - **Rust:** new `crates/ao-core/src/assets.rs` (sniffing, limits, the store's asset calls) and `crates/ao-core/src/migrations/0011_assets.sql`; `crates/ao-core/src/{db,lib,shapes,pages}.rs`; `crates/agent-office/src/service/{agent_api,browser_api,mod}.rs` (`shell.rs` and its CSP copies change only if the owner later chooses to change the CSP, D7); new `crates/agent-office/src/cli/asset.rs`, with `cli/{mod,client}.rs`. No new crate dependency.
 - **Web:** new `web/src/mockups/` (fetch and decode, the canvas, the thumbnail, the full-size view); `web/src/api.ts`; `web/src/pages/{shapes,defaults,OptionCard,QuestionCard,Decisions}.{ts,vue}`; `web/src/blocks/{items.ts,ChoiceInput.vue,MultiInput.vue,BlockList.vue}` and new `ImageBlock.vue`; `web/src/views/PageView.vue` (provides the page id to the images, through new `web/src/mockups/scope.ts`); new `web/src/mockups/mockups.css` (imported in `web/src/main.ts`); `web/src/icons/map.ts` (the `Image` icon).
 - **Plugin:** `plugin/skills/agent-office/SKILL.md`.
-- **Tests:** `crates/ao-core/tests/{db,pages,assets}.rs` (`assets.rs` new) and test images built in code (new `crates/ao-core/tests/common/mod.rs` and `common/images.rs`); `crates/agent-office/tests/{service,browser_api,cli,plugin_files}.rs`; new `web/src/mockups/*.test.ts` and `web/e2e/mockups.spec.ts`; additions in `web/e2e/{a11y,preview}.spec.ts`, `web/src/pages/defaults.test.ts`, `web/src/blocks/items.test.ts`, `web/src/no-html-sinks.test.ts`, `web/e2e/harness.ts`, `web/src/design/tokens.test.ts`.
+- **Tests:** `crates/ao-core/tests/{db,pages,assets}.rs` (`assets.rs` new) and test images built in code (new `crates/ao-core/tests/common/mod.rs` and `common/images.rs`); `crates/agent-office/tests/{service,browser_api,cli,plugin_files}.rs`; new `web/src/mockups/*.test.ts` and `web/e2e/mockups.spec.ts`; additions in `web/e2e/{a11y,preview}.spec.ts`, `web/src/pages/defaults.test.ts`, `web/src/blocks/items.test.ts`, `web/src/icons/Icon.test.ts`, `web/src/no-html-sinks.test.ts`, `web/e2e/harness.ts`, `web/src/design/tokens.test.ts`.
 - **Docs:** `docs/architecture/{concepts,storage,security,README,runtime,flows}.md`, `docs/guide.md`, `docs/operations.md` (backups hold images), `DESIGN.md`, `docs/roadmap.md`.
 - **Security:** a new socket route that takes raw bytes, a new browser route that serves them, and a check of the CSP make the branch T3 (design, Review Focus).
 - **Schema:** migration 11, a plain migration. `origin/main` is at 10; recheck before merging (AGENTS.md, Migration Numbers).
