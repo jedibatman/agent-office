@@ -5,6 +5,7 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
@@ -551,14 +552,76 @@ fn asset_upload_refusals_over_socket() {
     }
     assert_eq!(assets_stored(&svc), 0);
 
+    // One that is stored, so its line is checked with the refusals'. The
+    // lines are compared whole, so nothing of an image can be in them, not
+    // even its bytes printed as numbers.
+    let png = marked_png();
+    assert_eq!(svc.upload(Some(&token), &png).status, 200);
+    let refused =
+        |code: &str| format!(r#"WARN request refused route="/assets" page="-" code="{code}""#);
     let log = svc.log();
-    for (code, count) in [("too_large", 1), ("invalid_data", 2)] {
-        let refused: Vec<&str> = log.lines().filter(|l| l.contains(code)).collect();
-        assert_eq!(refused.len(), count, "{code}: {log}");
-        assert!(refused.iter().all(|l| l.contains("/assets")), "{log}");
-    }
+    let lines: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("/assets"))
+        .map(|l| {
+            l.split_once(' ')
+                .expect("a timestamp comes first")
+                .1
+                .trim_start()
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            refused("too_large"),
+            refused("invalid_data"),
+            refused("invalid_data"),
+            format!(
+                r#"INFO image stored route="/assets" asset="{}""#,
+                sha256_hex(&png)
+            ),
+        ]
+    );
     assert!(log.contains("unauthorized"), "{log}");
     assert!(!log.contains(MARKER), "{log}");
+}
+
+/// Sends the head of a 4 MiB upload and only `sent` bytes of its body, then
+/// keeps the socket open and reads the reply: its status and JSON body.
+fn unfinished_upload(svc: &Service, sent: usize) -> (u16, Value) {
+    let mut stream = std::os::unix::net::UnixStream::connect(svc.socket()).unwrap();
+    let limit = Some(Duration::from_secs(30));
+    stream.set_read_timeout(limit).unwrap();
+    stream.set_write_timeout(limit).unwrap();
+    let mut request = format!(
+        "POST /assets HTTP/1.1\r\nHost: localhost\r\n{TOKEN_HEADER}: {}\r\n\
+         Content-Length: 4194304\r\n\r\n",
+        svc.token()
+    )
+    .into_bytes();
+    request.resize(request.len() + sent, 0);
+    // The service may refuse and close its side before reading all of it.
+    if let Err(e) = stream.write_all(&request) {
+        use std::io::ErrorKind::{BrokenPipe, ConnectionReset, NotConnected};
+        assert!(
+            matches!(e.kind(), BrokenPipe | ConnectionReset | NotConnected),
+            "{e}"
+        );
+    }
+    let mut reply = Vec::new();
+    let mut chunk = [0; 4096];
+    loop {
+        let n = stream.read(&mut chunk).expect("no reply to the part sent");
+        assert!(n > 0, "closed after {:?}", String::from_utf8_lossy(&reply));
+        reply.extend_from_slice(&chunk[..n]);
+        let text = String::from_utf8_lossy(&reply);
+        if let Some((head, body)) = text.split_once("\r\n\r\n")
+            && let Ok(body) = serde_json::from_str(body)
+        {
+            let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+            return (status, body);
+        }
+    }
 }
 
 #[test]
@@ -569,6 +632,15 @@ fn asset_body_limit_is_exact_and_the_routes_own() {
     assert_eq!(reply.status, 200, "{}", reply.body);
     assert_eq!(reply.body["bytes"], 2_097_152);
     assert_eq!(reply.body["asset"], sha256_hex(&png));
+    // The limit applies as the body is read: past 2 MiB the reply comes
+    // without waiting for the rest.
+    assert_eq!(
+        unfinished_upload(&svc, MAX_ASSET_BYTES + 64 * 1024),
+        (
+            413,
+            json!({"code": "too_large", "detail": "too_large: asset"})
+        )
+    );
     // Another route still reads a body over 2 MiB, up to its own 4 MiB.
     let page = json!({"id": "p", "page_type": "checks", "title": "t", "data": {},
                       "session": SESSION, "folder": "/f", "records_dir": "/c"});
