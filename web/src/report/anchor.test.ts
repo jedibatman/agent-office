@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { h, nextTick, render } from 'vue'
-import { QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, readAnchor } from './anchor'
+import { QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, readAnchor, walk } from './anchor'
 import CodeView from '../code/CodeView.vue'
 import ReportChart from './chart/ReportChart.vue'
 import type { ChartSpec, Series } from './chart/spec'
@@ -121,6 +121,31 @@ describe('report anchors', () => {
     expect(locate(root, { start: 0, end: 2, quote: 'zz' })).toBeNull()
     expect(locate(root, { start: 0, end: 0, quote: '' })).toBeNull()
     expect(locate(root, { start: 3, end: 3, quote: '' })).toBeNull()
+  })
+
+  it('locate_reads_a_walk_taken_once', () => {
+    const host = document.createElement('div')
+    document.body.append(host)
+    const root = host.attachShadow({ mode: 'open' })
+    const second = el('p', 'y ', el('em', 'a'), 'b')
+    root.append(el('p', 'ab x ab'), second)
+    // One walk of the report's text serves every comment, with the same results as walking each time.
+    const walked = walk(root)
+    expect(walked.text).toBe('ab x aby ab')
+    for (const anchor of [
+      { start: 5, end: 7, quote: 'ab' },
+      { start: 8, end: 10, quote: 'ab' },
+      { start: 0, end: 4, quote: 'aby a' },
+      { start: 0, end: 2, quote: 'zz' },
+    ]) {
+      const once = locate(root, anchor, walked)
+      const each = locate(root, anchor)
+      expect(once && anchorOf(root, once), JSON.stringify(anchor)).toEqual(each && anchorOf(root, each))
+    }
+    // It reads the walk it is given, not the root's text again.
+    const nodes = walked.nodes.filter((n) => second.contains(n))
+    const range = locate(root, { start: 0, end: 2, quote: 'ab' }, { nodes, text: nodes.map((n) => n.data).join('') })
+    expect(range && second.contains(range.startContainer)).toBe(true)
   })
 
   it('read_anchor_checks_shape', () => {

@@ -7,6 +7,7 @@ Recorded decisions live in two places, decision records in this folder and the n
 | Record | Decision |
 |---|---|
 | [0001](0001-wake-idle-session.md) | Waking an idle open session: a background `agent-office wait` (owner's pick, 12/3/2026) |
+| [0002](0002-wake-by-session-push.md) | Waking a session by messaging it: surgical reconnect first, then direct push as an opt-in, beside the wait (owner's pick, 12/21/2026) |
 
 ## Decisions in Archived Changes
 
@@ -414,3 +415,73 @@ Boxes span the page column on wide windows.
 | D2 | Edit Text Sits on the Draft Title Row |
 | D3 | A Markdown Rule Spans Its Box |
 | D4 | How Text Inside a Box Stops at 64 rem |
+
+### [`add-comment-popover`](../../openspec/changes/archive/2026-12-17-add-comment-popover/design.md)
+
+Comments on reports start at the selection, are written in place and live behind their highlights; part 1 of comments on any line.
+
+| Number | Decision |
+|---|---|
+| D1 | Two Changes, Reports First (Owner, 12/17/2026) |
+| D2 | The Comment Control Appears Once the Selection Is Finished (Owner, 12/17/2026) |
+| D3 | The Control Opens Into a Compact Box in Place (Owner, 12/17/2026) |
+| D4 | Comment Now, Room for Ask (Owner, 12/17/2026; Layout by Planning) |
+| D5 | Threads Live Behind Their Highlight (Owner, 12/17/2026) |
+| D6 | A Thread Stops Waiting When the Agent Replies (Owner, 12/17/2026; Reply-Back Rule by Planning) |
+| D7 | Highlight Markers (Owner, 12/17/2026; Mechanism by Planning) |
+| D8 | A Comments Index Replaces Comment Threads in the Message List (Owner, 12/17/2026) |
+| D9 | Delivery States From What the Browser Already Knows (Owner, 12/17/2026; Mapping by Planning) |
+| D10 | Reach: Every Page Type, Agent-Written Text Only (Owner, 12/17/2026; Carried) |
+| D11 | Anchor: Item, Part, Offsets, Quote and Code Location (Owner, 12/17/2026; Carried) |
+| D12 | Versions: Carry Forward or Mark Outdated (Owner, 12/17/2026; Carried) |
+| D13 | Comments Never Block Submit (Owner, 12/17/2026) |
+| D14 | Unattended Reopen (Owner, 12/17/2026; Carried) |
+| D15 | Narrow Windows and Keyboard (Owner, 12/17/2026) |
+| D16 | Starting a Comment From the Keyboard: Caret Browsing (Owner, 12/17/2026) |
+| D17 | The Comment Layer: Beside the Report, Never in It (Planning, 12/17/2026) |
+| D18 | Hover by Range Rectangles (Planning, 12/17/2026) |
+| D19 | Placement: Top-Layer Popovers in Page Coordinates (Planning, 12/17/2026) |
+| D20 | Highlights and Their Styles (Planning, 12/17/2026) |
+| D21 | Replying in the Card (Planning; Owner at Plan Approval, 12/17/2026) |
+| D22 | The Pill and the Unseen Dot Share One Rule (Planning, 12/17/2026) |
+| D23 | Pending Comments Paint at Once (Planning, 12/17/2026) |
+| D24 | Timings and Sizes (Planning, 12/17/2026) |
+| D25 | Comments Without a Highlight (Planning, 12/17/2026) |
+| D26 | Docs (Planning, 12/17/2026) |
+| D27 | One Change, Groups Reviewed One by One; Tier T2 (Planning, 12/17/2026) |
+| D28 | Escape Closes One Surface at a Time (Planning, 12/17/2026) |
+| D29 | What Screen Readers Hear (Planning, 12/17/2026) |
+
+### [`spike-session-push`](../../openspec/changes/archive/2026-12-21-spike-session-push/design.md)
+
+A spike on waking a session by messaging its Claude Code inbox; its outcome is record [0002](0002-wake-by-session-push.md).
+
+| Number | Decision |
+|---|---|
+| D1 | A Throwaway Harness (Owner, 12/21/2026) |
+| D2 | No asyncRewake Fallback (Superseded, 12/21/2026) |
+| D3 | The Inbox Is the Subject (Reversed, 12/21/2026) |
+| D4 | Each Use Case Works or Doesn't (Owner, 12/21/2026) |
+| D5 | Test Sessions (Owner, 12/21/2026) |
+| D6 | No Long-Idle Check (Owner, 12/21/2026) |
+| D7 | Direct Push, With Surgical Reconnect as the Fallback (Owner, 12/21/2026; Amended by D10) |
+| D8 | The Listening Display Is Its Own Change (Owner, 12/21/2026) |
+| D9 | Learning the Format, and a Held Message (Owner, 12/21/2026) |
+| D10 | Support Both Routes (Owner, 12/21/2026) |
+
+### [`add-open-in-claude`](../../openspec/changes/archive/2026-12-21-add-open-in-claude/design.md)
+
+A control that opens the Claude desktop session owning a page.
+
+| Number | Decision |
+|---|---|
+| D1 | On a Page, the Control Sits on the Made-By Line (Owner, 12/21/2026) |
+| D2 | In the Lists, an Icon in Every Row (Owner, 12/21/2026) |
+| D3 | The Service Opens the Session (Owner, 12/21/2026) |
+| D4 | No Control Without a Link (Owner, 12/21/2026) |
+| D5 | The Store Keeps a Neutral Host Reference (Planning, 12/21/2026) |
+| D6 | The Binding Makes the Link, the Browser Gets a Label (Planning, 12/21/2026) |
+| D7 | The Route Takes a Page, Never an Address (Planning, 12/21/2026) |
+| D8 | One Launcher (Planning, 12/21/2026) |
+| D9 | After a Clear, the Control Opens the Same Desktop Session (Planning, Shown to the Owner 12/21/2026) |
+| D10 | Words and Behaviour (Planning, 12/21/2026) |

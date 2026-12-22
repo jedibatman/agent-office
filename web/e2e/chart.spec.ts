@@ -1,5 +1,17 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
-import { SESSION, type Service, cli, pair, patchState, publish, startService, stopService, watchForScript } from './harness'
+import {
+  SESSION,
+  type Service,
+  cli,
+  commentControl,
+  finishSelection,
+  pair,
+  patchState,
+  publish,
+  startService,
+  stopService,
+  watchForScript,
+} from './harness'
 
 // Chart blocks in Markdown reports (add-report-charts, browser-ui: Charts in
 // Reports, Chart Points From Live State, Chart Read-Out, Chart Table and
@@ -91,7 +103,7 @@ function reportText(page: Page): Promise<string> {
   })
 }
 
-/** Selects `wanted` in the report through the Selection API, from `from` to `to` within it. */
+/** Selects `wanted` in the report through the Selection API, from `from` to `to` within it, and finishes the selection. */
 async function selectText(page: Page, wanted: string, from = 0, to = wanted.length): Promise<void> {
   await page.evaluate(
     ([text, a, b]) => {
@@ -108,6 +120,7 @@ async function selectText(page: Page, wanted: string, from = 0, to = wanted.leng
     },
     [wanted, from, to] as const,
   )
+  await finishSelection(page)
 }
 
 interface Taken {
@@ -204,12 +217,12 @@ test('chart_redraws_from_state_patch_without_touching_report', async ({ page }) 
   await expect(plot).toHaveAttribute('aria-label', /: 1 series, 3 points/)
 
   // A comment on the sentence after the chart, made as a person makes one.
-  const commentButton = page.getByRole('button', { name: 'Comment', exact: true })
+  const commentButton = commentControl(page).getByRole('button', { name: 'Comment', exact: true })
   await selectText(page, sentence)
   await commentButton.click()
   const form = page.getByRole('form', { name: 'Comment on the Report' })
   await form.getByRole('textbox', { name: 'Comment' }).fill('Check this.')
-  await form.getByRole('button', { name: 'Send Comment' }).click()
+  await form.getByRole('button', { name: 'Send', exact: true }).click()
   await expect(form).toHaveCount(0)
   const highlights = () =>
     page.evaluate(() => [...(CSS.highlights.get('ao-comment') ?? [])].map((r) => r.toString()))
@@ -490,7 +503,7 @@ test('selection_in_chart_offers_no_comment', async ({ page }) => {
   })).toBe('text')
 
   // Report text offers a Comment.
-  const commentButton = page.getByRole('button', { name: 'Comment', exact: true })
+  const commentButton = commentControl(page).getByRole('button', { name: 'Comment', exact: true })
   await selectText(page, 'Words before')
   await expect(commentButton).toBeVisible()
 
@@ -592,12 +605,18 @@ test('comment_across_chart_leaves_chart_unhighlighted', async ({ page }) => {
     if (!first || !last) throw new Error('no text')
     document.getSelection()?.setBaseAndExtent(first, 6, last, 5)
   })
-  await page.getByRole('button', { name: 'Comment', exact: true }).click()
+  await finishSelection(page)
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
   const form = page.getByRole('form', { name: 'Comment on the Report' })
   // The quote is the report text on both sides (and the line breaks between blocks), never the chart's.
-  await expect(form.locator('blockquote')).toHaveText(/^before the chart\.\s+Words$/)
+  await expect(form.locator('.comment-box-quote')).toHaveText(/^before the chart\.\s+Words$/)
   await form.getByRole('textbox', { name: 'Comment' }).fill('Across the chart.')
-  await form.getByRole('button', { name: 'Send Comment' }).click()
+  // Sent from the keyboard, with the pointer away from the report: while the pointer rests on the
+  // report (where Comment was pressed), Chromium's drawing of the chart's line varies from paint to
+  // paint (a few pixels of its first segment, up to 8 of 255), which the exact comparison below
+  // would count as the highlight's.
+  await page.mouse.move(5, 5)
+  await form.getByRole('button', { name: 'Send', exact: true }).press('Enter')
   await expect(form).toHaveCount(0)
   // Highlighted as one range from the first paragraph to the last, across the chart's host.
   await expect
@@ -618,6 +637,9 @@ test('comment_across_chart_leaves_chart_unhighlighted', async ({ page }) => {
   await page.mouse.move(5, 5)
   await expect(report(page).locator('p').first()).toBeVisible()
   const lit = await chart.screenshot({ animations: 'disabled' })
+  // The chart is steady: a second shot with the highlight matches the first, so a difference
+  // without it is the highlight's.
+  expect((await chart.screenshot({ animations: 'disabled' })).equals(lit)).toBe(true)
   const highlight = await page.evaluate(() => {
     const h = CSS.highlights.get('ao-comment')
     CSS.highlights.delete('ao-comment')

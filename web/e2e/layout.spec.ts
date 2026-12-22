@@ -1,5 +1,16 @@
 import { type Locator, type Page, expect, test } from '@playwright/test'
-import { type Service, fixture, pair, publish, publishFixture, reply, selectInReport, startService, stopService } from './harness'
+import {
+  type Service,
+  commentControl,
+  fixture,
+  pair,
+  publish,
+  publishFixture,
+  reply,
+  selectInReport,
+  startService,
+  stopService,
+} from './harness'
 
 // The page column on large windows (widen-page-column, fix-question-page-width;
 // browser-ui: Page Column Widens on Large Windows, Text Keeps Its Width in a
@@ -305,42 +316,20 @@ test('boxes_span_the_column', async ({ page }) => {
     expect(w, `reply chip at ${width} is wider than text`).toBeGreaterThan(TEXT_MAX)
     expect(await widthOf(chip.locator('.reply-chip-text')), `reply chip text at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
   }
-  // The report's comment bar and form, once some of its text is selected.
+  // The report's compose box floats at its own 26 rem, inside the window, at every width.
   await open(page, 'rep')
   await selectInReport(page, 'Findings')
-  await expect(page.locator('.comment-bar')).toBeVisible()
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  const form = page.getByRole('form', { name: 'Comment on the Report' })
   for (const width of WIDTHS.slice(1)) {
     await at(page, width)
-    const { width: w, box } = await inItsBox(page.locator('.comment-bar'))
-    expect(Math.abs(w - box), `comment bar at ${width} fills its box`).toBeLessThanOrEqual(1)
-    expect(w, `comment bar at ${width} is wider than text`).toBeGreaterThan(TEXT_MAX)
+    await form.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)))
+    const box = await form.boundingBox()
+    if (!box) throw new Error('no compose box')
+    expect(box.x, `compose box at ${width} inside the window`).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width, `compose box at ${width} inside the window`).toBeLessThanOrEqual(width)
+    expect(Math.abs(box.width - 26 * 16), `compose box at ${width} is 26 rem`).toBeLessThanOrEqual(1)
   }
-  await page.getByRole('button', { name: 'Comment', exact: true }).click()
-  const form = page.locator('.comment-form')
-  for (const width of WIDTHS.slice(1)) {
-    await at(page, width)
-    for (const [name, loc] of [['comment form', form], ['comment text box', form.locator('textarea')]] as const) {
-      const { width: w, box } = await inItsBox(loc)
-      expect(Math.abs(w - box), `${name} at ${width} fills its box`).toBeLessThanOrEqual(1)
-      expect(w, `${name} at ${width} is wider than text`).toBeGreaterThan(TEXT_MAX)
-    }
-    expect(await textWidthOf(form.locator('textarea')), `comment text at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
-  }
-  // The comment outbox, while a comment is on its way (its request is held).
-  await page.route('**/api/pages/rep/answers', () => {})
-  await form.locator('textarea').fill(LONG)
-  await form.getByRole('button', { name: 'Send Comment' }).click()
-  const outbox = page.locator('.comment-outbox')
-  await expect(outbox).toBeVisible()
-  for (const width of WIDTHS.slice(1)) {
-    await at(page, width)
-    const { width: w, box } = await inItsBox(outbox)
-    expect(Math.abs(w - box), `comment outbox at ${width} fills its box`).toBeLessThanOrEqual(1)
-    expect(w, `comment outbox at ${width} is wider than text`).toBeGreaterThan(TEXT_MAX)
-    expect(await widthOf(outbox.locator('.answer-text')), `outbox text at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
-    expect(await textWidthOf(outbox.locator('.answer-quote')), `outbox quote at ${width}`).toBeLessThanOrEqual(TEXT_MAX)
-  }
-  await page.unrouteAll({ behavior: 'ignoreErrors' })
   // A page banner: a new version picked from your last answer says so.
   const question = { id: 'q', title: 'Pick One', options: [{ id: 'a', name: 'First' }, { id: 'b', name: 'Second' }] }
   await publish(svc, 'ban', 'options', 'Banner', { questions: [question] })

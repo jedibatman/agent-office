@@ -322,7 +322,7 @@ async fn serve(
         });
         answers.and(browser).and(runs)
     });
-    let runner = runner::spawn(store.clone(), bus.clone(), runner_config, host);
+    let runner = runner::spawn(store.clone(), bus.clone(), runner_config, Arc::clone(&host));
     let notifier = notify::notifier_from_env(home);
     notify::spawn_notifier(store.clone(), bus.clone(), Arc::clone(&notifier));
     let updates = crate::update::start::after_notifier(
@@ -344,6 +344,7 @@ async fn serve(
         bus,
         waiters: waiters::Waiters::default(),
         runner: runner.clone(),
+        host,
         dialog: dialog::dialog_program_from_env(),
         updates,
     };

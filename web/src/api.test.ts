@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, api, fetchVersion, readSettings, stopRun, unpaired } from './api'
+import { ApiError, api, fetchVersion, openSession, readSettings, stopRun, unpaired } from './api'
 
 function reply(status: number, body?: unknown): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -85,6 +85,16 @@ describe('api', () => {
     expect(stopUrl).toBe('/api/pages/a%20b/stop')
     expect(stopInit.method).toBe('POST')
     expect(stopInit.body).toBe('{}')
+  })
+
+  it('open_session_posts_an_empty_body', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(reply(200, { opened: true }))
+    vi.stubGlobal('fetch', fetchMock)
+    expect(await openSession('a b')).toEqual({ opened: true })
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
+    expect(url).toBe('/api/pages/a%20b/open-session')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe('{}')
   })
 
   it('fetch_version_reads_the_version_route', async () => {

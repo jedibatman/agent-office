@@ -1,7 +1,11 @@
 import { type Page, expect, test } from '@playwright/test'
 import {
+  SESSION,
   type Service,
+  failOpening,
   fixture,
+  hook,
+  opened,
   pair,
   patchState,
   publish,
@@ -381,4 +385,103 @@ test('closed_page_shows_result_and_disables_choices', async ({ page }) => {
   for (const radio of await radios.all()) await expect(radio).toBeDisabled()
   await expect(page.getByRole('textbox', { name: 'Note' })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Submit Decisions' })).toBeDisabled()
+})
+
+// Open the page's session (add-open-in-claude): the control at the end of the made-by line.
+
+/** A desktop session's id, as its hooks report it, and the line the opener gets for it. */
+const HOST_REF = 'local_e2e-header'
+const OPEN_LINE = `open location "claude://claude.ai/epitaxy/${HOST_REF}"`
+const madeBy = (page: Page) => main(page).locator('.made-by')
+const openControl = (page: Page) => madeBy(page).getByRole('button', { name: 'Open in Claude', exact: true })
+const scrollY = (page: Page) => page.evaluate(() => window.scrollY)
+
+/** Publishes the options fixture as `p`, long enough to scroll, and opens it 30 px down. */
+async function openScrolled(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 1280, height: 400 })
+  await publishFixture(svc, 'p', fixture('options'))
+  await pair(page, svc, '/pages/p')
+  await expect(madeBy(page)).toBeVisible()
+  await page.evaluate(() => window.scrollTo(0, 30))
+  await expect.poll(() => scrollY(page)).toBe(30)
+}
+
+test('header_opens_the_session', async ({ page }) => {
+  await hook(svc, SESSION, 'start', undefined, undefined, HOST_REF)
+  await openScrolled(page)
+  await expect(madeBy(page)).toHaveText(/^By alpha · Idle · changed .+ · Open in Claude$/)
+  await expect(openControl(page).locator('svg')).toHaveAttribute('aria-hidden', 'true')
+
+  const replied = page.waitForResponse((r) => r.url() === `${svc.origin}/api/pages/p/open-session`)
+  await openControl(page).click()
+  expect(await (await replied).json()).toEqual({ opened: true })
+  expect(opened(svc)).toEqual([OPEN_LINE])
+
+  // Nothing else moves, and success says nothing.
+  await expect(openControl(page)).toBeFocused()
+  await expect(main(page).getByRole('alert')).toHaveCount(0)
+  expect(page.url()).toBe(`${svc.origin}/pages/p`)
+  expect(await scrollY(page)).toBe(30)
+})
+
+test('taken_over_page_keeps_focus_on_its_control', async ({ page }) => {
+  await hook(svc, SESSION, 'start', undefined, undefined, HOST_REF)
+  await publish(svc, 'p', 'checks', 'Changes Hands')
+  await pair(page, svc, '/pages/p')
+  await openControl(page).click()
+  await expect.poll(() => opened(svc)).toEqual([OPEN_LINE])
+
+  // The app comes forward: the window loses focus, and the button stays the document's.
+  await openControl(page).evaluate((b) => b.dispatchEvent(new FocusEvent('blur')))
+  await publish(svc, 'p', 'checks', 'Changes Hands', {}, undefined, 'e2e-terminal')
+  await expect(openControl(page)).toHaveAttribute('aria-disabled', 'true')
+  await expect(openControl(page)).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  expect(opened(svc)).toEqual([OPEN_LINE])
+
+  await page.keyboard.press('Tab')
+  await expect(openControl(page)).toHaveCount(0)
+})
+
+test('header_has_no_control_without_a_link', async ({ page }) => {
+  await hook(svc, SESSION, 'start')
+  await publish(svc, 'p', 'checks', 'From a Terminal')
+  await pair(page, svc, '/pages/p')
+  await expect(madeBy(page)).toHaveText(/^By alpha · Idle · changed (just now|\d+ min ago)$/)
+  await expect(madeBy(page).getByRole('button')).toHaveCount(0)
+})
+
+test('header_says_when_opening_fails', async ({ page }) => {
+  await hook(svc, SESSION, 'start', undefined, undefined, HOST_REF)
+  await publish(svc, 'p', 'checks', 'From the Desktop')
+  await pair(page, svc, '/pages/p')
+
+  failOpening(svc, true)
+  await openControl(page).click()
+  await expect(madeBy(page).getByRole('alert')).toHaveText('Not opened (open_failed)')
+  await expect(openControl(page)).toBeFocused()
+
+  failOpening(svc, false)
+  await page.keyboard.press('Enter')
+  await expect.poll(() => opened(svc)).toEqual([OPEN_LINE, OPEN_LINE])
+  await expect(main(page).getByRole('alert')).toHaveCount(0)
+  await expect(openControl(page)).toBeFocused()
+})
+
+test('control_appears_when_the_session_reports', async ({ page }) => {
+  await hook(svc, SESSION, 'start')
+  await openScrolled(page)
+  await expect(openControl(page)).toHaveCount(0)
+  await page.evaluate(() => {
+    ;(window as unknown as { __aoMark: number }).__aoMark = 1
+  })
+  const message = main(page).getByRole('button', { name: 'Message', exact: true })
+  await message.evaluate((el: HTMLElement) => el.focus({ preventScroll: true }))
+
+  await hook(svc, SESSION, 'stop_idle', undefined, undefined, HOST_REF)
+  await expect(openControl(page)).toBeVisible()
+  await expect(message).toBeFocused()
+  expect(await scrollY(page)).toBe(30)
+  expect(await page.evaluate(() => (window as unknown as { __aoMark?: number }).__aoMark)).toBe(1)
 })

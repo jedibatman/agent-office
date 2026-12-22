@@ -643,6 +643,7 @@ fn run_and_setting_changes_emit_events() {
             ao_core::Signal::Start,
             false,
             None,
+            None,
             1,
         )
         .unwrap();
@@ -755,6 +756,7 @@ fn hook(home: &Home, signal: ao_core::Signal, keep_turn: bool, now_ms: i64) {
             std::path::Path::new("/work/config"),
             signal,
             keep_turn,
+            None,
             None,
             now_ms,
         )

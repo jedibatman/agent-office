@@ -130,17 +130,30 @@ test('reply_on_report_comment_shows_under_it', async ({ page }) => {
     data: { text: 'Say which panels.' },
     anchor: { start: 0, end: sentence.length, quote: sentence },
   })
-  await expect(answers(page).getByRole('listitem').filter({ hasText: 'Say which panels.' })).not.toHaveCount(0)
+  const marker = page.locator('.comment-layer .comment-marker').first()
+  await expect(marker).toHaveAccessibleName(`Comment: ${sentence}, Not Delivered`)
 
   await reply(svc, 'rep', comment, 'The **latency** panels.')
-  const t = thread(page, 'Say which panels.')
-  await expect(t).toBeVisible()
-  await expect(t.locator('.answer-quote')).toHaveText(sentence)
-  const row = t.locator('[data-reply-id]')
+  await expect(marker).toHaveAccessibleName(`Comment: ${sentence}, Replied`)
+  // The reply shows in the comment's card, below its quote line.
+  await marker.focus()
+  await page.keyboard.press('Enter')
+  const card = page.getByRole('dialog', { name: `Thread: ${sentence}`, exact: true })
+  await expect(card).toBeVisible()
+  await expect(card.locator('.thread-card-quote')).toHaveText(`On “${sentence}”`)
+  await expect(card).toContainText('Say which panels.')
+  const row = card.locator('[data-reply-id]')
   await expect(row).toContainText('The latency panels.')
   await expect(row.locator('strong')).toHaveText('latency')
   const y = async (l: ReturnType<Page['locator']>) => (await l.boundingBox())?.y ?? 0
-  expect(await y(row)).toBeGreaterThan(await y(t.locator('.answer-quote')))
+  expect(await y(row)).toBeGreaterThan(await y(card.locator('.thread-card-quote')))
+  // Neither the comment nor its reply is a row in the message list: the comment is listed in
+  // the Comments index, and the reply only in its card.
+  await expect(answers(page).locator('.comment-index')).toContainText('Say which panels.')
+  await expect(answers(page).locator('.answer-rows')).toHaveCount(0)
+  await expect(answers(page).getByRole('group', { name: /^Thread: / })).toHaveCount(0)
+  await expect(answers(page).locator('[data-reply-id]')).toHaveCount(0)
+  await expect(answers(page)).not.toContainText('The latency panels.')
 })
 
 test('reply_markdown_raw_html_renders_as_text', async ({ page }) => {

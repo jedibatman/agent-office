@@ -47,7 +47,7 @@ function summary(id: string, over: Partial<PageSummary> = {}): PageSummary {
 }
 
 function listingOf(pages: PageSummary[], waiting: string[] = []): Listing {
-  const owner = { label: 'cafe-tools', turn: 'idle' as const, last_hook_ms: null, run_open: false }
+  const owner = { label: 'cafe-tools', turn: 'idle' as const, last_hook_ms: null, run_open: false, open_label: null }
   return { boot: 'b', seq: 1, pages, waiting, sessions: { s1: owner } }
 }
 

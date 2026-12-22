@@ -5,9 +5,9 @@
 // binary, such as `target/release/agent-office`.
 
 import { type ChildProcess, spawn } from 'node:child_process'
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
-import { join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
 
@@ -38,6 +38,7 @@ export const FAKE_OSASCRIPT = join(REPO, 'crates/agent-office/tests/fixtures/fak
 /**
  * The environment for the service and the CLI: nothing from the owner's own setup, then `extra`. `HOME` is a
  * folder in `tmp`, so the owner's installed app, LaunchAgents and `~/.local/bin` are never seen or touched.
+ * Every one gets the stand-in opener, with test hooks on or off, so no test opens a real app.
  */
 function env(tmp: string, home: string, extra: Record<string, string> = {}): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {
@@ -48,7 +49,31 @@ function env(tmp: string, home: string, extra: Record<string, string> = {}): Nod
   }
   delete out.AGENT_OFFICE_TEST_HOOKS
   delete out.CLAUDE_CODE_SESSION_ID
-  return { ...out, ...extra }
+  delete out.CLAUDE_CODE_HOST_SESSION_ID
+  return { ...out, ...extra, AGENT_OFFICE_TEST_OPENER: join(tmp, OPENER) }
+}
+
+/** The stand-in for the launcher, in the service's temporary folder, and the files it uses there. */
+const OPENER = 'opener.sh'
+const OPENER_LOG = 'opener.log'
+const OPENER_FAILS = 'opener-fails'
+
+/** Writes the stand-in opener: it records its stdin, then fails while `OPENER_FAILS` exists. */
+function writeOpener(tmp: string): void {
+  const script = `#!/bin/sh\ncd '${tmp}' || exit 9\ncat >> ${OPENER_LOG}\n[ ! -e ${OPENER_FAILS} ]\n`
+  writeFileSync(join(tmp, OPENER), script, { mode: 0o755 })
+}
+
+/** Every line the stand-in opener has been given, oldest first: one `open location "<url>"` for each open. */
+export function opened(svc: Service): string[] {
+  const log = join(svc.tmp, OPENER_LOG)
+  return existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((line) => line !== '') : []
+}
+
+/** Makes the stand-in opener fail from now on, or work again. */
+export function failOpening(svc: Service, fails: boolean): void {
+  if (fails) writeFileSync(join(svc.tmp, OPENER_FAILS), '')
+  else rmSync(join(svc.tmp, OPENER_FAILS), { force: true })
 }
 
 function launch(tmp: string, home: string, port: number, hooks: boolean, more: Record<string, string>): ChildProcess {
@@ -98,6 +123,7 @@ export async function startService(
   // A short folder under /tmp keeps the socket path under macOS's limit.
   const tmp = mkdtempSync('/tmp/ao-e2e-')
   const home = join(tmp, 'h')
+  writeOpener(tmp)
   const extra = opts.env?.(tmp) ?? {}
   const proc = launch(tmp, home, 0, hooks, extra)
   const port = await ready(tmp, home, proc)
@@ -270,6 +296,9 @@ export function publishFixture(svc: Service, id: string, f: Fixture, title = f.t
  * Posts a lifecycle signal for `session` over the socket, as the plugin's
  * hooks do. The first signal records the session's folder, which names its
  * label (`/u/repos/alpha` reads `alpha`); later publishes don't move it.
+ * `hostRef` is the agent host's own reference for the session: with one in
+ * the host's form its pages offer to open it. Only a debug build takes the
+ * stand-in opener, so a reference is refused for any other.
  */
 export async function hook(
   svc: Service,
@@ -277,8 +306,18 @@ export async function hook(
   signal: string,
   folder = '/u/repos/alpha',
   recordsDir = '/u/.claude',
+  hostRef?: string,
 ): Promise<void> {
-  const reply = await socketRequest(svc.home, 'POST', '/signals', { session, folder, records_dir: recordsDir, signal })
+  if (hostRef !== undefined && basename(dirname(BIN)) !== 'debug') {
+    throw new Error('a session can only be opened in tests of a debug build: any other would open the real app')
+  }
+  const reply = await socketRequest(svc.home, 'POST', '/signals', {
+    session,
+    folder,
+    records_dir: recordsDir,
+    signal,
+    ...(hostRef === undefined ? {} : { host_ref: hostRef }),
+  })
   if (reply.status !== 204) throw new Error(`signal ${signal} failed: ${reply.status}`)
 }
 
@@ -360,4 +399,15 @@ export async function selectInReport(page: Page, text: string): Promise<void> {
   await page.mouse.down()
   await page.mouse.move(box.x2, box.y2, { steps: 8 })
   await page.mouse.up()
+}
+
+/** The Comment control at a finished selection's end (add-comment-popover D2, D4). */
+export const commentControl = (page: Page) => page.getByRole('group', { name: 'Comment on the selection' })
+
+/**
+ * Finishes a selection made by script, as a key released with no pointer
+ * down does (D2): Shift, which moves nothing.
+ */
+export async function finishSelection(page: Page): Promise<void> {
+  await page.keyboard.press('Shift')
 }

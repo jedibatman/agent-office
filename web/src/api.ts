@@ -84,3 +84,8 @@ export function fetchVersion(pageId: string, version: number): Promise<{ version
 export function stopRun(pageId: string): Promise<StopReply> {
   return api<StopReply>('POST', `/api/pages/${encodeURIComponent(pageId)}/stop`, {})
 }
+
+/** Opens the session that owns the page in its agent host's app. */
+export function openSession(pageId: string): Promise<{ opened: true }> {
+  return api<{ opened: true }>('POST', `/api/pages/${encodeURIComponent(pageId)}/open-session`, {})
+}

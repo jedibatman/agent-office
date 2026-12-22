@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import AgentDot from '../agent/AgentDot.vue'
 import { useNow } from '../agent/indicator'
+import { useOpenSession } from '../agent/openSession'
 import Icon from '../icons/Icon.vue'
 import { Markdown } from '../text/Markdown'
 import { SafeLink } from '../text/SafeLink'
@@ -12,7 +13,8 @@ import type { PageWithAnswers } from '../types'
 import MarkTag from './MarkTag.vue'
 import { commonData, questionState } from './defaults'
 
-// Title, who made it (owner label, agent indicator, age), the item it's
+// Title, who made it (owner label, agent indicator, age, and the control
+// that opens the owner's session where there is one to open), the item it's
 // for, Answer by, closed, the unattended request, status and summary: what
 // every page shows, with its Message and Delete controls. `mark` is how a
 // new version changed a plan's header.
@@ -27,6 +29,19 @@ const data = computed(() => commonData(props.page.data))
 const state = computed(() => questionState(props.page.state))
 const now = useNow()
 const age = computed(() => ageText(props.page.updated_ms, now.value))
+/** Why the last press opened nothing. */
+const problem = ref('')
+const {
+  label: openLabel,
+  withdrawn,
+  onFocus,
+  onBlur,
+  open,
+} = useOpenSession(
+  () => props.page.id,
+  () => props.page.owner.open_label,
+  problem,
+)
 </script>
 
 <template>
@@ -37,7 +52,14 @@ const age = computed(() => ageText(props.page.updated_ms, now.value))
       <button type="button" class="message" @click="emit('message')"><Icon name="message" />Message</button>
       <button type="button" class="delete" @click="emit('delete')"><Icon name="delete" />Delete</button>
     </div>
-    <p class="made-by">By {{ page.owner.label }} · <AgentDot :owner="page.owner" /> · changed {{ age }}</p>
+    <p class="made-by">By {{ page.owner.label }} · <AgentDot :owner="page.owner" /> · changed {{ age }}<template v-if="openLabel !== null"> · <button
+      type="button"
+      class="open-session"
+      :aria-disabled="withdrawn ? 'true' : undefined"
+      @focus="onFocus"
+      @blur="onBlur"
+      @click="open"
+    ><Icon name="open" />{{ openLabel }}</button><span v-if="problem" class="problem open-problem" role="alert">{{ problem }}</span></template></p>
     <p v-if="data.item || data.expires || state.closed || mark || page.unattended.requested" class="meta">
       <span v-if="state.closed" class="tag closed">Closed</span>
       <span v-if="page.unattended.requested" class="unattended-mark">

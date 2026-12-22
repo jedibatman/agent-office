@@ -1503,6 +1503,27 @@ fn open_launcher_failure_exits_1() {
     }
 }
 
+/// With test hooks on, `open` never falls back to the real launcher.
+#[cfg(debug_assertions)]
+#[test]
+fn open_with_test_hooks_and_no_opener_starts_nothing() {
+    let svc = Service::start();
+    let output = cli(&svc)
+        .env("AGENT_OFFICE_TEST_HOOKS", "1")
+        .env_remove("AGENT_OFFICE_TEST_OPENER")
+        .args(["open", "plan-1"])
+        .assert()
+        .code(1)
+        .get_output()
+        .clone();
+    assert!(output.stdout.is_empty());
+    let err: Value = serde_json::from_slice(&output.stderr).unwrap();
+    assert_eq!(
+        err,
+        json!({"code": "launch_failed", "detail": "test hooks are on and no test opener is set"})
+    );
+}
+
 /// A launcher that never finishes is killed at the deadline, shortened here
 /// by a debug-only override.
 #[cfg(debug_assertions)]

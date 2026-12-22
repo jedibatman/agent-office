@@ -258,6 +258,9 @@ pub struct OwnerStatus {
     pub last_hook_ms: Option<i64>,
     /// The session has an open unattended run.
     pub run_open: bool,
+    /// The text of the control that opens the session in its agent host;
+    /// `None` when the host has no way to open it.
+    pub open_label: Option<String>,
 }
 
 /// A page as a preview shows it: the page view's fields without the

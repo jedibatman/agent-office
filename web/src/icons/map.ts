@@ -11,6 +11,7 @@ import {
   CircleCheck,
   CircleStop,
   Clock,
+  Clock3,
   FileText,
   Funnel,
   Inbox,
@@ -21,6 +22,7 @@ import {
   ListChecks,
   ListOrdered,
   MessageSquare,
+  MessageSquarePlus,
   Moon,
   OctagonAlert,
   PenLine,
@@ -85,6 +87,10 @@ export const ICONS = {
   calloutRisk: OctagonAlert,
   invalid: CircleAlert,
   expand: ChevronRight,
+  // Report comments (add-comment-popover D7): the Comment control, a focused idle marker, the awaiting clock.
+  comment: MessageSquarePlus,
+  'comment-idle': MessageSquare,
+  'awaiting-reply': Clock3,
 } as const satisfies Record<string, IconNode>
 
 export type IconName = keyof typeof ICONS

@@ -1443,6 +1443,14 @@ mod tests {
         fn label_rule(&self) -> ao_core::sessions::LabelRule {
             Box::new(|_| None)
         }
+
+        fn session_link(&self, _: &str) -> Option<crate::host::SessionLink> {
+            None
+        }
+
+        fn open_label_rule(&self) -> ao_core::sessions::OpenLabelRule {
+            Box::new(|_| None)
+        }
     }
 
     /// The runner holds back on the host's verdicts, not on files of its

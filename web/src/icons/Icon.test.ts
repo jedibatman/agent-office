@@ -54,6 +54,8 @@ describe('Icon', () => {
         'layoutList', 'layoutCards',
         // add-block-pages: callout tones, an invalid value, a folded group.
         'calloutInfo', 'calloutWarning', 'calloutRisk', 'invalid', 'expand',
+        // add-comment-popover: the Comment control, a focused idle marker, the awaiting clock.
+        'comment', 'comment-idle', 'awaiting-reply',
       ].sort(),
     )
     for (const [name, node] of Object.entries(ICONS)) {
@@ -68,6 +70,13 @@ describe('Icon', () => {
     for (const type of ['options', 'decisions', 'plan', 'draft', 'checks', 'work', 'report', 'blocks'] as const) {
       expect(ICONS[PAGE_TYPE_ICONS[type]]).toBeDefined()
     }
+  })
+
+  it('comment_icons_are_mapped', () => {
+    // add-comment-popover D7 and the Global Constraints' icons.
+    expect(ICONS.comment).toBe(lucide.MessageSquarePlus)
+    expect(ICONS['comment-idle']).toBe(lucide.MessageSquare)
+    expect(ICONS['awaiting-reply']).toBe(lucide.Clock3)
   })
 
   it('layout_icons_are_mapped', () => {

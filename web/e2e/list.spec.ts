@@ -6,8 +6,10 @@ import {
   SESSION,
   type Service,
   cli,
+  failOpening,
   fixture,
   hook,
+  opened,
   pair,
   patchState,
   pin,
@@ -191,10 +193,11 @@ test('list_is_a_table_with_fixed_columns', async ({ page }) => {
   )
   expect(lefts).toHaveLength(4)
   const [head, ...body] = lefts
-  expect(body[0]).toHaveLength(8)
+  expect(body[0]).toHaveLength(9)
   for (const row of body) expect(row).toEqual(body[0])
-  // The heading row has one Actions heading over the pin and delete columns.
+  // The heading row has one Actions heading over the open, pin and delete columns.
   expect(head).toEqual(body[0]!.slice(0, 7))
+  await expect(table.getByRole('columnheader', { name: 'Actions', exact: true })).toHaveAttribute('aria-colspan', '3')
 
   // One line each: the long title and repo end in an ellipsis on screen.
   const heights = await allRows(page).evaluateAll((rows) => rows.map((r) => Math.round(r.getBoundingClientRect().height)))
@@ -796,4 +799,139 @@ test('stale_own_pin_never_releases_hold_later', async ({ page, context }) => {
   await expect(heldList(page).getByText('2 changes waiting', { exact: true })).toBeVisible()
   await expect(allTitles(page)).toHaveText(['Stale C', 'Stale B', 'Stale A'])
   await expect(allRows(page).nth(2).getByRole('button', { name: 'Pin Stale A', exact: true })).toHaveAttribute('aria-pressed', 'true')
+})
+
+// Open a row's session (add-open-in-claude): an icon button before Pin.
+
+/** Two desktop sessions and the line the opener gets for each. */
+const DESK_A = { session: 'e2e-desk-a', ref: 'local_e2e-a', line: 'open location "claude://claude.ai/epitaxy/local_e2e-a"' }
+const DESK_B = { session: 'e2e-desk-b', ref: 'local_e2e-b', line: 'open location "claude://claude.ai/epitaxy/local_e2e-b"' }
+
+const reports = (desk: typeof DESK_A) => hook(svc, desk.session, 'start', undefined, undefined, desk.ref)
+
+test('row_opens_the_session', async ({ page }) => {
+  await reports(DESK_A)
+  await reports(DESK_B)
+  await publish(svc, 'ask', 'options', 'Asks You', OPTIONS, undefined, DESK_A.session)
+  await publish(svc, 'plain', 'checks', 'Plain Checks', {}, undefined, DESK_B.session)
+  await pair(page, svc)
+  const open = rowButton(page, 'Open in Claude: Plain Checks')
+  await expect(open).toBeVisible()
+
+  // Its tooltip is the label, and resting on it opens no page card.
+  await open.hover()
+  const tip = allSection(page).locator('.tip')
+  await expect(tip).toHaveText('Open in Claude')
+  expect(await unclipped(tip)).toBe(true)
+  await page.waitForTimeout(800)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+
+  await open.click()
+  await expect.poll(() => opened(svc)).toEqual([DESK_B.line])
+  await expect(open).toBeFocused()
+
+  // The row in Waiting on You opens its own session.
+  const waiting = main(page).getByRole('region', { name: 'Waiting on You' })
+  await waiting.getByRole('button', { name: 'Open in Claude: Asks You', exact: true }).click()
+  await expect.poll(() => opened(svc)).toEqual([DESK_B.line, DESK_A.line])
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(main(page).getByRole('alert')).toHaveCount(0)
+  expect(page.url()).toBe(`${svc.origin}/`)
+})
+
+test('rows_keep_columns_without_a_link', async ({ page }) => {
+  await reports(DESK_A)
+  await publish(svc, 'desk', 'checks', 'From the Desktop', {}, undefined, DESK_A.session)
+  await publish(svc, 'term', 'checks', 'From a Terminal')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['From a Terminal', 'From the Desktop'])
+
+  const lefts = await allRows(page).evaluateAll((rows) =>
+    rows.map((r) => [...r.querySelectorAll('[role="cell"], [data-role="pin"], [data-role="delete"]')].map((c) => c.getBoundingClientRect().left)),
+  )
+  expect(lefts[0]).toHaveLength(11)
+  expect(lefts[1]).toEqual(lefts[0])
+
+  // The empty place holds nothing: from the title, Tab goes to Pin.
+  const terminal = allRows(page).nth(0)
+  await expect(terminal.locator('.row-open')).toBeEmpty()
+  await expect(allRows(page).nth(1).locator('.row-open').getByRole('button')).toHaveCount(1)
+  await terminal.locator('.row-title').focus()
+  await page.keyboard.press('Tab')
+  await expect(rowButton(page, 'Pin From a Terminal')).toBeFocused()
+})
+
+test('row_says_when_opening_fails', async ({ page }) => {
+  await reports(DESK_A)
+  await publish(svc, 'desk', 'checks', 'From the Desktop', {}, undefined, DESK_A.session)
+  await pair(page, svc)
+  const open = rowButton(page, 'Open in Claude: From the Desktop')
+  const problem = allRows(page).getByRole('alert')
+
+  failOpening(svc, true)
+  await open.click()
+  await expect(problem).toHaveText('Not opened (open_failed)')
+  await expect(open).toBeFocused()
+
+  // Pin shares the line: pressing it clears the message.
+  await rowButton(page, 'Pin From the Desktop').click()
+  await expect(problem).toHaveCount(0)
+})
+
+test('taken_over_row_keeps_focus_on_its_open_button', async ({ page }) => {
+  await reports(DESK_A)
+  await publish(svc, 'desk', 'checks', 'Changes Hands', {}, undefined, DESK_A.session)
+  await pair(page, svc)
+  const open = allRows(page).nth(0).locator('[data-role="open"]')
+  await open.focus()
+  await publish(svc, 'desk', 'checks', 'Changes Hands', {}, undefined, 'e2e-terminal')
+  await expect(open).toHaveAttribute('aria-disabled', 'true')
+  await expect(open).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  expect(opened(svc)).toEqual([])
+
+  await page.keyboard.press('Tab')
+  await expect(rowButton(page, 'Pin Changes Hands')).toBeFocused()
+  await expect(open).toHaveCount(0)
+})
+
+test('deleted_row_keeps_focus_on_its_open_button', async ({ page }) => {
+  // Each page is its session's only one, so the listing drops the session with it.
+  await reports(DESK_A)
+  await hook(svc, DESK_B.session, 'start')
+  await publish(svc, 'late', 'checks', 'Late Page', {}, undefined, DESK_B.session)
+  await publish(svc, 'only', 'checks', 'Only Page', {}, undefined, DESK_A.session)
+  await publish(svc, 'other', 'checks', 'Other Page')
+  await pair(page, svc)
+  await expect(allTitles(page)).toHaveText(['Other Page', 'Only Page', 'Late Page'])
+  await leaveList(page)
+
+  const open = allRows(page).nth(1).locator('[data-role="open"]')
+  await open.focus()
+  expect((await cli(svc, 'delete', 'only', '--session', DESK_A.session)).code).toBe(0)
+  await expect(heldList(page).getByText('1 change waiting', { exact: true })).toBeVisible()
+  await expect(open).toHaveAttribute('aria-disabled', 'true')
+  await expect(open).toBeFocused()
+  // Its owner's other cells stay as last seen too.
+  await expect(allRows(page).nth(1).locator('.row-agent .agent-dot')).toHaveCount(1)
+
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  expect(opened(svc)).toEqual([])
+  await expect(main(page).getByRole('alert')).toHaveCount(0)
+
+  // The same for a session whose first id arrives while the list is held: no release ever saw it.
+  await rowButton(page, 'Pin Late Page').focus()
+  const late = allRows(page).nth(2).locator('[data-role="open"]')
+  await expect(late).toHaveCount(0)
+  await reports(DESK_B)
+  await late.focus()
+  expect((await cli(svc, 'delete', 'late', '--session', DESK_B.session)).code).toBe(0)
+  await expect(heldList(page).getByText('2 changes waiting', { exact: true })).toBeVisible()
+  await expect(late).toHaveAttribute('aria-disabled', 'true')
+  await expect(late).toBeFocused()
+  await page.keyboard.press('Enter')
+  await page.waitForTimeout(300)
+  expect(opened(svc)).toEqual([])
 })

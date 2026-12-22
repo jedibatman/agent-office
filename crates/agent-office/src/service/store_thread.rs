@@ -24,7 +24,7 @@ pub struct StoreHandle {
 }
 
 /// Starts the store thread and waits until it is ready to serve. Right
-/// after opening the database it gives the store `host`'s label rule. Its
+/// after opening the database it gives the store `host`'s label rules. Its
 /// next actions are ending the processes of open runs left behind by an
 /// earlier start, as `host` recognises them (SIGTERM, then SIGKILL after
 /// `orphan_grace`), and then closing those runs, so nothing is served, and
@@ -58,6 +58,7 @@ pub async fn start_counting(
         .spawn(move || {
             let (store, ended) = match Store::open(&db).and_then(|mut s| {
                 s.set_label_rule(host.label_rule());
+                s.set_open_label_rule(host.open_label_rule());
                 let ended = super::runner::end_orphan_runs(&s, orphan_grace, host.as_ref())?;
                 if ended > 0 {
                     tracing::info!(ended, "ended run processes left by an earlier start");

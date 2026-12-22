@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use crate::answers::stored;
 use crate::error::Error;
 use crate::events::Event;
-use crate::model::{OwnerStatus, SessionId, string_enum};
+use crate::model::{OwnerStatus, PageId, SessionId, string_enum};
 use crate::pages::path_text;
 use crate::store::Store;
 
@@ -37,9 +37,15 @@ const ID_LABEL_CHARS: usize = 8;
 /// An agent host's rule for labelling a session by its folder: the label,
 /// or `None` to use the default.
 pub type LabelRule = Box<dyn Fn(&str) -> Option<String> + Send>;
+/// An agent host's rule for the control that opens a session, given the
+/// session's host reference: the control's text, or `None` when the host
+/// can't open a session from that reference.
+pub type OpenLabelRule = Box<dyn Fn(&str) -> Option<String> + Send>;
 
 /// The longest `PATH` a hook may record, in bytes; a longer one is ignored.
 pub const MAX_PATH_ENV_BYTES: usize = 16 * 1024;
+/// The longest host reference a signal may carry, in characters.
+pub const MAX_HOST_REF_CHARS: usize = 128;
 
 string_enum!(
     /// A lifecycle signal from the session's agent host. `stop_delivered`
@@ -99,12 +105,16 @@ impl Store {
     /// Sends `SessionChanged` after commit when the turn after the signal
     /// differs from the turn read just before it (stale rule applied, idle
     /// for a new session), or when it is busy and falls in a different
-    /// [`TURN_REFRESH_MS`] window from the previous hook (or there was none).
+    /// [`TURN_REFRESH_MS`] window from the previous hook (or there was none),
+    /// or when the signal changes the stored host reference.
     /// A non-empty `path` (the session's `PATH`) of at most
     /// [`MAX_PATH_ENV_BYTES`] is stored; an empty, longer or missing one
     /// leaves the stored value as it was.
-    /// A bad id or a relative path is refused with `InvalidData` naming
-    /// `session`, `folder` or `records_dir`, and nothing is written.
+    /// `host_ref` is the opaque reference the agent host gives the session;
+    /// a missing one leaves the stored value as it was.
+    /// A bad id, a relative path or a malformed reference is refused with
+    /// `InvalidData` naming `session`, `folder`, `records_dir` or
+    /// `host_ref`, and nothing is written.
     // One argument per field a signal carries.
     #[allow(clippy::too_many_arguments)]
     pub fn record_signal(
@@ -115,43 +125,57 @@ impl Store {
         signal: Signal,
         keep_turn: bool,
         path: Option<&str>,
+        host_ref: Option<&str>,
         now_ms: i64,
     ) -> Result<(), Error> {
         SessionId::parse(id.as_str())?;
         let folder = path_text(folder, "folder")?;
         let records_dir = path_text(records_dir, "records_dir")?;
+        check_host_ref(host_ref)?;
         let new_turn = (!keep_turn).then(|| signal.turn());
         let turn = new_turn.map(Turn::as_str);
         let path = path.filter(|p| !p.is_empty() && p.len() <= MAX_PATH_ENV_BYTES);
         let tx = self.write_tx()?;
-        let before: Option<(String, Option<i64>)> = tx
+        let before: Option<(String, Option<i64>, Option<String>)> = tx
             .query_row(
-                "SELECT turn, last_hook_ms FROM sessions WHERE id = ?1",
+                "SELECT turn, last_hook_ms, host_ref FROM sessions WHERE id = ?1",
                 [id.as_str()],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
             )
             .optional()?;
-        let (stored_turn, last_hook_ms) = match before {
-            Some((turn, last_hook_ms)) => (stored::<Turn>(&turn)?, last_hook_ms),
-            None => (Turn::Idle, None),
+        let (stored_turn, last_hook_ms, stored_ref) = match before {
+            Some((turn, last_hook_ms, host_ref)) => {
+                (stored::<Turn>(&turn)?, last_hook_ms, host_ref)
+            }
+            None => (Turn::Idle, None, None),
         };
         let turn_before = read_turn(stored_turn, last_hook_ms, now_ms);
         let turn_after = new_turn.unwrap_or(stored_turn);
         let window = |ms: i64| ms.div_euclid(TURN_REFRESH_MS);
         let refresh =
             turn_after == Turn::Busy && last_hook_ms.is_none_or(|t| window(t) != window(now_ms));
+        let ref_changed = host_ref.is_some() && host_ref != stored_ref.as_deref();
         tx.execute(
             "INSERT INTO sessions
                     (id, folder, records_dir, first_seen_ms, last_seen_ms, last_hook_ms, turn,
-                     path_env)
-             VALUES (?1, ?2, ?3, ?4, ?4, ?4, coalesce(?5, 'idle'), ?6)
+                     path_env, host_ref)
+             VALUES (?1, ?2, ?3, ?4, ?4, ?4, coalesce(?5, 'idle'), ?6, ?7)
              ON CONFLICT (id) DO UPDATE
                 SET folder = excluded.folder, records_dir = excluded.records_dir,
                     last_seen_ms = excluded.last_seen_ms, last_hook_ms = excluded.last_hook_ms,
-                    turn = coalesce(?5, turn), path_env = coalesce(?6, path_env)",
-            params![id.as_str(), folder, records_dir, now_ms, turn, path],
+                    turn = coalesce(?5, turn), path_env = coalesce(?6, path_env),
+                    host_ref = coalesce(?7, host_ref)",
+            params![
+                id.as_str(),
+                folder,
+                records_dir,
+                now_ms,
+                turn,
+                path,
+                host_ref
+            ],
         )?;
-        if turn_after != turn_before || refresh {
+        if turn_after != turn_before || refresh || ref_changed {
             tx.emit(Event::SessionChanged {
                 session: id.clone(),
                 turn: turn_after,
@@ -161,9 +185,10 @@ impl Store {
     }
 
     /// What the browser is told about each of `ids`: its label, its turn
-    /// with the stale rule applied at `now_ms`, its last hook time, and
-    /// whether it has an open run. An id with no row is labelled from its
-    /// id and reads idle, with no hook and no run. Ids that fail the id
+    /// with the stale rule applied at `now_ms`, its last hook time, whether
+    /// it has an open run, and the open label the agent host's rule gives
+    /// for its host reference. An id with no row is labelled from its id
+    /// and reads idle, with no hook, run or open label. Ids that fail the id
     /// format are refused with `InvalidData{path:"session"}`.
     pub fn owner_statuses(
         &self,
@@ -176,7 +201,8 @@ impl Store {
         let wanted: Vec<&str> = ids.iter().map(SessionId::as_str).collect();
         let mut stmt = self.conn.prepare(
             "SELECT s.id, s.folder, s.turn, s.last_hook_ms,
-                    EXISTS (SELECT 1 FROM runs r WHERE r.session_id = s.id AND r.ended_ms IS NULL)
+                    EXISTS (SELECT 1 FROM runs r WHERE r.session_id = s.id AND r.ended_ms IS NULL),
+                    s.host_ref
                FROM sessions s
               WHERE s.id IN (SELECT value FROM json_each(?1))",
         )?;
@@ -187,17 +213,23 @@ impl Store {
                 r.get::<_, String>(2)?,
                 r.get::<_, Option<i64>>(3)?,
                 r.get::<_, bool>(4)?,
+                r.get::<_, Option<String>>(5)?,
             ))
         })?;
         let mut out = BTreeMap::new();
         for row in rows {
-            let (id, folder, turn, last_hook_ms, run_open) = row?;
+            let (id, folder, turn, last_hook_ms, run_open, host_ref) = row?;
             let id = SessionId(id);
             let status = OwnerStatus {
                 label: session_label(&folder, &id, self.label_rule.as_ref()),
                 turn: read_turn(stored(&turn)?, last_hook_ms, now_ms),
                 last_hook_ms,
                 run_open,
+                open_label: self
+                    .open_label_rule
+                    .as_ref()
+                    .zip(host_ref)
+                    .and_then(|(rule, host_ref)| rule(&host_ref)),
             };
             out.insert(id, status);
         }
@@ -207,9 +239,24 @@ impl Store {
                 turn: Turn::Idle,
                 last_hook_ms: None,
                 run_open: false,
+                open_label: None,
             });
         }
         Ok(out)
+    }
+
+    /// The host reference of the session that owns the page, `None` when it
+    /// has none. `NotFound` for a page that doesn't exist.
+    pub fn page_host_ref(&self, id: &PageId) -> Result<Option<String>, Error> {
+        self.conn
+            .query_row(
+                "SELECT s.host_ref FROM pages p LEFT JOIN sessions s ON s.id = p.session_id
+                  WHERE p.id = ?1",
+                [id.as_str()],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(Error::NotFound)
     }
 
     /// The session's turn (stale turns read idle), last hook time, whether
@@ -243,6 +290,23 @@ impl Store {
             owns_pages,
             held: self.held_count(id)?,
             run_open,
+        })
+    }
+}
+
+/// Refuses a host reference that isn't 1 to [`MAX_HOST_REF_CHARS`] of
+/// `A-Za-z0-9_-` with `InvalidData{path:"host_ref"}`.
+fn check_host_ref(host_ref: Option<&str>) -> Result<(), Error> {
+    let ok = host_ref.is_none_or(|r| {
+        (1..=MAX_HOST_REF_CHARS).contains(&r.len())
+            && r.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    });
+    if ok {
+        Ok(())
+    } else {
+        Err(Error::InvalidData {
+            path: "host_ref".into(),
         })
     }
 }
