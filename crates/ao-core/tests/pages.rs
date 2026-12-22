@@ -3896,6 +3896,23 @@ fn publishes_images_on_options_asks_and_block_inputs() {
 }
 
 #[test]
+fn takeover_records_the_images_it_uses() {
+    let home = Home::new();
+    let [x, y] = [1, 2].map(|side| home.add_image(side));
+    let publish = |session: &str, image: &str| {
+        let (page_type, data, _) = image_places(&json!([frame(image)])).remove(0);
+        let mut i = input("p", page_type, data, None);
+        i.session = SessionId(session.into());
+        home.store.publish(i).unwrap()
+    };
+    publish(SESSION_A, &x);
+    let taken = publish(SESSION_B, &y);
+    assert_eq!(taken.took_over_from, Some(SessionId(SESSION_A.into())));
+    assert_eq!(home.image_uses("p"), [(1, x), (2, y)]);
+    home.assert_foreign_keys_hold();
+}
+
+#[test]
 fn rejects_bad_image_frames() {
     let home = Home::new();
     let x = home.add_image(1);
@@ -3927,6 +3944,14 @@ fn rejects_bad_image_frames() {
         (
             json!([labelled(&x, "Now"), labelled(&x, "Now")]),
             "images[1].label",
+        ),
+        (
+            json!([
+                labelled(&x, "Before"),
+                labelled(&x, "After"),
+                labelled(&x, "Before")
+            ]),
+            "images[2].label",
         ),
         (with("src", json!("mock.png")), "images[0].src"),
     ];
@@ -4070,6 +4095,11 @@ fn rejects_publish_naming_an_unknown_image() {
         options(&[&known, &never, &pruned]),
         "questions[0].options[1].images[0].asset",
     );
+    let mut second = options(&[&known]);
+    let more = json!({"id": "q2", "title": "Q", "options": [
+        {"id": "o0", "name": "O", "images": [frame(&never)]}]});
+    second.data["questions"].as_array_mut().unwrap().push(more);
+    home.assert_publish_writes_nothing(second, "questions[1].options[0].images[0].asset");
     let frames = json!([labelled(&known, "Before"), labelled(&never, "After")]);
     for (page_type, data, at) in image_places(&frames) {
         home.assert_publish_writes_nothing(

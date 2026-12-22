@@ -582,7 +582,8 @@ pub const MAX_INPUT_ROWS: usize = 200;
 pub const MAX_ROW_CHOICES: usize = 8;
 /// Longest `field` value, row note or Other text, in code points.
 pub const MAX_FIELD_CHARS: usize = 4_000;
-/// Longest input label or `code`, `diff` or `image` title, in code points.
+/// Longest input label, `code` or `diff` title, or `image` caption, in code
+/// points.
 pub const MAX_LABEL_CHARS: usize = 200;
 /// Largest `code` source or `diff` patch, in bytes as UTF-8 (add-code-blocks D9).
 pub const MAX_CODE_BYTES: usize = 256 * 1024;

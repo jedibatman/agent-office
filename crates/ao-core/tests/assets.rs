@@ -351,6 +351,17 @@ fn image_is_kept_while_a_kept_version_uses_it() {
     home.publish("page-a", &[]).unwrap();
     assert_eq!(home.stored(), [""; 0]);
     assert_eq!(home.uses(), []);
+
+    // A version that takes up again what only the version it prunes used
+    // keeps it.
+    let x = home.add(1);
+    home.publish("page-b", &[&x]).unwrap();
+    for _ in 2..=10 {
+        home.publish("page-b", &[]).unwrap();
+    }
+    assert_eq!(home.publish("page-b", &[&x]).unwrap().version, 11);
+    assert_eq!(home.uses(), [("page-b".into(), 11, x.as_str().into())]);
+    assert!(home.serves("page-b", &x));
     home.assert_foreign_keys_hold();
 }
 
