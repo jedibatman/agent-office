@@ -1,18 +1,18 @@
 # Tasks: Add Option Mock-Ups
 
-Implementation waits for the owner's go-ahead: the owner approved the plan on 12/17/2026 but said not to start today.
+The owner approved the plan on 12/17/2026 and gave the go-ahead to build it on 12/22/2026.
 
 Work each group test-first: write the failing tests, run them and expect FAIL, implement, run them and expect PASS, then commit with the given message (never signed). Each test is named in a spec scenario or below; a test's body does what its scenario says. Playwright tests start their own service through `web/e2e/harness.ts`. See `design.md` for the decisions (D1–D23), the Global Constraints and the Interfaces per Task Group. Groups run in order; each ends with its own tests passing and updates the docs its own work describes.
 
 "The Rust gate" means, from the repo root: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace`. "The e2e steps" means: `pnpm --dir web build`, `cargo build`, then `pnpm --dir web typecheck`, `pnpm --dir web test` and `pnpm --dir web e2e`. "The design checks" means `pnpm --dir web design:lint` (no errors) and `sh scripts/docs/check-links.sh` (no broken link).
 
-Branch review tier: T3 (a socket route taking raw bytes, a browser route serving them, a schema migration with retention rules, and a check of the CSP). Six reviewers and a verifier. Sensitive paths: `crates/ao-core/src/assets.rs`, `crates/ao-core/src/migrations/0010_assets.sql`, `crates/ao-core/src/db.rs`, `crates/ao-core/src/pages.rs`, `crates/ao-core/src/shapes.rs`, `crates/agent-office/src/service/agent_api.rs`, `crates/agent-office/src/service/browser_api.rs`, `crates/agent-office/src/service/shell.rs` (only if the owner later chooses to change the CSP, D7), `web/src/api.ts`, `web/src/mockups/images.ts`, `web/src/no-html-sinks.test.ts`.
+Branch review tier: T3 (a socket route taking raw bytes, a browser route serving them, a schema migration with retention rules, and a check of the CSP). Six reviewers and a verifier. Sensitive paths: `crates/ao-core/src/assets.rs`, `crates/ao-core/src/migrations/0011_assets.sql`, `crates/ao-core/src/db.rs`, `crates/ao-core/src/pages.rs`, `crates/ao-core/src/shapes.rs`, `crates/agent-office/src/service/agent_api.rs`, `crates/agent-office/src/service/browser_api.rs`, `crates/agent-office/src/service/shell.rs` (only if the owner later chooses to change the CSP, D7), `web/src/api.ts`, `web/src/mockups/images.ts`, `web/src/no-html-sinks.test.ts`.
 
 ## 0. Baseline
 
 Review tier: T0 (no behaviour).
 
-- [ ] 0.1 Fetch. Record in `design.md` under Ordering and Overlap: `origin/main`'s head, the highest file in `crates/ao-core/src/migrations/` there (expected `0009_updates.sql`, so this change keeps 10), and from `git branch -r` and `gh pr list` any branch touching the files that section names. If `origin/main` moved past `1df155b`, merge it with one merge commit first. Test: `openspec validate add-option-mockups --strict` passes.
+- [ ] 0.1 Fetch. Record in `design.md` under Ordering and Overlap: `origin/main`'s head, the highest file in `crates/ao-core/src/migrations/` there (expected `0010_host_ref.sql`, so this change keeps 11), and from `git branch -r` and `gh pr list` any branch touching the files that section names. If `origin/main` moved past `991f034`, merge it with one merge commit first. Test: `openspec validate add-option-mockups --strict` passes.
 - [ ] 0.2 Run the Acceptance commands; record the run (date, commit, counts) in `design.md` under Baseline, and any failure that also fails on `origin/main` in a scratch worktree as pre-existing.
 - [ ] 0.3 `docs/roadmap.md`: the "Open-ended pages 3: visual mock-ups" row's status reads "In progress on `feat/add-option-mockups`". Test: `sh scripts/docs/check-links.sh` prints no broken link. Commit "Start add-option-mockups".
 
@@ -24,22 +24,22 @@ Review tier: T3 (decides whether the CSP changes).
 - [ ] 1.2 Record the result under Spike Result in `design.md`: date, commit, Chromium version from Playwright, both outcomes. If `bitmap_from_fetched_bytes_draws_under_the_csp` passes and `blob_image_url_is_refused_under_the_csp` sees its violation, the canvas path stands and work goes on. If the canvas test fails, stop (D7): record the failure, report it to the owner with the object-URL alternative D7 describes, and start no later group; change nothing in the CSP, `crates/agent-office/src/service/shell.rs`, its test copies or `web/src/no-html-sinks.test.ts` until the owner decides. Test: both spike tests pass, and `csp_header_is_exact_on_the_shell`, `shell_carries_csp_and_security_headers` and `errors_and_api_carry_csp` pass unchanged.
 - [ ] 1.3 Commit "Prove image drawing under the CSP".
 
-## 2. Asset Store and Migration 10
+## 2. Asset Store and Migration 11
 
 Review tier: T3 (a migration and a parser of untrusted bytes).
 
 - [ ] 2.1 Write the failing tests.
   - New `crates/ao-core/tests/common/mod.rs` (`#![allow(dead_code)]` and `pub mod images;`, as `crates/agent-office/tests/common/mod.rs` does), with `assets.rs`, `pages.rs` and `db.rs` each declaring `mod common;`.
   - New `crates/ao-core/tests/common/images.rs`: `png(width, height, size: Option<usize>) -> Vec<u8>` (a valid PNG with stored deflate blocks, padded by an ancillary chunk to `size` bytes), `jpeg_header(width, height, progressive: bool)`, `webp_lossy(width, height)`, `webp_lossless(width, height)`, `webp_extended(width, height)`, and the GIF, SVG, PDF and text samples.
-  - `crates/ao-core/tests/db.rs`: `migration_0010_adds_asset_tables`, as its scenario says; every `assert_eq!(user_version(&conn), 9)` that checks the latest version (lines 129, 406, 433, 500, 598, 745, 1088, 1217, 1225, 1261, 1347, 1507 and 1585 at `1df155b`) reads 10; assertions of older versions stay as they are. `without_later_tables`'s `LATER` list gains `assets` and `page_version_assets` (0 rows each), and `migration_0009_adds_update_tables` leaves both out of `rest`.
+  - `crates/ao-core/tests/db.rs`: `migration_0011_adds_asset_tables`, as its scenario says; every `assert_eq!(user_version(&conn), 10)`, all of which check the latest version (lines 129, 407, 434, 501, 599, 746, 1117, 1246, 1254, 1290, 1376, 1536, 1614 and 1710 at `991f034`), reads 11; assertions of older versions stay as they are. `without_later_tables`'s `LATER` list gains `assets` and `page_version_assets` (0 rows each), `migration_0009_adds_update_tables` leaves both out of `rest`, and `migration_10_adds_host_ref_and_keeps_rows` compares without both. `dump_as_v9` stays as it is: it drops the `host_ref` column, not tables. `open_creates_schema_v1` gains both tables' columns, the two foreign keys of `page_version_assets` and the `page_version_assets_by_asset` index.
   - New `crates/ao-core/tests/assets.rs`: `asset_type_comes_from_magic_bytes`, `asset_limits_are_2_mib_and_4096_px`, `same_bytes_are_stored_once` (two adds of one PNG; the page half of its scenario comes in group 4, which extends the test), each as its scenario says.
   - Unit tests in `crates/ao-core/src/assets.rs`: `sniff_never_reads_past_the_end` (every prefix of each valid header gives an error and never panics), `jpeg_skips_markers_that_are_not_frames` (an `APP1`, a `DHT` and a `DAC` before `SOF2`), `zero_sides_are_refused`, `asset_id_is_lowercase_hex_sha256`.
 
   Run `cargo test -p ao-core` and expect FAIL.
-- [ ] 2.2 New `crates/ao-core/src/migrations/0010_assets.sql` (D15) and its `MIGRATIONS` entry in `crates/ao-core/src/db.rs`. Test: `migration_0010_adds_asset_tables`, and `migration_adds_replies_table`, `migration_0009_adds_update_tables` and every other `db.rs` test pass.
+- [ ] 2.2 New `crates/ao-core/src/migrations/0011_assets.sql` (D15) and its `MIGRATIONS` entry in `crates/ao-core/src/db.rs`. Test: `migration_0011_adds_asset_tables`, and `migration_adds_replies_table`, `migration_0009_adds_update_tables` and every other `db.rs` test pass.
 - [ ] 2.3 New `crates/ao-core/src/assets.rs` (Interfaces Group 2: constants, `MediaType`, `ImageInfo`, `sniff`, `AssetId`, `Added`, `Store::add_asset` and `Store::add_asset_at`, `Store::page_asset`, `Store::prune_assets`; `drop_unused` comes in group 4 with its callers), exported from `crates/ao-core/src/lib.rs`. Test: every test in `assets.rs` (both files) passes.
-- [ ] 2.4 `docs/architecture/storage.md`: `assets` and `page_version_assets` in the diagram and the table list, `0010_assets.sql` in the migrations table, `SCHEMA_VERSION` 10. Test: the design checks pass.
-- [ ] 2.5 Run the Rust gate; commit "Store images by content (schema 10)".
+- [ ] 2.4 `docs/architecture/storage.md`: `assets` and `page_version_assets` in the diagram and the table list, `0011_assets.sql` in the migrations table, `SCHEMA_VERSION` 11. Test: the design checks pass.
+- [ ] 2.5 Run the Rust gate; commit "Store images by content (schema 11)".
 
 ## 3. Upload Route and CLI
 
@@ -133,7 +133,7 @@ Review tier: T1 (agent instructions and docs).
 Review tier: T0 (integration checks; no new behaviour).
 
 - [ ] 9.1 Run every Acceptance command below and record the run (date, commit, counts) in `design.md` under Baseline.
-- [ ] 9.2 Fetch; if `origin/main` moved, merge it with one merge commit, resolve, and run the Acceptance commands again. Recheck that no migration numbered 10 landed on `main` (renumber this one if it did, AGENTS.md); record the check under Ordering and Overlap. Test: `git merge-base --is-ancestor origin/main HEAD` succeeds.
+- [ ] 9.2 Fetch; if `origin/main` moved, merge it with one merge commit, resolve, and run the Acceptance commands again. Recheck that no migration numbered 11 landed on `main` (renumber this one if it did, AGENTS.md); record the check under Ordering and Overlap. Test: `git merge-base --is-ancestor origin/main HEAD` succeeds.
 - [ ] 9.3 Test: `openspec validate add-option-mockups --strict` passes and `sh scripts/docs/check-links.sh` prints no broken link.
 
 ## Acceptance
@@ -163,7 +163,7 @@ From the repo root, all must pass (see `docs/development.md`):
 
 Not tracked: it runs after the archive and merge, with the owner's yes (it changes the machine). Record what was seen under Hands-On Check in the archived `design.md`.
 
-- Install the release (or let the updater in auto mode do it) and confirm `agent-office service check` reports schema 10.
+- Install the release (or let the updater in auto mode do it) and confirm `agent-office service check` reports schema 11.
 - An agent adds a PNG, a JPEG and a WebP with `agent-office asset add`, and publishes an options page of three options (one with Before and After frames, one with none), a decisions page with an image on one ask, and a blocks page with an image block and a `choice` input with images.
 - In the owner's browser, in light and dark: thumbnails sit under each option's name and the cards stay stacked; clicking a thumbnail enlarges without picking; Left and Right step only through options with images; 1 and 2 switch frames; Pick This picks and shows as pressed, and is absent on the ask and the image block; Escape returns focus to the last thumbnail; the page list's card and the finder show the image icon, not the image.
 - Delete the test pages, then confirm with a read-only `sqlite3 "file:<home>/agent-office.sqlite?mode=ro" "SELECT count(*) FROM assets"` that their images are gone (0 unless other pages use images).

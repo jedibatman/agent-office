@@ -17,7 +17,7 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-f
 | Named migrations | Not yet proposed | Planned | None (decided in `restructure-docs` D6) |
 | Report diagrams (Mermaid) | Not yet proposed | Planned: starts with a spike under the real CSP | Report charts |
 | Open-ended pages 2: mixed pages | Not yet proposed | Planned: columns, tabs, chart and stat blocks (code blocks moved to their own row) | Block pages; report charts |
-| Open-ended pages 3: visual mock-ups | [`add-option-mockups`](../openspec/changes/add-option-mockups/) | Planned: plan approved 12/17/2026, waiting for the owner's go-ahead. Agents attach mock-up images to options, decisions-page asks and an image block, with a full-size view to compare and pick (owner, 12/17/2026). A wireframe block drawn by our code is passed over for now | Block pages |
+| Open-ended pages 3: visual mock-ups | [`add-option-mockups`](../openspec/changes/add-option-mockups/) | In progress on `feat/add-option-mockups`. Agents attach mock-up images to options, decisions-page asks and an image block, with a full-size view to compare and pick (owner, 12/17/2026). A wireframe block drawn by our code is passed over for now | Block pages |
 | Open-ended pages 4: interactive pages | Not yet proposed | Planned: content computed from input values; blocks fed from live state | Mixed pages |
 | Open-ended pages 5: agent HTML in a locked frame | Not yet proposed | Planned: agent HTML and CSS in a sandboxed frame, no script, its own origin (owner, 12/17/2026; `add-option-mockups` D1) | Visual mock-ups (`add-option-mockups`) |
 

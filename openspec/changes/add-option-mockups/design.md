@@ -2,13 +2,13 @@
 
 ## Context
 
-See the proposal for why. What the code does today, read on `main` at `1df155b` on 12/17/2026:
+See the proposal for why. What the code does today, read on `main` at `1df155b` on 12/17/2026 and rechecked at `991f034` on 12/22/2026:
 
 - **Option and ask shapes.** `QuestionOption` (`id`, `name`, `summary?`, `pros`, `cons`, `cost?`, `recommended`) and `Ask` are in `crates/ao-core/src/shapes.rs`, both `deny_unknown_fields`. One `QuestionOption` serves options pages, plan and draft questions (`Question.options`) and block `choice` and `multi` inputs (`ChoiceInput.options`, `MultiInput.options`). Options-page ids are checked by `check_questions`; block options by `check_options`. `parse_data` is pure: it never reads the store.
 - **The TS twin.** `web/src/pages/shapes.ts` mirrors the shapes, but `web/src/pages/defaults.ts` rebuilds each option and ask field by field (`option()`, `ask()`), so a field it doesn't copy is dropped before any component sees it. A block of an unknown type is dropped by `block()`.
 - **Change marks.** `fingerprints` in `web/src/answer/staged.ts` hashes each item's whole JSON, so any change to an option's data, an `images` list included, marks it changed once `defaults.ts` passes the field through.
 - **Drawing options.** `web/src/pages/OptionCard.vue` draws every option card, for `QuestionCard.vue`, `blocks/ChoiceInput.vue` and `blocks/MultiInput.vue`. A click anywhere on the card picks it, unless it lands on `a, button, input, textarea, select, label` (`pickCard`). `pages/Decisions.vue` draws asks. Previews draw the same components under `provideStill()` (`web/src/preview/scope.ts`), which components read with `useStill()`.
-- **Storage.** One SQLite file, JSON as text, no binary data anywhere. Migrations `0001` to `0009` in `crates/ao-core/src/migrations/`, listed in `MIGRATIONS` in `db.rs`; `SCHEMA_VERSION` is their count, 9. Publish inserts the version and deletes versions older than `VERSIONS_KEPT` (10) in one transaction (`pages.rs`). `delete_page` removes `replies`, `answers`, `page_versions`, `page_state` and `pages` rows and writes `deleted_pages`, in one transaction. The hourly prune, on the store thread, has three parts, each run even if another fails: answers, browser sessions and pairing codes, runs (`serve` in `crates/agent-office/src/service/mod.rs`).
+- **Storage.** One SQLite file, JSON as text, no binary data anywhere. Migrations `0001` to `0010` in `crates/ao-core/src/migrations/`, listed in `MIGRATIONS` in `db.rs`; `SCHEMA_VERSION` is their count, 10. Publish inserts the version and deletes versions older than `VERSIONS_KEPT` (10) in one transaction (`pages.rs`). `delete_page` removes `replies`, `answers`, `page_versions`, `page_state` and `pages` rows and writes `deleted_pages`, in one transaction. The hourly prune, on the store thread, has three parts, each run even if another fails: answers, browser sessions and pairing codes, runs (`serve` in `crates/agent-office/src/service/mod.rs`).
 - **Socket.** `socket_router` in `service/agent_api.rs`: JSON routes, `DefaultBodyLimit` 4 MiB, the peer and token check on every route. `parse_body` accepts one JSON object only. The CLI's `Client` (`cli/client.rs`) sends JSON only.
 - **Browser.** `tcp_router`: the `guard` (Host, Origin, and `X-Agent-Office: 1` on every `/api` request, GET included), then the cookie check (`browser_auth.rs`), then `browser_api::router()`; bodies capped at 64 KiB. `shell::headers` puts the CSP, `nosniff`, `no-referrer`, `DENY`, COOP and `Cache-Control: no-store` on every reply except hashed assets, which keep `immutable`.
 - **CSP.** `CSP` in `shell.rs`, copied in `crates/agent-office/tests/browser_api.rs` and `web/e2e/live.spec.ts`, stated in browser-access Strict CSP: `img-src 'self'`, Trusted Types policies `dompurify` and `vue` only, no frames.
@@ -22,8 +22,7 @@ Where the code differs from what the request assumed:
 - **`defaults.ts` drops unknown fields.** Without a change there, `images` never reaches the cards (Context, above).
 - **"Cache headers" are fixed by middleware.** `shell::headers` writes `no-store` on any reply that isn't the exact `immutable` string. This plan keeps `no-store` (D16), so no middleware change.
 - **The Browser Routes requirement already lists only some routes** (pin, stop, previews and updates have their own requirements), so the image route gets a requirement of its own and Browser Routes is not modified.
-- **`feat/add-line-comments` is not empty.** Its worktree holds an uncommitted, complete `add-comment-popover` change (reports only, browser only, no migration) and an uncommitted roadmap edit that splits "Comments on any line" into "Comment popover" and "Comments everywhere". See Ordering and Overlap.
-- **Migration number.** `origin/main` ends at `0009_updates.sql`; no local or remote branch has a `0010` (checked with `git ls-tree` on every local branch and `origin/main`, 12/17/2026). This change takes 10.
+- **Migration number.** `add-open-in-claude` took 10 (`0010_host_ref.sql`, a nullable `sessions.host_ref`) after this plan was approved. `origin/main` at `991f034` ends there and no other local or remote branch has a `0011` (checked 12/22/2026), so this change takes 11.
 
 ## Goals / Non-Goals
 
@@ -117,7 +116,7 @@ Passed over: images inline in page data as base64 (the 512 KiB page limit, and e
 
 ### D11. Publish Checks References, Budget and Orphans in Its Own Transaction (Planning, 12/17/2026)
 
-`parse_data` stays pure; it checks frame shapes (D9) and `PageData::asset_refs` lists `(path, asset)` in reading order. `Store::publish` refuses the first asset the store lacks with `InvalidData` at its path as the first step of its write transaction: right after `self.write_tx()` and before the `existing` page query (`pages.rs`, around lines 80–81 at `1df155b`), so a refused publish has run no insert, update or delete. After it inserts the version and its `page_version_assets` rows and prunes versions past 10 (their use rows first, since a foreign key holds them), it removes the images those pruned versions leave unused, by D14's rule, then sums the page's distinct images and refuses past 16 MiB with `TooLarge{what:"page_assets"}`. A refusal drops the transaction, so nothing is written. Because the check comes first, a `create_only` publish that collides with an existing page and also names an unknown asset now fails with `InvalidData`, not `Exists`. One store thread means no other writer can slip between the check and the insert.
+`parse_data` stays pure; it checks frame shapes (D9) and `PageData::asset_refs` lists `(path, asset)` in reading order. `Store::publish` refuses the first asset the store lacks with `InvalidData` at its path as the first step of its write transaction: right after `self.write_tx()` and before the `existing` page query (`pages.rs`, around lines 80–81 at `991f034`), so a refused publish has run no insert, update or delete. After it inserts the version and its `page_version_assets` rows and prunes versions past 10 (their use rows first, since a foreign key holds them), it removes the images those pruned versions leave unused, by D14's rule, then sums the page's distinct images and refuses past 16 MiB with `TooLarge{what:"page_assets"}`. A refusal drops the transaction, so nothing is written. Because the check comes first, a `create_only` publish that collides with an existing page and also names an unknown asset now fails with `InvalidData`, not `Exists`. One store thread means no other writer can slip between the check and the insert.
 
 ### D12. Sniffing by Hand, No New Crate (Planning, 12/17/2026)
 
@@ -141,9 +140,9 @@ The race this accepts: agent B adds bytes already stored for page A (dedupe, `ex
 
 Why: the owner picked removal at once, so a deleted page's images never outlive it, over keeping re-added images up to 24 hours.
 
-### D15. Migration 10 (Planning, 12/17/2026)
+### D15. Migration 11 (Planning, 12/17/2026; Renumbered 12/22/2026)
 
-`0010_assets.sql`, plain (no rebuild, no backup):
+`0011_assets.sql`, plain (no rebuild, no backup):
 
 ```sql
 CREATE TABLE assets (
@@ -203,7 +202,7 @@ Under `useStill()`, the thumbnail and the image block draw Lucide's `image` icon
 Each group updates what its own work describes (AGENTS.md, Keeping Docs Current):
 
 - `docs/architecture/concepts.md`: Agent to Office Service gains an Images bullet (add image bytes, get an id, name it in page data; refused past the limits); Owner UI to Office Service notes reading a page's images; the Glossary gains Image (asset). No role or rule changes, so the context diagram doesn't change.
-- `docs/architecture/storage.md`: the two tables in the diagram and table list, migration 10 in the migrations table, `SCHEMA_VERSION` 10, retention rows for both tables, the prune's four parts.
+- `docs/architecture/storage.md`: the two tables in the diagram and table list, migration 11 in the migrations table, `SCHEMA_VERSION` 11, retention rows for both tables, the prune's four parts.
 - `docs/architecture/security.md`: the upload route's checks, the serve route's scope and headers, and in Agent Text and Reports that images are drawn from fetched bytes on a canvas, never from a URL.
 - `docs/architecture/README.md`: the Component Map (`assets.rs`, `cli/asset.rs`, `web/src/mockups/`) and the CLI command list; Known Gaps rechecked.
 - `docs/architecture/runtime.md`: the prune row names images. `docs/architecture/flows.md`: the publish step names the image checks.
@@ -229,7 +228,7 @@ One change, built in the groups of `tasks.md`, each reviewed at its tier before 
 - **CLI:** `agent-office asset add <FILE|->`, one JSON line `{"asset", "media_type", "width", "height", "bytes", "existing"}`.
 - **Serve headers:** `Content-Type` as stored, `Content-Length`, `Cross-Origin-Resource-Policy: same-origin`, and `shell::headers`' set (`no-store`).
 - **CSP:** unchanged, exactly browser-access Strict CSP's string. A change happens only if the owner chooses it after a failed spike (D7).
-- **Migration:** `0010_assets.sql`, plain; `SCHEMA_VERSION` 10.
+- **Migration:** `0011_assets.sql`, plain; `SCHEMA_VERSION` 11.
 - **Dependencies:** none added, in Rust or in `web/package.json`.
 - **UI strings:** "Enlarge mock-up of <name>", "<n> frames", "<n> of <m>", "Previous", "Next", "Pick This" (picked state by `aria-pressed`), "Close", "Mock-up no longer kept", "Mock-up didn't load", "Try Again", "This mock-up was removed in a new version.", and "Mock-up" in previews.
 - **Keys in the view:** Left and Right step items (no wrap); 1–4 pick a frame; Escape closes.
@@ -245,11 +244,11 @@ One change, built in the groups of `tasks.md`, each reviewed at its tier before 
 - **Consumes:** the harness (`startService`, `pair`, `publish`), `CSP` in `shell.rs`.
 - **Produces:** `web/e2e/mockups.spec.ts` with `bitmap_from_fetched_bytes_draws_under_the_csp` and `blob_image_url_is_refused_under_the_csp`; the result recorded under Spike Result below; on a failure, a stop for the owner's decision (D7).
 
-### Group 2: Asset Store and Migration 10
+### Group 2: Asset Store and Migration 11
 
 - **Consumes:** `Store`, `WriteTx`, `now_ms` (`store.rs`); `MIGRATIONS` (`db.rs`); `sha2` (already an `ao-core` dependency).
 - **Produces:**
-  - `crates/ao-core/src/migrations/0010_assets.sql` (D15) and its `MIGRATIONS` entry.
+  - `crates/ao-core/src/migrations/0011_assets.sql` (D15) and its `MIGRATIONS` entry.
   - `crates/ao-core/src/assets.rs`, re-exported from `lib.rs`:
     ```rust
     pub const MAX_ASSET_BYTES: usize = 2 * 1024 * 1024;
@@ -377,22 +376,23 @@ Planning decisions the owner accepted with the plan (12/17/2026, plan page v1), 
 - [Dedupe race on delete] → An agent that re-added bytes a deleted page used gets `invalid_data` at the asset's path on publish (D14); the skill tells it to add the file again and publish again.
 - [A hostile file crashes a parser] → The service reads headers only, with bounds checks and tests on cut files; the browser's decoder does the rest, in the renderer's sandbox.
 - [Decoding a 4,096 × 4,096 image costs 64 MiB] → One at a time through the decode queue, thumbnails included; each full bitmap is closed after resizing.
-- [Two branches take migration 10] → The AGENTS.md recheck before merge; `add-comment-popover` adds none (Ordering and Overlap).
-- [A build older than this one can't open schema 10] → As for every migration: fail forward, no downgrade (Migration Plan).
+- [Two branches take migration 11] → The AGENTS.md recheck before merge; it already moved this change from 10 to 11 (Ordering and Overlap).
+- [A build older than this one can't open schema 11] → As for every migration: fail forward, no downgrade (Migration Plan).
 
 ## Migration Plan
 
-- Migration 10 is plain: it adds two empty tables and an index, with no backup file. Opening an existing database moves it to schema 10 in the same transaction as any other pending plain migration.
+- Migration 11 is plain: it adds two empty tables and an index, with no backup file. Opening an existing database moves it to schema 11 in the same transaction as any other pending plain migration.
 - Going back a release isn't possible after the move: older builds refuse a schema newer than their own, and the self-update start guard puts a failed new build back only while the schema hasn't moved. This change fails forward, as the repo does.
 - Pages published before the change are unchanged: no field is added to stored data.
 - After merge, with the owner's yes (it changes the machine): install the release and run the hands-on check (`tasks.md`).
 
 ## Ordering and Overlap
 
-Checked 12/17/2026. This branch was cut from `origin/main` at `1df155b`. `git branch -r` lists only `origin/main`; `gh pr list` shows no open PR.
+Checked 12/22/2026, when work started. This branch was cut from `origin/main` at `1df155b` and has merged it at `991f034`. `git branch -r` lists only `origin/main`; `gh pr list` shows no open PR; no other session is working in this repo.
 
-- **`feat/add-line-comments` (worktree, uncommitted).** It holds the full `add-comment-popover` change: report comments drawn in a popover, browser only, no service, schema, route, event or CLI change. It splits roadmap item 3 into "Comment popover" and "Comments everywhere" (`add-comments-everywhere`, not yet proposed), which brings comments to every page type. D6's order is against `add-comments-everywhere`: this change lands before it, and that change's anchors must skip images (D6). Against `add-comment-popover` there is no order: neither needs the other. Shared files: `DESIGN.md` (each adds Components entries), `docs/guide.md` (different sections), `openspec/specs/browser-ui/spec.md` and `visual-identity/spec.md` (ADDED requirements only on both sides, so archives merge), `docs/roadmap.md` (both edit the "Comments on any line" row: that branch splits it, and this change adds itself to its Depends On, which then belongs on the "Comments everywhere" row; the other rows and the summary paragraph are separate lines). Whichever merges second merges `origin/main` in first and resolves by hand.
-- **Migration number.** No other branch adds a migration; 10 stands. Task 0.1 and task 9.2 recheck it.
+- **What merged since the plan was approved:** `add-comment-popover` (report comments; browser only), `spike-session-push` (docs) and `add-open-in-claude` (migration 10, `host_ref`, `POST /api/pages/{id}/open-session`, a control in `PageHeader.vue`, `PageRow.vue` and `PageTile.vue`). None changes the option or ask shapes, `pages.rs`, `defaults.ts`, `OptionCard.vue`, `Decisions.vue`, `shell.rs` or the CSP. The one plan change is the migration number, with the database tests that follow from it (task 2.1).
+- **`add-comments-everywhere` (not yet proposed)** brings comments to every page type. This change lands before it, and its anchors must skip images (D6).
+- **Migration number.** 11 (Context). Task 9.2 rechecks it.
 - **Task 0.1** lists `git branch -r` and open PRs again and records any that touch `shapes.rs`, `pages.rs`, `db.rs`, `agent_api.rs`, `browser_api.rs`, `shell.rs`, `OptionCard.vue`, `Decisions.vue` or the migrations folder.
 
 ## Open Questions
