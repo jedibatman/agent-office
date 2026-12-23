@@ -4,15 +4,17 @@
 // `ServiceStateMachine`), which is unit-tested; this file is checked by hand.
 //
 // - A status item with the template desk-lamp icon and the waiting count as
-//   its title, and a native menu rebuilt from `MenuModel` on every change
-//   and each time it opens (D7).
+//   its title, and a native menu drawn from `MenuModel` on every change and
+//   each time it opens (D7), edited in place. Check Now is the one item it
+//   draws itself, so choosing it leaves the menu open to show the result
+//   (`CheckNowItem`; keep-menu-open-on-check).
 // - The Owner Channel, paired in this process (`Follower`, `OwnerClient`,
 //   D3). While the event stream is down it runs `agent-office service
 //   status` every 5 s (D4).
 // - Opens, Start Service and Quit run the CLI beside the executable
 //   (`CliRunner`: argv items, no shell, the environment passed through, the
 //   command's limit). Writes go through `OwnerClient`; the two turn-ons wait
-//   on the service's own dialog, shown as "Confirm on your Mac…" (D5).
+//   on the service's own dialog, shown as "Confirm on Your Mac…" (D5).
 // - Quit asks first, runs `service stop`, and exits 0 so its LaunchAgent
 //   leaves it stopped; a failed stop shows the error and keeps running (D9).
 //   Any other quit (Activity Monitor, a script, logout) exits 1, so the
@@ -54,8 +56,12 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var quitting = false
     /// `menu.ready` has gone out (D14).
     private var announced = false
-    /// The entries the menu was last built from.
-    private var built: [MenuEntry]?
+    /// The entries the menu shows.
+    private var built: [MenuEntry] = []
+    private var menuIsOpen = false
+    private lazy var checkNow = CheckNowItem(title: "Check Now", badges: MenuModel.checkBadgeSamples) { [weak self] in
+        self?.perform(.checkNow)
+    }
 
     init(home: Home, cli: String) {
         client = OwnerClient(home: home)
@@ -147,9 +153,13 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opens the menu on the next turn of the run loop, so a reopen's Apple
     /// Event or a distributed notification returns before the menu tracks.
+    /// Not from a main queue block or a main-actor task: those wait for each
+    /// other, so nothing would be drawn until the menu closed.
     private func openMenu() {
-        DispatchQueue.main.async {
-            self.statusItem?.button?.performClick(nil)
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                _ = self.statusItem?.button?.performClick(nil)
+            }
         }
     }
 
@@ -215,11 +225,19 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Drawing
 
     func menuWillOpen(_ menu: NSMenu) {
-        // Ages and "checked … ago" are relative: draw them afresh.
+        menuIsOpen = true
+        // Ages and "Checked … Ago" are relative: draw them afresh.
         redraw()
     }
 
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        checkNow.row.menuHighlighted(item === checkNow, other: item != nil && item !== checkNow)
+    }
+
     func menuDidClose(_ menu: NSMenu) {
+        menuIsOpen = false
+        checkNow.row.menuClosed()
+        state.menuClosed()
         reopenFilter.noteMenuClosed()
     }
 
@@ -231,12 +249,10 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             button.appearsDisabled = icon.appearsDisabled
             button.setAccessibilityLabel(icon.accessibilityLabel)
         }
-        // Rebuilt only when something shown changed, so an open menu isn't
-        // replaced under the pointer for nothing.
         let entries = MenuModel.build(state, now: Date())
         if entries != built {
+            edit(menu, from: built, to: entries)
             built = entries
-            menu.items = entries.map(item)
         }
         scheduleChange()
     }
@@ -251,57 +267,71 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// One entry as a menu item. Titles are set as plain titles, never
-    /// parsed (D8).
-    private func item(_ entry: MenuEntry) -> NSMenuItem {
+    /// Turns the menu from the entries `old` into `new` in place, so an open
+    /// menu keeps its highlight and an open submenu, and Check Now its one
+    /// item (keep-menu-open-on-check D7).
+    private func edit(_ menu: NSMenu, from old: [MenuEntry], to new: [MenuEntry]) {
+        for edit in menuEdits(from: old.map(\.id), to: new.map(\.id)) {
+            switch edit {
+            case .remove(let index): menu.removeItem(at: index)
+            case .insert(let index): menu.insertItem(emptyItem(for: new[index]), at: index)
+            }
+        }
+        let before = Dictionary(old.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let hasStateColumn = new.contains { $0.isChecked }
+        for (item, entry) in zip(menu.items, new) {
+            if let item = item as? CheckNowItem {
+                item.update(badge: entry.detail, enabled: entry.isEnabled, hasStateColumn: hasStateColumn)
+            } else {
+                fill(item, with: entry, before: item.representedObject == nil ? nil : before[entry.id])
+            }
+        }
+    }
+
+    /// The item an entry needs, before `fill` gives it its content.
+    private func emptyItem(for entry: MenuEntry) -> NSMenuItem {
         switch entry.role {
         case .separator:
             return .separator()
         case .heading:
             if #available(macOS 14, *) { return .sectionHeader(title: entry.title) }
-            let item = NSMenuItem(title: entry.title, action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            return item
+            return NSMenuItem()
+        case .item where entry.id == MenuEntry.checkNowId:
+            return checkNow
         case .text, .item:
-            break
+            return NSMenuItem()
         }
-        let item = NSMenuItem(title: entry.title, action: nil, keyEquivalent: entry.keyEquivalent ?? "")
-        if entry.action != nil {
-            item.action = #selector(choose(_:))
-            item.target = self
-            // The entry itself, so a click on an item from an earlier build
-            // still does what that item said.
-            item.representedObject = entry
-        }
-        item.isEnabled = entry.isEnabled
-        item.state = entry.isChecked ? .on : .off
+    }
+
+    /// Shows an entry in its item. Titles are set as plain titles, never
+    /// parsed (D8).
+    private func fill(_ item: NSMenuItem, with entry: MenuEntry, before: MenuEntry?) {
+        guard entry.role != .separator, entry != before else { return }
+        // The entry itself, so a click still does what the item said.
+        item.representedObject = entry
+        var title = entry.title
         if let subtitle = entry.subtitle {
-            if #available(macOS 14.4, *) {
-                item.subtitle = subtitle
-            } else {
-                item.title += " \(subtitle)"
-            }
+            if #unavailable(macOS 14.4) { title += " \(subtitle)" }
         }
         if let detail = entry.detail {
-            // A second column: the page's age, when Check Now last checked.
-            if #available(macOS 14, *) {
-                item.badge = NSMenuItemBadge(string: detail)
-            } else {
-                item.title += "  ·  \(detail)"
-            }
+            if #unavailable(macOS 14) { title += "  ·  \(detail)" }
         }
-        if entry.isCaution {
-            // The service's version line, not agent text: plain string, one colour.
-            item.attributedTitle = NSAttributedString(
-                string: item.title, attributes: [.foregroundColor: NSColor.systemOrange])
-        }
+        item.title = title
+        item.isEnabled = entry.isEnabled
+        guard entry.role != .heading else { return }
+        if #available(macOS 14.4, *) { item.subtitle = entry.subtitle }
+        // A second column: a page's age.
+        if #available(macOS 14, *) { item.badge = entry.detail.map { NSMenuItemBadge(string: $0) } }
+        item.action = entry.action == nil ? nil : #selector(choose(_:))
+        item.target = entry.action == nil ? nil : self
+        item.keyEquivalent = entry.keyEquivalent ?? ""
+        item.state = entry.isChecked ? .on : .off
         if let entries = entry.submenu {
-            let submenu = NSMenu(title: entry.title)
+            let submenu = item.submenu ?? NSMenu(title: entry.title)
             submenu.autoenablesItems = false
-            submenu.items = entries.map(self.item)
-            item.submenu = submenu
+            edit(submenu, from: before?.submenu ?? [], to: entries)
+            if item.submenu == nil { item.submenu = submenu }
         }
-        return item
     }
 
     // MARK: - Actions
@@ -309,13 +339,20 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func choose(_ sender: NSMenuItem) {
         guard let entry = sender.representedObject as? MenuEntry, let action = entry.action else { return }
         switch action {
+        case .setMode where entry.isChecked, .setChannel where entry.isChecked:
+            // The current choice again: nothing to change, and no dialog.
+            return
+        default:
+            perform(action)
+        }
+    }
+
+    private func perform(_ action: MenuAction) {
+        switch action {
         case .quit:
             confirmQuit()
         case .startService:
             startService(then: nil)
-        case .setMode where entry.isChecked, .setChannel where entry.isChecked:
-            // The current choice again: nothing to change, and no dialog.
-            return
         default:
             if let command = action.command {
                 run(command)
@@ -335,12 +372,15 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// A write on the Owner Channel. A turn-on reads "Confirm on your Mac…"
+    /// A write on the Owner Channel. A turn-on reads "Confirm on Your Mac…"
     /// until the service's dialog is answered (D5); the menu asks nothing
-    /// itself.
+    /// itself. A check is spoken as it starts and ends (keep-menu-open-on-check
+    /// D8).
     private func send(_ write: OwnerWrite) {
+        guard state.accepts(write) else { return }
         state.began(write)
         redraw()
+        if write == .checkUpdates { announceCheck() }
         Task {
             let result: Result<OwnerReply, ClientError>
             do {
@@ -350,7 +390,17 @@ final class MenuController: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             state.finished(write, result)
             redraw()
+            if write == .checkUpdates { announceCheck() }
         }
+    }
+
+    /// Has VoiceOver say where the check is, while the menu is open: the
+    /// lines that change aren't where it is reading.
+    private func announceCheck() {
+        guard menuIsOpen, let text = MenuModel.checkAnnouncement(state) else { return }
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+            .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+        ])
     }
 
     /// Start Service (D9): Starting until the stream opens or 15 s pass. A
