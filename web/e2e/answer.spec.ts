@@ -1200,8 +1200,8 @@ test('change_answer_passes_over_content_blocks', async ({ page }) => {
 test('change_answer_takes_the_group_when_every_input_is_folded', async ({ page }) => {
   const field = { type: 'field', id: 'why', label: 'Why?' }
   const fold = (title: string, blocks: object[]) => ({ type: 'group', title, folded: true, blocks })
+  // The page's note stays in sight, and is no choice.
   await publish(svc, 'change-fold', 'blocks', 'Change Fold', {
-    allowNote: false,
     blocks: [{ type: 'code', language: 'rust', source: 'fn main() {}' }, fold('Questions', [fold('Inner', [field])])],
   })
   await pair(page, svc, '/pages/change-fold')
