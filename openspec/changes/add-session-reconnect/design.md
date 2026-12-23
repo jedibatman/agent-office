@@ -73,7 +73,9 @@ The text lives in the Claude Code binding beside the hooks' texts, and the comma
 
 It asks only for what the skill already tells every session to do, so it needs no authority of its own.
 
-The message starts a turn, and the prompt hook hands held answers over in that same turn, already marked taken. So it tells the agent to act on them, whichever conversation it reached; an agent told only to start a wait and stop would drop them (plan review, 12/23/2026). It also says to start a wait even if the transcript shows an earlier one, because the service sees none; the agent skips it only when one it started since a reconnect message is still running.
+The message starts a turn, and the prompt hook hands held answers over in that same turn, already marked taken. So it tells the agent to act on them, whichever conversation it reached; an agent told only to start a wait and stop would drop them (plan review, 12/23/2026). It also says to start a wait even if the transcript shows an earlier one, because the service sees none; the agent skips it only when it can confirm that one it started since a reconnect message is still running.
+
+It never restarts work. Most receivers are idle, and one whose transcript ends mid-task was stopped by the owner or cut off by a restart. So the agent carries on only with a turn the message arrived in the middle of, and otherwise ends its turn (code review, 12/23/2026).
 
 ### D9: No Lock Between Two Reconnects (Planning, 12/23/2026)
 

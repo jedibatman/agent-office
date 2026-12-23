@@ -7,6 +7,10 @@ The socket SHALL serve `GET /quiet-sessions`, returning `{sessions: [...]}`: the
 - **WHEN** two sessions own open pages, one has an `/events?session=` subscriber, and a client reads `GET /quiet-sessions`
 - **THEN** only the other is returned, and both are once the subscriber disconnects
 
+#### Scenario: Wait during the read (`quiet_sessions_route_counts_waits_after_the_read`)
+- **WHEN** a session's `wait` connects while the route's store read is held up
+- **THEN** that session is left out
+
 #### Scenario: Socket only (`quiet_sessions_route_is_socket_only`)
 - **WHEN** `GET /quiet-sessions` is called on the socket without the token, and `GET /quiet-sessions` and `GET /api/quiet-sessions` are called on loopback TCP by a paired browser
 - **THEN** the first gets 401 `unauthorized`, the second the app shell with no session data, as any unknown address does, and the third 404 `not_found`

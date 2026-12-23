@@ -1604,7 +1604,7 @@ fn quiet_ids(svc: &Service) -> Vec<String> {
 
 #[test]
 fn quiet_sessions_route_leaves_out_connected_waits() {
-    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let svc = Service::start();
     assert_eq!(svc.get("/quiet-sessions").body, json!({"sessions": []}));
     open_report(&svc, "p1", SESSION, "A Page");
     open_report(&svc, "p2", "session-b", "A Page");
@@ -1626,14 +1626,21 @@ fn quiet_sessions_route_leaves_out_connected_waits() {
     drop(events);
     wait_for_waiting(&svc, SESSION, false, Duration::from_secs(25));
     assert_eq!(quiet_ids(&svc), [SESSION, "session-b"]);
+}
 
-    // Waits are counted after the store read: one that connects while the
-    // read is held up counts.
-    let held = svc.post("/test-hooks/hold-store", &json!({"ms": 1500}));
+/// Waits are counted after the store read: one that connects while the
+/// read is held up counts.
+#[cfg(debug_assertions)]
+#[test]
+fn quiet_sessions_route_counts_waits_after_the_read() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    open_report(&svc, "p1", SESSION, "A Page");
+    open_report(&svc, "p2", "session-b", "A Page");
+    let held = svc.post("/test-hooks/hold-store", &json!({"ms": 4000}));
     assert_eq!(held.status, 200, "{}", held.body);
     std::thread::scope(|scope| {
         let read = scope.spawn(|| quiet_ids(&svc));
-        std::thread::sleep(Duration::from_millis(400));
+        std::thread::sleep(Duration::from_millis(1000));
         let _events = svc.events_for(SESSION);
         assert!(!read.is_finished(), "the read wasn't held up");
         assert_eq!(read.join().unwrap(), ["session-b"]);

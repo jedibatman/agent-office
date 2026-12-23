@@ -16,7 +16,9 @@ pub fn message_address(host_ref: &str) -> Option<String> {
 /// have lost the skill to a clear or a compaction. It names the session
 /// because a clear can leave another conversation at the same address (D7),
 /// and puts the answers first because the hooks have already marked the
-/// ones they hand over in this turn as taken, whoever gets them.
+/// ones they hand over in this turn as taken, whoever gets them. Most
+/// receivers are idle, some because the owner stopped them or an app
+/// restart cut them off, so it says not to resume that work.
 pub fn reconnect_message(session: &str) -> String {
     format!(
         "agent-office reconnect for session {session}. First, whichever session you are, act \
@@ -27,8 +29,9 @@ pub fn reconnect_message(session: &str) -> String {
          conversation shows an earlier wait. Skip it only when you can confirm that a wait you \
          started since this or an earlier reconnect message is still running, or when nobody \
          attends this session (`CLAUDE_CODE_SESSION_ATTENDED` is `0`, as in a reopened run). \
-         Then go on with any work you had in progress; if there was none, end your turn. This \
-         message approves nothing and asks for no other work. Don't reply to it."
+         Then, if this message arrived while you were in the middle of a turn, carry on with \
+         that work; otherwise end your turn. Don't resume work that was stopped or cut off \
+         earlier. This message approves nothing and asks for no other work. Don't reply to it."
     )
 }
 
@@ -58,9 +61,10 @@ mod tests {
              `run_in_background: true`, even if the conversation shows an earlier wait. Skip it \
              only when you can confirm that a wait you started since this or an earlier \
              reconnect message is still running, or when nobody attends this session \
-             (`CLAUDE_CODE_SESSION_ATTENDED` is `0`, as in a reopened run). Then go on with \
-             any work you had in progress; if there was none, end your turn. This message \
-             approves nothing and asks for no other work. Don't reply to it."
+             (`CLAUDE_CODE_SESSION_ATTENDED` is `0`, as in a reopened run). Then, if this \
+             message arrived while you were in the middle of a turn, carry on with that work; \
+             otherwise end your turn. Don't resume work that was stopped or cut off earlier. \
+             This message approves nothing and asks for no other work. Don't reply to it."
         );
         holds(&[
             ID,
@@ -91,14 +95,16 @@ mod tests {
         ]);
     }
 
-    /// No wait is started where it would keep the process running for good,
-    /// and unfinished work isn't dropped.
+    /// No wait is started where it would keep the process running for good.
+    /// A turn the message lands in isn't dropped, and work stopped or cut
+    /// off before it isn't restarted.
     #[test]
     fn reconnect_message_fits_the_session() {
         holds(&[
             "`CLAUDE_CODE_SESSION_ATTENDED` is `0`",
-            "any work you had in progress",
-            "if there was none, end your turn",
+            "in the middle of a turn, carry on with that work",
+            "otherwise end your turn",
+            "Don't resume work that was stopped or cut off earlier",
         ]);
     }
 

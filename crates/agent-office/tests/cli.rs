@@ -1288,6 +1288,14 @@ fn quiet_reads(svc: &Service) -> usize {
     svc.log().matches("route=\"quiet_sessions\"").count()
 }
 
+fn wait_for_first_read(svc: &Service) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while quiet_reads(svc) == 0 {
+        assert!(Instant::now() < deadline, "no first read: {}", svc.log());
+        thread::sleep(Duration::from_millis(20));
+    }
+}
+
 fn last_hook_ms(svc: &Service, session: &str) -> Value {
     svc.get(&format!("/sessions/{session}")).body["last_hook_ms"].clone()
 }
@@ -1343,11 +1351,7 @@ fn quiet_sessions_drops_one_that_starts_listening() {
         &["quiet-sessions"],
         &[("AGENT_OFFICE_RECHECK_MS", "3000")],
     );
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while quiet_reads(&svc) == 0 {
-        assert!(Instant::now() < deadline, "no first read: {}", svc.log());
-        thread::sleep(Duration::from_millis(20));
-    }
+    wait_for_first_read(&svc);
     let _wait = svc.events_for("session-b");
     // Another becomes quiet between the reads: it is in one read only.
     quiet_session(&svc, "session-d", Some("local_d-1"));
@@ -1360,6 +1364,24 @@ fn quiet_sessions_drops_one_that_starts_listening() {
     assert_eq!(line["id"], "session-c");
     assert_eq!(line["pages"].as_array().unwrap().len(), 2, "{line}");
     assert_eq!(quiet_reads(&svc), 2);
+}
+
+#[test]
+fn quiet_sessions_prints_nothing_when_the_second_read_fails() {
+    let mut svc = Service::start();
+    quiet_session(&svc, "session-b", Some("local_b-1"));
+    let child = spawn(
+        &svc,
+        &["quiet-sessions"],
+        &[("AGENT_OFFICE_RECHECK_MS", "3000")],
+    );
+    wait_for_first_read(&svc);
+    svc.stop();
+    let (code, out, err) = finish(child, Duration::from_secs(20));
+    assert_eq!(code, 4, "{err}");
+    assert!(out.is_empty(), "{out}");
+    let err: Value = serde_json::from_str(err.trim()).unwrap();
+    assert_eq!(err["code"], "unreachable");
 }
 
 #[test]

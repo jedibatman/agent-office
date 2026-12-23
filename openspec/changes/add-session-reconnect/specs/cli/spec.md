@@ -23,6 +23,13 @@
 - **WHEN** it runs with no `CLAUDE_CODE_SESSION_ID` and one session is quiet
 - **THEN** that session is printed and the exit code is 0
 
+### Requirement: Quiet Sessions Needs Both Reads
+When either read fails, `agent-office quiet-sessions` SHALL print no session and exit with the code any command gives for that failure.
+
+#### Scenario: Service gone between the reads (`quiet_sessions_prints_nothing_when_the_second_read_fails`)
+- **WHEN** the service stops after the first read found a quiet session
+- **THEN** nothing is printed on stdout and the exit code is 4
+
 ### Requirement: Quiet Sessions Say When They Can't Be Messaged
 A line SHALL have `send_to` and `message` null and a `reason` when the session can't be messaged: `no_address` when it has no `host_ref` or the agent-host binding gives no address for it, else `moved_on` when `ref_moved_on` is true. Otherwise `reason` SHALL be null and both others set.
 

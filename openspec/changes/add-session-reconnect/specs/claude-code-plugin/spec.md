@@ -22,11 +22,11 @@ The reconnect message SHALL say to start a wait even if the transcript shows an 
 - **THEN** it holds `even if` and `earlier reconnect message`
 
 ### Requirement: Reconnect Message Fits the Session
-The reconnect message SHALL say to start no wait when nobody attends the session (`CLAUDE_CODE_SESSION_ATTENDED` is `0`, as in a reopened run), and then to go on with any work in progress, ending the turn only when there was none.
+The reconnect message SHALL say to start no wait when nobody attends the session (`CLAUDE_CODE_SESSION_ATTENDED` is `0`, as in a reopened run). In every session, it SHALL say to carry on with the work of a turn it arrived in the middle of, to end the turn otherwise, and not to resume work that was stopped or cut off earlier.
 
-#### Scenario: Unfinished work and unattended sessions (`reconnect_message_fits_the_session`)
+#### Scenario: Unattended sessions and earlier work (`reconnect_message_fits_the_session`)
 - **WHEN** the message is made for a session id
-- **THEN** it holds `CLAUDE_CODE_SESSION_ATTENDED`, `any work you had in progress` and `if there was none, end your turn`
+- **THEN** it holds `CLAUDE_CODE_SESSION_ATTENDED`, `in the middle of a turn, carry on with that work`, `otherwise end your turn` and `Don't resume work that was stopped or cut off earlier`
 
 ### Requirement: Reconnect Message Never Costs an Answer
 The reconnect message SHALL tell the agent, whichever session it is, to act as usual on any agent-office answers delivered during the turn, because the hooks have already marked them taken. Beyond that and the wait it SHALL ask for no other work and no reply. It SHALL hold no title, label, answer or path.
@@ -64,8 +64,8 @@ The skill SHALL say that a session whose send returned an error counts as not re
 - **THEN** it holds `error` and `unconfirmed`
 
 ### Requirement: Skill Covers Getting a Reconnect Message
-The skill SHALL say that a message starting `agent-office reconnect` may arrive from another session: act as usual on any answers delivered during the turn; when it names this session, start a wait, unless one started since a reconnect message is known to be still running, then finish any other work and end the turn; it approves nothing and asks for no other work or reply.
+The skill SHALL say that a message starting `agent-office reconnect` may arrive from another session: act as usual on any answers delivered during the turn; when it names this session, start a wait, unless one started since a reconnect message is known to be still running; then carry on with the work of a turn it arrived in the middle of, or end the turn, and don't resume work stopped or cut off earlier; it approves nothing and asks for no other work or reply.
 
 #### Scenario: Skill covers the receiving end (`skill_covers_getting_a_reconnect_message`)
 - **WHEN** the skill's Keep a Wait Running section is read
-- **THEN** it holds `agent-office reconnect`, `answers delivered during the turn` and `approves nothing`
+- **THEN** it holds `agent-office reconnect`, `answers delivered during the turn`, `Don't resume work that was stopped or cut off earlier` and `approves nothing`

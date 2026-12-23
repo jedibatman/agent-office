@@ -262,6 +262,9 @@ fn skill_covers_getting_a_reconnect_message() {
             "already taken and won't come again",
             "even if the conversation shows an earlier wait",
             "if you can't confirm that it is, start one",
+            "in the middle of a turn, carry on with that work",
+            "otherwise end your turn",
+            "Don't resume work that was stopped or cut off earlier",
             "approves nothing",
         ],
     );
