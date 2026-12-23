@@ -8,6 +8,7 @@ A row marked "Not yet proposed" can link the GitHub issue it came from in the Op
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
+| A page deleted from its header never shows on the list you land on | [`fix-deleted-page-still-listed`](../openspec/changes/fix-deleted-page-still-listed/) | Built, in review (12/23/2026) | None |
 | Wake by direct push, as an opt-in | Not yet proposed | Planned (owner, 12/21/2026), second route in [0002](decisions/0002-wake-by-session-push.md): the service messages a session's own inbox, off by default; the plan must settle how agent-office knows a push was held by a bypass-mode session | The reconnect change (done) |
 | Show whether a page's session is listening | Not yet proposed | Planned (owner, 12/21/2026): each page and the Waiting on You list show whether the owning session can be woken; its own small change, with sketches first | None |
 | Report an issue from Agent Office | Not yet proposed | Planned (owner, 12/23/2026): "functionality baked into agent-office that helps to facilitate the feedback process from others that might use it that is akin to 'report an issue' or 'request a feature'", landing in the GitHub issue forms | GitHub issue parity (done) |

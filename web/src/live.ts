@@ -233,6 +233,33 @@ export function createLive(source: Source, request: Request) {
     trackers.delete(t)
   }
 
+  /**
+   * Pages deleted from this tab that a listing may still show, by id, with
+   * the last version each had: a page published again under the id is newer.
+   */
+  const dropped = new Map<string, number>()
+
+  function withoutDropped(value: Listing): Listing {
+    const isDropped = (p: PageSummary) => p.version <= (dropped.get(p.id) ?? 0)
+    const gone = new Set(value.pages.filter(isDropped).map((p) => p.id))
+    if (gone.size === 0) return value
+    return {
+      ...value,
+      pages: value.pages.filter((p) => !gone.has(p.id)),
+      waiting: value.waiting.filter((id) => !gone.has(id)),
+    }
+  }
+
+  /**
+   * Takes a page you deleted out of the listing now, rather than at the next
+   * read: a list opened in between would show it, and hold it there while
+   * the pointer rests on a row.
+   */
+  function dropDeleted(id: string, lastVersion: number): void {
+    dropped.set(id, lastVersion)
+    if (listing.value) listing.value = withoutDropped(listing.value)
+  }
+
   let listingTracker: Tracker<Listing> | undefined
   let listingUsers = 0
 
@@ -253,7 +280,11 @@ export function createLive(source: Source, request: Request) {
         ((e.type === 'session_changed' || e.type === 'run_changed') &&
           (listing.value === undefined || Object.hasOwn(listing.value.sessions, e.session))),
       onValue: (value) => {
-        listing.value = value
+        listing.value = withoutDropped(value)
+        // Reads come one at a time: once one lacks the deleted page, no later one is older than the delete.
+        for (const [id, version] of dropped) {
+          if (!value.pages.some((p) => p.id === id && p.version <= version)) dropped.delete(id)
+        }
       },
       onError: () => {
         // A 401 has set `unpaired`; anything else waits for the next change or reconnect.
@@ -372,13 +403,15 @@ export function createLive(source: Source, request: Request) {
     return () => feeds.delete(feed)
   }
 
-  return { useListing, usePage, useSettings, onStreamOpen, subscribe }
+  return { useListing, dropDeleted, usePage, useSettings, onStreamOpen, subscribe }
 }
 
 const live = createLive(shareEvents, api)
 
 /** The page list and Waiting on You, live. */
 export const useListing = live.useListing
+/** Takes a page you deleted out of the page list at once. */
+export const dropDeleted = live.dropDeleted
 /** One page and its answers, live. */
 export const usePage = live.usePage
 /** The settings, live. */

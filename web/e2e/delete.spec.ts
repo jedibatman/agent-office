@@ -101,6 +101,42 @@ test('delete_page_from_header_with_confirm', async ({ page, context }) => {
   expect((await socket(svc, 'GET', '/pages/doomed')).status).toBe(404)
 })
 
+test('deleted_page_is_gone_from_the_list_you_land_on', async ({ page }) => {
+  // Enough rows that the pointer, left where the confirm button was, rests on one and holds the list.
+  await publish(svc, 'doomed', 'checks', 'Doomed Page')
+  for (let i = 0; i < 12; i++) await publish(svc, `kept-${i}`, 'checks', `Kept ${i}`)
+  await pair(page, svc, '/pages/doomed')
+  await headerDelete(page).click()
+  await expect(confirmStep(page)).toContainText(CANT_UNDO)
+
+  // The list opens before any listing read from after the delete has come back.
+  let letReads = () => {}
+  const mayRead = new Promise<void>((resolve) => (letReads = resolve))
+  await page.route('**/api/pages', async (route) => {
+    await mayRead
+    await route.continue()
+  })
+  await confirmDelete(page).click()
+  await expect(page).toHaveURL(`${svc.origin}/`)
+  await expect(listed(page, 'Kept 0')).toBeVisible()
+  await expect(page.locator('.held-list:hover')).toHaveCount(1)
+  await expect(listed(page, 'Doomed Page')).toHaveCount(0)
+
+  // The read that follows changes nothing: no row comes back, and none is counted as waiting.
+  const read = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/pages')
+  letReads()
+  await (await read).finished()
+  await expect(listed(page, 'Doomed Page')).toHaveCount(0)
+  await expect(page.locator('.held-line')).toHaveText('')
+
+  // The list still holds for everything else, and a page published again under the id is listed.
+  await publish(svc, 'doomed', 'checks', 'Doomed Again')
+  await expect(page.locator('.held-line')).toContainText('1 change waiting')
+  await expect(listed(page, 'Doomed Again')).toHaveCount(0)
+  await page.mouse.move(2, 2)
+  await expect(listed(page, 'Doomed Again')).toBeVisible()
+})
+
 test('delete_confirm_refreshes_when_new_answer_arrives', async ({ page }) => {
   // Round 1: a message arrives while the confirm step is open.
   await publish(svc, 'round-one', 'options', 'Round One', OPTIONS)
