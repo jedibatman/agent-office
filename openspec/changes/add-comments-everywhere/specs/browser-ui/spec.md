@@ -121,7 +121,7 @@ A question's or option input's icons and its options' icons SHALL share one Tab 
 - **THEN** focus is on Comment, not on the next radio
 
 ### Requirement: Ask Pill
-While a person's Ask on the page awaits the agent, the bottom pill SHALL say "Waiting for the agent's answer", or "Waiting for N answers". When an answer comes it SHALL say "The agent answered", or "The agent answered in N threads", with Show, until it is in sight in its open card or Show is pressed; its list row in view doesn't count. Unseen replies SHALL take the pill before waiting. Hide SHALL put it away in this tab until you ask again or a reply comes. No toast or notification SHALL come.
+While your Ask on the page awaits the agent, the pill SHALL say "Waiting for the agent's answer", or "Waiting for N answers". Then it SHALL say "The agent answered", or "The agent answered in N threads", with Show (none while a compose box holds the sheet), until the answer is in sight in its card or Show is pressed; its list row doesn't count. Unseen replies SHALL come before waiting. Hide SHALL put it away in this tab until you ask again or a reply comes. No toast or notification SHALL come.
 
 #### Scenario: From Ask to answer (`ask_pill_waits_then_shows_the_answer`)
 - **WHEN** you ask about an option, keep typing in a note, and the agent replies
