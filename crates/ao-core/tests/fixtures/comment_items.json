@@ -246,7 +246,11 @@
           "id": "when",
           "title": "",
           "why": "The chat is quiet until noon.",
-          "options": [{"id": "now", "name": "Now"}]
+          "options": [
+            {"id": "now", "name": "Now"},
+            {"id": "noon", "name": " ", "summary": "After the noon build.", "cost": "3 h"},
+            {"id": "blank", "name": ""}
+          ]
         }
       ]
     },
@@ -265,6 +269,12 @@
         "parts": {"why": "The chat is quiet until noon."}
       },
       {"item": {"kind": "option", "of": "when", "id": "now"}, "name": "Now", "parts": {"name": "Now"}},
+      {
+        "item": {"kind": "option", "of": "when", "id": "noon"},
+        "name": "After the noon build.",
+        "parts": {"summary": "After the noon build.", "cost": "3 h"}
+      },
+      {"item": {"kind": "option", "of": "when", "id": "blank"}, "name": "Option", "parts": {}},
       {
         "item": {"kind": "draft", "id": "pr"},
         "name": "Lower the Sampling",
