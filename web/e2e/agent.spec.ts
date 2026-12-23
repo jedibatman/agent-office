@@ -1,13 +1,17 @@
-import { type Page, type Request, type Route, expect, test } from '@playwright/test'
+import { type Locator, type Page, type Request, type Route, expect, test } from '@playwright/test'
 import {
   SESSION,
   type Service,
+  cli,
   fixture,
   hook,
+  listen,
   pair,
   patchState,
   publish,
   publishFixture,
+  restart,
+  socket,
   startService,
   stopService,
 } from './harness'
@@ -231,4 +235,253 @@ test('live_changes_never_move_focus_or_route', async ({ page, context }) => {
   // Typing goes on where the caret was.
   await page.keyboard.type('big ')
   await expect(box).toHaveValue('Hello big world')
+})
+
+// An idle session nothing listens for (add-listening-display). The browser
+// says so once 10 s have passed since the later of the last wait's end and
+// the last hook. These tests install Playwright's clock at the real time and
+// move it on, so only the browser's clock runs ahead of the service's.
+
+const PLAIN = 'Agent idle'
+const UNHEARD = 'Agent idle, not listening'
+const STUCK = 'Agent not listening, answer not delivered'
+/** Just past the 10 s the browser waits, from a last hook or wait no later than now. */
+const PAST_GRACE_MS = 11_000
+
+const allPages = (page: Page) => page.getByRole('main').getByRole('region', { name: 'All Pages' })
+/** The All Pages row or card (whichever is shown) titled `title`. */
+const item = (page: Page, title: string) =>
+  allPages(page).locator('.row, .page-tile').filter({ has: page.getByRole('link', { name: title, exact: true }) })
+/** Its agent cell, and the mark in it. */
+const agentCell = (loc: Locator) => loc.locator('.row-agent, .tile-agent')
+const agentMark = (loc: Locator) => agentCell(loc).getByRole('img')
+const headerAgent = (page: Page) => page.locator('.page-head .agent-dot')
+const pageCard = (page: Page, title: string) => page.getByRole('dialog', { name: `${title}: details`, exact: true })
+
+/** What a mark draws: `dot`, `icon`, or `icon and warning`. */
+const drawn = (loc: Locator) =>
+  loc.evaluate((el) => {
+    const icons = [...el.querySelectorAll('svg')].map((svg) => svg.getAttribute('width'))
+    if (el.querySelector('.dot')) return icons.length === 0 ? 'dot' : 'dot and icon'
+    return { '16': 'icon', '16,12': 'icon and warning' }[icons.join()] ?? `icons: ${icons.join()}`
+  })
+
+async function expectMark(loc: Locator, name: string, shape: string): Promise<void> {
+  await expect(loc).toHaveAccessibleName(name)
+  expect(await drawn(loc), name).toBe(shape)
+}
+
+async function expectWords(loc: Locator, words: string, shape: string): Promise<void> {
+  await expect(loc).toHaveText(words)
+  expect(await drawn(loc), words).toBe(shape)
+}
+
+/** Opens the page list in its own tab, as a table or as cards. */
+async function listTab(page: Page, layout: 'List' | 'Cards'): Promise<Page> {
+  const tab = await page.context().newPage()
+  await tab.goto(svc.origin)
+  await tab.getByRole('group', { name: 'Layout', exact: true }).getByRole('button', { name: layout, exact: true }).click()
+  await expect(tab.locator('.held-list')).toHaveAttribute('data-layout', layout.toLowerCase())
+  return tab
+}
+
+/** The boxes of the row and of each of its cells, and the point its mark is centred on. */
+const places = (row: Locator) =>
+  row.evaluate((el) => {
+    const box = (e: Element) => {
+      const { left, top, width, height } = e.getBoundingClientRect()
+      return { left, top, width, height }
+    }
+    const mark = box(el.querySelector('.row-agent .dot, .row-agent svg')!)
+    return {
+      row: box(el),
+      cells: [...el.querySelectorAll('[role="cell"]')].map(box),
+      mark: { x: mark.left + mark.width / 2, y: mark.top + mark.height / 2 },
+    }
+  })
+
+/** A message from the person on `page` (an id), sent as their browser does. */
+async function sendMessage(from: Page, page: string): Promise<void> {
+  const status = await from.evaluate(async (id) => {
+    const res = await fetch(`/api/pages/${id}/answers`, {
+      method: 'POST',
+      headers: { 'X-Agent-Office': '1', 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ version: 1, kind: 'message', client_id: `e2e-stuck-${id}`, data: { text: 'Go ahead' } }),
+    })
+    return res.status
+  }, page)
+  expect(status).toBe(200)
+}
+
+test('idle_session_without_a_wait_shows_unplugged', async ({ page }) => {
+  await publish(svc, 'p', 'checks', 'Quiet Page')
+  const hangUp = await listen(svc)
+  await page.clock.install()
+  await pair(page, svc, '/pages/p')
+  const cards = await listTab(page, 'Cards')
+  const list = await listTab(page, 'List')
+  const row = item(list, 'Quiet Page')
+
+  // While a wait is connected: the dot, however much time passes.
+  await page.clock.fastForward(PAST_GRACE_MS)
+  await expectWords(headerAgent(page), 'Idle', 'dot')
+  await expectMark(agentMark(row), PLAIN, 'dot')
+  await expectMark(agentMark(item(cards, 'Quiet Page')), PLAIN, 'dot')
+  const header = (await page.locator('.made-by').boundingBox())!
+  const before = await places(row)
+  const title = row.getByRole('link', { name: 'Quiet Page', exact: true })
+  await title.focus()
+
+  hangUp()
+  await expect
+    .poll(async () => ((await socket(svc, 'GET', `/sessions/${SESSION}`)).body as { waiting: boolean }).waiting, { timeout: 20_000 })
+    .toBe(false)
+  await page.clock.fastForward(PAST_GRACE_MS)
+  await expectWords(headerAgent(page), 'Idle, not listening', 'icon')
+  await expectMark(agentMark(row), UNHEARD, 'icon')
+  await expectMark(agentMark(item(cards, 'Quiet Page')), UNHEARD, 'icon')
+
+  // The icon takes the dot's place: nothing moves, and focus stays.
+  expect(await places(row)).toEqual(before)
+  expect((await page.locator('.made-by').boundingBox())!.height).toBe(header.height)
+  await expect(title).toBeFocused()
+
+  // The words show on pointing, and in the page card.
+  for (const tab of [list, cards]) {
+    const cell = agentCell(item(tab, 'Quiet Page'))
+    await cell.hover()
+    await expect(cell.locator('.tip')).toHaveText(UNHEARD)
+  }
+  await row.locator('.row-age').hover()
+  await expect(pageCard(list, 'Quiet Page').locator('.agent-dot')).toContainText('Idle, not listening')
+  expect(await drawn(pageCard(list, 'Quiet Page').locator('.agent-dot'))).toBe('icon')
+})
+
+test('indicator_follows_the_wait_live', async ({ page }) => {
+  // A closed stream can take 15 s to notice, on top of the 11 s here.
+  test.setTimeout(60_000)
+  await publish(svc, 'p', 'checks', 'Followed Page')
+  // Real time, since the browser counts from the service's times: past the 10 s since the last hook.
+  await page.waitForTimeout(PAST_GRACE_MS)
+  await page.clock.install()
+  await pair(page, svc, '/pages/p')
+  await expect(headerAgent(page)).toHaveText('Idle, not listening')
+  await mark(page)
+
+  const hangUp = await listen(svc)
+  await expect(headerAgent(page)).toHaveText('Idle')
+
+  // The page reads again when the wait ends, and the 10 s start there.
+  const reread = page.waitForResponse(
+    async (r) =>
+      r.url() === `${svc.origin}/api/pages/p` &&
+      ((await r.json()) as { owner: { not_listening_since_ms: number | null } }).owner.not_listening_since_ms !== null,
+    { timeout: 20_000 },
+  )
+  hangUp()
+  await reread
+  await page.clock.fastForward(5_000)
+  await expect(headerAgent(page)).toHaveText('Idle')
+  await page.clock.fastForward(6_000)
+  await expect(headerAgent(page)).toHaveText('Idle, not listening')
+  expect(await stillMarked(page)).toBe(true)
+})
+
+test('undelivered_answer_adds_a_warning', async ({ page }) => {
+  await publish(svc, 'other', 'checks', 'Other Page')
+  await publish(svc, 'asked', 'checks', 'Asked Page')
+  await page.clock.install()
+  await pair(page, svc, '/pages/asked')
+  const other = await page.context().newPage()
+  await other.goto(`${svc.origin}/pages/other`)
+  const cards = await listTab(page, 'Cards')
+  const list = await listTab(page, 'List')
+  await page.clock.fastForward(PAST_GRACE_MS)
+  /** Where the middle of a listed page's icon is, from the left. */
+  const iconAt = async (title: string) => (await places(item(list, title))).mark.x
+
+  const expectAsked = async (name: string, words: string, shape: string) => {
+    await expectWords(headerAgent(page), words, shape)
+    await expectMark(agentMark(item(list, 'Asked Page')), name, shape)
+    await expectMark(agentMark(item(cards, 'Asked Page')), name, shape)
+    await item(list, 'Asked Page').locator('.row-age').hover()
+    await expect(pageCard(list, 'Asked Page').locator('.agent-dot')).toContainText(words)
+    expect(await drawn(pageCard(list, 'Asked Page').locator('.agent-dot'))).toBe(shape)
+    await list.mouse.move(5, 5)
+    await expect(pageCard(list, 'Asked Page')).toHaveCount(0)
+
+    // The other page has nothing stuck, and both icons sit at the same place.
+    await expectWords(headerAgent(other), 'Idle, not listening', 'icon')
+    await expectMark(agentMark(item(list, 'Other Page')), UNHEARD, 'icon')
+    await expectMark(agentMark(item(cards, 'Other Page')), UNHEARD, 'icon')
+    expect(await iconAt('Asked Page')).toBe(await iconAt('Other Page'))
+    return iconAt('Asked Page')
+  }
+
+  const before = await expectAsked(UNHEARD, 'Idle, not listening', 'icon')
+  await sendMessage(page, 'asked')
+  expect(await expectAsked(STUCK, 'Not listening, answer not delivered', 'icon and warning')).toBe(before)
+
+  // Handed over but not confirmed is still undelivered.
+  const claim = await socket(svc, 'POST', '/answers/claim', { session: SESSION, max: 10 })
+  expect(claim.status).toBe(200)
+  const items = (claim.body as { answers: { id: string; token: string }[] }).answers.map(({ id, token }) => ({ id, token }))
+  expect(items).toHaveLength(1)
+  await expectAsked(STUCK, 'Not listening, answer not delivered', 'icon and warning')
+
+  expect((await socket(svc, 'POST', '/answers/ack', { items })).status).toBe(200)
+  expect(await expectAsked(UNHEARD, 'Idle, not listening', 'icon')).toBe(before)
+})
+
+test('closed_pages_keep_the_dot_in_lists', async ({ page }) => {
+  await publish(svc, 'open', 'options', 'Open Page', OPTIONS)
+  await publish(svc, 'shut', 'options', 'Closed Page', OPTIONS)
+  await patchState(svc, 'shut', { closed: true })
+  await publish(svc, 'stuck', 'options', 'Closed and Stuck', OPTIONS)
+  await patchState(svc, 'stuck', { closed: true })
+  await page.clock.install()
+  await pair(page, svc, '/pages/shut')
+  await sendMessage(page, 'stuck')
+  const cards = await listTab(page, 'Cards')
+  const list = await listTab(page, 'List')
+  await page.clock.fastForward(PAST_GRACE_MS)
+
+  for (const tab of [list, cards]) {
+    await expectMark(agentMark(item(tab, 'Open Page')), UNHEARD, 'icon')
+    await expectMark(agentMark(item(tab, 'Closed Page')), PLAIN, 'dot')
+    await expectMark(agentMark(item(tab, 'Closed and Stuck')), STUCK, 'icon and warning')
+  }
+  // Pointed at or opened, the closed page still says it.
+  await item(list, 'Closed Page').locator('.row-age').hover()
+  await expect(pageCard(list, 'Closed Page').locator('.agent-dot')).toContainText('Idle, not listening')
+  await expectWords(headerAgent(page), 'Idle, not listening', 'icon')
+})
+
+test('restart_with_a_wait_running_stays_idle', async ({ page }) => {
+  await publish(svc, 'p', 'checks', 'Restarted Page')
+  const waiting = async () => ((await socket(svc, 'GET', `/sessions/${SESSION}`)).body as { waiting: boolean }).waiting
+  // The real `wait`. It ends with the test's message, or by itself 30 s after its service has gone.
+  const wait = cli(svc, 'wait', '--session', SESSION)
+  await expect.poll(waiting).toBe(true)
+  await page.clock.install()
+  await pair(page, svc, '/pages/p')
+  await expect(headerAgent(page)).toHaveText('Idle')
+  const { boot } = (await (await page.request.get(`${svc.origin}/api/pages/p`, { headers: { 'X-Agent-Office': '1' } })).json()) as { boot: string }
+
+  // The page reads again from the new service, once with the wait back.
+  const reread = page.waitForResponse(async (r) => {
+    if (r.url() !== `${svc.origin}/api/pages/p` || r.status() !== 200) return false
+    const read = (await r.json()) as { boot: string; owner: { not_listening_since_ms: number | null } }
+    return read.boot !== boot && read.owner.not_listening_since_ms === null
+  })
+  await restart(svc)
+  await expect.poll(waiting).toBe(true)
+  await reread
+  await expect(headerAgent(page)).toHaveText('Idle')
+  await page.clock.fastForward(PAST_GRACE_MS)
+  await expect(headerAgent(page)).toHaveText('Idle')
+
+  await sendMessage(page, 'p')
+  expect(await wait).toEqual({ code: 0, stdout: '{"held":1}\n' })
 })
