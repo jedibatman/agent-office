@@ -21,8 +21,9 @@ pub struct AnswerArgs {
     /// The payload as JSON: a file, or '-' for stdin.
     #[arg(long, value_name = "FILE|-")]
     data: String,
-    /// A comment's anchor `{start, end, quote}` as JSON: a file, or '-' for
-    /// stdin.
+    /// A comment's anchor as JSON: a file, or '-' for stdin. `{item, quote}`
+    /// for a whole item, `{item, part, start, end, quote}` for words in it,
+    /// or `{start, end, quote}` for words in a report's body.
     #[arg(long, value_name = "FILE|-")]
     anchor: Option<String>,
     /// Makes the submit repeatable; defaults to a new ULID.

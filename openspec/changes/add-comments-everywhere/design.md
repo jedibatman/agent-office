@@ -249,7 +249,7 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 - Consumes: `check_answer(page_type, version_data, kind, data, anchor)`.
 - Produces, in `shapes.rs`: `CommentAnswer {text, ask: Option<bool>}` (only `true` accepted); `Anchor {item: Option<CommentItem>, part: Option<String>, start: Option<u64>, end: Option<u64>, quote, code: Option<CodeAt>}`.
 - Produces, in `comment_items.rs`: `CommentItem` (an enum tagged by `kind`), `CodeAt {file, side, line, last}`, `check_item(page_type, &PageData, &CommentItem, part: Option<&str>) -> Result<(), Error>`.
-- Fixture: `comment_items.json`, `[{type, data, state, items: [{item, name, parts}], refused: [{anchor, path}]}]`.
+- Fixture: `comment_items.json`, `[{type, data, state, items: [{item, name, parts}], refused: [{anchor, path}]}]`. `parts` maps each part the item has to its text: a list, a table's cells or the result's rows joined in document order with nothing between, as D16 counts offsets. `items` lists every item of the page. Texts drawn as Markdown hold none, so written and drawn are the same. A table without a caption is named by its columns joined with `, `.
 
 ### Group 2: Threads and Retention
 

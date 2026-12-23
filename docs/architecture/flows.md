@@ -43,7 +43,7 @@ Step by step:
 1. **Publish.** `agent-office publish` sends the id, type, title, data, optional starting state, the session (`--session` or `CLAUDE_CODE_SESSION_ID`), the current folder and the records folder (`records_dir`, Claude Code's config dir) to `POST /pages` ([cli/publish.rs](../../crates/agent-office/src/cli/publish.rs)). `Store::publish` checks the page's shape first. Then, in one transaction, it refuses the publish if the data names an image the store doesn't hold (`invalid_data` at that `asset`), creates the page or its next version, records which images that version uses, prunes versions beyond 10 with the images only they used, refuses it if the images its kept versions use come to more than 16 MiB (`too_large: page_assets`), clears a question page's `status`, `result` and `closed`, records the session, and queues `page_changed` ([pages.rs](../../crates/ao-core/src/pages.rs)). A refusal writes nothing. Publishing an id another session owns takes the page over, with its held answers, unless that session has an open run. The CLI prints the page's link from `service.json`, never a pairing code.
 2. **Notify.** The notifier task hears the event, waits 500 ms for more, reads Waiting on You, and posts one notification per page that wasn't waiting before (`spawn_notifier` in [notify.rs](../../crates/agent-office/src/service/notify.rs)).
 3. **Show.** The browser's live views re-read on the event ([live.ts](../../web/src/live.ts)), and the status menu, which follows the same stream, reads the page list again and updates its waiting count and its list of the newest waiting pages ([Pairing and the Status Menu](#pairing-and-the-status-menu)). The same holds on every later step: the menu's count changes on the same `page_changed`, `answer_changed` and `page_deleted` events that move the browser's Waiting on You. The owner's choices are staged in local storage until one Submit sends them together ([staged.ts](../../web/src/answer/staged.ts)); staged work carries over to a new version where the same item still exists ([carry.ts](../../web/src/answer/carry.ts)).
-4. **Answer.** The outbox posts `{version, kind, client_id, data}` to `POST /api/pages/{id}/answers` and retries network errors and 5xx with the same client id ([outbox.ts](../../web/src/answer/outbox.ts)). `Store::submit_answer` checks, in order: the client id (a resend returns the same answer), size limits, the version (an `answer` must be for the current version, so a stale one is refused with `stale_version`), and the shape, with, for a message naming `thread` (a reply-back), that thread: a person-made message or comment on the same page that names no thread itself and has at least one reply ([replies.rs](../../crates/ao-core/src/replies.rs)). It stamps the time, records `on_requested`, stores it as `held` and queues `answer_changed` ([answers.rs](../../crates/ao-core/src/answers.rs)). Only the browser route makes person-made answers; `agent-office answer` on the socket never does ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)).
+4. **Answer.** The outbox posts `{version, kind, client_id, data}`, with `anchor` on a comment (see [Comments](#comments)), to `POST /api/pages/{id}/answers` and retries network errors and 5xx with the same client id ([outbox.ts](../../web/src/answer/outbox.ts)). `Store::submit_answer` checks, in order: the client id (a resend returns the same answer), size limits, the version (an `answer` must be for the current version, so a stale one is refused with `stale_version`), and the shape, with, for a message naming `thread` (a reply-back), that thread: a person-made message or comment on the same page that names no thread itself and has at least one reply ([replies.rs](../../crates/ao-core/src/replies.rs)). It stamps the time, records `on_requested`, stores it as `held` and queues `answer_changed` ([answers.rs](../../crates/ao-core/src/answers.rs)). Only the browser route makes person-made answers; `agent-office answer` on the socket never does ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)).
 5. **Wake.** When the session is open but idle, a running wait hears that one of its session's answers became held and exits, and the Agent Host wakes the Agent. A wait never claims, so it can't race In-Turn Delivery. Today's binding is below.
 6. **Take.** Every delivery, by `take` or by In-Turn Delivery, is claim, write, ack: a crash between the write and the ack delivers the answer again once its lease ends, so it is never lost. `agent-office take` claims up to its limit, prints one JSON line per answer, flushes, then acks. If the write fails the claims are released; while a write is blocked they are renewed every 10 s (`claim_write_ack` in [take.rs](../../crates/agent-office/src/cli/take.rs)).
 7. **In-turn delivery.** While a turn runs, the Host Integration delivers held answers at each Lifecycle Signal by the same claim, write, ack, and only to the session's main Agent. Today's binding is below.
@@ -60,6 +60,42 @@ Step by step:
 - **Stop** delivers held answers by blocking the stop with them as the reason, adding a line to restart the wait. With nothing held, if the session owns pages and has no wait connected, it blocks once to tell the agent to start one (rechecking after 500 ms). If the turn already continued once for a Stop hook, it lets it end.
 - A subagent's hooks send their signal and deliver nothing; answers go to the main agent.
 - Every hook exits 0, even on error, and gives up before writing after 6 s, under the plugin's 10 s timeout.
+
+## Comments
+
+A comment is on something on a page: words you select, or a whole item such as an option or a plan section. Any page type takes one, on any version still kept, and it is checked against the version it names. Requirements: [answers](../../openspec/specs/answers/spec.md). The browser itself offers comments on reports only so far.
+
+**Comment and Ask.** A comment's `data` is `{text}`: feedback the agent may act on, in its own work. With `ask: true` it is an Ask: the owner wants an answer and nothing changed because of it. `true` is the only value `ask` takes. Neither ever authorises an outward write; only a Submit does. `take` and the hooks deliver `ask` and the anchor as they were sent.
+
+**The anchor** says what the comment is on:
+
+```json
+{"item": {"kind": "option", "of": "cache", "id": "disk"}, "part": "cons",
+ "start": 0, "end": 14, "quote": "Needs clean-up"}
+```
+
+- `item` is the thing, and `part` is which of its texts. `start` and `end` count UTF-16 units in that part's text as the page draws it. They are hints: the service checks only that they run forwards.
+- Without `part`, `start` and `end`, the comment is on the whole item and `quote` is its name. All three are there, or none.
+- `code`, on a block's `source` or `patch` only, is where the selection starts: `{file?, side?, line, last?}`. Lines count from 1, `last` is a later line the selection ends on, and `side` (`old` or `new`) needs `file`. It is not checked against the code.
+- On a report, an anchor without `item` is on the report's body, and is `{start, end, quote}`.
+- No field may be `null`, and an unknown field is refused.
+
+| `item` | Page Types | Parts |
+|---|---|---|
+| `{"kind": "summary"}` | every type, when it has a summary | `summary` |
+| `{"kind": "question", "id"}` | options, plan, draft | `title`, `why` |
+| `{"kind": "option", "of", "id"}` (`of` is the question, or a blocks page's `choice` or `multi` input) | options, plan, draft, blocks | `name`, `summary`, `pros`, `cons`, `cost` |
+| `{"kind": "ask", "id"}` | decisions | `name`, `change`, `reason`, `risk` |
+| `{"kind": "section", "index", "heading"}` | plan | `heading`, `body` |
+| `{"kind": "draft", "id"}` | draft | `name`, `why`, `text` |
+| `{"kind": "input", "id"}` | blocks | `label`, `help`, `cells` (a `rows` input) |
+| `{"kind": "block", "id"}`, or `{"kind": "block", "type", "path"}` for a block without an id: its type, and its position in each group from the top, such as `[2, 0]` | blocks | by type: `body` (text, callout), `caption` and `cells` (table), `source` (code), `patch` (diff), `caption` (image), none (group) |
+| `{"kind": "step", "id"}` | checks | `name`, `detail` |
+| `{"kind": "result"}` | options, decisions, plan, draft, blocks | `heading`, `text`, `rows` |
+
+A blank text is no part, and an image without a caption is no item. Steps and the result live in state, which changes within a version, so for them the service checks the page type, the form and the part's name, never whether state holds them now.
+
+The check is `check_anchor` in [shapes.rs](../../crates/ao-core/src/shapes.rs) with `check_item` in [comment_items.rs](../../crates/ao-core/src/comment_items.rs). A refusal is `invalid_data` at the field, such as `anchor.item` or `anchor.part`. The table's cases, accepted and refused, are in [comment_items.json](../../crates/ao-core/tests/fixtures/comment_items.json).
 
 ## Replies
 

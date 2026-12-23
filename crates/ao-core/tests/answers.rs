@@ -1,3 +1,5 @@
+mod common;
+
 use std::path::{Path, PathBuf};
 
 use ao_core::answers::{BatchResult, KEEP_FINISHED_MS, LEASE_MS, SubmitInput};
@@ -6,6 +8,7 @@ use ao_core::model::{
 };
 use ao_core::replies::ReplyInput;
 use ao_core::{Error, PublishInput, Store};
+use common::images;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -1377,42 +1380,28 @@ fn unanswered_required_question_refused_unless_allow_partial() {
 }
 
 #[test]
-fn comment_kind_only_on_report_pages() {
+fn comment_kind_accepted_on_every_page_type() {
     let h = Home::new();
-    h.publish("p", PageType::Options, options_data());
-    h.publish("r", PageType::Report, fixture("report"));
-    for (page, page_type) in [
-        ("d", PageType::Decisions),
-        ("c", PageType::Checks),
-        ("w", PageType::Work),
-    ] {
-        let data = match page_type {
-            PageType::Decisions => fixture("decisions"),
-            _ => json!({}),
-        };
+    for &page_type in PageType::ALL {
+        let page = page_type.as_str();
+        let mut data = fixture(page);
+        data["summary"] = json!("Hello there.");
         h.publish(page, page_type, data);
+        h.comment(
+            page,
+            1,
+            json!({"item": {"kind": "summary"}, "quote": "Hello"}),
+        )
+        .unwrap();
+        let stored = h.answer_count();
+        let without_item = h.comment(page, 1, anchor());
+        if page_type == PageType::Report {
+            without_item.unwrap();
+        } else {
+            assert_invalid(without_item, "anchor.item");
+            assert_eq!(h.answer_count(), stored);
+        }
     }
-    for page in ["p", "d", "c", "w"] {
-        assert_invalid(
-            h.submit(
-                page,
-                1,
-                AnswerKind::Comment,
-                json!({"text": "x"}),
-                Some(anchor()),
-            ),
-            "kind",
-        );
-    }
-    assert_eq!(h.answer_count(), 0);
-    h.submit(
-        "r",
-        1,
-        AnswerKind::Comment,
-        json!({"text": "x"}),
-        Some(anchor()),
-    )
-    .unwrap();
 }
 
 #[test]
@@ -2847,6 +2836,301 @@ fn show_if_cases_match_fixture() {
             .collect();
         assert_eq!(visible, want, "{name}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Comments on items, and Asks
+
+impl Home {
+    fn comment(&self, page: &str, version: u32, anchor: Value) -> Result<AnswerId, Error> {
+        self.submit(
+            page,
+            version,
+            AnswerKind::Comment,
+            json!({"text": "Why?"}),
+            Some(anchor),
+        )
+    }
+
+    fn stored_anchor(&self, id: AnswerId) -> Value {
+        let text: String = self
+            .raw()
+            .query_row(
+                "SELECT anchor_json FROM answers WHERE id = ?1",
+                [id.to_string()],
+                |r| r.get(0),
+            )
+            .unwrap();
+        serde_json::from_str(&text).unwrap()
+    }
+}
+
+/// An anchor on all of a part's text.
+fn part_anchor(item: &Value, part: &str, text: &str) -> Value {
+    json!({
+        "item": item,
+        "part": part,
+        "start": 0,
+        "end": text.encode_utf16().count(),
+        "quote": text,
+    })
+}
+
+/// Every item kind with every part the item table gives it, as
+/// `option.pros`, a block's by its type; the kind alone for a whole item.
+const ITEM_PARTS: &[&str] = &[
+    "summary",
+    "summary.summary",
+    "question",
+    "question.title",
+    "question.why",
+    "option",
+    "option.name",
+    "option.summary",
+    "option.pros",
+    "option.cons",
+    "option.cost",
+    "ask",
+    "ask.name",
+    "ask.change",
+    "ask.reason",
+    "ask.risk",
+    "section",
+    "section.heading",
+    "section.body",
+    "draft",
+    "draft.name",
+    "draft.why",
+    "draft.text",
+    "input",
+    "input.label",
+    "input.help",
+    "input.cells",
+    "block",
+    "block.body",
+    "block.caption",
+    "block.cells",
+    "block.source",
+    "block.patch",
+    "step",
+    "step.name",
+    "step.detail",
+    "result",
+    "result.heading",
+    "result.text",
+    "result.rows",
+];
+
+#[test]
+fn comment_items_match_the_shared_cases() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/comment_items.json");
+    let cases: Vec<Value> = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let h = Home::new();
+    // The image the blocks page names.
+    h.store.add_asset(&images::png(4, 4, None)).unwrap();
+    let part_names: std::collections::BTreeSet<&str> = ITEM_PARTS
+        .iter()
+        .filter_map(|p| p.split_once('.').map(|(_, part)| part))
+        .collect();
+    let mut types = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for case in &cases {
+        let page = case["type"].as_str().unwrap();
+        let page_type: PageType = page.parse().unwrap();
+        types.push(page_type);
+        h.publish_full(
+            page,
+            page_type,
+            case["data"].clone(),
+            Some(case["state"].clone()),
+            SESSION_A,
+        );
+
+        for info in case["items"].as_array().unwrap() {
+            let item = &info["item"];
+            let kind = item["kind"].as_str().unwrap();
+            let parts = info["parts"].as_object().unwrap();
+            seen.insert(kind.to_owned());
+            let mut anchors = vec![json!({"item": item, "quote": info["name"]})];
+            for (part, text) in parts {
+                seen.insert(format!("{kind}.{part}"));
+                anchors.push(part_anchor(item, part, text.as_str().unwrap()));
+            }
+            for anchor in anchors {
+                let id = h
+                    .comment(page, 1, anchor.clone())
+                    .unwrap_or_else(|e| panic!("{page} {anchor}: {e:?}"));
+                assert_eq!(h.stored_anchor(id), anchor);
+            }
+            // Any part the item doesn't list is refused, except on live
+            // text, where only the name is checked.
+            if kind == "step" || kind == "result" {
+                continue;
+            }
+            for part in part_names.iter().filter(|p| !parts.contains_key(**p)) {
+                let anchor = part_anchor(item, part, "x");
+                match h.comment(page, 1, anchor.clone()) {
+                    Err(Error::InvalidData { path }) if path == "anchor.part" => {}
+                    other => panic!("{page} {anchor}: {other:?}"),
+                }
+            }
+        }
+
+        let stored = h.answer_count();
+        for refused in case["refused"].as_array().unwrap() {
+            let (anchor, want) = (&refused["anchor"], refused["path"].as_str().unwrap());
+            match h.comment(page, 1, anchor.clone()) {
+                Err(Error::InvalidData { path }) if path == want => {}
+                other => panic!("{page} {anchor}: wanted {want}, got {other:?}"),
+            }
+        }
+        assert_eq!(h.answer_count(), stored, "{page}: a refusal stores nothing");
+    }
+    assert_eq!(types.len(), PageType::ALL.len());
+    assert!(PageType::ALL.iter().all(|t| types.contains(t)));
+    let table: std::collections::BTreeSet<String> =
+        ITEM_PARTS.iter().map(|p| p.to_string()).collect();
+    assert_eq!(seen, table, "the fixture covers the item table");
+}
+
+#[test]
+fn comment_item_is_checked_in_the_version_named() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let mut second = options_data();
+    second["questions"][0]["options"]
+        .as_array_mut()
+        .unwrap()
+        .pop();
+    h.publish("p", PageType::Options, second);
+    let dropped = json!({"item": {"kind": "option", "of": "q1", "id": "b"}, "quote": "B"});
+    h.comment("p", 1, dropped.clone()).unwrap();
+    assert_invalid(h.comment("p", 2, dropped), "anchor.item");
+    assert_eq!(h.answer_count(), 1);
+}
+
+#[test]
+fn comment_part_and_offsets_come_together() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let item = json!({"kind": "option", "of": "q1", "id": "a"});
+    assert_invalid(
+        h.comment("p", 1, json!({"item": item, "part": "name", "quote": "A"})),
+        "anchor.start",
+    );
+    assert_invalid(
+        h.comment(
+            "p",
+            1,
+            json!({"item": item, "start": 0, "end": 1, "quote": "A"}),
+        ),
+        "anchor.part",
+    );
+    assert_eq!(h.answer_count(), 0);
+    h.comment("p", 1, json!({"item": item, "quote": "A"}))
+        .unwrap();
+}
+
+#[test]
+fn comment_on_a_step_not_in_state_is_accepted() {
+    let h = Home::new();
+    let state = json!({"steps": {"build": {"name": "Build", "state": "running"}}});
+    h.publish_full("c", PageType::Checks, json!({}), Some(state), SESSION_A);
+    h.store
+        .patch_state(&pid("c"), json!({"steps": {"build": null}}), None)
+        .unwrap();
+    let on_step = json!({"item": {"kind": "step", "id": "build"}, "quote": "Build"});
+    h.comment("c", 1, on_step.clone()).unwrap();
+    // The longest id a step may have; one more character is refused.
+    let longest = "é".repeat(200);
+    h.comment(
+        "c",
+        1,
+        json!({"item": {"kind": "step", "id": longest}, "quote": "Build"}),
+    )
+    .unwrap();
+
+    h.publish("p", PageType::Options, options_data());
+    assert_invalid(h.comment("p", 1, on_step), "anchor.item");
+    assert_eq!(h.answer_count(), 2);
+}
+
+#[test]
+fn comment_code_line_only_on_code() {
+    let h = Home::new();
+    let data = json!({"blocks": [
+        {"type": "code", "id": "run", "language": "sh", "source": "one\ntwo"},
+        {"type": "diff", "id": "change", "patch": "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b"},
+        {"type": "choice", "id": "keep", "label": "Keep?", "options": [{"id": "a", "name": "one"}]}
+    ]});
+    h.publish("b", PageType::Blocks, data);
+    let on = |item: Value, part: &str, code: Value| {
+        let mut anchor = part_anchor(&item, part, "one");
+        anchor["code"] = code;
+        h.comment("b", 1, anchor)
+    };
+    let source = |code: Value| on(json!({"kind": "block", "id": "run"}), "source", code);
+    let patch = |code: Value| on(json!({"kind": "block", "id": "change"}), "patch", code);
+
+    source(json!({"line": 1})).unwrap();
+    patch(json!({"file": "x", "side": "new", "line": 1})).unwrap();
+    // Nothing is checked against the code itself.
+    patch(json!({"file": "y", "side": "old", "line": 900, "last": 901})).unwrap();
+    assert_eq!(h.answer_count(), 3);
+
+    let option = json!({"kind": "option", "of": "keep", "id": "a"});
+    assert_invalid(on(option, "name", json!({"line": 1})), "anchor.code");
+    assert_invalid(source(json!({"line": 0})), "anchor.code");
+    assert_invalid(patch(json!({"side": "new", "line": 1})), "anchor.code");
+    assert_invalid(source(json!({"line": 2, "last": 2})), "anchor.code");
+    assert_eq!(h.answer_count(), 3);
+}
+
+#[test]
+fn ask_is_stored_and_delivered() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let anchor = json!({"item": {"kind": "question", "id": "q1"}, "quote": "Pick One"});
+    for data in [
+        json!({"text": "Why?", "ask": true}),
+        json!({"text": "Too long."}),
+    ] {
+        h.submit("p", 1, AnswerKind::Comment, data, Some(anchor.clone()))
+            .unwrap();
+    }
+    let taken = h.store.claim(&session(SESSION_A), 10, NOW).unwrap();
+    assert_eq!(taken.len(), 2);
+    assert_eq!(taken[0].data, json!({"text": "Why?", "ask": true}));
+    assert_eq!(taken[1].data, json!({"text": "Too long."}));
+    assert_eq!(taken[0].anchor.as_ref(), Some(&anchor));
+}
+
+#[test]
+fn ask_accepts_only_true() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let anchor = json!({"item": {"kind": "question", "id": "q1"}, "quote": "Pick One"});
+    for ask in [json!(false), json!(null), json!("yes")] {
+        let data = json!({"text": "Why?", "ask": ask});
+        assert_invalid(
+            h.submit("p", 1, AnswerKind::Comment, data, Some(anchor.clone())),
+            "ask",
+        );
+    }
+    assert_invalid(
+        h.submit(
+            "p",
+            1,
+            AnswerKind::Message,
+            json!({"text": "Why?", "ask": true}),
+            None,
+        ),
+        "ask",
+    );
+    let mut answer = options_answer();
+    answer["ask"] = json!(true);
+    assert_invalid(h.submit("p", 1, AnswerKind::Answer, answer, None), "ask");
+    assert_eq!(h.answer_count(), 0);
 }
 
 // ---------------------------------------------------------------------------

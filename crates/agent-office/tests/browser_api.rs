@@ -1012,6 +1012,61 @@ fn api_submit_is_person_made() {
 }
 
 #[test]
+fn browser_posts_an_ask_on_an_item() {
+    let svc = Service::start();
+    let port = port(&svc);
+    publish(&svc, "q", "options", fixture("options"));
+    let token = pair(&svc);
+    let anchor = json!({
+        "item": {"kind": "option", "of": "secrets", "id": "library"},
+        "part": "cost",
+        "start": 0,
+        "end": 9,
+        "quote": "About 2 h",
+    });
+    let body = json!({
+        "version": 1,
+        "kind": "comment",
+        "client_id": "c1",
+        "data": {"text": "Why so long?", "ask": true},
+        "anchor": anchor,
+    });
+    let reply = submit(port, &token, "q", &body);
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let id = reply.json()["id"].clone();
+
+    // The page read gives the Ask back as it was sent.
+    let page = get(port, &token, "/api/pages/q").json();
+    let answers = page["answers"].as_array().unwrap();
+    assert_eq!(answers.len(), 1, "{page}");
+    assert_eq!(answers[0]["id"], id);
+    assert_eq!(answers[0]["kind"], "comment");
+    assert_eq!(answers[0]["data"], body["data"]);
+    assert_eq!(answers[0]["anchor"], anchor);
+    assert_eq!(answers[0]["made_by_person"], true);
+
+    // An item the page doesn't have is refused by its field, and the log
+    // holds none of the comment's words.
+    let mut unknown = body.clone();
+    unknown["client_id"] = json!("c2");
+    unknown["anchor"]["item"]["id"] = json!("vault");
+    let reply = submit(port, &token, "q", &unknown);
+    assert_eq!(reply.status, 422, "{}", reply.text());
+    assert_eq!(reply.json()["code"], "invalid_data");
+    assert_eq!(reply.json()["detail"], "invalid_data: anchor.item");
+    assert_eq!(count(&svc, "answers"), 1);
+
+    let taken = take(&svc);
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0]["data"]["ask"], true);
+    assert_eq!(taken[0]["anchor"], anchor);
+    let log = svc.log();
+    for word in ["Why so long?", "About 2 h", "vault"] {
+        assert!(!log.contains(word), "{word}");
+    }
+}
+
+#[test]
 fn api_submit_rejects_made_by_person_field() {
     let svc = Service::start();
     let port = port(&svc);

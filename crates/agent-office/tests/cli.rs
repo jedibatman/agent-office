@@ -1086,6 +1086,48 @@ fn answer_comment_with_anchor() {
     assert_eq!(taken["kind"], "comment");
     assert_eq!(taken["anchor"], anchor);
 
+    // On an item of another page type, the anchor names the item.
+    let reply = svc.publish_page(
+        "o1",
+        "options",
+        json!({"questions": [{"id": "cache", "title": "Cache", "options": [
+            {"id": "disk", "name": "On Disk", "cons": ["Needs clean-up"]}
+        ]}]}),
+        SESSION,
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let anchor = json!({
+        "item": {"kind": "option", "of": "cache", "id": "disk"},
+        "part": "cons",
+        "start": 0,
+        "end": 14,
+        "quote": "Needs clean-up",
+    });
+    let anchor_file = write_json(svc.tmp(), "option-anchor.json", &anchor);
+    let line = one_line(
+        &cli(&svc)
+            .args(["answer", "o1", "--version", "1", "--kind", "comment"])
+            .args(["--anchor", &anchor_file, "--data", "-"])
+            .write_stdin(json!({"text": "How often?"}).to_string())
+            .assert()
+            .success()
+            .get_output()
+            .stdout,
+    );
+    let (kind, stored): (String, String) = common::db(&svc.home)
+        .query_row(
+            "SELECT kind, anchor_json FROM answers WHERE id = ?1",
+            [line["id"].as_str().unwrap()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(kind, "comment");
+    assert_eq!(serde_json::from_str::<Value>(&stored).unwrap(), anchor);
+    let taken = one_line(&cli(&svc).arg("take").assert().success().get_output().stdout);
+    assert_eq!(taken["id"], line["id"]);
+    assert_eq!(taken["kind"], "comment");
+    assert_eq!(taken["anchor"], anchor);
+
     // Only one of --data and --anchor can read stdin.
     let output = cli(&svc)
         .args(["answer", "r1", "--version", "1", "--kind", "comment"])
