@@ -246,6 +246,8 @@ let disposed = false
 onMounted(() => {
   resizes = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => place())
   listen(props.roots)
+  // Mounted with the first comment: placed before it is drawn, as any later one is.
+  measure()
   void document.fonts?.ready.then(() => {
     if (!disposed) place()
   })

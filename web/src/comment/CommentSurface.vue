@@ -69,8 +69,8 @@ import { type CommentThread, type CommentsShown, commentThreads } from './thread
 // or the pill's Show (`showThread`).
 const props = defineProps<{
   page: PageWithAnswers
-  /** What comments can be made in: the article, and a report's body once it has been drawn. */
-  roots: readonly Root[]
+  /** Reads what comments can be made in: the article, and a report's body once it has been drawn. */
+  roots: () => readonly Root[]
   /** Threads with a reply you haven't seen (the reply pill's notes). */
   unseen?: ReadonlySet<string>
 }>()
@@ -86,9 +86,10 @@ const emit = defineEmits<{ seen: [thread: string]; comments: [shown: CommentsSho
 const HIGHLIGHT = 'ao-comment'
 /** The pinned comment, painted over the others: highlight.css underlines `::highlight(ao-comment-pinned)`. */
 const PINNED = 'ao-comment-pinned'
+const roots = computed(() => props.roots())
 /** The page's article, and a report's body once it has been drawn. */
-const articleRoot = computed(() => props.roots.find((r) => !r.body))
-const reportRoot = computed(() => props.roots.find((r) => r.body))
+const articleRoot = computed(() => roots.value.find((r) => !r.body))
+const reportRoot = computed(() => roots.value.find((r) => r.body))
 /** The page's items: what a comment can be on. */
 const items = computed(() => itemsOf(props.page))
 /** This surface's own elements: what changes in them changes no text. */
@@ -184,6 +185,12 @@ function dismiss(clientId: string): void {
 
 /** Every comment thread on the page, stored or on its way. */
 const threads = computed(() => commentThreads(props.page.answers, props.page.replies, inFlight.value))
+/**
+ * Whether there is a comment to place. Most pages have none, and then their
+ * items aren't listed, their texts aren't read, their changes aren't watched
+ * and no layer is drawn; a selection reads what it needs when it is made.
+ */
+const any = computed(() => threads.value.length > 0)
 /** The comments painted on the version shown, in page order. */
 const painted = shallowRef<Painted[]>([])
 /** The threads as last painted, so the index never lists one before its place is known. */
@@ -227,7 +234,7 @@ function paint(): Painted[] {
   // What is painted now is the page as it stands: changes to it until now need no repaint.
   changes?.takeRecords()
   cancelRepaint()
-  const texts = readTexts(props.roots)
+  const texts = readTexts(roots.value)
   const placed: { thread: CommentThread; at: Range; text?: PartText }[] = []
   const unseenNow = new Set<string>()
   for (const thread of threads.value) {
@@ -690,7 +697,7 @@ function showThread(id: string): void {
  * text, so the ranges stay valid.
  */
 function unfoldFor(shown: readonly Painted[]): void {
-  for (const root of props.roots) {
+  for (const root of roots.value) {
     unfoldTouched(
       root.node,
       shown.filter((p) => p.text.root === root).map((p) => p.range),
@@ -720,6 +727,8 @@ function cancelRepaint(): void {
 
 /** Paints now, and opens the folds that comments newly placed are in. */
 function repaint(): void {
+  // Nothing to place, and nothing placed before that has to go.
+  if (!any.value && listed.value.length === 0) return
   if (pressed) {
     waiting = true
     return
@@ -835,9 +844,9 @@ const sameAnchor = (a: Anchor | undefined, b: Anchor | undefined) =>
 
 /** The selection, if a comment can be made on it, through `getComposedRanges`, which sees into a report's shadow root. */
 function readSelection(): (Picked & { range: AbstractRange; text: PartText }) | undefined {
-  const shadowRoots = props.roots.flatMap((r) => (r.node instanceof ShadowRoot ? [r.node] : []))
+  const shadowRoots = roots.value.flatMap((r) => (r.node instanceof ShadowRoot ? [r.node] : []))
   const range = document.getSelection()?.getComposedRanges({ shadowRoots })[0]
-  const read = range && !range.collapsed ? selectionAnchor(readTexts(props.roots), items.value, range) : null
+  const read = range && !range.collapsed ? selectionAnchor(readTexts(roots.value), items.value, range) : null
   if (!read) return undefined
   const { anchor, text } = read
   return { anchor, version: props.page.version, tooLong: !quoteFits(anchor.quote), range: read.range, text }
@@ -845,7 +854,7 @@ function readSelection(): (Picked & { range: AbstractRange; text: PartText }) | 
 
 /** Where words are on the page now, whichever version they were selected on: the nearest to where they were. */
 function find(anchor: Anchor): { range: Range; text: PartText } | undefined {
-  const texts = readTexts(props.roots)
+  const texts = readTexts(roots.value)
   const text = anchor.item ? texts.part(itemKey(anchor.item), anchor.part ?? '') : texts.body()
   const range = text && locate(text.root.node, anchor, text)
   return text && range ? { range, text } : undefined
@@ -1178,15 +1187,15 @@ onBeforeUnmount(() => {
 })
 
 // After the update that brings a change, so the page is drawn with it.
+const NO_ROOTS: readonly Root[] = []
 watch(
-  () => props.roots,
-  (roots) => {
-    watchChanges(roots)
+  [() => (any.value ? roots.value : NO_ROOTS), threads, () => (any.value ? items.value : undefined), () => props.page.version] as const,
+  ([now], [before]) => {
+    if (now !== before) watchChanges(now)
     repaint()
   },
   { flush: 'post', immediate: true },
 )
-watch([threads, items, () => props.page.version], repaint, { flush: 'post' })
 watch(pinned, paintPinned)
 
 /** What the bottom sheet holds (D15): the compose box under 40 rem, else the pinned thread under 56 rem. */
@@ -1210,9 +1219,15 @@ const openThreads = computed<ReadonlySet<string>>(() => {
   if (pinned.value !== undefined && pinnedShown.value) open.add(pinned.value)
   return open
 })
+/** The page has been handed comments. Before that it has none, and hears nothing, since each time draws it again. */
+let handed = false
 watch(
   [listed, located, hidden, openThreads, ready],
-  ([t, l, h, o, r]) => emit('comments', { threads: t, located: l, hidden: h, open: o, ready: r }),
+  ([t, l, h, o, r]) => {
+    if (t.length === 0 && !handed) return
+    handed = true
+    emit('comments', { threads: t, located: l, hidden: h, open: o, ready: r })
+  },
   { immediate: true },
 )
 
@@ -1244,6 +1259,7 @@ defineExpose({ showThread, drawn })
       @cancel="closeDraft()"
     />
     <CommentLayer
+      v-if="painted.length > 0"
       ref="layer"
       :frame-host="articleRoot?.host"
       :roots="roots"

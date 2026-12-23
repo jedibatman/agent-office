@@ -641,6 +641,42 @@ test('nothing_is_repainted_while_a_selection_is_dragged', async ({ page }) => {
   await expect(commentControl(page)).toBeVisible()
 })
 
+test('a_page_without_comments_draws_nothing_for_them', async ({ page }) => {
+  await publish(svc, 'with', 'options', 'With Comments', CACHE)
+  await publish(svc, 'without', 'options', 'Without Any', CACHE)
+  await pair(page, svc, '/pages/without')
+  await expect(option(page, 'On Disk')).toBeVisible()
+  await frames(page)
+  await expect(page.locator('.comment-anchor')).toHaveCount(0)
+  await page.evaluate(() => ((window as unknown as { __aoSame: boolean }).__aoSame = true))
+
+  // To a page with a comment, and back, without a reload: its comments stay behind.
+  const open = async (title: string) => {
+    await page.keyboard.press('Control+K')
+    await page.keyboard.type(title)
+    const preview = page.getByRole('dialog', { name: 'Find a page' }).getByRole('region', { name: 'Preview' })
+    await expect(preview.locator('.card-title')).toHaveText(title)
+    await page.keyboard.press('Enter')
+    await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible()
+  }
+  await commentAt(page, 'with', 1, on(DISK, 'summary', 'restart', 11), 'About it')
+  await open('With Comments')
+  await expect.poll(() => highlighted(page)).toEqual(['restart'])
+  await expect(marker(page, 'restart')).toHaveCount(1)
+  await expect(rows(page)).toHaveCount(1)
+  await open('Without Any')
+  await expect(rows(page)).toHaveCount(0)
+  await expect(page.locator('.comment-anchor')).toHaveCount(0)
+  expect(await highlighted(page)).toEqual([])
+  expect(await page.evaluate(() => (window as unknown as { __aoSame?: boolean }).__aoSame), 'no reload').toBe(true)
+
+  // The first comment brings the layer.
+  await select(page, option(page, 'On Disk').locator('.cons li'), 'clean-up')
+  await send(page, 'Comment on On Disk', 'The first')
+  await expect.poll(() => highlighted(page)).toEqual(['clean-up'])
+  await expect(marker(page, 'clean-up')).toHaveCount(1)
+})
+
 test('preview_draws_no_comment_controls', async ({ page }) => {
   await publish(svc, 'open', 'options', 'Open Page', CACHE)
   await publish(svc, 'other', 'options', 'Other Page', CACHE)

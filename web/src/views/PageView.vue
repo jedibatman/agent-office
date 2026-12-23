@@ -228,10 +228,12 @@ const pageKey = computed(() => page.value && `${page.value.id}:${page.value.crea
 const reportRoot = shallowRef<{ key: string | undefined; root: Root }>()
 const articleRoot = computed<Root | undefined>(() => article.value && { node: article.value, host: article.value, body: false })
 /** What comments can be made in on the page shown: its article, and a report's body. */
-const commentRoots = computed<Root[]>(() => [
+const commentRoots = computed<readonly Root[]>(() => [
   ...(articleRoot.value ? [articleRoot.value] : []),
   ...(reportRoot.value && reportRoot.value.key === pageKey.value ? [reportRoot.value.root] : []),
 ])
+/** The surface reads the roots itself: they are known only once drawn, and as a prop would draw the whole page again. */
+const readRoots = () => commentRoots.value
 /**
  * The run a Stop has landed on. It stays open until its process exits (up
  * to the kill grace later), but its banner is done: no second Stop.
@@ -819,8 +821,9 @@ const threadInView = new Map<string, boolean>()
 /** The row the observer watches for each reply id, and for each comment's index row. */
 const watched = new Map<string, Element>()
 const watchedThreads = new Map<string, Element>()
-/** The page's comments as the comment surface last handed them over: the index's threads and the open cards. */
+/** The page's comments as the comment surface last handed them over: the index's threads and the open cards. None until it has one. */
 const comments = shallowRef<CommentsShown>()
+watch(pageKey, () => (comments.value = undefined))
 const noOpenCards: ReadonlySet<string> = new Set()
 /** Reports at every 5% of a row, so a long row's share of the window is seen as it grows. */
 const SIGHT_STEPS = Array.from({ length: 21 }, (_, i) => i / 20)
@@ -1083,7 +1086,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
       ref="commentSurface"
       :key="`comments:${pageKey}`"
       :page="page"
-      :roots="commentRoots"
+      :roots="readRoots"
       :unseen="unseenThreads"
       @comments="onComments"
       @seen="onSeen"

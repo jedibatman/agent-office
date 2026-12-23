@@ -207,7 +207,7 @@ Clicking a highlight inside an option or its label opens the thread and never pi
 
 ### D20. Repainting
 
-A `MutationObserver` on each root schedules one repaint per frame, which finds every thread's place in one walk per part. Places are ordered by root first (the article's in DOM order, with a report's body where it stands in the article), then by range within a root: ranges in different roots can't be compared (`compareBoundaryPoints` throws). Highlights, markers and the index all use that order. Changes inside the comment surface itself are ignored. Nothing is repainted or shown while a pointer is down in a selection. A repaint opens a code fold only for a comment newly placed there, as today, never one you closed. The `::highlight` rules move to `web/src/comment/highlight.css`, which both the document and the report's shadow root load.
+A `MutationObserver` on each root schedules one repaint per frame, which finds every thread's place in one walk per part. Places are ordered by root first (the article's in DOM order, with a report's body where it stands in the article), then by range within a root: ranges in different roots can't be compared (`compareBoundaryPoints` throws). Highlights, markers and the index all use that order. Changes inside the comment surface itself are ignored. A page with no comment has nothing to place, so its items aren't listed, its texts aren't read, its changes aren't watched, no layer is drawn, and the surface hands the page nothing. Nothing is repainted or shown while a pointer is down in a selection. A repaint opens a code fold only for a comment newly placed there, as today, never one you closed. The `::highlight` rules move to `web/src/comment/highlight.css`, which both the document and the report's shadow root load.
 
 ### D21. Keyboard
 
@@ -272,7 +272,7 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 ### Group 4: The Comment Surface
 
 - Produces, in `web/src/comment/`: `anchor.ts`, `threads.ts` (from `comments.ts`), `layer.ts`, `finish.ts`, `highlight.css`, `CommentSurface.vue` and the moved `CommentControl`, `CommentBox`, `CommentLayer`, `CommentSheet`, `CommentStatus`, `ThreadCard`.
-- `CommentSurface` props `{page, roots: Root[], unseen}`; emits `comments`, `seen`; exposes `showThread(id)` and `drawn(how)`. `Drawn` is `filled`, `recoloured` or `charted`; it and `Root` are in `roots.ts`. `Root = {node: ShadowRoot | HTMLElement, host: HTMLElement, body: boolean}`, where `body` means the whole root is the report's body. Group 4 passes the report's shadow root, group 5 the article too.
+- `CommentSurface` props `{page, roots: Root[], unseen}`; emits `comments`, `seen`; exposes `showThread(id)` and `drawn(how)`. `Drawn` is `filled`, `recoloured` or `charted`; it and `Root` are in `roots.ts`. `Root = {node: ShadowRoot | HTMLElement, host: HTMLElement, body: boolean}`, where `body` means the whole root is the report's body. Group 4 passes the report's shadow root, group 5 the article too. From group 5 `roots` is a function that reads them, `() => readonly Root[]`: they are known only once the page is drawn, and as a prop they would draw the whole page again.
 - `ReportView` keeps the report body and emits `root(node, host)` and `drawn(how)`, which `PageView` passes to the surface.
 
 ### Group 5: Items, Parts and Places
