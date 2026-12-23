@@ -6,7 +6,7 @@ M0–M4, the UX milestone, their follow-ups, the docs restructure, the concept-f
 
 | Work | OpenSpec Change | Status | Depends On |
 |---|---|---|---|
-| Reconnect only the sessions that need it | Not yet proposed | Planned (owner, 12/21/2026), first of the two routes in [0002](decisions/0002-wake-by-session-push.md): find the sessions whose open pages have no wait running, and message only those to start it again | None |
+| Reconnect only the sessions that need it | [`add-session-reconnect`](../openspec/changes/add-session-reconnect/) | Planned (owner, 12/21/2026), first of the two routes in [0002](decisions/0002-wake-by-session-push.md): you ask any desktop session, and it messages only the sessions with an open page or an undelivered answer and no wait running; the plan waits for the owner's approval | None |
 | Wake by direct push, as an opt-in | Not yet proposed | Planned (owner, 12/21/2026), second route in [0002](decisions/0002-wake-by-session-push.md): the service messages a session's own inbox, off by default; the plan must settle how agent-office knows a push was held by a bypass-mode session | The reconnect change |
 | Show whether a page's session is listening | Not yet proposed | Planned (owner, 12/21/2026): each page and the Waiting on You list show whether the owning session can be woken; its own small change, with sketches first | None |
 | Top bar on narrow windows | [`fix-narrow-nav`](../openspec/changes/fix-narrow-nav/) | Planned (found in `add-comment-popover`'s hands-on check, 12/18/2026): the nav and page header fit from 320 px up, icon-only links with tooltips; the look is confirmed at plan approval | None |
