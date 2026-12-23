@@ -140,7 +140,7 @@ stateDiagram-v2
   SetAside --> [*]: pruned 7 days after; comments and thread entries kept until page delete
 ```
 
-- **Claim** (`claim`, `claim_in` in [answers.rs](../../crates/ao-core/src/answers.rs)) takes held answers in `seq` order and gives each its own random token. While the session has an open run, only answers eligible for that run are claimed, and none once Stop has landed on it.
+- **Claim** (`claim`, `claim_in` in [answers.rs](../../crates/ao-core/src/answers.rs)) takes held answers in `seq` order and gives each its own random token. While the session has an open run, only answers eligible for that run are claimed, and none once Stop has landed on it. Opening a run is the one claim with another order ([Unattended Reopen](#unattended-reopen)).
 - **Renew, ack and release** work only with the current token; anything else is `lease_lost` (`fenced_one`). Acking a taken answer again with its own token succeeds and changes nothing.
 - **Lease expiry** returns claimed answers to held every 5 s, except ones an open run lists (`expire_leases`).
 - **Set aside** happens only through Stop or a run's failure cap (`stop_session`, `finish_failed_run` in [runs.rs](../../crates/ao-core/src/runs.rs)). A set-aside answer is kept, never delivered again.
@@ -161,7 +161,7 @@ sequenceDiagram
   participant R as Reopen runner
   participant F as Claude Code files
   participant K as claude resume run
-  B->>S: person-made answer on a version that asked for reopen
+  B->>S: person-made answer that may start a run
   S-->>R: answer_changed, held
   R->>S: run_candidates
   R->>R: settle 3 s, gap 5 min, free slot, folder, claude found
@@ -185,11 +185,13 @@ sequenceDiagram
 
 **Eligible answers** (`eligible_sql` in [answers.rs](../../crates/ao-core/src/answers.rs)): the page's current version asked for reopen; the answer was made on that version while it asked; a person made it; it was made after the setting was last turned on, and after the page's last Stop.
 
-**Candidates** (`run_candidates` in [runs.rs](../../crates/ao-core/src/runs.rs)): the setting is on, the session has sent at least one lifecycle signal, it has no open run, and it holds an eligible answer.
+**Riding along** (`starts_sql`, `plain_sql` and `waiting_sql` in [answers.rs](../../crates/ao-core/src/answers.rs)). A plain comment is one without `ask`, and a message whose thread is a plain comment counts the same. While their page is Waiting on You, these are eligible but start no run, so comments made while reading don't start one before the Submit. They may start one once the page stops waiting: it is submitted, or closed. An Ask, a message in an Ask's thread, any other message and a Submit may start a run whatever the page waits on. Reports, checks and work pages never wait, so any eligible comment there may start one.
+
+**Candidates** (`run_candidates` in [runs.rs](../../crates/ao-core/src/runs.rs)): the setting is on, the session has sent at least one lifecycle signal, it has no open run, and it holds an eligible answer that isn't only riding along.
 
 **Guards, in order** ([runner.rs](../../crates/agent-office/src/service/runner.rs)). Guards 5 to 7 ask the agent host through `AgentHost`; today's answers come from the Claude Code binding ([resume.rs](../../crates/agent-office/src/host/claude_code/resume.rs), [liveness.rs](../../crates/agent-office/src/host/claude_code/liveness.rs)). The code a guard logs when it holds a run back is in brackets.
 
-1. The newest eligible answer is at least 3 s old (`settle`).
+1. The newest answer that may start a run is at least 3 s old (`settle`).
 2. The session's last run started at least 5 minutes ago (`gap`).
 3. Fewer than 2 runs are open (`slots`).
 4. The recorded folder is a directory (`no_folder`).
@@ -197,9 +199,9 @@ sequenceDiagram
 6. No host process holds the session: no Claude Code session file under `<records_dir>/sessions/` names it with a live process (`live`, or `live_unknown_file` for a file of an unknown shape). Resuming a session that is still open forks its transcript ([decision 0001](../decisions/0001-wake-idle-session.md)), so anything unreadable counts as live, and a missing `sessions` folder holds the run back too (`no_session_records`).
 7. Its transcript under `<records_dir>/projects/` exists (`no_transcript`) and hasn't changed for 20 s (`quiet`).
 
-Then `open_run` checks the limits again and claims up to 8 answers in the same transaction, listing them on the run ([runs.rs](../../crates/ao-core/src/runs.rs)). A guard that holds back sets a recheck: 5 s for timing guards, 30 s for ones that wait on the outside world.
+Then `open_run` checks the limits again and claims up to 8 answers in the same transaction, listing them on the run ([runs.rs](../../crates/ao-core/src/runs.rs)). It opens nothing unless one of them may start a run. It claims (`claim_for_run`) first the answers that aren't plain, then plain ones that may start a run, then those riding along, each group in `seq` order, so older comments can't crowd out the Submit. The first group present is the run's lead. A guard that holds back sets a recheck: 5 s for timing guards, 30 s for ones that wait on the outside world.
 
-**The run.** `claude --resume <id> --print --permission-mode dontAsk --allowedTools Bash(agent-office:*)`, in the recorded folder, in its own process group, with the signal-reported `PATH`, and with `CLAUDE_CONFIG_DIR` set to the session's `records_dir` unless that is `~/.claude`. It doesn't get the service's own `CLAUDE_CODE_HOST_SESSION_ID`. The binding builds the program, arguments and environment (`resume_command` in [resume.rs](../../crates/agent-office/src/host/claude_code/resume.rs)); the runner adds the folder, the process group and stdin. Stdin gets a fixed note (Agent Office reopened this; nobody is watching; do what the answers ask, show the result on the page, leave outside writes for the owner, don't start a wait), a cut-off note if the last run was cut off, then the answers in the hooks' delivery format (`NOTE`, `run_input`). Inside the run the hooks never ask for a wait: Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` in `--print` mode, and the session has an open run (`unattended` in [env.rs](../../crates/agent-office/src/host/claude_code/env.rs), `stop` in [hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs)).
+**The run.** `claude --resume <id> --print --permission-mode dontAsk --allowedTools Bash(agent-office:*)`, in the recorded folder, in its own process group, with the signal-reported `PATH`, and with `CLAUDE_CONFIG_DIR` set to the session's `records_dir` unless that is `~/.claude`. It doesn't get the service's own `CLAUDE_CODE_HOST_SESSION_ID`. The binding builds the program, arguments and environment (`resume_command` in [resume.rs](../../crates/agent-office/src/host/claude_code/resume.rs)); the runner adds the folder, the process group and stdin. Stdin gets a fixed note (Agent Office reopened this; nobody is watching; do what the answers ask, show the result on the page, leave outside writes for the owner, answer a comment with `ask` in its thread and change nothing because of it, don't start a wait), a cut-off note if the last run was cut off, then the answers in the hooks' delivery format (`NOTE`, `run_input`). If that text can hold none of the run's lead, the run releases the other answers and ends `failed` without starting `claude`, so only the lead counts the failure. Inside the run the hooks never ask for a wait: Claude Code sets `CLAUDE_CODE_SESSION_ATTENDED=0` in `--print` mode, and the session has an open run (`unattended` in [env.rs](../../crates/agent-office/src/host/claude_code/env.rs), `stop` in [hook.rs](../../crates/agent-office/src/host/claude_code/hook.rs)).
 
 **How it ends** (`finish_step` in [runner.rs](../../crates/agent-office/src/service/runner.rs)): Stop wins, as `stopped`. Then the 15-minute cap, as `timed-out`, whatever the exit code. Exit 0 acks the answers, as `done`, or `ack-lost` if an ack was refused. Any other exit is `failed`. A failed or timed-out run releases its answers, or sets one aside once it has been in 3 such runs. A service restart closes open runs as `service-restarted`, which doesn't count as a failure.
 

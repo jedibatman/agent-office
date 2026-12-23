@@ -862,6 +862,78 @@ fn oversized_batch_narrows_to_an_answer_that_fits_alone() {
     assert_eq!(rig.status(other).0, "held");
 }
 
+#[test]
+fn riders_take_no_failure_for_a_starter_too_long_to_show() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    let reply = rig.svc.post(
+        "/pages",
+        &json!({"id": "choice", "page_type": "options", "title": "Choice",
+                "data": {"questions": [{"id": "q", "title": "Q",
+                                        "options": [{"id": "a", "name": "A"}]}]},
+                "unattended_requested": true, "session": SID,
+                "folder": rig.project, "records_dir": rig.config}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let send = |body: Value| {
+        let path = "/api/pages/choice/answers";
+        let reply = rig.svc.browser("POST", path, Some(&rig.cookie), &body);
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        reply.json()["id"].as_str().unwrap().to_owned()
+    };
+    let comment = send(json!({
+        "version": 1, "kind": "comment", "client_id": "c1", "data": {"text": "hm"},
+        "anchor": {"item": {"kind": "question", "id": "q"}, "quote": "Q"},
+    }));
+    // Each control character is six units once JSON-escaped, so the
+    // Submit's line can't fit the 9,000-unit text. The comment's can.
+    let submit = send(json!({
+        "version": 1, "kind": "answer", "client_id": "s1",
+        "data": {"answers": {"q": "a"}, "note": "\u{1}".repeat(4_000)},
+    }));
+    wait_for(
+        Duration::from_secs(90),
+        "the Submit to be set aside",
+        || (rig.status(&submit).0 == "set_aside").then_some(()),
+    );
+    assert_eq!(
+        rig.status(&submit).1.as_deref(),
+        Some("unattended runs failed 3 times")
+    );
+    assert_eq!(rig.status(&comment), ("held".to_owned(), None));
+    let runs = rig.runs();
+    assert_eq!(runs.len(), 3, "{runs:?}");
+    for run in &runs {
+        assert_eq!(run.outcome.as_deref(), Some("failed"), "{run:?}");
+        assert_eq!(run.pid, None, "{run:?}");
+        assert_eq!(run.answers, std::slice::from_ref(&submit), "{run:?}");
+    }
+    assert!(rig.fake_file("pgids").is_empty(), "the fake claude ran");
+}
+
+#[test]
+fn run_note_says_an_ask_changes_nothing() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    let reply = rig.svc.browser(
+        "POST",
+        &format!("/api/pages/{PAGE}/answers"),
+        Some(&rig.cookie),
+        &json!({"version": 1, "kind": "comment", "client_id": "c1",
+                "data": {"text": "Why this step?", "ask": true},
+                "anchor": {"item": {"kind": "step", "id": "build"}, "quote": "Build"}}),
+    );
+    assert_eq!(reply.status, 200, "{}", reply.text());
+    let ask = reply.json()["id"].as_str().unwrap().to_owned();
+    rig.wait_started(1, START);
+    let stdin = rig.fake_file("stdin");
+    let (note, answers) = stdin.split_once("\n\n").unwrap();
+    for words in ["\"ask\": true", "agent-office reply", "change nothing"] {
+        assert!(note.contains(words), "{words:?} is not in the note: {note}");
+    }
+    assert!(answers.contains(&ask), "stdin: {stdin}");
+}
+
 // ---- The update hold ----
 
 #[test]

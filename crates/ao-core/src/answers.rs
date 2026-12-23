@@ -96,6 +96,55 @@ macro_rules! eligible_sql {
 }
 pub(crate) use eligible_sql;
 
+/// Whether page `p` is Waiting on You: a question page that isn't closed and
+/// whose current version has no person-made `Answer` that counts. It names
+/// nothing but `p` from outside, since `s` is the session in run candidates.
+macro_rules! waiting_sql {
+    () => {
+        "(p.type IN ('options', 'decisions', 'plan', 'draft', 'blocks')
+          AND (SELECT json_type(ps.state_json, '$.closed') FROM page_state ps
+                WHERE ps.page_id = p.id) IS NOT 'true'
+          AND NOT EXISTS (SELECT 1 FROM answers w
+                           WHERE w.page_id = p.id AND w.version = p.current_version
+                             AND w.kind = 'answer' AND w.made_by_person = 1
+                             AND w.status <> 'set_aside'))"
+    };
+}
+pub(crate) use waiting_sql;
+
+/// Whether answer `a` is plain: a comment without `ask`, or a message whose
+/// thread is one. `ask` is only ever stored as `true`, which `json_extract`
+/// gives as 1; a missing one is NULL, hence `IS NOT`.
+macro_rules! plain_sql {
+    () => {
+        "((a.kind = 'comment' AND json_extract(a.data_json, '$.ask') IS NOT 1)
+          OR (a.kind = 'message'
+              AND EXISTS (SELECT 1 FROM answers t
+                           WHERE t.id = json_extract(a.data_json, '$.thread')
+                             AND t.kind = 'comment'
+                             AND json_extract(t.data_json, '$.ask') IS NOT 1)))"
+    };
+}
+pub(crate) use plain_sql;
+
+/// Whether answer `a` may start a run: it is eligible ([`eligible_sql`]),
+/// and not a plain one on a page Waiting on You. Such a plain one rides
+/// along: a run may claim it, but none starts for it.
+macro_rules! starts_sql {
+    () => {
+        concat!(
+            "(",
+            $crate::answers::eligible_sql!(),
+            " AND NOT (",
+            $crate::answers::plain_sql!(),
+            " AND ",
+            $crate::answers::waiting_sql!(),
+            "))"
+        )
+    };
+}
+pub(crate) use starts_sql;
+
 /// Whether run `r` was stopped: a Stop recorded its time on the run.
 /// Stop doesn't close a run (the runner does, after the kill grace), so
 /// this marks an open run that is ending. It is kept on the run, not read
@@ -120,9 +169,18 @@ macro_rules! not_in_open_run_sql {
     };
 }
 
-/// See [`eligible_sql`]. Used by the claim filter and by run candidates, so
-/// a run starts only for answers its own claims may take.
+/// See [`eligible_sql`]. Used by the claim filter and, through
+/// [`starts_sql`], by run candidates, so a run starts only for answers its
+/// own claims may take.
 pub const ELIGIBLE_SQL: &str = eligible_sql!();
+
+/// The columns [`claimed_row`] reads.
+macro_rules! claimed_columns_sql {
+    () => {
+        "seq, id, claim_token, page_id, version, kind, data_json, anchor_json, made_ms,
+          made_by_person"
+    };
+}
 
 /// Claims up to `?2` Held answers of session `?1` in `seq` order, giving
 /// each its own token (SQLite evaluates `randomblob` once per row) and a
@@ -157,9 +215,37 @@ UPDATE answers
     ")
         ORDER BY a.seq
         LIMIT ?2)
-RETURNING seq, id, claim_token, page_id, version, kind, data_json, anchor_json, made_ms,
-          made_by_person"
+RETURNING ",
+    claimed_columns_sql!()
 );
+
+/// What a run being opened for session `?1` claims, up to `?2` answers, all
+/// eligible: first what isn't plain (class 0), then plain ones that may
+/// start a run (1), then those riding along (2), each in `seq` order. So
+/// older comments never crowd out the Submit or Ask a run starts for.
+const RUN_ORDER_SQL: &str = concat!(
+    "
+SELECT a.seq,
+       CASE WHEN NOT ",
+    plain_sql!(),
+    " THEN 0
+            WHEN ",
+    starts_sql!(),
+    " THEN 1
+            ELSE 2 END AS class
+  FROM answers a
+  JOIN pages p ON p.id = a.page_id
+  JOIN unattended_setting u ON u.id = 1
+ WHERE a.status = 'held'
+   AND p.session_id = ?1
+   AND ",
+    eligible_sql!(),
+    "
+ ORDER BY class, a.seq
+ LIMIT ?2"
+);
+/// The class in [`RUN_ORDER_SQL`] that starts no run.
+const RIDES_ALONG: i64 = 2;
 
 impl Store {
     /// Stores an answer, checking in order: (1) client-id dedupe, (2) size
@@ -509,15 +595,7 @@ impl Store {
     /// answer that is Held, Claimed or Taken. Set-aside answers, messages, comments
     /// and agent-made answers don't count (owner decision 12/3/2026).
     pub fn waiting_on_you(&self) -> Result<Vec<PageSummary>, Error> {
-        self.page_summaries(
-            "p.type IN ('options', 'decisions', 'plan', 'draft', 'blocks')
-             AND json_type(s.state_json, '$.closed') IS NOT 'true'
-             AND NOT EXISTS (SELECT 1 FROM answers a
-                              WHERE a.page_id = p.id AND a.version = p.current_version
-                                AND a.kind = 'answer' AND a.made_by_person = 1
-                                AND a.status <> 'set_aside')",
-            [],
-        )
+        self.page_summaries(waiting_sql!(), [])
     }
 
     /// Deletes Taken and SetAside answers that finished more than 7 days
@@ -601,45 +679,81 @@ pub(crate) fn claim_in(
     let limit = i64::try_from(max).unwrap_or(i64::MAX);
     let mut rows: Vec<(i64, Claimed)> = {
         let mut stmt = tx.prepare(CLAIM_SQL)?;
-        let rows = stmt.query_map(
+        let rows = stmt.query_and_then(
             params![session.0, limit, now_ms.saturating_add(LEASE_MS)],
-            |r| {
-                Ok((
-                    r.get::<_, i64>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, String>(2)?,
-                    r.get::<_, String>(3)?,
-                    r.get::<_, u32>(4)?,
-                    r.get::<_, String>(5)?,
-                    r.get::<_, String>(6)?,
-                    r.get::<_, Option<String>>(7)?,
-                    r.get::<_, i64>(8)?,
-                    r.get::<_, bool>(9)?,
-                ))
-            },
+            claimed_row,
         )?;
-        rows.map(|row| {
-            let (seq, id, token, page, version, kind, data, anchor, made_ms, person) = row?;
-            Ok((
-                seq,
-                Claimed {
-                    id: answer_id(&id)?,
-                    token: ClaimToken(token),
-                    page: PageId(page),
-                    version,
-                    kind: stored(&kind)?,
-                    data: stored_json(&data)?,
-                    anchor: anchor.as_deref().map(stored_json).transpose()?,
-                    made_ms,
-                    made_by_person: person,
-                },
-            ))
-        })
-        .collect::<Result<_, Error>>()?
+        rows.collect::<Result<_, Error>>()?
     };
     // RETURNING gives no order; delivery order is `seq`.
     rows.sort_by_key(|(seq, _)| *seq);
-    for (_, c) in &rows {
+    let claimed: Vec<Claimed> = rows.into_iter().map(|(_, c)| c).collect();
+    emit_claimed(tx, session, &claimed);
+    Ok(claimed)
+}
+
+/// Claims for a run being opened, inside `tx`: up to `max` answers in the
+/// order of [`RUN_ORDER_SQL`], queueing an `AnswerChanged` for each. Returns
+/// them with the length of the run's lead, which is the first class present;
+/// or nothing at all when no answer may start a run. The caller commits.
+pub(crate) fn claim_for_run(
+    tx: &WriteTx<'_>,
+    session: &SessionId,
+    max: usize,
+    now_ms: i64,
+) -> Result<(Vec<Claimed>, usize), Error> {
+    let limit = i64::try_from(max).unwrap_or(i64::MAX);
+    let order: Vec<(i64, i64)> = {
+        let mut stmt = tx.prepare(RUN_ORDER_SQL)?;
+        let rows = stmt.query_map(params![session.0, limit], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    let Some((_, first)) = order.first().filter(|(_, class)| *class != RIDES_ALONG) else {
+        return Ok((Vec::new(), 0));
+    };
+    let lead = order.iter().filter(|(_, class)| class == first).count();
+    let mut stmt = tx.prepare(concat!(
+        "UPDATE answers
+            SET status = 'claimed', claim_token = lower(hex(randomblob(16))), lease_until_ms = ?2
+          WHERE seq = ?1
+      RETURNING ",
+        claimed_columns_sql!()
+    ))?;
+    let lease_until_ms = now_ms.saturating_add(LEASE_MS);
+    let claimed = order
+        .iter()
+        .map(|(seq, _)| {
+            let (_, claimed) =
+                stmt.query_row(params![seq, lease_until_ms], |r| Ok(claimed_row(r)))??;
+            Ok(claimed)
+        })
+        .collect::<Result<Vec<_>, Error>>()?;
+    emit_claimed(tx, session, &claimed);
+    Ok((claimed, lead))
+}
+
+/// Reads one row of [`claimed_columns_sql`]: its `seq` and the claim.
+fn claimed_row(r: &rusqlite::Row<'_>) -> Result<(i64, Claimed), Error> {
+    let anchor: Option<String> = r.get(7)?;
+    Ok((
+        r.get(0)?,
+        Claimed {
+            id: answer_id(&r.get::<_, String>(1)?)?,
+            token: ClaimToken(r.get(2)?),
+            page: PageId(r.get(3)?),
+            version: r.get(4)?,
+            kind: stored(&r.get::<_, String>(5)?)?,
+            data: stored_json(&r.get::<_, String>(6)?)?,
+            anchor: anchor.as_deref().map(stored_json).transpose()?,
+            made_ms: r.get(8)?,
+            made_by_person: r.get(9)?,
+        },
+    ))
+}
+
+/// Queues an `AnswerChanged` for each claim, in order.
+fn emit_claimed(tx: &WriteTx<'_>, session: &SessionId, claimed: &[Claimed]) {
+    for c in claimed {
         tx.emit(Event::AnswerChanged {
             answer: c.id,
             page: c.page.clone(),
@@ -647,7 +761,6 @@ pub(crate) fn claim_in(
             status: AnswerStatus::Claimed,
         });
     }
-    Ok(rows.into_iter().map(|(_, c)| c).collect())
 }
 
 /// One cell of the transition table for renew, ack or release. The outer

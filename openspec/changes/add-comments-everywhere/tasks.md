@@ -37,11 +37,11 @@ Review tier: T2 (what is deleted, and who may name a thread).
 
 Review tier: T3 (starts a process with nobody watching).
 
-- [ ] 3.1 Write the failing tests. `crates/ao-core/tests/runs.rs`: `plain_comment_rides_until_the_page_stops_waiting`, `ask_starts_a_run_while_the_page_waits`, `plain_comment_starts_a_run_on_a_report_or_closed_page`, `open_run_claims_starters_before_riders`. `crates/agent-office/tests/runner.rs`: `riders_take_no_failure_for_a_starter_too_long_to_show`, `run_note_says_an_ask_changes_nothing`. Every existing test in both files passes unchanged. Expect FAIL.
-- [ ] 3.2 `crates/ao-core/src/answers.rs`: `waiting_sql!`, used by `waiting_on_you`, `plain_sql!` and `starts_sql!` (D14). `crates/ao-core/src/runs.rs`: `CANDIDATES_SQL` by `starts_sql!`; `open_run` claims through `claim_for_run`, opens nothing without a starter, and returns `OpenedRun.lead`. Test: the `runs.rs` tests pass, and `waiting_on_you_*` pass unchanged.
-- [ ] 3.3 `crates/agent-office/src/service/runner.rs`: when the text holds none of the lead, narrow the run to the lead, release the rest, and end `failed` without spawning; the fits-alone fallback looks at the lead only; `NOTE` gains the Ask line (D14). Test: `run_note_says_an_ask_changes_nothing`, `riders_take_no_failure_for_a_starter_too_long_to_show`, `oversized_batch_narrows_to_an_answer_that_fits_alone` and `answer_too_long_to_show_never_spawns` pass.
-- [ ] 3.4 Docs. `docs/architecture/flows.md` (Unattended Reopen), `concepts.md` (the Reopen Policy), `docs/guide.md` (what can reopen a session). Test: `sh scripts/docs/check-links.sh` passes.
-- [ ] 3.5 Run the service checks; commit "Let an Ask start a run and plain comments ride along".
+- [x] 3.1 Write the failing tests. `crates/ao-core/tests/runs.rs`: `plain_comment_rides_until_the_page_stops_waiting`, `ask_starts_a_run_while_the_page_waits`, `plain_comment_starts_a_run_on_a_report_or_closed_page`, `open_run_claims_starters_before_riders`. `crates/agent-office/tests/runner.rs`: `riders_take_no_failure_for_a_starter_too_long_to_show`, `run_note_says_an_ask_changes_nothing`. Every existing test in both files passes unchanged. Expect FAIL.
+- [x] 3.2 `crates/ao-core/src/answers.rs`: `waiting_sql!`, used by `waiting_on_you`, `plain_sql!` and `starts_sql!` (D14). `crates/ao-core/src/runs.rs`: `CANDIDATES_SQL` by `starts_sql!`; `open_run` claims through `claim_for_run`, opens nothing without a starter, and returns `OpenedRun.lead`. Test: the `runs.rs` tests pass, and `waiting_on_you_*` pass unchanged.
+- [x] 3.3 `crates/agent-office/src/service/runner.rs`: when the text holds none of the lead, narrow the run to the lead, release the rest, and end `failed` without spawning; the fits-alone fallback looks at the lead only; `NOTE` gains the Ask line (D14). Test: `run_note_says_an_ask_changes_nothing`, `riders_take_no_failure_for_a_starter_too_long_to_show`, `oversized_batch_narrows_to_an_answer_that_fits_alone` and `answer_too_long_to_show_never_spawns` pass.
+- [x] 3.4 Docs. `docs/architecture/flows.md` (Unattended Reopen), `concepts.md` (the Reopen Policy), `docs/guide.md` (what can reopen a session). Test: `sh scripts/docs/check-links.sh` passes.
+- [x] 3.5 Run the service checks; commit "Let an Ask start a run and plain comments ride along".
 
 ## 4. The Comment Surface
 
