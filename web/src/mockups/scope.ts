@@ -15,11 +15,13 @@ import {
   onScopeDispose,
   provide,
   shallowReactive,
+  toRaw,
   toValue,
   watch,
 } from 'vue'
 import type { ImageRef } from '../pages/shapes'
-import { forgetPage } from './images'
+import type { PageWithAnswers } from '../types'
+import { forgetPage, keepNamed } from './images'
 
 /** One thing the full-size view can show; with no images it is stepped over. */
 export interface ViewerItem {
@@ -41,6 +43,8 @@ export interface MockupList {
 
 export interface MockupPage {
   id: () => string
+  /** Names the version on screen: it changes when a new one arrives, not when the same one is read again. */
+  version: () => string | undefined
   /** Every list on the page by its key, oldest first. */
   lists: ShallowReactive<Map<string, readonly MockupList[]>>
   /** Opens the view on an item of `list`, registered under `key`; set by the component that draws it. */
@@ -49,11 +53,22 @@ export interface MockupPage {
 
 const PAGE: InjectionKey<MockupPage> = Symbol('mockupPage')
 
-/** Names the page every image under this component belongs to. Its images are let go when the id changes or the component goes. */
-export function provideAssetPage(id: MaybeRefOrGetter<string>): void {
+/**
+ * Names the page every image under this component belongs to. Its images are
+ * let go when the id changes or the component goes, and those a new version
+ * of `page`, the page as last read, doesn't name when it arrives.
+ */
+export function provideAssetPage(
+  id: MaybeRefOrGetter<string>,
+  page?: MaybeRefOrGetter<Pick<PageWithAnswers, 'created_ms' | 'version' | 'data'> | undefined>,
+): void {
   // Kept by hand: by the time the component goes, its route may name another page.
   let current = toValue(id)
-  provide(PAGE, { id: () => toValue(id), lists: shallowReactive(new Map<string, readonly MockupList[]>()) })
+  const version = () => {
+    const now = toValue(page)
+    return now && `${now.created_ms}:${now.version}`
+  }
+  provide(PAGE, { id: () => toValue(id), version, lists: shallowReactive(new Map<string, readonly MockupList[]>()) })
   watch(
     () => toValue(id),
     (now) => {
@@ -61,17 +76,16 @@ export function provideAssetPage(id: MaybeRefOrGetter<string>): void {
       current = now
     },
   )
+  watch(version, () => {
+    const now = toValue(page)
+    if (now) keepNamed(toValue(id), toRaw(now.data))
+  })
   onScopeDispose(() => forgetPage(current))
 }
 
-/** The page itself, for the component that draws the full-size view. Call it in setup. */
+/** The page this component's images belong to; undefined outside a page view. Call it in setup. */
 export function useMockupPage(): MockupPage | undefined {
   return inject(PAGE, undefined)
-}
-
-/** The id of the page this component's images belong to; undefined outside a page view. Call it in setup. */
-export function useAssetPage(): string | undefined {
-  return useMockupPage()?.id()
 }
 
 /**

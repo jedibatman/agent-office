@@ -9,7 +9,8 @@ pub enum Error {
     NotFound,
     Exists,
     /// `what` names the limit: `"bytes"`, `"chars"`, `"depth"`, `"nodes"`,
-    /// `"asset"` (an image's bytes) or `"asset_pixels"` (its sides).
+    /// `"asset"` (an image's bytes), `"asset_pixels"` (its sides) or
+    /// `"page_assets"` (the images a page's kept versions use).
     TooLarge {
         what: &'static str,
     },

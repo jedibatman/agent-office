@@ -1,7 +1,8 @@
 // The images of the page on screen (add-option-mockups D17): their bytes,
-// fetched once per page view and kept in memory only, and the one queue that
-// decodes them. A 4,096 by 4,096 image is 64 MiB once decoded, however few
-// bytes it has, so decodes run one at a time and keep only what is drawn.
+// fetched once and kept in memory only, while the version on screen names
+// them, and the one queue that decodes them. A 4,096 by 4,096 image is 64 MiB
+// once decoded, however few bytes it has, so decodes run one at a time and
+// keep only what is drawn.
 
 import { fetchAsset } from '../api'
 
@@ -17,7 +18,7 @@ export interface Box {
 /** Each page's images by id, while the page is on screen. */
 const pages = new Map<string, Map<string, Promise<Blob>>>()
 
-/** The bytes of `asset` on the page: one fetch per pair until `forgetPage`. A fetch that fails isn't kept. */
+/** The bytes of `asset` on the page: one fetch per pair until it is let go. A fetch that fails isn't kept. */
 export function assetBlob(pageId: string, asset: string): Promise<Blob> {
   const kept = pages.get(pageId) ?? new Map<string, Promise<Blob>>()
   pages.set(pageId, kept)
@@ -34,6 +35,18 @@ export function assetBlob(pageId: string, asset: string): Promise<Blob> {
 /** Lets go of one image's bytes, which wouldn't decode, so asking again fetches it again. */
 export function forgetAsset(pageId: string, asset: string): void {
   pages.get(pageId)?.delete(asset)
+}
+
+/**
+ * Lets go of the page's images that `data`, a new version's, doesn't name. A
+ * fetch on its way still answers the canvas that asked, which has gone too.
+ */
+export function keepNamed(pageId: string, data: unknown): void {
+  const kept = pages.get(pageId)
+  if (!kept?.size) return
+  // An id is the image's own hash, so finding its text is enough, whatever the page's type.
+  const text = JSON.stringify(data)
+  for (const asset of kept.keys()) if (!text.includes(asset)) kept.delete(asset)
 }
 
 /** Lets go of every image of a page you have left. */

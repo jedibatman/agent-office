@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ApiError } from '../api'
 import MockupStatus from './MockupStatus.vue'
 import { type Box, type ImageState, assetBlob, decode, forgetAsset } from './images'
-import { useAssetPage } from './scope'
+import { useMockupPage } from './scope'
 
 // One image, drawn on a canvas from its fetched bytes, never from a URL
 // (add-option-mockups D7, D17). It is decoded to fit `box`; the stylesheet
@@ -14,7 +14,8 @@ import { useAssetPage } from './scope'
 const props = defineProps<{ asset: string; box: Box; alt?: string; labelledBy?: string; front?: boolean }>()
 const emit = defineEmits<{ state: [s: ImageState] }>()
 
-const pageId = useAssetPage()
+const page = useMockupPage()
+const pageId = page?.id()
 const canvas = ref<HTMLCanvasElement>()
 const state = ref<ImageState>('loading')
 const named = computed(() => props.alt !== undefined || props.labelledBy !== undefined)
@@ -29,13 +30,13 @@ function become(next: ImageState): void {
 async function draw(): Promise<void> {
   current?.abort()
   const mine = (current = new AbortController())
-  const { asset, box, front } = props
+  const { asset, front } = props
   if (pageId === undefined) return
   let blob: Blob | undefined
   try {
     blob = await assetBlob(pageId, asset)
     if (mine.signal.aborted) return
-    const bitmap = await decode(blob, box, { front, signal: mine.signal })
+    const bitmap = await decode(blob, props.box, { front, signal: mine.signal })
     try {
       const el = canvas.value
       if (mine.signal.aborted || !el) return
@@ -81,6 +82,14 @@ function redraw(): void {
   if (state.value === 'drawn' || state.value === 'loading') void draw()
 }
 watch(() => [props.box.width, props.box.height], redraw, { flush: 'post' })
+/** A new version may bring a lost image back: look again, saying it is lost until it is drawn. */
+watch(
+  () => page?.version(),
+  () => {
+    if (state.value === 'missing') void draw()
+  },
+  { flush: 'post' },
+)
 
 /** Hears the screen's pixel ratio change, as when the window moves to another screen. A query names one ratio, so each change needs a new one. */
 let ratio: MediaQueryList | undefined

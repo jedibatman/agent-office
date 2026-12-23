@@ -13,17 +13,20 @@ const bitmap = (width = 40, height = 20) => ({ width, height, close: vi.fn() })
 let make: ReturnType<typeof vi.fn>
 let logged: ReturnType<typeof vi.spyOn>[]
 
-/** The canvas on a page, as PageView holds it; `props` can change and `pageId` can move on. */
+/** The canvas on a page, as PageView holds it; `props` can change, `pageId` can move on, and `publish` brings a new version naming `assets`. */
 function draw(props: Record<string, unknown> = {}) {
   const own = ref<Record<string, unknown>>({ asset: 'a1', box: { width: 100, height: 100 }, labelledBy: 'cap', ...props })
   const pageId = ref('p1')
   const shown = ref(true)
+  const version = (n: number, assets: string[]) => ({ created_ms: 1, version: n, data: { images: assets.map((asset) => ({ asset })) } })
+  const page = ref(version(1, ['a1']))
+  const publish = (...assets: string[]) => (page.value = version(page.value.version + 1, assets))
   const Page = defineComponent(() => {
-    provideAssetPage(pageId)
+    provideAssetPage(pageId, page)
     return () => (shown.value ? h(MockupCanvas, own.value as never) : null)
   })
   const w = mount(Page)
-  return { w, own, shown, pageId, state: () => w.get('canvas').attributes('data-ao-mockup') }
+  return { w, own, shown, pageId, page, publish, state: () => w.get('canvas').attributes('data-ao-mockup') }
 }
 
 beforeEach(() => {
@@ -259,5 +262,104 @@ describe('MockupCanvas', () => {
     await flushPromises()
     expect(fetched).toHaveBeenCalledTimes(3)
     second.w.unmount()
+  })
+
+  it('new_version_lets_go_of_images_it_does_not_name', async () => {
+    const { w, own, publish, page, state } = draw()
+    await flushPromises()
+    const show = async (asset: string) => {
+      own.value = { ...own.value, asset }
+      await flushPromises()
+      expect(state()).toBe('drawn')
+    }
+    // Named still, `a1` is kept; the same version read again changes nothing.
+    publish('a1', 'a2')
+    await show('a2')
+    page.value = { ...page.value, data: { images: [] } }
+    await show('a1')
+    expect(fetched.mock.calls).toEqual([['p1', 'a1'], ['p1', 'a2']])
+    // Not named, `a1` goes, and is fetched again once a later version names it.
+    publish('a2')
+    await show('a2')
+    expect(fetched).toHaveBeenCalledTimes(2)
+    publish('a1', 'a2')
+    await show('a1')
+    expect(fetched.mock.calls.slice(2)).toEqual([['p1', 'a1']])
+    w.unmount()
+  })
+
+  it('image_let_go_mid_fetch_draws_nothing_and_is_not_kept', async () => {
+    const arrive: ((b: Blob) => void)[] = []
+    fetched.mockImplementation(() => new Promise((done) => arrive.push(done)))
+    const { w, shown, publish, state } = draw()
+    publish()
+    shown.value = false
+    await flushPromises()
+    // Named again before the old fetch lands: a fetch of its own, and only that one is drawn.
+    publish('a1')
+    shown.value = true
+    await flushPromises()
+    expect(fetched).toHaveBeenCalledTimes(2)
+    arrive[0]!(new Blob(['old']))
+    await flushPromises()
+    expect(make).not.toHaveBeenCalled()
+    expect(state()).toBe('loading')
+    arrive[1]!(new Blob(['new']))
+    await flushPromises()
+    expect(make).toHaveBeenCalledTimes(1)
+    expect(state()).toBe('drawn')
+    w.unmount()
+  })
+
+  it('image_let_go_mid_decode_closes_its_bitmap', async () => {
+    let decoded!: (b: unknown) => void
+    make.mockReturnValueOnce(new Promise((done) => (decoded = done)))
+    const { w, own, publish, state } = draw()
+    await flushPromises()
+    publish('a2')
+    own.value = { ...own.value, asset: 'a2' }
+    await flushPromises()
+    const [old, next] = [bitmap(1, 1), bitmap(7, 7)]
+    make.mockResolvedValueOnce(next)
+    decoded(old)
+    await flushPromises()
+    expect(old.close).toHaveBeenCalledTimes(1)
+    expect(drawImage.mock.calls).toEqual([[next, 0, 0]])
+    expect(state()).toBe('drawn')
+    w.unmount()
+  })
+
+  it('missing_image_is_tried_again_on_a_new_version_and_a_failed_one_is_not', async () => {
+    const lost = new ApiError(404, 'not_found', 'not_found')
+    fetched.mockRejectedValueOnce(lost).mockRejectedValueOnce(lost)
+    const missing = draw()
+    await flushPromises()
+    expect(missing.state()).toBe('missing')
+    // Still lost, and it says so all the while.
+    missing.publish('a1')
+    await nextTick()
+    expect(missing.state()).toBe('missing')
+    await flushPromises()
+    expect(fetched).toHaveBeenCalledTimes(2)
+    expect(missing.state()).toBe('missing')
+    // The same version read again tries nothing.
+    missing.page.value = { ...missing.page.value }
+    await flushPromises()
+    expect(fetched).toHaveBeenCalledTimes(2)
+    missing.publish('a1')
+    await flushPromises()
+    expect(fetched).toHaveBeenCalledTimes(3)
+    expect(missing.state()).toBe('drawn')
+    expect(missing.w.text()).toBe('')
+    missing.w.unmount()
+
+    fetched.mockReset().mockRejectedValueOnce(new ApiError(500, 'internal', 'no'))
+    const failed = draw()
+    await flushPromises()
+    failed.publish('a1')
+    await flushPromises()
+    expect(fetched).toHaveBeenCalledTimes(1)
+    expect(failed.state()).toBe('failed')
+    failed.w.unmount()
   })
 })

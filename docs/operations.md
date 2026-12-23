@@ -214,7 +214,7 @@ Every start of the installed service writes the menu's plist again when it is mi
 
 To remove Agent Office, run `agent-office service uninstall`, not the Trash: dragging the app to the Trash leaves both LaunchAgents starting programs that are gone, and the link pointing at nothing. Then delete the home yourself if you want your pages gone too.
 
-The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `take`, `wait`, `answers`, `open`, `hook`) are for agents and hooks. They exit with these codes (see [`cli/mod.rs`](../crates/agent-office/src/cli/mod.rs)):
+The other commands (`publish`, `state`, `delete`, `asset`, `answer`, `reply`, `thread`, `take`, `wait`, `answers`, `open`, `hook`) are for agents and hooks. They exit with these codes (see [`cli/mod.rs`](../crates/agent-office/src/cli/mod.rs)):
 
 | Exit Code | Meaning |
 |---|---|

@@ -58,8 +58,8 @@ const router = useRouter()
 const id = computed(() => String(route.params.id ?? ''))
 const { page, newestVersion, reload, error } = usePage(id)
 const outbox = useOutbox(id)
-// The page's images: fetched under its id, let go of when you leave it.
-provideAssetPage(id)
+// The page's images: fetched under its id, let go of when a new version drops them or you leave it.
+provideAssetPage(id, page)
 
 const BODIES: Partial<Record<PageType, Component>> = {
   options: Options,

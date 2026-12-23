@@ -702,6 +702,60 @@ test('each_image_is_fetched_once_per_page_view', async ({ page }) => {
   expect(await problems()).toEqual([])
 })
 
+test('replaced_image_is_let_go_and_fetched_again_if_it_returns', async ({ page }) => {
+  const [red, green] = [await image(RED), await image(GREEN)]
+  const data = (b: Record<string, unknown>) =>
+    oneQuestion([{ id: 'a', name: 'Option one', images: [frame(red, 'Red')] }, { id: 'b', name: 'Option two', ...b }])
+  const asked: string[] = []
+  page.on('request', (r) => {
+    const asset = /\/assets\/([0-9a-f]{64})$/.exec(r.url())?.[1]
+    if (asset) asked.push(asset === red ? 'red' : 'green')
+  })
+  await publish(svc, 'return', 'options', 'Return', data({ images: [frame(green, 'Green')] }))
+  await pair(page, svc, '/pages/return')
+  await thumb(page, 'Option two').click()
+  await expectDrawn(view(page, 'Option two'), GREEN)
+
+  // The view is open on the image that goes, and draws it again when it is back.
+  await publish(svc, 'return', 'options', 'Return', data({}))
+  await expect(anyView(page).locator('.mockup-stage').getByText(REMOVED)).toBeVisible()
+  await expectDrawn(option(page, 'Option one'), RED)
+  await publish(svc, 'return', 'options', 'Return', data({ images: [frame(green, 'Green')] }))
+  await expectDrawn(view(page, 'Option two'), GREEN)
+  await expectDrawn(option(page, 'Option two'), GREEN)
+  // The one every version named is drawn from the bytes it has.
+  await page.keyboard.press('ArrowLeft')
+  await expectDrawn(view(page, 'Option one'), RED)
+  expect(asked.filter((a) => a === 'red')).toHaveLength(1)
+  expect(asked.filter((a) => a === 'green')).toHaveLength(2)
+})
+
+test('missing_image_is_looked_for_again_on_a_new_version', async ({ page }) => {
+  const [red, green] = [await image(RED), await image(GREEN)]
+  const data = (summary: string) => ({
+    summary,
+    ...oneQuestion([{ id: 'a', name: 'Lost', images: [frame(red, 'Red')] }, { id: 'b', name: 'Shaky', images: [frame(green, 'Green')] }]),
+  })
+  await publish(svc, 'look', 'options', 'Look', data('First version.'))
+  let broken = true
+  for (const [asset, status, code] of [[red, 404, 'not_found'], [green, 500, 'internal']] as const) {
+    await page.route(`**/api/pages/look/assets/${asset}`, (route) =>
+      broken ? route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ code, detail: code }) }) : route.continue(),
+    )
+  }
+  await pair(page, svc, '/pages/look')
+  await expect(option(page, 'Lost').getByText('Mock-up no longer kept')).toBeVisible()
+  await expect(option(page, 'Shaky').getByText("Mock-up didn't load")).toBeVisible()
+  broken = false
+  await publish(svc, 'look', 'options', 'Look', data('Second version.'))
+  await expect(main(page).getByText('Second version.')).toBeVisible()
+  await expectDrawn(option(page, 'Lost'), RED)
+  await expect(option(page, 'Lost').getByText('Mock-up no longer kept')).toHaveCount(0)
+  await expect(thumb(page, 'Lost')).toBeEnabled()
+  // One that failed still waits for Try Again.
+  await expect(option(page, 'Shaky').getByRole('button', { name: 'Try Again' })).toBeVisible()
+})
+
 /** A page whose first image draws, whose second answers 404, and whose third fails with a 500 until `mend` is called. */
 async function troubledPage(page: Page, id: string): Promise<{ mend: () => void; asked: () => number }> {
   const [red, green, blue] = [await image(RED), await image(GREEN), await image(BLUE)]

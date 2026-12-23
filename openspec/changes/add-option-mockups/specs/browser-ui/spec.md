@@ -61,11 +61,18 @@ When the item is an option whose control is enabled (not closed, not read-only w
 - **THEN** none of them shows Pick This, and stepping still works
 
 ### Requirement: Images Fetched With the API Header
-The UI SHALL fetch an image's bytes from Page Image Route with the `X-Agent-Office: 1` header and same-origin credentials, decode them in the page and draw them on a canvas: a thumbnail decoded at its drawn size, the full-size view at the size it shows, sharp at the screen's pixel ratio. Bytes SHALL be fetched once per page view and kept in memory only, and decoded images SHALL be released when their view goes.
+The UI SHALL fetch an image's bytes from Page Image Route with the `X-Agent-Office: 1` header and same-origin credentials, decode them in the page and draw them on a canvas: a thumbnail decoded at its drawn size, the full-size view at the size it shows, sharp at the screen's pixel ratio. Bytes SHALL be fetched once per page view and kept in memory only, except as Replaced Images Are Let Go says, and decoded images SHALL be released when their view goes.
 
 #### Scenario: One fetch per image (`each_image_is_fetched_once_per_page_view`)
 - **WHEN** an options page whose three options share one image is opened and one of them is opened full size
 - **THEN** the image's route is requested once, with the header
+
+### Requirement: Replaced Images Are Let Go
+When a new version of the page arrives, the UI SHALL let go of the bytes of every image that version doesn't use. An image a later version brings back SHALL be fetched again.
+
+#### Scenario: A replaced image is let go (`replaced_image_is_let_go_and_fetched_again_if_it_returns`)
+- **WHEN** the full-size view is open on an option's image, a new version drops that image, and the next version brings it back
+- **THEN** the view says it was removed, then draws it again from a second fetch, and the image every version kept is fetched once
 
 ### Requirement: Decodes Run One at a Time
 Every decode in a page view, for a thumbnail, an image block or the full-size view, SHALL run one at a time: the next SHALL start only after the current one has made its drawn bitmap and released the full-size one. A decode for the full-size view SHALL run next, ahead of any thumbnail decode still waiting.
@@ -75,11 +82,15 @@ Every decode in a page view, for a thumbnail, an image block or the full-size vi
 - **THEN** the second full decode doesn't start until the first has resized and closed its full bitmap, and the view's decode runs right after the one running, before the two thumbnails still waiting
 
 ### Requirement: Missing or Failed Images
-A 404 from Page Image Route SHALL draw "Mock-up no longer kept" with the `alt` as text, and the enlarge button disabled. Any other failure SHALL draw "Mock-up didn't load" with Try Again, which fetches once more.
+A 404 from Page Image Route SHALL draw "Mock-up no longer kept" with the `alt` as text, and the enlarge button disabled. Any other failure SHALL draw "Mock-up didn't load" with Try Again, which fetches once more. When a new version of the page arrives, an image that answered 404 SHALL be fetched again; one that failed another way SHALL wait for Try Again.
 
 #### Scenario: Missing and failing images (`missing_or_failing_image_says_so`)
 - **WHEN** an image's route answers 404 and another's answers 500 once and then 200
 - **THEN** the first shows "Mock-up no longer kept" with its `alt` and a disabled enlarge button, and the second shows "Mock-up didn't load" until Try Again draws it
+
+#### Scenario: A new version looks again (`missing_image_is_looked_for_again_on_a_new_version`)
+- **WHEN** one image answers 404 and another 500, and then a new version uses both and their routes answer 200
+- **THEN** the first is drawn with its enlarge button enabled, and the second still offers Try Again
 
 ### Requirement: Mock-Ups in Previews
 Page cards, grid tiles and finder previews SHALL never fetch or decode an image: where a thumbnail or image block would be, they SHALL draw an image icon and the word "Mock-up", inert like the rest of the preview.
