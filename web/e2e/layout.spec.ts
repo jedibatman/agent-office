@@ -575,6 +575,7 @@ async function expectBarFits(page: Page, where: string): Promise<void> {
   })
   expect(root.scrollWidth, `page width, ${where}`).toBeLessThanOrEqual(root.clientWidth)
   await expect(statusIcon(page), `status icon, ${where}`).toBeVisible()
+  await expect(bar(page).locator('.brand'), `brand, ${where}`).toHaveAccessibleName('Agent Office')
   await expect(navLinks(page), `nav links, ${where}`).toHaveCount(3)
   for (const part of [bar(page).locator('.brand'), ...(await navLinks(page).all()), statusIcon(page)]) {
     await expectInWindow(page, part, where)
@@ -716,12 +717,16 @@ test('top_bar_gives_way_in_order', async ({ page }) => {
     [719, iconLinks],
     [464, iconLinks],
     [463, { ...iconLinks, brand: 0 }],
+    [320, { ...iconLinks, brand: 0 }],
   ]
   for (const [width, words] of steps) {
     await page.setViewportSize({ width, height: 900 })
     await expect.poll(() => barWords(page), `words at ${width}`).toEqual(words)
     if (words.status === 0) {
       await expectBarFits(page, `at ${width}`)
+      // The bar's side padding, which the icon sits against: `md` below 29 rem, `xl` above.
+      const space = await statusIcon(page).evaluate((el) => document.documentElement.clientWidth - el.getBoundingClientRect().right)
+      expect(space, `space after the status icon at ${width}`).toBeCloseTo(width < 464 ? 12 : 24, 1)
     } else {
       await expect(statusIcon(page)).toBeHidden()
       await expectInWindow(page, bar(page).getByRole('status'), `at ${width}`)

@@ -179,8 +179,8 @@ a:hover {
 /*
  * The bar gives way as the window narrows (fix-narrow-nav D3): the status's
  * words first, since it is rare, then the nav's labels, then the brand's
- * name. Each width is where the bar stops fitting with a three-digit count
- * and the status shown. Words that give way are hidden as `.sr-only` hides
+ * name. Each width leaves a little room above where the bar stops fitting
+ * with a three-digit count and the status shown. Words that give way are hidden as `.sr-only` hides
  * them, so every name stays; the Waiting count never gives way.
  */
 @media (width < 49rem) {
