@@ -348,7 +348,7 @@ A session with an open page (the Work Status board doesn't count) or an undelive
    - **Messaged, no longer printed:** listening again, or with nothing left to wait for.
    - **Messaged, printed with `turn` `busy` and a later `last_hook_ms` than in step 1:** still working.
    - **Messaged, printed any other way:** didn't respond.
-   - **Not reached:** every session you skipped, and any whose send returned an error, with its pages and why. `no_address` means agent-office has no desktop session to message: it runs in a terminal, or hasn't had a turn since addresses were first recorded. `moved_on` means another conversation has used that desktop session since; the owner can open it to check whether the pages still matter. For the rest, say what the app showed (not listed, not running, archived, working, waiting for the owner, no `state`) or the error. The owner can open the ones they care about.
+   - **Not reached:** every session you skipped, unless the second run no longer prints it, and any whose send returned an error, with its pages and why. `no_address` means agent-office has no desktop session to message: it runs in a terminal, or hasn't had a turn since addresses were first recorded. `moved_on` means another conversation has used that desktop session since; the owner can open it to check whether the pages still matter. For the rest, say what the app showed (not listed, not running, archived, working, waiting for the owner, no `state`) or the error. The owner can open the ones they care about.
 
 ## Page Rules
 
