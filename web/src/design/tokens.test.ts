@@ -99,6 +99,8 @@ const TOKENS = [
   'caution',
   'diff-added',
   'diff-removed',
+  'alert',
+  'on-alert',
 ] as const
 
 /** The eight categorical series colours (add-report-charts D8), in their fixed order. */
@@ -116,6 +118,7 @@ const PAIRS: [string, string, number][] = [
   ['on-waiting', 'waiting', 4.5],
   ['on-danger', 'danger', 4.5],
   ['on-working', 'working', 4.5],
+  ['on-alert', 'alert', 4.5],
   ...['ink', 'muted', 'primary', 'danger', 'caution'].map((fg): [string, string, number] => [fg, 'highlight', 4.5]),
   ['on-bar', 'bar', 4.5],
   ['bar-waiting', 'bar', 4.5],
@@ -125,6 +128,12 @@ const PAIRS: [string, string, number][] = [
   // Diff rows (add-code-blocks D12).
   ...['ink', 'muted'].flatMap((fg) => ['diff-added', 'diff-removed'].map((bg): [string, string, number] => [fg, bg, 4.5])),
 ]
+
+/**
+ * What sets the not-delivered warning off from its ground in each mode, at 3:1: its dark
+ * outline in light, its yellow in dark (add-listening-display D9).
+ */
+const ALERT_EDGE: Record<Mode, string> = { light: 'on-alert', dark: 'alert' }
 
 function frontMatter(): { version?: unknown; colors?: Record<string, unknown>; components?: Record<string, unknown> } {
   const text = readFileSync(DESIGN_MD, 'utf8')
@@ -199,11 +208,12 @@ describe('design tokens', () => {
 
   it('design_tokens_meet_contrast', () => {
     // Every pair in add-visual-identity D3. A new colour adds its pairs here and raises this count.
-    expect(PAIRS).toHaveLength(56)
+    expect(PAIRS).toHaveLength(57)
     const failures: string[] = []
     for (const mode of MODES) {
       const palette = designPalette(mode)
-      for (const [fg, bg, minimum] of PAIRS) {
+      const edges = BACKGROUNDS.map((bg): [string, string, number] => [ALERT_EDGE[mode], bg, 3])
+      for (const [fg, bg, minimum] of [...PAIRS, ...edges]) {
         const ratio = contrast(palette[fg], palette[bg])
         if (ratio < minimum) failures.push(`${mode}: ${fg} on ${bg} is ${ratio.toFixed(2)}:1, needs ${minimum}:1`)
       }

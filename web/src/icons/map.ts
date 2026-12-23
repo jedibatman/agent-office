@@ -97,6 +97,9 @@ export const ICONS = {
   mockup: Image,
   // The live connection is down, in a narrow top bar (fix-narrow-nav D6).
   reconnecting: Unplug,
+  // An idle session nothing listens for, and the warning over it when an answer is stuck (add-listening-display D1, D9).
+  'not-listening': Unplug,
+  undelivered: TriangleAlert,
 } as const satisfies Record<string, IconNode>
 
 export type IconName = keyof typeof ICONS

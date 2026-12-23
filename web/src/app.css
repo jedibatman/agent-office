@@ -2222,6 +2222,14 @@ button.thread-card-dismiss {
     left: 0;
     transform: none;
   }
+
+  /* A card's agent sits further in than a row's: the longest name wraps, or it would run off the screen. */
+  .tile-agent > .tip {
+    box-sizing: border-box;
+    width: max-content;
+    max-width: 160px;
+    white-space: normal;
+  }
 }
 
 /*
@@ -2879,7 +2887,13 @@ button.thread-card-dismiss {
 }
 
 .card-facts .agent-dot {
+  align-items: flex-start;
   color: var(--ao-ink);
+}
+
+/* Centred on the first line: the longest words take two. */
+.card-facts .agent-dot > :is(.dot, .plug) {
+  margin-top: 5px;
 }
 
 /*
@@ -2971,7 +2985,10 @@ button.thread-card-dismiss {
   margin: var(--ao-spacing-xs) 0 0;
 }
 
-/* The agent indicator: a dot and its word. Working is filled with a soft ring, idle is hollow. */
+/*
+ * The agent indicator: a mark and its words. Working is a filled dot with a
+ * soft ring, idle a hollow one, and not listening the unplugged icon.
+ */
 
 .agent-dot {
   display: inline-flex;
@@ -2999,6 +3016,33 @@ button.thread-card-dismiss {
 .agent-dot.running .dot {
   border-color: var(--ao-primary);
   background: var(--ao-primary);
+}
+
+/*
+ * The 16 px icon, drawn about the centre of a box as tall as the dot, so the
+ * line, the row and the words beside it stay where the dot has them. The
+ * warning lies over its bottom right corner, 4 px past both edges, and takes
+ * no room.
+ */
+.agent-dot .plug {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 8px;
+  color: var(--ao-ink);
+}
+
+.plug .icon {
+  position: absolute;
+  top: -4px;
+  left: 0;
+}
+
+.plug .icon + .icon {
+  top: 4px;
+  left: 8px;
+  fill: var(--ao-alert);
+  color: var(--ao-on-alert);
 }
 
 /* Toasts: fixed at the bottom right, clear of the header's buttons, and above a comment's bottom sheet. */

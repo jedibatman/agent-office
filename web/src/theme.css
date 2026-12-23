@@ -22,6 +22,8 @@
   --ao-on-danger: #FFFFFF;
   --ao-highlight: #FFE08A;
   --ao-caution: #725F00;
+  --ao-alert: #FBBE4E;
+  --ao-on-alert: #0D1626;
   --ao-diff-added: #FBFFFB;
   --ao-diff-removed: #FFFEFE;
   --ao-bar: #16204A;
@@ -84,6 +86,8 @@
     --ao-on-danger: #0B111E;
     --ao-highlight: #4A3800;
     --ao-caution: #F0E68C;
+    --ao-alert: #FBBE4E;
+    --ao-on-alert: #0D1626;
     --ao-diff-added: #122C21;
     --ao-diff-removed: #3A1820;
     --ao-bar: #070B14;
