@@ -3,8 +3,11 @@ import {
   SESSION,
   type Service,
   commentControl,
+  failOpening,
   fixture,
+  hook,
   pair,
+  patchState,
   publish,
   publishFixture,
   reply,
@@ -15,9 +18,10 @@ import {
 
 // The page column on large windows (widen-page-column, fix-question-page-width;
 // browser-ui: Page Column Widens on Large Windows, Text Keeps Its Width in a
-// Wide Column, Boxes Span the Column), and the top bar and page header in
-// narrow ones (fix-narrow-nav; browser-ui: The Top Bar Fits Narrow Windows, A
-// Narrow Top Bar Keeps the Status, The Page Header Stacks in Narrow Windows).
+// Wide Column, Boxes Span the Column), and the top bar, page header and page
+// list in narrow ones (fix-narrow-nav; browser-ui: The Top Bar Fits Narrow
+// Windows, A Narrow Top Bar Keeps the Status, The Page Header Stacks in Narrow
+// Windows, The Page List Fits Narrow Windows, Cards Fit Narrow Windows).
 // Widths are CSS pixels at a 16 px root.
 
 let svc: Service
@@ -617,24 +621,45 @@ async function barWords(page: Page): Promise<Record<string, number>> {
 
 const ALL_WORDS = { brand: 1, 'All Pages': 1, 'Waiting on You': 1, count: 1, Settings: 1, status: 1 }
 
+/** A desktop session of the repo `agent-office`: its pages have the Open button. */
+const DESK = 'e2e-desk'
+const deskReports = () => hook(svc, DESK, 'start', '/u/repos/agent-office', undefined, 'local_e2e-desk')
+
+/** A title of 200 characters: more than two lines of any stacked row or card. */
+const LONG_TITLE = 'A page title that runs on past two lines '.repeat(5).slice(0, 199) + '.'
+
+/** Shows the page list or Waiting on You as `layout`. */
+async function showAs(page: Page, layout: 'List' | 'Cards'): Promise<void> {
+  await page.getByRole('group', { name: 'Layout', exact: true }).getByRole('button', { name: layout, exact: true }).click()
+  await expect(page.locator('.held-list')).toHaveAttribute('data-layout', layout.toLowerCase())
+}
+
 test('top_bar_fits_narrow_windows', async ({ page }) => {
   // The page header at its fullest: the fixture's item, date and summary, with a status and an unattended request.
   const options = fixture('options')
-  await publish(svc, 'opts', 'options', options.title, options.data, { status: 'Waiting for the database choice' }, SESSION, ['--request-unattended'])
+  await deskReports()
+  await publish(svc, 'opts', 'options', options.title, options.data, { status: 'Waiting for the database choice' }, DESK, ['--request-unattended'])
+  await publish(svc, 'long', 'checks', LONG_TITLE, {}, undefined, DESK)
   await dropConnection(page)
   await pair(page, svc, '/pages/opts')
-  const views: [string, Locator][] = [
+  const open = page.locator('[data-role="open"]').first()
+  const views: [string, Locator, ('List' | 'Cards')?][] = [
     ['/pages/opts', page.locator('.page-head h1')],
     ['/settings', page.getByRole('heading', { name: 'Settings', level: 1 })],
+    ['/', open, 'List'],
+    ['/waiting', open, 'List'],
+    ['/', open, 'Cards'],
+    ['/waiting', open, 'Cards'],
   ]
   await expect(page.locator('.page-head')).toContainText('(off in Settings)')
-  for (const [path, shown] of views) {
+  for (const [path, shown, layout] of views) {
     await page.goto(`${svc.origin}${path}`)
+    if (layout) await showAs(page, layout)
     await expect(shown).toBeVisible()
     await expect(bar(page).getByRole('status')).toHaveText('Reconnecting…')
     for (const width of [320, 375, 414]) {
       await page.setViewportSize({ width, height: 900 })
-      await expectBarFits(page, `${path} at ${width}`)
+      await expectBarFits(page, `${path}${layout ? ` as ${layout}` : ''} at ${width}`)
       for (const [i, name] of ['All Pages', 'Waiting on You (1)', 'Settings'].entries()) {
         await expect(navLinks(page).nth(i)).toHaveAccessibleName(name)
       }
@@ -846,4 +871,193 @@ test('page_header_stacks_in_narrow_windows', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 900 })
   await open(page, 'long')
   expect((await expectStacked('long id at 375')).split).toEqual([id])
+})
+
+const QUESTION = { questions: [{ id: 'db', title: 'Database', options: [{ id: 'pg', name: 'Postgres' }] }] }
+
+/** A closed page, one with neither state and a waiting one with a long title, newest last, all with the Open button and the widest agent tooltip. */
+async function listEachState(page: Page): Promise<void> {
+  await deskReports()
+  await publish(svc, 'shut', 'options', 'Closed Question', QUESTION, undefined, DESK)
+  await patchState(svc, 'shut', { closed: true })
+  await publish(svc, 'plain', 'checks', 'Release Checks', {}, undefined, DESK)
+  await publish(svc, 'ask', 'decisions', LONG_TITLE, fixture('decisions').data, undefined, DESK)
+  await page.route('**/api/pages', async (route) => {
+    const response = await route.fetch()
+    const listing = (await response.json()) as { sessions: Record<string, object> }
+    const sessions = Object.fromEntries(Object.entries(listing.sessions).map(([id, owner]) => [id, { ...owner, run_open: true }]))
+    await route.fulfill({ response, json: { ...listing, sessions } })
+  })
+}
+
+/** Rests on each of the row's or card's controls and icons in turn: its tooltip says `text` and lies inside the window. */
+async function expectTipsFit(page: Page, item: Locator, kind: 'row' | 'tile', type: string, where: string): Promise<void> {
+  const tips: [string, string][] = [
+    ['type', type],
+    ['agent', 'Running unattended'],
+    ['open', 'Open in Claude'],
+    ['pin', 'Pin'],
+    ['delete', 'Delete'],
+  ]
+  for (const [part, text] of tips) {
+    await item.locator(`.${kind}-${part}`).hover()
+    await expect(item.locator('.tip'), `${part} tooltip, ${where}`).toHaveText([text])
+    await expectInWindow(page, item.locator('.tip'), `${part} tooltip, ${where}`)
+    // A stacked row's type tooltip hangs over the agent under it, and stays while the pointer is on it.
+    await page.mouse.move(5, 5)
+    await expect(page.locator('.tip')).toHaveCount(0)
+  }
+}
+
+/** The pairs among `selectors`' boxes in `item` that overlap. */
+const overlaps = (item: Locator, selectors: string[]) =>
+  item.evaluate((el, wanted) => {
+    const boxes = wanted.flatMap((s) => [...el.querySelectorAll(s)].map((e) => ({ s, r: e.getBoundingClientRect() })))
+    return boxes.flatMap((a, i) =>
+      boxes
+        .slice(i + 1)
+        .filter((b) => a.r.left < b.r.right && b.r.left < a.r.right && a.r.top < b.r.bottom && b.r.top < a.r.bottom)
+        .map((b) => `${a.s} and ${b.s}`),
+    )
+  }, selectors)
+
+const noSidewaysScroll = async (page: Page, where: string) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `sideways scroll, ${where}`).toBeLessThanOrEqual(0)
+
+/** Whether an element's text shows whole, with nothing cut off. */
+const showsWhole = (loc: Locator) => loc.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)
+
+const ROW_FIELDS = [
+  ...['.row-type .icon', '.row-title', '.row-problem', '.row-age', '.row-state .tag', '.row-agent .dot', '.row-owner'],
+  ...['open', 'pin', 'delete'].map((role) => `[data-role="${role}"]`),
+]
+
+test('list_rows_stack_in_narrow_windows', async ({ page }) => {
+  await listEachState(page)
+  await pair(page, svc)
+  const all = page.getByRole('region', { name: 'All Pages' })
+  const rows = all.locator('.row')
+  await expect(rows).toHaveCount(3)
+  const [long, plain] = [rows.nth(0), rows.nth(1)]
+  const boxOf = (loc: Locator) =>
+    loc.evaluate((el) => {
+      const { left, right, top, bottom, width, height } = el.getBoundingClientRect()
+      return { left, right, top, bottom, width, height }
+    })
+  /** The shape of one loading row or listed row: its height, and where its title, repo and age sit. */
+  const shape = async (row: Locator, parts: [string, string, string]) => {
+    const outer = await boxOf(row)
+    const [title, repo, age] = await Promise.all(parts.map((p) => boxOf(row.locator(p))))
+    return [outer.height, title!.left, repo!.left, age!.right].map(Math.round)
+  }
+  const listed: Record<number, number[]> = {}
+
+  const stacked = [320, 375, 767]
+  for (const width of stacked) {
+    const where = `at ${width}`
+    await page.setViewportSize({ width, height: 900 })
+    await noSidewaysScroll(page, where)
+    // The heading row is out of sight, but still names the columns.
+    expect(await widthOf(all.locator('.list-head')), `heading row, ${where}`).toBeLessThanOrEqual(1)
+    for (const name of ['Page', 'Repo', 'State', 'Agent', 'Age']) {
+      await expect(all.getByRole('columnheader', { name, exact: true })).toHaveCount(1)
+    }
+
+    for (const row of await rows.all()) {
+      const cell = await boxOf(row.locator('.row-page'))
+      expect(cell.width, `title cell, ${where}`).toBeGreaterThanOrEqual(8 * 16)
+      expect((await boxOf(row.locator('.row-owner'))).top, `repo under the title, ${where}`).toBeGreaterThanOrEqual(cell.bottom)
+      expect(await showsWhole(row.locator('.row-owner')), `repo shows whole, ${where}`).toBe(true)
+      expect(await overlaps(row, ROW_FIELDS), `overlaps, ${where}`).toEqual([])
+      const state = row.locator('.row-state .tag')
+      if (await state.count()) {
+        expect((await boxOf(state)).right, `state ends where the age does, ${where}`).toBeCloseTo((await boxOf(row.locator('.row-age'))).right, 0)
+      }
+    }
+    expect(await showsWhole(plain.locator('.row-title')), `short title shows whole, ${where}`).toBe(true)
+    // A long title takes two lines, the second cut short.
+    const title = await long.locator('.row-title').evaluate((el) => ({
+      lines: el.clientHeight / parseFloat(getComputedStyle(el).lineHeight),
+      cut: el.scrollHeight > el.clientHeight,
+      ellipsis: getComputedStyle(el).getPropertyValue('-webkit-line-clamp'),
+    }))
+    expect(title, `long title, ${where}`).toEqual({ lines: 2, cut: true, ellipsis: '2' })
+
+    // With no heading row above it the first row takes the table's top corners, and an only row all four.
+    const radius = (loc: Locator) => loc.evaluate((el) => getComputedStyle(el).borderRadius)
+    expect(await radius(long), `first row's corners, ${where}`).toBe('5px 5px 0px 0px')
+    expect(await radius(page.getByRole('region', { name: 'Waiting on You' }).locator('.row')), `only row's corners, ${where}`).toBe('5px')
+
+    await expectTipsFit(page, long, 'row', 'Decisions page', where)
+    listed[width] = await shape(plain, ['.row-page', '.row-owner', '.row-age'])
+  }
+
+  // From 48 rem a row is one line, under its heading row.
+  for (const width of [768, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(all.getByRole('columnheader', { name: 'Page', exact: true })).toBeInViewport()
+    for (const row of await rows.all()) expect((await boxOf(row)).height, `row height at ${width}`).toBeLessThanOrEqual(41)
+  }
+
+  // A failed action says so under the title, which keeps its width.
+  failOpening(svc, true)
+  await page.setViewportSize({ width: 320, height: 900 })
+  const before = await boxOf(plain.locator('.row-title'))
+  await plain.locator('[data-role="open"]').click()
+  const problem = plain.getByRole('alert')
+  await expect(problem).toHaveText('Not opened (open_failed)')
+  const [title, said, cell] = [await boxOf(plain.locator('.row-title')), await boxOf(problem), await boxOf(plain.locator('.row-page'))]
+  expect(title.width, 'title beside a problem').toBe(before.width)
+  expect(said.top, 'problem under the title').toBeGreaterThanOrEqual(title.bottom)
+  expect(said.right, 'problem inside its cell').toBeLessThanOrEqual(cell.right)
+  expect(await showsWhole(problem), 'problem shows whole').toBe(true)
+  expect(await overlaps(plain, ROW_FIELDS)).toEqual([])
+  await noSidewaysScroll(page, 'with a problem')
+
+  // Loading rows take the shape of a row with a one-line title and no state.
+  await page.route('**/api/pages', () => {
+    // Held: never answered.
+  })
+  await page.goto(`${svc.origin}/`)
+  const loading = page.locator('.skeleton-row').first()
+  await expect(loading).toBeVisible()
+  for (const width of stacked) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await shape(loading, ['.skeleton-title', '.skeleton-repo', '.skeleton-age']), `loading row at ${width}`).toEqual(listed[width])
+    await noSidewaysScroll(page, `loading at ${width}`)
+  }
+})
+
+test('narrowest_window_card_footer_fits', async ({ page }) => {
+  await listEachState(page)
+  await pair(page, svc)
+  await showAs(page, 'Cards')
+  const tiles = page.getByRole('region', { name: 'All Pages' }).locator('.page-tile')
+  await expect(tiles).toHaveCount(3)
+  const parts = ['.tile-type .icon', '.tile-state .tag', '.tile-agent .dot', '[data-role="open"]', '[data-role="pin"]', '[data-role="delete"]']
+  // Either side of the width where the footer tightens, too.
+  for (const width of [320, 351, 352]) {
+    const where = `at ${width}`
+    await page.setViewportSize({ width, height: 900 })
+    await noSidewaysScroll(page, where)
+    const places: number[][] = []
+    for (const tile of await tiles.all()) {
+      expect(await widthOf(tile), `card width, ${where}`).toBeCloseTo(await columnWidth(page), 0)
+      expect(await overlaps(tile, parts), `overlaps, ${where}`).toEqual([])
+      const at = await tile.evaluate((el, wanted) => {
+        const card = el.getBoundingClientRect()
+        const cs = getComputedStyle(el)
+        const rights = wanted.flatMap((s) => [...el.querySelectorAll(s)].map((e) => e.getBoundingClientRect().right))
+        const lefts = ['.tile-type', '.tile-state', '.tile-agent', '.tile-open', '.tile-pin', '.tile-delete'].map(
+          (s) => el.querySelector(s)!.getBoundingClientRect().left - card.left,
+        )
+        return { room: card.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight) - Math.max(...rights), lefts }
+      }, parts)
+      expect(at.room, `footer inside the padding, ${where}`).toBeGreaterThanOrEqual(0)
+      places.push(at.lefts.map(Math.round))
+    }
+    expect(places[1], `closed or open, each field in its place, ${where}`).toEqual(places[0])
+    expect(places[2], `closed or open, each field in its place, ${where}`).toEqual(places[0])
+    await expectTipsFit(page, tiles.first(), 'tile', 'Decisions page', where)
+  }
 })

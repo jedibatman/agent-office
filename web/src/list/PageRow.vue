@@ -11,8 +11,8 @@ import { useRowCard } from '../preview/rowCard'
 import type { OwnerStatus, PageSummary } from '../types'
 import { type PinAct, useListedPage } from './listedPage'
 
-// One page in a list table, one line high, a cell per column
-// (add-visual-identity D6): the type as a named icon, the title (cut short on
+// One page in a list table, one line high (stacked in a narrow window,
+// fix-narrow-nav D7), a cell per column (add-visual-identity D6): the type as a named icon, the title (cut short on
 // screen, whole for assistive technology), owner, Waiting or Closed, the agent
 // as a named dot, age, a button that opens the owner's session (its cell is
 // empty where there is none to open), a Pin toggle whose pressed state says
