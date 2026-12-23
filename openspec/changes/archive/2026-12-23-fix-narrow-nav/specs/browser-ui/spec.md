@@ -40,7 +40,7 @@ Below 49 rem the Reconnecting status SHALL show as an icon that takes keyboard f
 
 ### Requirement: The Page Header Stacks in Narrow Windows
 
-Below 40 rem wide, a page's header SHALL put the title on its own line, with Message and Delete under it at the right, so the title wraps between words. At 40 rem and wider, the header SHALL stay as it was.
+Below 40 rem wide, a page's header SHALL put the title on its own line, with Message and Delete under it at the right, so the title wraps between words. At 40 rem and wider, the title, Message and Delete SHALL share one row.
 
 #### Scenario: A short title doesn't break mid-word
 
