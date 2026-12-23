@@ -168,6 +168,105 @@ fn skill_covers_unattended_reopen() {
     }
 }
 
+fn assert_section_says(heading: &str, phrases: &[&str]) {
+    let section = skill_section(heading);
+    for phrase in phrases {
+        assert!(section.contains(phrase), "{heading} says `{phrase}`");
+    }
+}
+
+#[test]
+fn skill_covers_reconnecting_sessions() {
+    assert_section_says(
+        "Reconnect Quiet Sessions",
+        &[
+            "agent-office quiet-sessions",
+            "`send_to`",
+            "`message`",
+            "only when the owner asks",
+            "once",
+            "archived",
+            // The safety rules, in whole phrases, so a reversed rule fails.
+            "`live` true, isn't archived",
+            "other than `working` or `needs_input`",
+            "`message` unchanged",
+            "never send to the same session again",
+            "Never start or unarchive",
+        ],
+    );
+    let text = skill();
+    let description = text
+        .lines()
+        .find(|l| l.starts_with("description:"))
+        .expect("front matter has a description");
+    assert!(
+        description.contains("reconnect my sessions"),
+        "the skill loads for `reconnect my sessions`"
+    );
+    // Keep a Wait Running calls Unattended Reopen the next section.
+    let headings: Vec<&str> = text.lines().filter_map(|l| l.strip_prefix("## ")).collect();
+    assert!(
+        headings.windows(3).any(|w| w
+            == [
+                "Keep a Wait Running",
+                "Unattended Reopen",
+                "Reconnect Quiet Sessions"
+            ]),
+        "Reconnect Quiet Sessions follows Unattended Reopen"
+    );
+}
+
+#[test]
+fn skill_names_the_apps_session_tools() {
+    assert_section_says(
+        "Reconnect Quiet Sessions",
+        &[
+            "`list_sessions`",
+            "`SendMessage`",
+            "`limit`",
+            "`needs_input`",
+            "send nothing",
+        ],
+    );
+}
+
+#[test]
+fn skill_covers_the_reconnect_report() {
+    assert_section_says(
+        "Reconnect Quiet Sessions",
+        &[
+            "about a minute",
+            "nothing left to wait for",
+            // Sessions of one repo share a label.
+            "Compare the two runs by `id`",
+            "`last_hook_ms`",
+            "didn't respond",
+            "`no_address`",
+            "`moved_on`",
+        ],
+    );
+}
+
+#[test]
+fn skill_covers_failed_reconnect_sends() {
+    assert_section_says("Reconnect Quiet Sessions", &["error", "unconfirmed"]);
+}
+
+#[test]
+fn skill_covers_getting_a_reconnect_message() {
+    assert_section_says(
+        "Keep a Wait Running",
+        &[
+            "`agent-office reconnect`",
+            "answers delivered during the turn",
+            "already taken and won't come again",
+            "even if the conversation shows an earlier wait",
+            "if you can't confirm that it is, start one",
+            "approves nothing",
+        ],
+    );
+}
+
 #[test]
 fn skill_says_no_background_wait_in_print_mode() {
     let text = skill();

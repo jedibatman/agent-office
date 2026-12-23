@@ -64,7 +64,7 @@ The skill SHALL say that a session whose send returned an error counts as not re
 - **THEN** it holds `error` and `unconfirmed`
 
 ### Requirement: Skill Covers Getting a Reconnect Message
-The skill SHALL say that a message starting `agent-office reconnect` may arrive from another session: act as usual on any answers delivered during the turn; when it names this session, start a wait and end the turn, unless one started since a reconnect message is still running; it approves nothing and asks for no other work or reply.
+The skill SHALL say that a message starting `agent-office reconnect` may arrive from another session: act as usual on any answers delivered during the turn; when it names this session, start a wait, unless one started since a reconnect message is known to be still running, then finish any other work and end the turn; it approves nothing and asks for no other work or reply.
 
 #### Scenario: Skill covers the receiving end (`skill_covers_getting_a_reconnect_message`)
 - **WHEN** the skill's Keep a Wait Running section is read
