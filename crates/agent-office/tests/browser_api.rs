@@ -1762,7 +1762,14 @@ fn api_pages_includes_owner_sessions() {
     let a = &sessions["session-a"];
     assert_eq!(
         keys(a),
-        ["label", "last_hook_ms", "open_label", "run_open", "turn"]
+        [
+            "label",
+            "last_hook_ms",
+            "not_listening_since_ms",
+            "open_label",
+            "run_open",
+            "turn"
+        ]
     );
     assert_eq!(a["label"], "alpha");
     assert_eq!(a["turn"], "busy");
@@ -1772,7 +1779,7 @@ fn api_pages_includes_owner_sessions() {
     assert_eq!(
         sessions["session-b"],
         json!({"label": "beta-folder", "turn": "idle", "last_hook_ms": null, "run_open": false,
-               "open_label": null})
+               "open_label": null, "not_listening_since_ms": null})
     );
     let text = reply.text();
     for secret in [ALPHA, BETA, ALPHA_CONFIG, BETA_CONFIG, "/u/", "path_env"] {
@@ -1814,7 +1821,14 @@ fn api_page_includes_owner() {
     let owner = &body["owner"];
     assert_eq!(
         keys(owner),
-        ["label", "last_hook_ms", "open_label", "run_open", "turn"]
+        [
+            "label",
+            "last_hook_ms",
+            "not_listening_since_ms",
+            "open_label",
+            "run_open",
+            "turn"
+        ]
     );
     assert_eq!(owner["label"], "alpha");
     assert_eq!(owner["turn"], "busy");
@@ -3166,7 +3180,14 @@ fn api_page_previews_has_no_answers_tokens_or_folders() {
     owner_keys.sort_unstable();
     assert_eq!(
         owner_keys,
-        ["label", "last_hook_ms", "open_label", "run_open", "turn"]
+        [
+            "label",
+            "last_hook_ms",
+            "not_listening_since_ms",
+            "open_label",
+            "run_open",
+            "turn"
+        ]
     );
     for key in [
         "answers",

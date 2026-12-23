@@ -207,7 +207,8 @@ impl Store {
     /// it has an open run, and the open label the agent host's rule gives
     /// for its host reference. An id with no row is labelled from its id
     /// and reads idle, with no hook, run or open label. Ids that fail the id
-    /// format are refused with `InvalidData{path:"session"}`.
+    /// format are refused with `InvalidData{path:"session"}`. The store
+    /// can't see connected waits, so `not_listening_since_ms` is `None`.
     pub fn owner_statuses(
         &self,
         ids: &[SessionId],
@@ -248,6 +249,7 @@ impl Store {
                     .as_ref()
                     .zip(host_ref)
                     .and_then(|(rule, host_ref)| rule(&host_ref)),
+                not_listening_since_ms: None,
             };
             out.insert(id, status);
         }
@@ -258,6 +260,7 @@ impl Store {
                 last_hook_ms: None,
                 run_open: false,
                 open_label: None,
+                not_listening_since_ms: None,
             });
         }
         Ok(out)
