@@ -1,6 +1,6 @@
 //! The agent commands: `publish`, `state`, `delete`, `asset`, `answer`,
-//! `reply`, `thread`, `take`, `wait`, `answers`, `open`, `update` and
-//! `hook`; the `service` commands live in [`service`].
+//! `reply`, `thread`, `take`, `wait`, `answers`, `quiet-sessions`, `open`,
+//! `update` and `hook`; the `service` commands live in [`service`].
 //!
 //! Every command writes JSON lines with snake_case fields on stdout and
 //! exits 0 on success, 1 on a service error (5xx), 2 on a usage error,
@@ -14,6 +14,7 @@ pub mod client;
 pub mod delete;
 pub mod open;
 pub mod publish;
+pub mod quiet;
 pub mod reply;
 pub mod service;
 pub mod state;
@@ -60,6 +61,9 @@ pub enum AgentCommand {
     Wait(wait::WaitArgs),
     /// Show how many answers the session has held, and on which pages.
     Answers(answer::AnswersArgs),
+    /// List the sessions with open pages or undelivered answers and no wait
+    /// running.
+    QuietSessions,
     /// Run the agent host's integration hook: record it and deliver held
     /// answers. Always exits 0.
     #[command(about = host::HOOK_ABOUT, long_about = None)]
@@ -198,6 +202,7 @@ async fn dispatch(command: AgentCommand) -> Result<(), CliError> {
         AgentCommand::Take(args) => take::run(args, &client).await,
         AgentCommand::Wait(args) => wait::run(args, &client).await,
         AgentCommand::Answers(args) => answer::run_answers(args, &client).await,
+        AgentCommand::QuietSessions => quiet::run(&client).await,
         AgentCommand::Hook(_) => unreachable!("`run` sends hooks to `host::run_integration_hook`"),
         AgentCommand::Open(args) => open::run(args, &client, &home).await,
         AgentCommand::Update(args) => update::run(args, &client, &home).await,

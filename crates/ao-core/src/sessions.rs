@@ -6,18 +6,21 @@
 //! [`STALE_TURN_MS`] reads as idle, since the session may have been closed
 //! mid-turn. Whether a `wait` is connected is not stored; the service adds it.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 use std::str::FromStr;
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 
 use crate::answers::stored;
 use crate::error::Error;
 use crate::events::Event;
-use crate::model::{OwnerStatus, PageId, SessionId, string_enum};
+use crate::model::{
+    OwnerStatus, PageId, PageSummary, QuietPage, QuietSession, SessionId, string_enum,
+};
 use crate::pages::path_text;
 use crate::store::Store;
 
@@ -46,6 +49,21 @@ pub type OpenLabelRule = Box<dyn Fn(&str) -> Option<String> + Send>;
 pub const MAX_PATH_ENV_BYTES: usize = 16 * 1024;
 /// The longest host reference a signal may carry, in characters.
 pub const MAX_HOST_REF_CHARS: usize = 128;
+
+/// The pages that make a session worth reconnecting, as a
+/// [`Store::page_summaries`] filter: any page with a Held answer, and any
+/// page that isn't closed. A checks page can't be closed, so it counts only
+/// while a step is pending or running, and a work page, which stays open for
+/// good, never counts by itself (add-session-reconnect D2).
+const QUIET_PAGE_SQL: &str = "
+    EXISTS (SELECT 1 FROM answers a WHERE a.page_id = p.id AND a.status = 'held')
+    OR CASE p.type
+       WHEN 'work' THEN 0
+       WHEN 'checks' THEN EXISTS (
+            SELECT 1 FROM json_each(s.state_json, '$.steps') step
+             WHERE json_extract(step.value, '$.state') IN ('pending', 'running'))
+       ELSE json_type(s.state_json, '$.closed') IS NOT 'true'
+       END";
 
 string_enum!(
     /// A lifecycle signal from the session's agent host. `stop_delivered`
@@ -291,6 +309,67 @@ impl Store {
             held: self.held_count(id)?,
             run_open,
         })
+    }
+
+    /// The sessions that could need a reconnect: those with no open run that
+    /// own a page that isn't closed (a checks page only while a step is
+    /// pending or running, a work page never) or any page with a Held
+    /// answer. Read in one transaction that writes nothing; latest
+    /// `last_hook_ms` first, those with none last, then by id. Whether each
+    /// has a wait connected is for the service to check.
+    pub fn quiet_candidates(&self, now_ms: i64) -> Result<Vec<QuietSession>, Error> {
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Deferred)?;
+        let mut owned: BTreeMap<SessionId, Vec<PageSummary>> = BTreeMap::new();
+        for page in self.page_summaries(QUIET_PAGE_SQL, [])? {
+            owned.entry(page.session.clone()).or_default().push(page);
+        }
+        let ids: Vec<SessionId> = owned.keys().cloned().collect();
+        let mut owners = self.owner_statuses(&ids, now_ms)?;
+        let mut refs = self.host_refs()?;
+        // A read: there is nothing to keep.
+        tx.rollback()?;
+        let mut found = Vec::new();
+        for (id, pages) in owned {
+            // `owner_statuses` has an entry for every id it is given.
+            let owner = owners.remove(&id).ok_or(Error::NotFound)?;
+            if owner.run_open {
+                continue;
+            }
+            let (host_ref, ref_last_hook_ms) = refs.remove(&id).unzip();
+            found.push(QuietSession {
+                label: owner.label,
+                turn: owner.turn,
+                last_hook_ms: owner.last_hook_ms,
+                // Every page with a Held answer qualifies, so this is all
+                // of the session's.
+                held: pages.iter().map(|p| p.held as usize).sum(),
+                host_ref,
+                // `None` is before any time.
+                ref_moved_on: ref_last_hook_ms.flatten() > owner.last_hook_ms,
+                pages: pages
+                    .into_iter()
+                    .map(|p| QuietPage {
+                        id: p.id,
+                        title: p.title,
+                    })
+                    .collect(),
+                id,
+            });
+        }
+        // Stable, so equal times stay in id order.
+        found.sort_by_key(|s| Reverse(s.last_hook_ms));
+        Ok(found)
+    }
+
+    /// Each session that has a host reference, with that reference and the
+    /// latest hook time of any session sharing it.
+    fn host_refs(&self) -> Result<BTreeMap<SessionId, (String, Option<i64>)>, Error> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, host_ref, max(last_hook_ms) OVER (PARTITION BY host_ref)
+               FROM sessions WHERE host_ref IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| Ok((SessionId(r.get(0)?), (r.get(1)?, r.get(2)?))))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 }
 

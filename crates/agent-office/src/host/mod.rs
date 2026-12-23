@@ -121,6 +121,18 @@ pub fn unattended() -> bool {
     claude_code::env::unattended()
 }
 
+/// The address that a session of the host sends a message to, to reach the
+/// session `host_ref` refers to; `None` when the reference isn't in the
+/// host's form.
+pub fn message_address(host_ref: &str) -> Option<String> {
+    claude_code::reconnect::message_address(host_ref)
+}
+
+/// The message that asks `session` to start a wait, ready to send as it is.
+pub fn reconnect_message(session: &str) -> String {
+    claude_code::reconnect::reconnect_message(session)
+}
+
 // What install and uninstall need from the host: its integration (the
 // hooks and instructions the host runs), carried inside the binary.
 

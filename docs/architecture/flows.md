@@ -1,6 +1,6 @@
 # Flows
 
-This page covers the [flows](concepts.md#flows) in today's build: publish, the owner's answer, and the three ways an answer reaches the Agent Session (In-Turn Delivery, Wake, and an unattended reopen by the Reopen Policy through Headless Resume); then replies and threads, the answer lifecycle in the Answer Ledger, live state, delete, opening a session, pairing and the status menu, install with the Integration Installer, self-update with its start guard, and Release Packaging. The roles, contracts and rules are in [concepts](concepts.md), and what each component must provide is in the [agent-host](bindings/agent-host/README.md) and [platform](bindings/platform/README.md) component contracts. The rest of the page is as built, on today's bindings.
+This page covers the [flows](concepts.md#flows) in today's build: publish, the owner's answer, and the three ways an answer reaches the Agent Session (In-Turn Delivery, Wake, and an unattended reopen by the Reopen Policy through Headless Resume); then getting a lost wait back with a Reconnect, replies and threads, the answer lifecycle in the Answer Ledger, live state, delete, opening a session, pairing and the status menu, install with the Integration Installer, self-update with its start guard, and Release Packaging. The roles, contracts and rules are in [concepts](concepts.md), and what each component must provide is in the [agent-host](bindings/agent-host/README.md) and [platform](bindings/platform/README.md) component contracts. The rest of the page is as built, on today's bindings.
 
 ## Publish, Answer, Delivery
 
@@ -96,6 +96,19 @@ A comment is on something on a page: words you select, or a whole item such as a
 A blank text is no part, and an image without a caption is no item. Steps and the result live in state, which changes within a version, so for them the service checks the page type, the form and the part's name, never whether state holds them now.
 
 The check is `check_anchor` in [shapes.rs](../../crates/ao-core/src/shapes.rs) with `check_item` in [comment_items.rs](../../crates/ao-core/src/comment_items.rs). A refusal is `invalid_data` at the field, such as `anchor.item` or `anchor.part`. The table's cases, accepted and refused, are in [comment_items.json](../../crates/ao-core/tests/fixtures/comment_items.json).
+
+## Reconnect a Quiet Session
+
+A `wait` stops when the desktop app does, and nothing starts it again until its session next runs. A Reconnect sends such a session a message, which starts a turn. Only the owner asks for one ([concepts](concepts.md#flows)); which sessions are quiet is in the [glossary](concepts.md#glossary). The decisions are in [`add-session-reconnect`](../../openspec/changes/archive/2026-12-23-add-session-reconnect/design.md).
+
+1. **List.** The session the owner asked runs `agent-office quiet-sessions`, which reads `GET /quiet-sessions`. `Store::quiet_candidates` finds the sessions whose pages or answers qualify ([sessions.rs](../../crates/ao-core/src/sessions.rs)). The route then drops each one with a connected wait, and counts the waits after the store read, so one that connects in between is left out ([agent_api.rs](../../crates/agent-office/src/service/agent_api.rs)).
+2. **Read again.** The command leaves out the session it runs in. If any are left, it reads the list again after 5 s and prints only the sessions in both reads, because a service restart drops every wait for a moment ([cli/quiet.rs](../../crates/agent-office/src/cli/quiet.rs)).
+3. **Print.** Each session is one JSON line: `{"id", "label", "turn", "last_hook_ms", "held", "pages", "send_to", "message", "reason"}`. The agent-host binding gives the address (`send_to`) and the text (`message`). When there is no address both are null and `reason` says why: `no_address` (no reference, or one not in the host's form) or `moved_on` (another session with the same reference was heard from later, so the address leads to its conversation). `turn` leaves nobody out, since a turn cut off by a restart reads busy for up to 30 minutes.
+4. **Send.** The agent checks each address against the desktop app's own session list and sends the message once to each session that can act on it ([binding](bindings/agent-host/claude-code.md#capabilities)).
+5. **Start the wait.** The message starts a turn, and the prompt hook hands over held answers in it, as at any prompt. So the message first tells the agent, whichever session it is, to act on those answers. Then, if the message names its session, the agent starts a wait. If the agent forgets, the Stop hook reminds it. Work that was stopped or cut off earlier isn't picked up again.
+6. **Check.** About a minute later the asking agent runs the command again and reports to the owner. What the report says is in the [guide](../guide.md#reconnecting-your-sessions).
+
+Requirements: [session-tracking](../../openspec/specs/session-tracking/spec.md), [agent-socket-api](../../openspec/specs/agent-socket-api/spec.md), [cli](../../openspec/specs/cli/spec.md) and [claude-code-plugin](../../openspec/specs/claude-code-plugin/spec.md).
 
 ## Replies
 
