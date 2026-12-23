@@ -133,4 +133,12 @@ The labels `planned` and `in progress` are created on GitHub right after the mer
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | Plan 3 (12/23/2026, `317e013`) | Fresh plan reviewer, on the drift corrections | None | No further material findings. Five minors taken: the test checks the exact fields and which are required, form control types and the contact link's wording, the New Issue page check moved out of the tracked tasks, D5's source of headings, the rollback note |
-| Plan 4 (12/23/2026, `5f49d74`) | Same reviewer, on the owner's answers | 2: "the one place status lives" would survive in three docs against the new D1; the roadmap row was approved in the owner's words, which the plan didn't hold | Tasks 2.1 and 2.3 reword all three docs, checked with `git grep`; D9 quotes the owner and 2.3 gives the row's cells. Minors taken: D6 names the files and labels, the planner's own additions are marked, the rollback covers the labels |
+| Plan 4 (12/23/2026, `5f49d74`) | Same reviewer, on the owner's answers | 2: "the one place status lives" would survive in three docs against the new D1; the roadmap row was approved in the owner's words, which the plan didn't hold | Confirmed at `49a0dc6`: no further material findings. Tasks 2.1 and 2.3 reword all three docs, checked with `git grep`; D9 quotes the owner and 2.3 gives the row's cells. Minors taken: D6 names the files and labels, the planner's own additions are marked, the rollback covers the labels |
+
+## Acceptance (12/23/2026)
+
+- All four tests failed before the forms, template and table existed.
+- `pnpm --dir web typecheck`: pass. `pnpm --dir web test`: 463 passed (after `pnpm --dir web build`, which `build.test.ts` needs).
+- `sh scripts/docs/test.sh`: all passed. `sh scripts/docs/check-links.sh`: no broken link.
+- `openspec validate add-issue-parity --strict`: valid. `openspec instructions proposal` shows the new rule. `git grep -n 'one place status lives' -- AGENTS.md docs` prints nothing.
+- Seven deliberate breaks each failed the expected test: an area missing from one form, a required field made optional, a renamed id, a capability unmapped, a capability mapped twice, blank issues on, and a renamed PR heading.

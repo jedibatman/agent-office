@@ -7,7 +7,8 @@
 
 ## Conventions
 - Service and CLI: Rust. Browser UI: TypeScript. Claude Code integration: a plugin (hooks plus a skill).
-- Plans are OpenSpec changes in `openspec/changes/`, kept current as work lands. [`docs/roadmap.md`](docs/roadmap.md) maps milestones to changes and is the one place status lives. [`docs/architecture/`](docs/architecture/) describes the system as built; [`openspec/specs/`](openspec/specs/) holds the requirements in force.
+- Plans are OpenSpec changes in `openspec/changes/`, kept current as work lands. [`docs/roadmap.md`](docs/roadmap.md) maps milestones to changes and is the full list of work and its status. [`docs/architecture/`](docs/architecture/) describes the system as built; [`openspec/specs/`](openspec/specs/) holds the requirements in force.
+- A GitHub issue is optional. When one starts a change, link the two both ways and keep the issue's label current ([Issues](docs/development.md#conventions)).
 - Deliver changes with the `personal-dev-workflow` skill.
 - No absolute local paths (`/Users/...`) in commits, docs, or code comments.
 - Do not sign commits or tags.
