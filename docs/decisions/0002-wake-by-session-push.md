@@ -6,6 +6,8 @@ Change: `openspec/changes/archive/2026-12-21-spike-session-push/`
 
 agent-office will support two more ways to reach a session, beside the background `agent-office wait` of [0001](0001-wake-idle-session.md). **Surgical reconnect** comes first: it messages only the sessions whose open pages have no wait running. **Direct push** comes second, as an opt-in that is off by default: the service messages a session's own Claude Code inbox. The spike showed that direct push wakes an idle session in default mode, and that a session in bypass mode holds the message. Each route is its own change, with its own plan.
 
+**Note, 12/23/2026.** Surgical reconnect is built in [`add-session-reconnect`](../../openspec/changes/add-session-reconnect/design.md). Its D2 (owner) widens the rule used here, "an open page and no wait": an undelivered answer counts too, on any page, closed ones included. It also narrows what counts as open: the Work Status board never does, and a checks page does only while a step is pending or running. Direct push isn't built.
+
 ## What Was Tested
 
 Claude Code 2.1.353 on macOS, in the desktop app's Code tab and in an interactive terminal session, on 12/21/2026. Tests ran on Opus 5.5, except the last tries in the Code tab, when the test session had moved to Opus 5.6. "Woke" means a new turn started. Direct push was tried with a sender that exits at once and with one that stays running for 30 s; the two gave the same result wherever both were tried.

@@ -132,6 +132,35 @@ agent-office update --mode auto   # let updates install on their own
 
 An install restarts the service. Agent sessions and their waits reconnect on their own; reload open Agent Office tabs. Channels, what each install checks, exit codes and fixing problems are in [operations.md](operations.md#upgrade).
 
+## Reconnecting Your Sessions
+
+An open session hears about your answers through a wait it keeps running in the background. Restarting the Claude desktop app stops those waits, and a session starts a new one only when it next runs. Until then your answers are kept, but the session doesn't know about them. To get your sessions listening again, tell any session in the desktop app:
+
+> Reconnect my sessions.
+
+It messages each session that has an open page or an undelivered answer and nothing listening. The message asks that session to act on any answers it is given and start its wait again, which takes one turn there. It doesn't pick up work that was stopped or cut off; tell that session yourself if you want it to carry on. About a minute later it checks who is listening and reports by name. Reports count as open until they are closed. A checks page counts only while a step is pending or running, and the Work Status board alone never does.
+
+Nothing runs by itself: no session is messaged until you ask, and none is opened, started or unarchived for you.
+
+| In the Report | What It Means | What to Do |
+|---|---|---|
+| Listening again, or nothing left to wait for | Your answers reach it as usual | Nothing |
+| Still working | It got the message and its turn is still going | Nothing |
+| Didn't respond | The message went out, but nothing is listening yet | Open the session and send it any message |
+| Not reached | It wasn't messaged, or the message failed; the report gives its pages and the reason | See below |
+| New on the list | It went quiet after the messages were sent | Ask again |
+
+For most sessions it couldn't reach, open the session and send it any message. That hands over your answers and gets its wait started again. By reason:
+
+- **It runs in a terminal, or has no known desktop session** (`no_address`). The app can't message terminal sessions, so type any message in its terminal. A desktop session that hasn't run since Agent Office began recording where to reach it shows this too; after one message from you, the next reconnect can reach it.
+- **It is waiting for you in the app.** Answer its question there, and it carries on.
+- **It is working.** Leave it; it is reminded to start its wait when its turn ends.
+- **It isn't running, or is archived.** Open the ones you care about and send each a message. The rest keep their answers until you do.
+- **Its desktop session now holds another conversation** (`moved_on`), usually because you cleared it. The new conversation doesn't own the old one's pages, so it won't get their answers. Open it and decide: if the pages still matter, ask it to publish them again under the same ids, which moves them and their undelivered answers to it; if not, [delete them](#deleting-pages). If you find the conversation that made the pages still there, send it any message.
+- **The app doesn't list it.** You may have deleted it. Delete its pages, or ask another session to publish them again.
+
+If the app's own session tools are missing, nothing is sent and every session is reported as not reached.
+
 ## Unattended Reopen
 
 Off by default. When it's on, the service can reopen a Claude Code session that has closed and hand it your answers, so the work goes on without you watching.
