@@ -7,6 +7,7 @@ import MessageBox from '../answer/MessageBox.vue'
 import ReplyPill from '../answer/ReplyPill.vue'
 import { carryOver } from '../answer/carry'
 import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
+import { firstControl } from '../answer/firstControl'
 import { buildAnswer } from '../answer/payloads'
 import { type Notes, inViewEntry, markSeen, nextThread, readReplies, settle, sightOf, waitingThreads } from '../answer/replyNotes'
 import {
@@ -615,13 +616,14 @@ function stage(s: Staged): void {
   problem.value = ''
 }
 
-/** The answer form: Change Answer moves focus to its first control. */
+/** The answer form: Change Answer moves focus into it. */
 const form = ref<HTMLElement>()
 
 /**
  * Change Answer was pressed on the read-only form: your answer becomes
- * staged work to change, and focus goes to the form's first control. Only
- * its click or key press calls this; while it is unavailable it does nothing.
+ * staged work to change, and focus goes to the form's first control
+ * (`firstControl`). Only its click or key press calls this; while it is
+ * unavailable it does nothing.
  */
 async function changeAnswer(): Promise<void> {
   if (!locked.value) return
@@ -629,7 +631,7 @@ async function changeAnswer(): Promise<void> {
   changing.value = true
   problem.value = ''
   await nextTick()
-  form.value?.querySelector<HTMLElement>('input:not(:disabled), textarea:not(:disabled), button:not(:disabled)')?.focus()
+  if (form.value) firstControl(form.value)?.focus()
 }
 
 function restored(key: string): void {
