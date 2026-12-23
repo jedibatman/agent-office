@@ -1,4 +1,4 @@
-import { type Page, expect, test } from '@playwright/test'
+import { type Locator, type Page, expect, test } from '@playwright/test'
 import { SESSION, type Service, cli, halt, pair, patchState, publish, reply, restart, socket, startService, stopService, watchForScript } from './harness'
 
 // Agent replies drawn as threads under the message or comment they answer,
@@ -1185,6 +1185,53 @@ test('a_page_that_is_gone_keeps_nothing_of_its_pill', async ({ page }) => {
   await expect(pill(page)).toHaveCount(0)
 })
 
+/** What of an index row's state and buttons is cut or lies outside the row, or over each other. */
+const rowFit = (row: Locator) =>
+  row.evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    const pieces = [...el.querySelectorAll('.tag, .comment-index-status, .comment-index-state, .comment-index-state .icon, .comment-index-actions, button')]
+    const boxes = pieces.map((p) => ({ name: p.className.toString() || p.tagName, box: p.getBoundingClientRect(), cut: p.scrollWidth > p.clientWidth + 1 && p.clientWidth > 0 }))
+    const words = document.createRange()
+    words.selectNodeContents(el.querySelector('.comment-index-state')!)
+    for (const box of words.getClientRects()) boxes.push({ name: 'words', box, cut: false })
+    const actions = el.querySelector('.comment-index-actions')!.getBoundingClientRect()
+    const state = el.querySelector('.comment-index-status')!.getBoundingClientRect()
+    return {
+      bad: boxes.filter(({ box, cut }) => cut || box.width === 0 || box.left < r.left || box.right > r.right || box.top < r.top || box.bottom > r.bottom).map((b) => b.name),
+      overlap: state.right > actions.left && actions.right > state.left && state.bottom > actions.top && actions.bottom > state.top,
+      sideways: document.documentElement.scrollWidth > innerWidth,
+      icon: el.querySelector('.comment-index-state .icon')!.getBoundingClientRect().width,
+      pieces: pieces.length,
+    }
+  })
+
+test('index_text_keeps_its_room_beside_the_longest_state', async ({ page }) => {
+  await questionPage(page, 'room', 1280)
+  await ask(page, 'Alpha', 'How long would the change take on a full disk?')
+  await takeAsks(1)
+  const row = rowOf(page, 'How long would')
+  await page.route('**/api/pages/room/answers', (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', body: '{"code":"version_gone","detail":"gone"}' }),
+  )
+  await row.getByRole('button', { name: /^Show/ }).click()
+  await card(page).getByRole('button', { name: 'Reply', exact: true }).click()
+  await page.keyboard.type('And this')
+  await page.keyboard.press('Enter')
+  await expect(row).toContainText('Reply Not Sent (version_gone), waiting for the agent')
+  await page.keyboard.press('Escape')
+  await expect(card(page)).toHaveCount(0)
+  // Its option goes in the next version: every word a row can add to its state is there.
+  const [question] = QUESTION.questions
+  await publish(svc, 'room', 'options', 'Ask Page', { ...QUESTION, questions: [{ ...question, options: question!.options.slice(1) }] })
+  await expect(row).toContainText('Made on version 1 · Outdated')
+  for (const width of [640, 660, 680, 700, 720, 740, 760, 767, 768, 780, 800, 850, 900, 1000, 1280]) {
+    await page.setViewportSize({ width, height: 700 })
+    expect(await rowFit(row), `${width} px`).toEqual({ bad: [], overlap: false, sideways: false, icon: 14, pieces: 7 })
+    for (const part of ['.comment-index-text', '.comment-index-quote'])
+      expect((await row.locator(part).boundingBox())?.width, `${part} at ${width} px`).toBeGreaterThanOrEqual(140)
+  }
+})
+
 test('refused_reply_leaves_the_ask_waiting', async ({ page }) => {
   await questionPage(page, 'more')
   await ask(page, 'Alpha', 'First?')
@@ -1209,24 +1256,7 @@ test('refused_reply_leaves_the_ask_waiting', async ({ page }) => {
   await expect(card(page)).toHaveCount(0)
   for (const width of [1280, 600, 375, 320]) {
     await page.setViewportSize({ width, height: 700 })
-    const out = await row.evaluate((el) => {
-      const r = el.getBoundingClientRect()
-      const pieces = [...el.querySelectorAll('.tag, .comment-index-status, .comment-index-state, .comment-index-state .icon, .comment-index-actions, button')]
-      const boxes = pieces.map((p) => ({ name: p.className.toString() || p.tagName, box: p.getBoundingClientRect(), cut: p.scrollWidth > p.clientWidth + 1 && p.clientWidth > 0 }))
-      const words = document.createRange()
-      words.selectNodeContents(el.querySelector('.comment-index-state')!)
-      for (const box of words.getClientRects()) boxes.push({ name: 'words', box, cut: false })
-      const actions = el.querySelector('.comment-index-actions')!.getBoundingClientRect()
-      const state = el.querySelector('.comment-index-status')!.getBoundingClientRect()
-      return {
-        bad: boxes.filter(({ box, cut }) => cut || box.width === 0 || box.left < r.left || box.right > r.right || box.top < r.top || box.bottom > r.bottom).map((b) => b.name),
-        overlap: state.right > actions.left && actions.right > state.left && state.bottom > actions.top && actions.bottom > state.top,
-        sideways: document.documentElement.scrollWidth > innerWidth,
-        icon: el.querySelector('.comment-index-state .icon')!.getBoundingClientRect().width,
-        pieces: pieces.length,
-      }
-    })
-    expect(out, `${width} px`).toEqual({ bad: [], overlap: false, sideways: false, icon: 14, pieces: 7 })
+    expect(await rowFit(row), `${width} px`).toEqual({ bad: [], overlap: false, sideways: false, icon: 14, pieces: 7 })
   }
   // Nor do they take the comment's own room.
   await page.setViewportSize({ width: 1280, height: 700 })

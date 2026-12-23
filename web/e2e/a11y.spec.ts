@@ -1201,7 +1201,7 @@ test('a11y_item_comments_light_and_dark', async ({ browser }) => {
       ],
     })
     await page.goto(`${svc.origin}/pages/${blocks}`)
-    for (const name of ['Final Numbers', 'How to Rerun', 'Which Run?', 'Run A']) {
+    for (const name of ['Both runs used the same seed.', 'Final Numbers', 'How to Rerun', 'Which Run?', 'Run A']) {
       await icon(`Comment on ${name}`).focus()
       await expect(icon(`Ask about ${name}`)).toBeVisible()
       await check(page, at(`the icons of ${name} focused`))

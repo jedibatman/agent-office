@@ -255,7 +255,7 @@ As built (group 9):
 
 The skill says: answer an Ask in its thread and change nothing because of it; treat a comment as feedback, act on it within the work and say so in its thread; neither is a yes to an outward write; comments and messages on an older version are not stale; read the comments delivered with a Submit before acting on it; while the owner still has the page to answer, reply rather than publish a new version for each comment; take until none are held, since comments come in bursts.
 
-As built (group 10): where a comment contradicts the Submit it came with, the agent holds back that part, says so in the thread, does the rest and asks about that part in the next round, since a comment is never a yes. An Ask holds nothing back. Messages and comments never close a page.
+As built (group 10): where a comment contradicts the Submit it came with, the agent holds back that part, says so in the thread, does the rest and asks about that part in the next round, since a comment is never a yes: not to an outward write, nor to anything else consequential, such as a delete, a merge or a paid change. An Ask holds nothing back. Messages and comments never close a question page. A page where the agent answered an Ask since the owner last wrote to it is kept, since deleting it deletes the answer.
 
 ### D24. Comments Don't Touch the Form
 
@@ -337,7 +337,7 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 ### Group 10: The Skill, Accessibility and Docs
 
 - Produces: `threadWord(thread: Pick<CommentThread, 'state' | 'awaiting'>): string` (`web/src/comment/threads.ts`), a thread's words on its marker and its index row; `stateWord` stays the words of one state. `forgetPill(id: string): void` (`web/src/answer/pillHidden.ts`) drops what the tab keeps of a page that is gone.
-- The Comments index caps its state column at 15 rem, so a long state wraps and leaves the comments their room.
+- The Comments index caps its state column at 15 rem, so a long state wraps, and keeps at least 10 rem for the comment's text. Its narrow layout starts under 48 rem, not 40.
 
 ## Review Focus
 

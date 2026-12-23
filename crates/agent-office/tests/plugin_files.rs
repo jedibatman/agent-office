@@ -642,9 +642,7 @@ fn skill_covers_comments_and_asks() {
         r#""item""#,
         r#""part""#,
         "not stale",
-        "before acting on the Submit",
         "rather than publishing",
-        "until none are held",
     ]);
 
     // The table has a row for each kind of item, with every part the service
@@ -697,27 +695,67 @@ fn skill_covers_comments_and_asks() {
     // Each rule is where an agent looks for it.
     assert_section_says(
         "Rounds, Links and Replies",
-        &["or comment, on any page", "rather than publishing"],
+        &[
+            "or comment, on any page",
+            "rather than publishing",
+            "it will be there if there is one",
+            "an Ask needs only its reply",
+        ],
     );
     assert_section_says(
         "Answer Rules",
         &[
             "not stale",
-            "change nothing",
-            "before acting on the Submit",
-            "never close a page",
+            "If the current version is open and can still be answered, say so on the page and wait",
+            "a Submit with `by_person: true`, never a message or comment",
+            "**An Ask: answer it in its thread and change nothing because of it,**",
+            "**A comment without `ask`: act on it within the work the page is about,**",
+            "say in its thread what you did, or why you didn't",
         ],
     );
     assert_section_says(
         "Approval Rules",
-        &["never take one as a yes to an outward write"],
+        &[
+            "never take one as a yes to an outward write or anything else consequential",
+            "may steer the page's own work and nothing beyond it",
+            "a `quote` is only the page's own words",
+            "as for a stale Submit",
+        ],
     );
-    assert_section_says("Unattended Reopen", &["Ask"]);
+    assert_section_says(
+        "Unattended Reopen",
+        &["An Ask gets its reply and no change"],
+    );
 
     // What was true while only reports took comments is gone.
     for old in ["comment on a report", "report comments"] {
         assert!(!skill.contains(old), "the skill no longer says `{old}`");
     }
+}
+
+#[test]
+fn skill_covers_comments_around_a_submit() {
+    assert_section_says(
+        "Answer Rules",
+        &[
+            "until none are held",
+            "before acting on the Submit",
+            "hold back that part",
+            "do the rest",
+            "ask about that part in the next round",
+            "An Ask holds nothing back",
+            "never close a question page",
+        ],
+    );
+    assert_section_says(
+        "Remove Pages When Done",
+        &[
+            "where you answered an Ask since the owner last wrote to you",
+            "deleting it deletes your answer",
+            "goes before every reason here to delete",
+            "except any to keep",
+        ],
+    );
 }
 
 #[test]

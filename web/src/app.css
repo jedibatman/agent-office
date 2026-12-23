@@ -1195,7 +1195,7 @@ button.reply-chip-clear:hover:not(:disabled) {
 
 /*
  * The Comments index (add-comment-popover D8): above the message rows when a
- * report has comments. One row per comment on `surface`: the quote beside a
+ * page has comments. One row per comment on `surface`: the quote beside a
  * 3 px `highlight` edge, the comment, its state, and Show, each on one line.
  */
 .answers-sub {
@@ -1211,8 +1211,8 @@ button.reply-chip-clear:hover:not(:disabled) {
 .comment-index {
   display: grid;
   /* The rows share these columns (subgrid), so states and Show line up down the list.
-     A long state wraps at 15rem, so it leaves the comments their room. */
-  grid-template-columns: minmax(0, 26rem) minmax(0, 1fr) fit-content(15rem) auto;
+     A long state wraps at 15rem, and the comment always has 10rem. */
+  grid-template-columns: minmax(0, 26rem) minmax(10rem, 1fr) fit-content(15rem) auto;
   column-gap: var(--ao-spacing-md);
   list-style: none;
   margin: 0 0 var(--ao-spacing-md);
@@ -1304,7 +1304,7 @@ button.comment-index-dismiss:hover:not(:disabled) {
 }
 
 /* Narrow: the quote and the comment take the row's width, state and Show below them. */
-@media (width < 40rem) {
+@media (width < 48rem) {
   .comment-index {
     grid-template-columns: minmax(0, 1fr) auto;
     column-gap: var(--ao-spacing-sm);

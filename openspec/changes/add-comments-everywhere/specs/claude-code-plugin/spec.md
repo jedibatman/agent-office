@@ -1,16 +1,23 @@
 ## ADDED Requirements
 
 ### Requirement: Skill Covers Comments and Asks
-The skill SHALL say: any page can be commented on, and the anchor's `item` and `part` say what the comment is on; answer one with `ask` in its thread and change nothing because of it; act on a plain one within the work and say so in its thread; neither is a yes to an outward write; one on an older version is not stale; read comments delivered with a Submit before acting on it; reply rather than publish per comment while the page awaits an answer; take until none are held.
+The skill SHALL say: any page can be commented on, and the anchor's `item` and `part` say what the comment is on; answer one with `ask` in its thread and change nothing because of it, in a reopened run too; act on a plain one within the work and nothing beyond it, and say so in its thread; neither is a yes to an outward write or anything else consequential; one on an older version is not stale; reply rather than publish per comment while the page awaits an answer.
 
 #### Scenario: Comment rules (`skill_covers_comments_and_asks`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
-- **THEN** it contains `"ask"`, `change nothing`, `"item"`, `"part"`, `not stale`, `before acting on the Submit`, `rather than publishing` and `until none are held`, and each item kind of the anchor table
+- **THEN** it contains `"ask"`, `change nothing`, `"item"`, `"part"`, `not stale` and `rather than publishing`, each item kind of the anchor table, and each rule in its own section
+
+### Requirement: Skill Covers Comments Around a Submit
+The skill SHALL say: take until none are held, and read the comments before acting on the Submit; where one contradicts it, hold back that part, say so in its thread, do the rest and ask about that part in the next round, while an Ask holds nothing back; messages and comments never close a question page; and keep a page where you answered an Ask since the owner last wrote to you, whatever else says to delete it, since that deletes the answer.
+
+#### Scenario: Around a Submit (`skill_covers_comments_around_a_submit`)
+- **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
+- **THEN** Answer Rules contains `until none are held`, `before acting on the Submit`, `hold back that part`, `in the next round`, `An Ask holds nothing back` and `never close a question page`, and Remove Pages When Done contains `deleting it deletes your answer`
 
 ## MODIFIED Requirements
 
 ### Requirement: Skill States the Answer Rules
-The skill SHALL state: act on a Submit only when its version is the page's current version (a message or comment is never stale), once per answer id; for anything consequential, act only on person-made answers (`by_person: true`); never put secrets or local paths on a page; patch only your own Work row; keep `agent-office wait` running in the background while you own pages (not in a reopened run or a session nobody attends); when it exits, run `agent-office take`, act, and start the wait again.
+The skill SHALL state: act on a Submit only when its version is the page's current one (a message or comment is never stale), once per answer id; for anything consequential, act only on a Submit with `by_person: true`, never a message or comment; never put secrets or local paths on a page; patch only your own Work row; keep `agent-office wait` running in the background while you own pages (not in a reopened or unattended session); when it exits, run `agent-office take`, act, and start it again.
 
 #### Scenario: Skill states each rule (`skill_states_required_rules`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`

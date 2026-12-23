@@ -55,7 +55,7 @@ The table holds still while the pointer or keyboard focus is on it, and the grid
 
 ## Page Types
 
-Agents publish eight types of page: options (pick per question), decisions (approve, reject or defer per change), plan (approve a plan with choices inside it), draft (approve text before it is posted), checks (steps filling in as they run), work (the shared Work Status board), report (a write-up) and blocks. You can comment on all of them ([Reports and Charts](#reports-and-charts)).
+Agents publish eight types of page: options (pick per question), decisions (approve, reject or defer per change), plan (approve a plan with choices inside it), draft (approve text before it is posted), checks (steps filling in as they run), work (the shared Work Status board), report (a write-up) and blocks. You can comment on all of them, though on the Work Status board only on its summary ([Reports and Charts](#reports-and-charts)).
 
 A draft opens as text, just as it would be posted, so you can read it and comment on its words. Edit Text opens it in a text box to change, and Show Text (Show Rendered for a Markdown draft) goes back, keeping what you typed. An edit you haven't sent opens in its box when you come back to the page. While a draft shows your edit, its words take no comments, since they are yours, but the draft as a whole still does. Reset to Agent Text drops the edit.
 

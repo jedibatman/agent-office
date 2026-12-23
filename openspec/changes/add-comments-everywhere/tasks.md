@@ -154,6 +154,10 @@ Review tier: T2 (the skill tells agents what a comment authorises).
   - A refused reply on a comment the agent still has: the marker and the row name both, and the row holds the words at 1280, 600, 375 and 320 px. Tests: `refused_reply_leaves_the_ask_waiting` (its assertion on the row's words changed, with the clock now beside them), `thread_words_name_a_refused_reply_and_the_wait`.
   - The "Reply Pill" and "Comment States" requirements say so. Test: strict validation passes.
   - A page that is gone drops its unread answers and its Hide. Tests: `a_page_that_is_gone_keeps_nothing_of_its_pill`, `forget_pill_drops_one_page_alone`.
+- [x] 10.7 Review fixes (D23), in their own commit:
+  - Only a Submit authorises anything consequential; one rule for a stale Submit; a page keeps an Ask's answer until the owner writes again; `status` isn't for an Ask. Tests, each pin shown to fail without its sentence: `skill_covers_comments_and_asks`, `skill_covers_comments_around_a_submit`.
+  - The Comments index keeps 10 rem for the comment's text, and is narrow under 48 rem. Test: `index_text_keeps_its_room_beside_the_longest_state`.
+  - The axe test covers a text block too: `a11y_item_comments_light_and_dark`.
 
 ## 11. Acceptance
 
