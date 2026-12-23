@@ -247,6 +247,21 @@ fn skill_covers_the_reconnect_report() {
     );
 }
 
+/// A message that reached another conversation wasn't ignored, and a session
+/// the app calls working may have no turn left to end.
+#[test]
+fn skill_covers_rows_that_mislead() {
+    assert_section_says(
+        "Reconnect Quiet Sessions",
+        &[
+            "now printed with `reason` `moved_on`",
+            "reached another conversation, so count it as not reached",
+            "`working` when only a background task is running",
+            "with `turn` `idle`",
+        ],
+    );
+}
+
 #[test]
 fn skill_covers_failed_reconnect_sends() {
     assert_section_says("Reconnect Quiet Sessions", &["error", "unconfirmed"]);

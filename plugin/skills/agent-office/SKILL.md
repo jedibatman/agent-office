@@ -347,8 +347,9 @@ A session with an open page (the Work Status board doesn't count) or an undelive
 6. **Report by name:** the `label` with its page titles, since sessions can share a label. Compare the two runs by `id`. Messaged means the send didn't return an error:
    - **Messaged, no longer printed:** listening again, or with nothing left to wait for.
    - **Messaged, printed with `turn` `busy` and a later `last_hook_ms` than in step 1:** still working.
+   - **Messaged, now printed with `reason` `moved_on`:** the message reached another conversation, so count it as not reached.
    - **Messaged, printed any other way:** didn't respond.
-   - **Not reached:** every session you skipped, unless the second run no longer prints it, and any whose send returned an error, with its pages and why. `no_address` means agent-office has no desktop session to message: it runs in a terminal, or hasn't had a turn since addresses were first recorded. `moved_on` means another conversation has used that desktop session since; the owner can open it to check whether the pages still matter. For the rest, say what the app showed (not listed, not running, archived, working, waiting for the owner, no `state`) or the error. The owner can open the ones they care about.
+   - **Not reached:** every session you skipped, unless the second run no longer prints it, and any whose send returned an error, with its pages and why. `no_address` means agent-office has no desktop session to message: it runs in a terminal, or hasn't had a turn since addresses were first recorded. `moved_on` means another conversation has used that desktop session since; that conversation can't see the old pages, so the owner should ask it for new ones if they still matter, and delete the old. For the rest, say what the app showed (not listed, not running, archived, working, waiting for the owner, no `state`) or the error. The app also shows `working` when only a background task is running, such as a dev server: if the last run prints that session with `turn` `idle`, say its turn seems to be over and the owner should send it a message. The owner can open the ones they care about.
 
 ## Page Rules
 

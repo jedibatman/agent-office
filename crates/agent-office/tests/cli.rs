@@ -1349,7 +1349,7 @@ fn quiet_sessions_drops_one_that_starts_listening() {
     let child = spawn(
         &svc,
         &["quiet-sessions"],
-        &[("AGENT_OFFICE_RECHECK_MS", "3000")],
+        &[("AGENT_OFFICE_RECHECK_MS", "8000")],
     );
     wait_for_first_read(&svc);
     let _wait = svc.events_for("session-b");
@@ -1373,7 +1373,7 @@ fn quiet_sessions_prints_nothing_when_the_second_read_fails() {
     let child = spawn(
         &svc,
         &["quiet-sessions"],
-        &[("AGENT_OFFICE_RECHECK_MS", "3000")],
+        &[("AGENT_OFFICE_RECHECK_MS", "8000")],
     );
     wait_for_first_read(&svc);
     svc.stop();

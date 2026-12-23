@@ -138,7 +138,9 @@ An open session hears about your answers through a wait it keeps running in the 
 
 > Reconnect my sessions.
 
-It messages each session that has an open page or an undelivered answer and nothing listening. The message asks that session to act on any answers it is given and start its wait again, which takes one turn there. It doesn't pick up work that was stopped or cut off; tell that session yourself if you want it to carry on. About a minute later it checks who is listening and reports by name. Reports count as open until they are closed. A checks page counts only while a step is pending or running, and the Work Status board alone never does.
+Just after an update, ask a new session, or run `/reload-plugins` in the one you ask first: a session that was already open doesn't know the steps yet.
+
+It messages each session that has an open page or an undelivered answer and nothing listening. The message asks that session to act on any answers it is given and start its wait again, which takes one turn there. It doesn't pick up work that was stopped or cut off; tell that session yourself if you want it to carry on. About a minute later, the session you asked checks who is listening and reports by name. Reports count as open until they are closed. A checks page counts only while a step is pending or running, and the Work Status board alone never does.
 
 Nothing runs by itself: no session is messaged until you ask, and none is opened, started or unarchived for you.
 
@@ -146,18 +148,18 @@ Nothing runs by itself: no session is messaged until you ask, and none is opened
 |---|---|---|
 | Listening again, or nothing left to wait for | Your answers reach it as usual | Nothing |
 | Still working | It got the message and its turn is still going | Nothing |
-| Didn't respond | The message went out, but nothing is listening yet | Open the session and send it any message |
+| Didn't respond | The message went out, but nothing is listening yet; the app may be holding it for your approval | Open the session and send it any message |
 | Not reached | It wasn't messaged, or the message failed; the report gives its pages and the reason | See below |
-| New on the list | It went quiet after the messages were sent | Ask again |
+| New on the list | It went quiet after the first check | Ask again |
 
 For most sessions it couldn't reach, open the session and send it any message. That hands over your answers and gets its wait started again. By reason:
 
-- **It runs in a terminal, or has no known desktop session** (`no_address`). The app can't message terminal sessions, so type any message in its terminal. A desktop session that hasn't run since Agent Office began recording where to reach it shows this too; after one message from you, the next reconnect can reach it.
+- **It runs in a terminal, or has no known desktop session** (`no_address`). The app can't message terminal sessions, so type any message in its terminal. If you closed that terminal, resume the conversation with `claude --resume` in its folder and send it a message, or [delete its pages](#deleting-pages) if you no longer need them. A desktop session that hasn't run since Agent Office began recording where to reach it shows this too; after one message from you, the next reconnect can reach it.
 - **It is waiting for you in the app.** Answer its question there, and it carries on.
-- **It is working.** Leave it; it is reminded to start its wait when its turn ends.
+- **It is working.** If its turn is still going, leave it; it is reminded to start its wait when the turn ends. The app also shows a session as working when only something it left in the background is running, such as a dev server. If its turn is over, send it any message.
 - **It isn't running, or is archived.** Open the ones you care about and send each a message. The rest keep their answers until you do.
-- **Its desktop session now holds another conversation** (`moved_on`), usually because you cleared it. The new conversation doesn't own the old one's pages, so it won't get their answers. Open it and decide: if the pages still matter, ask it to publish them again under the same ids, which moves them and their undelivered answers to it; if not, [delete them](#deleting-pages). If you find the conversation that made the pages still there, send it any message.
-- **The app doesn't list it.** You may have deleted it. Delete its pages, or ask another session to publish them again.
+- **Its desktop session now holds another conversation** (`moved_on`), usually because you cleared it. The new conversation can't see the old one's pages or get their answers. If you still need something from an old page, tell the new conversation what it was about, ask for a new page and answer there. Then [delete the old pages](#deleting-pages). If you find the conversation that made the pages still there, send it any message instead.
+- **The app doesn't list it.** You may have deleted it. Delete its pages; if you still need something from one, ask another session for a new page.
 
 If the app's own session tools are missing, nothing is sent and every session is reported as not reached.
 

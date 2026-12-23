@@ -7,7 +7,7 @@ What was found on 12/23/2026, on `main` at `823cfde`:
 - **What makes a session quiet.** The service counts connected waits per session in memory ([waiters.rs](../../../crates/agent-office/src/service/waiters.rs)). `GET /sessions/{id}` reports the count as `waiting` for one session; nothing lists them.
 - **What the hooks already cover.** A session that ends a turn while it owns pages and has no wait is told to start one ([hook.rs](../../../crates/agent-office/src/host/claude_code/hook.rs), `stop_or_fail`). So a quiet session only needs a turn to start; the Stop hook backs the message up.
 - **Addresses.** `sessions.host_ref` holds the desktop app's id for a session (schema 10). It is null for terminal sessions and for sessions not heard from since that release. A clear gives a session a new id and keeps the desktop id, so two rows can share one.
-- **Messaging.** Desktop session messaging reached sessions in default and bypass mode in every try ([decision 0002](../../../docs/decisions/0002-wake-by-session-push.md)). Only a Claude session can send one.
+- **Messaging.** Desktop session messaging reached sessions in default and bypass mode in every try, sent from a session in bypass mode; other senders weren't tried ([decision 0002](../../../docs/decisions/0002-wake-by-session-push.md)). Only a Claude session can send one.
 - **On the owner's Mac:** 22 sessions owned pages, many only closed ones. 7 had a desktop id.
 
 ## Goals / Non-Goals
@@ -59,11 +59,11 @@ The service knows pages, answers and waits. It doesn't know whether the app stil
 
 ### D6: Two Reads, 5 s Apart (Planning, 12/23/2026)
 
-A service restart drops every count to zero, and waits retry at most 1 s apart, so the second read keeps them off the list. It is skipped when the first finds nothing. It doesn't cover a session acting on an answer, whose wait stays gone until it starts another: the app shows that session as working, and the sender skips it.
+A service restart drops every count to zero, and waits retry at most 1 s apart, so the second read keeps them off the list. It is skipped when the first finds nothing. It doesn't cover a session acting on an answer, whose wait stays gone until it starts another: the app shows that session as working, and the sender skips it. The app also shows a session as working when only a background task of its own is running, with no turn left to end. It is skipped too, and the report says the owner should message it.
 
 ### D7: A Shared Desktop Id Goes to the Latest Session (Planning, 12/23/2026)
 
-After a clear, the old session's pages stay with an id nobody runs any more, and the desktop session now holds another conversation. Messaging it would spend a turn for nothing. The old session is listed with `moved_on`; the owner opens the desktop session to see whether its pages need publishing again or deleting.
+After a clear, the old session's pages stay with an id nobody runs any more, and the desktop session now holds another conversation. Messaging it would spend a turn for nothing. The old session is listed with `moved_on`; the owner asks the new conversation for new ones if they still matter, and deletes the old. Publishing the old ids again was passed over: the new conversation has neither the ids nor the content, and the answers would belong to an older version.
 
 A `claude -p` run inside a desktop session shares its id too. If it was heard from last, its parent reads `moved_on` until the parent's next turn. That errs towards not sending.
 
@@ -83,7 +83,7 @@ If two sessions reconnect at once, a session may get two messages. The second fi
 
 ### D10: Success Is a Session That Left the List (Planning, 12/23/2026)
 
-"Delivered" only means a turn started, and an error means the session wasn't reached. The sender runs the command again after about a minute. A session no longer printed is listening, or has nothing left to wait for (its only claim was an answer it has now taken). One printed as busy counts as working only when its `last_hook_ms` is later than in the first run, since a turn cut off by a restart reads busy too. Any other didn't respond. None is messaged again, "unconfirmed" ones included.
+"Delivered" only means a turn started, and an error means the session wasn't reached. The sender runs the command again after about a minute. A session no longer printed is listening, or has nothing left to wait for (its only claim was an answer it has now taken). One printed as busy counts as working only when its `last_hook_ms` is later than in the first run, since a turn cut off by a restart reads busy too. Any other didn't respond. One now printed as `moved_on` wasn't reached: a clear shows in `host_ref` only when the new conversation first runs, and the message was what ran it. None is messaged again, "unconfirmed" ones included.
 
 ## Interfaces
 
@@ -133,7 +133,7 @@ Filled in by task 5.1.
 
 ## Hands-On Check
 
-After the merge, on the installed release: ask a session to reconnect after the desktop app restarts, and record which sessions the app shows as running, which were messaged, and which were listening a minute later. Restarting the app ends every running turn, so the owner picks the moment.
+After the merge, on the installed release: ask a session to reconnect after the desktop app restarts, and record which sessions the app shows as running, which were messaged, and which were listening a minute later. Include an idle session with a background task and no wait, and count the quiet sessions skipped because a question in the app waits for the owner. Restarting the app ends every running turn, so the owner picks the moment.
 
 ## Review Record
 
@@ -141,3 +141,5 @@ After the merge, on the installed release: ask a session to reconnect after the 
 |---|---|---|---|
 | 1 (12/23/2026) | Fresh plan reviewer, `864adad` | 4: the message could make a session drop answers handed over in the same turn; the TCP scenario expected a 404 the app shell never gives; the help-text test wasn't named; success could be misreported | All fixed, with 10 minor: checks pages, the `service-lifecycle` delta, a recipe for the two-read tests, the caller, the app's tool names, a skill pointer, stale waits, `moved_on` wording, D6's reason, `runtime.md` |
 | 2 (12/23/2026) | Same reviewer, `864adad..a350c22c` | None: "No further material findings" | 3 minor applied: when to skip starting a wait, failed and unconfirmed sends in the skill, one risk line |
+| Groups 1 to 3 (12/23/2026) | One fresh reviewer per group | Store: none. Skill: 1, the report couldn't tell sessions of one repo apart. Route, command and message: 1, the message could restart work that had been stopped | All fixed, with 12 minor, and confirmed by the same reviewers |
+| Branch 1 (12/23/2026, `cfc96a22`) | Four fresh reviewers, tier T2 | 4, all in the guide: "it is working, leave it" can strand a session with only a background task (4 of 4); publishing a cleared session's pages again can't be followed (4 of 4) and makes their answers stale (1); a closed terminal had no way out (4 of 4). No defect in the code | All fixed, with the minor ones: a send that finds a cleared session, asking just after an update, the evidence limit on messaging, longer test pauses, wording |

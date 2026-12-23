@@ -50,11 +50,18 @@ The skill SHALL name the desktop app's tools a reconnect uses, `list_sessions` (
 - **THEN** it holds `list_sessions`, `SendMessage`, `limit`, `needs_input` and `send nothing`
 
 ### Requirement: Skill Covers the Reconnect Report
-The skill SHALL say to run `agent-office quiet-sessions` again about a minute after sending and report by name: a session no longer printed as listening again or with nothing left to wait for; one printed as busy with a later `last_hook_ms` than before as still working; any other it messaged as not responding; and those not reached, with their pages and why. `moved_on` SHALL read as another conversation having used that desktop session since, to be checked by opening it.
+The skill SHALL say to run `agent-office quiet-sessions` again about a minute after sending and report by name: a session no longer printed as listening again or with nothing left to wait for; one printed as busy with a later `last_hook_ms` than before as still working; any other it messaged as not responding; and those not reached, with their pages and why. `moved_on` SHALL read as another conversation having used that desktop session since.
 
 #### Scenario: Skill gives the report (`skill_covers_the_reconnect_report`)
 - **WHEN** the skill's Reconnect Quiet Sessions section is read
 - **THEN** it holds `about a minute`, `nothing left to wait for`, `last_hook_ms`, `didn't respond`, `no_address` and `moved_on`
+
+### Requirement: Skill Covers Rows That Mislead
+The skill SHALL say that a messaged session then printed as `moved_on` counts as not reached, because the message reached another conversation; and that a session skipped as working but last printed with an idle turn may have only a background task running, so the owner should send it a message.
+
+#### Scenario: Skill covers misleading rows (`skill_covers_rows_that_mislead`)
+- **WHEN** the skill's Reconnect Quiet Sessions section is read
+- **THEN** it holds ``now printed with `reason` `moved_on` ``, `count it as not reached` and `only a background task is running`
 
 ### Requirement: Skill Covers Failed Sends
 The skill SHALL say that a session whose send returned an error counts as not reached, and that an unconfirmed send is never sent again.
