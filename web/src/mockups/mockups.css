@@ -1,0 +1,261 @@
+/*
+ * Mock-ups (DESIGN.md, Mock-Ups; add-option-mockups D18 to D20): thumbnails
+ * on cards, image blocks, the full-size view, and a preview's stand-in. Every colour is an
+ * `--ao-*` property; the picture is the only thing that brings its own.
+ */
+
+/* The canvas sits centred in whatever holds it, at most its own pixels and at most the room there is. */
+.mockup-image {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template: 100% / 100%;
+  place-items: center;
+}
+
+.mockup-canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+}
+
+.mockup-canvas[hidden] {
+  display: none;
+}
+
+/* The thumbnail: one box size whatever it holds, so an image arriving moves nothing. */
+.mockup-thumb,
+.mockup-still {
+  position: relative;
+  box-sizing: border-box;
+  width: 20rem;
+  max-width: 100%;
+  min-height: 12rem;
+  margin: 0 0 var(--ao-spacing-sm);
+}
+
+.mockup-thumb {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* An ask's heading line sits closer than an option's: the same room under both. */
+.card-head + :is(.mockup-thumb, .mockup-still) {
+  margin-top: var(--ao-spacing-xs);
+}
+
+.mockup-open {
+  position: relative;
+  grid-area: 1 / 1;
+  align-self: stretch;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  border-color: var(--ao-line);
+  background: var(--ao-bg);
+  cursor: zoom-in;
+}
+
+button.mockup-open:hover:not(:disabled, [aria-disabled='true']) {
+  border-color: var(--ao-control);
+  background: var(--ao-bg);
+}
+
+/* An image block's picture: as wide as its column, never wider than itself, and as tall as that makes it. */
+.mockup-wide {
+  width: 100%;
+  margin: 0;
+}
+
+.mockup-wide .mockup-image {
+  position: static;
+  flex: 1;
+  min-width: 0;
+  grid-template: auto / 100%;
+}
+
+.mockup-wide .mockup-canvas {
+  max-height: none;
+}
+
+.mockup-figure {
+  margin: 0;
+}
+
+.mockup-figure figcaption {
+  margin-top: var(--ao-spacing-xs);
+  color: var(--ao-muted);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.mockup-figure + .mockup-frames {
+  margin-top: var(--ao-spacing-sm);
+}
+
+/* Lost: the text over it says so at full strength. */
+.mockup-open:disabled,
+.mockup-open[aria-disabled='true'] {
+  opacity: 1;
+  cursor: default;
+}
+
+/* A press on it falls through to the thumbnail under it. */
+.mockup-count {
+  position: absolute;
+  right: var(--ao-spacing-xs);
+  bottom: var(--ao-spacing-xs);
+  padding: 0 var(--ao-spacing-sm);
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-full);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  pointer-events: none;
+}
+
+/* Over the thumbnail, a press on the words falls through to it. */
+.mockup-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ao-spacing-sm);
+  padding: var(--ao-spacing-md);
+  color: var(--ao-muted);
+  text-align: center;
+}
+
+.mockup-thumb > .mockup-status {
+  z-index: 1;
+  grid-area: 1 / 1;
+  pointer-events: none;
+}
+
+.mockup-status button {
+  pointer-events: auto;
+}
+
+.mockup-status p {
+  margin: 0;
+}
+
+.mockup-status-alt {
+  color: var(--ao-ink);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* A preview's stand-in, the thumbnail's size. */
+.mockup-still {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ao-spacing-xs);
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-md);
+  background: var(--ao-bg);
+  color: var(--ao-muted);
+}
+
+/* The full-size view: as large as the window allows and always that size, so stepping moves no control. */
+.mockup-view {
+  box-sizing: border-box;
+  width: min(var(--ao-content-max-wider), calc(100vw - 2rem));
+  max-width: none;
+  height: calc(100dvh - 2rem);
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--ao-line);
+  border-radius: var(--ao-rounded-lg);
+  background: var(--ao-surface);
+  color: var(--ao-ink);
+  box-shadow: var(--ao-elevation-3);
+}
+
+.mockup-view[open] {
+  animation: ao-dialog-in var(--ao-motion-medium);
+}
+
+.mockup-view::backdrop {
+  background: var(--ao-scrim);
+  animation: ao-fade-in var(--ao-motion-medium);
+}
+
+.mockup-view-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ao-spacing-md);
+  box-sizing: border-box;
+  height: 100%;
+  padding: var(--ao-spacing-lg);
+  overflow-y: auto;
+}
+
+.mockup-view-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--ao-spacing-md);
+}
+
+.mockup-view-head h2 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+
+.mockup-place {
+  flex: none;
+  color: var(--ao-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mockup-stage {
+  position: relative;
+  display: grid;
+  flex: 1 0 8rem;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--ao-rounded-md);
+  background: var(--ao-bg);
+}
+
+.mockup-caption {
+  max-width: var(--ao-text-max);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.mockup-frames,
+.mockup-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ao-spacing-sm);
+}
+
+.mockup-close {
+  margin-left: auto;
+}
+
+/* Pressed: a frame as Split is, the pick filled. */
+.mockup-frames [aria-pressed='true'] {
+  border-color: var(--ao-primary);
+  box-shadow: inset 0 0 0 1px var(--ao-primary);
+}
+
+.mockup-pick[aria-pressed='true'],
+.mockup-pick[aria-pressed='true']:hover:not([aria-disabled='true']) {
+  border-color: var(--ao-primary);
+  background: var(--ao-primary);
+  color: var(--ao-on-primary);
+}

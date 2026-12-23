@@ -11,6 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ao_core::answers::BatchResult;
+use ao_core::assets::{Added, AssetId, MAX_ASSET_BYTES};
 use ao_core::hash_secret;
 use ao_core::model::{AnswerId, AnswerKind, ClaimToken, DeleteBy, PageId, PageType, SessionId};
 use ao_core::replies::{Replied, ReplyInput, ThreadRead};
@@ -97,11 +98,14 @@ pub fn status_for(e: &Error) -> StatusCode {
     }
 }
 
-/// A refused request: the error, plus the route and page id to log.
+/// A refused request: the error, plus the route, page id and image id to
+/// log.
 pub struct ApiError {
     error: Error,
     route: &'static str,
     page: Option<PageId>,
+    /// Boxed to keep the error small in every handler's `Result`.
+    asset: Option<Box<AssetId>>,
 }
 
 impl ApiError {
@@ -110,11 +114,18 @@ impl ApiError {
             error,
             route,
             page: None,
+            asset: None,
         }
     }
 
     pub(crate) fn on(mut self, page: &PageId) -> Self {
         self.page = Some(page.clone());
+        self
+    }
+
+    /// Names the image in the log line; the reply never carries it.
+    pub(crate) fn about(mut self, asset: &AssetId) -> Self {
+        self.asset = Some(Box::new(asset.clone()));
         self
     }
 }
@@ -124,11 +135,13 @@ impl IntoResponse for ApiError {
         let status = status_for(&self.error);
         let code = self.error.code();
         let page = self.page.as_ref().map(PageId::as_str).unwrap_or("-");
+        // Left out of the line when there is none.
+        let asset = self.asset.as_deref().map(AssetId::as_str);
         // Codes and ids only: never the detail, which can name a data path.
         if status.is_server_error() {
-            tracing::error!(route = self.route, page, code, "request failed");
+            tracing::error!(route = self.route, page, asset, code, "request failed");
         } else {
-            tracing::warn!(route = self.route, page, code, "request refused");
+            tracing::warn!(route = self.route, page, asset, code, "request refused");
         }
         let body = json!({"code": code, "detail": self.error.to_string()});
         (status, Json(body)).into_response()
@@ -156,6 +169,11 @@ pub fn socket_router(state: AppState, auth: Arc<Auth>) -> Router {
         .route("/signals", post(record_signal))
         .route("/sessions/{id}", get(session_status))
         .route("/pair-codes", post(pair_codes))
+        .route(
+            "/assets",
+            // Inside the router's own limit, so this one holds.
+            post(upload_asset).layer(DefaultBodyLimit::max(MAX_ASSET_BYTES)),
+        )
         .route("/events", get(events))
         .route("/updates/check", post(update_check))
         .route("/updates/settings", post(update_settings))
@@ -234,6 +252,25 @@ async fn healthz() -> Json<Value> {
     Json(json!({"ok": true}))
 }
 
+/// The body's bytes. One over the route's limit is `TooLarge` naming
+/// `what`; one that can't be read is `invalid_data` at `body`.
+fn read_body(
+    route: &'static str,
+    body: Result<Bytes, BytesRejection>,
+    what: &'static str,
+) -> Result<Bytes, ApiError> {
+    body.map_err(|rejection| {
+        let error = if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            Error::TooLarge { what }
+        } else {
+            Error::InvalidData {
+                path: "body".into(),
+            }
+        };
+        ApiError::new(route, error)
+    })
+}
+
 /// Parses a JSON body, which must be one object and nothing after it: a
 /// body that starts with anything else, or has bytes after the object, is
 /// `invalid_data` at `body`. An empty body is left to the route's type. A
@@ -243,16 +280,7 @@ pub(crate) fn parse_body<T: DeserializeOwned>(
     route: &'static str,
     body: Result<Bytes, BytesRejection>,
 ) -> Result<T, ApiError> {
-    let bytes = body.map_err(|rejection| {
-        let error = if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
-            Error::TooLarge { what: "bytes" }
-        } else {
-            Error::InvalidData {
-                path: "body".into(),
-            }
-        };
-        ApiError::new(route, error)
-    })?;
+    let bytes = read_body(route, body, "bytes")?;
     shapes::check_text_depth(&bytes, MAX_BODY_DEPTH).map_err(|e| ApiError::new(route, e))?;
     let not_body = || {
         ApiError::new(
@@ -568,6 +596,28 @@ async fn read_thread(
         "thread read"
     );
     Ok(Json(thread))
+}
+
+// ---- Images ----
+
+/// Stores an image, sent as the raw body whatever its `Content-Type`. A
+/// body that is empty or no image is refused before the store thread is
+/// asked. Logs the image's id, never its bytes.
+async fn upload_asset(
+    State(app): State<AppState>,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<Added> {
+    const ROUTE: &str = "/assets";
+    let fail = |e| ApiError::new(ROUTE, e);
+    let image = read_body(ROUTE, body, "asset")?;
+    ao_core::sniff(&image).map_err(fail)?;
+    let added = app
+        .store
+        .call(move |s| s.add_asset(&image))
+        .await
+        .map_err(fail)?;
+    tracing::info!(route = ROUTE, asset = added.asset.as_str(), "image stored");
+    Ok(Json(added))
 }
 
 // ---- Answers ----

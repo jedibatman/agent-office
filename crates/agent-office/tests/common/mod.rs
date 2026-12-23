@@ -19,6 +19,9 @@ use agent_office::paths;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+#[path = "../../../ao-core/tests/common/images.rs"]
+pub mod images;
+
 pub const SESSION: &str = "session-a";
 pub const TOKEN_HEADER: &str = "X-Agent-Office-Token";
 const READY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -195,6 +198,19 @@ impl Service {
 
     pub fn post(&self, path: &str, body: &Value) -> Reply {
         self.request("POST", path, Some(&self.token()), Some(body))
+    }
+
+    /// `POST /assets` with `image` as the raw body. Its `Content-Type` says
+    /// JSON, as every test request's does; the route must not care.
+    pub fn upload(&self, token: Option<&str>, image: &[u8]) -> Reply {
+        let stream = UnixStream::connect(self.socket()).unwrap();
+        stream.set_read_timeout(Some(IO_TIMEOUT)).unwrap();
+        let headers: Vec<_> = token.map(|t| (TOKEN_HEADER, t)).into_iter().collect();
+        let (status, raw) = http(stream, "POST", "/assets", &headers, Some(image)).unwrap();
+        Reply {
+            status,
+            body: serde_json::from_slice(&raw).unwrap_or(Value::Null),
+        }
     }
 
     pub fn patch(&self, path: &str, body: &Value) -> Reply {

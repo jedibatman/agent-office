@@ -15,7 +15,7 @@ export const ROOT = 'root'
 export type LeafContent = Exclude<ContentBlock, GroupBlock>
 
 /** Every content type, checked by the compiler: a new content block that isn't here fails to build. */
-const CONTENT_TYPES = { text: true, callout: true, table: true, code: true, diff: true } satisfies Record<LeafContent['type'], true>
+const CONTENT_TYPES = { text: true, callout: true, table: true, code: true, diff: true, image: true } satisfies Record<LeafContent['type'], true>
 
 /**
  * Whether `block` is content other than a group (add-code-blocks D22): the

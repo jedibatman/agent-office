@@ -170,6 +170,8 @@ sqlite3 -bail agent-office.sqlite ".backup agent-office.sqlite.backup-$(date +%Y
 
 `service uninstall` keeps your pages and answers, but removes the app and the `~/.local/bin/agent-office` link. Start the service again from a release folder with `"<folder>/agent-office-<version>/Agent Office.app/Contents/MacOS/agent-office" service install`; in an upgrade, that is the next step.
 
+The images on your pages are stored in the database file too, so this one copy holds them.
+
 Never copy the database file by hand while a `-wal` file is beside it: the copy would miss recent writes. Use SQLite's `.backup`.
 
 ### Record Backups
@@ -212,7 +214,7 @@ Every start of the installed service writes the menu's plist again when it is mi
 
 To remove Agent Office, run `agent-office service uninstall`, not the Trash: dragging the app to the Trash leaves both LaunchAgents starting programs that are gone, and the link pointing at nothing. Then delete the home yourself if you want your pages gone too.
 
-The other commands (`publish`, `state`, `delete`, `answer`, `reply`, `thread`, `take`, `wait`, `answers`, `open`, `hook`) are for agents and hooks. They exit with these codes (see [`cli/mod.rs`](../crates/agent-office/src/cli/mod.rs)):
+The other commands (`publish`, `state`, `delete`, `asset`, `answer`, `reply`, `thread`, `take`, `wait`, `answers`, `open`, `hook`) are for agents and hooks. They exit with these codes (see [`cli/mod.rs`](../crates/agent-office/src/cli/mod.rs)):
 
 | Exit Code | Meaning |
 |---|---|

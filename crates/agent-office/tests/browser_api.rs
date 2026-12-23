@@ -231,6 +231,25 @@ fn pair_codes_route_is_socket_only() {
 }
 
 #[test]
+fn asset_upload_route_is_socket_only() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let png = images::png(4, 4, Some(1024));
+    let mut opts = Opts::new(port).cookie(&pair(&svc));
+    opts.body = Some(png.clone());
+    for path in ["/assets", "/api/assets"] {
+        let tcp = send(port, "POST", path, &opts);
+        assert_eq!(tcp.status, 404, "{path}: {}", tcp.text());
+        assert_eq!(tcp.json()["code"], "not_found", "{path}");
+    }
+    assert_eq!(count(&svc, "assets"), 0);
+    // The same bytes are taken on the socket.
+    let reply = svc.upload(Some(&svc.token()), &png);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(count(&svc, "assets"), 1);
+}
+
+#[test]
 fn pair_sets_httponly_strict_cookie_on_api_path() {
     let svc = Service::start();
     let port = port(&svc);
@@ -1252,6 +1271,260 @@ fn api_pruned_version_is_version_gone() {
     assert!(refused.iter().all(|l| l.contains(r#"page="p""#)), "{log}");
     assert!(!log.contains("nobody logs"), "{log}");
     assert!(!log.contains(&token), "{log}");
+}
+
+// ---- A page's images ----
+
+/// Adds an image over the socket; returns its id.
+fn add_image(svc: &Service, bytes: &[u8]) -> String {
+    let reply = svc.upload(Some(&svc.token()), bytes);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    reply.body["asset"].as_str().unwrap().to_owned()
+}
+
+/// Publishes `page` as a blocks page with one image block per id.
+fn publish_images(svc: &Service, page: &str, assets: &[&str]) {
+    let blocks: Vec<Value> = assets
+        .iter()
+        .map(|asset| json!({"type": "image", "images": [{"asset": asset, "alt": "Secret alt"}]}))
+        .collect();
+    publish(svc, page, "blocks", json!({"blocks": blocks}));
+}
+
+fn image_path(page: &str, asset: &str) -> String {
+    format!("/api/pages/{page}/assets/{asset}")
+}
+
+/// A 200 with exactly this image, type and header set.
+fn assert_image(reply: &Raw, bytes: &[u8], media_type: &str, what: &str) {
+    assert_eq!(reply.status, 200, "{what}: {}", reply.text());
+    assert!(reply.body == bytes, "{what}: other bytes");
+    assert_image_headers(reply, bytes.len(), media_type, what);
+}
+
+fn assert_image_headers(reply: &Raw, len: usize, media_type: &str, what: &str) {
+    assert_eq!(reply.header("content-type"), Some(media_type), "{what}");
+    assert_eq!(
+        reply.header("content-length"),
+        Some(len.to_string().as_str()),
+        "{what}"
+    );
+    assert_eq!(
+        reply.header("cross-origin-resource-policy"),
+        Some("same-origin"),
+        "{what}"
+    );
+    assert_eq!(reply.header("cache-control"), Some("no-store"), "{what}");
+    assert_security_headers(reply, what);
+}
+
+/// A refusal's body, whole.
+fn refusal_body(code: &str, detail: &str) -> Value {
+    json!({"code": code, "detail": detail})
+}
+
+#[test]
+fn page_image_route_serves_images_the_page_uses() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let png = images::png(30, 20, Some(100_000));
+    let jpeg = images::jpeg_header(30, 20, false);
+    let webp = images::webp_lossy(30, 20);
+    let retyped = images::png(5, 5, None);
+    let current = add_image(&svc, &png);
+    let earlier = add_image(&svc, &jpeg);
+    let other = add_image(&svc, &webp);
+    let odd = add_image(&svc, &retyped);
+    let unused = add_image(&svc, &images::png(6, 6, None));
+    publish_images(&svc, "a", &[&current]);
+    publish_images(&svc, "a", &[&current, &earlier]);
+    publish_images(&svc, "a", &[&current, &odd]);
+    publish_images(&svc, "b", &[&other]);
+    // The type is the stored one, not one read from the bytes again.
+    db(&svc.home)
+        .execute(
+            "UPDATE assets SET media_type = 'image/webp' WHERE sha256 = ?1",
+            [&odd],
+        )
+        .unwrap();
+    let token = pair(&svc);
+    let listing = get(port, &token, "/api/pages").json();
+
+    for (page, asset, bytes, media_type) in [
+        ("a", &current, &png, "image/png"),
+        ("a", &earlier, &jpeg, "image/jpeg"),
+        ("b", &other, &webp, "image/webp"),
+        ("a", &odd, &retyped, "image/webp"),
+    ] {
+        let reply = get(port, &token, &image_path(page, asset));
+        assert_image(&reply, bytes, media_type, media_type);
+    }
+    // HEAD answers as GET does, without the bytes.
+    let opts = Opts::new(port).cookie(&token);
+    let head = send(port, "HEAD", &image_path("a", &current), &opts);
+    assert_eq!(head.status, 200);
+    assert!(head.body.is_empty());
+    assert_image_headers(&head, png.len(), "image/png", "HEAD");
+
+    // No such page, no such image, another page's image and one no page
+    // uses can't be told apart.
+    let unknown = common::sha256_hex(b"never added");
+    let not_found = [
+        ("a", &other),
+        ("b", &current),
+        ("a", &unused),
+        ("a", &unknown),
+        ("gone", &current),
+        ("gone", &unknown),
+    ];
+    let mut bodies = Vec::new();
+    for (page, asset) in not_found {
+        let reply = get(port, &token, &image_path(page, asset));
+        assert_eq!(reply.status, 404, "{page} {asset}");
+        assert_eq!(reply.json(), refusal_body("not_found", "not_found"));
+        let mut headers = reply.headers.clone();
+        headers.retain(|(name, _)| !name.eq_ignore_ascii_case("date"));
+        bodies.push((headers, reply.body));
+    }
+    assert!(bodies.iter().all(|b| *b == bodies[0]), "{bodies:?}");
+
+    // The id is checked before the store is asked, whatever the page.
+    let upper = current.to_uppercase();
+    let long = format!("{current}0");
+    let bad_ids = [&current[1..], &long, &upper, "secret-name.png", "%FF"];
+    for asset in bad_ids {
+        for page in ["a", "gone"] {
+            let reply = get(port, &token, &image_path(page, asset));
+            assert_eq!(reply.status, 422, "{page} {asset}: {}", reply.text());
+            assert_eq!(
+                reply.json(),
+                refusal_body("invalid_data", "invalid_data: asset"),
+                "{page} {asset}"
+            );
+        }
+    }
+    for page in ["Bad_Id", "%FF"] {
+        let reply = get(port, &token, &image_path(page, &current));
+        assert_eq!(reply.status, 422, "{page}");
+        assert_eq!(
+            reply.json(),
+            refusal_body("invalid_data", "invalid_data: id")
+        );
+    }
+
+    // No route serves an image by its id alone.
+    for path in ["/api/assets", "/assets", "/api/pages/assets"] {
+        let reply = get(port, &token, &format!("{path}/{current}"));
+        assert_eq!(reply.status, 404, "{path}");
+    }
+    assert_eq!(svc.get(&format!("/assets/{current}")).status, 404);
+
+    // The reads changed nothing and sent no event.
+    assert_eq!(get(port, &token, "/api/pages").json(), listing);
+
+    // Logs hold the route, page id, image id and code, and no more.
+    let log = svc.log();
+    let refused: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("api_page_asset"))
+        .collect();
+    assert_eq!(
+        refused.len(),
+        not_found.len() + 2 * bad_ids.len() + 2,
+        "{log}"
+    );
+    for (line, (page, asset)) in refused.iter().zip(not_found) {
+        let want = format!(
+            r#"WARN request refused route="api_page_asset" page="{page}" asset="{asset}" code="not_found""#
+        );
+        assert!(line.ends_with(&want), "{line}");
+    }
+    // A malformed id is not logged: it could be any text. A path that can't
+    // be decoded names no page either.
+    let malformed = bad_ids
+        .iter()
+        .flat_map(|asset| ["a", "gone"].map(|page| if *asset == "%FF" { "-" } else { page }))
+        .chain(["-", "-"]);
+    for (line, page) in refused[not_found.len()..].iter().zip(malformed) {
+        let want = format!(
+            r#"WARN request refused route="api_page_asset" page="{page}" code="invalid_data""#
+        );
+        assert!(line.ends_with(&want), "{line}");
+    }
+    for secret in ["secret-name", &upper, "Secret alt", token.as_str()] {
+        assert!(!log.contains(secret), "{secret} in the log: {log}");
+    }
+}
+
+#[test]
+fn page_image_route_needs_cookie_and_header() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let asset = add_image(&svc, &images::png(30, 20, None));
+    publish_images(&svc, "a", &[&asset]);
+    let token = pair(&svc);
+    let path = image_path("a", &asset);
+    let paired = Opts::new(port).cookie(&token);
+    assert_eq!(send(port, "GET", &path, &paired).status, 200);
+
+    let no_cookie = Opts::new(port);
+    let unknown = Opts::new(port).cookie(&"B".repeat(43));
+    // As a plain image element on the UI's own page would ask.
+    let mut no_header = paired.clone();
+    no_header.custom = None;
+    no_header.origin = None;
+    let mut foreign = paired.clone();
+    foreign.origin = Some("http://evil.example".into());
+    let mut bad_host = paired.clone();
+    bad_host.host = Some("evil.example".into());
+    for (what, opts, status, code) in [
+        ("no cookie", &no_cookie, 401, "unauthorized"),
+        ("unknown cookie", &unknown, 401, "unauthorized"),
+        ("no header", &no_header, 403, "forbidden"),
+        ("foreign origin", &foreign, 403, "forbidden"),
+        ("bad host", &bad_host, 421, "bad_host"),
+    ] {
+        let reply = send(port, "GET", &path, opts);
+        assert_eq!(reply.status, status, "{what}");
+        // The whole body, so no image bytes.
+        assert_eq!(reply.json(), refusal_body(code, code), "{what}");
+        assert_eq!(send(port, "HEAD", &path, opts).status, status, "{what}");
+        // Refused before the id is looked at.
+        let bad_id = send(port, "GET", &image_path("a", "x"), opts);
+        assert_eq!(bad_id.status, status, "{what}");
+    }
+    assert!(!svc.log().contains("api_page_asset"), "{}", svc.log());
+}
+
+#[test]
+fn page_image_route_stops_when_the_version_is_pruned() {
+    let svc = Service::start();
+    let port = port(&svc);
+    let only = images::png(30, 20, None);
+    let shared = images::webp_lossy(30, 20);
+    let only_id = add_image(&svc, &only);
+    let shared_id = add_image(&svc, &shared);
+    let later_id = add_image(&svc, &images::png(6, 6, None));
+    publish_images(&svc, "a", &[&only_id, &shared_id]);
+    publish_images(&svc, "b", &[&shared_id]);
+    let token = pair(&svc);
+    let read = |page: &str, asset: &str| get(port, &token, &image_path(page, asset));
+
+    // Version 1 is still kept, as the oldest.
+    for _ in 1..ao_core::pages::VERSIONS_KEPT {
+        publish_images(&svc, "a", &[&later_id]);
+    }
+    assert_image(&read("a", &only_id), &only, "image/png", "kept");
+    assert_image(&read("a", &shared_id), &shared, "image/webp", "kept");
+
+    publish_images(&svc, "a", &[&later_id]);
+    for asset in [&only_id, &shared_id] {
+        let reply = read("a", asset);
+        assert_eq!(reply.status, 404, "{asset}");
+        assert_eq!(reply.json(), refusal_body("not_found", "not_found"));
+    }
+    // The page that still uses the shared image still serves it.
+    assert_image(&read("b", &shared_id), &shared, "image/webp", "shared");
 }
 
 // ---- Deleting pages ----

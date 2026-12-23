@@ -8,6 +8,7 @@ import DateInput from './DateInput.vue'
 import DiffBlock from './DiffBlock.vue'
 import FieldInput from './FieldInput.vue'
 import GroupBlock from './GroupBlock.vue'
+import ImageBlock from './ImageBlock.vue'
 import MultiInput from './MultiInput.vue'
 import NumberInput from './NumberInput.vue'
 import RowsInput from './RowsInput.vue'
@@ -47,7 +48,8 @@ const markOf = (block: Block, index: number) => ctx.marks.value[blockKey(block, 
         <CalloutBlock v-else-if="block.type === 'callout'" :block="block" />
         <TableBlock v-else-if="block.type === 'table'" :block="block" />
         <CodeBlock v-else-if="block.type === 'code'" :block="block" />
-        <DiffBlock v-else :block="block" />
+        <DiffBlock v-else-if="block.type === 'diff'" :block="block" />
+        <ImageBlock v-else :block="block" :item-key="blockKey(block, parentKey, i)" />
       </template>
       <ChoiceInput v-else-if="block.type === 'choice'" :input="block" :path="pathOf(i)" :mark="markOf(block, i)" />
       <MultiInput v-else-if="block.type === 'multi'" :input="block" :path="pathOf(i)" :mark="markOf(block, i)" />

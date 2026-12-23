@@ -2,11 +2,13 @@ import { type BrowserContext, type Page, expect, test } from '@playwright/test'
 import {
   SESSION,
   type Service,
+  addAsset,
   cli,
   fixture,
   halt,
   pair,
   patchState,
+  pngBytes,
   publish,
   publishFixture,
   restart,
@@ -82,6 +84,26 @@ async function pickBoth(page: Page): Promise<void> {
   await radio(page, 'MySQL').check()
   await radio(page, 'GCP').check()
 }
+
+test('sent_other_answer_is_read_only', async ({ page }) => {
+  const options = [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }]
+  await publish(svc, 'other-q', 'options', 'A Question', { questions: [{ id: 'q', title: 'Which?', options }] })
+  await publish(svc, 'other-b', 'blocks', 'A Block', { blocks: [{ type: 'choice', id: 'q', label: 'Which?', options, other: true }] })
+  await pair(page, svc, '/pages/other-q')
+  for (const id of ['other-q', 'other-b']) {
+    await page.goto(`${svc.origin}/pages/${id}`)
+    const text = page.getByRole('textbox', { name: 'Other answer for Which?' })
+    await radio(page, 'Other').check()
+    await text.fill('Neither')
+    await expect(text).toBeEnabled()
+    await main(page).getByRole('button', { name: /^Submit/ }).click()
+    await expect(saved(page)).toBeVisible()
+    for (const name of ['Alpha', 'Beta', 'Other']) await expect(radio(page, name), `${id} ${name}`).toBeDisabled()
+    await expect(radio(page, 'Other')).toBeChecked()
+    await expect(text).toBeDisabled()
+    await expect(text).toHaveValue('Neither')
+  }
+})
 
 test('answers_each_question_type_end_to_end', async ({ page }) => {
   for (const name of ['options', 'decisions', 'plan', 'draft']) await publishFixture(svc, `e2e-${name}`, fixture(name))
@@ -1119,6 +1141,100 @@ test('change_answer_unlocks_the_form', async ({ page }) => {
   await changeAnswer(page).click({ force: true })
   await expect(radio(page, 'Postgres')).toBeChecked()
   await expect(submit).toBeEnabled()
+})
+
+/** Submits the page's form as it stands, then presses Change Answer. */
+async function submitAndChange(page: Page, button: string): Promise<void> {
+  await page.getByRole('button', { name: button }).click()
+  await expect(readOnly(page)).toBeVisible()
+  await changeAnswer(page).click()
+  await expect(readOnly(page)).toHaveCount(0)
+}
+
+test('change_answer_passes_over_an_asks_mockup', async ({ page }) => {
+  const images = [{ asset: await addAsset(svc, pngBytes(40, 20, [200, 30, 30, 255])), alt: 'Red' }]
+  await publish(svc, 'change-ask', 'decisions', 'Change Ask', { asks: [{ id: 'a', name: 'Rename it', change: 'One.', images }] })
+  await pair(page, svc, '/pages/change-ask')
+  await radio(page, 'Reject').check()
+  await submitAndChange(page, 'Submit Decisions')
+  await expect(radio(page, 'Approve')).toBeFocused()
+  // Space picks; it doesn't open the picture.
+  await page.keyboard.press('Space')
+  await expect(radio(page, 'Approve')).toBeChecked()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('change_answer_passes_over_content_blocks', async ({ page }) => {
+  const asset = await addAsset(svc, pngBytes(40, 20, [200, 30, 30, 255]))
+  const lines = Array.from({ length: 80 }, (_, i) => `let line_${i} = ${i};`)
+  const patch = ['diff --git a/a.rs b/a.rs', '--- a/a.rs', '+++ b/a.rs', `@@ -0,0 +1,${lines.length} @@`, ...lines.map((l) => `+${l}`), ''].join('\n')
+  const image = { type: 'image', images: [{ asset, alt: 'Red', label: 'Before' }, { asset, alt: 'Red again', label: 'After' }] }
+  const code = { type: 'code', language: 'rust', title: 'a.rs', source: lines.join('\n') }
+  const fold = { type: 'group', title: 'More', folded: true, blocks: [{ type: 'field', id: 'hidden', label: 'Anything else?', optional: true }] }
+  const broken = { type: 'image', images: [{ asset: await addAsset(svc, pngBytes(40, 20, [30, 160, 60, 255])), alt: 'Green' }] }
+  await page.route(`**/assets/${broken.images[0]!.asset}`, (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"code":"internal","detail":"internal"}' }))
+  // Each page starts with a block that has a button, except the last, which starts with the choice.
+  const starts: [string, object | undefined, string][] = [
+    ['image', image, 'Enlarge mock-up of Red'],
+    ['broken', broken, 'Try Again'],
+    ['code', code, 'Copy'],
+    ['diff', { type: 'diff', title: 'The patch', patch }, 'Split'],
+    ['group', fold, 'More'],
+    ['choice', undefined, 'Submit Decisions'],
+  ]
+  // Optional, so once unlocked it has a Clear button before its choices.
+  const choice = { type: 'choice', id: 'plan', label: 'Which plan?', optional: true, options: [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }] }
+  for (const [name, first, button] of starts) {
+    const id = `change-${name}`
+    await publish(svc, id, 'blocks', id, { blocks: first ? [first, choice] : [choice] })
+    if (name === 'image') await pair(page, svc, `/pages/${id}`)
+    else await page.goto(`${svc.origin}/pages/${id}`)
+    await expect(main(page).getByRole('button', { name: button, exact: true })).toBeVisible()
+    await radio(page, 'Beta').check()
+    await submitAndChange(page, 'Submit Decisions')
+    await expect(page.getByRole('button', { name: 'Clear Which plan?' })).toBeVisible()
+    await expect.soft(radio(page, 'Alpha'), name).toBeFocused({ timeout: 2000 })
+  }
+})
+
+test('change_answer_takes_the_group_when_every_input_is_folded', async ({ page }) => {
+  const field = { type: 'field', id: 'why', label: 'Why?' }
+  const fold = (title: string, blocks: object[]) => ({ type: 'group', title, folded: true, blocks })
+  // The page's note stays in sight, and is no choice.
+  await publish(svc, 'change-fold', 'blocks', 'Change Fold', {
+    blocks: [{ type: 'code', language: 'rust', source: 'fn main() {}' }, fold('Questions', [fold('Inner', [field])])],
+  })
+  await pair(page, svc, '/pages/change-fold')
+  const toggle = (title: string) => main(page).locator('.group-toggle').filter({ hasText: title })
+  await toggle('Questions').click()
+  await toggle('Inner').click()
+  await page.getByRole('textbox', { name: 'Why?' }).fill('Because.')
+  await toggle('Questions').click()
+  await submitAndChange(page, 'Submit Decisions')
+  await expect(toggle('Questions')).toBeFocused()
+})
+
+test('change_answer_passes_over_a_plans_code_and_a_drafts_edit_text', async ({ page }) => {
+  const fence = ['```rust', ...Array.from({ length: 30 }, (_, i) => `let line_${i} = ${i};`), '```'].join('\n')
+  await publish(svc, 'change-plan', 'plan', 'Change Plan', {
+    sections: [{ heading: 'Storage', body: fence, questions: ['db'] }],
+    questions: [question('db', 'Database', ['Postgres', 'MySQL'])],
+  })
+  await pair(page, svc, '/pages/change-plan')
+  await expect(main(page).getByRole('button', { name: 'Copy', exact: true })).toBeVisible()
+  await radio(page, 'MySQL').check()
+  await radio(page, 'Approve Plan').check()
+  await submitAndChange(page, 'Submit Review')
+  await expect.soft(radio(page, 'Postgres')).toBeFocused()
+
+  await publish(svc, 'change-draft', 'draft', 'Change Draft', {
+    drafts: [{ id: 'd', target: 'GitHub', name: 'The issue', text: '**Bold** words.', markdown: true, editable: true }],
+  })
+  await page.goto(`${svc.origin}/pages/change-draft`)
+  await expect(main(page).getByRole('button', { name: 'Edit Text' })).toBeVisible()
+  await radio(page, 'Skip').check()
+  await submitAndChange(page, 'Submit Review')
+  await expect(radio(page, 'Approve')).toBeFocused()
 })
 
 test('unchanged_answer_keeps_submit_off', async ({ page }) => {

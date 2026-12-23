@@ -14,6 +14,7 @@ import {
   Clock3,
   FileText,
   Funnel,
+  Image,
   Inbox,
   Info,
   Layers,
@@ -91,6 +92,8 @@ export const ICONS = {
   comment: MessageSquarePlus,
   'comment-idle': MessageSquare,
   'awaiting-reply': Clock3,
+  // A mock-up's place in a preview (add-option-mockups D20).
+  mockup: Image,
 } as const satisfies Record<string, IconNode>
 
 export type IconName = keyof typeof ICONS

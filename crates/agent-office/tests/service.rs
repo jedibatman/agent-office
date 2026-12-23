@@ -5,6 +5,7 @@ mod common;
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixListener;
 use std::path::PathBuf;
@@ -14,6 +15,7 @@ use std::time::{Duration, Instant};
 use agent_office::paths;
 use agent_office::service::status_for;
 use ao_core::Error;
+use ao_core::assets::MAX_ASSET_BYTES;
 use ao_core::model::AnswerStatus;
 use common::*;
 use serde_json::{Value, json};
@@ -473,6 +475,201 @@ fn delete_logs_ids_and_codes_only() {
     }
 }
 
+// ---- Images ----
+
+/// Text put inside uploaded images, to look for in the log.
+const MARKER: &str = "ao-marker-7f3";
+
+/// A 300 by 200 PNG with [`MARKER`] in a `tEXt` chunk after its header.
+fn marked_png() -> Vec<u8> {
+    let mut png = images::png(300, 200, None);
+    let text = images::chunk(b"tEXt", format!("Comment\0{MARKER}").as_bytes());
+    png.splice(images::PNG_HEADER_LEN..images::PNG_HEADER_LEN, text);
+    png
+}
+
+/// A PNG of one byte more than the limit, with [`MARKER`] in its padding.
+fn oversized_png() -> Vec<u8> {
+    let mut png = images::png(4, 4, Some(MAX_ASSET_BYTES + 1));
+    png[1_000..1_000 + MARKER.len()].copy_from_slice(MARKER.as_bytes());
+    png
+}
+
+/// A GIF with [`MARKER`] after its end.
+fn marked_gif() -> Vec<u8> {
+    [images::GIF, MARKER.as_bytes()].concat()
+}
+
+fn assets_stored(svc: &Service) -> i64 {
+    db(&svc.home)
+        .query_row("SELECT COUNT(*) FROM assets", [], |r| r.get(0))
+        .unwrap()
+}
+
+#[test]
+fn asset_upload_over_socket_returns_its_id() {
+    let svc = Service::start();
+    let token = svc.token();
+    let png = marked_png();
+    let id = sha256_hex(&png);
+    for existing in [false, true] {
+        let reply = svc.upload(Some(&token), &png);
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        assert_eq!(
+            reply.body,
+            json!({"asset": id, "media_type": "image/png", "width": 300, "height": 200,
+                   "bytes": png.len(), "existing": existing})
+        );
+    }
+    assert_eq!(assets_stored(&svc), 1);
+    let log = svc.log();
+    let stored: Vec<&str> = log.lines().filter(|l| l.contains(&id)).collect();
+    assert_eq!(stored.len(), 2, "{log}");
+    assert!(stored.iter().all(|l| l.contains("/assets")), "{log}");
+    assert!(!log.contains(MARKER), "{log}");
+}
+
+#[test]
+fn asset_upload_refusals_over_socket() {
+    let svc = Service::start();
+    let token = svc.token();
+    let too_large = json!({"code": "too_large", "detail": "too_large: asset"});
+    let not_image = json!({"code": "invalid_data", "detail": "invalid_data: body"});
+    for (what, body, status, expected) in [
+        ("oversized", oversized_png(), 413, &too_large),
+        ("empty", Vec::new(), 422, &not_image),
+        ("GIF", marked_gif(), 422, &not_image),
+    ] {
+        let reply = svc.upload(Some(&token), &body);
+        assert_eq!(reply.status, status, "{what}: {}", reply.body);
+        assert_eq!(reply.body, *expected, "{what}");
+    }
+    // The token is checked before the body is, whatever its size.
+    for body in [marked_png(), oversized_png()] {
+        let reply = svc.upload(None, &body);
+        assert_eq!(reply.status, 401, "{}", reply.body);
+        assert_eq!(reply.body["code"], "unauthorized");
+    }
+    assert_eq!(assets_stored(&svc), 0);
+
+    // One that is stored, so its line is checked with the refusals'. The
+    // lines are compared whole, so nothing of an image can be in them, not
+    // even its bytes printed as numbers.
+    let png = marked_png();
+    assert_eq!(svc.upload(Some(&token), &png).status, 200);
+    let refused =
+        |code: &str| format!(r#"WARN request refused route="/assets" page="-" code="{code}""#);
+    let log = svc.log();
+    let lines: Vec<&str> = log
+        .lines()
+        .filter(|l| l.contains("/assets"))
+        .map(|l| {
+            l.split_once(' ')
+                .expect("a timestamp comes first")
+                .1
+                .trim_start()
+        })
+        .collect();
+    assert_eq!(
+        lines,
+        [
+            refused("too_large"),
+            refused("invalid_data"),
+            refused("invalid_data"),
+            format!(
+                r#"INFO image stored route="/assets" asset="{}""#,
+                sha256_hex(&png)
+            ),
+        ]
+    );
+    assert!(log.contains("unauthorized"), "{log}");
+    assert!(!log.contains(MARKER), "{log}");
+}
+
+/// Sends the head of a 4 MiB upload and only `sent` bytes of its body, then
+/// keeps the socket open and reads the reply: its status and JSON body.
+fn unfinished_upload(svc: &Service, sent: usize) -> (u16, Value) {
+    let mut stream = std::os::unix::net::UnixStream::connect(svc.socket()).unwrap();
+    let limit = Some(Duration::from_secs(30));
+    stream.set_read_timeout(limit).unwrap();
+    stream.set_write_timeout(limit).unwrap();
+    let mut request = format!(
+        "POST /assets HTTP/1.1\r\nHost: localhost\r\n{TOKEN_HEADER}: {}\r\n\
+         Content-Length: 4194304\r\n\r\n",
+        svc.token()
+    )
+    .into_bytes();
+    request.resize(request.len() + sent, 0);
+    // The service may refuse and close its side before reading all of it.
+    if let Err(e) = stream.write_all(&request) {
+        use std::io::ErrorKind::{BrokenPipe, ConnectionReset, NotConnected};
+        assert!(
+            matches!(e.kind(), BrokenPipe | ConnectionReset | NotConnected),
+            "{e}"
+        );
+    }
+    let mut reply = Vec::new();
+    let mut chunk = [0; 4096];
+    loop {
+        let n = stream.read(&mut chunk).expect("no reply to the part sent");
+        assert!(n > 0, "closed after {:?}", String::from_utf8_lossy(&reply));
+        reply.extend_from_slice(&chunk[..n]);
+        let text = String::from_utf8_lossy(&reply);
+        if let Some((head, body)) = text.split_once("\r\n\r\n")
+            && let Ok(body) = serde_json::from_str(body)
+        {
+            let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+            return (status, body);
+        }
+    }
+}
+
+#[test]
+fn asset_body_limit_is_exact_and_the_routes_own() {
+    let svc = Service::start();
+    let png = images::png(4, 4, Some(MAX_ASSET_BYTES));
+    let reply = svc.upload(Some(&svc.token()), &png);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    assert_eq!(reply.body["bytes"], 2_097_152);
+    assert_eq!(reply.body["asset"], sha256_hex(&png));
+    // The limit applies as the body is read: past 2 MiB the reply comes
+    // without waiting for the rest.
+    assert_eq!(
+        unfinished_upload(&svc, MAX_ASSET_BYTES + 64 * 1024),
+        (
+            413,
+            json!({"code": "too_large", "detail": "too_large: asset"})
+        )
+    );
+    // Another route still reads a body over 2 MiB, up to its own 4 MiB.
+    let page = json!({"id": "p", "page_type": "checks", "title": "t", "data": {},
+                      "session": SESSION, "folder": "/f", "records_dir": "/c"});
+    let padded = [vec![b' '; 3 * 1024 * 1024], page.to_string().into_bytes()].concat();
+    let stream = std::os::unix::net::UnixStream::connect(svc.socket()).unwrap();
+    let token = svc.token();
+    let headers = [(TOKEN_HEADER, token.as_str())];
+    let (status, body) = http(stream, "POST", "/pages", &headers, Some(&padded)).unwrap();
+    assert_eq!(status, 200, "{}", String::from_utf8_lossy(&body));
+}
+
+/// The fail-next-store-call hook exists only in debug builds.
+#[cfg(debug_assertions)]
+#[test]
+fn refused_uploads_never_reach_the_store() {
+    let svc = Service::start_with(&[("AGENT_OFFICE_TEST_HOOKS", "1")]);
+    let token = svc.token();
+    let reply = svc.post("/test-hooks/fail-next-store-call", &json!({}));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    for (body, status) in [(oversized_png(), 413), (vec![], 422), (marked_gif(), 422)] {
+        let reply = svc.upload(Some(&token), &body);
+        assert_eq!(reply.status, status, "{}", reply.body);
+    }
+    // The hook is still set, so none of those was a store call.
+    let reply = svc.upload(Some(&token), &marked_png());
+    assert_eq!(reply.status, 500, "{}", reply.body);
+    assert_eq!(svc.upload(Some(&token), &marked_png()).status, 200);
+}
+
 // ---- Answers ----
 
 #[test]
@@ -687,6 +884,22 @@ fn lease_sweep_returns_expired_claims_to_held() {
     assert_eq!(acked.body["lost"], json!([{"id": a, "code": "lease_lost"}]));
 }
 
+/// Uploads an image that no page uses and returns its id.
+fn upload_image(svc: &Service) -> String {
+    let reply = svc.upload(Some(&svc.token()), &images::png(3, 3, None));
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    reply.body["asset"].as_str().unwrap().to_owned()
+}
+
+/// Waits for `text` in the service's log.
+fn wait_for_log(svc: &Service, text: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !svc.log().contains(text) {
+        assert!(Instant::now() < deadline, "no {text} logged: {}", svc.log());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn sweep_and_prune_log_their_counts() {
     let mut svc = Service::start_with(&[("AGENT_OFFICE_SWEEP_MS", "50")]);
@@ -715,9 +928,10 @@ fn sweep_and_prune_log_their_counts() {
         &json!({"items": [{"id": a, "token": token}]}),
     );
     assert_eq!(acked.body["done"], json!([a]));
+    let asset = upload_image(&svc);
     svc.stop();
     db(&svc.home)
-        .execute_batch("UPDATE answers SET taken_ms = 1")
+        .execute_batch("UPDATE answers SET taken_ms = 1; UPDATE assets SET uploaded_ms = 1")
         .unwrap();
     svc.launch();
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -729,14 +943,48 @@ fn sweep_and_prune_log_their_counts() {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-    // Counts only: no answer or page ids.
-    for line in svc
-        .log()
-        .lines()
-        .filter(|l| l.contains("expired=") || l.contains("pruned="))
-    {
-        assert!(!line.contains(&a) && !line.contains(" p "), "{line}");
+    wait_for_log(&svc, "pruned_assets=1");
+    assert_eq!(assets_stored(&svc), 0);
+    // Counts only: no answer, page or image ids.
+    for line in svc.log().lines().filter(|l| {
+        ["expired=", "pruned=", "pruned_assets="]
+            .iter()
+            .any(|count| l.contains(count))
+    }) {
+        assert!(
+            !line.contains(&a) && !line.contains(" p ") && !line.contains(&asset),
+            "{line}"
+        );
     }
+}
+
+#[test]
+fn prune_assets_runs_when_another_part_fails() {
+    let mut svc = Service::start();
+    svc.publish("p", SESSION);
+    svc.message("p", "c1");
+    upload_image(&svc);
+    svc.stop();
+    // An answer old enough to go, in a table that refuses deletes.
+    db(&svc.home)
+        .execute_batch(
+            "UPDATE answers SET status = 'taken', taken_ms = 1;
+             UPDATE assets SET uploaded_ms = 1;
+             CREATE TRIGGER stop BEFORE DELETE ON answers
+             BEGIN SELECT RAISE(ABORT, 'stopped'); END",
+        )
+        .unwrap();
+    svc.launch();
+    wait_for_log(&svc, "pruned_assets=1");
+    wait_for_log(&svc, "store job failed");
+    let log = svc.log();
+    let failure = log.lines().find(|l| l.contains("store job failed"));
+    assert!(failure.unwrap().contains(r#"job="prune""#), "{log}");
+    assert_eq!(assets_stored(&svc), 0);
+    let answers: i64 = db(&svc.home)
+        .query_row("SELECT count(*) FROM answers", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(answers, 1);
 }
 
 #[test]

@@ -1,12 +1,15 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
+import MockupThumb from '../mockups/MockupThumb.vue'
 import type { QuestionOption } from './shapes'
 import { Markdown } from '../text/Markdown'
 
 // One option card: its radio or checkbox and name, Recommended and Submitted
-// tags, the summary, pros, cons and cost. A click anywhere on the card picks
-// it, as its control would; it emits the option's id. A slot after the body
-// holds more, such as Other's text box. Not `interactive` (a preview): no
-// listeners at all.
+// tags, its mock-up's thumbnail, the summary, pros, cons and cost. A click
+// anywhere on the card picks it, as its control would; it emits the option's
+// id. The thumbnail is a button of its own: it emits `enlarge` and never
+// picks. A slot after the body holds more, such as Other's text box. Not
+// `interactive` (a preview): no listeners at all.
 const props = withDefaults(
   defineProps<{
     option: QuestionOption
@@ -24,7 +27,9 @@ const props = withDefaults(
   }>(),
   { name: undefined, sent: false, sentId: undefined, describedBy: undefined, disabled: false, interactive: true },
 )
-const emit = defineEmits<{ pick: [id: string, on: boolean] }>()
+const emit = defineEmits<{ pick: [id: string, on: boolean]; enlarge: [id: string] }>()
+const control = ref<HTMLInputElement>()
+const thumb = ref<InstanceType<typeof MockupThumb>>()
 
 function describedBy(): string | undefined {
   const ids = [props.describedBy, props.sent ? props.sentId : undefined].filter((id) => id !== undefined && id !== '')
@@ -44,13 +49,20 @@ function pickCard(e: MouseEvent): void {
 function changed(e: Event): void {
   emit('pick', props.option.id, (e.target as HTMLInputElement).checked)
 }
+
+/** Focus back from the full-size view: on the thumbnail, or on the option's control if the thumbnail can't take it. */
+function focusMockup(): void {
+  if (!thumb.value?.focus()) control.value?.focus()
+}
+defineExpose({ optionId: computed(() => props.option.id), focusMockup })
 </script>
 
 <template>
-  <div class="option" :class="{ picked: checked }" v-on="interactive ? { click: pickCard } : {}">
+  <div class="option" :class="{ picked: checked, disabled }" v-on="interactive ? { click: pickCard } : {}">
     <div class="option-head">
       <label class="option-label">
         <input
+          ref="control"
           :type="kind"
           :name="kind === 'radio' ? name : undefined"
           :checked="checked"
@@ -63,6 +75,7 @@ function changed(e: Event): void {
       <span v-if="option.recommended" class="tag recommended">Recommended</span>
       <span v-if="sent" :id="sentId" class="tag submitted">Submitted</span>
     </div>
+    <MockupThumb v-if="option.images" ref="thumb" :name="option.name" :images="option.images" @open="emit('enlarge', option.id)" />
     <Markdown v-if="option.summary" :text="option.summary" />
     <div v-if="option.pros.length > 0 || option.cons.length > 0" class="pros-cons">
       <div v-if="option.pros.length > 0" class="pros">

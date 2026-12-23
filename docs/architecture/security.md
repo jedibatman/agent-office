@@ -29,6 +29,26 @@ Every Agent Channel request must pass two checks: the caller is the same user as
 
 Anything else gets `401 unauthorized`. The token is 32 random bytes as hex, written mode 0600 through a temp file and rename ([paths.rs](../../crates/agent-office/src/paths.rs)). Clients read it afresh for every request and retry once on a 401, since the service may have restarted in between ([client.rs](../../crates/agent-office/src/cli/client.rs)). The token never goes on a command line. Requirements: [agent-socket-api spec](../../openspec/specs/agent-socket-api/spec.md).
 
+## Images
+
+An agent's image is bytes from outside, so nothing the sender says about it is trusted: its type and size are read from the bytes themselves, and anything over the limits is refused before it is stored. The Owner UI reads an image only through a page that uses it.
+
+### Today's Binding
+
+`POST /assets` is on the socket only, behind both checks above; loopback TCP answers it 404. It takes the raw bytes of one image and checks them in this order (`upload_asset` in [agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), `sniff` in [assets.rs](../../crates/ao-core/src/assets.rs)):
+
+- **Size:** at most 2 MiB, enforced while the body is read, so a larger one is never held in memory whole. Otherwise `413 too_large: asset`. The other socket routes keep their 4 MiB limit.
+- **Type:** PNG, JPEG or WebP by the signature in the bytes. The request's `Content-Type` is ignored. An empty body, another type, or a header that can't be read is `422 invalid_data: body`.
+- **Sides:** read from the header, with every read bounds-checked; the pixels are never decoded. A side of 0 is `422 invalid_data: body`, and one over 4,096 pixels is `413 too_large: asset_pixels`.
+
+A refused image never reaches the store thread. `agent-office asset add` applies the 2 MiB limit itself before sending, stops reading a file or stdin one byte past it, and never sends the file's name ([cli/asset.rs](../../crates/agent-office/src/cli/asset.rs)). Logs hold the route, the image's id and the error code ([What Logs Hold](#what-logs-hold)).
+
+`GET /api/pages/{id}/assets/{asset}` gives a paired browser an image's bytes, behind the [guard](#tcp-host-origin-and-header-guard) and the cookie check like every `/api` route (`get_asset` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), `page_asset` in [assets.rs](../../crates/ao-core/src/assets.rs)). A plain image element can't send `X-Agent-Office: 1`, so it gets `403 forbidden`.
+
+- **Scope:** only an image that a kept version of that page uses. No route serves an image by its id alone. A page that doesn't exist, an image that doesn't exist, and one the page doesn't use (another page's, or only a pruned version's) all get the same `404 not_found`, so a page can't be used to find out what others hold. An `asset` that isn't 64 lowercase hexadecimal characters is `422 invalid_data: asset`, checked before the store is read.
+- **Headers:** `Content-Type` is exactly the type found at upload, `Cross-Origin-Resource-Policy: same-origin` keeps other sites from loading it, and the [headers on every reply](#csp-and-headers) add `nosniff`, the CSP and `no-store`, so the browser's disk cache keeps no copy of a deleted page's images.
+- **Logs:** a refusal's line holds the route, page id, image id and code. A malformed image id is left out, since it could be any text.
+
 ## TCP Host, Origin and Header Guard
 
 `guard` runs on every TCP request before any route ([browser_auth.rs](../../crates/agent-office/src/service/browser_auth.rs)):
@@ -77,6 +97,8 @@ The build keeps the UI inside that policy: Vite never inlines assets as `data:` 
 
 **Ordinary page data** is drawn as text through Vue. Markdown fields are split into tokens by `marked` and built as elements, so agent text only ever becomes text; raw HTML shows as literal text ([Markdown.ts](../../web/src/text/Markdown.ts)). A code fence draws as a code view whose code and tokens are text nodes too, and a `diff` or `patch` fence as a diff view whose patch lines, paths and markers are text nodes as well; token colours are classes, named by a counter, in a stylesheet the UI builds, and only `#rrggbb` values from the themes reach it ([colours.ts](../../web/src/code/colours.ts)), never a `style` attribute. Every link from agent data must be absolute `http`, `https` or `mailto` (`safeHref` in [links.ts](../../web/src/text/links.ts)). A test fails if any UI file uses `v-html`, `innerHTML`, `eval` or a similar sink, or if a file outside a short allowed list sets a link or source attribute ([no-html-sinks.test.ts](../../web/src/no-html-sinks.test.ts)).
 
+**Mock-up images** are drawn from bytes, never from a URL: the UI fetches them with the API header, decodes them with `createImageBitmap` and draws them on a canvas ([MockupCanvas.vue](../../web/src/mockups/MockupCanvas.vue)), so no image source is set, no object URL is made and `img-src` stays `'self'`. The browser's own decoder reads the file, one image at a time ([images.ts](../../web/src/mockups/images.ts)). The bytes stay in memory and are let go when you leave the page. An image's `alt`, its frames' labels and an image block's caption only ever become text or ARIA attributes. Previews fetch no image.
+
 **Reports** are the one place agent HTML is drawn. The service renders Markdown reports to HTML with pulldown-cmark and passes HTML reports through unchanged; it sanitises nothing (`render_report` in [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)). The UI sanitises every report with DOMPurify (`sanitizeReport` in [sanitize.ts](../../web/src/report/sanitize.ts)):
 
 - An allow-list of tags (text, lists, tables, code, `details`, `a`, `img` and a few more) and of attributes (`href`, `title`, `alt`, `colspan`, `rowspan`, `start`); no data or ARIA attributes. Script, style, forms, frames, SVG and the rest are dropped.
@@ -122,7 +144,7 @@ The service logs at info level to `~/Library/Logs/agent-office/service.log`, and
 
 | Source | Logs | Never Logs |
 |---|---|---|
-| Socket and browser routes | Route, page id, error code | Page data, titles, a session's host reference or link, error text that could echo values ([agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)) |
+| Socket and browser routes | Route, page id, image id, error code | Page data, titles, image bytes, a session's host reference or link, error text that could echo values ([agent_api.rs](../../crates/agent-office/src/service/agent_api.rs), [browser_api.rs](../../crates/agent-office/src/service/browser_api.rs)) |
 | Browser auth | "browser paired", refusal codes (debug only) | Pairing codes, session tokens ([browser_auth.rs](../../crates/agent-office/src/service/browser_auth.rs)) |
 | Reopen runner | Session and run ids, outcomes, exit codes, hold-back reasons | The note, answers, titles, folders, `PATH` ([runner.rs](../../crates/agent-office/src/service/runner.rs)) |
 | Notifier | Page ids, helper exit codes, `update` and the version for an update notice | Titles and notice bodies ([notify.rs](../../crates/agent-office/src/service/notify.rs)) |

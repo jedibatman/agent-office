@@ -7,6 +7,7 @@ import MessageBox from '../answer/MessageBox.vue'
 import ReplyPill from '../answer/ReplyPill.vue'
 import { carryOver } from '../answer/carry'
 import { type OutItem, forget, send, useOutbox, whenSettled } from '../answer/outbox'
+import { firstControl } from '../answer/firstControl'
 import { buildAnswer } from '../answer/payloads'
 import { type Notes, inViewEntry, markSeen, nextThread, readReplies, settle, sightOf, waitingThreads } from '../answer/replyNotes'
 import {
@@ -29,6 +30,9 @@ import { ApiError, fetchVersion, stopRun } from '../api'
 import BlocksPage from '../blocks/BlocksPage.vue'
 import { firstProblem } from '../blocks/validate'
 import { usePage } from '../live'
+import MockupHost from '../mockups/MockupHost.vue'
+import { forgetPage } from '../mockups/images'
+import { provideAssetPage } from '../mockups/scope'
 import Checks from '../pages/Checks.vue'
 import Decisions from '../pages/Decisions.vue'
 import DeleteConfirm from '../pages/DeleteConfirm.vue'
@@ -54,6 +58,8 @@ const router = useRouter()
 const id = computed(() => String(route.params.id ?? ''))
 const { page, newestVersion, reload, error } = usePage(id)
 const outbox = useOutbox(id)
+// The page's images: fetched under its id, let go of when a new version drops them or you leave it.
+provideAssetPage(id, page)
 
 const BODIES: Partial<Record<PageType, Component>> = {
   options: Options,
@@ -437,6 +443,7 @@ watch(staged, (s) => {
 watch(error, (err) => {
   if (err?.code !== 'not_found') return
   clearStaged(id.value)
+  forgetPage(id.value)
   stagedFor.value = undefined
   staged.value = nothingStaged()
   changing.value = false
@@ -609,13 +616,14 @@ function stage(s: Staged): void {
   problem.value = ''
 }
 
-/** The answer form: Change Answer moves focus to its first control. */
+/** The answer form: Change Answer moves focus into it. */
 const form = ref<HTMLElement>()
 
 /**
  * Change Answer was pressed on the read-only form: your answer becomes
- * staged work to change, and focus goes to the form's first control. Only
- * its click or key press calls this; while it is unavailable it does nothing.
+ * staged work to change, and focus goes to the form's first control
+ * (`firstControl`). Only its click or key press calls this; while it is
+ * unavailable it does nothing.
  */
 async function changeAnswer(): Promise<void> {
   if (!locked.value) return
@@ -623,7 +631,7 @@ async function changeAnswer(): Promise<void> {
   changing.value = true
   problem.value = ''
   await nextTick()
-  form.value?.querySelector<HTMLElement>('input:not(:disabled), textarea:not(:disabled), button:not(:disabled)')?.focus()
+  if (form.value) firstControl(form.value)?.focus()
 }
 
 function restored(key: string): void {
@@ -1120,4 +1128,5 @@ async function confirmDelete(heldShown: number): Promise<void> {
     @stop="stopPageRun"
     @close="stopFor = undefined"
   />
+  <MockupHost />
 </template>

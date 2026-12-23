@@ -8,8 +8,9 @@ use std::process::{Child, Command as StdCommand, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use ao_core::assets::MAX_ASSET_BYTES;
 use assert_cmd::Command;
-use common::{SESSION, Service, wait_exit};
+use common::{SESSION, Service, images, wait_exit};
 use serde_json::{Value, json};
 
 const BIN: &str = env!("CARGO_BIN_EXE_agent-office");
@@ -370,6 +371,7 @@ fn help_text_is_unchanged() {
                 "  publish  Publish a page, or a new version of one",
                 "  state    Apply a JSON merge patch to a page's live state",
                 "  delete   Delete one of the session's pages; refused while it has answers not yet taken",
+                "  asset    Store an image and print its id, for page data to name",
                 "  answer   Submit an answer, message or comment to a page (never person-made)",
                 "  reply    Reply to a person's message or report comment, in its thread",
                 "  thread   Print a thread: its first message or comment, then the replies and reply-backs",
@@ -1777,6 +1779,114 @@ fn delete_bad_page_id_exits_2() {
 }
 
 #[test]
+fn asset_add_prints_the_id() {
+    let svc = Service::start();
+    let png = images::png(300, 200, None);
+    std::fs::write(svc.tmp().join("mock.png"), &png).unwrap();
+    for (file, stdin, existing) in [("mock.png", vec![], false), ("-", png.clone(), true)] {
+        // It needs no session.
+        let out = cli(&svc)
+            .env_remove("CLAUDE_CODE_SESSION_ID")
+            .args(["asset", "add", file])
+            .write_stdin(stdin)
+            .assert()
+            .success()
+            .get_output()
+            .stdout
+            .clone();
+        assert_eq!(
+            one_line(&out),
+            json!({"asset": common::sha256_hex(&png), "media_type": "image/png",
+                   "width": 300, "height": 200, "bytes": png.len(), "existing": existing}),
+            "{file}"
+        );
+    }
+}
+
+#[test]
+fn asset_add_refusals_exit_codes() {
+    let mut svc = Service::start();
+    std::fs::write(svc.tmp().join("notes.txt"), images::TEXT).unwrap();
+    std::fs::write(svc.tmp().join("big.png"), vec![0; 3 * 1024 * 1024]).unwrap();
+    let limit = images::png(4, 4, Some(MAX_ASSET_BYTES));
+    std::fs::write(svc.tmp().join("limit.png"), limit).unwrap();
+    let add = |svc: &Service, file: &str| cli(svc).args(["asset", "add", file]).output().unwrap();
+
+    let out = add(&svc, "notes.txt");
+    assert_eq!(
+        refusal(&out),
+        json!({"code": "invalid_data", "detail": "invalid_data: body"})
+    );
+    // The service never hears the file's name.
+    assert!(!svc.log().contains("notes.txt"), "{}", svc.log());
+
+    // With the service stopped, any request would exit 4.
+    svc.stop();
+    // A missing file, and a folder.
+    for file in ["missing.png", "."] {
+        let out = add(&svc, file);
+        assert_eq!(out.status.code(), Some(2), "{file}: {out:?}");
+        assert!(out.stdout.is_empty(), "{file}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        let expected = format!("error: FILE: can't read {file}: ");
+        assert!(err.starts_with(&expected), "{err}");
+    }
+    let too_large = json!({"code": "too_large", "detail": "too_large: asset"});
+    assert_eq!(refusal(&add(&svc, "big.png")), too_large);
+    // Stdin that never ends is given up on, not read into memory.
+    let mut endless = StdCommand::new(BIN);
+    endless
+        .envs(envs(&svc))
+        .args(["asset", "add", "-"])
+        .stdin(std::fs::File::open("/dev/zero").unwrap())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let (code, out, err) = finish(endless.spawn().unwrap(), Duration::from_secs(20));
+    assert_eq!((code, out.as_str()), (3, ""), "{err}");
+    assert_eq!(serde_json::from_str::<Value>(&err).unwrap(), too_large);
+    // For contrast, exactly 2 MiB gets as far as the socket.
+    assert_eq!(add(&svc, "limit.png").status.code(), Some(4));
+}
+
+#[test]
+fn asset_add_then_publish_options_with_mockups() {
+    let svc = Service::start();
+    let add = |file: &str, side: u32| {
+        std::fs::write(svc.tmp().join(file), images::png(side, side, None)).unwrap();
+        let out = cli(&svc).args(["asset", "add", file]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        one_line(&out.stdout)["asset"].as_str().unwrap().to_owned()
+    };
+    let publish = |first: &str, second: &str| {
+        let option = |id: &str, asset: &str| json!({"id": id, "name": id, "images": [{"asset": asset, "alt": "The page"}]});
+        let data = json!({"questions": [{"id": "q1", "title": "Pick a Layout",
+                                         "options": [option("a", first), option("b", second)]}]});
+        let out = cli(&svc)
+            .args([
+                "publish", "--id", "p1", "--type", "options", "--title", "Pick", "--data", "-",
+            ])
+            .write_stdin(data.to_string())
+            .output()
+            .unwrap();
+        (data, out)
+    };
+    let one = add("one.png", 1);
+    let two = add("two.png", 2);
+    let (data, out) = publish(&one, &two);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(one_line(&out.stdout)["version"], 1);
+
+    let (_, out) = publish(&common::sha256_hex(b"never added"), &two);
+    assert_eq!(
+        refusal(&out),
+        json!({"code": "invalid_data",
+               "detail": "invalid_data: questions[0].options[0].images[0].asset"})
+    );
+    let page = svc.get("/pages/p1").body;
+    assert_eq!((&page["version"], &page["data"]), (&json!(1), &data));
+}
+
+#[test]
 fn publish_help_says_a_plain_publish_withdraws_the_request() {
     let out = Command::new(BIN)
         .args(["publish", "--help"])
@@ -1811,6 +1921,59 @@ fn plugin_skill_block_example_publishes() {
         .stdout
         .clone();
     assert_eq!(one_line(&out)["version"], 1);
+}
+
+/// Runs one of the skill's shell examples as written, from the service's
+/// temporary folder; returns what it printed.
+fn run_example(svc: &Service, script: &str) -> Vec<u8> {
+    let bin = Path::new(BIN).parent().unwrap().display();
+    let out = StdCommand::new("/bin/sh")
+        .args(["-ec", script])
+        .current_dir(svc.tmp())
+        .env_remove("AGENT_OFFICE_RECONNECT_MS")
+        .envs(envs(svc))
+        .env("PATH", format!("{bin}:/usr/bin:/bin"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{script}\n{out:?}");
+    out.stdout
+}
+
+/// The skill's two mock-up commands run as written: the first adds each
+/// file, and the second publishes once the ids it printed are filled in.
+#[test]
+fn plugin_skill_mockup_example_publishes() {
+    let skill =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugin/skills/agent-office/SKILL.md");
+    let skill = std::fs::read_to_string(skill).unwrap();
+    let (_, section) = skill.split_once("\n## Mock-Ups\n").unwrap();
+    let section = section.split("\n## ").next().unwrap();
+    let scripts: Vec<&str> = section
+        .split("```bash\n")
+        .skip(1)
+        .map(|rest| rest.split("```").next().unwrap())
+        .collect();
+    let [add, publish] = scripts[..] else {
+        panic!("two commands, got {scripts:?}");
+    };
+
+    let svc = Service::start();
+    let files: Vec<&str> = add
+        .lines()
+        .map(|l| l.strip_prefix("agent-office asset add ").unwrap())
+        .collect();
+    for (file, side) in files.iter().zip(1..) {
+        std::fs::write(svc.tmp().join(file), images::png(side, side, None)).unwrap();
+    }
+    let printed = String::from_utf8(run_example(&svc, add)).unwrap();
+    let mut publish = publish.to_owned();
+    for (file, line) in files.iter().zip(printed.lines()) {
+        let added: Value = serde_json::from_str(line).unwrap();
+        let place = format!("<id of {file}>");
+        assert!(publish.contains(&place), "the page names {file}");
+        publish = publish.replace(&place, added["asset"].as_str().unwrap());
+    }
+    assert_eq!(one_line(&run_example(&svc, &publish))["version"], 1);
 }
 
 /// Every page example in the plugin's skill publishes as written, and the

@@ -18,6 +18,7 @@ import type {
   DecisionsData,
   Draft,
   DraftData,
+  ImageRef,
   Link,
   OptionsData,
   PlanData,
@@ -58,6 +59,15 @@ function common(o: Raw): Common {
   return { summary: str(o.summary), item: link(o.item), expires: str(o.expires), submitLabel: str(o.submitLabel) }
 }
 
+/** A mock-up's frames; none, `null` included, is absent, so it draws nothing and marks no change. */
+function images(v: unknown): ImageRef[] | undefined {
+  const frames = list(v).map((frame) => {
+    const o = obj(frame)
+    return { asset: text(o.asset), alt: text(o.alt), label: str(o.label) }
+  })
+  return frames.length > 0 ? frames : undefined
+}
+
 function option(v: unknown): QuestionOption {
   const o = obj(v)
   return {
@@ -68,6 +78,7 @@ function option(v: unknown): QuestionOption {
     cons: strings(o.cons),
     cost: str(o.cost),
     recommended: flag(o.recommended, false),
+    images: images(o.images),
   }
 }
 
@@ -94,6 +105,7 @@ function ask(v: unknown): Ask {
     reason: str(o.reason),
     risk: str(o.risk),
     choices: Array.isArray(o.choices) ? strings(o.choices) : [...DEFAULT_CHOICES],
+    images: images(o.images),
   }
 }
 
@@ -191,6 +203,8 @@ function block(v: unknown): Block | undefined {
       return { type: 'code', ...content, language: text(o.language), source: text(o.source), title: str(o.title) }
     case 'diff':
       return { type: 'diff', ...content, patch: text(o.patch), title: str(o.title) }
+    case 'image':
+      return { type: 'image', ...content, images: images(o.images) ?? [], caption: str(o.caption) }
     case 'group':
       return { type: 'group', ...content, title: text(o.title), folded: flag(o.folded, false), blocks: blockList(o.blocks) }
     case 'choice':

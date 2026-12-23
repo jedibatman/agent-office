@@ -7,6 +7,7 @@ use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::assets::{self, MAX_PAGE_ASSET_BYTES};
 use crate::error::Error;
 use crate::events::Event;
 use crate::model::{
@@ -52,9 +53,10 @@ pub struct Published {
 
 impl Store {
     /// Publishes a new page or the next version of an existing one, all in
-    /// one transaction. Everything is checked before anything is written. A
-    /// new page starts at version 1, or, for an id that was deleted, at the
-    /// version after its last one; publishing it clears the deleted record.
+    /// one transaction; a refusal writes nothing. A new page starts at
+    /// version 1, or, for an id that was deleted, at the version after its
+    /// last one; publishing it clears the deleted record. An image that only
+    /// the versions this prunes used goes with them.
     pub fn publish(&self, input: PublishInput) -> Result<Published, Error> {
         let id = PageId::parse(input.id.as_str())?;
         if input.title.chars().count() > MAX_TITLE_CHARS {
@@ -66,7 +68,8 @@ impl Store {
         let folder = path_text(&input.folder, "folder")?;
         let records_dir = path_text(&input.records_dir, "records_dir")?;
         let data_json = shapes::encode(&input.data)?;
-        shapes::parse_data(input.page_type, &input.data)?;
+        let data = shapes::parse_data(input.page_type, &input.data)?;
+        let images = data.asset_refs();
         let seed_json = match &input.state {
             Some(state) => {
                 let text = shapes::encode(state)?;
@@ -78,6 +81,7 @@ impl Store {
 
         let now = now_ms();
         let tx = self.write_tx()?;
+        check_images_stored(&tx, &images)?;
         let existing: Option<(String, String, u32)> = tx
             .query_row(
                 "SELECT type, session_id, current_version FROM pages WHERE id = ?1",
@@ -175,10 +179,21 @@ impl Store {
              VALUES (?1, ?2, ?3, ?4)",
             params![id.as_str(), version, data_json, now],
         )?;
+        let used: BTreeSet<&str> = images.iter().map(|(_, asset)| *asset).collect();
+        for asset in used {
+            tx.execute(
+                "INSERT INTO page_version_assets (page_id, version, sha256) VALUES (?1, ?2, ?3)",
+                params![id.as_str(), version, asset],
+            )?;
+        }
+        let last_pruned = i64::from(version) - i64::from(VERSIONS_KEPT);
+        let pruned_images = assets::remove_uses(&tx, &id, last_pruned)?;
         tx.execute(
             "DELETE FROM page_versions WHERE page_id = ?1 AND version <= ?2",
-            params![id.as_str(), i64::from(version) - i64::from(VERSIONS_KEPT)],
+            params![id.as_str(), last_pruned],
         )?;
+        assets::drop_unused(&tx, &pruned_images)?;
+        check_image_budget(&tx, &id)?;
         // Once a hook has reported the session's folder, only hooks move it:
         // a run resumes there, and a publish may come from a subfolder.
         tx.execute(
@@ -216,8 +231,9 @@ impl Store {
     }
 
     /// Deletes the page with its versions, state, every reply and every
-    /// answer, and records its id and last version, in one transaction.
-    /// Replies go first, since they point at the answers. The checks run
+    /// answer, and the images only it used, and records its id and last
+    /// version, in one transaction. Replies go first, since they point
+    /// at the answers, and image uses before the versions. The checks run
     /// in a fixed order and a refusal writes nothing and sends nothing:
     /// `NotFound`; for a session, `NotOwner`, then `Protected` for a work
     /// page without force; then `AnswersPending` while any answer is
@@ -259,6 +275,7 @@ impl Store {
             return Err(Error::AnswersPending { held, claimed });
         }
 
+        let images = assets::remove_uses(&tx, id, version.into())?;
         for sql in [
             "DELETE FROM replies WHERE page_id = ?1",
             "DELETE FROM answers WHERE page_id = ?1",
@@ -268,6 +285,7 @@ impl Store {
         ] {
             tx.execute(sql, [id.as_str()])?;
         }
+        assets::drop_unused(&tx, &images)?;
         tx.execute(
             "INSERT OR REPLACE INTO deleted_pages (id, last_version, deleted_ms)
              VALUES (?1, ?2, ?3)",
@@ -601,6 +619,35 @@ struct SummaryRow {
     pinned_ms: Option<i64>,
     held: u32,
     claimed: u32,
+}
+
+/// Refuses the first image in `refs` (paths and ids, in reading order) that
+/// the store doesn't hold, with `InvalidData` at its path.
+fn check_images_stored(tx: &Transaction<'_>, refs: &[(String, &str)]) -> Result<(), Error> {
+    let mut stmt = tx.prepare("SELECT 1 FROM assets WHERE sha256 = ?1")?;
+    for (path, asset) in refs {
+        if !stmt.exists([asset])? {
+            return Err(Error::InvalidData { path: path.clone() });
+        }
+    }
+    Ok(())
+}
+
+/// Refuses with `TooLarge{what:"page_assets"}` when the distinct images the
+/// page's kept versions use come to more than [`MAX_PAGE_ASSET_BYTES`].
+fn check_image_budget(tx: &Transaction<'_>, page: &PageId) -> Result<(), Error> {
+    let bytes: i64 = tx.query_row(
+        "SELECT coalesce(sum(size), 0) FROM assets
+          WHERE sha256 IN (SELECT sha256 FROM page_version_assets WHERE page_id = ?1)",
+        [page.as_str()],
+        |r| r.get(0),
+    )?;
+    if bytes as u64 > MAX_PAGE_ASSET_BYTES {
+        return Err(Error::TooLarge {
+            what: "page_assets",
+        });
+    }
+    Ok(())
 }
 
 /// Queues `AnswerChanged` for each answer that was Held when the page was

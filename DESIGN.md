@@ -787,11 +787,26 @@ The table keeps its own rules: it holds still under the pointer or any focus, an
 
 After Submit the form keeps your answer. While the agent works on it, the form is read-only: its choices are disabled at 60% opacity, Submit is off, and Change Answer sits beside it. Under the buttons, a full-width `muted` line starts with the Read Only tag and says when you submitted and whether the agent has taken it yet. The line is a polite live region, so the change from waiting to taken is announced without moving focus.
 
-Change Answer shows on every open question page that has your answer on any version, and is unavailable (see Buttons) unless the form is read-only. Pressing it unlocks the form and moves focus to its first control. While your work still equals what you sent, Submit stays off with "Nothing changed since you submitted" in `muted` beside it. On a closed page your answer shows greyed with its Submitted tags, with no Read Only tag and no Change Answer.
+Change Answer shows on every open question page that has your answer on any version, and is unavailable (see Buttons) unless the form is read-only. Pressing it unlocks the form and moves focus to the first choice or text box in sight, never to a button that shows content, such as a mock-up or Copy; with every question folded away, to the first group's toggle. While your work still equals what you sent, Submit stays off with "Nothing changed since you submitted" in `muted` beside it. On a closed page your answer shows greyed with its Submitted tags, with no Read Only tag and no Change Answer.
 
 ### Pros and Cons
 
 Option cards list pros and cons without bullets. Each pro starts with a bold plus in `working` and each con with a bold minus (U+2212) in `danger`, in a fixed 1 ch column so the text lines up. The marks are drawn in CSS with empty alternative text: the Pros and Cons labels already tell a screen reader which list it is.
+
+### Mock-Ups
+
+An option or a decisions page's ask can carry a mock-up: an agent's picture in up to four frames, such as Before and After. A block page can also show one on its own, in an image block. The picture brings its own colours; everything around it uses the tokens.
+
+- **Thumbnail:** the first of the frames, between the card's heading line and its summary, in a box 20 rem wide (or the card's width, if narrower) and 12 rem tall, on `bg` with a `line` edge and `md` radius. The image keeps its shape, centred, and is never drawn above its own size. The box is that size while the image loads, so its arrival moves nothing. Cards stay stacked.
+- **Frame count:** with several frames, "3 frames" in a `surface` pill over the box's bottom right corner. It describes the thumbnail's button and isn't part of its name.
+- **Enlarge:** the whole thumbnail is one button, named "Enlarge mock-up of <name>" and described by the image's `alt`. The pointer turns to a magnifier and the edge to `control`. It opens the full-size view and never picks the option or decides the ask; the rest of an option's card still picks. It works on a closed or read-only page.
+- **Image block:** the picture across the column, in the thumbnail's box made as wide as the column. It is never drawn above its own size, a smaller one is centred, and its shape sets the height, at least 12 rem. It is the same enlarge button, named by the caption or, without one, by the first frame's `alt`. The caption sits under it in `muted`, 13 px, then a button per frame when there are several, as in the full-size view, in place of the frame count. A frame on its way keeps the last one's height, so the buttons don't move from under the pointer.
+- **Full-size view:** a modal dialog over the scrim, as tall as the window and up to `content-max-wider` wide, less 1 rem each side. It keeps that size whatever it shows, so stepping moves no control from under the pointer. Top to bottom: the item's name in `title-md` with its place ("2 of 3") in `muted`; the image on `bg`, as large as fits but never above its own size; its `alt` as a caption, which names it; a button per frame when there are several, the one shown pressed (a `primary` ring); then Previous, Pick This, Next and, at the right, Close.
+- **Moving in it:** Previous and Next, or the Left and Right keys, step through the options or asks that have mock-ups, without wrapping; at an end the button is unavailable but keeps focus. Keys 1 to 4 pick a frame. A polite live region names each one stepped to. An image block has nothing to step to, so it shows no place, Previous or Next. Escape, Close or a click on the backdrop closes it, since there is nothing to confirm, and focus goes to the thumbnail of the item shown last.
+- **Pick This:** picks the option shown, as clicking its card would, and the view stays open. Pressed, it fills with `primary`; its words never change. It isn't there when the option can't be picked, nor for an ask, whose choices are its own, or an image block.
+- **Agent changes:** the view never closes, steps or moves focus on its own. A changed image is redrawn in place. When the mock-up goes, the view says "This mock-up was removed in a new version." and offers only Close. A control that goes while it has focus stays, unavailable, until focus leaves it.
+- **Can't be drawn:** in the image's place, in `muted`: "Mock-up no longer kept" over its `alt`, with the thumbnail disabled; or "Mock-up didn't load" with Try Again.
+- **Preview:** page cards, tiles and the finder draw the `Image` icon (20 px) over "Mock-up" in `muted`, in a box the thumbnail's size, or as wide as the column for an image block, whose caption still shows. They never load the picture.
 
 ### Icons
 
@@ -804,6 +819,7 @@ Icons come from Lucide, drawn as SVG elements from its icon nodes (`stroke="curr
 - **Actions:** pin `Pin`, unpin `PinOff`, delete `Trash2`, message `MessageSquare`, open a page's session `SquareArrowOutUpRight` (`open`, used for nothing else), Clear Closed Pages `BrushCleaning`, dismiss `X`, stop `CircleStop`.
 - **States:** waiting `Bell`, closed `Archive`, unattended run `Moon`, stale `Clock`.
 - **Comments:** the Comment control `MessageSquarePlus` (`comment`), a focused idle comment marker `MessageSquare` (`comment-idle`), a comment awaiting the agent `Clock3` (`awaiting-reply`).
+- **Mock-ups:** a mock-up in a preview `Image` (`mockup`).
 
 The working and idle agent marks are not icons: a filled `working` dot with a soft ring, and a hollow `control` ring.
 

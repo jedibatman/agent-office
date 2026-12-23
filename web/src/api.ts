@@ -31,11 +31,8 @@ function isErrorBody(value: unknown): value is ErrorBody {
   return typeof v === 'object' && v !== null && typeof v.code === 'string' && typeof v.detail === 'string'
 }
 
-/**
- * Calls the API with the custom header and same-origin cookies. Resolves to
- * the JSON reply (undefined for 204); rejects with an `ApiError`.
- */
-export async function api<T>(method: Method, path: string, body?: unknown): Promise<T> {
+/** Sends one request with the custom header and same-origin cookies; rejects with an `ApiError` unless it succeeds. */
+async function send(method: Method, path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = { ...HEADERS }
   const init: RequestInit = { method, headers, credentials: 'same-origin' }
   if (body !== undefined) {
@@ -55,6 +52,15 @@ export async function api<T>(method: Method, path: string, body?: unknown): Prom
     throw new ApiError(res.status, `http_${res.status}`, res.statusText || `HTTP ${res.status}`)
   }
   unpaired.value = false
+  return res
+}
+
+/**
+ * Calls the API with the custom header and same-origin cookies. Resolves to
+ * the JSON reply (undefined for 204); rejects with an `ApiError`.
+ */
+export async function api<T>(method: Method, path: string, body?: unknown): Promise<T> {
+  const res = await send(method, path, body)
   if (res.status === 204) return undefined as T
   return (await res.json()) as T
 }
@@ -78,6 +84,19 @@ export function fetchVersion(pageId: string, version: number): Promise<{ version
     'GET',
     `/api/pages/${encodeURIComponent(pageId)}/versions/${version}`,
   )
+}
+
+/**
+ * `GET /api/pages/{id}/assets/{asset}`: the bytes of an image a kept version
+ * of the page uses. Any other rejects with `not_found`.
+ */
+export async function fetchAsset(pageId: string, asset: string): Promise<Blob> {
+  const res = await send('GET', `/api/pages/${encodeURIComponent(pageId)}/assets/${encodeURIComponent(asset)}`)
+  try {
+    return await res.blob()
+  } catch (e) {
+    throw new ApiError(0, 'network', e instanceof Error ? e.message : 'network error')
+  }
 }
 
 /** Stops the open unattended run of the page's owner session, if there is one. */

@@ -2,11 +2,13 @@ import { type Locator, type Page, type Request, expect, test } from '@playwright
 import {
   SESSION,
   type Service,
+  addAsset,
   cli,
   hook,
   pair,
   patchState,
   pin,
+  pngBytes,
   publish,
   socket,
   startService,
@@ -752,4 +754,66 @@ test('block_preview_draws_inert', async ({ page }) => {
   const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('ao:staged:first') ?? '{}').inputs)
   expect(kept).toEqual({ 'i:name': 'Staged here', 'i:on': false })
   expect(await problems()).toEqual([])
+})
+
+test('previews_never_load_mockups', async ({ page }) => {
+  const asset = await addAsset(svc, pngBytes(60, 40, [200, 30, 30, 255]))
+  const images = [{ asset, alt: 'A red panel' }]
+  await publish(svc, 'shots', 'options', 'Pick a Layout', {
+    questions: [{ id: 'q', title: 'Layout', options: [{ id: 'a', name: 'Wide', images }, { id: 'b', name: 'Narrow', images }] }],
+  })
+  const frames = [{ asset, alt: 'A red panel', label: 'Before' }, { asset, alt: 'The same', label: 'After' }]
+  await publish(svc, 'figures', 'blocks', 'See a Figure', { blocks: [{ type: 'image', caption: 'The figure', images: frames }] })
+  const sent = watchRequests(page)
+  const imageReads = () => sent.filter((r) => /^\/api\/pages\/[^/]+\/assets\//.test(new URL(r.url()).pathname))
+  await pair(page, svc)
+
+  /** The icon and the word stand where each picture would, with nothing to press. */
+  const still = async (within: Locator, count: number) => {
+    const boxes = within.locator('.mockup-still')
+    await expect(boxes).toHaveText(Array.from({ length: count }, () => 'Mock-up'))
+    await expect(boxes.first().locator('svg.icon')).toHaveCount(1)
+    await expect(within.locator('canvas, .mockup-thumb button, .mockup-frames')).toHaveCount(0)
+    return boxes.first().evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight, (el.parentElement as HTMLElement).clientWidth])
+  }
+  /** A thumbnail's box. */
+  const thumbs = async (within: Locator) => expect((await still(within, 2)).slice(0, 2)).toEqual([320, 192])
+  /** An image block's: the column's width, with its caption. */
+  const figure = async (within: Locator) => {
+    const [width, height, column] = await still(within, 1)
+    expect([width, height]).toEqual([column, 192])
+    await expect(within.getByText('The figure', { exact: true })).toBeVisible()
+  }
+  const pages = [
+    ['Pick a Layout', thumbs],
+    ['See a Figure', figure],
+  ] as const
+
+  for (const [name, drawnStill] of pages) {
+    await row(page, name).locator('.row-age').hover()
+    await drawnStill(frame(card(page, name)))
+    await away(page)
+    await expect(anyCard(page)).toHaveCount(0)
+
+    await page.keyboard.press('Control+K')
+    await page.keyboard.type(name)
+    await expect(pane(page).locator('.card-title')).toHaveText(name)
+    await drawnStill(frame(pane(page)))
+    await page.keyboard.press('Escape')
+    await expect(finder(page)).toHaveCount(0)
+  }
+
+  await main(page).getByRole('group', { name: 'Layout', exact: true }).getByRole('button', { name: 'Cards', exact: true }).click()
+  for (const [name, drawnStill] of pages) {
+    await drawnStill(allSection(page).locator('.page-tile').filter({ has: page.getByRole('link', { name, exact: true }) }))
+  }
+  expect(imageReads()).toEqual([])
+
+  // The watch does see image reads: opening a page makes one.
+  await title(page, 'Pick a Layout').click()
+  await expect(main(page).locator('canvas[data-ao-mockup="drawn"]')).toHaveCount(2)
+  expect(imageReads()).toHaveLength(1)
+  await page.goto(`${svc.origin}/pages/figures`)
+  await expect(main(page).locator('canvas[data-ao-mockup="drawn"]')).toHaveCount(1)
+  expect(imageReads()).toHaveLength(2)
 })

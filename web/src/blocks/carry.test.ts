@@ -199,6 +199,28 @@ describe('block carry-over', () => {
     expect(changed.marks['c:cmd']).toBe('changed')
   })
 
+  it('changed_image_block_clears_following_inputs', () => {
+    // An image block is content too: another picture under the same words asks again.
+    const withImage = (asset: string, caption?: string) => {
+      const raw = base() as unknown as { blocks: AnyBlock[] }
+      const block = { type: 'image', id: 'shot', caption, images: [{ asset: asset.repeat(64), alt: 'The panel' }] }
+      raw.blocks[1]!.blocks.splice(2, 0, block as unknown as AnyBlock)
+      return blocksData(raw)
+    }
+    let s = fresh(withImage('a'), 1)
+    s = setInput(s, 'i:before', 'Early')
+    s = setInput(s, 'i:after', 'b')
+    s = setInput(s, 'i:elsewhere', 'Far')
+    const same = carryOver(s, withImage('a'), 2)
+    expect(same.staged.inputs).toEqual(s.inputs)
+    expect(same.marks).toEqual({})
+    for (const next of [withImage('b'), withImage('a', 'A caption')]) {
+      const changed = carryOver(s, next, 2)
+      expect(changed.staged.inputs).toEqual({ 'i:before': 'Early', 'i:elsewhere': 'Far' })
+      expect(changed.marks).toEqual({ 'c:shot': 'changed' })
+    }
+  })
+
   it('block_changes_are_marked', () => {
     const s = staged()
     const next = v2((r) => {

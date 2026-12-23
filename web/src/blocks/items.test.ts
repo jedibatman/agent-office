@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { blocksData } from '../pages/defaults'
 import { isContentBlock } from './items'
 
-const CONTENT = ['text', 'callout', 'table', 'code', 'diff']
+const CONTENT = ['text', 'callout', 'table', 'code', 'diff', 'image']
 const OTHERS = ['group', 'choice', 'multi', 'field', 'number', 'date', 'toggle', 'rows']
 
 describe('content blocks', () => {
@@ -16,6 +16,7 @@ describe('content blocks', () => {
       { type: 'table', columns: ['A'], rows: [] },
       { type: 'code', language: 'rust', source: 'fn main() {}' },
       { type: 'diff', patch: '+a\n' },
+      { type: 'image', images: [{ asset: 'a'.repeat(64), alt: 'x' }] },
       { type: 'group', title: 'G', blocks: [{ type: 'text', body: 'x' }] },
       { type: 'choice', id: 'c', label: 'C', options: [] },
       { type: 'multi', id: 'm', label: 'M', options: [] },

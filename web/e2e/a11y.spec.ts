@@ -7,6 +7,7 @@ import {
   FAKE_OSASCRIPT,
   SESSION,
   type Service,
+  addAsset,
   cli,
   commentControl,
   fixture,
@@ -15,6 +16,7 @@ import {
   pair,
   patchState,
   pin,
+  pngBytes,
   publish,
   publishFixture,
   reply,
@@ -1223,4 +1225,135 @@ test('open_in_claude_is_accessible', async ({ browser }) => {
     await walk(page, main(page).getByRole('button', { name: 'Delete', exact: true }), headerOpen)
     await page.context().close()
   }
+})
+
+test('a11y_mockups_light_and_dark', async ({ browser }) => {
+  const [red, green, blue] = [
+    await addAsset(svc, pngBytes(900, 300, [200, 30, 30, 255])),
+    await addAsset(svc, pngBytes(60, 40, [30, 160, 60, 255])),
+    await addAsset(svc, pngBytes(60, 40, [40, 80, 210, 255])),
+  ]
+  const frames = [{ asset: red, alt: 'A red panel', label: 'Before' }, { asset: green, alt: 'A green panel', label: 'After' }]
+  await publish(svc, 'shots', 'options', 'Pick A Layout', {
+    questions: [{ id: 'q', title: 'Layout', options: [{ id: 'a', name: 'Wide', images: frames }, { id: 'b', name: 'Narrow', images: [frames[1]] }, { id: 'c', name: 'Gone', images: [{ asset: blue, alt: 'A blue panel' }] }] }],
+  })
+  await publish(svc, 'asks', 'decisions', 'Decide', { asks: [{ id: 'a', name: 'Rename it', change: 'As shown.', images: frames }] })
+  await publish(svc, 'figures', 'blocks', 'Figures', {
+    blocks: [
+      { type: 'image', caption: 'The new panel', images: frames },
+      { type: 'image', images: [frames[1]] },
+      { type: 'image', caption: 'The lost panel', images: [{ asset: blue, alt: 'A blue panel' }] },
+    ],
+  })
+  for (const scheme of ['light', 'dark'] as const) {
+    const context = await browser.newContext({ bypassCSP: true, colorScheme: scheme })
+    const page = await context.newPage()
+    await page.route(`**/assets/${blue}`, (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{"code":"not_found","detail":"not_found"}' }))
+    await pair(page, svc, '/')
+    const drawn = (count: number) => expect(main(page).locator('canvas[data-ao-mockup="drawn"]')).toHaveCount(count)
+    const view = page.locator('dialog.mockup-view[open]')
+
+    await page.goto(`${svc.origin}/pages/shots`)
+    await drawn(2)
+    await expect(main(page).getByText('Mock-up no longer kept')).toBeVisible()
+    await check(page, `options with thumbnails (${scheme})`)
+    await main(page).getByRole('button', { name: 'Enlarge mock-up of Wide' }).click()
+    // The canvas is an image named by its `alt`, which is the caption on screen.
+    await expect(view.getByRole('img', { name: 'A red panel', exact: true })).toBeVisible()
+    const pick = view.getByRole('button', { name: 'Pick This' })
+    await expect(pick).toHaveAttribute('aria-pressed', 'false')
+    await check(page, `the full-size view (${scheme})`)
+    await pick.click()
+    await expect(pick).toHaveAttribute('aria-pressed', 'true')
+    await check(page, `the full-size view, picked (${scheme})`)
+
+    await page.goto(`${svc.origin}/pages/asks`)
+    await drawn(1)
+    await check(page, `asks with thumbnails (${scheme})`)
+
+    await page.goto(`${svc.origin}/pages/figures`)
+    await drawn(2)
+    await expect(main(page).getByText('Mock-up no longer kept')).toBeVisible()
+    await expect(main(page).getByRole('figure', { name: 'The new panel' })).toBeVisible()
+    await check(page, `image blocks (${scheme})`)
+    await main(page).getByRole('button', { name: 'Enlarge mock-up of The new panel' }).click()
+    await expect(view.getByRole('img', { name: 'A red panel', exact: true })).toBeVisible()
+    await check(page, `an image block's full-size view (${scheme})`)
+    await context.close()
+  }
+})
+
+test('image_block_works_from_keyboard', async ({ page }) => {
+  const [red, green] = [await addAsset(svc, pngBytes(60, 40, [200, 30, 30, 255])), await addAsset(svc, pngBytes(60, 40, [30, 160, 60, 255]))]
+  await publish(svc, 'figures', 'blocks', 'Figures', {
+    blocks: [{ type: 'image', caption: 'The panel', images: [{ asset: red, alt: 'Red', label: 'Before' }, { asset: green, alt: 'Green', label: 'After' }] }],
+  })
+  await pair(page, svc, '/pages/figures')
+  await expect(main(page).locator('canvas[data-ao-mockup="drawn"]')).toHaveCount(1)
+  const enlarge = main(page).getByRole('button', { name: 'Enlarge mock-up of The panel', exact: true })
+  const frames = main(page).getByRole('group', { name: 'Frames of The panel' })
+  await page.getByRole('heading', { level: 1 }).focus()
+  await tabTo(page, enlarge)
+  await tabTo(page, frames.getByRole('button', { name: 'Before' }), 1)
+  await tabTo(page, frames.getByRole('button', { name: 'After' }), 1)
+  await page.keyboard.press('Space')
+  await expect(frames.getByRole('button', { name: 'After' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(enlarge).toHaveAccessibleDescription('Green')
+  await enlarge.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('dialog', { name: 'The panel', exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(enlarge).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+})
+
+test('mockup_view_works_from_keyboard', async ({ page }) => {
+  const [red, green] = [await addAsset(svc, pngBytes(60, 40, [200, 30, 30, 255])), await addAsset(svc, pngBytes(60, 40, [30, 160, 60, 255]))]
+  await publish(svc, 'shots', 'options', 'Pick A Layout', {
+    questions: [
+      {
+        id: 'q',
+        title: 'Layout',
+        options: [
+          { id: 'a', name: 'Wide', images: [{ asset: red, alt: 'Red', label: 'Before' }, { asset: green, alt: 'Green', label: 'After' }] },
+          { id: 'b', name: 'Narrow', images: [{ asset: green, alt: 'Green' }] },
+        ],
+      },
+    ],
+  })
+  await pair(page, svc, '/pages/shots')
+  const thumb = (name: string) => main(page).getByRole('button', { name: `Enlarge mock-up of ${name}`, exact: true })
+  const view = (name: string) => page.getByRole('dialog', { name, exact: true })
+  const marked = async (el: Locator) => expect(await el.evaluate((e) => e.closest('[data-ao-ui]') !== null)).toBe(true)
+  await expect(main(page).locator('canvas[data-ao-mockup="drawn"]')).toHaveCount(2)
+
+  await page.getByRole('heading', { level: 1 }).focus()
+  await tabTo(page, thumb('Wide'))
+  await expect(thumb('Wide')).toHaveAccessibleDescription('Red 2 frames')
+  await marked(main(page).getByText('2 frames', { exact: true }))
+  await page.keyboard.press('Enter')
+  await expect(view('Wide')).toBeVisible()
+  await expect(view('Wide').getByRole('button', { name: 'Close' })).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+
+  await page.keyboard.press('ArrowRight')
+  await expect(view('Narrow')).toBeVisible()
+  await marked(view('Narrow').locator('.mockup-place'))
+  await marked(view('Narrow').locator('[aria-live="polite"]'))
+  const pick = view('Narrow').getByRole('button', { name: 'Pick This' })
+  await tabTo(page, pick, 5)
+  await expect(pick).toHaveAttribute('aria-pressed', 'false')
+  await page.keyboard.press('Space')
+  await expect(pick).toHaveAttribute('aria-pressed', 'true')
+  await expect(pick).toBeFocused()
+  // On round the view: every control shows its focus mark and is marked as interface text.
+  for (const name of ['Next', 'Close', 'Previous', 'Pick This']) {
+    await tabTo(page, view('Narrow').getByRole('button', { name, exact: true }), 1)
+    await marked(page.locator(':focus'))
+  }
+  await page.keyboard.press('Escape')
+  await expect(page.locator('dialog.mockup-view[open]')).toHaveCount(0)
+  await expect(thumb('Narrow')).toBeFocused()
+  expect(await focusMark(page)).toBe('ok')
+  await expect(page.getByRole('radio', { name: 'Narrow' })).toBeChecked()
 })

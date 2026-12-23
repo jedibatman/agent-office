@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { useOptionMockups } from '../mockups/options'
 import OptionCard from '../pages/OptionCard.vue'
 import type { MultiInput } from '../pages/shapes'
 import { setMulti } from '../pages/stage'
@@ -42,6 +43,13 @@ function toggle(id: string, on: boolean): void {
   const listed = props.input.options.map((o) => o.id)
   ctx.stage(setMulti(ctx.staged.value, key.value, listed, id, on))
 }
+
+const { cards, enlarge } = useOptionMockups(key.value, {
+  options: () => props.input.options,
+  pickable: () => ctx.interactive && !ctx.disabled.value,
+  picked: (id) => picked.value.includes(id),
+  pick: (id, on) => toggle(id, !on),
+})
 </script>
 
 <template>
@@ -57,18 +65,20 @@ function toggle(id: string, on: boolean): void {
       :aria-labelledby="ids.label"
       :aria-describedby="describedBy(!!hint || !!required)"
       :aria-invalid="aria['aria-invalid']"
-      :disabled="ctx.disabled.value"
     >
       <OptionCard
         v-for="(o, i) in input.options"
+        ref="cards"
         :key="o.id"
         :option="o"
         kind="checkbox"
         :checked="picked.includes(o.id)"
         :sent="sent.includes(o.id)"
         :sent-id="ctx.id(path, `sent-${i}`)"
+        :disabled="ctx.disabled.value"
         :interactive="ctx.interactive"
         @pick="toggle"
+        @enlarge="enlarge"
       />
     </fieldset>
   </InputFrame>

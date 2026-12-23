@@ -17,6 +17,14 @@ export interface Common {
   submitLabel?: string
 }
 
+/** One frame of a mock-up: an uploaded image by its id. */
+export interface ImageRef {
+  /** The SHA-256 of its bytes, in lowercase hex. */
+  asset: string
+  alt: string
+  label?: string
+}
+
 export interface QuestionOption {
   id: string
   name: string
@@ -26,6 +34,8 @@ export interface QuestionOption {
   cons: string[]
   cost?: string
   recommended: boolean
+  /** The mock-up's frames, at least one. */
+  images?: ImageRef[]
 }
 
 export interface Question {
@@ -49,6 +59,8 @@ export interface Ask {
   reason?: string
   risk?: string
   choices: string[]
+  /** As an option's. */
+  images?: ImageRef[]
 }
 
 export interface Section {
@@ -148,6 +160,14 @@ export interface DiffBlock extends ContentBase {
   title?: string
 }
 
+/** A mock-up on its own (add-option-mockups D2). */
+export interface ImageBlock extends ContentBase {
+  type: 'image'
+  /** Its frames, at least one. */
+  images: ImageRef[]
+  caption?: string
+}
+
 export interface GroupBlock extends ContentBase {
   type: 'group'
   title: string
@@ -225,7 +245,7 @@ export interface RowsInput extends InputBase {
   note: boolean
 }
 
-export type ContentBlock = TextBlock | CalloutBlock | TableBlock | CodeBlock | DiffBlock | GroupBlock
+export type ContentBlock = TextBlock | CalloutBlock | TableBlock | CodeBlock | DiffBlock | ImageBlock | GroupBlock
 /** A block whose value goes into the answer. */
 export type BlockInput = ChoiceInput | MultiInput | FieldInput | NumberInput | DateInput | ToggleInput | RowsInput
 export type Block = ContentBlock | BlockInput
