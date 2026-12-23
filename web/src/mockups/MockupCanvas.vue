@@ -76,15 +76,27 @@ watch(
   },
   { flush: 'post' },
 )
-// A new size draws again over the old picture; an image that couldn't be drawn waits for Try Again.
-watch(
-  () => [props.box.width, props.box.height],
-  () => {
-    if (state.value === 'drawn' || state.value === 'loading') void draw()
-  },
-  { flush: 'post' },
-)
+/** Draws again over the old picture; an image that couldn't be drawn waits for Try Again. */
+function redraw(): void {
+  if (state.value === 'drawn' || state.value === 'loading') void draw()
+}
+watch(() => [props.box.width, props.box.height], redraw, { flush: 'post' })
+
+/** Hears the screen's pixel ratio change, as when the window moves to another screen. A query names one ratio, so each change needs a new one. */
+let ratio: MediaQueryList | undefined
+function watchRatio(): void {
+  ratio?.removeEventListener('change', onRatio)
+  ratio = window.matchMedia?.(`(resolution: ${window.devicePixelRatio}dppx)`)
+  ratio?.addEventListener('change', onRatio)
+}
+function onRatio(): void {
+  watchRatio()
+  redraw()
+}
+onMounted(watchRatio)
+
 onBeforeUnmount(() => {
+  ratio?.removeEventListener('change', onRatio)
   current?.abort()
   clear()
 })

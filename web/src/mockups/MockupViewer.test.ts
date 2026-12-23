@@ -47,6 +47,26 @@ async function open(id: string, props: Record<string, unknown> = {}, canvas: unk
 }
 
 describe('MockupViewer', () => {
+  it('viewer_opened_again_at_once_stays_open', async () => {
+    const v = await open('a')
+    const dialog = v.w.get('dialog').element as HTMLDialogElement
+    await v.key('Escape')
+    expect(dialog.open).toBe(false)
+    await v.w.vm.open('b')
+    // The browser tells of the first close only now.
+    dialog.dispatchEvent(new Event('close'))
+    await nextTick()
+    expect(dialog.open).toBe(true)
+    expect(v.shown()).toEqual(['Option two', 'Alt of b1'])
+    expect(v.w.emitted('closed')).toEqual([['a']])
+    // One the browser closed itself is closed.
+    dialog.close()
+    dialog.dispatchEvent(new Event('close'))
+    await nextTick()
+    expect(v.w.emitted('closed')).toEqual([['a'], ['b']])
+    v.w.unmount()
+  })
+
   it('viewer_steps_only_items_with_images', async () => {
     const v = await open('b')
     expect(document.activeElement?.textContent).toBe('Close')

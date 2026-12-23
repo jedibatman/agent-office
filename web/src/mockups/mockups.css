@@ -67,10 +67,6 @@ button.mockup-open:hover:not(:disabled, [aria-disabled='true']) {
   margin: 0;
 }
 
-.mockup-wide > .mockup-open {
-  min-height: 12rem;
-}
-
 .mockup-wide .mockup-image {
   position: static;
   flex: 1;

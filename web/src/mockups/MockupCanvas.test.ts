@@ -130,6 +130,77 @@ describe('MockupCanvas', () => {
     w.unmount()
   })
 
+  /** A screen whose pixel ratio the test sets: each query hears once that it stopped matching. */
+  function screenAt(first: number) {
+    const heard = new Map<string, Set<() => void>>()
+    vi.stubGlobal('devicePixelRatio', first)
+    vi.stubGlobal('matchMedia', (query: string) => {
+      const mine = heard.get(query) ?? new Set()
+      heard.set(query, mine)
+      return { addEventListener: (_: string, f: () => void) => mine.add(f), removeEventListener: (_: string, f: () => void) => mine.delete(f) }
+    })
+    return {
+      move(ratio: number) {
+        const old = `(resolution: ${window.devicePixelRatio}dppx)`
+        vi.stubGlobal('devicePixelRatio', ratio)
+        for (const f of [...(heard.get(old) ?? [])]) f()
+      },
+      listeners: () => [...heard].flatMap(([query, mine]) => [...mine].map(() => query)),
+    }
+  }
+
+  it('canvas_draws_again_at_each_new_pixel_ratio', async () => {
+    const screen = screenAt(1)
+    make.mockImplementation(async (_: unknown, to?: { resizeWidth: number; resizeHeight: number }) => (to ? bitmap(to.resizeWidth, to.resizeHeight) : bitmap(1000, 1000)))
+    const { w } = draw()
+    await flushPromises()
+    const el = w.get('canvas').element as HTMLCanvasElement
+    expect(el.width).toBe(100)
+    for (const ratio of [2, 3, 1]) {
+      screen.move(ratio)
+      await flushPromises()
+      expect(el.width).toBe(100 * ratio)
+      expect(screen.listeners()).toEqual([`(resolution: ${ratio}dppx)`])
+    }
+    // From the bytes it has.
+    expect(fetched).toHaveBeenCalledTimes(1)
+    w.unmount()
+    expect(screen.listeners()).toEqual([])
+  })
+
+  it('canvas_keeps_the_newest_pixel_ratio_only', async () => {
+    const screen = screenAt(1)
+    const { w, state } = draw()
+    await flushPromises()
+    drawImage.mockReset()
+    let decoded!: (b: unknown) => void
+    make.mockReturnValueOnce(new Promise((done) => (decoded = done)))
+    screen.move(2)
+    await flushPromises()
+    screen.move(3)
+    const [old, next] = [bitmap(2, 2), bitmap(3, 3)]
+    make.mockResolvedValueOnce(next)
+    decoded(old)
+    await flushPromises()
+    expect(drawImage.mock.calls).toEqual([[next, 0, 0]])
+    expect(old.close).toHaveBeenCalledTimes(1)
+    expect((w.get('canvas').element as HTMLCanvasElement).width).toBe(3)
+    expect(state()).toBe('drawn')
+    w.unmount()
+  })
+
+  it('new_pixel_ratio_does_not_retry_a_failed_image', async () => {
+    const screen = screenAt(1)
+    fetched.mockRejectedValueOnce(new ApiError(500, 'internal', 'no'))
+    const { w, state } = draw()
+    await flushPromises()
+    screen.move(2)
+    await flushPromises()
+    expect(fetched).toHaveBeenCalledTimes(1)
+    expect(state()).toBe('failed')
+    w.unmount()
+  })
+
   it('missing_image_offers_no_retry_and_a_failed_one_does', async () => {
     fetched.mockRejectedValueOnce(new ApiError(404, 'not_found', 'not_found'))
     const missing = draw({ labelledBy: undefined, alt: 'A <b>plan</b>' })

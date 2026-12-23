@@ -108,16 +108,16 @@ const frame = (asset: string, alt: string, label?: string) => ({ asset, alt, ...
 const oneQuestion = (options: unknown[]) => ({ questions: [{ id: 'q', title: 'Which layout?', options }] })
 
 test('thumbnail_click_opens_the_view_without_picking', async ({ page }) => {
-  const red = await image(RED)
+  const [red, green] = [await image(RED), await image(GREEN)]
   await publish(svc, 'pick', 'options', 'Pick A Layout', oneQuestion([
-    { id: 'a', name: 'Option one', summary: 'The first layout.', images: [frame(red, 'A red panel')] },
+    { id: 'a', name: 'Option one', summary: 'The first layout.', images: [frame(red, 'A red panel', 'Before'), frame(green, 'A green panel', 'After')] },
     // The service keeps `images: null` as sent: the card is as it is with none.
     { id: 'b', name: 'Option two', images: null },
   ]))
   await pair(page, svc, '/pages/pick')
   const t = thumb(page, 'Option one')
   await expectDrawn(option(page, 'Option one'), RED)
-  await expect(t).toHaveAccessibleDescription('A red panel')
+  await expect(t).toHaveAccessibleDescription('A red panel 2 frames')
   await expect(option(page, 'Option two').locator('.mockup-thumb')).toHaveCount(0)
 
   await t.click()
@@ -125,6 +125,15 @@ test('thumbnail_click_opens_the_view_without_picking', async ({ page }) => {
   await expect(page.getByRole('radio', { name: 'Option one', includeHidden: true })).not.toBeChecked()
   await press(view(page, 'Option one'), 'Close').click()
   await expect(anyView(page)).toHaveCount(0)
+  await expect(page.getByRole('radio', { name: 'Option one' })).not.toBeChecked()
+
+  // The frame count lies over the thumbnail: a press on it is a press on the thumbnail.
+  const count = await option(page, 'Option one').locator('.mockup-count').boundingBox()
+  if (!count) throw new Error('no frame count')
+  await page.mouse.click(count.x + count.width / 2, count.y + count.height / 2)
+  await expect(page.getByRole('radio', { name: 'Option one', includeHidden: true })).not.toBeChecked()
+  await expect(view(page, 'Option one')).toBeVisible()
+  await page.keyboard.press('Escape')
   await expect(page.getByRole('radio', { name: 'Option one' })).not.toBeChecked()
 
   await option(page, 'Option one').getByText('The first layout.').click()
@@ -960,6 +969,8 @@ test('image_block_draws_with_caption_and_frames', async ({ page }) => {
   // No caption: named by its first frame's `alt`, with no caption drawn and no frame buttons.
   await expectDrawn(second, GREEN)
   expect(await widthOf(canvas(second))).toBe(200)
+  // A picture lower than 12 rem still has a box that tall.
+  expect((await second.locator('.mockup-open').boundingBox())?.height).toBe(192)
   await expect(second.locator('figcaption')).toHaveCount(0)
   await expect(second.getByRole('button')).toHaveCount(1)
   await thumb(page, 'A <i>green</i> panel').click()
@@ -1166,4 +1177,56 @@ test('image_block_without_an_id_is_its_place', async ({ page }) => {
   await expect(anyView(page).locator('.mockup-stage').getByText(REMOVED)).toBeVisible()
   await expect(imageBlock(page)).toHaveCount(1)
   await expect(press(anyView(page), 'Close')).toBeFocused()
+})
+
+test('changed_image_block_is_marked', async ({ page }) => {
+  const [red, green, blue] = [await image(RED), await image(GREEN), await image(BLUE)]
+  const data = (first: string) => ({
+    blocks: [
+      { type: 'text', body: 'Look at both.' },
+      { type: 'image', caption: 'First', images: [frame(first, 'A panel')] },
+      { type: 'image', caption: 'Second', images: [frame(blue, 'A panel')] },
+      { type: 'field', id: 'why', label: 'Why?' },
+    ],
+  })
+  await publish(svc, 'tagged', 'blocks', 'Tagged', data(red))
+  await pair(page, svc, '/pages/tagged')
+  await expectDrawn(imageBlock(page, 0), RED)
+  await expect(main(page).locator('.tag.mark')).toHaveCount(0)
+  await publish(svc, 'tagged', 'blocks', 'Tagged', data(green))
+  await expectDrawn(imageBlock(page, 0), GREEN)
+  await expect(imageBlock(page, 0).locator('.tag.mark')).toHaveText('Changed')
+  await expect(main(page).locator('.tag.mark')).toHaveCount(1)
+})
+
+test('mockups_are_drawn_again_for_a_sharper_screen', async ({ page }) => {
+  const red = await image(RED, 4000, 3000)
+  const images = [frame(red, 'A red panel')]
+  await publish(svc, 'sharp', 'blocks', 'Sharp', {
+    blocks: [
+      { type: 'image', images },
+      { type: 'choice', id: 'c', label: 'Which?', options: [{ id: 'a', name: 'Alpha', images }] },
+    ],
+  })
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await pair(page, svc, '/pages/sharp')
+  await expectDrawn(imageBlock(page), RED)
+  await expectDrawn(option(page, 'Alpha'), RED)
+  await thumb(page, 'Alpha').click()
+  await expectDrawn(view(page, 'Alpha'), RED)
+  /** Each canvas's own pixels and its width on the page: the block's, the thumbnail's, the view's. */
+  const sizes = () => page.locator('canvas[data-ao-mockup]').evaluateAll((els) => els.map((el) => [(el as HTMLCanvasElement).width, (el as HTMLElement).offsetWidth] as const))
+  const before = await sizes()
+  expect(before).toHaveLength(3)
+  // The window moves to a sharper screen, a sharper one still, and back: its size stays, its pixel ratio doesn't.
+  const devtools = await page.context().newCDPSession(page)
+  for (const ratio of [2, 3, 1]) {
+    await devtools.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: ratio, mobile: false })
+    // An emulated ratio alone tells no media query: another emulated change makes Chromium look at them all.
+    await page.emulateMedia({ colorScheme: ratio === 2 ? 'dark' : 'light' })
+    await expect.poll(async () => (await sizes()).map(([pixels], i) => Math.round((pixels / before[i]![0]) * 100) / 100), `at ${ratio}`).toEqual([ratio, ratio, ratio])
+    // As large on the page as before, give or take the rounding.
+    for (const [i, [, width]] of (await sizes()).entries()) expect(Math.abs(width - before[i]![1])).toBeLessThanOrEqual(1)
+  }
+  await expectDrawn(view(page, 'Alpha'), RED)
 })

@@ -143,9 +143,9 @@ function onCancel(e: Event): void {
   close()
 }
 
-/** Closed by the browser without `close()`: keep in step. */
+/** Closed by the browser without `close()`: keep in step. The event comes a moment late, when the view may be open again. */
 function onNativeClose(): void {
-  if (!isOpen.value) return
+  if (!isOpen.value || dialog.value?.open) return
   const last = shownId.value
   reset()
   emit('closed', last)
