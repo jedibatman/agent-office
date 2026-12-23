@@ -1,5 +1,6 @@
 // The Last Install line (status-menu, "Updates Section Status"), in the
-// words of add-self-update D6's wording table.
+// words of add-self-update D6's wording table, its lead-in in Title Case
+// (keep-menu-open-on-check D3).
 @testable import AgentOfficeKit
 import Foundation
 import XCTest
@@ -18,16 +19,16 @@ final class LastInstallTextTests: XCTestCase {
     func testLastInstallTextMatchesWordingTable() {
         // None yet.
         let none = LastInstallText(nil, running: "0.1.0", now: now)
-        XCTAssertEqual(none.first, "Last install: none yet")
+        XCTAssertEqual(none.first, "Last Install: None Yet")
         XCTAssertNil(none.second)
-        XCTAssertEqual(none.text, "Last install: none yet")
+        XCTAssertEqual(none.text, "Last Install: None Yet")
 
         // The heading names when.
         let done = LastInstallText(install("installed", ago: 300), running: "0.2.0", now: now)
-        XCTAssertEqual(done.first, "Last install, 5m ago:")
-        XCTAssertEqual(done.text, "Last install, 5m ago: Updated from 0.1.0 to 0.2.0.")
-        XCTAssertEqual(LastInstallText(install("installed", ago: 3 * 86_400), running: "0.2.0", now: now).first, "Last install, 3d ago:")
-        XCTAssertEqual(LastInstallText(install("installed", ago: 20), running: "0.2.0", now: now).first, "Last install, just now:")
+        XCTAssertEqual(done.first, "Last Install, 5m Ago:")
+        XCTAssertEqual(done.text, "Last Install, 5m Ago: Updated from 0.1.0 to 0.2.0.")
+        XCTAssertEqual(LastInstallText(install("installed", ago: 3 * 86_400), running: "0.2.0", now: now).first, "Last Install, 3d Ago:")
+        XCTAssertEqual(LastInstallText(install("installed", ago: 20), running: "0.2.0", now: now).first, "Last Install, Just Now:")
 
         // Every row of the table.
         XCTAssertEqual(text("installed"), "Updated from 0.1.0 to 0.2.0.")

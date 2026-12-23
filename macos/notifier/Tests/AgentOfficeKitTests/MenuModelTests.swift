@@ -139,9 +139,9 @@ final class MenuModelTests: XCTestCase {
             "Open Waiting on You…",
             "Open All Pages…",
             "Updates",
-            "Up to date",
+            "Up To Date",
             "Check Now",
-            "Last install: none yet",
+            "Last Install: None Yet",
             "Updates",
             "Channel",
             "Unattended Reopen",
@@ -168,11 +168,20 @@ final class MenuModelTests: XCTestCase {
         // A section with nothing read yet is left out.
         XCTAssertEqual(MenuModel.build(unread, now: now).titles, ["Agent Office · Running", "Quit Agent Office"])
 
-        // With nothing waiting: "Nothing waiting" and Open All Pages… only.
+        // With nothing waiting: "Nothing Waiting" and Open All Pages… only.
         let idle = MenuModel.build(Fixture.state(pages: Fixture.pages([])), now: now)
-        XCTAssertEqual(Array(idle.titles[1...3]), ["Waiting on You (0)", "Nothing waiting", "Open All Pages…"])
-        XCTAssertEqual(idle.entry("Nothing waiting")?.role, .text)
+        XCTAssertEqual(Array(idle.titles[1...3]), ["Waiting on You (0)", "Nothing Waiting", "Open All Pages…"])
+        XCTAssertEqual(idle.entry("Nothing Waiting")?.role, .text)
         XCTAssertFalse(idle.titles.contains("Open Waiting on You…"))
+    }
+
+    func testRelativeTimeLabels() {
+        // Labels, so in Title Case (keep-menu-open-on-check D3).
+        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: 59), now: now), "Now")
+        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: -30), now: now), "Now")
+        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: 60), now: now), "1m")
+        XCTAssertEqual(RelativeTime.ago(ms: Fixture.ms(ago: 240), now: now), "4m Ago")
+        XCTAssertEqual(RelativeTime.ago(ms: Fixture.ms(ago: 10), now: now), "Just Now")
     }
 
     func testWaitingListsFiveNewestFirst() {
@@ -190,16 +199,12 @@ final class MenuModelTests: XCTestCase {
             "Open Waiting on You…", "Open All Pages…",
         ])
         let listed = entries.filter { if case .openPage = $0.action { return true } else { return false } }
-        XCTAssertEqual(listed.map(\.detail), ["now", "1m", "5m", "7m", "10m"])
+        XCTAssertEqual(listed.map(\.detail), ["Now", "1m", "5m", "7m", "10m"])
         XCTAssertEqual(listed.map(\.action), ["e", "b", "g", "a", "f"].map { MenuAction.openPage($0) })
 
         // Ages: minutes, hours, days, rounded down.
         XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: 3 * 3600 + 30), now: now), "3h")
         XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: 2 * 86_400 + 5), now: now), "2d")
-        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: 59), now: now), "now")
-        XCTAssertEqual(RelativeTime.age(ms: Fixture.ms(ago: -30), now: now), "now")
-        XCTAssertEqual(RelativeTime.ago(ms: Fixture.ms(ago: 240), now: now), "4m ago")
-        XCTAssertEqual(RelativeTime.ago(ms: Fixture.ms(ago: 10), now: now), "just now")
 
         // Pages with the same `updated_ms` are listed by id.
         let tied = Fixture.state(pages: Fixture.pages([("tie-b", "Tie B", 120), ("tie-a", "Tie A", 120), ("old", "Old", 900)]))
@@ -368,7 +373,7 @@ final class MenuModelTests: XCTestCase {
         reconnecting.service = .reconnecting
         let before = MenuModel.build(running, now: now)
         let after = MenuModel.build(reconnecting, now: now)
-        XCTAssertEqual(after.first?.title, "Agent Office 0.1.0 · Running · reconnecting…")
+        XCTAssertEqual(after.first?.title, "Agent Office 0.1.0 · Running · Reconnecting…")
         XCTAssertEqual(Array(after.dropFirst()), Array(before.dropFirst()))
 
         for (service, header) in [
@@ -404,8 +409,8 @@ final class MenuModelTests: XCTestCase {
             XCTAssertFalse(state.pendingAuto)
             XCTAssertFalse(state.pendingUnattended)
             let entries = MenuModel.build(state, now: now)
-            XCTAssertFalse(entries.contains { $0.title == "Confirm on your Mac…" }, "\(action)")
-            XCTAssertFalse(entries.flatMap { $0.submenu ?? [] }.contains { $0.title == "Confirm on your Mac…" })
+            XCTAssertFalse(entries.contains { $0.title == "Confirm on Your Mac…" }, "\(action)")
+            XCTAssertFalse(entries.flatMap { $0.submenu ?? [] }.contains { $0.title == "Confirm on Your Mac…" })
         }
         // The turn-ons and the update actions go to their routes.
         XCTAssertEqual(MenuAction.setMode(.auto).write, .updateMode(.auto))
@@ -433,7 +438,7 @@ final class MenuModelTests: XCTestCase {
         state.began(.unattended(on: true))
         XCTAssertTrue(state.pendingUnattended)
         var item = MenuModel.build(state, now: now).first { $0.action == .setUnattended(true) }
-        XCTAssertEqual(item?.title, "Confirm on your Mac…")
+        XCTAssertEqual(item?.title, "Confirm on Your Mac…")
         XCTAssertEqual(item?.isEnabled, false)
         XCTAssertEqual(item?.isChecked, false)
         state.finished(.unattended(on: true), .success(OwnerReply(status: 200, body: Data(#"{"on":false,"confirmed":false}"#.utf8))))
@@ -458,7 +463,7 @@ final class MenuModelTests: XCTestCase {
             MenuModel.build(s, now: now).updatesSection.first { $0.submenu != nil && $0.title == "Updates" }?
                 .submenu?.first { $0.action == .setMode(.auto) }
         }
-        XCTAssertEqual(autoItem(updates)?.title, "Confirm on your Mac…")
+        XCTAssertEqual(autoItem(updates)?.title, "Confirm on Your Mac…")
         XCTAssertEqual(autoItem(updates)?.isEnabled, false)
         XCTAssertEqual(autoItem(updates)?.isChecked, false)
         updates.finished(.updateMode(.auto), .success(OwnerReply(status: 200, body: Fixture.updates(mode: "notify"))))
@@ -519,13 +524,13 @@ final class MenuModelTests: XCTestCase {
         XCTAssertEqual(failed?.isCaution, false)
         let long = status(Fixture.updates(lastError: ("fetch_failed", String(repeating: "d", count: 200))))?.title ?? ""
         XCTAssertEqual(long, "Couldn't check: " + String(repeating: "d", count: 79) + "…")
-        XCTAssertEqual(status(Fixture.updates())?.title, "Up to date")
+        XCTAssertEqual(status(Fixture.updates())?.title, "Up To Date")
         // Found but set aside (not available): up to date.
-        XCTAssertEqual(status(Fixture.updates(latest: "0.2.0", available: false))?.title, "Up to date")
+        XCTAssertEqual(status(Fixture.updates(latest: "0.2.0", available: false))?.title, "Up To Date")
 
         // Check Now says when it last checked.
         let entries = MenuModel.build(Fixture.state(), now: now)
-        XCTAssertEqual(entries.entry("Check Now")?.detail, "checked 4m ago")
+        XCTAssertEqual(entries.entry("Check Now")?.detail, "Checked 4m Ago")
         XCTAssertEqual(entries.entry("Check Now")?.action, .checkNow)
         let never = MenuModel.build(Fixture.state(updates: Fixture.updates(lastCheckAgo: nil)), now: now)
         XCTAssertNil(never.entry("Check Now")?.detail)
@@ -541,7 +546,7 @@ final class MenuModelTests: XCTestCase {
             version: "0.2.0",
             lastInstall: ["from": "0.1.0", "to": "0.2.0", "outcome": "installed", "ms": Fixture.ms(ago: 7200)]
         )), now: now)
-        let last = installed.entry("Last install, 2h ago:")
+        let last = installed.entry("Last Install, 2h Ago:")
         XCTAssertEqual(last?.subtitle, "Updated from 0.1.0 to 0.2.0.")
         XCTAssertEqual(last?.role, .text)
         XCTAssertEqual(last?.isEnabled, false)
@@ -601,7 +606,7 @@ final class MenuModelTests: XCTestCase {
         var gone = Fixture.state(updates: Fixture.updates(latest: "0.2.0", available: true))
         gone.finished(.installUpdate, .failure(.refused(status: 409, code: "run_open")))
         gone.absorb(Snapshot(pages: Fixture.pages([]), settings: Fixture.settings(unattended: false), updates: Fixture.updates()))
-        XCTAssertEqual(MenuModel.build(gone, now: now).updatesSection.dropFirst().first?.title, "Up to date")
+        XCTAssertEqual(MenuModel.build(gone, now: now).updatesSection.dropFirst().first?.title, "Up To Date")
         // A view with nothing available ends it.
         XCTAssertNil(gone.installRefusal)
         // The version in the refusal is one plain line.

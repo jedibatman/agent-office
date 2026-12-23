@@ -151,13 +151,14 @@ public struct IconModel: Equatable, Sendable {
     }
 }
 
-/// Short relative times: a page's age ("now", "4m", "1h", "2d", rounded
-/// down) and how long ago something happened ("just now", "4m ago").
+/// Short relative times: a page's age ("Now", "4m", "1h", "2d", rounded
+/// down) and how long ago something happened ("Just Now", "4m Ago"). Labels,
+/// so in Title Case (keep-menu-open-on-check D3).
 public enum RelativeTime {
     public static func age(ms: Int64, now: Date) -> String {
         let seconds = max(0, (Int64(now.timeIntervalSince1970 * 1000) - ms) / 1000)
         switch seconds {
-        case ..<60: return "now"
+        case ..<60: return "Now"
         case ..<3600: return "\(seconds / 60)m"
         case ..<86_400: return "\(seconds / 3600)h"
         default: return "\(seconds / 86_400)d"
@@ -166,7 +167,7 @@ public enum RelativeTime {
 
     public static func ago(ms: Int64, now: Date) -> String {
         let age = age(ms: ms, now: now)
-        return age == "now" ? "just now" : "\(age) ago"
+        return age == "Now" ? "Just Now" : "\(age) Ago"
     }
 }
 
@@ -182,7 +183,7 @@ public func installRefusalText(code: String, version: String?) -> String {
 public enum MenuModel {
     /// The most waiting pages listed.
     public static let waitingLimit = 5
-    public static let confirmTitle = "Confirm on your Mac…"
+    public static let confirmTitle = "Confirm on Your Mac…"
     /// The longest check error detail shown, in characters, "…" included.
     public static let checkDetailLimit = 80
 
@@ -209,7 +210,7 @@ public enum MenuModel {
         let status: String
         switch state.service {
         case .running: status = "Running"
-        case .reconnecting: status = "Running · reconnecting…"
+        case .reconnecting: status = "Running · Reconnecting…"
         case .restarting: status = "Restarting…"
         case .starting: status = "Starting…"
         case .notRunning: status = "Not Running"
@@ -225,7 +226,7 @@ public enum MenuModel {
             let title = cleanTitle(page.title)
             entries.append(.item(title.isEmpty ? page.id : title, .openPage(page.id), detail: RelativeTime.age(ms: page.updatedMs, now: now)))
         }
-        entries.append(waiting.isEmpty ? .text("Nothing waiting") : .item("Open Waiting on You…", .openWaiting))
+        entries.append(waiting.isEmpty ? .text("Nothing Waiting") : .item("Open Waiting on You…", .openWaiting))
         entries.append(.item("Open All Pages…", .openAll))
         return entries
     }
@@ -243,13 +244,13 @@ public enum MenuModel {
         } else if let error = updates.lastError {
             entries.append(.text("Couldn't check: \(cleanTitle(error.detail, limit: checkDetailLimit))"))
         } else {
-            entries.append(.text("Up to date"))
+            entries.append(.text("Up To Date"))
         }
 
         if updates.available && !installing {
             entries.append(.item("Install Now", .installNow))
         }
-        let checked = updates.lastCheckMs.map { "checked \(RelativeTime.ago(ms: $0, now: now))" }
+        let checked = updates.lastCheckMs.map { "Checked \(RelativeTime.ago(ms: $0, now: now))" }
         entries.append(.item("Check Now", .checkNow, detail: checked, enabled: !installing))
 
         let last = LastInstallText(updates.lastInstall, running: updates.version, now: now)

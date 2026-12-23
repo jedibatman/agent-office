@@ -56,7 +56,7 @@ Passed over: today's two lines moved below Check Now, and the state in the secti
 
 ### D4 The Design Rule for Drawn Items (Owner, 12/23/2026)
 
-The owner approved the wording after two independent reviews, and that a further drawn item needs the owner's yes and a reason. The Voice paragraph, and "Now" in D3, are newer and await the owner's yes on the plan. Two phrases follow D2 and D3: the sentence about the one coloured line goes, and the badge reads "Checked …". The Menu Bar section's second paragraph in `DESIGN.md` becomes:
+The owner approved the wording after two independent reviews, and that a further drawn item needs the owner's yes and a reason. The owner approved the Voice paragraph, and "Now" in D3, with the plan the same day. Two phrases follow D2 and D3: the sentence about the one coloured line goes, and the badge reads "Checked …". The Menu Bar section's second paragraph in `DESIGN.md` becomes:
 
 > The menu follows macOS, not Blueprint: it has the system's font, colours, highlight, and light and dark look, and no Blueprint tokens apply. Every item but Check Now is a standard one, which macOS draws and makes work with the keyboard and VoiceOver. Agent Office gives these only plain text: section headers, items with check marks, a page's age as a trailing badge, and a second line under the last install. Before macOS 14, ages are appended to the title and headers are plain greyed items; before 14.4, the second line is appended too. Agent-written page titles are cleaned to one plain line before they become item titles. The Quit confirm and error alerts are macOS alerts too.
 >
