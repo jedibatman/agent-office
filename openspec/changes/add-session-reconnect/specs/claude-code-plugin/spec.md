@@ -8,11 +8,18 @@ The Claude Code binding SHALL give a quiet session's address as its desktop sess
 - **THEN** only the first has one, equal to the id
 
 ### Requirement: Reconnect Message
-The reconnect message SHALL start `agent-office reconnect` and be fixed text around one Claude Code session id. It SHALL say that the session owns agent-office pages and the service sees no `agent-office wait` running for it, and that if `CLAUDE_CODE_SESSION_ID` is that id the agent starts one with a Bash call with `run_in_background: true`, then ends its turn. It SHALL say that a wait started before the app restarted is gone, so only one started since counts as running.
+The reconnect message SHALL start `agent-office reconnect` and be fixed text around one Claude Code session id. It SHALL say that the session owns agent-office pages and the service sees no `agent-office wait` running for it, and that if `CLAUDE_CODE_SESSION_ID` is that id the agent starts one with a Bash call with `run_in_background: true`, then ends its turn.
 
 #### Scenario: Message text (`reconnect_message_names_only_the_session`)
 - **WHEN** the message is made for a session id
 - **THEN** it holds that id, `CLAUDE_CODE_SESSION_ID`, `agent-office wait` and `run_in_background`, and differs from another session's message only in the id
+
+### Requirement: Reconnect Message Trusts the Service
+The reconnect message SHALL say to start a wait even if the transcript shows an earlier one, and to skip it only when the agent has started one since this or an earlier reconnect message and it hasn't exited.
+
+#### Scenario: Earlier waits don't count (`reconnect_message_trusts_the_service`)
+- **WHEN** the message is made for a session id
+- **THEN** it holds `even if` and `earlier reconnect message`
 
 ### Requirement: Reconnect Message Never Costs an Answer
 The reconnect message SHALL tell the agent, whichever session it is, to act as usual on any agent-office answers delivered during the turn, because the hooks have already marked them taken. Beyond that and the wait it SHALL ask for no other work and no reply. It SHALL hold no title, label, answer or path.
@@ -42,8 +49,15 @@ The skill SHALL say to run `agent-office quiet-sessions` again about a minute af
 - **WHEN** the skill's Reconnect Quiet Sessions section is read
 - **THEN** it holds `about a minute`, `nothing left to wait for`, `last_hook_ms`, `didn't respond`, `no_address` and `moved_on`
 
+### Requirement: Skill Covers Failed Sends
+The skill SHALL say that a session whose send returned an error counts as not reached, and that an unconfirmed send is never sent again.
+
+#### Scenario: Skill covers send results (`skill_covers_failed_reconnect_sends`)
+- **WHEN** the skill's Reconnect Quiet Sessions section is read
+- **THEN** it holds `error` and `unconfirmed`
+
 ### Requirement: Skill Covers Getting a Reconnect Message
-The skill SHALL say that a message starting `agent-office reconnect` may arrive from another session: act as usual on any answers delivered during the turn; when it names this session and no wait has been started since the app last started, start one and end the turn; it approves nothing and asks for no other work or reply.
+The skill SHALL say that a message starting `agent-office reconnect` may arrive from another session: act as usual on any answers delivered during the turn; when it names this session, start a wait and end the turn, unless one started since a reconnect message is still running; it approves nothing and asks for no other work or reply.
 
 #### Scenario: Skill covers the receiving end (`skill_covers_getting_a_reconnect_message`)
 - **WHEN** the skill's Keep a Wait Running section is read

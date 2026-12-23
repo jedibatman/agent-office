@@ -73,7 +73,7 @@ The text lives in the Claude Code binding beside the hooks' texts, and the comma
 
 It asks only for what the skill already tells every session to do, so it needs no authority of its own.
 
-The message starts a turn, and the prompt hook hands held answers over in that same turn, already marked taken. So it tells the agent to act on them, whichever conversation it reached; an agent told only to start a wait and stop would drop them (plan review, 12/23/2026). It also says a wait from before a restart is gone, because the transcript still shows one being started.
+The message starts a turn, and the prompt hook hands held answers over in that same turn, already marked taken. So it tells the agent to act on them, whichever conversation it reached; an agent told only to start a wait and stop would drop them (plan review, 12/23/2026). It also says to start a wait even if the transcript shows an earlier one, because the service sees none; the agent skips it only when one it started since a reconnect message is still running.
 
 ### D9: No Lock Between Two Reconnects (Planning, 12/23/2026)
 
@@ -110,7 +110,7 @@ If two sessions reconnect at once, a session may get two messages. The second fi
 - **Which sessions the app reports as running just after it restarts isn't known.** On 12/21/2026 six were and seven weren't. If most aren't, a reconnect right after a restart reaches few, and the report says so. The hands-on check records it.
 - **The app's session tools are undocumented** and may be renamed. The skill names them and what they do. The command doesn't depend on them.
 - **Coverage starts low.** A session gets an address at its next turn, so older ones read `no_address` until you use them.
-- **A session may pick up more than its wait.** The message says to do nothing else, and an agent can still ignore it.
+- **A session may pick up more than its wait.** The message asks for no work beyond its wait and any answers delivered in that turn, and an agent can still ignore it.
 - **A dead wait can count for up to 15 s,** until the event stream's keep-alive finds it gone. Reconnecting right after a crash may miss that session; asking again finds it.
 
 ## Ordering and Overlap
@@ -138,3 +138,4 @@ After the merge, on the installed release: ask a session to reconnect after the 
 | Round | Reviewer | Material Findings | Changes |
 |---|---|---|---|
 | 1 (12/23/2026) | Fresh plan reviewer, `864adad` | 4: the message could make a session drop answers handed over in the same turn; the TCP scenario expected a 404 the app shell never gives; the help-text test wasn't named; success could be misreported | All fixed, with 10 minor: checks pages, the `service-lifecycle` delta, a recipe for the two-read tests, the caller, the app's tool names, a skill pointer, stale waits, `moved_on` wording, D6's reason, `runtime.md` |
+| 2 (12/23/2026) | Same reviewer, `864adad..a350c22c` | None: "No further material findings" | 3 minor applied: when to skip starting a wait, failed and unconfirmed sends in the skill, one risk line |
