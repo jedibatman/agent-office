@@ -110,17 +110,21 @@ None. The owner approved the plan on 12/23/2026 and picked D1, D4, D6 and D7 as 
 
 ## Validation Results
 
-Run on 12/23/2026 on the branch with `main` at `c6cfb0e3` merged in:
+Run on 12/23/2026 on the branch with `main` at `89dd7dd9` merged in:
 
 | Command | Result |
 |---|---|
 | `pnpm --dir web typecheck` | Clean |
 | `pnpm --dir web test` | 463 passed |
 | `pnpm --dir web build`, then `cargo build` | Built |
-| `pnpm --dir web e2e`, in four shards | PENDING |
+| `pnpm --dir web e2e`, in three shards | 393 passed |
 | `pnpm --dir web design:lint` | 0 errors, 16 warnings, all there before |
 | `sh scripts/docs/check-links.sh` | No broken links |
-| `openspec validate fix-narrow-nav --strict` | Valid |
-| `cargo test --workspace` | 929 passed |
+| `openspec validate fix-narrow-nav --strict`, then `--all --strict` once archived | Valid |
+| `cargo test --workspace` | 956 passed |
 
-Two tests outside this change failed once each in earlier full runs. `set_aside_resend_survives_another_tab` also fails now and then on `main` (1 run in 120, as on this branch). `comment_across_chart_leaves_chart_unhighlighted`, which compares two screenshots exactly, then passed 120 repeats.
+Three tests outside this change failed once each in earlier full runs, two of them only with four shards running at once:
+
+- `delete_page_from_header_with_confirm` fails as often on `main` under the same load (10 runs in 120, against 9 in 120 on this branch).
+- `set_aside_resend_survives_another_tab` fails as often on `main` (1 run in 120, on each).
+- `comment_across_chart_leaves_chart_unhighlighted`, which compares two screenshots exactly, then passed 120 repeats.
