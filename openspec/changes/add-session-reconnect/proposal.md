@@ -32,7 +32,7 @@ None.
 
 - **Code:** `crates/ao-core` (one read), `crates/agent-office` (one socket route, one command, the host seam and its Claude Code binding), `plugin/skills/agent-office/SKILL.md`.
 - **Database:** no schema change.
-- **Security:** the Agent Channel can now list page titles and session references together. Any program that can call it could already read both.
+- **Security:** a program with the socket token could already read page titles; it can now also read each quiet session's label and desktop reference, in one call. Both were already readable by the same user in the database file.
 - **Cost:** each message uses one turn in the session that gets it.
 - **Not changed:** the background wait, the hooks, the browser UI, the menu bar app and unattended reopen.
 - **Left for later:** showing in the browser which sessions are quiet (`add-listening-display`), and direct push (its own roadmap row).
