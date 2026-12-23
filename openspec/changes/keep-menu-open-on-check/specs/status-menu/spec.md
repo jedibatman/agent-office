@@ -16,7 +16,7 @@ The menu SHALL show the service as Running while the event stream is open; Resta
 - **THEN** the state is Restarting, then Not Running
 
 ### Requirement: Waiting Pages in the Menu
-The Waiting on You section SHALL list at most 5 waiting pages, newest `updated_ms` first, each with its age, then Open Waiting on You… and Open All Pages…, or "Nothing Waiting" and Open All Pages…. A page SHALL run `agent-office open -- <page-id>`, Open Waiting on You… `agent-office open --waiting`, and Open All Pages… `agent-office open`, with the notifier's program and home rules.
+The Waiting on You section SHALL list at most 5 waiting pages, newest `updated_ms` first, each with its age ("Now" under a minute), then Open Waiting on You… and Open All Pages…, or "Nothing Waiting" and Open All Pages…. A page SHALL run `agent-office open -- <page-id>`, Open Waiting on You… `agent-office open --waiting`, and Open All Pages… `agent-office open`, with the notifier's program and home rules.
 
 #### Scenario: Five newest (`testWaitingListsFiveNewestFirst`)
 - **WHEN** seven pages wait with different `updated_ms`
@@ -38,11 +38,11 @@ While a turn-on request is out, its item SHALL read "Confirm on Your Mac…" and
 - **THEN** the bodies are `{"mode":"off"}`, `{"mode":"notify"}`, `{"channel":"stable"}`, `{"channel":"prerelease"}` and `{"on":false}`, each with a 30 s limit and none shown as pending
 
 ### Requirement: Updates Section Status
-The line under Check Now SHALL be the first that applies of "Installing <to>…", the item "Install <version>" while an update is available, "Couldn't check: <reason>" and "Up To Date". Under "Install <version>", one more line SHALL show why the last install was refused, else why the last check failed. Then SHALL come the Last Install line, in the words `add-self-update` set for it, and "Run agent-office service install to finish updating" when `plist_outdated`.
+The line under Check Now SHALL be the first that applies of "Installing <to>…", the item "Install <version>" while an update is available, "Couldn't check: <reason>" and "Up To Date". Under "Install <version>", one more line SHALL show why the last install was refused, else why the last check failed. Then SHALL come the Last Install line ("Last Install: None Yet", or "Last Install, <ago>:" with the outcome in words), and the "finish updating" line when `plist_outdated`.
 
 #### Scenario: Status lines (`testUpdateStatusLines`)
 - **WHEN** the model is built for installing `0.2.0`, for `0.2.0` available, for a `fetch_failed` error with no update known, and for up to date with no error
-- **THEN** the line after Check Now reads "Installing 0.2.0…", "Install 0.2.0" (an item that installs), "Couldn't check: " with the detail, and "Up To Date"
+- **THEN** the line after Check Now reads "Installing 0.2.0…", "Install 0.2.0" (an item that installs), "Couldn't check: " with the detail, and "Up To Date"; and an available version that cleans to nothing reads "Install Update"
 
 #### Scenario: Failed check with an update known (`testFailedCheckShowsUnderAKnownUpdate`)
 - **WHEN** the model is built for `0.2.0` available with a `fetch_failed` error
@@ -76,7 +76,7 @@ Choosing Check Now by click, Return, Space or an accessibility press SHALL start
 - **WHEN** Check Now is chosen with the menu up to date, and the reply then has `0.2.0` available
 - **THEN** Check Now reads "Checking…" and stays enabled, then reads when it checked, and the line under it goes from "Up To Date" to "Install 0.2.0"
 
-#### Scenario: The menu stays open (manual check, tasks 2.4)
+#### Scenario: The menu stays open (manual check, task 2.4)
 - **WHEN** Check Now is chosen by click, Return, Space and an accessibility press
 - **THEN** the menu stays open each time and shows the result, including when the menu was opened by opening the app
 
@@ -106,15 +106,20 @@ When a check request fails or its reply can't be read, the menu SHALL show "Coul
 
 #### Scenario: Reasons (`testFailedCheckRequestSaysWhy`)
 - **WHEN** the request ends unreachable, timed out, unauthorized, refused, and with a reply that isn't an updates view
-- **THEN** the reasons read "Agent Office didn't answer", "no answer yet", "reconnecting to Agent Office", "it stopped (refused)" and "it stopped (bad_reply)"
+- **THEN** the reasons read "Agent Office didn't answer", "it took too long", "reconnecting to Agent Office", "it stopped (refused)" and "it stopped (bad_reply)"
 
 #### Scenario: Cleared (`testCheckFailureClears`)
 - **WHEN** a failure is shown and then, separately, Check Now is chosen, an install is chosen, a view with a different `last_check_ms` is read, the menu closes, and the service goes Not Running
 - **THEN** the failure is gone each time, and a view with the same `last_check_ms` keeps it
+- **AND** a request that fails after a newer check was read leaves no failure
 
 ### Requirement: A Check Is Spoken
-For a check started from the menu, while the menu is open, the menu SHALL ask assistive technology to announce "Checking for updates" and then the outcome, once. A check the service runs by itself SHALL announce nothing.
+For a check started from the menu, while the menu is open, the menu SHALL ask assistive technology to announce "Checking for updates" and then the outcome, once. A failed check SHALL be announced as failed even when an update is known. A check the service runs by itself SHALL announce nothing.
 
 #### Scenario: Announcements (`testCheckAnnouncements`)
-- **WHEN** a check is out, then ends with `0.2.0` available, with nothing newer, with an error, and with an install under way
-- **THEN** the texts are "Checking for updates", then "0.2.0 is available", "Up to date", "Couldn't check: " with the reason, and "Installing 0.2.0"
+- **WHEN** a check is out, then ends with `0.2.0` available, with nothing newer, with an error, with an error while `0.2.0` is known, with an install under way, and with the service Not Running
+- **THEN** the texts are "Checking for updates", then "0.2.0 is available", "Up to date", "Couldn't check: " with the reason for both errors, "Installing 0.2.0", and none
+
+#### Scenario: Spoken once (manual check, task 2.4)
+- **WHEN** an accessibility observer watches a check from the menu, a check the service runs itself, and one that ends after the menu closed
+- **THEN** it hears each text once for the first, and no outcome for the others

@@ -9,7 +9,8 @@ The menu is an `NSMenu` built from a pure model (`MenuModel` in `AgentOfficeKit`
 | Does an item with its own view keep the menu open? | Yes, on a click, Return and Space |
 | Is a result drawn while the menu is open? | Yes, unless the menu was opened from inside a `DispatchQueue.main` block or a main-actor task: then nothing queued on the main actor runs until it closes. `openMenu()` does this today |
 | Does it look like a standard item? | Close to identical in light and dark. After a click the highlight dropped until the pointer moved, which D7 fixes |
-| What does accessibility see? | The menu item, with no action, and the view inside it, which can be pressed. D8 makes that one item |
+| What does accessibility see? | With a plain `NSMenuItem`, two elements: the item, with no action, and the view inside it. With a subclass that answers for itself, one item with its label and a press that leaves the menu open (D8) |
+| Do titles always start at the same place? | No. They sit 14 points further right while any item in the menu is checked. An `NSMenu` that is never shown reports its size, which gives that width and the row height (D9) |
 | Does closing and reopening the menu work instead? | It does, with a flash of about 60 ms, and it loses the keyboard's place |
 
 Not tried: macOS 13 to 26, a disabled look, and VoiceOver itself.
@@ -51,7 +52,7 @@ Passed over: today's two lines moved below Check Now, and the state in the secti
 
 ### D3 Title Case for Every Short Label (Owner, 12/23/2026)
 
-"Up To Date", "Last Install: None Yet", "Last Install, 2h Ago:" ("Just Now"), "Checked 4m Ago", "Nothing Waiting", "Confirm on Your Mac…", "Running · Reconnecting…". Lines that explain what happened or what to do stay sentences: refusals, "Couldn't check: …", the Last Install outcome, "Run agent-office service install to finish updating". `RelativeTime.age` ("4m") doesn't change; `RelativeTime.ago` gives "Just Now" and "4m Ago", and only these labels use it.
+"Up To Date", "Last Install: None Yet", "Last Install, 2h Ago:" ("Just Now"), "Checked 4m Ago", "Nothing Waiting", "Confirm on Your Mac…", "Running · Reconnecting…", and a page's age under a minute, "Now". Lines that explain what happened or what to do stay sentences: refusals, "Couldn't check: …", the Last Install outcome, "Run agent-office service install to finish updating". `RelativeTime.age` gives "Now" and otherwise stays ("4m"); `RelativeTime.ago` gives "Just Now" and "4m Ago". Only these labels use them.
 
 ### D4 The Design Rule for Drawn Items (Owner, 12/23/2026)
 
@@ -63,21 +64,21 @@ The owner approved the wording after two independent reviews, and that a further
 
 The first paragraph of Voice & Content Strategy becomes:
 
-> Short, plain words, the way a colleague would say them. Title Case for headings, buttons and, in the menu bar menu, every short label: items, states, badges and status lines. Sentence case for everything else, including a menu line that explains what happened or what to do. In Title Case, write "Up To Date".
+> Short, plain words, the way a colleague would say them. Title Case for headings, buttons and, in the menu bar menu, every short label of its own: items, states, badges and status lines. Sentence case for everything else, including a menu line that explains what happened or what to do. A page's title stays as its agent wrote it. In Title Case, write "Up To Date".
 
 ### D5 What a Check Remembers
 
 `MenuState` gains two things:
 
 - **`pendingCheck`:** true from the request until its reply or failure. Another Check Now meanwhile does nothing (`accepts(_:)`), so a second press can't start a second check. Check Now isn't greyed while checking, since a greyed item loses the highlight and the keyboard's place.
-- **`checkFailure`:** why the last request got no usable answer, with the `last_check_ms` known at the time.
+- **`checkFailure`:** why the last request got no usable answer, with the `last_check_ms` known when the request began. If that has changed by the time the request fails, a newer check has ended meanwhile, and nothing is recorded.
 
 | Request Ended With | Reason After "Couldn't check: " |
 |---|---|
 | `noHome`, `noService`, `unreachable`, `streamClosed` | Agent Office didn't answer |
-| `timedOut` | no answer yet |
+| `timedOut` | it took too long |
 | `unauthorized` | reconnecting to Agent Office |
-| `refused`, `badReply`, or a reply that isn't an updates view | the log code, in brackets: "it stopped (refused)" |
+| `refused`, `badReply`, or a reply that isn't an updates view (`bad_reply`) | the log code, in brackets: "it stopped (refused)" |
 
 It clears on the next Check Now or Install Now, on a view with a different `last_check_ms`, when the menu closes (it has been seen), and when the service is Restarting, Starting or Not Running, where the header already explains it. In those states a failure isn't recorded either. One that arrives after the menu closed waits for the next opening.
 
@@ -89,9 +90,20 @@ The first that applies: "Checking…" while a check is out and nothing is instal
 
 ### D7 The Menu Is Edited in Place
 
-Today any change replaces every item, which would drop the highlight, an open submenu and the drawn view. Each `MenuEntry` gets an `id`, unique in its menu and stable while it means the same thing (`check`, `outcome`, `page:<id>`). `MenuEdits` compares the old ids with the new and gives the removals and insertions; items that stay are updated where they are, submenus the same way. Check Now keeps one item and one view for the life of the app.
+Today any change replaces every item, which would drop the highlight, an open submenu and the drawn view. Each `MenuEntry` gets an `id`, unique in its menu and stable while it means the same thing:
 
-**Highlight.** The view paints itself highlighted while its item is highlighted. AppKit drops that after a click, so the view holds it until the pointer leaves or another item is highlighted. It takes the keyboard only while highlighted; if it took it always, the menu would open with Check Now already picked.
+| Where | Ids |
+|---|---|
+| Top | `header`, `start` |
+| Waiting on You | `waiting`, `page:<page-id>`, `waiting.none`, `waiting.open`, `pages.open` |
+| Updates | `updates`, `check`, `outcome`, `note`, `last-install`, `plist`, `mode`, `channel` |
+| Submenus | `mode.off`, `mode.notify`, `mode.auto`, `channel.stable`, `channel.prerelease` |
+| End | `unattended`, `quit` |
+| Separators | `before:<id of the entry after it>`; for the Waiting and Updates sections that is their heading |
+
+`menuEdits` compares the old ids with the new and gives the removals and insertions; items that stay are updated where they are, submenus the same way. Check Now keeps one item and one view for the life of the app.
+
+**Highlight.** The view paints itself highlighted while its item is highlighted. AppKit drops that after a click, so the view holds it until the pointer leaves, another item is highlighted, Check Now is greyed or the menu closes. It takes the keyboard only while highlighted; if it took it always, the menu would open with Check Now already picked.
 
 **Opening.** `openMenu()` uses `RunLoop.main.perform`, so the main actor keeps running while the menu is open.
 
@@ -99,13 +111,13 @@ Today any change replaces every item, which would drop the highlight, an open su
 
 ### D8 VoiceOver Sees One Item
 
-Accessibility sees one element for Check Now: a menu item with the title and badge as its label, its enabled state, and a press action that checks. Task 1.1 settles how, trying in order: an `NSMenuItem` subclass that answers `accessibilityPerformPress` itself, with the view hidden from accessibility; else the view as the element and the outer item with no label of its own.
+Accessibility sees one element for Check Now: a menu item with the title and badge as its label, its enabled state, and a press action that checks. `CheckNowItem`, an `NSMenuItem` subclass, answers the label, the enabled state and `accessibilityPerformPress` itself, and the view and everything in it, text field cells included, stays out of the accessibility tree.
 
-A check started from the menu is spoken while the menu is open, since the lines that change aren't where VoiceOver is: "Checking for updates", then the outcome once ("0.2.0 is available", "Up to date", "Couldn't check: …", "Installing 0.2.0"). A check the service runs by itself says nothing. `MenuModel.checkAnnouncement` gives the text; the controller posts it on the application, as Apple's header asks.
+A check started from the menu is spoken while the menu is open, since the lines that change aren't where VoiceOver is: "Checking for updates", then the outcome once ("0.2.0 is available", "Up to date", "Couldn't check: …", "Installing 0.2.0"). A check the service runs by itself says nothing. `MenuModel.checkAnnouncement` gives the text, the first that applies of: checking (while nothing is installing), installing, the last check's failure, the version available, up to date. A failure comes before a known version, so a failed check is never spoken as a success. It gives nothing while Restarting, Starting or Not Running. The controller posts it on the application, as Apple's header asks.
 
 ### D9 Sizes on Older macOS
 
-The row's height, corner radius, inset and title indent come from the running macOS: the trial's values on 27, and the best known ones for 13 to 26. Only macOS 27 can be checked by hand here, so an older one may be a pixel or two off. The behaviour doesn't depend on it.
+The row height and the width of the check mark column are measured from standard menus that are never shown, so they follow the running macOS. The title starts at 14 points, plus that column while any item in the menu is checked (only Unattended Reopen can be). The highlight's inset is 5 points; its corner radius is 8 on macOS 26 and later and 4 before. Only macOS 27 can be checked by hand here, so an older one may be a pixel or two off. The behaviour doesn't depend on it.
 
 ## Interfaces
 
@@ -115,8 +127,9 @@ The row's height, corner radius, inset and title indent come from the running ma
 // MenuModel.swift
 public struct MenuEntry { public var id: String  /* isCaution removed */ }
 extension MenuModel {
-    /// What VoiceOver says about a check started from the menu, for the state now.
-    public static func checkAnnouncement(_ state: MenuState) -> String
+    /// What VoiceOver says about a check started from the menu, for the state
+    /// now; nil when there is nothing true to say (D8).
+    public static func checkAnnouncement(_ state: MenuState) -> String?
     /// The badges Check Now is made wide enough for.
     public static let checkBadgeSamples: [String]
 }
@@ -134,11 +147,14 @@ public struct CheckFailure: Equatable, Sendable { public let reason: String }
 
 // MenuEdits.swift
 public enum MenuEdit: Equatable, Sendable { case remove(at: Int), insert(at: Int) }
-/// Turns `old` into `new`, applied in order. Ids in both, in the same order, are never touched.
+/// Turns `old` into `new`, applied in order: removals first, highest index
+/// first; then insertions, lowest first, where `at` is also the entry's index
+/// in `new`. An id whose order against every other shared id is unchanged is
+/// never touched.
 public func menuEdits(from old: [String], to new: [String]) -> [MenuEdit]
 ```
 
-**Group 2 (the app) consumes** all of the above, and produces `CheckNowView` (`update(title:badge:enabled:)`, `setHighlighted(_:)`, `onChoose`).
+**Group 2 (the app) consumes** all of the above, and produces `CheckNowItem` with its `CheckNowView` (`update(title:badge:enabled:hasStateColumn:)`, `setHighlighted(_:)`, `menuClosed()`, `onChoose`).
 
 ## Risks / Trade-offs
 
@@ -155,6 +171,7 @@ Other items close the menu when you might want to see what they did: **Install <
 
 | Round | Reviewer | Material Findings | Outcome |
 |---|---|---|---|
+| Plan 1 | Fresh reviewer over the whole change, the code and Apple's headers | 4: a failed check could be spoken as a success; the held highlight could outlive the menu; nothing checked choosing Install, the announcements or the built item's accessibility; the Voice rule missed the "now" badge and page titles | All taken in, with its 10 minor findings (D3, D4, D5, D7, D8; tasks 1.1 to 1.4, 2.4 and 3.2) |
 
 ## Validation Record
 
