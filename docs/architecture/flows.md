@@ -216,7 +216,7 @@ Then `open_run` checks the limits again and claims up to 8 answers in the same t
 ## Delete
 
 - **By an agent:** `agent-office delete <id> [--force]` calls `DELETE /pages/{id}` on the socket ([cli/delete.rs](../../crates/agent-office/src/cli/delete.rs)). Only the owning session may delete; a work page needs `--force`; any held or claimed answer refuses it.
-- **By the owner:** `DELETE /api/pages/{id}` with the held count the confirm step showed ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [deletePage.ts](../../web/src/pages/deletePage.ts)). Any page may go, a work page included. Held answers are discarded only if the count still matches; a claimed answer refuses it.
+- **By the owner:** `DELETE /api/pages/{id}` with the held count the confirm step showed ([browser_api.rs](../../crates/agent-office/src/service/browser_api.rs), [deletePage.ts](../../web/src/pages/deletePage.ts)). Any page may go, a work page included. Held answers are discarded only if the count still matches; a claimed answer refuses it. Deleted from the page's own header, the page leaves that tab's list at once, before the list is read again ([live.ts](../../web/src/live.ts)); everywhere else it goes with the read the event causes.
 
 Either way `delete_page` removes the page, its versions, state, replies and answers in one transaction, records the id and last version in `deleted_pages`, and sends one `page_deleted` ([pages.rs](../../crates/ao-core/src/pages.rs)).
 

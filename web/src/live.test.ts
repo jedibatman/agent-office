@@ -458,6 +458,58 @@ describe('live catch-up', () => {
     h.scope.stop()
   })
 
+  it('dropped_page_stays_out_of_older_listings', async () => {
+    const h = harness()
+    const view = h.scope.run(() => h.live.useListing())!
+    await flush()
+    h.answer('/api/pages', { ...listing(1, 'b1', ['Doomed', 'Kept']), waiting: ['p0', 'p1'] })
+    await flush()
+    const titles = () => view.listing.value?.pages.map((p) => p.title)
+
+    // A read from before the delete is in flight when you delete the page.
+    h.send({ boot: 'b1', seq: 2, event: changed('p1', 1) })
+    await flush()
+    h.live.dropDeleted('p0', 1)
+    expect(titles()).toEqual(['Kept'])
+    expect(view.listing.value?.waiting).toEqual(['p1'])
+    h.answer('/api/pages', { ...listing(2, 'b1', ['Doomed', 'Kept']), waiting: ['p0', 'p1'] })
+    await flush()
+    expect(titles()).toEqual(['Kept'])
+    expect(view.listing.value?.waiting).toEqual(['p1'])
+
+    // Published again under the id, it is another page: listed.
+    h.send({ boot: 'b1', seq: 4, event: changed('p0', 2) })
+    await flush()
+    const again = listing(4, 'b1', ['Doomed Again', 'Kept'])
+    again.pages[0]!.version = 2
+    h.answer('/api/pages', again)
+    await flush()
+    expect(titles()).toEqual(['Doomed Again', 'Kept'])
+    h.scope.stop()
+  })
+
+  it('dropped_page_is_forgotten_once_a_listing_lacks_it', async () => {
+    const h = harness()
+    const view = h.scope.run(() => h.live.useListing())!
+    await flush()
+    h.answer('/api/pages', listing(1, 'b1', ['Doomed']))
+    await flush()
+    h.live.dropDeleted('p0', 1)
+    h.send({ boot: 'b1', seq: 2, event: { type: 'page_deleted', page: 'p0', version: 1, session: 's' } })
+    await flush()
+    h.answer('/api/pages', listing(2))
+    await flush()
+    expect(view.listing.value?.pages).toEqual([])
+
+    // A restored store can list the page again at the version it had.
+    h.send({ boot: 'b2', seq: 1, event: changed('p0', 1) })
+    await flush()
+    h.answer('/api/pages', listing(1, 'b2', ['Doomed']))
+    await flush()
+    expect(view.listing.value?.pages.map((p) => p.title)).toEqual(['Doomed'])
+    h.scope.stop()
+  })
+
   it('setting_changed_rereads_page_and_settings', async () => {
     const h = harness()
     const view = h.scope.run(() => {
