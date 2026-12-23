@@ -88,27 +88,28 @@ test('enter_sends_the_message', async ({ page }) => {
 test('modified_enter_adds_a_new_line', async ({ page }) => {
   await publishFixture(svc, 'checks', fixture('checks'))
   await pair(page, svc, '/pages/checks')
-  for (const mod of ['Meta', 'Control']) {
+  // Sent messages stay listed once taken, so each pass ends its own with a different word.
+  for (const [mod, last] of [['Meta', 'three'], ['Control', 'seven']] as const) {
     const box = messageBox(page)
     await box.pressSequentially('one')
     await box.press('Shift+Enter')
     await box.pressSequentially('two')
     await box.press(`${mod}+Enter`)
-    await box.pressSequentially('three')
-    await expect(box).toHaveValue('one\ntwo\nthree')
+    await box.pressSequentially(last)
+    await expect(box).toHaveValue(`one\ntwo\n${last}`)
     await expect(page.getByText('13 / 4,000')).toBeVisible()
     // Shift with another modifier is a new line too, and Undo takes it back.
     await box.press(`Shift+${mod}+Enter`)
-    await expect(box).toHaveValue('one\ntwo\nthree\n')
+    await expect(box).toHaveValue(`one\ntwo\n${last}\n`)
     await box.press('ControlOrMeta+z')
-    await expect(box).toHaveValue('one\ntwo\nthree')
+    await expect(box).toHaveValue(`one\ntwo\n${last}`)
     expect(await take()).toHaveLength(0)
     await box.press('Enter')
     await expect(box).toHaveValue('')
-    await expect(sent(page).filter({ hasText: 'three' })).toHaveCount(1)
+    await expect(sent(page).filter({ hasText: last })).toHaveCount(1)
     const taken = await take()
     expect(taken).toHaveLength(1)
-    expect(taken[0]?.data).toEqual({ text: 'one\ntwo\nthree' })
+    expect(taken[0]?.data).toEqual({ text: `one\ntwo\n${last}` })
   }
 })
 
