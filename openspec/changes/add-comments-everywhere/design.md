@@ -352,6 +352,8 @@ None. The owner approved the plan on 12/23/2026 and answered its one question: c
 
 12/23/2026, at `115a21e6`, before any code: every Acceptance command passes. Rust 929 passed and 3 ignored; web unit 463 passed; browser 384 passed. Nothing pre-existing fails.
 
+12/23/2026, at `a52eed3c`, with `main` (`ec545267`) merged in and groups 1 to 3 built: Rust 978 passed and 3 ignored; web unit 463 passed; browser 392 passed. `page_load_p95_under_200ms` failed once at 258 ms on a heavily loaded machine. In four alternating runs under that load, `main` gave 167 to 278 ms and this branch 165 to 183 ms, with equal medians, so the load is the cause.
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
