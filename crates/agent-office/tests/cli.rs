@@ -373,7 +373,7 @@ fn help_text_is_unchanged() {
                 "  delete   Delete one of the session's pages; refused while it has answers not yet taken",
                 "  asset    Store an image and print its id, for page data to name",
                 "  answer   Submit an answer, message or comment to a page (never person-made)",
-                "  reply    Reply to a person's message or report comment, in its thread",
+                "  reply    Reply to a person's message or comment, in its thread",
                 "  thread   Print a thread: its first message or comment, then the replies and reply-backs",
                 "  take     Take the session's held answers: print them, then mark them taken",
                 "  wait     Wait until the session has held answers, without taking them",
@@ -2333,6 +2333,52 @@ fn thread_prints_entries_in_order() {
     );
     // Reading changes nothing: the reply-back is still Held.
     assert_eq!(status_of(&svc, &back), "held");
+}
+
+#[test]
+fn thread_prints_ask_on_an_ask() {
+    let svc = Service::start();
+    let reply = svc.publish_page("opts", "options", options_data(), SESSION);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    let cookie = svc.pair_browser();
+    let anchor = json!({"item": {"kind": "option", "of": "q1", "id": "a"}, "quote": "A"});
+    let comment = |client_id: &str, data: Value| {
+        let sent = svc.browser(
+            "POST",
+            "/api/pages/opts/answers",
+            Some(&cookie),
+            &json!({"version": 1, "kind": "comment", "client_id": client_id,
+                    "data": data, "anchor": anchor}),
+        );
+        assert_eq!(sent.status, 200, "{}", sent.text());
+        sent.json()["id"].as_str().unwrap().to_owned()
+    };
+    let ask = comment("c1", json!({"text": "Why this one?", "ask": true}));
+    let reply = reply_line(&svc, "opts", &ask, "It is faster.");
+
+    let entries = thread_lines(&svc, "opts", &ask);
+    assert_eq!(entries.len(), 2, "{entries:?}");
+    assert_eq!(
+        entries[0],
+        json!({"id": ask, "kind": "comment", "by_person": true,
+               "made_ms": entries[0]["made_ms"], "text": "Why this one?",
+               "anchor": anchor, "ask": true})
+    );
+    assert_eq!(
+        entries[1],
+        json!({"id": reply["id"], "kind": "reply", "by_person": false,
+               "made_ms": entries[1]["made_ms"], "text": "It is faster.", "to": ask})
+    );
+
+    // A plain comment has no `ask`.
+    let plain = comment("c2", json!({"text": "Too long."}));
+    let entries = thread_lines(&svc, "opts", &plain);
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert_eq!(
+        entries[0],
+        json!({"id": plain, "kind": "comment", "by_person": true,
+               "made_ms": entries[0]["made_ms"], "text": "Too long.", "anchor": anchor})
+    );
 }
 
 #[test]

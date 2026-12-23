@@ -252,7 +252,7 @@ impl Store {
         if input.kind == AnswerKind::Message
             && let Some(thread) = input.data.get("thread")
         {
-            replies::check_reply_back(&tx, &input.page, page_type, input.made_by_person, thread)?;
+            replies::check_reply_back(&tx, &input.page, input.made_by_person, thread)?;
         }
 
         // 5. The service sets the time, and records whether the answered
@@ -524,11 +524,12 @@ impl Store {
     /// before `now_ms`. Held and Claimed answers are never pruned. A Taken,
     /// person-made `Answer` to its page's current version is kept, since it
     /// keeps the page off Waiting on You (decided 12/3/2026); it goes once a
-    /// newer version is published. Thread entries are kept until their page
-    /// is deleted (decided 12/10/2026): an answer some reply names as its
-    /// thread, and a reply-back message (one whose data names a thread).
-    /// Every reply points only at such answers, so none is left pointing
-    /// nowhere. Returns how many were deleted.
+    /// newer version is published. Kept until their page is deleted: every
+    /// comment, whoever made it (decided 12/23/2026), and thread entries
+    /// (decided 12/10/2026), which are an answer some reply names as its
+    /// thread and a reply-back message (one whose data names a thread).
+    /// Every reply and reply-back points only at such answers, so none is
+    /// left pointing nowhere. Returns how many were deleted.
     pub fn prune(&self, now_ms: i64) -> Result<usize, Error> {
         let cutoff = now_ms.saturating_sub(KEEP_FINISHED_MS);
         let tx = self.write_tx()?;
@@ -539,6 +540,7 @@ impl Store {
                                AND version = (SELECT current_version FROM pages
                                                WHERE pages.id = answers.page_id)))
                      OR (status = 'set_aside' AND set_aside_ms < ?1))
+                AND kind <> 'comment'
                 AND NOT EXISTS (SELECT 1 FROM replies r WHERE r.thread_id = answers.id)
                 AND NOT (kind = 'message' AND json_extract(data_json, '$.thread') IS NOT NULL)",
             [cutoff],

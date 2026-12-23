@@ -28,10 +28,10 @@ Review tier: T2 (a public shape every client sends, and input checks).
 
 Review tier: T2 (what is deleted, and who may name a thread).
 
-- [ ] 2.1 Write the failing tests: in `crates/ao-core/tests/replies.rs` or `answers.rs`, beside today's, `reply_back_to_an_unanswered_comment`, `reply_to_comment_on_every_page_type`, `prune_keeps_unanswered_comments`; in `crates/agent-office/tests/cli.rs`, `thread_prints_ask_on_an_ask`. `reply_back_refused_for_a_bad_thread` keeps its case of a message with no reply. `prune_removes_only_old_taken_and_set_aside` and `prune_keeps_threads_until_page_delete` pass unchanged, or lose only an unthreaded comment they expect to go. Expect FAIL.
-- [ ] 2.2 `crates/ao-core/src/replies.rs`: `Entry::role` without the page type, `check_reply_back` asking for a reply only of a message, `ThreadEntry.ask` (D13). `crates/ao-core/src/answers.rs`: `prune` keeps comments. `crates/agent-office/src/cli/{mod,reply,thread}.rs`: "comment" for "report comment" in the help, and the same words in `help_text_is_unchanged` (`crates/agent-office/tests/cli.rs`). Test: 2.1 passes.
-- [ ] 2.3 Docs. `docs/architecture/flows.md` (replies, the lifecycle diagram's notes, thread entries), `storage.md` (`answers`, `replies`), `concepts.md` (Replies, Reply, Thread). Test: `sh scripts/docs/check-links.sh` passes.
-- [ ] 2.4 Run the service checks; commit "Keep comments with their page and let them be replied to at once".
+- [x] 2.1 Write the failing tests: in `crates/ao-core/tests/replies.rs` or `answers.rs`, beside today's, `reply_back_to_an_unanswered_comment`, `reply_to_comment_on_every_page_type`, `prune_keeps_unanswered_comments`; in `crates/agent-office/tests/cli.rs`, `thread_prints_ask_on_an_ask`. `reply_back_refused_for_a_bad_thread` keeps its case of a message with no reply. `prune_removes_only_old_taken_and_set_aside` and `prune_keeps_threads_until_page_delete` pass unchanged, or lose only an unthreaded comment they expect to go. Expect FAIL.
+- [x] 2.2 `crates/ao-core/src/replies.rs`: `Entry::role` without the page type, `check_reply_back` asking for a reply only of a message, `ThreadEntry.ask` (D13). `crates/ao-core/src/answers.rs`: `prune` keeps comments. `crates/agent-office/src/cli/{mod,reply,thread}.rs`: "comment" for "report comment" in the help, and the same words in `help_text_is_unchanged` (`crates/agent-office/tests/cli.rs`). Test: 2.1 passes.
+- [x] 2.3 Docs. `docs/architecture/flows.md` (replies, the lifecycle diagram's notes, thread entries), `storage.md` (`answers`, `replies`), `concepts.md` (Replies, Reply, Thread). Test: `sh scripts/docs/check-links.sh` passes.
+- [x] 2.4 Run the service checks; commit "Keep comments with their page and let them be replied to at once".
 
 ## 3. What Starts a Run
 

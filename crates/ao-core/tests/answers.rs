@@ -3250,6 +3250,65 @@ fn reply_back_refused_for_a_bad_thread() {
 }
 
 #[test]
+fn reply_back_to_an_unanswered_comment() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let anchor = json!({"item": {"kind": "question", "id": "q1"}, "quote": "Pick One"});
+    let taken = h.comment("p", 1, anchor.clone()).unwrap();
+    h.store.ack(&h.claim_tokens(SESSION_A, NOW)).unwrap();
+    let held = h.comment("p", 1, anchor).unwrap();
+
+    let to_held = h.threaded("p", json!(held.to_string()), true).unwrap();
+    let to_taken = h.threaded("p", json!(taken.to_string()), true).unwrap();
+    assert_eq!(h.reply_count(), 0);
+    assert_eq!(h.status(to_held), AnswerStatus::Held);
+    assert_eq!(h.status(to_taken), AnswerStatus::Held);
+
+    let delivered = h.store.claim(&session(SESSION_A), 10, NOW).unwrap();
+    let ids: Vec<AnswerId> = delivered.iter().map(|c| c.id).collect();
+    assert_eq!(ids, [held, to_held, to_taken]);
+    assert_eq!(delivered[1].data["thread"], held.to_string());
+    assert_eq!(delivered[2].data["thread"], taken.to_string());
+}
+
+#[test]
+fn reply_back_rules_are_the_same_on_every_page_type() {
+    let h = Home::new();
+    for &page_type in PageType::ALL {
+        let page = page_type.as_str();
+        let mut data = fixture(page);
+        data["summary"] = json!("Hello there.");
+        h.publish(page, page_type, data);
+        let anchor = json!({"item": {"kind": "summary"}, "quote": "Hello there."});
+
+        // A person's comment needs no reply first; a message does.
+        let comment = h.comment(page, 1, anchor.clone()).unwrap();
+        h.threaded(page, json!(comment.to_string()), true).unwrap();
+        let message = h.message(page, 1, true);
+        assert_invalid(h.threaded(page, json!(message.to_string()), true), "thread");
+        h.reply(page, message);
+        h.threaded(page, json!(message.to_string()), true).unwrap();
+
+        // An agent's comment starts no thread.
+        let by_agent = h
+            .submit_with(
+                page,
+                1,
+                AnswerKind::Comment,
+                "agent",
+                json!({"text": "Look here."}),
+                Some(anchor),
+                false,
+            )
+            .unwrap();
+        assert_invalid(
+            h.threaded(page, json!(by_agent.to_string()), true),
+            "thread",
+        );
+    }
+}
+
+#[test]
 fn agent_message_cannot_name_a_thread() {
     let h = Home::new();
     h.publish("p", PageType::Options, options_data());
@@ -3354,5 +3413,51 @@ fn prune_keeps_threads_until_page_delete() {
         h.store.delete_page(&pid(page), session_delete()).unwrap();
     }
     assert_eq!(h.reply_count(), 0);
+    assert_eq!(h.answer_count(), 0);
+}
+
+#[test]
+fn prune_keeps_unanswered_comments() {
+    let h = Home::new();
+    h.publish("p", PageType::Options, options_data());
+    let anchor = json!({"item": {"kind": "question", "id": "q1"}, "quote": "Pick One"});
+    let taken = h.comment("p", 1, anchor.clone()).unwrap();
+    let by_agent = h
+        .submit_with(
+            "p",
+            1,
+            AnswerKind::Comment,
+            "agent",
+            json!({"text": "Look here."}),
+            Some(anchor.clone()),
+            false,
+        )
+        .unwrap();
+    // The comment it names has no reply, so nothing else keeps either.
+    let back = h.threaded("p", json!(taken.to_string()), true).unwrap();
+    let message = h.message("p", 1, true);
+    h.store.ack(&h.claim_tokens(SESSION_A, NOW)).unwrap();
+    let aside = h.comment("p", 1, anchor).unwrap();
+
+    let base = NOW + 10 * KEEP_FINISHED_MS;
+    let old = base - KEEP_FINISHED_MS - 24 * 60 * 60 * 1_000;
+    h.store.set_aside(&[aside], "old", old).unwrap();
+    h.raw()
+        .execute(
+            "UPDATE answers SET taken_ms = ?1 WHERE status = 'taken'",
+            [old],
+        )
+        .unwrap();
+
+    assert_eq!(h.store.prune(base).unwrap(), 1);
+    assert!(h.answer_row_missing(message));
+    for kept in [taken, by_agent, back] {
+        assert_eq!(h.status(kept), AnswerStatus::Taken);
+    }
+    assert_eq!(h.status(aside), AnswerStatus::SetAside);
+    assert_eq!(h.store.prune(base + 365 * KEEP_FINISHED_MS).unwrap(), 0);
+
+    // They go with their page.
+    h.store.delete_page(&pid("p"), session_delete()).unwrap();
     assert_eq!(h.answer_count(), 0);
 }
