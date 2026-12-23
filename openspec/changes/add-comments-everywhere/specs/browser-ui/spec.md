@@ -95,7 +95,7 @@ A comment that no longer sits on the version shown SHALL be Outdated, never high
 - **THEN** its row says "Not shown now", and then the highlight is back
 
 ### Requirement: Item Markers
-An item with comments that have no highlight (on the whole item, or Outdated) SHALL carry one marker on its top edge, at its right end, drawn in the comment layer: a button named with the item, the count and the state, with the count shown from two up, and dashed when all of them are Outdated. Pressing it SHALL pin the first thread, whose card SHALL offer Previous and Next through the rest.
+An item with comments that have no highlight (on the whole item, or Outdated) SHALL carry one marker on its top edge, at its right end beside its icons, drawn in the comment layer: a button named with the item, the count and the state, with the count shown from two up, and dashed when all of them are Outdated. Pressing it SHALL pin the first thread, whose card SHALL offer Previous and Next through the rest.
 
 #### Scenario: Several on one item (`item_marker_steps_through_its_threads`)
 - **WHEN** an option has a whole-item comment and an Outdated one, and you press its marker, then Next
@@ -117,7 +117,7 @@ A question's or option input's icons and its options' icons SHALL share one Tab 
 - **THEN** focus is on Comment, not on the next radio
 
 ### Requirement: Ask Pill
-While a person's Ask on the page awaits the agent, the bottom pill SHALL say "Waiting for the agent's answer", or "Waiting for N answers". When an answer comes it SHALL say "The agent answered", or "The agent answered in N threads", with Show, until the thread's card is open or Show is pressed; its list row in view doesn't count. Unseen replies SHALL take the pill before waiting. Hide SHALL put it away in this tab until a new Ask or reply. No toast or notification SHALL come.
+While a person's Ask on the page awaits the agent, the bottom pill SHALL say "Waiting for the agent's answer", or "Waiting for N answers". When an answer comes it SHALL say "The agent answered", or "The agent answered in N threads", with Show, until the thread's card is open or Show is pressed; its list row in view doesn't count. Unseen replies SHALL take the pill before waiting. Hide SHALL put it away in this tab until you ask again or a reply comes. No toast or notification SHALL come.
 
 #### Scenario: From Ask to answer (`ask_pill_waits_then_shows_the_answer`)
 - **WHEN** you ask about an option, keep typing in a note, and the agent replies
@@ -136,7 +136,7 @@ An editable draft SHALL be shown as text, drawn as Markdown where it is Markdown
 
 #### Scenario: Text first (`draft_opens_as_text_with_edit_text`)
 - **WHEN** you open a plain draft, press Edit Text, change a word, and reload
-- **THEN** the draft opens as text, the box takes focus with the text in it, and after the reload the box is open with your change; once submitted and reloaded, your text is shown as text
+- **THEN** the draft opens as text, the box takes focus with the text in it, and after the reload the box is open with your change; once submitted and reloaded, your text is shown as text; and a version published while the reopened box has focus leaves it open with focus
 
 #### Scenario: Your words aren't the agent's (`edited_draft_text_offers_no_comment`)
 - **WHEN** you edit a draft, press Show Text and select words in it
@@ -157,7 +157,7 @@ The end-to-end suite SHALL check an options page and a block page with an item's
 - **THEN** axe reports no serious or critical violations
 
 ### Requirement: Reply in the Thread Card at Once
-Once a comment is stored, its card SHALL offer Reply, which opens in the card a text box named "Reply" with the counter, the hint, Cancel and Send, focused, its keys as in the compose box. Sending SHALL hand a person-made message whose `data.thread` is the comment's id to the outbox, for the version shown. Cancel and Escape SHALL close the reply box, keep the card and return focus to Reply. Until it is stored, the card SHALL show the state and no Reply.
+Once a comment you made is stored, its card SHALL offer Reply, which opens in the card a text box named "Reply" with the counter, the hint, Cancel and Send, focused, its keys as in the compose box. Sending SHALL hand a person-made message whose `data.thread` is the comment's id to the outbox, for the version shown. Cancel and Escape SHALL close the reply box, keep the card and return focus to Reply. Until then, and on a comment an agent made, the card SHALL show the state and no Reply.
 
 #### Scenario: Reply from the card (`reply_from_the_thread_card_reaches_the_agent`)
 - **WHEN** the agent has replied to your comment, you pin its card, press Reply, type and press Enter
@@ -167,8 +167,12 @@ Once a comment is stored, its card SHALL offer Reply, which opens in the card a 
 - **WHEN** you open the card of a comment whose send is held back, then let it through, press Reply and send a line before the agent has taken anything
 - **THEN** the card has no Reply and then has one, and `take` prints the comment and then the message naming it as `thread`
 
+#### Scenario: An agent's comment (`no_reply_on_an_agents_comment`)
+- **WHEN** the card of a stored comment that an agent made is open
+- **THEN** it has no Reply
+
 ### Requirement: Comments List Notes and Show
-The index row of a comment made on another version SHALL say "Made on version N", and one that sits nowhere on the version shown SHALL say "Outdated" or "Not shown now" ("Outdated Comments"), beside its state. Show SHALL open a folded group its words are in; for a comment with neither highlight nor marker it SHALL pin the thread beside the row at 56 rem and wider, else in the sheet. No row SHALL say "Outdated" before the page is drawn.
+The index row of a comment made on another version SHALL say "Made on version N", and one that sits nowhere on the version shown SHALL say "Outdated" or "Not shown now" ("Outdated Comments"), beside its state. Show SHALL open a folded group its item is in; for a comment with neither highlight nor marker it SHALL pin the thread beside the row at 56 rem and wider, else in the sheet. No row SHALL say "Outdated" before the page is drawn.
 
 #### Scenario: Listed, not highlighted (`older_version_comment_is_listed_not_highlighted`)
 - **WHEN** you comment on version 1 of a report and the agent publishes version 2 without the quoted text, and you press Show on its row
@@ -320,18 +324,33 @@ A comment that sits on words of the version shown SHALL be highlighted in `highl
 - **THEN** the first shows the ring and is not in `ao-comment-pinned`, the second shows the ring and is in `ao-comment-pinned`, and `highlight.css` underlines `::highlight(ao-comment-pinned)` in `ink`
 
 ### Requirement: Thread Card on Hover
-Resting the pointer on a highlight, or keyboard focus on its marker, SHALL show its thread in a floating preview card on Elevation 3: "On" and the quote on one line, your comment, the agent's replies (marked Agent, drawn as Markdown) and your reply-backs in the order made, Reply once the comment is stored, and a pin button named "Pin thread". It SHALL sit below the highlight's last line, or above its first when there is more room there, never over the highlight.
+Resting the pointer on a highlight, or keyboard focus on its marker, SHALL show its thread in a floating preview card on Elevation 3: "On" and the quote on one line, your comment, the agent's replies (marked Agent, drawn as Markdown) and your reply-backs in the order made, Reply as "Reply in the Thread Card at Once" says, and a pin button named "Pin thread". It SHALL sit below the highlight's last line, or above its first when there is more room there, never over the highlight.
 
 #### Scenario: Hover shows the thread (`hovering_a_highlight_shows_its_thread`)
 - **WHEN** the pointer rests on a replied comment's highlight, moves onto the card, then leaves both
 - **THEN** after the rest the card shows the quote line, the comment, the agent's reply and Reply, without covering the highlight; it stays while the pointer is on it, and is gone 250 ms after the pointer leaves
 
 ### Requirement: Comments Index Order
-Comments that sit on the version shown SHALL be listed in the order of their places on the page, a whole item's before its words', then the others, newest version first and oldest first within a version.
+Comments that sit on the version shown SHALL be listed in the order of their places on the page (a report's body where it stands), a whole item's before its words', then the others, newest version first and oldest first within a version.
 
 #### Scenario: Order (`comments_index_follows_the_report_then_older_versions`)
 - **WHEN** a report shown at version 3 has comments made in the order: on its last paragraph, on version 1, on its first paragraph, on version 2, and the older two quote words that are gone
 - **THEN** the index lists the first paragraph's, the last paragraph's, version 2's, then version 1's
+
+#### Scenario: In a report and around it (`comments_in_a_report_and_around_it_show_together`)
+- **WHEN** a report's body is commented on, then its summary, and a version is published that keeps both quotes
+- **THEN** both are highlighted with their markers, and the index lists the summary's first
+
+### Requirement: Answer Status on the Page
+Each page SHALL list its answers and messages with when they were made, whether a person made them, and their status: Held, Delivering (Claimed), Taken, or Set Aside with its reason, updated live. Comments SHALL show the states of "Comment States" in the Comments index instead. Each answer of kind `answer` SHALL also list what it sent, one plain-text line per item named from the version on screen (an item that version lacks is named by its id), each line at most 200 characters.
+
+#### Scenario: Status follows delivery (`answer_status_goes_held_then_taken`)
+- **WHEN** you submit an answer and an agent then runs `agent-office take`
+- **THEN** the answer shows Held, then Taken, without a reload
+
+#### Scenario: Answer rows say what was sent (`answer_row_lists_what_was_sent`)
+- **WHEN** you submit an options page with a pick, an Other text and a note
+- **THEN** its row lists the question and option names, the Other text and the note
 
 ### Requirement: Comments Index
 When a page has comments, Answers and Messages SHALL begin with a list headed "Comments" and the count, then the message rows under "Messages". Each comment SHALL be one row: its quote and its text, one line each, its state in words with its icon (the accent dot when a reply is unseen), and Show, which scrolls the highlight into view and pins its card with focus inside. Comments still in the outbox SHALL be listed too. Without comments the section SHALL be drawn as before.

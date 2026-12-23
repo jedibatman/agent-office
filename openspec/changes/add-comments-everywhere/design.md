@@ -133,7 +133,7 @@ One fixture, `crates/ao-core/tests/fixtures/comment_items.json`, holds a page of
 
 ### D13. Threads, Reply and Retention
 
-- A person's comment starts a thread on any page type.
+- A person's comment starts a thread on any page type. An agent's comment (`agent-office answer --kind comment`) doesn't, and the service refuses a reply-back to it, so its card offers no Reply (`byPerson`).
 - A reply-back may name a comment that has no agent reply yet. A message still needs one: another message does the same job.
 - **Comments are never pruned while their page lives.** The owner's rule of 12/10/2026 drops an unthreaded one after 7 days. With carrying (D4) that would make a marker vanish from text it still sits on, and with Reply at once a reply-back could point at a pruned comment. Open Question 1 asks the owner to confirm the reversal. Unthreaded messages keep the 7-day rule.
 
@@ -164,7 +164,10 @@ A comment made on a version just replaced is `on_requested = 0` and never rides 
 
 Components mark an item's element with `data-ao-item` and each element holding only agent text with `data-ao-part`. A selection is first trimmed to its first and last selected characters that aren't white space, since a triple-click ends at the start of the next block. It is offered only when it then starts and ends in marked parts, outside `[data-ao-ui]` and charts. Anything unmarked (labels, tags, counters, your own text) offers nothing. New markup is therefore safe by default.
 
-- A selection that spans several parts is cut to its first part.
+- A selection that spans several parts is cut to its first part. So is one that starts in the article and ends in a report's body, or the other way round: it keeps the part in the root it starts in reading order.
+- Same-named parts of one item (a table's head and body cells, a list of pros) are one text, joined in document order, and offsets count through it.
+- A blank optional text (`summary: ""`) isn't drawn and isn't a part, on either side.
+- A question's Other choice is drawn by `OptionCard` but is no item: it gets no marks and no icons.
 - Item attributes hold a key. The surface looks the item up in the page's item list, so page text can't name one. A report's body is one part and its attributes are never read.
 - A `rows` input marks its Pick column and note rows `data-ao-ui`.
 - A draft's text is marked only while it shows the agent's text, not your edit.
@@ -187,7 +190,7 @@ On the version it was made on, published text keeps today's rule (at its offsets
 
 ### D18. Markers on Items
 
-One marker sits on an item's top edge at its right end, in the comment layer, for threads that have no highlight: comments on the whole item, and Outdated ones. It shows their state as other markers do, and the count when there are two or more. It is dashed and `muted` when all of them are Outdated. Pressing it pins the first thread. The card then offers Previous and Next.
+One marker sits on an item's top edge at its right end, left of its icons and never over them, in the comment layer, for threads that have no highlight: comments on the whole item, and Outdated ones. It shows their state as other markers do, and the count when there are two or more. It is dashed and `muted` when all of them are Outdated. Pressing it pins the first thread. The card then offers Previous and Next.
 
 ### D19. Clicks on Highlighted Words
 
@@ -195,7 +198,7 @@ Clicking a highlight inside an option or its label opens the thread and never pi
 
 ### D20. Repainting
 
-A `MutationObserver` on each root schedules one repaint per frame, which finds every thread's place in one walk per part. Changes inside the comment surface itself are ignored. Nothing is repainted or shown while a pointer is down in a selection. A repaint opens a code fold only for a comment newly placed there, as today, never one you closed. The `::highlight` rules move to `web/src/comment/highlight.css`, which both the document and the report's shadow root load.
+A `MutationObserver` on each root schedules one repaint per frame, which finds every thread's place in one walk per part. Places are ordered by root first (the article's in DOM order, with a report's body where it stands in the article), then by range within a root: ranges in different roots can't be compared (`compareBoundaryPoints` throws). Highlights, markers and the index all use that order. Changes inside the comment surface itself are ignored. Nothing is repainted or shown while a pointer is down in a selection. A repaint opens a code fold only for a comment newly placed there, as today, never one you closed. The `::highlight` rules move to `web/src/comment/highlight.css`, which both the document and the report's shadow root load.
 
 ### D21. Keyboard
 
@@ -215,7 +218,7 @@ One pill, in this order: replies unseen, then waiting.
 - **Waiting:** a person's Ask thread that awaits the agent and has no unseen reply. "Waiting for the agent's answer", or "Waiting for N answers".
 - An Ask's reply is seen when its card is open or Show is pressed. Its list row coming into view isn't enough, unlike other comments: the pill is the owner's cue.
 - If the pill goes while focus is on Show or Hide, focus moves to the thread's list row, without scrolling, as Show's does today.
-- Hide, on both Ask forms, hides the pill in this tab until a new Ask is sent or a new reply arrives.
+- Hide, on both Ask forms, hides the pill in this tab until you send an Ask or a message in an Ask's thread, or a new reply arrives.
 - An Ask that is set aside or not sent stops the wait. The list says why.
 
 ### D23. What the Agent Is Told
@@ -277,11 +280,11 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 
 ### Group 7: Item Markers and the List
 
-- Produces: `CommentsShown.places: Map<string, Place>` in place of `located`; `ItemMarker.vue`; `BlocksPage` exposes `reveal(key)`, which opens the folded groups around a block, reached through `PageView`'s body component.
+- Produces: `CommentsShown.places: Map<string, Place>` in place of `located`; `ItemMarker.vue`; `BlocksPage` exposes `reveal(key)`, which opens the folded groups around an item, and the item's own, reached through `PageView`'s body component.
 
 ### Group 8: Drafts as Text
 
-- Produces: `Draft.vue` works out its open boxes from D9's rule, plus those you opened with Edit Text.
+- Produces: D9's rule sets only a draft's starting state in `Draft.vue`, once its staged work is restored. After that only Edit Text, Show Text and the form becoming read-only (which closes the box) change it. A new version never closes an open box.
 
 ### Group 9: The Ask Pill
 
@@ -339,3 +342,4 @@ Task 0.1 checks again before any code, and the last group again before the pull 
 |---|---|---|---|
 | 1, 12/23/2026 | Service side, fresh | 4: a Submit turned riders into starters, so older comments could still crowd it out; two unmodified requirements contradicted the claim order; a run's fixed note told the agent to do what an Ask asks; the anchor's form let arrays, extra fields and `null` through | D14 keeps "may start" and "goes first" apart, with a lead; Run Input and Claim Order modified; the note covers Asks; D12 lists the strict form |
 | 1, 12/23/2026 | Browser side, fresh | 7: a block without an id couldn't be matched by type; code, diff and group titles can't be selected; a triple-click was refused; tests that change weren't named; a sent draft edit opened a disabled box; the pill left focus nowhere and couldn't tell whose Ask it was; roots and the layer's place were undefined | D11, D15, D16, D17, D9 and D22 say each; tasks name the tests; seven more requirements modified |
+| 2, 12/23/2026 | Whole change, fresh | 3: Reply was offered on an agent's own comment, which the service refuses; places in a report's body and in the page around it had no common order, and comparing them throws; the draft box rule, read as live, kept a box open or closed one in use | D13 and the card specs say "a comment you made"; D16 and D20 order by root, with a new test; the rule sets the starting state only |
