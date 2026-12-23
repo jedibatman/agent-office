@@ -135,7 +135,7 @@ One fixture, `crates/ao-core/tests/fixtures/comment_items.json`, holds a page of
 
 - A person's comment starts a thread on any page type. An agent's comment (`agent-office answer --kind comment`) doesn't, and the service refuses a reply-back to it, so its card offers no Reply (`byPerson`).
 - A reply-back may name a comment that has no agent reply yet. A message still needs one: another message does the same job.
-- **Comments are never pruned while their page lives.** The owner's rule of 12/10/2026 drops an unthreaded one after 7 days. With carrying (D4) that would make a marker vanish from text it still sits on, and with Reply at once a reply-back could point at a pruned comment. Open Question 1 asks the owner to confirm the reversal. Unthreaded messages keep the 7-day rule.
+- **Comments are never pruned while their page lives.** The owner's rule of 12/10/2026 drops an unthreaded one after 7 days. With carrying (D4) that would make a marker vanish from text it still sits on, and with Reply at once a reply-back could point at a pruned comment. The owner confirmed the reversal at plan approval (12/23/2026). Unthreaded messages keep the 7-day rule.
 
 ### D14. Run Starters
 
@@ -337,7 +337,7 @@ Task 0.1 checks again before any code, and the last group again before the pull 
 
 ## Open Questions
 
-1. **Are comments kept as long as their page?** Today one that nobody replied to goes after 7 days (your rule, 12/10/2026). Recommended: keep them (D13). Asked on the plan page.
+None. The owner approved the plan on 12/23/2026 and answered its one question: comments are kept as long as their page (D13).
 
 ## Review Record
 
