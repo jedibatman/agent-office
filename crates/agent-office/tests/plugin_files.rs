@@ -3,8 +3,12 @@
 
 use std::path::PathBuf;
 
+use ao_core::assets::{MAX_ASSET_BYTES, MAX_ASSET_SIDE, MAX_PAGE_ASSET_BYTES, UNUSED_ASSET_TTL_MS};
 use ao_core::model::PageType;
-use ao_core::shapes::chart_blocks;
+use ao_core::pages::VERSIONS_KEPT;
+use ao_core::shapes::{
+    MAX_ALT_CHARS, MAX_FRAME_LABEL_CHARS, MAX_IMAGES, MAX_LABEL_CHARS, chart_blocks,
+};
 use serde_json::Value;
 
 /// The four hooks the plugin runs, by Claude Code event name and the
@@ -361,21 +365,26 @@ fn skill_covers_mockups() {
 #[test]
 fn skill_gives_mockup_limits() {
     let section = skill_section("Mock-Ups");
-    for phrase in [
-        "PNG",
-        "JPEG",
-        "WebP",
-        "2 MiB",
-        "4,096",
-        "16 MiB",
-        "1 to 4",
-        "1 to 500 characters",
-        "1 to 40",
-        "24 hours",
-        "unknown `asset`",
-        "Add the file again",
-    ] {
+    for phrase in ["PNG, JPEG or WebP", "unknown `asset`", "Add the file again"] {
         assert!(section.contains(phrase), "Mock-Ups says `{phrase}`");
+    }
+    // The numbers come from the code, in whole phrases: "1 to 4" alone is
+    // also in "1 to 40".
+    let side = format!("{},{:03}", MAX_ASSET_SIDE / 1000, MAX_ASSET_SIDE % 1000);
+    let mib = 1024 * 1024;
+    for phrase in [
+        format!("`images` holds 1 to {MAX_IMAGES} of"),
+        format!(
+            "at most {} MiB and {side} px a side per image",
+            MAX_ASSET_BYTES / mib
+        ),
+        format!("and {} MiB per page", MAX_PAGE_ASSET_BYTES / mib as u64),
+        format!("(the last {VERSIONS_KEPT})"),
+        format!("`alt` (1 to {MAX_ALT_CHARS} characters)"),
+        format!("`label` (1 to {MAX_FRAME_LABEL_CHARS} characters)"),
+        format!("goes after {} hours", UNUSED_ASSET_TTL_MS / 3_600_000),
+    ] {
+        assert!(section.contains(&phrase), "Mock-Ups says `{phrase}`");
     }
     let text = skill();
     let row = |start: &str| {
@@ -387,8 +396,11 @@ fn skill_gives_mockup_limits() {
         assert!(row(start).contains("images"), "`{start}` names `images`");
     }
     let image = row("| `image` |");
-    for field in ["`images`", "`caption`", "200 characters"] {
-        assert!(image.contains(field), "the `image` row says {field}");
+    for field in [
+        format!("`images` (1 to {MAX_IMAGES} frames"),
+        format!("`caption` (1 to {MAX_LABEL_CHARS} characters)"),
+    ] {
+        assert!(image.contains(&field), "the `image` row says {field}");
     }
     let ids = row("- **Ids:**");
     assert!(
