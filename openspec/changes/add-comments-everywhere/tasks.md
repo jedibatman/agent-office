@@ -56,7 +56,7 @@ Review tier: T2 (a large move that must change nothing).
 Review tier: T2 (marks across every page type, and which words a comment lands on).
 
 - [ ] 5.1 Write the failing tests.
-  - `web/src/comment/items.test.ts`: `items_match_the_shared_cases`, `item_keys_are_unique_and_stable`.
+  - `web/src/comment/items.test.ts`: `items_match_the_shared_cases`, `item_keys_are_unique_and_stable`. `comment_items.json` gains a blank-named item with two parts that have text (the first names it) and one with none (its kind does), from group 1's review (D11).
   - `web/src/comment/anchor.test.ts`: `part_offsets_count_only_the_part`, `place_is_strict_across_versions_and_on_live_text`, `section_matches_by_heading_then_position`, `code_line_comes_from_the_selected_rows`.
   - `web/e2e/item-comments.spec.ts` (new): `comment_on_selected_words_on_every_page_type`, `selection_across_parts_is_cut_to_the_first`, `unmarked_text_offers_no_comment`, `clicking_a_highlight_in_an_option_never_picks`, `selecting_words_in_a_label_never_picks`, `comments_work_on_locked_and_closed_pages`, `markers_follow_a_banner_that_arrives`, `comments_in_a_report_and_around_it_show_together`, `comment_carries_to_a_version_that_keeps_its_words`, `comment_with_an_ambiguous_quote_is_outdated`, `report_comment_carries_past_an_edit`, `step_comment_is_outdated_when_the_step_is_rewritten`, `preview_draws_no_comment_controls`. The draft in the first one is a Markdown draft, since a plain one is still a box until group 8.
 
