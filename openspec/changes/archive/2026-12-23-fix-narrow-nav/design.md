@@ -105,3 +105,22 @@ None. The owner approved the plan on 12/23/2026 and picked D1, D4, D6 and D7 as 
 | Plan 2 (12/18/2026, `3436b00`) | Same reviewer, confirmation pass | None; 5 minors | Status icon `on-bar` not amber, focusable for its tip, a `map.ts` icon; axe at 320 and 375 px with the status shown; label breakpoint near 38 rem. No further material findings. |
 | Plan 3 (12/23/2026, `ad2531a`) | Fresh plan reviewer, after the check against `main`: D3 re-measured with the status giving way first; D6's markup, tooltip edge and tab stop; D7 added; `Icon.test.ts` added to the work | 4: at 320 px the repo is cut to nothing; a failed Pin or Open hides the title; row tooltips run off the left edge; the tighter card footer moves its fields from card to card | D7 reshaped (state under age, agent and repo beside the buttons) and re-measured; the problem's own line; left-aligned tooltips; a fixed 4.75 rem state column below 22 rem; minors: tests at every breakpoint with a three-digit count, the header title's margin, focus and announcement wording, the axe scenario, more of `DESIGN.md` |
 | Plan 4 (12/23/2026, `af57bc9`) | Same reviewer, confirmation pass | None; 1 minor | The loading row's height named. No further material findings. |
+| Groups 1 to 3 (12/23/2026) | One reviewer, each group in its own scratch worktree | 1, in group 2: a page that asked for unattended reopen was 333 px wide at 320 px | The mark wraps, with that page in the overflow test. No further material findings on any group. |
+| Branch (12/23/2026, `08d4251e`, tier T1) | Fresh branch reviewer, then a confirmation pass at `9acf93b6` | None; 5 minors, then 2 on wording | The card footer tightens from 23 rem; the search box shrinks with large text; the 16 px text size stated (D3); Loading States changed; the mark added to the proposal and D4. No further material findings. |
+
+## Validation Results
+
+Run on 12/23/2026 on the branch with `main` at `c6cfb0e3` merged in:
+
+| Command | Result |
+|---|---|
+| `pnpm --dir web typecheck` | Clean |
+| `pnpm --dir web test` | 463 passed |
+| `pnpm --dir web build`, then `cargo build` | Built |
+| `pnpm --dir web e2e`, in four shards | PENDING |
+| `pnpm --dir web design:lint` | 0 errors, 16 warnings, all there before |
+| `sh scripts/docs/check-links.sh` | No broken links |
+| `openspec validate fix-narrow-nav --strict` | Valid |
+| `cargo test --workspace` | 929 passed |
+
+Two tests outside this change failed once each in earlier full runs. `set_aside_resend_survives_another_tab` also fails now and then on `main` (1 run in 120, as on this branch). `comment_across_chart_leaves_chart_unhighlighted`, which compares two screenshots exactly, then passed 120 repeats.

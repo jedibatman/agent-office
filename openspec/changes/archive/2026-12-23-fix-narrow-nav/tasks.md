@@ -21,7 +21,7 @@
 
 ## 5. Acceptance
 
-- [ ] 5.1 Run and record in `design.md`:
+- [x] 5.1 Run and record in `design.md`:
   - `pnpm --dir web typecheck`
   - `pnpm --dir web test`
   - `pnpm --dir web build`, then `cargo build`
