@@ -29,6 +29,7 @@ import type { Marks, PageData, Staged } from '../answer/types'
 import { ApiError, fetchVersion, stopRun } from '../api'
 import BlocksPage from '../blocks/BlocksPage.vue'
 import { firstProblem } from '../blocks/validate'
+import CommentSurface from '../comment/CommentSurface.vue'
 import type { CommentsShown } from '../comment/threads'
 import { usePage } from '../live'
 import MockupHost from '../mockups/MockupHost.vue'
@@ -48,7 +49,6 @@ import Work from '../pages/Work.vue'
 import { deleteFailureLine, deletePage } from '../pages/deletePage'
 import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
 import { HEADER } from '../pages/stage'
-import ReportView from '../report/ReportView.vue'
 import { clockTime } from '../text/format'
 import Skeleton from '../ui/Skeleton.vue'
 import type { AnswerView, PageType, PageWithAnswers } from '../types'
@@ -216,7 +216,7 @@ const stopDialog = ref<InstanceType<typeof StopConfirm>>()
 const stopFor = ref<string>()
 const article = ref<HTMLElement>()
 const messageBox = ref<InstanceType<typeof MessageBox>>()
-const reportView = ref<InstanceType<typeof ReportView>>()
+const commentSurface = ref<InstanceType<typeof CommentSurface>>()
 /**
  * The run a Stop has landed on. It stays open until its process exits (up
  * to the kill grace later), but its banner is done: no second Stop.
@@ -942,8 +942,8 @@ function showReply(): void {
   const n = notes.value
   const thread = n && nextThread(n)
   if (!n || thread === undefined) return
-  if (comments.value?.threads.some((t) => t.id === thread) && reportView.value) {
-    reportView.value.showThread(thread)
+  if (comments.value?.threads.some((t) => t.id === thread) && commentSurface.value) {
+    commentSurface.value.showThread(thread)
     // Focus goes into the card, so the pill's own focus rule (`takeNotes`) has nothing to do.
     notes.value = markSeen(n, thread)
     return
@@ -961,7 +961,7 @@ function showReply(): void {
 
 /** Show in the Comments index: the thread opens behind its highlight, or beside its row. */
 function showComment(id: string): void {
-  reportView.value?.showThread(id)
+  commentSurface.value?.showThread(id)
 }
 
 /** Message was pressed: bring the message box into view and focus it. Only that click calls this. */
@@ -1051,9 +1051,9 @@ async function confirmDelete(heldShown: number): Promise<void> {
         @stage="stage"
       />
     </div>
-    <ReportView
+    <CommentSurface
       v-if="page.page_type === 'report'"
-      ref="reportView"
+      ref="commentSurface"
       :key="`${page.id}:${page.created_ms}`"
       :page="page"
       :unseen="unseenThreads"

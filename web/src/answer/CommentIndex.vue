@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import Icon from '../icons/Icon.vue'
 import { type CommentThread, indexOrder, stateWord } from '../comment/threads'
+import Icon from '../icons/Icon.vue'
 import { chipQuote, threadDomId } from './threads'
 
 // The Comments index (add-comment-popover D8, D9, D25): every comment on the
