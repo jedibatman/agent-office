@@ -4,12 +4,12 @@
 
 What was found on 12/23/2026, on `main` at `823cfde`:
 
-- **The count.** Each `GET /events?session=` stream is one connected wait, counted in memory in [waiters.rs](../../../crates/agent-office/src/service/waiters.rs). A closed stream is noticed at once, or at worst at the next 15 s keep-alive. `GET /sessions/{id}` reports `waiting` from it, and the Stop hook reads that to decide whether to remind the agent.
+- **The count.** Each `GET /events?session=` stream is one connected wait, counted in memory in [waiters.rs](../../../../crates/agent-office/src/service/waiters.rs). A closed stream is noticed at once, or at worst at the next 15 s keep-alive. `GET /sessions/{id}` reports `waiting` from it, and the Stop hook reads that to decide whether to remind the agent.
 - **When the count drops though nothing is wrong:**
-  - A `wait` exits as soon as an answer is held. The wake then took 1.3 to 3.6 s in the M0 tests ([decision 0001](../../../docs/decisions/0001-wake-idle-session.md)).
-  - A service restart zeroes every count. A `wait` tries again after 100 ms, doubling to at most 1 s between tries ([wait.rs](../../../crates/agent-office/src/cli/wait.rs)).
+  - A `wait` exits as soon as an answer is held. The wake then took 1.3 to 3.6 s in the M0 tests ([decision 0001](../../../../docs/decisions/0001-wake-idle-session.md)).
+  - A service restart zeroes every count. A `wait` tries again after 100 ms, doubling to at most 1 s between tries ([wait.rs](../../../../crates/agent-office/src/cli/wait.rs)).
   - An agent may start its new wait at the very end of a turn. The Stop hook allows for that by looking twice, 500 ms apart.
-- **The browser's clock.** Every indicator reads one shared clock, which also wakes at the exact moment a busy turn goes stale ([indicator.ts](../../../web/src/agent/indicator.ts)). The browser already compares the service's `last_hook_ms` with its own time; both run on the same Mac.
+- **The browser's clock.** Every indicator reads one shared clock, which also wakes at the exact moment a busy turn goes stale ([indicator.ts](../../../../web/src/agent/indicator.ts)). The browser already compares the service's `last_hook_ms` with its own time; both run on the same Mac.
 - **Three reads carry the owner status:** `GET /api/pages`, `GET /api/pages/{id}` and `POST /api/page-previews`. The store builds it and can't see the count.
 - **Events come only from committed writes.** `EventBus::send_all` is private to `ao-core`, and `Store::snapshot`'s comment relies on no event landing between its two reads.
 
