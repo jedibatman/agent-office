@@ -875,6 +875,11 @@ fieldset:disabled .choice {
   margin: var(--ao-spacing-xl) 0;
 }
 
+/* A long unbroken word in the heading wraps short of the icons. */
+.plan-section > .card-head {
+  overflow-wrap: anywhere;
+}
+
 /* As written, spaces and line breaks too, so it is what would be posted. */
 .draft-text.plain {
   box-sizing: border-box;
@@ -4026,12 +4031,16 @@ input[type='checkbox'].switch:indeterminate::before {
   }
 }
 
-/* Paper has no use for the ways to start a comment. Last, so it holds over their own `display`. */
+/* Paper has no use for the ways to start a comment, nor for a box or card open over the page.
+   Last, so it holds over their own `display`. */
 @media print {
   .item-marker,
   .comment-tools,
   .comment-tip,
   .comment-control,
+  .comment-box,
+  .comment-sheet,
+  .thread-card,
   .reply-pill {
     display: none;
   }

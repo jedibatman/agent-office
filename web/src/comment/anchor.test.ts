@@ -4,6 +4,7 @@ import {
   type Anchor,
   QUOTE_LIMIT,
   anchorOf,
+  itemNow,
   locate,
   placeOfThread,
   quoteFits,
@@ -431,6 +432,58 @@ describe('item anchors', () => {
     expect(placeOfThread({ anchor: { item: DISK, quote: 'On Disk' }, version: 1 }, list, without, 2).kind).toBe('hidden')
   })
 
+  it('carried_quote_never_joins_two_cells', () => {
+    const table: Item = { kind: 'block', id: 't' }
+    const place = (cells: string[], start: number, quote: string, version = 1) => {
+      const root = article(marked('table', { item: table }, el('tr', ...cells.map((c) => marked('td', { part: 'cells' }, c)))))
+      const list = items('blocks', { blocks: [{ type: 'table', id: 't', columns: cells, rows: [] }] })
+      const anchor = { item: table, part: 'cells', start, end: start + quote.length, quote }
+      const p = placeOfThread({ anchor, version }, list, readTexts([root]), 2)
+      return p.kind === 'placed' && p.range ? `placed ${p.range.toString()}` : p.kind
+    }
+    // "12" was one cell; now a "1" and a "2" stand side by side.
+    expect(place(['a', '1', '2'], 0, '12')).toBe('outdated')
+    // In one cell, wherever that is now, up to the cell's very end.
+    expect(place(['a', '12', 'b'], 0, '12')).toBe('placed 12')
+    expect(place(['a', '12'], 0, '12')).toBe('placed 12')
+    // Selected across two cells, and both still where they were.
+    expect(place(['a', '1', '2'], 1, '12')).toBe('placed 12')
+    // On its own version it is where it was made, or nearest to it.
+    expect(place(['a', '1', '2'], 0, '12', 2)).toBe('placed 12')
+  })
+
+  it('whole_block_by_position_keeps_only_its_own_name', () => {
+    const texts = (...bodies: string[]) => ({ blocks: bodies.map((body) => ({ type: 'text', body })) })
+    const at = (path: number[]): Item => ({ kind: 'block', type: 'text', path })
+    const place = (bodies: string[], anchor: Anchor, version = 1) => {
+      const root = article(...bodies.map((body, i) => marked('div', { item: at([i]) }, marked('p', { part: 'body' }, body))))
+      return placeOfThread({ anchor, version }, items('blocks', texts(...bodies)), readTexts([root]), 2)
+    }
+    const whole = { item: at([0]), quote: 'The plan.' }
+    expect(place(['The plan.', 'More.'], whole).kind).toBe('placed')
+    // Another block has its place now: the comment is on neither, and that block's marker says so.
+    const moved = place(['New here.', 'The plan.'], whole)
+    expect(moved.kind).toBe('outdated')
+    expect(moved.kind === 'outdated' && moved.element?.textContent).toBe('New here.')
+    // On the version it was made on there is nothing to doubt.
+    expect(place(['New here.'], whole, 2).kind).toBe('placed')
+  })
+
+  it('item_now_finds_what_a_version_moved', () => {
+    const plan = (...headings: string[]) => items('plan', { sections: headings.map((heading) => ({ heading, body: 'x' })), questions: [] })
+    const section = (index: number, heading: string): Item => ({ kind: 'section', index, heading })
+    expect(itemNow(section(0, 'Gate'), 'Gate', plan('New', 'Gate'))?.item).toEqual(section(1, 'Gate'))
+    expect(itemNow(section(0, 'Gate'), 'Gate', plan('New'))).toBeUndefined()
+
+    const blocks = (...bodies: string[]) => items('blocks', { blocks: bodies.map((body) => ({ type: 'text', body })) })
+    const block = (at: number): Item => ({ kind: 'block', type: 'text', path: [at] })
+    // By its name where another block has its place, else by its place: renamed, or one of several alike.
+    expect(itemNow(block(0), 'One.', blocks('New.', 'One.'))?.item).toEqual(block(1))
+    expect(itemNow(block(0), 'One.', blocks('Won.', 'Two.'))?.item).toEqual(block(0))
+    expect(itemNow(block(0), 'One.', blocks('New.', 'One.', 'One.'))?.item).toEqual(block(0))
+    expect(itemNow(block(0), 'One.', blocks('One.', 'One.'))?.item).toEqual(block(0))
+  })
+
   it('section_matches_by_heading_then_position', () => {
     const sections = (...of: [string, string][]) => {
       const root = article(
@@ -523,6 +576,23 @@ describe('item anchors', () => {
     // A hunk's own line has no number, and a patch that doesn't parse is lines of text.
     expect(pick(diff, 'patch', '@@ -10,3 +10,4 @@')).not.toHaveProperty('code')
     expect(pick(plain, 'patch', 'patch')?.code).toEqual({ line: 2 })
+    // A hunk can count from line 0, which no comment may name.
+    const zero: Item = { kind: 'block', id: 'zero' }
+    const lines = 'diff --git a/z.ts b/z.ts\n--- a/z.ts\n+++ b/z.ts\n@@ -0,2 +0,3 @@\n nought\n+one\n two\n'
+    const host = marked('div', { item: zero })
+    root.node.append(host)
+    render(h(DiffView, { patch: lines, interactive: true, 'data-ao-part': 'patch' }), host)
+    await nextTick()
+    const read = readTexts([root])
+    const { nodes, text } = read.part(itemKey(zero), 'patch')!
+    const codeOf = (from: string, to: string) => {
+      const range = rangeOf(root.node, text.indexOf(from), text.indexOf(to) + to.length, nodes)!
+      return selectionAnchor(read, items('blocks', { blocks: [{ type: 'diff', id: 'zero', patch: lines }] }), range)?.anchor
+    }
+    expect(codeOf('nought', 'nought')?.quote).toBe('nought')
+    expect(codeOf('nought', 'nought')).not.toHaveProperty('code')
+    expect(codeOf('nought', 'two')).not.toHaveProperty('code')
+    expect(codeOf('one', 'two')?.code).toEqual({ file: 'z.ts', side: 'new', line: 1, last: 2 })
     for (const host of hosts) render(null, host)
   })
 

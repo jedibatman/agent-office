@@ -84,7 +84,7 @@ Review tier: T2 (controls inside every form, focus rules).
   Expect FAIL.
 - [x] 6.2 New `web/src/comment/CommentTools.vue` and `roving.ts` (D3, D21), placed in the components of 5.3 with room kept in each head (an item without one, such as the summary or a text block, has them in its corner, and only its first line or two wrap earlier: `laptop_layout_unchanged` passes unchanged), one shared tooltip for them all; `web/src/pages/OptionCard.vue`'s `pickCard` leaves them alone, and their margin is the toolbar's own padding; `web/src/answer/firstControl.ts` skips them; `web/src/icons/map.ts` gains Ask. Buttons named after options now exist, so locators such as `{ name: 'More' }` in `web/e2e/{blocks,mockups,a11y}.spec.ts` may match two: those gain `exact: true` and nothing else changes in them. Test: the icon and keyboard tests pass.
 - [x] 6.3 `CommentControl.vue` (two icons), `CommentBox.vue` (the Ask heading, name and line), `ThreadCard.vue` (Ask tag, Reply once a comment you made is stored: `web/src/comment/ThreadCard.test.ts` gains `no_reply_on_an_agents_comment`), `CommentIndex.vue` (Ask tag), `threads.ts` (`ask`), `CommentSurface.vue` (`start`, focus back to the icon). Test: the rest of 6.1 passes.
-- [x] 6.4 Measure a 300-block page's load against group 5's commit, and record both p95s in `design.md`. Test: `page_load_p95_under_200ms` passes, and the 300-block page stays under 200 ms.
+- [x] 6.4 Measure a 300-block page's load against group 5's commit, and record both p95s in `design.md`. Test: `page_load_p95_under_200ms` passes. The 300-block page's median p95 is under 200 ms on both builds; on a loaded machine each build went over it in 2 of 14 runs, as recorded.
 - [x] 6.5 Docs. `DESIGN.md` (item icons, the two-icon control, Ask, the Icons section), `docs/guide.md` (icons, Ask, the keyboard), `docs/architecture/README.md` (the Known Gap on caret browsing goes). Test: the design checks pass.
 - [x] 6.6 Run the web checks; commit "Comment on or ask about a whole item".
 
@@ -165,6 +165,27 @@ Review tier: T0 (integration checks; no new behaviour).
 
 - [x] 11.1 Run every Acceptance command and record the date, commit and counts in `design.md` under Baseline.
 - [x] 11.2 Fetch; if `origin/main` moved, merge it with one merge commit and run the Acceptance commands again; record it under Ordering and Overlap. Test: `git merge-base --is-ancestor origin/main HEAD` succeeds.
+
+## 12. Branch Review Fixes
+
+Review tier: T2 (what a run is told a comment authorises; the rest is small).
+
+Each new test, and each new pin or case in an old one, was seen to fail first.
+
+- [x] 12.1 A quote takes only text that shows (D16): undrawn text is left off a selection's ends, on items and in a report's body. Test: `triple_click_quotes_only_text_that_shows` (`web/e2e/item-comments.spec.ts`, as every browser test here).
+- [x] 12.2 Show opens code or a diff file closed over its comment, from the list and from the pill (D20). Test: `show_opens_closed_code_over_its_comment`.
+- [x] 12.3 A long unbroken word in a plan section's heading wraps short of its icons. Test: `nothing_lies_under_the_item_icons`, with such a heading in its plan.
+- [x] 12.4 The run's note says that only a Submit is a yes, and `docs/architecture/{concepts,flows}.md` say "anything consequential" (D2, D14). Test: `run_note_says_only_a_submit_is_a_yes` (`crates/agent-office/tests/runner.rs`).
+- [x] 12.5 A run's text says when more answers are held, as the hooks do (D14). Tests: `run_says_when_more_answers_are_held`, `run_given_one_answer_alone_says_the_others_are_held`.
+- [x] 12.6 The skill keeps a page with any reply the owner may not have read, not only an Ask's (D23). Test: `skill_covers_comments_around_a_submit`.
+- [x] 12.7 `code` is left out for a line below 1 (D11). Test: `code_line_comes_from_the_selected_rows` (`web/src/comment/anchor.test.ts`).
+- [x] 12.8 A name whose first 500 characters are blank gives way to the stand-in (D11). Test: `name_cut_to_white_space_gives_way_to_the_stand_in` (`web/src/comment/items.test.ts`).
+- [x] 12.9 A comment on a whole block without an id is Outdated once the block at its place has another name (D17). Test: `whole_block_by_position_keeps_only_its_own_name`.
+- [x] 12.10 A carried quote isn't put together from two cells (D17). Test: `carried_quote_never_joins_two_cells`.
+- [x] 12.11 Focus goes back to, and stays on, the icon of the same item when a version or a state patch moves it (D21). Tests: `closing_a_box_finds_its_item_where_it_moved`, `focus_on_an_icon_stays_with_its_item`, `item_now_finds_what_a_version_moved`.
+- [x] 12.12 An open card, box or sheet doesn't print. Test: `open_comment_surfaces_do_not_print`.
+- [x] 12.13 Words only: what an older build does with a comment on an item (Global Constraints, Migration Plan), what a comment never sent says in the list (`web/src/answer/CommentIndex.vue`), and the 300-block page's record (6.4).
+- [x] 12.14 Run the service, web and design checks; commit "Fix what the branch review found".
 
 ## Acceptance
 

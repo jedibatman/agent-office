@@ -52,8 +52,8 @@ async function take(): Promise<{ kind: string; data?: unknown; anchor?: Anchor }
     .map((line) => JSON.parse(line) as { kind: string; data?: unknown; anchor?: Anchor })
 }
 
-/** Posts a comment on `version` of page `id` from the paired page, as its browser would. */
-async function commentAt(page: Page, id: string, version: number, anchor: Anchor, text: string): Promise<string> {
+/** Posts a comment, or an Ask, on `version` of page `id` from the paired page, as its browser would. */
+async function commentAt(page: Page, id: string, version: number, anchor: Anchor, text: string, ask = false): Promise<string> {
   const out = await page.evaluate(
     async ([pageId, body]) => {
       const res = await fetch(`/api/pages/${encodeURIComponent(pageId)}/answers`, {
@@ -63,7 +63,7 @@ async function commentAt(page: Page, id: string, version: number, anchor: Anchor
       })
       return { status: res.status, body: (await res.json()) as { id: string } }
     },
-    [id, { kind: 'comment', version, client_id: ulid(), data: { text }, anchor }] as const,
+    [id, { kind: 'comment', version, client_id: ulid(), data: ask ? { text, ask } : { text }, anchor }] as const,
   )
   expect(out.status, JSON.stringify(out.body)).toBeLessThan(300)
   return out.body.id
@@ -463,6 +463,101 @@ test('focus_returns_when_the_icons_item_is_gone', async ({ page }) => {
   await expect(article(page).getByRole('heading', { level: 1 })).toBeFocused()
 })
 
+test('closing_a_box_finds_its_item_where_it_moved', async ({ page }) => {
+  const box = page.locator('.comment-box')
+  const plan = (...headings: string[]) => ({ sections: headings.map((heading) => ({ heading, body: 'Do it.' })), questions: [] })
+  await publish(svc, 'moved', 'plan', 'Moved', plan('Cut Over', 'Check'))
+  await pair(page, svc, '/pages/moved')
+  await icon(page, 'Ask about Cut Over').click()
+  await expect(box).toBeVisible()
+  // The section that takes its place is drawn in the very same elements.
+  await publish(svc, 'moved', 'plan', 'Moved', plan('Back Up', 'Cut Over', 'Check'))
+  await expect(icon(page, 'Ask about Back Up')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(box).toHaveCount(0)
+  await expect(icon(page, 'Ask about Cut Over')).toBeFocused()
+
+  // Its section gone, another in its place: not that one's icon, but the page's heading.
+  await icon(page, 'Comment on Back Up').click()
+  await publish(svc, 'moved', 'plan', 'Moved', plan('Cut Over', 'Check'))
+  await expect(icon(page, 'Ask about Back Up')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(article(page).getByRole('heading', { level: 1 })).toBeFocused()
+
+  // So are blocks with no id.
+  const blocks = (...bodies: string[]) => ({ blocks: bodies.map((body) => ({ type: 'text', body })) })
+  await publish(svc, 'moved-blocks', 'blocks', 'Moved Blocks', blocks('Words one.'))
+  await page.goto(`${svc.origin}/pages/moved-blocks`)
+  await icon(page, 'Comment on Words one.').click()
+  await expect(box).toBeVisible()
+  await publish(svc, 'moved-blocks', 'blocks', 'Moved Blocks', blocks('Words none.', 'Words one.'))
+  await expect(icon(page, 'Comment on Words none.')).toHaveCount(1)
+  await page.keyboard.press('Escape')
+  await expect(icon(page, 'Comment on Words one.')).toBeFocused()
+})
+
+test('focus_on_an_icon_stays_with_its_item', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 400 })
+  const top = () => page.evaluate(() => scrollY)
+
+  // A state patch moves a step.
+  const steps = Object.fromEntries(['build', 'test', 'ship'].map((id) => [id, { name: `Do ${id}`, state: 'pass', detail: long }]))
+  await publish(svc, 'steps', 'checks', 'Steps', {}, { order: ['build', 'test', 'ship'], steps })
+  await pair(page, svc, '/pages/steps')
+  // The browser's own scroll anchoring follows a step that moves; without it, only focus could scroll.
+  await page.evaluate(() => (document.documentElement.style.overflowAnchor = 'none'))
+  for (const order of [['ship', 'build', 'test'], ['test', 'ship', 'build'], ['build', 'test', 'ship']]) {
+    for (const id of ['build', 'test', 'ship']) await expect(icon(page, `Ask about Do ${id}`)).toHaveCount(1)
+    await icon(page, 'Ask about Do ship').focus()
+    const at = await top()
+    await patchState(svc, 'steps', { order })
+    await expect.poll(() => article(page).locator('.step-name').allTextContents()).toEqual(order.map((id) => `Do ${id}`))
+    await expect(icon(page, 'Ask about Do ship')).toBeFocused()
+    expect(await top()).toBe(at)
+  }
+
+  // A version moves an option; then drops it, and then its question.
+  const [question] = CACHE.questions
+  const options = (ids: string[]) => ({
+    questions: [
+      ...(ids.length > 0 ? [{ ...question, options: ids.map((id) => ({ id, name: `Pick ${id}` })) }] : []),
+      { id: 'other', title: 'Another?', options: [{ id: 'x', name: 'Ex' }] },
+    ],
+  })
+  await publish(svc, 'picks', 'options', 'Picks', options(['a', 'b', 'c']))
+  await page.goto(`${svc.origin}/pages/picks`)
+  for (const ids of [['c', 'a', 'b'], ['b', 'c', 'a']]) {
+    await icon(page, 'Comment on Pick c').focus()
+    await publish(svc, 'picks', 'options', 'Picks', options(ids))
+    await expect.poll(() => article(page).locator('.option').first().textContent()).toContain(`Pick ${ids[0]}`)
+    await expect(icon(page, 'Comment on Pick c')).toBeFocused()
+  }
+  await icon(page, 'Ask about Pick c').focus()
+  await publish(svc, 'picks', 'options', 'Picks', options(['a', 'b']))
+  await expect(icon(page, 'Ask about Pick c')).toHaveCount(0)
+  await expect(icon(page, 'Ask about Where Does the Cache Live?')).toBeFocused()
+  await publish(svc, 'picks', 'options', 'Picks', options([]))
+  await expect(icon(page, 'Ask about Where Does the Cache Live?')).toHaveCount(0)
+  await expect(article(page).getByRole('heading', { level: 1 })).toBeFocused()
+
+  // A section moves out of the elements it was drawn in.
+  const plan = (...headings: string[]) => ({ sections: headings.map((heading) => ({ heading, body: 'Do it.' })), questions: [] })
+  await publish(svc, 'plan', 'plan', 'Plan', plan('Cut Over'))
+  await page.goto(`${svc.origin}/pages/plan`)
+  await icon(page, 'Ask about Cut Over').focus()
+  await publish(svc, 'plan', 'plan', 'Plan', plan('Back Up', 'Cut Over'))
+  await expect(icon(page, 'Ask about Back Up')).toHaveCount(1)
+  await expect(icon(page, 'Ask about Cut Over')).toBeFocused()
+
+  // Focus you took away yourself stays away.
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur())
+  await frames(page)
+  await publish(svc, 'plan', 'plan', 'Plan', plan('Cut Over', 'Back Up'))
+  await expect.poll(() => article(page).locator('.plan-section h2').allTextContents()).toEqual(['Cut Over', 'Back Up'])
+  await frames(page)
+  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+})
+
 const linked = (tag: string) => wordy(tag).replace(/\S+/g, (w) => `[${w}](https://example.com/${w})`)
 const long = wordy('long', 60)
 /** As long as every title may be. */
@@ -513,7 +608,7 @@ const CORNERS: Record<string, { type: string; data: unknown; state?: unknown }> 
     },
     state: { result: { heading: title, text: long, rows: [{ name: title, outcome: 'ok' }] } },
   },
-  plan: { type: 'plan', data: { summary: 'Short.', sections: [{ heading: title, body: long }, { heading: 'Short', body: long }], questions: [] } },
+  plan: { type: 'plan', data: { summary: 'Short.', sections: [{ heading: title, body: long }, { heading: 'Short', body: long }, { heading: `One ${'x'.repeat(90)}`, body: 'Short.' }], questions: [] } },
   decisions: { type: 'decisions', data: { asks: [{ id: 'a', name: title, kind: 'Kind', change: long, reason: long }] } },
   draft: {
     type: 'draft',
@@ -624,6 +719,32 @@ test('comment_controls_do_not_print', async ({ page }) => {
   expect(await controls.count()).toBeGreaterThanOrEqual(6)
   await page.emulateMedia({ media: 'print' })
   await expect(controls).toHaveCount(0)
+})
+
+test('open_comment_surfaces_do_not_print', async ({ page }) => {
+  await publish(svc, 'paper', 'options', 'Paper', CACHE)
+  await pair(page, svc, '/pages/paper')
+  await commentAt(page, 'paper', 1, on(DISK, 'cons', 'clean-up', 8), 'Why?', true)
+  await expect(page.locator('.reply-pill')).toBeVisible()
+  const surfaces = page.locator('.thread-card:visible, .comment-box:visible, .comment-sheet:visible, .reply-pill:visible')
+  const print = async (what: string) => {
+    await expect(page.locator(what)).toBeVisible()
+    await page.emulateMedia({ media: 'print' })
+    await expect(surfaces, what).toHaveCount(0)
+    await page.emulateMedia({ media: 'screen' })
+    await expect(page.locator(what)).toBeVisible()
+  }
+  await marker(page, 'clean-up').click()
+  await print('.thread-card')
+  await page.keyboard.press('Escape')
+  await icon(page, 'Ask about On Disk').click()
+  await print('.comment-box')
+  // Both in the sheet.
+  await page.setViewportSize({ width: 375, height: 800 })
+  await print('.comment-sheet .comment-box')
+  await page.keyboard.press('Escape')
+  await marker(page, 'clean-up').click()
+  await print('.comment-sheet .thread-card')
 })
 
 test('comment_on_a_whole_item', async ({ page }) => {
@@ -1015,6 +1136,125 @@ test('triple_click_before_code_offers_a_comment', async ({ page }) => {
     const mark = await marker(page, words).evaluate((el) => el.getBoundingClientRect().toJSON() as Box)
     expect(Math.abs(mark.left - line.right), where).toBeLessThanOrEqual(4)
     expect(Math.abs(mark.top - line.top), where).toBeLessThanOrEqual(12)
+  }
+})
+
+/** 45 lines of code, of which 20 show, and seven files of one change each, of which the last two start collapsed. */
+const FOLDED = Array.from({ length: 45 }, (_, i) => `const line${i + 1} = ${i + 1}`).join('\n')
+const SEVEN_FILES = Array.from({ length: 7 }, (_, i) =>
+  [`diff --git a/f${i + 1}.ts b/f${i + 1}.ts`, `--- a/f${i + 1}.ts`, `+++ b/f${i + 1}.ts`, '@@ -1,2 +1,2 @@', ' keep', `-was ${i + 1}`, `+now ${i + 1}`].join('\n'),
+).join('\n')
+
+test('triple_click_quotes_only_text_that_shows', async ({ page }) => {
+  await publish(svc, 'shown', 'blocks', 'Shown', {
+    blocks: [
+      { type: 'code', id: 'code', language: 'ts', source: FOLDED },
+      { type: 'diff', id: 'diff', patch: SEVEN_FILES },
+      { type: 'text', id: 'after', body: 'After the code.' },
+    ],
+  })
+  await publish(svc, 'body', 'report', 'Body', {
+    format: 'markdown',
+    body: `Before.\n\n\`\`\`ts\n${FOLDED}\n\`\`\`\n\nBetween.\n\n\`\`\`diff\n${SEVEN_FILES}\n\`\`\`\n\nAfter the code.\n`,
+  })
+  await pair(page, svc, '/')
+  const file = (n: number) => ({ file: `f${n}.ts`, side: 'new', line: 2 })
+  const cases = [
+    // The line before a fold.
+    { line: '.code-row[data-n="20"]', words: 'const line20 = 20', on: 'line20', code: { line: 20 } },
+    // The last line of a file: the next one's header lines are kept hidden in place.
+    { line: '.diff-file:nth-of-type(1) .diff-added', words: '+now 1', on: 'now', code: file(1) },
+    // The same, with collapsed files after it.
+    { line: '.diff-file:nth-of-type(5) .diff-added', words: '+now 5', on: 'now', code: file(5) },
+  ]
+  for (const id of ['shown', 'body']) {
+    await page.goto(`${svc.origin}/pages/${id}`)
+    await expect(page.locator('[data-ao-colour="pending"]')).toHaveCount(0, { timeout: 15_000 })
+    for (const { line, words, on, code } of cases) {
+      const row = article(page).locator(line)
+      await expect(row, `${id} ${words}`).toHaveCount(1)
+      await clickWords(page, row, on, 3)
+      await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+      const box = page.getByRole('form', { name: /^Comment on / })
+      await expect(box.locator('.comment-box-quote'), `${id} ${words}`).toHaveText(words)
+      await box.getByRole('textbox', { name: 'Comment' }).fill('Why?')
+      await box.getByRole('button', { name: 'Send', exact: true }).click()
+      await expect(marker(page, words)).toHaveCount(1)
+      const [sent] = await take()
+      expect(sent?.anchor?.quote).toBe(words)
+      if (id === 'shown') expect(sent?.anchor).toMatchObject({ code })
+      // Nothing folded has opened for it.
+      await expect(article(page).getByRole('button', { name: 'Show all 45 lines' })).toBeVisible()
+      await expect(article(page).locator('.diff-collapsed')).toHaveCount(2)
+    }
+  }
+})
+
+test('show_opens_closed_code_over_its_comment', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 700 })
+  const filler = (tag: string) => Array.from({ length: 8 }, (_, i) => ({ type: 'text', body: wordy(`${tag}${i}x`, 80) }))
+  await publish(svc, 'closed', 'blocks', 'Closed', {
+    blocks: [...filler('a'), { type: 'code', id: 'code', language: 'ts', source: FOLDED }, ...filler('b'), { type: 'diff', id: 'diff', patch: SEVEN_FILES }, ...filler('c')],
+  })
+  await pair(page, svc, '/pages/closed')
+  await expect(page.locator('[data-ao-colour="pending"]')).toHaveCount(0, { timeout: 15_000 })
+  const places = [
+    { words: 'const line40 = 40', on: on({ kind: 'block', id: 'code' }, 'source', 'const line40 = 40', FOLDED.indexOf('const line40')) },
+    { words: '+now 6', on: on({ kind: 'block', id: 'diff' }, 'patch', '+now 6', SEVEN_FILES.indexOf('+now 6')) },
+  ]
+  const fold = article(page).getByRole('button', { name: /^Show (first 20|all 45) lines$/ })
+  const sixth = article(page).locator('.diff-file:nth-of-type(6) .diff-toggle')
+  const open = async () => [await fold.getAttribute('aria-expanded'), await sixth.getAttribute('aria-expanded')]
+  const asks: string[] = []
+  for (const { words, on: anchor } of places) asks.push(await commentAt(page, 'closed', 1, anchor, `On ${words}`, true))
+  // Newly placed, each opens the code it is in; then both are closed by hand.
+  await expect.poll(open).toEqual(['true', 'true'])
+  const close = async () => {
+    for (const button of [fold, sixth]) if ((await button.getAttribute('aria-expanded')) === 'true') await button.click()
+    await expect.poll(open).toEqual(['false', 'false'])
+  }
+  await close()
+  // A repaint leaves them closed.
+  await commentAt(page, 'closed', 1, on({ kind: 'block', type: 'text', path: [0] }, 'body', 'a0x00'), 'Elsewhere')
+  await expect(marker(page, 'a0x00')).toHaveCount(1)
+  await frames(page)
+  expect(await open()).toEqual(['false', 'false'])
+
+  /** Whether the highlight of `words` and the pinned card, both drawn, are whole in the window. */
+  const inWindow = (words: string) =>
+    page.evaluate((wanted) => {
+      const range = [...(CSS.highlights.get('ao-comment') ?? [])].find((r) => r.toString() === wanted) as Range | undefined
+      const card = document.querySelector('.thread-card[data-card="pinned"]')
+      // Folded text still has a box, so whether it is drawn is asked too.
+      return [range, card].map((at) => {
+        const r = at?.getBoundingClientRect()
+        const drawn = at instanceof Range ? at.startContainer.parentElement?.checkVisibility() : at?.checkVisibility()
+        return !!drawn && !!r && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight
+      })
+    }, words)
+  await take()
+  for (const [i, { words }] of places.entries()) {
+    const opened = i === 0 ? ['true', 'false'] : ['false', 'true']
+    // From the list.
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight))
+    await rows(page).filter({ hasText: `On ${words}` }).getByRole('button', { name: /^Show/ }).click()
+    await expect(pinnedCard(page)).toHaveAccessibleName(`Thread: ${words}`)
+    await expect.poll(() => inWindow(words)).toEqual([true, true])
+    expect(await open()).toEqual(opened)
+    await page.keyboard.press('Escape')
+    await expect(pinnedCard(page)).toHaveCount(0)
+    await close()
+
+    // From the pill.
+    await page.evaluate(() => scrollTo(0, 0))
+    await reply(svc, 'closed', asks[i]!, 'Because.')
+    await page.locator('.reply-pill').getByRole('button', { name: "Show the agent's reply", exact: true }).click()
+    await expect(pinnedCard(page)).toHaveAccessibleName(`Thread: ${words}`)
+    await expect.poll(() => inWindow(words)).toEqual([true, true])
+    expect(await open()).toEqual(opened)
+    await page.keyboard.press('Escape')
+    await expect(pinnedCard(page)).toHaveCount(0)
+    await close()
   }
 })
 

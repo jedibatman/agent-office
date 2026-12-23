@@ -753,9 +753,9 @@ fn skill_covers_comments_around_a_submit() {
     assert_section_says(
         "Remove Pages When Done",
         &[
-            "close the old page and delete it at once, unless you must keep it for an Ask",
-            "where you answered an Ask since the owner last wrote to you",
-            "deleting it deletes your answer",
+            "close the old page and delete it at once, unless you must keep it for a reply",
+            "where you replied in a thread since the owner last wrote to you",
+            "deleting it deletes your reply",
             "goes before every reason here to delete",
             "except any to keep",
         ],

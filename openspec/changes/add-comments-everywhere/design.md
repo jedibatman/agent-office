@@ -35,7 +35,7 @@ This change, then `add-comment-resolve`, then `add-line-comments`. Each is revie
 
 ### D2. Ask Means Answer Me, Change Nothing (Owner)
 
-Two verbs. **Comment** is feedback the agent may act on, in its own work. **Ask** wants an answer in the thread and nothing changed because of it. A reply-back such as "yes, do that" may then be acted on. Neither ever authorises an outward write. Only a Submit does.
+Two verbs. **Comment** is feedback the agent may act on, in its own work. **Ask** wants an answer in the thread and nothing changed because of it. A reply-back such as "yes, do that" may then be acted on. Neither ever authorises anything consequential, such as an outward write, a delete, a merge or a paid change. Only a Submit does.
 
 It is stored as `ask: true` in the comment's `data`. The thread keeps an Ask tag.
 
@@ -53,7 +53,7 @@ Passed over: icons always shown, icons outside the card, focus selecting a card 
 
 ### D4. A Comment Carries While Its Quote Is Still There (Owner; Amends D12 of 12/17/2026)
 
-A comment from an earlier version sits on the version shown when its item still exists, the same part still exists, and the quote is at its offsets or found exactly once in that part. A comment on a whole item sits while the item exists. Its card says "Made on version N".
+A comment from an earlier version sits on the version shown when its item still exists, the same part still exists, and the quote is at its offsets or found exactly once in that part (D17 has the edge cases). A comment on a whole item sits while the item exists. Its card says "Made on version N".
 
 D12 also wanted the item unchanged. A report is one item, so one fixed typo would have outdated every comment on it.
 
@@ -96,7 +96,7 @@ You or the agent can resolve a thread. Built in `add-comment-resolve`.
 
 - `item` says what it is on, and `part` which of its texts. `start` and `end` count UTF-16 units in that part's text as drawn.
 - Without `part`, `start` and `end` the comment is on the whole item, and `quote` is its name. All three are there, or none. No optional field may be `null`.
-- `code`, on code and diff text, is where the selection starts: `{"line": 41}` in a code block, `{"file": "web/app.ts", "side": "new", "line": 12}` in a diff, plus `last` when it ends on a later line of the same side. A removed line counts on the old side, any other on the new.
+- `code`, on code and diff text, is where the selection starts: `{"line": 41}` in a code block, `{"file": "web/app.ts", "side": "new", "line": 12}` in a diff, plus `last` when it ends on a later line of the same side. A removed line counts on the old side, any other on the new. A line numbered below 1, which a hunk such as `@@ -0,2 +0,3 @@` gives, is left out, and `code` with it.
 - On a report, no `item` means the report's body, and `{start, end, quote}` is required. That is today's shape, so stored comments and older agents carry on.
 
 | `item` | Pages | Parts |
@@ -121,7 +121,7 @@ A whole item's `quote` is its name: a question's title, an option's, ask's, draf
 How it is cut, counting characters as Unicode code points, never UTF-16 units:
 
 - Text that stands in for a missing or blank name is trimmed of white space at both ends, then cut to its first 80 characters.
-- A real name, a title, a caption, joined column names and a diff's file path are cut only at 500, like every quote.
+- A real name, a title, a caption, joined column names and a diff's file path are cut only at 500, like every quote. One whose first 500 characters are white space counts as blank, since a blank quote is refused.
 
 A step whose id is over 200 characters is no item: the service refuses a comment on it, so the browser offers none.
 
@@ -156,7 +156,8 @@ Two questions are kept apart, because a Submit takes its page off Waiting on You
 - **Goes first:** `open_run` claims what isn't plain, then plain ones that may start, then riders, each in `seq` order. Eight older comments can't crowd out the Submit that started the run.
 - **The waiting test** becomes one macro, `waiting_sql!`, shared with `waiting_on_you`. It depends only on the page alias `p` and reads state through a subquery, since `s` is the session in `CANDIDATES_SQL`.
 - **The lead** is the first of those three classes present. `OpenedRun.lead` says how many of the claimed answers are in it. If the run's text can hold none of them (a very long Submit), the runner releases the rest and ends the run `failed` as today. The failure cap then counts against the lead alone. The fallback to the first answer that fits alone looks at the lead only.
-- **The run's fixed note** (`NOTE`, `runner.rs`) says "Do what the answers below ask". It gains: for a comment with `"ask": true`, answer in its thread with `agent-office reply` and change nothing because of it. A resumed conversation may hold an older copy of the skill.
+- **The run's fixed note** (`NOTE`, `runner.rs`) says "Do what the answers below ask". It gains: for a comment with `"ask": true`, answer in its thread with `agent-office reply` and change nothing because of it. For the same reason it says that only a Submit is a yes to anything consequential, while a message or comment never is and never closes a page that still waits for its Submit; outside writes wait for the owner even after a Submit. A resumed conversation may hold an older copy of the skill.
+- **More held:** the run's text ends with the hooks' line, "More answers are held", when the run claimed a full 8 or left answers out for not fitting. As in the hooks, a full 8 means there may be more, not that there are. An answer given alone that fits only without the line goes without it.
 - Hooks inside a run keep claiming by `eligible_sql!`, so riders reach the agent there too.
 
 A comment made on a version just replaced is `on_requested = 0` and never rides or starts, as any answer today. It is delivered when the session is next used.
@@ -172,7 +173,7 @@ A comment made on a version just replaced is `on_requested = 0` and never rides 
 
 ### D16. Text Is Marked, Never Guessed
 
-Components mark an item's element with `data-ao-item` and each element holding only agent text with `data-ao-part`. A selection is first trimmed to its first and last selected characters that aren't white space, since a triple-click ends at the start of the next block. Text the browser won't select (`user-select: none`, such as a code view's Copy) isn't a selected character, though a range can pass over it. It is offered only when it then starts and ends in marked parts, outside `[data-ao-ui]` and charts. Anything unmarked (labels, tags, counters, your own text) offers nothing. New markup is therefore safe by default.
+Components mark an item's element with `data-ao-item` and each element holding only agent text with `data-ao-part`. A selection is first trimmed to its first and last selected characters that aren't white space, since a triple-click ends at the start of the next block. Text the browser won't select (`user-select: none`, such as a code view's Copy) isn't a selected character, though a range can pass over it. Neither is text that isn't drawn: folded lines, a collapsed file, a diff's header lines. So a triple-click on the last line before a fold quotes that line alone. Only the ends are trimmed: a quote is one run of text, so hidden text between two selected files stays in it. A report's body leaves undrawn text off its ends in the same way, and keeps its white space as before. It is offered only when it then starts and ends in marked parts, outside `[data-ao-ui]` and charts. Anything unmarked (labels, tags, counters, your own text) offers nothing. New markup is therefore safe by default.
 
 - A selection that spans several parts is cut to its first part. So is one that starts in the article and ends in a report's body, or the other way round: it keeps the part in the root it starts in reading order.
 - A triple-click on a line that starts with an unmarked label or tag (an option's cost, a step's name) starts in that label, so it offers nothing. Dragging over the words does, and the item's icons (group 6) are the other way in.
@@ -196,7 +197,9 @@ Components mark an item's element with `data-ao-item` and each element holding o
 | Outdated | the item exists and is drawn, its words are gone | the item's dashed marker, and the list |
 | Gone | the item isn't in the version shown | list only, "Outdated" |
 
-Whether an item exists comes from the page's data, not the DOM, so a hidden block never reads as gone. A plan section matches the only section with its heading, or, among several, the one at its index. A block without an id matches the block without an id at its path, of its type.
+Whether an item exists comes from the page's data, not the DOM, so a hidden block never reads as gone. A plan section matches the only section with its heading, or, among several, the one at its index. A block without an id matches the block without an id at its path, of its type. A comment on the whole of such a block, made on another version, also needs the block there to have the name it quotes. Otherwise it is Outdated, on that block's marker: another block may have taken the place, and its name would then stand on a comment that was never about it.
+
+A quote found away from its offsets counts only when it lies in one marked element. "12" from one table cell isn't found in a "1" beside a "2". At its own offsets it may cross cells, as the selection did. A report's body has no marks, so this doesn't apply there.
 
 On the version it was made on, published text keeps today's rule (at its offsets, else the nearest occurrence). Live text (steps, the result) uses the strict rule always, because it changes within a version. Comments with no item follow the same rules over the report's body, which has no item marker: its Outdated comments are in the list only. An item in a folded group keeps its place, but its marker isn't drawn until the group opens.
 
@@ -219,7 +222,7 @@ Clicking a highlight inside an option or its label opens the thread and never pi
 
 ### D20. Repainting
 
-A `MutationObserver` on each root schedules one repaint per frame, which finds every thread's place in one walk per part. Places are ordered by root first (the article's in DOM order, with a report's body where it stands in the article), then by range within a root: ranges in different roots can't be compared (`compareBoundaryPoints` throws). Highlights, markers and the index all use that order. Changes inside the comment surface itself are ignored. A page with no comment has nothing to place, so its items aren't listed, its texts aren't read, its changes aren't watched, no layer is drawn, and the surface hands the page nothing. Nothing is repainted or shown while a pointer is down in a selection. A repaint opens a code fold only for a comment newly placed there, as today, never one you closed. The `::highlight` rules move to `web/src/comment/highlight.css`, which both the document and the report's shadow root load.
+A `MutationObserver` on each root schedules one repaint per frame, which finds every thread's place in one walk per part. Places are ordered by root first (the article's in DOM order, with a report's body where it stands in the article), then by range within a root: ranges in different roots can't be compared (`compareBoundaryPoints` throws). Highlights, markers and the index all use that order. Changes inside the comment surface itself are ignored. A page with no comment has nothing to place, so its items aren't listed, its texts aren't read, its changes aren't watched, no layer is drawn, and the surface hands the page nothing. Nothing is repainted or shown while a pointer is down in a selection. A repaint opens a code fold only for a comment newly placed there, as today, never one you closed. Show is a request to see the comment, so it does open one, or a collapsed diff file: it opens it, waits for it to be drawn, then scrolls and places the card. The `::highlight` rules move to `web/src/comment/highlight.css`, which both the document and the report's shadow root load.
 
 ### D21. Keyboard
 
@@ -230,6 +233,10 @@ While the selection control shows and focus isn't in a control or box, Tab goes 
 The 6 px margin belongs to the toolbar element, so a click on it reaches no label.
 
 Closing a box opened from an icon, Send included, returns focus to that icon. If its item has gone from the page, focus goes to its question's icon, or else to the page's heading.
+
+A new version can draw another item in the same elements: plan sections and blocks without an id are drawn by position. So "that icon" is the same verb's icon on the same item, wherever it is now. A block without an id is found by its name when another block has its place.
+
+Focus resting on an icon follows the same rule. When a version or a state patch moves the item, focus stays on, or goes back to, its same icon, without scrolling. With the item gone it goes where a closing box would send it, the question's icon or the page's heading, rather than falling to the top of the document, from where the next Tab would start the page again. If the item was changed in place (a renamed section, say) or replaced and its icon still has focus, it stays there, since moving it would be the surprise. Focus you moved away yourself is left alone.
 
 ### D22. The Ask Pill
 
@@ -253,9 +260,9 @@ As built (group 9):
 
 ### D23. What the Agent Is Told
 
-The skill says: answer an Ask in its thread and change nothing because of it; treat a comment as feedback, act on it within the work and say so in its thread; neither is a yes to an outward write; comments and messages on an older version are not stale; read the comments delivered with a Submit before acting on it; while the owner still has the page to answer, reply rather than publish a new version for each comment; take until none are held, since comments come in bursts.
+The skill says: answer an Ask in its thread and change nothing because of it; treat a comment as feedback, act on it within the work and say so in its thread; neither is a yes to an outward write or anything else consequential; comments and messages on an older version are not stale; read the comments delivered with a Submit before acting on it; while the owner still has the page to answer, reply rather than publish a new version for each comment; take until none are held, since comments come in bursts.
 
-As built (group 10): where a comment contradicts the Submit it came with, the agent holds back that part, says so in the thread, does the rest and asks about that part in the next round, since a comment is never a yes: not to an outward write, nor to anything else consequential, such as a delete, a merge or a paid change. An Ask holds nothing back. Messages and comments never close a question page. A page where the agent answered an Ask since the owner last wrote to it is kept, since deleting it deletes the answer.
+As built (group 10): where a comment contradicts the Submit it came with, the agent holds back that part, says so in the thread, does the rest and asks about that part in the next round, since a comment is never a yes: not to an outward write, nor to anything else consequential, such as a delete, a merge or a paid change. An Ask holds nothing back. Messages and comments never close a question page. A page where the agent replied in a thread, an Ask's or any other, since the owner last wrote to it is kept, since deleting it deletes the reply.
 
 ### D24. Comments Don't Touch the Form
 
@@ -265,7 +272,7 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 
 - **Schema stays at 11.** No migration, route or event. `data` and `anchor` stay JSON columns.
 - **Limits:** quote 500 characters, text 4,000, answer data and anchor 32 KiB each, a delivery 8 answers and 9,000 UTF-16 units. All unchanged.
-- **Compatibility:** a report comment without `item` is valid forever. An older build ignores comments it can't read and keeps them.
+- **Compatibility:** a report comment without `item` is valid forever. An older build keeps every comment but knows nothing of `item`. It takes a comment on a report's summary words for one on the body: it highlights matching words there, or lists it as "Text not found". It shows no other comment on an item.
 - **The report's DOM is untouched** by comments, as today. On other pages the layer adds nothing inside a marked part.
 - **CSP unchanged.** No inline style in `.blocks-page`, no new Trusted Types policy, no HTML sink. Quotes and names are text nodes.
 - **Tokens:** existing `--ao-*` only.
@@ -339,6 +346,11 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 - Produces: `threadWord(thread: Pick<CommentThread, 'state' | 'awaiting'>): string` (`web/src/comment/threads.ts`), a thread's words on its marker and its index row; `stateWord` stays the words of one state. `forgetPill(id: string): void` (`web/src/answer/pillHidden.ts`) drops what the tab keeps of a page that is gone.
 - The Comments index caps its state column at 15 rem, so a long state wraps, and keeps at least 10 rem for the comment's text. Its narrow layout starts under 48 rem, not 40.
 
+### Group 12: Branch Review Fixes
+
+- Produces, in `anchor.ts`: `itemNow(item, name, items): ItemInfo | undefined`, the item once called `name` on a page that may have a newer version (D21).
+- Changes: `showThread(id): Promise<boolean>`, since it may wait for code to open; `unfoldTouched(root, ranges): boolean`, whether any fold it told to open was closed; `AgentHost::delivery_text(claimed, more)`, where `more` says that more answers may be held.
+
 ## Review Focus
 
 - **Picking.** No comment gesture may change a staged pick, and no pick gesture may be lost: the icons' margin, highlighted words in a label, a drag that starts in a label, a locked form.
@@ -352,14 +364,14 @@ A comment never blocks Submit, changes Waiting on You, stages anything or unlock
 
 - **Many buttons on big block pages** (300 blocks make 600). They are plain buttons with one shared tooltip, not a component each. Group 6 measures a 300-block page before and after and records it. The bar is 200 ms p95, as for page load.
 - **Highlighted words don't pick.** On an option commented heavily, less of the card picks. The rest and the radio still do.
-- **Positions shift.** A section or block without an id can shift. The quote rule then makes the comment Outdated, not wrong; a whole-item comment on a block by position can land on a neighbour of the same type. The skill already asks for ids.
+- **Positions shift.** A section or block without an id can shift. The quote rule then makes the comment Outdated, not wrong; a comment on a whole block by position does too, unless the block there now has the same name, when it can land on that twin. A renamed block without an id loses its whole-block comments to Outdated the same way. The skill already asks for ids.
 - **An Ask nobody answers** keeps its waiting pill each time the page opens. Hide covers it. The reconnect work and `add-comment-resolve` shorten it.
 - **Bursts.** Each comment can wake an idle session. The skill says to take until none are held. The reconnect work was told.
 
 ## Migration Plan
 
 - No data step. Report comments made before show as before, and older-version ones start carrying.
-- Going back a release is clean: the older build hides comments with an `item`, and prunes unthreaded ones after 7 days again. If it prunes one you had replied back to before any agent reply, that thread can no longer be read or replied to, even after upgrading again.
+- Going back a release needs no step. The older build hides comments on items, except one on a report's summary words, which it draws on matching words in the body, if there are any (Global Constraints). It prunes unthreaded ones after 7 days again. If it prunes one you had replied back to before any agent reply, that thread can no longer be read or replied to, even after upgrading again.
 - After the merge, with the owner's yes: install the release and run the hands-on check (`tasks.md`, Workflow Follow-Up).
 
 ## Ordering and Overlap
@@ -409,6 +421,8 @@ The plan page stayed under 200 ms in every run. The 300-block page went over in 
 
 12/23/2026, at `c1ef0362`, groups 1 to 10 built: every Acceptance command passes in one run, with no reruns. Rust 980 passed and 3 ignored; web unit 494 passed; browser 482 passed; page load p95 94 ms.
 
+12/23/2026, with the branch review's fixes (group 12): every Acceptance command passes in one run, with no reruns. Rust 983 passed and 3 ignored; web unit 498 passed; browser 487 passed; page load p95 99 ms.
+
 ## Review Record
 
 | Round | Reviewer | Material Findings | Changes |
@@ -417,3 +431,4 @@ The plan page stayed under 200 ms in every run. The 300-block page went over in 
 | 1, 12/23/2026 | Browser side, fresh | 7: a block without an id couldn't be matched by type; code, diff and group titles can't be selected; a triple-click was refused; tests that change weren't named; a sent draft edit opened a disabled box; the pill left focus nowhere and couldn't tell whose Ask it was; roots and the layer's place were undefined | D11, D15, D16, D17, D9 and D22 say each; tasks name the tests; seven more requirements modified |
 | 2, 12/23/2026 | Whole change, fresh | 3: Reply was offered on an agent's own comment, which the service refuses; places in a report's body and in the page around it had no common order, and comparing them throws; the draft box rule, read as live, kept a box open or closed one in use | D13 and the card specs say "a comment you made"; D16 and D20 order by root, with a new test; the rule sets the starting state only |
 | 3, 12/23/2026 | Whole change, fresh | None: "No further material findings" | Six minors taken: D9, D16, D17, tasks 6.2 and 8.1, and one scenario's order |
+| Branch review, 12/23/2026, at `19d1ca49` | Six reviewers and a verifier | 4: a quote could take in hidden text after a fold or a diff file; Show left code you had closed shut over its comment; a long word in a plan heading ran under the icons; a run's note didn't say that a comment is never a yes | All four, and 11 minors, in `tasks.md` group 12; D11, D14, D16, D17, D20, D21 and D23 say what changed |

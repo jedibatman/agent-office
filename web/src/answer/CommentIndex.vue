@@ -52,8 +52,8 @@ const WHY: Record<Sits, string | undefined> = {
 /**
  * What a row says of where its comment is: the version it was made on, if
  * another, and why it can't be seen on this one, if it can't. A comment
- * never sent has no place and says only its state; a refused reply-back
- * leaves its stored comment as it was.
+ * never sent has no place, so it says only that version; a refused
+ * reply-back leaves its stored comment as it was.
  */
 function note(t: CommentThread): string {
   const made = t.version === props.shown ? [] : [`Made on version ${t.version}`]

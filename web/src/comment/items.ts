@@ -114,8 +114,11 @@ export function blockItem(block: Block, path: number[]): Item {
   return block.id !== undefined ? { kind: 'block', id: block.id } : { kind: 'block', type: block.type, path }
 }
 
-/** An item's own name as comments quote it; undefined when it has none. */
-const ownName = (name: string | undefined) => (name === undefined || isBlankText(name) ? undefined : cut(name, NAME_CHARS))
+/** An item's own name as comments quote it; undefined when it has none, or none in what a quote can hold. */
+function ownName(name: string | undefined): string | undefined {
+  const own = cut(name ?? '', NAME_CHARS)
+  return isBlankText(own) ? undefined : own
+}
 
 /**
  * An item's name for its icons, the same as `ItemInfo.name`: `info`, which

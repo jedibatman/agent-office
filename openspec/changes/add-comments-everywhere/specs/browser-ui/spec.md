@@ -65,7 +65,7 @@ Ask SHALL open the compose box headed "Ask", with its text box named "Ask" and t
 - **THEN** the status says "Question sent", `take` prints both with `"ask":true`, and their cards and rows show the Ask tag
 
 ### Requirement: Comments Carry Across Versions
-A comment from another version SHALL sit on the version shown when its item and part are there and its quote is at its offsets, or exactly once, in that part; a whole-item comment while its item is there; a report comment by the same rule over the report. Its card SHALL say "Made on version N". A plan section matches by its heading (among equal ones, at its index); a block without an id by position and type. Live text SHALL follow this rule on its own version too.
+A comment from another version SHALL sit on the version shown when its item and part are there and its quote is at its offsets, or exactly once in that part, within one cell or row; a whole-item comment while its item is there; a report comment likewise over the report. Its card SHALL say "Made on version N". A plan section matches by heading (by index among equals); a block without an id by position and type, and as a whole by name too. Live text SHALL follow this on its own version too.
 
 #### Scenario: Its words are still there (`comment_carries_to_a_version_that_keeps_its_words`)
 - **WHEN** an option's con and its name are commented on, and the agent publishes a version that rewrites the option's summary and moves the option last
@@ -74,6 +74,14 @@ A comment from another version SHALL sit on the version shown when its item and 
 #### Scenario: Found twice (`comment_with_an_ambiguous_quote_is_outdated`)
 - **WHEN** a commented word is no longer at its offsets and is in its part twice in the new version
 - **THEN** the comment is Outdated, and neither word is highlighted
+
+#### Scenario: Across two cells (`carried_quote_never_joins_two_cells`)
+- **WHEN** "12" was quoted from a table cell, and the next version has "1" and "2" in neighbouring cells and no "12"
+- **THEN** the comment is Outdated; with a cell holding "12", wherever it now is, it is on that cell
+
+#### Scenario: A block without an id (`whole_block_by_position_keeps_only_its_own_name`)
+- **WHEN** a whole block without an id is commented on, and in the next version another block of its type has its position
+- **THEN** the comment is Outdated, and stays placed when the block there has the name it quotes
 
 #### Scenario: A report edited elsewhere (`report_comment_carries_past_an_edit`)
 - **WHEN** a report's second paragraph is commented on and version 2 rewrites the first
@@ -106,7 +114,7 @@ An item with comments that have no highlight (on the whole item, or Outdated) SH
 - **THEN** one marker shows 2 and isn't dashed, the first thread is pinned, then the second, with focus in the card
 
 ### Requirement: Item Icons From the Keyboard
-A question's or option input's icons and its options' icons SHALL share one Tab stop: Left and Right move between Comment and Ask, Up and Down between the question and its options, Home and End to the first and last. Any other item's icons SHALL be one Tab stop. Closing a box opened from an icon SHALL return focus to it. While the comment control shows and focus is in no control or box, Tab SHALL go to the control.
+A question's or option input's icons and its options' icons SHALL share one Tab stop: Left and Right move between Comment and Ask, Up and Down between the question and its options, Home and End to the ends. Any other item's icons SHALL be one Tab stop. Closing a box opened from an icon SHALL return focus to it. Focus on an icon SHALL follow its item, without scrolling, when the page changes. While the comment control shows and focus is in no control or box, Tab SHALL go to the control.
 
 #### Scenario: One stop per question (`item_icons_take_one_tab_stop_per_question`)
 - **WHEN** a page has two questions of three options, and you Tab through it, using the arrows in the first question's icons
@@ -115,6 +123,14 @@ A question's or option input's icons and its options' icons SHALL share one Tab 
 #### Scenario: Comment without a mouse (`whole_item_comment_works_from_keyboard`)
 - **WHEN** you Tab to a question's icons, press Down to an option, press Enter, type and press Enter
 - **THEN** the comment is sent on that option and focus is on its Comment icon
+
+#### Scenario: A box whose item moved (`closing_a_box_finds_its_item_where_it_moved`)
+- **WHEN** you open a box from a plan section's icon, a version puts a new section before it, and you press Escape; and the same with a block that has no id
+- **THEN** focus is on the same icon of the item you opened it from, not of the one in its old place
+
+#### Scenario: An item that moves (`focus_on_an_icon_stays_with_its_item`)
+- **WHEN** focus is on an icon of a checks step, an option or a plan section, and a state patch or a version moves the item, then a version drops the option, and then its question
+- **THEN** focus stays on the item's same icon with no scroll, then goes to the question's, and then to the page's heading
 
 #### Scenario: From a selection in a form (`tab_from_a_form_selection_reaches_comment`)
 - **WHEN** you select words in the first option of a page and press Tab
@@ -153,6 +169,17 @@ A preview SHALL draw no item icon, marker, highlight or comment control, and mar
 - **WHEN** the finder previews an options page that has comments, over an open page with a highlight
 - **THEN** the preview has no `[data-ao-item]`, icon or marker, and the open page's highlights are unchanged
 
+### Requirement: Comments on Paper
+On paper the page SHALL show no item icon, comment control, compose box, thread card, bottom sheet or pill.
+
+#### Scenario: Ways to start one (`comment_controls_do_not_print`)
+- **WHEN** the comment control and an item's icons show, and the page is printed
+- **THEN** neither is on paper
+
+#### Scenario: Open over the page (`open_comment_surfaces_do_not_print`)
+- **WHEN** a thread card, and then a compose box, is open, beside its text and in the bottom sheet at 375 px, and the page is printed
+- **THEN** none of them is on paper, and each is still open after
+
 ### Requirement: Comments on Item Pages Are Accessible
 The end-to-end suite SHALL check an options page and a block page with an item's icons focused, the compose box open for an Ask, an item marker, an Outdated one, a pinned card and the waiting and answered pill, and at 375 px the bottom sheet and the icons on touch, with axe in light and in dark, and fail on any serious or critical finding.
 
@@ -176,7 +203,7 @@ Once a comment you made is stored, its card SHALL offer Reply, which opens in th
 - **THEN** it has no Reply
 
 ### Requirement: Comments List Notes and Show
-The index row of a comment made on another version SHALL say "Made on version N", and one that sits nowhere on the version shown SHALL say "Outdated" or "Not shown now" ("Outdated Comments"), beside its state. Show SHALL open a folded group its item is in; for a comment with neither highlight nor marker it SHALL pin the thread beside the row at 56 rem and wider, else in the sheet. No row SHALL say "Outdated" before the page is drawn.
+The index row of a comment made on another version SHALL say "Made on version N", and one that sits nowhere on the version shown SHALL say "Outdated" or "Not shown now" ("Outdated Comments"), beside its state. Show SHALL open a folded group its item is in, and code or a diff file closed over its words; for a comment with neither highlight nor marker it SHALL pin the thread beside the row at 56 rem and wider, else in the sheet. No row SHALL say "Outdated" before the page is drawn.
 
 #### Scenario: Listed, not highlighted (`older_version_comment_is_listed_not_highlighted`)
 - **WHEN** you comment on version 1 of a report and the agent publishes version 2 without the quoted text, and you press Show on its row
@@ -189,6 +216,10 @@ The index row of a comment made on another version SHALL say "Made on version N"
 #### Scenario: Show in a folded group (`index_show_unfolds_the_group_of_a_comment`)
 - **WHEN** a comment sits on text in a block page's folded group and you press Show on its row
 - **THEN** the group opens, the words are in view and highlighted, and the card is pinned
+
+#### Scenario: Show on closed code (`show_opens_closed_code_over_its_comment`)
+- **WHEN** an Ask sits on a folded line of code and one in a collapsed diff file, both closed by hand, another comment is drawn, and you press Show on each row and then on the pill once it is answered
+- **THEN** the code and the file stay closed until Show, which opens the one its comment is in, and the highlight and the card are both in the window
 
 ## MODIFIED Requirements
 
@@ -208,11 +239,15 @@ A Comment control SHALL appear only once a selection of agent text is finished (
 - **THEN** the control shows once Shift is released, at the selection's end
 
 ### Requirement: When the Comment Control Is Offered
-A selection that is collapsed, only white space, not starting and ending in commentable text ("Comment on Any Page"), or starting or ending in a chart host or a code view's part SHALL offer no Comment control. A selection over 500 characters SHALL show "Comments can quote at most 500 characters." in its place. The control SHALL go when the selection is cleared or changed, and on Escape.
+A selection that is collapsed, only white space, not starting and ending in commentable text ("Comment on Any Page"), or starting or ending in a chart host or a code view's part SHALL offer no Comment control. Text at its ends that isn't drawn, such as folded code, SHALL be left out. A selection over 500 characters SHALL show "Comments can quote at most 500 characters." in its place. The control SHALL go when the selection is cleared or changed, and on Escape.
 
 #### Scenario: Too long (`long_selection_says_the_quote_limit`)
 - **WHEN** you select 520 characters of a report
 - **THEN** "Comments can quote at most 500 characters." shows at the selection's end, the polite status says it too, and no Comment button is offered
+
+#### Scenario: Before hidden text (`triple_click_quotes_only_text_that_shows`)
+- **WHEN** you triple-click the last line shown of folded code, the last line of a diff's file, and one with a collapsed file after it, on a block page and in a report
+- **THEN** each comment quotes that line alone, and nothing folded opens
 
 #### Scenario: Gone with the selection (`comment_control_goes_with_the_selection`)
 - **WHEN** the control shows and you click elsewhere in the page, and when it shows again and you press Escape
@@ -291,7 +326,7 @@ Pressing Comment SHALL open a compact compose box in place of the control, ancho
 - **THEN** the box sat under the selection's end showing the quote and the hint, focus was in its text box, one comment was sent whose text is "One" and "two" on two lines, and the box is gone
 
 ### Requirement: Focus When a Comment Surface Closes
-Closing the compose box SHALL return focus to where it was before Comment was pressed, or to the text, as Keyboard Comment Returns to the Text says, and always to an item's icon that opened it. Closing a reply box SHALL return it to its card's Reply, and closing a pinned card to its marker when focus was in the card.
+Closing the compose box SHALL return focus to where it was before Comment was pressed, or to the text, as Keyboard Comment Returns to the Text says, and always to its item's icon when that opened it. Closing a reply box SHALL return it to its card's Reply, and closing a pinned card to its marker when focus was in the card.
 
 #### Scenario: Focus back from the compose box (`compose_box_cancel_and_escape_send_nothing`)
 - **WHEN** Escape closes a compose box opened while focus was on Message, and then one opened from Comment's own button

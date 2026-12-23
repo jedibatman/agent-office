@@ -16,11 +16,26 @@ A plain comment (one without `ask`), and a message whose thread is a plain comme
 - **THEN** each session is a candidate, the second from the moment its page closes
 
 ### Requirement: The Run's Note Covers Asks
-The fixed note a run writes to stdin SHALL say to answer a comment with `ask` in its thread, with `agent-office reply`, and to change nothing because of it, so the rule holds in a conversation that has an older copy of the skill.
+The fixed note a run writes to stdin SHALL say to answer a comment with `ask` in its thread, with `agent-office reply`, and to change nothing because of it; and that only a Submit is a yes to anything consequential, while a message or comment never is and never closes a page that waits for its Submit. So both rules hold in a conversation that has an older copy of the skill.
 
 #### Scenario: Note (`run_note_says_an_ask_changes_nothing`)
 - **WHEN** a run starts for an Ask
 - **THEN** the note on stdin contains `"ask": true`, `agent-office reply` and `change nothing`
+
+#### Scenario: Only a Submit (`run_note_says_only_a_submit_is_a_yes`)
+- **WHEN** a test reads the note
+- **THEN** it says that only a Submit is a yes to anything consequential, that a message or comment never is and never closes a page that still waits, and that outside writes wait for the owner even after a Submit
+
+### Requirement: A Run Says When More Are Held
+When a run claimed 8 answers, so more may be waiting, or left some out for not fitting, the text on its stdin SHALL end with the line the hooks use, saying more answers are held. Where one answer is given alone and fits only without the line, the line SHALL be dropped.
+
+#### Scenario: More are held (`run_says_when_more_answers_are_held`)
+- **WHEN** 9 eligible answers are held, and one run takes 8 and the next the last
+- **THEN** the first run's stdin ends with the line, and the second's has none
+
+#### Scenario: Left out for not fitting (`run_given_one_answer_alone_says_the_others_are_held`)
+- **WHEN** two answers are held, one too long to show, and the other fits the text beside the line
+- **THEN** the run gives that one, followed by the line
 
 ### Requirement: Submits and Asks Are Claimed First
 Opening a run SHALL claim, within the limit of 8, first the answers that aren't plain comments or messages in a plain comment's thread, then those of these that may start a run, then the ones riding along, each group in delivery order, and SHALL open none without an answer that may start one. The first group present is the run's lead. If the run's text can hold none of its lead, the run SHALL give the others back before it ends `failed`, so no failure counts against them.

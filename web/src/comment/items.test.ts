@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { PageType } from '../types'
-import { type Item, itemKey, itemsOf, readItem } from './items'
+import { type Item, itemKey, itemsOf, nameOf, readItem } from './items'
 
 // The items of a page as the browser reads them, against the cases the
 // service is held to as well (add-comments-everywhere D11).
@@ -65,6 +65,20 @@ describe('comment items', () => {
     for (const bad of [null, 'summary', [], {}, { kind: 'status' }, { kind: 'question' }, { kind: 'option', id: 'a' }, { kind: 'block', type: 'text' }, { kind: 'section', index: '1', heading: 'a' }]) {
       expect(readItem(bad), JSON.stringify(bad)).toBeUndefined()
     }
+  })
+
+  it('name_cut_to_white_space_gives_way_to_the_stand_in', () => {
+    const far = `${' '.repeat(500)}Far in`
+    const [question, option] = infos({
+      type: 'options',
+      data: { questions: [{ id: 'q', title: far, options: [{ id: 'a', name: `${' '.repeat(499)}ab` }] }] },
+      state: {},
+    })
+    // Its first 500 characters are blank, and a blank quote is refused.
+    expect(question?.name).toBe('Far in')
+    expect(nameOf(far, () => question)).toBe('Far in')
+    // One character of it is enough of a name.
+    expect(option?.name).toBe(`${' '.repeat(499)}a`)
   })
 
   it('markdown_names_and_parts_are_the_text_as_drawn', () => {

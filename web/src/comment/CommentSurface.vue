@@ -14,7 +14,7 @@ import CommentSheet from './CommentSheet.vue'
 import CommentStatus from './CommentStatus.vue'
 import ThreadCard from './ThreadCard.vue'
 import ToolsTip from './ToolsTip.vue'
-import { type Anchor, type PartText, QUOTE_LIMIT, type WordsAnchor, locate, placeOfThread, quoteFits, rangeOf, readTexts, selectionAnchor } from './anchor'
+import { type Anchor, type PartText, QUOTE_LIMIT, type WordsAnchor, itemNow, locate, placeOfThread, quoteFits, rangeOf, readTexts, selectionAnchor } from './anchor'
 import { selectionFinisher } from './finish'
 import { type Item, itemKey, itemsOf } from './items'
 import { type Box, type ItemMark, type Painted, type Scrollers, lineBoxes } from './layer'
@@ -780,11 +780,17 @@ function onClick(e: MouseEvent): void {
  * the middle of the window (above the sheet under 56 rem), or its item's
  * marker, and its card pinned with focus inside. With neither (D25), the card
  * opens beside the thread's index row, which is brought into view first if it
- * isn't. The page has opened the folded groups around its item. Says whether
+ * isn't. The page has opened the folded groups around its item; code closed
+ * over its words, by hand or as a collapsed file, opens here first. Says whether
  * its card is open now: none is pinned behind a compose box in the sheet.
  */
-function showThread(id: string): boolean {
-  const range = painted.value.find((p) => p.thread.id === id)?.range
+async function showThread(id: string): Promise<boolean> {
+  const drawnNow = () => painted.value.filter((p) => p.thread.id === id)
+  if (unfoldFor(drawnNow())) {
+    await nextTick()
+    if (disposed) return false
+  }
+  const range = drawnNow()[0]?.range
   const r = range ? range.getBoundingClientRect() : layer.value?.itemMarkerBox(id)
   if (r) {
     // In the middle of the window, or, where the thread opens in the sheet, which may take the
@@ -803,15 +809,16 @@ function showThread(id: string): boolean {
 /**
  * Opens the folded code that comments are in, each root's with its own
  * comments: ranges in different roots can't be compared. Opening changes no
- * text, so the ranges stay valid.
+ * text, so the ranges stay valid. Says whether any of it was closed.
  */
-function unfoldFor(shown: readonly Painted[]): void {
-  for (const root of roots.value) {
+function unfoldFor(shown: readonly Painted[]): boolean {
+  const closed = roots.value.map((root) =>
     unfoldTouched(
       root.node,
       shown.filter((p) => p.text.root === root).map((p) => p.range),
-    )
-  }
+    ),
+  )
+  return closed.includes(true)
 }
 
 /** The comments painted on the version in `placedOn` so far, by client id: a repaint opens no fold for them (D20). */
@@ -932,6 +939,7 @@ watch(
     el.addEventListener('pointerdown', onPointerDown)
     el.addEventListener('click', onClick, true)
     el.addEventListener('focusin', onIconFocus)
+    el.addEventListener('focusout', onIconBlur)
     onCleanup(() => {
       el.removeEventListener('pointermove', onPointerMove)
       el.removeEventListener('pointerover', onPointerOver)
@@ -939,6 +947,7 @@ watch(
       el.removeEventListener('pointerdown', onPointerDown)
       el.removeEventListener('click', onClick, true)
       el.removeEventListener('focusin', onIconFocus)
+      el.removeEventListener('focusout', onIconBlur)
     })
   },
   { immediate: true },
@@ -1079,23 +1088,77 @@ function under(icon: HTMLElement): { x: number; y: number } | undefined {
   return box.width > 0 ? { x: box.left + window.scrollX, y: box.bottom + window.scrollY } : undefined
 }
 
+/** An item's icon, and what it was on when it was pressed or took focus: a new version can draw another item in the same elements. */
+interface OnIcon {
+  icon: HTMLElement
+  verb: Verb
+  item: Item
+  name: string
+}
+
+/** The key of the item an icon is on now. */
+const keyAt = (icon: HTMLElement) => icon.closest('[data-ao-item]')?.getAttribute('data-ao-item') ?? undefined
+
 /**
- * Where focus goes from a box an icon opened: that icon, or its item's same icon where a new version
- * drew it anew. With the item gone or not drawn, its question's; with that gone too, the page's heading.
+ * Where focus that was on an icon belongs on the page as it is now: that icon while it is still its
+ * item's, or the item's same icon where a new version moved it or drew it anew. With the item gone or
+ * not drawn, its question's; with that gone too, the page's heading.
  */
-function openerNow(d: Draft): HTMLElement | undefined {
-  const { item } = d.anchor
-  if (!d.opener || !item) return undefined
+function iconNow({ icon, verb, item, name }: OnIcon): HTMLElement | undefined {
+  const now = itemNow(item, name, items.value)
   const icons = (key: string) =>
-    articleRoot.value?.node.querySelector<HTMLElement>(`[data-ao-item="${CSS.escape(key)}"] ${TOOLS} [data-verb="${d.verb}"]`)
+    articleRoot.value?.node.querySelector<HTMLElement>(`[data-ao-item="${CSS.escape(key)}"] ${TOOLS} [data-verb="${verb}"]`)
   const heads: Item[] = item.kind === 'option' ? [{ kind: 'question', id: item.of }, { kind: 'input', id: item.of }] : []
   const places = [
-    d.opener,
-    ...[item, ...heads].map((i) => icons(itemKey(i))),
+    now && keyAt(icon) === now.key ? icon : undefined,
+    ...[...(now ? [now.item] : []), ...heads].map((i) => icons(itemKey(i))),
     articleRoot.value?.node.querySelector<HTMLElement>('.page-head h1'),
   ]
   return places.find((el) => el?.isConnected && el.getClientRects().length > 0) ?? undefined
 }
+
+/** The icon with focus, if one has it. */
+let resting: OnIcon | undefined
+
+/** Notes the item of the icon with focus, as it is now. */
+function rest(icon: HTMLElement): void {
+  const info = items.value.find((i) => i.key === keyAt(icon))
+  resting = info && { icon, verb: icon.dataset.verb === 'ask' ? 'ask' : 'comment', item: info.item, name: info.name }
+}
+
+/**
+ * Focus left an icon. Only once the page has been drawn is it known whether
+ * it was you who moved it, or a new version that took the icon away.
+ */
+function onIconBlur(e: FocusEvent): void {
+  if (!iconOf(e.target)) return
+  if (e.relatedTarget) resting = undefined
+  else
+    setTimeout(() => {
+      if (resting && document.activeElement !== resting.icon) resting = undefined
+    })
+}
+
+/**
+ * The page was drawn anew under focus on an icon. Focus that fell to the
+ * page, or is now on another item's icon, goes to its own item's, wherever
+ * that is (`iconNow`), without scrolling. An item changed where it stands
+ * keeps focus.
+ */
+function keepIconFocus(): void {
+  const was = resting
+  if (!was) return
+  const fell = document.activeElement === document.body
+  if (!fell && document.activeElement !== was.icon) return
+  if (fell || itemNow(was.item, was.name, items.value)) {
+    const to = iconNow(was)
+    if (to !== document.activeElement) to?.focus({ preventScroll: true })
+  }
+  const now = iconOf(document.activeElement)
+  if (now) rest(now)
+  else resting = undefined
+}
+watch(() => props.page, keepIconFocus, { flush: 'post' })
 
 /** The pressed icon stays in sight while its box is open, wherever the pointer goes. */
 watch(
@@ -1122,7 +1185,9 @@ watch(
 /** An icon took focus, by an arrow or a press: it is the Tab stop its question shares (D21). */
 function onIconFocus(e: FocusEvent): void {
   const icon = iconOf(e.target)
-  const head = icon && makeStop(icon)
+  if (!icon) return
+  rest(icon)
+  const head = makeStop(icon)
   if (head) roved.add(head)
 }
 
@@ -1141,7 +1206,7 @@ function closeDraft(sent = false): void {
   const toText = fromControl
   returnFocus = null
   fromControl = false
-  const icon = d && openerNow(d)
+  const icon = d?.opener && d.anchor.item && iconNow({ icon: d.opener, verb: d.verb, item: d.anchor.item, name: d.anchor.quote })
   if (icon) icon.focus({ preventScroll: true })
   else if (d && toText) {
     if (inBox && !readSelection()) void nextTick(() => backToText(d, sent))

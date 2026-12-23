@@ -47,6 +47,9 @@ export function quoteFits(quote: string): boolean {
 const NOT_TEXT = ['data-ao-chart', 'data-ao-ui']
 const NOT_TEXT_SELECTOR = NOT_TEXT.map((a) => `[${a}]`).join(', ')
 
+const ITEM = 'data-ao-item'
+const PART = 'data-ao-part'
+
 /** Skips each chart host and view part with everything in it; walks through every other element to its text. */
 function reportText(node: Node): number {
   if (node.nodeType !== Node.ELEMENT_NODE) return NodeFilter.FILTER_ACCEPT
@@ -85,16 +88,46 @@ function offsetOf(nodes: Text[], container: Node, offset: number): number {
 /**
  * The anchor of a range in the report: its offsets and its text. Null when
  * either end is outside the shadow root or inside a chart or a view's part, so such a
- * selection offers nothing.
+ * selection offers nothing. Text that isn't drawn is left off either end.
  */
 export function anchorOf(root: ShadowRoot | HTMLElement, range: AbstractRange): WordsAnchor | null {
   if (!root.contains(range.startContainer) || !root.contains(range.endContainer)) return null
   if (inChart(range.startContainer) || inChart(range.endContainer)) return null
   const nodes = textNodes(root)
-  const start = offsetOf(nodes, range.startContainer, range.startOffset)
-  const end = offsetOf(nodes, range.endContainer, range.endOffset)
+  const [start, end] = shownPart(
+    nodes,
+    offsetOf(nodes, range.startContainer, range.startOffset),
+    offsetOf(nodes, range.endContainer, range.endOffset),
+  )
   const text = nodes.map((n) => n.data).join('')
   return { start, end, quote: text.slice(start, end) }
+}
+
+/** Whether a text node is drawn: folded code, a collapsed file and a diff's header lines are not. */
+function isDrawn(node: Text): boolean {
+  const parent = node.parentElement
+  // A DOM that lays nothing out may not say.
+  return !parent || typeof parent.checkVisibility !== 'function' || parent.checkVisibility()
+}
+
+/**
+ * `start` to `end` without the text at either end that isn't drawn, which a
+ * triple-click on the line before it passes over: cut to the first and the
+ * last drawn words. As given where its ends are drawn, or none of it is.
+ */
+function shownPart(nodes: readonly Text[], start: number, end: number): [number, number] {
+  let total = 0
+  const pieces: { node: Text; from: number; to: number }[] = []
+  for (const node of nodes) {
+    const from = Math.max(start, total)
+    const to = Math.min(end, total + node.length)
+    if (from < to && !isBlankText(node.data.slice(from - total, to - total))) pieces.push({ node, from, to })
+    total += node.length
+  }
+  const first = pieces.findIndex((p) => isDrawn(p.node))
+  const last = pieces.findLastIndex((p) => isDrawn(p.node))
+  if (first < 0) return [start, end]
+  return [first === 0 ? start : (pieces[first]?.from ?? start), last === pieces.length - 1 ? end : (pieces[last]?.to ?? end)]
 }
 
 /** The text node and the offset in it where `at` falls; the end of the last node for the very end. */
@@ -160,13 +193,23 @@ export function locate(root: ShadowRoot | HTMLElement, anchor: Anchor, walked?: 
   return best < 0 ? null : rangeOf(root, best, best + anchor.quote.length, nodes)
 }
 
-/** As `locate`, but it never guesses: at its offsets, or where the quote is found exactly once (D4). */
+/** Whether the text from `start` to `end` runs from one marked element into another, as from one table cell into the next. */
+function joinsMarked(nodes: readonly Text[], start: number, end: number): boolean {
+  const marked = (at: number) => pointAt(nodes, at)?.[0].parentElement?.closest(`[${PART}]`)
+  return marked(start) !== marked(end - 1)
+}
+
+/**
+ * As `locate`, but it never guesses: at its offsets, or where the quote is
+ * found exactly once (D4), and there not put together from two cells or rows.
+ */
 function locateStrictly(root: ShadowRoot | HTMLElement, anchor: Anchor, { nodes, text }: Walk): Range | null {
   const { start = 0, end = 0, quote } = anchor
   if (quote === '') return null
   if (text.slice(start, end) === quote) return rangeOf(root, start, end, nodes)
   const at = text.indexOf(quote)
-  return at < 0 || text.indexOf(quote, at + 1) >= 0 ? null : rangeOf(root, at, at + quote.length, nodes)
+  if (at < 0 || text.indexOf(quote, at + 1) >= 0 || joinsMarked(nodes, at, at + quote.length)) return null
+  return rangeOf(root, at, at + quote.length, nodes)
 }
 
 /** One text comments count offsets in: an item's part, or (with no `key` and `name`) a report's body. */
@@ -187,9 +230,6 @@ export interface Texts {
   /** The text that `node` is in, if it is in one. */
   at(node: Text): PartText | undefined
 }
-
-const ITEM = 'data-ao-item'
-const PART = 'data-ao-part'
 
 /** Reads the marks in `roots` (D16). A report's own attributes are never read: its body is one text. */
 export function readTexts(roots: readonly Root[]): Texts {
@@ -298,13 +338,14 @@ function selectedPieces(roots: readonly Root[], range: AbstractRange): Piece[] |
 }
 
 /**
- * Whether the browser lets a piece be selected. A range passes over text it
- * doesn't, such as a code view's Copy when a triple-click ends at the first
- * row of code, but that text was never part of the selection.
+ * Whether a piece can have been selected: it is drawn, and the browser lets
+ * it be. A range passes over text that isn't, such as folded lines, or a code
+ * view's Copy when a triple-click ends at the first row of code, but that
+ * text was never part of the selection.
  */
-function selectable(piece: Piece): boolean {
-  const parent = piece.node.parentElement
-  return !parent || getComputedStyle(parent).userSelect !== 'none'
+function selectable({ node }: Piece): boolean {
+  const parent = node.parentElement
+  return !parent || (getComputedStyle(parent).userSelect !== 'none' && isDrawn(node))
 }
 
 /** Where `node` starts in a text. */
@@ -317,16 +358,20 @@ function startOf(nodes: readonly Text[], node: Text): number {
   return total
 }
 
-/** A code row's file, side and line; undefined for a row with no number (a hunk's header, "No newline"). */
+/**
+ * A code row's file, side and line; undefined for a row with no number (a
+ * hunk's header, "No newline"), or with one below 1, as a hunk that says it
+ * starts at line 0 gives, which the service refuses.
+ */
 function codeRow(node: Text | undefined): CodeAt | undefined {
   const row = node?.parentElement?.closest<HTMLElement>('.code-row, .diff-row')
   if (!row) return undefined
   if (row.classList.contains('code-row')) return { line: Number(row.dataset.n) }
   // A removed line counts on the old side, any other on the new.
   const side = row.classList.contains('diff-removed') ? 'old' : 'new'
-  const line = side === 'old' ? row.dataset.o : row.dataset.n
+  const line = Number(side === 'old' ? row.dataset.o : row.dataset.n)
   const file = row.closest<HTMLElement>('[data-ao-file]')?.dataset.aoFile
-  return line === undefined || file === undefined ? undefined : { file, side, line: Number(line) }
+  return line >= 1 && file !== undefined ? { file, side, line } : undefined
 }
 
 /** Where in a code or diff block's text `start` is, and the line `end` is on when that is a later one of its side. */
@@ -408,13 +453,29 @@ function itemFor(item: Item, items: readonly ItemInfo[]): ItemInfo | undefined {
   return items.find((i) => i.key === key)
 }
 
+/** Whether an item is a block without an id, known only by its type and place. */
+const byPlace = (item: Item): item is Extract<Item, { type: string }> => item.kind === 'block' && !('id' in item)
+
+/**
+ * The item once called `name`, on a page that may have a newer version: as
+ * `itemFor` finds it, but where another block has the place of one with no
+ * id, the only one of its type with its name, if there is one.
+ */
+export function itemNow(item: Item, name: string, items: readonly ItemInfo[]): ItemInfo | undefined {
+  const at = itemFor(item, items)
+  if (!byPlace(item) || at?.name === name) return at
+  const named = items.filter((i) => byPlace(i.item) && i.item.type === item.type && i.name === name)
+  return named.length === 1 ? named[0] : at
+}
+
 /**
  * Where a thread sits on the version `shown`, whose data has `items` and
  * whose marked texts are `texts` (`readTexts`, read once for every thread).
  * Whether its item exists is the data's to say. Text that changed since the
  * comment (another version, or live text at any time) must have the quote at
  * its offsets or exactly once; published text of its own version keeps the
- * nearest one.
+ * nearest one. A comment on a whole item sits while the item is there, but
+ * one on a block without an id only while the block at its place has its name.
  */
 export function placeOfThread(
   thread: { anchor: Anchor; version: number },
@@ -434,7 +495,11 @@ export function placeOfThread(
   if (!info) return { kind: 'gone' }
   const element = texts.item(info.key)
   if (!element) return { kind: 'hidden' }
-  if (anchor.part === undefined) return { kind: 'placed', element }
+  if (anchor.part === undefined) {
+    // On a block known by its place alone, its name is all that says it is still the same one.
+    const same = !byPlace(anchor.item) || thread.version === shown || info.name === anchor.quote
+    return same ? { kind: 'placed', element } : { kind: 'outdated', element }
+  }
   if (!Object.hasOwn(info.parts, anchor.part)) return { kind: 'outdated', element }
   const text = texts.part(info.key, anchor.part)
   if (!text) return { kind: 'hidden' }

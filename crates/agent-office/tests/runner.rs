@@ -415,6 +415,56 @@ fn run_takes_eight_and_leaves_the_rest_held() {
     assert!(!stdin.contains(held[0].as_str()));
 }
 
+/// The last line of a run's text when answers are left behind.
+const MORE_HELD: &str = "\nMore answers are held: run agent-office take.";
+
+#[test]
+fn run_says_when_more_answers_are_held() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    // A full batch, with one more behind it.
+    rig.block();
+    for i in 0..9 {
+        rig.answer(&format!("c{i}"));
+    }
+    rig.unblock();
+    rig.wait_started(1, START);
+    let stdin = rig.fake_file("stdin");
+    assert!(stdin.ends_with(MORE_HELD), "stdin: {stdin}");
+    // The one left is all there is: its run says nothing of others.
+    rig.wait_closed(2, START + CLOSE);
+    let stdin = rig.fake_file("stdin");
+    assert!(!stdin.contains(MORE_HELD), "stdin: {stdin}");
+}
+
+#[test]
+fn run_given_one_answer_alone_says_the_others_are_held() {
+    let rig = Rig::new(&[]);
+    rig.mode("exit0");
+    let send = |client_id: &str, text: String| {
+        let reply = rig.svc.browser(
+            "POST",
+            &format!("/api/pages/{PAGE}/answers"),
+            Some(&rig.cookie),
+            &json!({"version": 1, "kind": "message", "client_id": client_id,
+                    "data": {"text": text}}),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.text());
+        reply.json()["id"].as_str().unwrap().to_owned()
+    };
+    rig.block();
+    let too_long = send("c1", "\u{1}".repeat(4_000));
+    // Fits beside the line saying more are held, but not once that line
+    // also names the answer too long to show.
+    let alone = send("c2", text_for_line_units(8_860));
+    rig.unblock();
+    rig.wait_started(1, START);
+    let stdin = rig.fake_file("stdin");
+    assert!(stdin.contains(&alone), "stdin: {stdin}");
+    assert!(!stdin.contains(&too_long), "stdin: {stdin}");
+    assert!(stdin.ends_with(MORE_HELD), "stdin: {stdin}");
+}
+
 #[test]
 fn run_republish_keeps_the_rest_eligible() {
     let rig = Rig::new(&[]);
@@ -932,6 +982,20 @@ fn run_note_says_an_ask_changes_nothing() {
         assert!(note.contains(words), "{words:?} is not in the note: {note}");
     }
     assert!(answers.contains(&ask), "stdin: {stdin}");
+}
+
+#[test]
+fn run_note_says_only_a_submit_is_a_yes() {
+    for words in [
+        "Only a Submit (kind `answer`) is a yes to anything consequential, such as deleting, \
+         merging, or a paid or live change",
+        "a message or comment never is",
+        "never closes a page that still waits for its Submit",
+        "Even after a Submit, leave outside writes",
+    ] {
+        assert!(NOTE.contains(words), "{words:?} is not in the note: {NOTE}");
+    }
+    assert_eq!(NOTE.matches("outside writes").count(), 1, "{NOTE}");
 }
 
 // ---- The update hold ----

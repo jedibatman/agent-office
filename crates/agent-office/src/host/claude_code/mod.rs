@@ -53,10 +53,9 @@ impl AgentHost for ClaudeCode {
         resume::is_resume_command(command_line, session)
     }
 
-    /// The text with no tail line; the overflow line appears only when an
-    /// answer is left out.
-    fn delivery_text(&self, claimed: &[Claimed]) -> (String, Vec<AnswerId>) {
-        delivery::delivery_text(claimed, false, None)
+    /// The text with no tail line, since a run needs no wait.
+    fn delivery_text(&self, claimed: &[Claimed], more: bool) -> (String, Vec<AnswerId>) {
+        delivery::delivery_text(claimed, more, None)
     }
 
     fn label_rule(&self) -> LabelRule {

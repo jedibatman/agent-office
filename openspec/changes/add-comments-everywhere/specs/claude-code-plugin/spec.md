@@ -8,11 +8,11 @@ The skill SHALL say: any page can be commented on, and the anchor's `item` and `
 - **THEN** it contains `"ask"`, `change nothing`, `"item"`, `"part"`, `not stale` and `rather than publishing`, each item kind of the anchor table, and each rule in its own section
 
 ### Requirement: Skill Covers Comments Around a Submit
-The skill SHALL say: take until none are held, and read the comments before acting on the Submit; where one contradicts it, hold back that part, say so in its thread, do the rest and ask about that part in the next round, while an Ask holds nothing back; messages and comments never close a question page; and keep a page where you answered an Ask since the owner last wrote to you, whatever else says to delete it, since that deletes the answer.
+The skill SHALL say: take until none are held, and read the comments before acting on the Submit; where one contradicts it, hold back that part, say so in its thread, do the rest and ask about that part in the next round, while an Ask holds nothing back; messages and comments never close a question page; and keep a page where you replied in a thread since the owner last wrote to you, whatever else says to delete it, since that deletes the reply.
 
 #### Scenario: Around a Submit (`skill_covers_comments_around_a_submit`)
 - **WHEN** a test reads `plugin/skills/agent-office/SKILL.md`
-- **THEN** Answer Rules contains `until none are held`, `before acting on the Submit`, `hold back that part`, `in the next round`, `An Ask holds nothing back` and `never close a question page`, and Remove Pages When Done contains `deleting it deletes your answer`
+- **THEN** Answer Rules contains `until none are held`, `before acting on the Submit`, `hold back that part`, `in the next round`, `An Ask holds nothing back` and `never close a question page`, and Remove Pages When Done contains `where you replied in a thread since the owner last wrote to you` and `deleting it deletes your reply`
 
 ## MODIFIED Requirements
 

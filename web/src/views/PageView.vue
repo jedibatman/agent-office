@@ -1124,7 +1124,7 @@ async function showComment(id: string): Promise<boolean> {
   const item = comments.value?.threads.find((t) => t.id === id)?.anchor.item
   const sits = comments.value?.places.get(id)
   if (item && sits !== 'hidden' && sits !== 'gone' && bodyView.value?.reveal) await bodyView.value.reveal(itemKey(item))
-  return commentSurface.value?.showThread(id) ?? false
+  return (await commentSurface.value?.showThread(id)) ?? false
 }
 
 /** Message was pressed: bring the message box into view and focus it. Only that click calls this. */
