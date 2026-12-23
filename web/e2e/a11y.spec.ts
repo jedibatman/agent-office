@@ -1412,3 +1412,57 @@ test('mockup_view_works_from_keyboard', async ({ page }) => {
   expect(await focusMark(page)).toBe('ok')
   await expect(page.getByRole('radio', { name: 'Narrow' })).toBeChecked()
 })
+
+test('not_listening_is_accessible', async ({ browser }) => {
+  test.setTimeout(60_000)
+  // Checks pages: a question page's cards skip a heading level, which axe rates moderate.
+  await publish(svc, 'quiet', 'checks', 'Quiet Checks')
+  await publish(svc, 'stuck', 'checks', 'Stuck Checks')
+  const sent = await socket(svc, 'POST', '/answers', {
+    page: 'stuck',
+    version: 1,
+    kind: 'message',
+    client_id: 'e2e-a11y-stuck',
+    data: { text: 'Go ahead' },
+  })
+  expect(sent.status).toBe(200)
+  const pages = [
+    { id: 'quiet', title: 'Quiet Checks', name: 'Agent idle, not listening', words: 'Idle, not listening' },
+    { id: 'stuck', title: 'Stuck Checks', name: 'Agent not listening, answer not delivered', words: 'Not listening, answer not delivered' },
+  ]
+
+  for (const scheme of ['light', 'dark'] as const) {
+    const { page, listed } = await openTab(browser, scheme)
+    listed()
+    await expect(row(page, 'Quiet Checks')).toBeVisible()
+    // Past the 10 s after which an idle session with no wait reads not listening.
+    await page.clock.install()
+    await page.reload()
+    await page.clock.fastForward(11_000)
+    for (const { title, name } of pages) await expect(row(page, title).getByRole('img', { name, exact: true })).toBeVisible()
+    await clean(page, `the list (${scheme})`)
+
+    for (const { title, words } of pages) {
+      await row(page, title).locator('.row-age').hover()
+      const opened = card(page, title)
+      await expect(opened.locator('.agent-dot')).toContainText(words)
+      await expect(opened.locator('.preview-canvas')).toBeVisible()
+      await clean(page, `the page card of ${title} (${scheme})`)
+      await page.mouse.move(5, 5)
+      await expect(opened).toHaveCount(0)
+    }
+
+    await layoutButton(page, 'Cards').click()
+    await page.mouse.move(5, 5)
+    await expect(page.locator('.tip')).toHaveCount(0)
+    for (const { title, name } of pages) await expect(tile(page, title).getByRole('img', { name, exact: true })).toBeVisible()
+    await clean(page, `the cards (${scheme})`)
+
+    for (const { id, title, words } of pages) {
+      await page.goto(`${svc.origin}/pages/${id}`)
+      await expect(page.locator('.page-head .agent-dot')).toHaveText(words)
+      await clean(page, `the page ${title} (${scheme})`)
+    }
+    await page.context().close()
+  }
+})
