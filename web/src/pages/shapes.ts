@@ -160,6 +160,14 @@ export interface DiffBlock extends ContentBase {
   title?: string
 }
 
+/** A mock-up on its own (add-option-mockups D2). */
+export interface ImageBlock extends ContentBase {
+  type: 'image'
+  /** Its frames, at least one. */
+  images: ImageRef[]
+  caption?: string
+}
+
 export interface GroupBlock extends ContentBase {
   type: 'group'
   title: string
@@ -237,7 +245,7 @@ export interface RowsInput extends InputBase {
   note: boolean
 }
 
-export type ContentBlock = TextBlock | CalloutBlock | TableBlock | CodeBlock | DiffBlock | GroupBlock
+export type ContentBlock = TextBlock | CalloutBlock | TableBlock | CodeBlock | DiffBlock | ImageBlock | GroupBlock
 /** A block whose value goes into the answer. */
 export type BlockInput = ChoiceInput | MultiInput | FieldInput | NumberInput | DateInput | ToggleInput | RowsInput
 export type Block = ContentBlock | BlockInput

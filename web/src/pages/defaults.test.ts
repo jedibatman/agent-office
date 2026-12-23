@@ -154,4 +154,16 @@ describe('it-pages defaults', () => {
     expect(fingerprints(asksOf(null))).toEqual(fingerprints(asksOf(undefined)))
     expect(fingerprints(optionsOf(images))).not.toEqual(fingerprints(optionsOf(one)))
   })
+
+  it('defaults_read_an_image_block', () => {
+    const images = [{ asset: 'a'.repeat(64), alt: 'Before the change', label: 'Before' }, { asset: 'b'.repeat(64), alt: 'After it', label: 'After' }]
+    const [full, bare] = blocksData({
+      blocks: [
+        { type: 'image', id: 'shot', caption: 'The panel', images, showIf: { input: 'k', equals: 'a' } },
+        { type: 'image', images: [images[0]], caption: null },
+      ],
+    }).blocks
+    expect(full).toEqual({ type: 'image', id: 'shot', caption: 'The panel', images, showIf: { input: 'k', equals: 'a' } })
+    expect(bare).toEqual({ type: 'image', images: [images[0]] })
+  })
 })

@@ -107,7 +107,7 @@ Review tier: T3 (agent data drawn in new components, and it edits `web/src/api.t
 
 Review tier: T2 (a new block type and the decisions page drawn with images).
 
-- [ ] 7.1 Write the failing tests.
+- [x] 7.1 Write the failing tests.
   - `web/e2e/mockups.spec.ts`: `thumbnails_draw_on_options_asks_and_block_inputs`, `image_block_draws_with_caption_and_frames`, `pick_this_hidden_when_not_answerable`, `mockup_pages_report_no_csp_violation`, each as its scenario says. `pick_this_hidden_when_not_answerable` already exists with its block inputs part, written in group 6's review, and `closed_page_still_opens_the_view` covers a closed options page: add the page read-only while the agent works, the ask and the image block.
   - `web/e2e/a11y.spec.ts`: `a11y_mockups_light_and_dark`.
   - `web/src/blocks/items.test.ts`: `content_blocks_are_one_list` expects `image` among the content types.
@@ -115,10 +115,10 @@ Review tier: T2 (a new block type and the decisions page drawn with images).
   - `web/e2e/mockups.spec.ts`: `mockup_interface_text_is_marked` gains its blocks page with a captioned image block (the caption half).
 
   Run `pnpm --dir web test` and the e2e steps and expect FAIL.
-- [ ] 7.2 `web/src/pages/Decisions.vue`: a thumbnail per ask with images, and its asks registered with `useMockupList` for the page's viewer, with no Pick This. Test: `thumbnails_draw_on_options_asks_and_block_inputs` passes for the decisions page, and the decisions cases of `each_page_type_renders_from_fixture` pass unchanged.
-- [ ] 7.3 `web/src/pages/shapes.ts` (`ImageBlock` in `ContentBlock`), `web/src/pages/defaults.ts` (`block()` case `'image'`), `web/src/blocks/items.ts` (`CONTENT_TYPES` gains `image`), new `web/src/blocks/ImageBlock.vue` (named by `caption`, else the first frame's `alt`), `web/src/blocks/BlockList.vue`. Test: every 7.1 test passes, `previews_never_load_mockups` and `mockup_interface_text_is_marked` included, and `content_blocks_are_one_list`, `block_page_draws_every_block_type`, `block_preview_draws_inert`, `show_if_matches_shared_cases` and `carry_blocks_follows_the_rule` pass.
-- [ ] 7.4 `docs/guide.md`: images on decisions-page asks, and the image block in the block page paragraph. `DESIGN.md` Mock-Ups: the image block. Test: `design_md_covers_mockups` passes and the design checks pass.
-- [ ] 7.5 Run the e2e steps; commit "Show mock-ups on asks and in image blocks".
+- [x] 7.2 `web/src/pages/Decisions.vue`: a thumbnail per ask with images, and its asks registered with `useMockupList` for the page's viewer, with no Pick This. Test: `thumbnails_draw_on_options_asks_and_block_inputs` passes for the decisions page, and the decisions cases of `each_page_type_renders_from_fixture` pass unchanged.
+- [x] 7.3 `web/src/pages/shapes.ts` (`ImageBlock` in `ContentBlock`), `web/src/pages/defaults.ts` (`block()` case `'image'`), `web/src/blocks/items.ts` (`CONTENT_TYPES` gains `image`), new `web/src/blocks/ImageBlock.vue` (named by `caption`, else the first frame's `alt`), `web/src/blocks/BlockList.vue`. Test: every 7.1 test passes, `previews_never_load_mockups` and `mockup_interface_text_is_marked` included, and `content_blocks_are_one_list`, `block_page_draws_every_block_type`, `block_preview_draws_inert`, `show_if_matches_shared_cases` and `carry_blocks_follows_the_rule` pass.
+- [x] 7.4 `docs/guide.md`: images on decisions-page asks, and the image block in the block page paragraph. `DESIGN.md` Mock-Ups: the image block. Test: `design_md_covers_mockups` passes and the design checks pass.
+- [x] 7.5 Run the e2e steps; commit "Show mock-ups on asks and in image blocks".
 
 ## 8. Skill and Docs
 

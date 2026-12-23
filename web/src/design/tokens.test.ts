@@ -410,7 +410,7 @@ describe('design tokens', () => {
     const components = /\n## Components\n([\s\S]*?)\n## /.exec(text)?.[1] ?? ''
     const mockups = /\n### Mock-Ups\n([\s\S]*?)(?=\n### |$)/.exec(components)?.[1] ?? ''
     expect(mockups, 'a Mock-Ups heading under Components').not.toBe('')
-    for (const words of ['thumbnail', 'full-size view', 'frames', 'frame count', 'enlarge', 'pick this', 'pressed', 'previous', 'close', 'preview']) {
+    for (const words of ['thumbnail', 'full-size view', 'frames', 'frame count', 'enlarge', 'pick this', 'pressed', 'previous', 'close', 'preview', 'image block', 'caption', 'ask']) {
       expect(mockups.toLowerCase(), words).toContain(words)
     }
     for (const words of ['Mock-up no longer kept', "Mock-up didn't load", 'Try Again', '`Image`']) expect(mockups, words).toContain(words)

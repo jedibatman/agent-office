@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { Marks, Staged } from '../answer/types'
+import MockupThumb from '../mockups/MockupThumb.vue'
+import { useMockupList } from '../mockups/scope'
 import { useScopedId } from '../preview/scope'
 import { Markdown } from '../text/Markdown'
 import { SafeLink } from '../text/SafeLink'
@@ -9,12 +11,36 @@ import MarkTag from './MarkTag.vue'
 import { decisionsData } from './defaults'
 import { askKey, pick, setNote } from './stage'
 
-// Decision cards: each proposed change with its choices and its own note.
+// Decision cards: each proposed change with its mock-up's thumbnail, its
+// choices and its own note.
 const props = defineProps<{ page: PageWithAnswers; staged: Staged; marks: Marks; closed: boolean; submitted?: Staged }>()
 const emit = defineEmits<{ stage: [s: Staged] }>()
 
 const data = computed(() => decisionsData(props.page.data))
 const scoped = useScopedId()
+
+/** Each ask's card, by the ask's id. */
+const cards = new Map<string, Element>()
+function keepCard(id: string, card: unknown): void {
+  if (card instanceof Element) cards.set(id, card)
+  else cards.delete(id)
+}
+
+/** Focus back from the full-size view: on the ask's thumbnail, or on its choices if the thumbnail can't take it. */
+function focusAsk(id: string): void {
+  const find = (selector: string) => cards.get(id)?.querySelector<HTMLElement>(selector)
+  const target = find('.mockup-open:enabled') ?? find('.choices input:checked') ?? find('.choices input')
+  target?.focus()
+}
+
+// The full-size view steps through the asks. It never decides: an ask has several choices, not one to pick.
+const enlarge = useMockupList('asks', {
+  items: () => data.value.asks.map(({ id, name, images = [] }) => ({ id, name, images })),
+  pickable: () => false,
+  picked: () => false,
+  pick: () => undefined,
+  closed: focusAsk,
+})
 
 function typeNote(key: string, e: Event): void {
   emit('stage', setNote(props.staged, key, (e.target as HTMLTextAreaElement).value))
@@ -26,6 +52,7 @@ function typeNote(key: string, e: Event): void {
   <section
     v-for="a in data.asks"
     :key="a.id"
+    :ref="(card) => keepCard(a.id, card)"
     class="card ask"
     :class="marks[askKey(a.id)] ? `mark-${marks[askKey(a.id)]}` : undefined"
   >
@@ -34,6 +61,7 @@ function typeNote(key: string, e: Event): void {
       <span v-if="a.kind" class="tag">{{ a.kind }}</span>
       <MarkTag :mark="marks[askKey(a.id)]" />
     </div>
+    <MockupThumb v-if="a.images" :name="a.name" :images="a.images" @open="enlarge(a.id)" />
     <div class="field">
       <p class="field-label">Change</p>
       <Markdown :text="a.change" />

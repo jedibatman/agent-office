@@ -762,35 +762,58 @@ test('previews_never_load_mockups', async ({ page }) => {
   await publish(svc, 'shots', 'options', 'Pick a Layout', {
     questions: [{ id: 'q', title: 'Layout', options: [{ id: 'a', name: 'Wide', images }, { id: 'b', name: 'Narrow', images }] }],
   })
+  const frames = [{ asset, alt: 'A red panel', label: 'Before' }, { asset, alt: 'The same', label: 'After' }]
+  await publish(svc, 'figures', 'blocks', 'See a Figure', { blocks: [{ type: 'image', caption: 'The figure', images: frames }] })
   const sent = watchRequests(page)
   const imageReads = () => sent.filter((r) => /^\/api\/pages\/[^/]+\/assets\//.test(new URL(r.url()).pathname))
   await pair(page, svc)
 
-  /** The icon and the word stand where each thumbnail would, in a box of its size, with nothing to press. */
-  const still = async (within: Locator) => {
+  /** The icon and the word stand where each picture would, with nothing to press. */
+  const still = async (within: Locator, count: number) => {
     const boxes = within.locator('.mockup-still')
-    await expect(boxes).toHaveCount(2)
-    await expect(boxes).toHaveText(['Mock-up', 'Mock-up'])
+    await expect(boxes).toHaveText(Array.from({ length: count }, () => 'Mock-up'))
     await expect(boxes.first().locator('svg.icon')).toHaveCount(1)
-    await expect(within.locator('canvas, .mockup-thumb button')).toHaveCount(0)
-    expect(await boxes.first().evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight])).toEqual([320, 192])
+    await expect(within.locator('canvas, .mockup-thumb button, .mockup-frames')).toHaveCount(0)
+    return boxes.first().evaluate((el) => [(el as HTMLElement).offsetWidth, (el as HTMLElement).offsetHeight, (el.parentElement as HTMLElement).clientWidth])
+  }
+  /** A thumbnail's box. */
+  const thumbs = async (within: Locator) => expect((await still(within, 2)).slice(0, 2)).toEqual([320, 192])
+  /** An image block's: the column's width, with its caption. */
+  const figure = async (within: Locator) => {
+    const [width, height, column] = await still(within, 1)
+    expect([width, height]).toEqual([column, 192])
+    await expect(within.getByText('The figure', { exact: true })).toBeVisible()
+  }
+  const pages = [
+    ['Pick a Layout', thumbs],
+    ['See a Figure', figure],
+  ] as const
+
+  for (const [name, drawnStill] of pages) {
+    await row(page, name).locator('.row-age').hover()
+    await drawnStill(frame(card(page, name)))
+    await away(page)
+    await expect(anyCard(page)).toHaveCount(0)
+
+    await page.keyboard.press('Control+K')
+    await page.keyboard.type(name)
+    await expect(pane(page).locator('.card-title')).toHaveText(name)
+    await drawnStill(frame(pane(page)))
+    await page.keyboard.press('Escape')
+    await expect(finder(page)).toHaveCount(0)
   }
 
-  await row(page, 'Pick a Layout').locator('.row-age').hover()
-  await still(frame(card(page, 'Pick a Layout')))
-  await away(page)
-  await expect(anyCard(page)).toHaveCount(0)
-
-  await page.keyboard.press('Control+K')
-  await still(frame(pane(page)))
-  await page.keyboard.press('Escape')
-
   await main(page).getByRole('group', { name: 'Layout', exact: true }).getByRole('button', { name: 'Cards', exact: true }).click()
-  await still(allSection(page).locator('.page-tile').filter({ has: page.getByRole('link', { name: 'Pick a Layout', exact: true }) }))
+  for (const [name, drawnStill] of pages) {
+    await drawnStill(allSection(page).locator('.page-tile').filter({ has: page.getByRole('link', { name, exact: true }) }))
+  }
   expect(imageReads()).toEqual([])
 
-  // The watch does see image reads: opening the page makes one.
+  // The watch does see image reads: opening a page makes one.
   await title(page, 'Pick a Layout').click()
   await expect(main(page).locator('canvas[data-ao-mockup="drawn"]')).toHaveCount(2)
   expect(imageReads()).toHaveLength(1)
+  await page.goto(`${svc.origin}/pages/figures`)
+  await expect(main(page).locator('canvas[data-ao-mockup="drawn"]')).toHaveCount(1)
+  expect(imageReads()).toHaveLength(2)
 })

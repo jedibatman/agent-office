@@ -1,6 +1,6 @@
 /*
  * Mock-ups (DESIGN.md, Mock-Ups; add-option-mockups D18 to D20): thumbnails
- * on cards, the full-size view, and a preview's stand-in. Every colour is an
+ * on cards, image blocks, the full-size view, and a preview's stand-in. Every colour is an
  * `--ao-*` property; the picture is the only thing that brings its own.
  */
 
@@ -39,6 +39,11 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* An ask's heading line sits closer than an option's: the same room under both. */
+.card-head + :is(.mockup-thumb, .mockup-still) {
+  margin-top: var(--ao-spacing-xs);
+}
+
 .mockup-open {
   position: relative;
   grid-area: 1 / 1;
@@ -56,6 +61,43 @@ button.mockup-open:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--ao-bg);
 }
 
+/* An image block's picture: as wide as its column, never wider than itself, and as tall as that makes it. */
+.mockup-wide {
+  width: 100%;
+  margin: 0;
+}
+
+.mockup-wide > .mockup-open {
+  min-height: 12rem;
+}
+
+.mockup-wide .mockup-image {
+  position: static;
+  flex: 1;
+  min-width: 0;
+  grid-template: auto / 100%;
+}
+
+.mockup-wide .mockup-canvas {
+  max-height: none;
+}
+
+.mockup-figure {
+  margin: 0;
+}
+
+.mockup-figure figcaption {
+  margin-top: var(--ao-spacing-xs);
+  color: var(--ao-muted);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.mockup-figure + .mockup-frames {
+  margin-top: var(--ao-spacing-sm);
+}
+
 /* Lost: the text over it says so at full strength. */
 .mockup-open:disabled,
 .mockup-open[aria-disabled='true'] {
@@ -63,6 +105,7 @@ button.mockup-open:hover:not(:disabled, [aria-disabled='true']) {
   cursor: default;
 }
 
+/* A press on it falls through to the thumbnail under it. */
 .mockup-count {
   position: absolute;
   right: var(--ao-spacing-xs);
@@ -75,6 +118,7 @@ button.mockup-open:hover:not(:disabled, [aria-disabled='true']) {
   font-size: 12px;
   font-weight: 600;
   line-height: 18px;
+  pointer-events: none;
 }
 
 /* Over the thumbnail, a press on the words falls through to it. */

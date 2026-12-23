@@ -211,8 +211,8 @@ async function steppedPage(id: string): Promise<void> {
 test('full_size_view_steps_options_and_switches_frames', async ({ page }) => {
   await steppedPage('steps')
   await pair(page, svc, '/pages/steps')
-  await expect(thumb(page, 'Option one')).toContainText('2 frames')
-  await expect(thumb(page, 'Option two')).not.toContainText('frame')
+  await expect(option(page, 'Option one').locator('.mockup-count')).toHaveText('2 frames')
+  await expect(option(page, 'Option two').locator('.mockup-count')).toHaveCount(0)
   await thumb(page, 'Option two').click()
   const live = () => anyView(page).locator('[aria-live="polite"]')
   const caption = () => anyView(page).locator('.mockup-caption')
@@ -581,7 +581,7 @@ test('closed_page_still_opens_the_view', async ({ page }) => {
   await expectDrawn(view(page, 'Option two'), GREEN)
 })
 
-// The options page is `closed_page_still_opens_the_view`; this is the block inputs' part.
+// The closed options page is `closed_page_still_opens_the_view`.
 test('pick_this_hidden_when_not_answerable', async ({ page }) => {
   const [red, green] = [await image(RED), await image(GREEN)]
   const options = (one: string, two: string) => [
@@ -607,6 +607,61 @@ test('pick_this_hidden_when_not_answerable', async ({ page }) => {
     await expectDrawn(anyView(page), GREEN)
     await expect(press(anyView(page), 'Pick This')).toHaveCount(closed ? 0 : 1)
     await page.keyboard.press('Escape')
+  }
+
+  // Read-only while the agent works on your answer.
+  await publish(svc, 'sent', 'options', 'Sent', oneQuestion(options('Alpha', 'Beta')))
+  await page.goto(`${svc.origin}/pages/sent`)
+  await page.getByRole('radio', { name: 'Alpha' }).check()
+  await page.getByRole('button', { name: 'Submit Decisions' }).click()
+  await expect(page.getByRole('radio', { name: 'Beta' })).toBeDisabled()
+  await thumb(page, 'Alpha').click()
+  await expectDrawn(view(page, 'Alpha'), RED)
+  await expect(anyView(page).getByRole('button')).toHaveText(['Previous', 'Next', 'Close'])
+  await page.keyboard.press('ArrowRight')
+  await expectDrawn(view(page, 'Beta'), GREEN)
+  await expect(press(anyView(page), 'Pick This')).toHaveCount(0)
+
+  // An ask's choices are another question: never, though the page is open. Nor once it is closed.
+  const asks = options('Rename it', 'Drop it').map((o) => ({ ...o, change: 'As shown.' }))
+  await publish(svc, 'asks', 'decisions', 'Asks', { asks })
+  await page.goto(`${svc.origin}/pages/asks`)
+  for (const closed of [false, true]) {
+    if (closed) {
+      await patchState(svc, 'asks', { closed: true })
+      await expect(main(page).getByRole('radio', { name: 'Approve' }).first()).toBeDisabled()
+    }
+    await thumb(page, 'Rename it').click()
+    await expectDrawn(view(page, 'Rename it'), RED)
+    await expect(anyView(page).getByRole('button')).toHaveText(['Previous', 'Next', 'Close'])
+    await page.keyboard.press('ArrowRight')
+    await expectDrawn(view(page, 'Drop it'), GREEN)
+    await expect(press(anyView(page), 'Pick This')).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await expect(thumb(page, 'Drop it')).toBeFocused()
+  }
+
+  // Nor an image block, which has nothing to step to either: the picks beside it aren't its.
+  await publish(svc, 'shown', 'blocks', 'Shown', {
+    blocks: [
+      { type: 'image', images: [frame(green, 'A green panel')] },
+      { type: 'choice', id: 'one', label: 'Which one?', options: options('Alpha', 'Beta') },
+    ],
+  })
+  await page.goto(`${svc.origin}/pages/shown`)
+  for (const closed of [false, true]) {
+    if (closed) {
+      await patchState(svc, 'shown', { closed: true })
+      await expect(page.locator('.option input:enabled')).toHaveCount(0)
+    }
+    await thumb(page, 'A green panel').click()
+    await expectDrawn(view(page, 'A green panel'), GREEN)
+    await expect(anyView(page).getByRole('button')).toHaveText(['Close'])
+    await expect(anyView(page).locator('.mockup-place')).toHaveCount(0)
+    await page.keyboard.press('ArrowRight')
+    await expect(view(page, 'A green panel')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(thumb(page, 'A green panel')).toBeFocused()
   }
 })
 
@@ -733,10 +788,21 @@ test('mockup_interface_text_is_marked', async ({ page }) => {
   // A frame count and frame buttons.
   await steppedPage('framed')
   await page.goto(`${svc.origin}/pages/framed`)
-  await marked(thumb(page, 'Option one').getByText('2 frames'))
+  await marked(option(page, 'Option one').getByText('2 frames', { exact: true }))
   await thumb(page, 'Option one').click()
   for (const name of ['Before', 'After']) await marked(press(anyView(page), name))
   await page.keyboard.press('Escape')
+
+  // An image block: its frame buttons and the hidden `alt` copy are marked, its caption is the agent's.
+  const [red, gold] = [await image(RED), await image(GOLD)]
+  await publish(svc, 'captioned', 'blocks', 'Captioned', {
+    blocks: [{ type: 'image', caption: 'The agent wrote this', images: [frame(red, 'Red', 'Before'), frame(gold, 'Gold', 'After')] }],
+  })
+  await page.goto(`${svc.origin}/pages/captioned`)
+  const figure = page.locator('.block[data-type="image"]')
+  await expectDrawn(figure, RED)
+  expect(await unmarked(figure)).toEqual(['The agent wrote this'])
+  for (const name of ['Before', 'After']) await marked(press(figure, name))
 
   // The finder's preview.
   await page.keyboard.press('ControlOrMeta+K')
@@ -744,4 +810,360 @@ test('mockup_interface_text_is_marked', async ({ page }) => {
   const pane = page.getByRole('dialog', { name: 'Find a page' }).locator('.preview-canvas')
   await expect(pane.getByText('Mock-up', { exact: true })).toHaveCount(3)
   for (const word of await pane.getByText('Mock-up', { exact: true }).all()) await marked(word)
+})
+
+/** An element's width on screen. */
+const widthOf = (el: Locator) => el.evaluate((e) => e.getBoundingClientRect().width)
+const imageBlock = (page: Page, nth = 0) => page.locator('.block[data-type="image"]').nth(nth)
+
+test('thumbnails_draw_on_options_asks_and_block_inputs', async ({ page }) => {
+  const [red, green, blue] = [await image(RED), await image(GREEN), await image(BLUE)]
+  const three = [frame(red, 'Red', 'Before'), frame(green, 'Green', 'After'), frame(blue, 'Blue', 'Hover')]
+  /** One item with three frames, one with one, and two with none. */
+  const items = (more: Record<string, unknown> = {}) => [
+    { id: 'a', name: 'Many', images: three, ...more },
+    { id: 'b', name: 'Single', images: [frame(green, 'Green')], ...more },
+    { id: 'c', name: 'Bare', ...more },
+    // The service keeps `images: null` as sent.
+    { id: 'd', name: 'Null', images: null, ...more },
+  ]
+  const questions = [{ id: 'q', title: 'Which layout?', other: false, options: items() }]
+  const pages = [
+    ['on-options', 'options', { questions }, '.option', 1],
+    ['on-plan', 'plan', { sections: [{ heading: 'Layout', body: 'Pick.', questions: ['q'] }], questions }, '.option', 1],
+    ['on-asks', 'decisions', { asks: items({ change: 'As shown.' }) }, '.ask', 1],
+    [
+      'on-blocks',
+      'blocks',
+      {
+        blocks: [
+          { type: 'choice', id: 'one', label: 'One', options: items() },
+          { type: 'multi', id: 'some', label: 'Some', options: items() },
+        ],
+      },
+      '.option',
+      2,
+    ],
+  ] as const
+  await pair(page, svc, '/')
+  for (const [id, type, data, card, lists] of pages) {
+    await publish(svc, id, type, `Page ${id}`, data)
+    await page.goto(`${svc.origin}/pages/${id}`)
+    const cards = main(page).locator(card)
+    await expect(cards).toHaveCount(4 * lists)
+    for (let list = 0; list < lists; list++) {
+      const at = (i: number) => cards.nth(4 * list + i)
+      await expectDrawn(at(0), RED)
+      await expect(at(0).getByText('3 frames', { exact: true })).toBeVisible()
+      await expectDrawn(at(1), GREEN)
+      await expect(at(1).locator('.mockup-count')).toHaveCount(0)
+      for (const bare of [2, 3]) await expect(at(bare).locator('canvas, .mockup-thumb, .mockup-open')).toHaveCount(0)
+      // Under the heading line, above the rest.
+      expect(await at(0).evaluate((el) => el.children[1]?.className)).toBe('mockup-thumb')
+    }
+    // Still stacked, one above the other.
+    const boxes = await cards.evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ left: r.left, top: r.top, bottom: r.bottom })))
+    boxes.slice(1).forEach((b, i) => {
+      expect(b.top, id).toBeGreaterThanOrEqual(boxes[i]!.bottom)
+      expect(b.left, id).toBe(boxes[i]!.left)
+    })
+  }
+})
+
+test('ask_thumbnail_opens_the_view_without_deciding', async ({ page }) => {
+  const [red, green, blue] = [await image(RED), await image(GREEN), await image(BLUE)]
+  await publish(svc, 'asks', 'decisions', 'Asks', {
+    asks: [
+      { id: 'a', name: 'Rename it', change: 'One.', images: [frame(red, 'Red')] },
+      { id: 'b', name: 'Leave it', change: 'Two.' },
+      { id: 'c', name: 'Drop it', change: 'Three.', images: [frame(green, 'Green')] },
+      { id: 'd', name: 'Lose it', change: 'Four.', images: [frame(blue, 'Blue')] },
+    ],
+  })
+  await page.route(`**/api/pages/asks/assets/${blue}`, (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{"code":"not_found","detail":"not_found"}' }))
+  await pair(page, svc, '/pages/asks')
+  const ask = (name: string) => main(page).locator('.ask').filter({ has: page.getByRole('heading', { name, exact: true, includeHidden: true }) })
+  await ask('Rename it').getByRole('radio', { name: 'Reject' }).check()
+  await expect(thumb(page, 'Rename it')).toHaveAccessibleDescription('Red')
+  await thumb(page, 'Rename it').click()
+  await expectDrawn(view(page, 'Rename it'), RED)
+  await expect(anyView(page).locator('.mockup-place')).toHaveText('1 of 3')
+  // The ask with no mock-up is stepped over.
+  await page.keyboard.press('ArrowRight')
+  await expectDrawn(view(page, 'Drop it'), GREEN)
+  await expect(anyView(page).locator('[aria-live="polite"]')).toHaveText('Drop it, 2 of 3')
+  await page.keyboard.press('Escape')
+  await expect(thumb(page, 'Drop it')).toBeFocused()
+  // Nothing decided but what you decided.
+  await expect(main(page).locator('.ask input:checked')).toHaveCount(1)
+  await expect(ask('Rename it').getByRole('radio', { name: 'Reject' })).toBeChecked()
+
+  // A lost thumbnail can't take focus: its ask's first choice does, undecided still.
+  await expect(thumb(page, 'Lose it')).toBeDisabled()
+  await thumb(page, 'Drop it').click()
+  await page.keyboard.press('ArrowRight')
+  await expect(view(page, 'Lose it').getByText('Mock-up no longer kept')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(ask('Lose it').getByRole('radio', { name: 'Approve' })).toBeFocused()
+  await expect(main(page).locator('.ask input:checked')).toHaveCount(1)
+})
+
+test('image_block_draws_with_caption_and_frames', async ({ page }) => {
+  const [red, gold, green] = [await image(RED, 4000, 1000), await image(GOLD, 200, 100), await image(GREEN, 200, 100)]
+  await publish(svc, 'figure', 'blocks', 'Figures', {
+    blocks: [
+      { type: 'image', caption: '<b>x</b>', images: [frame(red, 'A red panel', 'Before'), frame(gold, 'A gold panel', 'After')] },
+      { type: 'image', images: [frame(green, 'A <i>green</i> panel')] },
+    ],
+  })
+  const problems = await watchForScript(page)
+  await pair(page, svc, '/pages/figure')
+  const [first, second] = [imageBlock(page, 0), imageBlock(page, 1)]
+  const enlarge = thumb(page, '<b>x</b>')
+
+  // Its first frame, as wide as the column within its 1 px edge, in its own shape.
+  await expectDrawn(first, RED)
+  const column = await widthOf(first)
+  expect(column).toBeGreaterThan(400)
+  expect(await widthOf(canvas(first))).toBe(column - 2)
+  const drawn = await canvas(first).evaluate((el) => [el.getBoundingClientRect().width, el.getBoundingClientRect().height] as const)
+  expect(drawn[0] / drawn[1]).toBeCloseTo(4, 1)
+  await expect(first.getByText('<b>x</b>', { exact: true })).toBeVisible()
+  await expect(first.locator('b')).toHaveCount(0)
+  await expect(first.locator('.mockup-count')).toHaveCount(0)
+  await expect(enlarge).toHaveAccessibleDescription('A red panel')
+  await expect(press(first, 'Before')).toHaveAttribute('aria-pressed', 'true')
+  await expect(press(first, 'After')).toHaveAttribute('aria-pressed', 'false')
+
+  // The second frame, no wider than itself, and described as itself; the block's name stays.
+  await press(first, 'After').click()
+  await expectDrawn(first, GOLD)
+  expect(await widthOf(canvas(first))).toBe(200)
+  await expect(press(first, 'After')).toHaveAttribute('aria-pressed', 'true')
+  await expect(press(first, 'Before')).toHaveAttribute('aria-pressed', 'false')
+  await expect(press(first, 'After')).toBeFocused()
+  await expect(enlarge).toHaveAccessibleDescription('A gold panel')
+
+  // Full size, on its first frame as every item opens; what it shows and what the page shows are apart.
+  await enlarge.click()
+  await expectDrawn(view(page, '<b>x</b>'), RED)
+  await expect(anyView(page).locator('h2')).toHaveText('<b>x</b>')
+  await expect(anyView(page).locator('b')).toHaveCount(0)
+  await expect(anyView(page).getByRole('button')).toHaveText(['Before', 'After', 'Close'])
+  await expect(press(anyView(page), 'Before')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('ArrowRight')
+  await expect(view(page, '<b>x</b>')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(enlarge).toBeFocused()
+  await expect(press(first, 'After')).toHaveAttribute('aria-pressed', 'true')
+
+  // No caption: named by its first frame's `alt`, with no caption drawn and no frame buttons.
+  await expectDrawn(second, GREEN)
+  expect(await widthOf(canvas(second))).toBe(200)
+  await expect(second.locator('figcaption')).toHaveCount(0)
+  await expect(second.getByRole('button')).toHaveCount(1)
+  await thumb(page, 'A <i>green</i> panel').click()
+  await expectDrawn(view(page, 'A <i>green</i> panel'), GREEN)
+  await expect(anyView(page).locator('i')).toHaveCount(0)
+  expect(await problems()).toEqual([])
+})
+
+test('image_block_follows_the_column_and_holds_its_height', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 })
+  const [red, gold] = [await image(RED, 2000, 1500), await image(GOLD, 2000, 1500)]
+  const images = [frame(red, 'Red', 'Before'), frame(gold, 'Gold', 'After')]
+  await publish(svc, 'column', 'blocks', 'Column', { blocks: [{ type: 'image', images }] })
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  await page.route(`**/api/pages/column/assets/${gold}`, async (route) => {
+    await held
+    await route.continue()
+  })
+  await pair(page, svc, '/pages/column')
+  const block = imageBlock(page)
+  await expectDrawn(block, RED)
+  const pixels = () => canvas(block).evaluate((el) => (el as HTMLCanvasElement).width)
+  const narrow = await pixels()
+  expect(narrow).toBeLessThan(390)
+  // Nothing of it runs off its side.
+  expect(await block.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth)).toBe(true)
+
+  // A frame still on its way keeps the room the last one had, so the buttons under it don't jump.
+  const top = async () => (await press(block, 'After').boundingBox())?.y
+  const before = await top()
+  await press(block, 'After').click()
+  await expect(canvas(block)).toHaveAttribute('data-ao-mockup', 'loading')
+  expect(await top()).toBe(before)
+  release()
+  await expectDrawn(block, GOLD)
+  expect(await top()).toBe(before)
+  // With no caption it is still named by its first frame, and described by the one shown.
+  await expect(thumb(page, 'Red')).toHaveAccessibleDescription('Gold')
+
+  // Decoded for the narrow column, it is decoded again for a wide one.
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await expect.poll(pixels).toBeGreaterThan(narrow + 200)
+  expect(await widthOf(canvas(block))).toBe((await widthOf(block)) - 2)
+  // The held room goes with the wait: switched while wide, the picture still sets the height once narrow.
+  await press(block, 'Before').click()
+  await expectDrawn(block, RED)
+  await page.setViewportSize({ width: 390, height: 800 })
+  await expect.poll(pixels).toBe(narrow)
+  const [box, picture] = [await block.locator('.mockup-open').boundingBox(), await canvas(block).boundingBox()]
+  expect(box!.height).toBe(picture!.height + 2)
+})
+
+test('image_blocks_keep_apart_in_groups_and_behind_a_condition', async ({ page }) => {
+  const [red, green, blue, gold] = [await image(RED), await image(GREEN), await image(BLUE), await image(GOLD)]
+  // None has an id. The same `alt` twice, so only what is drawn tells them apart.
+  await publish(svc, 'apart', 'blocks', 'Apart', {
+    blocks: [
+      { type: 'image', images: [frame(red, 'A panel')] },
+      { type: 'image', images: [frame(green, 'A panel')] },
+      { type: 'group', title: 'More', folded: true, blocks: [{ type: 'image', images: [frame(blue, 'A panel')] }] },
+      { type: 'toggle', id: 'extra', label: 'Show the last?' },
+      { type: 'image', images: [frame(gold, 'A panel')], showIf: { input: 'extra', equals: true } },
+    ],
+  })
+  await pair(page, svc, '/pages/apart')
+  const thumbs = page.locator('.mockup-open')
+  const opens = async (nth: number, colour: Rgba) => {
+    await expectDrawn(thumbs.nth(nth), colour)
+    await thumbs.nth(nth).click()
+    await expectDrawn(anyView(page), colour)
+    await expect(anyView(page).getByRole('button')).toHaveText(['Close'])
+    await page.keyboard.press('Escape')
+    await expect(thumbs.nth(nth)).toBeFocused()
+  }
+  await expect(imageBlock(page, 2)).toBeHidden()
+  await expect(canvas(imageBlock(page, 2))).toHaveCount(0)
+  await opens(0, RED)
+  await opens(1, GREEN)
+  // In a folded group it had no width to draw at, so nothing was drawn until you open it.
+  await page.getByRole('button', { name: 'More' }).click()
+  await opens(2, BLUE)
+  expect(await widthOf(canvas(thumbs.nth(2)))).toBe(60)
+  await expect(thumbs).toHaveCount(3)
+  await page.getByRole('checkbox', { name: 'Show the last?' }).check()
+  await opens(3, GOLD)
+  await opens(0, RED)
+})
+
+test('image_block_view_follows_its_block', async ({ page }) => {
+  const [red, green, blue, gold] = [await image(RED), await image(GREEN), await image(BLUE), await image(GOLD)]
+  const shot = { type: 'image', id: 'shot', caption: 'The shot', images: [frame(red, 'Red', 'Before'), frame(gold, 'Gold', 'After')] }
+  const plain = { type: 'image', images: [frame(green, 'Green')] }
+  await publish(svc, 'moves', 'blocks', 'Moves', { blocks: [shot, plain] })
+  await pair(page, svc, '/pages/moves')
+  await thumb(page, 'The shot').click()
+  await page.keyboard.press('2')
+  await expectDrawn(view(page, 'The shot'), GOLD)
+
+  // Its block moves down, then into a group: the view stays with it, on the frame you chose.
+  await publish(svc, 'moves', 'blocks', 'Moves', { blocks: [plain, shot] })
+  await expect(page.locator('.block').nth(1).locator('figcaption')).toHaveText('The shot')
+  await expectDrawn(view(page, 'The shot'), GOLD)
+  await publish(svc, 'moves', 'blocks', 'Moves', { blocks: [plain, { type: 'group', id: 'g', title: 'Group', blocks: [shot] }] })
+  await expect(page.locator('.block-group figcaption')).toHaveText('The shot')
+  await expectDrawn(view(page, 'The shot'), GOLD)
+  await expect(anyView(page).getByText(REMOVED)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(thumb(page, 'The shot')).toBeFocused()
+
+  // On the page, a frame you chose stays while its label does, wherever it moves in the list.
+  const block = page.locator('.block-group .block[data-type="image"]')
+  await press(block, 'After').click()
+  await expectDrawn(block, GOLD)
+  const framed = (images: unknown[]) => ({ blocks: [plain, { type: 'group', id: 'g', title: 'Group', blocks: [{ ...shot, images }] }] })
+  await publish(svc, 'moves', 'blocks', 'Moves', framed([frame(blue, 'Blue', 'After'), frame(red, 'Red', 'Before')]))
+  await expectDrawn(block, BLUE)
+  await expect(press(block, 'After')).toHaveAttribute('aria-pressed', 'true')
+  await publish(svc, 'moves', 'blocks', 'Moves', framed([frame(red, 'Red', 'Before'), frame(green, 'Green', 'Hover')]))
+  await expectDrawn(block, RED)
+  await expect(press(block, 'Before')).toHaveAttribute('aria-pressed', 'true')
+
+  // The block goes while you look.
+  await thumb(page, 'The shot').click()
+  await publish(svc, 'moves', 'blocks', 'Moves', { blocks: [plain] })
+  await expect(anyView(page).locator('.mockup-stage').getByText(REMOVED)).toBeVisible()
+  await expect(anyView(page).getByRole('button')).toHaveText(['Close'])
+  await expect(anyView(page).locator('h2')).toHaveText('The shot')
+})
+
+test('image_block_says_when_it_cannot_be_drawn', async ({ page }) => {
+  const [red, green, blue] = [await image(RED), await image(GREEN), await image(BLUE)]
+  await publish(svc, 'woe', 'blocks', 'Woe', {
+    blocks: [
+      { type: 'image', caption: 'Lost', images: [frame(green, 'A <b>green</b> panel', 'Before'), frame(red, 'Red', 'After')] },
+      { type: 'image', caption: 'Shaky', images: [frame(blue, 'Blue')] },
+    ],
+  })
+  let broken = true
+  await page.route(`**/api/pages/woe/assets/${green}`, (route) => route.fulfill({ status: 404, contentType: 'application/json', body: '{"code":"not_found","detail":"not_found"}' }))
+  await page.route(`**/api/pages/woe/assets/${blue}`, (route) =>
+    broken ? route.fulfill({ status: 500, contentType: 'application/json', body: '{"code":"internal","detail":"internal"}' }) : route.continue(),
+  )
+  await pair(page, svc, '/pages/woe')
+  const [lost, shaky] = [imageBlock(page, 0), imageBlock(page, 1)]
+  await expect(lost.getByText('Mock-up no longer kept')).toBeVisible()
+  await expect(lost.locator('.mockup-status')).toContainText('A <b>green</b> panel')
+  await expect(thumb(page, 'Lost')).toBeDisabled()
+  // Its other frame is still there.
+  await press(lost, 'After').click()
+  await expectDrawn(lost, RED)
+  await expect(thumb(page, 'Lost')).toBeEnabled()
+  await expect(lost.getByText('Mock-up no longer kept')).toHaveCount(0)
+
+  await expect(shaky.getByText("Mock-up didn't load")).toBeVisible()
+  broken = false
+  await shaky.getByRole('button', { name: 'Try Again' }).click()
+  await expectDrawn(shaky, BLUE)
+  await expect(thumb(page, 'Shaky')).toBeFocused()
+})
+
+test('mockup_pages_report_no_csp_violation', async ({ page }) => {
+  const [red, gold] = [await image(RED), await image(GOLD)]
+  const images = [frame(red, 'Red', 'Before'), frame(gold, 'Gold', 'After')]
+  await publish(svc, 'csp-options', 'options', 'Options', oneQuestion([{ id: 'a', name: 'Shown', images }]))
+  await publish(svc, 'csp-asks', 'decisions', 'Asks', { asks: [{ id: 'a', name: 'Shown', change: 'x', images }] })
+  await publish(svc, 'csp-blocks', 'blocks', 'Blocks', {
+    blocks: [
+      { type: 'image', caption: 'Shown', images },
+      { type: 'choice', id: 'c', label: 'C', options: [{ id: 'a', name: 'Alpha', images }] },
+    ],
+  })
+  // Violations land here as events, and as errors in the console.
+  const problems = await watchForScript(page)
+  await pair(page, svc, '/')
+  for (const [id, drawn] of [['csp-options', 1], ['csp-asks', 1], ['csp-blocks', 2]] as const) {
+    const shell = await page.goto(`${svc.origin}/pages/${id}`)
+    expect(shell?.headers()['content-security-policy']).toBe(CSP)
+    await expect(main(page).locator('canvas[data-ao-mockup="drawn"]')).toHaveCount(drawn)
+    await expectDrawn(thumb(page, 'Shown'), RED)
+    await thumb(page, 'Shown').click()
+    await expectDrawn(view(page, 'Shown'), RED)
+    await page.keyboard.press('2')
+    await expectDrawn(view(page, 'Shown'), GOLD)
+    // A violation is reported in a later task; give it time to arrive.
+    await page.waitForTimeout(250)
+    expect(await problems(), id).toEqual([])
+  }
+})
+
+test('image_block_without_an_id_is_its_place', async ({ page }) => {
+  const [red, green] = [await image(RED), await image(GREEN)]
+  const [one, two] = [{ type: 'image', images: [frame(red, 'Red')] }, { type: 'image', images: [frame(green, 'Green')] }]
+  await publish(svc, 'places', 'blocks', 'Places', { blocks: [one, two] })
+  await pair(page, svc, '/pages/places')
+  await thumb(page, 'Red').click()
+  await expectDrawn(view(page, 'Red'), RED)
+  // The other one takes its place, as an image changed there would.
+  await publish(svc, 'places', 'blocks', 'Places', { blocks: [two] })
+  await expectDrawn(view(page, 'Green'), GREEN)
+  await expect(page.locator('.block')).toHaveCount(1)
+  // Something else does: it has gone from there, though it is drawn further down.
+  await publish(svc, 'places', 'blocks', 'Places', { blocks: [{ type: 'text', body: 'New.' }, two] })
+  await expect(anyView(page).locator('.mockup-stage').getByText(REMOVED)).toBeVisible()
+  await expect(imageBlock(page)).toHaveCount(1)
+  await expect(press(anyView(page), 'Close')).toBeFocused()
 })

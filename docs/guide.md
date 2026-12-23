@@ -57,13 +57,13 @@ The table holds still while the pointer or keyboard focus is on it, and the grid
 
 Agents publish eight types of page: options (pick per question), decisions (approve, reject or defer per change), plan (approve a plan with choices inside it), draft (approve text before it is posted), checks (steps filling in as they run), work (the shared Work Status board), report (a write-up you can comment on) and blocks.
 
-A block page mixes text, callouts, tables, code, diffs and folded groups with typed inputs: one or several picks, text fields, numbers (a box or a slider), dates, yes or no switches, and a pick per table row. A field can show only when an earlier answer calls for it; hidden fields are never sent. Inputs with a default start at it, and Submit names the first input that still needs an answer. The plugin's skill gives agents the block catalogue.
+A block page mixes text, callouts, tables, code, diffs, images and folded groups with typed inputs: one or several picks, text fields, numbers (a box or a slider), dates, yes or no switches, and a pick per table row. A field can show only when an earlier answer calls for it; hidden fields are never sent. Inputs with a default start at it, and Submit names the first input that still needs an answer. The plugin's skill gives agents the block catalogue. An image spans the column with its caption under it, and a button per frame, such as Before and After, switches what it shows; click the image to see it full size.
 
-An option can show a mock-up, on options pages, in plan and draft questions, and in a block page's picks. It sits small under the option's name, and "3 frames" in its corner means it has more to show, such as Before and After. Click it, or press Enter on it, to see it full size; that never picks the option, and it works on a closed page too. In the full-size view:
+An option can show a mock-up, on options pages, in plan and draft questions, and in a block page's picks; so can each change on a decisions page. It sits small under the name, and "3 frames" in its corner means it has more to show, such as Before and After. Click it, or press Enter on it, to see it full size; that never picks the option or decides the change, and it works on a closed page too. In the full-size view:
 
-- **Left and Right** (or Previous and Next) go through the options that have mock-ups.
+- **Left and Right** (or Previous and Next) go through the options, or the changes, that have mock-ups. An image on a block page stands alone.
 - **1 to 4** (or the named buttons) switch frames.
-- **Pick This** picks the option you are looking at, and the view stays open so you can keep comparing. It isn't there on a page you can't answer.
+- **Pick This** picks the option you are looking at, and the view stays open so you can keep comparing. It isn't there on a page you can't answer, nor for a change or an image.
 - **Escape**, Close or a click outside the view closes it.
 
 If the agent publishes a new version while you look, the view stays where it is and shows the new picture, or says the mock-up was removed. "Mock-up didn't load" comes with Try Again; "Mock-up no longer kept" means its image has been deleted. The page list and the finder show an icon in a mock-up's place.
