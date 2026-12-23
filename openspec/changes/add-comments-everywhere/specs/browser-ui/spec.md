@@ -99,7 +99,7 @@ A comment that no longer sits on the version shown SHALL be Outdated, never high
 - **THEN** its row says "Not shown now", and then the highlight is back
 
 ### Requirement: Item Markers
-An item with comments that have no highlight (on the whole item, or Outdated) SHALL carry one marker on its top edge, at its right end beside its icons, drawn in the comment layer: a button named with the item, the count and the state, with the count shown from two up, and dashed when all of them are Outdated. Pressing it SHALL pin the first thread, whose card SHALL offer Previous and Next through the rest.
+An item with comments that have no highlight (on the whole item, or Outdated) SHALL carry one marker beside its icons, on its top edge or, in an item with no head, on its first line, drawn in the comment layer: a button named with the item, the count and the state, with the count shown from two up, and dashed when all of them are Outdated. Pressing it SHALL pin the first thread, whose card SHALL offer Previous and Next through the rest.
 
 #### Scenario: Several on one item (`item_marker_steps_through_its_threads`)
 - **WHEN** an option has a whole-item comment and an Outdated one, and you press its marker, then Next
