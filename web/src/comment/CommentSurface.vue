@@ -988,8 +988,19 @@ function find(anchor: Anchor): { range: Range; text: PartText } | undefined {
   return text && range ? { range, text } : undefined
 }
 
-/** Whether the control is up for this very selection. A fold opening inside it shows more text, but nobody selected that. */
-const stillOffered = () => control.value !== undefined && sameRange(offeredFor, selectedRange())
+/**
+ * Whether the control is up for this very selection, and the page still says
+ * what it quotes there. A fold opening inside the selection shows more text,
+ * but nobody selected that; text that changes in place can leave the ends as they were.
+ */
+function stillOffered(): boolean {
+  const c = control.value
+  if (!c || !sameRange(offeredFor, selectedRange())) return false
+  const { anchor } = c
+  const texts = readTexts(roots.value)
+  const text = anchor.item ? texts.part(itemKey(anchor.item), anchor.part ?? '') : texts.body()
+  return text?.text.slice(anchor.start, anchor.end) === anchor.quote
+}
 
 /** Records the selection; a changed one takes the Comment control away (it is offered again once finished). */
 function onSelection(): void {
@@ -1027,8 +1038,8 @@ function onFinish(): void {
 /** The window changed size and the text may have wrapped anew: the control and the compose box move with it. */
 function onResize(): void {
   const c = control.value
-  const now = c && readSelection()
-  const at = c && now && sameAnchor(now.anchor, c.anchor) ? endOf(now) : undefined
+  const now = c && (stillOffered() ? find(c.anchor) : readSelection())
+  const at = now && (!('anchor' in now) || sameAnchor(now.anchor, c?.anchor)) ? endOf(now) : undefined
   if (c && at) control.value = { ...c, at }
   const d = draft.value
   if (d) {

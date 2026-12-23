@@ -1212,8 +1212,31 @@ test('control_keeps_to_text_that_shows_in_a_report', async ({ page }) => {
   await clickWords(page, summary, 'Sum', 3)
   await expect(article(page).getByText('Inside closed.')).toBeVisible()
   await frames(page)
+  // It follows the summary when the window narrows.
+  await page.setViewportSize({ width: 1000, height: 900 })
+  await expect
+    .poll(async () => {
+      const [words, at] = [await boxOf(summary, 'Sum line'), await commentControl(page).boundingBox()]
+      return at !== null && Math.abs(at.x - words.right) < 24
+    })
+    .toBe(true)
   await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
   await expect(page.getByRole('form', { name: /^Comment on / }).locator('.comment-box-quote')).toHaveText('Sum line')
+})
+
+test('control_quotes_what_the_selected_text_says_now', async ({ page }) => {
+  const steps = (detail: string) => ({ order: ['one'], steps: { one: { name: 'Build', state: 'running', detail } } })
+  await publish(svc, 'live', 'checks', 'Live', {}, steps('Detail v1words end.'))
+  await pair(page, svc, '/pages/live')
+  const detail = article(page).getByText('Detail v1words end.')
+  await clickWords(page, detail, 'v1words', 3)
+  await expect(commentControl(page)).toBeVisible()
+  // The text changes in place, under a selection whose ends stay where they were.
+  await patchState(svc, 'live', steps('Detail v2words end.'))
+  await expect(article(page).getByText('Detail v2words end.')).toBeVisible()
+  await frames(page)
+  await commentControl(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  await expect(page.getByRole('form', { name: /^Comment on / }).locator('.comment-box-quote')).toHaveText('Detail v2words end.')
 })
 
 test('show_opens_closed_code_over_its_comment', async ({ page }) => {
