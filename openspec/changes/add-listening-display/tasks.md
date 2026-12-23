@@ -8,8 +8,8 @@ Branch review tier: **T2** (a wire field, and an event sent outside a commit). F
 
 Review tier: T0 (no code).
 
-- [ ] 0.1 Fetch; if `origin/main` has moved past `ec545267`, merge it with one merge commit. Record what landed, and any branch touching the same files, under Ordering and Overlap in `design.md`. Test: `openspec validate add-listening-display --strict` passes
-- [ ] 0.2 Run the Acceptance commands on the untouched branch and record counts and any existing failure under Baseline in `design.md`. The e2e run needs Playwright's Chromium; ask the owner before downloading it. In `docs/roadmap.md`, mark the row in progress. Test: `sh scripts/docs/check-links.sh` passes
+- [x] 0.1 Fetch; if `origin/main` has moved past `ec545267`, merge it with one merge commit. Record what landed, and any branch touching the same files, under Ordering and Overlap in `design.md`. Test: `openspec validate add-listening-display --strict` passes
+- [x] 0.2 Run the Acceptance commands on the untouched branch and record counts and any existing failure under Baseline in `design.md`. The e2e run needs Playwright's Chromium; ask the owner before downloading it. In `docs/roadmap.md`, mark the row in progress. Test: `sh scripts/docs/check-links.sh` passes
 
 ## 1. Service
 

@@ -129,7 +129,9 @@ Passed over: a Show Everything switch for the mark, which would be one more cont
 
 ## Baseline
 
-Filled in by task 0.2.
+On 12/23/2026, at `b30a5b71` (plan only, `origin/main` `ec545267` merged in): fmt, clippy, web typecheck and both builds clean; `cargo test` 956 passed, 3 ignored; 463 web unit tests passed; e2e 392 passed, 1 failed; docs links and strict validation pass.
+
+The failure was `page_load_p95_under_200ms` in `web/e2e/perf.spec.ts` (252 ms against 200 ms), with other work on the machine. Run alone it failed 2 of 3 times, and half an hour later passed 5 of 5 (p95 139 to 168 ms) though the load average was higher. No code differs from `main` here, so it is an unsteady test and not a regression. Judge it by repeated runs alone.
 
 ## Acceptance
 
