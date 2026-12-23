@@ -10,8 +10,8 @@ Work test first: write a group's failing tests, see them fail, build, see them p
 
 Review tier: T0 (no code).
 
-- [ ] 0.1 Fetch, and check overlap again (`design.md`, Ordering and Overlap): `git branch -r`, `gh pr list`, the sibling worktrees. If `fix-narrow-nav` has merged, merge `origin/main` with one merge commit. If it hasn't, ask before going ahead of it. Record it in `design.md`. Test: `openspec validate add-comments-everywhere --strict` passes.
-- [ ] 0.2 Run every Acceptance command and record the counts in `design.md` under Baseline. Test: any failure is listed as pre-existing.
+- [x] 0.1 Fetch, and check overlap again (`design.md`, Ordering and Overlap): `git branch -r`, `gh pr list`, the sibling worktrees. If `fix-narrow-nav` has merged, merge `origin/main` with one merge commit. If it hasn't, ask before going ahead of it. Record it in `design.md`. Test: `openspec validate add-comments-everywhere --strict` passes.
+- [x] 0.2 Run every Acceptance command and record the counts in `design.md` under Baseline. Test: any failure is listed as pre-existing.
 
 ## 1. Anchors and Ask in the Service
 

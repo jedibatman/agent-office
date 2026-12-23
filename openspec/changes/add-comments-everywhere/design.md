@@ -327,6 +327,8 @@ Checked 12/23/2026: `origin/main` is `1a95c0cb`, merged into this branch. `add-i
 
 None of them adds a migration.
 
+Rechecked 12/23/2026 after approval: `fix-narrow-nav` is built but not merged. The owner said to start the service groups (1 to 3) ahead of it, since they share only docs with it. Groups 4 on wait for its merge.
+
 Task 0.1 checks again before any code, and the last group again before the pull request.
 
 ## Assumptions
@@ -338,6 +340,10 @@ Task 0.1 checks again before any code, and the last group again before the pull 
 ## Open Questions
 
 None. The owner approved the plan on 12/23/2026 and answered its one question: comments are kept as long as their page (D13).
+
+## Baseline
+
+12/23/2026, at `115a21e6`, before any code: every Acceptance command passes. Rust 929 passed and 3 ignored; web unit 463 passed; browser 384 passed. Nothing pre-existing fails.
 
 ## Review Record
 
