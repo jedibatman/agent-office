@@ -6,8 +6,8 @@
 
 ## 2. Page Header (Review Tier T1)
 
-- [ ] 2.1 In `web/e2e/layout.spec.ts`, add `page_header_stacks_in_narrow_windows` (D4): at 375 px the title spans the column, no word is split across lines (each word's client rects lie on one line), and Message and Delete sit below the title at the column's right edge. At 640 and 1,280 px they sit on the title's row. It fails before 2.2.
-- [ ] 2.2 In `web/src/app.css`, wrap `.head-row` below 40 rem, with the title at `flex-basis: 100%` without its right margin, and `sm` space under the row. Test: `page_header_stacks_in_narrow_windows` passes, and so do the existing `web/e2e/layout.spec.ts` tests.
+- [x] 2.1 In `web/e2e/layout.spec.ts`, add `page_header_stacks_in_narrow_windows` (D4): at 375 px the title spans the column, no word is split across lines (each word's client rects lie on one line), and Message and Delete sit below the title at the column's right edge. At 640 and 1,280 px they sit on the title's row. It fails before 2.2.
+- [x] 2.2 In `web/src/app.css`, wrap `.head-row` below 40 rem, with the title at `flex-basis: 100%` without its right margin, and `sm` space under the row. Test: `page_header_stacks_in_narrow_windows` passes, and so do the existing `web/e2e/layout.spec.ts` tests.
 
 ## 3. Page List (Review Tier T1)
 

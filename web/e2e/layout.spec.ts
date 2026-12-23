@@ -14,9 +14,10 @@ import {
 
 // The page column on large windows (widen-page-column, fix-question-page-width;
 // browser-ui: Page Column Widens on Large Windows, Text Keeps Its Width in a
-// Wide Column, Boxes Span the Column), and the top bar in narrow ones
-// (fix-narrow-nav; browser-ui: The Top Bar Fits Narrow Windows, A Narrow Top
-// Bar Keeps the Status). Widths are CSS pixels at a 16 px root.
+// Wide Column, Boxes Span the Column), and the top bar and page header in
+// narrow ones (fix-narrow-nav; browser-ui: The Top Bar Fits Narrow Windows, A
+// Narrow Top Bar Keeps the Status, The Page Header Stacks in Narrow Windows).
+// Widths are CSS pixels at a 16 px root.
 
 let svc: Service
 
@@ -777,4 +778,68 @@ test('icon_only_nav_shows_its_label', async ({ page }) => {
   await navLinks(page).first().hover()
   await expect(tip).toHaveText(['All Pages'])
   await expect(tip).toBeVisible()
+})
+
+test('page_header_stacks_in_narrow_windows', async ({ page }) => {
+  const id = `session-${'0123456789abcdef'.repeat(4)}`
+  await publish(svc, 'short', 'checks', 'Comment Popover Check')
+  await publish(svc, 'long', 'checks', id)
+  await pair(page, svc, '/pages/short')
+  const title = page.locator('.page-head h1')
+
+  /** Where the title, the buttons and what follows them sit, against the column, and which words are split across lines. */
+  const layout = () =>
+    page.locator('.page-head').evaluate((head) => {
+      const box = (selector: string) => {
+        const { left, right, top, bottom } = head.querySelector(selector)!.getBoundingClientRect()
+        return { left, right, top, bottom }
+      }
+      const text = head.querySelector('h1')!.firstChild!
+      const split = [...text.textContent!.matchAll(/\S+/g)].filter((word) => {
+        const range = document.createRange()
+        range.setStart(text, word.index)
+        range.setEnd(text, word.index + word[0].length)
+        return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1
+      })
+      const { scrollWidth, clientWidth } = document.documentElement
+      return {
+        column: head.getBoundingClientRect(),
+        title: box('h1'),
+        message: box('.message'),
+        remove: box('.delete'),
+        madeBy: box('.made-by'),
+        split: split.map((word) => word[0]),
+        overflow: scrollWidth - clientWidth,
+      }
+    })
+  const expectStacked = async (where: string) => {
+    const at = await layout()
+    expect(at.title.left, `title's left edge, ${where}`).toBeCloseTo(at.column.left, 0)
+    expect(at.title.right, `title's right edge, ${where}`).toBeCloseTo(at.column.right, 0)
+    expect(at.message.top, `Message under the title, ${where}`).toBeGreaterThanOrEqual(at.title.bottom)
+    expect(at.remove.top, `one row of buttons, ${where}`).toBe(at.message.top)
+    expect(at.message.right, `Message before Delete, ${where}`).toBeLessThan(at.remove.left)
+    expect(at.remove.right, `Delete at the column's edge, ${where}`).toBeCloseTo(at.column.right, 0)
+    expect(at.madeBy.top - at.remove.bottom, `space under the buttons, ${where}`).toBeCloseTo(8, 0)
+    expect(at.overflow, `sideways scroll, ${where}`).toBeLessThanOrEqual(0)
+    return at
+  }
+
+  for (const width of [375, 639]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(title).toHaveText('Comment Popover Check')
+    expect((await expectStacked(`at ${width}`)).split, `split words at ${width}`).toEqual([])
+  }
+  for (const width of [640, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    const at = await layout()
+    expect(at.message.top, `Message on the title's row at ${width}`).toBeLessThan(at.title.bottom)
+    expect(at.message.left, `Message beside the title at ${width}`).toBeGreaterThanOrEqual(at.title.right)
+    expect(at.remove.right, `Delete at the column's edge at ${width}`).toBeCloseTo(at.column.right, 0)
+  }
+
+  // A word longer than the column still breaks inside, rather than overflow.
+  await page.setViewportSize({ width: 375, height: 900 })
+  await open(page, 'long')
+  expect((await expectStacked('long id at 375')).split).toEqual([id])
 })

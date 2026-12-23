@@ -657,6 +657,19 @@ textarea {
   margin-left: auto;
 }
 
+/* Narrow: the title takes the whole row, so it wraps between words, and the buttons follow under it (fix-narrow-nav D4). */
+@media (width < 40rem) {
+  .head-row {
+    flex-wrap: wrap;
+    margin-bottom: var(--ao-spacing-sm);
+  }
+
+  .head-row h1 {
+    flex-basis: 100%;
+    margin-right: 0;
+  }
+}
+
 /*
  * Text measure (widen-page-column D2; fix-question-page-width D1, D4): text
  * stops at `text-max` however wide the column, while every box on a page,
