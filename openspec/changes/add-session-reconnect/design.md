@@ -26,7 +26,7 @@ What was found on 12/23/2026, on `main` at `823cfde`:
 ## Global Constraints
 
 - Command: `agent-office quiet-sessions`. Route: `GET /quiet-sessions`, on the socket only.
-- Quiet: an open page not of type `work`, or any page with a Held answer; no connected wait; no open run.
+- Quiet: an open page not of type `work`, or any page with a Held answer; a checks page is open while a step is `pending` or `running`; no connected wait; no open run.
 - Two reads, 5 s apart (`RECHECK`; `AGENT_OFFICE_RECHECK_MS` in tests, as `wait` has `AGENT_OFFICE_RECONNECT_MS`).
 - Reasons: `no_address`, `moved_on`.
 - Address form: `local_` then 1 to 64 of `A-Za-z0-9-` (the existing `is_desktop_id`).
@@ -41,7 +41,7 @@ You ask any desktop session. Passed over: the first session to start after a res
 
 ### D2: Any Open Page or Undelivered Answer (Owner, 12/23/2026)
 
-Reports count while they aren't closed, since you can comment or send a message on them. A checks page can't be closed, so it counts until it is deleted, finished or not. An undelivered answer counts on any page, closed ones included. This widens decision 0002, which said "an open page and no wait". Passed over: only pages waiting on you.
+Reports count while they aren't closed, since you can comment or send a message on them. A checks page can't be closed, so it counts only while one of its steps is pending or running (owner, 12/23/2026, on the plan page); a finished one asks nothing of you. Passed over: counting every checks page until it is deleted. An undelivered answer counts on any page, closed ones included. This widens decision 0002, which said "an open page and no wait". Passed over: only pages waiting on you.
 
 The Work Status board alone never counts. It stays open for good, so its owner would be messaged at every reconnect.
 
@@ -106,7 +106,7 @@ If two sessions reconnect at once, a session may get two messages. The second fi
 
 ## Risks / Trade-offs
 
-- **Finished checks pages keep a session on the list** until someone deletes them (D2). The skill already tells agents to.
+- **A checks page left with a running step keeps its session on the list** until the step is settled or the page deleted. The skill already tells agents to do both.
 - **Which sessions the app reports as running just after it restarts isn't known.** On 12/21/2026 six were and seven weren't. If most aren't, a reconnect right after a restart reaches few, and the report says so. The hands-on check records it.
 - **The app's session tools are undocumented** and may be renamed. The skill names them and what they do. The command doesn't depend on them.
 - **Coverage starts low.** A session gets an address at its next turn, so older ones read `no_address` until you use them.

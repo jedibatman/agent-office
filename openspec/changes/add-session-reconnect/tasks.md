@@ -14,7 +14,7 @@ Review tier: T0 (no code).
 
 Review tier: T1 (one read, no schema change).
 
-- [ ] 1.1 `crates/ao-core/src/model.rs` and `crates/ao-core/src/sessions.rs`: `QuietSession`, `QuietPage` and `Store::quiet_candidates`. Tests in `crates/ao-core/tests/sessions.rs`: `quiet_candidates_need_an_open_page_or_a_held_answer`, `quiet_candidates_leave_out_an_open_run`, `quiet_candidates_mark_a_reference_that_moved_on`, `quiet_candidates_are_newest_first`
+- [ ] 1.1 `crates/ao-core/src/model.rs` and `crates/ao-core/src/sessions.rs`: `QuietSession`, `QuietPage` and `Store::quiet_candidates`. Tests in `crates/ao-core/tests/sessions.rs`: `quiet_candidates_need_an_open_page_or_a_held_answer`, `quiet_candidates_leave_out_finished_checks`, `quiet_candidates_leave_out_an_open_run`, `quiet_candidates_mark_a_reference_that_moved_on`, `quiet_candidates_are_newest_first`
 
 ## 2. Route, Command and Message
 

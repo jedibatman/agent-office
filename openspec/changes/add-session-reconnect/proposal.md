@@ -10,7 +10,7 @@ An idle session hears about your answer through a background `agent-office wait`
 
 - **A command that lists quiet sessions.** `agent-office quiet-sessions` prints the sessions with an open page or an undelivered answer and nothing listening, where each can be messaged, and the message to send.
 - **You start it** (owner, 12/23/2026). You ask any desktop session, in your own words. Nothing runs by itself.
-- **Any open page or undelivered answer counts** (owner, 12/23/2026), reports included. The Work Status board alone doesn't.
+- **Any open page or undelivered answer counts** (owner, 12/23/2026), reports included. A checks page counts only while a step is pending or running. The Work Status board alone doesn't.
 - **Sessions that aren't running are listed, not started** (owner, 12/23/2026), and so are terminal sessions and ones with no desktop id.
 - **The skill** tells a session how to do a reconnect, and how to answer the message when it gets one.
 

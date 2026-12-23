@@ -1,11 +1,15 @@
 ## ADDED Requirements
 
 ### Requirement: Quiet Session Candidates
-The store SHALL list the sessions that could need a reconnect: those with no open run that own a page that is not closed and not of type `work`, or a page of any kind with a Held answer.
+The store SHALL list the sessions that could need a reconnect: those with no open run that own a page that is not closed and not of type `work`, or a page of any kind with a Held answer. A `checks` page SHALL count as not closed only while one of its steps is `pending` or `running`.
 
 #### Scenario: Which pages count (`quiet_candidates_need_an_open_page_or_a_held_answer`)
 - **WHEN** sessions own, in turn, an open report, only a closed page, a closed page with a Held answer, only an open work page, and an open work page with a Held answer
 - **THEN** the first, third and fifth are listed, each with the page that made it qualify, and the other two are not
+
+#### Scenario: Finished checks (`quiet_candidates_leave_out_finished_checks`)
+- **WHEN** sessions own, in turn, a checks page with a running step, one with a pending step, one whose steps are all `pass`, `fail` or `skipped`, one with no steps, and a finished one with a Held answer
+- **THEN** the first, second and fifth are listed and the other two are not
 
 #### Scenario: Open run (`quiet_candidates_leave_out_an_open_run`)
 - **WHEN** a session with an open page has an open run
