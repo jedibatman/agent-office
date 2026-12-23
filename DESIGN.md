@@ -973,7 +973,7 @@ The menu is drawn by macOS, not in Blueprint: its font, colours, highlight, ligh
 
 ## Do's and Don'ts
 
-- Do take every colour from a `--ao-*` property; don't write a hex, `rgb()`, `hsl()` or colour name in `app.css`, `report.css` or a component style.
+- Do take every colour from a `--ao-*` property; don't write a hex, `rgb()`, `hsl()` or colour name in `app.css`, `report.css`, `highlight.css` or a component style.
 - Do keep amber for things that wait on the person; don't use it for decoration or warnings that need no action.
 - Do give every icon-only control an accessible name and a tooltip; don't let a tooltip hold the only copy of information.
 - Do keep every row's fields in their fixed columns; don't let a badge's word width push the next field.

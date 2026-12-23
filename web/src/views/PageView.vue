@@ -30,6 +30,7 @@ import { ApiError, fetchVersion, stopRun } from '../api'
 import BlocksPage from '../blocks/BlocksPage.vue'
 import { firstProblem } from '../blocks/validate'
 import CommentSurface from '../comment/CommentSurface.vue'
+import type { Root } from '../comment/roots'
 import type { CommentsShown } from '../comment/threads'
 import { usePage } from '../live'
 import MockupHost from '../mockups/MockupHost.vue'
@@ -49,6 +50,7 @@ import Work from '../pages/Work.vue'
 import { deleteFailureLine, deletePage } from '../pages/deletePage'
 import { answerData, commonData, questionState, submitLabel } from '../pages/defaults'
 import { HEADER } from '../pages/stage'
+import ReportView from '../report/ReportView.vue'
 import { clockTime } from '../text/format'
 import Skeleton from '../ui/Skeleton.vue'
 import type { AnswerView, PageType, PageWithAnswers } from '../types'
@@ -217,6 +219,12 @@ const stopFor = ref<string>()
 const article = ref<HTMLElement>()
 const messageBox = ref<InstanceType<typeof MessageBox>>()
 const commentSurface = ref<InstanceType<typeof CommentSurface>>()
+/** The page by id and creation: another page published again under the same id is a new one. */
+const pageKey = computed(() => page.value && `${page.value.id}:${page.value.created_ms}`)
+/** The report's body, once drawn, and the page it is of. */
+const reportRoot = shallowRef<{ key: string | undefined; root: Root }>()
+/** What comments can be made in on the page shown. */
+const commentRoots = computed<Root[]>(() => (reportRoot.value && reportRoot.value.key === pageKey.value ? [reportRoot.value.root] : []))
 /**
  * The run a Stop has landed on. It stays open until its process exits (up
  * to the kill grace later), but its banner is done: no second Stop.
@@ -804,7 +812,7 @@ const threadInView = new Map<string, boolean>()
 /** The row the observer watches for each reply id, and for each comment's index row. */
 const watched = new Map<string, Element>()
 const watchedThreads = new Map<string, Element>()
-/** The report's comments as its view last handed them over: the index's threads and the open cards. */
+/** The report's comments as the comment surface last handed them over: the index's threads and the open cards. */
 const comments = shallowRef<CommentsShown>()
 const noOpenCards: ReadonlySet<string> = new Set()
 /** Reports at every 5% of a row, so a long row's share of the window is seen as it grows. */
@@ -915,7 +923,12 @@ watch(
   { immediate: true, flush: 'post' },
 )
 
-/** The report's view handed over its comments: new index rows are watched once drawn. */
+/** The report was drawn for the first time: comments can be made in its body. */
+function onReportRoot(node: ShadowRoot, host: HTMLElement): void {
+  reportRoot.value = { key: pageKey.value, root: { node, host, body: true } }
+}
+
+/** The comment surface handed over its comments: new index rows are watched once drawn. */
 function onComments(shown: CommentsShown): void {
   comments.value = shown
   void nextTick(watchRows)
@@ -1051,15 +1064,18 @@ async function confirmDelete(heldShown: number): Promise<void> {
         @stage="stage"
       />
     </div>
-    <CommentSurface
-      v-if="page.page_type === 'report'"
-      ref="commentSurface"
-      :key="`${page.id}:${page.created_ms}`"
-      :page="page"
-      :unseen="unseenThreads"
-      @comments="onComments"
-      @seen="onSeen"
-    />
+    <template v-if="page.page_type === 'report'" :key="pageKey">
+      <ReportView :page="page" @root="onReportRoot" @drawn="commentSurface?.drawn($event)" />
+      <!-- Right after the report, so its markers follow the report in the tab order. -->
+      <CommentSurface
+        ref="commentSurface"
+        :page="page"
+        :roots="commentRoots"
+        :unseen="unseenThreads"
+        @comments="onComments"
+        @seen="onSeen"
+      />
+    </template>
     <div v-if="data" class="submit-row">
       <button
         type="button"
@@ -1105,7 +1121,7 @@ async function confirmDelete(heldShown: number): Promise<void> {
       @dismiss="forget"
     />
     <!-- Keyed by creation too: text typed on a deleted page doesn't carry onto one published again under its id. -->
-    <MessageBox ref="messageBox" :key="`${page.id}:${page.created_ms}`" :page="page" />
+    <MessageBox ref="messageBox" :key="pageKey" :page="page" />
   </article>
   <!-- Outside the page and the main region, beside the toasts: the agent's replies out of view, at the window's bottom edge. -->
   <Teleport to="body"><ReplyPill :count="pillCount" :arrivals="notes?.arrivals ?? 0" @show="showReply" /></Teleport>

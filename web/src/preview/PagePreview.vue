@@ -31,9 +31,9 @@ import { provideIdScope, provideStill } from './scope'
 // field's code views are still), at half size in a
 // clipped frame that fades out at the bottom. The frame is inert and hidden
 // from assistive technology: the card's text carries the meaning. Reports are
-// drawn by `ReportBody` alone, never `ReportView`, which would touch the
-// document's comment highlights, the outbox and selection. Ids inside take
-// this preview's own scope, so none repeats one of the page behind it. A
+// drawn by `ReportBody` alone, with no `CommentSurface`, which would touch
+// the document's comment highlights, the outbox and selection. Ids inside
+// take this preview's own scope, so none repeats one of the page behind it. A
 // report's charts are drawn from the preview's state, still: no read-out, no
 // table and no listeners. Until the read lands the frame shows a skeleton; a
 // failed read with no earlier preview says so in place of the frame. `size`

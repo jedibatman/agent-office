@@ -7,7 +7,6 @@ import { unfoldTouched } from '../code/unfold'
 import { chipQuote, threadDomId } from '../answer/threads'
 import type { PageWithAnswers } from '../types'
 import { realMove, trackPointer } from '../ui/pointer'
-import ReportBody from '../report/ReportBody.vue'
 import CommentBox from './CommentBox.vue'
 import CommentControl from './CommentControl.vue'
 import CommentLayer from './CommentLayer.vue'
@@ -17,15 +16,19 @@ import ThreadCard from './ThreadCard.vue'
 import { type Anchor, QUOTE_LIMIT, anchorOf, locate, quoteFits, rangeOf, textNodes, walk } from './anchor'
 import { selectionFinisher } from './finish'
 import { type Box, type Scrollers, lineBoxes } from './layer'
+import type { Drawn, Root } from './roots'
 import { type CommentThread, type CommentsShown, commentThreads } from './threads'
 
-// A report: the service's `report_html`, drawn by `ReportBody` (sanitised
-// into an open shadow root with its own stylesheet), and comments on what
-// you select in it. Comments on the version shown are highlighted with the
-// CSS Custom Highlight API, which leaves the report's DOM alone. A highlight
-// inside folded code would never show, so each fill or recolour opens the
-// folds the comments touch (add-code-blocks D15); a later repaint leaves a
-// fold the reader closed again alone.
+// Comments on what you select in a page's roots (add-comments-everywhere
+// D15): today a report's body, in the shadow root `ReportBody` draws it in.
+// The page mounts this right after the report, so its markers follow the
+// report in the tab order, and says each time the report is drawn (`drawn`).
+//
+// Comments on the version shown are highlighted with the CSS Custom Highlight
+// API, which leaves the report's DOM alone. A highlight inside folded code
+// would never show, so each fill or recolour opens the folds the comments
+// touch (add-code-blocks D15); a later repaint leaves a fold the reader
+// closed again alone.
 //
 // Comments still in the outbox are painted too, from when they are sent,
 // except one the outbox has given up on (add-comment-popover D23). The
@@ -61,6 +64,8 @@ import { type CommentThread, type CommentsShown, commentThreads } from './thread
 // or the pill's Show (`showThread`).
 const props = defineProps<{
   page: PageWithAnswers
+  /** What comments can be made in; a report's body once it has been drawn. */
+  roots: readonly Root[]
   /** Threads with a reply you haven't seen (the reply pill's notes). */
   unseen?: ReadonlySet<string>
 }>()
@@ -72,11 +77,11 @@ const props = defineProps<{
  */
 const emit = defineEmits<{ seen: [thread: string]; comments: [shown: CommentsShown] }>()
 
-/** The registered highlight for comments. report.css styles `::highlight(ao-comment)`. */
+/** The registered highlight for comments. highlight.css styles `::highlight(ao-comment)`. */
 const HIGHLIGHT = 'ao-comment'
-/** The pinned comment, painted over the others: report.css underlines `::highlight(ao-comment-pinned)`. */
+/** The pinned comment, painted over the others: highlight.css underlines `::highlight(ao-comment-pinned)`. */
 const PINNED = 'ao-comment-pinned'
-/** The shadow root `ReportBody` draws the report in, once it has, and its host. */
+/** The report's shadow root, once its body has been drawn in it, and its host. */
 const root = shallowRef<ShadowRoot>()
 const host = shallowRef<HTMLElement>()
 const layer = ref<InstanceType<typeof CommentLayer>>()
@@ -610,11 +615,13 @@ function paintAndUnfold(body: ShadowRoot): void {
 }
 
 /** `ReportBody` has written the report (again): the comments are drawn anew, and the selection read again. */
-function filled(body: ShadowRoot): void {
-  root.value = body
-  host.value = body.host as HTMLElement
+function filled(): void {
+  const report = props.roots.find((r) => r.body)
+  if (!(report?.node instanceof ShadowRoot)) return
+  root.value = report.node
+  host.value = report.host
   onSelection()
-  paintAndUnfold(body)
+  paintAndUnfold(report.node)
 }
 
 /**
@@ -623,8 +630,9 @@ function filled(body: ShadowRoot): void {
  * its offsets, which colouring doesn't move (add-code-blocks D14), so the
  * Comment control stays where it is, for the same quote.
  */
-function recoloured(body: ShadowRoot): void {
-  root.value = body
+function recoloured(): void {
+  const body = root.value
+  if (!body) return
   const anchor = selected?.anchor
   const range = anchor ? rangeOf(body, anchor.start, anchor.end) : null
   if (range) {
@@ -632,6 +640,38 @@ function recoloured(body: ShadowRoot): void {
   }
   paintAndUnfold(body)
 }
+
+/** Set once this view is gone: a drawing it was told of just before is left alone. */
+let disposed = false
+
+/**
+ * The report was drawn, the first time or again. A new version is drawn in
+ * the update that brings it, before this view has that version's `page` (the
+ * report comes first on the page), so it waits for the update to finish.
+ */
+function drawn(how: Drawn): void {
+  void nextTick(() => {
+    if (disposed) return
+    if (how === 'filled') filled()
+    else if (how === 'recoloured') recoloured()
+    else layer.value?.place()
+  })
+}
+
+/** The report's pointer events are heard on its host, where they come out of the shadow root. */
+watch(host, (el, _, onCleanup) => {
+  if (!el) return
+  el.addEventListener('pointermove', onPointerMove)
+  el.addEventListener('pointerleave', onPointerLeave)
+  el.addEventListener('pointerdown', onPointerDown)
+  el.addEventListener('click', onClick)
+  onCleanup(() => {
+    el.removeEventListener('pointermove', onPointerMove)
+    el.removeEventListener('pointerleave', onPointerLeave)
+    el.removeEventListener('pointerdown', onPointerDown)
+    el.removeEventListener('click', onClick)
+  })
+})
 
 const sameAnchor = (a: Anchor | undefined, b: Anchor | undefined) =>
   a !== undefined && b !== undefined && a.start === b.start && a.end === b.end && a.quote === b.quote
@@ -948,6 +988,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
   document.removeEventListener('selectionchange', onSelection)
   document.removeEventListener('keydown', onKeydown)
   stopFinishing?.()
@@ -999,33 +1040,92 @@ watch(
   { immediate: true },
 )
 
-defineExpose({ showThread })
+defineExpose({ showThread, drawn })
 </script>
 
 <template>
-  <section class="report" aria-label="Report">
-    <ReportBody
-      class="report-host"
-      :html="page.report_html ?? ''"
-      :charts="page.data.format === 'markdown'"
-      :state="page.state"
-      :interactive="true"
-      @filled="filled"
-      @recoloured="recoloured"
-      @charted="layer?.place()"
-      @pointermove="onPointerMove"
-      @pointerleave="onPointerLeave"
-      @pointerdown="onPointerDown"
-      @click="onClick"
-    />
-    <!--
-      The Comment control and the compose box come right after the report in the tab order, so the
-      first Tab from a selection reaches Comment ahead of the markers (WCAG 2.4.3). They are
-      top-layer popovers placed in page coordinates, so this order changes nothing on screen.
-    -->
-    <CommentControl v-if="control" ref="controlView" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
+  <!--
+    The Comment control and the compose box come right after the report in the tab order, so the
+    first Tab from a selection reaches Comment ahead of the markers (WCAG 2.4.3). They are
+    top-layer popovers placed in page coordinates, so this order changes nothing on screen.
+  -->
+  <CommentControl v-if="control" ref="controlView" :at="control.at" :too-long="control.tooLong" :narrow="narrow" @comment="startComment" />
+  <CommentBox
+    v-if="draft && !narrow"
+    ref="composeView"
+    :key="draft.key"
+    v-model="draftText"
+    role="form"
+    aria-label="Comment on the Report"
+    :quote="draft.anchor.quote"
+    label="Comment"
+    verb="Comment"
+    :at="draft.at"
+    :sheet="false"
+    :autofocus="draft.autofocus"
+    @send="sendComment"
+    @cancel="closeDraft()"
+  />
+  <CommentLayer
+    ref="layer"
+    :root="root"
+    :host="host"
+    :painted="painted"
+    :hovered="hovered"
+    :pinned="pinned"
+    :unseen="unseen ?? noneUnseen"
+    :previewing="previewIds"
+    :preview-card="previewThreads.length > 0 ? PREVIEW_ID : undefined"
+    :pinned-card="pinnedShown ? PINNED_ID : undefined"
+    @pin="onMarkerPin"
+    @focus-marker="onMarkerFocus"
+    @blur-marker="onFocusLeaves"
+    @leave-marker="onMarkerLeave"
+  />
+  <ThreadCard
+    v-if="preview && previewThreads.length > 0"
+    :id="PREVIEW_ID"
+    ref="previewCard"
+    :key="preview.clients.join(' ')"
+    :threads="previewThreads"
+    :pinned="false"
+    :anchor-boxes="preview.place.boxes"
+    :column="preview.place.column"
+    :sheet="false"
+    @pin="(id: string, reply: boolean) => pinThread(id, { focus: false, reply })"
+    @enter="onCardEnter"
+    @leave="onCardLeave"
+    @focusout="onFocusLeaves"
+    @dismiss="dismiss"
+  />
+  <ThreadCard
+    v-if="pinnedThread && pinnedPlace && !medium"
+    :id="PINNED_ID"
+    ref="pinnedCard"
+    :key="pinnedThread.clientId"
+    :threads="[pinnedThread]"
+    :pinned="true"
+    :anchor-boxes="pinnedPlace.boxes"
+    :dock-to="pinnedPlace.dockTo"
+    :column="pinnedPlace.column"
+    :sheet="false"
+    v-model:reply="pinnedReplyText"
+    @close="unpin"
+    @reply="sendReply"
+    @dismiss="dismiss"
+  />
+  <!-- The bottom sheet: the compose box under 40 rem, or the pinned thread under 56 rem (D15). -->
+  <CommentSheet
+    v-if="sheetHolds"
+    :id="sheetHolds === 'thread' ? PINNED_ID : undefined"
+    ref="sheetView"
+    :key="sheetHolds === 'thread' ? `thread:${pinnedThread?.clientId}` : 'box'"
+    :label="sheetHolds === 'thread' && pinnedThread ? `Thread: ${chipQuote(pinnedThread.anchor.quote)}` : 'Comment on the Report'"
+    :data-comment-surface="sheetHolds === 'thread' ? 'card' : 'box'"
+    @close="closeSheet"
+  >
     <CommentBox
-      v-if="draft && !narrow"
+      v-if="sheetHolds === 'box' && draft"
       ref="composeView"
       :key="draft.key"
       v-model="draftText"
@@ -1034,100 +1134,25 @@ defineExpose({ showThread })
       :quote="draft.anchor.quote"
       label="Comment"
       verb="Comment"
-      :at="draft.at"
-      :sheet="false"
+      :sheet="true"
       :autofocus="draft.autofocus"
       @send="sendComment"
       @cancel="closeDraft()"
     />
-    <CommentLayer
-      ref="layer"
-      :root="root"
-      :host="host"
-      :painted="painted"
-      :hovered="hovered"
-      :pinned="pinned"
-      :unseen="unseen ?? noneUnseen"
-      :previewing="previewIds"
-      :preview-card="previewThreads.length > 0 ? PREVIEW_ID : undefined"
-      :pinned-card="pinnedShown ? PINNED_ID : undefined"
-      @pin="onMarkerPin"
-      @focus-marker="onMarkerFocus"
-      @blur-marker="onFocusLeaves"
-      @leave-marker="onMarkerLeave"
-    />
     <ThreadCard
-      v-if="preview && previewThreads.length > 0"
-      :id="PREVIEW_ID"
-      ref="previewCard"
-      :key="preview.clients.join(' ')"
-      :threads="previewThreads"
-      :pinned="false"
-      :anchor-boxes="preview.place.boxes"
-      :column="preview.place.column"
-      :sheet="false"
-      @pin="(id: string, reply: boolean) => pinThread(id, { focus: false, reply })"
-      @enter="onCardEnter"
-      @leave="onCardLeave"
-      @focusout="onFocusLeaves"
-      @dismiss="dismiss"
-    />
-    <ThreadCard
-      v-if="pinnedThread && pinnedPlace && !medium"
-      :id="PINNED_ID"
+      v-else-if="sheetHolds === 'thread' && pinnedThread && pinnedPlace"
       ref="pinnedCard"
       :key="pinnedThread.clientId"
       :threads="[pinnedThread]"
       :pinned="true"
       :anchor-boxes="pinnedPlace.boxes"
-      :dock-to="pinnedPlace.dockTo"
       :column="pinnedPlace.column"
-      :sheet="false"
+      :sheet="true"
       v-model:reply="pinnedReplyText"
       @close="unpin"
       @reply="sendReply"
       @dismiss="dismiss"
     />
-    <!-- The bottom sheet: the compose box under 40 rem, or the pinned thread under 56 rem (D15). -->
-    <CommentSheet
-      v-if="sheetHolds"
-      :id="sheetHolds === 'thread' ? PINNED_ID : undefined"
-      ref="sheetView"
-      :key="sheetHolds === 'thread' ? `thread:${pinnedThread?.clientId}` : 'box'"
-      :label="sheetHolds === 'thread' && pinnedThread ? `Thread: ${chipQuote(pinnedThread.anchor.quote)}` : 'Comment on the Report'"
-      :data-comment-surface="sheetHolds === 'thread' ? 'card' : 'box'"
-      @close="closeSheet"
-    >
-      <CommentBox
-        v-if="sheetHolds === 'box' && draft"
-        ref="composeView"
-        :key="draft.key"
-        v-model="draftText"
-        role="form"
-        aria-label="Comment on the Report"
-        :quote="draft.anchor.quote"
-        label="Comment"
-        verb="Comment"
-        :sheet="true"
-        :autofocus="draft.autofocus"
-        @send="sendComment"
-        @cancel="closeDraft()"
-      />
-      <ThreadCard
-        v-else-if="sheetHolds === 'thread' && pinnedThread && pinnedPlace"
-        ref="pinnedCard"
-        :key="pinnedThread.clientId"
-        :threads="[pinnedThread]"
-        :pinned="true"
-        :anchor-boxes="pinnedPlace.boxes"
-        :column="pinnedPlace.column"
-        :sheet="true"
-        v-model:reply="pinnedReplyText"
-        @close="unpin"
-        @reply="sendReply"
-        @dismiss="dismiss"
-      />
-    </CommentSheet>
-    <CommentStatus ref="status" />
-  </section>
+  </CommentSheet>
+  <CommentStatus ref="status" />
 </template>

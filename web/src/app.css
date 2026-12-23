@@ -4,6 +4,8 @@
  * `css_uses_only_theme_properties` keeps raw colours out.
  */
 
+@import './comment/highlight.css';
+
 :root {
   color-scheme: light dark;
   font-family: var(--ao-font-family);

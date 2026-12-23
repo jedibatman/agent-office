@@ -328,7 +328,7 @@ test('hover_rings_and_pinned_underlines', async ({ page }) => {
   })
   expect(ring).toEqual({ width: '2px', style: 'solid', colour: ring.waiting, waiting: ring.waiting, hidden: 'true' })
 
-  // report.css underlines the pinned highlight in ink, 2 px, with no offset.
+  // highlight.css, in the report's own stylesheet, underlines the pinned highlight in ink, 2 px, with no offset.
   const pinnedRule = await page.evaluate(() => {
     const root = document.querySelector('.report-host')?.shadowRoot
     for (const sheet of root?.adoptedStyleSheets ?? []) {

@@ -13,6 +13,7 @@ const SRC = fileURLToPath(new URL('..', import.meta.url))
 /** Custom properties set at run time, not tokens: a comment's bottom sheet publishes its height (add-comment-popover D19). */
 const RUNTIME_PROPERTIES = new Set(['sheet-inset'])
 const REPORT_CSS = join(SRC, 'report/report.css')
+const HIGHLIGHT_CSS = join(SRC, 'comment/highlight.css')
 
 /** The CSS colour names (CSS Color 4), which no stylesheet but theme.css may use. */
 const NAMED_COLOURS = `aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet
@@ -42,6 +43,7 @@ function stylesheets(): [string, string][] {
   const sheets: [string, string][] = [
     ['app.css', readFileSync(join(SRC, 'app.css'), 'utf8')],
     ['report/report.css', readFileSync(REPORT_CSS, 'utf8')],
+    ['comment/highlight.css', readFileSync(HIGHLIGHT_CSS, 'utf8')],
     ['code/code.css', readFileSync(join(SRC, 'code/code.css'), 'utf8')],
     ['mockups/mockups.css', readFileSync(join(SRC, 'mockups/mockups.css'), 'utf8')],
   ]
@@ -217,14 +219,14 @@ describe('design tokens', () => {
     expect(rawColours('a { color: var(--ao-ink); outline-color: transparent; fill: currentColor }')).toEqual([])
 
     const sheets = stylesheets()
-    expect(sheets.map(([name]) => name)).toEqual(expect.arrayContaining(['app.css', 'report/report.css', 'code/code.css', 'mockups/mockups.css', 'icons/Tip.vue']))
+    expect(sheets.map(([name]) => name)).toEqual(expect.arrayContaining(['app.css', 'report/report.css', 'comment/highlight.css', 'code/code.css', 'mockups/mockups.css', 'icons/Tip.vue']))
     const failures = sheets.flatMap(([name, css]) => rawColours(css).map((c) => `${name}: ${c}`))
     expect(failures).toEqual([])
 
     // Report highlights are the solid `highlight` token.
     const report = readFileSync(REPORT_CSS, 'utf8')
     expect(rule(report, 'mark')).toMatch(/background(?:-color)?\s*:\s*var\(--ao-highlight\)/)
-    expect(rule(report, '::highlight(ao-comment)')).toMatch(/background-color\s*:\s*var\(--ao-highlight\)/)
+    expect(rule(readFileSync(HIGHLIGHT_CSS, 'utf8'), '::highlight(ao-comment)')).toMatch(/background-color\s*:\s*var\(--ao-highlight\)/)
   })
 
   it('theme_css_has_move_motion', () => {
@@ -431,21 +433,20 @@ describe('design tokens', () => {
 
   it('comment_highlight_draws_code_in_ink', () => {
     // Theme colours aren't checked on `highlight`, so highlighted code draws in ink (add-code-blocks D13).
-    const report = readFileSync(REPORT_CSS, 'utf8')
-    const highlight = rule(report, '::highlight(ao-comment)')
+    const highlight = rule(readFileSync(HIGHLIGHT_CSS, 'utf8'), '::highlight(ao-comment)')
     expect(highlight).toMatch(/background-color\s*:\s*var\(--ao-highlight\)/)
     expect(highlight).toMatch(/(?:^|[;\s])color\s*:\s*var\(--ao-ink\)/)
   })
 
   it('comment_highlight_skips_code_view_parts', () => {
     // What a code or diff view adds is not report text: highlights don't paint it (add-code-blocks D15).
-    const report = readFileSync(REPORT_CSS, 'utf8')
-    const parts = rule(report, '[data-ao-ui]::highlight(ao-comment),\n[data-ao-ui] *::highlight(ao-comment)')
+    const css = readFileSync(HIGHLIGHT_CSS, 'utf8')
+    const parts = rule(css, '[data-ao-ui]::highlight(ao-comment),\n[data-ao-ui] *::highlight(ao-comment)')
     expect(parts).toMatch(/background-color\s*:\s*transparent/)
     // Copy and Show All keep their own colour under a comment, not the comment's ink.
     expect(parts).toMatch(/(^|;|\s)color\s*:\s*currentcolor/)
     // Nor does the pinned comment's underline (add-comment-popover D20).
-    const pinned = rule(report, '[data-ao-ui]::highlight(ao-comment-pinned),\n[data-ao-ui] *::highlight(ao-comment-pinned)')
+    const pinned = rule(css, '[data-ao-ui]::highlight(ao-comment-pinned),\n[data-ao-ui] *::highlight(ao-comment-pinned)')
     expect(pinned).toMatch(/background-color\s*:\s*transparent/)
     expect(pinned).toMatch(/text-decoration\s*:\s*none/)
   })
